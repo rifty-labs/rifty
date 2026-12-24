@@ -11,21 +11,25 @@ export async function tellOfDisk(fs: GitFs, dir: string): Promise<void> {
   await git.setConfig({ fs, dir, path: 'core.filemode', value: 'true' });
 }
 
+/** `gitdir`: the repository, which a file `.git` can name elsewhere; git leaves that one as it is. */
 export async function initRepository(
   fs: GitFs,
   dir: string,
   branch = 'main',
-): Promise<{ fresh: boolean }> {
-  // ENOTDIR can mean a gitdir: pointer to an existing config.
-  const fresh = await fs.promises.lstat(joinPath(dir, '.git/config')).then(
-    () => false,
-    (error: unknown) => {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true;
-      return absentOnProbe(error);
-    },
-  );
+): Promise<{ fresh: boolean; gitdir: string }> {
+  const io = fs.promises;
+  const dotgit = joinPath(dir, '.git');
+  const found = await io.stat(dotgit).catch(absentOnProbe);
+  if (found !== false && found.isFile()) {
+    const pointer = (await io.readFile(dotgit, 'utf8')) as string;
+    const gitdir = pointer.slice('gitdir: '.length);
+    // ENOENT without HEAD: it is none.
+    await io.lstat(`${gitdir}/HEAD`);
+    return { fresh: false, gitdir };
+  }
+  const fresh = (await io.lstat(`${dotgit}/config`).catch(absentOnProbe)) === false;
   if (fresh) assertNewName(branch);
   await git.init({ fs, dir, defaultBranch: branch });
   if (fresh) await tellOfDisk(fs, dir);
-  return { fresh };
+  return { fresh, gitdir: dotgit };
 }

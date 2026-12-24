@@ -128,6 +128,20 @@ const STATES: Record<string, (r: Repo) => unknown> = {
   ),
   'an upstream, and a config that includes a file': (r) =>
     follow(r, 'HEAD~1').git('config', 'include.path', 'none'),
+  'an upstream, and a config.worktree of something else': (r) =>
+    follow(r, 'HEAD~1')
+      .git('config', 'extensions.worktreeConfig', 'true')
+      .git('config', '--worktree', 'include.path', 'none'),
+  'following a tag with a message': (r) =>
+    follow(r, 'HEAD~1')
+      .git('tag', '-m', 'x', 'v1', 'HEAD~1')
+      .git('config', 'branch.main.remote', '.')
+      .git('config', 'branch.main.merge', 'refs/tags/v1'),
+  'following a ref that is no branch': (r) =>
+    follow(r, 'HEAD')
+      .git('update-ref', 'refs/other/main', 'HEAD~1')
+      .git('config', 'branch.main.remote', '.')
+      .git('config', 'branch.main.merge', 'refs/other/main'),
   'following a local branch': (r) =>
     r.git('branch', 'dotted.name/x').git('checkout', '-q', '-b', 'b.c', '--track', 'dotted.name/x'),
 };
@@ -257,6 +271,32 @@ it.each(
   const { code, out } = git['status -s'] ?? {};
   expect(rifty['status -s']).toMatchObject({ code, out });
   expect(rifty['status -s']?.err).toContain(code === 0 ? '' : `'${value}'`);
+});
+
+// TODO(backlog: shell/git-status-other-forms): git finds the branch.
+it('git status: an upstream by a short name is gone, and is named', async () => {
+  const { rifty } = await answers(
+    (r) =>
+      r
+        .git('branch', 'dev')
+        .git('config', 'branch.main.remote', '.')
+        .git('config', 'branch.main.merge', 'dev'),
+    ['-sb'],
+  );
+  expect(rifty['status -sb']).toEqual({ code: 0, out: '## main...dev [gone]\n', err: '' });
+});
+
+it.each(['remote', 'merge'])('git status: branch.main.%s in config.worktree', async (key) => {
+  const { git, rifty } = await answers(
+    (r) =>
+      follow(r, 'HEAD~1')
+        .git('config', 'extensions.worktreeConfig', 'true')
+        .git('config', '--worktree', `branch.main.${key}`, key === 'merge' ? 'refs/heads/x' : '.'),
+    ['', '-sb'],
+  );
+  expect([git.status, git['status -sb']]).toMatchObject([{ code: 0 }, { code: 0 }]);
+  const refused = { code: 128, out: '', err: expect.stringContaining('config.worktree') };
+  expect([rifty.status, rifty['status -sb']]).toMatchObject([refused, refused]);
 });
 
 it.each(['d', 'u', 'u/v'])('git status in %s', async (cwd) => {

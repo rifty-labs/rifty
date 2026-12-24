@@ -9,6 +9,19 @@ import {
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
+const SUBMODULE_PROGRAM = `
+const { execFile, execFileSync } = require('node:child_process');
+const args = ['branch', '-m', 'taken'];
+const say = (error, out, err) =>
+  console.log([error?.code ?? error?.status, JSON.stringify(out), err.split(' (')[0]].join(' '));
+try {
+  execFileSync('git', args, { encoding: 'utf8', stdio: 'pipe' });
+} catch (error) {
+  say(error, error.stdout, error.stderr);
+}
+execFile('git', args, say);
+`;
+
 // COI Workbench terminal: a guest runs `sh -c '<script>'` with `.bin` on PATH (ADR-0595).
 test('a script runner guest runs sh -c with PATH bins as Node does', async ({ page }) => {
   test.setTimeout(120_000);
@@ -110,6 +123,13 @@ const status = async () => {
     await writeOwnerFile(page, '/scratch/program/program.cjs', GIT_PROGRAM);
     await run('cd program');
     expect(await run('node program.cjs')).toBe(GIT_PROGRAM_OUTPUT);
+    // In a submodule `.git` is a file: its git is refused, the repository around it stays.
+    await writeOwnerFile(page, '/scratch/lib/.git', 'gitdir: ../.git/modules/lib\n');
+    await writeOwnerFile(page, '/scratch/lib/rename.cjs', SUBMODULE_PROGRAM);
+    await run('cd ../lib');
+    expect(await run('node rename.cjs')).toBe('128 "" Not implemented: git.gitfile\n'.repeat(2));
+    expect((await execLine(page, 'git branch -m taken')).exit).toBe(128);
+    expect(await run('cd .. && git branch --show-current')).toBe('main\n');
   } finally {
     await closeOwner(page);
   }

@@ -25,13 +25,10 @@ code: [packages/shell/src/commands/_git-status.ts]
 - `status --long -z`: git refuses with 128, rifty prints the long text.
 - A branch whose upstream stands in a file `.git/config` includes: git names the upstream, rifty says
   nothing of it (`git branch -vv` refuses).
-- Upstreams git itself does not write: a tag (git `v1`, rifty `refs/tags/v1`; an annotated one is
-  counted wrong), a short `branch.x.merge` (`dev`, rifty says gone), a ref outside `refs/heads` and
-  `refs/remotes` (`other/main`, rifty `refs/other/main`). A local upstream `up` beside
-  `refs/remotes/up/HEAD`: rifty `heads/up` (`git branch -vv` is right there).
+- An upstream git itself does not write, a short `branch.x.merge` (`dev`): rifty says gone. A local upstream
+  `up` beside `refs/remotes/up/HEAD`: git `up`, rifty `heads/up` (`git branch -vv` is right there).
+- An upstream in `.git/config.worktree` is refused by name; an `[include]` there is passed over, as in `.git/config`.
 - `fetch = ^refs/heads/x` beside an exact `+refs/heads/x:…`: git names no upstream, rifty does.
-- More than 5 commits dated before the whole history (`SLOP` in `left-behind.ts`): ahead or behind
-  comes out too large, also in `git branch -vv`.
 - `status a/`, `a` a file: git nothing, rifty ` M a`. `status u/ u/x`: git `u/`, rifty `u/x`.
 - A repository git has just staged (`git add sub`): git `A  sub`, rifty nothing.
 - A merge or rebase git has begun is not named in the long text.

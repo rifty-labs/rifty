@@ -122,7 +122,7 @@ interface WorktreePlan {
 /** The facade surface returned by {@link makeGit}. */
 export interface Git {
   /** `fresh`: there was no repository, and HEAD is now at `branch`. */
-  init(branch?: string): Promise<{ fresh: boolean }>;
+  init(branch?: string): Promise<{ fresh: boolean; gitdir: string }>;
   /** Name many files in one call: each call reads and writes the whole index. */
   add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;

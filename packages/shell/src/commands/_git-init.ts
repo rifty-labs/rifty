@@ -1,6 +1,8 @@
 import { BranchNameError, type makeGit } from '@riftydev/git';
+import type { Vfs } from '@riftydev/vfs';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
+import { initAt } from './_git-gitfile.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 
 const INIT: VerbOptions = {
@@ -49,15 +51,16 @@ export function parseInit(args: readonly string[], cwd: string): InitPlan {
 export async function doInit(
   { dir, quiet, branch }: InitPlan,
   g: ReturnType<typeof makeGit>,
+  vfs: Vfs,
   ctx: CommandContext,
 ): Promise<number> {
-  const { fresh } = await g.init(branch).catch((error: unknown) => {
+  const { fresh, gitdir } = await initAt(vfs, dir, () => g.init(branch)).catch((error: unknown) => {
     if (!(error instanceof BranchNameError)) throw error;
     throw new GitUsageError(`invalid initial branch name: '${error.branch}'`, 128);
   });
   if (!fresh && branch !== undefined)
     ctx.stderr.write(`warning: re-init: ignored --initial-branch=${branch}\n`);
   const did = fresh ? 'Initialized empty' : 'Reinitialized existing';
-  if (!quiet) ctx.stdout.write(`${did} Git repository in ${joinPath(dir, '.git')}/\n`);
+  if (!quiet) ctx.stdout.write(`${did} Git repository in ${gitdir}/\n`);
   return 0;
 }

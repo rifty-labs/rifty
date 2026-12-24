@@ -42,6 +42,7 @@ import { cloneDestination, doClone, parseClone } from './_git-clone.ts';
 import { commitMayWrite, doCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
+import { GitfileError, refuseGitfile } from './_git-gitfile.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
@@ -1870,14 +1871,15 @@ function parentDir(p: string): string {
 /**
  * Walk up from `start` for the directory that holds a VALID `.git` (real git's
  * repository discovery). Validity = `.git/HEAD` exists — a bare `mkdir .git`,
- * an empty/partial `.git`, or a `.git` FILE (gitlink, which rifty never creates)
- * is NOT a repo, so discovery keeps walking up (else a stray `.git` would make a
- * non-repo falsely look clean). Returns the repo root, or `null` if none governs.
+ * an empty/partial `.git` is NOT a repo, so discovery keeps walking up (else a
+ * stray `.git` would make a non-repo falsely look clean). A `.git` FILE ends the
+ * search: `GitfileError`. Returns the repo root, or `null` if none governs.
  */
 async function findRepoRoot(vfs: Vfs, start: string): Promise<string | null> {
   let dir = normalizePath(start);
   for (;;) {
     if (await vfs.exists(joinPath(dir, '.git/HEAD'))) return dir;
+    await refuseGitfile(vfs, dir);
     const parent = parentDir(dir);
     if (parent === dir) return null; // reached `/` without finding a valid `.git`
     dir = parent;
@@ -2248,8 +2250,9 @@ async function runGit(
   if (sub === 'init') {
     try {
       const plan = parseInit(args, ctx.cwd);
-      return await doInit(plan, makeShellGit(plan.dir, ctx).client, ctx);
+      return await doInit(plan, makeShellGit(plan.dir, ctx).client, vfs, ctx);
     } catch (e) {
+      if (e instanceof GitfileError) throw e;
       return renderCheckoutError(e, ctx);
     }
   }
@@ -2415,6 +2418,10 @@ export const git: ShellCommand = async (line, outer) => {
     return await repositoryTurn(at(ctx, root), verb, ctx.signal);
   } catch (error) {
     if (ctx.signal?.aborted) return 130;
+    if (error instanceof GitfileError) {
+      ctx.stderr.write(`${error.message}\n`);
+      return 128;
+    }
     if (!(error instanceof RepositoryBusyError)) throw error;
     ctx.stderr.write(`fatal: ${error.message}\n`);
     return 128;

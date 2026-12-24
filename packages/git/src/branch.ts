@@ -330,7 +330,7 @@ async function standingOf(
 ): Promise<BranchUpstream> {
   const short = upstream.replace(/^refs\/((heads|remotes|tags)\/)?/, '');
   const shared = refsNamed(repo.refs, short).some((ref) => ref !== upstream);
-  const name = shared ? upstream.slice('refs/'.length) : short;
+  const name = shared ? upstream.replace(/^refs\//, '') : short;
   const base = await tipOf(repo, upstream);
   if (!oid || !base) return { name, gone: true, ahead: 0, behind: 0 };
   // At one commit there is nothing to compare: git does not look at its parents.
