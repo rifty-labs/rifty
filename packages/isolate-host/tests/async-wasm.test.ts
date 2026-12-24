@@ -5,7 +5,7 @@
  * Modules are built in-process (`fixtures/wasm/module-bytes.cjs`): `BIG` (12 MB) compiles for
  * longer than an unheld drain's idle window; `compile-chain` needs 1000 compile round trips,
  * whatever one costs. The oracle's fatal report goes through the declared projection
- * (`nodeFileExpected`: no `node:*` header, trailer `v24.0.0`; compat rows "Fatal report").
+ * (`nodeFileExpected`: no `node:*` header; compat rows "Fatal report").
  * A row ending in an unhandled rejection keeps that promise in a global (`held`), Node's program
  * too: its subject is the hold, the continuation or the delivery, not the GC. Unheld, isolated-vm's
  * weak record loses the report to a GC (laverdet/isolated-vm#589): `isolated-vm-589.test.ts`.
@@ -218,8 +218,7 @@ interface Outcome {
   readonly exitCode: number | null;
 }
 const source = (code: string): string => `${GEN}\n${code}\n`;
-const projected = (oracle: Outcome): Outcome =>
-  nodeFileExpected({ ...oracle, root: '\0' }, 'v24.0.0');
+const projected = (oracle: Outcome): Outcome => nodeFileExpected({ ...oracle, root: '\0' });
 const FILE = 'async-wasm.cjs';
 
 /** `node <FILE>` over `code` in a fresh dir, empty env: the oracle of a sandbox `exec`. */

@@ -15,14 +15,15 @@ export interface AssetFile {
 }
 
 type ReadFile = (path: string | URL) => Uint8Array<ArrayBuffer>;
-// Captured at load, before a program's globals: a browser worker's request, else Node's file read.
+// Captured at load, before a program's globals. Node with a DOM (Vitest's jsdom) has both.
 const HostXhr = typeof XMLHttpRequest === 'function' ? XMLHttpRequest : undefined;
 const readNodeFile = ((): ReadFile | undefined => {
-  if (HostXhr !== undefined || typeof process === 'undefined') return undefined;
+  if (typeof process === 'undefined') return undefined;
   const { getBuiltinModule } = process as unknown as {
-    getBuiltinModule?: (id: string) => { readFileSync: ReadFile };
+    getBuiltinModule?: (id: string) => { readFileSync: ReadFile } | undefined;
   };
-  return getBuiltinModule?.('node:fs').readFileSync;
+  // unenv's `process` in a browser bundle has the method; it answers undefined.
+  return getBuiltinModule?.('node:fs')?.readFileSync;
 })();
 const HostURL = URL;
 /** The loader runs in a page too (`@riftydev/runtime-js/loader`). */
@@ -35,8 +36,9 @@ function assetUrl({ name, sibling }: AssetFile): string {
 }
 
 function read(url: string): BufferSource {
-  if (readNodeFile !== undefined)
-    return readNodeFile(url.startsWith('file:') ? new HostURL(url) : url);
+  const isFile = url.startsWith('file:');
+  if (readNodeFile !== undefined && (isFile || HostXhr === undefined))
+    return readNodeFile(isFile ? new HostURL(url) : url);
   if (HostXhr === undefined) throw new Error('a service worker cannot read a file synchronously');
   const xhr = new HostXhr();
   xhr.open('GET', url, false);

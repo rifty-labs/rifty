@@ -155,6 +155,6 @@ describe('I5 immutable static Service Worker configuration', () => {
 
   it('keeps additive frame compatibility and increments addressing compatibility', () => {
     expect(SW_FRAME_VERSION).toBe('1');
-    expect(SW_ROUTING_VERSION).toBe('7');
+    expect(SW_ROUTING_VERSION).toBe('8');
   });
 });

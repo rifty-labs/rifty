@@ -27,11 +27,6 @@ export const bashCases = bash.cases;
 
 /** Rows rifty refuses by name before anything runs; every other row is as bash. */
 const GAPS: Readonly<Record<string, string>> = {
-  'compound-if-multiline': 'shell.builtin',
-  'compound-for': 'shell.compound-command',
-  'compound-while': 'shell.compound-command',
-  'compound-until': 'shell.compound-command',
-  'compound-case': 'shell.compound-command',
   'compound-select': 'shell.compound-command',
   'compound-time': 'shell.compound-command',
   'compound-double-bracket': 'shell.compound-command',
@@ -39,23 +34,20 @@ const GAPS: Readonly<Record<string, string>> = {
   'compound-function-definition': 'shell.compound-command',
   'compound-function-subshell-body': 'shell.compound-command',
   'compound-function-spaced-subshell': 'shell.compound-command',
-  'compound-arithmetic': 'shell.arithmetic',
   'fd-read-write': 'shell.fd-redirect',
   'gap-move-fd': 'shell.fd-redirect',
-  'gap-parameter-default': 'shell.parameter-expansion',
-  'gap-parameter-length': 'shell.parameter-expansion',
-  'gap-arithmetic': 'shell.arithmetic',
+  'gap-parameter-indirect': 'shell.parameter-expansion',
+  'gap-parameter-quote': 'shell.parameter-expansion',
   'gap-ansi-c': 'shell.ansi-c-quoting',
   'gap-array': 'shell.array',
   'gap-array-element': 'shell.array',
-  'gap-ifs': 'shell.ifs',
-  'gap-export': 'shell.builtin',
-  'gap-test': 'shell.builtin',
-  'gap-exit': 'shell.builtin',
-  'gap-set': 'shell.builtin',
+  'gap-source': 'shell.builtin',
+  'gap-command-builtin': 'shell.builtin',
+  'gap-xtrace': 'shell.builtin-option',
+  'gap-export-list': 'shell.builtin-option',
+  'gap-read-keys': 'shell.builtin-option',
   'gap-shopt': 'shell.builtin',
   'gap-pushd': 'shell.builtin',
-  'gap-read': 'shell.builtin',
 };
 
 export type Expectation = 'conform' | 'syntax-error' | `shell.${string}`;

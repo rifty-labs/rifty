@@ -14,8 +14,13 @@ type NodeProcess = typeof globalThis.process;
 
 export type ShProcessEnd =
   | { readonly kind: 'exit'; readonly code: number }
-  /** Continue this Worker as `node <entry> <args>`. */
-  | { readonly kind: 'node'; readonly entry: string; readonly args: readonly string[] };
+  /** Continue this Worker as `node <execArgv> <entry> <args>`. */
+  | {
+      readonly kind: 'node';
+      readonly entry: string;
+      readonly args: readonly string[];
+      readonly execArgv: readonly string[];
+    };
 
 export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShProcessEnd> {
   const stdout = { write: (chunk: string | Uint8Array) => void proc.stdout.write(chunk) };
@@ -62,14 +67,14 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
           ? end.argv
           : undefined;
     const invocation = argv && classifyNodeInvocation(argv);
-    if (
-      invocation?.kind === 'badOption' ||
-      (invocation?.kind === 'entry' && invocation.execArgv !== undefined)
-    )
-      throw new NotImplementedError(
-        'child_process.sh.exec-node-option',
-        `${line}: node options at exec`,
-      );
+    if (invocation?.kind === 'version') {
+      stdout.write(`${proc.version}\n`);
+      return { kind: 'exit', code: 0 };
+    }
+    if (invocation?.kind === 'usageError') {
+      stderr.write(invocation.message);
+      return { kind: 'exit', code: 9 };
+    }
     if (invocation?.kind !== 'entry')
       throw new NotImplementedError(
         'child_process.sh.exec',
@@ -79,6 +84,11 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
     const entry = normalizePath(
       invocation.arg.startsWith('/') ? invocation.arg : joinPath(proc.cwd(), invocation.arg),
     );
-    return { kind: 'node', entry, args: invocation.scriptArgs };
+    return {
+      kind: 'node',
+      entry,
+      args: invocation.scriptArgs,
+      execArgv: invocation.execArgv ?? [],
+    };
   }
 }

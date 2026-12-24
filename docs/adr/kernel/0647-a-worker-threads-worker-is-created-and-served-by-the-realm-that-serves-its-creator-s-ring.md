@@ -27,7 +27,12 @@ creator yields, and its `fs` still needs the creator.
    between creator and thread; the `ProcessHandle` stays the creator's.
 3. The host settles what it is asked to trust: `pid`/`ppid` are the creator's (a thread is its
    process), `relayed` (ADR-0631) is the host's.
-4. End: `terminate()` and a finished thread are one message creator → host. The creator's own end,
+4. End: `terminate()` and a finished thread are one sync call creator → host (`worker-thread.end`):
+   the host ends the Worker, frees what it held (SQLite locks, ports, queued writes), then answers, as
+   when the creator owned the Worker. As a message (until 2026-12-24) "database is locked" could
+   outlive `await terminate()` by 40–130 ms. Not a later promise instead: without `await` the thread
+   would still hold and run. Cost: a busy host holds the call, as it holds the creator's `fs`; an owner
+   that waits for a SQLite lock serves it meanwhile. The creator's own end,
    whatever its cause, ends its threads at the host with it, theirs included; a request that arrives
    after that starts nothing. A thread that ends itself (`exit()`, a throw, a drained loop) says so to
    the host too, which ends the threads it started: its creator may be blocked and not relay it. After that it asks
@@ -48,8 +53,10 @@ creator yields, and its `fs` still needs the creator.
   0.3 → 1.0 ms; time to the first message not separable (median pair −28 ms, quartiles ±500 ms).
 - A thread's `fs` is answered by the owner directly, not relayed by a busy creator, and it shares the
   ESM transform store (ADR-0631): pnpm's threads no longer transform worker.js each.
-- `spawn` children are still nested in their guest parent; a child whose parent is blocked starts its
-  threads when the parent yields, like the child itself. ADR-0548 still covers those children.
+- `spawn` children are still nested in their guest parent; a child whose parent is blocked (`execSync`,
+  a wait for a SQLite lock) starts its threads when the parent yields, like the child itself, and the end of a thread, asked for or its own,
+  blocks the child until then, as its sync `fs` does
+  (`backlog/kernel/spawn-child-waits-for-a-blocked-parent`). ADR-0548 still covers those children.
 - A parent that kills a `spawn` child with starting threads and lets its loop drain now keeps its realm
   as often as with a child without threads (47 of 160, main 1 of 160; with `process.exit()` both trees
   do, 38 and 42 of 45): the drop of `backlog/kernel/nested-worker-notice-drop-residuals`, cured only

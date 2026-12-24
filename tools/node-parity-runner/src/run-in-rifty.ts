@@ -55,7 +55,7 @@ import {
 } from './case-bounds.ts';
 import { installCaseNetworkTransport } from './case-network-transport.ts';
 import * as hostMachine from './host-machine.ts';
-import { kernelWorkerBundle, kernelWorkerEnv } from './kernel-worker-bundle.ts';
+import { kernelWorkerEnv, workerBundle } from './kernel-worker-bundle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
   NODE_CLI_EVAL_TRANSIENT_SOURCE_PATH,
@@ -1915,11 +1915,12 @@ async function runInDisposableWorker(
   opfsStore?: true,
 ): Promise<string> {
   const kernelWorkerUrl = isPhysicalWorkerCase(testCase)
-    ? (await kernelWorkerBundle()).href
+    ? (await workerBundle('kernel')).href
     : undefined;
   const { nodeDeclared: _nodeDeclared, ...workerCase } = testCase;
+  const caseWorkerUrl = await workerBundle('case');
   return new Promise<string>((resolve, reject) => {
-    const worker = runInRiftyWorker(new URL('./run-in-rifty-worker.ts', import.meta.url), {
+    const worker = runInRiftyWorker(caseWorkerUrl, {
       workerData: {
         kernelWorkerUrl,
         testCase: workerCase,

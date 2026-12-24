@@ -291,6 +291,41 @@ console.log(first.n, second.n, first === second, require.cache[key].exports === 
     argv: ['main.js'],
   },
   {
+    // `unrs-resolver` (jest's resolver) without its binding: the fallback package installs it, drops
+    // the still loading `index.js` from `require.cache` and requires it again.
+    name: 'require-cache-reload-while-loading',
+    files: {
+      'main.js': `const pkg = require('pkg');
+console.log(Object.keys(pkg).join(), typeof pkg.Resolver, pkg === require('pkg'));
+`,
+      'node_modules/pkg/package.json': '{"name":"pkg","main":"index.js"}',
+      'node_modules/pkg/index.js': `let binding = null;
+try {
+  binding = require('@pkg/binding');
+} catch (error) {
+  console.log(error.code);
+}
+if (!binding) binding = require('fallback')(require.resolve('./package.json'));
+module.exports = binding;
+module.exports.Resolver = binding.Resolver;
+`,
+      'node_modules/fallback/package.json': '{"name":"fallback","main":"index.js"}',
+      'node_modules/fallback/index.js': `const fs = require('fs');
+const path = require('path');
+module.exports = (manifest) => {
+  const root = path.dirname(manifest);
+  const target = path.join(root, 'node_modules/@pkg/binding');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'package.json'), '{"name":"@pkg/binding","main":"b.js"}');
+  fs.writeFileSync(path.join(target, 'b.js'), 'exports.Resolver = class Resolver {}; exports.sync = 1;');
+  delete require.cache[require.resolve(root)];
+  return require(root);
+};
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
     // The wrapper must not change what a file's start means (N3 class).
     name: 'first-line-html-close',
     files: {
@@ -1232,18 +1267,16 @@ export async function runNodeFileOracle(
 
 /**
  * The one normalization: the oracle temp dir and the rifty project root both
- * read `<root>`. Two declared projections of the ORACLE only (goal
- * ADR-0571 Decision 2): (1) Node's own `node:*` source has no
+ * read `<root>`. One declared projection of the ORACLE only (goal
+ * ADR-0571 Decision 2): Node's own `node:*` source has no
  * rifty counterpart — its frames are deleted, a report header naming it
  * (`node:…:N`, source, caret, blank) is deleted, the `... N lines matching
  * cause stack trace ...` line the frames feed is deleted, and an inspect props
  * opener ` {` or comma on a deleted frame moves to the previous line; nothing else is
- * rewritten (a frameless result keeps its unbracketed header); (2) the trailer
- * names the runtime's own `process.version`.
+ * rewritten (a frameless result keeps its unbracketed header).
  */
 export function nodeFileExpected(
   oracle: NodeFileOutcome & { readonly root: string },
-  riftyVersion: string,
 ): NodeFileOutcome {
   const kept: string[] = [];
   const lines = oracle.stderr.split('\n');
@@ -1256,8 +1289,7 @@ export function nodeFileExpected(
     // inspect's props opener or list comma on the last frame line moves up a line.
     else if (internal[1] !== undefined) kept.push(`${kept.pop() ?? ''}${internal[1]}`);
   }
-  const stderr = kept.join('\n').replace(/^Node\.js v\d+\.\d+\.\d+$/mu, `Node.js ${riftyVersion}`);
-  return nodeFileNormalized({ ...oracle, stderr }, oracle.root);
+  return nodeFileNormalized({ ...oracle, stderr: kept.join('\n') }, oracle.root);
 }
 
 /**

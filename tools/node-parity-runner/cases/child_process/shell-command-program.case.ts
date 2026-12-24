@@ -60,6 +60,8 @@ const git = (...args) => run('git', args, {
   show('false', await run('false', []));
   show('missing operand', (await run('ls', ['no-such-file'])).err);
   show('env', await run('env', ['node', '-p', 'process.argv.length'], {}));
+  // The environment as given: a shell would set its own IFS.
+  show('env as given', (await run('/usr/bin/env', [], { env: { IFS: 'x', 'a-b': '$HOME' } })).out.split('\\n').sort());
   show('shebang', await run('./self', []));
   show('ignored output', await run('ls', [], { stdio: 'ignore' }));
   show('not on PATH', await run('ls', [], { env: { PATH: '/nowhere' } }));

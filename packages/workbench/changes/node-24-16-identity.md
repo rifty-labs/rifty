@@ -1,0 +1,1 @@
+- Programs and `node -v` in the terminal report Node 24.16.0 instead of 24.0.0; the original npm now offers its update to 12.2.3, as on that Node (ADR-0345 correction 2026-12-23).
