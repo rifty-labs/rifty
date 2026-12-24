@@ -19,8 +19,8 @@ total when a slow replica commit holds the flush open — the Worker's event loo
 code. Only ops that take the resident-transition claim (command, start-bin launch, project-fs)
 refuse fs; a resident bin, an async `eval` (the fs handler awaits `evalTurn()`, program load only),
 `runBin` and install/open/apply-snapshot claim nothing. A write such code makes in that window
-is not covered by the barrier and dies with the realm unless an already running commit happens to
-carry it; the report says `false`.
+is not covered by the barrier and dies with the realm unless a later commit persists it before
+termination; the report says `false`.
 
 Why inherent today: one toolchain realm both runs the guest and holds its unflushed writes, and the
 page can only terminate that realm, not pause it. Any page-side flush-then-terminate leaves the
