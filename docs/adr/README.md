@@ -146,6 +146,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
+| 0661 | One copy of Node's internal errors, validators and assert per realm |
 
 ### runtime-wasi
 
@@ -574,6 +575,7 @@ superseded.
 | 0443 §2 "no loader-synthesized exports", rejected row "throwing export for any missing builtin name"; §1 "cannot supply" | 0621 / note 2026-12-19 | a whole module the entry leaves out (its absence group listed) links Node 24.16's generated names, every use a named `NotImplementedError`; members of a composed module unchanged |
 | 0348 §2 builtin names from the runtime object, no Node export table | 0621 / note 2026-12-19 | an absent module has no runtime object: its names are Node's, generated with a drift check; composed modules unchanged |
 | 0616 Consequences "an unlisted module is 'not found'" | 0621 / note 2026-12-19 | only for an entry that lists neither the group nor its absence |
+| 0575, 0580 §1 and §3, 0593 §1 and §2: each set's own statements of `internal/{assert,errors,validators}` | 0661 / notes 2026-12-24 | the realm's one copy |
 | 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
