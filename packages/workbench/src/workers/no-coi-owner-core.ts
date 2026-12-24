@@ -282,6 +282,7 @@ async function runInstalledBin(
   const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
   const exitCode = await ready.runBin(
     input,
+    ready.net,
     twinSubstitution,
     () => twins?.cancel(),
     (restored) => {

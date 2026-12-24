@@ -87,12 +87,15 @@ function processExitCode(error: unknown): number | null {
 /** One bin in place in the reused realm; what the realm keeps after it goes to `settled`. */
 async function runBin(
   input: Extract<ToolchainRequest, { op: 'run-bin' }>['input'],
+  net: NoCoiNet | undefined,
   twinSubstitution: TwinSubstitution | undefined,
   cancelTwins: () => Promise<void> | undefined,
   settled: (restored: { readonly identityLost: boolean; readonly retire: boolean }) => void,
 ): Promise<number> {
   const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
   let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
+  const priorPorts = net?.listPorts() ?? [];
+  const ownPorts = () => (net?.listPorts() ?? []).filter((port) => !priorPorts.includes(port));
   let exitCode = 0;
   try {
     // A failed bin can leave slots locked. Keep those values until a bin can flush.
@@ -113,7 +116,7 @@ async function runBin(
       bin: true,
       twinSubstitution,
     });
-    await awaitDrain({ capMs: 600_000 });
+    await awaitDrain({ capMs: 600_000, hasRef: () => ownPorts().length > 0 });
     // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
     // `exitCode ?? 0`; it rejects with its signal.
     await exitNodeProcessAfterJobs(riftyProcess);
@@ -131,6 +134,7 @@ async function runBin(
   } finally {
     try {
       invocation?.end();
+      for (const port of ownPorts()) net?.closePort(port);
       await cancelTwins();
     } finally {
       settled(restoreIdentity());

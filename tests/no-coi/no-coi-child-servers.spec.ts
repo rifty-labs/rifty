@@ -121,6 +121,49 @@ test('no-COI: npm run dev with concurrently: a server beside its client', async 
   expect(plain(rifty)).toMatchObject({ ...plain(node), status: 'exited', coi: false });
 });
 
+test('no-COI: a bin that ends with its server open closes the port; one that listens runs on', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  // Node: two processes, one after the other. The second asks from a child of its own.
+  const files = {
+    'left.cjs': `require('node:http').createServer((q, s) => s.end('left')).listen(4575, () => process.exit(5));`,
+    'ask.cjs': `require('node:http').get('http://localhost:4575', (r) => { r.resume(); console.log('answered'); }).on('error', (e) => console.log(e.code));`,
+    'next.cjs': `require('node:child_process').execFile('node', ['ask.cjs'], (e, out) => { process.exitCode = out.trim() === 'ECONNREFUSED' ? 3 : 7; });`,
+    'serve.cjs': `const s = require('node:http').createServer((q, r) => r.end()).listen(4575, () => setTimeout(() => s.close(() => { process.exitCode = 4; }), 300));`,
+  };
+  const names = ['left', 'next', 'serve'];
+  const node = await onNode(files, names.map((name) => `node ${name}.cjs; echo $?`).join('; '));
+  expect(node.out).toBe('5\n3\n4\n');
+  await page.goto('/no-coi-harness.html');
+  const codes = await page.evaluate(
+    async ({ root, files, names }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      await sandbox.fs.mkdir('/app/node_modules/.bin', { recursive: true });
+      for (const [path, body] of Object.entries(files))
+        await sandbox.fs.writeFile(`/app/${path}`, body);
+      const codes: number[] = [];
+      for (const name of names) {
+        const binPath = `/app/node_modules/.bin/${name}`;
+        await sandbox.fs.writeFile(binPath, `#!/usr/bin/env node\nimport('../../${name}.cjs');\n`);
+        codes.push((await sandbox.toolchain.runBin({ cwd: '/app', binPath, args: [] })).exitCode);
+      }
+      sandbox.dispose();
+      return codes;
+    },
+    { root, files, names },
+  );
+  expect(`${codes.join('\n')}\n`).toBe(node.out);
+});
+
 test("no-COI: what a child's 'exit' listener queues, and a file a command's one writes", async ({
   page,
 }) => {
