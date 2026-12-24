@@ -35,6 +35,8 @@ const c: ParityCase = {
       path_filestat_set_times: (d) => calls.path_filestat_set_times(d, 0, ...name('f'), 1n, 1n, 5),
       path_readlink: (d) => calls.path_readlink(d, ...name('l'), 13000, 50, 9200),
       path_rename: (d) => calls.path_rename(d, ...name('f'), d, ...put(12500, 'g')),
+      // No hard links in rifty: EPERM once the rights are there, 0 in Node.
+      path_link: (d) => (calls.path_link(d, 0, ...name('f'), d, ...put(12500, 'h')) === 76 ? 76 : 0),
       path_symlink: (d) => calls.path_symlink(...put(12500, 'f'), d, ...name('k')),
       path_unlink_file: (d) => calls.path_unlink_file(d, ...name('l')),
       path_remove_directory: (d) => calls.path_remove_directory(d, ...name('s')),

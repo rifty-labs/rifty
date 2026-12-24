@@ -7,7 +7,9 @@ import {
   CLOCKID_REALTIME,
   E_BADF,
   E_INVAL,
+  E_NOSYS,
   E_SUCCESS,
+  FDFLAGS_NONBLOCK,
 } from './shared.ts';
 
 /** preview1 where `node:wasi` hangs or answers garbage; the rest is parity `wasi/poll-oneoff*`. */
@@ -76,5 +78,40 @@ describe('poll_oneoff: fds', () => {
 
   it('refuses a wait nothing can end', () => {
     expect(poll({ fd: 1, type: 1 }).errno).toBe(E_BADF);
+  });
+});
+
+describe('poll_oneoff: a clock beside stdin', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('runs from the start of the poll: asking whoever holds stdin takes from it', () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const asked: number[] = [];
+    const wait = (ms: number) => {
+      asked.push(ms);
+      vi.advanceTimersByTime(30);
+      return 'none' as const;
+    };
+    const { ctx, memory } = setupFdCtx({ stdio: { wait } });
+    const view = new DataView(memory.buffer);
+    view.setUint8(8, 1);
+    view.setBigUint64(48 + 24, 100_000_000n, true);
+    expect(pollOneoff(ctx, 0, 4096, 2, 8192)).toBe(E_SUCCESS);
+    expect(asked).toEqual([0, 70]);
+  });
+});
+
+// Node's guest makes the host's fd 0 (non-)blocking; rifty's is non-blocking after a poll, nothing else.
+describe('fd_fdstat_set_flags on stdin', () => {
+  it('names O_NONBLOCK it cannot change, before and after a poll', () => {
+    const { ctx, memory, ns } = setupFdCtx({ stdio: { wait: () => 'data' } });
+    expect(ns.fd_fdstat_set_flags(0, 0)).toBe(E_SUCCESS);
+    expect(ns.fd_fdstat_set_flags(0, FDFLAGS_NONBLOCK)).toBe(E_NOSYS);
+    new DataView(memory.buffer).setUint8(8, 1);
+    expect(pollOneoff(ctx, 0, 4096, 1, 8192)).toBe(E_SUCCESS);
+    ns.fd_fdstat_get(0, 100);
+    expect(new DataView(memory.buffer).getUint16(102, true)).toBe(FDFLAGS_NONBLOCK);
+    expect(ns.fd_fdstat_set_flags(0, FDFLAGS_NONBLOCK)).toBe(E_SUCCESS);
+    expect(ns.fd_fdstat_set_flags(0, 0)).toBe(E_NOSYS);
   });
 });

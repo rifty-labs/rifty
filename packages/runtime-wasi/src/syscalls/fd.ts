@@ -25,6 +25,7 @@ import {
   E_NOTDIR,
   E_SUCCESS,
   FDFLAGS_APPEND,
+  FDFLAGS_NONBLOCK,
   FILETYPE_DIRECTORY,
   FILETYPE_REGULAR_FILE,
   FILETYPE_UNKNOWN,
@@ -268,6 +269,9 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
     fd_fdstat_set_flags: (fd: number, flags: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry) return E_BADF;
+      // Whether a read of the host's fd 0 waits is not the guest's to set here.
+      if (entry.type === 'stdin' && ((entry.fdflags ?? 0) ^ flags) & FDFLAGS_NONBLOCK)
+        return E_NOSYS;
       entry.fdflags = flags;
       return E_SUCCESS;
     },

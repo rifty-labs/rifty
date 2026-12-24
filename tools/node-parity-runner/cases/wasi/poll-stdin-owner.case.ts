@@ -4,9 +4,10 @@ import { WASI_POLL_JS } from './poll-guest.ts';
 // A child's poll beside a parent that computes: its clock wins on time, the input comes when it is
 // written. A polled fd 0 no longer blocks a read (uvwasi's poll leaves it non-blocking): `EAGAIN`,
 // from the guest and from `fs`. `stdio: 'ignore'` is `/dev/null`, which epoll refuses.
+// What a poll found is read, its owner busy or not.
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 2,
+  expectedPhysicalWorkers: 3,
   setup: {
     files: {
       'child.cjs': `
@@ -25,6 +26,14 @@ const c: ParityCase = {
           say('nor its callback', e.code);
           say('written', poll([{ read: 0 }]), readStdin());
         });
+      `,
+      'found.cjs': `
+        ${WASI_POLL_JS}
+        const fs = require('node:fs');
+        const found = poll([{ read: 0 }]);
+        fs.writeSync(1, 'found');
+        poll([{ clock: 1, ms: 200 }]);
+        fs.writeSync(1, JSON.stringify([found, readStdin()]));
       `,
       'ignored.cjs': `
         ${WASI_POLL_JS}
@@ -47,6 +56,16 @@ const c: ParityCase = {
       console.log(code + '\\n' + out);
       const ignored = spawn(process.execPath, ['ignored.cjs'], { stdio: ['ignore', 'pipe', 'inherit'] });
       ignored.stdout.on('data', (chunk) => console.log('ignored', String(chunk)));
+      ignored.on('close', () => {
+        const found = spawn(process.execPath, ['found.cjs'], { stdio: ['pipe', 'pipe', 'inherit'] });
+        let said = '';
+        found.stdin.write('abc');
+        found.stdout.on('data', (chunk) => {
+          if (said === '') for (const until = performance.now() + 900; performance.now() < until; );
+          said += chunk;
+        });
+        found.on('close', () => console.log(said));
+      });
     });
   `,
 };

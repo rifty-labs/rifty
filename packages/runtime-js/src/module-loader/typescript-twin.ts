@@ -27,7 +27,8 @@ const wasi = new WASI({
   preopens: { '/': '/' },
 });
 const tsc = new WebAssembly.Module(readFileSync(new URL('../lib/tsc.wasm', import.meta.url)));
-process.exit(wasi.start(new WebAssembly.Instance(tsc, wasi.getImportObject())));
+// As after execve, the program that imported this runs no 'exit' listener.
+process.reallyExit(wasi.start(new WebAssembly.Instance(tsc, wasi.getImportObject())));
 `;
 
 interface Scope {

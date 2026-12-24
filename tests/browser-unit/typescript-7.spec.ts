@@ -76,9 +76,9 @@ test('a new create-vite react-ts project type-checks and builds with tsc 7', asy
       'src/uses.ts': "import { one } from './linked';\nexport const two: number = one + one;\n",
       'link.cjs':
         "require('node:fs').symlinkSync(process.cwd() + '/src/real.ts', 'src/linked.ts');\n",
-      // Node's tsc.js becomes the native program (execve): nothing after it runs.
+      // Node's tsc.js becomes the native program (execve): nothing after it runs, 'exit' included.
       'inside.mjs':
-        "process.argv.push('--version');\nawait import('./node_modules/typescript/lib/tsc.js');\nconsole.log('returned');\n",
+        "process.on('exit', () => {\n  console.log('exit');\n  process.exitCode = 42;\n});\nprocess.argv.push('--version');\nawait import('./node_modules/typescript/lib/tsc.js');\nconsole.log('returned');\n",
     }))
       await writeOwnerFile(page, `/scratch/${path}`, text);
     expect(await execLine(page, 'node link.cjs')).toEqual({ exit: 0, out: '' });
