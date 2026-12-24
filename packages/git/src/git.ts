@@ -152,32 +152,30 @@ export interface Git {
 export function makeGit(opts: MakeGitOptions): Git {
   // No facade operation settles while hiding a non-absence storage read
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
-  // Each call builds its method anew: bind what the caller can change meanwhile.
-  const bound = {
-    ...opts,
+  // Each call builds its method anew: bind once what the caller can change meanwhile.
+  const bound: Bound = {
+    dir: opts.dir,
     http: opts.http ?? riftyGitHttp(),
     corsProxy: opts.corsProxy ?? getGitCorsProxyUrl(),
   };
   return guardSurface(
-    (own) => gitOver(bound, own),
+    (own) => gitOver(opts, bound, own),
     carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir)),
   );
 }
 
+type Bound = Required<Pick<MakeGitOptions, 'dir' | 'http' | 'corsProxy'>>;
+
 /** The facade over the fs of one operation. */
-function gitOver(
-  opts: MakeGitOptions & Required<Pick<MakeGitOptions, 'http' | 'corsProxy'>>,
-  carrier: OperationFs,
-): Git {
+function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git {
   // isomorphic-git types fs as a union of callback and promise clients.
   const fs = carrier.fs as unknown as FsClient;
   // Facade-issued workdir mutations honor the same fail-stop gate; only the
   // clone-failure cleanup (removeTree) stays raw — cleanup must not be blocked.
   const gatedFs = carrier.fs.promises;
-  const dir = opts.dir;
   // The network transport: http plugin, CORS proxy (D-004), and an onAuth bridge
   // from our narrowed GitAuthProvider to isomorphic-git's callback.
-  const { http, corsProxy } = opts;
+  const { dir, http, corsProxy } = bound;
   const onAuth = opts.onAuth
     ? (url: string): { username: string; password?: string } | undefined => opts.onAuth?.(url)
     : undefined;
@@ -546,7 +544,7 @@ function gitOver(
     ]);
   };
 
-  /** isomorphic-git's own clone-failure cleanup, past the write gate that refuses it. */
+  /** isomorphic-git's own clone-failure cleanup, past the write gate that refuses it: all it can. */
   const removeTree = async (path: string): Promise<void> => {
     let stat: Awaited<ReturnType<typeof opts.fs.promises.lstat>>;
     try {
@@ -559,7 +557,7 @@ function gitOver(
       return;
     }
     for (const name of await opts.fs.promises.readdir(path)) {
-      await removeTree(`${path}/${name}`.replace(/\/+/g, '/'));
+      await removeTree(`${path}/${name}`.replace(/\/+/g, '/')).catch(() => undefined);
     }
     await opts.fs.promises.rmdir(path);
   };
@@ -934,6 +932,12 @@ function gitOver(
       const gitdirExisted = await opts.fs.promises
         .lstat(abs('.git'))
         .then(() => true, absentOnProbe);
+      // isomorphic-git would fetch, then check out the branch or tag that is there, not the fetched one.
+      if (
+        gitdirExisted &&
+        ((await git.listBranches({ fs, dir })).length || (await git.listTags({ fs, dir })).length)
+      )
+        throw new Error(`destination path '${dir}' already exists and is not an empty directory.`);
       try {
         const splitCheckout = opts.assertPortablePaths !== undefined && args.noCheckout !== true;
         await git.clone({
@@ -959,7 +963,6 @@ function gitOver(
           await git.checkout({ fs, dir, ref: checkoutRef });
         }
       } catch (e) {
-        // A `.git` left behind keeps its old branch: the next clone would check that out.
         if (!gitdirExisted) await removeTree(abs('.git')).catch(() => undefined);
         mapGitNetworkError(e);
       }

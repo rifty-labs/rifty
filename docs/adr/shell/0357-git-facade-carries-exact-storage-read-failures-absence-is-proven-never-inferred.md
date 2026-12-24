@@ -157,4 +157,6 @@ in `makeGit`):
   and a write after a latched failure is refused, `symlink` and `chmod` included.
   isomorphic-git's clone-failure cleanup is refused with them, for good; a whole
   `.git` left behind made the next `clone` check out the old branch. So
-  `removeTree` runs for every failed clone that made its `.git`.
+  `removeTree` runs for every failed clone that made its `.git` and removes all it
+  can, and `clone` refuses a `.git` with branches or tags, as git does: whatever a
+  failed clean-up leaves, no clone takes an old commit for the remote's.

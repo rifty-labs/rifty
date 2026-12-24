@@ -291,31 +291,57 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await vfs.exists('/c/.git')).toBe(false);
   });
 
-  it('[fault: torn-state] a clone after a failed one checks out what the remote has now', async () => {
-    const url = `http://127.0.0.1:${port}/moving.git`;
-    execFileSync('git', ['clone', '-q', '--bare', 'repo.git', 'moving.git'], { cwd: reposDir });
-    const vfs = memoryVfs();
-    const fs = gitFsOf(vfs);
-    const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
-    const failure = new VfsError('EIO', '/c/.git/objects', 'injected');
-    const { readFile } = fs.promises;
-    const broken = vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
-      if (path?.startsWith(failure.path)) throw failure;
-      return readFile(path, opts);
-    });
-    await expect(g.clone({ url, singleBranch: true })).rejects.toBe(failure);
-    broken.mockRestore();
-    expect.soft(await vfs.exists('/c/.git')).toBe(false);
-
+  /** A bare copy of repo.git, and a push of one more commit to it. */
+  const movingRemote = (name: string) => {
     const env = { ...process.env, ...FIXED };
-    writeFileSync(join(workDir, 'readme.txt'), 'moved\n');
-    execFileSync('git', ['commit', '-qam', 'moved'], { cwd: workDir, env });
-    execFileSync('git', ['push', '-q', join(reposDir, 'moving.git'), 'main'], {
-      cwd: workDir,
-      env,
-    });
+    const bare = join(reposDir, name);
+    execFileSync('git', ['clone', '-q', '--bare', 'repo.git', name], { cwd: reposDir });
+    const advance = () => {
+      const work = mkdtempSync(join(reposDir, 'work-'));
+      execFileSync('git', ['clone', '-q', bare, work], { env });
+      writeFileSync(join(work, 'readme.txt'), 'moved\n');
+      execFileSync('git', ['commit', '-qam', 'moved'], { cwd: work, env });
+      execFileSync('git', ['push', '-q', 'origin', 'main'], { cwd: work, env });
+    };
+    return { url: `http://127.0.0.1:${port}/${name}`, advance };
+  };
+
+  it.each([
+    ['readFile', '/c/.git/objects'],
+    // The clean-up meets this one too.
+    ['readdir', '/c/.git/objects/pack'],
+  ] as const)(
+    '[fault: torn-state] a clone after one that failed at %s checks out what the remote has now',
+    async (verb, broken) => {
+      const { url, advance } = movingRemote(`moving-${verb}.git`);
+      const vfs = memoryVfs();
+      const fs = gitFsOf(vfs);
+      const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
+      const failure = new VfsError('EIO', broken, 'injected');
+      const call = fs.promises[verb] as (path: string, ...rest: unknown[]) => Promise<never>;
+      const spy = vi.spyOn(fs.promises, verb).mockImplementation(async (path, ...rest) => {
+        if (path?.startsWith(broken)) throw failure;
+        return call(path as string, ...rest);
+      });
+      await expect(g.clone({ url, singleBranch: true })).rejects.toBe(failure);
+      spy.mockRestore();
+
+      advance();
+      await g.clone({ url, singleBranch: true });
+      expect(await vfs.readFileText('/c/readme.txt')).toBe('moved\n');
+    },
+  );
+
+  // git: "destination path 'c' already exists and is not an empty directory."
+  it('[fault: torn-state] refuses to clone over a repository that has branches', async () => {
+    const { url, advance } = movingRemote('moving-over.git');
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '' });
+    await g.init();
     await g.clone({ url, singleBranch: true });
-    expect(await vfs.readFileText('/c/readme.txt')).toBe('moved\n');
+    advance();
+    await expect(g.clone({ url, singleBranch: true })).rejects.toThrow('already exists');
+    expect(await g.resolveRef('HEAD')).toBe(expectedSha);
   });
 
   it('does not claim cleanup ownership of a pre-existing clone gitdir', async () => {
