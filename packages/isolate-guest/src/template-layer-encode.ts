@@ -334,7 +334,7 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
 /** UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
 export function readUtf16(view: DataView, o: number, units: number): string {
   let s = '';
-  // No prototype, like `NullArray`, whose element writes are ~5 × slower (V8 13.6).
+  // No prototype. Not a `NullArray`: V8 13.6 writes its elements several times slower.
   const chunk: number[] = [];
   P.ObjectSetPrototypeOf(chunk, null);
   let n = 0;

@@ -1,1 +1,1 @@
-- Reading a sandbox state decodes its paths ~4 × faster, and a template's index is built ~2 × faster: the decoder's buffer is a plain array with no prototype, no longer a `NullArray` (slower since ADR-0626). What a guest can replace still does not reach it.
+- Reading a sandbox state with long paths is ~4 × faster, and a template's index is built ~2 × faster: the path decoder's buffer is a plain array with no prototype, no longer a `NullArray` (slower since ADR-0626). What a guest can replace still does not reach it.

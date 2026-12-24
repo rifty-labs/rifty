@@ -134,6 +134,7 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     const view = new DataView(out.buffer);
     out[0] = 1;
     view.setUint32(1, path, true);
+    view.setUint32(5, 0x78_002f, true); // `/x`, in as many units as `path` says
     if (5 + 2 * path + 4 <= body) view.setUint32(5 + 2 * path, origin, true);
     return out;
   };
@@ -150,11 +151,12 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     view.setUint32(body - 4, crc32(out, body - 4), true);
     return out;
   };
+  // Past the end by one byte (the file size: by 1 TiB, 0 in its low 32 bits): no other check refuses.
   const fields: [string, () => Uint8Array][] = [
     ['a row path of 60 MiB', () => rawState(EMPTY_BLOB, 1, row(UNITS, 1, 5 + 2 * UNITS + 200))],
     ['an origin of 60 MiB', () => rawState(EMPTY_BLOB, 1, row(2, UNITS, 9 + 4 + 2 * UNITS + 40))],
-    ['a row path past the end', () => rawState(EMPTY_BLOB, 1, row(0xffffffff, 1, 64))],
-    ['an origin past the end', () => rawState(EMPTY_BLOB, 1, row(2, 0xffffffff, 64))],
+    ['a row path past the end', () => rawState(EMPTY_BLOB, 1, row(30, 1, 64))],
+    ['an origin past the end', () => rawState(EMPTY_BLOB, 1, row(2, 13, 38))],
     ['a row count past the end', () => rawState(EMPTY_BLOB, 0xffffffff, new Uint8Array(0))],
     [
       'a blob path of 60 MiB',
@@ -162,7 +164,7 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     ],
     [
       'a blob file size past the end',
-      () => rawState(blobOf(2, 2 ** 40, 200), 0, new Uint8Array(0)),
+      () => rawState(blobOf(2, 2 ** 40, 110), 0, new Uint8Array(0)),
     ],
     [
       'a blob length past the end',
@@ -184,12 +186,11 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     try {
       // Loaded anew: the row decoder calls the `fromCharCode` it captured at module load.
       vi.resetModules();
-      const classes = await import('@riftydev/vfs/internal');
       const layer = await import('../src/template-layer.ts');
       const index = layer.templateIndex(PACK);
       made = 0;
       try {
-        layer.decodeLayeredState(classes, index, bytes, MAX);
+        layer.decodeLayeredState(CLASSES, index, bytes, MAX);
         return { answer: 'accepted', made };
       } catch (e) {
         return { answer: (e as { code?: string }).code ?? String(e), made };
@@ -286,6 +287,7 @@ describe('the UTF-16 decoder of paths and link targets (ADR-0626)', () => {
       { on: Function.prototype, key: 'apply', to: { value } },
     ];
     const { defineProperty, getOwnPropertyDescriptor } = Object;
+    const { length } = Array.prototype; // index 4095 grows it
     const was = replaced.map(({ on, key }) => getOwnPropertyDescriptor(on, key));
     // Between the two loops nothing but the decoder runs: no iterator, no call through a prototype.
     try {
@@ -301,7 +303,9 @@ describe('the UTF-16 decoder of paths and link targets (ADR-0626)', () => {
         if (old === undefined) delete (on as Record<PropertyKey, unknown>)[key];
         else defineProperty(on, key, old);
       }
+      Array.prototype.length = length;
     }
+    expect(Array.prototype).toHaveLength(0);
     for (const [i, units] of lengths.entries())
       expect(got[i] === text.toString('utf16le', 1, 1 + 2 * units), `${units} units`).toBe(true);
   });
