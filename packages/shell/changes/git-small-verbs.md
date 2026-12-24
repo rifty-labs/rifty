@@ -14,7 +14,7 @@
 - `git clone --depth <n>` takes one branch and the tags of its commits. Before, it took the tip of every branch and every tag.
 - `git fetch` and `git pull` leave `FETCH_HEAD`: `git checkout -b side FETCH_HEAD` after `git fetch origin side`.
 - `git clone --single-branch` brings the tags of its history.
-- `git clone` of an empty repository is on `main` and follows it; before, on `master`. Its first `git pull` brings the files; before, `Could not find …`. A failed clone leaves no directory behind.
+- `git clone` of an empty repository is on `main` and follows it; before, on `master`. Its first `git pull` brings the files; before, `Could not find …`. A failed clone leaves no directory behind, also where only the tags of `--depth 1` break off.
 - `git mv` replaces a link to a directory, not a file behind it, and refuses a conflicted file.
 - `git tag` refuses signing that `tag.gpgSign` or `tag.forceSignAnnotated` asks for (before, the tag was unsigned), an object that is not there and a name beside a taken one (`v` and `v/1`).
 - `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` that name another repository are refused by name. Before, `git` wrote to the one it found.

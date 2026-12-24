@@ -1,6 +1,7 @@
 /** A clone of one branch (`--single-branch`, `--depth`): what it follows, and which tags it has. */
 import git, { type HttpClient } from 'isomorphic-git';
 import { isGitNotFound } from './errors.ts';
+import { fetchWhole } from './fetch-store.ts';
 import type { GitFs } from './fs-adapter.ts';
 
 interface Repo {
@@ -48,8 +49,7 @@ export async function followOneBranch(
     if (peeled === undefined) await git.writeRef({ ...repo, ref, value: oid });
     // The tag's own object. `ref` says what is here already.
     else
-      await git.fetch({
-        ...repo,
+      await fetchWhole(repo, {
         ...net,
         ref: branch,
         remote: 'origin',

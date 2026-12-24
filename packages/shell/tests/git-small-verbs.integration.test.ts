@@ -522,6 +522,43 @@ it.runIf(gitHttpBackendAvailable())('a clone that breaks off leaves nothing', as
   }
 });
 
+it.runIf(gitHttpBackendAvailable()).each([
+  ['no-pack', 's/....\\x01PACK.*//s'],
+  ['half-a-pack', 's/....\\x01(PACK.{30}).*/0027\\x01$1/s'],
+])('a clone is whole or leaves nothing: %s', async (name, cut) => {
+  const up = new Repo(join(root, name));
+  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+  up.git('commit', '-qm', 'one').git('tag', '-am', 'x', 'noted').git('branch', 'side');
+  let broken = 0;
+  const { server, port } = await startGitServer(root, (env) =>
+    env.REQUEST_METHOD === 'GET' || --broken !== 0
+      ? gitHttpBackend(env)
+      : { cgi: spawn('sh', ['-c', `git http-backend | perl -0777 -pe '${cut}'`], { env }) },
+  );
+  try {
+    for (const options of ['--depth 1', '--single-branch', ''])
+      for (const at of [1, 2, 3, 4]) {
+        broken = at;
+        installMemoryFs();
+        const shell = new Shell({ cwd: '/', env: ENV });
+        const url = `http://localhost:${port}/${name}/.git`;
+        const { exitCode } = await shell.run(`git clone ${options} ${url} r`);
+        const line = `${options} ${at}`;
+        if (exitCode !== 0) expect((await shell.run('ls')).stdout, line).toBe('');
+        else {
+          const back = join(root, `${name}${line}`);
+          save('/r', back);
+          expect(native(back, ['fsck']), line).toMatchObject({ code: 0 });
+          expect(native(back, ['tag']).out, line).toBe('noted\n');
+        }
+        if (at === 1) expect(exitCode, line).toBe(128);
+        if (broken > 0) expect(exitCode, line).toBe(0);
+      }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 it.runIf(gitHttpBackendAvailable())('a clone of one branch stays with it', async () => {
   const up = new Repo(join(root, 'one'));
   up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
