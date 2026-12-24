@@ -362,22 +362,22 @@ describe('ProcessManager.signal', () => {
       passedOn = manager.signals.relayedBy(caller as SyncRpcCallerContext);
       return null;
     });
-    let finish!: () => void;
-    const child = manager.spawn(
-      'node',
-      (io) => {
-        io.onSignal(() => true);
-        return new Promise<void>((resolve) => {
-          finish = resolve;
-        });
-      },
-      parent.pid,
-    );
+    // Two parents wait for the same end of a child; only one of them has output to pass on.
+    const other = manager.spawn('sh', untilKilled);
+    const finish: (() => void)[] = [];
+    for (const { pid } of [parent, other])
+      manager.spawn(
+        'node',
+        (io) => {
+          io.onSignal(() => true);
+          return new Promise<void>((resolve) => finish.push(resolve));
+        },
+        pid,
+      );
     await call('blocks', null);
-    expect(parent.signalTree('SIGINT')).toBe(true);
-    finish();
-    await vi.waitFor(() => expect(child.exitCode).toBe(0));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    for (const tree of [parent, other]) expect(tree.signalTree('SIGINT')).toBe(true);
+    for (const end of finish) end();
+    await vi.waitFor(() => expect(other.signalCode).toBe('SIGINT'));
     expect(worker.terminate).not.toHaveBeenCalled();
     passedOn();
     await vi.waitFor(() => expect(parent.signalCode).toBe('SIGINT'));
