@@ -107,6 +107,28 @@ describe('seeded UTF-8 flush boundaries vs Node', () => {
           }
         }
   });
+
+  it('an ASCII run past a flush is read in flush-sized parts: one argument list never outgrows the stack', () => {
+    // Uncapped, one `fromCharCode` call over a 200 kB run already throws RangeError (V8 13.6).
+    for (const size of [FLUSH - 1, FLUSH, FLUSH + 1, 2 * FLUSH + 1, 1_048_579])
+      for (const [lead, trail] of [
+        ['', ''],
+        ['é', '😀'],
+      ]) {
+        const bytes = encoder.encode(`${lead}${'a'.repeat(size)}${trail}`);
+        const view = input(bytes, 1 + (size % 2), size % 2 === 0);
+        const label = `size=${size} lead=${JSON.stringify(lead)}`;
+        const want = new TextDecoder().decode(view);
+        expect(
+          outcome(() => decodeUtf8(view, true, false)),
+          label,
+        ).toBe(want);
+        expect(
+          outcome(() => new GuestDecoder().decode(view)),
+          label,
+        ).toBe(want);
+      }
+  });
 });
 
 describe('seeded UTF-16 scratch reuse vs Node', () => {
