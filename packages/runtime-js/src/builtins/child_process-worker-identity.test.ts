@@ -183,6 +183,24 @@ process.stdout.write(JSON.stringify({
       const seen: string[] = [];
       for (const event of ['error', 'exit', 'close']) child.on(event, () => seen.push(event));
       await vi.waitFor(() => expect(seen).toEqual(['error', 'close']));
+      // Node: a throw out of the listener interrupts the child's end.
+      const runner = process.listeners('uncaughtException');
+      process.removeAllListeners('uncaughtException');
+      const uncaught = new Promise((resolve) => process.once('uncaughtException', resolve));
+      try {
+        const thrown = spawn('node', ['/child.mjs']);
+        const closed = vi.fn();
+        const piped = new Promise((resolve) => thrown.stdout?.once('close', resolve));
+        thrown.on('close', closed).on('error', () => {
+          throw new Error('listener');
+        });
+        expect(await uncaught).toMatchObject({ message: 'listener' });
+        await piped;
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(closed).not.toHaveBeenCalled();
+      } finally {
+        for (const listener of runner) process.on('uncaughtException', listener);
+      }
     } finally {
       restoreWorker();
       setActiveNodeProcessBootstrap(

@@ -22,8 +22,9 @@ waits up to 15 s for the server's file.
 | `spawn('sh', ['-c', 'node …'])` | answers | silent |
 
 `cat > file` through a shell likewise: Node writes it, rifty after the block. Not of ADR-0666: the line
-is interpreted by the parent's realm (`spawnHostProgram`, ADR-0595). `git` takes that route too
-(by reading; not run); an installed `npm` is a `node` child.
+is interpreted by the parent's realm (`spawnHostProgram`, ADR-0595). Every command
+but `node` takes that route: `touch`, `cp` and `git init` did nothing while their parent blocked for 5 s. An
+installed `npm` is a `node` child.
 
 ## Direction
 
