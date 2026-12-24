@@ -33,5 +33,6 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git ls-remote`, an annotated tag | a line `refs/tags/x^{}` too | without it |
 | a `.git` file whose path ends with a space, `fetch` breaks off (by the API; the shell takes no such file) | `origin/*` stays | it names what is not here |
 | a password in an address with three slashes, `http:///u:p@host/r`: advice and server's words of `git push` | shown | shown; with two slashes it is hidden |
+| a server that says `version 1` before its list | 0 | 128 |
 
 `planFetch` decides what is asked for.

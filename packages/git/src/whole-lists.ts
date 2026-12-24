@@ -8,15 +8,19 @@ const ascii = new TextDecoder('latin1');
 
 /**
  * Whether a list came to its flush-pkt, by gitprotocol-http and gitprotocol-v2: one ends the list, or
- * the capabilities; one more stands after a line `# service=`. Nothing for what is no pkt-lines.
+ * the capabilities; one more stands after a line `# service=`. The other packets without content have
+ * no place in either: isomorphic-git ends the list there.
  */
-function isWhole(bytes: Uint8Array): boolean | undefined {
+function isWhole(bytes: Uint8Array): boolean {
   let flushes = 1;
   for (let at = 0; at < bytes.length; ) {
     const digits = ascii.decode(bytes.subarray(at, at + 4));
-    if (!/^[0-9a-f]{4}$/i.test(digits)) return at === 0 ? undefined : false;
+    if (!/^[0-9a-f]{4}$/i.test(digits)) return false;
     const length = Number.parseInt(digits, 16);
+    // Only an answer without a ref begins with it, and that is all of it.
+    if (length === 0 && at === 0) return bytes.length === 4;
     if (length === 0 && --flushes === 0) return true;
+    if (length > 0 && length < 4) return false;
     const end = at + Math.max(length, 4);
     if (end > bytes.length) return false;
     const line = ascii.decode(bytes.subarray(at + 4, Math.min(end, at + 14)));
@@ -27,8 +31,14 @@ function isWhole(bytes: Uint8Array): boolean | undefined {
     }
     at = end;
   }
-  return bytes.length === 0 ? undefined : false;
+  return false;
 }
+
+/** How the answer to `info/refs` begins. isomorphic-git names what begins otherwise. */
+const ADVERTISES = /^[0-9a-f]{4}(# service=|version 2|ERR )|^0000/i;
+/** An old server's empty repository, and the line newer ones have there: without it isomorphic-git asks on, by version 2. */
+const EMPTY = /^[0-9a-f]{4}# service=[^\n]*\n0000(?=0000$)/i;
+const NO_REFS = `003d${'0'.repeat(40)} capabilities^{}\0`;
 
 async function collect(body: AsyncIterable<Uint8Array> | Iterable<Uint8Array>) {
   const chunks: Uint8Array[] = [];
@@ -49,11 +59,12 @@ export function refusesBrokenLists(http: HttpClient): HttpClient {
       }
       const response = await http.request({ ...request, ...(sent && { body: sent }) });
       if (!listed || response.statusCode !== 200 || !response.body) return response;
-      const bytes = await collect(response.body);
-      const whole = isWhole(bytes);
-      // What is no list to begin with isomorphic-git names, but for the answer to `ls-refs`.
-      if (whole === false || (whole === undefined && sent !== undefined))
+      let bytes = await collect(response.body);
+      const start = ascii.decode(bytes.subarray(0, 99));
+      if ((sent !== undefined || ADVERTISES.test(start)) && !isWhole(bytes))
         throw new Error('expected flush after ref listing');
+      const [head] = EMPTY.exec(start) ?? [];
+      if (head) bytes = new TextEncoder().encode(`${head}${NO_REFS}0000`);
       return {
         ...response,
         body: (async function* () {
