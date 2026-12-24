@@ -119,7 +119,13 @@ export async function registerTemplate(artifact: Uint8Array): Promise<TemplateId
     return { ...identity };
   } catch (error) {
     // No frame or path of this process reaches the caller (ADR-0568 §7).
-    if (error instanceof Error) error.stack = `${error.name}: ${error.message}`;
+    // Defined, not assigned: a decode thread's own error comes with a read-only `stack`.
+    if (error instanceof Error)
+      Object.defineProperty(error, 'stack', {
+        value: `${error.name}: ${error.message}`,
+        writable: true,
+        configurable: true,
+      });
     throw error;
   }
 }

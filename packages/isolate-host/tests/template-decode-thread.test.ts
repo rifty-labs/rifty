@@ -3,7 +3,7 @@
  * `registerTemplate` / `createSandbox({ template: bytes })` decode on a thread of their own. The
  * result is the synchronous decode's (`decodeArtifact` on this thread), byte for byte, its refusals
  * too; the event loop runs other work meanwhile; the faults of a thread (two at once, a race with
- * `createSandbox`, the thread out of heap, the process ending mid-decode).
+ * `createSandbox`, the thread out of heap or failing before it decodes, the process ending mid-decode).
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -253,6 +253,30 @@ describe('faults', () => {
       });
     },
   );
+
+  it('the decode thread failing before it decodes: both calls reject with its error, the stack bare', async () => {
+    // A `NODE_OPTIONS` preload runs in the decode thread too: there `process.chdir` throws.
+    const file = join(work, 'thread-throws.mjs');
+    writeFileSync(
+      file,
+      `const { createSandbox, registerTemplate } = await import(${JSON.stringify(DIST)});
+const bytes = new Uint8Array(${JSON.stringify([...ONE])});
+const settle = (p) => p.then(() => ({ resolved: true }), (e) => ({ message: e.message, stack: e.stack, name: e.name }));
+console.log(JSON.stringify([await settle(registerTemplate(bytes)), await settle(createSandbox({ template: bytes }))]));`,
+    );
+    const r = await nodeRun([file], {
+      env: {
+        PATH: process.env.PATH ?? '',
+        NODE_OPTIONS: '--import=data:text/javascript,process.chdir(process.cwd())',
+      },
+      stdin: 'ignore',
+      timeout: 60_000,
+    });
+    expect(r).toMatchObject({ status: 0 });
+    const message = 'process.chdir() is not supported in workers';
+    const expected = { message, stack: `TypeError: ${message}`, name: 'TypeError' };
+    expect(JSON.parse(r.stdout)).toEqual([expected, expected]);
+  });
 
   it('the process ending with a decode in flight ends at once', LONG, async () => {
     const file = join(work, 'libraries-exit.tgz');
