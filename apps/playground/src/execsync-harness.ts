@@ -16,9 +16,8 @@
  *     here. We register the runtime-js `'execSync'` handler explicitly on the
  *     page dispatcher (the minimal missing wiring), reusing the public
  *     `installRuntimeJsExecSyncHandler` seam.
- *   - The handler's script resolver reads the PAGE realm's sync mirror, so we
- *     seed the child scripts here (same source-of-truth split as the
- *     conformance test: parent writes the script, parent resolver reads it).
+ *   - The command runs in this realm: its `/bin/sh` is the rifty shell over the PAGE
+ *     realm's sync mirror, so the child scripts are seeded here.
  *
  * Normal mode runs the byte/loader cases. Fault mode invalidates the node-entry
  * runtime snapshot and surfaces the error from the same blocking SAB call.
@@ -31,13 +30,14 @@ import {
   isSabIpcSupported,
   setKernelWorkerUrl,
 } from '@riftydev/kernel';
-import { installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
+import { installChildCommandExecutor, installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
 import {
   configureNodeEntryWorker,
   getNodeEntryWorkerUrl,
   setNodeEntryWorkerUrl,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { installRuntimeJsExecSyncHandler } from '@riftydev/runtime-js/ipc/exec-sync-handler';
+import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs';
 import { playgroundWorkbenchOptions } from './adapters/playground-workbench-host.ts';
 import execSyncHarnessGuestUrl from './workers/execsync-harness-guest.ts?worker&url';
@@ -151,13 +151,9 @@ export async function runExecSyncHarness(options: ExecSyncHarnessOptions = {}): 
 
     // Page-realm VFS: `syncMirror()` returns the default in-memory mirror on the
     // main thread (no initBackend — OPFS sync is worker-only and would throw
-    // here; memory is all the handler resolver needs to serve the seeded scripts).
+    // here; memory is all the seeded scripts need).
     if (!isSabIpcSupported()) {
       throw new Error('isSabIpcSupported() is false — COI/SAB not active on the page realm');
-    }
-    const kernelWorkerUrl = getKernelWorkerUrl();
-    if (kernelWorkerUrl === null) {
-      throw new Error('getKernelWorkerUrl() is null after execSync harness runtime setup');
     }
     // ADR-0137: the recursive `execSync` child now spawns a node-entry `kind:'url'`
     // child (shebang strip + relative imports), so the page realm must retain
@@ -194,9 +190,8 @@ export async function runExecSyncHarness(options: ExecSyncHarnessOptions = {}): 
     // authoritative-VFS registration recipe.
     const dispatcher = getKernelDispatcher();
     installRuntimeJsFsHandlers(dispatcher, () => mirror);
-    installRuntimeJsExecSyncHandler(dispatcher, (path) =>
-      mirror.existsSync(path) ? mirror.readFileBytesSync(path) : null,
-    );
+    installRuntimeJsExecSyncHandler(dispatcher);
+    installChildCommandExecutor(createShellChildCommands());
 
     const handle = globalProcessManager.spawnWorker(
       'execsync-harness-guest',
@@ -204,10 +199,7 @@ export async function runExecSyncHarness(options: ExecSyncHarnessOptions = {}): 
         entry: { kind: 'url', url: execSyncHarnessGuestUrl },
         argv: ['rifty', 'execsync-harness-guest'],
         env: {
-          // Forward the real kernel-worker URL: the guest re-publishes it so its
-          // execSync gate (getKernelWorkerUrl() !== null) passes. The value is
-          // used only for the gate; the recursive child runs on THIS dispatcher.
-          RIFTY_EXECSYNC_KERNEL_WORKER_URL: String(kernelWorkerUrl),
+          RIFTY_KERNEL_WORKER_URL: String(getKernelWorkerUrl()),
           ...(options.fault === undefined ? {} : { RIFTY_EXECSYNC_FAULT: options.fault }),
         },
         cwd: '/',

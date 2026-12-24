@@ -19,6 +19,7 @@ import {
 import {
   BLOCKED_PARENT,
   BUSY_PARENT,
+  BUSY_PARENT_NEW_THREAD,
   THREAD_ENDS,
   THREAD_ENDS_KILLER,
   THREAD_HOLDS,
@@ -269,6 +270,7 @@ test('what a thread holds is free once its end is known, as in Node, and already
   const files = {
     'holds.cjs': THREAD_HOLDS,
     'busy.cjs': BUSY_PARENT,
+    'busy-start.cjs': BUSY_PARENT_NEW_THREAD,
     'blocked.cjs': BLOCKED_PARENT,
   };
   await gotoHarness(page);
@@ -292,6 +294,8 @@ test('what a thread holds is free once its end is known, as in Node, and already
         '3',
       ]),
       ['busy.cjs'],
+      ['busy-start.cjs'],
+      ['blocked.cjs'],
     ]) {
       const line = `node ${argv.join(' ')}`;
       const expected = node(dir, argv);
@@ -305,14 +309,6 @@ test('what a thread holds is free once its end is known, as in Node, and already
       [0, 1].flatMap((depth) =>
         ['lock', 'port', 'writes', 'memory'].map((what) => `${what} ${depth} free 3 of 3`),
       ),
-    );
-    // Declared gap (backlog kernel/spawn-child-waits-for-a-blocked-parent): Node's answer is right.
-    expect(lines(node(dir, ['blocked.cjs']).out)).toBe(
-      '/ answered\n/fs answered\n/terminate answered\n/exit answered',
-    );
-    const blocked = await execLine(page, 'node blocked.cjs');
-    soft(lines(blocked.out)).toBe(
-      '/ answered\n/fs no answer\n/terminate no answer\n/exit no answer',
     );
   } finally {
     await closeOwner(page);

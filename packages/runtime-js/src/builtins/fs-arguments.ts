@@ -71,7 +71,8 @@ export function validatedPath(p: unknown, name = 'path'): string {
   // A view as its UTF-8 text.
   if (p instanceof Uint8Array) return pathToString(bytesToString(p, 'utf8'), name);
   if (typeof p === 'string' || isUrl(p)) return pathToString(p as PathLike, name);
-  throw invalidArgType(`"${name}" argument`, 'of type string or an instance of Buffer or URL', p);
+  const kind = name.includes('.') ? 'property' : 'argument';
+  throw invalidArgType(`"${name}" ${kind}`, 'of type string or an instance of Buffer or URL', p);
 }
 
 function isUrl(p: unknown): boolean {
