@@ -39,6 +39,15 @@ const NODE_WRAPPER = 'exports,require,module,__filename,__dirname';
 const NODE_PARAMS = NODE_WRAPPER.split(',');
 
 /**
+ * The source alone must be a function body (Node compileFunction): only then are its braces its
+ * own, so no `}` of it can close the wrapper and run a line outside it. A single-line `filename`
+ * is a line comment's text: the verdict is then the source's alone.
+ */
+export function assertCjsFunctionBody(source: string, filename: string): void {
+  new HostFunction(...NODE_PARAMS, `${source}\n//# sourceURL=${filename}`);
+}
+
+/**
  * Node's `compileFunction` wrapper keeps every source line where it is. The
  * anonymous indirect-eval prefix shares the source's first line, so every
  * line keeps its native number; only line 1 columns move by the prefix
@@ -53,12 +62,12 @@ export function compileCjsFactory(
   filename: string,
   childGlobal?: object,
   shifts: readonly number[] = [],
+  bodyChecked = false,
 ): (...helperValues: unknown[]) => Factory {
   const sourceURL = `\n//# sourceURL=${filename}`;
-  // The source alone must be a function body (Node compileFunction): only
-  // then are its braces its own, so no `}` of it can close the wrapper and
-  // run a line outside it. The wrapper text is never part of this check.
-  new HostFunction(...NODE_PARAMS, `${source}${sourceURL}`);
+  const multiline = /[\r\n\u2028\u2029]/.test(filename);
+  // The wrapper text is never part of this check. `bodyChecked`: the source passed it ahead.
+  if (!bodyChecked || multiline) assertCjsFunctionBody(source, filename);
   const body = asWrappedBody(source);
   // Child aliases are bound after the body so adding one costs no source columns.
   // V8 infers "eval" for the anonymous factory on the ordinary indirect-eval path.
@@ -67,7 +76,6 @@ export function compileCjsFactory(
   const wrapper = `${head}function(${NODE_WRAPPER}){`;
   const definition = `${wrapper}${body}\n}${tail}`;
   const prefix = `(function(${helpers.join(',')}){`;
-  const multiline = /[\r\n\u2028\u2029]/.test(filename);
   const outer = (
     multiline
       ? new HostFunction(...helpers, `${definition}${sourceURL}`)

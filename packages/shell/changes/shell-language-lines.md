@@ -5,7 +5,7 @@
 - Redirect targets open before the command starts, in order, and a failed one runs nothing (`rm f > nodir/x` removed `f`); output reaches a file as it is written; a target globs, and several words are `ambiguous redirect`. Diagnostics are bash's or dash's (`EREDIRECT` stays only for a store's own refusal).
 - A pipeline stage is a subshell for `cd` too; `a && b &` backgrounds the whole list, pipelines and redirects included; a list ending in `&&`, `||` or `|` is a syntax error; an illegal `exit` operand names its line.
 - `CommandContext.stderrIsTTY` and `RunOptions.stderrIsTTY`: a command sees whether fd 2 is the terminal.
-- Loops, `case`, functions, `[[ … ]]`, arithmetic, `${X:-y}`, arrays and `$'…'` refuse the line by name before anything runs.
+- Functions, `[[ … ]]`, arrays and `$'…'` refuse the line by name before anything runs.
 - `RunOptions.hostRun` / `CommandContext.hostRun`: an opaque host value a line hands to every command it starts, background jobs and nested `sh -c` lines included.
 - `cd a b` on a typed line is `too many arguments`, as bash (it went to `a`). Tab completes a command name after `(` and `$(`.
 - `shopt`, `declare`, `pushd`, `popd`, `let`, `mapfile` and bash's other own builtins refuse a typed line by name before anything runs (they were `command not found`, and `pushd app; rm -rf dist` went on in the wrong directory).

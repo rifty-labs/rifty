@@ -456,8 +456,10 @@ await sandbox.destroy();
   profile `replay` or `frozen`, and decodes an artifact once per process, concurrent calls included
   (the same bytes again cost a sha256 of them); your buffer is read at the call. The artifact is
   your CI's output, trusted input: no decompression bound beyond Node's own. The decode is
-  synchronous: your event loop waits for it — the four libraries: the row `registerTemplate`, first
-  (below); a template of 12 000 levels (one file under a chain, a tar without directory entries)
+  synchronous: your event loop waits for it — the four libraries: about 5 s (2026-12-21, i5-13600KF; watched daily by
+  `scripts/measure-edges.mjs`), most of it the guest loader's analysis of each template `.js` / `.cjs`, run once
+  here so that no `exec` runs it again (ADR-0572 Corrections 2026-12-21; the rows `registerTemplate` below predate
+  it); a template of 12 000 levels (one file under a chain, a tar without directory entries)
   about 3 s (2026-12-07, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the same chain
   with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). A chain
   costs the square of its depth: its pack holds each entry's whole path, its budget charges each
@@ -517,7 +519,7 @@ Node's young generation per isolate (§What the guest gets) 364–366 / 378–38
 
 On the layer alone (not paired): `exec` of a new worker (spawn, the template received, a cold compile)
 376 / 712 / 1 108 ms empty / pdf / xlsx alone, 919 [868…978] ms pdf 8 at once; docx / pptx warm 366 / 364;
-`registerTemplate` 649 / 12 ms (first / the same bytes);
+`registerTemplate` 649 / 12 ms (first / the same bytes; first about 3.5 s since the loader's analysis at intake, §Sandbox template, Intake);
 `createSandbox({ template })` 0.02 ms; an idle sandbox 14 KiB (after a `list` of everything 3.6 MiB, after the next
 run 0.24 MiB); host `writeFile` 10 KiB 0.07 ms (into `pdf-lib` 0.38), `list('/node_modules')` 0.02 ms.
 A worker keeps its templates: one worker served 120 empty runs in a row, two 120 pdf runs (the second from run 103), two 80 xlsx runs

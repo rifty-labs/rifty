@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import {
   BUNDLE_INPUTS,
+  LINK,
   metafileInputs,
   recordBundleInputs,
 } from '../../../tools/publishing/third-party-notices.mjs';
@@ -40,6 +41,26 @@ const child = await build({
   format: 'esm',
   external: ['isolated-vm'],
 });
+/**
+ * io declares `"sideEffects": false`, yet a module esbuild wraps lazily (`primordials`) is
+ * initialised by a call at its importer's top, which that flag lets esbuild drop: the codec's
+ * loader analysis (runtime-js) reads `primordials` at load. Its modules keep their inits here.
+ */
+const ioInits = {
+  name: 'io-inits',
+  setup(b) {
+    b.onResolve({ filter: /^@riftydev\/io(\/|$)/ }, async (args) => {
+      if (args.pluginData === ioInits) return undefined;
+      const { path, errors } = await b.resolve(args.path, {
+        kind: args.kind,
+        importer: args.importer,
+        resolveDir: args.resolveDir,
+        pluginData: ioInits,
+      });
+      return errors.length > 0 ? { errors } : { path, sideEffects: true };
+    });
+  },
+};
 // The consumer realm's MemoryFs + snapshot codec (ADR-0568 §2), loaded by `src/sandbox.ts`.
 const codec = await build({
   absWorkingDir: root,
@@ -52,5 +73,8 @@ const codec = await build({
   metafile: true,
   platform: 'node',
   format: 'esm',
+  plugins: [ioInits],
+  define: { RIFTY_REWRITES_ONLY: 'true' }, // io `util/async-context.ts`: no global of the consumer's
+  footer: { js: LINK }, // licenses: dist/THIRD_PARTY_NOTICES.md (build:libs)
 });
 for (const r of [child, codec]) recordBundleInputs(root, metafileInputs(r.metafile, root));

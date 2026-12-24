@@ -55,6 +55,8 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    `applyEdits` records where columns moved; the realm's stack hook (ADR-0581) hands out call sites
    with the source's columns, to the default format and to a guest `prepareStackTrace`. This also
    ends the moved columns of ADR-0594's site marker.
+   A template module's analysis, computed with the template (ADR-0572 Corrections), carries both: the
+   insertions and, through `applyEdits` over them, the columns (`template-async-context.test.ts`).
 
 ## Who gives the frame
 

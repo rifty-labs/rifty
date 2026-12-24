@@ -1,7 +1,12 @@
 import type { Program } from 'acorn';
 import { maskSource } from '../builtins/host-async-hold.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
-import { asyncToken, collectAsyncContextWraps, parseNotingAsync } from './async-context-rewrite.ts';
+import {
+  asyncToken,
+  collectAsyncContextWraps,
+  installMark,
+  parseNotingAsync,
+} from './async-context-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
@@ -93,8 +98,9 @@ function compileRouted(
   const { wraps } = collectAsyncContextWraps(suspending, text);
   if (edits.length === 0 && wraps.length === 0) return undefined;
   // One line before the text: the body's lines keep the numbers Node gives them.
-  const factory = indirectEval(
-    `(function(${helper}){return ${applyEdits(text, [wraps, edits]).body}})`,
-  );
+  const { body: rewritten } = applyEdits(text, [wraps, edits]);
+  installMark(text, wraps);
+  installMark(text, edits);
+  const factory = indirectEval(`(function(${helper}){return ${rewritten}})`);
   return (factory as (importer: DynamicImport) => object)(dynamicImport);
 }

@@ -19,6 +19,7 @@ import {
 const T0 = 1_600_000_000_000;
 const TIMES = { mtimeMs: T0, atimeMs: T0, ctimeMs: T0, birthtimeMs: T0 };
 const enc = new TextEncoder();
+const dec = new TextDecoder();
 const PACK = packTemplate([
   { path: '/', dir: true, times: TIMES },
   { path: '/node_modules', dir: true, times: TIMES },
@@ -395,6 +396,29 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     expect(back.readFileBytesSync('/workspace/a/index.js')).toBe(INDEX.get(p)?.bytes);
   });
 
+  it('lists a template directory sorted whatever order its entries were given in (the pack is written in path order)', () => {
+    const index = templateIndex(
+      packTemplate([
+        { path: '/', dir: true, times: TIMES },
+        { path: '/d', dir: true, times: TIMES },
+        { path: '/d/b', dir: true, times: TIMES },
+        { path: '/d/b/z.js', dir: false, bytes: enc.encode('z'), times: TIMES },
+        { path: '/d/a-b', dir: false, bytes: enc.encode('ab'), times: TIMES },
+        { path: '/d/a', dir: false, bytes: enc.encode('a'), times: TIMES },
+        { path: '/d/B', dir: false, bytes: enc.encode('B'), times: TIMES },
+      ]),
+    );
+    expect(index.children('/d')).toEqual(['B', 'a', 'a-b', 'b']);
+    expect(new LayeredFsSync(index).readdirSync('/d').map((e) => e.name)).toEqual([
+      'B',
+      'a',
+      'a-b',
+      'b',
+    ]);
+    expect(dec.decode(index.get('/d/a-b')?.bytes)).toBe('ab');
+    expect(dec.decode(index.get('/d/b/z.js')?.bytes)).toBe('z');
+  });
+
   it('what the reader accepts the writer writes: an origin has one row, a second is refused', () => {
     const fs = new LayeredFsSync(INDEX);
     const p = '/node_modules/a/index.js';
@@ -621,5 +645,12 @@ describe('modes and links in the pack and the state (ADR-0596)', () => {
     const v1 = bytes.slice();
     new DataView(v1.buffer).setUint32(8, 1, true);
     expect(refused(v1, BIG, LINKED)).toBe('ERR_FS_SNAPSHOT_VERSION');
+  });
+
+  it('refuses a pack of version 3: its records hold no context wraps, so a module would lose its store', () => {
+    const v3 = PACK.slice();
+    expect(new DataView(v3.buffer).getUint32(8, true)).toBe(4);
+    new DataView(v3.buffer).setUint32(8, 3, true);
+    expect(() => templateIndex(v3)).toThrow('templateIndex: pack version');
   });
 });

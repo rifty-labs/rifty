@@ -24,9 +24,10 @@
 //
 // A store lost, never another one read: code this does not see, and what the engine calls between
 // its own suspension and the next statement (`docs/public/compat`).
+import { primordials } from '@riftydev/io';
 import { asyncContext } from '@riftydev/io/internal';
 import { type Options, Parser, type Program } from 'acorn';
-import type { EsmWrap } from './esm-edits.ts';
+import type { EsmEdit, EsmWrap } from './esm-edits.ts';
 
 interface Node {
   readonly type: string;
@@ -36,22 +37,36 @@ interface Node {
 }
 
 const { defineProperty, hasOwn } = Object;
+const includes = primordials.StringPrototypeIncludes as (text: string, part: string) => boolean;
 
-/**
- * The cell's global name: `ª`, or a longer run than any in the source, so no name of it is taken.
- * A global, because a rewritten script (`eval`, `node:vm`) has no scope of the loader's.
- */
+/** The cell's global name: `ª`, or a longer run than any in the source, so no name of it is taken. */
 export function markOf(source: string): string {
   let mark = /\\u(?:00|\{0*)aa/i.test(source) ? 'ªª' : 'ª'; // it may spell the name so
-  while (source.includes(mark)) mark += 'ª';
-  if (!hasOwn(globalThis, mark))
-    defineProperty(globalThis, mark, {
-      __proto__: null,
-      value: asyncContext,
-      configurable: true,
-    } as PropertyDescriptor);
+  while (includes(source, mark)) mark += 'ª';
   return mark;
 }
+
+/**
+ * The cell under the name these context and `eval` edits read it by, if one does, in the realm about
+ * to compile them: the rewrite may be another realm's. A global, because a rewritten script (`eval`,
+ * `node:vm`) has no scope of the loader's. Not asked of the text: a module's may hold the letter in an
+ * export's name, decoded.
+ */
+export function installMark(source: string, edits: readonly EsmEdit[] = []): void {
+  let i = 0;
+  while (i < edits.length && !reads(edits[i] as EsmEdit)) i++;
+  if (i === edits.length) return;
+  const mark = markOf(source);
+  if (hasOwn(globalThis, mark)) return;
+  defineProperty(globalThis, mark, {
+    __proto__: null,
+    value: asyncContext,
+    configurable: true,
+  } as PropertyDescriptor);
+}
+
+const reads = (edit: EsmEdit): boolean =>
+  hasOwn(edit, 'open') && includes((edit as EsmWrap).open, 'ª');
 
 /** A source without this has nothing to rewrite; comments and strings may match. */
 export const asyncToken =

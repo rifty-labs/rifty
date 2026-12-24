@@ -255,7 +255,11 @@ function invalid(text: string): TypeError {
   return error;
 }
 
-const holder = globalThis as { ª?: AsyncContextCell } & Record<string, unknown>;
+/** Defined in a bundle that rewrites text and runs none, the isolate host's codec: its realm is its consumer's. */
+declare const RIFTY_REWRITES_ONLY: true | undefined;
+const holder = (typeof RIFTY_REWRITES_ONLY === 'undefined' ? globalThis : { __proto__: null }) as {
+  ª?: AsyncContextCell;
+} & Record<string, unknown>;
 if (holder.ª === undefined) {
   const value = {
     // Read before the operand runs. Not getters of its own: V8 would no longer fold its other reads.

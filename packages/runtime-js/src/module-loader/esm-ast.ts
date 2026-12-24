@@ -10,7 +10,11 @@
  */
 
 import type { Program } from 'acorn';
-import { collectAsyncContextWraps, parseNotingAsync } from './async-context-rewrite.ts';
+import {
+  collectAsyncContextWraps,
+  installMark,
+  parseNotingAsync,
+} from './async-context-rewrite.ts';
 import { type SourceHelperNames, createSourceHelperNames } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
@@ -122,6 +126,8 @@ export interface EsmTransformPlan {
 /** The plan's body over `source` (the source it was planned from). */
 export function renderEsmTransform(source: string, plan: EsmTransformPlan): TransformResult {
   const applied = applyEdits(source, plan.producers);
+  installMark(source, plan.producers[1]);
+  installMark(source, plan.producers[2]);
   return {
     body: `${plan.helpers.rebuildExports}();\n${applied.body}`,
     lineMap: [0, ...applied.lineMap],

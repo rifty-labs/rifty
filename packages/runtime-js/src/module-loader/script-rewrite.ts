@@ -1,6 +1,11 @@
 import { asyncContext } from '@riftydev/io/internal';
 import type { Options } from 'acorn';
-import { asyncToken, collectAsyncContextWraps, parseNotingAsync } from './async-context-rewrite.ts';
+import {
+  asyncToken,
+  collectAsyncContextWraps,
+  installMark,
+  parseNotingAsync,
+} from './async-context-rewrite.ts';
 import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 
@@ -31,5 +36,7 @@ export function rewriteScript(source: string): { source: string; shifts: readonl
   const evals = collectRoutingEdits(parsed.program, { evalIn: source, sloppy: true });
   if (wraps.length === 0 && evals.length === 0) return unchanged;
   const { body, columnShifts } = applyEdits(source, [wraps, evals]);
+  installMark(source, wraps);
+  installMark(source, evals);
   return { source: body, shifts: columnShifts };
 }

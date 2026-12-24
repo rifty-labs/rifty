@@ -8,6 +8,7 @@ const c: ParityCase = {
     files: {
       'late.js':
         'module.exports = async (g) => { await 1; for await (const x of [1]); return g(); };',
+      'named.js': "/* ª */ module.exports = eval('42');",
     },
   },
   code: `
@@ -76,6 +77,12 @@ const c: ParityCase = {
       ring.ring = ring;
       const late = polluted('ring', { __proto__: null, value: ring, enumerable: true, writable: true }, () => require('./late.js'));
       log('loaded beside an enumerable Object.prototype.ring', await S.run('s', late, g));
+      const { includes } = String.prototype;
+      String.prototype.includes = function (...args) { return this.length > 10 && includes.apply(this, args); };
+      let named;
+      try { named = require('./named.js'); } catch (e) { named = 'threw ' + e; }
+      String.prototype.includes = includes;
+      log('loaded beside a replaced String.prototype.includes', named);
     })();
   `,
 };
