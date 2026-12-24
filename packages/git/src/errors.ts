@@ -88,6 +88,19 @@ export class FileOrRemoteBranchError extends Error {
   }
 }
 
+/** One branch `git branch -d` leaves; the others go on. */
+export class BranchRefusal extends Error {
+  constructor(
+    message: string,
+    readonly warning?: string,
+    /** Not merged: `-D` deletes it. */
+    readonly unmerged?: string,
+  ) {
+    super(message);
+    this.name = 'BranchRefusal';
+  }
+}
+
 /** A revision that names a tree or a file. */
 export class NotCommitError extends Error {
   constructor(oid: string, type: string) {

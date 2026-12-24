@@ -44,9 +44,7 @@ async function seedCommittedRepo(): Promise<void> {
   if ((await run(['commit', '-m', 'one'])) !== 0) throw new Error('seed commit failed');
 }
 
-/** main at commit2, feature-x at commit1 (DIVERGENT), worktree at "two".
- *  Branch via `checkout -b` — the `branch <name>` CLI silently ignores the
- *  name (recorded: backlog shell/git-branch-create-silently-ignored). */
+/** main at commit2, feature-x at commit1 (DIVERGENT), worktree at "two". */
 async function seedDivergentRepo(): Promise<void> {
   await seedCommittedRepo();
   const vfs = vfsOrThrow();
@@ -276,5 +274,75 @@ it.each([[['checkout', '-b', 'n']], [['switch', '-c', 'n']]])(
     const before = await snapshotRepo(vfs);
     expect(await run(args)).toBe(128);
     expect(await snapshotRepo(vfs)).toEqual(before);
+  },
+);
+
+/** From the n-th call on `.git` the store's `name` fails for that path, or for every path. */
+function failFrom(name: 'readFileBytesSync' | 'writeFileSync', n: number, every: boolean) {
+  const fs = syncMirror();
+  const seen = { calls: 0, written: false };
+  let broken: string | undefined;
+  for (const op of ['writeFileSync', 'rmSync', name] as const) {
+    const real = fs[op].bind(fs) as (...args: unknown[]) => unknown;
+    vi.spyOn(fs, op).mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (op === name && path.startsWith('/repo/.git') && ++seen.calls >= n) {
+        broken ??= path;
+        if (every || path === broken) throw new VfsError('EDQUOT', path, `injected ${name}`);
+      }
+      if (op !== 'readFileBytesSync' && broken === undefined) seen.written = true;
+      return real(path, ...rest);
+    }) as never);
+  }
+  return seen;
+}
+
+/** The commits that branches, or a ref that holds one while its branch moves, lead to. */
+async function named(vfs: Vfs): Promise<Set<string>> {
+  const refs = Object.entries(await snapshotRepo(vfs)).filter(([path]) => path.includes('/refs/'));
+  return new Set(refs.map(([, bytes]) => bytes));
+}
+
+it.each(
+  [
+    'branch new feature-x',
+    'branch -f feature-x main',
+    'branch -m feature-x moved',
+    'branch -m feature-x feature-x/deep',
+    'branch -m main/deep',
+    'branch -M main feature-x',
+    'branch -D feature-x',
+    'branch -d merged',
+  ].flatMap((line) => [
+    [line, 'a read', 'readFileBytesSync', false] as const,
+    // A loose branch is deleted without a write.
+    ...(/-[dD] /.test(line)
+      ? []
+      : ([
+          [line, 'a write', 'writeFileSync', false],
+          [line, 'every write', 'writeFileSync', true],
+        ] as const)),
+  ]),
+)(
+  '[fault: quota-perm-fail] git %s, %s fails from any point on: told, and no commit is left without a name',
+  async (line, _, op, every) => {
+    for (let n = 1; ; n++) {
+      installMemoryFs();
+      await seedDivergentRepo();
+      await run(['branch', 'merged']);
+      const vfs = vfsOrThrow();
+      const [before, names] = [await snapshotRepo(vfs), await named(vfs)];
+      const seen = failFrom(op, n, every);
+      const done = makeCtx({ cwd: '/repo', env: ENV });
+      const outcome = await settlement(git(line.split(' '), done.ctx));
+      vi.restoreAllMocks();
+      if (seen.calls < n) {
+        expect([n > 1, outcome]).toEqual([true, { rejected: false, value: 0 }]);
+        break;
+      }
+      expect.soft([n, outcome.rejected, done.out(), done.err()]).toEqual([n, true, '', '']);
+      expect.soft(outcome.value).toBeInstanceOf(VfsError);
+      if (!seen.written) expect.soft([n, await snapshotRepo(vfs)]).toEqual([n, before]);
+      if (!/-[fMD] /.test(line)) expect.soft([n, await named(vfs)]).toEqual([n, names]);
+    }
   },
 );

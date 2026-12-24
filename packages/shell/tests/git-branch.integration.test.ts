@@ -1,0 +1,414 @@
+/**
+ * `git branch` beside the host's git: the same line in both, then git reads both results back.
+ * RIFTY_BRANCH_SEED / RIFTY_BRANCH_RUNS choose the generated part.
+ */
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
+import { beforeAll, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+import { ENV, Repo, base, both, load, native, root, save, state } from './_host-git.ts';
+
+const commit = (r: Repo, message: string) =>
+  r.write('f', message).git('add', 'f').git('commit', '-qm', message);
+
+beforeAll(() => {
+  mkdirSync(base);
+  const r = new Repo(base)
+    .git('init', '-q', '-b', 'main')
+    // rifty writes no reflog; without one git says `(no branch)` too.
+    .git('config', 'core.logAllRefUpdates', 'false');
+  commit(r, 'one').git('branch', 'old').git('branch', 'nest/a').git('checkout', '-qb', 'side');
+  commit(r, 'side\nwith a second line\n\nand a body').git('checkout', '-q', 'main');
+  commit(r, 'two').git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  commit(r, 'three')
+    .git('tag', 'light', 'old')
+    .git('tag', '-a', '-m', 'note', 'noted', 'old')
+    .git('tag', 'tree', 'HEAD^{tree}')
+    .git('update-ref', 'refs/remotes/origin/side', 'old')
+    .git('update-ref', 'refs/remotes/origin/far', 'side')
+    .git('update-ref', 'refs/remotes/up/main', 'old')
+    .git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+    .git('config', 'remote.origin.url', 'http://127.0.0.1:1/x')
+    .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*')
+    .git('pack-refs', '--all')
+    .git('branch', 'loose', 'side')
+    .git('branch', '-q', '--set-upstream-to=origin/main', 'main')
+    .git('branch', '-q', '--set-upstream-to=origin/side', 'side')
+    .git('branch', '-q', '--set-upstream-to=main', 'old')
+    .git('config', 'branch.side.description', 'my words')
+    .git('config', 'user.name', 'T');
+});
+
+/** Keys of a section stand in another order after isomorphic-git writes one. */
+const byKey = <T extends { config: string }>(at: T): T => ({
+  ...at,
+  config: at.config.split('\n').sort().join('\n'),
+});
+type Side = { code: number | null; out: string; err: string };
+/**
+ * rifty does not warn of an ambiguous name, the advice is reworded between versions of git, the directory is each side's own, and git says
+ * `cannot lock ref` over a loose branch in the way, not over a packed one.
+ */
+const plain = <T extends Side>(side: T): T => ({
+  ...side,
+  err: side.err
+    .replace(/^hint:.*\n|^warning: refname '.*' is ambiguous\.\n/gm, '')
+    .replace(/worktree at '.*'/, "worktree at '<dir>'")
+    .replace(/cannot lock ref '.*?': /, ''),
+});
+async function same(line: string, setup: (r: Repo) => void = () => {}) {
+  const { git, rifty } = await both(setup, line);
+  expect(byKey(plain(rifty))).toEqual(byKey(plain(git)));
+  return { git, rifty };
+}
+
+const detach = (r: Repo) => r.git('checkout', '-q', '--detach');
+const unborn = (r: Repo) => r.git('checkout', '-q', '--orphan', 'fresh');
+const STATES = { '': () => {}, detached: detach, unborn } as const;
+
+const LINES = [
+  // list
+  'branch',
+  'branch --list',
+  'branch -l',
+  'branch -r',
+  'branch -a',
+  'branch --all',
+  'branch -v',
+  'branch -vv',
+  'branch -av',
+  'branch -avv',
+  'branch -rv',
+  'branch -f',
+  'branch --no-color',
+  'branch --no-column',
+  'branch --sort=refname',
+  'branch -a --no-color',
+  'branch --list s*',
+  'branch --list s* old',
+  'branch --list nest',
+  'branch --list n*a',
+  'branch --list [ms]*',
+  'branch --list [!fms]*',
+  'branch --list ?????',
+  'branch --list nope',
+  'branch --list HEAD',
+  'branch -r --list origin/*',
+  'branch -a --list *main',
+  'branch -a --list origin/main',
+  'branch -v --list side',
+  'branch --show-current',
+  'branch --show-current x',
+  // create
+  'branch new',
+  'branch -- new',
+  'branch -q new',
+  'branch -v new',
+  'branch new old',
+  'branch new HEAD~1',
+  'branch new HEAD',
+  'branch new light',
+  'branch new noted',
+  'branch new tree',
+  'branch new nope',
+  'branch new origin/far',
+  'branch -q new origin/far',
+  'branch new origin/HEAD',
+  'branch new up/main',
+  'branch new refs/heads/side',
+  'branch a/b/c',
+  'branch side',
+  'branch side old',
+  'branch main',
+  'branch -f side old',
+  'branch -f side',
+  'branch -f side nope',
+  'branch --force side origin/far',
+  'branch -f main old',
+  'branch -f new',
+  'branch a..b',
+  'branch a..b nope',
+  'branch HEAD',
+  'branch nest',
+  'branch nest/a/b',
+  'branch -f nest',
+  'branch -r foo',
+  'branch -a foo',
+  // delete
+  'branch -d',
+  'branch -d old',
+  'branch -d nest/a',
+  'branch -d side',
+  'branch -D side',
+  'branch -df side',
+  'branch --delete --force loose',
+  'branch -d loose',
+  'branch -D loose nope old',
+  'branch -d nope',
+  'branch -d nope old',
+  'branch -d main',
+  'branch -D main',
+  'branch -qD side',
+  'branch -q -d old',
+  'branch -d -r origin/side',
+  'branch -dr origin/HEAD',
+  'branch -dr origin/nope',
+  'branch -r -d origin/main origin/far',
+  // rename
+  'branch -m',
+  'branch -m new',
+  'branch -m side new',
+  'branch -m side',
+  'branch -m side side',
+  'branch -m main',
+  'branch -m side side/deeper',
+  'branch -m nest/a nest',
+  'branch -m side nest',
+  'branch -m side nest/a/b',
+  'branch -m old side',
+  'branch -M old side',
+  'branch -m -f old side',
+  'branch -M old main',
+  'branch -M side',
+  'branch -M mine',
+  'branch --move loose moved',
+  'branch -m nope new',
+  'branch -m side a..b',
+  'branch -m a b c',
+];
+it.each(
+  Object.entries(STATES).flatMap(([at, setup]) => LINES.map((line) => [line, at, setup] as const)),
+)('%s %s', async (line, _, setup) => {
+  await same(line, setup);
+});
+
+const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
+  'the upstream is gone, -vv': [
+    'branch -vv',
+    (r) => r.git('update-ref', '-d', 'refs/remotes/origin/side'),
+  ],
+  'the upstream is gone, -v': [
+    'branch -v',
+    (r) => r.git('update-ref', '-d', 'refs/remotes/origin/side'),
+  ],
+  'merged to HEAD, not to the upstream': [
+    'branch -d loose',
+    (r) =>
+      r
+        .git('branch', '-f', 'loose', 'main')
+        .git('config', 'branch.loose.remote', 'origin')
+        .git('config', 'branch.loose.merge', 'refs/heads/side'),
+  ],
+  'merged to the upstream, not to HEAD': [
+    'branch -d side',
+    (r) => r.git('update-ref', 'refs/remotes/origin/side', 'side'),
+  ],
+  'a branch both loose and packed': ['branch -D side', (r) => r.git('branch', '-f', 'side', 'old')],
+  'tracking always': ['branch new old', (r) => r.git('config', 'branch.autoSetupMerge', 'always')],
+  'tracking always, from the current branch': [
+    'branch new',
+    (r) => r.git('config', 'branch.autoSetupMerge', 'always'),
+  ],
+  'a remote branch deleted, a local one of that name': [
+    'branch -dr origin/far',
+    (r) => r.git('branch', 'origin/far', 'origin/far'),
+  ],
+  'tracking off': [
+    'branch new origin/far',
+    (r) => r.git('config', 'branch.autoSetupMerge', 'false'),
+  ],
+  'a start that is a branch here and at a remote': [
+    'branch new origin/far',
+    (r) => r.git('branch', 'origin/far', 'old'),
+  ],
+  'the same start for checkout -b': [
+    'checkout -b new same',
+    (r) => r.git('branch', 'same').git('tag', 'same'),
+  ],
+  'a branch renamed onto one with an upstream': [
+    'branch -vv',
+    (r) => r.git('branch', '-M', 'main', 'side'),
+  ],
+  'an empty directory where the branch goes': ['branch x', (r) => r.mkdir('.git/refs/heads/x/y')],
+  'names git sorts by bytes': [
+    'branch',
+    (r) =>
+      r
+        .git('branch', '\u{1f600}')
+        .git('branch', '\uffee')
+        .git('branch', 'nest-b')
+        .git('branch', 'Z'),
+  ],
+  'an upstream whose short name is a branch here': [
+    'branch -vv',
+    (r) => r.git('branch', 'origin/side', 'old'),
+  ],
+  'wide names in columns': ['branch -v', (r) => r.git('branch', 'ветка')],
+  'a rename keeps keys isomorphic-git does not know': ['branch -m side x', () => {}],
+  'edits in the way of nothing': [
+    'branch -M mine',
+    (r) => r.write('f', 'mine\n').write('n', 'n\n'),
+  ],
+};
+it.each(Object.keys(SETUPS))('%s', async (name) => {
+  const [line, setup] = SETUPS[name] as (typeof SETUPS)[string];
+  await same(line, setup);
+});
+
+it('the advice under a refused delete and a refused name', async () => {
+  const kept = await both(() => {}, 'branch -d loose');
+  expect(kept.rifty.err).toBe(`error: the branch 'loose' is not fully merged
+hint: If you are sure you want to delete it, run 'git branch -D loose'
+hint: Disable this message with "git config set advice.forceDeleteBranch false"
+`);
+});
+
+it('the reflog git wrote goes with the branch', async () => {
+  const log = '.git/logs/refs/heads';
+  const setup = (r: Repo) => r.write(`${log}/side`, 'a line\n').write(`${log}/old`, 'a line\n');
+  for (const [line, there] of [
+    ['branch -m side side/deep', 'side/deep'],
+    ['branch -D side', undefined],
+  ] as const) {
+    const { native: host, rifty } = await played(setup, [line]);
+    for (const at of [host, rifty]) {
+      expect(existsSync(join(at, log, there ?? 'side'))).toBe(there !== undefined);
+      if (there) expect(readFileSync(join(at, log, there), 'utf8')).toMatch(/^a line\n/);
+    }
+  }
+});
+
+it.each([
+  'branch -uorigin/far',
+  'branch --set-upstream-to=origin/far',
+  'branch --unset-upstream',
+  'branch --track new origin/far',
+  'branch -t new origin/far',
+  'branch --no-track new origin/far',
+  'branch -c side copy',
+  'branch --merged',
+  'branch --contains HEAD',
+  'branch --sort=-committerdate',
+  'branch --format=x',
+  'branch --edit-description',
+  'branch -i --list S*',
+  'branch --color',
+  'branch -d -m side',
+  'branch a b c',
+  'branch -d old old',
+])('%s is refused by name and changes nothing', async (line) => {
+  const { rifty } = await both(() => {}, line);
+  const { git: before } = await both(() => {}, 'rev-parse HEAD');
+  const err = expect.stringMatching(/^Not implemented: git\.branch\.\w/);
+  expect(rifty).toEqual({ ...before, code: 128, out: '', err });
+});
+
+/** Lines one after another in one repository; every answer and every state beside git's. */
+let serial = 0;
+async function played(setup: (r: Repo) => void, lines: readonly string[]) {
+  const dir = join(root, `p${serial++}`);
+  const host = join(dir, 'host');
+  cpSync(base, host, { recursive: true, verbatimSymlinks: true });
+  setup(new Repo(host));
+  installMemoryFs();
+  load(host, '/r');
+  const shell = new Shell({ cwd: '/r', env: ENV });
+  let back = '';
+  for (const [i, line] of lines.entries()) {
+    const res = await shell.run(`git ${line}`);
+    const git = native(host, line.split(' '));
+    if (back) rmSync(back, { recursive: true, force: true });
+    back = join(dir, `back${i}`);
+    save('/r', back);
+    // Two upstreams, left by `-M`: git adds to them (backlog git-branch-other-forms).
+    if (git.err.includes('has multiple values')) break;
+    // Where a branch is in the way of a new one, `switch -c` in git has moved the files by then.
+    if (line.startsWith('switch') && git.code !== 0) {
+      expect([line, res.exitCode]).toEqual([line, git.code]);
+      break;
+    }
+    const said = lines.slice(0, i + 1).join('\n');
+    const answer = plain({ code: res.exitCode, out: res.stdout, err: res.stderr });
+    // What a switch says is git-switch-tree's.
+    const theirs = line.startsWith('branch') ? plain(git) : { ...answer, code: git.code };
+    expect({ said, ...answer, ...byKey(state(back)) }).toEqual({
+      said,
+      ...theirs,
+      ...byKey(state(host)),
+    });
+  }
+  resetSyncMirror();
+  return { native: host, rifty: back };
+}
+
+const SEED = Number(process.env.RIFTY_BRANCH_SEED ?? 1);
+const RUNS = Number(process.env.RIFTY_BRANCH_RUNS ?? 24);
+const NAMES = [
+  'main',
+  'side',
+  'old',
+  'loose',
+  'nest',
+  'nest/a',
+  'nest/a/b',
+  'x',
+  'x/y',
+  'origin/far',
+];
+const STARTS = [
+  ...NAMES,
+  'HEAD',
+  'HEAD~1',
+  'light',
+  'noted',
+  'origin/main',
+  'origin/side',
+  'up/main',
+];
+const FORMS = [
+  'branch N',
+  'branch N S',
+  'branch N S',
+  'branch -f N S',
+  'branch -d N',
+  'branch -d N N',
+  'branch -D N',
+  'branch -m N',
+  'branch -m N N',
+  'branch -m N N',
+  'branch -M N N',
+  'branch -vv',
+  'branch -av',
+  'branch --show-current',
+  'branch -dr S',
+  'checkout N',
+  'checkout --detach S',
+  'switch -c N S',
+];
+function random(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+it.each(Array.from({ length: RUNS }, (_, i) => SEED * 1000 + i))(
+  'generated lines, %i',
+  async (seed) => {
+    const next = random(seed);
+    const one = (list: readonly string[]) => list[Math.floor(next() * list.length)] as string;
+    const lines = Array.from({ length: 10 }, () =>
+      one(FORMS)
+        .replace(/\bN\b/g, () => one(NAMES))
+        .replace(/\bS\b/g, () => one(STARTS))
+        // The same name twice is refused by name.
+        .replace(/^(branch -d \S+) \S+$/, (both, first) =>
+          both === `${first} ${first.slice(10)}` ? first : both,
+        ),
+    );
+    await played(() => {}, lines);
+  },
+);

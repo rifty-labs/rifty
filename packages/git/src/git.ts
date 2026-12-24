@@ -17,6 +17,7 @@ import git, {
   type WalkerEntry,
 } from 'isomorphic-git';
 import { addPath } from './add.ts';
+import { changeBranch, listBranchEntries } from './branch.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   NotCommitError,
@@ -35,6 +36,9 @@ import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
+  BranchEntry,
+  BranchInput,
+  BranchResult,
   CheckoutInput,
   CheckoutResult,
   CherryPickInput,
@@ -98,6 +102,10 @@ export interface Git {
   unstage(filepath: string): Promise<void>;
   currentBranch(): Promise<string | undefined>;
   listBranches(): Promise<string[]>;
+  /** Branches as `git branch` lists them; `verbose` compares each with its upstream. */
+  branches(which: { local: boolean; remote: boolean; verbose?: boolean }): Promise<BranchEntry[]>;
+  /** Make, rename or delete a branch; HEAD follows a rename. */
+  branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
   resolveRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
@@ -680,6 +688,8 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     listFiles: () => git.listFiles({ fs, dir }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
+    branches: (which) => listBranchEntries({ fs: carrier.fs, dir }, which),
+    branch: (input) => changeBranch({ fs: carrier.fs, dir, resolveRevision }, input),
     guessRemoteBranch: (name, file) => guessRemoteBranch({ fs: carrier.fs, dir }, name, file),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') {
