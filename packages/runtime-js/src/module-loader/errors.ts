@@ -1,4 +1,4 @@
-import { kIsNodeError } from '@riftydev/io/errors';
+import { realmNodeErrorSymbol } from '@riftydev/io/errors';
 
 export type ModuleLoadErrorCode =
   | 'MODULE_NOT_FOUND'
@@ -50,7 +50,7 @@ export class ModuleLoadError extends Error {
     else hidden('constructor', Error);
     if (internal) {
       // The realm's stack hook heads the stack `Error [CODE]: …` on its first read (ADR-0581).
-      hidden(kIsNodeError, true);
+      hidden(realmNodeErrorSymbol(), true);
       hidden('toString', function (this: Error) {
         return `${this.name} [${code}]: ${this.message}`;
       });
