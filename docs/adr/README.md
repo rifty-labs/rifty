@@ -140,6 +140,9 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
 | 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
 | 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
+| 0632 | One node command line, driven by Node's own option table; the child applies it |
+| 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
+| 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
 
 ### runtime-wasi
@@ -486,6 +489,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0620 | No-COI ready does not wait for what runs a program |
 | 0622 | The no-COI owner's entry holds its composition |
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
+| 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
 
 ## Superseded (removed)
@@ -551,8 +555,17 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
+| 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |
+| 0571 P2 (trailer version projected) | 0345 / note 2026-12-23 (§Corrections) | the trailer is compared as Node printed it |
+| 0601 §Decision 3 `process.version` `v24.0.0` | 0345 / note 2026-12-23 (§Corrections) | v24.16.0 |
+| 0573 §2 «Inline bytes (base64)» | ADR-0640, note 2026-12-23 (§Corrections) | the isolate guest only; elsewhere `zlib.wasm` is a file the first operation reads |
+| 0630 §5 `__RIFTY_NODE_CRYPTO_WASM_URL` | ADR-0640 §2, 2026-12-23 | `__RIFTY_ASSETS_URL`, one directory for every such file |
 | 0620 §Consequences Hazard (K1) «an error made under a module's top-level frame has it re-parse that whole file» | note 2026-12-23 (§Corrections) | an `Error` constructed there: only while an inspector has `Runtime` enabled (Playwright measured); an uncaught throw, formatting its `.stack` or an engine error printing its call site there still re-parse; the end reason stays made at the first end |
 | 0580 §Declared rows host `EventTarget` «(Node `10`)» | note 2026-12-23 (§Corrections) | an `AbortSignal` gives `0` in Node |
+| 0567 §8 snapshot after guest code trusts unaltered realm | 0626 / note 2026-12-21 (§Corrections) | `GuestEntry.snapshot` and VFS/encoder closure run solely through load-time primordials with sealed errors; `restoreFs` validation stays defense in depth |
+| 0568 §7 guest-realm capture using replaceable intrinsics | 0626 / note 2026-12-21 (§Corrections) | end-state capture runs solely through load-time primordials over private closure state with sealed errors (`primordials-only.mjs`), closing I1's guest-capture gap |
+| 0572 §9 capture outside the guest realm open | 0626 / note 2026-12-21 (§Corrections) | template-layer capture runs solely through load-time primordials over private closure state (`primordials-only.mjs`) |
 | 0588 §Decision 3 build concurrency 1; §Consequences serial candidates | note 2026-12-19b (§Corrections) | the queue builds 3 candidates at once; flake-sentry and `ci:report` read a candidate's stack |
 | 0588 §Consequences browser specs run locally before ready | note 2026-12-19 (§Corrections) | a browser probe (`workflow_dispatch`) runs the browser lanes on a branch head |
 | 0588 correction 2026-12-19 «one probe per candidate peaks at 99 and 169 with no delay, two per candidate at 2× at 186»; «GitHub documents 500 for Enterprise» | note 2026-12-20 (§Corrections) | a probe verdict required on the head marked ready, more on demand; 180 is the enterprise's current limit, 500 the maximum (GitHub Support) |
@@ -607,6 +620,7 @@ superseded.
 | 0326 advanced-IPC-serialization loud-gap + launch-plan `ipc: 'none' \| 'json'` clauses | 0448 / notes 2026-09-23, 2026-09-25 | fork `serialization: 'advanced'` rides the public lane as a native structured clone with Node's view/refusal rules; handles, callbacks/options, channel `ref()`/`unref()` stay gaps; launch plan `ipc` gains `'advanced'` |
 | 0416 active node-entry v4 version | 0448 / note 2026-09-23 | v5 carries program launch `ipc: 'advanced'`; SQLite absence semantics unchanged |
 | 0448 active node-entry v5 version | 0449 / note 2026-09-25 | v6 carries program and worker-thread `execArgv` (`-r`/`-C`/`--experimental-import-meta-resolve`); advanced IPC unchanged |
+| 0443 `process.memoryUsage` (+ `rss`) as a named-loud member; its rejected `performance.memory` row | 0639 / note 2026-12-23 | measured memory: the tab on a cross-origin isolated page, the isolate in the isolate host; a named throw elsewhere |
 | 0443 §2 "stay absent" clause | 0464 / note 2026-09-25 | a member a ❌-listed mode reaches first with a bare `TypeError` ships with Node's shape — real data or a named `NotImplementedError` (`vm.constants`, `http.Agent`) |
 | 0348 §2 link-only-placeholder clause | 0443 + 0464 / notes 2026-09-23, 2026-09-25 | an observed link/load-time edge whose real behavior rifty cannot supply ships as a named `NotImplementedError` member; 0464 adds a member a ❌-listed mode reaches first with a bare `TypeError` (`http.Agent`); called edges on the claimed path still need the real contract |
 | 0136 option-1 no-permanent-global-hook premise; Decision install/restore-on-raw-slot clause | 0450 / note 2026-09-25 | once an offset script ran the realm keeps ADR-0450's owned accessor; the window reads/writes the hook value through it and never deletes it; scoped TS remap unchanged |

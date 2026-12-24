@@ -9,9 +9,7 @@
  * `Promise.prototype.then` in the realm so every then-callback drains pending
  * nextTicks before firing — gated to Node workers at the pre-entry seam (WASI
  * realms leave `then` native).
- * Limitation: code that captured the original `.then` before our patch (via
- * `bind`/closure on boot) bypasses the drain. Acceptable for M3; revisit if a
- * real package breaks.
+ * Code that captured the original `.then` before our patch bypasses the drain.
  */
 import type { SignalName } from '@riftydev/io';
 import {
@@ -38,8 +36,10 @@ import {
 import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
+import { envFileLoader } from './dotenv.ts';
 import { EventEmitter } from './events.ts';
-import { cpuUsage, memoryUsage } from './loud-members.ts';
+import { cpuUsage } from './loud-members.ts';
+import { memoryUsage } from './memory-usage.ts';
 import {
   type NodeEntryLaunch,
   type NodeEntryTerminalBootstrap,
@@ -372,10 +372,10 @@ export class NodeProcess extends EventEmitter {
   hrtime = hrtime;
   uptime = uptime;
   umask = wrappedUmask;
-  memoryUsage = memoryUsage; // Named-loud, as the next (ADR-0443): every call throws.
+  memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
-  // The account os.userInfo() reports (account.ts).
-  getuid = getuid;
+  loadEnvFile = envFileLoader(this);
+  getuid = getuid; // The account os.userInfo() reports (account.ts).
   geteuid = geteuid;
   getgid = getgid;
   getegid = getegid;

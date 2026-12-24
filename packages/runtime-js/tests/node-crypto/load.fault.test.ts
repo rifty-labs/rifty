@@ -3,7 +3,7 @@
  * and that the classes a program holds from before the load are Node's after it. Oracle: node:crypto.
  */
 import * as native from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ import { runInNewContext } from 'node:vm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Load from '../../src/node-crypto/loaded';
 
-const URL_GLOBAL = '__RIFTY_NODE_CRYPTO_WASM_URL';
+const DIRECTORY_GLOBAL = '__RIFTY_ASSETS_URL';
 const ASSET = fileURLToPath(
   new URL('../../src/node-crypto/generated/node-crypto.wasm', import.meta.url),
 );
@@ -30,10 +30,14 @@ beforeEach(async () => {
   load = await import('../../src/node-crypto/loaded');
 });
 afterEach(() => {
-  delete (globalThis as Record<string, unknown>)[URL_GLOBAL];
+  delete (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL];
 });
-const publish = (url: string) => {
-  (globalThis as Record<string, unknown>)[URL_GLOBAL] = url;
+/** Where the file is looked for, in a directory of the test's own. */
+const publish = (name: string) => {
+  const directory = join(dir, name);
+  mkdirSync(directory);
+  (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = directory;
+  return join(directory, 'node-crypto.wasm');
 };
 const { privateKey: PEM, publicKey: PUBLIC_PEM } = native.generateKeyPairSync('ec', {
   namedCurve: 'P-256',
@@ -75,10 +79,9 @@ describe('node-crypto.wasm', () => {
   });
 
   it('a missing file fails the call by URL, and the next call reads again', () => {
-    const path = join(dir, 'late.wasm');
-    publish(path);
+    const path = publish('late');
     expect(() => crypto.createPrivateKey(PEM)).toThrow(
-      `rifty: node:crypto could not load ${path}: ENOENT`,
+      `rifty: node:crypto could not load node-crypto.wasm (${path}): ENOENT`,
     );
     expect(loaded()).toBe(false);
     writeFileSync(path, readFileSync(ASSET));
@@ -89,12 +92,11 @@ describe('node-crypto.wasm', () => {
     ['an HTML fallback page', Buffer.from('<!doctype html>')],
     ['a cut file', readFileSync(ASSET).subarray(0, 100_000)],
     ['a module without the library', Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0])],
-  ])('%s fails the call by URL', (_name, bytes) => {
-    const path = join(dir, 'bad.wasm');
+  ])('%s fails the call by URL', (name, bytes) => {
+    const path = publish(name);
     writeFileSync(path, bytes);
-    publish(path);
     expect(() => crypto.sign('sha256', Buffer.from('a'), PEM)).toThrow(
-      `rifty: node:crypto could not load ${path}: `,
+      `rifty: node:crypto could not load node-crypto.wasm (${path}): `,
     );
     expect(loaded()).toBe(false);
   });
@@ -136,7 +138,7 @@ describe('node-crypto.wasm', () => {
     const mine = caught(() => crypto.createPrivateKey('not a key'));
     const theirs = caught(() => native.createPrivateKey('not a key'));
     expect({ ...mine, message: mine.message }).toEqual({ ...theirs, message: theirs.message });
-    expect(mine.stack).not.toContain('wasm');
+    expect(mine.stack).not.toContain('wasm-function');
   });
 
   // What a program gives a call must not end the module for the calls after it.

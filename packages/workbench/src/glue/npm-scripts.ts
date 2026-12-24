@@ -6,9 +6,10 @@ import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal
 import type { CommandContext, ShellCommand, ShellCommandResult } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
-import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
 import { atLogLevel, isNpmFailure, npmLog, takeLogLevel } from './npm-log.ts';
 import { readPackageJsonScripts } from './npm-package-json.ts';
+import { appendScriptArguments, scriptWords } from './npm-script-arguments.ts';
 import type { NpmShellCommandDeps } from './npm-shell-command.ts';
 import { UNINSTALL_ALIASES } from './npm-uninstall.ts';
 
@@ -138,18 +139,29 @@ async function runPackageScript(
   const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
   const log = npmLog(ctx);
   const scriptName = args[0];
+  let packageScripts: Record<string, string>;
+  try {
+    packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
+  } catch (error) {
+    if (log.silent) return 1;
+    throw error;
+  }
   if (!scriptName) {
     // npm lists the scripts here, and lists nothing at this level.
     if (log.silent && (await deps.vfs.exists(`${ctx.cwd}/package.json`))) return 0;
     ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
     return 1;
   }
-  if (scriptName.startsWith('-')) {
-    ctx.stderr.write(`npm: flag '${scriptName}' not supported for run\n`);
+  const { flags, operands } = scriptWords(args.slice(1));
+  // Each would run the script in another directory, and the next word is its value.
+  const refused = scriptName.startsWith('-')
+    ? scriptName
+    : flags.find((flag) => /^(?:--prefix|-C|--workspace|-w)(?:=|$)/.test(flag));
+  if (refused !== undefined) {
+    ctx.stderr.write(`npm: flag '${refused.split('=')[0]}' not supported for run\n`);
     return 1;
   }
 
-  const packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
   const command = packageScripts[scriptName];
   if (!command) {
     log.error(`npm: missing script '${scriptName}'\n`);
@@ -159,11 +171,11 @@ async function runPackageScript(
     ctx.stderr.write('npm: script execution is not available in this shell\n');
     return 1;
   }
-  // npm: `ignore-scripts` still runs the named script, without its pre and post.
-  const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
+  // npm: `--ignore-scripts` still runs the named script, without its pre and post.
+  const hooks = ignoreScripts ? {} : packageScripts;
   const scriptSteps = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
-    [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
+    [scriptName, appendScriptArguments(command, operands)],
     [`post${scriptName}`, hooks[`post${scriptName}`]],
   ].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   let result: ShellCommandResult = 0;
@@ -173,21 +185,6 @@ async function runPackageScript(
     if (shellCommandExitCode(result) !== 0) return result;
   }
   return result;
-}
-
-function scriptForwardArgs(args: readonly string[]): readonly string[] {
-  const rest = args.slice(1);
-  return rest[0] === '--' ? rest.slice(1) : [];
-}
-
-function appendScriptArguments(command: string, args: readonly string[]): string {
-  if (args.length === 0) return command;
-  return `${command} ${args.map(quoteShellWord).join(' ')}`;
-}
-
-function quoteShellWord(value: string): string {
-  if (value.length > 0 && !/[\s'"\\;&|<>$*?\[]/u.test(value)) return value;
-  return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 function npmPrefixInvocation(

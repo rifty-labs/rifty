@@ -129,6 +129,7 @@ function dash(
 /** Each row runs `dash ./test.sh <args>` live and the same file through rifty's executor. */
 const rows: [name: string, source: string, args?: string[]][] = [
   ['positional', 'echo "$0" "$#" "<$1>"; exec node t.cjs "$@"', ['a b', '', '*']],
+  ['node options', 'o=--no-warnings; exec node $o -C prod t.cjs "$@"', ['a']],
   ['zero args', 'exec node t.cjs start "$@" end'],
   ['fields', 'exec node t.cjs pre"$@"post', ['a b', 'c', '']],
   ['unquoted fields', 'x="a  b"; exec node t.cjs $x $1 "" $EMPTY', [' c d ']],
@@ -393,7 +394,7 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       'environment names',
       'exec node k.cjs',
       [0, '[["__proto__","yes"]]\n', ''],
-      [0, '[["a-b","1"]]\n', ''],
+      [0, '[["__proto__","yes"],["a-b","1"]]\n', ''],
       ODD_ENV,
     ],
     [
@@ -518,8 +519,6 @@ describe('preflight refuses before any effect', () => {
     ['exec /bin//sh -c "echo x"', 'shell.script.exec'],
     ['exec /usr/bin/../bin/./sh -c "echo x"', 'shell.script.exec'],
     ['exec sh -e s', 'child_process.sh.invocation'],
-    ['exec node -C prod t.cjs', 'child_process.sh.exec-node-option'],
-    ['exec /usr/local/bin/node --no-warnings t.cjs', 'child_process.sh.exec-node-option'],
     ['IFS=:', 'shell.script.ifs'],
     ['case x in [xy]) echo y;; esac', 'shell.script.case-pattern'],
     ['case "a b" in "$@") echo y;; esac', 'shell.script.case-pattern'],
@@ -570,7 +569,6 @@ describe('a form known only when run refuses at its command, before its effect',
     ['exec /usr/bin/sed s/a/b/', 'shell.script.exec'],
     ['s=/bin//sh; exec "$s" -c x', 'shell.script.exec'],
     ["x='\\0101'; echo $x", 'shell.script.echo'],
-    ['o=--no-warnings; exec node $o t.cjs', 'child_process.sh.exec-node-option'],
     ["v='a*'; echo $v", 'shell.script.pathname'],
     ['v="IFS=:"; export "$v"', 'shell.script.ifs'],
     ['e=export; $e a=~/x', 'shell.script.tilde'],

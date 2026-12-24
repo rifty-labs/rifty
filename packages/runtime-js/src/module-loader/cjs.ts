@@ -6,7 +6,13 @@ import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
-import { applyEdits, cjsHelperNames } from './cjs-source-rewrite.ts';
+import {
+  type CjsAnalysis,
+  type Edit,
+  analyzedCjsSource,
+  applyEdits,
+  cjsHelperNames,
+} from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
@@ -91,11 +97,13 @@ export interface CjsLoaderDeps {
   loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
   resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
-  readonly cjsCache?: Record<string, CjsModule>;
+  readonly cjsCache: Record<string, CjsModule>;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
   readonly modulePrototype: object;
+  /** The analysis computed ahead for exactly `source`, taken once (`ResolvedModule.analysis`). */
+  precomputedCjs?(source: string): CjsAnalysis | undefined;
 }
 
 export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename: string) => void;
@@ -137,7 +145,18 @@ export function rewriteCjsSource(
   dynamicImport: string,
   functionConstructor?: string,
 ): string {
-  if (!routingToken.test(source)) return source;
+  const edits = cjsRoutingEdits(source, id, dynamicImport, functionConstructor);
+  return edits.length === 0 ? source : applyEdits(source, edits);
+}
+
+/** {@link rewriteCjsSource}'s edits. */
+function cjsRoutingEdits(
+  source: string,
+  id: string,
+  dynamicImport: string,
+  functionConstructor?: string,
+): Edit[] {
+  if (!routingToken.test(source)) return [];
   let program: Program;
   try {
     program = acornParse(source, {
@@ -157,8 +176,15 @@ export function rewriteCjsSource(
       id,
     );
   }
-  const edits = collectRoutingEdits(program, { dynamicImport, functionConstructor, sloppy: true });
-  return edits.length === 0 ? source : applyEdits(source, edits);
+  return collectRoutingEdits(program, { dynamicImport, functionConstructor, sloppy: true });
+}
+
+/** What {@link compileCjsSource} compiles of `sourceText`: its helper names and their edits. */
+export function analyzeCjsSource(sourceText: string, filename: string): CjsAnalysis {
+  const helpers = cjsHelperNames(sourceText);
+  const edits = cjsRoutingEdits(sourceText, filename, ...helpers);
+  // Own `edits`, `undefined` too: a guest's `Object.prototype` lends none.
+  return { helpers, edits: edits.length === 0 ? undefined : edits };
 }
 
 /** `import()` of the CommonJS code in `filename`. */
@@ -192,8 +218,11 @@ export function compileCjsSource(
     __dirname: string,
   ) => void;
 
-  const helpers = cjsHelperNames(sourceText);
-  const source = rewriteCjsSource(sourceText, filename, ...helpers);
+  // A record (ADR-0572 Corrections 2026-12-21) also stands for the factory's body check.
+  const known = deps.precomputedCjs?.(sourceText);
+  const analysis = known ?? analyzeCjsSource(sourceText, filename);
+  const { helpers } = analysis;
+  const source = analyzedCjsSource(sourceText, analysis);
   let fn: CjsFactory;
   try {
     fn = compileCjsFactory(
@@ -201,6 +230,7 @@ export function compileCjsSource(
       source,
       filename,
       deps.childGlobal,
+      known !== undefined,
     )(
       dynamicImport,
       routeConstructor(HostFunction, 'function', dynamicImport, filename, guestFunction),
@@ -346,35 +376,19 @@ export function executeCjs(
   const { registry, cjsCache: cache } = deps;
   // A guest cache accessor can edit the file during lookup or publication.
   const stage =
-    cache && getPrototypeOf(cache) === null && !objectHasOwn(cache, resolved.id)
+    getPrototypeOf(cache) === null && !objectHasOwn(cache, resolved.id)
       ? stagePendingResolved
       : undefined;
-  let existing = registry.get(resolved.id);
-  const cachedHit = cachedExports(cache?.[resolved.id], existing, parent);
+  const cachedHit = cachedExports(cache[resolved.id], registry.get(resolved.id), parent);
   if (cachedHit !== CJS_CACHE_MISS) return cachedHit as Record<string, unknown>;
-  if (cache !== undefined && existing?.state === 'loaded') {
-    registry.invalidate(resolved.id);
-    existing = undefined;
-  }
-  if (existing && (existing.state === 'loaded' || existing.state === 'loading')) {
-    const cached = existing as CjsModule;
-    // Cached loads and cycles link each requesting parent once without
-    // replacing the child's first parent.
-    attachCjsChild(parent, cached);
-    return cached.exports;
-  }
-  // Node removes a failed CJS evaluation from require.cache. Import jobs may
-  // still retain their own rejected outcome, but a later require gets a fresh
-  // execution record.
-  if (existing?.state === 'errored') {
-    registry.invalidate(resolved.id);
-    existing = undefined;
-  }
+  // Node: `require.cache` alone decides. A record it no longer holds, still loading included,
+  // finishes on its own; this load gets a fresh one.
+  registry.invalidate(resolved.id);
 
-  const record = existing ?? registry.getOrCreate(resolved.id, resolved.kind);
+  const record = registry.getOrCreate(resolved.id, resolved.kind);
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
-  if (cache !== undefined) cache[resolved.id] = moduleObject;
+  cache[resolved.id] = moduleObject;
   asMain?.(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
@@ -404,7 +418,8 @@ export function executeCjs(
     }
     reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
   } catch (error) {
-    if (cache?.[resolved.id] === record) delete cache[resolved.id];
+    // Node: also a newer record, loaded after a guest deleted this one.
+    delete cache[resolved.id];
     failCjsRecord(registry, record, error, resolved.id);
   }
 

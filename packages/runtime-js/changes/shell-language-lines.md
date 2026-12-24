@@ -1,0 +1,1 @@
+- A child started from an `sh -c` line that moved fd 2 (`2>file`, `2>&1 | …`) sees `process.stderr` as no terminal.

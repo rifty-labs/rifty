@@ -1,4 +1,4 @@
-import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
 import { isNpmFailure, npmLog } from './npm-log.ts';
 import {
   type ProjectPackageJson,
@@ -207,7 +207,7 @@ export function formatInstallDuration(ms: number): string {
  *  or the freshness escape hatch. */
 function installFlagKind(
   flag: string,
-): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
+): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'unknown' {
   if (flag === '-D' || flag === '--save-dev') return 'dev';
   if (flag === '-S' || flag === '--save') return 'prod';
   if (flag === '-E' || flag === '--save-exact') return 'exact';
@@ -215,8 +215,6 @@ function installFlagKind(
   // The stale-window escape hatch (ADR-0216): forces a fresh server-side
   // recompute AND bypasses pins/prefetch client-side (installer semantics).
   if (flag === '--prefer-online') return 'prefer-online';
-  // They turn off reports this npm never prints.
-  if (/^--(?:no-(?:audit|fund)|(?:audit|fund)=false)$/.test(flag)) return 'no-op';
   return 'unknown';
 }
 
@@ -236,7 +234,7 @@ export type ParsedNpmInstallResult =
 
 export function parseNpmInstallRequest(
   specs: readonly string[],
-  command: NpmInstallCommand = 'install',
+  command: NpmInstallCommand | undefined,
 ): ParsedNpmInstallResult {
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
@@ -275,7 +273,7 @@ export function parseNpmInstallRequest(
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       packageSpecs: pkgSpecs,
     },
@@ -416,7 +414,7 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.ignoreScripts);
+  const { ignoreScripts } = request;
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&

@@ -56,7 +56,7 @@ import {
   type ProjectTerminalNamespace,
   createProjectTerminalNamespace,
 } from './project-terminal-namespace.ts';
-import { type PtyServer, createPtyServer } from './pty-server.ts';
+import { createPtyServer } from './pty-server.ts';
 
 export interface WorkbenchProjectRuntimeOptions {
   /** Materializer-owned root. Page claims and project ids are resolved before this seam. */
@@ -229,7 +229,6 @@ export function createWorkbenchProjectRuntime(
     options.send(frame);
   };
   const previews = createPreviewRegistry({ send, previewPrefix: options.previewPrefix });
-  const serverRef: { current?: PtyServer } = {};
   let binSequence = 0;
   let nodeSequence = 0;
   let closePromise: Promise<void> | undefined;
@@ -261,13 +260,14 @@ export function createWorkbenchProjectRuntime(
             boot: (ctx, origin) =>
               child.boot({
                 signal: ctx.signal,
-                log: (chunk) => ctx.stdout.write(chunk),
+                log: (chunk, stream) => ctx[stream].write(chunk),
                 params: {
                   cfg: childCfg,
                   env: { ...ctx.env },
                   guestRoots,
                   previewScope: createPreviewScope(),
                   isTTY: ctx.isTTY === true,
+                  stderrIsTTY: ctx.stderrIsTTY,
                   cols: ctx.cols ?? 80,
                   rows: ctx.rows ?? 24,
                   terminal: ctx.terminal,
@@ -286,8 +286,6 @@ export function createWorkbenchProjectRuntime(
         })()
       : null;
 
-  const activeAdmission = (ptySid: string) => serverRef.current?.activeAdmission(ptySid) ?? null;
-
   /** `env` as is: the login baseline is the session's (`pty:open`), never a child's. */
   const makeShell = (
     cwd: string | undefined,
@@ -295,7 +293,7 @@ export function createWorkbenchProjectRuntime(
     ptySid: string,
     shName?: string,
   ): Shell => {
-    const captureOrigin = createPreviewOriginCapture(activeAdmission, ptySid);
+    const captureOrigin = createPreviewOriginCapture(ptySid);
     const childBinExecutor = createOwnerChildBinExecutor(
       options.nodeEntryWorkerUrl,
       options.nodeWorkerRuntimeEnv,
@@ -325,12 +323,14 @@ export function createWorkbenchProjectRuntime(
       await options.packageState.reassertTemplateNodeModules(options.packageConfig);
       return childBinExecutor(binPath, args, ctx);
     };
+    const spawnNpm = (entryPath: string, args: readonly string[], ctx: CommandContext) =>
+      spawnNodeEntry({ kind: 'program', entryPath, execArgv: [] }, [...args], ctx);
     const shell = new Shell({
       shName,
       cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
       externalNpx: !!originalNpm,
       ...(options.npm && !originalNpm
-        ? { npxPackages: (args, ctx) => spawnNodeEntry(NPX_CLI, args, ctx) }
+        ? { npxPackages: (args, ctx) => spawnNpm(NPX_CLI, args, ctx) }
         : {}),
       env,
       execBin: executeInstalledBin,
@@ -376,7 +376,7 @@ export function createWorkbenchProjectRuntime(
       shell.registerCommand('npm', async (args, ctx) => {
         const route = routeNpm(args);
         if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
-        if (route.by === 'original' && options.npm) return spawnNodeEntry(NPM_CLI, args, ctx);
+        if (route.by === 'original' && options.npm) return spawnNpm(NPM_CLI, args, ctx);
         try {
           return await npm(route.by === 'rifty' ? [...route.args] : args, ctx);
         } catch (error) {
@@ -396,7 +396,7 @@ export function createWorkbenchProjectRuntime(
         scriptArgs,
         ctx,
         createNodePreviewRunHooks({
-          captureOrigin,
+          origin: captureOrigin(ctx),
           previews,
           cwd: ctx.cwd,
           sid,
@@ -414,23 +414,6 @@ export function createWorkbenchProjectRuntime(
         case 'usageError':
           ctx.stderr.write(invocation.message);
           return 9;
-        case 'badOption':
-          ctx.stderr.write(`node: bad option: ${invocation.flag}\n`);
-          return 9;
-        case 'evalModulePrintError':
-          ctx.stderr.write(
-            'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
-          );
-          return 1;
-        case 'evalTypeScript':
-          // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
-          throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-        case 'preloadContext':
-          // TODO(backlog: runtime-js/node-cli-preload-import-flags)
-          throw new NotImplementedError('workbench.node.preload-context');
-        case 'printProgram':
-          // TODO(backlog: runtime-js/node-cli-print-program-context)
-          throw new NotImplementedError('workbench.node.print-program-context');
         case 'eval': {
           if (invocation.fromStdin && ctx.terminalInput !== undefined) {
             // TODO(backlog: runtime-js/node-cli-bare-repl)
@@ -446,12 +429,9 @@ export function createWorkbenchProjectRuntime(
           );
         }
         case 'entry': {
-          // TODO(backlog: runtime-js/node-cli-preload-import-flags)
-          if (invocation.execArgv !== undefined) {
-            throw new NotImplementedError('workbench.node.preload-context');
-          }
+          const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
           return spawnNodeEntry(
-            resolveNodeEntry(ctx.cwd, invocation.arg),
+            { kind: 'program', entryPath, execArgv: invocation.execArgv ?? [] },
             invocation.scriptArgs,
             ctx,
           );
@@ -471,7 +451,6 @@ export function createWorkbenchProjectRuntime(
     onDevConfig: () =>
       Promise.reject(new Error('Workbench project config is immutable for the active project')),
   });
-  serverRef.current = ptyServer;
 
   const close = (): Promise<void> => {
     if (closePromise !== undefined) return closePromise;

@@ -2,7 +2,7 @@
  * Who answers one `npm …`: rifty's own commands, the original npm of the image, or a named
  * refusal. The one table for a typed `npm` and for `npm` started by a program.
  */
-import { takeIgnoreScripts } from './npm-config.ts';
+import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
 import { takeLogLevel } from './npm-log.ts';
 import {
   NPM_ALIASES,

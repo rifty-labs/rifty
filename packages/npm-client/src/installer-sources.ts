@@ -36,7 +36,8 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
-import { isPlainBakedRedirect, resolveEffectivePackageRequest } from './overrides.ts';
+import { parseNpmAlias } from './npm-alias.ts';
+import { isSubstituteInPlace, resolveEffectivePackageRequest } from './overrides.ts';
 import { type Packument, pickPackumentVersion } from './registry.ts';
 import { matchesRange } from './semver.ts';
 import { manifestIntegrity } from './tarball-integrity.ts';
@@ -107,8 +108,8 @@ function createIncrementalSource(
 
   return {
     source: {
-      hasLockEntry(name, ctx): boolean {
-        return locked.hasLockEntry?.(name, ctx) ?? false;
+      hasLockedPeer(name, range, ctx): boolean {
+        return locked.hasLockedPeer?.(name, range, ctx) ?? false;
       },
       prefetch(name, range, ctx): void {
         // Advisory warm-up only: resolve owns every error in its boundary
@@ -152,8 +153,14 @@ function createLockfileSource(
 ): ResolutionSource {
   const embeddedSources = registryShadowEmbeddedSourcesFromLockfile(lockfile, shadowPlan);
   return {
-    hasLockEntry(name, ctx): boolean {
-      return pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath) !== undefined;
+    hasLockedPeer(name, range, ctx): boolean {
+      const hit = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath);
+      if (hit === undefined) return false;
+      const parent = lockfile.packages[ctx.parentLockfilePath];
+      if (!parent?.peerDependenciesMeta?.[name]?.optional) return true;
+      // A copy the peer does not accept is not its own; after a removal npm keeps no copy for it.
+      const wanted = parseNpmAlias(range)?.range ?? range;
+      return opts.uninstall === undefined && matchesRange(hit.entry.version, wanted);
     },
     async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
       // Apply the same retained redirect/user override as live resolution
@@ -589,9 +596,7 @@ function createRegistrySource(
           shadowProjection === undefined
             ? requiredDependencyEdges(manifest.dependencies, manifest.optionalDependencies)
             : { ...shadowProjection.dependencies },
-        // At another package's name a substitute brings no launchers: bcrypt has none, bcryptjs does.
-        bin:
-          override?.source === 'baked' && installName !== effectiveName ? undefined : manifest.bin,
+        bin: manifest.bin,
         peerDependencies:
           shadowProjection === undefined
             ? manifest.peerDependencies
@@ -629,7 +634,7 @@ function createRegistrySource(
   };
 }
 
-/** The version npm would have saved for each named request that a plain baked redirect replaced. */
+/** The version npm would have saved for each named request a substitute stands in for. */
 export async function resolveSubstitutedVersions(
   requests: Record<string, string>,
   rootName: string,
@@ -638,7 +643,13 @@ export async function resolveSubstitutedVersions(
   const versions: Record<string, string> = {};
   for (const name of opts.updateNames ?? []) {
     const range = requests[name];
-    if (range === undefined || !isPlainBakedRedirect(name, range, rootName, opts)) continue;
+    if (range === undefined) continue;
+    if (
+      !isSubstituteInPlace(
+        resolveEffectivePackageRequest(name, range, rootName, opts.overrides, opts.runtimeTier),
+      )
+    )
+      continue;
     const signal = opts.signal === undefined ? {} : { signal: opts.signal };
     const packument =
       opts.packumentCache?.get(name) ?? (await opts.registry?.getPackument(name, signal));

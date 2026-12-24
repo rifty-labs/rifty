@@ -21,7 +21,7 @@ Node v24 oracle (RUN, real Node, tree proj/{index.js, readme.txt, src/{a.js,b.js
 
 ## Options or Next
 
-Parity-first, full minimatch (NOT a subset): brace `{js,ts}` + ranges `{a..b}`, extglob `@()/+()/!()/?()/*()`, `^`/`!` negation, `**` globstar with Node's subtle edges (zero-dir match, `src/**` includes `src` itself), `exclude`/`cwd`/`withFileTypes`, async-iterator `promises.glob`. Over the existing `readdirSync({recursive})` BFS walk. Effort L, fidelity-MED — pin every oracle above vs parity, and throw a directed `NotImplementedError` on any Node-supported edge left unimplemented (no silent mis-match). Consider extracting the matcher to a lower layer so `shell/glob-expansion` can share it.
+Parity-first, full minimatch (NOT a subset): brace `{js,ts}` + ranges `{a..b}`, extglob `@()/+()/!()/?()/*()`, `^`/`!` negation, `**` globstar with Node's subtle edges (zero-dir match, `src/**` includes `src` itself), `exclude`/`cwd`/`withFileTypes`, async-iterator `promises.glob`. Over the existing `readdirSync({recursive})` BFS walk. Effort L, fidelity-MED — pin every oracle above vs parity, and throw a directed `NotImplementedError` on any Node-supported edge left unimplemented (no silent mis-match). Consider extracting the matcher to a lower layer so the shell's globs can share it.
 
 ## Reversibility
 

@@ -212,7 +212,14 @@ export interface OwnerNodeEvalExecution {
   readonly execArgv: readonly string[];
 }
 
-export type OwnerNodeExecution = string | OwnerNodeEvalExecution;
+/** `node [options] <file>`; the options are the child's `process.execArgv`. */
+export interface OwnerNodeProgramExecution {
+  readonly kind: 'program';
+  readonly entryPath: string;
+  readonly execArgv: readonly string[];
+}
+
+export type OwnerNodeExecution = OwnerNodeProgramExecution | OwnerNodeEvalExecution;
 
 export function buildNodeChildSpawnSpec(
   execution: OwnerNodeExecution,
@@ -229,22 +236,31 @@ export function buildNodeChildSpawnSpec(
   runtimeBindings: readonly NodeEntryRuntimeBinding[] = [],
   stdoutIsFile?: boolean,
   stdinIsTTY = false,
+  stderrIsTTY?: boolean,
 ): SpawnWorkerSpec {
   const projectedBindings = projectOwnerChildRuntimeBindings(runtimeBindings, guestRoots);
   const common = {
     remoteFs: true,
     ...(guestRoots ?? {}),
     ...(previewScope === undefined ? {} : { previewScope }),
-    terminal: childTerminalBootstrap({ isTTY: tty, stdinIsTTY, cols, rows, stdoutIsFile }),
+    terminal: childTerminalBootstrap({
+      isTTY: tty,
+      stdinIsTTY,
+      stderrIsTTY,
+      cols,
+      rows,
+      stdoutIsFile,
+    }),
     runtimeBindings: projectedBindings,
   } as const;
   const launch: NodeEntryLaunch =
-    typeof execution === 'string'
+    execution.kind === 'program'
       ? {
           kind: 'program',
           bin: false,
           ...common,
           nodeServe: true,
+          execArgv: execution.execArgv,
         }
       : {
           ...execution,
@@ -255,8 +271,8 @@ export function buildNodeChildSpawnSpec(
     stdinMode: 'pull',
     entry: workerEntry,
     argv:
-      typeof execution === 'string'
-        ? ['rifty', execution, ...args]
+      execution.kind === 'program'
+        ? ['rifty', execution.entryPath, ...args]
         : [NODE_PROCESS_IDENTITY.execPath, ...args],
     // serve:true → kernel keeps it alive; the entry-scoped bootstrap owns the
     // run-vs-serve decision (ADR-0155) without changing observable guest env.
@@ -317,7 +333,9 @@ export function createOwnerChildNodeExecutor(
   // failure) surfaces as a rejected promise, not a sync throw. The spawn + the
   // shared driver's listener registration run before the first suspension.
   return async (execution, args, ctx, hooks) => {
-    const reservation = await reserveAdmission(typeof execution === 'string' ? execution : ctx.cwd);
+    const reservation = await reserveAdmission(
+      execution.kind === 'program' ? execution.entryPath : ctx.cwd,
+    );
     let handle: NodeChildHandle;
     try {
       admitOwnerChild(reservation, ctx.signal);
@@ -337,6 +355,7 @@ export function createOwnerChildNodeExecutor(
           reservation.snapshot.runtimeBindings,
           ctx.stdoutIsFile,
           ctx.terminalInput !== undefined,
+          ctx.stderrIsTTY,
         ),
       );
     } catch (error) {

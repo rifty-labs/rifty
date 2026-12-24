@@ -134,7 +134,6 @@ function incomingPackages(
       if (nested !== '') bundled.add(path);
     }
   }
-  for (const { relativePath } of installing) bundled.delete(relativePath);
   return { incoming, bundled };
 }
 
@@ -144,6 +143,24 @@ function identity(manifest: string): PackageIdentity | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The names of all packages in `node_modules`, nested ones too; not what is behind a link. */
+export async function installedNames(vfs: Vfs, cwd: string): Promise<ReadonlySet<string>> {
+  const names = new Set<string>();
+  const list = async (dir: string) =>
+    new Map((await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]));
+  const search = async (modules: string): Promise<void> => {
+    for (const path of await packagesIn(modules, list)) {
+      names.add(path.slice(modules.length + 1));
+      const slash = path.lastIndexOf('/');
+      const entry = (await list(path.slice(0, slash))).get(path.slice(slash + 1));
+      if (!entry?.isDirectory || entry.isSymbolicLink) continue;
+      if ((await list(path)).get('node_modules')?.isDirectory) await search(`${path}/node_modules`);
+    }
+  };
+  if (await vfs.exists(joinPath(cwd, 'node_modules'))) await search('node_modules');
+  return names;
 }
 
 async function packagesIn(

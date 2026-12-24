@@ -7,8 +7,9 @@
  *
  * Steps: {op:'isolate', memoryLimit?} · {op:'run', code, wait?: false, holdRejections?: true} ·
  * {op:'settle'} (await a run started with `wait: false`) ·
- * {op:'restoreLayered', pack, bytes (base64), options} · {op:'snapshot', options} · {op:'restore', bytes (base64) | file, options}.
- * A restore `file` is read here (large blobs stay off the step JSON).
+ * {op:'restoreLayered', pack, bytes (base64) | packFile, bytesFile, options} · {op:'snapshot', options} ·
+ * {op:'restore', bytes (base64) | file, options} · {op:'records'} (the loader's record lookups, hits / misses).
+ * A `file` is read here (large blobs stay off the step JSON).
  * `holdRejections`: isolated-vm's rejection reports wait until `run` settled, then reach
  * `rejection` before `status` is asked — a report that arrives after the drain's end.
  */
@@ -68,6 +69,7 @@ async function fresh(memoryLimit = 128) {
     'snapshot',
     'restore',
     'restoreLayered',
+    'records',
   ])
     guest[name] = await entry.get(name, { reference: true });
   await context.global.delete('__riftyGuest');
@@ -135,14 +137,21 @@ for (const step of steps) {
       });
       result = { ok: true, ms: performance.now() - started };
     } else if (step.op === 'restoreLayered') {
-      const copy = (text) =>
-        new ivm.ExternalCopy(new Uint8Array(Buffer.from(text, 'base64'))).copyInto();
+      const read = (text, file) =>
+        new Uint8Array(file === undefined ? Buffer.from(text, 'base64') : readFileSync(file));
+      const pack = read(step.pack, step.packFile);
       await current.guest.restoreLayered.apply(undefined, [
-        new ivm.ExternalCopy(new Uint8Array(Buffer.from(step.pack, 'base64')).buffer).copyInto(),
-        copy(step.bytes),
+        new ivm.ExternalCopy(
+          pack.buffer.slice(pack.byteOffset, pack.byteOffset + pack.byteLength),
+        ).copyInto(),
+        new ivm.ExternalCopy(read(step.bytes, step.bytesFile)).copyInto(),
         new ivm.ExternalCopy(step.options).copyInto(),
       ]);
       result = { ok: true };
+    } else if (step.op === 'records') {
+      result = {
+        records: await current.guest.records.apply(undefined, [], { result: { copy: true } }),
+      };
     } else throw new Error(`unknown step ${step.op}`);
   } catch (error) {
     result = failure(error);

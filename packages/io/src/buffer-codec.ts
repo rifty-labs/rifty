@@ -190,7 +190,49 @@ export function resolveEncoding(enc: unknown): CanonicalEncoding {
 // BOM like Node (WHATWG default strips it).
 // Do NOT use these for the streaming {stream:true} decoder (cross-chunk state).
 const UTF8_ENCODER = new TextEncoder();
+const utf8EncodeFn = TextEncoder.prototype.encode;
+const utf8Encode = (s: string): Uint8Array => apply(utf8EncodeFn, UTF8_ENCODER, [s]);
 const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
+const taProto = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const taBuffer = Object.getOwnPropertyDescriptor(taProto, 'buffer')?.get as (
+  this: Uint8Array,
+) => ArrayBufferLike;
+const taByteOffset = Object.getOwnPropertyDescriptor(taProto, 'byteOffset')?.get as (
+  this: Uint8Array,
+) => number;
+const taByteLength = Object.getOwnPropertyDescriptor(taProto, 'byteLength')?.get as (
+  this: Uint8Array,
+) => number;
+const taLength = Object.getOwnPropertyDescriptor(taProto, 'length')?.get as (
+  this: Uint8Array,
+) => number;
+const abByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get as (
+  this: ArrayBuffer,
+) => number;
+const taTag = Object.getOwnPropertyDescriptor(taProto, Symbol.toStringTag)?.get as (
+  this: unknown,
+) => string | undefined;
+
+/** Internal-slot element count for genuine TypedArrays, else `.length` for generic ArrayLikes. */
+export function viewLength(bytes: ArrayLike<number>): number {
+  if (bytes !== null && typeof bytes === 'object' && apply(taTag, bytes, []) !== undefined) {
+    return apply(taLength, bytes as Uint8Array, []);
+  }
+  return bytes.length;
+}
+
+/** Internal-slot check: returns `[buf, off, len]` when `bytes` owns its exact `ArrayBuffer`, else `null`. */
+export function exactOwnBuffer(bytes: Uint8Array): readonly [ArrayBuffer, number, number] | null {
+  const len = apply(taByteLength, bytes, []);
+  const buf = apply(taBuffer, bytes, []);
+  const off = apply(taByteOffset, bytes, []);
+  try {
+    if (len === apply(abByteLength, buf as ArrayBuffer, [])) return [buf as ArrayBuffer, off, len];
+  } catch {
+    // Non-ArrayBuffer (e.g. SharedArrayBuffer).
+  }
+  return null;
+}
 
 // Batch code units through String.fromCharCode.apply in slices of this size to
 // avoid the O(n^2) per-char string concat, while staying under the engine
@@ -292,7 +334,7 @@ export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
       return (n * 3) >>> 2;
     }
     default:
-      return UTF8_ENCODER.encode(s).length;
+      return utf8Encode(s).length;
   }
 }
 
@@ -300,7 +342,7 @@ export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
 export function encode(s: string, enc: string): Uint8Array {
   switch (enc) {
     case 'utf8':
-      return UTF8_ENCODER.encode(s);
+      return utf8Encode(s);
     case 'utf16le': {
       // Node's `utf16le` is UTF-16 LE without BOM; surrogate pairs preserved as-is
       // (no normalisation). Two bytes per JS char-code unit.
@@ -360,7 +402,7 @@ function utf16Decode(view: Uint8Array): string {
   // Pair bytes LE → 16-bit code units → string. Trailing odd byte ignored
   // (matches Node's `buffer.write` truncation behavior): `units` floors the
   // count so view[i*2] and view[i*2+1] are always in range (i < units).
-  const units = view.length >>> 1;
+  const units = apply(taByteLength, view, []) >>> 1;
   let s = '';
   for (let off = 0; off < units; off += FROM_CHARCODE_CHUNK) {
     const end = Math.min(off + FROM_CHARCODE_CHUNK, units);
@@ -374,9 +416,10 @@ function utf16Decode(view: Uint8Array): string {
 
 function asciiDecode(view: Uint8Array): string {
   // Node's ascii decode is 7-bit: mask each byte with & 0x7f.
+  const len = apply(taByteLength, view, []);
   let s = '';
-  for (let off = 0; off < view.length; off += FROM_CHARCODE_CHUNK) {
-    const end = Math.min(off + FROM_CHARCODE_CHUNK, view.length);
+  for (let off = 0; off < len; off += FROM_CHARCODE_CHUNK) {
+    const end = Math.min(off + FROM_CHARCODE_CHUNK, len);
     const codes = new Array<number>(end - off);
     for (let i = off; i < end; i++) codes[i - off] = (view[i] ?? 0) & 0x7f;
     s += String.fromCharCode.apply(null, codes);
@@ -385,9 +428,10 @@ function asciiDecode(view: Uint8Array): string {
 }
 
 function latin1Decode(view: Uint8Array): string {
+  const len = apply(taByteLength, view, []);
   let s = '';
-  for (let off = 0; off < view.length; off += FROM_CHARCODE_CHUNK) {
-    const end = Math.min(off + FROM_CHARCODE_CHUNK, view.length);
+  for (let off = 0; off < len; off += FROM_CHARCODE_CHUNK) {
+    const end = Math.min(off + FROM_CHARCODE_CHUNK, len);
     const codes = new Array<number>(end - off);
     for (let i = off; i < end; i++) codes[i - off] = view[i] ?? 0;
     s += String.fromCharCode.apply(null, codes);
@@ -396,15 +440,17 @@ function latin1Decode(view: Uint8Array): string {
 }
 
 function hexDecode(view: Uint8Array): string {
+  const len = apply(taByteLength, view, []);
   let out = '';
-  for (let i = 0; i < view.length; i++) out += (view[i] ?? 0).toString(16).padStart(2, '0');
+  for (let i = 0; i < len; i++) out += (view[i] ?? 0).toString(16).padStart(2, '0');
   return out;
 }
 
 function base64Decode(view: Uint8Array, url: boolean): string {
+  const len = apply(taByteLength, view, []);
   let bin = '';
-  for (let off = 0; off < view.length; off += FROM_CHARCODE_CHUNK) {
-    const end = Math.min(off + FROM_CHARCODE_CHUNK, view.length);
+  for (let off = 0; off < len; off += FROM_CHARCODE_CHUNK) {
+    const end = Math.min(off + FROM_CHARCODE_CHUNK, len);
     const codes = new Array<number>(end - off);
     for (let i = off; i < end; i++) codes[i - off] = view[i] ?? 0;
     bin += String.fromCharCode.apply(null, codes);

@@ -420,7 +420,7 @@ describe('preview readiness', () => {
     expect(h.teardowns[0]).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects a non-success routed response without inventing LIVE', async () => {
+  it('rejects a failed routed probe (e.g. SW transport 503) without inventing LIVE', async () => {
     const h = harness();
     const ready = h.readiness.waitFor({
       ownerToken: 'owner-a',
