@@ -25,9 +25,30 @@ export const OPTIONS: Readonly<Record<string, Options>> = {
     usage:
       'read [-Eers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]',
   },
+  // dash has no options here: `-r` is a bad name to it.
+  local: {
+    bash: { runs: '', lacks: 'AEFGIafgilnprtux' },
+    dash: { runs: '', lacks: '' },
+    usage: 'local [option] name[=value] ...',
+  },
+  '.': {
+    bash: { runs: '', lacks: 'p:' },
+    dash: { runs: '', lacks: '' },
+    usage: '. [-p path] filename [arguments]',
+  },
+  source: {
+    bash: { runs: '', lacks: 'p:' },
+    dash: { runs: '', lacks: '' },
+    usage: 'source [-p path] filename [arguments]',
+  },
+  eval: {
+    bash: { runs: '', lacks: '' },
+    dash: { runs: '', lacks: '' },
+    usage: 'eval [arg ...]',
+  },
   command: {
-    bash: { runs: 'v', lacks: 'pV' },
-    dash: { runs: 'v', lacks: 'pV' },
+    bash: { runs: 'pv', lacks: 'V' },
+    dash: { runs: 'pv', lacks: 'V' },
     usage: 'command [-pVv] command [arg ...]',
   },
   jobs: {
@@ -44,17 +65,18 @@ export const OPTIONS: Readonly<Record<string, Options>> = {
   },
 };
 export const SET_USAGE = 'set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]';
-export type Flag = 'errexit' | 'nounset' | 'allexport' | 'noglob' | 'pipefail';
+export type Flag = 'errexit' | 'nounset' | 'allexport' | 'noglob' | 'xtrace' | 'pipefail';
 export const SET_LETTERS: Readonly<Record<string, Flag>> = {
   e: 'errexit',
   u: 'nounset',
   a: 'allexport',
   f: 'noglob',
+  x: 'xtrace',
 };
 export const SET_NAMES = new Set<string>([...Object.values(SET_LETTERS), 'pipefail']);
-export const SET_LACKS = { bash: 'bhkmnptvxBCEHPT', dash: 'bimnpsvxCEIV' };
+export const SET_LACKS = { bash: 'bhkmnptvBCEHPT', dash: 'bimnpsvCEIV' };
 export const SET_LACKS_NAMES = new Set(
-  'braceexpand emacs errtrace functrace hashall histexpand history ignoreeof interactive interactive-comments keyword monitor noclobber noexec nolog notify onecmd physical posix privileged stdin verbose vi xtrace debug'.split(
+  'braceexpand emacs errtrace functrace hashall histexpand history ignoreeof interactive interactive-comments keyword monitor noclobber noexec nolog notify onecmd physical posix privileged stdin verbose vi debug'.split(
     ' ',
   ),
 );
@@ -94,13 +116,18 @@ function letters(
   return { options, rest: at };
 }
 const SIGNS = /^-./su;
+/** `set`'s and `local`'s. */
 const SET_SIGNS = /^[-+]./su;
 export const setLetters = (args: readonly (string | undefined)[]) =>
   letters(args, (letter) => letter === 'o', SET_SIGNS);
 export const spec = (name: string, bash: boolean) => OPTIONS[name]![bash ? 'bash' : 'dash'];
 export const optionsOf = (name: string, args: readonly (string | undefined)[], bash: boolean) => {
   const { runs, lacks } = spec(name, bash);
-  return letters(args, (letter) => `${runs}${lacks}`.includes(`${letter}:`), SIGNS);
+  return letters(
+    args,
+    (letter) => `${runs}${lacks}`.includes(`${letter}:`),
+    name === 'local' ? SET_SIGNS : SIGNS,
+  );
 };
 
 /** What of these words the real shell runs and this one lacks; `undefined` words are not known yet. */
@@ -126,11 +153,11 @@ export function missingOption(
   const { options, rest } = optionsOf(name, args, bash);
   const { runs, lacks } = spec(name, bash);
   const found = options.find(({ letter }) => letter !== ':' && lacks.includes(letter));
-  if (found) return `${name} -${found.letter}`;
+  if (found) return `${name} ${found.on ? '-' : '+'}${found.letter}`;
   // No arrays (`shell.array`): an element is no variable's name.
   const element = args.slice(rest).find((word) => word && /^[a-zA-Z_]\w*\[/u.test(word));
-  if (bash && element && (name === 'read' || name === 'unset')) return `${name} ${element}`;
-  // Lists the exported variables.
-  const lists = name === 'export' && rest >= args.length;
-  return lists && options.every(({ letter }) => runs.includes(letter)) ? 'export' : undefined;
+  if (bash && element && ['read', 'unset', 'local'].includes(name)) return `${name} ${element}`;
+  // Lists the exported variables, the function's own in bash.
+  const lists = (name === 'export' || (name === 'local' && bash)) && rest >= args.length;
+  return lists && options.every(({ letter }) => runs.includes(letter)) ? name : undefined;
 }

@@ -7,7 +7,7 @@
  * the module), derived from the table; a `captured` or hand-written entry its own per-id list (a
  * brand by `instanceof`/a live global/never, …) — an entry with no list makes the runner throw
  * «no mutants for binding» (fail-closed). Each mutant set runs the kill rows below over rifty's real
- * modules (this realm's `process`, `util`, `async_hooks`, `buffer`); the real set's rows equal
+ * modules (this realm's `process`, `util`, `buffer`); the real set's rows equal
  * `EXPECTED` (so the unmutated bindings are tested too), and the runner fails on a mutant whose
  * rows all equal the real set's.
  * `primordials` is Node's own object (identity held by io's `node-events-bindings.test.ts`), so it
@@ -303,15 +303,32 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     return `listener t=${at}; guest queueMicrotask calls ${guest}`;
   },
 
-  async 'registry: async_hooks and buffer are the realm modules'(set) {
-    const EE = events(set);
-    const { AsyncResource } = loadBuiltin('async_hooks') as { AsyncResource: Fn };
-    const r = new EE.EventEmitterAsyncResource({ name: 'r' });
-    return [
-      `async_hooks ${set.load('async_hooks') === loadBuiltin('async_hooks')}`,
-      `buffer ${set.load('buffer') === loadBuiltin('buffer')}`,
-      `asyncResource is rifty's AsyncResource ${r.asyncResource instanceof AsyncResource}`,
-    ].join('; ');
+  async 'registry: buffer is the realm module'(set) {
+    return `buffer ${set.load('buffer') === loadBuiltin('buffer')}`;
+  },
+
+  async 'AsyncResource, AsyncLocalStorage: no hook enabled, the store kept by the frame'(set) {
+    const { AsyncResource } = set.load('async_hooks') as {
+      AsyncResource: new (
+        type: string,
+      ) => { runInAsyncScope(f: Fn): unknown; emitDestroy(): object };
+    };
+    const { enabled } = set.load('internal/async_context_frame') as { enabled: boolean };
+    const Storage = set.load('internal/async_local_storage/async_context_frame') as new () => {
+      run(store: unknown, f: Fn): unknown;
+      getStore(): unknown;
+    };
+    const als = new Storage();
+    // An empty type throws ERR_ASYNC_TYPE only where a hook listens.
+    const made = message(() => new AsyncResource(''));
+    const r = als.run('a', () => new AsyncResource('r')) as InstanceType<typeof AsyncResource>;
+    const seen = als.run('b', () => r.runInAsyncScope(() => als.getStore()));
+    return `enabled ${enabled}; ${made}; seen ${seen}; destroy ${r.emitDestroy() === r}`;
+  },
+
+  async 'internal/process/warning: emitWarningSync refuses'(set) {
+    const { emitWarningSync } = set.load('internal/process/warning') as Record<string, Fn>;
+    return message(emitWarningSync as Fn);
   },
 
   async "rifty/io-errors: an ERR_* carries the realm's kIsNodeError (ADR-0581)"(set) {
@@ -433,8 +450,10 @@ const EXPECTED: Readonly<Record<string, string>> = {
   'process: read per call, not the registry cache a guest require fills': 'A this=A; B this=B',
   'process: the forwards run with Reflect.apply (Function.prototype.call around the warning) replaced':
     'warning this=true; nextTick this=true',
-  'registry: async_hooks and buffer are the realm modules':
-    "async_hooks true; buffer true; asyncResource is rifty's AsyncResource true",
+  'registry: buffer is the realm module': 'buffer true',
+  'AsyncResource, AsyncLocalStorage: no hook enabled, the store kept by the frame':
+    'enabled true; no throw; seen a; destroy true',
+  'internal/process/warning: emitWarningSync refuses': 'throws node-events: no emitWarningSync',
   "rifty/io-errors: an ERR_* carries the realm's kIsNodeError (ADR-0581)":
     'realm kIsNodeError true',
   'util: inspect captured at bind, not the public slot':
@@ -634,6 +653,15 @@ function tableMutants(): Record<string, Overrides> {
         isEventTarget: (v: unknown) => v instanceof (host.EventTarget as unknown as Fn),
       }));
       add('brand never', (host) => ({ ...symbols(host), isEventTarget: () => false }));
+    } else if (id === 'internal/async_hooks') {
+      const hooks = (change: Mod) => (host: Host) => ({ ...(real(host) as Mod), ...change });
+      add('an init hook listens', hooks({ initHooksExist: () => true }));
+      add('a destroy hook listens', hooks({ destroyHooksExist: () => true }));
+      add('an id stack stands', hooks({ hasAsyncIdStack: () => true }));
+    } else if (id === 'internal/options') {
+      add('--no-async-context-frame', () => ({ getOptionValue: () => false }));
+    } else if (id === 'internal/process/warning') {
+      add('silent', () => ({ emitWarningSync: () => {} }));
     } else throw new Error(`mutation runner: no mutants for binding ${id} (${entry.kind})`);
   }
   return out;

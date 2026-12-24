@@ -33,7 +33,8 @@ function bash(line: string, env: Record<string, string> = {}) {
       ...{ cwd, input: '', encoding: 'utf8' },
       env: { ...ENV, ...env },
     });
-    const stderr = run.stderr.replace(/^bash: line \d+: /gmu, 'bash: ');
+    // In a function `bash -c` of 5.2 calls itself `environment`; a typed line and 5.3 do not.
+    const stderr = run.stderr.replace(/^(?:bash|environment): line \d+: /gmu, 'bash: ');
     return { stdout: run.stdout, stderr, status: run.status };
   } finally {
     rmSync(cwd, { recursive: true });
@@ -73,6 +74,12 @@ const SEEDED = [
   'unset RANDOM; echo "[$RANDOM]" $((RANDOM)); RANDOM=5; echo $RANDOM $RANDOM',
   '(unset RANDOM; RANDOM=5; echo $RANDOM); echo $RANDOM',
   'set -a; RANDOM=7; env | grep ^RANDOM=; echo $RANDOM',
+  'f() { local RANDOM=1; echo $RANDOM $RANDOM; }; f; RANDOM=1; echo $RANDOM',
+  'f() { local RANDOM; echo "[${RANDOM-u}]"; RANDOM=1; echo $RANDOM; }; f; RANDOM=1; echo $RANDOM',
+  'f() { echo $RANDOM; RANDOM=2; echo $RANDOM; }; RANDOM=1 f; RANDOM=1; f',
+  'f() { local RANDOM=5; g; }; g() { unset RANDOM; RANDOM=1; echo $RANDOM; }; f; echo $RANDOM',
+  'f() { echo $RANDOM; }; f; eval f; f; (f) > /dev/null; f',
+  "PS4='+$RANDOM '; set -x; echo a; echo $RANDOM; RANDOM=1; echo $RANDOM",
 ];
 const SEEDS = ['0', '-5', 'abc', '""', '2+3', '0x10', '010', "' 42 '", '2147483647', '4294967296'];
 
@@ -106,10 +113,48 @@ const REST = [
   'echo $UID $EUID $((UID)) $((EUID + 1)); [ "$UID" = "$EUID" ]; echo $?',
   'if (( EUID != 0 )); then echo no; fi; (( ${EUID:-0} == 0 )); echo $?',
   ': ${UID:=3} ${UID:?no}; echo $?',
+  'f() { local UID; echo "$?"; local a=1 UID=5 b=2; echo "$? $a $b"; local PPID=5; }; f; echo $?',
+  'f() { echo in; }; UID=5 f; echo $?; f() { for UID in 1; do :; done; echo $?; }; f; f() { UID=3; echo no; }; f; echo $?',
+  'f() { local EPOCHSECONDS=5; echo $EPOCHSECONDS; }; f; [ $EPOCHSECONDS -gt 100 ]; echo $?',
+  'set -x; RANDOM=1+1; : $RANDOM; for UID in 1 2; do echo $UID; done; UID=3; echo no',
+  'PS4="[\\$x] "; set -x; x=1; x=2; y=$x',
 ];
 
 // Recorded on bash 5.2.37 and 5.3: live, a second can pass in between.
 const COUNTED = [
+  ['f() { local SECONDS=5; echo $SECONDS; }; SECONDS=100; f; echo $SECONDS', '5\n100\n'],
+  [
+    'f() { local SECONDS; echo "[${SECONDS-u}]"; SECONDS=7; echo $SECONDS; }; SECONDS=100; f; echo $SECONDS',
+    '[u]\n7\n100\n',
+  ],
+  [
+    'f() { echo $SECONDS; SECONDS=9; echo $SECONDS; }; SECONDS=100; SECONDS=5 f; echo $SECONDS',
+    '5\n9\n100\n',
+  ],
+  [
+    'f() { unset SECONDS; echo $SECONDS; SECONDS=3; }; SECONDS=100; SECONDS=5 f; echo $SECONDS',
+    '100\n3\n',
+  ],
+  ['f() { unset SECONDS; echo "[$SECONDS]"; }; SECONDS=100; f; echo "[$SECONDS]"', '[]\n[]\n'],
+  [
+    'f() { local SECONDS=5; g; echo $SECONDS; }; g() { unset SECONDS; echo $SECONDS; }; SECONDS=100; f',
+    '100\n100\n',
+  ],
+  [
+    'f() { local SECONDS=5; unset SECONDS; echo "[$SECONDS]"; }; SECONDS=100; f; echo $SECONDS',
+    '[]\n100\n',
+  ],
+  ["SECONDS=100; SECONDS=5 eval 'echo $SECONDS; SECONDS=6'; echo $SECONDS", '5\n100\n'],
+  [
+    'f() { local SECONDS+=3; echo $SECONDS; (SECONDS=50; echo $SECONDS); }; SECONDS=100; f; echo $SECONDS',
+    '3\n50\n100\n',
+  ],
+  [
+    'f() { [ -v SECONDS ]; echo $?; local SECONDS; [ -v SECONDS ]; echo $?; }; f; [ -v SECONDS ]; echo $?',
+    '0\n1\n0\n',
+  ],
+  ['SECONDS=0; f() { local t=$SECONDS; echo $((SECONDS - t)); }; f', '0\n'],
+  ["PS4='+$SECONDS '; SECONDS=5; set -x; f() { echo $SECONDS; }; { f; } 2> /dev/null", '5\n'],
   ['SECONDS=0; echo $SECONDS', '0\n'],
   ['SECONDS=70; echo ${SECONDS}s $((SECONDS / 60))m ${#SECONDS}', '70s 1m 2\n'],
   ['SECONDS=abc; echo $SECONDS', '0\n'],

@@ -8,6 +8,7 @@
 import { createChildOutput } from '@riftydev/kernel/internal';
 
 import { NotImplementedError } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import {
   type ProcessHandle,
   type ProcessIO,
@@ -460,9 +461,9 @@ function spawnViaSameRealm(
         io,
         ownHandle,
         inboundIpc: child.inboundIpc,
-        stdoutPush: (chunk) => stdout.push(chunk),
-        stderrPush: (chunk) => stderr.push(chunk),
-        outboundMessages: child,
+        stdoutPush: bindFrame((chunk) => stdout.push(chunk)),
+        stderrPush: bindFrame((chunk) => stderr.push(chunk)),
+        toParent: bindFrame((message) => child.emit('message', message)),
         stdinPipe,
         federated: parent.federated,
       });
@@ -472,8 +473,14 @@ function spawnViaSameRealm(
   );
 
   wiring.handle = handle;
-  handle.on('stdout', (chunk) => stdout.push(chunk));
-  handle.on('stderr', (chunk) => stderr.push(chunk));
+  handle.on(
+    'stdout',
+    bindFrame((chunk) => stdout.push(chunk)),
+  );
+  handle.on(
+    'stderr',
+    bindFrame((chunk) => stderr.push(chunk)),
+  );
   const child = new ChildProcess(childStart, handle, ipc, {
     receiver,
     stdin: stdinPipe.writable,

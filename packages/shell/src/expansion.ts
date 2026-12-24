@@ -9,7 +9,14 @@ import { refuseKept } from './bash-variables.ts';
 import type { Fds } from './fds.ts';
 import { type Field, expandGlob } from './glob-expand.ts';
 import { matches, replace, trim } from './pattern.ts';
-import type { Dialect, ParameterOp, Part, Program, Word } from './script-tree.ts';
+import {
+  type Dialect,
+  PLACE,
+  type ParameterOp,
+  type Part,
+  type Program,
+  type Word,
+} from './script-tree.ts';
 import { type State, Unassignable } from './shell-state.ts';
 
 /** Where a word stands. */
@@ -29,6 +36,8 @@ export interface ExpansionHost {
   /** `$0`. */
   readonly name: string;
   readonly fs: FsSync;
+  /** bash's `$LINENO`, `$FUNCNAME`, `$BASH_SOURCE`, whatever was assigned to them. */
+  place(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined;
   substitute(body: Program, from: Reading): Promise<string>;
   /** Writes the diagnostic; the line ends. */
   fail(message: string, status: number, from: Reading): never;
@@ -89,6 +98,11 @@ export class Expansion {
     return fields.flatMap((field) => expandGlob(field, state.cwd, this.host.fs, this.bash));
   }
 
+  /** `fields` of a word yet to be read. */
+  async split(word: Word, from: Reading): Promise<string[]> {
+    return this.fields(word, await this.read(word, from), from.state);
+  }
+
   /** `subject` against a `case` pattern. */
   async matches(subject: string, pattern: Word, from: Reading): Promise<boolean> {
     const pieces = await this.read(pattern, from);
@@ -96,8 +110,14 @@ export class Expansion {
   }
 
   /** The value of an expression; what is wrong with it throws `ArithmeticError`. */
-  async compute(expression: Word, from: Reading): Promise<bigint> {
-    return this.evaluate(expression, await this.read(expression, { ...from, sum: true }), from);
+  async compute(
+    expression: Word,
+    from: Reading,
+    trace: (text: string) => Promise<void>,
+  ): Promise<bigint> {
+    const pieces = await this.read(expression, { ...from, sum: true });
+    if (from.state.xtrace) await trace(this.join(expression, pieces, from.state));
+    return this.evaluate(expression, pieces, from);
   }
 
   private pattern(word: Word, pieces: readonly Piece[], state: State): string {
@@ -109,8 +129,8 @@ export class Expansion {
   private evaluate(expression: Word, pieces: readonly Piece[], from: Reading): bigint {
     return evaluate(this.join(expression, pieces, from.state), this.bash, {
       get: (name) => {
-        const value = this.value(name, from.state);
-        if (this.bash) refuseKept(name, value);
+        const value = this.value(name, from);
+        this.lacks(name, value);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
@@ -160,12 +180,12 @@ export class Expansion {
     // dash: `${@…}` without parameters is an empty text.
     const none = all && !this.bash && op !== undefined && state.params.length === 0;
     const list = all && !none ? state.params : undefined;
-    const value = none ? '' : list ? undefined : this.value(name, state);
+    const value = none ? '' : list ? undefined : this.value(name, from);
     const joint = (ifs: boolean): string =>
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     // `${COLUMNS:-80}` has its answer.
     const asks = op?.kind === 'default' && /^(?:COLUMNS|LINES)$/u.test(name);
-    if (this.bash && from.sum && !list && !asks) refuseKept(name, value);
+    if (from.sum && !list && !asks) this.lacks(name, value);
     if (op?.kind === 'default') {
       const text = list ? list.join(joint(name === '*')) : value;
       const set = list ? list.length > 0 : value !== undefined;
@@ -315,8 +335,16 @@ export class Expansion {
     return (text) => replace(text, body!, anchor as '' | '#' | '%', replacement);
   }
 
+  /** Asked for in an expression. */
+  private lacks(name: string, value: string | undefined): void {
+    if (this.bash && !PLACE.test(name)) refuseKept(name, value);
+  }
+
   /** `undefined`: unset. */
-  private value(name: string, state: State): string | undefined {
+  value(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined {
+    const { state } = from;
+    const [, place] = (this.bash && PLACE.exec(name)) || [];
+    if (place) return this.host.place(place, from);
     if (name === '?') return String(state.status);
     if (name === '!') return state.jobs.last?.toString();
     if (name === '#') return String(state.params.length);

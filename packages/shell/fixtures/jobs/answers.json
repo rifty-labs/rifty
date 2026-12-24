@@ -192,6 +192,56 @@
         "stdout": "1\nkill\nwait\njobs\n",
         "stderr": "bash: kill: (PID) - Operation not permitted\n"
       },
+      "(exit 3) & p=$!; sleep 0.2; wait; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "3\n",
+        "stderr": ""
+      },
+      "f() { sleep 50; echo no; }; f & kill $!; wait $!; echo $?": {
+        "status": 0,
+        "stdout": "143\n",
+        "stderr": ""
+      },
+      "f() { return 7; }; f & wait $!; echo $?; g() { exit 6; }; g & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "7\n6\n",
+        "stderr": ""
+      },
+      "f() { sleep 50 & return 4; }; f; echo $?; kill -0 $!; echo $?; kill $!; wait $!; echo $?": {
+        "status": 0,
+        "stdout": "4\n0\n143\n",
+        "stderr": ""
+      },
+      "f() { (exit 3) & wait $!; echo \"in $?\"; }; f; wait $!; echo $?": {
+        "status": 0,
+        "stdout": "in 3\n3\n",
+        "stderr": ""
+      },
+      "f() { local p; sleep 50 & p=$!; kill $p; wait $p; echo $?; }; f; echo \"[$p]\"": {
+        "status": 0,
+        "stdout": "143\n[]\n",
+        "stderr": ""
+      },
+      "g() { return 9; }; f() { g & wait $!; echo \"in $?\"; return 2; }; f & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "in 9\n2\n",
+        "stderr": ""
+      },
+      "f() { wait; echo $?; echo \"$!\" | wc -l; }; sleep 0.05 & f": {
+        "status": 0,
+        "stdout": "0\n1\n",
+        "stderr": ""
+      },
+      "f() { jobs; }; sleep 50 & sleep 0.05; f; kill $!": {
+        "status": 0,
+        "stdout": "[1]+  Running                    sleep 50 &\n",
+        "stderr": ""
+      },
+      "eval \"sleep 50 &\"; kill $!; wait $!; echo $?; eval \"exit 3\" & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "143\n3\n",
+        "stderr": ""
+      },
       "for i in 1 2 3; do sleep 50 & p=\"$p $!\"; done; kill $p; wait $p; echo $?": {
         "status": 0,
         "stdout": "143\n",
@@ -261,6 +311,21 @@
         "status": 0,
         "stdout": "1\n0\n143\n",
         "stderr": "bash: kill: %1: no such job\n"
+      },
+      "sleep 50 & p=$!; false & wait $!; jobs; kill %+; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "[1]+  Running                    sleep 50 &\n143\n",
+        "stderr": ""
+      },
+      "f() { sleep 50; echo no; }; f & jobs; kill %1; wait %1; echo $?": {
+        "status": 0,
+        "stdout": "[1]+  Running                    f &\n143\n",
+        "stderr": ""
+      },
+      "f() { sleep 50 & return 4; }; f; jobs; kill %1; wait %1; echo $?": {
+        "status": 0,
+        "stdout": "[1]+  Running                    sleep 50 &\n143\n",
+        "stderr": ""
       }
     },
     "sessions": {
@@ -270,7 +335,9 @@
       "false & wait\necho $?\nfalse && echo no &\nwhile kill -0 $! 2>/dev/null; do sleep 0.02; done\n": "[1] PID\n[1]+  Exit 1                     false\n0\n[1] PID\n[1]+  Exit 1                     false && echo no\n",
       "sleep 0.02 &\nwhile kill -0 $! 2>/dev/null; do sleep 0.02; done\nsleep 50 &\njobs\nkill %%\nwhile kill -0 $! 2>/dev/null; do sleep 0.02; done\njobs": "[1] PID\n[1]+  Done                       sleep 0.02\n[1] PID\n[1]+  Running                    sleep 50 &\n[1]+  Terminated                 sleep 50\n",
       "sleep 50 &\nsleep 51 & p=$!\nsleep 52 & q=$!\nkill %2\nwhile kill -0 $p 2>/dev/null; do sleep 0.02; done\njobs\nsleep 53 &\njobs\nkill %-\nwhile kill -0 $q 2>/dev/null; do sleep 0.02; done\njobs": "[1] PID\n[2] PID\n[3] PID\n[2]-  Terminated                 sleep 51\n[1]-  Running                    sleep 50 &\n[3]+  Running                    sleep 52 &\n[4] PID\n[1]   Running                    sleep 50 &\n[3]-  Running                    sleep 52 &\n[4]+  Running                    sleep 53 &\n[3]-  Terminated                 sleep 52\n[1]-  Running                    sleep 50 &\n[4]+  Running                    sleep 53 &\n",
-      "(sleep 50 & kill $!)\necho $?\njobs\n{ sleep 50 & }\nkill -9 %1; wait %1": "0\n[1] PID\n[1]+  Killed                     sleep 50\n"
+      "(sleep 50 & kill $!)\necho $?\njobs\n{ sleep 50 & }\nkill -9 %1; wait %1": "0\n[1] PID\n[1]+  Killed                     sleep 50\n",
+      "f() { sleep 50; echo no; }\nf &\njobs\nkill %1\nwhile kill -0 $! 2>/dev/null; do sleep 0.02; done\njobs": "[1] PID\n[1]+  Running                    f &\n[1]+  Terminated                 f\n",
+      "f() { sleep 50 & return 3; }\nf\necho $?\njobs\nkill $!\nwhile kill -0 $! 2>/dev/null; do sleep 0.02; done\nf; kill -9 %1; wait %1": "[1] PID\n3\n[1]+  Running                    sleep 50 &\n[1]+  Terminated                 sleep 50\n[1] PID\n[1]+  Killed                     sleep 50\n"
     }
   },
   "dash": {
@@ -465,6 +532,56 @@
         "status": 0,
         "stdout": "1\nkill\n",
         "stderr": "sh: kill: Operation not permitted\n\n"
+      },
+      "(exit 3) & p=$!; sleep 0.2; wait; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "3\n",
+        "stderr": ""
+      },
+      "f() { sleep 50; echo no; }; f & kill $!; wait $!; echo $?": {
+        "status": 0,
+        "stdout": "143\n",
+        "stderr": "Terminated\n"
+      },
+      "f() { return 7; }; f & wait $!; echo $?; g() { exit 6; }; g & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "7\n6\n",
+        "stderr": ""
+      },
+      "f() { sleep 50 & return 4; }; f; echo $?; kill -0 $!; echo $?; kill $!; wait $!; echo $?": {
+        "status": 0,
+        "stdout": "4\n0\n143\n",
+        "stderr": "Terminated\n"
+      },
+      "f() { (exit 3) & wait $!; echo \"in $?\"; }; f; wait $!; echo $?": {
+        "status": 0,
+        "stdout": "in 3\n3\n",
+        "stderr": ""
+      },
+      "f() { local p; sleep 50 & p=$!; kill $p; wait $p; echo $?; }; f; echo \"[$p]\"": {
+        "status": 0,
+        "stdout": "143\n[]\n",
+        "stderr": "Terminated\n"
+      },
+      "g() { return 9; }; f() { g & wait $!; echo \"in $?\"; return 2; }; f & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "in 9\n2\n",
+        "stderr": ""
+      },
+      "f() { wait; echo $?; echo \"$!\" | wc -l; }; sleep 0.05 & f": {
+        "status": 0,
+        "stdout": "0\n1\n",
+        "stderr": ""
+      },
+      "f() { jobs; }; sleep 50 & sleep 0.05; f; kill $!": {
+        "status": 0,
+        "stdout": "[1] + Running                    \n",
+        "stderr": ""
+      },
+      "eval \"sleep 50 &\"; kill $!; wait $!; echo $?; eval \"exit 3\" & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "143\n3\n",
+        "stderr": "Terminated\n"
       },
       "sleep 0.05 & kill %1; echo $?; wait %1; echo $?": {
         "status": 0,

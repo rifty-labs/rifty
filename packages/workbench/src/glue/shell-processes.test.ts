@@ -71,6 +71,28 @@ describe('shellProcesses', () => {
     expect(alive(job.pid)).toBe(false);
   });
 
+  it('a job with nothing running is no Node program: it dies of the signals Node ignores', async () => {
+    for (const signal of ['SIGUSR1', 'SIGPIPE', 'SIGXFSZ'] as const) {
+      const end = vi.fn();
+      const job = shellProcesses.start('sleep', undefined, end);
+      await Promise.resolve();
+      expect(shellProcesses.signal(job.pid, signal)).toBe('ok');
+      expect(end.mock.calls).toEqual([[signal]]);
+    }
+  });
+
+  it('a signal that ends nothing reaches the listeners of its programs too', async () => {
+    const end = vi.fn();
+    const job = shellProcesses.start('npm', undefined, end);
+    const server = program(job.pid, true);
+    await Promise.resolve();
+    for (const signal of ['SIGWINCH', 'SIGUSR1'] as const) shellProcesses.signal(job.pid, signal);
+    expect(server.got).toEqual(['SIGWINCH', 'SIGUSR1']);
+    server.handle.kill('SIGKILL');
+    expect(end).not.toHaveBeenCalled();
+    expect(alive(job.pid)).toBe(true);
+  });
+
   it('SIGKILL takes the whole job at once', async () => {
     const end = vi.fn();
     const job = shellProcesses.start('npm', undefined, end);

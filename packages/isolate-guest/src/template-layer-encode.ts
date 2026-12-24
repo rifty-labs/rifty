@@ -4,8 +4,8 @@
  * method, and internal-slot getter is captured at module load; no species-sensitive methods
  * (`subarray`, `slice`) or prototype walks (`isPrototypeOf`) are used.
  *
- * Checked statically by `tools/checks/primordials-only.mjs`. The pack is v3 (a file's loader analysis,
- * ADR-0572 Corrections 2026-12-21), the state v2.
+ * Checked statically by `tools/checks/primordials-only.mjs`. The pack is v4 (a file's loader analysis,
+ * ADR-0572 Corrections 2026-12-21; its context wraps, ADR-0636), the state v2.
  */
 import type { ModuleAnalysis } from '@riftydev/runtime-js/internal';
 import {
@@ -42,6 +42,7 @@ function capturePrimordials() {
       freeze: ObjectFreeze,
       getOwnPropertyDescriptor: ObjectGetOwnPropertyDescriptor,
       getPrototypeOf: ObjectGetPrototypeOf,
+      hasOwn: ObjectHasOwn,
       setPrototypeOf: ObjectSetPrototypeOf,
     },
     Reflect: { apply: reflectApply },
@@ -75,6 +76,7 @@ function capturePrimordials() {
     NumberIsSafeInteger,
     ObjectDefineProperty,
     ObjectFreeze,
+    ObjectHasOwn,
     ObjectSetPrototypeOf,
     StringFromCharCode,
     TypeError: NativeTypeError,
@@ -199,7 +201,7 @@ export interface LayeredClasses<L> {
 
 export const STATE_MAGIC = P.stateMagic;
 export const LAYER_VERSION = 2;
-const PACK_VERSION = 3;
+const PACK_VERSION = 4;
 const DIR = 1;
 const FILE = 2;
 const LINK = 3;
@@ -258,45 +260,54 @@ class TemplateEntryRecord implements TemplateEntry {
 P.ObjectSetPrototypeOf(TemplateEntryRecord.prototype, null);
 P.ObjectFreeze(TemplateEntryRecord.prototype);
 
-type Edit = { start: number; end: number; text: string };
+type Edit = NonNullable<NonNullable<ModuleAnalysis['cjs']>['edits']>[number];
+type Wrap = Extract<Edit, { open: string }>;
+type Flat = (number | string)[];
 /**
  * A file's analysis as packed text (UTF-16): a JSON array of the syntax (`''` none), the helper
- * names and the routing edits (each `null` none; an edit as start, end, text).
+ * names and the edits (each `null` none; a replacement as 0, start, end, text; a wrap as 1, or 2 with
+ * its `value`, start, end, open, close).
  */
 function analysisText(a: ModuleAnalysis | undefined): string {
   if (a === undefined) return '';
   const cjs = a.cjs;
   const edits = cjs?.edits;
-  let flat: (number | string)[] | null = null;
+  let flat: Flat | null = null;
   if (edits !== undefined) {
     flat = new P.Array<number | string>();
     for (let i = 0, n = 0; i < edits.length; i++) {
       const e = edits[i] as Edit;
+      const wrap = P.ObjectHasOwn(e, 'open') ? (e as Wrap) : undefined;
+      flat[n++] = wrap === undefined ? 0 : P.ObjectHasOwn(wrap, 'value') && wrap.value ? 2 : 1;
       flat[n++] = e.start;
       flat[n++] = e.end;
-      flat[n++] = e.text;
+      flat[n++] = wrap === undefined ? (e as Exclude<Edit, Wrap>).text : wrap.open;
+      if (wrap !== undefined) flat[n++] = wrap.close;
     }
   }
   return P.JSONStringify([a.syntax ?? '', cjs === undefined ? null : cjs.helpers, flat]) as string;
 }
 
 /** Edits from their flat record: defined, not assigned (an assignment to a missing index calls a setter on `Array.prototype`). */
-function editsOf(flat: readonly (number | string)[] | null): Edit[] | undefined {
+function editsOf(flat: Readonly<Flat> | null): Edit[] | undefined {
   if (flat === null) return undefined;
   const out: Edit[] = new P.Array<Edit>();
-  for (let i = 0; i < flat.length; i += 3)
-    P.ObjectDefineProperty(out, i / 3, {
+  for (let i = 0, n = 0; i < flat.length; n++) {
+    const kind = flat[i++];
+    const start = flat[i++];
+    const end = flat[i++];
+    const text = flat[i++];
+    P.ObjectDefineProperty(out, n, {
       __proto__: null,
-      value: {
-        __proto__: null,
-        start: flat[i] as number,
-        end: flat[i + 1] as number,
-        text: flat[i + 2] as string,
-      },
+      value:
+        kind === 0
+          ? { __proto__: null, start, end, text }
+          : { __proto__: null, start, end, open: text, close: flat[i++], value: kind === 2 },
       writable: true,
       enumerable: true,
       configurable: true,
     } as PropertyDescriptor);
+  }
   return out;
 }
 
@@ -305,11 +316,7 @@ function editsOf(flat: readonly (number | string)[] | null): Edit[] | undefined 
  * guest's `Object.prototype` lends none), no intrinsic read past load.
  */
 function analysisOf(text: string): ModuleAnalysis {
-  const record = P.JSONParse(text) as [
-    '' | 'cjs' | 'esm',
-    [string, string] | null,
-    (number | string)[] | null,
-  ];
+  const record = P.JSONParse(text) as ['' | 'cjs' | 'esm', [string, string] | null, Flat | null];
   const syntax = record[0];
   const helpers = record[1];
   return {

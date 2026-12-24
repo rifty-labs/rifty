@@ -54,8 +54,9 @@ describe('exec without the shell', () => {
   it.each([
     ['sh', ['-c', 'echo hi'], 'program'],
     ['sh', [], 'refusal'],
-    ['sh', ['-c', 'echo $0', 'x'], 'refusal'],
-    ['sh', ['-e', '-c', 'echo hi'], 'refusal'],
+    ['sh', ['-c', 'echo $0', 'x'], 'program'],
+    ['sh', ['-e', '-c', 'echo hi'], 'program'],
+    ['sh', ['-v', '-c', 'echo hi'], 'refusal'],
     ['sh', ['-'], 'refusal'],
     ['sh', ['./sh-file'], 'sh'],
     ['/bin/sh', ['-c', 'echo hi'], 'program'],
