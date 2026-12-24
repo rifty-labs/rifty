@@ -183,7 +183,8 @@ function cjsRoutingEdits(
 export function analyzeCjsSource(sourceText: string, filename: string): CjsAnalysis {
   const helpers = cjsHelperNames(sourceText);
   const edits = cjsRoutingEdits(sourceText, filename, ...helpers);
-  return edits.length === 0 ? { helpers } : { helpers, edits };
+  // Own `edits`, `undefined` too: a guest's `Object.prototype` lends none.
+  return { helpers, edits: edits.length === 0 ? undefined : edits };
 }
 
 /** `import()` of the CommonJS code in `filename`. */

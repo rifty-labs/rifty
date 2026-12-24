@@ -60,6 +60,25 @@ describe('precomputed module analysis', () => {
     expect(loader.require('./main.js', '/work/x.js')).toBe('from file');
   });
 
+  it('compiles a module with no record from its own analysis: a guest’s `Object.prototype.edits` is none', () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/a.js': TEXT,
+      '/work/main.js': `
+        Object.prototype.edits = [{ start: 0, end: 0, text: "module.exports = 'inherited'; return;\\n" }];
+        try {
+          module.exports = require('./a.js');
+        } finally {
+          delete Object.prototype.edits;
+        }
+      `,
+    });
+    // Node v24.16.0 prints `from file` for the same two files.
+    expect(createModuleLoader(vfs, { cwd: '/work' }).require('./main.js', '/work/x.js')).toBe(
+      'from file',
+    );
+  });
+
   it('computes its own for other bytes: the same text written again is not the record’s', () => {
     const { vfs, loader } = fixture();
     vfs.writeFileSync('/work/a.js', new TextEncoder().encode(TEXT));
