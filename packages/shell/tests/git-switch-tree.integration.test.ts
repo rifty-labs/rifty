@@ -264,6 +264,13 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
     'checkout -b n other',
     'fd',
   ],
+  'changed file and a new one in a directory that becomes a file': [
+    (r) => r.write('fd/x', 'mine\n').write('fd/mine', 'mine\n'),
+  ],
+  'changed file whose name begins as that of a directory in the way': [
+    (r) => r.write('gone-b', 'b\n').git('add', 'gone-b').write('gone-b', 'mine\n').mkdir('gone/in'),
+  ],
+  'empty .git in a directory where the start has a file': [(r) => r.mkdir('gone/in/.git')],
   'directories in the place of a file out of the index, the caller below': [
     (r) => r.git('rm', '-q', 'added').mkdir('added/in'),
     'checkout -b n other',
@@ -507,8 +514,8 @@ const IGNORED: Record<string, { setup: (r: Repo) => void; git: string; rifty: st
 };
 it.each<[string, (r: Repo) => void, cwd: string, err: string]>([
   [
-    'an empty .git in a directory where the start has a file',
-    (r) => r.mkdir('gone/in/.git'),
+    'a .git that is no repository, with a file, in a directory where the start has a file',
+    (r) => r.write('gone/in/.git/mine', 'mine\n'),
     '',
     'error: Updating the following directories would lose untracked files in them:\n\tgone\n\nAborting\n',
   ],
@@ -522,6 +529,17 @@ it.each<[string, (r: Repo) => void, cwd: string, err: string]>([
   const { git, rifty } = await both(setup, 'checkout other', cwd);
   expect(git.code).toBe(0);
   expect([rifty.code, rifty.head, rifty.err]).toEqual([1, 'ref: refs/heads/main\n', err]);
+});
+it('a changed file in a directory that becomes a file, the caller in it, beside fd-b: another reason than git', async () => {
+  const setup = (r: Repo) => r.write('fd-b', 'b\n').git('add', 'fd-b').write('fd/x', 'mine\n');
+  const { git, rifty } = await both(setup, 'checkout other', 'fd');
+  expect(git.err).toBe(
+    'error: Refusing to remove the current working directory:\n\tfd\n\nAborting\n',
+  );
+  expect(rifty).toEqual({
+    ...git,
+    err: 'error: Your local changes to the following files would be overwritten by checkout:\n\tfd/x\nPlease commit your changes or stash them before you switch branches.\nAborting\n',
+  });
 });
 
 it.each(Object.keys(IGNORED))('%s: git overwrites it, rifty refuses for now', async (name) => {

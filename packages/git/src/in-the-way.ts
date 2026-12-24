@@ -24,8 +24,8 @@ export interface Worktree {
 /**
  * What of the user's a switch of branches would lose at `path`, which the index does not know.
  * `undefined`: nothing. As live git 2.53 answers, but stricter: a file the ignore rules cover (git
- * overwrites it; backlog `shell/git-ignore-matching`), a `.git` of any kind in the directory, and
- * the caller below a directory that a file replaces are in the way too.
+ * overwrites it; backlog `shell/git-ignore-matching`), a file in a `.git` in the directory, and the
+ * caller below a directory that a file replaces are in the way too.
  */
 export async function inTheWay(
   path: string,
@@ -51,21 +51,14 @@ export async function inTheWay(
   return undefined;
 }
 
-/** Whether anything but directories and files of the index is in `top`, however deep. */
-async function holdsUnknown(top: string, tree: Worktree): Promise<boolean> {
-  const directories = [top];
-  // The loop also visits what it appends.
-  for (const directory of directories) {
-    const names = await tree.names(directory);
-    if (names.includes('.git')) return true;
-    for (const name of names) {
-      const path = `${directory}/${name}`;
-      if (tree.indexed.has(path)) continue;
-      const { stat } = await tree.at(path);
-      if (!stat) continue; // Gone since the directory was read.
-      if (!stat.isDirectory()) return true;
-      directories.push(path);
-    }
+/** Whether anything but directories and files of the index is in `directory`, however deep. */
+async function holdsUnknown(directory: string, tree: Worktree): Promise<boolean> {
+  for (const name of await tree.names(directory)) {
+    const path = `${directory}/${name}`;
+    if (tree.indexed.has(path)) continue;
+    const { stat } = await tree.at(path);
+    // Named but no longer there: renamed meanwhile, so it may be in the directory under a name not seen.
+    if (!stat || !stat.isDirectory() || (await holdsUnknown(path, tree))) return true;
   }
   return false;
 }

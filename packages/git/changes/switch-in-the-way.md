@@ -5,3 +5,4 @@
 ### Fixed
 
 - A switch refused for a changed file in a directory that becomes a file no longer names the caller's directory as well: git gives one reason.
+- An empty `.git` directory in a directory that becomes a file no longer refuses the switch, as in git.
