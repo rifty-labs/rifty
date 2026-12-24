@@ -20,7 +20,7 @@ import {
   parseFind,
 } from './_find-expression.ts';
 import { childName, commandFileSystem, isWalkErrno, readPath, strerror } from './_shared.ts';
-import type { EnvPrograms } from './env.ts';
+import { type EnvPrograms, PROGRAM_FILE_BUILTINS } from './env.ts';
 
 const kindOf = (entry: { isDirectory: boolean; isSymbolicLink?: boolean }): FileKind =>
   entry.isSymbolicLink ? 'l' : entry.isDirectory ? 'd' : 'f';
@@ -59,9 +59,11 @@ function reader(programs: FindPrograms, name: string, ctx: CommandContext): Shel
     if (command) return command;
     break;
   }
+  // `xargs` refuses those as well.
+  const more = PROGRAM_FILE_BUILTINS.has(name) ? '' : `; ${byHand(`${name} …`)}`;
   throw new NotImplementedError(
     'shell.find.-exec',
-    `find -exec ${name}: find runs only its own programs that read (${READS.join(', ')}); ${byHand(`${name} …`)}`,
+    `find -exec ${name}: find runs only its own programs that read (${READS.join(', ')})${more}`,
   );
 }
 

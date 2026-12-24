@@ -250,6 +250,8 @@ it('the line `find -delete` gives works, with nothing found too', async () => {
   // `-exec PROGRAM`: that program, never `rm` for it.
   const other = await shell().run('find . -exec node x.js {} +');
   expect(other.stderr).toContain('find … -print0 | xargs -0r node …)');
+  // `xargs test` is refused too.
+  expect((await shell().run('find . -exec test -f {} +')).stderr).not.toContain('xargs');
   for (const [name, left] of [
     ['none', "a'b\nd\nin\n"],
     ['in', "a'b\nd\n"],

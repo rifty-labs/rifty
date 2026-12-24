@@ -31,7 +31,7 @@ export interface EnvPrograms {
 }
 
 /** Builtins the shell lacks that a POSIX machine also has as program files (coreutils). */
-const PROGRAM_FILE_BUILTINS = new Set(['test', '[']);
+export const PROGRAM_FILE_BUILTINS = new Set(['test', '[']);
 
 /** `execvp` found no program; `denied`: something there that does not run. */
 export interface Miss {
