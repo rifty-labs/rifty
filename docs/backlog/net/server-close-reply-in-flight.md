@@ -19,7 +19,8 @@ and sends SIGTERM once the request arrived; the listener is the one above.
 | Node 24.16.0 | `closing`, `closed` after the reply, exit 0 | `hello` |
 | COI Workbench | `closing`, `closed` at once, exit 0 | body `cross-realm loopback accepted but no reply` |
 
-With client and server in one process rifty waits, as Node.
+With client and server in one process `'close'` comes at once too, but the reply still arrives.
+When it waits, it is told in the async context of the last exchange (ADR-0636; none now).
 
 `server.close()` in the request handler, after `res.end()`, loses the reply too, and the child ends 1
 with `InvalidStateError: … Channel is closed` on its stderr (no-COI SDK, 2026-12-24).

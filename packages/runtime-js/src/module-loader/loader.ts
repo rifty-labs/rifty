@@ -5,7 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
-import { spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
+import { setColumnShifts, spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -55,6 +55,7 @@ import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.t
 import { type ModuleAnalysisLookup, hasUnmappedExtension } from './resolved-module-read.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
+import { rewriteScript } from './script-rewrite.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 
@@ -196,7 +197,7 @@ function installNodeEvalCjsBindings(
   }
 }
 
-const functionToken = /\bFunction\b/;
+const routingToken = /\b(?:Function|eval)\b/;
 
 function createModuleLoaderCore(
   store: FsSync,
@@ -383,9 +384,10 @@ function createModuleLoaderCore(
         markTopLevelAwaits,
         (program, helperNames) => {
           functionHelper = helperNames.sameLength('Function'.length);
-          if (!functionToken.test(source)) return [];
+          if (!routingToken.test(source)) return [];
           return collectRoutingEdits(program, {
             functionConstructor: functionHelper,
+            evalIn: source,
             sloppy: false,
           });
         },
@@ -661,19 +663,20 @@ function createModuleLoaderCore(
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
       installNodeEvalCjsBindings(moduleObject, require, name);
-      let text = source;
       // Only a script has `import()` to run: the rest is V8's syntax error.
-      if (imports && compiler === undefined) {
-        text = rewriteCjsSource(source, filename, NODE_EVAL_IMPORT);
-        if (text !== source)
-          objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
-            value: createDynamicImport(filename, deps),
-            configurable: true,
-          });
-      }
+      const rewritten =
+        imports && compiler === undefined
+          ? rewriteCjsSource(source, filename, NODE_EVAL_IMPORT)
+          : rewriteScript(source);
+      if (rewritten.source.includes(NODE_EVAL_IMPORT))
+        objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
+          value: createDynamicImport(filename, deps),
+          configurable: true,
+        });
       const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
+      setColumnShifts(url, rewritten.shifts);
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${text}\n//# sourceURL=${url}`,
+        `${rewritten.source}\n//# sourceURL=${url}`,
       ]);
     },
     importNodeEvalModule(source) {
