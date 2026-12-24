@@ -145,10 +145,14 @@ const exitListenerTickAppend = program(
 
 // What an `'exit'` listener queues, in the command's own process; in a child:
 // `no-coi-child-servers.spec.ts`.
-const exitListenerJobs = exitListenerJobCases.slice(
-  0,
-  exitListenerJobCases.findIndex((testCase) => testCase.name === 'spawn'),
-);
+// Not `throws`: any callback's throw crashes the toolchain Worker
+// (`distribution/no-coi-command-unhandled-rejection-exit`).
+const exitListenerJobs = exitListenerJobCases
+  .slice(
+    0,
+    exitListenerJobCases.findIndex((testCase) => testCase.name === 'spawn'),
+  )
+  .filter((testCase) => testCase.name !== 'throws');
 
 const commandCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases,

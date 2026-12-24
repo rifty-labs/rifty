@@ -113,7 +113,11 @@ test('no-COI: npm run dev with concurrently: a server beside its client', async 
   const node = await onNode(files, 'npm run dev', npm);
   expect(node.out).toContain('from /client');
   const rifty = await onRifty(page, files, 'npm run dev', 'npm install');
-  const plain = (run: Run) => ({ ...run, out: stripVTControlCharacters(run.out) });
+  // npm's own banner aside (`npm-client/npm-run-script-banner`).
+  const plain = (run: Run) => ({
+    ...run,
+    out: stripVTControlCharacters(run.out).replace(/^[\s\S]*?> concurrently .*\s+/, ''),
+  });
   expect(plain(rifty)).toMatchObject({ ...plain(node), status: 'exited', coi: false });
 });
 

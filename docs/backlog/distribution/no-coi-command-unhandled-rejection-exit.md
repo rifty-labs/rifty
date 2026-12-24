@@ -29,7 +29,7 @@ rejection 1, natural `exitCode`, on both hosts.
 Still not Node's status (probe 2026-09-25, `sandbox.project().run` / `runBin`),
 all loud:
 
-- No-listener uncaught throw (`setTimeout(() => { throw … })`; a file, `-e`, a program on stdin, ES module source alike): ADR-0445 rule
+- No-listener uncaught throw (`setTimeout(() => { throw … })`, or a microtask an `'exit'` listener queued; a file, `-e`, a program on stdin, ES module source alike): ADR-0445 rule
   3 keeps the realm's default report, so the toolchain Worker crashes —
   command `failed`, `Worker crashed: Uncaught Error: …`, replaced; runBin
   rejects. Node: stderr + 1. Measured 2026-11-23 on PR #421's tree (same as

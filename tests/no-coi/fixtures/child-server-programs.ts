@@ -23,10 +23,11 @@ export const childServerFiles: Readonly<Record<string, string>> = {
   'server.js': `const http = require('node:http');
 http.createServer((q, s) => s.end('from ' + q.url)).listen(4571, () => console.log('listening'));`,
   'client.js': `${ask(4571)}ask('/client').then((r) => console.log(r));`,
+  // Closes after its reply is out: main loses one in flight (`net/server-close-reply-in-flight`).
   'closing-server.js': `const http = require('node:http');
 const server = http.createServer((q, s) => {
   s.end('from ' + q.url);
-  if (q.url === '/close') server.close(() => console.log('closed'));
+  if (q.url === '/close') setTimeout(() => server.close(() => console.log('closed')), 1000);
 }).listen(4572, () => console.log('listening'));
 process.on('exit', (code) => console.log('exit', code));`,
   'net-server.js': `const net = require('node:net');

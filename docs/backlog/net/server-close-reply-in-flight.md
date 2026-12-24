@@ -21,6 +21,9 @@ and sends SIGTERM once the request arrived; the listener is the one above.
 
 With client and server in one process rifty waits, as Node.
 
+`server.close()` in the request handler, after `res.end()`, loses the reply too, and the child ends 1
+with `InvalidStateError: … Channel is closed` on its stderr (no-COI SDK, 2026-12-24).
+
 ## Next
 
 RED first: the program above, against live Node on the browser hosts.
