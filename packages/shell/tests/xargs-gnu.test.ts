@@ -158,6 +158,61 @@ it('of several failures its status is the highest, or of those after the one tha
   }
 });
 
+// Live: `{ printf '%s\\n' 'sleep .3; exit 3' 'sleep .1; exit 255'; sleep .7; echo 'echo last'; } |
+// xargs -P2 -n1 -d '\\n' sh -c`.
+it('those that ended while it read count by the order they started in', async () => {
+  const { sh, end, settle } = slow();
+  let ended = (): void => {};
+  const all = new Promise<void>((resolve) => {
+    ended = resolve;
+  });
+  const chunks = ['a b ', 'last'];
+  const read = async () => {
+    if (chunks.length === 1) await all;
+    return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
+  };
+  const run = sh.run('xargs -n1 -P2 slow', { stdin: { read } });
+  await settle();
+  await end('b', 255);
+  await end('a', 3);
+  ended();
+  // By the order of their ends 123: `a` after `b`.
+  expect((await run).exitCode).toBe(124);
+});
+
+// Live: `{ echo 3; sleep 1; echo x; } | xargs -n1 -P2 ./job`, `job` removed meanwhile.
+it('a command that cannot start is its status only when no other failed', async () => {
+  for (const [status, whole] of [
+    [0, 127],
+    [3, 123],
+    [255, 124],
+  ] as const) {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.mkdirSync('/w', {});
+    fileSystem.writeFileSync('/w/job', enc.encode('#!/usr/bin/env node\n'));
+    fileSystem.chmodSync('/w/job', 0o755);
+    let end = (): void => {};
+    const execBin = () =>
+      new Promise<number>((resolve) => {
+        end = () => resolve(status);
+      });
+    const chunks = ['a ', 'b'];
+    const read = async () => {
+      if (chunks.length === 1) fileSystem.rmSync('/w/job', {});
+      if (chunks.length === 0) end();
+      return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
+    };
+    const run = shell({ fileSystem, execBin }).run('xargs -n1 -P2 ./job', { stdin: { read } });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    end();
+    const { exitCode, stderr } = await run;
+    expect([exitCode, stderr]).toEqual([
+      whole,
+      `xargs: ./job: No such file or directory\n${status === 255 ? 'xargs: ./job: exited with status 255; aborting\n' : ''}`,
+    ]);
+  }
+});
+
 it("what runs reads nothing, with `-a FILE` xargs' own input", async () => {
   const own = await shell().run('echo - > dash; xargs -a dash cat', { stdin: given('own\n') });
   expect(own.stdout).toBe('own\n');

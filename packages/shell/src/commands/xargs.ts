@@ -222,16 +222,19 @@ const EMPTY: StdinReader = { read: async () => null };
 const TURN = 50;
 
 class Run {
-  /** The highest of the failures'. */
-  private status = 0;
-  /** The first failure's after which nothing more starts, and the highest of those after it. */
-  private stopped = 0;
-  private later = 0;
-  /** It kept a command from starting. */
-  private cut = false;
-  private thrown?: { readonly error: unknown };
   private readonly running = new Set<Promise<void>>();
-  private started = false;
+  /** By the order they started in. */
+  private readonly ended: [order: number, ShellCommandResult][] = [];
+  private started = 0;
+  /** What ends is taken in at once; else before the next one starts, by the order they started in. */
+  private waiting = false;
+  /** Of the failures taken in, the highest. */
+  private status = 0;
+  /** 255 or a signal, taken in before the end of the input: nothing more starts. */
+  private stop = 0;
+  /** No more input. */
+  private last = false;
+  private thrown?: { readonly error: unknown };
   private turn = Date.now();
 
   constructor(
@@ -251,11 +254,14 @@ class Run {
       } else if (error instanceof Stop) own = error.status;
       else throw error;
     } finally {
+      this.last = true;
+      this.waiting = true;
+      this.takeIn();
       while (this.running.size > 0) await Promise.all(this.running);
     }
     if (this.thrown) throw this.thrown.error;
     if (this.ctx.signal?.aborted) return 130;
-    return (this.cut ? this.later || this.stopped : this.status) || own;
+    return this.status || this.stop || own;
   }
 
   private async read(input: StdinReader): Promise<void> {
@@ -311,7 +317,7 @@ class Run {
       }
     }
     if (!line || signal?.aborted) return;
-    if (line.taken > 0 || (!this.started && !skipEmpty)) await run();
+    if (line.taken > 0 || (this.started === 0 && !skipEmpty)) await run();
   }
 
   private say(message: string): void {
@@ -326,14 +332,16 @@ class Run {
   private async exec(words: readonly string[]): Promise<void> {
     const { ctx } = this;
     const { procs, trace } = this.options;
-    this.started = true;
+    const order = this.started++;
+    this.takeIn();
+    this.waiting = true;
     while (procs > 0 && this.running.size >= procs) await Promise.race(this.running);
+    this.waiting = false;
     if (Date.now() - this.turn > TURN) {
       await new Promise((resume) => setTimeout(resume));
       this.turn = Date.now();
     }
-    this.cut = this.stopped > 0;
-    if (this.cut || this.thrown || ctx.signal?.aborted) throw new Stop(0);
+    if (this.stop > 0 || this.thrown || ctx.signal?.aborted) throw new Stop(0);
     if (trace) ctx.stderr.write(`${words.map(shellEscape).join(' ')}\n`);
     const [name, ...args] = words;
     this.programs.assertCommand?.(name!, args);
@@ -341,10 +349,14 @@ class Run {
     if (typeof program !== 'function') {
       const { denied } = program;
       const why = denied ? 'Permission denied' : 'No such file or directory';
-      this.failed(denied ? 126 : 127);
-      this.fail(`${name}: ${why}`);
+      this.say(`${name}: ${why}`);
+      throw new Stop(denied ? 126 : 127);
     }
-    const child: Promise<void> = this.child(name!, program, args)
+    const child: Promise<void> = this.child(program, args)
+      .then((result) => {
+        this.ended.push([order, result]);
+        if (this.waiting) this.takeIn();
+      })
       .catch((error: unknown) => {
         this.thrown ??= { error };
       })
@@ -352,30 +364,32 @@ class Run {
     this.running.add(child);
   }
 
-  private async child(name: string, program: ShellCommand, args: string[]): Promise<void> {
+  private async child(program: ShellCommand, args: string[]): Promise<ShellCommandResult> {
     const { ctx, options } = this;
     const { terminalInput: _, ...rest } = ctx;
     const own = (options.file ?? '-') === '-' ? { ...rest, stdin: EMPTY } : ctx;
-    this.ended(name, await program(args, own));
+    return program(args, own);
   }
 
-  private ended(name: string, result: ShellCommandResult): void {
-    if (this.ctx.signal?.aborted) return;
-    const { code, signal } = typeof result === 'number' ? { code: result, signal: null } : result;
-    if (signal !== null) {
-      this.say(`${name}: terminated by signal ${shellCommandExitCode(result) - 128}`);
-      this.failed(125);
-      this.stopped ||= 125;
-    } else if (code === 255) {
-      this.say(`${name}: exited with status 255; aborting`);
-      this.failed(124);
-      this.stopped ||= 124;
-    } else if (code !== 0) this.failed(123);
-  }
-
-  private failed(status: number): void {
-    this.status = Math.max(this.status, status);
-    if (this.stopped > 0) this.later = Math.max(this.later, status);
+  private takeIn(): void {
+    const name = this.options.command[0];
+    for (const [, result] of this.ended.splice(0).sort(([a], [b]) => a - b)) {
+      if (this.ctx.signal?.aborted) return;
+      const { code, signal } = typeof result === 'number' ? { code: result, signal: null } : result;
+      let status = code === 0 ? 0 : 123;
+      if (signal !== null) {
+        this.say(`${name}: terminated by signal ${shellCommandExitCode(result) - 128}`);
+        status = 125;
+      } else if (code === 255) {
+        this.say(`${name}: exited with status 255; aborting`);
+        status = 124;
+      }
+      if (status > 123 && !this.last && this.stop === 0) {
+        this.stop = status;
+        // Of the failures before it nothing is left.
+        this.status = 0;
+      } else this.status = Math.max(this.status, status);
+    }
   }
 }
 

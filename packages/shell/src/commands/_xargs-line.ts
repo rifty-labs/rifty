@@ -80,8 +80,9 @@ export function replaced(
   let total = 0;
   return command.map((word, index) => {
     const isName = index === 0;
-    // An empty mark is in an empty word once.
-    const parts = isName ? [word] : word === mark ? ['', ''] : word.split(mark);
+    // An empty mark is in an empty word once, unless the item has no room there.
+    const empty = item.size > size - 2 ? [''] : ['', ''];
+    const parts = isName ? [word] : word !== '' ? word.split(mark) : mark === '' ? empty : [''];
     const length = bytes(parts.join('')) + (parts.length - 1) * item.size;
     if (!isName && word !== '' && (mark === '' || length > size - 2)) {
       throw new XargsLineError('command too long');
