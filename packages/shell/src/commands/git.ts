@@ -4,11 +4,6 @@
  * LOCAL porcelain + network verbs (clone/fetch/pull/push) use smart-HTTP;
  * unsupported transports, the browser cross-origin wall, and real network
  * errors all surface as a loud exit-128, never a fake success.
- *
- * `status --porcelain` maps isomorphic-git's 3-char statusMatrix code
- * (`${head}${workdir}${stage}`) to git's two-column `XY` porcelain-v1 output.
- * The mapping was cross-checked against real git 2.50.1 (host) — see
- * {@link porcelainStatusLines}.
  */
 import {
   EMPTY_COMMIT_MESSAGE_ERROR,
@@ -18,7 +13,6 @@ import {
   commitRefusal,
   makeGit,
   pathspecMatch,
-  porcelainStatusLines,
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
@@ -35,11 +29,9 @@ import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import {
-  EmptyPathspecError,
   type PathspecMapper,
   type PreparedCheckoutPlan,
   doCheckout,
-  hasEmptyInitDir,
   identityPathspec,
   makeRepoPathspecMapper,
   prepareCheckout,
@@ -51,8 +43,10 @@ import {
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
+import { type InitPlan, doInit, parseInit } from './_git-init.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { unwrittenConfig } from './_git-stash-config.ts';
+import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
@@ -125,35 +119,6 @@ const DEFAULT_AUTHOR_EMAIL = 'rifty@localhost';
 /** Short (7-char) oid, git's default abbreviation length. */
 function short(oid: string): string {
   return oid.slice(0, 7);
-}
-
-/** Porcelain v1 per-file rows. TODO(backlog: shell/git-status-porcelain-untracked-dir-collapse) — native -unormal collapses untracked dirs. */
-function renderPorcelain(entries: readonly SupportedStatusEntry[]): string {
-  let out = '';
-  for (const e of entries) {
-    for (const xy of porcelainStatusLines(e.status)) out += `${xy} ${e.filepath}\n`;
-  }
-  return out;
-}
-
-/** Human-readable default `git status` summary (not byte-exact git). */
-function renderStatusSummary(
-  branch: string | undefined,
-  entries: readonly SupportedStatusEntry[],
-): string {
-  const lines: string[] = [];
-  lines.push(`On branch ${branch ?? '(no branch)'}`);
-  const changed = entries.flatMap((entry) =>
-    porcelainStatusLines(entry.status).map((xy) => ({ entry, xy })),
-  );
-  if (changed.length === 0) {
-    lines.push('nothing to commit, working tree clean');
-    return `${lines.join('\n')}\n`;
-  }
-  for (const { entry, xy } of changed) {
-    lines.push(`  ${xy} ${entry.filepath}`);
-  }
-  return `${lines.join('\n')}\n`;
 }
 
 /** Author/committer identity — timestamp seconds, offset minutes (git canon). */
@@ -281,29 +246,6 @@ function parseCommit(args: string[]): CommitPlan {
     }
   }
   return { amend, all, messages };
-}
-
-async function doStatus(g: Git, args: string[], ctx: CommandContext): Promise<number> {
-  if (args.slice(1).includes('')) return renderCheckoutError(new EmptyPathspecError(), ctx);
-  const porcelain = args.some((arg) => ['--porcelain', '-s', '--short'].includes(arg));
-  try {
-    const entries = await strictStatus(g);
-    if (porcelain) {
-      ctx.stdout.write(renderPorcelain(entries));
-    } else {
-      const branch = await g.currentBranch();
-      ctx.stdout.write(renderStatusSummary(branch, entries));
-    }
-    return 0;
-  } catch (e) {
-    // Defense-in-depth: a corrupt repo throws iso-git NotFoundError — map to a
-    // `fatal:` exit 128 rather than leak it as the shell's generic exit-1.
-    if (isNotFound(e)) {
-      ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-      return 128;
-    }
-    throw e;
-  }
 }
 
 function renderAmbiguousArgument(arg: string, ctx: CommandContext): number {
@@ -1070,6 +1012,8 @@ async function doReset(
 
 async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<number> {
   const rev = args[1] ?? 'HEAD';
+  if (rev.startsWith('-'))
+    return renderCheckoutError(new NotImplementedError(`git.show.${rev.replace(/^-+/, '')}`), ctx);
   if (args.length > 2) return renderCheckoutError(new NotImplementedError('git.show.args'), ctx);
   try {
     const object = await g.show(rev);
@@ -2286,7 +2230,6 @@ async function doNetwork(
           const tagNames = await g.listTags();
           if (tagNames.length === 0) {
             await assertPushTagsRemoteReachable(g, target);
-            break;
           }
           for (const tag of tagNames) {
             await g.push({
@@ -2295,7 +2238,8 @@ async function doNetwork(
               ...(force ? { force: true } : {}),
             });
           }
-          break;
+          // `--tags` adds the tags to the refs named; alone it is all there is to send.
+          if (rawRefspec === undefined) break;
         }
         await g.push({
           ...target,
@@ -2670,9 +2614,15 @@ async function gitMutationPlan(
     return intents.length > 0 ? { intents, verifyRepoRoot: false, expectedRepoRoot: null } : null;
   }
   if (sub === 'init') {
-    if (hasEmptyInitDir(args)) return null;
+    let init: InitPlan;
+    try {
+      init = parseInit(args, ctx.cwd);
+    } catch {
+      return null;
+    }
+    const inPlace = init.dir === normalizePath(ctx.cwd);
     return {
-      intents: [{ kind: 'write', path: normalizePath(joinPath(ctx.cwd, '.git')) }],
+      intents: [{ kind: 'write', path: inPlace ? joinPath(init.dir, '.git') : init.dir }],
       verifyRepoRoot: false,
       expectedRepoRoot: null,
     };
@@ -2845,14 +2795,12 @@ async function runGit(
 
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
-    if (hasEmptyInitDir(args)) {
-      ctx.stderr.write('fatal: cannot mkdir : No such file or directory\n');
-      return 128;
+    try {
+      const plan = parseInit(args, ctx.cwd);
+      return await doInit(plan, makeShellGit(plan.dir, ctx).client, ctx);
+    } catch (e) {
+      return renderCheckoutError(e, ctx);
     }
-    const g = makeShellGit(ctx.cwd, ctx).client;
-    await g.init();
-    ctx.stdout.write('Initialized empty Git repository\n');
-    return 0;
   }
   if (sub === 'clone') return doClone(vfs, args, ctx);
   if (sub === 'ls-remote') {
@@ -2878,7 +2826,7 @@ async function runGit(
         : { ...ctx, assertPortablePaths: shellGit.assertPortablePaths };
     switch (sub) {
       case 'status':
-        return doStatus(g, args, ctx);
+        return doStatus(g, args, ctx, mapPathspec);
       case 'add':
         return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':

@@ -23,6 +23,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
+import { GitUsageError } from './_git-options.ts';
 import { hasGlobMeta } from './_glob.ts';
 
 /**
@@ -34,38 +35,6 @@ type Git = ReturnType<typeof makeGit>;
 export type PathspecMapper = (pathspec: string) => string;
 
 export const identityPathspec: PathspecMapper = (pathspec) => pathspec;
-
-const INIT_VALUE_OPTS = new Set([
-  '-b',
-  '--initial-branch',
-  '--template',
-  '--separate-git-dir',
-  '--object-format',
-  '--ref-format',
-]);
-
-/** True when `git init` receives an empty positional directory operand (not an option value). */
-export function hasEmptyInitDir(args: readonly string[]): boolean {
-  let flagsDone = false;
-  for (let i = 1; i < args.length; i++) {
-    const arg = args[i] as string;
-    if (flagsDone) {
-      if (arg === '') return true;
-      continue;
-    }
-    if (arg === '--') {
-      flagsDone = true;
-      continue;
-    }
-    if (INIT_VALUE_OPTS.has(arg)) {
-      i++;
-      continue;
-    }
-    if (arg.startsWith('-')) continue;
-    if (arg === '') return true;
-  }
-  return false;
-}
 
 export function makeRepoPathspecMapper(root: string, cwd: string): PathspecMapper {
   const repoRoot = normalizePath(root);
@@ -255,6 +224,11 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
       `fatal: ${e.pathspec}: '${e.pathspec}' is outside repository at '${e.root}'\n`,
     );
     return 128;
+  }
+  if (e instanceof GitUsageError) {
+    const lead = e.exitCode === 128 ? 'fatal: ' : e.message.startsWith('usage:') ? '' : 'error: ';
+    ctx.stderr.write(`${lead}${e.message.trimEnd()}\n`);
+    return e.exitCode;
   }
   if (e instanceof EmptyPathspecError) {
     ctx.stderr.write(`fatal: ${e.message}\n`);

@@ -31,7 +31,7 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
-import { switchRef } from './switch-ref.ts';
+import { assertBranchName, switchRef } from './switch-ref.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -82,7 +82,8 @@ function isBinary(bytes: Uint8Array): boolean {
 
 /** The facade surface returned by {@link makeGit}. */
 export interface Git {
-  init(): Promise<void>;
+  /** `fresh`: there was no repository, and HEAD is now at `branch`. */
+  init(branch?: string): Promise<{ fresh: boolean }>;
   add(filepath: string, opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
@@ -596,7 +597,8 @@ export function makeGit(opts: MakeGitOptions): Git {
   }
 
   const api: Git = {
-    async init() {
+    async init(branch = 'main') {
+      assertBranchName(branch);
       // ENOTDIR can mean a gitdir: pointer to an existing config.
       const fresh = await gatedFs.lstat(abs('.git/config')).then(
         () => false,
@@ -605,8 +607,9 @@ export function makeGit(opts: MakeGitOptions): Git {
           return absentOnProbe(error);
         },
       );
-      await git.init({ fs, dir, defaultBranch: 'main' });
+      await git.init({ fs, dir, defaultBranch: branch });
       if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
+      return { fresh };
     },
     async add(filepath, addOpts = {}) {
       await addPath(carrier.statusFs(), dir, filepath, addOpts.force);

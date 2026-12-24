@@ -1,0 +1,259 @@
+/** `git status` and `git init` beside the host's git: the same line, the same repository. */
+import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { syncMirror } from '@riftydev/vfs';
+import { installMemoryFs } from '@riftydev/vfs/internal';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+import { ENV, Repo, base, load, native, root } from './_host-git.ts';
+
+const at = (repo: Repo, message: string, parent: string): string =>
+  native(repo.dir, ['commit-tree', '-p', parent, '-m', message, 'HEAD^{tree}']).out.trim();
+const follow = (repo: Repo, oid: string): Repo =>
+  repo
+    .git('config', 'remote.origin.url', '/x')
+    .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*')
+    .git('config', 'branch.main.remote', 'origin')
+    .git('config', 'branch.main.merge', 'refs/heads/main')
+    .git('update-ref', 'refs/remotes/origin/main', oid);
+
+beforeAll(() => {
+  const repo = new Repo(base);
+  repo.mkdir('.').git('init', '-q', '-b', 'main');
+  repo.write('a', '1\n').write('d/e/f', '1\n').write('d/g', '1\n').write('sp f', '1\n');
+  repo
+    .git('add', '.')
+    .git('commit', '-qm', 'one')
+    .git('commit', '-q', '--allow-empty', '-m', 'two');
+});
+
+const work = (r: Repo): Repo =>
+  r
+    .write('a', '2\n')
+    .rm('d/e/f')
+    .write('sp f', '2\n')
+    .git('add', 'sp f')
+    .write('sp f', '3\n')
+    .write('new', '1\n')
+    .write('u/x', '1\n')
+    .write('u/v/y', '1\n');
+const names = (r: Repo): Repo =>
+  ['ж/ы', 'q"uo', 't\tb', 'n/sp ace', 'line\nfeed', '\x7f', '\x01']
+    .reduce((repo, name) => repo.write(name, '1\n'), r)
+    .write('é', '1\n')
+    .git('add', 'é');
+
+const STATES: Record<string, (r: Repo) => unknown> = {
+  clean: () => {},
+  'changes everywhere': work,
+  'names that need quotes': names,
+  'the same with core.quotePath=false': (r) => names(r).git('config', 'core.quotePath', 'false'),
+  'only untracked files': (r) => r.write('u/x', '1\n').write('d/e/new', '1\n'),
+  'status.showUntrackedFiles=no': (r) =>
+    r.write('u/x', '1\n').git('config', 'status.showUntrackedFiles', 'no'),
+  'an unstaged edit alone': (r) => r.write('a', '2\n'),
+  'staged alone': (r) => r.write('a', '2\n').git('add', 'a'),
+  'out of the index, still on the disk': (r) => r.git('rm', '-rq', '--cached', 'd'),
+  'a directory where a file was': (r) => r.rm('a').write('a/b', '1\n'),
+  'an ignored file beside a new one': (r) =>
+    r
+      .write('.gitignore', '*.log\n')
+      .write('u/x', '1\n')
+      .write('u/y.log', '1\n')
+      .write('w/z.log', ''),
+  'no commit yet': (r) => r.git('checkout', '-q', '--orphan', 'fresh').git('rm', '-rfq', '.'),
+  'no commit yet, one file staged': (r) =>
+    r.git('checkout', '-q', '--orphan', 'fresh').git('rm', '-rq', '--cached', 'd'),
+  'level with its upstream': (r) => follow(r, 'HEAD'),
+  'ahead of its upstream': (r) => follow(r, 'HEAD~1').write('a', '2\n'),
+  'behind its upstream': (r) => follow(r, at(r, 'theirs', at(r, 'theirs', 'HEAD'))),
+  'both ahead and behind': (r) => follow(r, at(r, 'theirs', 'HEAD~1')),
+  'its upstream gone': (r) => follow(r, 'HEAD').git('update-ref', '-d', 'refs/remotes/origin/main'),
+  'following a local branch': (r) =>
+    r.git('branch', 'dotted.name/x').git('checkout', '-q', '-b', 'b.c', '--track', 'dotted.name/x'),
+};
+const FORMS = ['', '-s -b', '--porcelain -b -u --null', '--porcelain', '-uno -sb', '-uall', '-uno'];
+
+let serial = 0;
+/** `git status` only reads: one repository answers every form. */
+async function answers(setup: (r: Repo) => unknown, forms: readonly string[], cwd = '') {
+  const host = join(root, `s${serial++}`);
+  cpSync(base, host, { recursive: true });
+  setup(new Repo(host));
+  installMemoryFs();
+  load(host, '/r');
+  const shell = new Shell({ cwd: join('/r', cwd), env: ENV });
+  type Answers = Record<string, { code: number | null; out: string; err: string }>;
+  const git: Answers = {};
+  const rifty: Answers = {};
+  for (const form of forms) {
+    const line = `status ${form}`.trimEnd();
+    const { code, out, err } = native(join(host, cwd), line.split(' '));
+    // Below `usage:` git lists every option.
+    git[line] = { code, out, err: err.split('\n')[0]?.replace(/at '.*'/, "at '/r'") ?? '' };
+    const run = await shell.run(`git ${line}`);
+    rifty[line] = { code: run.exitCode, out: run.stdout, err: run.stderr.split('\n')[0] ?? '' };
+  }
+  return { git, rifty };
+}
+
+it.each(Object.entries(STATES))('git status: %s', async (_name, setup) => {
+  const { git, rifty } = await answers(setup, [
+    '',
+    '-s -b',
+    '--porcelain -b -u --null',
+    '--porcelain',
+    '-uno -sb',
+    '-uall',
+    '-uno',
+  ]);
+  expect(rifty).toEqual(git);
+});
+
+it('git status: every option rifty takes, and what git refuses', async () => {
+  const { git, rifty } = await answers(work, [
+    '-z',
+    '-sz',
+    '--porcelain=v1',
+    '--porcelain=1',
+    '--porcel',
+    '--bra --short',
+    '--long',
+    '-s --long',
+    '--porcelain --no-short',
+    '-s --no-branch -b',
+    '-b --no-branch -s',
+    '-unormal -s',
+    '-s --no-renames',
+    '--porcelain a',
+    '-s -- a u',
+    '-s u',
+    '-s u/v',
+    '-s u/v/y',
+    '-s d',
+    '-s nowhere',
+    'a',
+    '--nope',
+    '-Q',
+    '-sQ',
+    '--branch=x',
+    '--porcelain=v3',
+    '-unope',
+    '-s ../..',
+  ]);
+  expect(rifty).toEqual(git);
+});
+
+it.each(['d', 'u', 'u/v'])('git status in %s', async (cwd) => {
+  const { git, rifty } = await answers(
+    work,
+    ['', '-s', '--porcelain', '-z', '-s -z', '-s .', '-s ..', '-s ../a', '-s ../u'],
+    cwd,
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('git status: what git has and rifty lacks is refused by name', async () => {
+  const lacks = {
+    '--ignored': 'ignored',
+    '--porcelain=v2': 'porcelain=v2',
+    '-v': 'verbose',
+    '-M': 'find-renames',
+    '--show-stash': 'show-stash',
+    '--no-ahead-behind': 'no-ahead-behind',
+    '*.ts': 'pathspec',
+    ':/a': 'pathspec',
+  };
+  const { rifty } = await answers(work, Object.keys(lacks));
+  for (const [form, name] of Object.entries(lacks)) {
+    expect(rifty[`status ${form}`]).toEqual({
+      code: 128,
+      out: '',
+      err: expect.stringContaining(`git.status.${name}`),
+    });
+  }
+});
+
+describe('git init', () => {
+  /** The same line in an empty directory of the host and of rifty, `head` being that of `where`. */
+  async function inits(where: string, ...lines: string[]) {
+    const host = join(root, `i${serial++}`);
+    mkdirSync(join(host, 'd'), { recursive: true });
+    installMemoryFs();
+    load(host, '/r');
+    const shell = new Shell({ cwd: '/r', env: ENV });
+    const answers = [];
+    for (const line of lines) {
+      const { code, out, err } = native(host, line.split(' '));
+      const run = await shell.run(`git ${line}`);
+      const head = join(where, '.git/HEAD');
+      answers.push({
+        git: {
+          code,
+          out: out.replace(host, '/r'),
+          err: err.split('\n')[0],
+          head: existsSync(join(host, head)) && readFileSync(join(host, head), 'utf8'),
+        },
+        rifty: {
+          code: run.exitCode,
+          out: run.stdout,
+          err: run.stderr.split('\n')[0],
+          head:
+            syncMirror().existsSync(`/r/${head}`) &&
+            new TextDecoder().decode(syncMirror().readFileBytesSync(`/r/${head}`)),
+        },
+      });
+    }
+    return answers;
+  }
+  it.each([
+    ['.', '-b trunk'],
+    ['.', '--initial-branch=trunk'],
+    ['.', '-q -b trunk'],
+    ['new/one', '-b trunk new/one'],
+    ['d', '-qbtrunk d'],
+    ['.', '-b trunk --template='],
+    ['.', '--nope'],
+    ['.', '-z'],
+    ['.', '-b'],
+    ['.', '--initial-branch'],
+    ['.', '-b a..b'],
+    ['.', 'one two'],
+  ])('in %s: git init %s', async (where, form) => {
+    for (const { git, rifty } of await inits(where, `init ${form}`)) expect(rifty).toEqual(git);
+  });
+  it.each(['', '-b other', '-q'])('again: git init %s', async (form) => {
+    const lines = ['init -q -b trunk', `init ${form}`.trimEnd()];
+    for (const { git, rifty } of await inits('.', ...lines)) expect(rifty).toEqual(git);
+  });
+  it.each(['--bare', '--shared', '--template=/t', '--separate-git-dir=/g'])(
+    'git init %s is refused by name',
+    async (form) => {
+      installMemoryFs();
+      const run = await new Shell({ cwd: '/', env: ENV }).run(`git init ${form}`);
+      expect(run).toMatchObject({ exitCode: 128, stdout: '' });
+      expect(run.stderr).toContain(`git.init.${form.slice(2).split('=')[0]}`);
+      expect(syncMirror().existsSync('/.git')).toBe(false);
+    },
+  );
+});
+
+it('an option nobody has: every verb names it and changes nothing', async () => {
+  const verbs =
+    'status add commit log diff checkout switch restore config reset show tag remote ls-remote rm mv ' +
+    'merge cherry-pick revert apply stash fetch pull push init clone';
+  installMemoryFs();
+  load(base, '/r');
+  const shell = new Shell({ cwd: '/r', env: ENV });
+  for (const verb of verbs.split(' ')) {
+    for (const flag of ['--no-such-flag', '-Z']) {
+      const run = await shell.run(`git ${verb} ${flag}`);
+      expect(run, `${verb} ${flag}`).toMatchObject({
+        stdout: '',
+        stderr: expect.stringContaining(flag.replace(/^-+/, '')),
+      });
+      expect(run.exitCode, verb).toBeGreaterThanOrEqual(128);
+    }
+  }
+  expect((await shell.run('git status --porcelain')).stdout).toBe('');
+});

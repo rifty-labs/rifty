@@ -31,7 +31,7 @@ const orAbsent = (error: unknown): undefined => {
 };
 
 /** `git check-ref-format --branch`. */
-function assertBranchName(name: string): void {
+export function assertBranchName(name: string): void {
   const control = [...name].some((char) => char <= ' ' || char === '\x7f');
   if (control || /^-|^HEAD$|^@$|(^|[/.])([/.]|$)|@\{|[~^:?*[\\]|\.lock(\/|$)/.test(name)) {
     throw new BranchNameError(name);

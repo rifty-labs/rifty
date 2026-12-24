@@ -324,6 +324,14 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
         'git hooks do not run in rifty: skipped pre-push (.git/hooks)',
       );
       expect(host('-C', 'sink.git', 'log', '--format=%s', 'main')).toBe('sent\n');
+      for (const line of [
+        'git tag v1',
+        'git commit --amend -m new',
+        'git push -f origin main --tags',
+      ])
+        expect((await shell.run(line)).exitCode, line).toBe(0);
+      expect(host('-C', 'sink.git', 'log', '--format=%s', 'main')).toBe('new\n');
+      expect(host('-C', 'sink.git', 'log', '--format=%s', 'v1')).toBe('sent\n');
       expect(stdin.faults).toEqual([]);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -472,7 +472,12 @@ const matrices = [
     intro:
       'Public claim surface for git over the VFS (isomorphic-git, ADR-0167). Local objects are canonical git objects (same SHA-1s for identical inputs); selected porcelain text is parity-pinned where stated. The network is smart-HTTP only — every browser-ceiling gap throws `NotImplementedError`, never a silent stub.',
     rows: [
-      ['`init` / `remove`', '✅', 'Local index + object writes over the Memory VFS'],
+      [
+        '`init` / `init <dir>` / `-b` / `-q`',
+        '⚠️',
+        'As git 2.53, except that the first branch is `main` without `-b` (`init.defaultBranch` is not read) and no template is copied (no sample hooks). Refused by name: `--bare`, `--shared`, `--template=<dir>`, `--separate-git-dir`, `--object-format`, `--ref-format`.',
+      ],
+      ['`remove` (facade)', '✅', 'Index write over the Memory VFS'],
       [
         '`add <pathspec…>` / `add .` / `-A` / `-u` / `-f`',
         '⚠️',
@@ -499,9 +504,9 @@ const matrices = [
         '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x',
       ],
       [
-        '`status --porcelain`',
+        '`status` / `-s` / `--porcelain` / `-b` / `-z` / `-u[no|normal|all]` / `<path…>`',
         '⚠️',
-        'Matches frozen Git 2.50.1 fixtures. Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
+        'Text compared with git 2.53 on the same repository: the long form, short rows, quoted names (`core.quotePath`), new directories as `dir/` (`status.showUntrackedFiles`), the branch with its upstream and ahead/behind. A staged rename is shown as a deletion and an addition; a detached HEAD is named by its commit (no reflog). `--porcelain=v2`, `--ignored`, `-v`, `-M`, `--show-stash`, `--column`, `--ignore-submodules`, `--no-ahead-behind` and pathspecs with globs or magic are refused by name (backlog `shell/git-status-other-forms`). Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
       ],
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',

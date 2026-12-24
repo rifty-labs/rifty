@@ -54,11 +54,31 @@ test('programs run git: a script, simple-git, an npm script', async ({ page }) =
     'simple.cjs': `
 const git = require('simple-git')();
 (async () => {
-  await git.init();
+  console.log((await git.init()).existing);
   await git.add('.');
   console.log(JSON.stringify(await git.diff(['--cached', '--name-only'])));
   await git.raw('config', 'user.name', 'T');
   console.log(JSON.stringify(await git.raw('config', 'user.name')));
+})();
+`,
+    'status.cjs': `
+const git = require('simple-git')();
+const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
+const status = async () => {
+  const { current, tracking, ahead, behind, not_added, created, modified } = await git.status();
+  console.log(JSON.stringify({ current, tracking, ahead, behind, not_added, created, modified }));
+};
+(async () => {
+  await status();
+  await git.raw('commit', '-m', 'files');
+  await git.raw('checkout', '-b', 'topic');
+  await git.raw('config', 'branch.topic.remote', '.');
+  await git.raw('config', 'branch.topic.merge', 'refs/heads/main');
+  await git.raw('commit', '--amend', '-m', 'again');
+  mkdirSync('new dir');
+  writeFileSync('new dir/note one', '1');
+  appendFileSync('.npmrc', '\\n');
+  await status();
 })();
 `,
   };
@@ -72,12 +92,18 @@ const git = require('simple-git')();
       await writeOwnerFile(page, `/scratch/${name}`, text);
     await run('npm install --ignore-scripts');
     expect(await run('node simple.cjs')).toBe(
-      `${JSON.stringify('.gitignore\n.npmrc\npackage.json\nsimple.cjs\n')}\n${JSON.stringify('T\n')}\n`,
+      `true\n${JSON.stringify('.gitignore\n.npmrc\npackage.json\nsimple.cjs\nstatus.cjs\n')}\n${JSON.stringify('T\n')}\n`,
     );
     // The template's own first commit holds package.json.
     expect(await run('npm run --silent changed')).toBe(
-      'A  .gitignore\nA  .npmrc\nM  package.json\nA  simple.cjs\n',
+      'A  .gitignore\nA  .npmrc\nM  package.json\nA  simple.cjs\nA  status.cjs\n',
     );
+    expect((await run('node status.cjs')).trimEnd().split('\n')).toEqual([
+      '{"current":"main","tracking":null,"ahead":0,"behind":0,"not_added":[],"created":[".gitignore",".npmrc","simple.cjs","status.cjs"],"modified":["package.json"]}',
+      '{"current":"topic","tracking":"main","ahead":1,"behind":1,"not_added":["new dir/note one"],"created":[],"modified":[".npmrc"]}',
+    ]);
+    // Without -u a new directory is one row.
+    expect(await run('npm run --silent changed')).toBe(' M .npmrc\n?? "new dir/"\n');
     await writeOwnerFile(page, '/scratch/program/note one.txt', 'note\n');
     await writeOwnerFile(page, '/scratch/program/program.cjs', GIT_PROGRAM);
     await run('cd program');
