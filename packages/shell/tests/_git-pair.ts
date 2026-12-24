@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
@@ -53,10 +62,11 @@ export async function pair() {
   const files = (): Record<string, string> => {
     const all: Record<string, string> = {};
     const walk = (at: string): void => {
-      for (const { name, isDirectory } of disk.readdirSync(`/r${at}`)) {
+      for (const { name, isDirectory, isSymbolicLink } of disk.readdirSync(`/r${at}`)) {
         const path = `${at}/${name}`;
         if (path === '/.git') continue;
-        if (isDirectory) walk(path);
+        if (isSymbolicLink) all[path.slice(1)] = `-> ${disk.readlinkSync(`/r${path}`)}`;
+        else if (isDirectory) walk(path);
         else all[path.slice(1)] = new TextDecoder().decode(disk.readFileBytesSync(`/r${path}`));
       }
     };
@@ -66,7 +76,10 @@ export async function pair() {
   const hostFiles = (): Record<string, string> => {
     const all: Record<string, string> = {};
     for (const entry of readdirSync(cwd, { recursive: true, withFileTypes: true })) {
+      // Node goes on into a directory behind a link.
+      if (realpathSync(entry.parentPath) !== entry.parentPath) continue;
       const path = join(entry.parentPath, entry.name).slice(cwd.length + 1);
+      if (entry.isSymbolicLink()) all[path] = `-> ${readlinkSync(join(cwd, path))}`;
       if (entry.isFile() && !path.startsWith('.git/'))
         all[path] = readFileSync(join(cwd, path), 'utf8');
     }

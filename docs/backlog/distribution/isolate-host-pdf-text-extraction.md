@@ -78,7 +78,7 @@ passes `URL`/`URLSearchParams` and stops at load with `ReferenceError: DOMMatrix
 | `structuredClone` | pdfjs-dist 6.5.438, unpdf `LoopbackPort` | done, ADR-0598 (2026-12-10; `MessageChannel` stays a gap) |
 | web streams (`ReadableStream`) | pdfjs-dist 3.11.174, 6.5.438, unpdf `getTextContent` | `distribution/isolate-guest-web-streams` (draft, outside both goals) |
 | async WebAssembly held until settled | @hyzyla/pdfium (mupdf behind ESM, not reached) | done, PR #485; error reports, PR #486 |
-| `process.getBuiltinModule` | pdfjs-dist 6.5.438 (warning only); pdf-parse 2.4.5 (its way to `@napi-rs/canvas`) | `runtime-js/process-get-builtin-module` (draft) |
+| `process.getBuiltinModule` | pdfjs-dist 6.5.438 (warning only); pdf-parse 2.4.5 (its way to `@napi-rs/canvas`) | done, 2026-12-23 |
 | `DOMMatrix` (node: from `@napi-rs/canvas`, native; 0.1.80 has no wasm32-wasi build, npm registry 2026-12-07) | pdf-parse 2.4.5 at load — its first stop since ADR-0590 (2026-12-07) | none — native modules are not a goal (`AGENTS.md` Mission) |
 
 Browser hosts (repo, not this probe): `pdfjs-dist@6.5.438` legacy and `pdf-parse@2.4.5` extract

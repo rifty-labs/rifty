@@ -166,6 +166,28 @@ it.each([
   expect(state()).toEqual(before);
 });
 
+it.each([
+  ['reset --hard', [['reset', '--hard']]],
+  ['stash', [['stash']]],
+  ['stash, and pop after the merge', [['stash'], ['merge', 'side'], ['stash', 'pop']]],
+])('a merge refused over a changed file, then %s', async (_, after) => {
+  const repo = await diverged();
+  const { write, rifty, oracle, files, hostFiles } = repo;
+  // `c` is changed on neither side, `a` on theirs.
+  write('c', 'mine\n');
+  if (after.length < 3) write('a', 'mine\n');
+  await repo.both('add', 'c');
+  const [mine, real] = [await rifty('merge', 'side'), oracle('merge', 'side')];
+  expect(mine).toMatchObject({ status: real.status, stderr: real.stderr });
+  expect(real.status).not.toBe(0);
+  for (const args of after) {
+    expect(oracle(...args).status, args.join(' ')).toBe(0);
+    expect(await rifty(...args), args.join(' ')).toMatchObject({ status: 0 });
+    expect(files(), args.join(' ')).toEqual(hostFiles());
+  }
+  await expectSame(repo, 'merge', 'side');
+});
+
 it('an undone change does not come back with an older branch', async () => {
   const repo = await pair();
   const { both, write } = repo;
