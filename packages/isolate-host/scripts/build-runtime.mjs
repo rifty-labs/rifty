@@ -4,7 +4,8 @@
  * (Node ESM, isolated-vm external) and `dist/guest.js` — the export's bundle
  * `@riftydev/isolate-guest/guest.js`, copied byte for byte (ADR-0558), so the
  * host tarball stays self-contained; `dist/codec.js`, rifty's MemoryFs and the
- * snapshot codec for the consumer realm.
+ * snapshot codec for the consumer realm; `dist/template-worker.js`, a template's decode thread
+ * (it loads `dist/codec.js`).
  */
 import { copyFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -76,4 +77,18 @@ const codec = await build({
   plugins: [ioInits],
   footer: { js: LINK }, // licenses: dist/THIRD_PARTY_NOTICES.md (build:libs)
 });
-for (const r of [child, codec]) recordBundleInputs(root, metafileInputs(r.metafile, root));
+// A template's decode thread (`src/template.ts`): its own file, the codec loaded beside it.
+const templateWorker = await build({
+  absWorkingDir: root,
+  entryPoints: ['src/template-worker.ts'],
+  outfile: 'dist/template-worker.js',
+  bundle: true,
+  target: 'es2022',
+  logLevel: 'warning',
+  legalComments: 'none',
+  metafile: true,
+  platform: 'node',
+  format: 'esm',
+});
+for (const r of [child, codec, templateWorker])
+  recordBundleInputs(root, metafileInputs(r.metafile, root));

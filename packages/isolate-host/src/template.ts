@@ -1,18 +1,14 @@
 /**
  * A sandbox template (ADR-0568 Corrections 2026-11-25, ADR-0572): a `produceDependencySnapshot`
  * artifact whose `payload/node_modules` a new sandbox sees at `/node_modules`. Decoded once per
- * process into one immutable layer — a pack (index + file bytes) and its index — that every
- * sandbox over it shares and nothing writes; a sandbox's state holds only what it changed.
+ * process, on a thread of its own (ADR-0572 Corrections 2026-12-24), into one immutable layer — a
+ * pack (index + file bytes) and its index — that every sandbox over it shares and nothing writes;
+ * a sandbox's state holds only what it changed.
  */
 import { createHash } from 'node:crypto';
-import { brotliDecompressSync, gunzipSync } from 'node:zlib';
-import {
-  type Codec,
-  type MemoryFs,
-  type PackEntry,
-  type TemplateIndex,
-  loadCodec,
-} from './codec-loader.ts';
+import { Worker } from 'node:worker_threads';
+import { type TemplateIndex, loadCodec } from './codec-loader.ts';
+import { type Decoded, coded } from './template-decode.ts';
 
 /** A registered template: the artifact's `templateId` and its `snapshotId` (sha256 of the tar). */
 export interface TemplateIdentity {
@@ -33,20 +29,8 @@ export interface Template {
   readonly budget: number;
 }
 
-const MOUNT = '/node_modules';
-const PAYLOAD = 'payload/node_modules';
-
-const coded = <E extends Error>(error: E, code: string): E & { code: string } =>
-  Object.assign(error, { code });
-
-function artifactError(reason: string): Error {
-  return coded(
-    new Error(`isolate-host template: not a usable produceDependencySnapshot artifact (${reason})`),
-    'ERR_ISOLATE_HOST_TEMPLATE_ARTIFACT',
-  );
-}
-
-const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+// `src/` in the workspace and `dist/` when packed are both one level under the package root.
+const DECODER = new URL('../dist/template-worker.js', import.meta.url);
 
 let decodes = 0;
 /** Artifacts decoded in this process (a test seam for the once-per-process rule). */
@@ -54,89 +38,29 @@ export function decodeCount(): number {
   return decodes;
 }
 
-/** gzip by its magic, otherwise br (the producer's two encodings). */
-function untar(artifact: Uint8Array): Uint8Array {
-  if (artifact[0] === 0x1f && artifact[1] === 0x8b) {
-    try {
-      return gunzipSync(artifact);
-    } catch (error) {
-      throw artifactError(`gzip: ${reason(error)}`);
-    }
-  }
-  try {
-    return brotliDecompressSync(artifact);
-  } catch (error) {
-    throw artifactError(`neither gzip nor br: ${reason(error)}`);
-  }
-}
-
-function decode(c: Codec, artifact: Uint8Array): Template {
-  decodes++;
-  const tar = untar(artifact);
-  let entries: ReturnType<Codec['readDepSnapshotTar']>;
-  let templateId: unknown;
-  try {
-    entries = c.readDepSnapshotTar(tar);
-    templateId = c.readDepSnapshotManifest(entries).templateId;
-  } catch (error) {
-    throw artifactError(reason(error));
-  }
-  if (typeof templateId !== 'string' || templateId.length === 0)
-    throw artifactError('the manifest names no templateId');
-  const identity = {
-    id: templateId,
-    version: `sha256:${createHash('sha256').update(tar).digest('hex')}`,
-  };
-  const fs = new c.MemoryFsSync();
-  for (const dir of c.GUEST_DIRS) fs.mkdirSync(dir, { recursive: true });
-  fs.mkdirSync(MOUNT, { recursive: true });
-  const mounted = entries.filter((e) => e.path === PAYLOAD || e.path.startsWith(`${PAYLOAD}/`));
-  const target = (path: string): string => MOUNT + path.slice(PAYLOAD.length);
-  try {
-    for (const e of mounted) {
-      const path = target(e.path);
-      if (e.directory) fs.mkdirSync(path, { recursive: true });
-      else {
-        fs.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-        if (e.link === undefined) fs.writeFileSync(path, e.bytes);
-        else fs.symlinkSync(e.link, path);
-      }
-    }
-    // The tar's modes and times (the producer writes 0), set once every child exists.
-    for (const e of mounted) {
-      const t = e.mtimeMs;
-      if (e.link === undefined) fs.chmodSync(target(e.path), e.mode);
-      fs.restoreStatSync(target(e.path), { mtimeMs: t, atimeMs: t, ctimeMs: t, birthtimeMs: t });
-    }
-    // The codec's walk refuses what a state cannot hold (a name, a time) by name.
-    const budget = c.snapshotBudget(fs);
-    const pack = c.packTemplate(packEntries(c, fs));
-    const index = c.templateIndex(pack);
-    return { identity, key: key(identity), pack, index, budget };
-  } catch (error) {
-    // A name or time the snapshot format cannot hold.
-    throw artifactError(reason(error));
-  }
-}
-
 /**
- * Every entry of `fs`, a directory before its children, with its times and mode (the pack's input),
- * a file with the loader's analysis of it (ADR-0572 Corrections 2026-12-21: computed here once, not
- * in each run).
+ * `artifact` (its buffer handed over) decoded on a thread of its own: the event loop runs
+ * meanwhile. The thread holds the process as pending I/O would, then ends; a refusal comes back
+ * as thrown there; the thread lost (out of heap: `ERR_WORKER_OUT_OF_MEMORY`) rejects with its error.
  */
-function packEntries(c: Codec, fs: MemoryFs): PackEntry[] {
-  const out: PackEntry[] = [];
-  fs.describe((node) => {
-    const { path, times } = node;
-    if (node.kind === 'link') out.push({ path, dir: false, link: node.target, times });
-    else if (node.kind === 'dir') out.push({ path, dir: true, mode: node.mode, times });
-    else {
-      const analysis = c.analyzeModule(path, node.bytes);
-      const file = { path, dir: false, bytes: node.bytes, mode: node.mode, times };
-      out.push(analysis === undefined ? file : { ...file, analysis });
-    }
+function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
+  decodes++;
+  return new Promise((resolve, reject) => {
+    const thread = new Worker(DECODER, {
+      workerData: artifact,
+      transferList: [artifact.buffer as ArrayBuffer],
+      // None of the process's Node options: a worker refuses some (`--input-type`); V8's apply.
+      execArgv: [],
+    });
+    thread.on('message', (m: Decoded | { error: Error; code?: unknown }) => {
+      if (!('error' in m)) resolve(m);
+      else reject(m.code === undefined ? m.error : coded(m.error, String(m.code)));
+    });
+    thread.on('error', reject);
+    thread.on('exit', (code) =>
+      reject(new Error(`isolate-host template: the decode thread exited (${code}) with no result`)),
+    );
   });
-  return out;
 }
 
 const key = ({ id, version }: TemplateIdentity): string => `${id}\0${version}`;
@@ -154,13 +78,15 @@ export function templateOf(artifact: unknown): Promise<Template> {
   const digest = createHash('sha256').update(artifact).digest('hex');
   let template = byArtifact.get(digest);
   if (template === undefined) {
-    // The bytes at the call: the caller may change its buffer while the codec loads.
+    // The bytes at the call: the caller may change its buffer while the thread decodes.
     const bytes = new Uint8Array(artifact);
-    template = loadCodec().then((c) => {
-      const decoded = decode(c, bytes);
-      const known = registered.get(key(decoded.identity));
+    template = Promise.all([decodeOffThread(bytes), loadCodec()]).then(([d, c]) => {
+      const identity = { id: d.id, version: d.version };
+      const known = registered.get(key(identity));
       if (known !== undefined) return known;
-      registered.set(key(decoded.identity), decoded);
+      const { pack, budget } = d;
+      const decoded = { identity, key: key(identity), pack, index: c.templateIndex(pack), budget };
+      registered.set(decoded.key, decoded);
       return decoded;
     });
     byArtifact.set(digest, template);
