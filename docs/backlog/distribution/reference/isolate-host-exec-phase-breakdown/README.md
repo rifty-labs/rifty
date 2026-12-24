@@ -147,6 +147,15 @@ Product code untouched; nothing of it is patched on disk.
   guest's own time, never a guest mark against a host clock.
 - **Cost:** e2e light − plain +1 … +11 % (median of different calls: pdf +43 ms, p10 407 vs 395), full +2 … +5 %;
   isolate CPU ≈ wall in runFile (pdf 322 / 322, xlsx 799 / 809): no waiting inside.
+- **Fixed 2026-12-24** (found by a macOS arm64 run of #993's head, the manager's input): since `a7ad19757` a worker's
+  first call per limit ≥ 128 makes a probe isolate (`youngRoom`) under that call, and `analyze.mjs` took the call's
+  first `iso` / `dispose` — the probe's — so the call was dropped (`events out of order`); now the last (the probe's
+  time falls in `w.parse`). And a retiring worker could exit before the exit frame's write callback (no `w:exit`, the
+  call dropped): that frame is now timed at dispatch, once. Tables touched: no warm row — §Results is `a68b13edd`,
+  before the probe isolate; in the later pairs every row runs at one limit (the template default, ≈ 503 MiB, README
+  §Sandbox template), so the probe isolate came with a worker's first call, always its cold call (the bundle's code cache
+  produced), counted apart; warm calls retire no worker here. The macOS run's ~100 ms «request / pipe» spans at
+  `light` (plain empty 69 ms, light 169): not on this machine (plain 118, light 119, §Results); not attributed.
 
 ## Candidates (upper bound = the phase removed entirely, light medians above)
 
