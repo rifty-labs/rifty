@@ -449,7 +449,9 @@ export function packTemplate(given: readonly PackEntry[]): Uint8Array {
 /** UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
 export function readUtf16(view: DataView, o: number, units: number): string {
   let s = '';
-  const chunk = new P.NullArray<number>();
+  // No prototype. Not a `NullArray`: V8 13.6 writes its elements several times slower.
+  const chunk: number[] = [];
+  P.ObjectSetPrototypeOf(chunk, null);
   let n = 0;
   for (let i = 0; i < units; i++) {
     chunk[n++] = P.dvGetUint16(view, o + 2 * i, true);

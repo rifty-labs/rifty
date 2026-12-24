@@ -95,12 +95,12 @@ test('required OPFS project survives a sealed Workbench reopen', async ({ page }
   expect(readBack).toEqual({ ok: true, text: marker, error: '' });
 });
 
-test('durable project seeding preserves a user-deleted Vite config across reopen', async ({
+test('durable project seeding preserves a user-deleted starter file across reopen', async ({
   page,
 }) => {
   await gotoHarness(page);
   const boot = {
-    workspaceId: 'bu-vite-config-claim',
+    workspaceId: 'bu-starter-file-claim',
     template: 'vite' as const,
     starter: 'real-vite',
     setup: 'from-scratch' as const,
@@ -108,12 +108,12 @@ test('durable project seeding preserves a user-deleted Vite config across reopen
   };
   await bootOwner(page, boot);
 
-  const configPath = '/scratch/vite.config.js';
-  expect((await readOwnerFile(page, configPath)).ok).toBe(true);
-  await removeOwnerPath(page, configPath);
+  const seededPath = '/scratch/src/main.js';
+  expect((await readOwnerFile(page, seededPath)).ok).toBe(true);
+  await removeOwnerPath(page, seededPath);
   await flushOwnerDurable(page);
   await closeOwner(page);
 
   await bootOwner(page, boot);
-  expect((await readOwnerFile(page, configPath)).ok).toBe(false);
+  expect((await readOwnerFile(page, seededPath)).ok).toBe(false);
 });
