@@ -11,7 +11,7 @@ import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
 import { missingOption } from './builtin-options.ts';
 import type { BuiltinHost } from './builtin.ts';
 import { builtinCommands } from './builtins.ts';
-import { isLineBuiltin, isMissingBuiltin } from './command-names.ts';
+import { JOB_COMMAND_NAMES, isLineBuiltin, isMissingBuiltin } from './command-names.ts';
 import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
@@ -22,7 +22,7 @@ import { xargsCmd } from './commands/xargs.ts';
 import { DEFAULT_PATH } from './executable-file.ts';
 import { Display, type Fd, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
 import { tell } from './job-builtins.ts';
-import { type Job, Jobs } from './jobs.ts';
+import { type Job, Jobs, programOf } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
@@ -337,6 +337,7 @@ export class Shell {
   hasCommand(name: string): boolean {
     return (
       this.state.functions.has(name) ||
+      isLineBuiltin(name, this.shName === undefined) ||
       this.commandResolver.resolve(name, this.cwd, searchOn(this.state.vars.get('PATH'))).kind !==
         'miss'
     );
@@ -344,8 +345,7 @@ export class Shell {
 
   commandNames(): readonly string[] {
     const names = this.commandResolver.names(this.cwd, this.state.vars.get('PATH'));
-    const own = [...this.state.functions.keys()].filter((name) => !names.includes(name));
-    return own.length > 0 ? [...names, ...own].sort() : names;
+    return [...new Set([...names, ...this.state.functions.keys(), ...JOB_COMMAND_NAMES])].sort();
   }
 
   complete(line: string, cursor: number): ShellCompletionResult | null {
@@ -358,7 +358,7 @@ export class Shell {
   }
 
   private registeredCommandNames(): readonly string[] {
-    return [...this.commands.keys()].sort();
+    return [...this.commands.keys(), ...JOB_COMMAND_NAMES].sort();
   }
 
   async dispose(): Promise<void> {
@@ -503,7 +503,7 @@ export class Shell {
     if (body.length === 1) own.inner = state.inner;
     own.alone = lone !== undefined;
     const process = this.processes.start(
-      lone?.kind === 'simple' ? (/^[\w./@+-]+/u.exec(text)?.[0] ?? this.name) : this.name,
+      (lone?.kind === 'simple' && programOf(text, state.functions)) || this.name,
       job?.pid ?? options.process,
       (signal) => {
         diedOf = signal;

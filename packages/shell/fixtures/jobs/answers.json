@@ -217,6 +217,21 @@
         "stdout": "1\n1\n",
         "stderr": ""
       },
+      "set -u; f() { echo $nope; }; f & wait $!; echo $?; { f; } & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "127\n1\n",
+        "stderr": "bash: nope: unbound variable\nbash: nope: unbound variable\n"
+      },
+      "set -u; eval '{ echo $nope; }' & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "1\n",
+        "stderr": "bash: nope: unbound variable\n"
+      },
+      "set -u; set -o pipefail; f() { echo $nope; }; f | :; echo $?": {
+        "status": 0,
+        "stdout": "127\n",
+        "stderr": "bash: nope: unbound variable\n"
+      },
       "f() { sleep 50; echo no; }; f & kill $!; wait $!; echo $?": {
         "status": 0,
         "stdout": "143\n",
@@ -674,6 +689,21 @@
         "status": 0,
         "stdout": "0\n0\n",
         "stderr": ""
+      },
+      "set -u; f() { echo $nope; }; f & wait $!; echo $?; { f; } & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "2\n2\n",
+        "stderr": "sh: nope: parameter not set\nsh: nope: parameter not set\n"
+      },
+      "set -u; eval '{ echo $nope; }' & wait $!; echo $?": {
+        "status": 0,
+        "stdout": "2\n",
+        "stderr": "sh: eval: nope: parameter not set\n"
+      },
+      "set -u; set -o pipefail; f() { echo $nope; }; f | :; echo $?": {
+        "status": 0,
+        "stdout": "2\n",
+        "stderr": "sh: nope: parameter not set\n"
       },
       "f() { sleep 50; echo no; }; f & kill $!; wait $!; echo $?": {
         "status": 0,

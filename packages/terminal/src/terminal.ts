@@ -927,10 +927,8 @@ export class RiftyTerminal {
   }
 
   writePrompt(): void {
-    // No leading CRLF when the previous output already ended the line — a
-    // command whose stdout ends in `\n` gets its prompt on the very next row,
-    // not after a blank one. Empty Enter / a non-terminated command still gets
-    // the separating newline (`atLineStart` is false there).
+    // No leading CRLF when the output already ended the line: a command whose stdout ends in `\n`,
+    // or an empty Enter, gets its prompt on the very next row, not after a blank one.
     this.term.write(`${this.atLineStart ? '' : '\r\n'}${PROMPT}`);
     this.atLineStart = false;
     this.buffer = '';

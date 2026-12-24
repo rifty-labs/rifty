@@ -62,6 +62,8 @@ export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
     ' ',
   ),
 );
+/** Those of them `help` lists and Tab completes. */
+export const JOB_COMMAND_NAMES = ['jobs', 'kill', 'wait'] as const;
 /** `source` is a program to dash. */
 export const isLineBuiltin = (name: string, bash: boolean): boolean =>
   LINE_BUILTIN_NAMES.has(name) && (bash || name !== 'source');

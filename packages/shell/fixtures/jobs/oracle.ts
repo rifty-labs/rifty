@@ -89,6 +89,9 @@ export const LINES = [
   'sleep 50 & p=$!; { [ $! = $p ] && kill %1; } & wait $!; echo $?; kill -0 $p; echo $?; kill $p',
   'sleep 50 & p=$!; x=$(jobs | wc -l); echo $x; jobs -p | wc -l; kill $p',
   // Functions, `eval`: a job of its own, and a job it starts.
+  'set -u; f() { echo $nope; }; f & wait $!; echo $?; { f; } & wait $!; echo $?',
+  "set -u; eval '{ echo $nope; }' & wait $!; echo $?",
+  'set -u; set -o pipefail; f() { echo $nope; }; f | :; echo $?',
   'f() { sleep 50; echo no; }; f & kill $!; wait $!; echo $?',
   'f() { return 7; }; f & wait $!; echo $?; g() { exit 6; }; g & wait $!; echo $?',
   'f() { sleep 50 & return 4; }; f; echo $?; kill -0 $!; echo $?; kill $!; wait $!; echo $?',

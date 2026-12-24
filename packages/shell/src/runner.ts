@@ -606,6 +606,8 @@ export class Runner {
       if (called) {
         const { body } = called;
         const { file } = this.source;
+        // `set -u` in a function ends a job or a stage as it ends the shell.
+        state.alone = false;
         // A dash names the file it is reading, wherever the function is from.
         const source = this.bash || file === undefined ? called.source : { ...called.source, file };
         const run = (): Promise<void> => this.on(source).command(body, state, redirected, main);
