@@ -420,7 +420,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // `allowScripts`; workers/no-coi-install-turns.ts and npm-script-child.ts, the no-COI owner's;
     // glue/install-in-script.ts, what the owner's start graph needs of them; glue/npm-script-env.ts
     // became npm-lifecycle.ts.
-    expect(packageProductionFiles).toHaveLength(223);
+    // 223 → 226 (ADR-0665): glue/npm-entry.ts, npm's paths out of npm-route.ts, which every start
+    // loaded; glue/connected-registry.ts, an import of its own for the bundler;
+    // workers/no-coi-command-installs.ts, out of the ratcheted no-COI owner.
+    expect(packageProductionFiles).toHaveLength(226);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
