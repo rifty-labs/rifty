@@ -882,7 +882,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     async stash(op, message, refIdx, author) {
       if (op !== 'list' && op !== 'clear') {
         return stashChanges(
-          withShownConfig(carrier.fs, dir, { author }),
+          withShownConfig(carrier.fs, dir, author),
           carrier.fs,
           dir,
           op,
@@ -926,9 +926,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           ({ remote, url }) => remote === 'origin' && url === args.url,
         );
         if (!origin) await addRemote(carrier.fs, dir, 'origin', args.url);
-        else if ((await getSetting(carrier.fs, dir, 'remote.origin.fetch')) === undefined) {
-          await setSetting(carrier.fs, dir, 'remote.origin.fetch', fetchOf('origin'));
-        }
+        else await setSetting(carrier.fs, dir, 'remote.origin.fetch', fetchOf('origin'));
         if (corsProxy) await setSetting(carrier.fs, dir, 'http.corsProxy', corsProxy);
         const { defaultBranch, fetchHead } = await git.fetch({
           fs,
@@ -943,17 +941,20 @@ export function makeGit(opts: MakeGitOptions): Git {
           onAuth,
         });
         if (fetchHead === null) return;
-        // Without a branch HEAD of the remote is a commit, and so it is here.
-        const ref = (args.ref || defaultBranch || fetchHead).replace('refs/heads/', '');
+        // HEAD of the remote can be a commit, even one with a tag, and then it is one here.
+        const branch = defaultBranch?.startsWith('refs/heads/') ? defaultBranch : fetchHead;
+        const ref = (args.ref || branch).replace('refs/heads/', '');
         const known = await git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
           if (isGitNotFound(error)) return undefined;
           throw error;
         });
-        // HEAD first: a host may refuse the paths.
-        await git.checkout({ fs, dir, ref, noCheckout: true, track: false });
         if (known === undefined) {
+          await git.resolveRef({ fs, dir, ref: `refs/remotes/origin/${ref}` });
+          // Before the branch is there: a clone run again after a failure passes over a known one.
           await followRemote(carrier.fs, dir, ref, { remote: 'origin', branch: ref });
         }
+        // HEAD first: a host may refuse the paths.
+        await git.checkout({ fs, dir, ref, noCheckout: true, track: false });
         if (args.noCheckout) return;
         await preflightTreeUnion([ref]);
         await git.checkout({ fs, dir, ref });

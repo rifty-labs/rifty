@@ -11,8 +11,9 @@ code: [packages/git/src/isomorphic-config.ts, packages/git/src/git-stash.ts, pac
 ## Context
 
 isomorphic-git takes the CR out on `add` with `core.autocrlf = true`, of a binary file too when its bytes are
-UTF-8, and puts none back. `input` it does not know. So `git stash push` and `pop` turn a CRLF file into an LF one. Under a header with a
-comment (`[core] # mine`), where only our reader finds the setting, a stash does not obey it and keeps the CR.
+UTF-8, and puts none back. `input` it does not know. So `git stash push` and `pop` turn a CRLF file into an LF one. It obeys the setting only where its own
+reader finds it: written by hand under a header with a comment (`[core] # mine`), it does nothing. `git config
+core.autocrlf` puts it under a header of its own, in sight.
 
 ## Direction
 

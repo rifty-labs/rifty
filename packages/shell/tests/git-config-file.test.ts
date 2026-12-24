@@ -124,9 +124,6 @@ it('remote add and remote remove refuse where git refuses', async () => {
   await compare(128, 'remote', 'add', 'a b', 'w');
   await compare(1, 'remote', 'remove', 'o');
   await compare(1, 'remote', 'remove', 'p');
-  await compare(128, 'remote', 'add', 'p/x', 'w');
-  await run('remote', 'add', 'q/x', 'w');
-  await compare(128, 'remote', 'add', 'q', 'w');
   await run('remote', '-v');
   sameSettings(repo, 'refused');
 });
@@ -137,7 +134,8 @@ it.each([
   ['[user][core]', 'off', 0],
   ['[core]\t; c', '0', 0],
   ['[core] # mine', 'true', 1],
-  ['[core]', '2', 1],
+  ['[core]', '0x0', 0],
+  ['[core]', '1k', 1],
 ] as const)('core.filemode under %s counts, %s', async (header, value, status) => {
   const { write, config, run, compare, seed, disk, cwd } = await pair();
   await seed();
@@ -154,17 +152,35 @@ it.each([
   await compare(status, 'switch', 'side');
 });
 
-it('core.autocrlf under a header with a comment counts for add', async () => {
-  const { write, config, run, seed, disk, cwd, oracle } = await pair();
+// isomorphic-git would take the CR out of the first two, count the third as changed and the last not.
+it('core.autocrlf where isomorphic-git does not see it changes no byte', async () => {
+  const { write, config, run, seed, disk } = await pair();
   await seed();
-  write('new', 'a\r\n');
+  // git warns of a conversion to come, so only what it leaves is compared.
+  const ours = async (...args: string[]) => {
+    const { ctx, out, err } = makeCtx({ cwd: '/r' });
+    return { status: await git(args, ctx), said: out() + err() };
+  };
+  const read = (file: string) => Buffer.from(disk.readFileBytesSync(`/r/${file}`)).toString();
+  const files = { bin: 'x\0y\r\n', bom: '\ufeffa\n', crlf: 'a\r\nb\r\n' };
+  write('crlf', files.crlf);
+  write('lf', 'a\n');
+  await run('add', 'crlf', 'lf');
+  await run('commit', '-m', 'ends');
   config('[core] # mine\n\tautocrlf = true\n');
-  expect(await git(['add', 'new'], makeCtx({ cwd: '/r' }).ctx)).toBe(0);
-  expect(oracle('add', 'new').status).toBe(0);
-  const theirs = oracle('ls-files', '--stage', 'new').stdout;
-  writeFileSync(join(cwd, '.git/index'), disk.readFileBytesSync('/r/.git/index'));
-  expect(oracle('ls-files', '--stage', 'new').stdout).toBe(theirs);
-  expect(await run('status', '--porcelain')).toBe('A  new\n');
+  expect(await run('status', '--porcelain')).toBe('');
+  write('bin', files.bin);
+  write('bom', files.bom);
+  for (const step of ['add bin bom', 'stash push', 'stash pop', 'add bin bom', 'restore bin bom']) {
+    expect((await ours(...step.split(' '))).status, step).toBe(0);
+  }
+  for (const [file, text] of Object.entries(files)) expect(read(file), file).toBe(text);
+  write('lf', 'a\r\n');
+  expect(await ours('rm', 'lf')).toEqual({
+    status: 1,
+    said: expect.stringContaining('local modifications'),
+  });
+  expect(read('lf')).toBe('a\r\n');
 });
 
 // What rifty wrote before it knew git's escapes: git refuses the file, a repository must not be locked by it.

@@ -1,5 +1,6 @@
 /** `.git/config` of a repository, read and written by git's grammar ({@link configValue}). */
 import { joinPath } from '@riftydev/vfs/internal';
+import { GitConfigManager } from 'isomorphic-git/managers';
 import { configEntries, configValue, configWith, configWithout } from './config-text.ts';
 import { RemoteError, isRefName } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
@@ -32,7 +33,22 @@ export async function setSetting(
   value: string,
 ): Promise<void> {
   const { path, text } = await configFile(fs, dir);
-  await fs.promises.writeFile(path, configWith(text, key, value));
+  let config = configWith(text, key, value);
+  if (key.toLowerCase() === 'core.autocrlf' && (await seenAutocrlf(config)) !== value) {
+    config = configWith(text, key, value, true);
+  }
+  await fs.promises.writeFile(path, config);
+}
+
+/**
+ * isomorphic-git loses a CR git keeps. Where its own reader passes `core.autocrlf` over, under
+ * `[core] # mine`, the setting must not start to count: only `git config` puts it in its sight.
+ * TODO(backlog: shell/git-autocrlf)
+ */
+export async function seenAutocrlf(config: string): Promise<string | undefined> {
+  const own = await GitConfigManager.get({ fs: { read: async () => config }, gitdir: '' });
+  const value: unknown = await own.get('core.autocrlf');
+  return value === undefined ? undefined : String(value);
 }
 
 /** Of several urls the last, as isomorphic-git's fetch and push take it. */
@@ -55,13 +71,8 @@ export async function addRemote(
   url: string,
 ): Promise<void> {
   if (!isRefName(remote)) throw new Error(`'${remote}' is not a valid remote name`);
-  for (const { remote: other } of await listRemotes(fs, dir)) {
-    if (other === remote) throw new RemoteError(`remote ${remote} already exists.`, 3);
-    const inside = remote.startsWith(`${other}/`);
-    if (inside || other.startsWith(`${remote}/`)) {
-      const is = inside ? 'subset' : 'superset';
-      throw new Error(`remote name '${remote}' is a ${is} of existing remote '${other}'`);
-    }
+  if ((await listRemotes(fs, dir)).some((entry) => entry.remote === remote)) {
+    throw new RemoteError(`remote ${remote} already exists.`, 3);
   }
   const { path, text } = await configFile(fs, dir);
   const added = configWith(text, `remote.${remote}.url`, url);

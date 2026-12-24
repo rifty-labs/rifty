@@ -37,7 +37,9 @@ export async function pair() {
     const result = makeCtx({ cwd: '/r' });
     const status = await git(args, result.ctx);
     const native = oracle(...args);
-    expect(native.status, args.join(' ')).toBe(expected === 1 ? nativeRefusal : expected);
+    expect(native.status, args.join(' ')).toBe(
+      expected === 1 && args[0] === 'stash' ? nativeRefusal : expected,
+    );
     expect({ status, stderr: result.err() }, args.join(' ')).toEqual({
       status: expected,
       stderr: native.stderr,

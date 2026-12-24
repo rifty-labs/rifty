@@ -104,8 +104,19 @@ export function configValue(config: string, key: string): string | undefined {
   return setting && (setting.value ?? '');
 }
 
-/** `config` after `git config <key> <value>`; of several values the last is replaced. */
-export function configWith(config: string, key: string, value: string): string {
+/** `git_parse_maybe_bool`; `undefined`: no boolean to git. */
+export function configBoolean(value: string): boolean | undefined {
+  if (/^(true|yes|on)$/i.test(value)) return true;
+  if (/^(false|no|off|)$/i.test(value)) return false;
+  const [, number] = /^[-+]?(0x[\da-f]+|\d+)[kmg]?$/i.exec(value) ?? [];
+  return number === undefined ? undefined : Number(number) !== 0;
+}
+
+/**
+ * `config` after `git config <key> <value>`; of several values the last is replaced. `apart`: under a
+ * new header at the end.
+ */
+export function configWith(config: string, key: string, value: string, apart = false): string {
   const { section, subsection, name } = keyParts(key);
   const valid = /^[a-z\d-]+$/i.test(section) && /^[a-z][a-z\d-]*$/i.test(name);
   if (!valid || subsection?.includes('\n')) throw new Error(`invalid key: ${key}`);
@@ -113,13 +124,15 @@ export function configWith(config: string, key: string, value: string): string {
   const escaped = escape(value).replace(/\n/g, '\\n').replace(/\t/g, '\\t');
   const line = `${name} = ${/^ | $|[\r#;]/.test(value) ? `"${escaped}"` : escaped}`;
 
-  const text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
+  let text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
   const { setting, last } = itemsOf(text, key);
-  if (setting) return text.slice(0, setting.start) + line + text.slice(setting.end);
-  if (last) {
+  if (apart && setting) {
+    text = text.slice(0, setting.start).replace(/\n[ \t]*$/, '') + text.slice(setting.end);
+  } else if (setting) return text.slice(0, setting.start) + line + text.slice(setting.end);
+  else if (last && !apart) {
     const after = text.slice(last.end);
-    const apart = /^[ \t]*\r?\n/.test(after) ? '' : '\n';
-    return `${text.slice(0, last.end)}\n\t${line}${apart}${after}`;
+    const end = /^[ \t]*\r?\n/.test(after) ? '' : '\n';
+    return `${text.slice(0, last.end)}\n\t${line}${end}${after}`;
   }
   const added = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
   return `${text}[${added}]\n\t${line}\n`;

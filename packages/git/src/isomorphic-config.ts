@@ -5,11 +5,10 @@
  * never writes the file: its writer would put that form there.
  */
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { GitConfigManager } from 'isomorphic-git/managers';
-import { configEntries } from './config-text.ts';
+import { configBoolean, configEntries } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { gitdirOf } from './repo-config.ts';
+import { gitdirOf, seenAutocrlf } from './repo-config.ts';
 
 export interface StashAuthor {
   readonly name: string;
@@ -23,47 +22,28 @@ function written(value: string): string {
   return /^\s|\s$|[#;]/.test(body) ? `"${escaped}"${slashes}` : `${escaped}${slashes}`;
 }
 
-/** Of git's booleans its reader refuses the numbers and the empty one. */
+/** Its reader refuses git's other words for a boolean. */
 const BOOLEANS = ['filemode', 'bare', 'logallrefupdates', 'symlinks', 'ignorecase'];
-const known = (value: string): string =>
-  /^[-+]?\d*$/.test(value) ? String(Number(value) !== 0) : value;
 
-function shown(config: string, without?: string): string {
+async function shown(config: string): Promise<string> {
   let text = '';
   try {
     for (const { section, subsection, name, value } of configEntries(config)) {
-      if (`${section}.${name}` === without) continue;
+      if (section === 'core' && name === 'autocrlf') continue;
       const header = subsection === undefined ? section : `${section} "${subsection}"`;
-      const isBoolean = section === 'core' && BOOLEANS.includes(name);
-      const said = value !== undefined && isBoolean ? known(value) : value;
+      const isBoolean = value !== undefined && section === 'core' && BOOLEANS.includes(name);
+      const said = isBoolean ? String(configBoolean(value) ?? value) : value;
       text += `[${header}]\n\t${name}${said === undefined ? '' : ` = ${written(said)}`}\n`;
     }
   } catch {
     return config; // Refused, with its line, by the first command or call that reads it as git does.
   }
-  return text;
+  const autocrlf = await seenAutocrlf(config);
+  return autocrlf === undefined ? text : `${text}[core]\n\tautocrlf = ${written(autocrlf)}\n`;
 }
 
-/**
- * A stash with `core.autocrlf` gives a CRLF file back with LF: it obeys the setting only where
- * isomorphic-git finds it by itself. TODO(backlog: shell/git-autocrlf)
- */
-async function shownToStash(config: string): Promise<string> {
-  const own = await GitConfigManager.get({ fs: { read: async () => config }, gitdir: '' });
-  const autocrlf: unknown = await own.get('core.autocrlf');
-  const text = shown(config, 'core.autocrlf');
-  return autocrlf === undefined
-    ? text
-    : `${text}[core]\n\tautocrlf = ${written(String(autocrlf))}\n`;
-}
-
-/** For a stash, `author` is the last word on `user.name` and `user.email`; it must not reach the file. */
-export function withShownConfig(
-  fs: GitFs,
-  dir: string,
-  stash?: { readonly author: StashAuthor | undefined },
-): GitFs {
-  const author = stash?.author;
+/** `author`: the last word on `user.name` and `user.email`; git's own must not reach the file. */
+export function withShownConfig(fs: GitFs, dir: string, author?: StashAuthor): GitFs {
   const isConfig = async (path: string): Promise<boolean> => {
     if (!path?.endsWith('/config')) return false;
     // Without a question to the storage, whose failure would be lost here.
@@ -81,8 +61,7 @@ export function withShownConfig(
         if (!(await isConfig(path))) return fs.promises.readFile(path, options);
         const read = fs.promises.readFile(path, 'utf8');
         const config = await (author ? read.catch(absentOnProbe) : read);
-        const raw = String(config || '');
-        const text = (stash ? await shownToStash(raw) : shown(raw)) + user;
+        const text = (await shown(String(config || ''))) + user;
         return options === undefined ? new TextEncoder().encode(text) : text;
       },
       writeFile: async (path, data, options) => {

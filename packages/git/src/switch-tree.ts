@@ -18,6 +18,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type WalkerEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
+import { configBoolean } from './config-text.ts';
 import {
   CallerDirectoryError,
   CheckoutConflictError,
@@ -107,7 +108,8 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     for (const { path, oid, mode } of index.entries) staged.set(path, { oid, mode });
   });
   if (unmerged.length > 0 && !force) throw new UnmergedIndexError(unmerged);
-  const fileMode = !/^(false|no|off|0)$/i.test((await getSetting(fs, dir, 'core.filemode')) ?? '');
+  const setting = await getSetting(fs, dir, 'core.filemode');
+  const fileMode = !setting || configBoolean(setting) !== false;
 
   const lstat = (path: string) => io.lstat(abs(path)).catch(absentOnProbe);
   /** What stands at `path`; `above` is the file or link in the place of a directory over it. */
