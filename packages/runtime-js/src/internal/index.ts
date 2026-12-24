@@ -8,6 +8,7 @@ export {
   assertProjectCommand,
   installNoCoiChildFsOwner,
   noCoiNpmImageUrl,
+  noCoiSandboxId,
   NO_COI_CHILD_NAME,
 } from '../ipc/no-coi-child-transport.ts';
 export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';
@@ -127,11 +128,22 @@ export {
 export { installEventLoopKeepalive } from './event-loop-keepalive.ts';
 export { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
+// ADR-0631: the session's ESM transform store, guest client and wire frames.
+export {
+  ESM_STORE_GET,
+  ESM_STORE_MIN_SOURCE,
+  ESM_STORE_PUT,
+  type EsmTransformStore,
+  createEsmTransformStoreClient,
+  decodeEsmStorePut,
+  encodeEsmStorePut,
+} from '../module-loader/esm-transform-store.ts';
 export { installRealmFunction } from '../module-loader/realm-function.ts';
 export {
   installChildCommandExecutor,
   lookupChildCommand,
 } from '../builtins/child_process-commands.ts';
+export { installEngineMemoryUsage } from '../builtins/memory-usage.ts';
 export { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 export { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
 export {

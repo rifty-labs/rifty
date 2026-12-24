@@ -138,18 +138,15 @@ afterEach(() => {
 
 describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', () => {
   it.each([
-    [['--no-warnings'], '--no-warnings'],
     [['--require', './pre.cjs', '--import', './hook.mjs'], '--import'],
-    [['--experimental-vm-modules'], '--experimental-vm-modules'],
-    [['-e', '42'], '-e'],
-    [[42], '42'],
+    [['--preserve-symlinks'], '--preserve-symlinks'],
   ])('names unsupported execArgv %j before allocating a thread', async (execArgv, token) => {
     const spawnWorker = kernelCapableRealm();
     const [thrown, after] = await withParentProcess(async () => [
       await workerError(() => new Worker('/worker.cjs', { execArgv: execArgv as string[] })),
       await afterRejection(),
     ]);
-    expect(thrown).toEqual(namedGap('worker_threads.Worker.execArgv', token));
+    expect(thrown).toEqual(namedGap(`node.option.${token}`));
     expect(spawnWorker).not.toHaveBeenCalled();
     expect(after).toEqual({ holds: 0, nextThreadId: 1 });
   });
@@ -157,7 +154,8 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
   it.each([
     [['--require'], 'ERR_WORKER_INVALID_EXEC_ARGV'],
     [['--conditions='], 'ERR_WORKER_INVALID_EXEC_ARGV'],
-    [['-C', '-'], 'ERR_WORKER_INVALID_EXEC_ARGV'],
+    [['-C', '--no-warnings'], 'ERR_WORKER_INVALID_EXEC_ARGV'],
+    [['--title=x'], 'ERR_WORKER_INVALID_EXEC_ARGV'],
     ['str', 'ERR_INVALID_ARG_TYPE'],
   ])(
     'rejects Node-invalid execArgv %j with %s before allocating a thread',
@@ -172,6 +170,47 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
       expect(after).toEqual({ holds: 0, nextThreadId: 1 });
     },
   );
+
+  it('tells the parent once what its Workers run without', async () => {
+    const spawnWorker = kernelCapableRealm();
+    await withParentProcess(async (parent) => {
+      const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
+      const env = { NODE_OPTIONS: '--trace-exit --trace-tls --enable-source-maps' };
+      for (const options of [{ execArgv: ['--enable-source-maps'] }, { env }, { env }])
+        await workerError(() => new Worker('/worker.cjs', options));
+      expect(told.mock.calls.map(([text]) => text)).toEqual([
+        'rifty: --enable-source-maps: stack traces are not mapped yet\n',
+        'rifty: --trace-exit: nothing is traced yet\n',
+      ]);
+    });
+    expect(spawnWorker).toHaveBeenCalledTimes(3);
+  });
+
+  it('tells the parent of what its own NODE_OPTIONS asks since it started', async () => {
+    kernelCapableRealm();
+    await withParentProcess(async (parent) => {
+      const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
+      // What only a whole process takes hides nothing after it.
+      parent.env.NODE_OPTIONS = '--use-system-ca --experimental-vm-modules';
+      const line = ['rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented\n'];
+      await workerError(() => new Worker('/worker.cjs', { env: { ...parent.env } }));
+      expect(told.mock.calls.map(([text]) => text)).toEqual(line);
+      await workerError(() => new Worker('/worker.cjs'));
+      expect(told.mock.calls.map(([text]) => text)).toEqual(line);
+    });
+  });
+
+  it('tells nothing of an option the Worker starts without: its command line cancels it', async () => {
+    kernelCapableRealm();
+    await withParentProcess(async (parent) => {
+      const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
+      parent.env.NODE_OPTIONS = '--experimental-shadow-realm';
+      await workerError(
+        () => new Worker('/worker.cjs', { execArgv: ['--no-experimental-shadow-realm'] }),
+      );
+      expect(told).not.toHaveBeenCalled();
+    });
+  });
 
   it('names `stdin: true` (the parent-to-worker stdin stream is not carried)', async () => {
     const spawnWorker = kernelCapableRealm();
@@ -219,20 +258,17 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
 
 describe('child_process.fork startup-option ceilings (ADR-0449)', () => {
   it.each([
-    [['--no-warnings'], '--no-warnings'],
-    [['--import', './hook.mjs'], '--import'],
-    [['--require'], '--require'],
-    [['--require', '--conditions', 'custom'], '--require'],
-    [['--conditions='], '--conditions='],
-    [[42], '42'],
-    ['--require', '--require'],
-  ])('names unsupported or malformed execArgv %j before spawning', async (execArgv, token) => {
+    [['--import', './hook.mjs'], 'node.option.--import'],
+    [[42], 'child_process.fork.execArgv'],
+    ['--require', 'child_process.fork.execArgv'],
+    [['--version'], 'child_process.fork.execArgv'],
+  ])('names what execArgv %j asks before spawning', async (execArgv, feature) => {
     const spawn = vi.spyOn(globalProcessManager, 'spawn');
     const [thrown, holds] = await withParentProcess(async () => [
       await forkError(() => fork('/child.cjs', [], { execArgv } as never)),
       activeRefs(),
     ]);
-    expect(thrown).toEqual(namedGap('child_process.fork.execArgv', token));
+    expect(thrown).toEqual(namedGap(feature));
     expect(spawn).not.toHaveBeenCalled();
     expect(holds).toBe(0);
   });
@@ -240,10 +276,10 @@ describe('child_process.fork startup-option ceilings (ADR-0449)', () => {
   it('names an inherited parent flag it cannot carry', async () => {
     const spawn = vi.spyOn(globalProcessManager, 'spawn');
     const thrown = await withParentProcess((parent) => {
-      parent.execArgv.push('--no-deprecation');
+      parent.execArgv.push('--preserve-symlinks');
       return forkError(() => fork('/child.cjs'));
     });
-    expect(thrown).toEqual(namedGap('child_process.fork.execArgv', '--no-deprecation'));
+    expect(thrown).toEqual(namedGap('node.option.--preserve-symlinks'));
     expect(spawn).not.toHaveBeenCalled();
   });
 

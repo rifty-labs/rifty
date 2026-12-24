@@ -1,1 +1,0 @@
-- `node:crypto` exposes `webcrypto` and `subtle` as non-configurable enumerable getters matching Node v24.16.0, and `createHmac(alg, cryptoKey)` throws `NotImplementedError('crypto.createHmac(CryptoKey)')` instead of silently misclassifying a `CryptoKey` (ADR-0625).

@@ -1,2 +1,0 @@
-- Git awaits the host’s worktree path checks before writing, including after a pull fetches its target.
-- Combined staged and worktree restore checks removals and replacements together. It refuses to delete untracked entries when restoring a file over a directory.

@@ -63,7 +63,7 @@ export function primeCjsNamespace(
 }
 
 /**
- * Return the ESM view owned by one non-ESM execution record. `default` is the
+ * Return the ESM view of one non-ESM execution record (`primed`: the file's own). `default` is the
  * exact outer; file CJS also gets Node 23+'s `module.exports` marker (native
  * builtins do not). Named values snapshot when the namespace materialises.
  */

@@ -1,8 +1,7 @@
 /**
  * ADR-0449 §4: node-entry v6 carries the exact startup tokens of program and
- * worker-thread launches; the decoder re-runs the startup-options compiler, so
- * a token rifty cannot honour is a protocol error, never a silently different
- * child (Fault matrix `corrupt-input` × launch decode).
+ * worker-thread launches: a list of strings, which the child reads as its command line as it
+ * starts (Fault matrix `corrupt-input` × launch decode).
  */
 import { publishKernelEntryBootstrap } from '@riftydev/kernel';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -51,9 +50,6 @@ describe('node-entry v6 startup tokens (ADR-0449)', () => {
   );
 
   it.each([
-    ['an unsupported flag', ['--no-warnings']],
-    ['a missing operand', ['--require']],
-    ['an empty inline operand', ['--conditions=']],
     ['a non-string token', [42]],
     ['a non-array value', '--require'],
   ])('rejects a launch carrying %s', (_label, execArgv) => {

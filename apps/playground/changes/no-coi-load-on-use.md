@@ -1,1 +1,0 @@
-- COI dev server pre-bundles `semver/functions/satisfies.js` by name: only the child Worker loads the twin hook that imports it, so Vite would find it late and reload the page.

@@ -60,6 +60,19 @@ export interface HostHooks {
    * Omitted: `subtleStart` refuses.
    */
   subtleSettle?(id: number, ok: boolean, bytes: Uint8Array): unknown;
+  /**
+   * The isolate's own memory in bytes, never the process's: other runs share it (ADR-0639).
+   * Omitted: the guest's `process.memoryUsage()` throws.
+   */
+  memoryUsage?(): GuestMemoryUsage;
+}
+
+export interface GuestMemoryUsage {
+  readonly rss: number;
+  readonly heapTotal: number;
+  readonly heapUsed: number;
+  readonly external: number;
+  readonly arrayBuffers: number;
 }
 
 export interface HostBridge {
@@ -169,6 +182,12 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
       subtle.release(keyId);
     }),
     subtleSupports: guard('subtleSupports', (argsBytes: unknown) => subtle.supports(argsBytes)),
+    memoryUsage: guard('memoryUsage', () => {
+      const usage = hooks.memoryUsage?.();
+      if (usage === undefined) return undefined;
+      const { rss, heapTotal, heapUsed, external, arrayBuffers } = usage;
+      return Float64Array.of(rss, heapTotal, heapUsed, external, arrayBuffers);
+    }),
   };
   return {
     functions,

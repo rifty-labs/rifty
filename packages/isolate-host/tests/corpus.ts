@@ -3,6 +3,7 @@ import utilAborted from '../../../tools/node-parity-runner/cases/util/aborted.ca
 import inspectDate from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeError from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxy from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import v8Serialize from '../../../tools/node-parity-runner/cases/v8/serialize.case.ts';
 /**
  * The model-style `node -e` corpus (ADR-0557 §1), shared by
  * `runCode` parity and the custom-embedder parity of `@riftydev/isolate-guest`
@@ -69,6 +70,10 @@ const redefine = (o: string, k: string): string =>
   `const buf = Buffer.from('buf\\n'); const o = ${o}; const k = ${k}; const d = Object.getOwnPropertyDescriptor(o, k); Object.defineProperty(o, k, { get() { throw new Error('redefined') }, configurable: true }); ${PRINTS} if (d) Object.defineProperty(o, k, d); else delete o[k];`;
 
 export const CORPUS: readonly Row[] = [
+  {
+    label: 'parse-args-default',
+    code: "console.log(process.argv.length, JSON.stringify(require('util').parseArgs()))",
+  },
   {
     label: 'console-log-values',
     code: "console.log(1 + 1, 'a', { b: [1, { c: 2 }] }, [1, 2, 3], null, undefined, true, 1.5, -0, 10n)",
@@ -712,6 +717,7 @@ console.log(JSON.stringify(errnos));`,
   // The parity programs of the pnpm walls W1, W7, W11, W12 (W10's case runs in stream-core.test.ts).
   { label: 'util-aborted', code: utilAborted.code },
   { label: 'util-inspect-date', code: inspectDate.code },
+  { label: 'v8-serialize', code: v8Serialize.code },
   {
     label: 'util-aborted-resists-stop-propagation',
     code: "const ac = new AbortController(); ac.signal.addEventListener('abort', (e) => e.stopImmediatePropagation()); require('node:util').aborted(ac.signal, {}).then((e) => console.log('resolved', e.type)); ac.abort()",

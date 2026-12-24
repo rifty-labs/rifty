@@ -8,7 +8,13 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { DASH_SH_BUILTINS, SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { programDirName, reach } from './program-dirs.ts';
-import { type Command, type Program, type Word, parseScript } from './script-syntax.ts';
+import {
+  type Command,
+  type Program,
+  type Word,
+  literalText,
+  parseScript,
+} from './script-syntax.ts';
 import { parseShInvocation } from './sh-invocation.ts';
 import type { StdinReader, Writer } from './types.ts';
 
@@ -118,10 +124,8 @@ export function checkCommand(name: string, args: Words, use: Use, reached: boole
     );
 }
 
-/** `exec node` without options, `exec sh` on a file; `name`: the target's name (spelled, then as reached). */
+/** `exec node …` is the host's to read, `exec sh` on a file; `name`: the target's name (spelled, then as reached). */
 export function checkExecForm(name: string, rest: Words, args: Words): void {
-  if (name === 'node' && rest[0]?.startsWith('-'))
-    throw new NotImplementedError('child_process.sh.exec-node-option', show('exec', args));
   if (name === 'sh' && parseShInvocation(rest).kind !== 'file') gap('exec', show('exec', args));
 }
 
@@ -246,16 +250,6 @@ export function preflightScript(source: string, path: string): Program {
   return program;
 }
 
-/** A word's text when no part needs expansion; `undefined` otherwise. */
-function literal(word: Word): string | undefined {
-  let text = '';
-  for (const part of word.parts) {
-    if (part.kind !== 'literal') return;
-    text += part.text;
-  }
-  return text;
-}
-
 /** A `name=` word: an assignment (to the shell, or as `export`'s operand). */
 export const ASSIGNMENT = /^[a-zA-Z_]\w*=/u;
 
@@ -278,7 +272,7 @@ function preflight(program: Program, at: Use): void {
       };
       for (const { op, fd, target } of command.redirects) {
         words([target], stage);
-        checkRedirect(op, fd, literal(target));
+        checkRedirect(op, fd, literalText(target));
       }
       if (command.kind === 'if') {
         for (const branch of command.branches) {
@@ -303,7 +297,9 @@ function preflight(program: Program, at: Use): void {
           preflight(arm.body, use);
         }
       } else if (command.kind === 'subshell') preflight(command.body, { ...use, top: false });
-      else simple(command, stage, use);
+      else if (command.kind === 'simple') simple(command, stage, use);
+      // A sh file's parser refuses a group and `&`.
+      else throw new Error(`sh file preflight: ${command.kind}`);
     }
   }
 }
@@ -315,13 +311,13 @@ function simple(command: Extract<Command, { kind: 'simple' }>, stage: Use, use: 
   words(command.assignments, stage, true);
   for (const word of command.assignments) assignment(word);
   // dash's `export` takes its `name=value` operands as assignments: not globbed.
-  const declares = command.words[0] !== undefined && literal(command.words[0]) === 'export';
+  const declares = command.words[0] !== undefined && literalText(command.words[0]) === 'export';
   for (const [index, word] of command.words.entries()) {
     const operand = declares && index > 0 && ASSIGNMENT.test(word.raw);
     words([word], stage, operand);
     if (operand) assignment(word);
   }
-  const [name, ...args] = command.words.map(literal);
+  const [name, ...args] = command.words.map(literalText);
   if (name === undefined) return;
   if (args.every((w) => w !== undefined)) checkCommand(name, args as string[], use, false);
   // exec's place and a literal target's form are known before the run; an unknown word stands as a plain one.

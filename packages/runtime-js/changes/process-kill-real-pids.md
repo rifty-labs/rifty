@@ -1,0 +1,4 @@
+- `process.kill(pid, signal)` works for any process of the project as in Node 24: signal 0, `ESRCH`, `EPERM`, names and numbers, Node's argument errors. Before, all but `kill(process.pid, 'SIGUSR2')` threw `NotImplementedError`.
+- `process.on('SIGTERM')` and the other catchable signals run for a signal from `process.kill` or `ChildProcess#kill`, a process's own signal included; before, only `SIGUSR2` from a parent did.
+- `ChildProcess#kill(signal)` takes any signal name in any case, a number, and 0; an unknown one throws `ERR_UNKNOWN_SIGNAL`.
+- `os.constants.signals` has Linux's `SIGIOT`, `SIGPOLL` and `SIGSTKFLT`.

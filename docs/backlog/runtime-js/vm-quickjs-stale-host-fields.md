@@ -46,6 +46,11 @@ replacement and the direct fields of disposable receivers have separate refresh 
 `vm-test-pinning` covers missing tests for structural deletion and callbacks. This finding
 concerns changes to existing values and array growth. No rewrite-engine measurement.
 
+A key the host deletes from the context object between runs (`delete sb.a`) comes back: the next run
+reads the old value and the sweep restores it (Node: gone). Measured 2026-12-23, same on main.
+
+The same copy loses writes to an argument: `vm-context-live-boundary`, which would close this entry too.
+
 ## Challenge
 
 challenge: 2026-12-12 — finding capture; no premise critic (README §Challenge)

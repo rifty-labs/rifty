@@ -118,10 +118,9 @@ export interface ParityCase {
    * - `'sqlite'` — opt-in `node:sqlite` registration mode (ADR-0065). Like
    *   `'http'` for `@riftydev/net`'s `node:http`, the rifty side imports
    *   `@riftydev/net/sqlite/register-builtins` so `require('node:sqlite')` resolves
-   *   to the sql.js-backed `DatabaseSync` shim, and it AWAITS
-   *   `initSqliteEngine()` first so the synchronous `DatabaseSync` constructor
-   *   has its WASM handle ready (the one async step the synchronous surface
-   *   depends on). The case `code` is otherwise plain CJS — the Node side runs
+   *   to the sql.js-backed `DatabaseSync` shim, and brings
+   *   the engine up first with `initSqliteEngineSync` over the shipped
+   *   `@riftydev/net/sql.wasm`, as the Workbench does. The case `code` is otherwise plain CJS — the Node side runs
    *   the genuine `node:sqlite` `DatabaseSync` (Node ≥22) with no preamble.
    * - `'exec-sync'` — opt-in `child_process.execSync` SAB-path mode (ADR-0084 #23).
    *   `execSync` is SAB-only by design (ADR-0011 — the in-realm fallback was

@@ -12,7 +12,7 @@
  * for the terminated Worker's lifetime to own an already-queued error event.
  */
 
-import { inheritedGuestMaxCpus, pageHeapSizeLimitForWorker } from '@riftydev/io';
+import { inheritedGuestMaxCpus, pageMemoryForWorker } from '@riftydev/io';
 import { startInheritedWorker } from './inherited-worker.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
@@ -99,6 +99,22 @@ let vfsMirrors: readonly SharedArrayBuffer[] | undefined;
  */
 export function inheritVfsMirrors(buffers: readonly SharedArrayBuffer[]): void {
   if (vfsMirrors === undefined) vfsMirrors = Object.freeze([...buffers]);
+}
+
+let syncRequestRoot = false;
+
+/**
+ * This realm answers its children's sync requests itself, never through a guest realm's loop
+ * (the Workbench owner, before any spawn). Unmarked: a spawn here is `relayed` (ADR-0631).
+ * Module state, no global: guest code has nothing to set.
+ */
+export function markSyncRequestRoot(): void {
+  syncRequestRoot = true;
+}
+
+/** Test-only: forget {@link markSyncRequestRoot}. Not exported from the package. */
+export function clearSyncRequestRoot(): void {
+  syncRequestRoot = false;
 }
 
 /** Test-only: forget the configured URL. Not exported from the package. */
@@ -439,6 +455,8 @@ export function spawnWithWorkerInput(
       ppid,
       serve: spec.serve,
       directGuestChild: identity.directGuestChild,
+      // The ring attaches below to this realm's dispatcher: only a marked root answers it itself.
+      relayed: !syncRequestRoot,
     };
 
     markWorkerSpawned();
@@ -455,11 +473,11 @@ export function spawnWithWorkerInput(
     }
 
     const init: WorkerInitMessage = { type: 'init', spec: fullSpec };
-    const pageHeapSizeLimit = pageHeapSizeLimitForWorker();
+    const pageMemory = pageMemoryForWorker();
     const maxCpus = inheritedGuestMaxCpus();
     const inherited = {
       ...init,
-      ...(pageHeapSizeLimit === undefined ? {} : { pageHeapSizeLimit }),
+      ...(pageMemory === undefined ? {} : { pageMemory }),
       ...(maxCpus === undefined ? {} : { maxCpus }),
     };
     worker.postMessage(inherited, [

@@ -5,6 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node-entry-main.ts';
+import { spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -26,7 +27,7 @@ import {
   rewriteCjsSource,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
-import { transformEsm } from './esm-ast.ts';
+import { type EsmTransformPlan, renderEsmTransform, transformEsm } from './esm-ast.ts';
 import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import type { PreparedEsmTransform } from './esm-job-types.ts';
 import {
@@ -36,6 +37,7 @@ import {
   isRefusedRequire,
   requireEsm,
 } from './esm-job.ts';
+import type { EsmTransformStore } from './esm-transform-store.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
@@ -86,6 +88,8 @@ export interface ModuleLoaderOptions {
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** Plans other realms made of the same source (`esm-transform-store.ts`, ADR-0631). */
+  readonly esmTransformStore?: EsmTransformStore;
 }
 
 export interface ModuleLoader {
@@ -132,7 +136,9 @@ function stringEndsWith(value: string, suffix: string): boolean {
 
 export interface NodeEvalScriptRunner {
   readonly registry: ModuleRegistry;
-  run(source: string): unknown;
+  /** Its cache is the program's: `--require` preloads go through it. */
+  readonly loader: ModuleLoader;
+  run(source: string, compiler?: NodeEvalCompiler): unknown;
   /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
   importModule(source: string): Promise<unknown>;
 }
@@ -408,16 +414,45 @@ function createModuleLoaderCore(
     string,
     { readonly source: string; readonly prepared: PreparedEsmTransform }
   >();
+  const transformStore = opts.esmTransformStore;
   const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.prepared;
-    let functionHelper = '';
-    const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
-      functionHelper = helperNames.sameLength('Function'.length);
-      if (!functionToken.test(source)) return [];
-      return collectRoutingEdits(program, { functionConstructor: functionHelper, sloppy: false });
-    });
-    const prepared: PreparedEsmTransform = { transformed, functionHelper };
+    const markTopLevelAwaits = !isSharedRealm();
+    const stored = transformStore?.get(id, source, markTopLevelAwaits);
+    let prepared: PreparedEsmTransform | undefined;
+    if (stored !== undefined) {
+      try {
+        const transformed = renderEsmTransform(source, stored.plan);
+        prepared = { transformed, functionHelper: stored.functionHelper };
+      } catch {
+        // A stored plan that does not render over this source is a miss.
+      }
+    }
+    if (prepared === undefined) {
+      let functionHelper = '';
+      let plan: EsmTransformPlan | undefined;
+      const transformed = transformEsm(
+        source,
+        id,
+        markTopLevelAwaits,
+        (program, helperNames) => {
+          functionHelper = helperNames.sameLength('Function'.length);
+          if (!functionToken.test(source)) return [];
+          return collectRoutingEdits(program, {
+            functionConstructor: functionHelper,
+            sloppy: false,
+          });
+        },
+        transformStore &&
+          ((planned) => {
+            plan = planned;
+          }),
+      );
+      prepared = { transformed, functionHelper };
+      if (plan !== undefined)
+        transformStore?.put(id, source, markTopLevelAwaits, { plan, functionHelper });
+    }
     esmAstCache.set(id, { source, prepared });
     return prepared;
   };
@@ -693,8 +728,9 @@ function createModuleLoaderCore(
             configurable: true,
           });
       }
+      const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${text}\n//# sourceURL=${name}`,
+        `${text}\n//# sourceURL=${url}`,
       ]);
     },
     importNodeEvalModule(source) {
@@ -734,7 +770,6 @@ export function createNodeEvalScriptRunner(opts: {
   readonly vfs: FsSync;
   readonly cwd: string;
   readonly explicitCommonJs: boolean;
-  readonly compiler?: NodeEvalCompiler;
   readonly name?: NodeEvalName;
   /** `import()` in the source loads through this loader; else it is the host's own. */
   readonly imports?: boolean;
@@ -746,8 +781,9 @@ export function createNodeEvalScriptRunner(opts: {
   });
   return {
     registry: core.loader.registry,
-    run: (source) =>
-      core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler, opts.name, opts.imports),
+    loader: core.loader,
+    run: (source, compiler) =>
+      core.runNodeEvalScript(source, opts.explicitCommonJs, compiler, opts.name, opts.imports),
     importModule: (source) => core.importNodeEvalModule(source),
   };
 }

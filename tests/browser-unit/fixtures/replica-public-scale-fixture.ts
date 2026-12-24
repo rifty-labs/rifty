@@ -48,27 +48,27 @@ export async function createPublicScaleFixture(directory: string) {
     if (ownerGraph.has(name)) return;
     const source = await readFile(join(assets, name), 'utf8');
     ownerGraph.set(name, source);
-    // esbuild's static chunk import, as `esbuild-legacy-retirement.mjs` reads it.
+    // esbuild's whitespace-minified static chunk import, as `esbuild-legacy-retirement.mjs` reads it.
     for (const [, next] of source.matchAll(
-      /^import (?:\{[^}]*\} from )?"\.\/(chunk-[A-Z0-9]{8}\.js)";$/gm,
+      /import(?:\{[^}]*\}from)?"\.\/(chunk-[A-Z0-9]{8}\.js)";/g,
     ))
       await visit(next!);
   };
   await visit('owner-worker.js');
-  const defining = [...ownerGraph].filter(([, source]) => /\bOpfsFsSync = class\b/.test(source));
+  const defining = [...ownerGraph].filter(([, source]) => /\bOpfsFsSync=class\b/.test(source));
   if (defining.length !== 1)
     throw new Error(`Published owner VFS binding: ${defining.length} chunks of the owner graph`);
   const [[file, source]] = defining as [[string, string]];
-  const boot = 'await runWorkbenchOwner({ onMessage, send });\n';
-  if (file !== 'owner-worker.js' || !/^var OpfsFsSync = class\b/m.test(source))
-    throw new Error(
-      `Published owner VFS binding: ${file} does not define it at the entry's top level`,
-    );
+  // Whitespace-minified text has no indentation to show the top level: this check only finds the
+  // definition in the entry; a binding nested in a function leaves the hook a ReferenceError at boot.
+  const boot = 'await runWorkbenchOwner({onMessage,send});';
+  if (file !== 'owner-worker.js' || !/[;}]var OpfsFsSync=class\b/.test(source))
+    throw new Error(`Published owner VFS binding: ${file} does not define it in the entry`);
   if (source.split(boot).length !== 2)
     throw new Error('Published owner VFS binding: owner-worker.js boot line not found once');
   await writeFile(
     join(assets, file),
-    source.replace(boot, `globalThis.measureOwnerVfs(OpfsFsSync);\n${boot}`),
+    source.replace(boot, `globalThis.measureOwnerVfs(OpfsFsSync);${boot}`),
   );
   // Observe the SAME class used by the shipped owner; every method calls its original.
   await writeFile(
