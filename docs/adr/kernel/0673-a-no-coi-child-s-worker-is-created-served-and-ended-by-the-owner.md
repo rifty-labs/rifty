@@ -41,7 +41,9 @@ siblings; and no-COI has no ring for the host's other duties (signals, stdin, a 
 ## Consequences
 
 - Cost: a nested parent's start and child end wait for a free owner, as its `fs` does (ADR-0539);
-  the end is one sync round trip. A busy child is stopped by Chromium up to ~2 s later
+  the end is one sync round trip: 1.6–2.3 ms (load ~60), nothing for the owner's own children; 50
+  killed at once by a nested parent all closed after 704–924 ms, main 343–500 ms (about +8 ms each).
+  Not batched: ends in one task could share a call only if `settle` held `'exit'`. A busy child is stopped by Chromium up to ~2 s later
   (`backlog/kernel/busy-thread-runs-after-terminate`), with its route already refused.
 - Left: the page ends the owner right after the owner ended a child (dispose, retirement), the shape
   root children have always had; support probe Worker
