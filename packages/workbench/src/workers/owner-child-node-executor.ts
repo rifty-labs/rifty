@@ -153,13 +153,21 @@ export function buildNodeChildSpawnSpec(
   runtimeBindings: readonly NodeEntryRuntimeBinding[] = [],
   stdoutIsFile?: boolean,
   stdinIsTTY = false,
+  stderrIsTTY?: boolean,
 ): SpawnWorkerSpec {
   const projectedBindings = projectOwnerChildRuntimeBindings(runtimeBindings, guestRoots);
   const common = {
     remoteFs: true,
     ...(guestRoots ?? {}),
     ...(previewScope === undefined ? {} : { previewScope }),
-    terminal: childTerminalBootstrap({ isTTY: tty, stdinIsTTY, cols, rows, stdoutIsFile }),
+    terminal: childTerminalBootstrap({
+      isTTY: tty,
+      stdinIsTTY,
+      stderrIsTTY,
+      cols,
+      rows,
+      stdoutIsFile,
+    }),
     runtimeBindings: projectedBindings,
   } as const;
   const launch: NodeEntryLaunch =
@@ -261,6 +269,7 @@ export function createOwnerChildNodeExecutor(
           reservation.snapshot.runtimeBindings,
           ctx.stdoutIsFile,
           ctx.terminalInput !== undefined,
+          ctx.stderrIsTTY,
         ),
       );
     } catch (error) {

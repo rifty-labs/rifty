@@ -23,7 +23,7 @@ import {
   async_hooks,
   inspector,
   inspectorPromises,
-  v8,
+  v8Module,
 } from '../misc-stubs.ts';
 import { ambientModule } from '../module.ts';
 import { dgram, dns, tls, http2 } from '../null-net-stubs.ts';
@@ -110,7 +110,7 @@ export const baseBuiltins: BuiltinGroup = {
     http2: () => http2,
     readline: undefined,
     'readline/promises': undefined,
-    v8: () => v8,
+    v8: v8Module,
     vm: undefined,
     wasi: undefined,
     async_hooks: () => async_hooks,

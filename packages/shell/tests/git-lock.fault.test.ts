@@ -125,6 +125,37 @@ describe('git writers of one repository [fault: concurrent-same-key]', () => {
     expect((await git('diff --cached --name-only')).stdout).toBe('a\n');
   });
 
+  it.each(['a program', 'the terminal'])(
+    '%s writes no other repository than the one it waited for',
+    async (who) => {
+      const { fs, git } = await repo();
+      fs.mkdirSync('/repo/sub', { recursive: true });
+      fs.writeFileSync('/repo/sub/x', enc.encode('x'));
+      const mutationGuard: VfsMutationGuard = (_intents, apply) => Promise.resolve(apply());
+      const waiting = new Shell({
+        cwd: '/repo/sub',
+        env: ENV,
+        fileSystem: fs,
+        ...(who === 'the terminal' && { mutationGuard }),
+      });
+      let added: ReturnType<Shell['run']> | undefined;
+      await navigator.locks.request('rifty:git::/repo/.git', async () => {
+        added = waiting.run('git add x');
+        while (!(await navigator.locks.query()).pending?.length)
+          await new Promise((resolve) => setImmediate(resolve));
+        await new Shell({ cwd: '/repo/sub', env: ENV, fileSystem: fs }).run('git init');
+        expect(fs.existsSync('/repo/sub/.git/HEAD')).toBe(true);
+      });
+      expect(await added).toMatchObject({
+        exitCode: 128,
+        stderr:
+          'fatal: repository root changed while another git process was writing (expected /repo, found /repo/sub)\n',
+      });
+      expect(fs.existsSync('/repo/sub/.git/index')).toBe(false);
+      expect((await git('diff --cached --name-only')).stdout).toBe('');
+    },
+  );
+
   it(
     'a writer that does not end is reported, not waited for without end',
     { timeout: 20_000 },
@@ -136,7 +167,7 @@ describe('git writers of one repository [fault: concurrent-same-key]', () => {
           exitCode: 128,
           stdout: '',
           stderr:
-            "fatal: another git process has been writing '/repo/.git' for 5 s; try again when it ends\n",
+            "fatal: waited 5 s for another git process that writes '/repo/.git'; try again when it ends\n",
         });
       });
       expect(await git('add a')).toEqual(done);

@@ -1,0 +1,12 @@
+- **Breaking:** the public `tokenize` function and `Token` type are removed. A line now parses into a tree a flat token list cannot carry; `validateShellInput` tells whether input is unfinished, `Shell.complete` completes it.
+- Lines run ordinary bash: redirects of any fd (`2>&1`, `2>/dev/null`, `&>`, `&>>`, `|&`, `>&2`, `3>&1`, `>|`), here-documents and `<<<`, `$(…)` and backticks, `$?` across lines, `$0 $# $1 $@ $*`, `( … )`, `{ …; }`, `!`, `if`, `NAME+=v`. `sh -c` and npm lines take dash's subset. All were named refusals before.
+- **Behaviour change:** an unquoted `$VAR` or `$(…)` splits into words and globs, as bash; quote it to keep one word.
+- Globs match in every path segment (`*/index.ts`, `src/*/*.ts`; `**` is `*`), and typed lines expand braces (`mkdir -p x/{a,b}`, `{1..5}`). Both reached the command as written before, silently.
+- Redirect targets open before the command starts, in order, and a failed one runs nothing (`rm f > nodir/x` removed `f`); output reaches a file as it is written; a target globs, and several words are `ambiguous redirect`. Diagnostics are bash's or dash's (`EREDIRECT` stays only for a store's own refusal).
+- A pipeline stage is a subshell for `cd` too; `a && b &` backgrounds the whole list, pipelines and redirects included; a list ending in `&&`, `||` or `|` is a syntax error; an illegal `exit` operand names its line.
+- `CommandContext.stderrIsTTY` and `RunOptions.stderrIsTTY`: a command sees whether fd 2 is the terminal.
+- Loops, `case`, functions, `[[ … ]]`, arithmetic, `${X:-y}`, arrays and `$'…'` refuse the line by name before anything runs.
+- `RunOptions.hostRun` / `CommandContext.hostRun`: an opaque host value a line hands to every command it starts, background jobs and nested `sh -c` lines included.
+- `cd a b` on a typed line is `too many arguments`, as bash (it went to `a`). Tab completes a command name after `(` and `$(`.
+- `shopt`, `declare`, `pushd`, `popd`, `let`, `mapfile` and bash's other own builtins refuse a typed line by name before anything runs (they were `command not found`, and `pushd app; rm -rf dist` went on in the wrong directory).
+- Behind a host's mutation guard, a lone `> file` of `echo`, `printf` or `cat <<EOF` is one mutation: a dev server does not build the emptied file. Any other command empties its file first, as bash.

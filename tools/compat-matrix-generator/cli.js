@@ -234,7 +234,7 @@ const matrices = [
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
     intro:
-      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation compiles Node's `deps/zlib` once per realm. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
+      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation reads `zlib.wasm` (Node's `deps/zlib`, 63 KB, a file beside the worker's own, ADR-0640) and compiles it once per realm; a host that does not serve it gets an error naming the file. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
     rows: [
       [
         '`gzip` / `gunzip`, `deflate` / `inflate`, `deflateRaw` / `inflateRaw`, `unzip`',
@@ -658,7 +658,7 @@ const matrices = [
       [
         'Two writers at once',
         '⚠️',
-        'The second waits for the first, then runs; after 5 s it is refused, status 128. Also between a program, the terminal and the Source Control panel. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. `pull` holds the repository while the network answers, git does not. `fetch`, `push` and `apply` do not wait. Two `clone`s into one directory at once can both report success. `git-lock.fault.test.ts`, `git-writers.contract.test.ts`, browser spec `child-process-commands`',
+        'The second waits for its turn, then runs; after 5 s of waiting for all writers before it, it is refused, status 128. Also between a program, the terminal and the Source Control panel. The terminal and the panel first wait for each other, and for an install, without a limit. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. A `.git` link pointed at another repository during the wait: the write goes there out of turn. `pull` holds the repository while the network answers, git does not. `fetch`, `push` and `apply` do not wait. Two `clone`s into one directory at once can both report success. `git-lock.fault.test.ts`, `git-writers.contract.test.ts`, browser spec `child-process-commands`',
       ],
       [
         'A killed git (`kill()`, `timeout`, Ctrl-C)',
@@ -668,7 +668,7 @@ const matrices = [
       [
         'Hooks (`.git/hooks`, `core.hooksPath`, husky)',
         '❌',
-        'Never run. A commit made or a push sent names on stderr each executable hook git would have run for it: `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).',
+        'Never run. A commit made or a push sent names on stderr each executable hook git would have run for it: `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. A push names `pre-push` only, not `reference-transaction`, which git also runs when a remote-tracking ref moves. Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).',
       ],
     ],
     tests: [

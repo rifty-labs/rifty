@@ -6,6 +6,8 @@
  * the owner would publish it as a change of the project. A Web Lock spans the realms of a page and
  * goes with its realm. The next writer waits, where git refuses it at once.
  */
+import type { FsSync } from '@riftydev/vfs';
+import { joinPath, linkView } from '@riftydev/vfs/internal';
 
 /** Past Chromium's 2 s for a terminated Worker, whose lock is held until it is gone. */
 const WAIT_MS = 5000;
@@ -20,21 +22,34 @@ export function setRepositoryLockScope(id: () => string): void {
 }
 const lockName = (gitDir: string): string => `rifty:git:${scope()}:${gitDir}`;
 
+/** The worktree's root as the guest's filesystem names it. */
+export interface Repository {
+  readonly fileSystem: FsSync;
+  readonly root: string;
+}
+
+/** The one address every writer gives a repository: the physical path of its `.git`. */
+function gitDirOf({ fileSystem, root }: Repository): string {
+  const fs = linkView(fileSystem);
+  const gitDir = joinPath(root, '.git');
+  return fs.existsSync(gitDir) ? fs.realpathSync(gitDir) : gitDir;
+}
+
 export class RepositoryBusyError extends Error {
   constructor(gitDir: string) {
     super(
-      `another git process has been writing '${gitDir}' for ${WAIT_MS / 1000} s; try again when it ends`,
+      `waited ${WAIT_MS / 1000} s for another git process that writes '${gitDir}'; try again when it ends`,
     );
     this.name = 'RepositoryBusyError';
   }
 }
 
-/** `gitDir`: the physical path of the `.git` directory. */
 export async function repositoryTurn<T>(
-  gitDir: string,
+  repository: Repository,
   write: () => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
+  const gitDir = gitDirOf(repository);
   const wait = new AbortController();
   const leave = () => wait.abort();
   const timer = setTimeout(leave, WAIT_MS);
@@ -61,11 +76,12 @@ export async function repositoryTurn<T>(
 
 /** For a writer that can do without: `otherwise` when another one writes. */
 export async function freeRepositoryTurn<T, R>(
-  gitDir: string,
+  repository: Repository,
   write: () => Promise<T>,
   otherwise: R,
 ): Promise<T | R> {
-  return await navigator.locks.request(lockName(gitDir), { ifAvailable: true }, async (lock) =>
+  const name = lockName(gitDirOf(repository));
+  return await navigator.locks.request(name, { ifAvailable: true }, async (lock) =>
     lock === null ? otherwise : await write(),
   );
 }
@@ -75,13 +91,14 @@ const BUSY = Symbol('busy');
 /**
  * A turn for a writer that `enter` runs inside the owner's mutation queue. It never waits there:
  * the other writer's calls go through the same queue. It leaves, waits, and enters with the lock.
+ * Nor may anything else in that queue wait for a child's git: the child writes through it.
  */
 export async function queuedRepositoryTurn<T>(
-  gitDir: string,
+  repository: Repository,
   enter: <R>(admit: (write: () => Promise<T>) => Promise<T | R>) => Promise<T | R>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const first = await enter<typeof BUSY>((write) => freeRepositoryTurn(gitDir, write, BUSY));
+  const first = await enter<typeof BUSY>((write) => freeRepositoryTurn(repository, write, BUSY));
   if (first !== BUSY) return first;
-  return repositoryTurn(gitDir, () => enter<never>((write) => write()), signal);
+  return repositoryTurn(repository, () => enter<never>((write) => write()), signal);
 }

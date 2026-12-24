@@ -21,8 +21,7 @@ const COMMIT = [
 const HOOKS = {
   commit: COMMIT,
   amend: [...COMMIT, 'post-rewrite'],
-  push: ['pre-push', 'reference-transaction'],
-  pushUrl: ['pre-push'], // no remote-tracking ref to update
+  push: ['pre-push'], // `reference-transaction` too when a remote-tracking ref moves: compat git.md
 } as const;
 
 /** `core.hooksPath` is read from the worktree's root (`~/` from HOME), as git runs a hook there. */

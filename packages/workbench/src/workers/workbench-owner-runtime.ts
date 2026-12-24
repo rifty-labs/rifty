@@ -12,7 +12,7 @@ import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { installChildCommandExecutor } from '@riftydev/runtime-js/internal';
 import { createShellChildCommands, freeRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { FsSync } from '@riftydev/vfs';
-import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
+import { syncMirror } from '@riftydev/vfs/internal';
 import {
   LinkResolvingFsSync,
   mirrorBuffer,
@@ -67,7 +67,7 @@ import {
   createPlaygroundProjectAuthority,
 } from './playground-project-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
-import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
+import { ProjectTerminalFsSync, createProjectTerminalNamespace } from './project-terminal-namespace.ts';
 import {
   createWorkbenchOwnerChildVfsMutationGuard,
   installProjectTwins,
@@ -324,6 +324,11 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   const { npmImageUrl } = config;
   let activeProjectRoot: string | null = null;
   const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
+  const guestFileSystem = (projectRoot: string) =>
+    new ProjectTerminalFsSync(
+      terminalFs,
+      createGuestLayout(publicRoot, projectRoot, !!npmImageUrl),
+    );
   // A link the guest wrote is followed in the active project's guest namespace (ADR-0596 §2).
   const ownerLinks = new LinkResolvingFsSync(authority, {
     realm: ownerLinkRealm(() =>
@@ -377,10 +382,11 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     ...(config.playgroundUrlContext === undefined
       ? {}
       : {
-          // Another git writes: the baseline is no longer the untouched one this amends.
+          // While another git writes, the baseline stays without the lockfile, for good: a wait here
+          // would hold the queue that git's own writes go through.
           finalizeFirstInstall: playgroundInitialInstallFinalizer((root, lockfile) =>
             freeRepositoryTurn(
-              normalizePath(`${publicRoot}/.git`),
+              { fileSystem: guestFileSystem(root), root: publicRoot },
               () => amendGeneratedBaseline(root, lockfile),
               false,
             ),
