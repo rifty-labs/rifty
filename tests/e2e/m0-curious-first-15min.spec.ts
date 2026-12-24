@@ -24,12 +24,12 @@ test.describe('M0 - curious first 15 minutes', () => {
     await openShellTerminal(page);
     await expect
       .poll(() => terminalBuffer(page), { timeout: 15_000 })
-      .toContain('rifty · node v24.0.0');
+      .toContain(`rifty · node ${process.version}`);
 
     // The very first thing the visitor sees: a version line + try-this hints,
     // before they type anything.
     const greeting = await terminalBuffer(page);
-    expect(greeting).toContain('rifty · node v24.0.0 · npm in your browser');
+    expect(greeting).toContain(`rifty · node ${process.version} · npm in your browser`);
     expect(greeting).toContain('try:');
     expect(greeting).toContain('node -v');
 
@@ -38,7 +38,7 @@ test.describe('M0 - curious first 15 minutes', () => {
 
     // `node -v` — the universal sanity check (must be parsed as a flag, not a file).
     await runTerminalLineSettled(page, 'node -v');
-    await expectTerminalContains(page, /v24\.0\.0/);
+    await expectTerminalContains(page, process.version);
 
     // The supported file-entry path runs real CommonJS in the Node child realm.
     await runTerminalLineSettled(

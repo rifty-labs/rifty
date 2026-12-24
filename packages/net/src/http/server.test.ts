@@ -252,6 +252,25 @@ describe('HttpServer — no-handler createServer + on(request) buffered (P3 firs
     expect(await resp.text()).toBe(JSON.stringify({ version: 'x' }));
     s.close();
   });
+
+  it('preserves explicitly flushed head through sync destroy while un-flushed writeHead+destroy resets', async () => {
+    const port = 4101;
+    const s = createServer((req, res) => {
+      res.writeHead(200);
+      if (req.url === '/flush') res.flushHeaders();
+      res.destroy();
+    });
+    await listenOn(s, port);
+
+    const flushed = await dispatchToPort(port, new Request(`http://localhost:${port}/flush`));
+    expect(flushed.status).toBe(200);
+    await expect(flushed.body!.getReader().read()).rejects.toMatchObject({ code: 'ECONNRESET' });
+
+    await expect(
+      dispatchToPort(port, new Request(`http://localhost:${port}/noflush`)),
+    ).rejects.toMatchObject({ code: 'ECONNRESET' });
+    s.close();
+  });
 });
 
 describe('HttpServer — WebSocket upgrade bridge', () => {

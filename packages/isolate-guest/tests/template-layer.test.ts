@@ -4,7 +4,7 @@
  * a refused state builds nothing.
  */
 import { LayeredFsSync, MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { snapshotBudget, snapshotFs } from '../src/snapshot.ts';
 import {
   type DescribedNode,
@@ -19,6 +19,7 @@ import {
 const T0 = 1_600_000_000_000;
 const TIMES = { mtimeMs: T0, atimeMs: T0, ctimeMs: T0, birthtimeMs: T0 };
 const enc = new TextEncoder();
+const dec = new TextDecoder();
 const PACK = packTemplate([
   { path: '/', dir: true, times: TIMES },
   { path: '/node_modules', dir: true, times: TIMES },
@@ -205,28 +206,54 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     expect(performance.now() - started).toBeLessThan(300);
   });
 
-  it('paths longer than V8 hashes by content, 800 of them alike, cost what they weigh', () => {
-    // A string over 16 383 units hashes by its length alone: kept as Map or Set keys, each would be compared with all before it.
-    const long = `/workspace/${'d'.repeat(16_000)}`;
-    const fs = new LayeredFsSync(WIDE);
-    fs.mkdirSync('/workspace', { recursive: true });
-    fs.mkdirSync(long, {});
+  it('no path longer than V8 hashes by content keys a Map or a Set', async () => {
+    // V8 hashes a string over 16 383 units by its length alone: as keys, equal-length paths are each
+    // compared with all before them. The keys are counted, not the ms: #1415.
+    const dir = `/workspace/${'d'.repeat(10_000)}/${'d'.repeat(10_000)}`;
+    const files = Array.from({ length: 8 }, (_, i) => `/f${i}`);
+    const pack = packTemplate([
+      { path: '/', dir: true, times: TIMES },
+      ...files.map((path) => ({ path, dir: false, bytes: enc.encode('f'), times: TIMES })),
+    ]);
+    const fs = new LayeredFsSync(templateIndex(pack));
+    fs.mkdirSync(dir, { recursive: true });
     const base = writeLayeredState(fs, BIG);
     const blob = base.subarray(16, 16 + new DataView(base.buffer).getUint32(12, true));
-    const bytes = rawState(
-      blob,
-      800,
-      rawRows(
-        Array.from(
-          { length: 800 },
-          (_, i) =>
-            [2, `${long}/${'e'.repeat(1000)}${String(i).padStart(4, '0')}`, wideFile(i)] as const,
-        ),
-      ),
+    const rows = rawRows(files.map((origin, i) => [2, `${dir}/e${i}`, origin] as const));
+    const bytes = rawState(blob, files.length, rows);
+
+    type Method = (...args: unknown[]) => unknown;
+    let keys: [of: string, key: string][] | null = null;
+    const real: [object, string, Method][] = [
+      ...['get', 'has', 'set', 'delete'].map((name) => [Map.prototype, name] as const),
+      ...['add', 'has', 'delete'].map((name) => [Set.prototype, name] as const),
+    ].map(([proto, name]) => [proto, name, Reflect.get(proto, name) as Method]);
+    for (const [proto, name, method] of real)
+      Reflect.set(proto, name, function (this: unknown, ...args: unknown[]) {
+        if (typeof args[0] === 'string')
+          keys?.push([proto === Map.prototype ? 'Map' : 'Set', args[0]]);
+        return method.apply(this, args);
+      });
+    try {
+      // Loaded anew: the layer calls the methods it captured at module load.
+      vi.resetModules();
+      const classes = await import('@riftydev/vfs/internal');
+      const layer = await import('../src/template-layer.ts');
+      const index = layer.templateIndex(pack);
+      keys = [];
+      layer.decodeLayeredState(classes, index, bytes, BIG);
+    } finally {
+      for (const [proto, name, method] of real) Reflect.set(proto, name, method);
+      vi.resetModules();
+    }
+    // Both kinds and both modules are seen: the reader's origins, the tree's names.
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        ['Set', '/f7'],
+        ['Map', 'e7'],
+      ]),
     );
-    const started = performance.now();
-    expect(refused(bytes, { maxBytes: 1 << 28 }, WIDE)).toBe('accepted');
-    expect(performance.now() - started).toBeLessThan(1500);
+    expect(keys.map(([, key]) => key.length).filter((n) => n > 16_383)).toEqual([]);
   });
 });
 
@@ -367,6 +394,29 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     expect(back.readFileBytesSync(p)).toBe(INDEX.get(p)?.bytes);
     back.renameSync('/node_modules/a', '/workspace/a');
     expect(back.readFileBytesSync('/workspace/a/index.js')).toBe(INDEX.get(p)?.bytes);
+  });
+
+  it('lists a template directory sorted whatever order its entries were given in (the pack is written in path order)', () => {
+    const index = templateIndex(
+      packTemplate([
+        { path: '/', dir: true, times: TIMES },
+        { path: '/d', dir: true, times: TIMES },
+        { path: '/d/b', dir: true, times: TIMES },
+        { path: '/d/b/z.js', dir: false, bytes: enc.encode('z'), times: TIMES },
+        { path: '/d/a-b', dir: false, bytes: enc.encode('ab'), times: TIMES },
+        { path: '/d/a', dir: false, bytes: enc.encode('a'), times: TIMES },
+        { path: '/d/B', dir: false, bytes: enc.encode('B'), times: TIMES },
+      ]),
+    );
+    expect(index.children('/d')).toEqual(['B', 'a', 'a-b', 'b']);
+    expect(new LayeredFsSync(index).readdirSync('/d').map((e) => e.name)).toEqual([
+      'B',
+      'a',
+      'a-b',
+      'b',
+    ]);
+    expect(dec.decode(index.get('/d/a-b')?.bytes)).toBe('ab');
+    expect(dec.decode(index.get('/d/b/z.js')?.bytes)).toBe('z');
   });
 
   it('what the reader accepts the writer writes: an origin has one row, a second is refused', () => {
