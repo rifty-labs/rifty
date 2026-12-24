@@ -4,9 +4,11 @@
  * host's, the request, ports and rings are real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hostInput } from '../src/hosted-input.ts';
 import { type HostedWorkers, hostWorker, serveHostedWorkers } from '../src/hosted-worker.ts';
 import { getKernelDispatcher, getKernelHandlers } from '../src/ipc/kernel-dispatcher.ts';
 import { SabRing, createSabRing } from '../src/ipc/sab-ring.ts';
+import { SyncRpcDispatcher } from '../src/ipc/sync-dispatch.ts';
 import type { SyncRpcCallerContext } from '../src/ipc/sync-handlers.ts';
 import { decodeReply, encodeBinaryRequest, encodeRequest } from '../src/ipc/sync-rpc.ts';
 import {
@@ -35,6 +37,7 @@ import {
   setWorkerFactoryForTests,
 } from '../src/spawn-worker.ts';
 import type { WorkerInitMessage } from '../src/worker-entry.ts';
+import { borrowWorkerInput } from '../src/worker-stdin-rpc.ts';
 import {
   announceWorkerReport,
   sealWorkerOutput,
@@ -567,20 +570,25 @@ describe('a hosted child process', () => {
   });
 
   it('reads any number of small writes that waited for it', async () => {
-    const { handle, realm } = spawn({ stdinMode: 'pull' });
-    const stdin = handle.stdin();
-    stdin.write(new Uint8Array(65_537).fill(1));
-    for (let i = 0; i < 10_000; i += 1) stdin.write(Uint8Array.of(1));
-    stdin.end();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    const child = {};
+    const pipe = hostInput(
+      new SyncRpcDispatcher(),
+      child,
+      () => {},
+      () => {},
+    );
+    pipe.accept({ type: 'write', bytes: new Uint8Array(65_537).fill(1) });
+    for (let i = 0; i < 10_000; i += 1) pipe.accept({ type: 'write', bytes: Uint8Array.of(1) });
+    pipe.accept({ type: 'end' });
+    const stdin = borrowWorkerInput(child);
     let got = 0;
     for (;;) {
-      const read = { op: 'read', length: 65_536, wait: true };
-      const bytes = (await ask(realm, 'kernel.stdin', read)) as Uint8Array;
-      if (!bytes.length) break;
+      const bytes = await stdin?.read();
+      if (!bytes) break;
       got += bytes.length;
     }
     expect(got).toBe(75_537);
+    pipe.dispose();
   });
 
   it("acts on its own manager's processes, another in the realm having the same pids", async () => {
@@ -596,7 +604,12 @@ describe('a hosted child process', () => {
       [1, first.pid, pid],
       [1, program.pid],
     ]);
+    const ended = Promise.race([
+      new Promise((resolve) => first.once('exit', () => resolve('its own'))),
+      new Promise((resolve) => program.once('exit', () => resolve("the other's"))),
+    ]);
     expect(await ask(realm, 'process.signal', { pid: first.pid, signal: 'SIGKILL' })).toBe('ok');
+    expect(await ended).toBe('its own');
     expect([first.signalCode, program.signalCode]).toEqual(['SIGKILL', null]);
   });
 
