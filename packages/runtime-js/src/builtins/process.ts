@@ -62,7 +62,6 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
-  isActiveProcessNodeExiting,
   isRiftyProcessExit,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
@@ -93,7 +92,8 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
 let processExitErrorTrapInstalled = false;
-const nextTickQueue: Array<{ fn: (...args: unknown[]) => void; args: unknown[] }> = [];
+const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
+  [];
 // Head cursor, not shift() per item: O(n) drain. Reset to 0 only after a full drain.
 let drainHead = 0;
 let promisePatched = false;
@@ -133,8 +133,7 @@ function installProcessExitErrorTrap(): void {
 const reflectApply = Reflect.apply;
 
 function drainNextTicks(): void {
-  // `.length` is read each time, never kept: a tick can queue more ticks, and
-  // this drain runs them too.
+  // `.length` is read each time, never kept: this drain also runs the ticks a tick queues.
   while (drainHead < nextTickQueue.length) {
     const item = nextTickQueue[drainHead++];
     if (!item) continue;
@@ -143,7 +142,7 @@ function drainNextTicks(): void {
       reflectApply(item.fn, undefined, item.args);
     } catch (err) {
       // Guest code can replace globalThis.process, but not the installed lifecycle.
-      const target = readActiveNodeProcess() ?? riftyProcess;
+      const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
       const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
       if (outcome.kind === 'handled') continue;
       // ADR-0445: the process is terminating — later ticks never run. An exit()
@@ -167,22 +166,26 @@ function ensureDrainScheduled(): void {
   }
 }
 
-/** The active process's, whatever object it is called on (jest gives a test file a copy of `process`). */
-function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
-  enqueueTick(fn, args);
+/** `owner`'s, whatever object it is called on (jest gives a test file a copy of `process`). */
+function nextTickOf(owner: { _exiting?: boolean }) {
+  return function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
+    enqueueTick(fn, args, owner);
+  };
 }
 
 export function enqueueTick(
   fn: (...args: unknown[]) => void,
   args: unknown[],
-  owner?: { _exiting?: boolean },
+  owner: { _exiting?: boolean },
   invoke?: (run: () => void) => void,
 ): void {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (owner ? owner._exiting : isActiveProcessNodeExiting()) return;
+  if (owner._exiting) return;
   nextTickQueue.push(
-    invoke ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] } : { fn, args },
+    invoke
+      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] }
+      : { owner, fn, args },
   );
   ensureDrainScheduled();
 }
@@ -362,7 +365,7 @@ export class NodeProcess extends EventEmitter {
   stdout: NodeStdioWriter;
   stderr: NodeStdioWriter;
   stdin: NodeStdin;
-  nextTick = nextTick;
+  nextTick = nextTickOf(this);
   cwd = cwd;
   chdir = chdir;
   hrtime = hrtime;
@@ -467,6 +470,7 @@ export class NodeProcess extends EventEmitter {
       configurable: false,
       writable: false,
     });
+    const { nextTick } = this;
     if (spec) {
       attachNodeProcessBootstrapIdentity(this, spec);
       installProcessExitErrorTrap();
