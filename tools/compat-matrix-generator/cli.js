@@ -516,7 +516,7 @@ const matrices = [
       [
         '`checkout <branch>` / `-b`·`-B <name> [<start>]` / `<commit>` / `--detach [<commit>]` / `-f`',
         '⚠️',
-        "Files, index and refs move as in git, or stay as they were: local changes and untracked files are kept or refused with git's text (compared with the host git by table). A name that another branch blocks (`a/x` beside `a`) is refused before files move; git moves them first. Leaving a detached HEAD prints no `Previous HEAD position…` and no warning about commits left behind (backlog `shell/git-switch-says-less`).",
+        "Files, index and refs move as in git, or stay as they were: local changes and untracked files are kept or refused with git's text (compared with the host git by table). A name that another branch blocks (`a/x` beside `a`) is refused before files move; git moves them first. A name only a remote has makes the branch and follows the remote one (`checkout.guess`, `checkout.defaultRemote`); `--track` and `--no-guess` are refused by name. Commits left on a detached HEAD are listed. The line on where a branch stands to its upstream (`Your branch is ahead of…`) is not printed (backlog `shell/git-switch-upstream-line`).",
       ],
       [
         '`checkout [--] <pathspec>` / `<tree-ish> -- <pathspec>` (restore)',

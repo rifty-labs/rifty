@@ -11,7 +11,9 @@ import {
   BranchNameError,
   CheckoutConflictError,
   type CheckoutResult,
+  FileOrRemoteBranchError,
   PathspecError,
+  RemoteBranchAmbiguityError,
   StartPointError,
   UnmergedIndexError,
   type makeGit,
@@ -183,10 +185,11 @@ export function renderSwitch(
   }
   // `git checkout HEAD` goes nowhere and says so by silence.
   if (arg === 'HEAD' && detachedStyle === 'checkout') return;
+  if (res.left) renderLeft(res.left, ctx);
   if (res.detached) {
     const headLine = `HEAD is now at ${res.oid?.slice(0, 7)} ${res.headSubject}\n`;
-    if (detachedStyle === 'switch') {
-      // `git switch --detach` prints ONLY the HEAD-line — NO advisory block.
+    if (detachedStyle === 'switch' || res.left) {
+      // Asked for with `--detach`, or detached already: no advisory block.
       ctx.stderr.write(headLine);
       return;
     }
@@ -212,6 +215,43 @@ export function renderSwitch(
   }
 }
 
+/** HEAD was detached and moved on: commits nothing else names are listed, four at most. */
+function renderLeft(
+  { oid, subject, behind }: NonNullable<Extract<CheckoutResult, { op: 'switch' }>['left']>,
+  ctx: CommandContext,
+): void {
+  if (behind.length === 0) {
+    ctx.stderr.write(`Previous HEAD position was ${oid.slice(0, 7)} ${subject}\n`);
+    return;
+  }
+  const one = behind.length === 1;
+  const listed = behind.length > 4 ? behind.slice(0, 4) : behind;
+  const lines = listed.map((commit) => `  ${commit.oid.slice(0, 7)} ${commit.subject}\n`);
+  if (behind.length > 4) lines.push(` ... and ${behind.length - 4} more.\n`);
+  ctx.stderr.write(
+    `Warning: you are leaving ${behind.length} commit${one ? '' : 's'} behind, not connected to
+any of your branches:
+
+${lines.join('')}
+If you want to keep ${one ? 'it' : 'them'} by creating a new branch, this may be a good time
+to do so with:
+
+ git branch <new-branch-name> ${oid.slice(0, 7)}
+
+`,
+  );
+}
+
+const AMBIGUOUS_REMOTE_HINT = `hint: If you meant to check out a remote tracking branch on, e.g. 'origin',
+hint: you can do so by fully qualifying the name with the --track option:
+hint:
+hint:     git checkout --track origin/<name>
+hint:
+hint: If you'd like to always have checkouts of an ambiguous <name> prefer
+hint: one remote, e.g. the 'origin' remote, consider setting
+hint: checkout.defaultRemote=origin in your config.
+`;
+
 /**
  * Map a typed checkout error to git's exact stderr + exit code. Caught INSIDE
  * {@link doCheckout} so it never reaches the shell's generic handler. Returns
@@ -230,6 +270,15 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     for (const file of e.files) ctx.stdout.write(`${file}: needs merge\n`);
     ctx.stderr.write(`error: ${e.message}\n`);
     return 1;
+  }
+  if (e instanceof RemoteBranchAmbiguityError) {
+    ctx.stderr.write(`${AMBIGUOUS_REMOTE_HINT}fatal: ${e.message}\n`);
+    return 128;
+  }
+  if (e instanceof FileOrRemoteBranchError) {
+    const advice = 'Please use -- (and optionally --no-guess) to disambiguate';
+    ctx.stderr.write(`fatal: ${e.message}\n${advice}\n`);
+    return 128;
   }
   if (e instanceof StartPointError) {
     ctx.stderr.write(`fatal: ${e.message}\n`);
@@ -298,6 +347,8 @@ type CheckoutPlan =
   | { kind: 'create'; name: string; reset: boolean; startPoint?: string; force: boolean }
   | { kind: 'detach'; commit: string; force: boolean }
   | { kind: 'restore-explicit'; pathspecs: string[]; source?: string }
+  /** `<ref> --`: a branch or commit, never a path. */
+  | { kind: 'ref'; ref: string; force: boolean }
   | { kind: 'positional'; positionals: string[]; force: boolean };
 
 /** Read-only checkout resolution shared by mutation planning and execution. */
@@ -311,7 +362,7 @@ export type PreparedCheckoutPlan =
       readonly startPoint?: string;
     }
   | { readonly kind: 'restore'; readonly pathspecs: readonly string[]; readonly source?: string }
-  | { readonly kind: 'noop'; readonly source?: string }
+  | { readonly kind: 'noop' }
   | { readonly kind: 'ambiguity'; readonly arg: string };
 
 /** Reflog marker remains a hard ceiling (no reflog); `~`/`^` are parsed in @riftydev/git. */
@@ -439,6 +490,9 @@ export function parseCheckout(args: string[]): CheckoutPlan {
     for (const p of afterDashDash) {
       if (hasGlobMeta(p)) throw new NotImplementedError('git.checkout.glob-pathspec');
     }
+    if (afterDashDash.length === 0 && positionals[0] !== undefined) {
+      return { kind: 'ref', ref: positionals[0], force };
+    }
     return {
       kind: 'restore-explicit',
       pathspecs: afterDashDash,
@@ -475,15 +529,33 @@ export async function prepareCheckout(
   }
   if (plan.kind === 'restore-explicit') {
     return plan.pathspecs.length === 0
-      ? {
-          kind: 'noop',
-          ...(plan.source !== undefined ? { source: plan.source } : {}),
-        }
+      ? { kind: 'noop' }
       : {
           kind: 'restore',
           pathspecs: plan.pathspecs.map(mapPathspec),
           ...(plan.source !== undefined ? { source: plan.source } : {}),
         };
+  }
+
+  const remoteBranch = async (
+    name: string,
+    file?: string,
+  ): Promise<PreparedCheckoutPlan | undefined> => {
+    const startPoint = await g.guessRemoteBranch(name, file);
+    if (startPoint === undefined) return undefined;
+    return { kind: 'switch', ref: name, force: plan.force, create: true, startPoint };
+  };
+  if (plan.kind === 'ref') {
+    const known = await revisionExists(g, plan.ref).catch((error: unknown) => {
+      if (error instanceof RevisionArgumentError) return false;
+      throw error;
+    });
+    if (known) {
+      return { kind: 'switch', ref: plan.ref, force: plan.force, create: false };
+    }
+    const guessed = await remoteBranch(plan.ref);
+    if (guessed) return guessed;
+    throw new Error(`invalid reference: ${plan.ref}`);
   }
 
   const { positionals, force } = plan;
@@ -494,6 +566,8 @@ export async function prepareCheckout(
       return { kind: 'switch', ref: arg, force, create: false };
     }
     const pathspec = mapPathspec(arg);
+    const guessed = hasGlobMeta(arg) ? undefined : await remoteBranch(arg, pathspec);
+    if (guessed) return guessed;
     const tracked = await g.listFiles();
     if (tracked.some((path) => pathspecMatch(path, pathspec))) {
       return { kind: 'restore', pathspecs: [pathspec] };
@@ -558,20 +632,7 @@ export async function doCheckout(
       return 0;
     }
 
-    if (plan.kind === 'noop') {
-      // Explicit source still validates even though no worktree path was named.
-      if (plan.source !== undefined) {
-        try {
-          await g.resolveRevision(plan.source);
-        } catch (e) {
-          if (e instanceof NotImplementedError) return renderCheckoutError(e, ctx);
-          throwIfStorageFailure(e);
-          ctx.stderr.write(`fatal: invalid reference: ${plan.source}\n`);
-          return 128;
-        }
-      }
-      return 0;
-    }
+    if (plan.kind === 'noop') return 0;
 
     if (plan.kind === 'ambiguity') return renderRevisionAndPathAmbiguity(plan.arg, ctx);
 

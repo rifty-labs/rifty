@@ -4,8 +4,17 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
-import { BranchExistsError, BranchNameError, StartPointError, isGitNotFound } from './errors.ts';
+import {
+  BranchExistsError,
+  BranchNameError,
+  FileOrRemoteBranchError,
+  RemoteBranchAmbiguityError,
+  StartPointError,
+  isGitNotFound,
+} from './errors.ts';
+import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { commitsLeftBehind } from './left-behind.ts';
 import { statusMatrix } from './status.ts';
 import { switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -98,6 +107,13 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   }
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 
+  let left: SwitchResult['left'];
+  if (before === undefined && from !== undefined && to !== undefined && from !== to) {
+    const [was] = await git.log({ fs, dir, ref: from, depth: 1 });
+    const subject = subjectOf(was?.commit.message);
+    left = { oid: from, subject, behind: await commitsLeftBehind({ fs, dir }, from, to) };
+  }
+
   const after = await current();
   const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
   return {
@@ -111,8 +127,33 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
     upstream: upstream ? `${upstream.remote}/${upstream.branch}` : undefined,
     kept,
     previousRef: before ?? from,
-    headSubject: head?.commit.message.split('\n', 1)[0] ?? '',
+    left,
+    headSubject: subjectOf(head?.commit.message),
   };
+}
+
+const subjectOf = (message = ''): string => message.split('\n', 1)[0] as string;
+
+export async function guessRemoteBranch(
+  { fs, dir }: { fs: GitFs; dir: string },
+  name: string,
+  file?: string,
+): Promise<string | undefined> {
+  const config = async (path: string) => git.getConfig({ fs, dir, path });
+  if (String(await config('checkout.guess')) === 'false') return undefined;
+  const having: string[] = [];
+  for (const { remote } of await git.listRemotes({ fs, dir })) {
+    const ref = `refs/remotes/${remote}/${name}`;
+    if (await git.resolveRef({ fs, dir, ref }).catch(orAbsent)) having.push(remote);
+  }
+  const preferred = await config('checkout.defaultRemote');
+  const remote = having.length > 1 ? having.find((each) => each === preferred) : having[0];
+  if (having.length === 0) return undefined;
+  if (remote === undefined) throw new RemoteBranchAmbiguityError(name, having.length);
+  if (file !== undefined && (await fs.promises.lstat(`${dir}/${file}`).catch(absentOnProbe))) {
+    throw new FileOrRemoteBranchError(name);
+  }
+  return `refs/remotes/${remote}/${name}`;
 }
 
 /** The configured remote's branch a start point names: the new branch follows it. */

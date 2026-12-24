@@ -61,6 +61,22 @@ export class StartPointError extends Error {
   }
 }
 
+/** `checkout <name>` where several remotes have the branch. */
+export class RemoteBranchAmbiguityError extends Error {
+  constructor(branch: string, remotes: number) {
+    super(`'${branch}' matched multiple (${remotes}) remote tracking branches`);
+    this.name = 'RemoteBranchAmbiguityError';
+  }
+}
+
+/** `checkout <name>` where a remote has the branch and the disk a file of that name. */
+export class FileOrRemoteBranchError extends Error {
+  constructor(name: string) {
+    super(`'${name}' could be both a local file and a tracking branch.`);
+    this.name = 'FileOrRemoteBranchError';
+  }
+}
+
 /** A name git takes for no branch. */
 export class BranchNameError extends Error {
   constructor(readonly branch: string) {

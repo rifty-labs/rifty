@@ -1,0 +1,47 @@
+import git, { type CommitObject } from 'isomorphic-git';
+import type { GitFs } from './fs-adapter.ts';
+
+/**
+ * Commits reachable from `from` and neither from `to` nor from any ref, newest first. The walk
+ * goes by commit date and stops once all it still has to visit is reachable, so it does not read
+ * the whole history.
+ */
+export async function commitsLeftBehind(
+  repo: { fs: GitFs; dir: string },
+  from: string,
+  to: string,
+): Promise<{ oid: string; subject: string }[]> {
+  const args = { ...repo, cache: {} };
+  const reached = new Map<string, boolean>();
+  const queue: { oid: string; commit: CommitObject }[] = [];
+  const visit = async (oid: string, held: boolean): Promise<void> => {
+    const known = reached.get(oid);
+    if (known === undefined) {
+      const { commit } = await git.readCommit({ ...args, oid });
+      const older = queue.findIndex(
+        (at) => at.commit.committer.timestamp < commit.committer.timestamp,
+      );
+      queue.splice(older < 0 ? queue.length : older, 0, { oid, commit });
+    }
+    if (!known) reached.set(oid, held);
+  };
+  await visit(to, true);
+  for (const ref of await git.listRefs({ ...repo, filepath: 'refs' })) {
+    let oid = await git.resolveRef({ ...repo, ref: `refs/${ref}` });
+    let object = await git.readObject({ ...args, oid });
+    while (object.type === 'tag') {
+      oid = (object.object as { object: string }).object;
+      object = await git.readObject({ ...args, oid });
+    }
+    if (object.type === 'commit') await visit(oid, true);
+  }
+  await visit(from, false);
+  const behind: { oid: string; subject: string }[] = [];
+  while (queue.some(({ oid }) => !reached.get(oid))) {
+    const { oid, commit } = queue.shift() as (typeof queue)[number];
+    const held = reached.get(oid) as boolean;
+    if (!held) behind.push({ oid, subject: commit.message.split('\n', 1)[0] as string });
+    for (const parent of commit.parent) await visit(parent, held);
+  }
+  return behind.filter(({ oid }) => !reached.get(oid));
+}

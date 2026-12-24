@@ -140,6 +140,18 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
         ctx.stderr.write(`fatal: a branch is expected, got commit '${plan.ref}'\n`);
         return 128;
       }
+      const startPoint = await g.guessRemoteBranch(plan.ref);
+      if (startPoint !== undefined) {
+        const res = await g.checkout({
+          op: 'switch',
+          ref: plan.ref,
+          create: true,
+          startPoint,
+          cwd: ctx.cwd,
+        });
+        if (res.op === 'switch') renderSwitch(res, plan.ref, ctx, 'switch');
+        return 0;
+      }
       // Neither a branch nor a ref → git's `fatal: invalid reference: <arg>`
       // (exit 128), never a leaked iso-git plumbing error.
       return renderInvalidReference(plan.ref, ctx);

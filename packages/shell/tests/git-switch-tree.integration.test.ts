@@ -420,3 +420,62 @@ it('a branch name under another branch is refused as by git, and here the files 
     before.git.files,
   ]);
 });
+
+const twoRemotes = (r: Repo) =>
+  r
+    .git('config', 'remote.up.url', 'http://127.0.0.1:1/y')
+    .git('config', 'remote.up.fetch', '+refs/heads/*:refs/remotes/up/*')
+    .git('update-ref', 'refs/remotes/up/far', 'main');
+const detached = (r: Repo, commits: number) => {
+  r.git('checkout', '-q', 'other');
+  r.git('checkout', '-q', '--detach');
+  for (let i = 1; i <= commits; i++) r.git('commit', '-q', '--allow-empty', '-m', `loose ${i}`);
+  return r;
+};
+const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
+  'checkout of a branch only the remote has': ['checkout far'],
+  'the same with --': ['checkout far --'],
+  'the same, forced': ['checkout -f far', (r) => r.write('f', 'mine\n')],
+  'switch to a branch only the remote has': ['switch far'],
+  'a local change in its way': ['checkout far', (r) => r.write('f', 'mine\n').git('add', 'f')],
+  'an untracked file in its way': ['switch far', (r) => r.write('gone', 'mine\n')],
+  'a local change carried along': ['checkout far', (r) => r.write('same', 'mine\n')],
+  'a file of that name': ['checkout far', (r) => r.write('far', 'mine\n')],
+  'a file of that name, with --': ['checkout far --', (r) => r.write('far', 'mine\n')],
+  'a file of that name, switch': ['switch far', (r) => r.write('far', 'mine\n')],
+  'two remotes have it': ['checkout far', twoRemotes],
+  'two remotes have it, switch': ['switch far', twoRemotes],
+  'two remotes, one preferred': [
+    'checkout far',
+    (r) => twoRemotes(r).git('config', 'checkout.defaultRemote', 'up'),
+  ],
+  'guessing off': ['checkout far', (r) => r.git('config', 'checkout.guess', 'false')],
+  'guessing off, switch': ['switch far', (r) => r.git('config', 'checkout.guess', 'false')],
+  'a name nobody has': ['checkout nope'],
+  'a name nobody has, switch': ['switch nope'],
+  'a name nobody has, with --': ['checkout nope --'],
+  'a local branch with --': ['checkout other --'],
+  'HEAD with --': ['checkout HEAD --', (r) => r.write('same', 'mine\n')],
+  'from a detached HEAD': ['checkout main', (r) => detached(r, 0)],
+  'from a detached HEAD to its own commit': ['checkout other', (r) => detached(r, 0)],
+  'from a detached HEAD to another commit': ['checkout main~0', (r) => detached(r, 0)],
+  'one loose commit': ['checkout main', (r) => detached(r, 1)],
+  'one loose commit, switch': ['switch far', (r) => detached(r, 1)],
+  'four loose commits': ['checkout -b n main', (r) => detached(r, 4)],
+  'six loose commits': ['checkout main', (r) => detached(r, 6)],
+  'back along loose commits': ['checkout HEAD~2', (r) => detached(r, 6)],
+  'loose commits under a tag': [
+    'checkout main',
+    (r) => detached(r, 2).git('tag', '-a', '-m', 'x', 'v1'),
+  ],
+  'loose commits under a remote branch': [
+    'checkout main',
+    (r) => detached(r, 2).git('update-ref', 'refs/remotes/origin/loose', 'HEAD'),
+  ],
+  'loose commits taken by a new branch': ['checkout -b n', (r) => detached(r, 2)],
+};
+it.each(Object.keys(REMOTE))('%s', async (name) => {
+  const [form, setup = () => {}] = REMOTE[name] as (typeof REMOTE)[string];
+  const { git, rifty } = await both(setup, form);
+  expect(rifty).toEqual(git);
+});

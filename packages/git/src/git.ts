@@ -31,7 +31,7 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
-import { switchRef } from './switch-ref.ts';
+import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -103,6 +103,11 @@ export interface Git {
   listFiles(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
+  /**
+   * The start point `checkout <name>` takes from the one remote that has the branch, by
+   * `checkout.guess` and `checkout.defaultRemote`; `file` is a repo path that may mean instead.
+   */
+  guessRemoteBranch(name: string, file?: string): Promise<string | undefined>;
   /** Switch branch / detach HEAD, or restore worktree paths. See {@link CheckoutInput}. */
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
@@ -672,6 +677,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     listFiles: () => git.listFiles({ fs, dir }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
+    guessRemoteBranch: (name, file) => guessRemoteBranch({ fs: carrier.fs, dir }, name, file),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') {
         const preflight = preflightTreeUnion;
