@@ -59,8 +59,8 @@ interface Scope {
   readonly names: Set<string>;
   readonly parent: Scope | undefined;
   readonly isFunction: boolean;
-  /** Of `names`, those a function of an inner block still hoists past (Annex B, as V8 does). */
-  readonly passed?: ReadonlySet<string> | undefined;
+  /** A simple `catch` parameter: a declaration of the name goes past it. */
+  readonly passed?: boolean | undefined;
   /** Names may also come from a `with` object, or a variable a direct `eval` declared. */
   readonly opaque?: 'with' | 'eval' | undefined;
 }
@@ -82,9 +82,14 @@ export function rewriteIndirectEval(source: string, mark?: string): ContextSourc
   return new Rewriter(source, 'eval', mark).run();
 }
 
-/** The code of a direct `eval` in a context script; its declarations in `vars` / `functions`. */
-export function rewriteDirectEval(source: string, site: number, mark?: string): ContextSource {
-  return new Rewriter(source, site, mark).run();
+/** The code of a direct `eval` in a context script; its declarations in `vars` / `functions`. `around`: what a block function gives way to. */
+export function rewriteDirectEval(
+  source: string,
+  site: number,
+  around: readonly string[],
+  mark?: string,
+): ContextSource {
+  return new Rewriter(source, site, mark, around).run();
 }
 
 class Rewriter {
@@ -99,13 +104,22 @@ class Rewriter {
   readonly #global: boolean;
   readonly #mayEval: boolean;
   readonly #vars = new Set<string>();
+  readonly #around: readonly string[];
+  /** Block functions V8 would hoist: whether the name becomes the context's. */
+  readonly #blockFunctions = new Map<AnyNode, boolean>();
   readonly #lexicals: LexicalName[] = [];
   readonly #edits: SourceEdits;
   readonly #helpers = new Map<string, readonly [HelperKind, string]>();
   /** The parts of a `new` callee: a call there needs parentheses (`new $rvmn_a()()`). */
   readonly #newTargets = new Set<AnyNode>();
 
-  constructor(source: string, kind: 'script' | 'eval' | number, mark: string | undefined) {
+  constructor(
+    source: string,
+    kind: 'script' | 'eval' | number,
+    mark: string | undefined,
+    around: readonly string[] = [],
+  ) {
+    this.#around = around;
     const site = typeof kind === 'number' ? kind : undefined;
     this.#source = source;
     this.#edits = new SourceEdits(source);
@@ -116,6 +130,9 @@ class Rewriter {
       ecmaVersion: 'latest',
       sourceType: 'script',
       allowSuperOutsideMethod: site !== undefined,
+      checkPrivateFields: site === undefined,
+      // Allows `new.target`; the `return` it allows too is for the engine to refuse.
+      ...(((site ?? 0) & EvalSite.inFunction) !== 0 ? { sourceType: 'commonjs' } : {}),
     });
     this.#strict =
       ((site ?? 0) & EvalSite.strict) !== 0 || hasUseStrict(this.#program.body as AnyNode[]);
@@ -134,14 +151,21 @@ class Rewriter {
           isFunction: false,
           opaque: this.#site === undefined ? undefined : 'eval',
         };
-    hoistedNames(body, (name, kind) => {
-      if (kind === 'block' && this.#strict) return;
+    const kept = new Set(this.#around);
+    lexicalNames(body, (name, constant) => {
+      kept.add(name);
+      if (top) top.names.add(name);
+      else this.#lexicals.push({ name, constant });
+    });
+    hoistedNames(body, this.#strict, (name, kind, node) => {
       if (!this.#global) top?.names.add(name);
       else if (kind === 'function') functions.add(name);
       else if (kind === 'var') this.#vars.add(name);
+      else {
+        this.#blockFunctions.set(node, !kept.has(name));
+        if (!kept.has(name)) this.#vars.add(name);
+      }
     });
-    if (top) lexicalNames(body, (name) => top.names.add(name));
-    else lexicalNames(body, (name, constant) => this.#lexicals.push({ name, constant }));
 
     const place: Place = {
       scope: top,
@@ -321,7 +345,12 @@ class Rewriter {
     const free = this.#free(name, place.scope);
     if (free === undefined) return;
     if (name === 'eval') {
-      this.#edits.replace(node, `${PREFIX}.E`);
+      if (free === 'context') this.#edits.replace(node, `${PREFIX}.E`);
+      else {
+        // The scope chain may hold another, or the realm's own, which starts a direct `eval`.
+        this.#edits.insert(node.start, `${PREFIX}.n(`);
+        this.#edits.insert(node.end, `${END})`);
+      }
       return;
     }
     // A name an enclosing `with` or `eval` may hold is found through the scope chain.
@@ -366,7 +395,7 @@ class Rewriter {
           if (place.sloppyThis) site |= EvalSite.sloppyThis;
           this.#edits.insert(first.start, `${PREFIX}.e((`);
           this.#walk(first, place);
-          this.#edits.insert(first.end, `${END}),${site})`);
+          this.#edits.insert(first.end, `${END}),${site}${this.#blocksAround(place)})`);
           for (const argument of node.arguments.slice(1)) this.#walk(argument, place);
           return;
         }
@@ -375,10 +404,20 @@ class Rewriter {
       else if (free === 'eval') {
         // Found on the scope object, the callee would get it as `this`.
         this.#edits.insert(callee.start, `${PREFIX}.k(`);
-        this.#edits.insert(callee.end, `${node.optional ? '' : `,"${callee.name}"`}${END})`);
+        this.#edits.insert(callee.end, `,"${callee.name}"${node.optional ? ',1' : ''}${END})`);
       }
     }
     for (const argument of node.arguments) this.#walk(argument, place);
+  }
+
+  /** For an `eval` that declares on the context: what the blocks around it declare. */
+  #blocksAround({ scope }: Place): string {
+    const names: string[] = [];
+    for (let at = scope; at; at = at.parent) {
+      if (at.isFunction) return '';
+      if (!at.passed) names.push(...at.names);
+    }
+    return names.length > 0 ? `,${JSON.stringify(names)}` : '';
   }
 
   #member(node: MemberExpression, place: Place, read: boolean): void {
@@ -452,9 +491,7 @@ class Rewriter {
       return;
     }
     const names = new Set<string>();
-    hoistedNames(body, (name, kind) => {
-      if (kind !== 'block' || !strict) names.add(name);
-    });
+    hoistedNames(body, strict, (name) => names.add(name));
     lexicalNames(body, (name) => names.add(name));
     this.#edits.separate(body);
     for (const statement of body) this.#walk(statement, { ...inner, scope: block(scope, names) });
@@ -470,7 +507,7 @@ class Rewriter {
       if (member.type === 'StaticBlock') {
         const own = new Set<string>();
         const statements = member.body as AnyNode[];
-        hoistedNames(statements, (name) => own.add(name));
+        hoistedNames(statements, true, (name) => own.add(name));
         lexicalNames(statements, (name) => own.add(name));
         const scope: Scope = { names: own, parent: outer.scope, isFunction: true };
         this.#edits.separate(statements);
@@ -486,43 +523,36 @@ class Rewriter {
     }
   }
 
-  /** `start` and `end`: around the statements, or the `switch`. */
-  #block(
-    statements: readonly AnyNode[],
-    parts: readonly AnyNode[],
-    place: Place,
-    start: number,
-    end: number,
-  ): void {
+  #block(statements: readonly AnyNode[], parts: readonly AnyNode[], place: Place): void {
     const names = new Set<string>();
     lexicalNames(statements, (name) => names.add(name));
-    const passed = new Set<string>();
-    const functions = statements.flatMap((statement) => declaredFunction(statement) ?? []);
-    for (const { id } of functions) names.add(id.name);
-    const sloppy = functions.filter((node) => !node.async && !node.generator);
-    // A `let` around it keeps the engine from a `var` of its own, which the code would find first.
-    const apart = sloppy.length > 0 && !place.strict && this.#isGlobalVar(place);
-    if (apart)
-      this.#edits.insert(start, `{let ${[...new Set(sloppy.map(({ id }) => id.name))].join()};{`);
     this.#edits.separate(statements);
-    for (const declared of sloppy) {
+    for (const statement of statements) {
+      const declared = declaredFunction(statement);
+      if (!declared) continue;
       const { name } = declared.id;
-      if (!this.#hoists(name, place)) continue;
-      passed.add(name);
-      this.#vars.add(name);
-      this.#edits.insert(declared.start, `var ${PREFIX}v=${PREFIX}.d("${name}",${name});`);
+      names.add(name);
+      if (!this.#blockFunctions.get(declared)) continue;
+      // Its value is the completion value of a script, as V8 has it.
+      const value = this.#script ? '' : `var ${PREFIX}v=`;
+      this.#edits.insert(declared.start, `${value}${PREFIX}.d("${name}",${name});`);
     }
-    const inner = { ...place, scope: block(place.scope, names, passed) };
+    const inner = { ...place, scope: block(place.scope, names) };
     for (const part of parts) this.#walk(part, inner);
-    if (apart) this.#edits.insert(end, '}}');
   }
 
-  /** Annex B: a sloppy block function is the context's too once the declaration is reached. */
-  #hoists(name: string, place: Place): boolean {
-    if (place.strict || !this.#isGlobalVar(place)) return false;
-    for (let at = place.scope; at; at = at.parent)
-      if (at.names.has(name) && !at.passed?.has(name)) return false;
-    return !this.#lexicals.some((lexical) => lexical.name === name);
+  /**
+   * Opens a block with a `let` for each of its functions V8 would hoist, `undefined` without any:
+   * the `var` V8 makes for one would be found before the context's.
+   */
+  #withoutVars(statements: readonly AnyNode[]): string | undefined {
+    const names = new Set<string>();
+    for (const statement of statements) {
+      const declared = declaredFunction(statement);
+      if (declared && this.#blockFunctions.has(declared)) names.add(declared.id.name);
+    }
+    names.delete('let');
+    return names.size > 0 ? `{let ${[...names].join()};{` : undefined;
   }
 
   #walk(node: AnyNode, place: Place): void {
@@ -623,39 +653,47 @@ class Rewriter {
           scope: { names: new Set(), parent: place.scope, isFunction: false, opaque: 'with' },
         });
         return;
-      case 'BlockStatement':
-        this.#block(
-          node.body as AnyNode[],
-          node.body as AnyNode[],
-          place,
-          node.start + 1,
-          node.end - 1,
-        );
+      case 'BlockStatement': {
+        const statements = node.body as AnyNode[];
+        const open = this.#withoutVars(statements);
+        if (open) this.#edits.insert(node.start + 1, open);
+        this.#block(statements, statements, place);
+        if (open) this.#edits.insert(node.end - 1, '}}');
         return;
+      }
       case 'IfStatement':
         this.#walk(node.test, place);
         for (const branch of [node.consequent, node.alternate]) {
           if (!branch) continue;
-          if (branch.type === 'FunctionDeclaration')
-            this.#block([branch], [branch], place, branch.start, branch.end);
+          const open = this.#withoutVars([branch]);
+          if (open) this.#edits.insert(branch.start, open);
+          if (branch.type === 'FunctionDeclaration') this.#block([branch], [branch], place);
           else this.#walk(branch, place);
+          if (open) this.#edits.insert(branch.end, '}}');
         }
         return;
-      case 'SwitchStatement':
+      case 'SwitchStatement': {
+        const statements = node.cases.flatMap((clause) => clause.consequent as AnyNode[]);
+        const open = this.#withoutVars(statements);
+        // The value stays outside the `let`: `{const $rvmd=(value);{let g;{switch($rvmd){…}}}`.
+        if (open)
+          this.#edits.replace({ start: node.start, end: node.start + 6 }, `{const ${PREFIX}d=`);
         this.#walk(node.discriminant, place);
-        this.#block(
-          node.cases.flatMap((clause) => clause.consequent as AnyNode[]),
-          node.cases,
-          place,
-          node.start,
-          node.end,
-        );
+        if (open) {
+          const brace = /(?:[\s)]|\/\/.*|\/\*[\s\S]*?\*\/)*/y;
+          brace.lastIndex = node.discriminant.end;
+          brace.test(this.#source);
+          this.#edits.insert(brace.lastIndex, `;${open}switch(${PREFIX}d)`);
+        }
+        this.#block(statements, node.cases, place);
+        if (open) this.#edits.insert(node.end, '}}}');
         return;
+      }
       case 'CatchClause': {
         const names = new Set<string>();
         if (node.param) boundNames(node.param, (name) => names.add(name));
-        const passed = node.param?.type === 'Identifier' ? names : undefined;
-        const inner = { ...place, scope: block(place.scope, names, passed) };
+        const passed = node.param?.type === 'Identifier';
+        const inner = { ...place, scope: { ...block(place.scope, names), passed } };
         if (node.param) this.#pattern(node.param, inner);
         if (node.param?.type === 'Identifier')
           this.#edits.insert(node.body.start + 1, `${PREFIX}.m(${node.param.name});`);
@@ -697,11 +735,11 @@ class Rewriter {
   }
 }
 
-const block = (
-  parent: Scope | undefined,
-  names: Set<string>,
-  passed?: ReadonlySet<string>,
-): Scope => ({ names, parent, isFunction: false, passed });
+const block = (parent: Scope | undefined, names: Set<string>): Scope => ({
+  names,
+  parent,
+  isFunction: false,
+});
 
 function loopScope(head: AnyNode | null | undefined, parent: Scope | undefined): Scope {
   const names = new Set<string>();

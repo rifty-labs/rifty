@@ -11,6 +11,7 @@ import { restoreMessage } from '../../internal/error-stack-hook.ts';
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { type ContextSource, type HelperKind, rewriteDirectEval } from './context-source.ts';
+import { unknownSyntax } from './context-syntax.ts';
 import { PREFIX } from './context-text.ts';
 import {
   type ContextBuiltins,
@@ -78,10 +79,14 @@ export class ScopeContext {
   }
 
   /** The declarations of a script or a global `eval`, before its first statement. */
-  declare({ vars, functions, lexicals }: ContextSource, deletable: boolean): void {
+  declare(
+    { vars, functions, lexicals }: ContextSource,
+    deletable: boolean,
+    around: readonly string[] = [],
+  ): void {
     const names = [...vars, ...functions];
     for (const name of [...names, ...lexicals.map((lexical) => lexical.name)])
-      if (name in this.lexicals) throw redeclared(name);
+      if (name in this.lexicals || around.includes(name)) throw redeclared(name);
     for (const { name } of lexicals)
       if (
         this.#declared.has(name) ||
@@ -260,13 +265,14 @@ export class ScopeContext {
       },
       /** `this` of a sloppy function. */
       T: (self: unknown) => (self === globalThis || self === scope ? global : self),
-      /** Puts a declared function on the sandbox. */
-      d(name: string, declared: AnyFunction): void {
-        if (declared.name.startsWith(PREFIX))
+      /** Puts a declared function on the sandbox, or what a block has assigned to its name since. */
+      d(name: string, declared: unknown): unknown {
+        if (typeof declared === 'function' && declared.name.startsWith(PREFIX))
           defineProperty(declared, 'name', { value: name, configurable: true });
         if (getOwnPropertyDescriptor(sandbox, name)?.configurable === false)
           sandbox[name] = declared;
         else defineProperty(sandbox, name, enumerable(declared));
+        return declared;
       },
       l(name: string, value: unknown): void {
         lexicals[name] = value;
@@ -280,27 +286,31 @@ export class ScopeContext {
         return value;
       },
       /** The argument of a direct `eval`. */
-      e(code: unknown, site: number): unknown {
+      e(code: unknown, site: number, around: readonly string[] = []): unknown {
         if (!context.#ownEval()) return code;
         refuseStrings(context.#codeGeneration);
         if (typeof code !== 'string') return code;
         let source: ContextSource;
         try {
           const { source: text, mark } = rewriteScript(code, true);
-          source = rewriteDirectEval(text, site, mark);
-        } catch {
-          return code; // the engine's own SyntaxError
+          source = rewriteDirectEval(text, site, [...around, ...Object.keys(lexicals)], mark);
+        } catch (error) {
+          throw unknownSyntax(code, error);
         }
-        context.declare(source, true);
+        context.declare(source, true, around);
         return source.code;
       },
       /**
-       * The callee of a call: a value read off the scope object would get it as `this`. No `name`: of
-       * an optional call.
+       * The callee of a call: a value read off the scope object would get it as `this`. `optional`:
+       * nothing is called when there is none.
        */
-      k(callee: unknown, name?: string): unknown {
-        return typeof callee === 'function' || name === undefined ? callee : notCallable(name);
+      k(callee: unknown, name: string, optional?: number): unknown {
+        const absent = callee === undefined || callee === null;
+        const kept = typeof callee === 'function' || (optional && absent);
+        return kept ? callee : notCallable(name);
       },
+      /** An `eval` read through the scope chain: the realm's own there is the context's. */
+      n: (value: unknown) => (value === hostEval ? context.#builtins.eval : value),
       /** A caught error. */
       m: restoreMessage,
       v(): void {

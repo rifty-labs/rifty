@@ -9,6 +9,8 @@ export interface EditedSource {
   readonly columns: Int32Array;
   /** Names a read assigns to first, `(q=$rvmg_q())`: the engine quotes that as `q` in a message. */
   readonly quoted: ReadonlySet<string>;
+  /** Free names the code reaches by itself. */
+  readonly natural: ReadonlySet<string>;
 }
 
 interface Edit {
@@ -64,6 +66,7 @@ export class SourceEdits {
     const quoted = new Set<string>();
     let code = '';
     let cursor = 0;
+    let edited = 0;
     let line = 1;
     let lineStart = 0;
     let generatedLineStart = 0;
@@ -73,8 +76,8 @@ export class SourceEdits {
       while (next && next.index + next[0].length <= edit.start) {
         line += 1;
         lineStart = next.index + next[0].length;
-        // Text since the last edit is the source's own.
-        generatedLineStart = code.length - (edit.start - lineStart);
+        // Text since the last edit is the source's own; the edit itself ends in its line breaks.
+        generatedLineStart = lineStart > cursor ? code.length - (edit.start - lineStart) : edited;
         next = newline.exec(source);
       }
       const from = code.length - generatedLineStart;
@@ -87,7 +90,8 @@ export class SourceEdits {
       const to = code.length - generatedLineStart;
       columns.set([line, from, to, edit.start - lineStart, edit.end - lineStart], index * 5);
       cursor = edit.end;
+      edited = code.length;
     });
-    return { code: code + source.slice(cursor), columns, quoted };
+    return { code: code + source.slice(cursor), columns, quoted, natural: this.natural };
   }
 }

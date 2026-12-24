@@ -32,6 +32,8 @@ names to a context. Three ways out were measured on 2026-12-23:
    source before this one; both share that way back.
    A read is `(q=$rvmg_q())`, `q` a variable of the runner that nothing else reads: V8 quotes an assignment as its
    target, so `q.r is not a function` is right with no way back. Measured cost: none (loops, `typescript.js`).
+   Not so for `this` of a sloppy function: through a variable, a loop over objects made in it took 48–93 ms instead of
+   27–47 (2M objects, three pairs of runs), so `this.r()` keeps the inexact `message` the compat row names.
 4. Compiled scripts are kept, 16M characters at most: a test runner makes the same scripts again for each file.
 5. The engine is a file, `vm-engine.js` (39 KB, 12 KB gzipped), read by the first context or script (ADR-0640's
    way): in the bundle it cost every start 5.9 KB gzipped;

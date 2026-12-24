@@ -4,7 +4,6 @@
  * `scope-context.ts`). Its one gap by design: the realm's built-ins are shared (`scope-realm.ts`).
  */
 
-import { NotImplementedError } from '@riftydev/io';
 import {
   addMessageRewrite,
   restoreMessage,
@@ -16,6 +15,7 @@ import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText } from '../host-async-hold.ts';
 import { sourceColumn } from './callsite-projection.ts';
 import { type ContextSource, rewriteContextScript, rewriteIndirectEval } from './context-source.ts';
+import { checkSyntax, unknownSyntax } from './context-syntax.ts';
 import { PREFIX, originalMessage, originalText } from './context-text.ts';
 import { RUNNER_NAMES, ScopeContext, UNINITIALISED, helperSource } from './scope-context.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
@@ -93,8 +93,7 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
   try {
     source = script ? rewriteContextScript(text, mark) : rewriteIndirectEval(text, mark);
   } catch (error) {
-    checkSyntax(code);
-    throw new NotImplementedError('vm.rewrite.syntax', (error as Error).message);
+    throw unknownSyntax(code, error);
   }
   const columns = { edits: source.columns, shifts: Int32Array.from(shifts) };
   const url =
@@ -109,8 +108,8 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
   if (url !== undefined) ended.register(columns, url);
   const { quoted } = source;
   const helpers = source.helpers.map(([kind, name]) => helperSource(kind, name, quoted.has(name)));
-  // Read as it is: no assignment to the context's changes it.
-  helpers.push('const undefined=void 0;');
+  // Read as it is, unless the code also assigns to it: the scope object lets nothing change it.
+  if (!source.natural.has('undefined')) helpers.push('const undefined=void 0;');
   if (quoted.size > 0) helpers.push(`var ${[...quoted].join()};`);
   return {
     source,
@@ -122,25 +121,6 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
       `with(${SCOPE}){return((${PARAMETERS})=>{${helpers.join('')}return eval(${RUNNER_NAMES.code})})(${PARAMETERS})}\n//# sourceURL=node:vm`,
     ) as Compiled['run'],
   };
-}
-
-const parse = new HostFunction(
-  RUNNER_NAMES.code,
-  RUNNER_NAMES.uninitialised,
-  'strict',
-  `eval((strict?"'use strict';":"")+"throw ${RUNNER_NAMES.uninitialised};"+${RUNNER_NAMES.code})`,
-) as (code: string, stop: symbol, strict: boolean) => void;
-
-const STRICT = /^(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*(["'])use strict\1/;
-
-function checkSyntax(code: string): void {
-  const text = code.replace(/^#!.*/, '');
-  try {
-    // What stops it before the first statement would end the directives.
-    parse(text, UNINITIALISED, STRICT.test(text));
-  } catch (error) {
-    if (error !== UNINITIALISED) throw error;
-  }
 }
 
 /** What a kept script takes in the memo, in characters: a short one is mostly its closures. */

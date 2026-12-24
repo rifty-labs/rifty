@@ -412,6 +412,61 @@ describe('functions of `if`, labels and blocks', () => {
   });
 });
 
+describe('block functions: what V8 hoists, and their value', () => {
+  const name = (code: string) => (vm: Vm) => vm.runInNewContext(code, {})?.name;
+  const inFunction = (body: string) =>
+    `var g = 1; g; this.g = 2; (function(){ ${body}; return [typeof g, g].join() })()`;
+  sameAsNode({
+    'an async one or a generator, in a function': inFunction(
+      '{ async function g(){} } { function* g(){} }',
+    ),
+    'past a `let`, in a function': inFunction('{ let g; { function g(){} } }'),
+    'past a loop’s `let` and a `catch` pattern, in a function': inFunction(
+      'for (let g of [1]) { { function g(){} } } try { throw {} } catch ({ g }) { { function g(){} } }',
+    ),
+    'in a static block': 'class A { static { { function g(){} } this.t = typeof g } } A.t',
+    'the value of a `switch` around one': 'var g = 1; switch (g++) { case 1: function g(){} 2 }',
+    'a `switch` with a comment, parentheses and a label':
+      'var g = 1; a: switch /* ( { */ ((g += 1)) // {\n { case 2: function g(){} r = 5; break a } r',
+    'the completion value': name('1; { function g(){} }'),
+    'the completion value of an `if`': name('if (true) function g(){}'),
+    'the completion value of the last of two': name('{ function f(){} function g(){} }'),
+    'the completion value in an `eval`': 'eval("5; { function g(){} }")',
+    'beside a `let` of the context, in an `eval`': 'let g = 2; eval("{ function g(){} }"); g',
+    'beside a `let` around the `eval`': '{ let g = 2; eval("{ function g(){} }") } typeof g',
+    'beside a `let` of the context, in an indirect `eval`':
+      'let g = 2; (0, eval)("{ function g(){} }"); g',
+    'a `var` beside a `let` around the `eval`': '{ let g = 2; eval("var g") }',
+    'a `var` of a `catch` parameter, in an `eval`':
+      'try { throw 1 } catch (e) { eval("var e = 2") } typeof e',
+    'assigned before its declaration':
+      '{ g = 5; function g(){} } { h = undefined; function h(){} } [g, typeof h].join()',
+    'one named `let`': '{ function let(){} } typeof let',
+  });
+});
+
+describe('an `eval` that needs what is around it', () => {
+  sameAsNode({
+    '`new.target`': (vm) => {
+      const code = 'function f(){ return eval("new.target || (this.seen = 1)") } f(); seen';
+      return [vm.runInNewContext(code, {}), 'seen' in globalThis];
+    },
+    'a private name':
+      'class A { #a = 2; f(){ return eval("typeof absent + this.#a") } } new A().f()',
+    'a syntax error': 'eval("return 1")',
+    'a syntax error in a function': '(function(){ return eval("return 1") })()',
+    'a syntax error of strict code': 'eval("\'use strict\'; 010")',
+    'another `eval` of a `with`':
+      'with ({ eval: (s) => 7 }) { [({ eval }).eval("5"), (0, eval)("5"), typeof eval].join() }',
+    'the context’s own through a `with`': (vm) => {
+      const code = 'with ({}) { (0, eval)("var made = 5"); [made, eval === globalThis.eval] }';
+      return [vm.runInNewContext(code, {}), 'made' in globalThis];
+    },
+    'its text in a `with`': '(function(){ with ({}) { return { eval, a: eval } } }).toString()',
+    'an optional call of no function': 'var q = 1; try { eval("q?.()") } catch (e) { e.message }',
+  });
+});
+
 describe('`var` where a nearer scope has the name', () => {
   sameAsNode({
     'a `with` object': 'const o = {a: 1}; with (o) { var a = 2, b = 3 } [o.a, a, b]',
@@ -462,6 +517,14 @@ describe('source text of an assigned function', () => {
 describe('early errors of strict code', () => {
   sameAsNode({
     'an octal literal': '"use strict"; var a = 010',
+    'a string that is no directive': (vm) =>
+      ["'use strict' + 'x'; 010", "'use strict'.length\n010"].map((code) => {
+        void new vm.Script(code);
+        return vm.runInNewContext(code);
+      }),
+    'after another directive': "'use client'; 'use strict'; with ({}) {}",
+    'after another directive, at construction': (vm) =>
+      new vm.Script("'use client'\n'use strict'\nwith ({}) {}"),
     'a `with`, after a comment': "/* a */ // b\n'use strict'; with ({}) {}",
     'at construction': (vm) => new vm.Script('"use strict"; var public'),
   });
@@ -487,6 +550,12 @@ describe('code without spaces', () => {
 
 describe('found in review', () => {
   sameAsNode({
+    'the column after an `=` on the next line': (vm) => {
+      const code =
+        'var a\n  =new Error;const b //\n\n = new Error; var c = 1, d\n= [new Error, new Error]; [a, b, ...d]';
+      const errors = vm.runInNewContext(code, {}, { filename: '/a.js' }) as Error[];
+      return errors.map((error) => /a\.js:(\d+:\d+)/.exec(error.stack ?? '')?.[1]);
+    },
     'a parameter default does not see the body': (vm) =>
       vm.runInNewContext(
         'function f(a = typeof x, b = () => typeof y){ let x; var y = 1; return [a, b()] } f()',
@@ -602,6 +671,8 @@ describe('the message of a failing name', () => {
       context.n = 2;
       return [read(), Object.keys(context)];
     },
+    'other writes to `undefined`':
+      'let x = 0; [undefined, x] = [1, 2]; undefined++; for (undefined of [4]); [x, typeof undefined].join()',
     'writes to `undefined`': 'undefined = 1; r = [typeof undefined, undefined, {undefined}]; r',
   });
 });

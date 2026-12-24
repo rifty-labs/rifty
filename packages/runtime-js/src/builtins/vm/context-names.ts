@@ -1,6 +1,6 @@
 /** Names the nodes of a script declare, for its rewrite (`context-source.ts`). */
 
-import type { AnyNode, FunctionDeclaration, Pattern } from 'acorn';
+import type { AnyNode, FunctionDeclaration, Function as FunctionNode, Pattern } from 'acorn';
 
 export function eachChild(node: AnyNode, visit: (child: AnyNode) => void): void {
   for (const value of Object.values(node) as unknown[]) {
@@ -45,23 +45,62 @@ export function declaredFunction(statement: AnyNode): FunctionDeclaration | unde
   return at.type === 'FunctionDeclaration' ? (at as FunctionDeclaration) : undefined;
 }
 
-/** `var`-scoped names of a function or script body: `var`, functions, functions in blocks. */
+/**
+ * `var`-scoped names of a function or script body: `var`, functions, and functions in blocks that
+ * Annex B, as V8 has it, hoists: a plain one of sloppy code, no `let` of the name between.
+ */
 export function hoistedNames(
   statements: readonly AnyNode[],
-  add: (name: string, kind: 'var' | 'function' | 'block') => void,
-  top = true,
+  strict: boolean,
+  add: (name: string, kind: 'var' | 'function' | 'block', node: AnyNode) => void,
+  between?: ReadonlySet<string>,
 ): void {
   for (const node of statements) {
     if (node.type === 'VariableDeclaration') {
       if (node.kind === 'var')
-        for (const { id } of node.declarations) boundNames(id, (name) => add(name, 'var'));
+        for (const { id } of node.declarations) boundNames(id, (name) => add(name, 'var', node));
     } else if (node.type === 'FunctionDeclaration') {
-      if (node.id) add(node.id.name, top ? 'function' : 'block');
-    } else if (node.type === 'LabeledStatement') hoistedNames([node.body], add, top);
-    else if (node.type !== 'ClassDeclaration' && node.type !== 'ExpressionStatement')
+      const { name } = (node as FunctionDeclaration).id;
+      if (!between) add(name, 'function', node);
+      else if (!strict && isPlain(node) && !between.has(name)) add(name, 'block', node);
+    } else if (node.type === 'LabeledStatement') hoistedNames([node.body], strict, add, between);
+    else if (node.type !== 'ClassDeclaration' && node.type !== 'ExpressionStatement') {
+      const inner = new Set(between);
+      blockedNames(node, (name) => inner.add(name));
       eachChild(node, (child) => {
-        if (NESTED_STATEMENT.test(child.type)) hoistedNames([child], add, false);
+        if (NESTED_STATEMENT.test(child.type)) hoistedNames([child], strict, add, inner);
       });
+    }
+  }
+}
+
+const isPlain = (node: FunctionNode) => !node.async && !node.generator;
+
+/** The names of a block that no function further in hoists past; a simple `catch` parameter is none. */
+function blockedNames(node: AnyNode, add: (name: string) => void): void {
+  switch (node.type) {
+    case 'CatchClause':
+      if (node.param && node.param.type !== 'Identifier') boundNames(node.param, add);
+      return;
+    case 'ForStatement':
+      if (node.init) lexicalNames([node.init], add);
+      return;
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      lexicalNames([node.left], add);
+      return;
+    case 'BlockStatement':
+    case 'SwitchStatement': {
+      const statements: AnyNode[] =
+        node.type === 'BlockStatement'
+          ? node.body
+          : node.cases.flatMap((clause) => clause.consequent);
+      lexicalNames(statements, add);
+      for (const statement of statements) {
+        const declared = declaredFunction(statement);
+        if (declared && !isPlain(declared)) add(declared.id.name);
+      }
+    }
   }
 }
 
