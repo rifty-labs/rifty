@@ -56,12 +56,12 @@ function capturePrimordials() {
   const uncurry = <T, A extends unknown[], R>(fn: (this: T, ...args: A) => R) =>
     bind.call(call, fn) as (self: T, ...args: A) => R;
   const TypedArrayPrototype = ObjectGetPrototypeOf(NativeUint8Array.prototype) as object;
-  const taSlot = <R>(key: PropertyKey) =>
-    uncurry(ObjectGetOwnPropertyDescriptor(TypedArrayPrototype, key)?.get as (this: unknown) => R);
-  const dvSlot = <R>(key: PropertyKey) =>
-    uncurry(
-      ObjectGetOwnPropertyDescriptor(NativeDataView.prototype, key)?.get as (this: unknown) => R,
-    );
+  const slotOf =
+    (on: object) =>
+    <R>(key: PropertyKey) =>
+      uncurry(ObjectGetOwnPropertyDescriptor(on, key)?.get as (this: unknown) => R);
+  const taSlot = slotOf(TypedArrayPrototype);
+  const dvSlot = slotOf(NativeDataView.prototype);
   class NullArray<T> extends NativeArray<T> {}
   ObjectSetPrototypeOf(NullArray.prototype, null);
   ObjectFreeze(NullArray.prototype);
@@ -465,22 +465,25 @@ export function readUtf16(view: DataView, o: number, units: number): string {
     utf16Scratch = new P.Uint16Array(units);
     utf16Room = units;
   }
-  const scratch = utf16Scratch;
-  // The view's own bounds checks at both ends, as per-unit reads.
+  // The view's bounds checked at both ends as `getUint16` would; then its bytes, several times faster.
   P.dvGetUint16(view, o, true);
   P.dvGetUint16(view, o + 2 * units - 2, true);
-  // Byte reads of a view by the captured constructor: several times faster than `getUint16` per unit.
   const bytes = new P.Uint8Array(P.dvBuffer(view), P.dvByteOffset(view) + o, 2 * units);
   for (let j = 0, at = 0; j < units; j++, at += 2)
-    scratch[j] = (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
+    utf16Scratch[j] = (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
   let s = '';
   // A view by the captured constructor (`subarray` reads the species).
   for (let at = 0; at < units; at += 4096) {
     const n = units - at < 4096 ? units - at : 4096;
-    const part = new P.Uint16Array(P.taBuffer(scratch), 2 * at, n) as unknown as number[];
+    const part = new P.Uint16Array(P.taBuffer(utf16Scratch), 2 * at, n) as unknown as number[];
     s += P.reflectApply(P.StringFromCharCode, undefined, part) as string;
   }
   return s;
+}
+
+/** An array with no prototype: a guest's `Array.prototype` setters miss its stores. Not a `NullArray`: V8 13.6 writes its elements several times slower. */
+function bare<T>(): T[] {
+  return P.ObjectSetPrototypeOf([], null) as T[];
 }
 
 /**
@@ -488,13 +491,6 @@ export function readUtf16(view: DataView, o: number, units: number): string {
  * captured `Uint8Array` constructor (never species-sensitive `subarray`). Nothing hands one out:
  * a host op returns a copy, the guest's `fs` too, and an isolate has its own pack.
  */
-/** An array with no prototype: a guest's `Array.prototype` setters miss its stores. Not a `NullArray`: V8 13.6 writes its elements several times slower. */
-function bare<T>(): T[] {
-  const a: T[] = [];
-  P.ObjectSetPrototypeOf(a, null);
-  return a;
-}
-
 export function templateIndex(pack: Uint8Array): TemplateIndex {
   const packBuffer = P.taBuffer(pack);
   const packOffset = P.taByteOffset(pack);
