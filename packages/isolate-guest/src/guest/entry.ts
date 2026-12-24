@@ -43,6 +43,7 @@ import {
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   inspect,
+  installEngineMemoryUsage,
   installNodeFatalReport,
   installRealmStackHook,
   installWebAssemblyHold,
@@ -59,23 +60,25 @@ import {
   terminateNodeProcess,
   unref,
 } from '@riftydev/runtime-js/internal';
+import type { ModuleAnalysisLookup } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { type Vfs, syncMirror } from '@riftydev/vfs';
 import {
   LayeredFsSync,
   MemoryFsSync,
-  installMemoryFs,
+  copyOnReadFs,
+  createMemoryFs,
   setSyncMirror,
-  syncStore,
 } from '@riftydev/vfs/internal';
 import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
-import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
 import {
-  type TemplateIndex,
-  decodeLayeredState,
-  templateIndex,
-  writeLayeredState,
-} from '../template-layer.ts';
+  FsSnapshotError,
+  type SnapshotNode,
+  type SnapshotOptions,
+  restoreFs,
+} from '../snapshot.ts';
+import { type DescribedNode, decodeLayeredState, templateIndex } from '../template-layer.ts';
+import { captureGuestFs } from './capture.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
 import type { Base } from './egress-gaps.ts';
 import { createHttp } from './egress-http.ts';
@@ -98,6 +101,7 @@ import { refuseStdinRead } from './stdin-fd.ts';
 import { installStdioStreams, writeToHost } from './stdio-streams.ts';
 import { defineStreamMembers } from './stream-members.ts';
 import { installStructuredClone } from './structured-clone/install.ts';
+import { recordLookup, records } from './template-records.ts';
 import {
   InternalCryptoKey,
   bindEventClasses,
@@ -119,14 +123,20 @@ bindErrorsRuntime({ inspect, describeReceived });
 
 const CWD = '/workspace';
 // The realm's FS exists from load, so a restore before `run` is the tree `run` sees (ADR-0567 §6).
-installMemoryFs();
-// The store under the realm's link view: a snapshot keeps a link as a link (ADR-0596).
-const guestFs = syncStore() as MemoryFsSync;
+// `copyOnReadFs` ensures guest reads never observe live `FileNode.#data` (ADR-0626).
+const { vfs: guestAsyncVfs, fsSync: guestFs } = createMemoryFs();
+setSyncMirror(copyOnReadFs(guestFs), { async: guestAsyncVfs });
 for (const dir of GUEST_DIRS) guestFs.mkdirSync(dir, { recursive: true });
+// Captured at load (before any guest code): capture calls these directly, never dynamic `fs.describe`.
+const describeGuestFs: (visit: (node: SnapshotNode, depth: number) => void) => void =
+  Function.prototype.bind.call(MemoryFsSync.prototype.describe, guestFs);
+const layeredDescribeProto = LayeredFsSync.prototype.describe;
+const bindFn = Function.prototype.bind;
 /** The realm's FS once a layered state replaced it (`restoreLayered`). */
 let layeredFs: LayeredFsSync | undefined;
+let describeLayeredFs: ((visit: (node: DescribedNode, depth: number) => void) => void) | undefined;
 /** Its template's loader analyses (ADR-0572 Corrections 2026-12-21), for each run's loader. */
-let precomputed: { precomputedAnalysis?: TemplateIndex['analysis'] } = {};
+let precomputed: { precomputedAnalysis?: ModuleAnalysisLookup } = {};
 /** Guest code has started in this realm: no restore from here on. */
 let started = false;
 /** A restore failed after it began writing: the FS is partial, the isolate is done (ADR-0567 §6). */
@@ -510,6 +520,12 @@ function setUp(): void {
   installProcessGlobals();
   installTimerGlobals();
   installProxyIdentity();
+  installEngineMemoryUsage(() => {
+    const usage = bridge.memoryUsage?.();
+    if (usage === undefined) return undefined;
+    const [rss = 0, heapTotal = 0, heapUsed = 0, external = 0, arrayBuffers = 0] = usage;
+    return { rss, heapTotal, heapUsed, external, arrayBuffers };
+  });
   installHostModule(bridge.functions ?? [], callsOpen);
   bindSubtleRuntime({
     ref,
@@ -711,11 +727,9 @@ const deliveries = {
   },
 };
 
-/** The realm's whole FS; whenever no guest code runs. After guest code ran, the result is guest-authored. */
+/** The realm's whole FS; whenever no guest code runs. Primordial-isolated from guest replacements. */
 function snapshot(options: SnapshotOptions): Uint8Array {
-  refuseIfBroken();
-  if (layeredFs !== undefined) return writeLayeredState(layeredFs, options);
-  return snapshotFs(guestFs, options);
+  return captureGuestFs(broken, describeLayeredFs, describeGuestFs, options);
 }
 
 /** Replace the realm's FS; only in a fresh isolate (module cache, fds and cwd would keep the old tree). */
@@ -752,9 +766,12 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   const fs = decodeLayeredState({ LayeredFsSync, MemoryFsSync }, index, bytes, options);
   // The async side is read by `fs.createReadStream` alone, for this one method: as without a template.
   const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
-  setSyncMirror(fs, { async: readable as Vfs });
+  setSyncMirror(copyOnReadFs(fs), { async: readable as Vfs });
   layeredFs = fs;
-  precomputed = { precomputedAnalysis: index.analysis };
+  describeLayeredFs = Reflect.apply(bindFn, layeredDescribeProto, [fs]) as (
+    visit: (node: DescribedNode, depth: number) => void,
+  ) => void;
+  precomputed = { precomputedAnalysis: recordLookup(index, fs) };
 }
 
 Object.defineProperty(globalThis, '__riftyGuest', {
@@ -765,6 +782,7 @@ Object.defineProperty(globalThis, '__riftyGuest', {
     snapshot,
     restore,
     restoreLayered,
+    records,
     fire: deliveries.fire,
     rejection: deliveries.rejection,
     settle: deliveries.settle,

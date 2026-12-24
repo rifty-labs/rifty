@@ -4,6 +4,9 @@ import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 // biome-ignore lint/security/noGlobalEval: validated CJS function bodies need native source coordinates.
 const indirectEval = eval;
 const objectDefineProperty = Object.defineProperty;
+const reflectApply = Reflect.apply;
+const mapGet = Map.prototype.get;
+const mapSet = Map.prototype.set;
 type Factory = (...args: unknown[]) => unknown;
 /** Line-1 prefix length of the last shared-line factory compiled per filename. */
 const lineOnePrefix = new Map<string, number>();
@@ -13,7 +16,7 @@ const lineOnePrefix = new Map<string, number>();
  * source (the fatal report projects them back); undefined when not compiled.
  */
 export function cjsLineOnePrefix(filename: string): number | undefined {
-  return lineOnePrefix.get(filename);
+  return reflectApply(mapGet, lineOnePrefix, [filename]) as number | undefined;
 }
 
 /**
@@ -76,7 +79,7 @@ export function compileCjsFactory(
       ? new HostFunction(...helpers, `${definition}${sourceURL}`)
       : indirectEval(`${prefix}${definition}})${sourceURL}`)
   ) as (...helperValues: unknown[]) => Factory;
-  if (!multiline) lineOnePrefix.set(filename, prefix.length + wrapper.length);
+  if (!multiline) reflectApply(mapSet, lineOnePrefix, [filename, prefix.length + wrapper.length]);
   return (...helperValues) => {
     const factory = childGlobal
       ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues)

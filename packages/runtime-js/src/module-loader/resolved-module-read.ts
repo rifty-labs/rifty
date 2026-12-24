@@ -58,8 +58,11 @@ export interface ModuleAnalysis {
   /** `compileCjsSource`'s; absent where it throws. */
   readonly cjs?: CjsAnalysis;
 }
-/** The analysis of the very bytes object a read returned, if computed ahead. */
-export type ModuleAnalysisLookup = (bytes: Uint8Array) => ModuleAnalysis | undefined;
+/**
+ * The analysis of the text a read just returned, if computed ahead: `bytes` as read from the real
+ * path `path`, asked in the read's own step (no code runs between them).
+ */
+export type ModuleAnalysisLookup = (bytes: Uint8Array, path: string) => ModuleAnalysis | undefined;
 
 const withoutShebang = (text: string): string =>
   text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21 ? text.replace(/^#![^\n]*/, '') : text;
@@ -96,6 +99,8 @@ export function readResolvedModule(
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
+  // Before any other read: no code runs between the read and its lookup.
+  const known = precomputed?.(bytes, filePath);
   const scope = findScope(filePath);
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;
@@ -116,7 +121,6 @@ export function readResolvedModule(
   if (target !== undefined) {
     return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed);
   }
-  const known = precomputed?.(bytes);
   // CJS keeps a BOM. JSON and ESM strip it.
   const { raw, compiled, cjs } = moduleTexts(bytes);
   const kind = detectKind(filePath, scope?.pkg.type, compiled, bytes, route, known?.syntax);

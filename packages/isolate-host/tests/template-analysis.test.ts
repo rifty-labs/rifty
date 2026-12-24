@@ -7,7 +7,13 @@
  * module the libraries load has one; a file the guest replaces is compiled from its own text; an
  * intrinsic the guest replaces changes no record read.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LayeredFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
+import { writeLayeredState } from '../../isolate-guest/src/template-layer.ts';
+import { drive } from '../../isolate-guest/tests/snapshot-support.ts';
 import { assertCjsFunctionBody } from '../../runtime-js/src/module-loader/cjs-factory.ts';
 import {
   type CjsAnalysis,
@@ -23,6 +29,8 @@ import { LIBRARIES, closeRegistry, libraryArtifact } from './template-artifact.t
 
 const LONG = { timeout: 600_000 };
 afterAll(closeRegistry);
+const work = mkdtempSync(join(tmpdir(), 'isolate-host-template-analysis-'));
+afterAll(() => rmSync(work, { recursive: true, force: true }));
 workers();
 
 let registered: ReturnType<typeof registerTemplate> | undefined;
@@ -223,6 +231,89 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
         stderr: '',
       });
       await sb.destroy();
+    },
+    LONG,
+  );
+
+  /**
+   * The built guest bundle in isolated-vm over the real pack, as the worker restores it (`entry.ts`'s
+   * layered FS behind `copyOnReadFs`): `code` run once, then the loader's record lookups. The recorded
+   * and the live path are equal by design, so only these counts show a lookup that misses.
+   */
+  async function lookups(code: string) {
+    const template = registeredTemplate(await identity());
+    const packFile = join(work, 'pack');
+    const bytesFile = join(work, 'state');
+    writeFileSync(packFile, template.pack);
+    writeFileSync(
+      bytesFile,
+      writeLayeredState(
+        new LayeredFsSync(template.index as ConstructorParameters<typeof LayeredFsSync>[0]),
+        { maxBytes: 1 << 30 },
+      ),
+    );
+    const [, restored, run, counted] = await drive([
+      { op: 'isolate', memoryLimit: 1024 },
+      { op: 'restoreLayered', packFile, bytesFile, options: { template: null, maxBytes: 1 << 30 } },
+      { op: 'run', code },
+      { op: 'records' },
+    ]);
+    expect(restored).toEqual({ ok: true });
+    return { run, records: counted?.records };
+  }
+  /** What `require.cache` printed holds: modules of untouched template files, and the rest. */
+  const split = (stdout: string, touched: readonly string[] = []) => {
+    const ids = JSON.parse(
+      stdout.slice(stdout.lastIndexOf('\n', stdout.length - 2) + 1),
+    ) as string[];
+    const recorded = ids.filter(
+      (p) => p.startsWith('/node_modules/') && !p.endsWith('.json') && !touched.includes(p),
+    );
+    return { hits: recorded.length, misses: ids.length - recorded.length };
+  };
+  const CACHE = 'console.log(JSON.stringify(Object.keys(require.cache)));';
+
+  it(
+    'every module the four libraries load from an untouched template file takes its record',
+    async () => {
+      const { run, records } = await lookups(
+        `for (const name of ${JSON.stringify(Object.keys(LIBRARIES))}) require(name); ${CACHE}`,
+      );
+      expect(run).toMatchObject({ exitCode: 0, stderr: '' });
+      const cached = split(run?.stdout ?? '');
+      expect(cached).toEqual({ hits: 800, misses: 15 });
+      // generator-function's and async-function's `require.mjs`: two ES modules (`require(esm)`,
+      // outside `require.cache`; no CommonJS analysis, so no record) whose import reads the
+      // package's `index.js` once more (a hit each).
+      expect(records).toEqual({ hits: cached.hits + 2, misses: cached.misses + 2 });
+    },
+    LONG,
+  );
+
+  it(
+    'a template module reached through a link takes its record; one the guest rewrote takes none',
+    async () => {
+      const linked = await lookups(
+        `const fs = require('fs');
+         fs.symlinkSync(require.resolve('pptxgenjs'), '/workspace/p.js');
+         require('/workspace/p.js'); ${CACHE}`,
+      );
+      expect(linked.run).toMatchObject({ exitCode: 0, stderr: '' });
+      const ids = linked.run?.stdout ?? '';
+      expect(ids).toContain('"/node_modules/pptxgenjs/dist/pptxgen.cjs.js"');
+      expect(ids).not.toContain('/workspace/p.js');
+      // The linked file is read twice, through its link and by its real id (it runs once, as in Node).
+      expect(linked.records).toEqual({ hits: split(ids).hits + 1, misses: 0 });
+      expect(split(ids).hits).toBeGreaterThan(10);
+      // Node v24.16.0 prints `object` (the file's own text, compiled from it).
+      const main = '/node_modules/pptxgenjs/dist/pptxgen.cjs.js';
+      const rewritten = await lookups(
+        `require('fs').writeFileSync(${JSON.stringify(main)}, "module.exports = typeof import('node:path');\\n");
+         console.log(require('pptxgenjs')); ${CACHE}`,
+      );
+      expect(rewritten.run).toMatchObject({ exitCode: 0, stderr: '' });
+      expect(rewritten.run?.stdout?.startsWith('object\n')).toBe(true);
+      expect(rewritten.records).toEqual({ hits: 0, misses: 1 });
     },
     LONG,
   );

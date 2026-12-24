@@ -436,16 +436,58 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     // An untouched template directory under a name too long: a row.
     expect(write((fs) => fs.renameSync('/node_modules/a', `/${long}`))).toBe(bad);
     expect(write((fs) => fs.utimes('/workspace', 9e15, 0))).toBe(bad);
-    const huge = { byteLength: 2 ** 45 } as unknown as Uint8Array;
-    const fake = {
+    // u32 header overflow guard: 257 entries referencing one 16 MiB Uint8Array exceed 4 GiB
+    // (`blobSize > 0xffff_ffff`), refused BEFORE `new Uint8Array(size)` is ever called.
+    // The sentinel immediately after the loop ensures a regression fails fast here instead of
+    // attempting a >4 GiB host allocation.
+    const chunk = new Uint8Array(1 << 24);
+    const overU32 = {
       describe(visit: (n: DescribedNode, depth: number) => void) {
         visit({ kind: 'dir', path: '/', times: TIMES, mode: 0o755 }, 0);
-        visit({ kind: 'file', path: '/x', times: TIMES, mode: 0o644, bytes: huge }, 1);
+        for (let i = 0; i < 257; i++) {
+          visit({ kind: 'file', path: `/f${i}`, times: TIMES, mode: 0o644, bytes: chunk }, 1);
+        }
+        throw new Error('SENTINEL_U32_GUARD_MISSED');
       },
     };
-    expect(() => writeLayeredState(fake, { maxBytes: Number.MAX_SAFE_INTEGER })).toThrow(
+    expect(() => writeLayeredState(overU32, { maxBytes: Number.MAX_SAFE_INTEGER })).toThrow(
       expect.objectContaining({ code: 'ERR_FS_SNAPSHOT_TOO_LARGE' }),
     );
+    // Consistent maxBytes option validation: refuses missing/invalid maxBytes, while preserving
+    // ordinary host-side property access (own and inherited class/prototype getters).
+    const small = new LayeredFsSync(INDEX);
+    expect(() => writeLayeredState(small, null as unknown as { maxBytes: number })).toThrow(
+      TypeError,
+    );
+    expect(() => writeLayeredState(small, {} as { maxBytes: number })).toThrow(TypeError);
+    expect(() => writeLayeredState(small, { maxBytes: Number.NaN })).toThrow(TypeError);
+    expect(() => writeLayeredState(small, { maxBytes: 0 })).toThrow(TypeError);
+    class HostOptions {
+      get maxBytes(): number {
+        return 1 << 20;
+      }
+    }
+    expect(writeLayeredState(small, new HostOptions()).byteLength).toBeGreaterThan(0);
+    const ownGetter = {
+      get maxBytes() {
+        return 1 << 20;
+      },
+    };
+    expect(writeLayeredState(small, ownGetter).byteLength).toBeGreaterThan(0);
+  });
+
+  it('LayeredFsSync.describe() releases ADR-0576 #room so a later range write never mutates handed-out bytes', () => {
+    const fs = new LayeredFsSync(INDEX);
+    fs.writeFileSync('/workspace/r.bin', new Uint8Array([1, 2]));
+    fs.writeFileRangeSync('/workspace/r.bin', new Uint8Array([3]), null);
+    let handed: Uint8Array | undefined;
+    fs.describe((node) => {
+      if (node.kind === 'file' && node.path === '/workspace/r.bin') handed = node.bytes;
+    });
+    expect(Array.from(handed ?? [])).toEqual([1, 2, 3]);
+    fs.writeFileRangeSync('/workspace/r.bin', new Uint8Array([88]), 0);
+    expect(Array.from(handed ?? [])).toEqual([1, 2, 3]);
+    expect(Array.from(fs.readFileBytesSync('/workspace/r.bin'))).toEqual([88, 2, 3]);
   });
 
   it('a template of 12 000 levels: a failed call at its bottom, the count, a run boundary, no stack', () => {
