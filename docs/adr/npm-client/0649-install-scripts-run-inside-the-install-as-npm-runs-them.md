@@ -33,7 +33,8 @@ them, at a price measured and refused in ADR-0650 (128 s against 6 s on Nest).
   so an interrupted install proves nothing. OPFS keeps no order between files, so after a reload it may
   be there without the packages: another session believes it only under an
   install stamp that says storage has the whole tree: a trusted one, or one a failed install leaves once
-  the tree is back and stored.
+  the tree is back and stored. The first `npm install` of a session replaces any other tree whole
+  (ADR-0635).
 - **Script window.** The install holds the owner's package queue, and its scripts start processes,
   write, and install elsewhere through the same queue. While they run, these pass; a save, a project
   switch and other installs wait. An install is a script's own when its environment has
