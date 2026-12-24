@@ -187,3 +187,16 @@ it('unsupported options fail before consuming a stash or resetting an edit', asy
   expect(await run('stash', 'list')).toBe(before);
   expect(Buffer.from(disk.readFileBytesSync('/r/last')).toString()).toBe('local');
 });
+
+it('pop and apply keep a file that no ignore rule covers for git', async () => {
+  const { write, refuse, run, seed, disk } = await pair();
+  await seed();
+  write('gone', 'stashed');
+  await run('add', 'gone');
+  await run('stash', 'push');
+  write('.gitignore', '[!g]one\n[^g]one\n');
+  write('gone', 'mine');
+  await refuse(1, 'apply');
+  await refuse(1, 'pop');
+  expect(Buffer.from(disk.readFileBytesSync('/r/gone')).toString()).toBe('mine');
+});
