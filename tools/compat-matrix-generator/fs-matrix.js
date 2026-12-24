@@ -126,7 +126,11 @@ export const fsMatrix = {
       "`readSync`/`readFileSync(0)` throw `NotImplementedError('fs.readSync.stdin')`: no-COI children receive push-MessagePort stdin, without a pull pipe. Async `fs.read(0)` and `process.stdin` work.",
     ],
     ['`truncate` / zero fill', '✅', 'Sync and promises paths'],
-    ['`mkdtemp` / `opendir`', '✅', 'Sync and promises; async directory iteration'],
+    [
+      '`mkdtemp` / `opendir`',
+      '⚠️',
+      'Sync, callback and promises; async directory iteration. A throw from the callback of a `Dir` read that fetched an entry by I/O is uncaught, where Node calls the callback again with it: `backlog/runtime-js/fs-dir-read-callback-throw`',
+    ],
     [
       '`Dir[Symbol.dispose]()` / `Dir[Symbol.asyncDispose]()`',
       '❌',
