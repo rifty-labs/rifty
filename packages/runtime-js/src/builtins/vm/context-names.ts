@@ -77,3 +77,24 @@ export function lexicalNames(
         boundNames(id, (name) => add(name, node.kind !== 'let'));
   }
 }
+
+function isFunctionNode(node: AnyNode): boolean {
+  return (
+    node.type === 'FunctionDeclaration' ||
+    node.type === 'FunctionExpression' ||
+    node.type === 'ArrowFunctionExpression'
+  );
+}
+
+/** A direct `eval` in this function itself; one in a nested function declares there. */
+export function callsEval(node: AnyNode): boolean {
+  let found = false;
+  const visit = (child: AnyNode): void => {
+    if (found || isFunctionNode(child)) return;
+    if (child.type === 'CallExpression' && child.callee.type === 'Identifier')
+      found = child.callee.name === 'eval';
+    if (!found) eachChild(child, visit);
+  };
+  eachChild(node, visit);
+  return found;
+}

@@ -27,12 +27,14 @@ import type {
 import { parse } from 'acorn';
 import {
   boundNames,
+  callsEval,
   declaredFunction,
   eachChild,
   hoistedNames,
   lexicalNames,
 } from './context-names.ts';
 import { END, PREFIX } from './context-text.ts';
+import { type EditedSource, SourceEdits } from './source-edits.ts';
 
 /** How a helper uses its name: read (also after `new`, as a shorthand value), `typeof`, call, assign. */
 export type HelperKind = 'g' | 'n' | 'h' | 't' | 'c' | 's' | 'S';
@@ -42,15 +44,12 @@ export interface LexicalName {
   readonly constant: boolean;
 }
 
-export interface ContextSource {
-  readonly code: string;
+export interface ContextSource extends EditedSource {
   /** Top-level `var` names, and functions, in Node's order of declaration. */
   readonly vars: readonly string[];
   readonly functions: readonly string[];
   readonly lexicals: readonly LexicalName[];
   readonly helpers: readonly (readonly [HelperKind, string])[];
-  /** Per edit: line, first and end column in `code`, first and end column in the source (from 0). */
-  readonly columns: Int32Array;
 }
 
 /** What the caller of a direct `eval` passes about the place of the call. */
@@ -71,12 +70,6 @@ interface Place {
   readonly scope: Scope | undefined;
   readonly strict: boolean;
   readonly sloppyThis: boolean;
-}
-
-interface Edit {
-  readonly start: number;
-  readonly end: number;
-  readonly text: string;
 }
 
 /** `mark`: the name the async context rewrite (`script-rewrite.ts`), run before, reads its cell by. */
@@ -107,7 +100,7 @@ class Rewriter {
   readonly #mayEval: boolean;
   readonly #vars = new Set<string>();
   readonly #lexicals: LexicalName[] = [];
-  readonly #edits: Edit[] = [];
+  readonly #edits: SourceEdits;
   readonly #helpers = new Map<string, readonly [HelperKind, string]>();
   /** The parts of a `new` callee: a call there needs parentheses (`new $rvmn_a()()`). */
   readonly #newTargets = new Set<AnyNode>();
@@ -115,6 +108,7 @@ class Rewriter {
   constructor(source: string, kind: 'script' | 'eval' | number, mark: string | undefined) {
     const site = typeof kind === 'number' ? kind : undefined;
     this.#source = source;
+    this.#edits = new SourceEdits(source);
     this.#mark = mark;
     this.#site = site;
     this.#script = kind === 'script';
@@ -155,66 +149,27 @@ class Rewriter {
       sloppyThis: ((this.#site ?? 0) & EvalSite.sloppyThis) !== 0,
     };
     const start = /^#!.*(?:\r\n|[\n\r\u2028\u2029]|$)/.exec(this.#source)?.[0].length ?? 0;
-    if (this.#strict && this.#script) this.#insert(start, '"use strict";');
+    if (this.#strict && this.#script) this.#edits.insert(start, '"use strict";');
     if (this.#global) {
       // `var`: an empty completion value. The renamed declaration is hoisted, so it exists here.
       for (const name of functions)
-        this.#insert(start, `var ${PREFIX}v=${PREFIX}.d("${name}",${PREFIX}f_${name});`);
+        this.#edits.insert(start, `var ${PREFIX}v=${PREFIX}.d("${name}",${PREFIX}f_${name});`);
     }
+    this.#edits.separate(body);
     for (const statement of body) this.#topStatement(statement, place);
-    const { code, columns } = this.#apply();
     return {
-      code,
+      ...this.#edits.apply(),
       vars: [...this.#vars],
       functions: [...functions],
       lexicals: this.#lexicals,
       helpers: [...this.#helpers.values()],
-      columns,
     };
-  }
-
-  #insert(at: number, text: string): void {
-    this.#edits.push({ start: at, end: at, text });
-  }
-
-  #replace(node: AnyNode, text: string): void {
-    this.#edits.push({ start: node.start, end: node.end, text });
   }
 
   #helper(kind: HelperKind, name: string): string {
     const helper = `${PREFIX}${kind}_${name}`;
     this.#helpers.set(helper, [kind, name]);
     return helper;
-  }
-
-  #apply(): { code: string; columns: Int32Array } {
-    // Stable: at one position, openers were pushed outermost first and closers innermost first.
-    const edits = this.#edits.sort((a, b) => a.start - b.start);
-    const columns = new Int32Array(edits.length * 5);
-    const source = this.#source;
-    const newline = /\r\n|[\n\r\u2028\u2029]/g;
-    let code = '';
-    let cursor = 0;
-    let line = 1;
-    let lineStart = 0;
-    let generatedLineStart = 0;
-    let next = newline.exec(source);
-    edits.forEach((edit, index) => {
-      code += source.slice(cursor, edit.start);
-      while (next && next.index + next[0].length <= edit.start) {
-        line += 1;
-        lineStart = next.index + next[0].length;
-        // Text since the last edit is the source's own.
-        generatedLineStart = code.length - (edit.start - lineStart);
-        next = newline.exec(source);
-      }
-      const from = code.length - generatedLineStart;
-      code += edit.text;
-      const to = code.length - generatedLineStart;
-      columns.set([line, from, to, edit.start - lineStart, edit.end - lineStart], index * 5);
-      cursor = edit.end;
-    });
-    return { code: code + source.slice(cursor), columns };
   }
 
   /** Where a free `name` is found: `undefined` for a local one. */
@@ -224,6 +179,7 @@ class Rewriter {
       if (at.names.has(name)) return undefined;
       if (at.opaque) opaque = opaque === 'with' ? 'with' : at.opaque;
     }
+    if (opaque) this.#edits.natural.add(name);
     return opaque ?? 'context';
   }
 
@@ -234,15 +190,15 @@ class Rewriter {
     }
     const declared = declaredFunction(statement);
     if (declared) {
-      this.#replace(declared.id, `${PREFIX}f_${declared.id.name}`);
+      this.#edits.replace(declared.id, `${PREFIX}f_${declared.id.name}`);
       this.#function(declared, place);
       return;
     }
     if (this.#script) {
       if (statement.type === 'ClassDeclaration' && statement.id) {
-        this.#insert(statement.start, `var ${PREFIX}v=${PREFIX}.l("${statement.id.name}",`);
+        this.#edits.insert(statement.start, `var ${PREFIX}v=${PREFIX}.l("${statement.id.name}",`);
         this.#class(statement, place);
-        this.#insert(statement.end, ');');
+        this.#edits.insert(statement.end, ');');
         return;
       }
       if (statement.type === 'VariableDeclaration' && statement.kind !== 'var') {
@@ -259,29 +215,29 @@ class Rewriter {
     equals.lastIndex = name.end;
     const end = equals.test(this.#source) ? equals.lastIndex : value.start;
     const lines = this.#source.slice(name.start, end).replace(/[^\n\r\u2028\u2029]/g, '');
-    this.#edits.push({ start: name.start, end, text: text + lines });
-    this.#insert(end, ''); // the column there is the value's
+    this.#edits.replace({ start: name.start, end }, text + lines);
+    this.#edits.insert(end, ''); // the column there is the value's
   }
 
   #topLexical(node: VariableDeclaration, place: Place): void {
     // A space: `let[a]` has none.
-    this.#edits.push({ start: node.start, end: node.start + node.kind.length, text: 'var ' });
+    this.#edits.replace({ start: node.start, end: node.start + node.kind.length }, 'var ');
     for (const { id, init, start, end } of node.declarations) {
       if (id.type === 'Identifier') {
         const open = `${PREFIX}v=${PREFIX}.l("${id.name}",`;
         if (init) {
           this.#open(id, init, open);
           this.#named(id.name, init, place);
-          this.#insert(end, ')');
-        } else this.#edits.push({ start, end, text: `${open}void 0)` });
+          this.#edits.insert(end, ')');
+        } else this.#edits.replace({ start, end }, `${open}void 0)`);
         continue;
       }
       const names: string[] = [];
       boundNames(id, (name) => names.push(name));
-      this.#insert(start, `${PREFIX}v=(${PREFIX}.L(${JSON.stringify(names)}),`);
+      this.#edits.insert(start, `${PREFIX}v=(${PREFIX}.L(${JSON.stringify(names)}),`);
       this.#pattern(id, place);
       if (init) this.#walk(init, place);
-      this.#insert(end, ')');
+      this.#edits.insert(end, ')');
     }
   }
 
@@ -289,27 +245,27 @@ class Rewriter {
   #globalVar(node: VariableDeclaration, place: Place, loopTarget: boolean): void {
     const [only] = node.declarations;
     if (loopTarget && only) {
-      this.#edits.push({ start: node.start, end: node.start + 3, text: '' });
+      this.#edits.replace({ start: node.start, end: node.start + 3 }, '');
       this.#pattern(only.id, place);
       return;
     }
-    this.#insert(node.start + 3, ' ');
+    this.#edits.insert(node.start + 3, ' ');
     for (const { id, init, start, end } of node.declarations) {
-      if (!init) this.#edits.push({ start, end, text: `${PREFIX}v` });
+      if (!init) this.#edits.replace({ start, end }, `${PREFIX}v`);
       // A `with` object or a `catch` parameter of the name takes the value; `eval` has no helpers.
       else if (
         id.type !== 'Identifier' ||
         this.#site !== undefined ||
         this.#free(id.name, place.scope) !== 'context'
       ) {
-        this.#insert(start, `${PREFIX}v=(`);
+        this.#edits.insert(start, `${PREFIX}v=(`);
         this.#pattern(id, place);
         this.#walk(init, place);
-        this.#insert(end, ')');
+        this.#edits.insert(end, ')');
       } else {
         this.#open(id, init, `${PREFIX}v=${this.#setter(id.name, place)}`);
         this.#named(id.name, init, place);
-        this.#insert(end, ')');
+        this.#edits.insert(end, ')');
       }
     }
   }
@@ -325,9 +281,9 @@ class Rewriter {
       this.#walk(value, place);
       return;
     }
-    this.#insert(value.start, `{["${name}"]:`);
+    this.#edits.insert(value.start, `{["${name}"]:`);
     this.#walk(value, place);
-    this.#insert(value.end, `}["${name}"]${END}`);
+    this.#edits.insert(value.end, `}["${name}"]${END}`);
   }
 
   #assignment(node: AssignmentExpression, place: Place): void {
@@ -345,39 +301,40 @@ class Rewriter {
       this.#free(left.name, place.scope) !== 'context' ||
       comment
     ) {
+      this.#pattern(left, place);
       this.#walk(right, place);
       return;
     }
     // The text of the target stays, as a comment: lines and `toString` keep it.
-    this.#insert(node.start, `${this.#setter(left.name, place)}/*`);
-    this.#insert(equals + 1, '*/');
+    this.#edits.insert(node.start, `${this.#setter(left.name, place)}/*`);
+    this.#edits.insert(equals + 1, '*/');
     this.#named(left.name, right, place);
-    this.#insert(node.end, `${END})`);
+    this.#edits.insert(node.end, `${END})`);
   }
 
   #identifier(node: Identifier, place: Place, kind: HelperKind = 'g'): void {
     const { name } = node;
     if (name === this.#mark) {
-      this.#replace(node, `${PREFIX}.a`);
+      this.#edits.replace(node, `${PREFIX}.a`);
       return;
     }
     const free = this.#free(name, place.scope);
     if (free === undefined) return;
     if (name === 'eval') {
-      this.#replace(node, `${PREFIX}.E`);
+      this.#edits.replace(node, `${PREFIX}.E`);
       return;
     }
     // A name an enclosing `with` or `eval` may hold is found through the scope chain.
     if (free !== 'context') return;
-    if (name === 'undefined' && kind === 'g') {
-      this.#replace(node, `${PREFIX}u`);
-      return;
-    }
-    if (kind === 'g' && this.#newTargets.has(node)) {
-      this.#replace(node, `(${this.#helper('n', name)}())`);
-      return;
-    }
-    this.#replace(node, `${this.#helper(kind, name)}()`);
+    if (name === 'undefined') return;
+    if (kind === 'g' && this.#newTargets.has(node))
+      this.#edits.replace(node, `(${this.#helper('n', name)}())`, name);
+    else
+      this.#edits.replace(
+        node,
+        `${this.#helper(kind, name)}()`,
+        kind === 'g' || kind === 'c' ? name : undefined,
+      );
   }
 
   #typeof(name: Identifier, node: AnyNode, place: Place): void {
@@ -387,9 +344,9 @@ class Rewriter {
       this.#identifier(name, place, 't');
       return;
     }
-    this.#insert(node.start, `${PREFIX}.y(`);
-    this.#insert(name.start, `(${PREFIX}.v(),`);
-    this.#insert(name.end, `${END})${END})`);
+    this.#edits.insert(node.start, `${PREFIX}.y(`);
+    this.#edits.insert(name.start, `(${PREFIX}.v(),`);
+    this.#edits.insert(name.end, `${END})${END})`);
   }
 
   #call(node: CallExpression, place: Place): void {
@@ -401,14 +358,15 @@ class Rewriter {
       if (callee.name === 'eval' && free !== undefined) {
         // Stays a direct `eval`: `eval` itself is the engine's, by the scope proxy.
         if (first && first.type !== 'SpreadElement' && !node.optional) {
+          this.#edits.evals = true;
           let site = 0;
           if (place.strict) site |= EvalSite.strict;
           if (enclosingFunction(place.scope) || ((this.#site ?? 0) & EvalSite.inFunction) !== 0)
             site |= EvalSite.inFunction;
           if (place.sloppyThis) site |= EvalSite.sloppyThis;
-          this.#insert(first.start, `${PREFIX}.e((`);
+          this.#edits.insert(first.start, `${PREFIX}.e((`);
           this.#walk(first, place);
-          this.#insert(first.end, `${END}),${site})`);
+          this.#edits.insert(first.end, `${END}),${site})`);
           for (const argument of node.arguments.slice(1)) this.#walk(argument, place);
           return;
         }
@@ -416,8 +374,8 @@ class Rewriter {
       } else if (free === 'context') this.#identifier(callee, place, node.optional ? 'g' : 'c');
       else if (free === 'eval') {
         // Found on the scope object, the callee would get it as `this`.
-        this.#insert(callee.start, `${PREFIX}.k(`);
-        this.#insert(callee.end, `${node.optional ? '' : `,"${callee.name}"`}${END})`);
+        this.#edits.insert(callee.start, `${PREFIX}.k(`);
+        this.#edits.insert(callee.end, `${node.optional ? '' : `,"${callee.name}"`}${END})`);
       }
     }
     for (const argument of node.arguments) this.#walk(argument, place);
@@ -435,9 +393,9 @@ class Rewriter {
       !hasOptionalLink(object);
     // In parentheses in a `new`, and where it would join a keyword (`return[].constructor`).
     const apart = this.#newTargets.has(node) || /[a-z]/.test(this.#source[object.start - 1] ?? '');
-    if (constructed) this.#insert(object.start, `${apart ? `(${END}` : ''}${PREFIX}.o(`);
+    if (constructed) this.#edits.insert(object.start, `${apart ? `(${END}` : ''}${PREFIX}.o(`);
     this.#walk(object, place);
-    if (constructed) this.#insert(object.end, `${END})${apart ? `${END})` : ''}`);
+    if (constructed) this.#edits.insert(object.end, `${END})${apart ? `${END})` : ''}`);
     if (node.computed) this.#walk(property, place);
   }
 
@@ -445,6 +403,7 @@ class Rewriter {
   #pattern(node: Pattern, place: Place): void {
     switch (node.type) {
       case 'Identifier':
+        if (this.#free(node.name, place.scope)) this.#edits.natural.add(node.name);
         return;
       case 'ObjectPattern':
         for (const property of node.properties) {
@@ -497,6 +456,7 @@ class Rewriter {
       if (kind !== 'block' || !strict) names.add(name);
     });
     lexicalNames(body, (name) => names.add(name));
+    this.#edits.separate(body);
     for (const statement of body) this.#walk(statement, { ...inner, scope: block(scope, names) });
   }
 
@@ -513,6 +473,7 @@ class Rewriter {
         hoistedNames(statements, (name) => own.add(name));
         lexicalNames(statements, (name) => own.add(name));
         const scope: Scope = { names: own, parent: outer.scope, isFunction: true };
+        this.#edits.separate(statements);
         for (const statement of statements) this.#walk(statement, { ...inner, scope });
         continue;
       }
@@ -525,22 +486,35 @@ class Rewriter {
     }
   }
 
-  #block(statements: readonly AnyNode[], parts: readonly AnyNode[], place: Place): void {
+  /** `start` and `end`: around the statements, or the `switch`. */
+  #block(
+    statements: readonly AnyNode[],
+    parts: readonly AnyNode[],
+    place: Place,
+    start: number,
+    end: number,
+  ): void {
     const names = new Set<string>();
     lexicalNames(statements, (name) => names.add(name));
     const passed = new Set<string>();
-    for (const statement of statements) {
-      const declared = declaredFunction(statement);
-      if (!declared) continue;
+    const functions = statements.flatMap((statement) => declaredFunction(statement) ?? []);
+    for (const { id } of functions) names.add(id.name);
+    const sloppy = functions.filter((node) => !node.async && !node.generator);
+    // A `let` around it keeps the engine from a `var` of its own, which the code would find first.
+    const apart = sloppy.length > 0 && !place.strict && this.#isGlobalVar(place);
+    if (apart)
+      this.#edits.insert(start, `{let ${[...new Set(sloppy.map(({ id }) => id.name))].join()};{`);
+    this.#edits.separate(statements);
+    for (const declared of sloppy) {
       const { name } = declared.id;
-      names.add(name);
-      if (declared.async || declared.generator || !this.#hoists(name, place)) continue;
+      if (!this.#hoists(name, place)) continue;
       passed.add(name);
       this.#vars.add(name);
-      this.#insert(statement.start, `var ${PREFIX}v=${PREFIX}.d("${name}",${name});`);
+      this.#edits.insert(declared.start, `var ${PREFIX}v=${PREFIX}.d("${name}",${name});`);
     }
     const inner = { ...place, scope: block(place.scope, names, passed) };
     for (const part of parts) this.#walk(part, inner);
+    if (apart) this.#edits.insert(end, '}}');
   }
 
   /** Annex B: a sloppy block function is the context's too once the declaration is reached. */
@@ -558,7 +532,7 @@ class Rewriter {
         return;
       case 'ThisExpression':
         if (place.sloppyThis)
-          this.#replace(
+          this.#edits.replace(
             node,
             this.#newTargets.has(node) ? `(${END}${PREFIX}.T(this))` : `${PREFIX}.T(this)`,
           );
@@ -574,12 +548,13 @@ class Rewriter {
         }
         if (node.value.type !== 'Identifier') return;
         if (node.value.name === 'eval' && this.#free('eval', place.scope) !== undefined) {
-          this.#insert(node.start, `eval:${END}`);
+          this.#edits.insert(node.start, `eval:${END}`);
           this.#identifier(node.value, place);
           return;
         }
+        if (node.value.name === 'undefined') return;
         if (this.#free(node.value.name, place.scope) !== 'context') return;
-        this.#insert(node.start, `${node.value.name}:`);
+        this.#edits.insert(node.start, `${node.value.name}:`);
         this.#identifier(node.value, place, 'h');
         return;
       case 'LabeledStatement':
@@ -595,7 +570,10 @@ class Rewriter {
             this.#typeof(node.argument, node, place);
             return;
           }
-          if (node.operator === 'delete') return;
+          if (node.operator === 'delete') {
+            this.#pattern(node.argument, place);
+            return;
+          }
         }
         if (node.operator === 'delete' && node.argument.type === 'MemberExpression') {
           this.#member(node.argument, place, false);
@@ -625,7 +603,7 @@ class Rewriter {
         this.#assignment(node, place);
         return;
       case 'ImportExpression':
-        this.#edits.push({ start: node.start, end: node.start + 6, text: `${PREFIX}j` });
+        this.#edits.replace({ start: node.start, end: node.start + 6 }, `${PREFIX}j`);
         this.#walk(node.source, place);
         if (node.options) this.#walk(node.options, place);
         return;
@@ -646,17 +624,21 @@ class Rewriter {
         });
         return;
       case 'BlockStatement':
-        this.#block(node.body as AnyNode[], node.body as AnyNode[], place);
+        this.#block(
+          node.body as AnyNode[],
+          node.body as AnyNode[],
+          place,
+          node.start + 1,
+          node.end - 1,
+        );
         return;
       case 'IfStatement':
         this.#walk(node.test, place);
         for (const branch of [node.consequent, node.alternate]) {
           if (!branch) continue;
-          const bare = branch.type === 'FunctionDeclaration' && this.#isGlobalVar(place);
-          if (bare) this.#insert(branch.start, '{');
-          if (bare) this.#block([branch], [branch], place);
+          if (branch.type === 'FunctionDeclaration')
+            this.#block([branch], [branch], place, branch.start, branch.end);
           else this.#walk(branch, place);
-          if (bare) this.#insert(branch.end, '}');
         }
         return;
       case 'SwitchStatement':
@@ -665,6 +647,8 @@ class Rewriter {
           node.cases.flatMap((clause) => clause.consequent as AnyNode[]),
           node.cases,
           place,
+          node.start,
+          node.end,
         );
         return;
       case 'CatchClause': {
@@ -674,7 +658,7 @@ class Rewriter {
         const inner = { ...place, scope: block(place.scope, names, passed) };
         if (node.param) this.#pattern(node.param, inner);
         if (node.param?.type === 'Identifier')
-          this.#insert(node.body.start + 1, `${PREFIX}.m(${node.param.name});`);
+          this.#edits.insert(node.body.start + 1, `${PREFIX}.m(${node.param.name});`);
         this.#walk(node.body, inner);
         return;
       }
@@ -736,14 +720,6 @@ function hasUseStrict(body: readonly AnyNode[]): boolean {
   );
 }
 
-function isFunctionNode(node: AnyNode): boolean {
-  return (
-    node.type === 'FunctionDeclaration' ||
-    node.type === 'FunctionExpression' ||
-    node.type === 'ArrowFunctionExpression'
-  );
-}
-
 function hasOptionalLink(expression: AnyNode): boolean {
   let at = expression;
   while (at.type === 'MemberExpression' || at.type === 'CallExpression') {
@@ -758,17 +734,4 @@ function isAnonymousFunction(node: Expression): boolean {
     node.type === 'ArrowFunctionExpression' ||
     ((node.type === 'FunctionExpression' || node.type === 'ClassExpression') && !node.id)
   );
-}
-
-/** A direct `eval` in this function itself; one in a nested function declares there. */
-function callsEval(node: AnyNode): boolean {
-  let found = false;
-  const visit = (child: AnyNode): void => {
-    if (found || isFunctionNode(child)) return;
-    if (child.type === 'CallExpression' && child.callee.type === 'Identifier')
-      found = child.callee.name === 'eval';
-    if (!found) eachChild(child, visit);
-  };
-  eachChild(node, visit);
-  return found;
 }

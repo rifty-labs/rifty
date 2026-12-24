@@ -9,6 +9,8 @@ const NAME = '([\\p{ID_Start}$_][\\p{ID_Continue}$\\u200c\\u200d]*)';
 const VM = PREFIX.replace('$', '\\$');
 const COMMENT_END = END.replace(/[$*/]/g, '\\$&');
 const UNDO: readonly (readonly [RegExp, string])[] = [
+  [new RegExp(`;${COMMENT_END}`, 'gu'), ''],
+  [new RegExp(`\\(${NAME}=${VM}[gnc]_\\1\\(\\)\\)`, 'gu'), '$1'],
   [
     // Between the `=` and the function an assignment names: spaces, comments, parentheses.
     new RegExp(
@@ -34,7 +36,6 @@ const UNDO: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`${VM}\\.E`, 'gu'), 'eval'],
   [new RegExp(`${VM}\\.a\\b`, 'gu'), 'ª'],
   [new RegExp(`${VM}j`, 'gu'), 'import'],
-  [new RegExp(`${VM}u`, 'gu'), 'undefined'],
 ];
 
 /** The text of a function of a context script as its author wrote it. */
@@ -45,7 +46,7 @@ export function originalText(text: string): string {
 
 const MESSAGE: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`${VM}[gnt]_${NAME} is not a function or its return value`, 'gu'), '$1'],
-  [new RegExp(`${VM}[gnct]_${NAME}\\(\\.\\.\\.\\)`, 'gu'), '$1'],
+  [new RegExp(`${VM}[gnctsS]_${NAME}\\(\\.\\.\\.\\)`, 'gu'), '$1'],
   [new RegExp(`${VM}\\.T\\(\\.\\.\\.\\)`, 'gu'), 'this'],
   [new RegExp(`${VM}\\.[A-Za-z]\\(\\.\\.\\.\\)`, 'gu'), '(intermediate value)'],
 ];

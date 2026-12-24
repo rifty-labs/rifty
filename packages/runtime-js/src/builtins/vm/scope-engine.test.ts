@@ -398,6 +398,17 @@ describe('functions of `if`, labels and blocks', () => {
       'try { throw 1 } catch (g) { { function g(){} } } typeof g',
     'a generator and an async one stay in the block':
       '{ function* g(){} async function h(){} } [typeof g, typeof h]',
+    'its name in any later write': `{ function g(){} } g = 5; const r = []; g++; r.push(g); g += 1;
+      r.push(g); for (g of [8]); r.push(g); [g] = [9]; r.push(g); ({g} = {g: 10}); r.push(g); r`,
+    'its name read by a `with` and an `eval`':
+      '{ function g(){} } g = 5; let r; with ({}) { r = g } [r, eval("g")]',
+    'its name in a `switch`, an `if` and an `eval`':
+      'switch (1) { case 1: function g(){} } if (1) function h(){} eval("{ function i(){} }"); [g, h, i] = [1, 2, 3]; [g, h, i].join()',
+    'its name deleted': (vm) => {
+      const context = vm.createContext({});
+      const code = 'const r = delete g; { function g(){} } [r, delete g]';
+      return [vm.runInContext(code, context), 'g' in context, 'g' in globalThis];
+    },
   });
 });
 
@@ -509,5 +520,99 @@ describe('`.constructor` of a literal right after a keyword', () => {
     case: 'switch(String){case"a".constructor:1;break;default:2}',
     of: 'let r;for(const n of[[1].constructor.name])r=n;r',
     text: '(()=>{return[].constructor}).toString()',
+  });
+});
+
+describe('the message of a failing name', () => {
+  const globals = () => ({ q: {}, a: { b: {} }, none: undefined, k: 'z', f() {} });
+  const seen = (error: unknown) => {
+    const { message, stack = '' } = error as Error;
+    // Node puts the failing line above it when the script itself throws.
+    const head = stack.split('\n').find((line) => line.includes('Error: '));
+    return { message, text: String(error), head, at: /a\.js:(\d+:\d+)/.exec(stack)?.[1] };
+  };
+  const thrown = (run: () => unknown) => {
+    try {
+      return run();
+    } catch (error) {
+      return seen(error);
+    }
+  };
+  const statements = [
+    'q()',
+    'q(1)',
+    'f()()',
+    'q.r()',
+    'q.r.s()',
+    'a.b.c()',
+    'q[k]()',
+    'q?.r()',
+    'q.r`x`',
+    'new q()',
+    'new q',
+    'new q.X()',
+    '(q && q.x)()',
+    'missing()',
+    'missing.x',
+    'none.x',
+    'undefined.x',
+    'undefined()',
+    'const {b} = none',
+    'const {b} = undefined',
+    'let b; ({b} = none)',
+    'const {a: {b}} = q',
+    'for (const b of q);',
+    '[...q]',
+    'none.x = 1',
+    '1 in k',
+    'class A extends k {}',
+    '"use strict"; q.r()',
+  ];
+  const host = riftyVm as unknown as Vm;
+  const options = { filename: '/a.js' };
+  for (const statement of statements) {
+    it(`${statement}, out of the script`, () => {
+      const run = (vm: Vm) => thrown(() => vm.runInNewContext(statement, globals(), options));
+      expect(run(host)).toEqual(run(nodeVm));
+    });
+    it(`${statement}, called later by the program`, () => {
+      const run = (vm: Vm) => {
+        const f = vm.runInNewContext(`(function(){ ${statement} })`, globals(), options);
+        return thrown(f as () => unknown);
+      };
+      expect(run(host)).toEqual(run(nodeVm));
+    });
+    it(`${statement}, in a promise`, async () => {
+      const run = (vm: Vm) =>
+        (
+          vm.runInNewContext(`(async()=>{ ${statement} })()`, globals(), options) as Promise<void>
+        ).then(undefined, seen);
+      expect(await run(host)).toEqual(await run(nodeVm));
+    });
+  }
+
+  sameAsNode({
+    'a name the code also writes by itself': 'var i = 0; i++; for (var j of [1, 2]); [i, j].join()',
+    'a name a `with` and a direct `eval` read':
+      'x = 1; x; with ({}) { x = 2; r = [x] } x = 3; x; r.push(eval("x")); r.join()',
+    'names that are words elsewhere': 'let = 1; async = 2; yield = 3; async\nyield\nlet',
+    'a name the context sees change': (vm) => {
+      const context = vm.createContext({ n: 1 });
+      const read = vm.runInContext('n; (function(){ return typeof n + n })', context) as () => void;
+      context.n = 2;
+      return [read(), Object.keys(context)];
+    },
+    'writes to `undefined`': 'undefined = 1; r = [typeof undefined, undefined, {undefined}]; r',
+  });
+});
+
+describe('lines without semicolons', () => {
+  sameAsNode({
+    'a script': 'n = 0\ninc = () => ++n\ninc()\ninc()\nvar a = n\na\n',
+    'after a directive': '"use strict"\nString(1)',
+    'a function': '(function(){ var a = Math\na.max(1, 2)\nString\nreturn 1 })()',
+    'a block, a `switch` and a static block':
+      '{ var a = String\nMath }\nswitch (1) { case 1: a\nMath\ncase 2: a\nMath }\nclass B { static { a\nMath } }\n5',
+    'their text': '(function(){ a = 1\nb()\n;c()\nif (a) b()\nelse c()\nnew d\ne.f }).toString()',
   });
 });

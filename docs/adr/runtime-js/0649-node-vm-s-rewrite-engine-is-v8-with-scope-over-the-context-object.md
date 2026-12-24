@@ -30,8 +30,10 @@ names to a context. Three ways out were measured on 2026-12-23:
 3. No line moves; columns, source text (`Function.prototype.toString`) and quoted code in messages are mapped back
    where they are read (ADR-0450's owner, the `toString` mask, `catch`). The async context rewrite (ADR-0636) runs on the
    source before this one; both share that way back.
+   A read is `(q=$rvmg_q())`, `q` a variable of the runner that nothing else reads: V8 quotes an assignment as its
+   target, so `q.r is not a function` is right with no way back. Measured cost: none (loops, `typescript.js`).
 4. Compiled scripts are kept, 16M characters at most: a test runner makes the same scripts again for each file.
-5. The engine is a file, `vm-engine.js` (35 KB, 11 KB gzipped), read by the first context or script (ADR-0640's
+5. The engine is a file, `vm-engine.js` (39 KB, 12 KB gzipped), read by the first context or script (ADR-0640's
    way): in the bundle it cost every start 5.9 KB gzipped;
    as a file the start is 2.3 KB smaller than with the old engine. A guest may have changed its globals by then, so the bundle keeps
    their descriptors from its load (`realm-snapshot.ts`).

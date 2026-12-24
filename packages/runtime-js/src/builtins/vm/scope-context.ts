@@ -337,18 +337,22 @@ export const RUNNER_NAMES = {
   /** Kept by every closure of the script: the columns live as long. */
   columns: `${PREFIX}k`,
   code: `${PREFIX}q`,
-  undefined: `${PREFIX}u`,
   import: `${PREFIX}j`,
 } as const;
 
 /** The function a script uses `name` through: property reads the engine can cache, no proxy. */
-export function helperSource(kind: HelperKind, name: string): string {
+export function helperSource(kind: HelperKind, name: string, quoted: boolean): string {
   const { sandbox, inner, lexicals, uninitialised: hole } = RUNNER_NAMES;
   const helper = `${PREFIX}${kind}_${name}`;
   const key = JSON.stringify(name);
+  // The variable of a quoted name must not keep a value the context has let go.
+  const drop = quoted ? `${name}=void 0;` : '';
+  // Not a name the code may have, for `drop`.
+  const value = `${PREFIX}v`;
   if (kind === 's')
-    return `const ${helper}=v=>{if(!(${key} in ${lexicals})&&${key} in ${sandbox})${sandbox}.${name}=v;else ${RECORD}.S(${key},v,${helper});return v};`;
-  if (kind === 'S') return `const ${helper}=v=>${RECORD}.A(${key},v,${helper});`;
+    return `const ${helper}=${value}=>{${drop}if(!(${key} in ${lexicals})&&${key} in ${sandbox})${sandbox}.${name}=${value};else ${RECORD}.S(${key},${value},${helper});return ${value}};`;
+  if (kind === 'S')
+    return `const ${helper}=${value}=>{${drop}return ${RECORD}.A(${key},${value},${helper})};`;
   const missing = `${RECORD}.r(${key},${helper})`;
   const result = kind === 'c' ? `typeof v==="function"?v:${RECORD}.z(${key})` : 'v';
   return (

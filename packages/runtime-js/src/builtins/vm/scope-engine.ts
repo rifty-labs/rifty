@@ -107,7 +107,11 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
       sourceColumnOf(columns),
     );
   if (url !== undefined) ended.register(columns, url);
-  const helpers = source.helpers.map(([kind, name]) => helperSource(kind, name)).join('');
+  const { quoted } = source;
+  const helpers = source.helpers.map(([kind, name]) => helperSource(kind, name, quoted.has(name)));
+  // Read as it is: no assignment to the context's changes it.
+  helpers.push('const undefined=void 0;');
+  if (quoted.size > 0) helpers.push(`var ${[...quoted].join()};`);
   return {
     source,
     columns,
@@ -115,7 +119,7 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
     run: new HostFunction(
       SCOPE,
       PARAMETERS,
-      `with(${SCOPE}){return((${PARAMETERS})=>{${helpers}return eval(${RUNNER_NAMES.code})})(${PARAMETERS})}\n//# sourceURL=node:vm`,
+      `with(${SCOPE}){return((${PARAMETERS})=>{${helpers.join('')}return eval(${RUNNER_NAMES.code})})(${PARAMETERS})}\n//# sourceURL=node:vm`,
     ) as Compiled['run'],
   };
 }
@@ -211,7 +215,6 @@ function execute(
     uninitialised: UNINITIALISED,
     columns: script.columns,
     code: script.code,
-    undefined: undefined,
     import: importer(importCallback),
   };
   const args = (Object.keys(RUNNER_NAMES) as (keyof typeof RUNNER_NAMES)[]).map(
