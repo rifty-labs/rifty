@@ -27,14 +27,13 @@ export const NPX_CLI = `${NPM_ROOT}/bin/npx-cli.js`;
 const INSTALLS = new Set(['install', 'uninstall']);
 const SCRIPTS = new Set(['run', 'test', 'start', 'stop', 'restart']);
 
-const REINSTALL = 'delete node_modules and package-lock.json, then run npm install';
 /** They change the installed tree, which rifty's own install keeps the record of. */
 const REFUSED: Readonly<Record<string, string>> = {
   ci: 'run npm install, which keeps to package-lock.json',
   update: 'run npm install <package>@<range>',
-  dedupe: REINSTALL,
+  dedupe: 'delete node_modules and package-lock.json, then run npm install',
   prune: 'run npm install',
-  rebuild: REINSTALL,
+  rebuild: 'delete node_modules, then run npm install',
   link: 'publish the package, or copy its files into the project',
   shrinkwrap: 'package-lock.json already records the same versions',
   edit: 'edit the file under node_modules directly',
