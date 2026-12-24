@@ -76,6 +76,19 @@ if (isMainThread) {
 }
 `;
 
+// The reader is the realm that serves the child's thread: its error is its own, the write is done.
+const READER_THROWS = `const { Worker, isMainThread } = require('node:worker_threads');
+if (!isMainThread) require('node:fs').writeSync(1, 'line');
+else if (process.argv[2]) new Worker(__filename);
+else {
+  process.on('uncaughtException', (error) => console.log('caught', error.message));
+  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child']);
+  child.stdout.on('data', (chunk) => { throw new Error('reader of ' + chunk); });
+  const hung = setTimeout(() => child.kill(), 20_000);
+  child.on('close', (code, signal) => { clearTimeout(hung); console.log('close', code, signal); });
+}
+`;
+
 const atExit = (how: 'write' | 'writeSync', end?: 'exit' | 'throw'): NodeFileProgram => ({
   name: `worker-thread-fd-${how}-while-creator-ends${end === undefined ? '' : `-${end}`}`,
   files: { 'main.js': FD_AT_EXIT },
@@ -105,5 +118,11 @@ export const workerThreadFdPrograms: readonly NodeFileProgram[] = [
     files: { 'main.js': WASI_CAPTURE },
     argv: ['main.js'],
     nodeStdout: 'guest 1\ncaptured false\n',
+  },
+  {
+    name: 'worker-thread-fd-reader-throws',
+    files: { 'main.js': READER_THROWS },
+    argv: ['main.js'],
+    nodeStdout: 'caught reader of line\nclose 0 null\n',
   },
 ];

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { SyncRpcHandlers } from './ipc/sync-handlers.ts';
+import { type SyncRpcCallerContext, SyncRpcHandlers } from './ipc/sync-handlers.ts';
 import { encodeBinaryRequest } from './ipc/sync-rpc.ts';
 import type { ProcessRecord } from './process-record.ts';
 import type { KernelProcessOutput } from './shared-globals.ts';
@@ -59,8 +59,11 @@ afterEach(() => {
   }
 });
 
-function thread(): { fds: KernelProcessOutput; replies: Promise<unknown>[]; sizes: number[] } {
-  const context = {};
+function thread(context: SyncRpcCallerContext = {}): {
+  fds: KernelProcessOutput;
+  replies: Promise<unknown>[];
+  sizes: number[];
+} {
   registerThreadOutput(rpc, context, {
     stdio: {
       receiver,
@@ -116,6 +119,17 @@ it('a write that waits when the process output ends is shown before the end; a l
   expect(replies).toHaveLength(2);
   expect(replied).toBe(false);
   expect(shown).toHaveLength(3);
+});
+
+it("a write that waits when its thread is terminated is not shown behind the creator's next line", async () => {
+  const lifetime = new AbortController();
+  const { fds } = thread({ detached: lifetime.signal });
+  main('1');
+  fds.stdout.write(bytes('a'));
+  lifetime.abort();
+  main('terminated');
+  await portsDelivered();
+  expect(shown).toEqual(['stdout 1', 'stdout terminated']);
 });
 
 it('a write larger than a request goes in parts that fit the ring; a caller that is no thread is refused', () => {

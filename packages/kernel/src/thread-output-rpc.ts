@@ -4,6 +4,7 @@
  * they would wait for it, and be lost when it blocks until the thread has written, then ends (pino).
  */
 
+import { deferTask } from '@riftydev/io';
 import type { SyncRpcCallerContext, SyncRpcHandlers } from './ipc/sync-handlers.ts';
 import type { ProcessRecord } from './process-record.ts';
 import type {
@@ -40,8 +41,17 @@ function write(payload: unknown, thread?: SyncRpcCallerContext): Promise<null> {
     // Behind what the process had already written: the thread may write because it was told to.
     stdio.receiver
       .committedPrefix(() => {
-        stdio.project(stream, payload.subarray(1));
+        // Its thread was terminated, and its creator may have written since.
+        if (thread.detached?.aborted) return;
+        // Written, whatever the reader does: an error of its listener is its realm's uncaught one.
         resolve(null);
+        try {
+          stdio.project(stream, payload.subarray(1));
+        } catch (error) {
+          deferTask(() => {
+            throw error;
+          });
+        }
       })
       // The process's output has ended, its threads end with it: no reply, nothing runs after.
       .catch(() => {});
