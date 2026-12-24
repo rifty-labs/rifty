@@ -37,6 +37,7 @@ import type {
   ProcessHandle,
   ProcessIO,
   ProcessListeningControl,
+  ProcessRoute,
   ProcessSnapshot,
   SameRealmProcessHandle,
   WorkerProcessHandle,
@@ -1208,11 +1209,10 @@ export class ProcessManager {
   private physicalOwnerHandle(
     ownerPid: number,
     ownerRoute?: SyncRpcCallerContext,
-  ): ProcessHandle | undefined {
-    return (
-      (ownerRoute === undefined ? this.table.get(ownerPid) : this.physicalRoutes.get(ownerRoute))
-        ?.handle ?? undefined
-    );
+  ): ProcessRoute | undefined {
+    const record =
+      ownerRoute === undefined ? this.table.get(ownerPid) : this.physicalRoutes.get(ownerRoute);
+    return record?.route ?? record?.handle ?? undefined;
   }
 
   private isPhysicalOwner(

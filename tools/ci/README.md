@@ -85,7 +85,11 @@ Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `c1f4f65260dffb7d`
 `.github/workflows/flake-sentry.yml` → `pnpm ci:sentry --run <id> [--all] [--dry-run]` (`src/sentry*.mjs`)
 after every CI run that is not green: every red test job of the 7-day window, classified per failing
 test id by `classifyReds` above, opens or bumps one public issue per non-PR signature (label
-`flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). Gating = `pull_request`,
+`flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). A test id is filed only
+once it is red on a `merge_group` or `push` run in the window too (any verdict), or its issue is
+open (`src/sentry.mjs` `FILED_ON`; one issue list per run, read first): PR runs alone prove each
+other when two PRs break one test; their reds are listed `not filed: red on PR runs only`, naming
+the other runs. Gating = `pull_request`,
 `merge_group` (merge queue candidate, ADR-0588) and `push` runs (`src/model.mjs` `GATING_EVENTS`);
 the report's `Merge queue` line counts candidates: passed, ejected PR-caused / non-PR / no
 verdict, rebuilt (built on a candidate ahead that did not land, or is still on its way to
