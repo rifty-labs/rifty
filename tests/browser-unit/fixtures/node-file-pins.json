@@ -180,6 +180,21 @@
       "stderr": "TypeError: bad thing\n    at f (<root>/lib/dep.js:2:9)\n    at Object.<anonymous> (<root>/lib/dep.js:4:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:2:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
       "exitCode": 1
     },
+    "throw-after-await": {
+      "stdout": "",
+      "stderr": "Error: late 1\n    at load (<root>/main.js:2:47)\n",
+      "exitCode": 1
+    },
+    "throw-after-await-module": {
+      "stdout": "",
+      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (<root>/main.mjs:6:72)\n    at async eval (<root>/main.mjs:7:1)\n    at async <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n",
+      "exitCode": 1
+    },
+    "throw-in-awaited-executor": {
+      "stdout": "",
+      "stderr": "RangeError: no\n    at done (<root>/main.js:2:48)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:2:22)\n    at Object.<anonymous> (<root>/main.js:3:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "exitCode": 1
+    },
     "throw-from-timer": {
       "stdout": "",
       "stderr": "",
@@ -759,12 +774,12 @@
     "tla-message-channel-native-sender": "node",
     "tla-worker-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:17)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": null
     },
     "tla-worker-received-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:17)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": null
     },
     "tla-fs-read-stream": "node",
@@ -977,6 +992,21 @@
     "throw-in-dependency": {
       "stdout": "",
       "stderr": "TypeError: bad thing\n    at f (<root>/lib/dep.js:2:9)\n    at Object.<anonymous> (<root>/lib/dep.js:4:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:2:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "exitCode": 1
+    },
+    "throw-after-await": {
+      "stdout": "",
+      "stderr": "Error: late 1\n    at load (<root>/main.js:2:47)\n",
+      "exitCode": 1
+    },
+    "throw-after-await-module": {
+      "stdout": "",
+      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (<root>/main.mjs:6:72)\n    at async eval (<root>/main.mjs:7:1)\n    at async <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n",
+      "exitCode": 1
+    },
+    "throw-in-awaited-executor": {
+      "stdout": "",
+      "stderr": "RangeError: no\n    at done (<root>/main.js:2:48)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:2:22)\n    at Object.<anonymous> (<root>/main.js:3:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
       "exitCode": 1
     },
     "throw-from-timer": {
@@ -1717,7 +1747,7 @@
       "exitCode": 13
     },
     "tla-frame-await-line": {
-      "stdout": "at eval (<root>/main.mjs:8:28)\n",
+      "stdout": "at eval (<root>/main.mjs:8:19)\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1735,22 +1765,22 @@
     "fs-read-write-buffer-pool": "node",
     "worker-transfer-pooled-buffer": "node",
     "tla-frame-operand-end": {
-      "stdout": "at eval (<root>/main.mjs:9:18) 1\n",
+      "stdout": "at eval (<root>/main.mjs:9:16) 1\n",
       "stderr": "",
       "exitCode": 0
     },
     "tla-frame-operand-end-error": {
-      "stdout": "at eval (<root>/main.mjs:7:36)\n",
+      "stdout": "at eval (<root>/main.mjs:7:34)\n",
       "stderr": "",
       "exitCode": 0
     },
     "tla-frame-for-await-close": {
-      "stdout": "at eval (<root>/main.mjs:10:16)\n",
+      "stdout": "at eval (<root>/main.mjs:10:15)\n",
       "stderr": "",
       "exitCode": 0
     },
     "tla-frame-for-await-body-await-close": {
-      "stdout": "at eval (<root>/main.mjs:10:34)\n",
+      "stdout": "at eval (<root>/main.mjs:10:15)\n",
       "stderr": "",
       "exitCode": 0
     }
@@ -1832,6 +1862,16 @@
     "throw-in-dependency": {
       "stdout": "",
       "stderr": "TypeError: bad thing\n    at f (<root>/lib/dep.js:2:9)\n    at Object.<anonymous> (<root>/lib/dep.js:4:1)\n    at Object.<anonymous> (<root>/main.js:2:1)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "throw-after-await": {
+      "stdout": "",
+      "stderr": "Error: late 1\n    at load (<root>/main.js:2:47)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "throw-in-awaited-executor": {
+      "stdout": "",
+      "stderr": "RangeError: no\n    at done (<root>/main.js:2:48)\n    at new Promise (<anonymous>)\n    at <root>/main.js:2:22\n    at Object.<anonymous> (<root>/main.js:3:3)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "throw-from-timer": {

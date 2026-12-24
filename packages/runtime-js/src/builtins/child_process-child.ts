@@ -14,6 +14,7 @@ import {
   retireEventEmitterListeners,
   signalName,
 } from '@riftydev/io';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import type { ProcessHandle } from '@riftydev/kernel';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
@@ -30,7 +31,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
-import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
+import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 
@@ -67,6 +68,8 @@ export class ChildProcess extends EventEmitter {
   readonly #receiver?: SameRealmParent;
   private readonly ownerProcess: unknown;
   private readonly ownerBootstrap?: ReturnType<typeof readActiveNodeProcessBootstrap>;
+  /** Its events run in the async context it was started in. */
+  readonly #frame = asyncContext.c;
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
   #releaseLifetime?: () => void;
@@ -119,8 +122,7 @@ export class ChildProcess extends EventEmitter {
     const direct = (run: () => void) => run();
     const queued = receiver?.deliverQueued ?? direct;
     const inline = receiver?.deliverInline ?? direct;
-    const parentEnded = () =>
-      receiver?.retired() ?? readNodeProcessTerminal(this.ownerProcess) !== null;
+    const parentEnded = () => receiver?.retired() ?? isNodeProcessExiting(this.ownerProcess);
     const release = () => {
       const cleanup = this.#releaseLifetime;
       this.#releaseLifetime = undefined;
@@ -147,6 +149,16 @@ export class ChildProcess extends EventEmitter {
         });
       }
       if (owner) bindChildPipeCallback(streams.stdin, queued);
+    }
+    // A Worker child's bytes for this process's own code: none once its loop has stopped (ADR-0445).
+    for (const [i, pipe] of receiver ? [] : pipes.entries()) {
+      if (!streams.expose[i === 0 ? 1 : 2]) continue;
+      const push = pipe.push;
+      Object.defineProperty(pipe, 'push', {
+        value: (chunk: unknown) => !parentEnded() && push.call(pipe, chunk),
+        configurable: true,
+        writable: true,
+      });
     }
     this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
@@ -239,10 +251,13 @@ export class ChildProcess extends EventEmitter {
       if (ended) for (const pipe of pipes) pipe.destroy();
       maybeClose();
     };
-    handle.on('close', (code, signal) => {
-      this.#releaseKeepalive();
-      terminal(() => close(code, signal));
-    });
+    handle.on(
+      'close',
+      bindFrame((code, signal) => {
+        this.#releaseKeepalive();
+        terminal(() => close(code, signal));
+      }),
+    );
     handle.on('peererror', (error) => {
       inline(() =>
         this.emitToOwner('error', error instanceof Error ? error : new Error(String(error))),
@@ -296,10 +311,10 @@ export class ChildProcess extends EventEmitter {
   private emitToOwner(event: string, ...args: unknown[]): boolean {
     if (this.#receiver) {
       if (this.#receiver.retired()) return false;
-      super.emit(event, ...args);
+      runInFrame(this.#frame, super.emit, this, [event, ...args]);
       return true;
     }
-    if (readNodeProcessTerminal(this.ownerProcess) !== null) return false;
+    if (isNodeProcessExiting(this.ownerProcess)) return false;
     const realm = globalThis as { process?: unknown };
     const previous = realm.process;
     const previousBootstrap = readActiveNodeProcessBootstrap();
@@ -309,7 +324,7 @@ export class ChildProcess extends EventEmitter {
       this.ownerBootstrap?.federated ?? false,
     );
     try {
-      return super.emit(event, ...args);
+      return runInFrame(this.#frame, super.emit, this, [event, ...args]) as boolean;
     } catch (error) {
       if (
         typeof error === 'object' &&

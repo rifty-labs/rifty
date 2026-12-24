@@ -35,6 +35,7 @@ export function createTestNpmPackageAcquisitionAuthority(
       install: async (request, execution) => {
         const parsed = parseNpmInstallRequest(
           request.type === 'terminal-install' ? request.argv : [],
+          request.type === 'terminal-install' ? request.command : undefined,
         );
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
         const sink = { write: (_chunk: string | Uint8Array): void => {} };
