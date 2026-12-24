@@ -82,6 +82,14 @@ const STATES: Record<string, (r: Repo) => unknown> = {
   'no commit yet, its upstream has some': unborn,
   'a clone of an empty repository': (r) =>
     unborn(r).git('update-ref', '-d', 'refs/remotes/origin/main'),
+  'its remote kept under another name': (r) =>
+    follow(r, 'HEAD~1')
+      .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/up/*')
+      .git('update-ref', 'refs/remotes/up/main', at(r, 'theirs', 'HEAD')),
+  'its remote fetches another branch alone': (r) =>
+    follow(r, 'HEAD~1').git('config', 'remote.origin.fetch', '+refs/heads/x:refs/remotes/origin/x'),
+  'an upstream, and a config that includes a file': (r) =>
+    follow(r, 'HEAD~1').git('config', 'include.path', 'none'),
   'following a local branch': (r) =>
     r.git('branch', 'dotted.name/x').git('checkout', '-q', '-b', 'b.c', '--track', 'dotted.name/x'),
 };

@@ -25,5 +25,8 @@ code: [packages/shell/src/commands/_git-status.ts]
 - `status --long -z`: git refuses with 128, rifty prints the long text.
 - A branch whose upstream stands in a file `.git/config` includes: git names the upstream, rifty says
   nothing of it (`git branch -vv` refuses).
+- A line on branches or remotes written in an unusual way (a tab before `=`) stops `git status` and
+  `git status -b` with 128, as it stops `git branch`; `assertRead` in `packages/git/src/branch.ts`.
+- An upstream that is a tag: git `v1`, rifty `refs/tags/v1`, and an annotated one is counted wrong.
 - Detached: git names what was checked out (`HEAD detached at v1`, `from …`), rifty the commit HEAD is
   at. Needs a reflog.

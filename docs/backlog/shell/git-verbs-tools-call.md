@@ -10,9 +10,8 @@ code: [packages/shell/src/commands/git.ts]
 
 ## Context
 
-Evidence §git verbs. First the silent ones: a flag git has and rifty lacks must refuse by name, in
-every verb. `git config t.k0 1` writes nothing (a name with a digit), `git config x.y 'a "b"'` reads
-back without its quotes, both with status 0 (PR #1210 review). Then the missing verbs.
+Evidence §git verbs. A flag git has and rifty lacks must refuse by name, in every verb. Then the
+missing verbs.
 
 An option git itself does not have is answered with git's words and 129 in `status` and `init`
 (`_git-options.ts`); the other verbs refuse it by name with 128.
