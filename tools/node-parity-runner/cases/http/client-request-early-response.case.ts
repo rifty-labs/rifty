@@ -31,11 +31,13 @@ const c: ParityCase = {
           req.on('finish', () => ev.push('finish'));
           // Each step waits for the event that decides it, not a clock: the
           // second write lands once the response has closed (keep-alive) or the
-          // request has (\`agent: false\`).
-          const print = () => {
-            console.log('early response', name, ev.join(', '), 'destroyed=' + req.destroyed);
-            done();
-          };
+          // request has (\`agent: false\`); the line prints a turn later, so a
+          // late callback still shows.
+          const print = () =>
+            setImmediate(() => {
+              console.log('early response', name, ev.join(', '), 'destroyed=' + req.destroyed);
+              done();
+            });
           const second = () => {
             const cb = (x) => {
               ev.push('write2-cb ' + (x && x.code));
