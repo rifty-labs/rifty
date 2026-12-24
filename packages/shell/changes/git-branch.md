@@ -6,3 +6,4 @@
 ### Fixed
 
 - `git checkout -b <name> <start>` refuses a start that names both a local and a remote branch or a tag, as git does.
+- `git checkout -b <name> origin` follows the branch `origin/HEAD` names.

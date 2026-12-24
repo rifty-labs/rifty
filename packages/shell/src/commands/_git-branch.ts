@@ -3,7 +3,6 @@ import { type BranchEntry, BranchRefusal, NotCommitError, type makeGit } from '@
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutOrFatal } from './_git-checkout.ts';
-import { throwIfStorageFailure } from './_git-errors.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -26,6 +25,8 @@ const FLAGS: Record<string, string> = {
 interface Plan {
   op: 'list' | 'create' | 'delete' | 'move' | 'current';
   has(flag: string): boolean;
+  /** The last of `-a` and `-r`. */
+  kind?: string;
   verbose: number;
   names: string[];
 }
@@ -55,12 +56,13 @@ function parseBranch(args: readonly string[]): Plan {
   if (has('s')) ops.push('current');
   if (ops.length > 1) throw new NotImplementedError('git.branch.args', ops.join(' with '));
   const op = ops[0] ?? (names.length > 0 ? 'create' : 'list');
-  if (op === 'create' && (has('a') || has('r'))) {
+  const kind = flags.match(/[ar]/g)?.at(-1);
+  if (op === 'create' && kind !== undefined) {
     throw new Error(
       "the -a, and -r, options to 'git branch' do not take a branch name.\nDid you mean to use: -a|-r --list <pattern>?",
     );
   }
-  return { op, has, names, verbose: flags.split('v').length - 1 };
+  return { op, has, kind, names, verbose: flags.split('v').length - 1 };
 }
 
 /** False only for a line that lists or is refused as it stands. */
@@ -108,40 +110,35 @@ export async function doBranch(g: Git, args: string[], ctx: CommandContext): Pro
   }
 }
 
-/** Each name on its own: one that stays does not keep the others. */
-async function remove(g: Git, { names, has }: Plan, ctx: CommandContext): Promise<number> {
+/** A name that stays does not keep the others. */
+async function remove(g: Git, { names, has, kind }: Plan, ctx: CommandContext): Promise<number> {
+  if (kind === 'a') throw new Error('cannot use -a with -d');
   if (names.length === 0) throw new Error('branch name required');
   // git then deletes none of them.
   if (new Set(names).size < names.length) throw new NotImplementedError('git.branch.args');
-  const remote = has('r');
+  const remote = kind === 'r';
   const force = has('D') || has('f');
-  let code = 0;
-  for (const name of names) {
-    try {
-      const { deleted, warning } = await g.branch({ op: 'delete', name, remote, force });
-      if (warning !== undefined) ctx.stderr.write(`warning: ${warning}\n`);
-      if (has('q')) continue;
-      const was = /^[0-9a-f]{40}$/.test(deleted as string) ? deleted?.slice(0, 7) : deleted;
-      const kind = remote ? 'remote-tracking branch' : 'branch';
-      ctx.stdout.write(`Deleted ${kind} ${name} (was ${was}).\n`);
-    } catch (e) {
-      throwIfStorageFailure(e);
-      if (!(e instanceof BranchRefusal)) throw e;
-      code = 1;
-      if (e.warning !== undefined) ctx.stderr.write(`warning: ${e.warning}\n`);
-      ctx.stderr.write(`error: ${e.message}\n`);
-      if (e.unmerged === undefined) continue;
+  const { deletions = [] } = await g.branch({ op: 'delete', names, remote, force });
+  for (const { name, deleted = '', refusal, warning } of deletions) {
+    if (warning !== undefined) ctx.stderr.write(`warning: ${warning}\n`);
+    if (refusal) {
+      ctx.stderr.write(`error: ${refusal.message}\n`);
+      if (!refusal.unmerged) continue;
       ctx.stderr.write(
-        `hint: If you are sure you want to delete it, run 'git branch -D ${e.unmerged}'\nhint: Disable this message with "git config set advice.forceDeleteBranch false"\n`,
+        `hint: If you are sure you want to delete it, run 'git branch -D ${name}'\nhint: Disable this message with "git config set advice.forceDeleteBranch false"\n`,
       );
+    } else if (!has('q')) {
+      const was = /^[0-9a-f]{40}$/.test(deleted) ? deleted.slice(0, 7) : deleted;
+      const what = remote ? 'remote-tracking branch' : 'branch';
+      ctx.stdout.write(`Deleted ${what} ${name} (was ${was}).\n`);
     }
   }
-  return code;
+  return deletions.some(({ refusal }) => refusal) ? 1 : 0;
 }
 
-async function list(g: Git, { names, has, verbose }: Plan, ctx: CommandContext): Promise<number> {
-  const remote = has('r') || has('a');
-  const local = has('a') || !has('r');
+async function list(g: Git, { names, kind, verbose }: Plan, ctx: CommandContext): Promise<number> {
+  const remote = kind !== undefined;
+  const local = kind !== 'r';
   const all = await g.branches({ local, remote, verbose: verbose > 0 });
   const patterns = names.map(patternOf);
   // A detached HEAD is `HEAD` to a pattern.
@@ -188,5 +185,8 @@ function patternOf(pattern: string): RegExp {
       return (quoted ?? char).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
     },
   );
-  return new RegExp(`^${source}$`, 'u');
+  try {
+    if (!/\[[^\]]*\[:/.test(pattern)) return new RegExp(`^${source}$`, 'u');
+  } catch {}
+  throw new NotImplementedError('git.branch.pattern', pattern);
 }

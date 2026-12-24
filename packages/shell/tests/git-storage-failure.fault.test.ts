@@ -341,8 +341,60 @@ it.each(
       }
       expect.soft([n, outcome.rejected, done.out(), done.err()]).toEqual([n, true, '', '']);
       expect.soft(outcome.value).toBeInstanceOf(VfsError);
+      const after = await named(vfs);
       if (!seen.written) expect.soft([n, await snapshotRepo(vfs)]).toEqual([n, before]);
-      if (!/-[fMD] /.test(line)) expect.soft([n, await named(vfs)]).toEqual([n, names]);
+      if (/-[fD] /.test(line)) continue;
+      // A name more is no loss.
+      expect.soft([n, [...names].filter((oid) => !after.has(oid))]).toEqual([n, []]);
     }
+  },
+);
+
+it('[fault: quota-perm-fail] a commit held by a rename that failed outlives the next rename', async () => {
+  await seedDivergentRepo();
+  const vfs = vfsOrThrow();
+  await run(['checkout', 'feature-x']);
+  await run(['commit', '--allow-empty', '-m', 'only here']);
+  await run(['checkout', 'main']);
+  const names = await named(vfs);
+  const fs = syncMirror();
+  const write = fs.writeFileSync.bind(fs) as (...args: unknown[]) => unknown;
+  vi.spyOn(fs, 'writeFileSync').mockImplementation(((path: string, ...rest: unknown[]) => {
+    if (path.includes('/refs/heads/')) throw new VfsError('EDQUOT', path, 'injected');
+    return write(path, ...rest);
+  }) as never);
+  const failed = makeCtx({ cwd: '/repo', env: ENV });
+  const outcome = await settlement(
+    git(['branch', '-m', 'feature-x', 'feature-x/deep'], failed.ctx),
+  );
+  vi.restoreAllMocks();
+  expect(outcome.rejected).toBe(true);
+  expect(await run(['branch', 'feature-x', 'main'])).toBe(0);
+  expect(await run(['branch', '-m', 'feature-x', 'feature-x/again'])).toBe(0);
+  const after = await named(vfs);
+  expect([...names].filter((oid) => !after.has(oid))).toEqual([]);
+});
+
+it.each(['-d', '-D'])(
+  '[fault: quota-perm-fail] git branch %s, packed-refs cannot be written: the branch is where it was',
+  async (flag) => {
+    await seedDivergentRepo();
+    const vfs = vfsOrThrow();
+    const old = new TextDecoder().decode(await vfs.readFile('/repo/.git/refs/heads/feature-x'));
+    // The branch was packed at the first commit and has moved on since.
+    await vfs.writeFile('/repo/.git/packed-refs', `${old.trim()} refs/heads/feature-x\n`);
+    expect(await run(['branch', '-f', 'feature-x', 'main'])).toBe(0);
+    const before = await snapshotRepo(vfs);
+    const fs = syncMirror();
+    const write = fs.writeFileSync.bind(fs) as (...args: unknown[]) => unknown;
+    vi.spyOn(fs, 'writeFileSync').mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (path.includes('packed-refs')) throw new VfsError('EDQUOT', path, 'injected');
+      return write(path, ...rest);
+    }) as never);
+    const failed = makeCtx({ cwd: '/repo', env: ENV });
+    const outcome = await settlement(git(['branch', flag, 'feature-x'], failed.ctx));
+    vi.restoreAllMocks();
+    expect(outcome.rejected).toBe(true);
+    expect(await snapshotRepo(vfs)).toEqual(before);
   },
 );

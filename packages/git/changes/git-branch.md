@@ -1,6 +1,6 @@
 ### Added
 
-- `branch(input)` makes, renames or deletes a branch; `branches(which)` lists local and remote branches, with `verbose` also the subject and how far each is from its upstream. `BranchRefusal`: why one branch was not deleted.
+- `branch(input)` makes or renames a branch, or deletes several; `branches(which)` lists local and remote branches, with `verbose` also the subject and how far each is from its upstream. `BranchRefusal`: why a branch cannot take its new name.
 
 ### Fixed
 

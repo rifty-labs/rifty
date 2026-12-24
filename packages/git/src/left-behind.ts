@@ -17,10 +17,12 @@ const SLOP = 5;
 
 /** Commits reachable from `from` and neither from `to` nor from any ref, newest first. */
 export async function commitsLeftBehind(
-  repo: { fs: GitFs; dir: string },
+  { fs, dir }: { fs: GitFs; dir: string },
   from: string,
   to: string,
 ): Promise<{ oid: string; subject: string }[]> {
+  // One parse of each pack.
+  const repo = { fs, dir, cache: {} };
   const held = [to];
   for (const { oid: named } of (await readRefs(repo)).values()) {
     let oid = named;
@@ -40,11 +42,10 @@ export async function commitsLeftBehind(
  * read the whole history.
  */
 export async function commitsOnlyIn(
-  repo: { fs: GitFs; dir: string },
+  repo: { fs: GitFs; dir: string; cache: object },
   from: string,
   others: readonly string[],
 ): Promise<{ oid: string; subject: string }[]> {
-  const args = { ...repo, cache: {} };
   const io = repo.fs.promises;
   const gitdir = await gitdirOf(repo.fs, repo.dir);
   // Commits whose parents were not fetched: git reads them as having none.
@@ -69,7 +70,7 @@ export async function commitsOnlyIn(
   const visit = async (oid: string, held: boolean): Promise<void> => {
     let at = seen.get(oid);
     if (!at) {
-      const { commit } = await git.readCommit({ ...args, oid });
+      const { commit } = await git.readCommit({ ...repo, oid });
       at = { oid, commit, held: false };
       seen.set(oid, at);
       const date = dateOf(at);

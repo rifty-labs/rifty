@@ -2,10 +2,11 @@
  * `git branch` beside the host's git: the same line in both, then git reads both results back.
  * RIFTY_BRANCH_SEED / RIFTY_BRANCH_RUNS choose the generated part.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
 import { ENV, Repo, base, both, load, native, root, save, state } from './_host-git.ts';
 
@@ -135,6 +136,8 @@ const LINES = [
   'branch -f nest',
   'branch -r foo',
   'branch -a foo',
+  'branch -ar',
+  'branch -ra',
   // delete
   'branch -d',
   'branch -d old',
@@ -142,6 +145,9 @@ const LINES = [
   'branch -d side',
   'branch -D side',
   'branch -df side',
+  'branch -aD side',
+  'branch -raD side',
+  'branch -arD origin/far',
   'branch --delete --force loose',
   'branch -d loose',
   'branch -D loose nope old',
@@ -175,6 +181,7 @@ const LINES = [
   'branch --move loose moved',
   'branch -m nope new',
   'branch -m side a..b',
+  'branch -m nope a..b',
   'branch -m a b c',
 ];
 it.each(
@@ -183,7 +190,23 @@ it.each(
   await same(line, setup);
 });
 
+const elsewhere = (r: Repo) => r.git('worktree', 'add', '-q', `${r.dir}-linked`, 'side');
 const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
+  'a branch another worktree is on, -D': ['branch -D side', elsewhere],
+  'a branch another worktree is on, -f': ['branch -f side old', elsewhere],
+  'a branch another worktree is on, -M onto it': ['branch -M main side', elsewhere],
+  'the first of two is the upstream of the second': [
+    'branch -d old copy',
+    (r) => r.git('branch', 'copy').git('branch', '-q', '--set-upstream-to=old', 'copy'),
+  ],
+  'the remote itself as a start': ['branch new origin', () => {}],
+  'the remote itself as a start of checkout -b': ['checkout -b new origin', () => {}],
+  'a start that is a branch and a remote': [
+    'branch -f side origin',
+    (r) => r.git('branch', 'origin'),
+  ],
+  'the branch HEAD names before its first commit, -f': ['branch -f fresh old', unborn],
+  'the branch HEAD names before its first commit, -M': ['branch -M side fresh', unborn],
   'the upstream is gone, -vv': [
     'branch -vv',
     (r) => r.git('update-ref', '-d', 'refs/remotes/origin/side'),
@@ -256,6 +279,49 @@ it.each(Object.keys(SETUPS))('%s', async (name) => {
   await same(line, setup);
 });
 
+it('the HEAD of another worktree follows a rename', async () => {
+  const { native: host, rifty } = await played(elsewhere, ['branch -m side side/deep']);
+  for (const at of [host, rifty]) {
+    const [linked] = readdirSync(join(at, '.git/worktrees')) as [string];
+    const head = readFileSync(join(at, '.git/worktrees', linked, 'HEAD'), 'utf8');
+    expect(head).toBe('ref: refs/heads/side/deep\n');
+  }
+});
+
+it('a parent a shallow clone does not have is no start', async () => {
+  const from = join(root, 'shallow');
+  new Repo(root).git('clone', '-q', '--depth=1', `file://${base}`, from);
+  new Repo(from).git('branch', 'x').git('config', 'core.logAllRefUpdates', 'false');
+  for (const line of ['branch -f x HEAD~1', 'branch new HEAD~1']) {
+    const swap = ({ dir }: Repo) => {
+      rmSync(dir, { recursive: true });
+      cpSync(from, dir, { recursive: true });
+    };
+    await played(swap, [line]);
+  }
+});
+
+it('a pack is read as often for forty branches as for one', async () => {
+  const reads = async (branches: number, line: string) => {
+    const dir = join(root, `packed-${branches}-${line.length}`);
+    cpSync(base, dir, { recursive: true });
+    const r = new Repo(dir);
+    for (let i = 0; i < branches; i++) r.git('branch', `b${i}`, 'origin/far');
+    r.git('gc', '-q').git('checkout', '-q', '--detach', 'main~1');
+    installMemoryFs();
+    load(dir, '/r');
+    const read = vi.spyOn(syncMirror(), 'readFileBytesSync');
+    const { exitCode } = await new Shell({ cwd: '/r', env: ENV }).run(`git ${line}`);
+    const packs = read.mock.calls.filter(([path]) => String(path).endsWith('.pack')).length;
+    read.mockRestore();
+    expect([exitCode, packs > 0]).toEqual([0, true]);
+    return packs;
+  };
+  for (const line of ['branch -avv', 'checkout main', 'branch -d old']) {
+    expect([line, await reads(40, line)]).toEqual([line, await reads(1, line)]);
+  }
+});
+
 it('the advice under a refused delete and a refused name', async () => {
   const kept = await both(() => {}, 'branch -d loose');
   expect(kept.rifty.err).toBe(`error: the branch 'loose' is not fully merged
@@ -297,6 +363,8 @@ it.each([
   'branch -d -m side',
   'branch a b c',
   'branch -d old old',
+  "branch --list '[z-a]'",
+  "branch --list 'x[[:alpha:]]'",
 ])('%s is refused by name and changes nothing', async (line) => {
   const { rifty } = await both(() => {}, line);
   const { git: before } = await both(() => {}, 'rev-parse HEAD');

@@ -12,7 +12,7 @@ code: [packages/shell/src/commands/_git-branch.ts, packages/git/src/branch.ts, p
 
 Each is refused by name, exit 128, nothing changes: `-u`/`--set-upstream-to`, `--unset-upstream`,
 `-t`/`--track`, `--no-track`, `-c`/`-C`, `--merged`/`--no-merged`, `--contains`, `--points-at`,
-`--format`, `--sort` by anything but `refname`, `-i`, `--color`, `--column`, `--edit-description`,
+`--format`, `--sort` by anything but `refname` (and `--sort refname` as two words), `-i`, `--color`, `--column`, `--edit-description`,
 one name twice after `-d`.
 
 Smaller differences, same table:
@@ -21,6 +21,14 @@ Smaller differences, same table:
 |---|---|---|
 | a name that two refs answer to, where git goes on | `warning: refname '<x>' is ambiguous.` | no warning |
 | `-d -m`, `-d -l` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
+| `--list '[[:alpha:]]*'`, `--list '[z-a]'` | matches by class; matches nothing | `Not implemented: git.branch.pattern` |
+| `--list '?'` beside a branch `é` | goes by bytes: no match | a match |
+| `-v` with names in wide characters (`新`) | columns by display width | by characters |
+| a branch another worktree is on | listed with `+`, `-vv` gives the path | listed as any other |
+| `branch.autoSetupMerge=inherit`, `branch.autoSetupRebase`, `branch.sort`, `column.ui`, `color.ui=always`, `advice.forceDeleteBranch=false` | followed | not read |
+| `branch new HEAD` with `branch.autoSetupMerge=always` | follows the current branch | follows none |
+| `@` for HEAD in a revision (`branch new @`) | HEAD | `not a valid object name: '@'` |
+| a `.lock` of a ref left by another git | `cannot lock ref` | not looked at |
 | a branch in the way of a new one | `cannot lock ref` is said over a loose branch, not over a packed one | always said |
 | a new upstream for a branch that `-M` left with two (`branch.<x>.remote`, `.merge`) | warns and leaves them | replaces the last of each, no warning |
 

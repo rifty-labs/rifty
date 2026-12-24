@@ -17,7 +17,7 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRefName } from './ref-name.ts';
-import { isAmbiguous, readRefs } from './refs.ts';
+import { type RefValue, readRefs, refsNamed } from './refs.ts';
 import { statusMatrix } from './status.ts';
 import { gitdirOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -247,18 +247,21 @@ export async function clearDirectory(fs: GitFs, path: string): Promise<void> {
 }
 
 /** The branch a start point names, a remote's or by `always` a local one: the new one follows it. */
-async function remoteBranch({ fs, dir }: Repo, name: string, start: string) {
+async function remoteBranch(
+  { fs, dir }: Repo,
+  refs: ReadonlyMap<string, RefValue>,
+  name: string,
+  start: string,
+) {
   if (/[~^]|@\{/.test(start)) return null;
   const setting = 'branch.autoSetupMerge';
   const setup = (await configOf({ fs, dir }, setting)) ?? 'true';
   // `inherit` copies the upstream of the start point, and a remote branch has none.
   if (setup === 'inherit') return null;
   if (!['always', 'simple'].includes(setup) && !isOn(setting, setup)) return null;
-  let full = await git.expandRef({ fs, dir, ref: start }).catch(orAbsent);
-  if (full?.startsWith('refs/remotes/') && full.endsWith('/HEAD')) {
-    full = await git.resolveRef({ fs, dir, ref: full, depth: 2 });
-  }
-  if (full === undefined) return null;
+  const [ref] = refsNamed(refs, start);
+  if (ref === undefined) return null;
+  const full = refs.get(ref)?.target ?? ref;
   const specs = await fetched({ fs, dir });
   for (const { remote, branch, kept } of specs) {
     const source = kept && mapRef(kept, branch, full);
@@ -273,9 +276,9 @@ async function remoteBranch({ fs, dir }: Repo, name: string, start: string) {
 
 /** {@link remoteBranch}, or a refusal of a name the config cannot hold. */
 export async function upstreamFor(repo: Repo, name: string, start: string) {
-  if (isAmbiguous(await readRefs(repo), start))
-    throw new Error(`ambiguous object name: '${start}'`);
-  const upstream = await remoteBranch(repo, name, start);
+  const refs = await readRefs(repo);
+  if (refsNamed(refs, start).length > 1) throw new Error(`ambiguous object name: '${start}'`);
+  const upstream = await remoteBranch(repo, refs, name, start);
   // Written as it is by isomorphic-git, a quote makes the config unreadable to git.
   if (upstream && `${name}${upstream.branch}`.includes('"')) {
     throw new NotImplementedError('git.config.quote', `upstream of a branch named ${name}`);

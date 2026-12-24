@@ -36,6 +36,7 @@ export {
 } from './http-plugin.ts';
 export type {
   CheckoutInput,
+  BranchDeletion,
   BranchEntry,
   BranchInput,
   BranchResult,

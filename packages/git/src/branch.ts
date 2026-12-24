@@ -10,7 +10,7 @@ import { BranchExistsError, BranchNameError, BranchRefusal, NotCommitError } fro
 import { absentOnProbe } from './exact-read-failures.ts';
 import { commitsOnlyIn, subjectOf } from './left-behind.ts';
 import { isRefName } from './ref-name.ts';
-import { isAmbiguous, readRefs } from './refs.ts';
+import { type RefValue, deleteRefs, readRefs, refsNamed } from './refs.ts';
 import {
   type Repo,
   type SwitchRepo,
@@ -27,22 +27,56 @@ import {
   upstreamLabel,
 } from './switch-ref.ts';
 import { gitdirOf } from './switch-tree.ts';
-import type { BranchEntry, BranchInput, BranchResult } from './types.ts';
+import type { BranchDeletion, BranchEntry, BranchInput, BranchResult } from './types.ts';
 
 type BranchRepo = Repo & Pick<SwitchRepo, 'resolveRevision'>;
 
 const HEADS = 'refs/heads/';
-/** Where a commit is held while its branch is moved. */
+/** Where a commit is held while a rename could leave it without a name. */
 const HELD = 'refs/rifty/';
 const currentOf = async ({ fs, dir }: Repo) => (await git.currentBranch({ fs, dir })) || undefined;
-const branchesOf = async (repo: Repo): Promise<string[]> =>
-  [...(await readRefs(repo)).keys()]
-    .filter((ref) => ref.startsWith(HEADS))
-    .map((ref) => ref.slice(HEADS.length));
+const branchesIn = (refs: ReadonlyMap<string, RefValue>): string[] =>
+  [...refs.keys()].filter((ref) => ref.startsWith(HEADS)).map((ref) => ref.slice(HEADS.length));
 
 export function changeBranch(repo: BranchRepo, input: BranchInput): Promise<BranchResult> {
   if (input.op === 'create') return create(repo, input);
   return input.op === 'rename' ? rename(repo, input) : remove(repo, input);
+}
+
+/** The HEAD of each worktree that is on a branch, this one's last. */
+async function headsOf({ fs, dir }: Repo) {
+  const io = fs.promises;
+  const own = await gitdirOf(fs, dir);
+  const linked = joinPath(own, 'worktrees');
+  const heads: { gitdir: string; dir: string; branch: string }[] = [];
+  const read = async (gitdir: string, at: string) => {
+    const head = String(
+      (await io.readFile(joinPath(gitdir, 'HEAD'), 'utf8').catch(absentOnProbe)) || '',
+    );
+    const branch = /^ref: refs\/heads\/(.*\S)/.exec(head)?.[1];
+    if (branch !== undefined) heads.push({ gitdir, dir: at, branch });
+  };
+  for (const name of (await io.readdir(linked).catch(absentOnProbe)) || []) {
+    const gitdir = joinPath(linked, name);
+    const file = await io.readFile(joinPath(gitdir, 'gitdir'), 'utf8').catch(absentOnProbe);
+    await read(
+      gitdir,
+      String(file || '')
+        .trim()
+        .replace(/\/\.git$/, ''),
+    );
+  }
+  await read(own, dir);
+  return heads;
+}
+
+/** A branch that is there is replaced only by force, and not under a worktree that is on it. */
+async function assertReplaceable(repo: Repo, name: string, force = false): Promise<void> {
+  if (!force) throw new BranchExistsError(name);
+  const used = (await headsOf(repo)).find(({ branch }) => branch === name);
+  if (used) {
+    throw new Error(`cannot force update the branch '${name}' used by worktree at '${used.dir}'`);
+  }
 }
 
 async function create(
@@ -50,13 +84,11 @@ async function create(
   { name, start: named, force }: Extract<BranchInput, { op: 'create' }>,
 ): Promise<BranchResult> {
   const { fs, dir } = repo;
-  const current = await currentOf(repo);
-  const branches = await branchesOf(repo);
+  const branches = branchesIn(await readRefs(repo));
   if (!isRefName(name)) throw new BranchNameError(name);
-  if (branches.includes(name) && !force) throw new BranchExistsError(name);
-  if (name === current && force) throw inUse(repo, 'force update', name);
+  if (branches.includes(name)) await assertReplaceable(repo, name, force);
   // git starts from the current branch by its name, with what the name brings.
-  const start = named ?? current ?? 'HEAD';
+  const start = named ?? (await currentOf(repo)) ?? 'HEAD';
   const oid = await repo.resolveRevision(start).catch((cause: unknown) => {
     if (cause instanceof NotImplementedError) throw cause;
     if (cause instanceof NotCommitError) {
@@ -64,6 +96,10 @@ async function create(
     }
     throw new Error(`not a valid object name: '${start}'`);
   });
+  // A shallow clone names parents it does not have.
+  if (!(await git.readCommit({ fs, dir, oid }).catch(orAbsent))) {
+    throw new Error(`not a valid object name: '${start}'`);
+  }
   const upstream = await upstreamFor(repo, name, start);
   assertFree(name, branches, force);
   await clearRefDirectory(repo, name);
@@ -80,85 +116,112 @@ async function rename(
   const current = await currentOf(repo);
   const from = named ?? current;
   if (from === undefined) throw new Error('cannot rename the current branch while not on any');
-  const branches = await branchesOf(repo);
-  const oid = branches.includes(from)
-    ? await git.resolveRef({ fs, dir, ref: `${HEADS}${from}` })
-    : undefined;
-  if (!isRefName(to)) throw new BranchNameError(to);
+  const refs = await readRefs(repo);
+  const oid = refs.get(`${HEADS}${from}`)?.oid;
   if (oid === undefined && from !== current) throw new Error(`no branch named '${from}'`);
+  if (!isRefName(to)) throw new BranchNameError(to);
   if (from === to) return {};
-  if (to === current && force) throw inUse(repo, 'force update', to);
-  const others = branches.filter((branch) => branch !== from);
-  if (others.includes(to) && !force) throw new BranchExistsError(to);
+  const replaced = refs.get(`${HEADS}${to}`)?.oid;
+  if (replaced) await assertReplaceable(repo, to, force);
+  const others = branchesIn(refs).filter((branch) => branch !== from);
   const blocked = blockedBy(to, others);
   if (blocked) throw new Error('branch rename failed', { cause: new BranchRefusal(blocked) });
 
+  const heads = (await headsOf(repo)).filter(({ branch }) => branch === from);
   const carry = await carried(repo, from, to);
-  const write = async (name: string, under = HEADS) => {
-    if (oid) await git.writeRef({ fs, dir, ref: `${under}${name}`, value: oid, force: true });
+  const write = async (ref: string, value: string) => {
+    if (ref.startsWith(HEADS)) await clearRefDirectory(repo, ref.slice(HEADS.length));
+    await git.writeRef({ fs, dir, ref, value, force: true });
   };
-  const drop = async (name: string, under = HEADS) => {
-    if (oid) await git.deleteRef({ fs, dir, ref: `${under}${name}` });
-  };
-  // `a` and `a/b` cannot both be there. The old one goes first, and a third ref holds the commit
-  // meanwhile: it stays if neither can be written.
-  const nested = to.startsWith(`${from}/`) || from.startsWith(`${to}/`);
-  if (nested) {
-    await write(from, HELD);
-    await drop(from);
-  }
-  await clearRefDirectory(repo, to);
-  await write(to).catch(async (error: unknown) => {
-    if (nested) {
-      await clearRefDirectory(repo, from);
-      await write(from);
-      await drop(from, HELD);
+  const lead = async (branch: string) => {
+    const value = `${HEADS}${branch}`;
+    for (const { gitdir } of heads) {
+      await git.writeRef({ fs, gitdir, ref: 'HEAD', value, symbolic: true, force: true });
     }
-    throw error;
-  });
-  if (from === current) {
-    const value = `${HEADS}${to}`;
-    await git.writeRef({ fs, dir, ref: 'HEAD', value, symbolic: true, force: true });
+  };
+  if (oid === undefined) {
+    await lead(to);
+    await carry();
+    return {};
   }
-  await drop(from, nested ? HELD : HEADS);
+  // `a` and `a/b` cannot both be there, so the old one goes first; a replaced one goes at once. A
+  // third ref names the commit until all is written, and stays if it cannot be put back.
+  const nested = to.startsWith(`${from}/`) || from.startsWith(`${to}/`);
+  const [name, lost] = nested ? [from, oid] : [to, replaced];
+  const held = `${HELD}${name}/${lost}`;
+  const holds = lost !== undefined && !refs.has(held);
+  if (holds) await write(held, lost);
+  try {
+    if (nested) await deleteRefs(repo, [`${HEADS}${from}`]);
+    await write(`${HEADS}${to}`, oid);
+    await lead(to);
+  } catch (error) {
+    const back = async () => {
+      if (lost === undefined || nested) await deleteRefs(repo, [`${HEADS}${to}`]);
+      if (lost !== undefined) await write(`${HEADS}${name}`, lost);
+      await lead(from);
+      if (holds) await deleteRefs(repo, [held]);
+    };
+    await back().catch(() => {});
+    throw error;
+  }
+  await deleteRefs(repo, [...(nested ? [] : [`${HEADS}${from}`]), ...(holds ? [held] : [])]);
   await carry();
   return {};
 }
 
+/** All are judged by the refs as they stand, then those that may go are deleted. */
 async function remove(
   repo: BranchRepo,
-  { name, remote, force }: Extract<BranchInput, { op: 'delete' }>,
+  { names, remote, force }: Extract<BranchInput, { op: 'delete' }>,
 ): Promise<BranchResult> {
   const { fs, dir } = repo;
-  const ref = `${remote ? 'refs/remotes/' : HEADS}${name}`;
-  if (!remote && name === (await currentOf(repo))) throw inUse(repo, 'delete', name);
   const refs = await readRefs(repo);
-  const at = refs.get(ref);
-  if (!at) {
-    const forgot = !remote && refs.has(`refs/remotes/${name}`) ? '.\nDid you forget --remote?' : '';
-    const kind = remote ? 'remote-tracking branch' : 'branch';
-    throw new BranchRefusal(`${kind} '${name}' not found${forgot}`);
-  }
-  let warning: string | undefined;
-  if (!remote && !force) {
-    const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
-    const within = async (oid: string) => (await commitsOnlyIn(repo, at.oid, [oid])).length === 0;
+  const refOf = (name: string) => `${remote ? 'refs/remotes/' : HEADS}${name}`;
+  const heads = remote ? [] : await headsOf(repo);
+  const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
+  const cache = {};
+
+  const judge = async (name: string): Promise<BranchDeletion> => {
+    const refuse = (message: string, warning?: string, unmerged = false) => ({
+      name,
+      refusal: { message, unmerged },
+      warning,
+    });
+    const used = heads.find(({ branch }) => branch === name);
+    if (used) return refuse(`cannot delete branch '${name}' used by worktree at '${used.dir}'`);
+    const at = refs.get(refOf(name));
+    if (!at) {
+      const forgot =
+        !remote && refs.has(`refs/remotes/${name}`) ? '.\nDid you forget --remote?' : '';
+      const kind = remote ? 'remote-tracking branch' : 'branch';
+      return refuse(`${kind} '${name}' not found${forgot}`);
+    }
+    const deleted = at.target ?? at.oid;
+    if (remote || force) return { name, deleted };
+    const within = async (oid: string) =>
+      (await commitsOnlyIn({ fs, dir, cache }, at.oid, [oid])).length === 0;
     const upstream = await upstreamOf(repo, name);
     const base = upstream && refs.get(upstream);
     const inHead = head !== undefined && (await within(head));
     const merged = base ? await within(base.oid) : inHead;
+    let warning: string | undefined;
     if (merged !== inHead) {
       warning = merged
         ? `deleting branch '${name}' that has been merged to\n         '${upstream}', but not yet merged to HEAD`
         : `not deleting branch '${name}' that is not yet merged to\n         '${upstream}', even though it is merged to HEAD`;
     }
-    if (!merged) throw new BranchRefusal(`the branch '${name}' is not fully merged`, warning, name);
-  }
+    if (!merged) return refuse(`the branch '${name}' is not fully merged`, warning, true);
+    return { name, deleted, warning };
+  };
+  const deletions: BranchDeletion[] = [];
+  for (const name of names) deletions.push(await judge(name));
+
+  const gone = deletions.filter(({ refusal }) => !refusal).map(({ name }) => name);
+  await deleteRefs(repo, gone.map(refOf));
   // Also by the name of a remote branch, as git does.
-  const carry = await carried(repo, name);
-  await git.deleteRef({ fs, dir, ref });
-  await carry();
-  return { deleted: at.target ?? at.oid, warning };
+  for (const name of gone) await (await carried(repo, name))();
+  return { deletions };
 }
 
 /** The local or the remote branches, by name; `verbose` compares each with its upstream. */
@@ -167,9 +230,10 @@ export async function listBranchEntries(
   { local, remote, verbose }: { local: boolean; remote: boolean; verbose?: boolean },
 ): Promise<BranchEntry[]> {
   const { fs, dir } = repo;
+  const cached = { fs, dir, cache: {} };
   const refs = await readRefs(repo);
   const subject = async (oid: string) => {
-    const { commit } = await git.readCommit({ fs, dir, oid });
+    const { commit } = await git.readCommit({ ...cached, oid });
     return subjectOf(commit.message);
   };
   const entries: BranchEntry[] = [];
@@ -192,7 +256,7 @@ export async function listBranchEntries(
   if (!verbose) return entries;
   const shortOf = (ref: string) => {
     const short = ref.replace(/^refs\/(heads|remotes)\//, '');
-    return isAmbiguous(refs, short) ? ref.slice('refs/'.length) : short;
+    return refsNamed(refs, short).length > 1 ? ref.slice('refs/'.length) : short;
   };
   return Promise.all(
     entries.map(async (entry) => {
@@ -207,8 +271,8 @@ export async function listBranchEntries(
             : {
                 name: shortOf(upstream),
                 gone: !base,
-                ahead: base ? (await commitsOnlyIn(repo, entry.oid, [base])).length : 0,
-                behind: base ? (await commitsOnlyIn(repo, base, [entry.oid])).length : 0,
+                ahead: base ? (await commitsOnlyIn(cached, entry.oid, [base])).length : 0,
+                behind: base ? (await commitsOnlyIn(cached, base, [entry.oid])).length : 0,
               },
       };
     }),
@@ -236,11 +300,6 @@ async function upstreamOf(repo: Repo, name: string): Promise<string | undefined>
   }
   return undefined;
 }
-
-const inUse = ({ dir }: Repo, action: string, name: string): Error => {
-  const text = `cannot ${action} ${action === 'delete' ? '' : 'the '}branch '${name}' used by worktree at '${dir}'`;
-  return action === 'delete' ? new BranchRefusal(text) : new Error(text);
-};
 
 /**
  * What goes with a renamed or deleted branch: its section of `.git/config` and the reflog git wrote.

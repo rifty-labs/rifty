@@ -7,6 +7,8 @@ import type { GitFs } from './fs-adapter.ts';
 import { isRefName } from './ref-name.ts';
 import { gitdirOf } from './switch-tree.ts';
 
+type Repo = { fs: GitFs; dir: string };
+
 export interface RefValue {
   readonly oid: string;
   /** The ref a symbolic one names (`origin/HEAD`). */
@@ -17,7 +19,7 @@ export interface RefValue {
  * Every ref that leads to an object, by full name. packed-refs is read once: `git.resolveRef` reads
  * the whole of it for each ref.
  */
-export async function readRefs(repo: { fs: GitFs; dir: string }): Promise<Map<string, RefValue>> {
+export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
   const gitdir = await gitdirOf(repo.fs, repo.dir);
   const packed = await GitRefManager.packedRefs({ fs: new FileSystem(repo.fs), gitdir });
   const refs = new Map<string, RefValue>();
@@ -40,8 +42,32 @@ export async function readRefs(repo: { fs: GitFs; dir: string }): Promise<Map<st
   return refs;
 }
 
-/** A short name that more than one ref answers to. */
-export function isAmbiguous(refs: ReadonlyMap<string, RefValue>, name: string): boolean {
-  const prefixes = ['', 'refs/', 'refs/tags/', 'refs/heads/', 'refs/remotes/'];
-  return prefixes.filter((prefix) => refs.has(`${prefix}${name}`)).length > 1;
+/** The refs a short name answers to, git's choice first. */
+export function refsNamed(refs: ReadonlyMap<string, RefValue>, name: string): string[] {
+  const under = ['', 'refs/', 'refs/tags/', 'refs/heads/', 'refs/remotes/'];
+  const full = [...under.map((prefix) => `${prefix}${name}`), `refs/remotes/${name}/HEAD`];
+  return full.filter((ref) => refs.has(ref));
+}
+
+/**
+ * Deletes refs. Of one both packed and loose the packed value goes first: it is the older one, and
+ * where the second write fails, the ref must not fall back to it (`git.deleteRef` does).
+ */
+export async function deleteRefs({ fs, dir }: Repo, refs: readonly string[]): Promise<void> {
+  const io = fs.promises;
+  const gitdir = await gitdirOf(fs, dir);
+  const packed = `${gitdir}/packed-refs`;
+  const text = String((await io.readFile(packed, 'utf8').catch(absentOnProbe)) || '');
+  let gone = false;
+  const kept = text.split(/(?<=\n)/).filter((line) => {
+    // `^<oid>`: the commit of the tag above it.
+    if (!line.startsWith('^')) gone = refs.includes(line.slice(41).trimEnd());
+    return !gone;
+  });
+  if (kept.join('') !== text) await io.writeFile(packed, kept.join(''));
+  for (const ref of refs) {
+    const loose = `${gitdir}/${ref}`;
+    const stat = await io.lstat(loose).catch(absentOnProbe);
+    if (stat && !stat.isDirectory()) await io.unlink(loose);
+  }
 }
