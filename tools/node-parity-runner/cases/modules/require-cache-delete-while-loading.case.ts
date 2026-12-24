@@ -106,6 +106,17 @@ export default {
         exports.run = globalThis.plainImportRuns;
       `,
       'mocked.cjs': 'exports.run = 0;',
+      // Required first; its own `import()` finishes after it has loaded.
+      'self-import.cjs': `
+        globalThis.selfImportRuns = (globalThis.selfImportRuns ?? 0) + 1;
+        exports.run = globalThis.selfImportRuns;
+        exports.pending = import('./self-import.cjs');
+      `,
+      'self-import.mjs': "export { run } from './self-import.cjs';",
+      // Loaded before the ES cycle links: its names have no value until `ring-a.mjs` gets to it.
+      'ring.cjs': 'exports.run = 1;',
+      'ring-a.mjs': "import './ring-b.mjs'; export { run } from './ring.cjs';",
+      'ring-b.mjs': "import { run } from './ring-a.mjs'; globalThis.ringEarly = run;",
       'required.cjs': `
         globalThis.requiredRuns = (globalThis.requiredRuns ?? 0) + 1;
         exports.run = globalThis.requiredRuns;
@@ -144,16 +155,23 @@ export default {
       console.log('inner throws', text((await import('./inner-throws.cjs')).default));
       require.cache[require.resolve('./assigned.cjs')] = { exports: { assigned: true } };
       console.log('assigned', text((await import('./assigned.cjs')).default));
-      const one = (await import('./pair.mjs')).default;
+      const reloadedFirst = await import('./plain-import.cjs');
       delete require.cache[require.resolve('./plain-import.cjs')];
       console.log('reloaded', require('./plain-import.cjs').run);
       require('./mocked.cjs');
       require.cache[require.resolve('./mocked.cjs')] = { exports: { run: 1 } };
+      const one = (await import('./pair.mjs')).default;
       const two = (await import('./pair-2.mjs')).default;
       for (const name of Object.keys(one)) {
         console.log('pair', name, one[name] === two[name], text(two[name].default), two[name].run);
       }
+      console.log('pair', one.reloaded === reloadedFirst);
       console.log('runs', globalThis.innerRuns, globalThis.goneRuns, globalThis.plainImportRuns);
+      const pending = await require('./self-import.cjs').pending;
+      delete require.cache[require.resolve('./self-import.cjs')];
+      console.log('self import', pending.run, (await import('./self-import.mjs')).run, globalThis.selfImportRuns);
+      require('./ring.cjs');
+      console.log('ring', (await import('./ring-a.mjs')).run, globalThis.ringEarly);
       console.log('require first', require('./required.cjs').run, (await import('./required.cjs')).run);
     })();
   `,
