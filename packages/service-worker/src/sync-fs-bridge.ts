@@ -2,7 +2,8 @@
 const OPEN = 'rifty-sync-fs-open/v1';
 const REQUEST = 'rifty-sync-fs-request/v1';
 const PATH = '__rifty_sync_fs/';
-const TIMEOUT_MS = 30_000;
+/** The SW answers 504 when the owner has not replied by then (its page or itself blocked). */
+export const SYNC_FS_TIMEOUT_MS = 30_000;
 /**
  * On every answer of this route: the child tells the SW from a host server or proxy by it.
  * `answers=marked` on the endpoint says so; an older SW, still active after an upgrade, omits both.
@@ -125,7 +126,7 @@ export function installSyncFsInterceptor(scope: ServiceWorkerGlobalScope): void 
                   headers: ANSWERED_BY,
                 }),
               ),
-            TIMEOUT_MS,
+            SYNC_FS_TIMEOUT_MS,
           );
           channel.port1.onmessage = (reply: MessageEvent) => {
             settle(

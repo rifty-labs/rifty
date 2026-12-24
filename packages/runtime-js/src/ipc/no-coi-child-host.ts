@@ -158,7 +158,7 @@ export function setNoCoiChildHostPort(port: MessagePort): void {
           api.call(END_RPC, token);
           return;
         } catch (error) {
-          if ((error as { status?: unknown }).status === 504) continue;
+          if ((error as { status?: unknown } | null)?.status === 504) continue;
           port.postMessage({ end: token });
           return;
         }

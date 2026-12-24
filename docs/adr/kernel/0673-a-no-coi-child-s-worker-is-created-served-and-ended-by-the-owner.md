@@ -26,15 +26,18 @@ none answering `evaluate`.
    way is refused, and closes its host port, so a start it sent is not served. The parent calls it
    before `io.complete()` and on a kill before its `'exit'`: after `'close'` nothing of it lands.
    The owner or the page blocked ≥ 30 s (the SW's 504): asked again until answered, where an `fs`
-   call fails: no `'exit'` before the owner ended the child. Its `kill()` or `'exit'` waits, and
-   the child's write queued before is applied before `'close'` (row `blocked-owner.cjs`, owner
-   blocked 65 s). A host-port end instead lets the child run on, and its write lands after
-   `'close'` once the owner outlasts the parent's next call to it too (its settle, ≥ 60 s;
-   cross-review #1519). Owner unreachable (no Service Worker, a refused route) the end goes by
-   the host port, never a throw into the parent's guest: the owner ends the child when it reads
-   it, just after `'close'`, and no write of it reaches the owner without the SW. The owner ended:
-   the parent, its Worker, ends with it. The parent ended during the call: no code of it runs
-   again, and the owner ends what it started.
+   call fails: no `'exit'` before the owner ended the child, and the child's write queued before
+   is applied before `'close'` (`no-coi-blocked-owner.spec.ts`). What the user sees: a nested
+   parent's `kill()` (or its child's `'exit'`) blocks that parent until the owner answers, and the
+   killed child runs on meanwhile (timers, its own `fetch`): Node stops it at `kill()`. No upper
+   limit while the owner is blocked (one SW timeout per attempt); the page gone answers 503, which
+   ends the wait; the owner gone ends the parent too. A host-port end instead lets the child run
+   on, and its write lands after `'close'` once the owner outlasts the parent's next call to it too
+   (its settle: two SW timeouts; cross-review #1519). Owner unreachable (no Service Worker, a
+   refused route) the end goes by the host port, never a throw into the parent's guest: the owner
+   ends the child when it reads it, just after `'close'`, and no write of it reaches the owner
+   without the SW. The owner ended: the parent, its Worker, ends with it. The parent ended during
+   the call: no code of it runs again, and the owner ends what it started.
 3. A token's end that comes before its start is kept; that start then starts nothing. A token taken,
    a caller that is gone, a frame of another shape start nothing; an unknown or repeated end ends
    nothing. Without its token no realm ends a child, and none sees another's.
@@ -55,6 +58,6 @@ siblings; and no-COI has no ring for the host's other duties (signals, stdin, a 
   root children have always had; support probe Worker
   (`backlog/kernel/nested-worker-notice-drop-residuals`).
 - Proof: `no-coi-child-processes.spec.ts` rows `…, no Worker from a guest realm` (a child realm's
-  `Worker` throws: red on main), `killed-writer.cjs`, `blocked-owner.cjs`, the leak assertion on
-  every tree row; unit `no-coi-child-host.fault`.
+  `Worker` throws: red on main), `killed-writer.cjs`, the leak assertion on every tree row;
+  `no-coi-blocked-owner.spec.ts` (red without the retry); unit `no-coi-child-host.fault`.
 - Kill condition: as ADR-0548.

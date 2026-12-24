@@ -307,36 +307,6 @@ else if (mode === 'writes') {
   spawn(process.execPath, [__filename, 'leaf', dir]);
 }
 `,
-  // The owner (the root's realm) blocked past two of the SW's 30 s (the end, then the parent's settle
-  // call after it): a write the killed grandchild sent before the kill lands before 'close' (ADR-0673).
-  'blocked-owner.cjs': `
-const { spawn } = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
-const file = path.join(__dirname, 'blocked-owner-write');
-const role = process.argv[2] ?? 'root';
-if (role === 'child') {
-  console.log('ready');
-  setTimeout(() => fs.writeFileSync(file, 'sent before the kill'), 300);
-  setInterval(() => {}, 1000);
-} else if (role === 'parent') {
-  const child = spawn(process.execPath, [__filename, 'child']);
-  child.stdout.once('data', () => {
-    console.log('child ready');
-    setTimeout(() => child.kill('SIGKILL'), 600);
-  });
-  child.on('close', (code, signal) => {
-    const closed = Date.now();
-    console.log('write before close', fs.statSync(file).mtimeMs <= closed, code, signal);
-  });
-} else {
-  const parent = spawn(process.execPath, [__filename, 'parent']);
-  parent.stdout.once('data', () => {
-    for (const start = Date.now(); Date.now() - start < 65_000;);
-  });
-  parent.stdout.pipe(process.stdout);
-}
-`,
   // A tick's error is its own process's, whatever else runs when the tick does.
   'tick-owner.cjs': `
 const { exec, fork } = require('node:child_process');
