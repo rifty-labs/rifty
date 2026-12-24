@@ -78,6 +78,7 @@ async function same(line: string, setup: (r: Repo) => void = () => {}) {
 }
 
 const detach = (r: Repo) => r.git('checkout', '-q', '--detach');
+const dotted = (r: Repo) => r.git('branch', 'v2./x', 'side');
 const unborn = (r: Repo) => r.git('checkout', '-q', '--orphan', 'fresh');
 const STATES = { '': () => {}, detached: detach, unborn } as const;
 
@@ -278,8 +279,14 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
     },
   ],
   'a link to nothing among the refs': [
-    'branch side',
+    'branch loose',
     (r) => r.link('missing', '.git/refs/heads/stale'),
+  ],
+  'a switch to a branch isomorphic-git would not name': ['switch v2./x', dotted],
+  'a list with a branch isomorphic-git would not name': ['branch -av', dotted],
+  'merged to a branch isomorphic-git would not name': [
+    'branch -d loose',
+    (r) => dotted(r).git('checkout', '-q', 'v2./x'),
   ],
   'HEAD on a branch whose name is another and a blank git takes': [
     'branch -d side',
@@ -408,7 +415,7 @@ it.each([
   ['nest/a', 'nest'],
   ['side', 'side/deep'],
 ])('%s to %s: the way round it that the refusal names', async (from, to) => {
-  const taken = (r: Repo) => r.git('branch', 'side-tmp');
+  const taken = (r: Repo) => r.git('branch', 'side-tmp/x').git('branch', 'side-tmp-tmp');
   const { rifty } = await both(taken, `branch -m ${from} ${to}`);
   const way = /\((git branch .*), then (git branch .*)\)\n$/.exec(rifty.err)?.slice(1) ?? [];
   expect(way).toHaveLength(2);
@@ -418,6 +425,18 @@ it.each([
   );
   const { git } = await both(taken, `branch -m ${from} ${to}`);
   expect(byKey(state(back))).toEqual(byKey({ ...state(back), refs: git.refs, config: git.config }));
+});
+
+it('a branch behind a link to a directory of refs is not written over', async () => {
+  const setup = (r: Repo) => {
+    commit(r.git('checkout', '-qb', 'dir/sub'), 'unique').git('checkout', '-q', 'main');
+    r.link('dir', '.git/refs/heads/alias');
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  for (const line of ['branch alias/sub', 'checkout -b alias/sub']) {
+    const { git, rifty } = await both(setup, line);
+    expect([git.code, rifty.code, rifty.refs]).toEqual([128, 128, before.refs]);
+  }
 });
 
 it('a branch named as a key of another one does not take its upstream', async () => {
@@ -517,6 +536,8 @@ it.each([
   "branch --list '[z-a]'",
   'branch new\u00a0',
   'branch -m side new\u00a0',
+  'checkout -b new\u00a0',
+  'switch -c side\u00a0 old',
   "branch --list '[a\\-z]*'",
   "branch --list 'x[[:alpha:]]'",
 ])('%s is refused by name and changes nothing', async (line) => {

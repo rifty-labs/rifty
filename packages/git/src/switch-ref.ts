@@ -18,7 +18,7 @@ import {
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
-import { isRefName } from './ref-name.ts';
+import { isRef, isRefName } from './ref-name.ts';
 import { type RefValue, branchNames, readRefs, refsNamed } from './refs.ts';
 import { statusMatrix } from './status.ts';
 import { gitdirOf, switchTree } from './switch-tree.ts';
@@ -42,9 +42,15 @@ export const orAbsent = (error: unknown): undefined => {
   throw error;
 };
 
+/** isomorphic-git reads and writes refs without the blanks around them: U+00A0 is one, not to git. */
+export function assertNewName(name: string): void {
+  if (!isRefName(name)) throw new BranchNameError(name);
+  if (name !== name.trim()) throw new NotImplementedError('git.branch.name', `'${name}'`);
+}
+
 /** A new branch: its name is one to git and neither taken nor blocked by another branch. */
 export function assertFree(name: string, branches: readonly string[], mayExist = false): void {
-  if (!isRefName(name)) throw new BranchNameError(name);
+  assertNewName(name);
   if (branches.includes(name) && !mayExist) throw new BranchExistsError(name);
   const blocked = blockedBy(name, branches);
   if (blocked) throw new Error(`cannot lock ref 'refs/heads/${name}': ${blocked}`);
@@ -178,10 +184,7 @@ export async function fetched({ fs, dir }: Repo) {
       const stars = [branch, kept].map((side) => side.split('*').length - 1);
       // `v2./x` is a name to git, though not to isomorphic-git.
       const named = [branch, kept].every(
-        (side) =>
-          !side ||
-          (side !== '@' &&
-            isRefName(`x/${side.replace('*', 'x').replace(/(?<=[^/.])\.\//g, '/')}`)),
+        (side) => !side || (side !== '@' && isRef(`x/${side.replace('*', 'x')}`)),
       );
       const paired = not ? /^\^(?![0-9a-f]{40}$)[^:]+$/i.test(spec) : stars[0] === stars[1];
       if (rest.length > 0 || !named || !paired || (stars[0] as number) > 1) {

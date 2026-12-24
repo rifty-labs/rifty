@@ -6,16 +6,16 @@ import { NotImplementedError } from '@riftydev/io';
 import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
-import { BranchExistsError, BranchNameError, BranchRefusal, NotCommitError } from './errors.ts';
+import { BranchExistsError, BranchRefusal, NotCommitError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsOnlyIn, subjectOf } from './left-behind.ts';
-import { isRefName } from './ref-name.ts';
 import { type RefValue, readRefs, refDeleter, refsNamed, withoutEnd } from './refs.ts';
 import {
   type Repo,
   type SwitchRepo,
   assertFree,
+  assertNewName,
   blockedBy,
   clearDirectory,
   clearRefDirectory,
@@ -81,12 +81,6 @@ async function assertReplaceable(repo: Repo, name: string, force = false): Promi
   }
 }
 
-/** isomorphic-git reads and writes refs without the blanks around them: U+00A0 is one, not to git. */
-function assertNewName(name: string): void {
-  if (!isRefName(name)) throw new BranchNameError(name);
-  if (name !== name.trim()) throw new NotImplementedError('git.branch.name', `'${name}'`);
-}
-
 async function create(
   repo: BranchRepo,
   { name, start: named, force }: Extract<BranchInput, { op: 'create' }>,
@@ -140,7 +134,7 @@ async function rename(
   if (oid && (to.startsWith(`${from}/`) || from.startsWith(`${to}/`))) {
     let tmp = from.replaceAll('/', '-');
     do tmp += '-tmp';
-    while (refs.has(`${HEADS}${tmp}`));
+    while (others.includes(tmp) || blockedBy(tmp, others));
     const way = `git branch -m ${from} ${tmp}, then git branch -m ${tmp} ${to}`;
     throw new NotImplementedError('git.branch.nested-rename', way);
   }
