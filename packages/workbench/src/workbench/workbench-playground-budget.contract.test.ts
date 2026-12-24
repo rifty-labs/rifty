@@ -1,6 +1,11 @@
 import { EventEmitter } from 'node:events';
 import { setImmediate as nativeImmediate, setTimeout as nativeTimeout } from 'node:timers';
-import { type WorkerProcessHandle, clearKernelDispatcher } from '@riftydev/kernel';
+import {
+  type WorkerProcessHandle,
+  clearKernelDispatcher,
+  getKernelDispatcher,
+} from '@riftydev/kernel';
+import { ESM_STORE_GET, ESM_STORE_PUT } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runWorkbenchOwner } from '../workers/workbench-owner-runtime.ts';
@@ -271,6 +276,18 @@ describe('public Playground request budget with real owner composition', () => {
     await h.lifecycle.tools.awaitDurability();
     await h.lifecycle.close();
     expect(h.worker.killed).toBe(false);
+  });
+
+  it('project close ends the ESM transform store it serves (ADR-0631)', async () => {
+    const h = await open();
+    const dispatcher = getKernelDispatcher();
+    const ask = (method: string) => () => dispatcher.dispatch({ method, payload: null });
+    expect(ask(ESM_STORE_GET)()).toEqual(new Uint8Array(0));
+    expect(ask(ESM_STORE_PUT)()).toBeNull();
+    await h.session.close();
+    for (const method of [ESM_STORE_GET, ESM_STORE_PUT]) {
+      expect(ask(method)).toThrow(expect.objectContaining({ code: 'ERPCNOHANDLER' }));
+    }
   });
 
   it('omitted T preserves the 60000 request default and ignores the late actual response', async () => {

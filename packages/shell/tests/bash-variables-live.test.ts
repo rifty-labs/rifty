@@ -154,6 +154,13 @@ describe('the numbers bash keeps itself, as live bash 5', () => {
     expect(new Set(stdout.trim().split(/\s/u)).size).toBeGreaterThan(4);
   });
 
+  it('a program started with them (`env`) has them as given', async () => {
+    const env = { SECONDS: '100', UID: '77', RANDOM: '5', EPOCHSECONDS: '3' };
+    const files = new MemoryFsSync();
+    const shell = new Shell({ cwd: '/', env, uid: 1000, program: true, fileSystem: files });
+    expect((await shell.run('env')).stdout).toBe('SECONDS=100\nUID=77\nRANDOM=5\nEPOCHSECONDS=3\n');
+  });
+
   it('sh has none of them, as dash', async () => {
     const { stdout } = await new Shell({
       cwd: '/',

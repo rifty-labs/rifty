@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { inspect } from '../repl/inspect.ts';
 
 export type EmitWarning = (
@@ -129,6 +130,8 @@ export function installProcessWarnings(host: WarningHost): void {
     const warning = input as Warning;
     const deprecation = warning.name === 'DeprecationWarning';
     if (deprecation && host.noDeprecation) return;
+    for (const disabled of nodeStartupOptions().disabledWarnings)
+      if (warning.code === disabled || warning.name === disabled) return;
     const trace = host.traceProcessWarnings || (deprecation && host.traceDeprecation);
     let message = `(${host.release.name}:${host.pid}) `;
     if (warning.code) message += `[${warning.code}] `;

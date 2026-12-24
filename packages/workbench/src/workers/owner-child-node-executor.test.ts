@@ -14,6 +14,8 @@ import {
   createOwnerExecSyncRunner,
 } from './owner-child-node-executor.ts';
 
+const program = (entryPath: string, execArgv: readonly string[] = []) =>
+  ({ kind: 'program', entryPath, execArgv }) as const;
 const NODE_WORKER_RUNTIME_ENV = {
   RIFTY_KERNEL_WORKER_URL: 'blob:kernel-url',
   RIFTY_NODE_ENTRY_WORKER_URL: 'blob:node-entry-url',
@@ -152,7 +154,7 @@ describe('owner-child-node-executor', () => {
       RIFTY_PREVIEW_SCOPE: 'user-preview',
     };
     const spec = buildNodeChildSpawnSpec(
-      '/w/app.js',
+      program('/w/app.js'),
       ['a'],
       env,
       '/w',
@@ -198,7 +200,7 @@ describe('owner-child-node-executor', () => {
 
   it('carries a private FS root out of band while process argv/cwd stay public', () => {
     const spec = buildNodeChildSpawnSpec(
-      '/src/server.js',
+      program('/src/server.js'),
       ['--port', '3000'],
       { USER_VALUE: 'kept' },
       '/',
@@ -405,7 +407,7 @@ describe('owner-child-node-executor', () => {
       reserveEmptyAdmission,
       spawn,
     );
-    const p = exec('/w/server.js', [], makeCtx({ env: { USER_FLAG: 'kept' } }), {
+    const p = exec(program('/w/server.js'), [], makeCtx({ env: { USER_FLAG: 'kept' } }), {
       sid: 's1',
       previewScope: 'owner-preview',
       guestRoots: GUEST_ROOTS,
@@ -449,7 +451,7 @@ describe('owner-child-node-executor', () => {
     );
     const spawn = vi.fn((_spec: SpawnWorkerSpec) => fake.h);
     const exec = createOwnerChildNodeExecutor('URL', NODE_WORKER_RUNTIME_ENV, reserve, spawn);
-    const running = exec('/w/server.js', [], makeCtx(), {
+    const running = exec(program('/w/server.js'), [], makeCtx(), {
       sid: 'empty-plan',
       guestRoots: GUEST_ROOTS,
       onListening: () => {},
@@ -482,7 +484,7 @@ describe('owner-child-node-executor', () => {
     });
     const spawn = vi.fn((_spec: SpawnWorkerSpec) => fake.h);
     const exec = createOwnerChildNodeExecutor('URL', NODE_WORKER_RUNTIME_ENV, reserve, spawn);
-    const running = exec('/w/server.js', [], makeCtx(), {
+    const running = exec(program('/w/server.js'), [], makeCtx(), {
       sid: 'capability',
       guestRoots: GUEST_ROOTS,
       onListening: () => {},
@@ -518,7 +520,7 @@ describe('owner-child-node-executor', () => {
     });
 
     await expect(
-      exec('/w/server.js', [], makeCtx(), {
+      exec(program('/w/server.js'), [], makeCtx(), {
         sid: 'failed-transfer',
         onListening: () => {},
         onExit: () => {},
@@ -543,7 +545,7 @@ describe('owner-child-node-executor', () => {
     );
     // The executor forwards bytes. Only the shell display decodes them (ADR-0198).
     const ctx = makeCtx();
-    const p = exec('/w/server.js', [], ctx, { sid: 's1', onListening, onExit });
+    const p = exec(program('/w/server.js'), [], ctx, { sid: 's1', onListening, onExit });
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
     fake.out(new TextEncoder().encode('hi\n'));
     fake.emit('control:listening', { pid: 41, ports: [3000] });
@@ -564,7 +566,7 @@ describe('owner-child-node-executor', () => {
       reserveEmptyAdmission,
       spawn,
     );
-    const p = exec('/w/server.js', [], makeCtx(), {
+    const p = exec(program('/w/server.js'), [], makeCtx(), {
       sid: 's1',
       onListening,
       onExit: () => {},
@@ -596,7 +598,11 @@ describe('owner-child-node-executor', () => {
       spawn,
     );
     const ctx = makeCtx({ signal: ac.signal });
-    const p = exec('/w/server.js', [], ctx, { sid: 's1', onListening: () => {}, onExit: () => {} });
+    const p = exec(program('/w/server.js'), [], ctx, {
+      sid: 's1',
+      onListening: () => {},
+      onExit: () => {},
+    });
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
     ac.abort();
     expect(fake.h.kill).toHaveBeenCalledWith('SIGTERM');
@@ -619,7 +625,11 @@ describe('owner-child-node-executor', () => {
       spawn,
     );
     const ctx = makeCtx({ signal: ac.signal });
-    const p = exec('/w/server.js', [], ctx, { sid: 's1', onListening: () => {}, onExit: () => {} });
+    const p = exec(program('/w/server.js'), [], ctx, {
+      sid: 's1',
+      onListening: () => {},
+      onExit: () => {},
+    });
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
     ac.abort();
     fake.emit('exit', null, 'SIGTERM');
@@ -647,7 +657,7 @@ describe('owner-child-node-executor', () => {
     const ctx = makeCtx({ signal: ac.signal });
     // kill() fires synchronously on the already-aborted signal; without the
     // listener-before-abort ordering the 'exit' would be lost and this hangs.
-    const exit = await exec('/w/server.js', [], ctx, {
+    const exit = await exec(program('/w/server.js'), [], ctx, {
       sid: 's1',
       onListening: () => {},
       onExit,

@@ -84,6 +84,11 @@ describe('node:url POSIX file-path conversion', () => {
       name: 'TypeError',
       code: 'ERR_INVALID_FILE_URL_HOST',
     });
+    // Node v24 parity: `fileURLToPath` returns an own non-string `pathname` verbatim;
+    // filesystem ingress (`fs-path-like.ts`) enforces string type separately.
+    const withNumPathname = new URL('file:///x');
+    Object.defineProperty(withNumPathname, 'pathname', { value: 42 });
+    expect(fileURLToPath(withNumPathname)).toBe(42 as unknown as string);
   });
 
   it('does not consult guest replacements for URL or URI conversion globals', () => {

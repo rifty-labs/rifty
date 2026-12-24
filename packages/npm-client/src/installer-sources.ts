@@ -8,8 +8,8 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { pinnedEntryForParent, readExistingLockfile } from './installer-lockfile-reader.ts';
 import { lockfileStringArray, lockfileStringMap } from './installer-lockfile-replay.ts';
 import {
-  REGISTRY_TARBALL_LIFECYCLE_SCRIPTS,
-  assertNoLifecycleScripts,
+  assertNoPackageInstallScripts,
+  hasInstallScript,
   requiredDependencyEdges,
 } from './installer-request.ts';
 import {
@@ -36,9 +36,9 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
-import { resolveEffectivePackageRequest } from './overrides.ts';
-import type { Packument, VersionManifest } from './registry.ts';
-import { matchesRange, pickBestVersion } from './semver.ts';
+import { isSubstituteInPlace, resolveEffectivePackageRequest } from './overrides.ts';
+import { type Packument, type VersionManifest, pickPackumentVersion } from './registry.ts';
+import { matchesRange } from './semver.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 export interface SourcePlan {
@@ -207,7 +207,7 @@ function createLockfileSource(
           },
         );
       }
-      const dependencies = lockfileStringMap(
+      const declaredDependencies = lockfileStringMap(
         entry.dependencies,
         'dependencies',
         effectiveName,
@@ -225,6 +225,7 @@ function createLockfileSource(
         effectiveName,
         installPath,
       );
+      const dependencies = requiredDependencyEdges(declaredDependencies, optionalDependencies);
       const cpu = lockfileStringArray(entry.cpu, 'cpu', effectiveName, installPath);
       const os = lockfileStringArray(entry.os, 'os', effectiveName, installPath);
       if (!override) assertNativeSupported(registryName, entry.version, { cpu, os }, installPath);
@@ -299,6 +300,7 @@ function createLockfileSource(
         bin: entry.bin,
         peerDependencies,
         optionalDependencies,
+        ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
         ...(cpu === undefined ? {} : { cpu }),
         ...(os === undefined ? {} : { os }),
         installPath,
@@ -376,9 +378,8 @@ type RegistrySource = ResolutionSource & {
 
 /**
  * Live-resolve source: apply overrides, fetch packument (cached),
- * then choose a version. Bare/unconstrained requests prefer `dist-tags.latest`
- * (npm parity); explicit ranges stay semver-only and throw "No matching
- * version" rather than silently falling back to latest. Diamond conflicts are
+ * then choose a version as npm does (`pickPackumentVersion`); a range nothing
+ * satisfies throws "No matching version". Diamond conflicts are
  * not detected here post-M11; each call picks the best version for its own
  * (name, range) and the walk decides placement.
  */
@@ -506,26 +507,24 @@ function createRegistrySource(
       );
 
       const packument = await loadPackument(effectiveName);
-      const versions = Object.keys(packument.versions);
-      // npm-pick-manifest: `latest` wins over a higher version when the range admits it.
-      const latest = packument['dist-tags']?.latest;
-      const latestTag =
-        latest !== undefined &&
-        packument.versions[latest] !== undefined &&
-        matchesRange(latest, effectiveRange)
-          ? latest
-          : undefined;
       if (pin !== undefined && !packument.versions[pin])
         throw new NotImplementedError(
           recipe?.admission.unsupportedFeature ?? `${name}.version`,
           `${name}@${pin} is pinned by package-lock.json; its twin ${effectiveName}@${pin} is not published`,
         );
-      const pick = pin ?? latestTag ?? pickBestVersion(versions, effectiveRange);
+      // `*` picks no prerelease afresh, yet admits the one the project has, as npm's `depValid`.
+      const atRoot = ctx.versionAtRoot?.(installName);
+      const kept =
+        atRoot !== undefined && packument.versions[atRoot] && matchesRange(atRoot, effectiveRange)
+          ? atRoot
+          : undefined;
+      const pick = pin ?? pickPackumentVersion(packument, effectiveRange) ?? kept;
       if (!pick) {
         // npm resolves a dist-tag and its lock replays that pin offline (Arborist dep-valid `tag`);
         // rifty's replay rechecks the spec as a range, so the tag stays a loud ceiling.
         // TODO(backlog: npm-client/dist-tag-dependency-spec-replay)
-        if (effectiveRange && packument['dist-tags']?.[effectiveRange])
+        const tagged = packument['dist-tags']?.[effectiveRange ?? ''];
+        if (tagged && packument.versions[tagged])
           throw new NotImplementedError(
             'npm-client.dependency-spec.dist-tag',
             `${effectiveName}@${effectiveRange}`,
@@ -557,7 +556,8 @@ function createRegistrySource(
       if (!override) assertNativeSupported(effectiveName, pick, manifest);
       // npm does not run dependency `prepare` for registry tarball installs;
       // it is a prepack/git/local-root lifecycle, not a registry install hook.
-      assertNoLifecycleScripts(manifest.scripts, REGISTRY_TARBALL_LIFECYCLE_SCRIPTS);
+      if (opts.ignoreScripts !== true)
+        assertNoPackageInstallScripts(manifest.scripts, `${effectiveName}@${pick}`);
 
       // Prefer the manifest's integrity; fall back to the lockfile entry's so a
       // partial re-resolve still serves unchanged transitive deps from cache.
@@ -596,6 +596,7 @@ function createRegistrySource(
           shadowProjection === undefined
             ? (manifest.optionalDependencies ?? {})
             : { ...shadowProjection.optionalDependencies },
+        ...(hasInstallScript(manifest.scripts) ? { hasInstallScript: true as const } : {}),
         ...(manifest.cpu === undefined ? {} : { cpu: manifest.cpu }),
         ...(manifest.os === undefined ? {} : { os: manifest.os }),
         ...(shadowRecipe
@@ -621,6 +622,32 @@ function createRegistrySource(
       };
     },
   };
+}
+
+/** The version npm would have saved for each named request a substitute stands in for. */
+export async function resolveSubstitutedVersions(
+  requests: Record<string, string>,
+  rootName: string,
+  opts: InstallOptions,
+): Promise<Record<string, string>> {
+  const versions: Record<string, string> = {};
+  for (const name of opts.updateNames ?? []) {
+    const range = requests[name];
+    if (range === undefined) continue;
+    if (
+      !isSubstituteInPlace(
+        resolveEffectivePackageRequest(name, range, rootName, opts.overrides, opts.runtimeTier),
+      )
+    )
+      continue;
+    const signal = opts.signal === undefined ? {} : { signal: opts.signal };
+    const packument =
+      opts.packumentCache?.get(name) ?? (await opts.registry?.getPackument(name, signal));
+    const version = packument && pickPackumentVersion(packument, range);
+    if (!version) throw new Error(`No matching version for ${name}@${range}`);
+    versions[name] = version;
+  }
+  return versions;
 }
 
 /**

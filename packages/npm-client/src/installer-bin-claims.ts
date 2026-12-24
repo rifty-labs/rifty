@@ -92,10 +92,10 @@ export interface SettledPackageBins {
 /**
  * npm 11's owner of a command that several packages claim (ADR-0633): a package this install adds or
  * changes takes the launcher, an unchanged tree keeps its holder, ties go by path order.
- * Reads the tree, so it runs before the install writes to it.
+ * Reads the tree, so it runs before the install writes to it. `vfs` null: a clean tree.
  */
 export async function settlePackageBins(
-  vfs: Vfs,
+  vfs: Vfs | null,
   root: string,
   sources: readonly PackageBinSource[],
   prior: Lockfile | null,
@@ -139,11 +139,11 @@ export async function settlePackageBins(
   return { links, removed: [...new Set(removed)] };
 }
 
-async function textIfExists(vfs: Vfs, path: string): Promise<string | null> {
-  return (await vfs.exists(path)) ? await vfs.readFileText(path) : null;
+async function textIfExists(vfs: Vfs | null, path: string): Promise<string | null> {
+  return vfs !== null && (await vfs.exists(path)) ? await vfs.readFileText(path) : null;
 }
 
-async function installedVersion(vfs: Vfs, packageRoot: string): Promise<unknown> {
+async function installedVersion(vfs: Vfs | null, packageRoot: string): Promise<unknown> {
   const text = await textIfExists(vfs, joinPath(packageRoot, 'package.json'));
   if (text === null) return null;
   try {

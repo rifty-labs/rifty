@@ -293,9 +293,13 @@ export interface LockfileEntry {
   version: string;
   resolved?: string;
   integrity?: string;
+  /** Only in the root of an Eddy bundle's lock (`bundleLockfile`). */
+  overrides?: Record<string, string>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
+  /** npm's flag: without it a replaying npm never runs the package's install scripts. */
+  hasInstallScript?: true;
   cpu?: string[];
   os?: string[];
   bundleDependencies?: string[];
@@ -318,6 +322,7 @@ type LockfilePackage = ResolvedPackage & {
   integrity?: string;
   peerDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
+  hasInstallScript?: true;
   cpu?: string[];
   os?: string[];
 };
@@ -399,6 +404,7 @@ function buildPreparedLockfile(
     if (p.peerDependencies && Object.keys(p.peerDependencies).length > 0) {
       entry.peerDependencies = p.peerDependencies;
     }
+    if (p.hasInstallScript) entry.hasInstallScript = true;
     if (p.cpu !== undefined) entry.cpu = p.cpu;
     if (p.os !== undefined) entry.os = p.os;
     // Key by installPath so npm's resolver (and the lockfile fast-path)

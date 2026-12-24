@@ -43,6 +43,7 @@ import {
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   inspect,
+  installEngineMemoryUsage,
   installNodeFatalReport,
   installRealmStackHook,
   installWebAssemblyHold,
@@ -59,18 +60,23 @@ import {
   terminateNodeProcess,
   unref,
 } from '@riftydev/runtime-js/internal';
-import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { type Vfs, syncMirror } from '@riftydev/vfs';
 import {
   LayeredFsSync,
   MemoryFsSync,
-  installMemoryFs,
+  copyOnReadFs,
+  createMemoryFs,
   setSyncMirror,
-  syncStore,
 } from '@riftydev/vfs/internal';
 import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
-import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
-import { decodeLayeredState, templateIndex, writeLayeredState } from '../template-layer.ts';
+import {
+  FsSnapshotError,
+  type SnapshotNode,
+  type SnapshotOptions,
+  restoreFs,
+} from '../snapshot.ts';
+import { type DescribedNode, decodeLayeredState, templateIndex } from '../template-layer.ts';
+import { captureGuestFs } from './capture.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
 import type { Base } from './egress-gaps.ts';
 import { createHttp } from './egress-http.ts';
@@ -114,12 +120,18 @@ bindErrorsRuntime({ inspect, describeReceived });
 
 const CWD = '/workspace';
 // The realm's FS exists from load, so a restore before `run` is the tree `run` sees (ADR-0567 §6).
-installMemoryFs();
-// The store under the realm's link view: a snapshot keeps a link as a link (ADR-0596).
-const guestFs = syncStore() as MemoryFsSync;
+// `copyOnReadFs` ensures guest reads never observe live `FileNode.#data` (ADR-0626).
+const { vfs: guestAsyncVfs, fsSync: guestFs } = createMemoryFs();
+setSyncMirror(copyOnReadFs(guestFs), { async: guestAsyncVfs });
 for (const dir of GUEST_DIRS) guestFs.mkdirSync(dir, { recursive: true });
+// Captured at load (before any guest code): capture calls these directly, never dynamic `fs.describe`.
+const describeGuestFs: (visit: (node: SnapshotNode, depth: number) => void) => void =
+  Function.prototype.bind.call(MemoryFsSync.prototype.describe, guestFs);
+const layeredDescribeProto = LayeredFsSync.prototype.describe;
+const bindFn = Function.prototype.bind;
 /** The realm's FS once a layered state replaced it (`restoreLayered`). */
 let layeredFs: LayeredFsSync | undefined;
+let describeLayeredFs: ((visit: (node: DescribedNode, depth: number) => void) => void) | undefined;
 /** Guest code has started in this realm: no restore from here on. */
 let started = false;
 /** A restore failed after it began writing: the FS is partial, the isolate is done (ADR-0567 §6). */
@@ -138,79 +150,6 @@ function refuseIfBroken(): void {
       'ERR_FS_SNAPSHOT_INCOMPLETE',
       'a restore failed while writing; dispose this isolate',
     );
-}
-/**
- * Builtin modules `node -e` exposes as lazy globals (Node v24.16.0
- * `Object.getOwnPropertyNames(globalThis)` getters under `[eval]`); `process`
- * is already the global. A read requires the module, a write replaces it.
- */
-const EVAL_BUILTIN_GLOBALS = [
-  'assert',
-  'async_hooks',
-  'buffer',
-  'child_process',
-  'cluster',
-  'constants',
-  'crypto',
-  'dgram',
-  'diagnostics_channel',
-  'dns',
-  'domain',
-  'events',
-  'fs',
-  'http',
-  'http2',
-  'https',
-  'inspector',
-  'net',
-  'node:sea',
-  'node:sqlite',
-  'node:test',
-  'os',
-  'path',
-  'perf_hooks',
-  'punycode',
-  'querystring',
-  'readline',
-  'repl',
-  'stream',
-  'string_decoder',
-  'sys',
-  'timers',
-  'tls',
-  'trace_events',
-  'tty',
-  'url',
-  'util',
-  'v8',
-  'vm',
-  'wasi',
-  'worker_threads',
-  'zlib',
-];
-
-function installEvalBuiltinGlobals(): void {
-  const loader = createModuleLoader(syncMirror(), { cwd: CWD });
-  for (const name of EVAL_BUILTIN_GLOBALS) {
-    const replace = (value: unknown): void => {
-      Object.defineProperty(globalThis, name, {
-        value,
-        writable: true,
-        configurable: true,
-        enumerable: false,
-      });
-    };
-    Object.defineProperty(globalThis, name, {
-      get() {
-        const value = loader.require(name, `${CWD}/[eval]`);
-        replace(value);
-        return value;
-      },
-      set: replace,
-      configurable: true,
-      enumerable: false,
-    });
-  }
 }
 /**
  * V8 messages by which Node 24 re-runs `-e` input with ESM syntax as a module
@@ -460,8 +399,6 @@ function endNaturally(): unknown {
 
 function run(source: string): Promise<number | typeof NATURAL_EXIT> {
   return runToExit(() => {
-    // `node -e` only: a file's realm has no builtin-module globals.
-    installEvalBuiltinGlobals();
     riftyProcess.argv = [riftyProcess.execPath];
     return runNodeEntry({
       kind: 'eval',
@@ -469,7 +406,6 @@ function run(source: string): Promise<number | typeof NATURAL_EXIT> {
       cwd: CWD,
       source,
       print: false,
-      explicitCommonJs: false,
     });
   });
 }
@@ -502,6 +438,12 @@ function setUp(): void {
   installProcessGlobals();
   installTimerGlobals();
   installProxyIdentity();
+  installEngineMemoryUsage(() => {
+    const usage = bridge.memoryUsage?.();
+    if (usage === undefined) return undefined;
+    const [rss = 0, heapTotal = 0, heapUsed = 0, external = 0, arrayBuffers = 0] = usage;
+    return { rss, heapTotal, heapUsed, external, arrayBuffers };
+  });
   installHostModule(bridge.functions ?? [], callsOpen);
   bindSubtleRuntime({
     ref,
@@ -703,11 +645,9 @@ const deliveries = {
   },
 };
 
-/** The realm's whole FS; whenever no guest code runs. After guest code ran, the result is guest-authored. */
+/** The realm's whole FS; whenever no guest code runs. Primordial-isolated from guest replacements. */
 function snapshot(options: SnapshotOptions): Uint8Array {
-  refuseIfBroken();
-  if (layeredFs !== undefined) return writeLayeredState(layeredFs, options);
-  return snapshotFs(guestFs, options);
+  return captureGuestFs(broken, describeLayeredFs, describeGuestFs, options);
 }
 
 /** Replace the realm's FS; only in a fresh isolate (module cache, fds and cwd would keep the old tree). */
@@ -748,8 +688,11 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   );
   // The async side is read by `fs.createReadStream` alone, for this one method: as without a template.
   const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
-  setSyncMirror(fs, { async: readable as Vfs });
+  setSyncMirror(copyOnReadFs(fs), { async: readable as Vfs });
   layeredFs = fs;
+  describeLayeredFs = Reflect.apply(bindFn, layeredDescribeProto, [fs]) as (
+    visit: (node: DescribedNode, depth: number) => void,
+  ) => void;
 }
 
 Object.defineProperty(globalThis, '__riftyGuest', {

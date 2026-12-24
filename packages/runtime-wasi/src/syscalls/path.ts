@@ -12,12 +12,12 @@
  *   - `path_filestat_get`, `path_filestat_set_times` — stat family.
  *   - `path_create_directory`, `path_unlink_file`, `path_remove_directory`,
  *     `path_rename` — mutating ops; none follows a final link (Linux).
- *   - `path_readlink`, `path_symlink` — symbolic links (ADR-0596). `path_link` is `E_NOSYS`:
- *     the VFS keeps no hard links.
+ *   - `path_readlink`, `path_symlink` — symbolic links (ADR-0596). `path_link` is `E_PERM`, as
+ *     link(2) on a filesystem without hard links.
  *
  * Re-exports {@link errToWasiErrno} for the test suite.
  */
-import { syncMirror } from '@riftydev/vfs/internal';
+import { askedPath, hardLink, linkView, syncMirror } from '@riftydev/vfs/internal';
 import { resolveAt } from './path-resolve.ts';
 import {
   E_BADF,
@@ -312,16 +312,24 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       }
     },
     path_link: (
-      _oldFd: number,
-      _oldDirflags: number,
-      _oldPtr: number,
-      _oldLen: number,
-      _newFd: number,
-      _newPtr: number,
-      _newLen: number,
+      oldFd: number,
+      oldFlags: number,
+      oldPtr: number,
+      oldLen: number,
+      newFd: number,
+      newPtr: number,
+      newLen: number,
     ) => {
-      // Hard links not modelled (ADR-0596: `fs.link` is NotImplementedError too).
-      return E_NOSYS;
+      const follow = (oldFlags & LOOKUPFLAGS_SYMLINK_FOLLOW) !== 0;
+      const src = resolveAt(ctx, oldFd, oldPtr, oldLen, follow);
+      if (!src.ok) return src.rc;
+      const dst = resolveAt(ctx, newFd, newPtr, newLen, false);
+      if (!dst.ok) return dst.rc;
+      try {
+        return hardLink(linkView(syncMirror()), askedPath(src.path, '/'), askedPath(dst.path, '/'));
+      } catch (err) {
+        return errToWasiErrno(err);
+      }
     },
     path_symlink: (oldPtr: number, oldLen: number, fd: number, newPtr: number, newLen: number) => {
       const target = dec.decode(ctx.bytes().subarray(oldPtr, oldPtr + oldLen));

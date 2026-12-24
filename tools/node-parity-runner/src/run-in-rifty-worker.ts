@@ -43,6 +43,9 @@ if (parentPort === null) throw new Error('rifty parity Worker has no parent port
 const request = workerData as WorkerRequest;
 const port = parentPort;
 tapWorkerStdout(request.stdoutPort);
+// The first stack read parses the bundle's source map: ≥ 150 ms, here and not inside the guest, whose
+// timers it would delay (`client-teardown-matrix` missed its windows).
+void new Error('source map').stack;
 
 try {
   const stdout = await runInRiftyInCurrentRealm(

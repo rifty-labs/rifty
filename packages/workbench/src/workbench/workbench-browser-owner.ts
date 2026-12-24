@@ -4,6 +4,7 @@ import type { OwnerToPageFrame, PageToOwnerFrame, PtyPreview } from '../glue/pty
 import type { OwnerStorageSnapshot } from '../workers/owner-storage.ts';
 import { ClosedHandleError, ProjectBusyError, deserializeWorkbenchOwnerError } from './errors.ts';
 import { createBrowserProjectRuntime } from './internal/browser-project-runtime.ts';
+import { type Deferred, deferred } from './internal/deferred.ts';
 import {
   type PageToPlaygroundOwnerMessage,
   type PlaygroundCatalogCommand,
@@ -71,7 +72,10 @@ import {
   type ProjectTerminalSnapshot,
   createProjectTerminal,
 } from './project-terminal.ts';
-import { proveRiftyServiceWorkerControl } from './service-worker-control.ts';
+import {
+  probeControlledPreview,
+  proveRiftyServiceWorkerControl,
+} from './service-worker-control.ts';
 import {
   type BrowserOwnerDependencies,
   browserDependencies,
@@ -93,6 +97,7 @@ const OWNER_OPERATION_SILENCE_TIMEOUT_MS = 60_000;
 interface OpenedProject {
   readonly projectToken: OwnerProjectToken;
   readonly projectRoot: string;
+  readonly packageFailure?: string;
 }
 
 interface OpenedPlaygroundProject extends OpenedProject {
@@ -100,13 +105,6 @@ interface OpenedPlaygroundProject extends OpenedProject {
   readonly runtime: PlaygroundProjectRuntimeDecision;
   readonly initialScmSnapshot: PlaygroundScmSnapshot;
   readonly initialTerminalState?: ProjectTerminalSnapshot;
-}
-
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  readonly resolve: (value: T) => void;
-  readonly reject: (error: Error) => void;
-  readonly settled: () => boolean;
 }
 
 type PendingOperation =
@@ -144,31 +142,6 @@ interface PlaygroundSessionState {
   readonly transport: ProjectTransport;
   readonly content: ProjectContentController;
   lifecycle: PlaygroundOwnerSessionToolLifecycle | null;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolvePromise!: (value: T) => void;
-  let rejectPromise!: (error: Error) => void;
-  let isSettled = false;
-  const promise = new Promise<T>((resolve, reject) => {
-    resolvePromise = resolve;
-    rejectPromise = reject;
-  });
-  void promise.catch(() => {});
-  return {
-    promise,
-    resolve(value) {
-      if (isSettled) return;
-      isSettled = true;
-      resolvePromise(value);
-    },
-    reject(error) {
-      if (isSettled) return;
-      isSettled = true;
-      rejectPromise(error);
-    },
-    settled: () => isSettled,
-  };
 }
 
 function errorFrom(value: unknown): Error {
@@ -433,13 +406,12 @@ export function startBrowserWorkspaceOwner(
           resolveReady();
           return;
         case 'workbench:project-opened': {
-          const operation = takePending(message.opId, 'open');
-          operation.resolve({
-            projectToken: message.projectToken,
-            projectRoot: message.projectRoot,
-          });
+          takePending(message.opId, 'open').resolve(message);
           return;
         }
+        case 'workbench:project-packages-restored':
+          if (activeProject?.token === message.projectToken) publishHealth({ kind: 'packages' });
+          return;
         case 'workbench:project-closed': {
           const operation = takePending(message.opId, 'close');
           if (operation.projectToken !== message.projectToken) {
@@ -837,6 +809,7 @@ export function startBrowserWorkspaceOwner(
     definition: InspectedProjectDefinition<TReady>,
     content: ProjectContentController,
     companion?: Pick<OpenedPlaygroundProject, 'acquisition' | 'runtime' | 'initialTerminalState'>,
+    installFirst = false,
   ): ProjectSession<TReady> => {
     const ownerInitialTerminalState =
       companion?.initialTerminalState === undefined
@@ -865,13 +838,8 @@ export function startBrowserWorkspaceOwner(
         // Mounted, SW-proven routes add HTTP proof and share retirement's route barrier.
         mountRoute: () => () => {},
         proveServiceWorkerControl: () => transport.previews.settleRoutes(),
-        probe: async (url, signal) => {
-          const response = await dependencies.fetch(url, {
-            cache: 'no-store',
-            signal,
-          });
-          return { ok: response.ok, status: response.status };
-        },
+        probe: (url, signal) =>
+          probeControlledPreview(dependencies, deployment.previewPrefix, url, signal),
       });
 
     const closeOwner = async (): Promise<void> => {
@@ -909,7 +877,7 @@ export function startBrowserWorkspaceOwner(
         createPreviewReadiness: previewReadiness,
         ...(companion
           ? { acquisition: companion.acquisition, decision: companion.runtime }
-          : npmImageUrl
+          : installFirst
             ? { acquisition: { kind: 'install' as const, snapshotFailures: [] } }
             : {}),
       }),
@@ -929,7 +897,18 @@ export function startBrowserWorkspaceOwner(
     activeProject = transport;
     try {
       const content = await transport.content.ready;
-      const session = createBrowserProject<TReady>(transport, definition, content, companion);
+      const { packageFailure } = opened;
+      // ADR-0635: `run()` repeats, visibly in its terminal, the install the open could not do.
+      const installFirst = !!npmImageUrl || packageFailure !== undefined;
+      const session = createBrowserProject<TReady>(
+        transport,
+        definition,
+        content,
+        companion,
+        installFirst,
+      );
+      if (packageFailure !== undefined)
+        publishHealth({ kind: 'packages', summary: packageFailure });
       if (companion !== undefined) {
         playgroundSessions.set(session, { transport, content, lifecycle: null });
       }
