@@ -156,7 +156,7 @@ export class HttpServer extends EventEmitter {
       return this;
     }
     this.pendingPort = port;
-    void claimPort(port).then((won) => {
+    void claimPort(port, { owner: portRegistrationOwner(this) }).then((won) => {
       if (this.pendingPort !== port) {
         if (won) releasePort(port);
         return;

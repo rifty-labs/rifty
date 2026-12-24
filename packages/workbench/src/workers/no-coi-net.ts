@@ -3,11 +3,17 @@
  * reaches of it, handed in by the program module's list as a value (ADR-0622). A list without it
  * has no registry route, no resident bin and no port to wait for.
  */
-import { installHttpRegistry, listPorts, releasePort, unregisterPort } from '@riftydev/net';
+import { installHttpRegistry, listPorts } from '@riftydev/net';
+import {
+  closeOwnedPorts,
+  createNetBuiltinOverrides,
+  ownedPorts,
+} from '@riftydev/net/internal/builtins';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   type RunNodeEntryOptions,
   type ToolchainRequest,
+  createModuleLoaderWithBuiltinOverrides,
   installConsole,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
@@ -16,14 +22,27 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import { serveProgramPorts } from './no-coi-served-ports.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
-export const noCoiNet = { closePort, installHttpRegistry, listPorts, serveProgramPorts, startBin };
+export const noCoiNet = {
+  installHttpRegistry,
+  listPorts,
+  openProgramPorts,
+  serveProgramPorts,
+  startBin,
+};
 
 export type NoCoiNet = typeof noCoiNet;
 
-/** A port of a program that ended with its server open: the OS closes it with the process. */
-function closePort(port: number): void {
-  releasePort(port);
-  unregisterPort(port);
+/** The ports of one program run in place, by its own loader: the realm may listen for others. */
+function openProgramPorts() {
+  const owner = Symbol('toolchain program');
+  const builtins = createNetBuiltinOverrides(owner);
+  type Create = typeof createModuleLoaderWithBuiltinOverrides;
+  return {
+    createLoader: (vfs: Parameters<Create>[0], options: Parameters<Create>[1]) =>
+      createModuleLoaderWithBuiltinOverrides(vfs, options, builtins),
+    holdLoop: () => ownedPorts(owner).length > 0,
+    close: () => closeOwnedPorts(owner),
+  };
 }
 
 async function startBin(

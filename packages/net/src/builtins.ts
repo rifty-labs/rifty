@@ -3,6 +3,7 @@
  * `@riftydev/io` from above (ADR-0035): runtime-* must not depend on net.
  */
 import { type BuiltinGroup, registerHttpBuiltinFactory, registerHttpTls } from '@riftydev/io';
+import { dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
 import http from './http/index.ts';
@@ -15,7 +16,13 @@ import {
 } from './http/server.ts';
 import https from './https.ts';
 import net, { type HttpFramedSocket, Server as BaseNetServer } from './net.ts';
-import { type PortRegistrationOwner, bindPortRegistrationOwner } from './registry.ts';
+import {
+  type PortRegistrationOwner,
+  bindPortRegistrationOwner,
+  isPortRegisteredBy,
+  listPorts,
+  unregisterPort,
+} from './registry.ts';
 
 export const netBuiltins: BuiltinGroup = {
   builtins: {
@@ -169,4 +176,18 @@ export function createNetBuiltinOverrides(
     ['node:http', createOwnedHttpBuiltin(owner)],
     ['node:net', createOwnedNetBuiltin(owner)],
   ]);
+}
+
+/** The ports `owner`'s program listens on. */
+export function ownedPorts(owner: PortRegistrationOwner): number[] {
+  return listPorts().filter((port) => isPortRegisteredBy(port, owner));
+}
+
+/** The program ended: the OS closes its ports, those still binding too. */
+export function closeOwnedPorts(owner: PortRegistrationOwner): void {
+  dropClaims(owner);
+  for (const port of ownedPorts(owner)) {
+    releasePort(port);
+    unregisterPort(port);
+  }
 }

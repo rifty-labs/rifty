@@ -65,6 +65,24 @@ require('node:child_process').fork('./left-server.js').on('message', async () =>
   console.log(await ask('/exit'));
   process.exit(3);
 });`,
+  // A page and the request's headers arrive as they were sent: no browser is between the two.
+  'html-server.js': `const http = require('node:http');
+http.createServer((q, s) => {
+  const page = '<!doctype html><title>t</title><p>' + q.headers['accept-encoding'];
+  s.setHeader('content-type', 'text/html; charset=utf-8');
+  s.setHeader('content-length', Buffer.byteLength(page));
+  s.end(page);
+}).listen(4578, () => console.log('listening'));`,
+  'html.cjs': `const { spawn } = require('node:child_process');
+const child = spawn('node', ['html-server.js']);
+child.stdout.once('data', () => {
+  const headers = { 'accept-encoding': 'gzip, br' };
+  require('node:http').get({ port: 4578, path: '/', headers }, (r) => {
+    let body = ''; r.on('data', (d) => { body += d; });
+    r.on('end', () => { console.log('from /', r.headers['content-length'], body); child.kill(); });
+  });
+});
+child.on('close', (code, signal) => console.log('child ended', code, signal));`,
   // The server is the parent's, the child asks.
   'parent-server.cjs': `const http = require('node:http');
 const server = http.createServer((q, s) => s.end('from ' + q.url));

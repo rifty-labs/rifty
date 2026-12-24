@@ -20,6 +20,7 @@ import { openHostBroadcastChannel } from '@riftydev/io';
  * bump (the `claim`/`claim-deny` frames are additive — ADR-0031).
  */
 
+import type { PortRegistrationOwner } from '../port-registrations.ts';
 import { channelNameFor } from '../ws/channel.ts';
 import {
   PREVIEW_PORT_FRAME_VERSION,
@@ -56,6 +57,9 @@ function nextClaimId(): string {
 /** Ports this realm OWNS → the channel answering future claims with `claim-deny`. */
 const owned = new Map<number, BroadcastChannel>();
 
+/** Claims still in their window, by the drop of each. */
+const pending = new Map<() => void, PortRegistrationOwner | undefined>();
+
 function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
   const onClaim = (event: MessageEvent): void => {
     const frame = event.data as PreviewPortFrame;
@@ -80,7 +84,7 @@ function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
  */
 export function claimPort(
   port: number,
-  opts: { readonly windowMs?: number } = {},
+  opts: { readonly windowMs?: number; readonly owner?: PortRegistrationOwner | undefined } = {},
 ): Promise<boolean> {
   const windowMs = opts.windowMs ?? defaultClaimWindowMs;
   const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
@@ -89,11 +93,20 @@ export function claimPort(
   return new Promise<boolean>((resolve) => {
     let settled = false;
 
-    const finish = (won: boolean): void => {
-      if (settled) return;
+    const stop = (): void => {
       settled = true;
+      pending.delete(drop);
       clearTimeout(timer);
       channel.removeEventListener('message', onMessage as EventListener);
+    };
+    const drop = (): void => {
+      stop();
+      channel.close();
+    };
+
+    const finish = (won: boolean): void => {
+      if (settled) return;
+      stop();
       if (won)
         startOwnerAnswerer(port, channel); // keep the channel to answer future claims
       else channel.close();
@@ -110,6 +123,7 @@ export function claimPort(
       }
     };
 
+    pending.set(drop, opts.owner);
     channel.addEventListener('message', onMessage as EventListener);
     const timer = setTimeout(() => finish(true), windowMs);
     channel.postMessage({
@@ -132,6 +146,11 @@ export function releasePort(port: number): void {
   if (!channel) return;
   owned.delete(port);
   channel.close();
+}
+
+/** Ends an ended program's claims: they never settle, and lose to no other claimant any more. */
+export function dropClaims(owner: PortRegistrationOwner): void {
+  for (const [drop, claimant] of pending) if (claimant === owner) drop();
 }
 
 /** Test-only: drop every owned-port answerer so module state doesn't leak between tests. */

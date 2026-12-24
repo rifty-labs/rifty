@@ -307,8 +307,9 @@ export function serveCrossRealmPreview(
       requestId,
     } satisfies PreviewPortFrame);
 
+    // A browser's own `accept-encoding` goes: its reply may be rewritten. A process's stays.
     const headers = Object.fromEntries(
-      Object.entries(frame.headers).filter(([key]) => key !== 'accept-encoding'),
+      Object.entries(frame.headers).filter(([key]) => live || key !== 'accept-encoding'),
     );
     const requestInit: RequestInit = { method: frame.method, headers };
     if (frame.body !== null && frame.method !== 'GET' && frame.method !== 'HEAD') {
@@ -363,12 +364,13 @@ export function serveCrossRealmPreview(
     // ADR-0189: every text/html preview document gets the generic WebSocket
     // bridge script injected (buffered v1 — the body must be whole to rewrite,
     // so html always takes the buffered `reply`, which every peer decodes).
+    // A `live` client is a process, not a page: its html passes as sent.
     // The request hop already strips accept-encoding, so a content-encoded
     // html body means an unconditional compressor: decodable codings
     // (gzip/deflate) are decompressed and re-served identity so the injection
     // still lands; anything else is refused LOUD — a silent uninjected pass
     // would strand the page's loopback WS with no cause in sight.
-    if (response.body !== null && isHtml(response.headers)) {
+    if (response.body !== null && isHtml(response.headers) && !live) {
       const refuse = (feature: string, hint: string): void => {
         const ceiling = new NotImplementedError(feature, hint);
         console.error('[rifty/net] cross-realm preview refusing html rewrite', {

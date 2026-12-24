@@ -87,7 +87,7 @@ async function onRifty(
   return result;
 }
 
-for (const entry of ['spawn', 'close', 'net', 'fork', 'exit', 'parent-server']) {
+for (const entry of ['spawn', 'close', 'net', 'fork', 'exit', 'parent-server', 'html']) {
   test(`no-COI: a server and its client in two processes, ${entry}.cjs`, async ({ page }) => {
     test.setTimeout(120_000);
     const node = await onNode(childServerFiles, `node ${entry}.cjs`);
@@ -135,13 +135,20 @@ test('no-COI: a bin that ends with its server open closes the port; one that lis
     'left.cjs': `require('node:http').createServer((q, s) => s.end('left')).listen(4575, () => process.exit(5));`,
     'ask.cjs': `require('node:http').get('http://localhost:4575', (r) => { r.resume(); console.log('answered'); }).on('error', (e) => console.log(e.code));`,
     'next.cjs': `require('node:child_process').execFile('node', ['ask.cjs'], (e, out) => { process.exitCode = out.trim() === 'ECONNREFUSED' ? 3 : 7; });`,
-    'serve.cjs': `const s = require('node:http').createServer((q, r) => r.end()).listen(4575, () => setTimeout(() => s.close(() => { process.exitCode = 4; }), 300));`,
+    'serve.cjs': `const s = require('node:http').createServer((q, r) => r.end()).listen(4575, () => setTimeout(() => s.close(() => { process.exitCode = 4; }), 300).unref());`,
+    // Ends while its port still binds: its server hears nothing of the next one's.
+    'early.cjs': `require('node:http').createServer().on('error', () => process.exit(9)).listen(4575); setTimeout(() => process.exit(6), 5);`,
+    'again.cjs': `const c = require('node:child_process').spawn('node', ['server.js']); c.stdout.once('data', () => c.kill()); c.on('close', (code, signal) => { process.exitCode = signal === 'SIGTERM' ? 8 : 7; });`,
+    'server.js': `require('node:http').createServer().listen(4575, () => console.log('up'));`,
+    'page.cjs': `require('node:http').get('http://localhost:4577', (r) => { r.resume(); process.exitCode = r.statusCode === 200 ? 10 : 11; });`,
+    'wait.cjs': 'setTimeout(() => {}, 300);',
   };
-  const names = ['left', 'next', 'serve'];
+  // Only the server holds `serve`: its timer is unref'd.
+  const names = ['left', 'next', 'serve', 'early', 'again'];
   const node = await onNode(files, names.map((name) => `node ${name}.cjs; echo $?`).join('; '));
-  expect(node.out).toBe('5\n3\n4\n');
+  expect(node.out).toBe('5\n3\n4\n6\n8\n');
   await page.goto('/no-coi-harness.html');
-  const codes = await page.evaluate(
+  const seen = await page.evaluate(
     async ({ root, files, names }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
@@ -155,18 +162,30 @@ test('no-COI: a bin that ends with its server open closes the port; one that lis
       await sandbox.fs.mkdir('/app/node_modules/.bin', { recursive: true });
       for (const [path, body] of Object.entries(files))
         await sandbox.fs.writeFile(`/app/${path}`, body);
-      const codes: number[] = [];
-      for (const name of names) {
+      const run = async (name: string): Promise<number> => {
         const binPath = `/app/node_modules/.bin/${name}`;
-        await sandbox.fs.writeFile(binPath, `#!/usr/bin/env node\nimport('../../${name}.cjs');\n`);
-        codes.push((await sandbox.toolchain.runBin({ cwd: '/app', binPath, args: [] })).exitCode);
-      }
+        return (await sandbox.toolchain.runBin({ cwd: '/app', binPath, args: [] })).exitCode;
+      };
+      for (const name of [...names, 'wait', 'page'])
+        await sandbox.fs.writeFile(
+          `/app/node_modules/.bin/${name}`,
+          `#!/usr/bin/env node\nimport('../../${name}.cjs');\n`,
+        );
+      const codes: number[] = [];
+      for (const name of names) codes.push(await run(name));
+      // A server of the page's own code, still binding when a bin starts, is not the bin's.
+      await sandbox.runtime.eval(
+        `require('node:http').createServer((q, s) => s.end('page')).listen(4577);`,
+      );
+      // Held by that server, `wait` would never end.
+      const beside = [await run('wait'), await run('page')];
       sandbox.dispose();
-      return codes;
+      return { codes, beside };
     },
     { root, files, names },
   );
-  expect(`${codes.join('\n')}\n`).toBe(node.out);
+  expect(`${seen.codes.join('\n')}\n`).toBe(node.out);
+  expect(seen).toMatchObject({ beside: [0, 10] });
 });
 
 test("no-COI: what a child's 'exit' listener queues, and a file a command's one writes", async ({

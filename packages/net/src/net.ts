@@ -232,7 +232,7 @@ export class Server extends EventEmitter {
       return this;
     }
     this.pendingPort = resolvedPort;
-    void claimPort(resolvedPort).then((won) => {
+    void claimPort(resolvedPort, { owner: portRegistrationOwner(this) }).then((won) => {
       if (this.pendingPort !== resolvedPort) {
         if (won) releasePort(resolvedPort);
         return;
