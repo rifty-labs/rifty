@@ -27,9 +27,9 @@ export interface ParsedOptions {
   readonly operands: string[];
 }
 
-/** An option git has and rifty lacks. */
-export const lacking = ({ verb }: VerbOptions, name: string, value?: string): Error =>
-  new NotImplementedError(`git.${verb}.${name}${value === undefined ? '' : `=${value}`}`);
+/** An option git has and rifty lacks. Its value is not repeated: it may hold a password. */
+export const lacking = ({ verb }: VerbOptions, name: string): Error =>
+  new NotImplementedError(`git.${verb}.${name}`);
 
 /** git's `parse_options`: clusters, attached values, `--no-`, unique prefixes. */
 export function parseOptions(verb: VerbOptions, args: readonly string[]): ParsedOptions {
