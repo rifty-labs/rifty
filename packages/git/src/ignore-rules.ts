@@ -48,24 +48,26 @@ const literal =
   (text, ends) =>
     ends.filter((at) => text.startsWith(part, at)).map((at) => at + part.length);
 
-/** `ranges`: pairs of first and last member. */
-function isIn(ranges: string, byte: number): boolean {
-  for (let n = 0; n < ranges.length; n += 2)
-    if (byte >= ranges.charCodeAt(n) && byte <= ranges.charCodeAt(n + 1)) return true;
-  return false;
+/** A bit for each byte value: small and quick to make, 20,000 in one pattern too. */
+const emptySet = () => new Uint8Array(32);
+const has = (set: Uint8Array, byte: number): boolean =>
+  ((set[byte >> 3] ?? 0) & (1 << (byte & 7))) !== 0;
+function addRange(set: Uint8Array, first: number, last: number): void {
+  for (let byte = first; byte <= last; byte++)
+    set[byte >> 3] = (set[byte >> 3] ?? 0) | (1 << (byte & 7));
 }
 
 const oneOf =
-  (ranges: string, negated: boolean): Piece =>
+  (members: Uint8Array, negated: boolean): Piece =>
   (text, ends) =>
     ends
       .filter(
         (at) =>
-          at < text.length && text[at] !== '/' && isIn(ranges, text.charCodeAt(at)) !== negated,
+          at < text.length && text[at] !== '/' && has(members, text.charCodeAt(at)) !== negated,
       )
       .map((at) => at + 1);
 
-const anyByte = oneOf('', true);
+const anyByte = oneOf(emptySet(), true);
 
 const withinName: Piece = (text, ends) => {
   const reached: number[] = [];
@@ -89,6 +91,7 @@ const wholeDirectories: Piece = (text, [first = 0]) => {
 
 const anything: Piece = (text, [first = 0]) => range(first, text.length);
 
+/** Pairs of first and last member. */
 const CLASSES = new Map([
   ['alnum', '09AZaz'],
   ['alpha', 'AZaz'],
@@ -106,13 +109,13 @@ const CLASSES = new Map([
 
 const MEMBER = /\[:([^\]]*):\]|\\?(.)(?:-(?!\])\\?(.))?/sy;
 
-/** The ranges of the set whose members start at `at`, and the offset behind its `]`. */
+/** The set whose members start at `at`, and the offset behind its `]`. */
 function readSet(
   pattern: string,
   at: number,
   fold: boolean,
-): { ranges: string; next: number } | undefined {
-  let ranges = '';
+): { members: Uint8Array; next: number } | undefined {
+  const members = emptySet();
   let next = at;
   do {
     MEMBER.lastIndex = next;
@@ -121,18 +124,18 @@ function readSet(
     next = MEMBER.lastIndex;
     const [, className, first = '', last] = member;
     // Also the start of a range that runs backwards.
-    ranges += first + first;
-    const added = className !== undefined ? CLASSES.get(className) : last ? first + last : '';
-    if (added === undefined) return undefined;
-    ranges += added;
-    // Texts are lower case then; a lone capital stays without a match.
-    for (let n = 0; fold && n < added.length; n += 2) {
-      const from = Math.max(added.charCodeAt(n), 65);
-      const to = Math.min(added.charCodeAt(n + 1), 90);
-      if (from <= to) ranges += String.fromCharCode(from + 32, to + 32);
+    if (first) addRange(members, first.charCodeAt(0), first.charCodeAt(0));
+    const ranges = className !== undefined ? CLASSES.get(className) : last ? first + last : '';
+    if (ranges === undefined) return undefined;
+    for (let n = 0; n < ranges.length; n += 2) {
+      const from = ranges.charCodeAt(n);
+      const to = ranges.charCodeAt(n + 1);
+      addRange(members, from, to);
+      // Texts are lower case then; a lone capital stays without a match.
+      if (fold) addRange(members, Math.max(from, 65) + 32, Math.min(to, 90) + 32);
     }
   } while (pattern[next] !== ']');
-  return { ranges, next: next + 1 };
+  return { members, next: next + 1 };
 }
 
 const TOKEN = /(\*+)|(\?)|\[([!^]?)|\\(.)|([^*?[\\]+)/sy;
@@ -159,11 +162,12 @@ function readPattern(pattern: string, fold: boolean): Piece[] | undefined {
         next++;
       } else if (deep && (next === pattern.length || pattern.startsWith('\\/', next)))
         span = anything;
-      pieces.push(span);
+      // Twice in a row is no more than once.
+      if (pieces.at(-1) !== span) pieces.push(span);
     } else {
       const set = readSet(pattern, next, fold);
       if (!set) return undefined;
-      pieces.push(oneOf(set.ranges, setSign !== ''));
+      pieces.push(oneOf(set.members, setSign !== ''));
       next = set.next;
     }
   }
