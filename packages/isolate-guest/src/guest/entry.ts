@@ -43,6 +43,7 @@ import {
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   inspect,
+  installEngineMemoryUsage,
   installNodeFatalReport,
   installRealmStackHook,
   installWebAssemblyHold,
@@ -425,6 +426,12 @@ function setUp(): void {
   installProcessGlobals();
   installTimerGlobals();
   installProxyIdentity();
+  installEngineMemoryUsage(() => {
+    const usage = bridge.memoryUsage?.();
+    if (usage === undefined) return undefined;
+    const [rss = 0, heapTotal = 0, heapUsed = 0, external = 0, arrayBuffers = 0] = usage;
+    return { rss, heapTotal, heapUsed, external, arrayBuffers };
+  });
   installHostModule(bridge.functions ?? [], callsOpen);
   bindSubtleRuntime({
     ref,

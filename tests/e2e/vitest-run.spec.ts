@@ -323,12 +323,12 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
     await expectCeiling(
       'vitest run --pool=vmThreads',
       'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented',
-      'Not implemented: process.memoryUsage',
+      'TypeError: SourceTextModule is not a constructor',
     );
     await expectCeiling(
       'vitest run --pool=vmForks',
       'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented',
-      'Not implemented: process.memoryUsage',
+      'TypeError: SourceTextModule is not a constructor',
     );
 
     const browserConfig = writeFile('vitest.config.ts', [
