@@ -39,8 +39,8 @@ const ENDS: Readonly<Record<string, (page: Page) => unknown>> = {
   'the worker closes itself': (page) => tell(page, 'close'),
   'the tab is closed': (page) => page.close(),
   'the tab is reloaded': (page) => page.reload(),
-  // Its navigation never settles.
-  'the renderer crashes': (page) => void page.goto('chrome://crash').catch(() => {}),
+  // Not `chrome://crash`: its process lives on, locks held, while the OS writes the core dump (CI: over 40 s).
+  'the renderer is killed': (page) => void page.goto('chrome://kill').catch(() => {}),
 };
 
 test('a peer hears a realm end however it ends, and not while its tab is frozen', async ({
