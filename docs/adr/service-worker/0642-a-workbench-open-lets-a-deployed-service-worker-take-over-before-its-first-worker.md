@@ -35,8 +35,8 @@ with a request every 400 ms. That is inside or after an open.
   or is `redundant`. `activated` ends the wait too, for a page another
   registration controls; alone it would cost 1 s, Chromium reports it that long
   after the claim.
-- `update()` once per page and registration: later opens only wait for a
-  replacement already under way. Chromium looks for a deploy once after a page
+- `update()` once per page and registration: an open during the check waits for the same one, later
+  opens only for a replacement already under way. Chromium looks for a deploy once after a page
   load, delayed while the page is busy; after that none of its own starts.
 - No controller and no active service worker = first install: nothing to replace, no wait.
 - No controller beside an active one (hard reload; unregister then register while another client
@@ -72,13 +72,13 @@ with a request every 400 ms. That is inside or after an open.
   when the server is silent for Chromium's own check after load (measured: blocked
   for over 8 s); now also when it falls silent between that and the page's first
   open. Asked at every open it would hit any later one too: rejected.
-- The Service Worker protocol changed with this one (`SW_ROUTING_VERSION` 8, `SW_CLAIM`): a page of this
-  version does not work under an earlier service worker, so a held replacement ends in an honest refusal, not
-  a hang. Workbench: 5 s here, then the control proof gets no valid PONG for `previewProbeTimeoutMs` (3 s by
+- A page of this version does not work under a service worker of 0.13.0 or earlier (`SW_ROUTING_VERSION` 7, no
+  `SW_CLAIM`), so a replacement held beside one ends in an honest refusal, not a hang; beside one of the same
+  `SW_ROUTING_VERSION` that controls the page the open goes on under it. Workbench: 5 s here, then the control proof gets no valid PONG for `previewProbeTimeoutMs` (3 s by
   default, 30 s in the playground) and the open rejects (`Service-worker control proof timed out …`); a
   replacement that comes within the proof is still taken. SDK, hard reload: at most 5 s here and 3 s for the child
-  bridge, then the sandbox opens, a child process throws `child_process.spawn.service-worker`, and
-  `capabilityReport` says `toolchain.dev-hmr: degraded`.
+  bridge beside the Worker's own start, then the sandbox opens, a child process throws `child_process.spawn.service-worker`, and
+  `capabilityReport` says `toolchain.dev-hmr: degraded`, until a service worker takes the page.
 - A deploy that lands after the page's first open and before Chromium's delayed
   check (seconds after load) can still take over under a second open in that
   time (seen: Worker asked for at 1.3 s, control changed at 2.4 s; no loss seen).

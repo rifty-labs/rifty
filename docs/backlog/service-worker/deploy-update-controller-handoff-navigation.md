@@ -71,7 +71,8 @@ update need to wait for clients instead of claiming? No carrier chosen.
   replacements, 8–63 ms before `controllerchange`; it reaches neither service
   worker nor server. A Workbench open now takes the update first (ADR-0642).
   Still open, by construction, not measured: the no-COI SDK on a controlled page (starts its
-  Worker beside `registerServiceWorker`), a page already running when another tab brings
+  Worker beside `registerServiceWorker`; seen under a 0.13.0 one: preview answers `protocol version mismatch`
+  until the new one takes over, 3.5 s after load, while `capabilityReport` says `working`), a page already running when another tab brings
   the update. Measured, still open: requests under way through the earlier
   service worker, the loading page's own included, can hold the replacement for
   more than 5 s (3 of 94, 3 of 21; a stream 2 of 2, ADR-0642); the open then goes

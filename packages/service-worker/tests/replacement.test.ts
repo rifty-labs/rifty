@@ -175,6 +175,33 @@ describe('replacement before the first Worker', () => {
     },
   );
 
+  it('[fault: observable-order] a second open during the check waits for the deploy it finds', async () => {
+    let answer = (): void => {};
+    const p = page({
+      controlled: false,
+      update: () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const active = new Replacement();
+    active.state = 'activated';
+    p.registration.active = active;
+    await p.start();
+    await p.start();
+    expect(p.settled()).toBe(false);
+    const next = new Replacement();
+    p.registration.installing = next;
+    answer();
+    await tick();
+    expect(p.settled()).toBe(false);
+    p.container.controller = next;
+    p.container.emit('controllerchange');
+    await tick();
+    expect(p.settled()).toBe(true);
+    expect(p.registration.update).toHaveBeenCalledTimes(1);
+  });
+
   it('no deploy, the usual open: the active service worker controls the page, goes on at once', async () => {
     const p = page();
     const active = new Replacement();

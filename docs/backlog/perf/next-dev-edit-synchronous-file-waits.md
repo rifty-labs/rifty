@@ -1,9 +1,9 @@
 ---
 area: perf
 status: draft
-title: Next's dev server spends a third of an edit waiting for synchronous file calls
+title: Next's dev server spends a third of an edit in synchronous waits for the kernel
 created: 2026-12-24
-why: Every edit under `next dev` takes about twice Node's time, and the largest single share rifty adds is the wait inside `fs.*Sync`
+why: In three measured runs an edit under `next dev` took 1.4–2 times Node's time, and a third of the busy time was synchronous waits for the kernel
 sources: [next 16.5.3 `next dev --webpack` in the COI Workbench, CDP profile of one edit 2026-12-24, next/dist/lib/fs/rename.js, next/dist/lib/fs/write-atomic.js]
 code: [packages/kernel/src/ipc/sab-ring.ts]
 ---
@@ -11,9 +11,10 @@ code: [packages/kernel/src/ipc/sab-ring.ts]
 ## Context
 
 `next dev --webpack`, edit of `app/page.js`, seen in the page (Chromium 148, load 40–65, 3 runs): median 0.54–0.79 s, Node 0.39 s.
+The TypeScript and Tailwind project of `next-dev-webpack` took 6–14 s; the difference is not explained.
 
 CPU profile of the dev server's Worker over one edit, three runs on main: 560–760 ms busy, 202–252 ms of it in
-`waitReply` (`sab-ring.ts`), the synchronous wait for the kernel's file reply. By the caller nearest to the wait:
+`waitReply` (`sab-ring.ts`), the synchronous wait for a kernel reply (mostly file calls; those without a guest frame are not identified). By the caller nearest to the wait:
 
 | caller | ms per edit | separate waits |
 |---|---|---|

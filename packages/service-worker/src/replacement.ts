@@ -13,8 +13,11 @@ interface ReplacementTimers {
 
 const REPLACEMENT_TIMEOUT_MS = 5_000;
 
-/** Asked once per page: a silent server's unanswered check blocks the page's next `register()`. */
-const checkedRegistrations = new WeakSet<object>();
+/**
+ * Asked once per page: a silent server's unanswered check blocks the page's next `register()`.
+ * An open that comes during the check waits for the same one.
+ */
+const checks = new WeakMap<object, Promise<unknown>>();
 
 export interface ReplaceableServiceWorker extends EventTarget {
   postMessage(message: unknown, transfer: Transferable[]): void;
@@ -42,16 +45,19 @@ export async function awaitServiceWorkerReplacement(
   },
   timers: ReplacementTimers,
 ): Promise<void> {
-  const isChecked = checkedRegistrations.has(registration);
-  checkedRegistrations.add(registration);
   if (container.controller === null) {
     // First install: it claims the page when it activates.
-    if (registration.active === null) return;
+    if (registration.active === null) {
+      checks.set(registration, Promise.resolve());
+      return;
+    }
     registration.active.postMessage(
       { type: SW_CLAIM, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION },
       [],
     );
   }
+  const checked = checks.get(registration) ?? registration.update().catch(() => {});
+  checks.set(registration, checked);
   let timerId: number | undefined;
   const ended = new AbortController();
   let check = (): void => {};
@@ -60,7 +66,7 @@ export async function awaitServiceWorkerReplacement(
     timerId = timers.setTimeout(resolve, REPLACEMENT_TIMEOUT_MS);
   });
   const replaced = async (): Promise<void> => {
-    if (!isChecked) await registration.update().catch(() => {});
+    await checked;
     // `active` while it activates: it claims the page then.
     const next = registration.installing ?? registration.waiting ?? registration.active;
     if (next === null) return;

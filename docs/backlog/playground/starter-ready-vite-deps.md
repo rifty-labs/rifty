@@ -4,7 +4,7 @@ status: draft
 title: A starter could ship Vite's optimized dependencies ready
 created: 2026-12-24
 why: Vite 8 optimizes dependencies on the first `vite dev` of every new project, and the user waits for it before the first page
-sources: [vite 8 `node_modules/.vite/deps/_metadata.json`, `docs/adr/` on starter snapshots, PR #1207]
+sources: [vite 8 `node_modules/.vite/deps/_metadata.json`, PR #1207]
 code: [apps/playground/public/snapshots]
 ---
 
