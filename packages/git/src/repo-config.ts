@@ -5,7 +5,7 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { gitdirOf } from './switch-tree.ts';
 
-async function configFile(fs: GitFs, dir: string): Promise<{ path: string; text: string }> {
+export async function configFile(fs: GitFs, dir: string): Promise<{ path: string; text: string }> {
   const path = joinPath(await gitdirOf(fs, dir), 'config');
   const text = await fs.promises.readFile(path, 'utf8').catch(absentOnProbe);
   return { path, text: String(text || '') };

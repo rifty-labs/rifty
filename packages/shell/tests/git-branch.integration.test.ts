@@ -301,6 +301,13 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
         .git('branch', 'nest-b')
         .git('branch', 'Z'),
   ],
+  'a checkout by a remote whose settings are aligned with tabs': [
+    'checkout far',
+    (r) => {
+      const path = join(r.dir, '.git/config');
+      r.write('.git/config', readFileSync(path, 'utf8').replaceAll(' = ', '\t= '));
+    },
+  ],
   'an upstream whose short name is a branch here': [
     'branch -vv',
     (r) => r.git('branch', 'origin/side', 'old'),
@@ -339,7 +346,8 @@ it.each([
   const lines = ['-d side', '-m side x', '-M side old', '-D side', '-f side origin/far', '-vv'];
   for (const line of lines) {
     const { git, rifty } = await both(setup, `branch ${line}`);
-    if (!rifty.err.startsWith('Not implemented: git.config ')) {
+    const refused = rifty.err.startsWith('Not implemented: git.config ');
+    if (!refused || (line === '-vv' && !text.startsWith('[include]'))) {
       expect([line, byKey(plain(rifty))]).toEqual([line, byKey(plain(git))]);
     } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
   }

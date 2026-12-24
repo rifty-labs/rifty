@@ -6,11 +6,13 @@ import { NotImplementedError } from '@riftydev/io';
 import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
+import { configEntries, configValue, configValues } from './config-text.ts';
 import { BranchExistsError, BranchRefusal, NotCommitError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsOnlyIn, subjectOf } from './left-behind.ts';
 import { type RefValue, readRefs, refDeleter, refsNamed, withoutEnd } from './refs.ts';
+import { configFile } from './repo-config.ts';
 import {
   type Repo,
   type SwitchRepo,
@@ -19,7 +21,6 @@ import {
   blockedBy,
   clearDirectory,
   clearRefDirectory,
-  configOf,
   fetched,
   follow,
   mapRef,
@@ -340,16 +341,13 @@ function byBytes(a: string, b: string): number {
   return at < 0 ? x.length - y.length : (x[at] as number) - (y[at] ?? -1);
 }
 
-const configText = async ({ fs, dir }: Repo): Promise<string> => {
-  const path = joinPath(await gitdirOf(fs, dir), 'config');
-  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
-};
+const configText = async ({ fs, dir }: Repo): Promise<string> => (await configFile(fs, dir)).text;
 
 /**
  * isomorphic-git reads the usual form of a config, and passes over other lines git takes: one on
- * branches or remotes stops the command before it writes. `included`: so does another file's part.
+ * branches or remotes stops the command before it writes.
  */
-function assertRead(config: string, included = false): void {
+function assertRead(config: string): void {
   let ours = false;
   for (const [i, raw] of config.split('\n').entries()) {
     const line = raw.trim();
@@ -357,7 +355,7 @@ function assertRead(config: string, included = false): void {
     const usual = line.startsWith('[')
       ? /^\[(branch|remote)( "[^"\\]*")?\]$/.test(line)
       : /^([#;].*|[a-z][a-z\d-]*( *=[^\t]*)?)?$/i.test(line) && !line.endsWith('\\');
-    if ((ours && !usual) || (included && /^\[include/i.test(line))) {
+    if (ours && !usual) {
       throw new NotImplementedError('git.config', `line ${i + 1} of .git/config`);
     }
   }
@@ -365,10 +363,14 @@ function assertRead(config: string, included = false): void {
 
 /** The ref a branch follows, by its config and what the remote fetches. */
 async function upstreamOf(repo: Repo, name: string, included = true): Promise<string | undefined> {
-  assertRead(await configText(repo), included);
-  const remote = await configOf(repo, `branch.${name}.remote`);
+  const text = await configText(repo);
+  // `included`: another file's part is not read, and may say otherwise.
+  if (included && configEntries(text).some(({ section }) => /^include(if)?$/.test(section))) {
+    throw new NotImplementedError('git.config', '[include] in .git/config');
+  }
+  const remote = configValue(text, `branch.${name}.remote`);
   // Of several, which `branch -M` onto a branch with an upstream leaves, git takes the first.
-  const [merge] = await git.getConfigAll({ ...repo, path: `branch.${name}.merge` });
+  const [merge] = configValues(text, `branch.${name}.merge`);
   if (!remote || !merge) return undefined;
   if (remote === '.') return merge;
   for (const spec of await fetched(repo)) {

@@ -93,6 +93,30 @@ const STATES: Record<string, (r: Repo) => unknown> = {
       .git('update-ref', 'refs/remotes/up/main', at(r, 'theirs', 'HEAD')),
   'its remote fetches another branch alone': (r) =>
     follow(r, 'HEAD~1').git('config', 'remote.origin.fetch', '+refs/heads/x:refs/remotes/origin/x'),
+  ...Object.fromEntries(
+    Object.entries({
+      'a tab before =': (text: string) => text.replaceAll(' = ', '\t= '),
+      'a comment after a header': (text: string) => text.replaceAll(/^(\[.*)$/gm, '$1 # mine'),
+      'a line that goes on with \\': (text: string) =>
+        text.replace('merge = refs/', 'merge = refs/\\\n'),
+      'a value in quotes with an escape': (text: string) =>
+        text.replace('url = /x', 'url = "/x \\"y\\\\"\n\tmine = a\\tb'),
+      'names in capitals': (text: string) =>
+        text.replace('[branch ', '[Branch ').replace('merge =', 'Merge ='),
+      'the header [branch.main]': (text: string) =>
+        text.replace('[branch "main"]', '[branch.main]'),
+      'a setting on the line of its header': (text: string) =>
+        text.replace('[branch "main"]\n\t', '[branch "main"] '),
+    }).map(([name, edit]) => [
+      `a config with ${name}`,
+      (r: Repo) => {
+        const path = join(follow(r, 'HEAD~1').dir, '.git/config');
+        const [text, edited] = [readFileSync(path, 'utf8'), edit(readFileSync(path, 'utf8'))];
+        if (text === edited) throw new Error(`${name}: nothing to change`);
+        r.write('.git/config', edited);
+      },
+    ]),
+  ),
   'an upstream, and a config that includes a file': (r) =>
     follow(r, 'HEAD~1').git('config', 'include.path', 'none'),
   'following a local branch': (r) =>
@@ -175,6 +199,20 @@ it('git status: every option rifty takes, and what git refuses', async () => {
     '-s ../..',
   ]);
   expect(rifty).toEqual(git);
+});
+
+it('git status: a config git cannot read either', async () => {
+  const { git, rifty } = await answers(
+    (r) => {
+      const path = join(follow(r, 'HEAD~1').dir, '.git/config');
+      r.write('.git/config', `${readFileSync(path, 'utf8')}[branch "x"]\n\t= 1\n`);
+    },
+    [''],
+  );
+  expect([git.status, rifty.status]).toMatchObject([
+    { code: 128, err: 'fatal: bad config line 13 in file .git/config' },
+    { code: 128, err: 'Not implemented: git.config (= 1)' },
+  ]);
 });
 
 it.each(['d', 'u', 'u/v'])('git status in %s', async (cwd) => {

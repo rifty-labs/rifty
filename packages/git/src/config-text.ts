@@ -85,7 +85,7 @@ function keyParts(key: string): Omit<ConfigEntry, 'value'> {
   };
 }
 /** Joined, since git reads the old header `[branch.main]` as `[branch "main"]`. */
-const sectionOf = ({ section, subsection }: Omit<ConfigEntry, 'name' | 'value'>): string =>
+export const sectionOf = ({ section, subsection }: Omit<ConfigEntry, 'name' | 'value'>): string =>
   [section.toLowerCase(), ...(subsection === undefined ? [] : [subsection])].join('.');
 
 /** The setting in force, or none; the header it stands under; the last item of its section. */
@@ -97,6 +97,15 @@ function itemsOf(config: string, key: string) {
     .filter((item) => item.name === undefined && item.start < (setting?.start ?? config.length))
     .at(-1);
   return { setting, header, last: inSection.at(-1) };
+}
+
+/** Every value of `key`, in the order of the file; a name without `=` is `true`, as git reads it. */
+export function configValues(config: string, key: string): string[] {
+  const parts = keyParts(key);
+  return configEntries(config)
+    .filter((entry) => sectionOf(entry) === sectionOf(parts))
+    .filter(({ name }) => name === parts.name.toLowerCase())
+    .map(({ value }) => value ?? 'true');
 }
 
 /** What `git config --get` prints: the last value of `key`. */

@@ -7,6 +7,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { GitConfigManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
+import { configEntries, configValues, sectionOf } from './config-text.ts';
 import {
   BranchExistsError,
   BranchNameError,
@@ -20,6 +21,7 @@ import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRef, isRefName } from './ref-name.ts';
 import { type RefValue, branchNames, readRefs, refsNamed } from './refs.ts';
+import { configFile } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
 import { gitdirOf, insideOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -174,9 +176,11 @@ export function mapRef(from: string, to: string, ref: string): string | undefine
  */
 export async function fetched({ fs, dir }: Repo) {
   const specs: { remote: string; branch: string; kept: string; not: boolean }[] = [];
-  for (const { remote } of await git.listRemotes({ fs, dir })) {
-    for (const line of await git.getConfigAll({ fs, dir, path: `remote.${remote}.fetch` })) {
-      const spec = String(line);
+  const { text } = await configFile(fs, dir);
+  const sections = configEntries(text).map(sectionOf);
+  for (const section of new Set(sections.filter((name) => name.startsWith('remote.')))) {
+    const remote = section.slice('remote.'.length);
+    for (const spec of configValues(text, `${section}.fetch`)) {
       const not = spec.startsWith('^');
       const [branch = '', kept = '', ...rest] = spec.replace(/^[+^]/, '').split(':');
       const stars = [branch, kept].map((side) => side.split('*').length - 1);
