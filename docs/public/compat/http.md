@@ -33,6 +33,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Request headers the host `fetch` changes | ⚠️ | A request to the outside goes through the host `fetch` (`http` and `https` alike; ADR-0181): on unmapped requests the host decides which headers pass. Chromium drops the Fetch forbidden request headers without an error (`accept-charset`, `accept-encoding`, `access-control-request-headers`/`-method`, `connection`, `content-length`, `cookie`, `cookie2`, `date`, `dnt`, `expect`, `host`, `keep-alive`, `origin`, `referer`, `set-cookie`, `te`, `trailer`, `transfer-encoding`, `upgrade`, `via`, `proxy-*`, `sec-*`) and `user-agent` (Chromium 148 `Request`), and sends its own. The Node host (undici, Node 24.16.0) sends its own `host`, `content-length` and `connection` (`close` passes) and fails the request (`'error'`, `fetch failed`) on `keep-alive`, `transfer-encoding`, `upgrade`, `expect`; the rest pass. Not refused: npm clients (axios, got, node-fetch, minipass-fetch) set `user-agent`/`accept-encoding`/`connection` on every request |
 | Cross-realm `http.request` loopback | ✅ | A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — an `accept` ownership probe over the per-port BroadcastChannel separates a live owner from no-listener; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; no owner → Node `ECONNREFUSED`; the same-realm registry is consulted first (ADR-0180) |
 | Cross-realm `EADDRINUSE` at `listen()` | ✅ | Two supervised-child realms cannot silently double-bind a port: `listen(port)` broadcasts a bind-claim on the per-port BroadcastChannel and the existing owner (or a lower-id concurrent claimant) wins, the loser gets Node-shaped `EADDRINUSE` (ADR-0186). Explicit ports only — ephemeral `listen(0)` and non-`listen` owners (the Vite preview) stay unclaimed |
+| A server in a child process, no-COI SDK | ✅ | As in the COI Workbench: the child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project and the page reach the port, the project command's own process included. `concurrently -k -s first "node server.js" "node client.js"` runs as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`) |
 | External WebSocket client egress | ✅ | Non-local `ws` client upgrades use the native worker/browser `WebSocket` primitive |
 | Streaming responses | ✅ | SSE chunks, long-poll delay, one chunk per `write()` |
 | Unbounded preview bodies | ⚠️ | Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies |
@@ -78,6 +79,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 - `tests/integration/registry-socket.fault.test.ts`
 - `tests/integration/registry-socket-tls.fault.test.ts`
 - `tools/node-parity-runner/cases/http/npm-direct.test.ts`
+- `tests/no-coi/no-coi-child-servers.spec.ts`
 - `tests/no-coi/npm-direct.spec.ts`
 - `tests/browser-unit/npm-registry.spec.ts`
 - `tests/no-coi/npm-registry.spec.ts`

@@ -59,13 +59,22 @@ export interface NoCoiChildInit {
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
+/** The program's listening ports, net's. */
+export interface NoCoiChildPorts {
+  /** Every port the program opens answers other processes, until the process ends. */
+  serve(): void;
+  /** A listening server keeps the process. */
+  holdLoop(): boolean;
+}
+
 /**
- * Each entry states its parts (ADR-0622): `installRegistry`, net's or `undefined` (an entry without
- * net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
+ * Each entry states its parts (ADR-0622): `installRegistry` and `ports`, net's or `undefined` (an
+ * entry without net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export function installNoCoiChildWorker(
   installRegistry: ((config: string) => void) | undefined,
   fetch: NodeFetch,
+  ports: NoCoiChildPorts | undefined,
   prepareTwins?: (
     call: KernelSyncApi['call'],
     cwd: string,
@@ -138,6 +147,7 @@ export function installNoCoiChildWorker(
           }
         : {};
       publishKernelProcessSpec(spec);
+      ports?.serve();
       inheritPageMemory(init.pageMemory);
       await installNodeRuntime(spec, fetch);
       const proc = (globalThis as unknown as { process: NodeProcess }).process;
@@ -154,6 +164,8 @@ export function installNoCoiChildWorker(
         stderr: (text) => proc.stderr.write(text),
       });
       installRealmFunction();
+      // No cap, as a kernel child: a server or a watcher runs until it is stopped.
+      const drain = { capMs: Number.POSITIVE_INFINITY, hasRef: ports?.holdLoop };
       if (init.eval !== undefined) {
         await runNodeEntry({
           ...nodeEvalEntryOptions(init.eval),
@@ -161,14 +173,12 @@ export function installNoCoiChildWorker(
           vfs,
           cwd: init.cwd,
         });
-        await awaitDrain({ capMs: 600_000 });
+        await awaitDrain(drain);
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
-          capMs: 600_000,
-        });
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), drain);
       }
       exitNodeProcessNaturally(proc);
     })().catch((error: unknown) => {

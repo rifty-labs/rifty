@@ -92,6 +92,11 @@ export function listPorts(): number[] {
   return [...registrations.keys()].sort((a, b) => a - b);
 }
 
+/** A listening server holds its process's event loop. */
+export function portsHoldLoop(): boolean {
+  return registrations.size > 0;
+}
+
 // IANA dynamic/private port range — what a real OS draws ephemeral ports from.
 const EPHEMERAL_MIN = 49152;
 const EPHEMERAL_MAX = 65535;

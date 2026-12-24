@@ -1,0 +1,66 @@
+/** Programs of `no-coi-child-servers.spec.ts`: one process listens, another asks. */
+const ASK = `const http = require('node:http');
+const ask = (path, tries = 100) => new Promise((done) => {
+  http.get('http://localhost:' + PORT + path, (r) => {
+    let body = ''; r.on('data', (d) => { body += d; }); r.on('end', () => done(r.statusCode + ' ' + body));
+  }).on('error', (e) => {
+    if (tries === 0 || e.code !== 'ECONNREFUSED') return done(e.code);
+    setTimeout(() => ask(path, tries - 1).then(done), 100);
+  });
+});
+`;
+const ask = (port: number) => ASK.replace('PORT', String(port));
+/** Runs a child whose first output says it listens, then \`talk\`s to it. */
+const parent = (port: number, start: string, talk: string) => `${ask(port)}
+const { spawn, fork } = require('node:child_process');
+const child = ${start};
+child.stderr.on('data', (d) => process.stderr.write(d));
+child.stdout.once('data', async (d) => { console.log('child: ' + String(d).trim()); ${talk} });
+child.on('close', (code, signal) => console.log('child ended', code, signal));
+`;
+
+export const childServerFiles: Readonly<Record<string, string>> = {
+  'server.js': `const http = require('node:http');
+http.createServer((q, s) => s.end('from ' + q.url)).listen(4571, () => console.log('listening'));`,
+  'client.js': `${ask(4571)}ask('/client').then((r) => console.log(r));`,
+  'closing-server.js': `const http = require('node:http');
+const server = http.createServer((q, s) => {
+  s.end('from ' + q.url);
+  if (q.url === '/close') server.close(() => console.log('closed'));
+}).listen(4572, () => console.log('listening'));
+process.on('exit', (code) => console.log('exit', code));`,
+  'net-server.js': `const net = require('node:net');
+const server = net.createServer((s) => {
+  s.end('HTTP/1.1 200 OK\\r\\nContent-Length: 3\\r\\nConnection: close\\r\\n\\r\\nnet');
+}).listen(4573, () => console.log('listening'));`,
+  'fork-server.js': `const http = require('node:http');
+const server = http.createServer((q, s) => s.end('from ' + q.url));
+server.listen(4574, () => process.send('ready'));
+process.on('message', () => server.close(() => process.disconnect()));`,
+  // The child serves until it is killed.
+  'spawn.cjs': parent(
+    4571,
+    "spawn('node', ['server.js'])",
+    "console.log(await ask('/a')); await new Promise((r) => setTimeout(r, 1000)); console.log(await ask('/b')); child.kill();",
+  ),
+  // The child ends by itself once its server closed.
+  'close.cjs': `${parent(4572, "spawn('node', ['closing-server.js'])", "console.log(await ask('/a')); console.log(await ask('/close'));")}
+child.stdout.on('data', (d) => { rest += d; });
+child.on('close', () => process.stdout.write(rest));
+let rest = '';`,
+  'net.cjs': parent(
+    4573,
+    "spawn('node', ['net-server.js'])",
+    "console.log(await ask('/a')); child.kill();",
+  ),
+  'fork.cjs': `${parent(4574, "fork('./fork-server.js', [], { silent: true })", '')}
+child.on('message', async (m) => { console.log(m, await ask('/fork')); child.send('stop'); });`,
+  // The server is the parent's, the child asks.
+  'parent-server.cjs': `const http = require('node:http');
+const server = http.createServer((q, s) => s.end('from ' + q.url));
+server.listen(4571, () => {
+  const child = require('node:child_process').spawn('node', ['client.js'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  child.stdout.on('data', (d) => console.log('child: ' + String(d).trim()));
+  child.on('close', (code) => { console.log('child ended', code); server.close(); });
+});`,
+};

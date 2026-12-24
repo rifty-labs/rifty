@@ -3,12 +3,7 @@
  * reaches of it, handed in by the program module's list as a value (ADR-0622). A list without it
  * has no registry route, no resident bin and no port to wait for.
  */
-import {
-  dispatchToPort,
-  installHttpRegistry,
-  listPorts,
-  serveCrossRealmPreview,
-} from '@riftydev/net';
+import { installHttpRegistry, listPorts } from '@riftydev/net';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   type RunNodeEntryOptions,
@@ -18,9 +13,10 @@ import {
   setDefaultProcessOutputSink,
 } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
+import { serveProgramPorts } from './no-coi-served-ports.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
-export const noCoiNet = { installHttpRegistry, listPorts, startBin };
+export const noCoiNet = { installHttpRegistry, listPorts, serveProgramPorts, startBin };
 
 export type NoCoiNet = typeof noCoiNet;
 
@@ -74,6 +70,5 @@ async function startBin(
     throw Object.assign(error, printed);
   }
   printed = null;
-  serveCrossRealmPreview(started.port, (request) => dispatchToPort(started.port, request));
   return started;
 }

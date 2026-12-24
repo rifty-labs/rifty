@@ -35,7 +35,7 @@ object». Compat ⚠️ row «A guest `then` on the result of a held `compile`/`
 
 Browser hosts have held WebAssembly since ADR-0529. Not measured there; by code the outcome of 1 depends
 on the path: no drain cap for a program and a worker thread (`node-entry-bootstrap.ts`
-`capMs: Infinity`), 600 s in the no-COI commands and children, the default 30 s for a drain without
+`capMs: Infinity`) and a no-COI child, 600 s in the no-COI commands, the default 30 s for a drain without
 `capMs`.
 
 What was tried, plain Node only, nothing in rifty:

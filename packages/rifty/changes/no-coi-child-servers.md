@@ -1,0 +1,1 @@
+- Without cross-origin isolation, a server in a child process (`spawn('node', ['server.js'])`, `concurrently`) stays up and answers the other processes, as in Node; it ended right after `listen()`.

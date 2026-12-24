@@ -68,6 +68,7 @@ export function install(list: NoCoiOwnerProgramList) {
   // Node's fetch is in since the globals (`installRuntimeGlobals`); the streaming-Wasm ceiling now.
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
+  list.net?.serveProgramPorts();
   return { runtime, vmEngine, runBin, net: list.net };
 }
 

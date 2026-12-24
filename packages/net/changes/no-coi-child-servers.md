@@ -1,0 +1,1 @@
+- `portsHoldLoop()`: whether a listening server keeps this process's event loop.
