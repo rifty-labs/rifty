@@ -177,10 +177,10 @@ async function run(input: Input) {
         };
       });
       fs.writeFileSync('/b', new TextEncoder().encode('compacted'));
+      const reported = await fs.flush();
       // Old segments are reclaimed right after the new HEAD: hold the reader past that point.
       await published;
       await new Promise((resolve) => setTimeout(resolve));
-      const reported = await fs.flush();
       released = true;
       release();
       const read = await reading;

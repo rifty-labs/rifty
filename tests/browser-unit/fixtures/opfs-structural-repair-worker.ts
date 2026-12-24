@@ -73,14 +73,16 @@ async function run(input: Input) {
     let fault = nextFault();
     if (input.scenario === 'rename') fs.renameSync('/a', '/b');
     else fs.rmSync('/a', { recursive: true });
+    const removing = fs.flush();
     await fault;
-    const failed = await fs.flush();
+    const failed = await removing;
     fault = nextFault();
     phase = input.scenario === 'rm-mkdir-fails' ? 'mkdir' : 'off';
     fs.mkdirSync('/a');
     if (phase === 'mkdir') {
+      const making = fs.flush();
       await fault;
-      await fs.flush();
+      if ((await making).total === 0) throw new Error('mkdir quota did not fire');
       phase = 'off';
     }
     fs.writeFileSync('/a/new', bytes('new'));
