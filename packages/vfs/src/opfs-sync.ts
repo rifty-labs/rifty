@@ -711,13 +711,14 @@ export class OpfsFsSync implements FsSync {
    * is NOT this barrier. Never rejects. Caller: install-stamp `promote()`,
    * immediately before its trusted-stamp write (one per transition).
    */
-  /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). */
+  /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). A
+   * pending direct child makes a directory unclean: its native stat would wait (ADR-0643 §7). */
   isPersistenceClean(path: string): boolean {
     const normalized = normalizeAbsolute(path);
     if (
       !this.asyncSurface ||
       !this.index.has(normalized) ||
-      this.scheduler.hasPendingAtOrAbove(normalized)
+      this.scheduler.hasPendingFor(normalized, true)
     )
       return false;
     for (const failed of this.ledger.failures.keys()) {

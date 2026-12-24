@@ -343,11 +343,11 @@ export class OpfsDrainScheduler {
         if (parent !== '/') this.lastChildIn.set(parent, op); // replica reads (hasPendingFor)
       }
       this.ready.push(op);
-      for (const path of operation.paths) {
-        this.countGathered(path);
-        if (operation.op !== 'rename' && operation.op !== 'rm') continue;
+      for (const path of operation.paths) this.countGathered(path);
+      const root = operation.paths[0]; // a rename's source, an rm's path
+      if ((operation.op === 'rename' || operation.op === 'rm') && root !== undefined) {
         // Moved or removed with its subtree: what it held counts at its size now.
-        const under = path === '/' ? '/' : `${path}/`;
+        const under = root === '/' ? '/' : `${root}/`;
         for (const held of this.gatherBytes.keys())
           if (held.startsWith(under)) this.countGathered(held);
       }

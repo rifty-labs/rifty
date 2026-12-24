@@ -840,6 +840,37 @@ describe('replica reads wait for what can change their answer (ADR-0643 §7)', (
     });
   }
 
+  it('a directory read waits for a child in the next batch after the batch before it settles', async () => {
+    const disk = replicaDisk();
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    fs.mkdirSync('/d');
+    const first = disk.nextCommit();
+    fs.writeFileSync('/d/a', bytes(1));
+    void fs.flush();
+    await first; // /d and /d/a in flight
+    fs.writeFileSync('/d/b', bytes(2)); // behind it: the next batch
+    const second = disk.nextCommit();
+    disk.commits[0]?.open();
+    await second;
+    expect(disk.commits[1]?.paths).toContain('/d/b');
+    expect(disk.commits[1]?.paths).not.toContain('/d/a');
+    expect(fs.readBarrier('/d', true)).toBeDefined();
+    disk.commits[1]?.open();
+    await fs.flush();
+    expect(fs.readBarrier('/d', true)).toBeUndefined();
+  });
+
+  it("the installer's clean check: a directory with a pending direct child is not clean, a grandchild leaves it clean", async () => {
+    const fs = await committed();
+    expect(fs.isPersistenceClean('/d')).toBe(true);
+    fs.writeFileSync('/d/e/g', bytes(2));
+    expect(fs.isPersistenceClean('/d')).toBe(true);
+    fs.writeFileSync('/d/x', bytes(2));
+    expect(fs.isPersistenceClean('/d')).toBe(false);
+    await fs.flush();
+    expect(fs.isPersistenceClean('/d')).toBe(true);
+  });
+
   it('a wedged commit releases a read at the report timeout, and the next read of it at once', async () => {
     const disk = replicaDisk();
     const fs = new OpfsFsSync(root(), surface, { replica: disk.sink, ioReportTimeoutMs: 20 });

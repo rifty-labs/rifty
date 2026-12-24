@@ -132,8 +132,9 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    looks for it through this view — `not a git repository`, every run, on main
    too (a commit in flight is already wider than that gap). Rule: before its store
    call a read runs `flush()`'s bounded barrier (`reportingBarrier`: never
-   rejects; a wedged commit releases it at the report timeout; a failed one
-   leaves the read as on main) when an op is pending
+   rejects; a wedged commit releases it at the report timeout — behind a commit
+   in flight, after that commit too, as `flush()`; a failed one leaves the read
+   as on main) when an op is pending
    - at the read's path or an ancestor — a write, a parent's `rm -r`, a rename
      whose source or destination is the path or an ancestor;
    - for `stat`/`readdir`, directly inside the path — a create, remove or
@@ -148,9 +149,10 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    - embedders (above);
    - Workbench owner storage proof: after its own `flush()`;
    - no-COI installer equality (`InstallMirrorVfs`): `readFile` only on a path
-     `isPersistenceClean` reports with nothing pending at or above it — never
-     waits; `stat` for `mkdir -p` of a clean directory waits only when a direct
-     child is pending. Counted: no read waited in the cached no-COI install
+     `isPersistenceClean` reports with nothing pending at or above it, and
+     `stat` for `mkdir -p` only of a directory it reports clean — a pending
+     direct child makes a directory unclean (bin claims: each `mkdir -p .bin`
+     follows the last shim's write), so neither waits. Counted: no read waited in the cached no-COI install
      (`no-coi-install-dedup.spec.ts`, 3 runs: 12 commits, as without the rule)
      nor in a Workbench `npm install express` (2 runs);
    - Workbench and no-COI guest realms: none — kernel workers pair no async
@@ -215,4 +217,6 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   mtime, a child after its parent's `rm -r`, a read through a link);
   `opfs-replica-gather.fault.test.ts` §replica reads (each case of §7's rule
   admits, a grandchild op and nothing pending admit nothing, a wedged commit
-  releases a read at the report timeout, a failed one leaves it as on main).
+  releases a read at the report timeout, a failed one leaves it as on main,
+  the installer's clean check); `install-mirror-proof.spec.ts` (a bin claim's
+  `mkdir -p .bin` right after the last shim does not wait behind a held commit).
