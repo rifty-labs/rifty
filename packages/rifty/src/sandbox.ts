@@ -34,7 +34,7 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { sandboxRegistry } from './sandbox-registry.ts';
-import { flushBeforeRestart } from './sandbox-restart-flush.ts';
+import { flushBeforeRestart, restartBusyError } from './sandbox-restart.ts';
 import {
   PREVIEW_BASE,
   bootServiceWorker,
@@ -512,12 +512,6 @@ async function bootToolchainSandbox(
 
   function assertLive(): void {
     if (disposed) throw new Error('Sandbox is disposed');
-  }
-
-  function restartBusyError(): Error {
-    const error = new Error('sandbox restart is already active');
-    error.name = 'SandboxRestartBusyError';
-    return error;
   }
 
   function assertOperable(): void {

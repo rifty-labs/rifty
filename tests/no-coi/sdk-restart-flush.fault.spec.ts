@@ -1,7 +1,7 @@
 import {
   RESTART_FLUSH_TIMEOUT_MS,
   RESTART_LIVENESS_TIMEOUT_MS,
-} from '../../packages/rifty/src/sandbox-restart-flush.ts';
+} from '../../packages/rifty/src/sandbox-restart.ts';
 import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 

@@ -10,7 +10,7 @@ import {
 } from '@riftydev/runtime-js/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ToolchainSandbox, createSandbox } from './index.ts';
-import { RESTART_FLUSH_TIMEOUT_MS, RESTART_LIVENESS_TIMEOUT_MS } from './sandbox-restart-flush.ts';
+import { RESTART_FLUSH_TIMEOUT_MS, RESTART_LIVENESS_TIMEOUT_MS } from './sandbox-restart.ts';
 
 type Backend = 'opfs' | 'memory';
 

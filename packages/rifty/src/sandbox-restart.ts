@@ -1,5 +1,11 @@
 import type { ToolchainRuntimeController } from '@riftydev/runtime-js/internal';
 
+export function restartBusyError(): Error {
+  const error = new Error('sandbox restart is already active');
+  error.name = 'SandboxRestartBusyError';
+  return error;
+}
+
 /** `restart()` waits at most this long, from its call, for the old Worker to answer at all. */
 export const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
 /** Total bound on `restart()`'s storage flush, from its call (= vfs report timeout, ADR-0358). */
