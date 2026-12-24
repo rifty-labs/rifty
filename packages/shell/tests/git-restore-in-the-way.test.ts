@@ -391,3 +391,60 @@ it.each([
     same(repo, command);
   }
 });
+
+describe.each(['restore .', 'restore s', 'restore s/', 'checkout -f', 'reset --hard'])(
+  'files where a commit has a submodule: git %s',
+  (command) => {
+    const from = (): string[] => {
+      const [verb, ...rest] = command.split(' ') as [string, ...string[]];
+      return verb === 'restore'
+        ? ['restore', '--source', 'HEAD~1', ...rest]
+        : [verb, ...rest, 'HEAD~1'];
+    };
+    it.each(['HEAD~1', 'HEAD'])('of %s', async (commit) => {
+      const repo = await prepared();
+      await submodule(repo, 'nothing');
+      repo.oracle('rm', '--cached', 's');
+      repo.takeOver();
+      repo.write('s/t', 'tracked\n');
+      repo.write('s/deep/u', 'tracked\n');
+      await repo.both('add', '-A');
+      if (commit === 'HEAD~1') await repo.both('commit', '-m', 'files');
+      repo.write('s/t', 'edited\n');
+      const args =
+        commit === 'HEAD~1' ? from() : command.replace('restore', 'restore -S -W').split(' ');
+      const { real, mine } = await run(repo, args.join(' '));
+      expect(mine).toEqual(real);
+      same(repo, command);
+    });
+  },
+);
+
+it.each([
+  ['nothing', 's'],
+  ['an empty directory', 's'],
+  ['an empty directory', 'a s'],
+  ['a file', 's'],
+  ['a link', 's'],
+  ['a link', 'a s'],
+])('git rm -f of a submodule that has %s: %s', async (place, paths) => {
+  const repo = await prepared();
+  await submodule(repo, 'nothing');
+  if (place === 'an empty directory') repo.mkdir('s');
+  if (place === 'a file') repo.write('s', 'mine\n');
+  if (place === 'a link') repo.link('o', 's');
+  const { real, mine } = await run(repo, `rm -f ${paths}`);
+  // git says `rm 's'` first, and then that it could not.
+  expect(mine).toEqual(place === 'a file' ? { ...real, stdout: '' } : real);
+  same(repo, place);
+  expect(repo.disk.existsSync('/r/s')).toBe(existsSync(join(repo.cwd, 's')));
+});
+
+it('git rm of files that are gone takes the empty directories too', async () => {
+  const repo = await prepared();
+  for (const name of ['p/q/f', 'p/q/g']) repo.remove(name);
+  const { real, mine } = await run(repo, 'rm -r p');
+  expect(mine).toEqual(real);
+  same(repo, 'rm');
+  expect(repo.disk.existsSync('/r/p')).toBe(existsSync(join(repo.cwd, 'p')));
+});

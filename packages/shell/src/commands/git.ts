@@ -53,7 +53,7 @@ import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-erro
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { parseRm, rmRefusal, unlinkTracked } from './_git-rm.ts';
+import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
@@ -1269,15 +1269,14 @@ async function doGitRm(
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }
-  for (const p of removals) ctx.stdout.write(`rm '${p}'\n`);
-  let removed = cached;
-  for (const p of cached ? [] : removals) {
-    const barred = await unlinkTracked(vfs, disk, root, p, ctx.cwd);
-    if (barred === undefined) removed = true;
-    else if (!removed) {
-      ctx.stderr.write(`fatal: git rm: '${p}': ${barred}\n`);
-      return 128;
-    }
+  const submodules = tracked.filter((p) => p.endsWith('/')).map(pathOf);
+  const files = { vfs, disk, root, cwd: ctx.cwd };
+  const barred = cached ? '' : submoduleRefusal(files, removals, submodules);
+  if (barred === '') for (const p of removals) ctx.stdout.write(`rm '${p}'\n`);
+  const failure = barred || (cached ? '' : await unlinkAll(files, removals, submodules));
+  if (failure) {
+    ctx.stderr.write(failure);
+    return 128;
   }
   for (const p of removals) await g.remove(p);
   return 0;

@@ -81,7 +81,7 @@ import {
   type BlobRef,
   GITLINK,
   above,
-  inTheWay,
+  parentsOf,
   placeEntry,
   removeEntries,
 } from './worktree-entry.ts';
@@ -517,13 +517,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     if (opts.assertPortablePaths === undefined) return;
     const [current, ...trees] = await Promise.all([
       git.listFiles({ fs, dir }),
-      ...refs.map((ref) => allTreeBlobs(ref)),
+      ...refs.map((ref) => allTreeBlobs(ref, ENTRIES)),
     ]);
     await assertPortableWorktreePaths([
       ...current,
       ...trees.flatMap((tree) => tree.map(({ filepath }) => filepath)),
       // A directory in the way is named by the file that takes its place.
-      ...(forced ? await above(gatedFs, abs, await allTreeBlobs(forced, ENTRIES)) : []),
+      ...(forced ? await above(gatedFs, abs, trees[refs.indexOf(forced)] ?? []) : []),
     ]);
   };
 
@@ -589,15 +589,19 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     // A conflict is not resolved to nothing: neither from the index nor by a source without it.
     await assertMerged(repo, ref === undefined ? restored : remove);
 
-    const obstructions = await inTheWay(gatedFs, abs, matched);
-    await assertPortableWorktreePaths([...restored, ...remove, ...obstructions]);
+    // A directory in the way is named by the file that takes its place.
+    const replaced = await above(gatedFs, abs, matched);
+    await assertPortableWorktreePaths([...restored, ...remove, ...replaced]);
     // A missing object stops the restore here, not halfway.
     const blobs = new Map<string, Uint8Array>();
     for (const { oid, mode } of matched)
       if (mode !== GITLINK && !blobs.has(oid))
         blobs.set(oid, (await git.readBlob({ fs, dir, oid })).blob);
+    // A submodule is its directory, whatever is in it.
+    const submodules = new Set(matched.filter((b) => b.mode === GITLINK).map((b) => b.filepath));
+    const deleted = gone.filter((b) => !parentsOf(b.filepath).some((at) => submodules.has(at)));
     const [directories, files] = [true, false].map((submodule) =>
-      gone.filter(({ mode }) => (mode === GITLINK) === submodule).map((b) => b.filepath),
+      deleted.filter(({ mode }) => (mode === GITLINK) === submodule).map((b) => b.filepath),
     ) as [string[], string[]];
     await removeEntries(gatedFs, abs, files, { cwd: insideOf(dir, input.cwd), directories });
     const written: Written = new Map();

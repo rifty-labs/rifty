@@ -340,6 +340,16 @@ export async function createPlaygroundScmAdapter(
       if ((await statusLines(relative)).includes('??')) {
         throw new Error(`Cannot discard untracked path ${path}`);
       }
+      // A restore replaces what stands in the way; untracked, it is in no commit.
+      const lost = (await git.status()).find(
+        (entry) =>
+          entry.kind !== 'unsupported' &&
+          entry.status === '020' &&
+          (entry.filepath.startsWith(`${relative}/`) || relative.startsWith(`${entry.filepath}/`)),
+      );
+      if (lost) {
+        throw new Error(`Cannot discard ${path}: it would delete untracked /${lost.filepath}`);
+      }
       await git.checkout({ op: 'restore', pathspecs: [relative] });
       await refreshAfterMutation();
     },

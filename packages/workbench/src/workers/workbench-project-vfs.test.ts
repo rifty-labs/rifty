@@ -2660,6 +2660,31 @@ it.each(['restore --source feature -- .', 'reset --hard feature', 'checkout -f f
   },
 );
 
+it.each(['restore .', 'checkout -- .', 'checkout HEAD -- .', 'reset --hard', 'checkout -f'])(
+  'git %s puts a file back in the place of an installed node_modules',
+  async (command) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    const run = async (args: string) => {
+      const result = await shell.run(`git ${args}`);
+      expect(result.exitCode, result.stderr).toBe(0);
+    };
+    const modules = `${cwd}/node_modules`;
+    await run('init');
+    fs.rmSync(modules, { recursive: true, force: true });
+    fs.writeFileSync(modules, encoder.encode('a file'));
+    await run('add -f node_modules');
+    await run('commit -m base');
+    fs.rmSync(modules, {});
+    fs.mkdirSync(`${modules}/ms`, { recursive: true });
+    h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+    await run(command);
+    expect(fs.readFileBytesSync(modules)).toEqual(encoder.encode('a file'));
+    expect(h.installStampClaims.read(ROOT)).toBeNull();
+  },
+);
+
 it('git mv through a private alias publishes project facts', async () => {
   const h = harness();
   const { shell, fs, cwd } = gitTerminal(h);

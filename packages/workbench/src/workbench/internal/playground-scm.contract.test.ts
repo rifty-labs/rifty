@@ -748,6 +748,19 @@ describe('Playground SCM real-backend Contract+RED', () => {
     expect(h.scm.snapshot()).toBe(snapshotBefore);
   });
 
+  it.each([
+    ['a file in the place of its directory', '/src', ''],
+    ['a directory in its place', DISCARD, '/mine'],
+  ])('rejects a discard that would take untracked work with it: %s', async (_, gone, inside) => {
+    const h = await harness();
+    await h.vfs.rm(ownerPath(gone), { recursive: true });
+    if (inside !== '') await h.vfs.mkdir(ownerPath(gone));
+    const mine = ownerPath(`${gone}${inside}`);
+    await h.vfs.writeFile(mine, UNTRACKED_BYTES);
+    await expect(h.scm.discard(DISCARD)).rejects.toThrow(/untracked/i);
+    expect(await h.vfs.readFile(mine)).toEqual(UNTRACKED_BYTES);
+  });
+
   it('rejects physical-owner, foreign, non-normalized and .git paths before any effect', async () => {
     const h = await harness();
     const treeBefore = await treeSnapshot(h.vfs);

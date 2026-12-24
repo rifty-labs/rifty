@@ -74,13 +74,12 @@ it.each(['entry/new', 'entry/nested/new'])(
     expect(Buffer.from(fs.readFileBytesSync('/r/entry')).toString()).toBe(
       readFileSync(join(cwd, 'entry'), 'utf8'),
     );
-    expect(plans).toEqual([
-      child.split('/').map((_, index, parts) => `/r/${parts.slice(0, index + 1).join('/')}`),
-    ]);
+    // The file that comes back names the directory it replaces, as in `reset --hard`.
+    expect(plans).toEqual([['/r/entry', `/r/${child}`]]);
   },
 );
 
-it('replaces a directory with an untracked file in it like Git, and the host hears of that file', async () => {
+it('replaces a directory with an untracked file in it like Git', async () => {
   const { cwd, fs, client, plans, native, both, write } = await stagedDirectory('entry/nested/new');
   write('entry/untracked', 'lost');
   await both('restore -S -W -- entry');
@@ -88,9 +87,7 @@ it('replaces a directory with an untracked file in it like Git, and the host hea
   expect(Buffer.from(fs.readFileBytesSync('/r/entry')).toString()).toBe(
     readFileSync(join(cwd, 'entry'), 'utf8'),
   );
-  expect(plans).toEqual([
-    ['/r/entry', '/r/entry/nested', '/r/entry/nested/new', '/r/entry/untracked'],
-  ]);
+  expect(plans).toEqual([['/r/entry', '/r/entry/nested/new']]);
 });
 
 it('keeps staged descendants when the blob replacing them cannot be read', async () => {

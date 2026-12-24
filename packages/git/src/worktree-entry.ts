@@ -85,14 +85,11 @@ export async function entryAt(io: Io, abs: Abs, path: string) {
   return { stat: await lstat(path) };
 }
 
-/** Of `paths`, those that are files or links here: none behind a link, no directory. */
-export async function filesAt(io: Io, abs: Abs, paths: Iterable<string>): Promise<Set<string>> {
-  const files = new Set<string>();
-  for (const path of paths) {
-    const { stat } = await entryAt(io, abs, path);
-    if (stat && !stat.isDirectory()) files.add(path);
-  }
-  return files;
+/** Deletes the file or link at `path`: nothing behind a link, no directory. */
+export async function removeFile(io: Io, abs: Abs, path: string): Promise<void> {
+  // Asked right before: another worker may have put a link above it since the command began.
+  const { stat } = await entryAt(io, abs, path);
+  if (stat && !stat.isDirectory()) await io.unlink(abs(path));
 }
 
 /** Deletes files, `directories` that are empty, and what that empties, short of `cwd`. */
@@ -102,8 +99,7 @@ export async function removeEntries(
   paths: Iterable<string>,
   { cwd, directories = [] }: { cwd?: string | undefined; directories?: readonly string[] } = {},
 ): Promise<void> {
-  const files = await filesAt(io, abs, paths);
-  for (const path of files) await io.unlink(abs(path));
+  for (const path of paths) await removeFile(io, abs, path);
   const emptied = new Set([...directories, ...[...paths, ...directories].flatMap(parentsOf)]);
   for (const path of [...emptied].sort((a, b) => b.length - a.length)) {
     if (path === cwd) continue;
@@ -136,24 +132,6 @@ export async function above(io: Io, abs: Abs, entries: readonly BlobRef[]): Prom
     if (at.above !== undefined) found.add(at.above);
   }
   return [...found];
-}
-
-/** Everything that goes when `entries` take their places ({@link placeEntry}). */
-export async function inTheWay(io: Io, abs: Abs, entries: readonly BlobRef[]): Promise<string[]> {
-  const found = await above(io, abs, entries);
-  const inside = async (directory: string): Promise<void> => {
-    for (const name of await io.readdir(abs(directory))) {
-      const path = `${directory}/${name}`;
-      found.push(path);
-      if ((await io.lstat(abs(path))).isDirectory()) await inside(path);
-    }
-  };
-  for (const { filepath, mode } of entries) {
-    if (mode === GITLINK) continue;
-    const { stat } = await entryAt(io, abs, filepath);
-    if (stat !== false && stat.isDirectory()) await inside(filepath);
-  }
-  return found;
 }
 
 /**

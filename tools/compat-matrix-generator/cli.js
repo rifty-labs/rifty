@@ -492,7 +492,7 @@ const matrices = [
       [
         '`rm` / `mv`',
         '⚠️',
-        "`rm` refuses staged and changed files unless forced, in git's words, also a file whose directory was moved and is now a link to its new place (git's `rm` takes an unchanged one, its `rm --cached` a staged one), and settles a conflict without a refusal, treats `-r` as recursion (not force), validates all pathspecs before mutation, and prints `rm '<path>'` on success. `mv` refuses untracked sources before mutation, moves files into existing directories, and refuses destination overwrite unless forced; `mv <dir>` is still `NotImplementedError('git.mv.directory')`. Both update VFS and index together for tracked files",
+        "`rm` refuses staged and changed files unless forced, in git's words, also a file whose directory was moved and is now a link to its new place (git's `rm` takes an unchanged one, its `rm --cached` a staged one), and settles a conflict without a refusal, asks for `-f` for every submodule and then leaves the files in it on the disk (git takes an unchanged one without `-f` and deletes its files), treats `-r` as recursion (not force), validates all pathspecs before mutation, and prints `rm '<path>'` on success. `mv` refuses untracked sources before mutation, moves files into existing directories, and refuses destination overwrite unless forced; `mv <dir>` is still `NotImplementedError('git.mv.directory')`. Both update VFS and index together for tracked files",
       ],
       [
         '`config <key>` / `config <key> <value>`',

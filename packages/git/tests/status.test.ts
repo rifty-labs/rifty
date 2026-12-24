@@ -383,3 +383,42 @@ it.each([
     expect(await linesFor(g, name)).toEqual([' M']);
   }
 });
+
+it.each([
+  [
+    'a restore',
+    (g: Git, source: string) =>
+      g.checkout({ op: 'restore', source, pathspecs: ['.'], removeMissing: true }),
+  ],
+  [
+    'a forced switch',
+    (g: Git, ref: string) => g.checkout({ op: 'switch', ref, detach: true, force: true }),
+  ],
+  ['a hard reset', (g: Git, target: string) => g.reset({ target, mode: 'hard' })],
+])('%s deletes nothing through a link another worker puts there meanwhile', async (_, run) => {
+  const { vfs } = await fresh();
+  const fs = gitFsOf(vfs);
+  const g = makeGit({ fs, dir: '/repo' });
+  await vfs.mkdir('/repo/d');
+  for (const name of ['a', 'keep', 'd/e']) {
+    await vfs.writeFile(`/repo/${name}`, name);
+    await g.add(name);
+  }
+  await g.commit({ message: 'all', author: AUTHOR, committer: AUTHOR });
+  for (const name of ['a', 'd/e']) await g.remove(name);
+  const without = await g.commit({ message: 'without', author: AUTHOR, committer: AUTHOR });
+  await g.reset({ target: 'HEAD~1', mode: 'hard' });
+  await vfs.mkdir('/repo/other');
+  await vfs.writeFile('/repo/other/e', 'theirs');
+  const unlink = fs.promises.unlink;
+  vi.spyOn(fs.promises, 'unlink').mockImplementation(async (path) => {
+    await unlink(path);
+    if (path !== '/repo/a') return;
+    await unlink('/repo/d/e');
+    await fs.promises.rmdir('/repo/d');
+    await fs.promises.symlink('other', '/repo/d');
+  });
+  await run(g, without);
+  expect(await vfs.exists('/repo/a')).toBe(false);
+  expect(await vfs.readFileText('/repo/other/e')).toBe('theirs');
+});
