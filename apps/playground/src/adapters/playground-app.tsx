@@ -1052,7 +1052,6 @@ export function App(props: AppProps) {
     try {
       await editorApi?.flushPendingWrites();
       await project.context.tools.scm.refresh();
-      if (bound() !== project) return;
       withProjectEditor(project, (api) => api.openWorkingDiff({ path, ref: 'HEAD', outcome }));
     } catch (error) {
       if (bound() === project) flashError(`Compare failed: ${errorMessage(error)}`);

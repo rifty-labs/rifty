@@ -108,15 +108,13 @@ export function FileExplorer(props: {
   visible: boolean;
   activePath?: string;
   gitStatus?: ReadonlyMap<string, string>;
-  /** When in real-vite mode, enables lazy node_modules browsing (ADR-0080): an
-   *  injected node_modules row whose children load on expand via the cache. */
+  /** Real-vite mode: a node_modules row, its children loaded on expand via the cache (ADR-0080). */
   nodeModules?: {
     readonly cache: NodeModulesCache;
     readonly present: boolean;
     readonly root: string;
   };
   onOpenFile(path: string): void;
-  /** Called before a mutation; the result opens the file that it made. */
   onOpenLater(): (path: string) => void;
   onDownloadFile?(path: string): void;
   onCompareFiles?(leftPath: string, rightPath: string): void;
@@ -389,7 +387,7 @@ export function FileExplorer(props: {
     if (!state || !mutations || busy()) return;
     setBusy(true);
     try {
-      // reopenActive is planned before the await — the rename closes the old model.
+      // Both before the await: the rename closes the old model, and a later pick wins over `open`.
       const plan = planEditSubmit(state, editName(), props.activePath);
       const open = props.onOpenLater();
       if (plan.kind === 'create-file') {
@@ -414,8 +412,7 @@ export function FileExplorer(props: {
   async function deleteRow(row: Row): Promise<void> {
     const mutations = props.mutations;
     if (!mutations || !canMutateRow(row) || busy()) return;
-    const ok = globalThis.confirm?.(`Delete ${row.name}?`) ?? false;
-    if (!ok) return;
+    if (!globalThis.confirm?.(`Delete ${row.name}?`)) return;
     setBusy(true);
     try {
       await mutations.deletePath(row.path);
