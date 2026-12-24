@@ -101,10 +101,16 @@ it('300 random texts after `git config <key> <value>`', () => {
   const lines = [
     ...['[gui]', '[GUI]', '[gui] # c', '[gui "l1"]', '[gui.l1]', '[branch  "a\\"b"] ; c', '[x]'],
     ...['name = old', ' Name\t= old # c', 'name', 'l1 = a \\\n  b', 'l1 = "a;b"', '# c', '; name'],
-    ...['[gui] name = old', '', 'other = 1'],
+    ...['[gui] name = old', '', 'other = 1', '[gui][x]', '[x] [gui]', 'other = a\\'],
   ];
   const keys = ['gui.name', 'Gui.NAME', 'gui.l1', 'gui.l1.name', 'branch.a"b.l1'];
   const wrong = ['name', 'gui.', '.name', 'gui.a_b', 'gui.1l', 'g_i.name', 'gui.a\nb.name'];
+  // git adds a setting at the end of its section, here it goes to the top.
+  const byKey = (list?: string[]) =>
+    list
+      ?.map((entry) => ({ entry, name: entry.split('\n')[0] ?? '' }))
+      .sort((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)))
+      .map(({ entry }) => entry);
   let written = 0;
   for (let i = 0; i < 300; i++) {
     const text =
@@ -117,15 +123,20 @@ it('300 random texts after `git config <key> <value>`', () => {
     const expected = set(text, key, value);
     if (expected === undefined) {
       // Of several values git replaces none; here the last one goes.
-      const several = (native(text) ?? []).length > 1 && !wrong.includes(key);
-      if (!several && native(text)) expect(() => configWith(text, key, value), label).toThrow();
+      const [listed, asked] = [native(text), key.toLowerCase()];
+      const several = listed?.filter((entry) => entry.split('\n')[0]?.toLowerCase() === asked);
+      if (listed && (several?.length ?? 0) < 2) {
+        expect(() => configWith(text, key, value), label).toThrow('invalid key');
+      }
       continue;
     }
     written++;
     const ours = configWith(text, key, value);
-    expect(native(ours), label).toEqual(native(expected));
-    expect(rifty(ours), label).toEqual(native(expected));
+    expect(rifty(ours), label).toEqual(native(ours));
+    // A `\` at the end of the file takes git's new line into its own value.
+    if (/\\\n?$/.test(text)) continue;
     expect(configValue(ours, key), label).toBe(value);
+    expect(byKey(native(ours)), label).toEqual(byKey(native(expected)));
   }
   expect(written).toBeGreaterThan(120);
 }, 60_000);

@@ -8,7 +8,7 @@ import git from 'isomorphic-git';
 import { BranchExistsError, BranchNameError, StartPointError, isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { setSetting } from './repo-config.ts';
+import { getSetting, setSetting } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
 import { gitdirOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -136,7 +136,7 @@ async function clearRefDirectory({ fs, dir }: SwitchRepo, name: string): Promise
 /** The configured remote's branch a start point names: the new branch follows it. */
 async function remoteBranch({ fs, dir }: SwitchRepo, name: string, start: string) {
   if (/[~^]|@\{/.test(start)) return null;
-  const setup = String(await git.getConfig({ fs, dir, path: 'branch.autoSetupMerge' }));
+  const setup = (await getSetting(fs, dir, 'branch.autoSetupMerge')) ?? '';
   if (/^(false|no|off|0)$/i.test(setup)) return null;
   let full = await git.expandRef({ fs, dir, ref: start }).catch(orAbsent);
   if (full?.startsWith('refs/remotes/') && full.endsWith('/HEAD')) {

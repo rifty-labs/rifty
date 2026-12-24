@@ -92,7 +92,7 @@ function itemsOf(config: string, key: string) {
   const parts = keyParts(key);
   const inSection = configItems(config).filter((item) => sectionOf(item) === sectionOf(parts));
   const setting = inSection.filter(({ name }) => name === parts.name.toLowerCase()).at(-1);
-  return { setting, last: inSection.at(-1) };
+  return { setting, header: inSection.filter((item) => item.name === undefined).at(-1) };
 }
 
 /** What `git config --get` prints: the last value of `key`. */
@@ -111,13 +111,14 @@ export function configWith(config: string, key: string, value: string): string {
   const line = `${name} = ${/^ | $|[\r#;]/.test(value) ? `"${escaped}"` : escaped}`;
 
   const text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
-  const { setting, last } = itemsOf(text, key);
+  const { setting, header } = itemsOf(text, key);
   if (setting) return text.slice(0, setting.start) + line + text.slice(setting.end);
-  if (!last) {
-    const header = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
-    return `${text}[${header}]\n\t${line}\n`;
+  if (!header) {
+    const added = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
+    return `${text}[${added}]\n\t${line}\n`;
   }
-  const lineEnd = text.indexOf('\n', last.end);
-  const end = lineEnd < 0 ? text.length : lineEnd;
-  return `${text.slice(0, end)}\n\t${line}${text.slice(end)}`;
+  // git goes to the end of the section. Right after the header isomorphic-git reads the line too: it
+  // knows no header with a comment or a setting beside it.
+  const rest = text.slice(header.end);
+  return `${text.slice(0, header.end)}\n\t${line}${/^\r?\n/.test(rest) ? '' : '\n'}${rest}`;
 }

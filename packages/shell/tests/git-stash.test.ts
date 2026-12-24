@@ -257,6 +257,8 @@ it.each([
   ['[core]\n\tignorecase\t= false\n', 'true', '*\n!GONE'],
   ['[core]\n\tignorecase\t= true\n', 'false', 'GONE'],
   ['[core] # mine\n\tignorecase = \\\n  true\n', 'false', 'GONE'],
+  ['[core][user]\n\tname = Jo\n', 'true', '*\n!GONE'],
+  ['[remote "o"]\n\turl = https://h.example/r\n[core] # mine\n[user]\n', 'true', '*\n!GONE'],
 ])('git config sets core.ignorecase in %j to %s, and pop keeps the file', async (...row) => {
   const [text, value, rule] = row;
   const { write, config, refuse, run, seed, disk } = await pair();
@@ -266,12 +268,27 @@ it.each([
   await run('stash', 'push');
   config(text);
   await run('config', 'core.ignorecase', value);
+  // isomorphic-git takes a section it does not recognise for a part of the one above.
+  if (text.includes('[remote')) await run('remote', 'remove', 'o');
   expect(await run('config', '--get', 'core.ignorecase')).toBe(`${value}\n`);
   write('.gitignore', `${rule}\n`);
   write('gone', 'mine');
   await refuse(1, 'apply');
   await refuse(1, 'pop');
   expect(Buffer.from(disk.readFileBytesSync('/r/gone')).toString()).toBe('mine');
+});
+
+it('git config sets what isomorphic-git reads by itself, under a header with a comment', async () => {
+  const { write, config, run, seed } = await pair();
+  await seed();
+  config('[core] # mine\n\tbare = false\n');
+  await run('config', 'core.autocrlf', 'true');
+  write('new', 'a\r\n');
+  const result = makeCtx({ cwd: '/r' });
+  expect(await git(['add', 'new'], result.ctx), result.err()).toBe(0);
+  const shown = makeCtx({ cwd: '/r' });
+  await git(['show', ':new'], shown.ctx);
+  expect(shown.out()).toBe('a\n');
 });
 
 it.each([

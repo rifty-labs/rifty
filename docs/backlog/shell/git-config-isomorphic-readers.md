@@ -12,15 +12,18 @@ code: [packages/git/src/config-text.ts, packages/git/src/repo-config.ts, package
 
 `config-text.ts` reads and writes `.git/config` by git's grammar. isomorphic-git's own reader skips a
 line with a tab before `=`, a section header with a comment, a key with a digit, and takes a value
-that goes on over two lines for its first line. It still reads by itself (found by reading its code):
+that goes on over two lines for its first line. So `git config` over a value that stands under
+`[core] # mine` changes it for git and for rifty's reader, not for these. isomorphic-git still reads by itself (found by reading its code):
 
 - `core.autocrlf` in `add` and the tree walk;
 - `core.filemode` in the tree walk, and in `switch-tree.ts` through `git.getConfig`;
 - `credential.<url>.username` in fetch and push;
-- `remote.*`, `branch.*` and `http.corsProxy` in fetch, pull and push, `branch.autoSetupMerge` in
-  `switch-ref.ts`.
+- `remote.*`, `branch.*` and `http.corsProxy` in fetch, pull and push;
+- the author in `stash()` of the package: a `\` in `user.name` is doubled (the shell passes it).
 
-The author of a commit, merge, cherry-pick, tag and stash does not depend on it: rifty passes it.
+It also writes by itself in `clone`, `remote add` (a `"` in a name or url makes the config unreadable)
+and `remote remove`, which takes a section it does not recognise (`[core] # mine`) for a part of the
+remote above it and deletes both. The author of a commit, merge, cherry-pick and tag is passed.
 
 ## Direction
 
