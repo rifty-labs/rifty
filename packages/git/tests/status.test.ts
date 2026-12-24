@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { MemoryVfs } from '@riftydev/vfs';
 import isoGit from 'isomorphic-git';
 import { expect, it, vi } from 'vitest';
-import { makeGit } from '../src/git.ts';
+import { type Git, makeGit } from '../src/git.ts';
 import {
   type GitStatusMatrixCode,
   porcelainStatusLines,
@@ -159,10 +159,10 @@ it('maps every statusMatrix code to its frozen real-Git porcelain oracle', async
 });
 
 // Fault class: false-fallback. One future upstream code is path-local and must
-// not erase the supported siblings returned by the same statusMatrix read.
-it('preserves every path when one statusMatrix entry is unsupported', async () => {
+// not erase the supported siblings returned by the same walk.
+it('preserves every path when one status row is unsupported', async () => {
   const { g } = await fresh();
-  const statusMatrix = vi.spyOn(isoGit, 'statusMatrix').mockResolvedValue([
+  const walk = vi.spyOn(isoGit, 'walk').mockResolvedValue([
     ['edited.txt', 1, 2, 1],
     ['future.txt', 9, 9, 9],
     ['new.txt', 0, 2, 0],
@@ -177,7 +177,7 @@ it('preserves every path when one statusMatrix entry is unsupported', async () =
     ]);
     expect(() => requireSupportedStatusEntries(entries)).toThrow(/git\.status-matrix\.999/);
   } finally {
-    statusMatrix.mockRestore();
+    walk.mockRestore();
   }
 });
 
@@ -221,4 +221,135 @@ it('status is byte-read-only with respect to the Git index', async () => {
 
   expect(await linesFor(g, 'a.txt')).toEqual([]);
   expect(await vfs.readFile('/repo/.git/index')).toEqual(before);
+});
+
+// git 2.53: `git rm --cached dist`, then the files the submodule had go into the repository itself.
+it('files in the place of a submodule only HEAD has are untracked, and add stages them', async () => {
+  const { g, vfs } = await fresh();
+  await vfs.writeFile('/repo/src', 'x');
+  await g.add('src');
+  const first = await g.commit({ message: 'a', author: AUTHOR, committer: AUTHOR });
+  const repo = { fs: gitFsOf(vfs), dir: '/repo' };
+  const { tree } = await isoGit.readTree({ ...repo, oid: first });
+  const oid = await isoGit.writeTree({
+    ...repo,
+    tree: [...tree, { mode: '160000', path: 'dist', oid: first, type: 'commit' }],
+  });
+  await isoGit.commit({ ...repo, message: 'link', author: AUTHOR, tree: oid, parent: [first] });
+  await vfs.mkdir('/repo/dist', { recursive: true });
+  await vfs.writeFile('/repo/dist/file', 'unique');
+  expect(await g.status()).toContainEqual({
+    kind: 'supported',
+    filepath: 'dist/file',
+    status: '020',
+  });
+  await g.add('.');
+  expect(await g.listFiles()).toEqual(['dist/file', 'src']);
+  await vfs.rm('/repo/dist/file');
+  expect(await g.status()).toContainEqual({
+    kind: 'supported',
+    filepath: 'dist/file',
+    status: '003',
+  });
+});
+
+// git 2.53: `A  d` (submodules are not listed here) and `D  d/x`; `git add .` leaves both alone.
+it('files HEAD has in the place of a staged submodule are deletions', async () => {
+  const { g, vfs } = await fresh();
+  await vfs.mkdir('/repo/d', { recursive: true });
+  await vfs.writeFile('/repo/d/x', 'x');
+  await g.add('d/x');
+  const oid = await g.commit({ message: 'a', author: AUTHOR, committer: AUTHOR });
+  const repo = { fs: gitFsOf(vfs), dir: '/repo' };
+  await g.remove('d/x');
+  await isoGit.updateIndex({ ...repo, filepath: 'd', oid, mode: 0o160000, add: true });
+  const deleted = [{ kind: 'supported', filepath: 'd/x', status: '100' }];
+  expect(await g.status()).toEqual(deleted);
+  await g.add('.');
+  expect(await g.listFiles()).toEqual(['d']);
+  expect(await g.status()).toEqual(deleted);
+});
+
+it('reset and unstage keep a submodule in the index', async () => {
+  const { g, vfs } = await fresh();
+  await vfs.writeFile('/repo/a', 'x');
+  await g.add('a');
+  const oid = await g.commit({ message: 'a', author: AUTHOR, committer: AUTHOR });
+  const repo = { fs: gitFsOf(vfs), dir: '/repo' };
+  await isoGit.updateIndex({ ...repo, filepath: 'sub', oid, mode: 0o160000, add: true });
+  await g.commit({ message: 'sub', author: AUTHOR, committer: AUTHOR });
+  await g.reset({ target: 'HEAD', mode: 'mixed' });
+  expect(await g.listFiles()).toEqual(['a', 'sub']);
+  await g.unstage(['a', 'sub']);
+  expect(await g.listFiles()).toEqual(['a', 'sub']);
+});
+
+it.each([
+  ['reset --hard', (g: Git) => g.reset({ target: 'HEAD', mode: 'hard' })],
+  [
+    'restore --staged --worktree',
+    (g: Git) =>
+      g.checkout({ op: 'restore', source: 'HEAD', pathspecs: ['.'], removeMissing: true }),
+  ],
+])('status reads no file that %s wrote', async (_, back) => {
+  const { vfs } = await fresh();
+  const fs = gitFsOf(vfs);
+  const read = vi.spyOn(fs.promises, 'readFile');
+  const g = makeGit({ fs, dir: '/repo' });
+  for (const name of ['a', 'b', 'c']) {
+    await vfs.writeFile(`/repo/${name}`, 'one');
+    await g.add(name);
+  }
+  await g.commit({ message: 'a', author: AUTHOR, committer: AUTHOR });
+  await vfs.writeFile('/repo/a', 'two!');
+  await vfs.writeFile('/repo/b', 'two!');
+  await g.add('b');
+  await back(g);
+  read.mockClear();
+  for (const name of ['a', 'b', 'c']) expect(await linesFor(g, name)).toEqual([]);
+  const files = read.mock.calls
+    .map(([path]) => path)
+    .filter((path) => path?.startsWith('/repo/') && !path.includes('/.git'));
+  expect(files).toEqual([]);
+
+  // Somebody writes `a` while the command writes `b`.
+  await vfs.writeFile('/repo/b', 'two!');
+  const write = fs.promises.writeFile;
+  vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (path, ...rest) => {
+    await write(path, ...rest);
+    if (path === '/repo/b') await vfs.writeFile('/repo/a', 'theirs');
+  });
+  await back(g);
+  expect(await linesFor(g, 'a')).toEqual([' M']);
+
+  // Another worker's write gets in between any two calls: after `b` is written, before its stat.
+  await vfs.writeFile('/repo/b', 'two!');
+  vi.mocked(fs.promises.writeFile).mockImplementation(async (path, ...rest) => {
+    await write(path, ...rest);
+    if (path === '/repo/b') await vfs.writeFile('/repo/b', 'theirs');
+  });
+  await back(g);
+  expect(await linesFor(g, 'b')).toEqual([' M']);
+});
+
+it('a restore takes files and index from one commit, whoever moves HEAD meanwhile', async () => {
+  const { vfs } = await fresh();
+  const fs = gitFsOf(vfs);
+  const g = makeGit({ fs, dir: '/repo' });
+  for (const content of ['old', 'new']) {
+    await vfs.writeFile('/repo/a', content);
+    await g.add('a');
+    await g.commit({ message: content, author: AUTHOR, committer: AUTHOR });
+  }
+  const target = await g.resolveRevision('HEAD~1');
+  await vfs.writeFile('/repo/a', 'mine!');
+  await g.add('a');
+  const write = fs.promises.writeFile;
+  vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (path, ...rest) => {
+    await write(path, ...rest);
+    if (path === '/repo/a') await vfs.writeFile('/repo/.git/refs/heads/main', `${target}\n`);
+  });
+  await g.checkout({ op: 'restore', source: 'HEAD', pathspecs: ['a'], removeMissing: true });
+  expect(await vfs.readFileText('/repo/a')).toBe('new');
+  expect(await linesFor(g, 'a')).toEqual(['M ']);
 });

@@ -14,10 +14,11 @@
  *   watchdog's sample stops it (README §API, S): the most over 10 runs.
  * - zlib: seconds a sandbox `exec` takes for 500 concurrent `gzip` one-shots (README §Cost; no thread
  *   pool, every state alive at once: backlog runtime-js/isolate-guest-no-thread-pool), median of 3.
- * - register: the longest event-loop gap while `registerTemplate` decodes a template of 12 000 levels
- *   (README §Sandbox template, Intake; one synchronous decode), the most of 3 processes; and the
- *   four libraries' artifact (`tests/template-artifact.ts`, made once through `tsx`): its decode
- *   includes the loader's analysis of each template module (ADR-0572 Corrections 2026-12-21).
+ * - register: the longest event-loop gap (ms) while `registerTemplate` decodes a template of 12 000
+ *   levels (README §Sandbox template, Intake; the decode on its own thread, what stays on the loop:
+ *   the artifact's sha256 and copy, the pack's index), the most of 3 processes; and the four
+ *   libraries' artifact (`tests/template-artifact.ts`, made once through `tsx`; ADR-0572
+ *   Corrections 2026-12-21, 2026-12-24).
  * - room / lost: an unhandled rejection's report a young GC takes (compat «Unhandled rejection whose
  *   promise the GC collects»): the most a program allocates after its rejection, in its turn, and keeps
  *   it (MiB, 256 KiB steps, sandbox `exec`, default limit); the reports lost by seven ordinary crash
@@ -46,8 +47,8 @@ const STATED = {
   qWide: 6.0,
   s: 500,
   zlib500: 0.5,
-  register: 3,
-  registerLibraries: 5,
+  register: 2000,
+  registerLibraries: 40,
   room: 8,
   lost: 0,
   over: 15,
@@ -64,8 +65,8 @@ const TOLERANCE = {
   q: 0.5,
   s: 100,
   zlib: 2,
-  register: 3,
-  registerLibraries: 5,
+  register: 2000,
+  registerLibraries: 40,
   room: 1,
   lost: 3,
   over: 12,
@@ -230,7 +231,7 @@ if (process.argv[2] === 'register') {
   await registerTemplate(artifact);
   await new Promise((r) => setTimeout(r, 10));
   clearInterval(tick);
-  console.log(JSON.stringify(gap / 1000));
+  console.log(JSON.stringify(gap));
   process.exit(0);
 }
 
@@ -400,18 +401,18 @@ const rows = [
     zlibSeconds.map((x) => x.toFixed(2)).join(', '),
   ],
   [
-    '`registerTemplate`, 12 000 levels: longest event-loop gap, s (most of 3)',
+    '`registerTemplate`, 12 000 levels: longest event-loop gap, ms (most of 3)',
     STATED.register,
     Math.max(...register),
     TOLERANCE.register,
-    register.map((x) => x.toFixed(2)).join(', '),
+    register.map((x) => x.toFixed(0)).join(', '),
   ],
   [
-    '`registerTemplate`, the four libraries: longest event-loop gap, s (most of 3)',
+    '`registerTemplate`, the four libraries: longest event-loop gap, ms (most of 3)',
     STATED.registerLibraries,
     Math.max(...registerLibraries),
     TOLERANCE.registerLibraries,
-    registerLibraries.map((x) => x.toFixed(2)).join(', '),
+    registerLibraries.map((x) => x.toFixed(0)).join(', '),
   ],
   [
     'room: MiB a program allocates after its unhandled rejection and keeps the report',

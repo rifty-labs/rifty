@@ -50,10 +50,9 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > rejects (`promisify(gzip)`), while a rejecting one's rejection goes unhandled and the wrapper never
 > settles (`promisify(vm.measureMemory)`; Node: TypeError, `measureMemory`'s options check). Composed
 > `child_process` on a set without the shell: rifty's `[util.promisify.custom]` of `execFile` and `exec` takes a
-> launch's `NotImplementedError` (the shell's absence; also rifty's own `killSignal` gap and
-> `execFile`'s `uid`/`gid`/`argv0`, options Node refuses at the call among them: an unknown `killSignal`, `uid:
-> 'abc'`) as its rejection, its `child` a getter throwing it (Node's always set); rifty's other
-> argument errors still throw. Rows: unit `absent-builtins-node.test.ts` (each
+> launch's `NotImplementedError` (the shell's absence; also rifty's own `killSignal` gap, an unknown
+> `killSignal`, which Node refuses at the call, included) as its rejection, its `child` a getter
+> throwing it (Node's always set); rifty's other argument errors still throw. Rows: unit `absent-builtins-node.test.ts` (each
 > listed function's promise checked on live Node), `absent-builtins.test.ts`,
 > `absent-function-import.test.ts`, conformance `child_process.test.ts`; no-COI
 > `no-coi-uncomposed-module.spec.ts` (`vm.measureMemory()` on the frontend-build set; there
@@ -190,9 +189,7 @@ speculative export table, names from the runtime object).
 - `sqliteAbsent`, as the composed `sqlite` group, also claims bare `sqlite` (`require`, `isBuiltin`,
   `builtinModules`); Node has only `node:sqlite` and resolves `sqlite` as a package (backlog
   `runtime-js/process-module-loader-surface`).
-- `process.getBuiltinModule` does not exist in rifty (backlog
-  `runtime-js/process-get-builtin-module`); when it lands it returns the absent module, as
-  `require`.
+- `process.getBuiltinModule` returns the absent module, as `require`.
 - Not here, with their capabilities (map items 5–7): `npm run` without shell, storage without OPFS,
   a child process without child processes, a preview without the server; the stock owner and child
   composed from capabilities; Node builtins rifty never registers (`domain`, `trace_events`,

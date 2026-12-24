@@ -38,7 +38,10 @@ export interface LogEntry {
 /** Options for `log()` history traversal. */
 export interface LogOptions {
   ref?: string;
+  /** Leaves out what this revision reaches: `git log <not>..<ref>`. */
+  not?: string;
   depth?: number;
+  /** A file or a directory. */
   filepath?: string;
 }
 
@@ -94,11 +97,14 @@ export interface FetchArgs {
 export interface PullArgs {
   url?: string;
   remote?: string;
+  /** The remote's branch to merge into the current one; `remoteRef` goes before it. */
   ref?: string;
   remoteRef?: string;
   singleBranch?: boolean;
   prune?: boolean;
   pruneTags?: boolean;
+  /** The caller's directory: git keeps it when it empties. */
+  cwd?: string;
 }
 
 /** Args for `push()` — `url`/`remote` optional (config fallback). */
@@ -226,6 +232,8 @@ export interface MergeInput {
   committer?: GitIdentity;
   message?: string;
   fastForwardOnly?: boolean;
+  /** The caller's directory: git keeps it when it empties. */
+  cwd?: string;
 }
 
 export interface MergeSummary {
@@ -238,6 +246,7 @@ export interface MergeSummary {
 export interface CherryPickInput {
   oid: string;
   committer?: GitIdentity;
+  cwd?: string;
 }
 
 export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create';

@@ -23,6 +23,12 @@ function lockfilePackageName(path) {
   throw new Error(`Packed consumer snapshot requires a flat package tree: ${path}`);
 }
 
+/** For another platform: npm reads its manifest and never downloads it. */
+function nativePackage(name, { resolved, integrity, optional, ...entry }) {
+  assert.equal(optional, true, `${name} is native and required`);
+  return { name, manifest: { name, ...entry }, tarball: null, integrity };
+}
+
 export async function browserRegistryPackages(repoRoot) {
   const viteSnapshot = resolve(
     repoRoot,
@@ -36,13 +42,18 @@ export async function browserRegistryPackages(repoRoot) {
     if (path.length === 0) continue;
     const name = lockfilePackageName(path);
     if (required.has(name)) throw new Error(`Duplicate snapshot package ${name}`);
-    required.set(name, entry.version);
+    required.set(name, entry);
   }
-  assert.equal(required.get('esbuild-wasm'), '0.28.0', 'existing registry recipe asset');
+  assert.equal(required.get('esbuild-wasm')?.version, '0.28.0', 'existing registry recipe asset');
   const fixture = resolve(repoRoot, 'tests/integration/fixtures/registry/rollup-companions');
   const provenance = await readJson(resolve(fixture, 'provenance.json'));
   const packages = new Map();
-  for (const [name, version] of required) {
+  for (const [name, entry] of required) {
+    const { version } = entry;
+    if (entry.os || entry.cpu) {
+      packages.set(name, nativePackage(name, entry));
+      continue;
+    }
     const source = provenance.packages.find(
       (item) => item.name === name && item.version === version,
     );

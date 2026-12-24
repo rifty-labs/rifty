@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { type InstallResult, type Packument, RegistryClient, install } from '@riftydev/npm-client';
 import { MemoryFsSync, createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
+import { triggerPackument } from '../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
 import {
   type DepSnapshot,
   buildDepSnapshot,
@@ -52,6 +53,8 @@ class LightningRegistry extends RegistryClient {
   }
 
   override async getPackument(name: string): Promise<Packument> {
+    if (name === 'lightningcss')
+      return triggerPackument(name, await this.getPackument(LIGHTNING_SOURCE));
     if (name !== LIGHTNING_SOURCE) throw new Error(`unexpected packument ${name}`);
     const manifest: Packument['versions'][string] & { bundleDependencies: string[] } = {
       name,

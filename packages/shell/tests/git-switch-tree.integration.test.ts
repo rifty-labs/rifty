@@ -11,6 +11,9 @@ beforeAll(() => {
   mkdirSync(base);
   new Repo(base)
     .git('init', '-q', '-b', 'main')
+    // HOME of git here. Else it goes on in the background after a commit, and its lock file is gone
+    // while a row copies the repository.
+    .write('../.gitconfig', '[maintenance]\n\tauto = false\n')
     .write('.gitignore', '*.log\n')
     .write('f', 'one\n')
     .write('same', 'same\n')
@@ -463,7 +466,7 @@ it.each(Object.keys(ODD))('%s', async (name) => {
 
 /**
  * Declared gap (backlog `shell/git-ignore-matching`): git overwrites a file its ignore rules cover.
- * `git` is the right answer, `rifty` the refusal until the rules are read as git reads them.
+ * `git` is the right answer, `rifty` the refusal until every command leaves the index as git does.
  */
 const IGNORED: Record<string, { setup: (r: Repo) => void; git: string; rifty: string }> = {
   'ignored file the start has': {
@@ -786,6 +789,23 @@ it.each(Object.keys(REMOTE))('%s', async (name) => {
   const [form, setup = () => {}] = REMOTE[name] as (typeof REMOTE)[string];
   const { git, rifty } = await both(setup, form);
   expect(rifty).toEqual(git);
+});
+
+it('a clock set back: git lists a commit main has, rifty does not', async () => {
+  // `held` at 5000 s, then an hour back and twelve commits more on main; another branch between.
+  const setup = (r: Repo) => {
+    r.git('branch', 'release', commitAt(r, 3000, oid(r, 'main')));
+    const held = commitAt(r, 5000, oid(r, 'main'));
+    let tip = held;
+    for (let i = 0; i < 12; i++) tip = commitAt(r, 1400 + i, tip);
+    r.git('checkout', '-q', '--detach')
+      .git('branch', '-f', 'main', tip)
+      .git('checkout', '-q', held);
+  };
+  const { git, rifty } = await both(setup, 'checkout main');
+  expect(git.err).toMatch(/^Warning: you are leaving 1 commit behind/);
+  expect(rifty.err).toMatch(/^Previous HEAD position was [0-9a-f]{7} at 5000\n/);
+  expect({ ...rifty, err: '' }).toEqual({ ...git, err: '' });
 });
 
 it.each<[string, string, (repo: Repo) => void]>([

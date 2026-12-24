@@ -21,7 +21,7 @@ import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRef, isRefName } from './ref-name.ts';
 import { type RefValue, branchNames, readRefs, refsNamed } from './refs.ts';
 import { statusMatrix } from './status.ts';
-import { gitdirOf, switchTree } from './switch-tree.ts';
+import { gitdirOf, insideOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
 
 type SwitchInput = Extract<CheckoutInput, { op: 'switch' }>;
@@ -109,9 +109,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   await repo.preflight([from, to].filter((oid) => oid !== undefined));
   if (create) await clearRefDirectory(repo, ref);
   if (!inPlace && to !== undefined) {
-    const root = `${dir}/`.replace(/\/+$/, '/');
-    const cwd = input.cwd?.startsWith(root) ? input.cwd.slice(root.length) : undefined;
-    await switchTree({ fs, dir, from, to, force, cwd });
+    await switchTree({ fs, dir, from, to, force, cwd: insideOf(dir, input.cwd) });
   }
 
   const symbolic = (create || exists) && !detach;
@@ -327,7 +325,9 @@ export async function follow(
 /** `git diff-index --name-status HEAD`. */
 async function localChanges({ statusFs, dir }: SwitchRepo): Promise<SwitchResult['kept']> {
   const kept: SwitchResult['kept'] = [];
-  for (const [path, head, workdir, stage] of await statusMatrix(statusFs(), dir)) {
+  for (const [path, head, workdir, stage] of await statusMatrix(statusFs(), dir, {
+    tracked: true,
+  })) {
     if (stage === 0 || workdir === 0) {
       if (head) kept.push({ change: 'D', path });
     } else if (head === 0) kept.push({ change: 'A', path });

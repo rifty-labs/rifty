@@ -119,8 +119,7 @@ for (const [method, cancel] of [
       const events: string[] = [];
       dispatcher.dispatch = (request, caller) => {
         const result = dispatch(request, caller);
-        if (request.method === 'execSync' || request.method === 'spawnSync')
-          events.push(request.method);
+        if (request.method === 'execSync') events.push(request.method);
         return result;
       };
       kernel.readKernelProcessSpec()!.stdio.ipc.addEventListener('message', ({ data }) => {
@@ -186,7 +185,7 @@ for (const [method, cancel] of [
         });
       } else {
         await session.evaluate(({ terminal }) => terminal.write('go\n'));
-        await received(method);
+        await received('execSync');
       }
       if (cancel === 'stop parent') {
         const stopping = session.evaluate(({ run }) => run!.stop());

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, inject, it } from 'vitest';
 import { registryLock } from '../../../tests/registry-locks/locks.ts';
+import { smallArtifact } from './small-template.ts';
 import { childOut } from './support.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
@@ -124,4 +125,30 @@ console.log(JSON.stringify([r.stdout, r.exitCode, e.stdout, e.exitCode]));
     env: { PATH: process.env.PATH ?? '' },
   });
   expect(JSON.parse(out)).toEqual(['42\n', 0, '42\n', 0]);
+}, 240_000);
+
+it('the packed tarball registers a template on its decode thread (ADR-0572 Corrections 2026-12-24)', async () => {
+  // Reuses the install of the first case: the thread's file is the tarball's.
+  const app = join(work, 'app');
+  writeFileSync(
+    join(app, 'template.tgz'),
+    smallArtifact({ 'lib/index.js': 'module.exports = 42;\n' }, 'packed'),
+  );
+  writeFileSync(
+    join(app, 'template.js'),
+    `import { readFileSync } from 'node:fs';
+import { createSandbox, registerTemplate } from '@riftydev/isolate-host';
+const template = await registerTemplate(readFileSync('template.tgz'));
+const sb = await createSandbox({ template });
+await sb.writeFile('/workspace/main.js', "console.log(require('lib'))");
+const r = await sb.exec('main.js');
+await sb.destroy();
+console.log(JSON.stringify([template.id, r.stdout, r.exitCode]));
+`,
+  );
+  const out = await childOut(process.execPath, ['template.js'], {
+    cwd: app,
+    env: { PATH: process.env.PATH ?? '' },
+  });
+  expect(JSON.parse(out)).toEqual(['packed', '42\n', 0]);
 }, 240_000);

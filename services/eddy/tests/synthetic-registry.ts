@@ -20,7 +20,7 @@ export interface SyntheticPackageSpec {
   os?: string[];
 }
 
-const BASE_URL = 'synthetic:';
+const BASE_URL = 'https://synthetic-registry.test/';
 const enc = new TextEncoder();
 
 function octal(value: number, width: number): string {

@@ -16,12 +16,12 @@ import {
   gzip,
   padToBlock,
 } from '../../_test-fixtures/tar-builder.ts';
-import type { ResolvedPin } from '../../installer-walk.ts';
+import { triggerPackument } from '../../_test-fixtures/trigger-packument.mjs';
 import { install } from '../../installer.ts';
-import { RegistryClient } from '../../registry.ts';
+import { type Packument, RegistryClient } from '../../registry.ts';
 import { extractTarGz } from '../../unpacker.ts';
 import { assertRegistryShadowProjection } from './registry-projection.ts';
-import { assertRegistryShadowNodeEntry } from './substitution.ts';
+import { assertTwinTarball } from './substitution.ts';
 
 interface Fixture {
   readonly packageJson: string;
@@ -48,15 +48,13 @@ const twin = (
 ) => {
   const recipe = builtinRecipeById(RANGE_RECIPE, version);
   if (!recipe) throw new Error('lightningcss COI range recipe missing');
-  const pin = {
-    name: 'lightningcss-wasm',
-    version,
-    shadow: { acquisition: { kind: 'registry' }, recipe },
-  } as unknown as ResolvedPin;
   const files: Record<string, Uint8Array> = {};
   for (const path of [...fixture(version).files, ...extraFiles]) files[path] = new Uint8Array();
   files['package.json'] = new TextEncoder().encode(packageJson);
-  return () => assertRegistryShadowNodeEntry(pin, files);
+  const real = JSON.parse(fixture('1.33.0').packageJson);
+  // The fixtures name the files and leave them empty: what is bundled has its own rows.
+  const projection = { ...assertRegistryShadowProjection(recipe, real), bundledDependencies: [] };
+  return () => assertTwinTarball(recipe, projection, files, `lightningcss-wasm@${version}`);
 };
 
 describe('lightningcss twin node entry (tarball package.json)', () => {
@@ -156,8 +154,7 @@ async function installDoctoredTwin(
     fetch: async (input) => {
       const path = new URL(input).pathname;
       if (path === tarball) return new Response(new Uint8Array(bytes));
-      if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
-      return Response.json({
+      const packument = {
         name: 'lightningcss-wasm',
         'dist-tags': { latest: version },
         versions: {
@@ -169,7 +166,11 @@ async function installDoctoredTwin(
             },
           },
         },
-      });
+      };
+      if (path === '/lightningcss')
+        return Response.json(triggerPackument('lightningcss', packument as unknown as Packument));
+      if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
+      return Response.json(packument);
     },
   });
   const vfs = new MemoryVfs();

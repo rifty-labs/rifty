@@ -1,15 +1,12 @@
-import { MemoryVfs, type Vfs } from '@riftydev/vfs';
+import { MemoryVfs } from '@riftydev/vfs';
 import { describe, expect, it } from 'vitest';
 import { makePackageTarball } from './_test-fixtures/tar-builder.ts';
 import * as npmClientRoot from './index.ts';
 import { install } from './installer.ts';
 import * as installer from './installer.ts';
-import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import {
-  type Lockfile,
   type PreparedInstallPackage,
   type ResolvedPackage,
-  buildPreparedInstallLockfile,
   linkPreparedInstallTree,
   preflightPackageInstallPaths,
 } from './linker.ts';
@@ -24,10 +21,6 @@ interface InstallerIngressContractApi {
 }
 
 const contractApi = installer as unknown as Partial<InstallerIngressContractApi>;
-const emptyShadowPlan = Object.freeze({
-  substitutions: Object.freeze([]),
-  bindings: Object.freeze([]),
-}) satisfies ShadowSubstitutionPlan;
 
 function requirePackageLinkTargets(): InstallerIngressContractApi['packageLinkTargets'] {
   const candidate = contractApi.packageLinkTargets;
@@ -111,7 +104,7 @@ class FakeRegistry extends RegistryClient {
   }
 
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
-    const match = /^fake:\/\/([^/]+)\/(.+)$/.exec(tarballUrl);
+    const match = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match) throw new Error(`fake registry: bad tarball URL ${tarballUrl}`);
     const name = decodeURIComponent(match[1] ?? '');
     const version = match[2] ?? '';
@@ -127,7 +120,7 @@ async function registryEntry(name: string): Promise<FakeRegistryEntry> {
       name,
       version: '1.0.0',
       dependencies: {},
-      dist: { tarball: `fake://${encodeURIComponent(name)}/1.0.0` },
+      dist: { tarball: `https://fake.test/${encodeURIComponent(name)}/1.0.0` },
     },
     tarball: await makePackageTarball(name, '1.0.0'),
   };
@@ -144,19 +137,6 @@ function memoryTarballCache(): TarballCache {
       return `memory:${name}@${version}`;
     },
   };
-}
-
-function recordingVfs(vfs: MemoryVfs, calls: string[], armed: () => boolean): Vfs {
-  return new Proxy(vfs, {
-    get(target, property) {
-      const value: unknown = Reflect.get(target, property, target);
-      if (typeof value !== 'function') return value;
-      return (...args: readonly unknown[]) => {
-        if (armed()) calls.push(String(property));
-        return Reflect.apply(value, target, args);
-      };
-    },
-  });
 }
 
 describe('resolved-package installer prepared-path consumption', () => {
@@ -210,19 +190,13 @@ describe('resolved-package installer prepared-path consumption', () => {
     }
   });
 
-  it('[fault: sibling-drift] one carrier drives targets, binful link, and install lock after one raw read', async () => {
+  it('[fault: sibling-drift] one carrier drives targets and binful link after one raw read', async () => {
     const { packages, reads } = binfulReadOncePackages();
     const prepared = preflightPackageInstallPaths(packages);
     const vfs = await project();
 
     const targets = requirePackageLinkTargets()('/project', prepared);
     await linkPreparedInstallTree(vfs, '/project', prepared, () => {});
-    const lockfile: Lockfile = buildPreparedInstallLockfile(
-      'root',
-      '1.0.0',
-      prepared,
-      emptyShadowPlan,
-    );
 
     expect(reads.map((read) => read())).toEqual([1, 1]);
     expect(targets).toEqual([
@@ -239,37 +213,16 @@ describe('resolved-package installer prepared-path consumption', () => {
     expect(await vfs.readFileText('/project/node_modules/host/node_modules/.bin/nested-cli')).toBe(
       "#!/usr/bin/env node\nimport('../nested-cli/bin/cli.js');\n",
     );
-    expect(Object.keys(lockfile.packages)).toEqual([
-      '',
-      'node_modules/root-cli',
-      'node_modules/host/node_modules/nested-cli',
-    ]);
   });
 
   it.each([
-    {
-      label: 'traversal',
-      name: '@scope/../../../outside/node_modules/bad-cli',
-      rawPath: 'node_modules/@scope/../../../outside/node_modules/bad-cli',
-    },
-    {
-      label: 'dot segment',
-      name: '@scope/./bad-cli',
-      rawPath: 'node_modules/@scope/./bad-cli',
-    },
-    {
-      label: 'double separator',
-      name: '@scope//bad-cli',
-      rawPath: 'node_modules/@scope//bad-cli',
-    },
-    {
-      label: 'trailing separator',
-      name: '@scope/bad-cli/',
-      rawPath: 'node_modules/@scope/bad-cli/',
-    },
+    { label: 'traversal', name: '@scope/../../../outside/node_modules/bad-cli' },
+    { label: 'dot segment', name: '@scope/./bad-cli' },
+    { label: 'double separator', name: '@scope//bad-cli' },
+    { label: 'trailing separator', name: '@scope/bad-cli/' },
   ])(
-    '[fault: corrupt-input, observable-order] real mixed install rejects a $label before target, VFS, or lock publication',
-    async ({ name, rawPath }) => {
+    '[fault: corrupt-input, observable-order] real mixed install refuses a name with a $label before any download, as npm does',
+    async ({ name }) => {
       const good = await registryEntry('good');
       const invalid = await registryEntry(name);
       const db = new Map([
@@ -278,11 +231,8 @@ describe('resolved-package installer prepared-path consumption', () => {
       ]);
       const vfs = new MemoryVfs();
       await vfs.mkdir('/project', { recursive: true });
-      let armed = false;
-      let acquisitions = 0;
-      const vfsCalls: string[] = [];
+      const acquisitions: string[] = [];
       const targetPublications: string[][] = [];
-      const observedVfs = recordingVfs(vfs, vfsCalls, () => armed);
       let caught: unknown;
 
       try {
@@ -291,14 +241,11 @@ describe('resolved-package installer prepared-path consumption', () => {
           '1.0.0',
           { good: '1.0.0', [name]: '1.0.0' },
           {
-            vfs: observedVfs,
+            vfs,
             cwd: '/project',
             registry: new FakeRegistry(db),
             tarballCache: memoryTarballCache(),
-            onPackage(): void {
-              acquisitions += 1;
-              if (acquisitions === 2) armed = true;
-            },
+            onPackage: (event) => acquisitions.push(event.name),
             assertPortablePaths(paths): void {
               targetPublications.push([...paths]);
             },
@@ -309,13 +256,9 @@ describe('resolved-package installer prepared-path consumption', () => {
       }
 
       expect.soft(caught).toBeInstanceOf(Error);
-      expect.soft(caught).toMatchObject({
-        code: 'EINVALIDPACKAGETAR',
-        path: rawPath,
-      });
+      expect.soft(caught).toMatchObject({ code: 'EINVALIDPACKAGENAME' });
       expect.soft(targetPublications).toEqual([]);
-      expect.soft(vfsCalls).toEqual([]);
-      expect.soft(acquisitions).toBe(2);
+      expect.soft(acquisitions).toEqual([]);
       expect.soft(await vfs.exists('/project/node_modules')).toBe(false);
       expect(await vfs.exists('/project/package-lock.json')).toBe(false);
     },

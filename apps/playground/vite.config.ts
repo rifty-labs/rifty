@@ -7,6 +7,7 @@ import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { immutableAssetsPlugin } from './build/immutable-assets-plugin.ts';
+import { npmImagePlugin } from './build/npm-image-plugin.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
 import { workbenchWorkersPlugin } from './build/workbench-workers-plugin.ts';
 
@@ -122,6 +123,7 @@ export default defineConfig({
     workbenchWorkersPlugin(hashedWorkerFiles),
     immutableAssetsPlugin(hashedWorkerFiles),
     rifySwPlugin(),
+    npmImagePlugin(),
     e2eFixturesPlugin(),
     snapshotFaultPlugin(),
     // `/npm-registry` (D-004, ADR-0586): dev + preview; mode from RIFTY_REGISTRY.

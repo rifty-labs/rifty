@@ -297,6 +297,12 @@ describe('RiftyTerminal — no blank row between output and prompt', () => {
     expect(writes.join('')).not.toContain('v24.0.0\r\n\r\n');
   });
 
+  it('puts what an empty Enter prints under the prompt, not beside it', async () => {
+    const { term, writes } = terminalWithOutput('[1]+  Done\n');
+    await runLine(term, '');
+    expect(writes.join('')).toMatch(/\r\n\[1\]\+ {2}Done\r\n[^\r\n]*> /u);
+  });
+
   it('still separates the prompt with one newline when output has no trailing newline', async () => {
     const { term, writes } = terminalWithOutput('partial');
     await runLine(term, 'printf partial');

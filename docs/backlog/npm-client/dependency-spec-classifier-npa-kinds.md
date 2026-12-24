@@ -30,7 +30,7 @@ NPM:vite@8 / Npm:vite@8    → alias (subSpec vite@8)
 
 Rifty: none matches a ceiling, so the spec continues as a registry range
 (dependency) or, for overrides, a registry read. Override probe 2026-09-25
-`resolveOverride('vite', undefined, {vite: V})`:
+`{"overrides": {"vite": V}}` read for `vite`:
 
 ```
 8.0.16.tgz      → {name:'vite', range:'8.0.16.tgz'}  (ADR-0451 decision 5: loose range; npm semver validRange → 8.0.1-6.tgz)

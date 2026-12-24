@@ -9,7 +9,7 @@ import {
   finishPreparation,
   prepareLocalAsync,
   prepareLocalSync,
-  transformedLoaderForId,
+  transformedLoaderOf,
   transformedSource,
 } from './esm-job-preparation.ts';
 import {
@@ -215,7 +215,7 @@ function graphHasTransformCeiling(
 ): string | null {
   if (seen.has(job)) return null;
   seen.add(job);
-  if (transformedLoaderForId(job.resolved.id)) return job.resolved.id;
+  if (transformedLoaderOf(job.resolved)) return job.resolved.id;
   for (const dependency of job.prepared?.dependencies ?? []) {
     if (dependency.resolved.kind !== 'esm') continue;
     const record = deps.registry.get(dependency.resolved.id);
@@ -405,7 +405,7 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
 
 /** Node 24 synchronous require(ESM) entry. */
 export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unknown {
-  if (transformedLoaderForId(resolved.id)) throw syncTransformCeiling(resolved.id);
+  if (transformedLoaderOf(resolved)) throw syncTransformCeiling(resolved.id);
   const existing = deps.registry.get(resolved.id);
   if (existing) {
     const job = currentJob(existing, deps);
