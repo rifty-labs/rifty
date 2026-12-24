@@ -25,7 +25,7 @@ for (const f of ['site/a.md', 'site/posts/b.md', 'site/posts/c.mdx', 'site/posts
 fs.symlinkSync('posts', 'site/latest');
 console.log(fs.globSync('**/*.{md,mdx}', { cwd: 'site' }), path.matchesGlob('x/a.md', '**/*.md'));
 fs.glob('site/*', { withFileTypes: true }, async (error, found) => {
-  console.log(error, found.map((e) => [e.name, e.parentPath, e.isDirectory(), e.isSymbolicLink()]));
+  console.log(error, JSON.stringify(found.map((e) => [e.name, path.basename(e.parentPath), e.isDirectory(), e.isSymbolicLink()])));
   for await (const f of fs.promises.glob('site/**', { exclude: (name) => name === 'posts' })) console.log(f);
 });
 `,

@@ -1,10 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
-import { registryLock } from '../registry-locks/locks.ts';
 import {
   bootShell,
   expectTerminalContains,
@@ -30,7 +29,7 @@ const FILES: Readonly<Record<string, string>> = {
 /** What an agent types to look around a project. */
 const LIST = `node -p "fs.globSync('{src,*.mjs}/**', { exclude: ['src/pages'] }).sort().join()"`;
 
-function inNode(registry: string): { list: string; build: string } {
+function inNode(): { list: string; build: string } {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-fs-glob-'));
   const run = (command: string, args: string[], shell = false) => {
     const { status, stdout, stderr } = spawnSync(command, args, {
@@ -49,10 +48,9 @@ function inNode(registry: string): { list: string; build: string } {
       writeFileSync(join(dir, name), text);
     }
     const list = run(LIST, [], true);
-    const locked = registryLock(SCENARIO) !== undefined;
-    if (locked) cpSync(join(LOCK, 'package-lock.json'), join(dir, 'package-lock.json'));
-    const install = [locked ? 'ci' : 'install', '--no-audit', '--no-fund'];
-    run('npm', locked ? [...install, '--registry', registry] : install);
+    // The lock is rifty's own (it installs a substitute esbuild): the repo has the same version.
+    mkdirSync(join(dir, 'node_modules'));
+    symlinkSync(path('../../node_modules/esbuild'), join(dir, 'node_modules/esbuild'));
     return { list, build: run(process.execPath, ['build.mjs']) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -61,12 +59,11 @@ function inNode(registry: string): { list: string; build: string } {
 
 test('a build script bundles the files fs.glob finds, from the terminal as Node; the first glob reads node-glob.js', async ({
   page,
-  baseURL,
   browserName,
 }, testInfo) => {
   test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
   test.setTimeout(300_000);
-  const expected = inNode(`${baseURL}/npm-registry/`);
+  const expected = inNode();
   expect(expected.build).toContain('home');
   const requests: string[] = [];
   page.context().on('request', (request) => {
@@ -92,8 +89,8 @@ test('a build script bundles the files fs.glob finds, from the terminal as Node;
   expect(await run(LIST, 60_000)).toContain(expected.list.replaceAll(/\s+/gu, ''));
   expect(requests.length).toBe(1);
 
-  await seedRegistryScenario(page, SCENARIO, { 'package-lock.json': 'work/package-lock.json' });
+  await seedRegistryScenario(page, SCENARIO);
   await run('npm install', 180_000);
-  await expectTerminalContains(page, 'npm: + esbuild@', 10_000);
+  await expectTerminalContains(page, 'npm: esbuild@0.28.0 materialized', 10_000);
   expect(await run('node build.mjs', 120_000)).toContain(expected.build.replaceAll(/\s+/gu, ''));
 });
