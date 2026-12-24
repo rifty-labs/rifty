@@ -132,16 +132,20 @@ test('20 Workers commit to one file, a killed writer rolls back and a child proc
     const workerAssets = await assets(outdir);
     await gotoHarness(page);
     await bootOwner(page, { ...options, workspaceId: 'bu-sqlite-race', workerAssets });
-    await writeOwnerFile(page, '/scratch/pool-worker.mjs', poolWorker);
-    await writeOwnerFile(page, '/scratch/pool.mjs', pool);
-    await writeOwnerFile(page, '/scratch/verify.mjs', verify);
-    expect(await runDefaultProjectOnce(page)).toEqual({ code: 0, signal: null });
-    const { exit, out } = await execLine(page, 'node pool.mjs');
-    expect(exit, out).toBe(0);
-    expect(out).toContain('recovered=ok');
-    expect(out).toContain('rows=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]');
+    try {
+      await writeOwnerFile(page, '/scratch/pool-worker.mjs', poolWorker);
+      await writeOwnerFile(page, '/scratch/pool.mjs', pool);
+      await writeOwnerFile(page, '/scratch/verify.mjs', verify);
+      expect(await runDefaultProjectOnce(page)).toEqual({ code: 0, signal: null });
+      const { exit, out } = await execLine(page, 'node pool.mjs');
+      expect(exit, out).toBe(0);
+      expect(out).toContain('recovered=ok');
+      expect(out).toContain('rows=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]');
+    } finally {
+      await closeOwner(page);
+    }
   } finally {
-    await closeOwner(page).finally(() => rmSync(outdir, { recursive: true, force: true }));
+    rmSync(outdir, { recursive: true, force: true });
   }
 });
 

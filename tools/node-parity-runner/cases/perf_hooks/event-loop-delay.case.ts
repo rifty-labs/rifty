@@ -19,13 +19,17 @@ const c: ParityCase = {
     attempt('construct', () => new h.constructor());
     console.log(h.enable(), h.enable());
     // A loaded machine runs timers late and merges readings: wait for them in turns, not for a time.
-    const until = (ready, then, turns = 50) =>
-      ready() || turns === 0 ? then() : setTimeout(until, 5, ready, then, turns - 1);
+    const until = (ready, then, turns = 50) => {
+      if (ready()) then();
+      else if (turns === 0) console.log('no reading in 50 turns');
+      else setTimeout(until, 5, ready, then, turns - 1);
+    };
     until(() => h.count >= 2, () => {
+      const before = h.count;
       const end = performance.now() + 60;
       while (performance.now() < end);
-      until(() => h.max >= 60e6, () => {
-        console.log(h.count >= 2, h.max >= 60e6, h.percentile(100) === h.max, h.min > 0);
+      until(() => h.count > before && h.max >= 60e6, () => {
+        console.log(h.percentile(100) === h.max, h.min > 0);
         console.log(h.disable(), h.disable());
         const { count } = h;
         setTimeout(() => {
