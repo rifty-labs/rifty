@@ -48,7 +48,7 @@ export interface LoaderModuleSeams {
   /** `_compile`'s text of a TypeScript `format`: its JavaScript and whether that is ES module text. */
   readTypeScript(source: string, filename: string, format: string): ResolvedModule;
   /** Whether Node would compile `text`, given without a format, as an ES module. */
-  isEsmText(text: string): boolean;
+  isEsmText(text: string, module: object): boolean;
   syncBuiltinESMExports(): void;
 }
 
@@ -98,7 +98,8 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         const read = seams.readTypeScript(content, filename, format);
         text = read.source;
         esmText = read.kind === 'esm';
-      } else if (format !== 'module' && format !== 'commonjs') esmText = seams.isEsmText(content);
+      } else if (format !== 'module' && format !== 'commonjs')
+        esmText = seams.isEsmText(content, this);
       if (esmText) {
         const esm: ResolvedModule = {
           id: pathModule.resolve(filename),

@@ -46,9 +46,10 @@ import { createRequireResolve } from './require-resolve.ts';
 import {
   hasUnmappedExtension,
   isTypeScriptFile,
+  nodeExtname,
   typeScriptFormat,
 } from './resolved-module-read.ts';
-import { detectJavaScriptKind } from './resolver-profile.ts';
+import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
@@ -249,6 +250,13 @@ function createModuleLoaderCore(
     defaultRequiredEsm.add(resolved.id);
     return value;
   };
+  // Node `shouldUseESMLoader`: by name and package type alone; every other main is its hook's first.
+  const takesEsmLoader = ({ id, kind, packageType }: ResolvedModule): boolean => {
+    if (kind === 'wasm') return true;
+    const format = typeScriptFormat(id, packageType);
+    if (format !== null) return format === 'module';
+    return packageType === 'module' ? !stringEndsWith(id, '.cjs') : stringEndsWith(id, '.mjs');
+  };
   let detected: ResolvedModule | undefined;
   const typeScript = new TypeScriptSources();
   const nodeModule = createLoaderModule({
@@ -281,20 +289,12 @@ function createModuleLoaderCore(
       } catch {
         return false; // `_load` reports it.
       }
-      // By name and package type alone: the ES module loader refuses an extension it does not know.
-      const format = typeScriptFormat(main.id, main.packageType);
-      const typed =
-        format !== null
-          ? format === 'module'
-          : main.packageType === 'module'
-            ? !stringEndsWith(main.id, '.cjs')
-            : stringEndsWith(main.id, '.mjs');
-      if (main.kind !== 'wasm' && !typed) return false;
+      if (!takesEsmLoader(main)) return false;
       void runEsmMain(() => importMain(() => main, publishMainModule));
       return true;
     },
     importCompiledMain: (module, compiled) => {
-      if ((module as object) !== mainModule) return false;
+      if (module !== mainModule) return false;
       mainModule = undefined;
       publishMainModule(undefined);
       // Node imports the file anew: a CommonJS one is this record, already run.
@@ -329,10 +329,13 @@ function createModuleLoaderCore(
         'require',
       );
     },
-    isEsmText: (text) => {
+    isEsmText: (text, module) => {
       const known = detected?.source === text ? detected.kind : undefined;
       detected = undefined;
-      return (known ?? detectJavaScriptKind(undefined, text, true)) === 'esm';
+      if ((known ?? detectJavaScriptKind(undefined, text, true)) === 'esm') return true;
+      // Broken past its module syntax. `import` goes by the text for `.js` and no extension only.
+      if (module !== mainModule || mainId === undefined) return false;
+      return !['.js', ''].includes(nodeExtname(mainId)) && isBrokenEsModule(text);
     },
     syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
   });
@@ -352,8 +355,9 @@ function createModuleLoaderCore(
   };
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     const resolved = consumePendingResolved(filename);
-    // An `import` that read the file as CommonJS holds this record (extensionless, `"type": "commonjs"`).
-    if (resolved.kind === 'esm' && registry.get(filename) === module) {
+    // An `import` that read the file as CommonJS holds this record (extensionless, `"type": "commonjs"`);
+    // the main's own `_compile` imports it.
+    if (resolved.kind === 'esm' && module !== mainModule && registry.get(filename) === module) {
       throw requireCycleError(filename);
     }
     const source =
@@ -665,10 +669,7 @@ function createModuleLoaderCore(
     importStarted();
     try {
       const main = resolve();
-      const resolved =
-        main.typescript && main.kind !== 'esm' && hasGuestHook(main.id, deps)
-          ? { ...main, kind: 'cjs' as const, typescript: false }
-          : typeScript.read(main, main.kind === 'esm' ? 'import' : 'require');
+      const resolved = typeScript.read(main, main.kind === 'esm' ? 'import' : 'require');
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain };
       if (resolved.kind === 'esm') {
@@ -695,7 +696,12 @@ function createModuleLoaderCore(
   }
   nodeMainImports.set(loader, (specifier, from, onMain, onEsm) =>
     importMain(
-      () => resolver.resolve(specifier, { fromFile: from, esm: true, main: true }),
+      () => {
+        const main = resolver.resolve(specifier, { fromFile: from, esm: true, main: true });
+        return !takesEsmLoader(main) && hasGuestHook(main.id, deps)
+          ? { ...main, kind: 'cjs', typescript: false }
+          : main;
+      },
       onMain,
       onEsm,
     ),

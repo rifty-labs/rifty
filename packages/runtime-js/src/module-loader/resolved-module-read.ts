@@ -1,7 +1,7 @@
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
-import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
+import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
 
 const safeReflectApply = Reflect.apply.bind(Reflect);
@@ -191,11 +191,8 @@ function detectKind(
   if (route === 'import' || (route === 'main' && scopeType === 'module')) return imported();
   // Node's CommonJS `.js` handler: no package type for an unmapped extension, syntax detection.
   const required = detectJavaScriptKind(undefined, source, true);
-  // A main detected as ESM goes on to the ES module loader (`loadESMFromCJS`), which refuses its
-  // extension before it reads the rest of a broken one.
-  if (route !== 'main') return required;
-  const esm = required === 'esm' || (nodeExtname(filePath) !== '' && isBrokenEsModule(source));
-  return esm ? imported() : required;
+  // A main detected as ESM goes on to the ES module loader (`loadESMFromCJS`).
+  return route === 'main' && required === 'esm' ? imported() : required;
 }
 
 const MAPPED_EXTENSIONS = ['.json', ...TEXT_EXTENSIONS, '.mjs', '.cjs', '.js', '.node'] as const;
