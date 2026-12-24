@@ -39,7 +39,7 @@ Smaller differences, same table:
 | `branch new HEAD:f` | `not a valid branch point`, with a line on the blob | `not a valid object name` |
 | `branch -m a..b new` | `invalid branch name: 'a..b'` | `no branch named 'a..b'` |
 | a new branch with a blank git allows at an end of its name (U+00A0) | made | `Not implemented: git.branch.name`: isomorphic-git reads refs without it |
-| on such a branch git made (`side` and the blank, with a branch `side` beside it): `--show-current`; `commit`; `checkout -b new` | its name; goes to it; starts from it | `side`; goes to `side`; starts from `side`, exit 0 |
+| on such a branch git made (`side` and the blank, with a branch `side` beside it): `--show-current`; `commit`; `checkout -b new`; `checkout side` | its name; goes to it; starts from it; switches | `side`; goes to `side`; starts from `side`, exit 0; `Already on 'side'`, exit 0, the files stay |
 | a link to a directory under `.git/refs` | its refs are read | every command that lists refs stops: `ENOTDIR` |
 | a branch `main.remote` or `main.merge`, in any case of the last word, beside a branch `main` (or any branch whose section reads as a key: `sort` with `branch.sort`), the second of them with a new upstream | both keep theirs | `Not implemented: git.config`; where git wrote both, `-d main`, `-vv` find no upstream of `main` |
 | `-vv` where the commit of one branch is lost | lists the others, exit 0 | `Could not find <oid>`, exit 128 |

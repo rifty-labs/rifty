@@ -60,3 +60,6 @@ An edit on the disk of a file the merge changes, beside a conflict elsewhere: gi
 On a branch that is a symbolic ref to itself `status`, and `reset` with a name that could be a file, end with
 isomorphic-git's `InternalError`; nothing is written. `reset` with `HEAD` behind more than five symbolic refs: git moves
 the last one, rifty refuses, 128 (`your current branch appears to be broken`).
+
+`.git/HEAD` written by hand, with several blanks after `ref:` or an id in capitals: `reset HEAD` ends with isomorphic-git's
+`NotFoundError`, the index stays; git resets.

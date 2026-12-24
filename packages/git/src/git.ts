@@ -24,7 +24,6 @@ import {
   assertCorsReachable,
   assertSupportedTransport,
   escapedLogin,
-  isGitNotFound,
   mapGitNetworkError,
   withoutLogins,
 } from './errors.ts';
@@ -744,11 +743,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return setSetting(carrier.fs, dir, path, value);
     },
     async unstage(pathspecs, noMatch) {
-      const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch((error: unknown) => {
-        if (isGitNotFound(error)) return undefined;
-        throw error;
-      });
-      await resetIndex(repo, head, { pathspecs: [pathspecs].flat(), noMatch });
+      const [head] = await refsMeant(repo, 'HEAD');
+      await resetIndex(repo, head?.oid, { pathspecs: [pathspecs].flat(), noMatch });
     },
     async log(args = {}) {
       if (args.depth === 0) return [];

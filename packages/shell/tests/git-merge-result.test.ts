@@ -237,6 +237,24 @@ it.each([
   }
 });
 
+it.each(
+  [['HEAD'], ['HEAD', 'a'], [], ['a'], ['--', 'a']].flatMap((args) => [
+    { args, beside: false },
+    { args, beside: true },
+  ]),
+)('reset %j on a branch whose name ends in U+00A0: the index of HEAD', async ({ args, beside }) => {
+  const repo = await diverged();
+  await onRef(repo, 'refs/heads/topic\u00a0', 'main');
+  if (beside) await repo.both('branch', 'topic', 'side');
+  repo.write('a', 'mine\n');
+  await repo.both('add', 'a');
+  const [mine, real] = [await repo.rifty('reset', ...args), repo.oracle('reset', ...args)];
+  expect(mine).toEqual(real);
+  expect(real.status).toBe(0);
+  const staged = ['ls-files', '-s'];
+  expect(repo.reread(...staged)).toEqual(repo.oracle(...staged));
+});
+
 it('merge of a short commit id', async () => {
   const { rifty, files } = await diverged();
   const id = (await rifty('log', '-n', '1', '--format=%h', 'side')).stdout.trim();
