@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   SCRIPT_RUNNER_FILES,
@@ -43,4 +47,82 @@ test('no-COI: a script runner guest runs sh -c with PATH bins as Node does', asy
     { root, files: SCRIPT_RUNNER_FILES },
   );
   expect(observed).toEqual({ status: 'exited', exitCode: 0, stdout: expected, error: null });
+});
+
+// No Worker takes a sh file here: the shell of the starting realm runs it, its programs its children.
+const SH_FILES: Readonly<Record<string, string>> = {
+  'tool.sh': `#!/bin/sh -e
+name() { basename "$0"; }
+for a in "$@"; do echo "$(name) $a"; done
+cd /
+exec node "$OLDPWD/end.cjs" "$#"
+`,
+  'count.sh': `while read -r line; do n=$((n + 1)); echo "$n $line"; done
+node -e 'process.exit(5)' || echo "status $?"
+sh ./tool.sh from sh
+`,
+  'end.cjs': 'console.log("end", process.argv.slice(2), process.cwd()); process.exitCode = 3;\n',
+  'main.cjs': `const cp = require('node:child_process');
+const run = (file, args, input) => new Promise((resolve) => {
+  const child = cp.spawn(file, args);
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  child.on('close', (code, signal) => resolve([code, signal, out]));
+  child.stdin.end(input);
+});
+(async () => {
+  console.log(JSON.stringify(await run('./tool.sh', ['a', 'b c'])));
+  console.log(JSON.stringify(await run('sh', ['count.sh'], 'x\\ny z\\n')));
+  console.log(JSON.stringify(await run('sh', ['missing.sh'])));
+})();
+`,
+};
+const SH_LINES = ['./tool.sh a "b c"', 'printf "x\\ny\\n" | sh count.sh', 'node main.cjs'];
+
+test('no-COI: sh files run typed and from a program as under dash', async ({ page }) => {
+  test.setTimeout(120_000);
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-sh-'));
+  let expected: unknown[];
+  try {
+    for (const [name, text] of Object.entries(SH_FILES)) writeFileSync(join(dir, name), text);
+    chmodSync(join(dir, 'tool.sh'), 0o755);
+    const env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir };
+    expected = SH_LINES.map((line) => {
+      const ran = spawnSync('/bin/sh', ['-c', line], { cwd: dir, env, encoding: 'utf8' });
+      return [ran.status, ran.stdout, ran.stderr];
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const root = process.cwd().replaceAll('\\', '/');
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(
+    async ({ root, files, lines }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const base = '/sh-files';
+      try {
+        await sandbox.fs.mkdir(base, { recursive: true });
+        for (const [name, text] of Object.entries(files))
+          await sandbox.fs.writeFile(`${base}/${name}`, text);
+        const seen: unknown[] = [];
+        for (const line of lines) {
+          const ran = await sandbox.project({ root: base }).run(line).completion;
+          seen.push([ran.exitCode, ran.stdout, ran.error?.message ?? ran.stderr]);
+        }
+        return seen;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, files: SH_FILES, lines: SH_LINES },
+  );
+  expect(observed).toEqual(expected);
 });
