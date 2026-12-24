@@ -316,7 +316,7 @@ async function proveOrdinaryWorkerName(browser, base, report, oracle) {
         globalThis.vmRaw.worker.terminate();
         return { result: globalThis.vmRaw.result, output: globalThis.vmRaw.output };
       });
-      assert.equal(observation.result.ok, true);
+      assert.equal(observation.result.ok, true, JSON.stringify(observation));
       assert.deepEqual(
         JSON.parse(observation.output.trim()),
         kind === 'generic' ? oracle : { ...oracle, realm: true },

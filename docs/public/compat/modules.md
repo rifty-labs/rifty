@@ -158,8 +158,17 @@ default):
   non-configurable `var`/function bindings, pre-declared lexical intrinsics, writable `globalThis`,
   user `var eval`, `"use strict"` undeclared-write `ReferenceError`).
 - **`rewrite` (opt-in; no-COI default)** — context code runs in the host's own V8, each free name looked up in the
-  context (ADR-0649); emits ONE stderr line per process when used. Host objects are live, the speed is V8's. Real
-  jest 29.7.0 runs on it with the node, jsdom and happy-dom environments. Its gaps: §`rewrite` engine below.
+  context (ADR-0649); emits ONE stderr line per process when used. Host objects are live, the speed is V8's. Its gaps: §`rewrite` engine below.
+
+jest 29.7.0 needs the `rewrite` engine, and `require.resolve.paths`, which rifty lacks
+(`backlog/runtime-js/require-resolve-paths-module-require`): until then every run stops in `jest-resolve` with
+`require.resolve.paths is not a function`. With that function added, in Chromium on 2026-12-24:
+
+| Where | Command | Result |
+|---|---|---|
+| No-COI toolchain | `npx jest`, as it is | Node's report and exit code; node, jsdom and happy-dom environments, happy-dom's `enableJavaScriptEvaluation` too |
+| Workbench | `__RIFTY_VM_ENGINE=rewrite npx jest` | The same tests pass and fail as in Node |
+| Workbench, or `vmEngine: 'quickjs'` | `npx jest` | Every test file fails: `TypeError: undefined is not a function` at `installCommonGlobals` |
 
 Shared, faithful on both engines: writes from context code (assignments incl.
 compound/update/destructuring, `var`/function declarations incl. statement-position destructuring
@@ -272,7 +281,7 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 | Behavior | Status | Notes |
 |---|---|---|
 | Scope, `var`/`let`/functions, `this`, direct and indirect `eval`, `Function`, the global object, live host objects | ✅ | Nothing of the host's global scope is visible, and nothing is written to it |
-| Frames of context scripts, `lineOffset` / `columnOffset`, `Function.prototype.toString` | ✅ | Node's lines, columns, names and text; a missing name is placed at itself where V8 may give its statement (`return missing.x`: Node the `return`). Frames below the script are rifty's own; `CallSite.getPosition()` counts in the rewritten text |
+| Frames of context scripts, `lineOffset` / `columnOffset`, `Function.prototype.toString` | ✅ | Node's lines, columns, names and text; a missing name is placed at itself where V8 may give its statement or the member (`return missing.x`: Node the `return`; `() => missing.x`: Node the `x`). Frames below the script are rifty's own; `CallSite.getPosition()` counts in the rewritten text |
 | `import()` in a context script | ✅ | Rejects as Node without `--experimental-vm-modules`, which rifty lacks: `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING`, or `…_FLAG` with an `importModuleDynamically` function. That function is never called |
 | Built-in classes | ❌ | Shared with the host and between contexts, except `Function`, `Date`, `console`, `Math`, `JSON`, `Reflect`, `Atomics`, `Intl`, `WebAssembly`: `vm.runInNewContext('[]') instanceof Array` is `true` (Node `false`), `Array.prototype.x = 1` in one jest test file is there in the next one, and with `codeGeneration: { wasm: false }` `WebAssembly.Module.prototype.constructor` is not the context's `WebAssembly.Module` |
 | `f['const' + 'ructor']`, `const { constructor } = f` | ❌ | The host's `Function`: code built with it runs in the host's global scope. `f.constructor` is the context's |

@@ -32,7 +32,8 @@ names to a context. Three ways out were measured on 2026-12-23:
    source before this one; both share that way back.
 4. Compiled scripts are kept, 16M characters at most: a test runner makes the same scripts again for each file.
 5. The engine is a file, `vm-engine.js` (35 KB, 11 KB gzipped), read by the first context or script (ADR-0640's
-   way): in the bundle it cost every start 5.9 KB gzipped. A guest may have changed its globals by then, so the bundle keeps
+   way): in the bundle it cost every start 5.9 KB gzipped;
+   as a file the start is 2.3 KB smaller than with the old engine. A guest may have changed its globals by then, so the bundle keeps
    their descriptors from its load (`realm-snapshot.ts`).
 6. Selection stays ADR-0142 D1 / ADR-0383: default in the no-COI toolchain, opt-in elsewhere, one stderr line.
 
@@ -41,7 +42,7 @@ ADR-0142's "the rewrite engine is kept" now means this engine; ADR-0383 D2's deg
 ## Consequences
 
 - `instanceof` is true across contexts, and a change to `Array.prototype` in one jest file is seen by the next.
-- Real jest 29.7 runs with the node, jsdom and happy-dom environments.
+- jest 29.7 runs with the node, jsdom and happy-dom environments, once `require.resolve.paths` exists.
 - Syntax acorn does not know is a named `NotImplementedError('vm.rewrite.syntax')`.
 
 Gaps: `docs/public/compat/modules.md` §`node:vm`.
