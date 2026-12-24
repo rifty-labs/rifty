@@ -16,7 +16,7 @@ import {
 } from '../executable-file.ts';
 import { reach, spellings } from '../program-dirs.ts';
 import { type FileExecutor, runFile } from '../sh-file.ts';
-import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
+import type { CommandContext, ShellCommand } from '../types.ts';
 
 export interface EnvPrograms {
   /** A host's own program (`node`, `ps` …): a file in each program dir, as the shell's. */
@@ -31,36 +31,42 @@ export interface EnvPrograms {
 }
 
 /** Shell builtins that a POSIX machine also has as program files (coreutils) and rifty has not. */
-const PROGRAM_FILE_BUILTINS = new Set(['test', '[']);
+export const PROGRAM_FILE_BUILTINS = new Set(['test', '[']);
 
-/** env's `execvp`: shell-only builtins (`cd` …) are no programs; a miss is 127. */
-async function execvp(
+/** `execvp` found no program; `denied`: something there that does not run. */
+export interface Miss {
+  readonly denied: boolean;
+}
+
+/** What `execvp` of `who` (`env`, `xargs`) starts: shell-only builtins (`cd` …) are no programs. */
+export function findProgram(
   programs: EnvPrograms,
+  who: string,
   name: string,
-  args: string[],
   ctx: CommandContext,
-): Promise<ShellCommandResult> {
-  programs.assertCommand?.(name, args);
+): ShellCommand | Miss {
   const fs = programs.fileSystem();
-  const run = (path: string, spelled: string): Promise<ShellCommandResult> => {
-    if (programs.execBin) {
-      const node = programs.host('node') ?? programs.shell('node');
-      const { execBin, execSh } = programs;
-      const file = { path, spelled };
-      return runFile(fs, execBin, execSh, node, name, file, args, ctx, !programs.shell('npx'));
-    }
-    ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
-    return Promise.resolve(126);
-  };
+  const file =
+    (path: string, spelled: string): ShellCommand =>
+    async (args, ctx) => {
+      if (programs.execBin) {
+        const node = programs.host('node') ?? programs.shell('node');
+        const { execBin, execSh } = programs;
+        const at = { path, spelled };
+        return runFile(fs, execBin, execSh, node, name, at, args, ctx, !programs.shell('npx'));
+      }
+      ctx.stderr.write(`${who}: '${name}': no Node executor configured\n`);
+      return 126;
+    };
   // `sh` is this machine's sh where the shell has one (`execSh`).
-  const program = (file: string): ShellCommand | undefined =>
-    programs.host(file) ??
-    (SHELL_RUN_PROGRAM_NAMES.has(file) || file === 'sh' ? programs.shell(file) : undefined);
+  const program = (own: string): ShellCommand | undefined =>
+    programs.host(own) ??
+    (SHELL_RUN_PROGRAM_NAMES.has(own) || own === 'sh' ? programs.shell(own) : undefined);
   if (PROGRAM_FILE_BUILTINS.has(name)) {
     // `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md).
     throw new NotImplementedError(
       'shell.builtin',
-      `env ${name}: '${name}' is only this shell's builtin, not a program file`,
+      `${who} ${name}: '${name}' is only this shell's builtin, not a program file`,
     );
   }
   // In PATH order (a name with `/`: as is), each candidate walked as execve walks it.
@@ -68,18 +74,16 @@ async function execvp(
   for (const spelled of spellings(name, ctx.env.PATH ?? DEFAULT_PATH)) {
     const reached = reach(fs, ctx.cwd, spelled);
     if (reached.kind === 'file') {
-      if (name.includes('/') || !lacksInterpreter(fs, reached.path))
-        return run(reached.path, spelled);
+      if (!lacksInterpreter(fs, reached.path)) return file(reached.path, spelled);
     } else if (reached.kind !== 'missing') {
       // execvp's EACCES: remembered, the search goes on; it shadows the dir's program.
       denied = true;
     } else if (reached.path) {
       const own = programs.host(reached.path) ?? program(programDirName(reached.path) ?? '');
-      if (own) return own(args, { ...ctx, argv0: name });
+      if (own) return (args, ctx) => own(args, { ...ctx, argv0: name });
     }
   }
-  ctx.stderr.write(envMissMessage(name, denied, 'env'));
-  return denied ? 126 : 127;
+  return { denied };
 }
 
 export function envCmd(programs: EnvPrograms): ShellCommand {
@@ -132,6 +136,11 @@ export function envCmd(programs: EnvPrograms): ShellCommand {
       for (const [k, v] of Object.entries(env)) ctx.stdout.write(`${k}=${v}\n`);
       return 0;
     }
-    return execvp(programs, name, args.slice(i + 1), { ...ctx, env });
+    const rest = args.slice(i + 1);
+    programs.assertCommand?.(name, rest);
+    const program = findProgram(programs, 'env', name, { ...ctx, env });
+    if (typeof program === 'function') return program(rest, { ...ctx, env });
+    ctx.stderr.write(envMissMessage(name, program.denied, 'env'));
+    return program.denied ? 126 : 127;
   };
 }

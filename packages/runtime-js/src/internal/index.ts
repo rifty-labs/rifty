@@ -36,6 +36,7 @@ export {
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 export {
+  exitNodeProcessAfterJobs,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
 } from './event-loop-keepalive.ts';
@@ -170,6 +171,7 @@ export {
 export {
   NODE_REPL_GAP,
   classifyNodeInvocation,
+  nodeInfoText,
   nodeEvalEntryOptions,
 } from '../node-cli-invocation.ts';
 export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV, RIFTY_TERMINAL_ENV } from '../builtins/account.ts';

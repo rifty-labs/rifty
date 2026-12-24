@@ -9,6 +9,7 @@
   var SW_PREVIEW_READY = "rifty:preview:ready";
   var SW_PREVIEW_GOODBYE = "rifty:preview:goodbye";
   var SW_PREVIEW_REQUEST = "rifty:preview:request";
+  var SW_CLAIM = "rifty:sw:claim";
   function createTransportErrorToken() {
     if (typeof globalThis.crypto?.randomUUID === "function") {
       return globalThis.crypto.randomUUID();
@@ -1042,5 +1043,11 @@
       preview.isPreviewDocumentClient
     )
   );
+  self.addEventListener("message", (event) => {
+    const { type, frameVersion, routingVersion } = event.data ?? {};
+    if (type !== SW_CLAIM) return;
+    if (frameVersion !== SW_FRAME_VERSION || routingVersion !== SW_ROUTING_VERSION) return;
+    event.waitUntil(self.clients.claim());
+  });
   installSyncFsInterceptor(self);
 })();

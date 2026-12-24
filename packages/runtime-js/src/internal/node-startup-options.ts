@@ -15,6 +15,8 @@ export interface NodeStartupOptions {
   readonly importMetaResolve: boolean;
   /** `--check`: the program is compiled, not run. */
   readonly check: boolean;
+  /** `--help`: printed instead of a program, over every option given. */
+  readonly help: NodeCommandLine['values'] | undefined;
   readonly inputType: string | undefined;
   /** `--disable-warning`: codes and names the default printer skips. */
   readonly disabledWarnings: readonly string[];
@@ -32,6 +34,7 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
     conditions: list('--conditions'),
     importMetaResolve: values.get('--experimental-import-meta-resolve') === true,
     check: values.get('--check') === true,
+    help: values.get('--help') === true ? values : undefined,
     inputType: values.get('--input-type') as string | undefined,
     disabledWarnings: list('--disable-warning'),
     toldUndelivered: new Set<string>(),

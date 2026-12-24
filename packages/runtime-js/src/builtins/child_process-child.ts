@@ -30,7 +30,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
-import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
+import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 
@@ -119,8 +119,7 @@ export class ChildProcess extends EventEmitter {
     const direct = (run: () => void) => run();
     const queued = receiver?.deliverQueued ?? direct;
     const inline = receiver?.deliverInline ?? direct;
-    const parentEnded = () =>
-      receiver?.retired() ?? readNodeProcessTerminal(this.ownerProcess) !== null;
+    const parentEnded = () => receiver?.retired() ?? isNodeProcessExiting(this.ownerProcess);
     const release = () => {
       const cleanup = this.#releaseLifetime;
       this.#releaseLifetime = undefined;
@@ -147,6 +146,16 @@ export class ChildProcess extends EventEmitter {
         });
       }
       if (owner) bindChildPipeCallback(streams.stdin, queued);
+    }
+    // A Worker child's bytes for this process's own code: none once its loop has stopped (ADR-0445).
+    for (const [i, pipe] of receiver ? [] : pipes.entries()) {
+      if (!streams.expose[i === 0 ? 1 : 2]) continue;
+      const push = pipe.push;
+      Object.defineProperty(pipe, 'push', {
+        value: (chunk: unknown) => !parentEnded() && push.call(pipe, chunk),
+        configurable: true,
+        writable: true,
+      });
     }
     this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
@@ -299,7 +308,7 @@ export class ChildProcess extends EventEmitter {
       super.emit(event, ...args);
       return true;
     }
-    if (readNodeProcessTerminal(this.ownerProcess) !== null) return false;
+    if (isNodeProcessExiting(this.ownerProcess)) return false;
     const realm = globalThis as { process?: unknown };
     const previous = realm.process;
     const previousBootstrap = readActiveNodeProcessBootstrap();

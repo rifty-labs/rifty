@@ -1,11 +1,12 @@
 import { NotImplementedError } from '@riftydev/io';
 import { readRootProcessSnapshot } from '@riftydev/kernel';
 import {
-  NODE_PROCESS_IDENTITY,
   NODE_REPL_GAP,
+  RIFTY_ACCOUNT,
   RIFTY_LOGIN_ENV,
   RIFTY_TERMINAL_ENV,
   classifyNodeInvocation,
+  nodeInfoText,
 } from '@riftydev/runtime-js/internal';
 import { binNameOf, createPreviewScope } from '@riftydev/shadow-registry/runtime/common';
 import {
@@ -333,6 +334,7 @@ export function createWorkbenchProjectRuntime(
         ? { npxPackages: (args, ctx) => spawnNpm(NPX_CLI, args, ctx) }
         : {}),
       env,
+      uid: RIFTY_ACCOUNT.uid,
       execBin: executeInstalledBin,
       execSh: async (zero, args, ctx) => {
         await options.packageState.reassertTemplateNodeModules(options.packageConfig);
@@ -409,7 +411,8 @@ export function createWorkbenchProjectRuntime(
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
         case 'version':
-          ctx.stdout.write(`${NODE_PROCESS_IDENTITY.version}\n`);
+        case 'v8Options':
+          ctx.stdout.write(await nodeInfoText(invocation.kind));
           return 0;
         case 'usageError':
           ctx.stderr.write(invocation.message);
