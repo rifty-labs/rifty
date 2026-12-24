@@ -34,7 +34,8 @@ jobs:
   sentry:
     # A green attempt has no red of its own (an earlier attempt's red was filed when it ended).
     # Events = the report's gating events (tools/ci/src/model.mjs GATING_EVENTS; merge_group:
-    # the merge queue's candidate, ADR-0588).
+    # the merge queue's candidate, ADR-0588). A browser probe (a `workflow_dispatch` CI run)
+    # wakes nothing: its reds are read once its head landed, by the run that merge's push wakes.
     # A push to main wakes it green too (each merge): the one trigger whose token may write the
     # snapshot — a run woken by a pull_request or merge_group run is denied the cache write
     # ("token has no writable scopes", 2026-12-06), and since the queue a push to main is green.

@@ -29,7 +29,8 @@ gh run list --workflow ci.yml --event workflow_dispatch --branch <branch> --limi
 - Runs on the branch head as pushed (not merged with `main`); static and node are the
   head's PR run's.
 - Verdict: the job `CI probe gate`. The run has no `CI gate`: it neither admits to the queue
-  nor blocks it, and flake-sentry files nothing from it.
+  nor blocks it. flake-sentry reads its reds once the queue merged that head, never before
+  (`flake-incidents.md` §How flake-sentry decides).
 - Required: on the head you are about to mark ready (§Ready). None for a diff the PR run's
   `Change scope` reads `code=false`.
 - On demand: where you would otherwise replay a whole lane locally — before the review,
@@ -46,7 +47,7 @@ A red job is read like a queue red (§Ejected):
 | Red | What you do |
 |---|---|
 | From the diff | Fix, a review round; the new head gets its own probe before ready |
-| Not from the diff | No hold |
+| Not from the diff | No hold; the red gets its record (`flake-incidents.md` §A queue red, 4) |
 
 Budget: 180 jobs at once for the org (map Route); a probe holds 17. Past the cap jobs wait
 for a runner, none fails. Est., 200 placements (map Open questions): 3 probes per candidate

@@ -1,0 +1,1 @@
+- CI: flake-sentry reads a browser probe's reds once the queue merged its head — filed, and evidence for other reds; a probe of any other head is neither (one made five `flake:` issues with no flake behind them on 2026-12-20).
