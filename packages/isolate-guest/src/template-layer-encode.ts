@@ -49,6 +49,7 @@ function capturePrimordials() {
     String: { fromCharCode: StringFromCharCode },
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
+    Uint16Array: NativeUint16Array,
     WeakMap: NativeWeakMap,
   } = globalThis;
   const call = Function.prototype.call;
@@ -56,8 +57,9 @@ function capturePrimordials() {
   const uncurry = <T, A extends unknown[], R>(fn: (this: T, ...args: A) => R) =>
     bind.call(call, fn) as (self: T, ...args: A) => R;
   const TypedArrayPrototype = ObjectGetPrototypeOf(NativeUint8Array.prototype) as object;
-  const taSlot = <R>(key: PropertyKey) =>
-    uncurry(ObjectGetOwnPropertyDescriptor(TypedArrayPrototype, key)?.get as (this: unknown) => R);
+  const slot = <R>(on: object, key: PropertyKey) =>
+    uncurry(ObjectGetOwnPropertyDescriptor(on, key)?.get as (this: unknown) => R);
+  const taSlot = <R>(key: PropertyKey) => slot<R>(TypedArrayPrototype, key);
   class NullArray<T> extends NativeArray<T> {}
   ObjectSetPrototypeOf(NullArray.prototype, null);
   ObjectFreeze(NullArray.prototype);
@@ -81,6 +83,7 @@ function capturePrimordials() {
     StringFromCharCode,
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
+    Uint16Array: NativeUint16Array,
     WeakMap: NativeWeakMap,
     arraySort: uncurry(
       NativeArray.prototype.sort as (
@@ -88,6 +91,8 @@ function capturePrimordials() {
         cmp: (a: string, b: string) => number,
       ) => string[],
     ),
+    dvBuffer: slot<ArrayBufferLike>(NativeDataView.prototype, 'buffer'),
+    dvByteOffset: slot<number>(NativeDataView.prototype, 'byteOffset'),
     dvGetFloat64: uncurry(NativeDataView.prototype.getFloat64),
     dvGetUint16: uncurry(NativeDataView.prototype.getUint16),
     dvGetUint32: uncurry(NativeDataView.prototype.getUint32),
@@ -453,23 +458,31 @@ export function packTemplate(given: readonly PackEntry[]): Uint8Array {
   return out;
 }
 
-/** UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
+/** Scratch code units for {@link readUtf16}: one view per string, never a per-unit array. */
+let utf16Scratch = new P.Uint16Array(1024);
+
+/** UTF-16 code units (little-endian) at byte `o` of `view` as a string, in chunks (no spread of a long path). */
 export function readUtf16(view: DataView, o: number, units: number): string {
+  if (units === 0) return '';
+  // The view's bounds checked at both ends as `getUint16` would, before the scratch grows; then its bytes, several times faster.
+  P.dvGetUint16(view, o, true);
+  P.dvGetUint16(view, o + 2 * units - 2, true);
+  if (2 * units > P.taByteLength(utf16Scratch)) utf16Scratch = new P.Uint16Array(units);
+  const bytes = new P.Uint8Array(P.dvBuffer(view), P.dvByteOffset(view) + o, 2 * units);
+  for (let j = 0, at = 0; j < units; j++, at += 2)
+    utf16Scratch[j] = (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
   let s = '';
-  // No prototype. Not a `NullArray`: V8 13.6 writes its elements several times slower.
-  const chunk: number[] = [];
-  P.ObjectSetPrototypeOf(chunk, null);
-  let n = 0;
-  for (let i = 0; i < units; i++) {
-    chunk[n++] = P.dvGetUint16(view, o + 2 * i, true);
-    if (n === 4096) {
-      s += P.reflectApply(P.StringFromCharCode, undefined, chunk) as string;
-      chunk.length = 0;
-      n = 0;
-    }
+  // A view by the captured constructor (`subarray` reads the species).
+  for (let at = 0; at < units; at += 4096) {
+    const n = units - at < 4096 ? units - at : 4096;
+    const part = new P.Uint16Array(P.taBuffer(utf16Scratch), 2 * at, n) as unknown as number[];
+    s += P.reflectApply(P.StringFromCharCode, undefined, part) as string;
   }
-  return n === 0 ? s : s + (P.reflectApply(P.StringFromCharCode, undefined, chunk) as string);
+  return s;
 }
+
+/** An array with no prototype: a guest's `Array.prototype` setters miss its stores. Not a `NullArray`: V8 13.6 writes its elements several times slower. */
+const bare = <T>(): T[] => P.ObjectSetPrototypeOf([], null) as T[];
 
 /**
  * The index of a pack its own consumer built. File bytes are views into `pack` built via the
@@ -489,7 +502,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
   const entries = new P.Map<string, TemplateEntry>();
   const kids = new P.Map<string, string[]>();
   const trees = new P.Map<string, { n: number; cost: number }>();
-  const paths = new P.NullArray<string>();
+  const paths = bare<string>();
   const kinds = new P.Uint8Array(count);
   const modes = new P.Uint8Array(count * 2);
   const modeView = new P.DataView(P.taBuffer(modes), P.taByteOffset(modes), P.taByteLength(modes));
@@ -563,13 +576,13 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
         n: number;
         cost: number;
       });
-      if (!P.mapHas(kids, path)) P.mapSet(kids, path, new P.NullArray<string>());
+      if (!P.mapHas(kids, path)) P.mapSet(kids, path, bare<string>());
     }
     if (path === '/') continue;
     const parent = parentOf(path);
     let list = P.mapGet(kids, parent);
     if (list === undefined) {
-      list = new P.NullArray<string>();
+      list = bare<string>();
       P.mapSet(kids, parent, list);
     }
     list[list.length] = nameOf(path);
