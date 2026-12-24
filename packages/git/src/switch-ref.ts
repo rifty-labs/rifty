@@ -74,8 +74,9 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   // `-b <name>` alone names the commit HEAD is on: git does not look at the files.
   const inPlace = create === true && startPoint === undefined && !force;
   let kept: SwitchResult['kept'] = [];
+  // Also when only refs move: a host may hold every write back until it has seen the paths.
+  await repo.preflight([from, to].filter((oid) => oid !== undefined));
   if (!inPlace && to !== undefined) {
-    await repo.preflight(from === undefined ? [to] : [from, to]);
     const root = `${dir}/`.replace(/\/+$/, '/');
     const cwd = input.cwd?.startsWith(root) ? input.cwd.slice(root.length) : undefined;
     await switchTree({ fs, dir, from, to, force, cwd });

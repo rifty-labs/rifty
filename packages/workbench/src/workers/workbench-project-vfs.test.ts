@@ -2379,6 +2379,37 @@ it('keeps two terminals serialized after a conflicting merge', async () => {
   expect((await second.run('git branch')).stdout).toContain('* main');
 });
 
+it.each(['checkout old', 'checkout -f old', 'checkout -b n old'])(
+  'git %s replaces ignored node_modules as git does, and the install stamp goes with it',
+  async (command) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    const run = async (line: string) => {
+      const result = await shell.run(`git ${line}`);
+      expect(result.exitCode, result.stderr).toBe(0);
+    };
+    await run('init');
+    fs.writeFileSync(`${cwd}/a`, encoder.encode('old'));
+    fs.writeFileSync(`${cwd}/node_modules`, encoder.encode('a file once'));
+    await run('add a node_modules');
+    await run('commit -m old');
+    await run('tag old');
+    await run('rm node_modules');
+    fs.writeFileSync(`${cwd}/a`, encoder.encode('new'));
+    fs.writeFileSync(`${cwd}/.gitignore`, encoder.encode('node_modules'));
+    await run('add a .gitignore');
+    await run('commit -m new');
+    fs.mkdirSync(`${cwd}/node_modules/dep`, { recursive: true });
+    fs.writeFileSync(`${cwd}/node_modules/dep/index.js`, encoder.encode('installed'));
+    h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+    await run(command);
+    expect(fs.readFileBytesSync(`${cwd}/node_modules`)).toEqual(encoder.encode('a file once'));
+    expect(fs.readFileBytesSync(`${cwd}/a`)).toEqual(encoder.encode('old'));
+    expect(h.installStampClaims.read(ROOT)).toBeNull();
+  },
+);
+
 it('checks an alias below a directory also named in the tree union', async () => {
   const h = harness();
   h.vfs.publishSnapshot();
