@@ -1,11 +1,13 @@
 /**
- * `npm ci` over random projects: npm 11.21.3 and rifty install one lock over one local registry, as
- * npm wrote it and with parts of it gone. Compared: exit code, every file. rifty has more only by
- * its substitutes, and asks the registry only for them and for addresses the lock lacks.
+ * `npm ci` over random projects: npm 11.21.3 and rifty, with and without COI, install one lock over
+ * one local registry, as npm wrote it and with parts of it gone. Compared: exit code, every file,
+ * npm's record of the tree. rifty has more only by its substitutes, and asks the registry only for
+ * them, for addresses the lock lacks and as npm does.
  *
  * `RIFTY_NPM_CI_SEEDS=100-300` takes other projects.
  */
 import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { VersionManifest } from '@riftydev/npm-client';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import {
@@ -24,16 +26,18 @@ const [FIRST, LAST] = (process.env.RIFTY_NPM_CI_SEEDS ?? '1-16').split('-').map(
 vi.setConfig({ testTimeout: 90_000 });
 
 const SHADOW = new URL('../../tools/shadow-registry/src/fixtures/', import.meta.url);
-/** What stands in for `bcrypt` and `sass-embedded`, and all it needs. */
-const SUBSTITUTES: Readonly<Record<string, string>> = {
-  bcryptjs: '3.0.3',
-  sass: '1.100.0',
-  chokidar: '5.0.0',
-  immutable: '5.1.9',
-  readdirp: '5.1.1',
-  'source-map-js': '1.2.2',
+/** What stands in for each, and all it needs. */
+const SUBSTITUTES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  bcrypt: { bcryptjs: '3.0.3' },
+  'sass-embedded': {
+    sass: '1.100.0',
+    chokidar: '5.0.0',
+    immutable: '5.1.9',
+    readdirp: '5.1.1',
+    'source-map-js': '1.2.2',
+  },
 };
-const REPLACED = ['bcrypt', 'sass-embedded'];
+const REPLACED = Object.keys(SUBSTITUTES);
 
 function random(seed: number) {
   let state = seed * 0x9e3779b1;
@@ -182,63 +186,89 @@ function strip(packages: Lock['packages'], fields: readonly string[]): void {
 
 const packageAt = (file: string) =>
   /^(?:.*\/)?node_modules\/((?:@[^/]+\/)?[^/@.][^/]*)\//.exec(file)?.[1];
-const manifestOf = ({ installed }: Outcome, file: string) => {
-  const name = packageAt(file)!;
-  return JSON.parse(
-    installed[`${file.slice(0, file.lastIndexOf(`${name}/`))}${name}/package.json`] ?? '{}',
-  );
+/** The version of the package a file is of. */
+const versionOf = ({ installed }: Outcome, file: string): string | undefined => {
+  const name = packageAt(file);
+  if (name === undefined) return undefined;
+  const at = `${file.slice(0, file.lastIndexOf(`node_modules/${name}/`))}node_modules/${name}`;
+  return JSON.parse(installed[`${at}/package.json`] ?? '{}').version;
 };
+/** What stands in for the replaced packages among these. */
+const standIns = (files: readonly string[]): Readonly<Record<string, string>> =>
+  Object.assign({}, ...new Set(files.map((file) => SUBSTITUTES[packageAt(file)!])));
 
-/** What rifty left otherwise than npm; a substitute, where something is replaced, is not that. */
-function differences(real: Outcome, ours: Outcome): string[] {
-  const isReplacing = Object.keys(real.installed).some((file) =>
-    REPLACED.includes(packageAt(file)!),
+/**
+ * The record of the tree, but for an address and an integrity the lock lacks, which rifty adds
+ * (ADR-0665), and for what is bundled: npm takes that from the tarball, rifty from a cut lock.
+ */
+const packagesOf = ({ record }: Outcome) =>
+  Object.fromEntries(
+    Object.entries((record ?? { packages: {} }).packages as Lock['packages'])
+      .filter(([, { inBundle }]) => !inBundle)
+      .map(([path, { resolved, integrity, ...entry }]) => [path, entry]),
   );
+
+/**
+ * What rifty left otherwise than npm. A replaced package has files of its own and is where npm has
+ * it, in that version; what stands in for it is there besides.
+ */
+function differences(real: Outcome, ours: Outcome): string[] {
+  const extra = standIns(Object.keys(real.installed));
   const found =
     real.code === ours.code
       ? []
       : [`exit code ${real.code}, rifty's ${ours.code}: ${ours.output.slice(-400)}`];
   for (const file of new Set([...Object.keys(real.installed), ...Object.keys(ours.installed)])) {
     const [npms, own] = [real.installed[file], ours.installed[file]];
-    const name = packageAt(file);
     if (npms === own) continue;
-    if (npms !== undefined && own !== undefined) {
-      const isReplaced =
-        REPLACED.includes(name!) &&
-        manifestOf(ours, file).version === manifestOf(real, file).version;
-      if (!isReplaced) found.push(`${file} differs`);
-    } else if (npms !== undefined) {
-      if (!REPLACED.includes(name!)) found.push(`${file} is missing`);
-    } else if (isReplacing && name === undefined && /\.bin\/(?:sass|bcrypt)$/.test(file)) {
-    } else if (isReplacing && REPLACED.includes(name!)) {
-    } else if (
-      !isReplacing ||
-      SUBSTITUTES[name!] === undefined ||
-      manifestOf(ours, file).version !== SUBSTITUTES[name!]
-    )
-      found.push(`${file} is not npm's`);
+    const name = packageAt(file);
+    const version = versionOf(ours, file);
+    const isReplaced = REPLACED.includes(name!) && version === versionOf(real, file);
+    const isExtra =
+      npms === undefined &&
+      (name === undefined
+        ? /\.bin\/(?:sass|bcrypt)$/.test(file) && Object.keys(extra).length > 0
+        : extra[name] !== undefined && extra[name] === version);
+    if (!isReplaced && !isExtra) found.push(`${file}: npm ${npms}, rifty ${own}`);
+  }
+  if (Object.keys(extra).length === 0 && !isDeepStrictEqual(packagesOf(ours), packagesOf(real)))
+    found.push("node_modules/.package-lock.json is not npm's");
+  // Each finds what stands in for it, as Node looks for a package.
+  for (const file of Object.keys(ours.installed)) {
+    const twin = { bcrypt: 'bcryptjs', 'sass-embedded': 'sass' }[packageAt(file)!];
+    if (!twin || !file.endsWith(`node_modules/${packageAt(file)}/package.json`)) continue;
+    const seen = file
+      .slice(0, -'package.json'.length)
+      .split('node_modules/')
+      .map(
+        (_, at, parts) =>
+          `${parts.slice(0, at + 1).join('node_modules/')}node_modules/${twin}/package.json`,
+      )
+      .findLast((place) => ours.installed[place] !== undefined);
+    if (!seen || versionOf(ours, seen) !== standIns([file])[twin])
+      found.push(`${file} has no ${twin} of its own`);
   }
   for (const file of ['package.json', 'package-lock.json'])
     if (ours.own[file] !== real.own[file]) found.push(`${file} is written`);
   return found;
 }
 
-/** Names whose metadata rifty may ask for. */
-function askedBeyond(files: Files, urls: readonly string[]): string[] {
+/** Names whose metadata rifty asks for, npm does not, and neither the lock nor a substitute wants. */
+function askedBeyond(files: Files, npms: readonly string[], urls: readonly string[]): string[] {
   const { packages } = JSON.parse(files['package-lock.json']!) as Lock;
-  const isReplacing = Object.keys(packages).some((path) =>
-    REPLACED.includes(packageAt(`${path}/`)!),
-  );
   const lacking = Object.entries(packages)
     .filter(([, { resolved }]) => !resolved)
     .map(([path, { name }]) => name ?? packageAt(`${path}/`));
+  const extra = standIns(Object.keys(packages).map((path) => `${path}/`));
   return urls.filter(
-    (url) => !url.includes('/-/') && !lacking.includes(url) && !(isReplacing && url in SUBSTITUTES),
+    (url) => !url.includes('/-/') && ![...npms, ...lacking].includes(url) && !(url in extra),
   );
 }
 
 let beside: NpmBesideRifty;
 const seeds = Array.from({ length: LAST - FIRST + 1 }, (_, at) => FIRST + at);
+// npm asks for an optional package its lock lacks.
+if (process.env.RIFTY_NPM_CI_SEEDS === undefined) seeds.push(447);
 
 beforeAll(async () => {
   const archives: Record<string, Uint8Array> = {};
@@ -281,14 +311,14 @@ it.each(seeds)('project %i', async (seed) => {
       Object.assign(lock.packages[''], loose);
       apply(lock, random(seed + 0.25));
       const files = { 'package.json': text({ ...app, ...loose }), 'package-lock.json': text(lock) };
-      const urls: string[] = [];
+      const [npms, urls]: string[][] = [[], []];
       const [real, ours] = [
-        await beside.npm(files, 'npm ci'),
-        await beside.riftyOn('coi', urls)(files, 'npm ci'),
+        await beside.npmAsking(npms)(files, 'npm ci'),
+        await beside.riftyOn(seed % 2 ? 'coi' : 'no-coi', urls)(files, 'npm ci'),
       ];
       const project = `${cut}\n${files['package.json']}`;
       expect(differences(real, ours), `${project}${real.output.slice(0, 600)}`).toEqual([]);
-      if (real.code === 0) expect(askedBeyond(files, urls), project).toEqual([]);
+      if (real.code === 0) expect(askedBeyond(files, npms, urls), project).toEqual([]);
     }),
   );
 });

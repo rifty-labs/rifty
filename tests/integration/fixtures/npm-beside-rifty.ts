@@ -50,6 +50,8 @@ function outcome(code: number, output: string, files: Files): Outcome {
 
 export interface NpmBesideRifty {
   readonly origin: string;
+  /** `urls` gets the names whose metadata npm asks for. */
+  npmAsking(urls: string[]): Run;
   readonly npm: Run;
   /** `urls` gets what rifty asks the registry for. */
   riftyOn(runtimeTier: 'coi' | 'no-coi', urls?: string[]): Run;
@@ -98,35 +100,44 @@ export async function npmBesideRifty(
   await mkdir(join(scratch, 'bin'));
   await symlink('../package/bin/npm-cli.js', join(scratch, 'bin/npm'));
 
-  const npm: Run = async (files, line) => {
-    const cwd = await mkdtemp(join(scratch, 'app-'));
-    for (const [path, text] of Object.entries(files)) {
-      await mkdir(dirname(join(cwd, path)), { recursive: true });
-      await writeFile(join(cwd, path), text);
-    }
-    const env = {
-      PATH: `${join(scratch, 'bin')}:${process.env.PATH}`,
-      HOME: scratch,
-      npm_config_registry: origin,
-      npm_config_cache: join(scratch, 'cache'),
-      npm_config_update_notifier: 'false',
-      npm_config_fetch_retries: '0',
-      npm_config_audit: 'false',
-      npm_config_fund: 'false',
+  const npmAsking =
+    (urls: string[]): Run =>
+    async (files, line) => {
+      const cwd = await mkdtemp(join(scratch, 'app-'));
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(dirname(join(cwd, path)), { recursive: true });
+        await writeFile(join(cwd, path), text);
+      }
+      const env = {
+        PATH: `${join(scratch, 'bin')}:${process.env.PATH}`,
+        HOME: scratch,
+        npm_config_registry: origin,
+        npm_config_cache: join(scratch, 'cache'),
+        npm_config_logs_dir: `${cwd}-logs`,
+        npm_config_update_notifier: 'false',
+        npm_config_fetch_retries: '0',
+        npm_config_audit: 'false',
+        npm_config_fund: 'false',
+      };
+      const [code, output] = await new Promise<[number, string]>((resolve) => {
+        execFile('/bin/sh', ['-c', line], { cwd, env, timeout: 30_000 }, (error, stdout, stderr) =>
+          resolve([error ? Number(error.code ?? Number.NaN) : 0, `${stdout}${stderr}`]),
+        );
+      });
+      const after: Record<string, string> = {};
+      for (const entry of await readdir(cwd, { recursive: true, withFileTypes: true })) {
+        if (entry.isDirectory()) continue;
+        const path = join(entry.parentPath, entry.name);
+        after[path.slice(cwd.length + 1)] = await readFile(path, 'utf8');
+      }
+      for (const log of await readdir(`${cwd}-logs`)) {
+        const text = await readFile(join(`${cwd}-logs`, log), 'utf8');
+        for (const [, url] of text.matchAll(/ http (?:fetch|cache) (?:GET \d+ )?(\S+)/g))
+          if (url!.startsWith(origin) && !url!.includes('/-/'))
+            urls.push(decodeURIComponent(url!.slice(origin.length + 1)));
+      }
+      return outcome(code, output, after);
     };
-    const [code, output] = await new Promise<[number, string]>((resolve) => {
-      execFile('/bin/sh', ['-c', line], { cwd, env, timeout: 30_000 }, (error, stdout, stderr) =>
-        resolve([error ? Number(error.code ?? Number.NaN) : 0, `${stdout}${stderr}`]),
-      );
-    });
-    const after: Record<string, string> = {};
-    for (const entry of await readdir(cwd, { recursive: true, withFileTypes: true })) {
-      if (entry.isDirectory()) continue;
-      const path = join(entry.parentPath, entry.name);
-      after[path.slice(cwd.length + 1)] = await readFile(path, 'utf8');
-    }
-    return outcome(code, output, after);
-  };
 
   const riftyOn =
     (runtimeTier: 'coi' | 'no-coi', urls: string[] = []): Run =>
@@ -187,7 +198,7 @@ export async function npmBesideRifty(
     };
 
   return {
-    ...{ origin, npm, riftyOn },
+    ...{ origin, npmAsking, npm: npmAsking([]), riftyOn },
     async close() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

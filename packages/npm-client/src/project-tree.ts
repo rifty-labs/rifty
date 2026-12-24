@@ -137,7 +137,7 @@ export function openProject({
             ),
         },
       );
-      const { updateNames = [], uninstall } = prior.frozen ? {} : opts;
+      const { updateNames = [], uninstall } = opts;
       const named = updateNames.filter((name) => requests[name] !== undefined);
       const tree = await resolveInstallTree(
         npm,

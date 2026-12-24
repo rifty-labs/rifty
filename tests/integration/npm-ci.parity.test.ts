@@ -487,4 +487,11 @@ it('install({ frozenLockfile, updateNames, uninstall }) changes nothing of the l
   const options = { vfs, registry, cwd: '/project', ...asks };
   const { packages } = await install(options as Parameters<typeof install>[0]);
   expect(packages.map(({ version }) => version)).toEqual(['1.0.0']);
+
+  // Nor does it pass over the project's scripts, which an uninstall does not run.
+  const manifest = { ...JSON.parse(files['package.json']!), scripts: { postinstall: 'exit 42' } };
+  await vfs.writeFile('/project/package.json', JSON.stringify(manifest));
+  await expect(install(options as Parameters<typeof install>[0])).rejects.toThrow(
+    'npm-client.lifecycle.postinstall',
+  );
 });

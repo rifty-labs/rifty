@@ -105,7 +105,7 @@ export interface InstallOptions {
   uninstall?: readonly string[];
   /**
    * `npm ci`: exactly what package-lock.json says, else `EUSAGE` before anything changes.
-   * `node_modules` is replaced whole, the lock is not written, Eddy and `updateNames` play no part.
+   * `node_modules` is replaced whole, the lock is not written, Eddy, `updateNames` and `uninstall` play no part.
    */
   frozenLockfile?: boolean;
   overrides?: OverrideMap;
