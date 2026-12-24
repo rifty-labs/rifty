@@ -32,6 +32,10 @@ import type {
 import { workerOutputAttestation } from '../../../packages/kernel/src/worker-stdio-drain.ts';
 import { refreshRuntimeJsProcessBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
 import type { NodeEntryBootstrapPayload } from '../../../packages/runtime-js/src/builtins/node-entry-url.ts';
+import {
+  readActiveNodeProcessBootstrap,
+  setActiveNodeProcessBootstrap,
+} from '../../../packages/runtime-js/src/builtins/process-bootstrap-identity.ts';
 // vm-engine relative source imports (same `tools/`-harness precedent as
 // `installConsole` below): `setVmEngineOverride` lets the runner reset the engine
 // selection between cases, and `ensureVmEngineReady` preloads the QuickJS WASM
@@ -440,6 +444,7 @@ function installSeededProcessMode(
   const priorProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
   const priorResize = Object.getOwnPropertyDescriptor(globalThis, '__riftyTtyResize');
   const priorCwd = getProcessCwd();
+  const priorActive = readActiveNodeProcessBootstrap();
   const cleanups = new CleanupStack();
   // Registered before acquisition so partial MessageChannel construction still
   // restores the ambient realm. Each step is independent: one teardown fault
@@ -448,6 +453,9 @@ function installSeededProcessMode(
   cleanups.defer(() => setProcessCwd(priorCwd));
   cleanups.defer(() => restoreGlobalDescriptor('__riftyTtyResize', priorResize));
   cleanups.defer(() => restoreGlobalDescriptor('process', priorProcess));
+  cleanups.defer(() =>
+    setActiveNodeProcessBootstrap(priorActive?.process ?? null, priorActive?.federated),
+  );
 
   const ownChannel = (): MessageChannel => {
     const channel = createMessageChannel();
@@ -544,6 +552,8 @@ function installSeededProcessMode(
       enumerable: priorProcess?.enumerable ?? false,
       configurable: true,
     });
+    // As the product's shim does (`installNodeProcessShim`): a tick's error goes to the active process.
+    setActiveNodeProcessBootstrap(seeded);
     if (tty) installTtyResizeGlobal(seeded, ipc.port2);
     refreshRuntimeJsProcessBuiltin();
   } catch (error) {
