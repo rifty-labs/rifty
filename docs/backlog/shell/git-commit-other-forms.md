@@ -22,15 +22,14 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
   `--short`, `--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic,
   `--author` with a name to look for in the history, `-e`, `commit.cleanup` `strip` and `verbatim`,
   `--cleanup`, `--allow-empty-message`, `-u`, `--status`, `--no-status`, `--no-verbose`, `--no-signoff`, `--end-of-options` (as unknown); a message, an amended commit or an `i18n.commitEncoding` that is not
-  UTF-8: git writes or keeps its `encoding`; an index or a tree with a file name that is not UTF-8.
+  UTF-8: git writes or keeps its `encoding`; an index or a tree with a file name that is not UTF-8 (`shell/git-isomorphic-bytes-as-text`).
 - With nothing to commit git prints its whole `status`, rifty the last line of it; `--dry-run` needs the same text.
 - A commit that ends a `merge` or a `cherry-pick` (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, left there by another git) is refused
   by name. While one file has a conflict git commits another by its path; rifty refuses as without the path.
 - A commit does not see a submodule at another commit, or one that is gone (`-a` leaves it, its path is unknown): `status` lists none.
 - An index of version 3 or 4 (`git add -N`, skip-worktree) is refused in isomorphic-git's words; one split in two
   files (`git update-index --split-index`) by `commit` alone, the other verbs read half of it.
-- A lone CR in a message is lost. Names past U+FFFF beside ones from U+E000 are sorted otherwise than in git
-  (isomorphic-git, every tree). A blob the index names and the repository lacks is committed; git refuses.
+- A lone CR in a message is lost. A blob the index names and the repository lacks is committed; git refuses.
 - No editor: a commit without `-m` or `-F` ends with 1, `--amend` keeps the message. `--no-edit` after a
   `merge --squash` or a `revert -n` of another git does not take the message git left in `.git`: `empty commit message`.
 - The source control panel makes the author the committer too, with one date, and does not read `author.*`, `committer.*`:
@@ -41,7 +40,7 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
   where the branch is a symbolic ref to another one, rifty writes over it and git moves the other;
   with `core.fileMode` `false` a mode set by `git update-index --chmod` goes into a commit by path, with
   `core.symlinks` `false` a file in place of a link is committed as a file (isomorphic-git writes that `false`
-  in `init`, and nothing here reads it); `core.autocrlf` `true` changes line ends of a file with a NUL byte and drops a BOM (`add` too: isomorphic-git reads the file as text);
+  in `init`, and nothing here reads it);
   a new branch `feat` beside a left directory `.git/refs/heads/feat` is taken for a broken one;
   a fast-forward `merge` with a bad `GIT_AUTHOR_DATE` is refused, though it needs none;
   `git commit d a`, `d` a file staged in place of a directory and gone from the disk: git finds nothing to commit.
