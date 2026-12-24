@@ -1,6 +1,7 @@
 import type * as monaco from 'monaco-editor';
 import type { Accessor } from 'solid-js';
 import type { FsOpsTarget } from '../glue/fs-ops.ts';
+import type { EditorTabState } from './editor-tab-state.ts';
 
 export interface EditorOpenFileOptions {
   readonly activate?: boolean;
@@ -101,20 +102,15 @@ export interface EditorApi {
    * before any editor-visible side effect.
    */
   canEnsureModel(path: string, options?: { readonly isNewFile?: boolean }): boolean;
-  /**
-   * Close the active editor tab if it is a closable (non-program) tab; returns
-   * whether it closed one. Wired to Cmd/Ctrl+W so the shortcut closes a tab, not
-   * the browser tab. The tab's pending debounced write is flushed first.
-   */
-  closeActiveTab(): boolean;
 }
 
 export interface EditorHostProps {
+  readonly tabState: EditorTabState;
   readonly initialEditorFiles: Accessor<readonly string[]>;
   readonly root: Accessor<string>;
   readonly vfs: FsOpsTarget;
   registerApi(api: EditorApi): void;
-  onActive(info: { label: string; language: string; path?: string }): void;
+  onActive(info: { label: string; language: string }): void;
   /** Editor save → the OWNER store (ADR-0148, single-store-owner model): the
    *  workspace owner is the single authoritative store; `content` is the new file
    *  text. */
