@@ -186,7 +186,7 @@ test('install scripts of a typed npm run as those of a program’s', async ({ pa
   }
 });
 
-test('what scripts and the user changed in packages outlives a reload and an edit of package.json', async ({
+test('what scripts and the user changed in packages outlives a failed install, a reload and an edit of package.json', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -198,6 +198,8 @@ test('what scripts and the user changed in packages outlives a reload and an edi
   const first = await open(page, () => undefined, project('1.0.0'), 'required');
   const { exit, out } = await first.line(`npm install && echo by hand >> ${note}`);
   expect(exit, out).toBe(0);
+  const failed = await first.line('npm install fails');
+  expect(failed.exit, failed.out).toBe(5);
   await flushOwnerDurable(page);
   await closeOwner(page);
   await page.reload();

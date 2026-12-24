@@ -405,6 +405,67 @@ describe.each(implementations)('install-stamp authority contract — %s', (_name
     }
   });
 
+  it('waits for storage at the first edit after an install, not at each one', async () => {
+    const h = makeHarness();
+    try {
+      await seed(h);
+      const input = { root: ROOT, slug: 'scratch' };
+      const a = authority(h);
+      const claim = await a.demote(input, { flush: h.flush });
+      await a.promote(
+        { ...input, packageJsonText: PACKAGE_JSON },
+        { epoch: claim.epoch, packages: 1, flush: h.flush },
+      );
+      let waits = 0;
+      const flush = () => {
+        waits += 1;
+        return h.flush?.() ?? Promise.resolve(undefined);
+      };
+      const seen = [];
+      for (const treeStays of [true, true, false]) {
+        await a.demote(input, { flush, treeStays });
+        seen.push(waits);
+      }
+      expect(seen).toEqual([1, 1, 2]);
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it('knows the tree a failed install put back, once storage has it, for the next session', async () => {
+    const h = makeHarness();
+    try {
+      await seed(h);
+      const input = { root: ROOT, slug: 'scratch' };
+      const record = `${ROOT}/node_modules/.package-lock.json`;
+      const torn: PersistFailureReport = {
+        failures: [{ op: 'write', path: `${ROOT}/node_modules/x.js`, message: 'quota' }],
+        total: 1,
+      };
+      /** An install that leaves the tree without npm's record, or puts it back, and fails. */
+      const known = async (isPutBack: boolean, flush = h.flush) => {
+        const session = authority(h);
+        const before = await session.demote(input, { flush: h.flush });
+        await session.promote(
+          { ...input, packageJsonText: PACKAGE_JSON },
+          { epoch: before.epoch, packages: 1, flush: h.flush },
+        );
+        const claim = await session.demote(input, { flush: h.flush });
+        await session.prepareTreeMutation(claim);
+        if (isPutBack) await h.vfs.writeFile(record, '{}');
+        else await h.vfs.rm(record, { force: true });
+        await session.keepTree(claim, { flush });
+        expect((await session.check(input)).status).toBe('pending');
+        return (await authority(h).demote(input, { flush: h.flush })).keptTree === true;
+      };
+      expect(await known(true)).toBe(true);
+      expect(await known(false)).toBe(false);
+      expect(await known(true, async () => torn)).toBe(false);
+    } finally {
+      h.dispose();
+    }
+  });
+
   it('materializes a pending fence when demoting a previously trusted tree', async () => {
     const h = makeHarness();
     try {

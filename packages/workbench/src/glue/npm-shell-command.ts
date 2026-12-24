@@ -545,7 +545,8 @@ export async function executeNpmInstallOperation(
 
     if (ctx.signal?.aborted) throw ctx.signal.reason;
     const packageJsonTextNow = await deps.vfs.readFileText(packageJsonPath).catch(() => null);
-    // A script, or the user meanwhile, changed it: only the names asked for go in, as with npm.
+    // A script, or the user meanwhile, changed it: the names asked for go in, as with npm. npm also
+    // drops a dependency added meanwhile; here it stays.
     const edited =
       packageJsonTextNow === packageJsonTextAtInstall
         ? undefined

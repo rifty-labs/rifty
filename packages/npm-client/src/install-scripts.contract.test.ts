@@ -119,7 +119,8 @@ async function project(manifest: Record<string, unknown>) {
   const envs: Record<string, Readonly<Record<string, string>>> = {};
   const host: InstallScriptHost = {
     async run({ event, command, path, env }) {
-      const bins = await list(`${CWD}/node_modules/.bin`);
+      // What npm moves aside stays beside them, as `.tool-<hash>`.
+      const bins = (await list(`${CWD}/node_modules/.bin`)).filter((name) => name[0] !== '.');
       ran.push(`${path.slice(CWD.length + 14)} ${event} ${bins.length ? 'bins' : 'no bins'}`);
       envs[command] = env;
       if (command === 'write') await vfs.writeFile(`${path}/own.js`, 'written');
@@ -276,6 +277,53 @@ describe('install scripts of packages', () => {
     const { [`${CWD}/package.json`]: _now, ...after } = await p.files();
     const { [`${CWD}/package.json`]: _then, ...expected } = before;
     expect(after).toEqual(expected);
+  });
+
+  it('that fail bring back a package together with the commands inside it', async () => {
+    const p = await project({ dependencies: { tool: '2.0.0', container: '1.0.0' } });
+    const versions = (container: Manifest) => {
+      const registry = new Registry({
+        ...packages,
+        ...{ container: { manifest: container }, tool: { manifest: { bin: 'x.js' } } },
+      });
+      registry.getPackument = async (name) => {
+        const of = (version: string): VersionManifest =>
+          ({
+            ...{ name, version, dependencies: {}, dist: { tarball: `fake://${name}` } },
+            ...(name === 'tool' ? { bin: 'x.js' } : container),
+          }) as VersionManifest;
+        const all = name === 'tool' ? ['1.0.0', '2.0.0'] : [container.version!];
+        return {
+          name,
+          'dist-tags': { latest: all.at(-1)! },
+          versions: Object.fromEntries(all.map((version) => [version, of(version)])),
+        };
+      };
+      return registry;
+    };
+    await p.run({ registry: versions({ version: '1.0.0', dependencies: { tool: '1.0.0' } }) });
+    const before = await p.files();
+    expect(before).toHaveProperty([`${CWD}/node_modules/container/node_modules/.bin/tool`]);
+    await p.write({ dependencies: { tool: '2.0.0', container: '2.0.0' } });
+    const next = versions({ version: '2.0.0', scripts: { install: 'fail' } });
+    await expect(p.run({ registry: next })).rejects.toBeInstanceOf(InstallScriptError);
+    const { [`${CWD}/package.json`]: _now, ...after } = await p.files();
+    const { [`${CWD}/package.json`]: _then, ...expected } = before;
+    expect(after).toEqual(expected);
+  });
+
+  it('of a package that takes over a command do not see the one of its old owner', async () => {
+    const p = await project({ dependencies: { old: '1.0.0' } });
+    const old = (manifest: Manifest) =>
+      new Registry({
+        ...packages,
+        old: { manifest },
+        replacing: { manifest: { bin: { tool: 'x.js' }, scripts: { preinstall: 'pre' } } },
+      });
+    await p.run({ registry: old({ bin: { tool: 'x.js' } }) });
+    await p.write({ dependencies: { old: '2.0.0' } });
+    await p.run({ registry: old({ version: '2.0.0', dependencies: { replacing: '1.0.0' } }) });
+    expect(p.ran).toEqual(['replacing preinstall no bins']);
   });
 
   it('that fail leave as it was a package placed anew for its missing command', async () => {

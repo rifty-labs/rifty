@@ -21,7 +21,9 @@ them, at a price measured and refused in ADR-0650 (128 s against 6 s on Nest).
   on Node and on every tier. By depth, then path; `preinstall` before the bins, `install`,
   `postinstall`; one at a time, where npm runs a wave in parallel. A required package's failure puts
   `node_modules` and the lock back and exits with the script's code; an optional one leaves, once all
-  scripts have run, with what only it needs. `allowScripts`: a `false` is obeyed, the rest is npm's warning.
+  scripts have run, with what only it needs. A package goes aside together with its commands, to npm's
+  `.name-<hash>`, in one list of moves that a failure takes back from the end
+  (`tests/integration/npm-scripts-random.parity.test.ts`). `allowScripts`: a `false` is obeyed, the rest is npm's warning.
 - **npm-client starts nothing.** `InstallOptions.scripts` (`InstallScriptHost`) runs one line,
   renames and removes a directory: a script may have installed a project there, whose install stamp
   only the host can drop. Without it a package that has scripts is refused by name, from a lock too.
@@ -29,7 +31,9 @@ them, at a price measured and refused in ADR-0650 (128 s against 6 s on Nest).
   the version and integrity to install, and whose files and commands are there, is not written or run
   again: what a script or patch-package changed in any package stays. It goes before the first change,
   so an interrupted install proves nothing. OPFS keeps no order between files, so after a reload it may
-  be there without the packages: another session believes it only under a trusted install stamp.
+  be there without the packages: another session believes it only under an
+  install stamp that says storage has the whole tree: a trusted one, or one a failed install leaves once
+  the tree is back and stored.
 - **Script window.** The install holds the owner's package queue, and its scripts start processes,
   write, and install elsewhere through the same queue. While they run, these pass; a save, a project
   switch and other installs wait. An install is a script's own when its environment has
@@ -52,6 +56,8 @@ Not npm's, each stated in `docs/public/compat/package-tooling.md`:
   `NotImplementedError('npm.install-in-script')`; npm lets the two race over one tree.
 - Settings from `.npmrc` and flags do not reach scripts as `npm_config_*`, `registry`,
   `ignore-scripts` and `loglevel` excepted.
+- After a failed install every command is as before. npm 11.21.3 leaves a command the new version
+  brought as a link to nothing, and loses those of unchanged packages inside the replaced one.
 - `npm_package_config_*` is given on every install; npm 11.21.3 loses it when it installs from a lock.
 - `allow-scripts` in `.npmrc` and `npm rebuild` are not there.
 

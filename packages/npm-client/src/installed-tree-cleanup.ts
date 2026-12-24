@@ -27,6 +27,8 @@ export async function removeReplacedPackages(
   shadowPlan: ShadowSubstitutionPlan,
   /** Placed anew though name and version are there. */
   anew: ReadonlySet<string>,
+  /** The commands of unchanged packages: they outlive a new version of the package around them. */
+  commands: readonly string[],
   checkpoint: () => void,
   discard: (path: string) => Promise<void> = (path) =>
     vfs.rm(joinPath(cwd, path), { recursive: true, force: true }),
@@ -36,6 +38,7 @@ export async function removeReplacedPackages(
   const tree = new Set([...Object.keys(after), ...incoming.keys()]);
   /** What a new version of the package around it leaves in place: not what comes in its tarball. */
   const kept = new Set([...tree].filter((path) => !bundled.has(path) && !after[path]?.inBundle));
+  for (const path of commands) kept.add(path);
   /** Every directory with one of them somewhere below it. */
   const above = new Set<string>();
   for (const path of kept)

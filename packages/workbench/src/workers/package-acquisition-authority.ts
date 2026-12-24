@@ -1267,6 +1267,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
           this.#applyMutationTransitions(roots.map((root) => ({ mode: 'revoke', root }))),
       });
     } catch (cause) {
+      await this.#stamps.keepTree(claim, this.#stampTransition);
       throw new PackageAcquisitionError(
         request.type,
         `package install failed for ${request.project.projectId}`,

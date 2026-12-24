@@ -84,6 +84,7 @@ import {
   buildPreparedInstallLockfile,
   linkInstallPackageBins,
   linkInstallPackageFiles,
+  packageBinPath,
   preflightPackageInstallPaths,
 } from './linker.ts';
 import type { OverrideMap } from './overrides.ts';
@@ -606,7 +607,7 @@ export async function install(
   const checkpoint = () => throwIfAborted(opts.signal);
   try {
     await dropTreeRecord(opts.vfs, opts.cwd);
-    if (toRun.length > 0) changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink, bins);
+    if (toRun.length > 0) changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink);
     // `beforeLink` has replaced the whole tree. And what a package that did not come needs, or
     // where its installed copy is, is not known: npm keeps those, so nothing goes in that run.
     if (!opts.replacesTree && notFetched === undefined)
@@ -622,6 +623,9 @@ export async function install(
         preparedPackages,
         shadowPlan,
         anew,
+        bins.links
+          .filter(({ nodeModulesDir, owner }) => finished.has(`${nodeModulesDir}/${owner}`))
+          .map(packageBinPath),
         checkpoint,
         changes?.discard ?? (scripts && ((path) => scripts.remove(joinPath(opts.cwd, path)))),
       );
@@ -638,6 +642,7 @@ export async function install(
       const claims = bins.links.filter(({ nodeModulesDir, owner }) =>
         isThere(`${nodeModulesDir}/${owner}`),
       );
+      for (const claim of claims) await changes?.vacate(packageBinPath(claim));
       await linkInstallPackageBins(opts.vfs, opts.cwd, claims, checkpoint);
       // ADR-0188: install-time internals shims into the actual installed dirs —
       // AFTER package files, aliases, and bins. Both paths (+ eddy).
@@ -658,7 +663,6 @@ export async function install(
           ...{ cwd: opts.cwd, lockfile, host: scripts!, removed },
           checkpoint,
         });
-      await changes!.retireCommands();
       const work = async () => {
         await run('preinstall');
         await linkBins();
@@ -673,7 +677,7 @@ export async function install(
     // Last: an install that fails above keeps every launcher it found.
     for (const path of bins.removed) {
       checkpoint();
-      await opts.vfs.rm(joinPath(opts.cwd, path), { force: true });
+      await (changes?.vacate(path) ?? opts.vfs.rm(joinPath(opts.cwd, path), { force: true }));
     }
     for (const path of removed) await scripts!.remove(joinPath(opts.cwd, path));
   } catch (error) {

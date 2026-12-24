@@ -274,7 +274,10 @@ async function installManifest(
       ...(packageScripts && { packageScripts }),
       keptTree: claim.keptTree === true,
     },
-  );
+  ).catch(async (error) => {
+    await stamps.keepTree(claim, { flush });
+    throw error;
+  });
   if (result.packageJsonText !== undefined) identity.packageJsonText = result.packageJsonText;
   await flushMirror();
   const promotion = await stamps.promote(identity, {

@@ -15,6 +15,17 @@ import {
   trustedInstallStamp,
 } from './install-stamp.ts';
 
+import type {
+  InstallStampAuthority,
+  InstallStampClaim,
+  InstallStampDemoteOptions,
+  InstallStampIdentity,
+  InstallStampPromoteOptions,
+  InstallStampPromotionResult,
+  InstallStampTransitionOptions,
+  ProjectSaveIdentity,
+  ProjectSaveRebindResult,
+} from './install-stamp-contract.ts';
 import {
   type InstallStampCheck,
   type InstallStampCheckInput,
@@ -35,93 +46,17 @@ import {
 } from './install-stamp-reading.ts';
 
 export type { InstallStampCheck, InstallStampCheckInput } from './install-stamp-reading.ts';
-
-export interface InstallStampIdentity {
-  readonly root: string;
-  readonly slug: string;
-  /** Exact installer input; no flattened-map identity is accepted. */
-  readonly packageJsonText: string;
-}
-
-export interface InstallStampClaim {
-  readonly root: string;
-  readonly slug: string;
-  readonly epoch: string;
-  /** Exact prior on-disk claim owner, sampled before this demotion. */
-  readonly priorSlug?: string;
-  /** Storage has the whole tree that claim is of, whatever package.json says now. */
-  readonly keptTree?: true;
-}
-
-export type InstallStampPromotionResult =
-  | { readonly status: 'trusted'; readonly stamp: InstallStamp }
-  | { readonly status: 'stale' }
-  | {
-      readonly status: 'refused';
-      readonly reason:
-        | 'guarded-scope-not-durable'
-        | 'claim-not-durable'
-        | 'identity-drift'
-        | 'tree-missing'
-        | 'claim-replaced'
-        | 'flush-failed'
-        | 'write-failed'
-        | 'revocation-not-durable';
-      readonly error?: string;
-      readonly report?: PersistFailureReport;
-    };
-
-export interface InstallStampTransitionOptions {
-  readonly flush?: () => Promise<PersistFailureReport | undefined>;
-}
-
-export interface InstallStampDemoteOptions extends InstallStampTransitionOptions {
-  /** Only package.json is about to change: the tree stays as whole as it was. */
-  readonly treeStays?: boolean;
-}
-
-export interface ProjectSaveIdentity {
-  readonly root: string;
-  readonly slug: string;
-}
-
-export type ProjectSaveRebindResult =
-  | { readonly status: 'untrusted' }
-  | { readonly status: 'trusted'; readonly stamp: InstallStamp };
-
-export interface InstallStampPromoteOptions extends InstallStampTransitionOptions {
-  readonly epoch: string;
-  readonly packages: number;
-}
-
-export interface InstallStampAuthority {
-  withRollback<T>(
-    roots: readonly string[],
-    operation: (reconcile: () => Promise<void>) => Promise<T>,
-  ): Promise<T>;
-  check(input: InstallStampCheckInput): Promise<InstallStampCheck>;
-  checkSync(input: InstallStampCheckInput): InstallStampCheck;
-  demote(
-    input: Pick<InstallStampIdentity, 'root' | 'slug'>,
-    options?: InstallStampDemoteOptions,
-  ): Promise<InstallStampClaim>;
-  /** Remove only this authority's current pending marker before an acquisition
-   * mutates its ancestor tree. State and epoch stay pending; promotion must
-   * re-materialize the same claim before its durability proof. */
-  prepareTreeMutation(claim: InstallStampClaim): Promise<void>;
-  promote(
-    identity: InstallStampIdentity,
-    options: InstallStampPromoteOptions,
-  ): Promise<InstallStampPromotionResult>;
-  rebindProjectSave(
-    input: {
-      readonly source: ProjectSaveIdentity;
-      readonly target: ProjectSaveIdentity;
-    },
-    options?: InstallStampTransitionOptions,
-  ): Promise<ProjectSaveRebindResult>;
-  revoke(input: { readonly root: string }, options?: InstallStampTransitionOptions): Promise<void>;
-}
+export type {
+  InstallStampIdentity,
+  InstallStampClaim,
+  InstallStampPromotionResult,
+  InstallStampTransitionOptions,
+  InstallStampDemoteOptions,
+  ProjectSaveIdentity,
+  ProjectSaveRebindResult,
+  InstallStampPromoteOptions,
+  InstallStampAuthority,
+} from './install-stamp-contract.ts';
 
 /** Construction-local privilege for the reserved claim path. */
 export interface InstallStampClaimIo {
@@ -441,7 +376,8 @@ export function createInstallStampAuthority(options: {
     return enqueue(state, async () => {
       const prior = await readStamp(io, input.root);
       const trustedPrior = prior && stampTrusted(prior, runtimeTier) ? prior : null;
-      const keptTree = prior !== null && stampKeepsTree(prior, runtimeTier);
+      const keptTree =
+        options.treeIsWhole === true || (prior !== null && stampKeepsTree(prior, runtimeTier));
       const packageJsonText = await readDemotionManifest(io, input.root, prior);
       const installTreeExists = await directoryExists(io, installTreeDir(input.root));
       const dependencyTreeExists = prior !== null || installTreeExists;
@@ -506,7 +442,9 @@ export function createInstallStampAuthority(options: {
       if (state.epoch === epoch) state.materialized = wrotePending;
 
       // A mark storage may still have would vouch for the tree this claim is about to change.
-      if (keptTree && flush && !pendingWriteFailed) {
+      // An edit after an edit leaves both the tree and what storage knows of it.
+      const isKnown = trustedPrior === null && options.treeStays === true;
+      if (keptTree && !isKnown && flush && !pendingWriteFailed) {
         let report: PersistFailureReport | undefined;
         try {
           report = await flush();
@@ -548,6 +486,28 @@ export function createInstallStampAuthority(options: {
       await removeStamp(io, claim.root);
       state.materialized = false;
     });
+  };
+
+  /** ADR-0358: every earlier persist has REALLY settled; a stamp vouches for them. */
+  const settled = async (): Promise<void> => {
+    const fence = (io.fsSync as { fence?: () => Promise<void> } | undefined)?.fence;
+    if (typeof fence === 'function') await fence.call(io.fsSync);
+  };
+
+  const keepTree = async (
+    claim: InstallStampClaim,
+    options: InstallStampTransitionOptions = {},
+  ): Promise<void> => {
+    const record = joinPath(installTreeDir(claim.root), '.package-lock.json');
+    try {
+      if (!claim.keptTree || !(await pathExists(io, record))) return;
+      if (guardedScopeFailed(await options.flush?.(), claim.root)) return;
+      await settled();
+      if (stateFor(claim.root).epoch !== claim.epoch) return;
+      await demote(claim, { ...options, treeStays: true, treeIsWhole: true });
+    } catch {
+      // Unproven: the next session takes the tree for unknown.
+    }
   };
 
   const promote = async (
@@ -660,11 +620,9 @@ export function createInstallStampAuthority(options: {
         lockfileBytes === null ? undefined : sha256Hex(lockfileBytes),
         runtimeTier,
       );
-      // ADR-0358 stamp full fence (one per trusted transition): all earlier
-      // persists REALLY settle. Fence→write microtask window: guarded scope
+      // One full fence per trusted transition. Fence→write microtask window: guarded scope
       // demotes the epoch; closure = trusted-state-authority Contract+RED.
-      const fence = (io.fsSync as { fence?: () => Promise<void> } | undefined)?.fence;
-      if (typeof fence === 'function') await fence.call(io.fsSync);
+      await settled();
       try {
         await writeRawStamp(io, identity.root, stamp, false);
       } catch (error) {
@@ -892,6 +850,7 @@ export function createInstallStampAuthority(options: {
     checkSync,
     demote,
     prepareTreeMutation,
+    keepTree,
     promote,
     rebindProjectSave,
     revoke,
