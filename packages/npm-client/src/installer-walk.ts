@@ -65,13 +65,15 @@ export type PinnedPackage = NormalizedResolvedPackage & {
   installPath: string;
 };
 
-/** An optional package the install goes on without: it could not be fetched. */
+/** A dependency on an optional edge, or below one, that the install goes on without. */
 export interface MissedOptionalPackage {
   readonly name: string;
-  /** The version, or the range when the registry did not give even that. */
-  readonly wanted: string;
-  /** Where it is if it is installed. */
-  readonly path: string;
+  readonly range: string | null;
+  readonly parentName: string | undefined;
+  /** Where the package that wants it was installed: its copy is looked up from there. */
+  readonly parentPath: string;
+  /** Undefined: not even its version is known. */
+  readonly pin: Pick<ResolvedPin, 'name' | 'registryName' | 'version'> | undefined;
   readonly error: unknown;
 }
 
@@ -308,10 +310,15 @@ export async function walkAndPin(
     Object.create(null);
   const replayAccounting = createLockfileReplayAccounting();
   const missedOptionalPackages: MissedOptionalPackage[] = [];
-  const missOptional = (pin: ResolvedPin, installPath: string, error: unknown): void => {
-    recordReplaySkippedPin(replayAccounting, pin);
-    const { name, version: wanted } = pin;
-    missedOptionalPackages.push({ name, wanted, path: pin.installPath ?? installPath, error });
+  const missOptional = (
+    name: string,
+    range: string | null,
+    { parentName, parentLockfilePath: parentPath }: ResolveContext,
+    pin: ResolvedPin | undefined,
+    error: unknown,
+  ): void => {
+    if (pin !== undefined) recordReplaySkippedPin(replayAccounting, pin);
+    missedOptionalPackages.push({ name, range, parentName, parentPath, pin, error });
   };
   /** Install paths already scheduled this walk (synchronous path-level dedup,
    * replaces `pinned.has` since `pinned` is now populated at the await site). */
@@ -333,6 +340,9 @@ export async function walkAndPin(
   /** Deferred fetch tasks; `optional` carries the warn descriptor (or null). */
   const fetchTasks: Array<{
     promise: Promise<PinAcquisitionResult>;
+    name: string;
+    range: string | null;
+    ctx: ResolveContext;
     pin: ResolvedPin;
     installPath: string;
     optional: OptionalEdge | null;
@@ -427,7 +437,12 @@ export async function walkAndPin(
     preparedPin?: ResolvedPin,
     isPeer = false,
   ): Promise<void> {
-    const pin = preparedPin ?? (await source.resolve(name, range, ctx));
+    const pin =
+      preparedPin ??
+      (await source.resolve(name, range, ctx).catch((error: unknown) => {
+        if (optional !== null) missOptional(name, range, ctx, undefined, error);
+        throw error;
+      }));
     // ADR-0188: a shimmed package outside its shim's proven range must fail
     // loudly BEFORE anything installs — never a stale shim silently applied.
     assertShimSupported(pin);
@@ -526,7 +541,7 @@ export async function walkAndPin(
         }
       } catch (err) {
         throwIfAborted(fetchCtx.signal);
-        missOptional(pin, installPath, err);
+        missOptional(name, range, ctx, pin, err);
         // Roll back the claims THIS visit made (#24): a later REQUIRED visit of the same name
         // must not find it `scheduled`, or a required dep is dropped while the install succeeds.
         scheduled.delete(installPath);
@@ -534,7 +549,7 @@ export async function walkAndPin(
         throw err;
       }
     } else {
-      fetchTasks.push({ promise: p, pin, installPath, optional });
+      fetchTasks.push({ promise: p, name, range, ctx, pin, installPath, optional });
     }
 
     await visitDependencies(pin, childContext, optional);
@@ -642,9 +657,7 @@ export async function walkAndPin(
         skippedOptionalDependencies[name] = selected
           ? { name: selected.name, version: selected.version }
           : null;
-        const path = `node_modules/${name}`;
-        if (pin) missOptional(pin, path, error);
-        else missedOptionalPackages.push({ name, wanted: range, path, error });
+        missOptional(name, range, rootContext, pin, error);
         recordReplaySkippedError(replayAccounting, error);
         warnOptional(desc, error);
       }
@@ -689,7 +702,7 @@ export async function walkAndPin(
     if (outcome.status === 'rejected') {
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure !== null) {
-        missOptional(task.pin, task.installPath, outcome.reason);
+        missOptional(task.name, task.range, task.ctx, task.pin, outcome.reason);
         warnOptional(optionalFailure, outcome.reason);
         continue;
       }
@@ -702,7 +715,7 @@ export async function walkAndPin(
     } catch (error) {
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure === null) throw error;
-      missOptional(task.pin, task.installPath, error);
+      missOptional(task.name, task.range, task.ctx, task.pin, error);
       warnOptional(optionalFailure, error);
     }
   }

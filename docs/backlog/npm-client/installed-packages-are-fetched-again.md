@@ -19,10 +19,12 @@ A tarball that does not come:
 - required package: the command fails, nothing changes on disk;
 - optional package that is installed and has to stay: the same, `EINSTALLEDNOTFETCHED`
   (`tests/integration/npm-uninstall.parity.test.ts`, "refused, nothing changes");
-- bare `npm install` over a lock that fits: the optional package stays, as in npm;
-- without a lock and with the registry silent about the package itself: its files stay, the new lock omits it.
+- the same where a dist-tag asks for it (`dist-tag-dependency-spec-replay`), with the registry up too;
+- bare `npm install` over a lock that fits: the optional package stays with its commands, as in npm.
 
-npm keeps the installed copy in all four.
+npm keeps the installed copy in all of them. One case is stricter than npm the other way round: a
+package that has to move (`npm install leaf@2` beside a package with an optional `leaf@1`) npm fetches
+too, and goes on without it; rifty refuses.
 
 ## Next
 

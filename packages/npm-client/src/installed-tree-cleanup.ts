@@ -1,11 +1,12 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs, VfsDirent } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import type { MissedOptionalPackage } from './installer-walk.ts';
+import type { MissedOptionalPackage, PinnedPackage } from './installer-walk.ts';
+import type { InstallOptions } from './installer.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
-import { parseNpmAlias } from './npm-alias.ts';
-import { matchesRange } from './semver.ts';
+import { resolveEffectivePackageRequest } from './overrides.ts';
+import { isLooseSemverRange, matchesRange } from './semver.ts';
 
 const PACKAGE_PATH = /^node_modules\/(?!\.)/;
 const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
@@ -115,34 +116,70 @@ export async function removeReplacedPackages(
   }
 }
 
-/**
- * Refuses, before anything is written, an install that would take an installed optional package off
- * the disk only because its tarball does not come. npm leaves it alone: it fetches nothing for what
- * is installed. A package that is not there, or cannot run here, is skipped as ever.
- */
-export async function assertInstalledOptionalsFetched(
+/** The package Node finds as `name` from the package at `parentPath`. */
+export async function findInstalledPackage(
   vfs: Vfs,
   cwd: string,
-  missed: readonly MissedOptionalPackage[],
-  next: ReadonlyMap<string, unknown>,
-): Promise<void> {
-  for (const { name, wanted, path, error } of missed) {
-    const isRefused =
-      error instanceof NotImplementedError ||
-      (error as { code?: unknown })?.code === 'ENATIVEUNSUPPORTED';
+  parentPath: string,
+  name: string,
+): Promise<{ readonly path: string; readonly name: unknown; readonly version: string } | null> {
+  for (let scope = parentPath; ; ) {
+    const path = `${scope === '' ? '' : `${scope}/`}node_modules/${name}`;
     const manifest = joinPath(cwd, `${path}/package.json`);
-    if (isRefused || next.has(path) || !(await vfs.exists(manifest))) continue;
-    const version = identity(await vfs.readFileText(manifest))?.version;
-    const range = parseNpmAlias(wanted)?.range ?? wanted;
-    if (typeof version !== 'string' || !matchesRange(version, range)) continue;
+    if (await vfs.exists(manifest)) {
+      const found = identity(await vfs.readFileText(manifest));
+      return typeof found?.version === 'string'
+        ? { path, name: found.name, version: found.version }
+        : null;
+    }
+    if (scope === '') return null;
+    scope = scope.slice(0, Math.max(scope.lastIndexOf('/node_modules/'), 0));
+  }
+}
+
+/**
+ * Refuses, before anything is written, an install that would take an installed optional package off
+ * the disk only because the registry did not give it. npm leaves it alone: it fetches nothing for
+ * what is installed. A package that is not there, or cannot run here, is skipped as ever.
+ */
+export async function assertInstalledOptionalsFetched(
+  { vfs, cwd, overrides, runtimeTier }: InstallOptions,
+  missed: readonly MissedOptionalPackage[],
+  next: ReadonlyMap<string, PinnedPackage>,
+): Promise<void> {
+  for (const { name, range, parentName, parentPath, pin, error } of missed) {
+    if (!isNotFetched(error)) continue;
+    const request = resolveEffectivePackageRequest(name, range, parentName, overrides, runtimeTier);
+    const wanted = pin
+      ? { at: pin.name, name: pin.registryName ?? pin.name, range: pin.version }
+      : {
+          at: request.installName ?? request.effectiveName,
+          name: request.effectiveName,
+          range: request.effectiveRange,
+        };
+    const found = await findInstalledPackage(vfs, cwd, parentPath, wanted.at);
+    if (found === null || found.name !== wanted.name) continue;
+    const { path, version } = found;
+    const isTag = wanted.range !== null && !isLooseSemverRange(wanted.range);
+    if (!isTag && !matchesRange(version, wanted.range)) continue;
+    const goes = next.get(path);
+    if (goes?.version === version && (goes.registryName ?? goes.name) === found.name) continue;
     const reason = error instanceof Error ? error.message : String(error);
     throw Object.assign(
       new Error(
-        `optional package ${name}@${version} is installed and could not be fetched (${reason}). Nothing was changed. Try again when the registry answers, or delete ${path} to go on without it.`,
+        `optional package ${wanted.at}@${version} is installed and could not be fetched (${reason}). Nothing was changed. Try again when the registry answers, or delete ${path} to go on without it.`,
       ),
-      { code: 'EINSTALLEDNOTFETCHED' as const, packageName: name, path },
+      { code: 'EINSTALLEDNOTFETCHED' as const, packageName: wanted.at, path },
     );
   }
+}
+
+/** Not: the lock leaves it out, or rifty refuses the package itself (native, install script). */
+function isNotFetched(error: unknown): boolean {
+  if (error instanceof NotImplementedError)
+    return /^npm-client\.(registry|dependency-spec)\./.test(error.feature);
+  const { code } = Object(error) as { code?: unknown };
+  return code !== 'ENATIVEUNSUPPORTED' && code !== 'EBROKENLOCK';
 }
 
 /** Every package directory the install writes: placed ones, those in their tarballs, substitutes.

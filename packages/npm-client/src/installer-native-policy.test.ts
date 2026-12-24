@@ -158,6 +158,64 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     }
   });
 
+  it('refuses to drop an optional package real npm installed by a dist-tag', async () => {
+    const registry = new FakeRegistry(
+      db([
+        await entry('tagged', '1.0.0'),
+        await entry('needs-it', '1.0.0', { dependencies: { tagged: '^1.0.0' } }),
+      ]),
+    );
+    const getPackument = registry.getPackument.bind(registry);
+    registry.getPackument = async (name) => ({
+      ...(await getPackument(name)),
+      'dist-tags': { latest: '1.0.0', beta: '1.0.0' },
+    });
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/app/node_modules/tagged', { recursive: true });
+    await vfs.writeFile(
+      '/app/package.json',
+      JSON.stringify({ name: 'root', optionalDependencies: { tagged: 'beta' } }),
+    );
+    await vfs.writeFile(
+      '/app/node_modules/tagged/package.json',
+      JSON.stringify({ name: 'tagged', version: '1.0.0' }),
+    );
+    await expect(install({ vfs, cwd: '/app', registry })).rejects.toMatchObject({
+      code: 'EINSTALLEDNOTFETCHED',
+      path: 'node_modules/tagged',
+    });
+    // Another package brings the same one: nothing leaves the disk.
+    await vfs.writeFile(
+      '/app/package.json',
+      JSON.stringify({
+        name: 'root',
+        dependencies: { 'needs-it': '1.0.0' },
+        optionalDependencies: { tagged: 'beta' },
+      }),
+    );
+    const { packages } = await install({ vfs, cwd: '/app', registry });
+    expect(packages.map((pkg) => pkg.name)).toContain('tagged');
+  });
+
+  it('goes on without an installed optional package that the lock leaves out', async () => {
+    const registry = new FakeRegistry(
+      db([
+        await entry('app', '1.0.0', { optionalDependencies: { opt: '1.0.0' } }),
+        await entry('opt', '1.0.0'),
+        await entry('other', '1.0.0'),
+      ]),
+    );
+    const vfs = new MemoryVfs();
+    const options = { vfs, cwd: '/app', registry };
+    await install('root', '1.0.0', { app: '1.0.0', other: '1.0.0' }, options);
+    const lock = JSON.parse(await vfs.readFileText('/app/package-lock.json'));
+    lock.packages['node_modules/opt'] = undefined;
+    await vfs.writeFile('/app/package-lock.json', JSON.stringify(lock));
+    await install('root', '1.0.0', { app: '1.0.0' }, { ...options, uninstall: ['other'] });
+    expect(await vfs.exists('/app/node_modules/opt/package.json')).toBe(true);
+    expect(await vfs.exists('/app/node_modules/other')).toBe(false);
+  });
+
   it('a GENUINE optional failure (not native) still warns "could not be installed"', async () => {
     // `ghost-opt` is declared optional but absent from the registry → its fetch
     // throws a non-native error. That path keeps the louder wording (a real,

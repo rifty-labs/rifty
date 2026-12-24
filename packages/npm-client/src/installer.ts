@@ -526,14 +526,10 @@ export async function install(
       existingShadowPlan!,
     );
   }
-  // Merged into the tree, a full replay keeps the entry of a missed package, and so its files.
-  if (!fullLockfileReplay || opts.replacesTree) {
-    await assertInstalledOptionalsFetched(
-      opts.vfs,
-      opts.cwd,
-      resolved.missedOptionalPackages,
-      resolved.packages,
-    );
+  // A replay of the project's own lock into its tree leaves what it skips where it is.
+  const keepsSkipped = fullLockfileReplay && source === 'standard' && !opts.replacesTree;
+  if (!keepsSkipped) {
+    await assertInstalledOptionalsFetched(opts, resolved.missedOptionalPackages, resolved.packages);
   }
   const lockfile = buildPreparedInstallLockfile(
     rootName,
@@ -556,6 +552,7 @@ export async function install(
     currentBinSources,
     opts.replacesTree ? null : priorLockfile,
     lockfile,
+    keepsSkipped ? resolved.replayAccounting.skippedLockfilePaths : new Set(),
   );
   throwIfAborted(opts.signal);
   opts.beforeLink?.();

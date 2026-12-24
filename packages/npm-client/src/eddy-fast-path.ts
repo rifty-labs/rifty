@@ -29,6 +29,7 @@ import {
   canonicalEddyRequestKey,
   eddyRequestFromPackageJson,
 } from './eddy-request.ts';
+import { findInstalledPackage } from './installed-tree-cleanup.ts';
 import {
   bundleCompletenessGapForPaths,
   pinnedEntryForParent,
@@ -441,6 +442,8 @@ async function consumeEddyResponse(
         manifest?.tarballs ?? [],
       );
       if (gap) return gap;
+      const leftOut = await installedOptionalLeftOut(opts, parsed);
+      if (leftOut) return `bundle leaves out ${leftOut}, which is installed`;
       // Coverage reads the bundle's versions, and `latest` or `*` admits any: a template's `^1`
       // would answer the user's `pkg@latest`. So the whole request has to be the same.
       const root = parsed.packages[''];
@@ -503,6 +506,22 @@ async function consumeEddyResponse(
     lockfile,
     shadowPlan,
   };
+}
+
+/** The resolver goes on without an optional package it could not fetch, and the bundle does not say
+ * so. An installed one is for the standard install to judge. */
+async function installedOptionalLeftOut(
+  { vfs, cwd }: InstallOptions,
+  bundle: Lockfile,
+): Promise<string | undefined> {
+  for (const [path, { dependencies, optionalDependencies }] of Object.entries(bundle.packages))
+    for (const name of Object.keys({ ...dependencies, ...optionalDependencies }))
+      if (
+        pinnedEntryForParent(bundle, name, path) === undefined &&
+        (await findInstalledPackage(vfs, cwd, path, name)) !== null
+      )
+        return name;
+  return undefined;
 }
 
 function declineEddy(
