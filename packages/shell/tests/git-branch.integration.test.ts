@@ -658,3 +658,52 @@ it.each(Array.from({ length: RUNS }, (_, i) => SEED * 1000 + i))(
     await played(() => {}, lines);
   },
 );
+
+const more = (text: string) => (r: Repo) => {
+  const path = join(r.dir, '.git/config');
+  r.write('.git/config', readFileSync(path, 'utf8') + text);
+};
+it.each([
+  ['[branch "side"]\n\tremote\n'],
+  ['[branch "side"] # mine\n\tmerge\n'],
+  ['[remote "origin"]\n\tfetch\n'],
+  ['[remote "origin"]\n\turl\n'],
+])('a config with %j, a key without a value, refuses as git does', async (text) => {
+  // Merged, so that git's own check would let it go.
+  const setup = (r: Repo) => more(text)(r.git('update-ref', 'refs/remotes/origin/side', 'side'));
+  for (const line of [
+    'branch -d side',
+    'branch -vv',
+    'branch new origin/far',
+    'checkout far',
+    'remote -v',
+  ]) {
+    const { git, rifty } = await both(setup, line);
+    const { out, code, refs, config, err } = rifty;
+    expect([line, { out, code, refs, config }]).toEqual([
+      line,
+      { out: '', code: 128, refs: git.refs, config: git.config },
+    ]);
+    expect(err).toContain('missing value for');
+  }
+});
+it('remotes and a quoted name under commented headers: the upstream goes where git puts it', async () => {
+  await same('checkout far', (r) => {
+    for (const name of ['branch.main', 'remote.origin']) r.git('config', '--remove-section', name);
+    more(`[remote "origin"] # c
+\turl = u
+\tfetch = +refs/heads/*:refs/remotes/origin/*
+[branch "far"]
+\tdescription = d
+[branch "main"] # c
+\tremote = origin
+\tmerge = refs/heads/main
+`)(r);
+  });
+  await same('checkout zed', (r) => {
+    r.git('update-ref', 'refs/remotes/ori"gin/zed', 'side');
+    more('[remote "ori\\"gin"]\n\turl = u\n\tfetch = +refs/heads/*:refs/remotes/ori\\"gin/*\n')(r);
+  });
+  await same('checkout far', more('[checkout]\n\tguess\t= false\n'));
+  await same('branch new origin/far', more('[branch]\n\tautoSetupMerge\t= false\n'));
+});

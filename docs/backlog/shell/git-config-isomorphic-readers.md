@@ -18,7 +18,8 @@ Rare, found in review, each beside git:
 - an escape git does not know (`\d`) makes git refuse the file; here it is taken as written, since rifty wrote
   such values before;
 - with `core.filemode = false`, `git add` takes the executable bit from the disk, git from the index;
-- a url without a value makes git refuse every command and is shown empty here; `remote -v` does not show `pushurl`;
+- `remote`, `merge`, `fetch` or `url` without a value stops the commands that read it; in git `switch` too, after
+  it has switched; `remote -v` does not show `pushurl`;
 - newer git (2.53, not 2.43) refuses `remote add o/x` beside `o`;
 - `remote remove` takes out a remote whose header is not first on its line, or has a `]` in the name and a comment, where git refuses;
 - `clone` with `singleBranch` or `depth` writes a `fetch` line for all branches, git one for the branch or none; of a

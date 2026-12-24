@@ -78,6 +78,20 @@ export function configEntries(config: string): ConfigEntry[] {
   );
 }
 
+/** {@link configEntries} for what reads remotes and upstreams: one of theirs without a value stops git. */
+export function linkEntries(config: string): ConfigEntry[] {
+  const entries = configEntries(config);
+  const bare = entries.find(
+    ({ section, subsection, name, value }) =>
+      value === undefined &&
+      subsection !== undefined &&
+      ((section === 'branch' && /^(remote|merge)$/.test(name)) ||
+        (section === 'remote' && /^(url|fetch)$/.test(name))),
+  );
+  if (bare) throw new Error(`missing value for '${sectionOf(bare)}.${bare.name}'`);
+  return entries;
+}
+
 /** `section.sub.section.name` in its parts, in the case they are given in. */
 function keyParts(key: string): Omit<ConfigEntry, 'value'> {
   const [first, last] = [key.indexOf('.'), key.lastIndexOf('.')];

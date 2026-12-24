@@ -3,11 +3,11 @@ import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import { GitConfigManager } from 'isomorphic-git/managers';
 import {
-  configEntries,
   configValue,
   configValues,
   configWith,
   configWithout,
+  linkEntries,
 } from './config-text.ts';
 import { RemoteError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
@@ -69,7 +69,7 @@ export async function seenAutocrlf(config: string): Promise<string | undefined> 
 export async function listRemotes(fs: GitFs, dir: string): Promise<RemoteEntry[]> {
   const urls = new Map<string, string>();
   const file = await configFile(fs, dir).catch(absentOnProbe);
-  for (const { section, subsection, name, value } of configEntries(file ? file.text : '')) {
+  for (const { section, subsection, name, value } of linkEntries(file ? file.text : '')) {
     if (section !== 'remote' || subsection === undefined) continue;
     urls.set(subsection, (name === 'url' ? value : urls.get(subsection)) ?? '');
   }

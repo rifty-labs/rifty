@@ -12,6 +12,7 @@ import {
   configValue,
   configValues,
   configWithout,
+  linkEntries,
 } from './config-text.ts';
 import { BranchExistsError, BranchRefusal, NotCommitError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
@@ -333,7 +334,7 @@ function byBytes(a: string, b: string): number {
 async function upstreamOf(repo: Repo, name: string): Promise<string | undefined> {
   const { text } = await configFile(repo.fs, repo.dir);
   // Another file's part is not read, and may say otherwise.
-  if (configEntries(text).some(({ section }) => /^include(if)?$/.test(section))) {
+  if (linkEntries(text).some(({ section }) => /^include(if)?$/.test(section))) {
     throw new NotImplementedError('git.config', '[include] in .git/config');
   }
   const remote = configValue(text, `branch.${name}.remote`);

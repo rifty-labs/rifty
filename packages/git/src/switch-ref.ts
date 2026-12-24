@@ -5,13 +5,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
-import {
-  configBoolean,
-  configEntries,
-  configValues,
-  configWith,
-  sectionOf,
-} from './config-text.ts';
+import { configBoolean, configValues, configWith, linkEntries, sectionOf } from './config-text.ts';
 import {
   BranchExistsError,
   BranchNameError,
@@ -177,7 +171,7 @@ export function mapRef(from: string, to: string, ref: string): string | undefine
 export async function fetched({ fs, dir }: Repo) {
   const specs: { remote: string; branch: string; kept: string; not: boolean }[] = [];
   const { text } = await configFile(fs, dir);
-  const sections = configEntries(text).map(sectionOf);
+  const sections = linkEntries(text).map(sectionOf);
   for (const section of new Set(sections.filter((name) => name.startsWith('remote.')))) {
     const remote = section.slice('remote.'.length);
     for (const spec of configValues(text, `${section}.fetch`)) {
