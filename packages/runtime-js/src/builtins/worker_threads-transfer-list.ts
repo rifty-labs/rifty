@@ -93,10 +93,9 @@ export function readPostTransferList(
 /**
  * The `Worker` constructor's `transferList` option: array-like, iterators never read.
  * A port in a valid list is a declared ceiling: moved at construction it is the sync-bridge
- * shape (esbuild `*Sync`, synckit) whose creator then `Atomics.wait`s on a Worker that cannot
- * start (`worker-threads-prompt-start-atomics-wait`) and reads `receiveMessageOnPort`
- * (`worker-threads-receive-message-on-port`); moving it would turn their loud refusal into a hang.
- * Lifted when both close. `worker.postMessage(port, [port])` after construction moves it.
+ * shape (esbuild `*Sync`, synckit) whose creator `Atomics.wait`s, then reads the answer with
+ * `receiveMessageOnPort`. Lifted with it (`worker-threads-receive-message-on-port`).
+ * `worker.postMessage(port, [port])` after construction moves it.
  */
 export function readConstructorTransferList(option: unknown): readonly Transferable[] {
   if (!option) return [];
@@ -108,7 +107,7 @@ export function readConstructorTransferList(option: unknown): readonly Transfera
   if (MessagePortClass !== undefined && transfer.some((item) => item instanceof MessagePortClass)) {
     throw new NotImplementedError(
       'worker_threads.Worker.transferList.MessagePort',
-      'a creator blocked in Atomics.wait cannot start its Worker, and receiveMessageOnPort is absent; move the port with worker.postMessage(port, [port])',
+      'receiveMessageOnPort, which reads the answer on such a port after Atomics.wait, is absent; move the port with worker.postMessage(port, [port])',
     );
   }
   return transfer;

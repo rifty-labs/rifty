@@ -161,10 +161,9 @@ export class Worker extends EventEmitter {
     }
     // ADR-0446: held from here (after every synchronous validation) to the end.
     this.references = attachWorkerReferences(this);
-    // TODO(backlog: runtime-js/worker-threads-prompt-start-atomics-wait):
-    // synchronous allocation cannot close prompt-start while entry loading
-    // still needs parent-serviced remote FS.
-    deferTask(() => this.start(), this.ownerProcess);
+    // In this call: the creator may wait for the thread in `Atomics.wait` next (ADR-0647).
+    if (this.kernelThread !== null && this.entry.kind !== 'data-url') this.start();
+    else deferTask(() => this.start(), this.ownerProcess);
   }
 
   get stdout(): Readable {
@@ -218,7 +217,7 @@ export class Worker extends EventEmitter {
           process: this.processContext,
         },
         {
-          online: () => this.emitToOwner('online'),
+          online: () => deferTask(() => this.emitToOwner('online'), this.ownerProcess),
           message: (msg) => this.emitWorkerMessage(msg),
           error: (wire) => this.threadFailed(wire),
           // Own microtask: the kernel's emit collects a listener throw and
@@ -229,7 +228,7 @@ export class Worker extends EventEmitter {
         },
       );
     } catch (err) {
-      this.fail(err);
+      deferTask(() => this.fail(err), this.ownerProcess);
     }
   }
 
