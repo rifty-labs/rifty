@@ -104,6 +104,40 @@ test('a listener runs before the job ends, alone and behind npm; -9 ends it at o
   );
   expect(killed).toMatch(/bash: \d+ Killed {21}node catch\.js\nw=137\n/u);
   expect(killed).not.toContain('caught');
+  const behindNpm = await run(
+    page,
+    'npm run dev & node port.js OPEN; kill -9 $!; wait $!; echo "w=$?"; node port.js FREE',
+  );
+  expect(behindNpm).toMatch(/OPEN\nbash: \d+ Killed {21}npm run dev\nw=137\nFREE\n$/u);
+});
+
+test('a function, `eval` or a file of several programs is one job, killed whole', async ({
+  page,
+}) => {
+  await boot(page, 'hidden-empty');
+  await writeOwnerFile(page, '/scratch/first.js', "console.log('first')");
+  await writeOwnerFile(page, '/scratch/two.sh', 'node first.js\nnode server.js\n');
+  await run(page, 'f() { node first.js; node server.js; }');
+  for (const job of ['f', 'eval "$(cat two.sh)"', '. ./two.sh']) {
+    const out = await run(
+      page,
+      `${job} & node port.js OPEN; ps; kill $!; wait $!; echo "w=$? $!"; node port.js FREE`,
+    );
+    const pid = /^w=143 (\d+)$/mu.exec(out)?.[1];
+    expect(pid, out).toBeDefined();
+    expect(out, job).toMatch(/^first\n/mu);
+    // The job is alive beside the program it runs.
+    expect(out, job).toMatch(new RegExp(`^ *${pid} `, 'mu'));
+    expect(out, job).not.toContain(`up ${pid}\n`);
+    expect(out, job).toContain('FREE\n');
+  }
+  await typed(page, 'f &');
+  await run(page, 'node port.js OPEN');
+  await typed(page, 'kill %1');
+  expect(await typed(page, 'while kill -0 $! 2>/dev/null; do sleep 0.02; done')).toContain(
+    '[1]+  Terminated                 f\n',
+  );
+  expect(await run(page, 'node port.js FREE')).toContain('FREE');
 });
 
 test('`npm run <script> &` whose program ends by itself ends with its status', async ({ page }) => {

@@ -3,7 +3,7 @@ area: shell
 status: draft
 title: "`kill` started as a program takes every signal the shell's `kill` takes"
 created: 2026-12-24
-why: "`pgrep -f x | xargs kill`, `env kill <pid>` and `spawn('kill', ['-9', pid])` reach a second `kill` that knows only `-USR2`"
+why: "`spawn('kill', ['-9', pid])` reaches a second `kill` that knows only `-USR2`; at the terminal `pgrep -f x | xargs kill` and `env kill <pid>` find none"
 sources: [docs/public/compat/shell.md, docs/public/compat/process.md]
 code: [packages/runtime-js/src/builtins/child_process.ts, packages/shell/src/job-builtins.ts]
 ---

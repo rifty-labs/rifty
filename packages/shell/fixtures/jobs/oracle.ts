@@ -81,6 +81,18 @@ export const LINES = [
   'kill -USR1 $! 2>/dev/null; echo $?; sleep 50 & kill -USR1 $!; wait $!; echo $?',
   'sleep 50 & kill -CONT $!; kill -WINCH $!; echo $?; kill -HUP $!; wait $!; echo $?',
   'command kill -0 1; echo $?; command -v kill wait jobs',
+  // One that ended before the `wait` keeps its status.
+  '(exit 3) & p=$!; sleep 0.2; wait; wait $p; echo $?',
+  // Functions, `eval`: a job of its own, and a job it starts.
+  'f() { sleep 50; echo no; }; f & kill $!; wait $!; echo $?',
+  'f() { return 7; }; f & wait $!; echo $?; g() { exit 6; }; g & wait $!; echo $?',
+  'f() { sleep 50 & return 4; }; f; echo $?; kill -0 $!; echo $?; kill $!; wait $!; echo $?',
+  'f() { (exit 3) & wait $!; echo "in $?"; }; f; wait $!; echo $?',
+  'f() { local p; sleep 50 & p=$!; kill $p; wait $p; echo $?; }; f; echo "[$p]"',
+  'g() { return 9; }; f() { g & wait $!; echo "in $?"; return 2; }; f & wait $!; echo $?',
+  'f() { wait; echo $?; echo "$!" | wc -l; }; sleep 0.05 & f',
+  'f() { jobs; }; sleep 50 & sleep 0.05; f; kill $!',
+  'eval "sleep 50 &"; kill $!; wait $!; echo $?; eval "exit 3" & wait $!; echo $?',
 ];
 
 /** bash's own: in a dash `-c` line `%n` names a group that is not there. */
@@ -101,6 +113,10 @@ export const BASH = [
   'sleep 50 & sleep 60 & jobs; kill %+; wait %+; echo $?; jobs; kill %%; echo $?',
   'sleep 50 & kill -L 9; kill -n9 %1; echo $?',
   'sleep 50 & jobs -p | wc -l; (kill %1; jobs); echo $?; kill $(jobs -p); wait $!; echo $?',
+  // A waited for job is not the current one once `jobs` ran.
+  'sleep 50 & p=$!; false & wait $!; jobs; kill %+; wait $p; echo $?',
+  'f() { sleep 50; echo no; }; f & jobs; kill %1; wait %1; echo $?',
+  'f() { sleep 50 & return 4; }; f; jobs; kill %1; wait %1; echo $?',
 ];
 
 /** Until the shell has seen the end of job `$p` (`$!`): then the next prompt tells of it. */
@@ -121,6 +137,16 @@ export const SESSIONS: readonly (readonly string[])[] = [
     ...['sleep 53 &', 'jobs', 'kill %-', gone('$q'), 'jobs'],
   ],
   ['(sleep 50 & kill $!)', 'echo $?', 'jobs', '{ sleep 50 & }', 'kill -9 %1; wait %1'],
+  ['f() { sleep 50; echo no; }', 'f &', 'jobs', 'kill %1', gone(), 'jobs'],
+  [
+    'f() { sleep 50 & return 3; }',
+    'f',
+    'echo $?',
+    'jobs',
+    'kill $!',
+    gone(),
+    'f; kill -9 %1; wait %1',
+  ],
 ];
 
 export async function typed(lines: readonly string[]): Promise<string> {

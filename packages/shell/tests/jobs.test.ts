@@ -53,3 +53,21 @@ describe('as bash', () => {
 it.concurrent.each(DASH)('sh -c, as dash: %s', async (line) => {
   expect(await rifty(line, 'sh')).toEqual(dash.lines[line]);
 });
+
+it('only a lone program becomes its job: those of a function, `eval` or a file are its children', async () => {
+  const fileSystem = new MemoryFsSync();
+  const shell = new Shell({ cwd: '/', env: ENV, fileSystem });
+  const seen: unknown[] = [];
+  shell.registerCommand('seen', async (_, ctx) => {
+    seen.push(ctx.process?.replace);
+    return 0;
+  });
+  await shell.run('echo "seen; seen" > file; f() { seen; seen; }; g() { seen & wait; }');
+  for (const line of ['f', 'eval "seen; seen"', '. ./file']) {
+    await shell.run(`${line} & wait`);
+    expect(seen.splice(0), line).toEqual([false, false]);
+  }
+  await shell.run('g');
+  expect(seen).toEqual([true]);
+  await shell.dispose();
+});
