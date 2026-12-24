@@ -106,6 +106,18 @@ const woken = (what) => { const t = start(what); Atomics.wait(t.cell, 0, 0); ret
       : ArrayBuffer.isView(message) ? message.constructor.name + ' ' + Array.from(message) : inspect(message));
   }
   await t.end;
+  const { port1, port2 } = new MessageChannel();
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(\`const { workerData: { port, cell } } = require('node:worker_threads');
+port.on('message', () => {});
+port.postMessage('from eval'); port.postMessage('unread');
+Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);\`, { eval: true, workerData: { port: port2, cell }, transferList: [port2] });
+  Atomics.wait(cell, 0, 0);
+  console.log('eval', receiveMessageOnPort(port1));
+  const closed = new Promise((done) => port1.once('close', () => done('closed')));
+  const code = await worker.terminate();
+  console.log('terminated', code, receiveMessageOnPort(port1), receiveMessageOnPort(port1));
+  console.log(await Promise.race([closed, new Promise((done) => setTimeout(done, 3000, 'still open'))]));
 })();
 `;
 
