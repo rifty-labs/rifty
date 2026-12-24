@@ -15,12 +15,6 @@ Date: 2026-05-30
 > `@esbuild/wasi-preview1` post-install overlay. Registry substitution admits
 > `esbuild-wasm`; the optional-native failure policy itself stands.
 
-> Correction 2026-12-23: D1's "`os` alone is not a trigger" holds for required
-> edges only. An optional package whose `os` excludes Linux is skipped, as npm on
-> Linux skips it (`fsevents`); a required dependency of an optional package is not
-> checked (`npm-client/optional-subtree-partial-failure-salvage`). A name in both `dependencies` and
-> `optionalDependencies` is optional: npm's manifest reading, not a policy.
-
 ## Context
 
 rifty runs JS + WASI WASM only — never `.node` node-gyp addons or native binaries (ELF/Mach-O/PE). Fundamental limit per `PROJECT_PLAN.md` non-goals, D-005, ADR-0006 ("what this won't fix"), ADR-0026 (`process.arch = 'wasm'`). The installer (`packages/npm-client/src/installer.ts`) previously installed such packages unconditionally → silently-broken tree. D-005 / ADR-0006 source #6 already committed to the fix: a documented incompatibility list surfaced as a clear install-time error.

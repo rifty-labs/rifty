@@ -409,14 +409,15 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 206 → 207 (ADR-0635): workbench/internal/deferred.ts, out of the ratcheted workbench-browser-owner.ts.
     // 207 → 209 (ADR-0631): workers/owner-esm-transform-store.ts, the project's ESM transform store;
     // workers/guest-esm-transform-store.ts, a direct guest realm's client.
-    // 209 → 210: glue/npm-config.ts, npm's `ignore-scripts` from the environment and `.npmrc`.
-    // 210 → 211: glue/npm-log.ts, npm's `loglevel`.
-    // 211 → 212: glue/npm-uninstall.ts, what `npm uninstall` takes out of package.json.
-    // 212 → 218 (ADR-0650): glue/npm-route.ts and npm-names.ts, who answers an npm command;
+    // 209 → 210: glue/npm-ignore-scripts.ts, npm's `--ignore-scripts` flag.
+    // 210 → 212: glue/npm-log.ts, npm's `loglevel`; glue/npm-config.ts, where the environment and `.npmrc` set it.
+    // 212 → 213: glue/npm-uninstall.ts, what `npm uninstall` takes out of package.json.
+    // 213 → 214: glue/npm-script-arguments.ts, the words of `npm run <script>`, out of the ratcheted npm-shell-command.ts.
+    // 214 → 220 (ADR-0650): glue/npm-route.ts and npm-names.ts, who answers an npm command;
     // glue/npm-image-mode.ts; glue/npm-scripts.ts, out of npm-shell-command.ts so that a guest's npm
     // loads no installer; workers/npm-process.ts and npm-process-run.ts, npm as a guest process.
-    // 218 → 219 (ADR-0650): workers/npm-install-route.ts, an install a program starts, both ends.
-    expect(packageProductionFiles).toHaveLength(219);
+    // 220 → 221 (ADR-0650): workers/npm-install-route.ts, an install a program starts, both ends.
+    expect(packageProductionFiles).toHaveLength(221);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

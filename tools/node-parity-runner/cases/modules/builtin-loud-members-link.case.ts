@@ -3,7 +3,7 @@
  * Node-own members, so their named imports link (vitest 4.1.11 `cli-api`,
  * tinyexec 1.3.1) and vitest's worker init `process.memoryUsage.bind(process)`
  * works. Shape only: Node returns host values the browser realm cannot supply;
- * rifty's call-time `NotImplementedError` is a rifty ceiling contract
+ * the call-time `NotImplementedError` of the first two is a rifty ceiling contract
  * (`packages/runtime-js/src/builtins/loud-members.test.ts`), not parity.
  */
 import type { ParityCase } from '../../src/types.ts';

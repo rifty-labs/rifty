@@ -7,7 +7,7 @@
  * source is a getter that throws.
  */
 
-import { NotImplementedError, inheritedPageHeapSizeLimit } from '@riftydev/io';
+import { NotImplementedError, inheritedPageMemory } from '@riftydev/io';
 
 /** Node 24's fields, in its order. */
 export const HEAP_STATISTICS_FIELDS = [
@@ -92,7 +92,7 @@ export function heapStatisticsOf(
 export function getHeapStatistics(): Record<HeapStatisticsField, number> {
   const installed = (globalThis as { [SOURCE]?: EngineHeapReading | null })[SOURCE];
   if (installed != null) return heapStatisticsOf(installed());
-  const limit = inheritedPageHeapSizeLimit();
+  const limit = inheritedPageMemory()?.heapSizeLimit;
   if (limit !== undefined) return heapStatisticsOf({ heap_size_limit: limit });
   const performance = globalThis.performance as { memory?: ChromiumMemory } | undefined;
   return heapStatisticsOf(chromiumHeapFields(performance?.memory));

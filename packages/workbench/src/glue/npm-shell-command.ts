@@ -1,4 +1,4 @@
-import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
 import { isNpmFailure, npmLog } from './npm-log.ts';
 import {
   type ProjectPackageJson,
@@ -242,7 +242,7 @@ export type ParsedNpmInstallResult =
 
 export function parseNpmInstallRequest(
   specs: readonly string[],
-  command: NpmInstallCommand = 'install',
+  command: NpmInstallCommand | undefined,
 ): ParsedNpmInstallResult {
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
@@ -286,7 +286,7 @@ export function parseNpmInstallRequest(
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       packageSpecs: pkgSpecs,
     },
@@ -427,7 +427,7 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.ignoreScripts);
+  const { ignoreScripts } = request;
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&

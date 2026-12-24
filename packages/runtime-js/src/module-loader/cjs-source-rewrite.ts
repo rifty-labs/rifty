@@ -121,6 +121,17 @@ export function createSourceHelperNames(sourceText: string): SourceHelperNames {
   };
 }
 
+/** What `compileCjsSource` compiles: its helper names and the source's edits (absent: none). */
+export interface CjsAnalysis {
+  readonly helpers: readonly [string, string];
+  readonly edits?: readonly Edit[] | undefined;
+}
+
+/** The text an analysis compiles. */
+export function analyzedCjsSource(sourceText: string, analysis: CjsAnalysis): string {
+  return analysis.edits ? applyEdits(sourceText, analysis.edits) : sourceText;
+}
+
 export function applyEdits(source: string, edits: readonly Edit[]): string {
   let out = '';
   let pos = 0;

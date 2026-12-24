@@ -221,7 +221,10 @@ describe('collectSnapshot', () => {
   );
 });
 
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+/** Each posted message takes at most one loop turn, on a loaded machine too; no row chains more than two. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve));
+}
 
 const sampleFrame = (root: string): VfsSnapshotFrame => ({
   type: 'snapshot',

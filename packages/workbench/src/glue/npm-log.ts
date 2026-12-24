@@ -16,9 +16,9 @@ const SHORTHANDS: Readonly<Record<string, string>> = {
   ddd: 'silly',
 };
 
-/** npm's `loglevel` flags: anywhere before `--`, the last one wins, any next word is the value. */
+/** npm's `loglevel` flags: anywhere before `--`, the last one wins, any other next word is the value. */
 export function takeLogLevel(args: readonly string[]): {
-  /** `true`: `--loglevel` ended the line. */
+  /** `true`: `--loglevel` without a value. */
   readonly flag?: string | true;
   readonly rest: string[];
 } {
@@ -28,7 +28,8 @@ export function takeLogLevel(args: readonly string[]): {
     const arg = args[index]!;
     if (arg === '--') return { flag, rest: [...rest, ...args.slice(index)] };
     const [, name = '', value] = /^--?([a-z]+)(?:=(.*))?$/s.exec(arg) ?? [];
-    if (name === 'loglevel') flag = value ?? args[++index] ?? true;
+    if (name === 'loglevel')
+      flag = value ?? (args[index + 1] === '--' ? undefined : args[++index]) ?? true;
     else if (Object.hasOwn(SHORTHANDS, name) && value === undefined) flag = SHORTHANDS[name];
     else rest.push(arg);
   }
@@ -37,8 +38,8 @@ export function takeLogLevel(args: readonly string[]): {
 
 /**
  * The invocation at npm's `loglevel`: command line, `npm_config_loglevel`, the project's `.npmrc`.
- * As npm does, a level those children would not find themselves goes into their env, and
- * {@link npmLog} reads it there. Null: refused, and said so.
+ * A level the environment does not name goes into it, for {@link npmLog} and the scripts; the default
+ * only where the other sources say otherwise (npm's `set-envs.js`). Null: refused, and said so.
  */
 export async function atLogLevel(
   vfs: Vfs,
@@ -46,8 +47,8 @@ export async function atLogLevel(
   flag: string | true | undefined,
 ): Promise<CommandContext | null> {
   const flagged = typeof flag === 'string' && LEVELS.includes(flag) ? flag : undefined;
-  const set = flagged === undefined ? await npmConfigValue(vfs, ctx, 'loglevel') : undefined;
-  if (set !== undefined && !LEVELS.includes(set.value)) {
+  const set = await npmConfigValue(vfs, ctx, 'loglevel');
+  if (flagged === undefined && set !== undefined && !LEVELS.includes(set.value)) {
     // npm exits 1 here too, without a word: it has no level to print the error at.
     ctx.stderr.write(
       `npm: invalid loglevel '${set.value}' in ${set.from}; it is one of ${LEVELS.join(', ')}\n`,
@@ -55,17 +56,13 @@ export async function atLogLevel(
     return null;
   }
   const level = flagged ?? set?.value ?? DEFAULT;
-  const inherited = npmEnvValue(ctx.env, 'loglevel') ?? DEFAULT;
-  const leveled =
-    level === inherited
-      ? ctx
-      : // First: a nested npm takes the first spelling of the name.
-        {
-          ...ctx,
-          env: Object.assign({ npm_config_loglevel: level }, ctx.env, {
-            npm_config_loglevel: level,
-          }),
-        };
+  const known =
+    level === DEFAULT
+      ? (set?.value ?? DEFAULT) === DEFAULT
+      : flagged === undefined && set?.from === 'the environment';
+  // Written last: of two spellings the last one counts.
+  const { npm_config_loglevel: _, ...env } = ctx.env;
+  const leveled = known ? ctx : { ...ctx, env: { ...env, npm_config_loglevel: level } };
   if (flag !== undefined && flagged === undefined) {
     const { warn } = npmLog(leveled);
     warn(`npm warn invalid config loglevel=${JSON.stringify(flag)} set in command line options\n`);
@@ -104,12 +101,18 @@ export function npmLog(ctx: Pick<CommandContext, 'env' | 'stdout' | 'stderr'>): 
 const RIFTY_CODES = [
   'ENATIVEUNSUPPORTED',
   'EBROKENLOCK',
-  'EVERSIONCONFLICT',
   'EINSTALLPATHCONFLICT',
+  'EOPTIONALNOTFETCHED',
 ];
 
 /** Whether npm would have failed too, and so would print nothing at `silent`. */
 export function isNpmFailure(error: unknown): boolean {
+  // Eddy's failure, then the registry's.
+  if (error instanceof AggregateError) return isNpmFailure(error.errors.at(-1));
   if (!(error instanceof Error) || error instanceof NotImplementedError) return false;
-  return error.name === 'Error' && !RIFTY_CODES.includes((error as { code?: string }).code ?? '');
+  // `fetch` fails with a TypeError, an answer that is not JSON with a SyntaxError.
+  return (
+    ['Error', 'TypeError', 'SyntaxError'].includes(error.name) &&
+    !RIFTY_CODES.includes((error as { code?: string }).code ?? '')
+  );
 }

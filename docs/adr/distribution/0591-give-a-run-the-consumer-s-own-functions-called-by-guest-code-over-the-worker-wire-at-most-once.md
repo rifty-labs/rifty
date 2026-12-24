@@ -171,3 +171,7 @@ Corrections 2026-11-30); a run with functions sharing its worker (11.).
   pays a cold worker (~130 ms).
 - Directions, not scoped: functions marked repeatable (research (в)); a synchronous call
   (`applySyncPromise`); a guest cancelling its own call; `fetch` served by a function.
+
+## Corrections
+
+- 2026-12-24 — two declared points put to the user. The manager's question (2026-12-24, verbatim): «Функции хоста, два старых пункта. Оба рекомендую оставить как есть, одно «ок» закрывает оба: — вызов с функциями идёт на отдельном воркере (при 8 pdf одновременно exec медленнее на 38 %); — большое значение от гостя разбирается в основном потоке сервиса (худший случай около 11 с).» The user (2026-12-24, verbatim, one answer to four questions): «ок по всем четырём вопросам. Только учти есть еще тред isotape - это собственная более быстрая прослойка между нодой и v8. Так что оптимизируй только то, что касается внутренностей rifty, там где замедляет isolates-vm не трогай пока». The manager's reading: both kept as merged (a run with functions on a worker of its own, 11.) and as declared (a guest-made value decoded on the consumer's main thread, §6, backlog `distribution/isolate-host-guest-stalls-consumer-loop-by-decode`); nothing built for them now.

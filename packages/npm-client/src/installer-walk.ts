@@ -16,6 +16,7 @@ import {
   type LockfileReplayAccounting,
   type OptionalEdge,
   createLockfileReplayAccounting,
+  isNotFetched,
   recordReplayReached,
   recordReplaySkippedError,
   recordReplaySkippedPin,
@@ -36,7 +37,6 @@ import {
   shadowMaterializationInstallPath,
 } from './internal/shadow/substitution.ts';
 import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
-import { assertOptionalOsAdmitted } from './native-gate.ts';
 import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts';
 import type { PackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
@@ -72,6 +72,8 @@ export interface WalkAndPinResult {
     Record<string, { readonly name: string; readonly version: string } | null>
   >;
   readonly companionOnlyBinInstallPaths: ReadonlySet<string>;
+  /** The first optional edge the install goes on without because the package did not come. */
+  readonly notFetched: { readonly name: string; readonly error: unknown } | undefined;
   readonly replayAccounting: LockfileReplayAccounting;
 }
 
@@ -129,7 +131,7 @@ export interface ResolveContext {
   readonly parentLockfilePath: string;
   readonly parentOrigin: 'root' | 'lockfile' | 'metadata';
   /** Only a request issued by the registry's same-version companion declaration. */
-  readonly companionTriggerVersion?: string;
+  readonly companionTrigger?: { readonly name: string; readonly version: string };
   readonly lockfilePathTranslations: readonly LockfilePathTranslation[];
   /** The version `node_modules/<name>` holds so far. TODO(backlog: npm-client/compatible-root-transitive-reuse) */
   readonly versionAtRoot?: (name: string) => string | undefined;
@@ -155,7 +157,8 @@ export interface ResolutionSource {
     onSelection?: (selected: Pick<ResolvedPin, 'name' | 'version'>) => void,
   ): Promise<ResolvedPin>;
   prefetch?(name: string, range: string | null, ctx: ResolveContext): void;
-  hasLockEntry?(name: string, ctx: ResolveContext): boolean;
+  /** The lock holds this peer of `ctx`'s package, and the install follows it. */
+  hasLockedPeer?(name: string, range: string, ctx: ResolveContext): boolean;
 }
 
 export type LockfileReuseDecision =
@@ -192,10 +195,9 @@ export function lockfileReuseDecision(
     runtimeTier,
   );
   const companion =
-    ctx.companionTriggerVersion !== undefined &&
-    ctx.parentName !== undefined &&
-    companionRequestsFor(ctx.parentName, ctx.companionTriggerVersion)[name] === range;
-  if (ctx.companionTriggerVersion !== undefined && !companion) {
+    ctx.companionTrigger !== undefined &&
+    companionRequestsFor(ctx.companionTrigger.name, ctx.companionTrigger.version)[name] === range;
+  if (ctx.companionTrigger !== undefined && !companion) {
     throw new TypeError('Companion request does not match its registry-owned declaration');
   }
   const policyFrontier = override !== null || recipe !== null || companion;
@@ -297,6 +299,7 @@ export async function walkAndPin(
   const skippedOptionalDependencies: Record<string, { name: string; version: string } | null> =
     Object.create(null);
   const replayAccounting = createLockfileReplayAccounting();
+  let notFetched: WalkAndPinResult['notFetched'];
   /** Install paths already scheduled this walk (synchronous path-level dedup,
    * replaces `pinned.has` since `pinned` is now populated at the await site). */
   const scheduled = new Map<
@@ -304,7 +307,8 @@ export async function walkAndPin(
     {
       readonly identity: string;
       ordinaryBinDemand: boolean;
-      readonly requireChildren: () => Promise<void>;
+      /** Null once its dependencies were visited as required. */
+      requireDependencies: (() => Promise<void>) | null;
     }
   >();
   /** Paths reached by at least one non-optional edge; demand only strengthens. */
@@ -408,6 +412,7 @@ export async function walkAndPin(
     optional: OptionalEdge | null,
     ordinaryBinDemand = true,
     preparedPin?: ResolvedPin,
+    isPeer = false,
   ): Promise<void> {
     const pin = preparedPin ?? (await source.resolve(name, range, ctx));
     // ADR-0188: a shimmed package outside its shim's proven range must fail
@@ -415,7 +420,6 @@ export async function walkAndPin(
     assertShimSupported(pin);
     const isOptionalBoundary =
       optional !== null && optional.depName === name && optional.parentName === ctx.parentName;
-    if (isOptionalBoundary) assertOptionalOsAdmitted(pin);
 
     // Did THIS visit newly claim the flat slot? An optional-boundary failure
     // rolls back ONLY a claim it owns. Pre-placement: `choosePlacement` mutates `flatByName`.
@@ -442,8 +446,7 @@ export async function walkAndPin(
     if (installPath === `node_modules/${pin.name}` && !flatByName.has(pin.name)) {
       flatByName.set(pin.name, { version: pin.version, identity: key });
     }
-    const newlyRequired = optional === null && !requiredDemandPaths.has(installPath);
-    if (newlyRequired) requiredDemandPaths.add(installPath);
+    if (optional === null) requiredDemandPaths.add(installPath);
     const scheduledPackage = scheduled.get(installPath);
     if (scheduledPackage !== undefined) {
       if (scheduledPackage.identity !== key) {
@@ -455,8 +458,14 @@ export async function walkAndPin(
         );
       }
       if (ordinaryBinDemand) scheduledPackage.ordinaryBinDemand = true;
-      // An optional edge came first: what its subtree could skip is required now.
-      if (newlyRequired) await scheduledPackage.requireChildren();
+      // An optional edge came first: what its subtree could skip is required now. Peers are left
+      // out, to it and of it: an install without a lock does not visit them, and its lock has to
+      // replay.
+      const { requireDependencies } = scheduledPackage;
+      if (optional === null && !isPeer && requireDependencies !== null) {
+        scheduledPackage.requireDependencies = null;
+        await requireDependencies();
+      }
       // TODO(backlog: npm-client/registry-twin-codemand-order-loss)
       return;
     }
@@ -480,7 +489,8 @@ export async function walkAndPin(
     scheduled.set(installPath, {
       identity: key,
       ordinaryBinDemand,
-      requireChildren: () => visitChildren(pin, childContext, null),
+      requireDependencies:
+        optional === null ? null : () => visitDependencies(pin, childContext, null),
     });
     const claimedFlat = flatSlotFreeBefore && installPath === `node_modules/${pin.name}`;
 
@@ -514,7 +524,23 @@ export async function walkAndPin(
       fetchTasks.push({ promise: p, pin, installPath, optional });
     }
 
-    await visitChildren(pin, childContext, optional);
+    await visitDependencies(pin, childContext, optional);
+    if (pin.origin === 'lockfile' && source.hasLockedPeer) {
+      for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
+        if (source.hasLockedPeer(peerName, peerRange, childContext)) {
+          await visit(peerName, peerRange, childContext, optional, true, undefined, true);
+        }
+      }
+    }
+    // ADR-0399: the injected policy edge can acquire a missing companion;
+    // its retained parent and ordinary children keep their real source origin.
+    const companionTrigger = { name: pin.registryName ?? pin.name, version: pin.version };
+    const companions = companionRequestsFor(companionTrigger.name, companionTrigger.version);
+    const companionContext = { ...childContext, companionTrigger };
+    prefetchPackuments(companions, companionContext);
+    for (const [depName, depRange] of Object.entries(companions)) {
+      await visit(depName, depRange, companionContext, optional, false);
+    }
   }
 
   async function visitOptional(
@@ -529,11 +555,16 @@ export async function walkAndPin(
     } catch (err) {
       throwIfAborted(fetchCtx.signal);
       recordReplaySkippedError(replayAccounting, err);
-      warnOptional(desc, err);
+      skipOptional(desc, err);
     }
   }
 
-  async function visitChildren(
+  function skipOptional(edge: OptionalEdge, error: unknown): void {
+    warnOptional(edge, error);
+    if (isNotFetched(error)) notFetched ??= { name: edge.depName, error };
+  }
+
+  async function visitDependencies(
     pin: ResolvedPin,
     childContext: ResolveContext,
     optional: OptionalEdge | null,
@@ -554,21 +585,6 @@ export async function walkAndPin(
     prefetchDependencyEntries(optionalDependencies, childContext);
     for (const [depName, depRange] of optionalDependencies) {
       await visitOptional(depName, depRange, childContext);
-    }
-    if (pin.origin === 'lockfile' && source.hasLockEntry) {
-      for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
-        if (source.hasLockEntry(peerName, childContext)) {
-          await visit(peerName, peerRange, childContext, optional);
-        }
-      }
-    }
-    // ADR-0399: the injected policy edge can acquire a missing companion;
-    // its retained parent and ordinary children keep their real source origin.
-    const companions = companionRequestsFor(pin.name, pin.version);
-    const companionContext = { ...childContext, companionTriggerVersion: pin.version };
-    prefetchPackuments(companions, companionContext);
-    for (const [depName, depRange] of Object.entries(companions)) {
-      await visit(depName, depRange, companionContext, optional, false);
     }
   }
 
@@ -605,7 +621,6 @@ export async function walkAndPin(
         });
         selected = pin;
         assertShimSupported(pin);
-        assertOptionalOsAdmitted(pin);
         const result = await acquirePin(pin);
         const installPath = `node_modules/${pin.name}`;
         preparedOptionalPackages.set(
@@ -619,7 +634,7 @@ export async function walkAndPin(
           ? { name: selected.name, version: selected.version }
           : null;
         recordReplaySkippedError(replayAccounting, error);
-        warnOptional(desc, error);
+        skipOptional(desc, error);
       }
     }
 
@@ -663,7 +678,7 @@ export async function walkAndPin(
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure !== null) {
         recordReplaySkippedPin(replayAccounting, task.pin);
-        warnOptional(optionalFailure, outcome.reason);
+        skipOptional(optionalFailure, outcome.reason);
         continue;
       }
       throw outcome.reason;
@@ -676,7 +691,7 @@ export async function walkAndPin(
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure === null) throw error;
       recordReplaySkippedPin(replayAccounting, task.pin);
-      warnOptional(optionalFailure, error);
+      skipOptional(optionalFailure, error);
     }
   }
   const companionOnlyBinInstallPaths = new Set<string>();
@@ -689,6 +704,7 @@ export async function walkAndPin(
     packages: pinned,
     skippedOptionalDependencies,
     companionOnlyBinInstallPaths,
+    notFetched,
     replayAccounting,
   };
 }

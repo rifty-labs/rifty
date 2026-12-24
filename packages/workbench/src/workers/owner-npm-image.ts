@@ -71,13 +71,23 @@ export type ProjectNpm = ReturnType<typeof createProjectNpm>;
 
 /** A guest's npm process asks for the npm image (npm-process.ts). */
 export function installNpmMount(dispatcher: SyncRpcDispatcher, npm: ProjectNpm): () => void {
-  const closing = new AbortController();
-  dispatcher.register(NPM_MOUNT, async () => {
-    await npm.prepare(closing.signal);
+  const calls = new Set<AbortController>();
+  dispatcher.register(NPM_MOUNT, async (_request, caller): Promise<null> => {
+    // A process that ends (Ctrl+C) takes its fetch with it: the package queue waits for that.
+    const call = new AbortController();
+    const end = () => call.abort();
+    calls.add(call);
+    caller?.detached?.addEventListener('abort', end, { once: true });
+    try {
+      await npm.prepare(call.signal);
+    } finally {
+      calls.delete(call);
+      caller?.detached?.removeEventListener('abort', end);
+    }
     return null;
   });
   return () => {
-    closing.abort();
+    for (const call of calls) call.abort();
     dispatcher.unregister(NPM_MOUNT);
   };
 }

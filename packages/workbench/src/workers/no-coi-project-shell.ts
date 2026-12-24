@@ -3,8 +3,9 @@ import {
   installChildCommandExecutor,
   noCoiNpmFallback,
   noCoiNpmImageUrl,
+  noCoiSandboxId,
 } from '@riftydev/runtime-js/internal';
-import { createShellChildCommands } from '@riftydev/shell/child-commands';
+import { createShellChildCommands, setRepositoryLockScope } from '@riftydev/shell/child-commands';
 import { npmNodePrograms } from './npm-process.ts';
 
 /** The npm image is the only npm (`npmImageMode: 'replace'`). */
@@ -14,6 +15,7 @@ export function originalNpm(): boolean {
 
 /** Owner and child alike: `/bin/sh` is the rifty shell over the realm's sync mirror (ADR-0595). */
 export function installProjectShell(): void {
+  setRepositoryLockScope(noCoiSandboxId);
   installChildCommandExecutor(
     createShellChildCommands({
       assertCommand: (name) => assertProjectCommand(name),
