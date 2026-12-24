@@ -151,7 +151,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const list = (files) => files.map((file) => `  ${file}`).join('\n');
   if (startGraph.length > 0)
     console.error(
-      `These files bring io past NO_COI_START_IO into the no-COI owner's start graph, so before ready (ADR-0620). Take what is there from \`@riftydev/io/internal/primitives\`; the rest of io (EventEmitter, Buffer, primordials, streams, …) only the root has, loaded with what runs a program. To have one before ready anyway, re-export it from packages/io/src/primitives.ts and list its modules in NO_COI_START_IO (tools/checks/no-coi-start-io.mjs): they are then in the start set (Buffer, EventEmitter or primordials: ~80 KB min):\n${list(startGraph)}`,
+      `These files bring io past NO_COI_START_IO into the no-COI owner's start graph, so before ready (ADR-0620). Take what is there from \`@riftydev/io/internal/primitives\`; the rest of io (EventEmitter, Buffer, primordials, streams, …) only the root has, loaded with what runs a program. To have one before ready anyway, re-export it from packages/io/src/primitives.ts and list its modules in NO_COI_START_IO (tools/checks/no-coi-start-io.mjs): they are then in the start set (from sources, min: Buffer +23 KB, EventEmitter +41 KB, primordials +9 KB):\n${list(startGraph)}`,
     );
   if (splitsIo.length > 0)
     console.error(

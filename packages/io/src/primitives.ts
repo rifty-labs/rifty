@@ -2,8 +2,10 @@
  * `@riftydev/io/internal/primitives`: io for code that runs before a program (ADR-0620): the no-COI
  * owner's start graph (`NotImplementedError`, the host's fetch, guest cpus, heap limit) and the chunks
  * it fetches before one (install, snapshot: `shellCommandExitCode`, the host broadcast channel).
- * `buffer-limits.ts` too: its load-time probe of the engine's longest string makes errors under its
- * module's top-level frame, which stay in this small file (ADR-0620 §K1 hazard). Bundlers place code
+ * `buffer-limits.ts` too: its load-time probe of the engine's longest string has the engine throw
+ * `RangeError`s two frames under its module's top level. Free without an inspector; under one
+ * (Playwright, DevTools) each error's stack re-parses the file that frame sits in, kept small here
+ * (ADR-0620 2026-12-23 correction). Bundlers place code
  * by file: a re-export here is in the start set. The root re-exports this module and adds what only
  * runs a program (`EventEmitter`, `Buffer`, primordials, streams, …).
  */
