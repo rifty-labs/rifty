@@ -3,8 +3,8 @@ area: runtime-js
 status: draft
 title: "`spawn(file, args, { argv0 })` is ignored: the child sees `file` as its name"
 created: 2026-12-20
-why: "Node passes `argv0` as the program's argv[0]; rifty's `spawn` drops it silently, so `sh`'s `$0` in its diagnostics (and a node child's `process.argv0`) differ, while `execSync`/`spawnSync` refuse it by name"
-sources: [packages/runtime-js/src/builtins/child_process-sync.ts, packages/runtime-js/src/builtins/child_process-spawn-sync.ts, packages/shell/src/child-commands.ts]
+why: "Node passes `argv0` as the program's argv[0]; rifty's `spawn` drops it silently, so `sh`'s `$0` in its diagnostics (and a node child's `process.argv0`) differ, while the synchronous forms refuse it by name"
+sources: [packages/runtime-js/src/builtins/child_process-spawn-sync.ts, packages/shell/src/child-commands.ts]
 code: [packages/runtime-js/src/builtins/child_process.ts, packages/runtime-js/src/builtins/child_process-commands.ts]
 ---
 
@@ -15,6 +15,6 @@ Observed (PR t3/sh-line-exit review, Node 24.16.0, dash 0.5.12):
 `my-script: 1: exit: Illegal number: bad`, 2; rifty `sh: 1: exit: Illegal number: bad`, 2.
 `child_process.ts` never reads `options.argv0`, so the option is dropped for every program; the
 lookup already carries an `argv0` (`ChildCommandExecutor.lookup` `at.argv0`, the `sh -c` route
-names `$0` from it). `execSync` (`child_process.execSync.argv0`) and `spawnSync`
-refuse the option by name; `exec` and `execFile` check and drop it, as Node. Main's too. Owner: runtime-js. Trigger: a program spawning with `argv0`. Dedup: no
+names `$0` from it). The synchronous forms
+refuse the option by name (`child_process.<form>.argv0`); `exec` and `execFile` check and drop it, as Node. Main's too. Owner: runtime-js. Trigger: a program spawning with `argv0`. Dedup: no
 `argv0` item in `docs/backlog`.

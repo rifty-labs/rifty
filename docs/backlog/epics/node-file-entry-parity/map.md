@@ -76,7 +76,6 @@ COI timer fatal prints main's kernel report again (item 5d, rollback 2026-11-23)
   the `eval at …` origin of string-compiled code — direct and indirect `eval`
   (`runtime-js/fatal-report-direct-eval-call-position`), `new Function`
   (rifty's Function routing, `runtime-js/new-function-eval-origin`).
-- `process.version` identity (`runtime-js/process-versions-node-honesty`).
 - Node's `node:internal` frames, `--trace-uncaught`, `--enable-source-maps`.
 - Guest replacement of `Error.prepareStackTrace` / `Error.stackTraceLimit` /
   intrinsics changing its own output (declared open class, compat

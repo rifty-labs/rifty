@@ -9,7 +9,7 @@
  * a statement before it (labels included), never around its iterable: V8 names that
  * expression's text in `… is not async iterable`. No insertion adds a line: no line
  * moves; a token after one on its line (the await's, its operand's end, a `for await`'s
- * close) moves right by its length (declared, backlog runtime-js/esm-tla-marker-columns).
+ * close) moves right by its length (stack columns are mapped back, ADR-0636).
  */
 import type { Program } from 'acorn';
 import type { EsmWrap } from './esm-edits.ts';
@@ -115,7 +115,10 @@ export function topLevelAwaitEdits(sites: readonly TopLevelAwaitSite[], helper: 
   sites.forEach((site, index) => {
     const { node } = site;
     if (node.type === 'AwaitExpression') {
-      wrap(node.argument as Node, `${helper}(${index},(`, '))');
+      const argument = node.argument as Node;
+      // `await(0,f)()`, ``await`x` ``, `await[1]`: nothing else keeps the helper's name off `await`.
+      const gap = argument.start === node.start + 'await'.length ? ' ' : '';
+      wrap(argument, `${gap}${helper}(${index},(`, '))');
       return;
     }
     // Around the loop's body wrap below (same end): a block, so any statement position takes it.

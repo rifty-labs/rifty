@@ -1,4 +1,4 @@
-import type { Readable, Writable } from '@riftydev/io';
+import type { Readable, SignalName, Writable } from '@riftydev/io';
 import type { EventEmitter } from './internal/event-emitter.ts';
 import type { TtyMode } from './process-control-frame.ts';
 import type { WorkerStdioPorts } from './worker-entry.ts';
@@ -12,6 +12,8 @@ export interface ProcessIO {
   send(message: unknown): void;
   /** Listen for incoming IPC messages. */
   onMessage(handler: (msg: unknown) => void): () => void;
+  /** Takes the signals sent to this process: false when it has no listener (the default action). */
+  onSignal(catchSignal: (signal: SignalName) => boolean): void;
   /** Resolve when the parent calls `kill` or the handler returns. */
   signal: AbortSignal;
 }
@@ -36,9 +38,17 @@ interface ProcessHandleBase extends EventEmitter {
   setCwd(next: string): void;
   exitCode: number | null;
   signalCode: string | null;
+  /** The hard end: no listener of the process runs. */
   kill(signal?: string): boolean;
-  controlKill?(pid: number, signal: string, cascade: boolean): boolean;
+  /** kill(2): the process's listener runs, or the default action does. False once it ended. */
+  signal(signal: SignalName): boolean;
+  controlKill?(pid: number, signal: string): boolean;
+  /** {@link signal} for descendant `pid`, whose Worker this process's realm hosts. */
+  controlSignal?(pid: number, signal: SignalName): boolean;
 }
+
+/** What the root uses of the realm that hosts a process. */
+export type ProcessRoute = Pick<ProcessHandleBase, 'emit' | 'controlKill' | 'controlSignal'>;
 
 /** Handler process; its control loop may own an external Worker (ADR-0539). */
 export interface SameRealmProcessHandle extends ProcessHandleBase {
@@ -103,7 +113,8 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
    * remains available for process controls such as TTY resize until exit.
    */
   disconnect(): void;
-  controlKill(pid: number, signal: string, cascade: boolean): boolean;
+  controlKill(pid: number, signal: string): boolean;
+  controlSignal(pid: number, signal: SignalName): boolean;
   onListeningControl(listener: (control: ProcessListeningControl) => void): () => void;
   /**
    * The child's terminal mode events, in order (ADR-0619): its own (no `pid`), or relayed

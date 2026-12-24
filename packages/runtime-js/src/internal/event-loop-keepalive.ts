@@ -16,6 +16,7 @@
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
+  beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   dispatchUnhandledRejection,
   isDrainOnlyNodeProcess,
@@ -28,6 +29,7 @@ import {
   takeUndispatchedRethrow,
   terminateFatal,
   terminateFatalToParent,
+  terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 
 const PromiseConstructorPrimordial = Promise;
@@ -41,6 +43,8 @@ interface KeepaliveState {
   nodeEvalLifecycle: NodeEvalLifecycleRecord | null;
   nodeEvalDrainOwner: object | null;
   nodeEvalDirectTerminalPending: boolean;
+  /** `unhandledrejection` events seen: a handler may leave another (`exitNodeProcessAfterJobs`). */
+  rejectionEvents: number;
   readonly hostSetTimeout: typeof globalThis.setTimeout;
 }
 
@@ -88,6 +92,7 @@ function createKeepaliveState(): KeepaliveState {
         nodeEvalLifecycle: null,
         nodeEvalDrainOwner: null,
         nodeEvalDirectTerminalPending: false,
+        rejectionEvents: 0,
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
         // wrapper. Store the first bundle's capture on the realm so later
         // node-entry chunks share both the counter and the original timer.
@@ -381,6 +386,8 @@ export interface DrainOptions {
   now?: () => number;
   /** The program's entry still evaluates: the cap counts from its end (`drainProgramEntry`). */
   entryPending?: () => boolean;
+  /** The caller stopped waiting (a resident listens): resolve, whatever the loop still holds. */
+  released?: () => boolean;
 }
 
 /**
@@ -472,6 +479,11 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         resolve();
         return;
       }
+      if (opts.released?.()) {
+        terminal = true;
+        resolve();
+        return;
+      }
       const rejection = currentRejection(state);
       if (rejection !== null) {
         finish({ kind: 'rejected', reason: rejection.reason, origin: rejection.origin });
@@ -539,6 +551,38 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
   });
 }
 
+/**
+ * A kernel child's natural exit. Its parent cuts output, files and status at the exit request, and
+ * Node runs every job the `'exit'` listeners queued before it reads `exitCode`: the first host task
+ * is behind those jobs, the second behind the `unhandledrejection` one of them left (ADR-0445 rule 7).
+ * One that came and was handled may have left another: the wait starts again. Timer, I/O, message,
+ * child and signal callbacks pass a gate the exiting process has closed; a task the browser delivers
+ * itself (a raw port, `crypto.subtle`) does not (compat ⚠️). Rejects with the exit signal.
+ */
+export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
+  return new PromiseConstructorPrimordial<never>((_, reject) => {
+    beginNodeProcessNaturalExit(process);
+    const state = keepaliveState();
+    const { hostSetTimeout } = state;
+    const endAfterJobs = (): void => {
+      const seen = state.rejectionEvents;
+      const end = (): void => {
+        if (state.rejectionEvents !== seen) {
+          endAfterJobs();
+          return;
+        }
+        try {
+          terminateNodeProcess(process, 0);
+        } catch (signal) {
+          reject(signal);
+        }
+      };
+      hostSetTimeout(() => hostSetTimeout(end, 0), 0);
+    };
+    endAfterJobs();
+  });
+}
+
 interface RejectionEventLike {
   reason: unknown;
   promise?: unknown;
@@ -581,6 +625,7 @@ export function handleRealmUncaughtError(reason: unknown, guestValue = false): b
  * browser report. An exit signal is never dispatched: the drain carries its code.
  */
 export function handleRealmUnhandledRejection(reason: unknown, promise: unknown): boolean {
+  keepaliveState().rejectionEvents += 1;
   // An exit signal requested its exit when thrown; one that is not this run's
   // terminal belongs to an earlier invocation of a reused process (no-COI) and
   // must not end the current one. Node's exit() never rejects anything.

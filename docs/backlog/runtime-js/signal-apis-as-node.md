@@ -37,22 +37,32 @@ Both rifty columns are equal on every row (the `{signal: 1}` row: measured by ha
 | † `fs.writeFile(f,'xyz',{signal},cb)`; `abort()` right after | `ABORT_ERR`, file size 0 | success, size 3 |
 | † `fs.promises.writeFile(f,'xyz',{signal})`; `abort()` in a microtask | `ABORT_ERR`, size 0 | resolves, size 3 |
 
-The abort rows (Node's `AbortError`, `cause` the reason) are delivered 2026-12-23: parity
-`timers/abort-error`, isolate `packages/isolate-host/tests/abort-event-target.test.ts`. Before PR #472 the isolate rows stopped at
+The abort rows (Node's `AbortError`, `cause` the reason) are delivered 2026-12-24 (ADR-0661): parity
+`errors/internal-errors-one-copy`, isolate `packages/isolate-host/tests/abort-event-target.test.ts`. Before PR #472 the isolate rows stopped at
 `NotImplementedError('isolate-host.AbortController')`; with Node's classes the fs rows became a silent
 wrong result there. All fs `signal` behaviour — every † row, and what an abort after the call leaves
 on disk — is Acceptance 5a, delivered by PR #494 (its declared remainder: `runtime-js/fs-async-op-io-rounds`).
 
-Node's behavior source: v24.16.0 `lib/timers/promises.js` (`validateNumber`/`validateObject`/`validateAbortSignal`/
+Node's behavior source: v24.16.0 `lib/timers/promises.js` (`cancelListenerHandler`,
+`AbortError(undefined, { cause })`, `validateNumber`/`validateObject`/`validateAbortSignal`/
 `validateBoolean` before scheduling, `kResistStopPropagation` listeners).
+
+An earlier listener's `stopImmediatePropagation()` no longer hides an abort from
+`timers/promises` in a Worker, the isolate and the no-COI realm (`resistingOnceOptions`, 2026-12-24; parity
+`timers/promises-abort`).
 
 ## Question
 
-- (open) On browser hosts `kResistStopPropagation` meets the host's `EventTarget`, which ignores it:
-  an earlier listener's `stopImmediatePropagation()` hides the abort from `timers/promises` there
-  (the isolate too, 2026-12-23: its `EventTarget` is Node's, but `timers.ts` listens without ADR-0579's
-  `resistingOnceOptions()`). Same question as
-  `runtime-js/stream-core-abort-listeners-host-event-target` (AL); not decided here.
+What is left, Node's `lib/timers/promises.js` whole or by hand:
+
+- the first four rows (checks of the delay and the options);
+- a call aborted while it waits rejects some microtasks earlier than Node's (`setTimeout`: isolate after 1, Node
+  after 6; `setInterval`: 2 and 4: Node removes its listener in a `finally`); aborted before the call: the same turn;
+- `setInterval` keeps no ticks between two `next()`: after a pause and an abort Node yields the tick it holds, rifty
+  rejects at once;
+- the loader hosted in Node without `installAbortSignalPatch`: `stopImmediatePropagation()` hides the abort still;
+- `fs/promises` `readFile`/`writeFile` with an aborted signal and `Error.stackTraceLimit = 3`: Node's stack has the
+  caller, rifty's own frames fill it.
 
 ## Challenge
 

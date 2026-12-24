@@ -1,16 +1,11 @@
 import { primordials } from '@riftydev/io';
+import { type EsmEdit, applyEdits } from './esm-edits.ts';
 
 const { ArrayPrototypeSort, ObjectKeys, StringPrototypeSlice, StringPrototypeStartsWith } =
   primordials;
 const create = Object.create;
 const indexOf: (text: string, search: string, from: number) => number =
   Function.prototype.call.bind(String.prototype.indexOf);
-
-export interface Edit {
-  readonly start: number;
-  readonly end: number;
-  readonly text: string;
-}
 
 export interface SourceHelperNames {
   unique(base: string): string;
@@ -121,27 +116,29 @@ export function createSourceHelperNames(sourceText: string): SourceHelperNames {
   };
 }
 
-export function applyEdits(source: string, edits: readonly Edit[]): string {
-  let out = '';
-  let pos = 0;
-  for (const edit of [...edits].sort((a, b) => a.start - b.start || a.end - b.end)) {
-    out += source.slice(pos, edit.start);
-    out += edit.text;
-    pos = edit.end;
-  }
-  return out + source.slice(pos);
+/** What `compileCjsSource` compiles: its helper names and the source's edits (absent: none). */
+export interface CjsAnalysis {
+  readonly helpers: readonly [string, string];
+  /** The outermost first: `applyEdits` over them as one producer. */
+  readonly edits?: readonly EsmEdit[] | undefined;
+}
+
+/** The text an analysis compiles, and where its columns leave the source's. */
+export function analyzedCjsSource(
+  sourceText: string,
+  analysis: CjsAnalysis,
+): { source: string; shifts: readonly number[] } {
+  if (!analysis.edits) return { source: sourceText, shifts: [] };
+  const { body, columnShifts } = applyEdits(sourceText, [analysis.edits]);
+  return { source: body, shifts: columnShifts };
 }
 
 // Both compilers close over the child's own aliases outside the guest body.
 export const CHILD_GLOBALS =
   '{process,globalThis,global,performance,Performance,PerformanceEntry,PerformanceMark,PerformanceMeasure,PerformanceObserver,PerformanceObserverEntryList,PerformanceResourceTiming,CompressionStream,DecompressionStream,structuredClone,MessageChannel}';
 
-export function cjsHelperNames(source: string, child: boolean): [string, string, string, string] {
+/** The factory's helper parameters: dynamic import, the module's routed `Function`. */
+export function cjsHelperNames(source: string): [string, string] {
   const names = createSourceHelperNames(source);
-  const dynamic = names.unique('__riftyDynamicImport');
-  let key = names.unique('__riftyGlobalKey');
-  // The child factory's "this.eval=" is three columns wider than "return ".
-  if (child) key = names.sameLength(key.length - 3);
-  const routed = names.sameLength('Function'.length);
-  return [dynamic, routed, key, 'Function'];
+  return [names.unique('__riftyDynamicImport'), names.sameLength('Function'.length)];
 }

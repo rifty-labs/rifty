@@ -29,7 +29,7 @@ rejection 1, natural `exitCode`, on both hosts.
 Still not Node's status (probe 2026-09-25, `sandbox.project().run` / `runBin`),
 all loud:
 
-- No-listener uncaught throw (`setTimeout(() => { throw … })`): ADR-0445 rule
+- No-listener uncaught throw (`setTimeout(() => { throw … })`; a file, `-e`, a program on stdin, ES module source alike): ADR-0445 rule
   3 keeps the realm's default report, so the toolchain Worker crashes —
   command `failed`, `Worker crashed: Uncaught Error: …`, replaced; runBin
   rejects. Node: stderr + 1. Measured 2026-11-23 on PR #421's tree (same as
@@ -46,7 +46,7 @@ all loud:
   #828: the same crash and replacement after a throw in a `zlib.gzip` callback.
   The next command catches the throw, completes another deflate and retains its worker
   (`tests/no-coi/no-coi-process-exit-status.spec.ts`, live Node v24.16.0).
-- `node -e` fatal rejection or throw: the eval lifecycle rejects the drain
+- `node -e` (and, since 2026-12-23, a script on stdin: `echo … | node`) fatal rejection or throw: the eval lifecycle rejects the drain
   with its projected error (not an exit signal) → `failed`, empty stderr,
   replaced. Node: stderr + 1.
 - A terminal while a non-timer handle is live (listening port, pending

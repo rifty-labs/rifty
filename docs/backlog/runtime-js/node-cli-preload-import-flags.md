@@ -1,44 +1,24 @@
 ---
 area: runtime-js
 status: draft
-title: Node CLI preload and import flags
+title: "`node --import <module>` loads its module before the program, an eval or a Worker"
 created: 2026-07-30
-why: Node loads `--require`/`-r` and `--import` modules before eval or entry execution, while Rifty stops each valid terminal/Workbench `node` form at a named no-child gap.
-user_story: As a Node CLI author using startup hooks, I want preload modules to run before my command with exact Node identity, but today Rifty throws one named unsupported-context error.
+why: Node imports `--import` modules (and `--experimental-loader` hooks) before the program; rifty stops at `NotImplementedError('node.option.--import')`, so `node --import tsx` does not start
+user_story: As a developer who starts a program with `node --import tsx`, I want the hook module to load first as in Node, but today rifty names the option and stops.
 sources: [M11, ADR-0155, docs/backlog/runtime-js/reference/node-v24.16.0-cli-eval-probe.md]
-code: [packages/workbench/src/workers/node-entry-resolve.ts, packages/workbench/src/workers/workbench-project-runtime.ts, packages/runtime-js/src/module-loader/loader.ts]
+code: [packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/internal/node-option-table.ts, packages/runtime-js/src/module-loader/loader.ts]
 ---
 
 ## Context
 
-Node v24.16.0 accepts CommonJS `--require`/`-r` and ESM `--import` preloads
-before eval or a program entry. The pinned residual-context probe proves both
-require spellings populate `require.cache` before `-p`, and a data-URL import
-mutates the eval realm before its source runs. Its program-entry sibling proves
-all five valid spellings (`-r <specifier>`, `--require <specifier>`,
-`--require=<specifier>`, `--import <specifier>`, and
-`--import=<specifier>`) run before the entry and remain exact in
-`process.execArgv`:
-`reference/node-v24.16.0-cli-eval-probe.md` §Residual CLI contexts.
+The command line is read by one owner (`runtime-js/src/internal/node-command-line.ts`); `-r`,
+`-C`, `--env-file`, `--check` run from the terminal, `spawn`, `fork`, a `#!` line, `NODE_OPTIONS`
+and a Worker. `--import` is that table's named gap for all of them.
 
-Rifty's terminal/Workbench `node` command throws
-`NotImplementedError('workbench.node.preload-context')` before child
-allocation for those valid eval and program-entry forms. A separated
-empty argument is still a consumed specifier and reaches this named gap; in
-Node it instead enters CommonJS loading (`ERR_INVALID_ARG_VALUE`) or ESM
-resolution (`ERR_MODULE_NOT_FOUND`). Only omitted
-`-r`/`--require`/`--import` arguments and empty inline
-`--require=`/`--import=` retain Node's exact exit-9 usage error. On that
-command Rifty never misreports a supported form as an invalid option or
-silently ignores a requested preload.
+Probe (`reference/node-v24.16.0-cli-eval-probe.md` §Residual CLI contexts): a data-URL import
+mutates the eval realm before its source runs; both spellings run before a program and stay exact
+in `process.execArgv`; an empty specifier fails in ESM resolution (`ERR_MODULE_NOT_FOUND`).
 
-No matching title, `code:` owner, epic child, or Node CLI preload item was found
-on 2026-07-30. The terminal commands above supply the user-action path. A
-faithful contract must pin option spellings and ordering, specifier resolution,
-preload/eval realm identity, `process.execArgv`, preload failure priority, and
-program versus eval consumers, including separated empty specifiers. This draft
-chooses no loader or launch mechanism; no coordination mechanism is proposed.
+## Next
 
-Scope: the top-level CLI only. `spawn('node', ['--require', …, file])` runs
-since PR #729 (parity `child_process/spawn-node-flags`); a spawned option the
-launcher lacks is owned by `runtime-js/spawn-node-eval-arg`.
+With `module.register` / `registerHooks` on the real loader: proof is tsx and ts-node unmodified.

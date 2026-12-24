@@ -1,1 +1,0 @@
-- Git can switch branches, restore files and merge at the project mount without requesting removal of the mount itself.

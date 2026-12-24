@@ -37,22 +37,24 @@ over a Transform instance misses the prototype `_write` (and `_transform` unless
 (`function once22(type2, …)` in `guest.js`) and V8 names `EventEmitterAsyncResource2` in
 "Class constructor … cannot be invoked without 'new'" (`bundle-public-names.test.ts` pins it).
 
+Minified builds (playground production, a consumer's minifier) rename on top of this, frames
+included: `runtime-js/minified-builds-rename-guest-visible-names`.
+
 Owner: runtime-js with isolate-guest (bundle). Trigger: a package or agent
 reading a builtin's `name` (feature detection, logging), or the
 `guest-builtin-names` unit's by-construction check landing.
 
 `process.constructor` (PR #482 review round 2, nit 8): its `name` is Node's `process` since unit E
 (`events/emitter-constructor-names`), but `String(process.constructor)` is the class source
-`class extends NodeEventEmitter { …` (main `class extends EventEmitter { …`; Node
+`function process() { return this; …` (Node
 `function process() { [native code] }`) on every host — declared here with the other `String(fn)`
 rows of rifty-implemented builtins.
 
-`crypto.getCiphers` / `getHashes` (2026-12-20, Node v24.16.0): Node's are `cachedResult` arrows —
-`name` `''`, no own `prototype`, `new` a `TypeError`, a new array per call (`node -e` over both:
-`"" false TypeError`). rifty's are `export function` declarations in `crypto.ts` (source names
-`getHashes`/`getCiphers`, bundles may rename; own `prototype`; `new` returns the list). `getCurves`
-took Node's shape in PR #955 (commits 3a131e634 red, b50070648 fix: an arrow returned by a helper,
-no inferred name; parity `crypto/node-names-link`) — the same fix closes these two, with a row there.
+`crypto.getHashes` (2026-12-20, Node v24.16.0): Node's is a `cachedResult` arrow — `name` `''`, no own
+`prototype`, `new` a `TypeError`, a new array per call. rifty's is an `export function` declaration in
+`crypto.ts` (source name `getHashes`, bundles may rename; own `prototype`; `new` returns the list).
+`getCurves` (parity `crypto/node-names-link`) and `getCiphers` (`crypto/ciphers`) have Node's shape: an
+arrow returned by a helper, no inferred name — the same fix closes this one, with a row there.
 
 ## Challenge
 

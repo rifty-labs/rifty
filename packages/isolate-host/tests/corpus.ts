@@ -1,8 +1,12 @@
+import sharedGenerators from '../../../tools/node-parity-runner/cases/async_hooks/shared-generators.case.ts';
+import sharedSources from '../../../tools/node-parity-runner/cases/async_hooks/shared-sources.case.ts';
+import alsStreams from '../../../tools/node-parity-runner/cases/async_hooks/streams.case.ts';
 import finishedWebStream from '../../../tools/node-parity-runner/cases/stream/finished-web-stream.ts';
 import utilAborted from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDate from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeError from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxy from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import v8Serialize from '../../../tools/node-parity-runner/cases/v8/serialize.case.ts';
 /**
  * The model-style `node -e` corpus (ADR-0557 §1), shared by
  * `runCode` parity and the custom-embedder parity of `@riftydev/isolate-guest`
@@ -70,6 +74,10 @@ const redefine = (o: string, k: string): string =>
 
 export const CORPUS: readonly Row[] = [
   {
+    label: 'parse-args-default',
+    code: "console.log(process.argv.length, JSON.stringify(require('util').parseArgs()))",
+  },
+  {
     label: 'console-log-values',
     code: "console.log(1 + 1, 'a', { b: [1, { c: 2 }] }, [1, 2, 3], null, undefined, true, 1.5, -0, 10n)",
   },
@@ -95,6 +103,14 @@ export const CORPUS: readonly Row[] = [
   {
     label: 'interleaved-streams',
     code: "console.log('out1'); console.error('err1'); console.log('out2')",
+  },
+  // ADR-0636: 24 concurrent requests, each keeps its own store.
+  { label: 'async-local-storage-shared-sources', code: sharedSources.code },
+  { label: 'async-local-storage-shared-generators', code: sharedGenerators.code },
+  { label: 'async-local-storage-streams', code: alsStreams.code },
+  {
+    label: 'async-local-storage-eval',
+    code: "const S = new (require('async_hooks').AsyncLocalStorage)(); const g = () => S.getStore(); S.run(1, async () => { await 1; console.log(await eval('(async () => { await 1; await null; return g() })()'), await eval(\"eval('(async () => { await 1; await null; return g() })()')\"), g()); })",
   },
   { label: 'exit-code', code: "process.exitCode = 3; console.log('set')" },
   { label: 'exit-explicit', code: "console.log('a'); process.exit(7); console.log('b')" },
@@ -208,9 +224,13 @@ export const CORPUS: readonly Row[] = [
     code: 'const s = []; const iv = setInterval(() => { s.push(Date.now()); if (s.length === 4) { clearInterval(iv); const g = [s[2] - s[1], s[3] - s[2]].sort((a, b) => a - b); console.log(g[0] < 275) } const e = Date.now() + 150; while (Date.now() < e); }, 200)',
   },
   {
-    // Never early: Node's `setInterval(f, 10)` averages ≥ 10 ms between ticks (~11.5 here).
+    // Never early: Node's `setInterval(f, 10)` averages 10 ms a tick or more, less the whole-ms
+    // rounding of its clock (9.95 over 20). Counted from before the interval: from a tick's own
+    // clock read, a late read (the period runs from the callback's start, before it) shortens
+    // the average, Node's too. Known red: rifty's interval can run slightly fast, 1 of 5672 runs
+    // (backlog runtime-js/timeout-host-order).
     label: 'interval-never-early',
-    code: 'const t = []; let p = performance.now(); const iv = setInterval(() => { const n = performance.now(); t.push(n - p); p = n; if (t.length === 20) { clearInterval(iv); console.log(t.slice(1).reduce((a, b) => a + b) / 19 >= 9.8) } }, 10)',
+    code: 'let n = 0; const t0 = performance.now(); const iv = setInterval(() => { if (++n === 20) { clearInterval(iv); console.log((performance.now() - t0) / 20 >= 9.8) } }, 10)',
   },
   {
     label: 'interval-storm',
@@ -697,8 +717,6 @@ console.log(JSON.stringify(errnos));`,
     // after ADR-0590 (isolate library probe `pdfparse-read`, 2026-12-07).
     label: 'process-getBuiltinModule-createRequire',
     code: "const m = process.getBuiltinModule('module'); console.log(typeof m.createRequire(process.cwd() + '/x.js')('node:fs').readFileSync, process.getBuiltinModule('fs') === require('fs'))",
-    evalError: true,
-    ceiling: 'process.getBuiltinModule absent (runtime-js/process-get-builtin-module)',
   },
   {
     // Node's own comparison (ADR-0593); before it rifty compared own keys (`true true true false`).
@@ -708,6 +726,7 @@ console.log(JSON.stringify(errnos));`,
   // The parity programs of the pnpm walls W1, W7, W11, W12 (W10's case runs in stream-core.test.ts).
   { label: 'util-aborted', code: utilAborted.code },
   { label: 'util-inspect-date', code: inspectDate.code },
+  { label: 'v8-serialize', code: v8Serialize.code },
   {
     label: 'util-aborted-resists-stop-propagation',
     code: "const ac = new AbortController(); ac.signal.addEventListener('abort', (e) => e.stopImmediatePropagation()); require('node:util').aborted(ac.signal, {}).then((e) => console.log('resolved', e.type)); ac.abort()",

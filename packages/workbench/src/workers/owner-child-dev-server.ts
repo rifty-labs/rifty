@@ -99,7 +99,7 @@ export interface DevServerChildHandle {
 
 export interface DevServerChildBootOpts {
   readonly signal: AbortSignal;
-  readonly log: (chunk: string) => void;
+  readonly log: (chunk: string, stream: 'stdout' | 'stderr') => void;
   readonly params: DevServerChildSpawnParams;
   /** Owner re-publishes its snapshot when the child reports its store changed. */
   readonly onSnapshotDirty: () => void;
@@ -180,13 +180,12 @@ export function createOwnerChildDevServer(
       const boot = new Promise<SupervisedDevServerHandle>((resolve, reject) => {
         try {
           let outputClosed = false;
-          const writeLog = (chunk: unknown): void => {
-            if (outputClosed) return;
-            const text = decodeChunk(chunk);
-            if (text) opts.log(text);
-          };
-          handle.stdout().on('data', writeLog);
-          handle.stderr().on('data', writeLog);
+          for (const stream of ['stdout', 'stderr'] as const) {
+            handle[stream]().on('data', (chunk) => {
+              const text = outputClosed ? '' : decodeChunk(chunk);
+              if (text) opts.log(text, stream);
+            });
+          }
 
           let settled = false;
           let listening = false;

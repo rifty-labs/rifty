@@ -14,9 +14,10 @@ import {
   validateChildArgv0,
   validateChildFile,
 } from './child_process-options.ts';
+import { validatedPath } from './fs-arguments.ts';
 
 interface CallOptions extends ChildIdentityOptions {
-  readonly cwd?: string | URL | Uint8Array;
+  readonly cwd?: string | URL | Uint8Array | null;
   readonly shell?: unknown;
 }
 
@@ -87,20 +88,23 @@ export function normalizeSpawnCall<O extends CallOptions>(
   };
 }
 
-/** `fork`'s call form. */
+/** The front of Node's `fork(modulePath[, args][, options])`; an absent `args` may give its place to the options. */
 export function forkArguments<O extends object>(
+  modulePath: unknown,
   argsOrOptions: unknown,
-  maybeOptions: O | null | undefined,
-): { readonly args: readonly string[]; readonly options: Partial<O> } {
+  maybeOptions: O | undefined,
+): { readonly args: string[]; readonly options: O } {
+  const file = validatedPath(modulePath, 'modulePath');
   let args: readonly string[] = [];
   let options: unknown = maybeOptions;
   if (Array.isArray(argsOrOptions)) args = argsOrOptions;
-  else if (typeof argsOrOptions === 'object' && argsOrOptions !== null) options = argsOrOptions;
-  else if (argsOrOptions !== undefined && argsOrOptions !== null) {
+  else if (typeof argsOrOptions === 'object') options = argsOrOptions ?? options;
+  else if (argsOrOptions !== undefined) {
     throw invalidArgType('"args" argument', 'an instance of Array', argsOrOptions);
   }
-  if (options != null && (typeof options !== 'object' || Array.isArray(options))) {
+  options ??= {};
+  if (typeof options !== 'object' || Array.isArray(options)) {
     throw invalidArgType('"options" argument', 'of type object', options);
   }
-  return { args, options: (options ?? {}) as Partial<O> };
+  return { args: [file, ...args], options: options as O };
 }

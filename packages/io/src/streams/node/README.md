@@ -1,8 +1,8 @@
 # Node v24.16.0 stream core (ADR-0575)
 
 `generated/`: Node's `lib/stream.js`, `lib/stream/promises.js`, `lib/internal/streams/*.js` (17),
-`lib/internal/fs/streams.js`, `lib/zlib.js` (ADR-0573), `internal/{assert,events/abort_listener,webstreams/adapters}` whole, and
-the statements of `internal/{errors,validators,util,fs/utils,url}` the others read; generator only
+`lib/internal/fs/streams.js`, `lib/zlib.js` (ADR-0573), `internal/{events/abort_listener,webstreams/adapters}` whole, and
+the statements of `internal/{util,fs/utils,url}` the others read; generator only
 (`tools/publishing/generate-node-streams.mjs`, vendored text `tools/publishing/node-streams/vendor/`,
 `pnpm check:node-streams-drift`). `bindings.ts`: what that code reads outside itself —
 `internalBinding`, the `require` ids it does not carry — each as Node's binding does; its primordials are
@@ -20,6 +20,8 @@ Belongs: the generated core and its bindings. Not: wiring into `@riftydev/io`/`n
 of the rifty modules it binds to (their units). The importers `check:arch`
 `node-stream-core-has-no-production-importer` allows: none before 8c-i, then the isolate guest's selection
 module.
+
+`internal/{assert,errors,validators}`: the realm's one copy (`../../internals/`, ADR-0661).
 
 ADR-0613: `web.ts` binds the sibling `node-webstreams.js` set for browser guests.
 Same generator command, pins in `generate-node-webstreams.mjs`. The host supplies

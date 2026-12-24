@@ -1,1 +1,0 @@
-- Decode compressed preview HTML with the host's native streams.

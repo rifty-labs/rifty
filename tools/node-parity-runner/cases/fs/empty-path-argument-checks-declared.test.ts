@@ -88,7 +88,7 @@ describe('declared: the empty path with another argument Node refuses first', ()
           'copyFile mode': 'EINVAL|copyfile',
           'copyFile dest': 'ENOENT|copyfile',
           'rename dest': 'undefined',
-          'link dest': 'undefined',
+          'link dest': 'ERR_INVALID_ARG_TYPE',
           mkdtemp: 'ok',
           'mkdtemp encoding': 'ok',
         },

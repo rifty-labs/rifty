@@ -1,13 +1,9 @@
-import { invalidArgType } from './node-received.ts';
+import { nodeInternals } from '@riftydev/io';
 
-/** Node v24.16.0 `internal/errors` `AbortError`: `code` `ABORT_ERR`, `cause` from `options`. */
-export class AbortError extends Error {
-  declare code: string;
-  constructor(message = 'The operation was aborted', options: unknown = undefined) {
-    if (options !== undefined && typeof options !== 'object')
-      throw invalidArgType('"options" argument', 'of type object', options);
-    super(message, options as ErrorOptions);
-    this.code = 'ABORT_ERR';
-    this.name = 'AbortError';
-  }
-}
+/** Node's `internal/errors` `AbortError`, the realm's one class: `code` `ABORT_ERR`, `cause` from `options`. */
+const load = () => nodeInternals('internal/errors').AbortError;
+export const AbortError = /* @__PURE__ */ load() as new (
+  message?: string,
+  options?: { cause?: unknown },
+) => Error & { code: string };
+export type AbortError = InstanceType<typeof AbortError>;

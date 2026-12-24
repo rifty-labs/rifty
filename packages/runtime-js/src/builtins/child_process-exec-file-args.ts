@@ -1,7 +1,8 @@
 /** `execFile` argument normalization and validation, in Node's order and error shapes. */
 
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
-import { invalidArgTypeMessage } from '../internal/node-received.ts';
+import { invalidArgType } from '../internal/node-received.ts';
+import { validateChildArgv0 } from './child_process-options.ts';
 import type { BufferedExecutionCallback } from './child_process-output.ts';
 import type { SpawnStdio } from './child_process-worker.ts';
 
@@ -63,7 +64,7 @@ export function normalizeExecFileArguments(
     resolvedCallback = argsOrOptions;
   } else if (argsOrOptions !== null && argsOrOptions !== undefined) {
     if (typeof argsOrOptions !== 'object') {
-      throw nodeExecFileTypeError('args', 'object', argsOrOptions);
+      throw invalidArgType('"args" argument', 'of type object', argsOrOptions);
     }
     validateExecFileOptions(argsOrOptions);
     options = argsOrOptions;
@@ -80,26 +81,22 @@ export function normalizeExecFileArguments(
 
   if (resolvedCallback !== null && resolvedCallback !== undefined) {
     if (typeof resolvedCallback !== 'function') {
-      throw nodeExecFileTypeError('callback', 'function', resolvedCallback);
+      throw invalidArgType('"callback" argument', 'of type function', resolvedCallback);
     }
   }
+  // As Node: checked here; `execFile` never hands it to `spawn`.
+  validateChildArgv0(options);
   return { args, options, callback: resolvedCallback };
 }
 
 export function validateExecFileOptions(value: unknown): asserts value is ExecFileOptions {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw nodeExecFileTypeError('options', 'object', value);
+    throw invalidArgType('"options" argument', 'of type object', value);
   }
 }
 
 export function validateExecFilePlatformOptions(options: ExecFileOptions): void {
   if (options.env !== undefined && options.env !== null && typeof options.env !== 'object') {
-    throw nodeExecFileTypeError('options.env', 'object', options.env);
+    throw invalidArgType('"options.env" property', 'of type object', options.env);
   }
-}
-
-export function nodeExecFileTypeError(name: string, expected: string, value: unknown): TypeError {
-  return Object.assign(new TypeError(invalidArgTypeMessage(name, expected, value)), {
-    code: 'ERR_INVALID_ARG_TYPE',
-  });
 }

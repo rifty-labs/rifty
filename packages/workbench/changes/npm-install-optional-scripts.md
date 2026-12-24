@@ -1,0 +1,1 @@
+- Terminal npm: `npm install --ignore-scripts` and `npm run <script> --ignore-scripts`; `npm install bcrypt` works and saves `bcrypt`'s own range.

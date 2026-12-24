@@ -32,7 +32,7 @@ to completion: exit 0 with effects Node never produces.
    block around the statement and its labels, and its body, never its iterable, whose text V8
    names in `… is not async iterable`); no insertion adds a line: no line moves, a token after one
    on its line moves right by its length — the await's line, its operand's end line, a `for await`'s
-   closing line (declared, `esm-tla-marker-columns`). A shared
+   closing line (the stack hook maps the column back since ADR-0636). A shared
    realm (§7) marks no site. `esm-unsettled-report.ts`
    rebuilds V8's walk over the job registry and Node's `FormatErrorMessage` text (line by V8 line
    terminators, UTF-8 caret rules) from the pre-rewrite source.
@@ -46,8 +46,8 @@ to completion: exit 0 with effects Node never produces.
    toolchain realm (project command, toolchain bin) keeps `main`'s sequential drain, the entry's
    evaluation first (§7): a drain that ends the run (an `exit()`) while the evaluation is
    suspended would let it resume in a later run (review round 3). `-e` keeps its sequential
-   drain: its ESM form (top-level await) is a
-   loud gap of its own (`node-cli-esm-eval-context`); its CommonJS `import()` holds nothing now.
+   drain; its ESM form drains from launch
+   like a file entry (2026-12-23, ADR-0339; the isolate still refuses it); its CommonJS `import()` holds nothing now.
 5. **Host work found unheld once the job's hold went** (sweep below) now holds as Node's pool
    request does: zlib one-shot calls until their callback, a `Gzip` stream's final block,
    `fs.createReadStream` over an async VFS (no-COI owner realm on OPFS) from open to end.
@@ -63,6 +63,7 @@ to completion: exit 0 with effects Node never produces.
    | COI Workbench (kernel Worker) | yes | the Worker is terminated with the process |
    | no-COI child (`no-coi-child-worker`) | yes | its own Worker, terminated with it |
    | parity runner | yes | one realm per run |
+   | no-COI resident bin (`startBin`, 2026-12-23) | yes | no program follows it: a failed start closes the Worker (ADR-0377) |
    | no-COI toolchain realm (project command, `runBin`) | no — `main`'s hold (§7) | shared realm outlives its runs |
    | any host, program that started a child process, a `Worker` or a `MessageChannel` | no — `main`'s hold | rifty cannot count Node's port listener ref (ADR-0447 gap) |
 
@@ -107,7 +108,7 @@ new mechanism.
 - On the line of a top-level `await`, the line where its operand ends and the closing line of a
   `for await` loop, a stack frame reports a column further right by the marker text before it
   (isolate, COI, parity; no-COI marks nothing); every other line and every line number is `main`'s
-  (`esm-tla-marker-columns`; rows `tla-frame-*`).
+  (rows `tla-frame-*`). Ended by ADR-0636: every column is the source's.
 - An unref'd timer due within the drain's idle confirmation (≈ a few ms) can still fire
   (`node-eval-unref-timer-fires-during-drain`).
 - A program that started a child process, a `Worker` or a `MessageChannel` keeps `main`'s outcome

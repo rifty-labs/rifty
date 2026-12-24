@@ -1,1 +1,0 @@
-- Add provisional `toolchain.npmImageUrl` for original npm and npx in new no-COI sandboxes.

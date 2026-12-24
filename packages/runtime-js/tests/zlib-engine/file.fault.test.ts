@@ -1,0 +1,150 @@
+/**
+ * `zlib.wasm` as a file (ADR-0640): what reads it, what a missing or broken one says in each form
+ * of the API, and that the next call reads again. Oracle for the bytes: node:zlib.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as native from 'node:zlib';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const DIRECTORY_GLOBAL = '__RIFTY_ASSETS_URL';
+const FILE = fileURLToPath(new URL('../../src/zlib-engine/generated/zlib.wasm', import.meta.url));
+const CRYPTO_FILE = fileURLToPath(
+  new URL('../../src/node-crypto/generated/node-crypto.wasm', import.meta.url),
+);
+const root = mkdtempSync(join(tmpdir(), 'zlib-file-'));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+let zlib: typeof native;
+let directory: string;
+const put = (bytes: Uint8Array) => writeFileSync(join(directory, 'zlib.wasm'), bytes);
+beforeEach(async () => {
+  vi.resetModules(); // a program's realm: nothing read yet
+  directory = mkdtempSync(join(root, 'at-'));
+  (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = directory;
+  const { loadBuiltin } = await import('../../src/builtins/index.ts');
+  zlib = loadBuiltin('zlib') as unknown as typeof native;
+});
+afterEach(() => {
+  delete (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL];
+});
+
+const input = Buffer.from('payload '.repeat(200));
+const failure = (reason: string) =>
+  `rifty: node:zlib could not load zlib.wasm (${directory}/zlib.wasm): ${reason}`;
+const whatToDo =
+  'Serve @riftydev/runtime-js/zlib.wasm there, or set globalThis.__RIFTY_ASSETS_URL in the worker to the directory that has it';
+
+describe('zlib.wasm', () => {
+  it('is read by the first operation, not by require, a stream object or a constant', () => {
+    const streams = [zlib.createGzip(), zlib.createInflate(), zlib.createUnzip()];
+    expect(zlib.constants.Z_FINISH).toBe(native.constants.Z_FINISH);
+    for (const stream of streams) stream.close();
+    expect(() => zlib.gzipSync(input)).toThrow(failure('ENOENT'));
+    put(readFileSync(FILE));
+    expect(zlib.gzipSync(input).equals(native.gzipSync(input))).toBe(true);
+    // Compiled once: the file is not asked for again.
+    rmSync(join(directory, 'zlib.wasm'));
+    expect(zlib.crc32(input)).toBe(native.crc32(input));
+    expect(zlib.gunzipSync(native.gzipSync(input)).equals(input)).toBe(true);
+  });
+
+  it.each([
+    ['an HTML fallback page', Buffer.from('<!doctype html>'), 'WebAssembly.Module(): '],
+    ['a cut file', readFileSync(FILE).subarray(0, 30_000), 'WebAssembly.Module(): '],
+    ['an empty file', Buffer.alloc(0), 'WebAssembly.Module(): '],
+    [
+      'a file cut between its sections',
+      readFileSync(FILE).subarray(0, 88),
+      'zlib.wasm failed to load: ',
+    ],
+    [
+      'another wasm file',
+      readFileSync(CRYPTO_FILE),
+      'zlib.wasm failed to load: WebAssembly.Instance(): ',
+    ],
+  ])('%s: every call says which file and what to do', (_name, bytes, reason) => {
+    put(bytes);
+    for (const call of [
+      () => zlib.gzipSync(input),
+      () => zlib.inflateSync(native.deflateSync(input)),
+      () => zlib.crc32(input),
+      () => zlib.gzip(input, () => {}),
+      () => zlib.createGzip().end(input),
+    ]) {
+      expect(call).toThrow(failure(reason));
+      expect(call).toThrow(whatToDo);
+    }
+    put(readFileSync(FILE));
+    expect(zlib.gzipSync(input).equals(native.gzipSync(input))).toBe(true);
+  });
+
+  it('a directory given with its slash is the same directory', () => {
+    put(readFileSync(FILE));
+    (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = `${directory}/`;
+    expect(zlib.crc32(input)).toBe(native.crc32(input));
+  });
+
+  it.each([
+    // unenv 2 (Nitro) in a browser bundle.
+    ["a bundler's process", async () => ({ env: {}, getBuiltinModule: () => undefined })],
+    // A second copy of rifty loaded by a program: that process's `fs` is the program's.
+    [
+      'a rifty process',
+      async () => new (await import('../../src/builtins/process.ts')).NodeProcess(),
+    ],
+  ])("%s has no Node's fs: the read is left to the request", async (_name, foreignProcess) => {
+    const process = await foreignProcess();
+    vi.resetModules();
+    const bytes = readFileSync(FILE);
+    const requested: string[] = [];
+    class BrowserRequest {
+      status = 0;
+      response: unknown;
+      open(_method: string, url: string) {
+        requested.push(url);
+      }
+      send() {
+        this.status = 200;
+        this.response = Uint8Array.from(bytes).buffer;
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', BrowserRequest);
+    vi.stubGlobal('process', process);
+    const importing = import('../../src/internal/asset-file.ts');
+    const { loadAsset } = await importing.finally(() => vi.unstubAllGlobals());
+    const url = 'https://rifty.test/zlib.wasm';
+    (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = 'https://rifty.test';
+    const file = { name: 'zlib.wasm', neededBy: 'node:zlib', sibling: () => url };
+    expect(loadAsset(file, (read) => Buffer.from(read as ArrayBuffer).equals(bytes))).toBe(true);
+    expect(requested).toEqual([url]);
+  });
+
+  // isomorphic-git tries the class, drops the promise of its close() and deflates by itself on a throw.
+  it('CompressionStream and DecompressionStream throw where they are made', async () => {
+    const web = { CompressionStream, DecompressionStream };
+    const saved = Object.getOwnPropertyDescriptors(globalThis);
+    const data = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data') as object;
+    try {
+      const { installWebStreams } = await import('../../src/internal/web-stream-transfer.ts');
+      installWebStreams({});
+      expect(globalThis.CompressionStream).not.toBe(web.CompressionStream);
+      expect(() => new CompressionStream('deflate')).toThrow(failure('ENOENT'));
+      expect(() => new DecompressionStream('gzip')).toThrow(failure('ENOENT'));
+      put(readFileSync(FILE));
+      const stream = new CompressionStream('deflate');
+      const writer = stream.writable.getWriter();
+      const written = Promise.all([writer.write(input), writer.close()]);
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of stream.readable as unknown as AsyncIterable<Uint8Array>)
+        chunks.push(chunk);
+      await written;
+      expect(Buffer.concat(chunks).equals(native.deflateSync(input))).toBe(true);
+    } finally {
+      Object.defineProperties(globalThis, saved);
+      Object.defineProperty(MessageEvent.prototype, 'data', data);
+    }
+  });
+});

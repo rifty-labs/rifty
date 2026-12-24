@@ -21,6 +21,10 @@ describe('inspect', () => {
     expect(inspect(0)).toBe('0');
   });
 
+  it('a Map without its prototype does not throw', () => {
+    expect(() => inspect(Object.setPrototypeOf(new Map([[1, 2]]), null))).not.toThrow();
+  });
+
   it('formats arrays', () => {
     expect(inspect([1, 2, 3])).toBe('[ 1, 2, 3 ]');
   });

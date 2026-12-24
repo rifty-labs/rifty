@@ -11,7 +11,8 @@ export function installedSaveRange(
   exact = false,
 ): string {
   const candidate = version === undefined ? '*' : exact ? version : `^${version}`;
-  return valid(requested, true) ||
+  return requested === '*' ||
+    valid(requested, true) ||
     !validRange(requested, true) ||
     subset(candidate, requested, { loose: true })
     ? candidate
@@ -26,32 +27,43 @@ export interface ProjectPackageJson {
   readonly dependencies: Record<string, string>;
   readonly devDependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
+  /** Of the file read; npm writes it back the same way. */
+  readonly layout?: { readonly indent: string; readonly newline: string };
 }
+
+/** npm sorts these when it saves. */
+export const DEPENDENCY_SECTIONS = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies',
+] as const;
 
 const DEFAULT_PROJECT_NAME = 'rifty-project';
 const DEFAULT_PROJECT_VERSION = '0.0.0';
 
 /**
  * Parse `name`, `name@range`, `@scope/name`, or `@scope/name@range`. A scope's
- * leading `@` isn't a version separator, so look for the *second* `@`.
+ * leading `@` isn't a version separator, so look for the *second* `@`. No range
+ * is `*`, as in npm: unlike the `latest` tag it leaves a deprecated release.
  */
-export function parseSpec(spec: string): { name: string; range: string; explicit: boolean } {
+export function parseSpec(spec: string): { name: string; range: string } {
   const directUnsupported = unsupportedDependencySpec(spec);
   if (directUnsupported) throwUnsupportedDependencySpec(spec, directUnsupported);
   if (spec.startsWith('@')) {
     const at = spec.indexOf('@', 1);
-    if (at < 0) return { name: spec, range: 'latest', explicit: false };
-    const range = spec.slice(at + 1) || 'latest';
+    if (at < 0) return { name: spec, range: '*' };
+    const range = spec.slice(at + 1) || '*';
     const unsupported = unsupportedDependencySpec(range);
     if (unsupported) throwUnsupportedDependencySpec(spec, unsupported);
-    return { name: spec.slice(0, at), range, explicit: spec.slice(at + 1).length > 0 };
+    return { name: spec.slice(0, at), range };
   }
   const at = spec.indexOf('@');
-  if (at < 0) return { name: spec, range: 'latest', explicit: false };
-  const range = spec.slice(at + 1) || 'latest';
+  if (at < 0) return { name: spec, range: '*' };
+  const range = spec.slice(at + 1) || '*';
   const unsupported = unsupportedDependencySpec(range);
   if (unsupported) throwUnsupportedDependencySpec(spec, unsupported);
-  return { name: spec.slice(0, at), range, explicit: spec.slice(at + 1).length > 0 };
+  return { name: spec.slice(0, at), range };
 }
 
 function unsupportedDependencySpec(range: string): string | null {
@@ -104,6 +116,9 @@ export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPac
     throw new Error(`npm: package.json at ${path} must be an object`);
   }
   const raw = parsed as Record<string, unknown>;
+  // npm's rule (json-parse-even-better-errors): a file on one line stays on one line.
+  const [, newline = '\n', indent = '  '] = /^\{\}((?:\r?\n)+)?$/.exec(text) ??
+    /^\s*\{((?:\r?\n)+)(\s*)/.exec(text) ?? ['', '', ''];
   const dependencies = readPackageJsonStringMap(raw, 'dependencies');
   const scripts = readPackageJsonScripts(raw);
   const devDependencies = readPackageJsonStringMap(raw, 'devDependencies');
@@ -116,6 +131,7 @@ export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPac
     dependencies,
     devDependencies,
     optionalDependencies,
+    layout: { indent, newline },
   };
 }
 
@@ -162,5 +178,12 @@ export async function writePackageJson(
 }
 
 export function serializeProjectPackageJson(pkg: ProjectPackageJson): string {
-  return `${JSON.stringify(pkg.raw, null, 2)}\n`;
+  const raw = { ...pkg.raw };
+  for (const field of DEPENDENCY_SECTIONS)
+    if (raw[field])
+      raw[field] = Object.fromEntries(
+        Object.entries(raw[field]).sort(([a], [b]) => a.localeCompare(b, 'en')),
+      );
+  const { indent, newline } = pkg.layout ?? { indent: '  ', newline: '\n' };
+  return `${JSON.stringify(raw, null, indent)}\n`.replaceAll('\n', newline);
 }

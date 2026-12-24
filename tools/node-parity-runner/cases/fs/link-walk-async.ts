@@ -6,15 +6,20 @@ import type { ParityCase } from '../../src/types.ts';
  * on a fresh fixture, plus the streams
  * (`createReadStream`/`createWriteStream`). `exists`, `realpath.native` and the streams have no
  * promise form: callback only. One case per kind (`link-walk-async-*`):
- * the runner's 1 s drain cap holds a case's whole async run.
+ * the drain cap holds a case's whole async run.
  *
  * Skipped cells:
  * - no Node oracle: `loop * cpTo`, `loop * cpFileTo`, as in the sync case;
+ * - no Node oracle: recursive delete of `L/..` (`dir`/`chain` × `rmdirRec`, `rmRf`). Node deletes `f` and
+ *   `sub` beside each other, both named through `L`: with `sub` gone first, `L/../f` is ENOENT and `f`
+ *   stays. The sync case, in order, holds these cells;
  * - declared: `openAsBlob` of a directory (`dir`/`chain` × `L`, `L/`, `L/..`, `L/.`): Node opens it,
  *   rifty refuses the open — `open-as-blob-directory-declared.test.ts`.
  */
 export const linkWalkAsync = (kind: string): ParityCase => ({
   cwd: '/project',
+  // A kind's cells take 0.75 to 0.92 s on CI: the default 1 s cap reds a loaded runner (#1434).
+  drainCapMs: 10_000,
   // DEP0147 (`rmdirRec`; its rows: `rmdir-recursive-warning-*`) off for the run: on `require('process')`,
   // the object rifty's shared harness warns on (not the guest's `process`) — else in the compared output.
   code: `const P=require('process');const quiet=P.noDeprecation;P.noDeprecation=true;
@@ -93,7 +98,7 @@ const OPS={
  streamA:(c,p,d,form)=>form==='cb'?written(p,{flags:'a'}):null,
 };
 // See the header.
-const SKIP=new Set(['loop * cpTo','loop * cpFileTo',...['dir','chain'].flatMap((k)=>['L','L/','L/..','L/.'].map((s)=>k+' '+s+' openAsBlob'))]);
+const SKIP=new Set(['loop * cpTo','loop * cpFileTo',...['dir','chain'].flatMap((k)=>['L','L/','L/..','L/.'].map((s)=>k+' '+s+' openAsBlob')),...['dir','chain'].flatMap((k)=>['rmdirRec','rmRf'].map((o)=>k+' L/.. '+o))]);
 (async()=>{const lines=[];let n=0;
 for(const form of Object.keys(FORMS))for(const kind of SAMPLE)for(const shape of SHAPES)for(const op of Object.keys(OPS)){
  if(SKIP.has(kind+' * '+op)||SKIP.has(kind+' '+shape+' '+op))continue;

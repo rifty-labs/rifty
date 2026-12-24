@@ -1,0 +1,1 @@
+- `new CompressionStream()` and `new DecompressionStream()` read `zlib.wasm` (ADR-0640) and throw where they are made if it does not come, not at the first write.

@@ -1,11 +1,11 @@
 // The active project's npm image overlay, mounted on its first shell line; with a mirror buffer, the image's
 // metadata published for guest Workers at its owned root (ADR-0628).
 import { ShmMirrorPublisher } from '@riftydev/vfs/internal';
-import { guestPrivateRoot } from './guest-layout.ts';
+import { NPM_IMAGE_ROOT, guestPrivateRoot } from './guest-layout.ts';
 import { type NoCoiProjectFsInner, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 
 /** Under it the overlay answers from the image alone, and refuses every write (`npmMount`). */
-export const NPM_IMAGE_MIRROR_ROOT = '/usr/local/lib/node_modules/npm';
+export const NPM_IMAGE_MIRROR_ROOT = NPM_IMAGE_ROOT;
 
 export interface ProjectNpmOptions {
   readonly authority: NoCoiProjectFsInner;

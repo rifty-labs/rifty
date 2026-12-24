@@ -55,6 +55,10 @@ const gid = process.getgid();
   const named = (e, out) => console.log(e?.message ?? out.trim());
   await attempt(() => cp.exec('node argv0.js', { argv0 }, named));
   await attempt(() => cp.execFile('node', ['argv0.js'], { argv0 }, named));
+  for (const options of [{ uid: uid + 1 }, { gid: -1 }, { uid: 'abc' }, { argv0: 5, uid: 'abc' }, { cwd: 'absent', uid: 0 }])
+    for (const route of ['execSync', 'execFileSync'])
+      console.log(route, Object.keys(options).join(), await attempt(() => cp[route]('node', options)));
+  for (const command of [5, '', 'ab\\0']) console.log('execSync', command, await attempt(() => cp.execSync(command)));
   for (const route of ['exec', 'execFile'])
     for (const options of [{ argv0: 5, timeout: -1 }, { cwd: 5, signal: null }])
       console.log(route, Object.keys(options).join(), await attempt(() => cp[route]('node', options)));

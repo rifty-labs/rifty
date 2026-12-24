@@ -21,7 +21,7 @@ in-process runner, 10 000 bytes on stdin):
   in the review): Node `ticks>0=true` 30/30, rifty `ticks>0=false`.
 
 Not re-measured per host. Compat: `docs/public/compat/fs.md` (async completion row). Dedup: no
-stdin or fs-turn match (`runtime-js/node-stdin-program` is `node -`'s program source).
+stdin or fs-turn match.
 
 ## Challenge
 

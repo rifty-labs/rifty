@@ -51,12 +51,13 @@ export class OpfsVfs implements Vfs {
   /**
    * Side-table for `utimes` — OPFS exposes no mtime mutation on
    * `FileSystemFileHandle` or `FileSystemSyncAccessHandle` (ADR-0029, ADR-0041).
-   * `stat` OBSERVES it (files fall back to lastModified, dirs to 0) and
+   * `stat` OBSERVES it (files fall back to lastModified, dirs to {@link opened}) and
    * `writeFile`/`rm` invalidate stamps — an unpaired table made utimes a
    * silent no-op (vfs-async-contract). In-memory per instance, like the
    * OpfsFsSync twin's table: stamps do not survive a reload.
    */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
+  private readonly opened = Date.now();
   /** `chmod` bits, in memory per instance like {@link times} (ADR-0596); `stat` reports them. */
   private readonly modes = new Map<string, number>();
 
@@ -264,7 +265,7 @@ export class OpfsVfs implements Vfs {
     // `utimes` writes into the side-table; stat must OBSERVE it or utimes is
     // a silent-success lie (OpfsFsSync pairs its tables the same way;
     // vfs-async-contract). Files fall back to the real lastModified, dirs to
-    // 0 (OPFS exposes no dir mtime).
+    // the time this store was opened (OPFS exposes no dir mtime; 0 would read as old).
     const stamped = this.times.get(np)?.mtime;
     if (name === '') {
       // root dir; OPFS does not track mtime.
@@ -272,7 +273,7 @@ export class OpfsVfs implements Vfs {
         isFile: false,
         isDirectory: true,
         size: 0,
-        mtime: stamped ?? 0,
+        mtime: stamped ?? this.opened,
         mode: this.modes.get(np) ?? 0o755,
       };
     }
@@ -307,7 +308,7 @@ export class OpfsVfs implements Vfs {
         isFile: false,
         isDirectory: true,
         size: 0,
-        mtime: stamped ?? 0,
+        mtime: stamped ?? this.opened,
         mode: this.modes.get(np) ?? 0o755,
       };
     }
@@ -319,7 +320,7 @@ export class OpfsVfs implements Vfs {
         isFile: false,
         isDirectory: true,
         size: 0,
-        mtime: stamped ?? 0,
+        mtime: stamped ?? this.opened,
         mode: this.modes.get(np) ?? 0o755,
       };
     } catch (err) {

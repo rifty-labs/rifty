@@ -1,0 +1,1 @@
+- An aborted `http.request` emits the `AbortError` class of `events` and `stream`, as Node.

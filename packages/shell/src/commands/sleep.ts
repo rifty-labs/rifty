@@ -31,7 +31,10 @@ function parseInterval(s: string): number | null {
 function delay(seconds: number, signal: AbortSignal | undefined): Promise<number> {
   return new Promise<number>((res) => {
     const ms = seconds * 1000;
-    const id = setTimeout(() => res(0), ms);
+    const id = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      res(0);
+    }, ms);
     const onAbort = (): void => {
       clearTimeout(id);
       res(130);

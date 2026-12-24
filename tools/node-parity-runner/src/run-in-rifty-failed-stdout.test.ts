@@ -1,6 +1,7 @@
 // A run's stdout reaches `withRunStdout`'s caller as it is printed, whatever ends the run and whatever it throws:
 // unit 8b's in-process rows keep their lines when a run fails.
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { workerBundle } from './kernel-worker-bundle.ts';
 import { runInRifty } from './run-in-rifty.ts';
 import { withRunStdout } from './run-stdout.ts';
 import type { ParityCase } from './types.ts';
@@ -19,6 +20,10 @@ async function run(c: ParityCase): Promise<{ stdout: string; error: unknown }> {
 const seeded = (code: string): ParityCase => ({ code, stdin: [] });
 
 describe('withRunStdout: what a failed run printed', () => {
+  // One build for every seeded process of the file, in no row's time.
+  beforeAll(async () => {
+    await workerBundle('case');
+  });
   // Past the 1 s drain cap, after one printed line.
   const late = "console.log('early'); setTimeout(() => console.log('late'), 1500);";
   it('the drain cap, in the current realm', async () => {
@@ -27,8 +32,9 @@ describe('withRunStdout: what a failed run printed', () => {
     expect(r.stdout).toBe('early\n');
   });
   it('the drain cap, out of the seeded process Worker', async () => {
-    const r = await run(seeded(late));
-    expect(String(r.error)).toMatch(/keepalive drain cap \(1000ms\)/);
+    // The default cap is the row above; this one is about the way out of the Worker.
+    const r = await run({ ...seeded(late), drainCapMs: 200 });
+    expect(String(r.error)).toMatch(/keepalive drain cap \(200ms\)/);
     expect(r.stdout).toBe('early\n');
   });
   // A thrown value is never touched: each is a shape a property on the error could not survive.

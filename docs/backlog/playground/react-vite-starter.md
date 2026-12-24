@@ -36,7 +36,7 @@ Observed 2026-09-02 on `origin/main@1a851d7bc`:
   one number behind the README rewrite). Swapping the tile changes what that
   number measures: the PR's seed resolves 71 packages against the current 12
   (top-level package count, PR snapshot vs main snapshot).
-- Template `vite` (vanilla, `optimizeDeps.noDiscovery`) is a shared base, not a
+- Template `vite` (vanilla) is a shared base, not a
   tile: instant presets `project-files` + `node-worker`, `DEFAULT_TEMPLATE_ID`
   fallback in `playground-app.tsx`/`playground-project-plan.ts`, the
   browser-unit fixture union, the opt-in `m10-hmr` spec (boots
@@ -400,7 +400,7 @@ final-green: 2026-09-02 — pass @ 712deeee3 (verify pass; 1 finding adjudicated
 - Preset id `real-vite` kept for the deep-link, landing, and benchmark
   contracts; only its label/blurb change.
 - Vite 7 + `@vitejs/plugin-react` 5: the Fast Refresh path has evidence only on
-  Vite 7 here; Vite 8 HMR stays disabled (ADR-0161/0317).
+  Vite 7 here.
 - PR #111 is a quarry: re-author the template on main's spec shape, port its
   portability test and the two e2e specs; never cherry-pick.
 - Template source split by file group (app, pages/components, data/styles);

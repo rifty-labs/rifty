@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+- `sandbox.toolchain.startBin` rejects as soon as the bin ends without listening, with `SandboxResidentExitError` (`exitCode`, `stdout`, `stderr`, the stderr also in the message). Fixes a start that never settled when the bin exited at startup, e.g. a Vite config that does not load.
+- Programs on the no-COI SDK sign and verify (`node:crypto` keys and signatures): serve `node-crypto.wasm` beside the worker chunk, or name its URL in `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL`.
+- `createSandbox` (generic mode) takes `maxCpus`: guests see `min(host logical cores, maxCpus)` CPUs, default 4; invalid values reject before any effect; toolchain mode refuses it. ADR-0629.
+- README §One namespace across tabs: host recipe to hand a `storage.namespace` between tabs over a `BroadcastChannel` (owner answers busy, or flushes and disposes; the asker's `createSandbox` waits for the writer guard), with measured release timings; run as is by the no-COI lane.
+- `sandbox.fs` and `project.fs` methods take an optional `signal`: abort rejects the caller with Node's `AbortError` at once (or before sending, if already aborted) without terminating the Worker; an operation the Worker started still completes and may apply (#634).
+- `sandbox.fs`/`project.fs` `readFile(path, null | {} | { encoding: null })` reads bytes, as Node; a `project.fs` call aborted in the same tick sends nothing.
+- `serviceWorkerScope` (toolchain mode): register the rifty Service Worker at a scope that does not contain the host's pages; no-COI child processes work when `toolchain.workerUrl` is inside it and are refused (`child_process.spawn.service-worker`) when it is not. Unless the scope holds both the page and `/preview/`, `startBin` throws `NotImplementedError('sandbox.preview.service-worker-scope')` and the capability report marks `toolchain.dev-hmr` throwing. Default scope `/` is unchanged (ADR-0539 amendment, #914).
+- The no-COI sandbox is ready sooner: ready no longer waits for what runs a Node program (module loader, Node's globals and builtins, the child's module). The toolchain Worker fetches it from its start, beside opening. Opening and `fs` (the sandbox's or a project's) do not wait for it; the first `runBin`, `startBin`, `project.run` or `runtime.eval` does, and so does an `install`, `open` or `applySnapshot` that starts before it lands. `startupTimeoutMs` still binds it, counted from the Worker's start. If it fails (offline, a 503) or has not landed by then, each program call fails with `SandboxProgramLoadError` (`sandboxErrorKind`: `program-load`) naming the reason and `sandbox.restart()` (`runtime.eval` resolves `ok: false` with it); `fs`, `install`, `open` and `applySnapshot` keep working (ADR-0620).
+- Behaviour change, `vmEngine: 'quickjs'`: ready no longer waits for the QuickJS WASM; the first program does. A failed load still fails only the `vm` call that needs it; `sandbox.restart()` loads it again.
+- Snapshot progress: `entries` arrives at each 1% of the total and once all are written; flush counts arrive once per OPFS commit. Counts stay native, the last one still reaches the listener.
+- The no-COI sandbox opens sooner: the toolchain Worker starts while the Service Worker registers, not after it. The opening still settles after both, with the same result, `swError` and error; a log line about a failing Worker can now come before the one about a failed registration. The `worker-spawned` event comes right after the call. With a `blob:` Worker URL the order stays as it was.
+- A toolchain Worker that stops while `createSandbox()` is still opening rejects it; the sandbox could resolve with a dead runtime.
+- README: what a failed load of the installer or the project command leaves, and how to retry.
+- Add provisional `toolchain.npmImageUrl` for original npm and npx in new no-COI sandboxes.
+- `import { createSandbox } from '@riftydev/sdk'` adds 50.5 KB min (17.1 KB gzip) to the page's eager bundle under esbuild, was 114.3 KB (35.7 KB). Generic mode still loads the VFS on demand.
+- Document when no-COI commands replace the Worker and what state can persist across commands.
+- Add optional `toolchain.registryOrigin` for public guest registry access through the no-COI toolchain registry URL.
+- Update copied no-COI toolchain Worker assets with the SDK for protocol v8. `runBin` preserves its `{ exitCode }` result across replacement after a guest locks a changed process identity.
+- `project().run(command)` without `env`: the guest gets the login environment (`HOME=/home/rifty`, `USER=rifty`, `SHELL=/bin/sh`, `PATH=/usr/local/bin:/usr/bin:/bin`) — was an empty one; a given `env` is still taken exactly.
+- README: a tarball download failure in the shadow cold-cache refusal names the tarball URL (`Failed to fetch tarball <url>: 404`).
+- README: frozen snapshots on a cold shared cache now reinstall the kept lockfile by fetching the substituted pin's recorded tarball; the documented `EBROKENLOCK` text is the registry-cannot-serve-it case. ADR-0547 2026-12-07.
+- Manifest `repository`, `homepage` and `bugs` name `rifty-labs/rifty` (the repository moved there on 2026-12-06); npm provenance compares `repository` with the publishing repository.
+- README links point at `github.com/rifty-labs/rifty`.
 - A project command whose realm retires after completing (`retire`, ADR-0581) reports its own effects; the Worker is still replaced.
 - Document frozen prepared snapshots (`profile: 'frozen'`, named `compact` before release) for no-COI apply/build/saved reopen/reapply and the cold-cache install refusal text; no install policy change (ADR-0547).
 - README and `SandboxCommandOptions.env` state that every no-COI `node` shares the toolchain Worker's JS realm: earlier commands' globals, builtin-module patches and state, intrinsics and `process` properties persist; rifty's `__rifty`/`__riftyImport` globals are visible (compat process.md).
