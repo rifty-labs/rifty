@@ -155,8 +155,7 @@ function drainNextTicks(): void {
       return;
     }
   }
-  // Fully drained: clear the array + cursor so the next nextTick sees length
-  // 0->1 and re-arms ensureDrainScheduled. Reached exactly once per drain.
+  // Fully drained: the next nextTick sees length 0->1 and schedules a drain again.
   nextTickQueue.length = 0;
   drainHead = 0;
 }
