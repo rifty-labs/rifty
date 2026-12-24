@@ -384,6 +384,11 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) => r.git('push', '-q', 'origin', 'va').git('tag', '-fam', 'other', 'va', 'main'),
     [p('-v', '--follow-tags', 'origin', 'main')],
   ],
+  'a branch the remote has already is noted as there': [
+    (r) =>
+      r.git('push', '-q', 'origin', 'main').git('update-ref', '-d', 'refs/remotes/origin/main'),
+    [p('origin', 'main')],
+  ],
   'the last colon parts a refspec': [(r) => r, [p('origin', 'nope:a:x')]],
   'remote.<name>.push has no say for a name of two refs': [
     (r) => r.git('tag', 'main').git('config', 'remote.origin.push', 'refs/heads/main:x'),
