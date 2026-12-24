@@ -40,9 +40,19 @@ export const ALLOWED = [
     'Release the host reference after the stream tick even on exit. No guest callback.',
   ],
   [
+    'packages/io/src/util/async-context.ts',
+    5,
+    'The guest’s own `queueMicrotask`, wrapped to keep its frame; no call of rifty’s',
+  ],
+  [
     'packages/io/src/events/bindings.ts',
-    4,
+    2,
     'Node’s `task_queues.queueMicrotask` handed to its generated source; its `nextTick` with no registered `process`',
+  ],
+  [
+    'packages/io/src/internals/bindings.ts',
+    2,
+    'the host’s `queueMicrotask`, captured for `events`',
   ],
   [
     'packages/io/src/streams/node/bindings.ts',
@@ -85,17 +95,12 @@ export const ALLOWED = [
   [
     'packages/runtime-js/src/builtins/child_process-exec.ts',
     4,
-    'one message on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
+    'a message or a disconnect on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
   ],
   [
     'packages/runtime-js/src/builtins/child_process-child.ts',
-    2,
-    'a message or signal to another process in this realm: the receiver’s loop, not the sender’s',
-  ],
-  [
-    'packages/runtime-js/src/builtins/child_process.ts',
-    1,
-    'a disconnect to another process in this realm: the receiver’s loop, not the sender’s',
+    3,
+    'a message, signal or disconnect to another process in this realm: the receiver’s loop, not the sender’s',
   ],
   [
     'packages/runtime-js/src/builtins/diagnostics_channel.ts',

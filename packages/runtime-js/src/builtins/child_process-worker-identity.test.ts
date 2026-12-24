@@ -11,7 +11,7 @@ import {
   installKernelWorkerBoundary,
 } from '../internal/kernel-worker-boundary.test-helper.ts';
 import { activeChildProcessContext } from './child_process-worker.ts';
-import { spawn } from './child_process.ts';
+import { fork, spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
 import { configureNodeEntryWorker, resetNodeEntryWorkerUrl } from './node-entry-url.ts';
@@ -179,10 +179,17 @@ process.stdout.write(JSON.stringify({
     setActiveNodeProcessBootstrap(fixture.process, false);
     (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated = true;
     try {
-      const child = spawn('node', ['/child.mjs']);
       const seen: string[] = [];
-      for (const event of ['error', 'exit', 'close']) child.on(event, () => seen.push(event));
+      const listen = (child: ReturnType<typeof spawn>): void => {
+        for (const event of ['error', 'disconnect', 'exit', 'close'])
+          child.on(event, () => seen.push(event));
+      };
+      listen(spawn('node', ['/child.mjs']));
       await vi.waitFor(() => expect(seen).toEqual(['error', 'close']));
+      seen.length = 0;
+      // Node 24.16.0, an `execPath` that is not there: the channel ends behind the error.
+      listen(fork('/child.mjs', { silent: true }));
+      await vi.waitFor(() => expect(seen).toEqual(['error', 'disconnect', 'close']));
       // Node: a throw out of the listener interrupts the child's end.
       const runner = process.listeners('uncaughtException');
       process.removeAllListeners('uncaughtException');

@@ -12,6 +12,7 @@
  * Code that captured the original `.then` before our patch bypasses the drain.
  */
 import type { SignalName } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -19,19 +20,21 @@ import {
   decodeIpcFrame,
   globalProcessManager,
 } from '@riftydev/kernel';
-import { NotImplementedError } from '@riftydev/vfs/internal';
+import { beginNodeEvalExplicitExit } from '../internal/event-loop-keepalive.ts';
+import { allowedNodeEnvironmentFlags } from '../internal/node-environment-flags.ts';
 import {
-  beginNodeEvalExplicitExit,
-  ref as refEventLoop,
-  unref as unrefEventLoop,
-} from '../internal/event-loop-keepalive.ts';
-import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
+  type NodeIpcChannel,
+  childIpcChannel,
+  ipcDisconnected,
+  sendNodeIpc,
+} from '../internal/node-ipc-channel.ts';
+import { NodeIpcInbox } from '../internal/node-ipc-inbox.ts';
 import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
-  encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { invalidCallback } from '../internal/node-received.ts';
+import { WorkerReference } from '../internal/worker-reference.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { envFileLoader } from './dotenv.ts';
@@ -52,10 +55,12 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { chdirTarget } from './process-chdir.ts';
+import { publicProcessConstructor } from './process-constructor.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
+import { getBuiltinModule } from './process-get-builtin-module.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
-import { ProcessSignals } from './process-kill.ts';
+import { ProcessSignals, admittedFrame } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -95,19 +100,17 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
 let processExitErrorTrapInstalled = false;
-const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
-  [];
-// Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
-// 2026-06-05). Reset to 0 only after a full drain (see drainNextTicks).
+type Tick = { owner?: object; fn: Callback; args: unknown[]; frame: object | null };
+type Callback = (...args: unknown[]) => void;
+const nextTickQueue: Tick[] = [];
+// Head cursor, not shift() per item: O(n) drain. Reset to 0 only after a full one.
 let drainHead = 0;
 let promisePatched = false;
 
 /**
- * Per-Worker cwd cell (ADR-0019), a snapshot of the active `ProcessRecord.cwd`.
- * Realm-local module state: one process realm per Worker, so the cell is the
- * single source of truth read by `cwd()`/`getProcessCwd()` and written by
- * `chdir`/`setProcessCwd` AND seeded from `spec.cwd` at construction.
- * Default `/workspace` matches the runtime VFS bootstrap convention.
+ * The cwd cell (ADR-0019): a snapshot of the active `ProcessRecord.cwd`, one per Worker as its
+ * process is. Read by `cwd()`/`getProcessCwd()`, written by `chdir`/`setProcessCwd`, seeded from
+ * `spec.cwd` at construction. `/workspace` is the runtime VFS bootstrap's.
  */
 let currentCwd = '/workspace';
 
@@ -137,15 +140,13 @@ function installProcessExitErrorTrap(): void {
 const reflectApply = Reflect.apply;
 
 function drainNextTicks(): void {
-  // Re-read `.length` each iteration so items enqueued mid-drain (nextTick from
-  // inside nextTick) are processed — same as the old shift()-until-empty loop.
-  // Do NOT snapshot the array.
+  // `.length` read each time: a tick queued by a tick runs in this drain.
   while (drainHead < nextTickQueue.length) {
     const item = nextTickQueue[drainHead++];
     if (!item) continue;
     try {
       // Node calls a tick callback plainly: its frame has no receiver name.
-      reflectApply(item.fn, undefined, item.args);
+      runInFrame(item.frame, item.fn, undefined, item.args);
     } catch (err) {
       // Guest code can replace globalThis.process, but not the installed lifecycle.
       const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
@@ -160,8 +161,7 @@ function drainNextTicks(): void {
       return;
     }
   }
-  // Fully drained: clear the array + cursor so the next nextTick sees length
-  // 0->1 and re-arms ensureDrainScheduled. Reached exactly once per drain.
+  // Fully drained: the next nextTick sees length 0->1 and schedules a drain again.
   nextTickQueue.length = 0;
   drainHead = 0;
 }
@@ -185,10 +185,11 @@ export function enqueueTick(
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
   if (owner ? owner._exiting : isActiveProcessNodeExiting()) return;
+  const frame = asyncContext.c;
   nextTickQueue.push(
     invoke
-      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] }
-      : { owner, fn, args },
+      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [], frame }
+      : { owner, fn, args, frame },
   );
   ensureDrainScheduled();
 }
@@ -371,17 +372,19 @@ export class NodeProcess extends EventEmitter {
   memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
   loadEnvFile = envFileLoader(this);
+  allowedNodeEnvironmentFlags = allowedNodeEnvironmentFlags;
   getuid = getuid; // The account os.userInfo() reports (account.ts).
   geteuid = geteuid;
   getgid = getgid;
   getegid = getegid;
   getgroups = getgroups;
+  getBuiltinModule = getBuiltinModule;
 
   /** Fork-IPC (ADR-0045) — present only when seeded with a spec ipc port. */
-  send?: (message: unknown, ...unsupported: unknown[]) => boolean;
+  send?: (message: unknown, ...rest: unknown[]) => boolean;
   disconnect?: () => void;
   connected?: boolean;
-  channel?: ReturnType<typeof nodeIpcChannel> | null;
+  channel?: NodeIpcChannel | null;
 
   readonly #stdinPush: (data: string | Uint8Array) => void;
   #ipcPort: MessagePort | null = null;
@@ -395,20 +398,13 @@ export class NodeProcess extends EventEmitter {
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
-  #ipcKeepaliveHeld = false;
-  // Node's `control.refCounted()`: +1 per `'message'` newListener, -1 per removeListener.
-  #ipcMessageRefs = 0;
-  readonly #ipcReleaseHook = (event: unknown): void => {
-    if (event === 'message') this.#syncIpcKeepalive(this.#ipcMessageRefs - 1);
-  };
+  readonly #ipcReference = new WorkerReference();
   readonly #workerMessageListeners = new Set<(message: unknown) => void>();
   readonly #workerIpcBacklog: unknown[] = [];
   #workerThread = false;
   #latestTtyControlSize: { readonly cols: number; readonly rows: number } | null = null;
   #descendantAuthority: NodeProcessDescendantAuthority | null = null;
-  // Frames received before any `'message'` listener attaches (ADR-0045) — flushed
-  // in order on the first listener; mirrors makeStdinReader's pending buffer.
-  readonly #ipcBacklog: unknown[] = [];
+  #ipcInbox: NodeIpcInbox | null = null;
 
   constructor(spec?: KernelProcessSpec) {
     super();
@@ -441,9 +437,12 @@ export class NodeProcess extends EventEmitter {
         onMessage: (listener) => {
           this.#workerMessageListeners.add(listener);
           if (this.#workerIpcBacklog.length > 0) {
+            // A macrotask, not a microtask: Rolldown's `wasi-worker.mjs` listens at its top and sets
+            // the handler on its last line. TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution)
             setTimeout(() => {
               for (const message of this.#workerIpcBacklog.splice(0)) {
-                for (const current of [...this.#workerMessageListeners]) current(message);
+                for (const current of [...this.#workerMessageListeners])
+                  runInFrame(null, current, undefined, [message]);
               }
             }, 0);
           }
@@ -496,17 +495,13 @@ export class NodeProcess extends EventEmitter {
         const ipc = launch?.kind === 'program' ? launch.ipc : undefined;
         this.#ipcSerialization = ipc === 'json' || ipc === 'advanced' ? ipc : null;
         this.connected = true;
-        this.channel = nodeIpcChannel('process');
+        // A raw port never holds its Worker.
+        if (this.#ipcSerialization === null) WorkerReference.dispose(this.#ipcReference);
         this.#wireIpc(spec.stdio.ipc);
-        // Node's setupChannel: the hold follows meta-listeners, so every add path counts.
-        this.on('newListener', (event: unknown) => {
-          if (event === 'message') this.#syncIpcKeepalive(this.#ipcMessageRefs + 1);
-        });
-        this.on('removeListener', this.#ipcReleaseHook);
+        this.channel = childIpcChannel(this, this.#ipcReference);
       }
       if (spec.hostControl) this.#wireControl(spec.hostControl, true);
       markTty(this, terminal, (frame) => this.#postControl(frame));
-      if (!this.#workerThread) this.#signals.watchListeners();
     } else {
       this.pid = 1;
       this.ppid = 0;
@@ -518,6 +513,7 @@ export class NodeProcess extends EventEmitter {
       this.stdin = reader.stdin;
       this.#stdinPush = reader.push;
     }
+    if (!this.#workerThread) this.#signals.watchListeners();
     captureProcessStdio(this, this, spec?.stdio.processOutput);
     if (this.#stdoutIsFile) installLazyFileStdout(this);
     installProcessWarnings(this);
@@ -556,6 +552,12 @@ export class NodeProcess extends EventEmitter {
 
   #wireIpc(port: MessagePort): void {
     this.#ipcPort = port;
+    const tick = (run: () => void) => enqueueTick(run, [], this);
+    const inbox = new NodeIpcInbox(this, tick, (message) =>
+      this.emit('message', message, undefined),
+    );
+    inbox.holdForProgram();
+    this.#ipcInbox = inbox;
     // Browsers auto-start a port only with `addEventListener('message')`; using
     // `onmessage = …` requires an explicit `start()` (called below).
     port.onmessage = (ev: MessageEvent): void => {
@@ -568,50 +570,38 @@ export class NodeProcess extends EventEmitter {
           serialization === null
             ? frame.payload
             : decodeNodeIpcMessage(frame.payload, serialization);
-        if (this.listenerCount('message') === 0) {
-          this.#ipcBacklog.push(payload);
-        } else {
-          this.emit('message', payload);
-        }
+        inbox.message(payload);
       } else if (frame.kind === 'ipc:disconnect') {
-        this.#disconnectIpc();
+        inbox.peerDisconnected(() => this.#disconnectIpc());
       } else {
         this.#receiveProcessControl(frame);
       }
     };
     port.start();
 
-    // Flush frames buffered before the first listener. `newListener` fires BEFORE
-    // the listener is added; defer to a MACROTASK (not a microtask) so the flush
-    // lands AFTER the entry module finishes evaluating — Node delivers IPC on the
-    // event loop, never mid-eval. A microtask delivered the buffered
-    // `{__emnapi__:load}` frame in the gap between Rolldown's `wasi-worker.mjs`
-    // attaching `parentPort.on('message')` (top) and setting `globalThis.onmessage`
-    // (last line), crashing with "globalThis.onmessage is not a function".
-    // TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution): setTimeout(0)
-    // is robust only while the entry body fits one macrotask; the Node-correct
-    // release is a kernel post-entry hook firing after the entry module resolves.
-    this.on('newListener', (event) => {
-      if (event !== 'message' || this.#ipcBacklog.length === 0) return;
-      setTimeout(() => {
-        for (const payload of this.#ipcBacklog.splice(0)) this.emit('message', payload);
-      }, 0);
-    });
-
-    this.send = (message: unknown, ...unsupported: unknown[]): boolean => {
-      if (unsupported.length > 0) throw new NotImplementedError('process.send.arguments');
-      if (this.#ipcDisconnected) return false;
-      const serialization = this.#ipcSerialization;
-      const payload =
-        serialization === null ? message : encodeNodeIpcMessage(message, serialization);
-      // HTML: postMessage throws only while cloning (a refused value, a guest getter, depth) and
-      // a closed port drops the message — so the throw is the guest's, as Node's, port open.
-      port.postMessage({ kind: 'ipc:message', payload } satisfies IpcFrame);
-      return true;
-    };
+    this.send = (...args: unknown[]): boolean =>
+      sendNodeIpc(
+        {
+          owner: 'process',
+          connected: !this.#ipcDisconnected,
+          serialization: this.#ipcSerialization,
+          peerClosed: inbox.peerClosed,
+          // HTML: postMessage throws only while cloning (a refused value, a guest getter, depth) and
+          // a closed port drops the message — so the throw is the guest's, as Node's, port open.
+          post: (payload) => {
+            port.postMessage({ kind: 'ipc:message', payload } satisfies IpcFrame);
+          },
+          tick,
+          emitError: (error) => this.emit('error', error),
+        },
+        args,
+      );
 
     this.disconnect = (): void => {
-      if (this.#ipcDisconnected) return;
+      if (this.#ipcDisconnected) {
+        this.emit('error', ipcDisconnected());
+        return;
+      }
       try {
         port.postMessage({ kind: 'ipc:disconnect' } satisfies IpcFrame);
       } catch {
@@ -695,7 +685,7 @@ export class NodeProcess extends EventEmitter {
 
   #receiveControlFrame(value: unknown): IpcFrame | null {
     try {
-      return decodeIpcFrame(value);
+      return admittedFrame(decodeIpcFrame(value), this.#exit.exiting);
     } catch {
       this.#rejectControlFrame();
       return null;
@@ -804,22 +794,13 @@ export class NodeProcess extends EventEmitter {
   #disconnectIpc(): void {
     if (this.#ipcDisconnected) return;
     this.#ipcDisconnected = true;
-    this.#ipcBacklog.length = 0;
-    this.#syncIpcKeepalive();
+    this.#ipcInbox?.close();
+    WorkerReference.dispose(this.#ipcReference);
     if (this.#publicIpc) {
       this.connected = false;
       this.channel = null;
-      this.emit('disconnect');
+      enqueueTick(() => this.emit('disconnect'), [], this);
     }
-  }
-
-  #syncIpcKeepalive(refs = this.#ipcMessageRefs): void {
-    this.#ipcMessageRefs = refs;
-    const shouldHold = this.#ipcSerialization !== null && !this.#ipcDisconnected && refs > 0;
-    if (shouldHold === this.#ipcKeepaliveHeld) return;
-    this.#ipcKeepaliveHeld = shouldHold;
-    if (shouldHold) refEventLoop();
-    else unrefEventLoop();
   }
 
   #closeControl(): void {
@@ -835,8 +816,7 @@ export class NodeProcess extends EventEmitter {
     this.#disconnectIpc();
   }
 }
-// Node's constructor name (`[process]` in a MaxListeners warning, `process {` in inspect).
-Object.defineProperty(NodeProcess, 'name', { value: 'process', configurable: true });
+publicProcessConstructor(NodeProcess);
 
 /** Apply an exact entry envelope's PTY metadata before that entry runs user code. */
 export function applyNodeProcessTerminalBootstrap(

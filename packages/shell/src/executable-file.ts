@@ -263,10 +263,10 @@ const C_ESCAPES: Readonly<Record<string, string>> = {
 };
 
 /**
- * coreutils `quote()` in the C locale: `'name'`, a control or non-ASCII byte as a C escape
+ * GNU `quote()` in the C locale: `'name'`, a control or non-ASCII byte as a C escape
  * (`\r`) or octal (`\303`). This machine's environment sets no locale.
  */
-function quoteName(name: string): string {
+export function quoteName(name: string): string {
   let out = '';
   for (const byte of new TextEncoder().encode(name)) {
     const char = String.fromCharCode(byte);

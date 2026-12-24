@@ -203,7 +203,7 @@ function runSync(
   if (unreachable !== null) return failed(unreachable);
   const env = snapshotChildEnvironment(options.env, activeChildProcessContext().env);
   // A number is its text in the child's argv; `spawnargs` keeps what was given.
-  const argv = args.map(String);
+  const argv = Array.from(args, (arg) => `${arg}`);
 
   // Without the kernel Worker URL this child's sync API runs over the Service Worker.
   const api = isSabIpcSupported() && getKernelWorkerUrl() !== null ? readKernelSyncApi() : null;

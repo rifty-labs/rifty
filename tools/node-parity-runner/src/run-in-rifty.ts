@@ -31,12 +31,8 @@ import type {
 import { workerOutputAttestation } from '../../../packages/kernel/src/worker-stdio-drain.ts';
 import { refreshRuntimeJsProcessBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
 import type { NodeEntryBootstrapPayload } from '../../../packages/runtime-js/src/builtins/node-entry-url.ts';
-// vm-engine relative source imports (same `tools/`-harness precedent as
-// `installConsole` below): `setVmEngineOverride` lets the runner reset the engine
-// selection between cases, and `ensureVmEngineReady` preloads the QuickJS WASM
-// module once so a case opting into the `quickjs` engine (via
-// `globalThis.__RIFTY_VM_ENGINE`) can run `vm.*` SYNCHRONOUSLY (the engine reads
-// `getQuickJsModuleSync()`). Both are memoised/idempotent — one-time cost.
+// The engine choice is reset between cases; QuickJS's WASM is loaded before a case that asks for it
+// (`globalThis.__RIFTY_VM_ENGINE`), whose `vm.*` calls are synchronous.
 import { setVmEngineOverride } from '../../../packages/runtime-js/src/builtins/vm/engine-config.ts';
 import { ensureVmEngineReady } from '../../../packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
 import {

@@ -1,3 +1,4 @@
+import { EventEmitter } from '@riftydev/io';
 import { type KernelProcessSpec, publishKernelEntryBootstrap } from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
@@ -7,6 +8,7 @@ import {
   postNodeProcessListeningControl,
 } from '../builtins/process.ts';
 import {
+  activeRefs,
   registerNodeEvalDrainLifecycle,
   resetKeepalive,
 } from '../internal/event-loop-keepalive.ts';
@@ -216,14 +218,21 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     await expect(response).resolves.toEqual({ kind: 'control:self-exit', code: 1 });
   });
 
-  it('keeps unsupported process IPC arguments and channel controls loud by name', () => {
+  it('refuses a sent handle and the channel descriptor by name', () => {
     const process = installNodeProcessShim(spec());
 
-    expect(() => (process.send as (...args: unknown[]) => unknown)({}, null)).toThrow(
-      /process\.send\.arguments/,
+    expect(() => (process.send as (...args: unknown[]) => unknown)({}, new EventEmitter())).toThrow(
+      /process\.send\.handle/,
     );
-    expect(() => (process.channel as { ref(): void }).ref()).toThrow(/process\.channel\.ref/);
-    expect(() => (process.channel as { unref(): void }).unref()).toThrow(/process\.channel\.unref/);
+    expect(() => (process.channel as { fd: unknown }).fd).toThrow(/child_process\.channel\.fd/);
+  });
+
+  it('a raw port never holds its Worker, whatever its channel is told', () => {
+    const refs = activeRefs();
+    const process = installNodeProcessShim(spec());
+    process.on('message', () => {});
+    (process.channel as { ref(): void }).ref();
+    expect(activeRefs()).toBe(refs);
   });
 
   it('delivers an ipc:message that arrives before a message listener attaches', async () => {

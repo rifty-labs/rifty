@@ -5,9 +5,8 @@ import {
   globalProcessManager,
   readRootProcessSnapshot,
 } from '@riftydev/kernel';
-import type { NodeInvocation } from '../node-cli-invocation.ts';
+import { type NodeInvocation, nodeInfoText } from '../node-cli-invocation.ts';
 import type { ChildCommandProgram } from './child_process-commands.ts';
-import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
 const says =
   (stream: 'stdout' | 'stderr', text: string, code: number): ChildCommandProgram =>
@@ -20,9 +19,11 @@ const says =
 export function nodeAnswer(
   invocation: Exclude<NodeInvocation, { readonly kind: 'entry' | 'eval' }>,
 ): ChildCommandProgram {
-  return invocation.kind === 'version'
-    ? says('stdout', `${NODE_PROCESS_IDENTITY.version}\n`, 0)
-    : says('stderr', invocation.message, 9);
+  if (invocation.kind === 'usageError') return says('stderr', invocation.message, 9);
+  return async (io) => {
+    io.stdout.write(await nodeInfoText(invocation.kind));
+    return { code: 0, signal: null };
+  };
 }
 
 /** `ps`, `kill`: they read the kernel's process table. */

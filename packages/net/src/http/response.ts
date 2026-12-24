@@ -9,7 +9,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
-import { isUint8Array } from '@riftydev/io/internal';
+import { isUint8Array, runInFrame } from '@riftydev/io/internal';
 import { invalidArgType } from './client-headers.ts';
 import { responseTick } from './client-socket.ts';
 import {
@@ -550,8 +550,13 @@ export class ServerResponse extends EventEmitter {
     return this;
   }
 
-  // On explicit server destroy, close the initiating side first.
+  /** The connection ends in no request's store, whoever ended it (Node). */
   #reset(from: 'request' | 'response' | 'client', error?: Error): void {
+    runInFrame(null, () => this.#end(from, error), undefined, []);
+  }
+
+  // On explicit server destroy, close the initiating side first.
+  #end(from: 'request' | 'response' | 'client', error?: Error): void {
     if (this._destroyed) return;
     this._destroyed = true;
     if (this._finished) return;

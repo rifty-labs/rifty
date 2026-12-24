@@ -21,3 +21,14 @@ Same drop, never seen: `support-worker.ts` ends its child, then `check-sandbox-s
 
 Next probe: the no-COI page as host too. A child asks its parent by synchronous XHR already; the
 constructing request could go the same way to the realm that answers it.
+
+2026-12-23 (#1230, review of #1054), Chromium 148, a process that ends by itself right after its child:
+`no-coi-child-processes.spec.ts` `nested.cjs (preferred)` kept a Worker in 1 of 40 on main `806a0a49b` and 1
+of 40 with #1054. The cleanup of `no-coi-child-process.ts` terminates the ended child; the parent's drain is
+over and its own parent terminates it. Same without rifty (`reference/nested-worker-notice-drop-repro/ends.mjs`,
+40 each, the parent busy 5 ms after its report): what stays is the parent, 38; after `setTimeout(0)` 37; after
+a Web Lock the child held 20, so its release is no proof the notice was read; after 20 ms 0; child left to the
+parent's end 0.
+
+Tried and dropped: the parent's loop held 20 ms from the child's `terminate()`. 480 parents each, five at a
+time, alternating on main `806a0a49b`: 17 kept without, 6 with. Not worth a timer that proves nothing.

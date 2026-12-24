@@ -10,6 +10,7 @@ import { createChildOutput } from '@riftydev/kernel/internal';
  */
 
 import type { Readable, Writable } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import {
   type ChildTerminal,
@@ -329,7 +330,13 @@ export function startHostCommand(
   const stderr = createChildOutput(Duplex);
   const queue = new StdinQueue(Writable);
   const handle = startHostProcess(file, run, at, spawnChild, inherited ?? queue, terminal);
-  handle.on('stdout', (chunk) => stdout.push(chunk));
-  handle.on('stderr', (chunk) => stderr.push(chunk));
+  handle.on(
+    'stdout',
+    bindFrame((chunk) => stdout.push(chunk)),
+  );
+  handle.on(
+    'stderr',
+    bindFrame((chunk) => stderr.push(chunk)),
+  );
   return { handle, stdin: queue.writable, stdout, stderr };
 }

@@ -17,23 +17,29 @@ import git, {
   type WalkerEntry,
 } from 'isomorphic-git';
 import { addPath } from './add.ts';
+import { changeBranch, listBranchEntries } from './branch.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
-  BranchExistsError,
-  CheckoutConflictError,
+  NotCommitError,
   PathspecError,
   assertCorsReachable,
   assertSupportedTransport,
+  isGitNotFound,
   mapGitNetworkError,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
+import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
+import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
+  BranchEntry,
+  BranchInput,
+  BranchResult,
   CheckoutInput,
   CheckoutResult,
   CherryPickInput,
@@ -97,6 +103,10 @@ export interface Git {
   unstage(filepath: string): Promise<void>;
   currentBranch(): Promise<string | undefined>;
   listBranches(): Promise<string[]>;
+  /** Branches as `git branch` lists them; `verbose` compares each with its upstream. */
+  branches(which: { local: boolean; remote: boolean; verbose?: boolean }): Promise<BranchEntry[]>;
+  /** Make, rename or delete a branch; HEAD follows a rename. */
+  branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
   resolveRevision(rev: string): Promise<string>;
   /** As {@link resolveRevision}, a tag's own object left unpeeled. */
@@ -106,6 +116,11 @@ export interface Git {
   listFiles(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
+  /**
+   * The start point `checkout <name>` takes from the one remote that has the branch, by
+   * `checkout.guess` and `checkout.defaultRemote`; `file` is a repo path that may mean instead.
+   */
+  guessRemoteBranch(name: string, file?: string): Promise<string | undefined>;
   /** Switch branch / detach HEAD, or restore worktree paths. See {@link CheckoutInput}. */
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
@@ -195,13 +210,11 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    try {
-      return await git.resolveRef({ fs, dir, ref });
-    } catch (error) {
-      // A ref's name first: a tag `2026` is no short id.
-      if (!/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
+    return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
+      // A branch `1234` comes before the commit whose id starts so.
+      if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
       return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
-    }
+    });
   };
 
   const peelTag = async (oid: string): Promise<{ oid: string; type: string }> => {
@@ -220,7 +233,7 @@ export function makeGit(opts: MakeGitOptions): Git {
   const peelTagToCommit = async (oid: string): Promise<string> => {
     const peeled = await peelTag(oid);
     if (peeled.type !== 'commit') {
-      throw new Error(`object ${peeled.oid} is a ${peeled.type}, not a commit`);
+      throw new NotCommitError(peeled.oid, peeled.type);
     }
     return peeled.oid;
   };
@@ -235,6 +248,9 @@ export function makeGit(opts: MakeGitOptions): Git {
     const firstMarker = rev.search(/[~^]/);
     if (firstMarker === -1) return peelTagToCommit(await resolvePlain(rev));
     let oid = await peelTagToCommit(await resolvePlain(rev.slice(0, firstMarker)));
+    const shallow = await shallowOf({ fs: carrier.fs, dir });
+    const parentsOf = async (at: string) =>
+      shallow.includes(at) ? [] : (await readCommit(at)).parents;
     let i = firstMarker;
     while (i < rev.length) {
       const op = rev[i];
@@ -247,19 +263,17 @@ export function makeGit(opts: MakeGitOptions): Git {
       if (digits === '' && i < rev.length && /[{}:A-Za-z_/-]/.test(rev[i] as string)) {
         throw new NotImplementedError('git.revspec.syntax', `unsupported revspec: ${rev}`);
       }
-      const commit = await readCommit(oid);
       if (op === '~') {
         const n = digits === '' ? 1 : Number(digits);
         for (let step = 0; step < n; step++) {
-          const c = step === 0 ? commit : await readCommit(oid);
-          const parent = c.parents[0];
+          const [parent] = await parentsOf(oid);
           if (parent === undefined) throw new Error(`revision ${rev} has no parent`);
           oid = parent;
         }
       } else if (op === '^') {
         if (digits !== '' && Number(digits) === 0) continue;
         const parentIndex = digits === '' ? 0 : Number(digits) - 1;
-        const parent = commit.parents[parentIndex];
+        const parent = (await parentsOf(oid))[parentIndex];
         if (parent === undefined)
           throw new Error(`revision ${rev} has no parent ${parentIndex + 1}`);
         oid = parent;
@@ -546,58 +560,6 @@ export function makeGit(opts: MakeGitOptions): Git {
     });
   };
 
-  async function switchRef(
-    input: Extract<CheckoutInput, { op: 'switch' }>,
-  ): Promise<CheckoutResult> {
-    const { ref, create, startPoint, force } = input;
-    // previousRef: branch name, else the detached oid (best-effort; undefined if no HEAD yet).
-    const prevBranch = await curBranch();
-    const previousRef =
-      prevBranch ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(() => undefined));
-
-    let created = false;
-    let alreadyOn = false;
-    if (create) {
-      if ((await git.listBranches({ fs, dir })).includes(ref)) throw new BranchExistsError(ref);
-      if (opts.assertPortablePaths !== undefined) {
-        await preflightTreeUnion(['HEAD', startPoint ? await resolveRevision(startPoint) : 'HEAD']);
-      }
-      await git.branch({
-        fs,
-        dir,
-        ref,
-        checkout: true,
-        ...(startPoint ? { object: await resolveRevision(startPoint) } : {}),
-      });
-      created = true;
-    } else {
-      alreadyOn = ref === (await curBranch());
-      try {
-        const branches = await git.listBranches({ fs, dir });
-        const checkoutRef = branches.includes(ref)
-          ? ref
-          : await resolveRevision(ref).catch(() => ref);
-        if (opts.assertPortablePaths !== undefined) {
-          await preflightTreeUnion(['HEAD', await resolveRevision(checkoutRef)]);
-        }
-        await git.checkout({ fs, dir, ref: checkoutRef, force });
-      } catch (e) {
-        if (e instanceof git.Errors.CheckoutConflictError) {
-          throw new CheckoutConflictError(e.data.filepaths);
-        }
-        throw e;
-      }
-    }
-
-    const oid = await git.resolveRef({ fs, dir, ref: 'HEAD' });
-    const after = await curBranch();
-    const detached = after === undefined;
-    const target = detached ? undefined : created ? ref : after;
-    const headSubject =
-      (await git.log({ fs, dir, depth: 1 }))[0]?.commit.message.split('\n', 1)[0] ?? '';
-    return { op: 'switch', target, oid, detached, created, alreadyOn, previousRef, headSubject };
-  }
-
   const assertAllMatched = (specs: string[], files: string[]): void => {
     if (specs.some((s) => !files.some((p) => pathspecMatch(p, s))))
       throw new PathspecError(firstUnmatched(specs, files));
@@ -731,8 +693,17 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     listFiles: () => git.listFiles({ fs, dir }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
+    branches: (which) => listBranchEntries({ fs: carrier.fs, dir }, which),
+    branch: (input) => changeBranch({ fs: carrier.fs, dir, resolveRevision }, input),
+    guessRemoteBranch: (name, file) => guessRemoteBranch({ fs: carrier.fs, dir }, name, file),
     async checkout(input): Promise<CheckoutResult> {
-      if (input.op === 'switch') return switchRef(input);
+      if (input.op === 'switch') {
+        const preflight = preflightTreeUnion;
+        return switchRef(
+          { fs: carrier.fs, statusFs: carrier.statusFs, dir, resolveRevision, preflight },
+          input,
+        );
+      }
       return restore(input);
     },
     async diff(input = { kind: 'unstaged' }) {

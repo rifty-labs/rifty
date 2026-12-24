@@ -34,6 +34,7 @@ import {
 import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
+import { branchMayWrite, doBranch } from './_git-branch.ts';
 import {
   EmptyPathspecError,
   type PathspecMapper,
@@ -52,7 +53,6 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { doRevParse } from './_git-rev-parse.ts';
 import { unwrittenConfig } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
@@ -60,6 +60,8 @@ import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
+
+import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
@@ -893,24 +895,6 @@ function renderDiffEntries(
       ctx.stdout.write(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n`);
       for (const line of h.lines) ctx.stdout.write(`${line}\n`);
     }
-  }
-}
-
-async function doBranch(g: Git, ctx: CommandContext): Promise<number> {
-  try {
-    const [branches, current] = await Promise.all([g.listBranches(), g.currentBranch()]);
-    for (const b of branches) {
-      ctx.stdout.write(`${b === current ? '* ' : '  '}${b}\n`);
-    }
-    return 0;
-  } catch (e) {
-    // Defense-in-depth (corrupt repo): map iso-git NotFoundError to fatal 128
-    // rather than leak it as the shell's generic exit-1.
-    if (isNotFound(e)) {
-      ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-      return 128;
-    }
-    throw e;
   }
 }
 
@@ -2602,6 +2586,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     const positionals = args.slice(1).filter((arg) => !arg.startsWith('-'));
     return !get && positionals.length === 2 ? { kind: 'metadata', path: 'config' } : null;
   }
+  if (sub === 'branch') return branchMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'tag') return tagMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'remote') {
     if (args[1] === 'add' && args.length === 4) return { kind: 'metadata', path: 'git' };
@@ -2887,8 +2872,7 @@ async function runGit(
       case 'diff':
         return doDiff(g, args, ctx, mapPathspec);
       case 'branch':
-        // TODO(backlog: shell/git-branch-create-silently-ignored) — positional name dropped, lists instead of creating.
-        return doBranch(g, ctx);
+        return doBranch(g, args, ctx);
       case 'checkout':
         if (prepared?.kind === 'checkout-error') {
           return renderCheckoutOrFatal(prepared.error, ctx);

@@ -40,65 +40,6 @@ export interface ServiceWorkerControlProofOptions {
   readonly timers: ServiceWorkerControlTimers;
 }
 
-const REPLACEMENT_TIMEOUT_MS = 5_000;
-
-/** Asked once per page: a silent server's unanswered check blocks the page's next `register()`. */
-const checkedRegistrations = new WeakSet<object>();
-
-export interface ReplaceableServiceWorker extends ServiceWorkerControlWorker, EventTarget {
-  readonly state: string;
-}
-
-/**
- * Lets a deploy's service worker take the page over before any Worker is asked for. Chromium may
- * lose a module Worker's script request made meanwhile: no response, no error. Chromium's own check
- * for a deploy at the same URL runs after the page has loaded, so it is asked for here.
- * Offline, or with a replacement that requests still under way hold up, the open goes on under the
- * earlier one.
- */
-export async function awaitServiceWorkerReplacement(
-  container: ServiceWorkerControlContainer,
-  registration: {
-    readonly installing: ReplaceableServiceWorker | null;
-    readonly waiting: ReplaceableServiceWorker | null;
-    readonly active: ReplaceableServiceWorker | null;
-    update(): Promise<unknown>;
-  },
-  timers: ServiceWorkerControlTimers,
-): Promise<void> {
-  const isChecked = checkedRegistrations.has(registration);
-  checkedRegistrations.add(registration);
-  if (container.controller === null) return;
-  let timerId: number | undefined;
-  const ended = new AbortController();
-  let check = (): void => {};
-  const onChange = (): void => check();
-  const bound = new Promise<void>((resolve) => {
-    timerId = timers.setTimeout(resolve, REPLACEMENT_TIMEOUT_MS);
-  });
-  const replaced = async (): Promise<void> => {
-    if (!isChecked) await registration.update().catch(() => {});
-    // `active` while it activates: it claims the page then.
-    const next = registration.installing ?? registration.waiting ?? registration.active;
-    if (next === null) return;
-    await new Promise<void>((resolve) => {
-      check = () => {
-        // Chromium reports `activated` 1 s after the claim. That state counts for a page another
-        // registration controls: this one never will.
-        if (container.controller === next || ['activated', 'redundant'].includes(next.state))
-          resolve();
-      };
-      next.addEventListener('statechange', onChange, { signal: ended.signal });
-      check();
-    });
-  };
-  container.addEventListener('controllerchange', onChange);
-  await Promise.race([replaced(), bound]);
-  container.removeEventListener('controllerchange', onChange);
-  ended.abort();
-  if (timerId !== undefined) timers.clearTimeout(timerId);
-}
-
 export function proveRiftyServiceWorkerControl(
   options: ServiceWorkerControlProofOptions,
 ): Promise<void> {

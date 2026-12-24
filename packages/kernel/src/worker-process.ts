@@ -6,6 +6,7 @@
 
 import type { Readable, SignalName, Writable } from '@riftydev/io';
 import { retireEventEmitterListeners } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { createChildOutput, showOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
@@ -102,6 +103,11 @@ export function startWorkerProcess(
     signalCode: string | null = null;
     readonly ports = ports;
 
+    /** Output is read in the async context of the spawn. */
+    readonly #push = bindFrame((to: Readable, bytes: Uint8Array | null) => {
+      if (bytes === null) to.push(null);
+      else showOutput(to, bytes);
+    });
     #stdoutReadable: Readable;
     #stderrReadable: Readable;
     #stdinWritable: Writable | null = null;
@@ -145,7 +151,7 @@ export function startWorkerProcess(
 
     _projectOutput(stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
       this.#outputProjected = true;
-      showOutput(stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable, bytes);
+      this.#push(stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable, bytes);
     }
     /** Of a thread, by the realm that hosts this child and it. */
     _threadWrite(behind: number, stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
@@ -262,8 +268,8 @@ export function startWorkerProcess(
     }
     /** Internal: push EOF on the read-side streams; called once on exit. */
     _signalEof(): void {
-      this.#stdoutReadable.push(null);
-      this.#stderrReadable.push(null);
+      this.#push(this.#stdoutReadable, null);
+      this.#push(this.#stderrReadable, null);
       if (this.#stdinWritable && !this.#stdinWritable._writableState.ending) {
         this.#stdinWritable.end();
       }
@@ -584,7 +590,7 @@ export function startWorkerProcess(
         if (!outcome || !manager.isLive(record) || this.#terminalFinishing) return;
         if (this.#terminalDiagnostics.length) {
           for (const diagnostic of this.#terminalDiagnostics.splice(0)) {
-            showOutput(this.#stderrReadable, diagnostic);
+            this.#push(this.#stderrReadable, diagnostic);
           }
           queueMicrotask(finish);
           return;
@@ -614,8 +620,11 @@ export function startWorkerProcess(
       attempt(endWorker);
       attempt(() => manager.retireOwnerDescendants(record, ownerEndedReason(pid, outcome)));
       attempt(() => this._closeOutputPorts());
-      attempt(() => this._signalEof());
+      // Known to a listener of 'disconnect': a signal ends the child inside the sender's call.
+      if (outcome.kind === 'signal') this.signalCode = outcome.signal;
+      // The channel ends ahead of the pipes: a listener of their 'end' sees it closed.
       attempt(() => this._closeControl());
+      attempt(() => this._signalEof());
       if (outcome.kind === 'peererror') {
         attempt(() => this.emit('peererror', outcome.error));
         this._retireAndScheduleTerminalClose(
@@ -627,7 +636,6 @@ export function startWorkerProcess(
         return;
       }
       if (outcome.kind === 'signal') {
-        this.signalCode = outcome.signal;
         this.exitCode = null;
         attempt(() => this.emit('exit', null, outcome.signal));
         this._retireAndScheduleTerminalClose(

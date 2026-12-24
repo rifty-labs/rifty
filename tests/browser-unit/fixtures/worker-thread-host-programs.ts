@@ -365,9 +365,18 @@ if (!isMainThread) {
   const held = { thread: async (what, depth, name, port) => {
     const cell = new Int32Array(new SharedArrayBuffer(8));
     const thread = new Worker(__filename, { workerData: { depth, what, name, cell, port } });
-    const exited = new Promise((done) => thread.on('error', () => {}).on('exit', done));
-    await new Promise((done) => thread.once('message', done));
-    if (await notHeld(what, name, port)) return false;
+    let failed;
+    const exited = new Promise((done) => thread.on('error', (e) => { failed = e; }).on('exit', done));
+    const started = new Promise((done) => thread.once('message', () => done(true)));
+    // Said, not waited for: a thread that ended never says 'up'.
+    if (!await Promise.race([started, exited.then(() => false)])) {
+      console.log(what, depth, 'ended before up:', failed?.message);
+      return false;
+    }
+    if (await notHeld(what, name, port)) {
+      console.log(what, depth, 'taken while the thread holds it');
+      return false;
+    }
     if (how === 'now') {
       thread.terminate();
       const free = await FREE[what](name, cell, port);
