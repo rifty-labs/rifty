@@ -150,19 +150,33 @@ async function run(input: Input) {
       await blocked;
       if (input.kind === 'close') {
         fs.closeAll();
-        // The first admission event tells whether the admitted reader still owns the native guard.
+        // The guard stays owned through the competing writer's retry, however slow OPFS is.
         let acquiredBeforeRead = false;
         let competing!: ReturnType<typeof installOpfsFs>;
+        const createAccess = FileSystemFileHandle.prototype.createSyncAccessHandle;
         const judged = new Promise<void>((resolve) => {
+          let attempts = 0;
+          FileSystemFileHandle.prototype.createSyncAccessHandle = async function () {
+            try {
+              return await createAccess.call(this);
+            } finally {
+              if (++attempts === 2) setTimeout(resolve);
+            }
+          };
           competing = installOpfsFs(root, {
             layout: 'replica',
             onAdmission: ({ phase }) => {
-              if (!released) acquiredBeforeRead = phase === 'storage-admitted';
+              if (phase !== 'storage-admitted' || released) return;
+              acquiredBeforeRead = true;
               resolve();
             },
           });
         });
-        await Promise.race([judged, competing]);
+        try {
+          await Promise.race([judged, competing]);
+        } finally {
+          FileSystemFileHandle.prototype.createSyncAccessHandle = createAccess;
+        }
         released = true;
         release();
         const read = await reading;
