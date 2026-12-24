@@ -57,17 +57,17 @@ for (const absent of [false, true]) {
       expect(thread.exit, thread.out).toBe(0);
       expect(JSON.parse(thread.out)).toEqual(expectedFields(limit, true));
       if (absent) return;
-      // The page may write a new reading between the two calls: read the pair again then.
+      // The page may write a new reading at any moment: the pair is the one read just before it or just after.
       await writeOwnerFile(
         page,
         '/scratch/same.cjs',
         `
-        const same = () => {
-          const heap = require('node:v8').getHeapStatistics();
-          const usage = process.memoryUsage();
-          return heap.total_heap_size === usage.heapTotal && heap.used_heap_size === usage.heapUsed;
-        };
-        console.log(same() || same() || same() ? 'same' : 'other');`,
+        const before = process.memoryUsage();
+        const heap = require('node:v8').getHeapStatistics();
+        const after = process.memoryUsage();
+        const same = ({ heapTotal, heapUsed }) =>
+          heap.total_heap_size === heapTotal && heap.used_heap_size === heapUsed;
+        console.log(same(before) || same(after) ? 'same' : JSON.stringify({ before, heap: [heap.total_heap_size, heap.used_heap_size], after }));`,
       );
       expect(await execLine(page, 'node same.cjs')).toMatchObject({ exit: 0, out: 'same\n' });
     } finally {

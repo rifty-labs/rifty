@@ -50,8 +50,9 @@ of `SharedArrayBuffer`, 120 of wasm memory:
 
 6. **`v8.getHeapStatistics()`** (2026-12-24): in a Worker `total_heap_size` and `used_heap_size` are the same
    `heapTotal` and `heapUsed`, by the user's agreement to approximate numbers under cross-origin isolation
-   (`next build` reads both calls). Every field without a reading stays a named throw: the object is lazy
+   (`next build` makes both calls). Every field without a reading stays a named throw: the object is lazy
    per field, so a program meets a gap only on the field it reads. `external_memory` throws, not `NaN`.
+   A call asks for a measurement as `memoryUsage()` does, also when only `heap_size_limit` is read.
 
 ## Consequences
 

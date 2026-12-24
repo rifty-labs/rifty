@@ -62,7 +62,6 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
-  exitStateOf,
   isActiveProcessNodeExiting,
   isRiftyProcessExit,
   rethrowUndispatched,
@@ -94,8 +93,7 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
 let processExitErrorTrapInstalled = false;
-const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
-  [];
+const nextTickQueue: Array<{ fn: (...args: unknown[]) => void; args: unknown[] }> = [];
 // Head cursor, not shift() per item: O(n) drain. Reset to 0 only after a full drain.
 let drainHead = 0;
 let promisePatched = false;
@@ -145,7 +143,7 @@ function drainNextTicks(): void {
       reflectApply(item.fn, undefined, item.args);
     } catch (err) {
       // Guest code can replace globalThis.process, but not the installed lifecycle.
-      const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
+      const target = readActiveNodeProcess() ?? riftyProcess;
       const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
       if (outcome.kind === 'handled') continue;
       // ADR-0445: the process is terminating — later ticks never run. An exit()
@@ -169,9 +167,9 @@ function ensureDrainScheduled(): void {
   }
 }
 
-function nextTick(this: unknown, fn: (...args: unknown[]) => void, ...args: unknown[]): void {
-  // A guest's copy of `process` (jest's) has no lifecycle: its ticks are the active process's.
-  enqueueTick(fn, args, exitStateOf(this) === null ? undefined : (this as NodeProcess));
+/** The active process's, whatever object it is called on (jest gives a test file a copy of `process`). */
+function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
+  enqueueTick(fn, args);
 }
 
 export function enqueueTick(
@@ -184,9 +182,7 @@ export function enqueueTick(
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
   if (owner ? owner._exiting : isActiveProcessNodeExiting()) return;
   nextTickQueue.push(
-    invoke
-      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] }
-      : { owner, fn, args },
+    invoke ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] } : { fn, args },
   );
   ensureDrainScheduled();
 }

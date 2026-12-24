@@ -1,2 +1,2 @@
-- `v8.getHeapStatistics()` in a Worker of a cross-origin isolated Chromium page answers `total_heap_size` and `used_heap_size` with the tab's heap, as `process.memoryUsage()` does (ADR-0639): `next build` reads them.
+- `v8.getHeapStatistics()` in a Worker of a cross-origin isolated Chromium page answers `total_heap_size` and `used_heap_size` with the tab's heap, as `process.memoryUsage()` does (ADR-0639): `next build` reads `used_heap_size`.
 - An error thrown by a `nextTick` called on a copy of `process` (jest makes one per test file) reaches the process's `uncaughtException` listeners, or ends it; it bypassed both.
