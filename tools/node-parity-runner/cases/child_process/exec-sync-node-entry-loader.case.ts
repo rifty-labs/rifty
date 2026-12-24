@@ -13,32 +13,32 @@
  * stdout is byte-exact (ADR-0084 #23), so the child prints plain ASCII the
  * harness's UTF-8 capture preserves on both runtimes.
  */
-import type { ParityCase } from '../../src/types.ts';
+import { syncChildCase } from '../../src/sync-child-case.ts';
 
-const c: ParityCase = {
-  setup: {
-    files: {
-      'build.js':
-        '#!/usr/bin/env node\n' +
-        "const fs = require('node:fs');\n" +
-        "const { tag } = require('./util.js');\n" +
-        "const data = fs.readFileSync('./data.txt', 'utf8');\n" +
-        'process.stdout.write(`${tag}:${data}`);\n',
-      'util.js': "module.exports = { tag: 'built' };\n",
-      'data.txt': 'payload',
-    },
-  },
-  // Relative entry (real Node runs the child in the case tmpdir, so `build.js`
-  // resolves against that cwd). The rifty side resolves it against the harness
-  // cwd (`/`, where `setup.files` mount); the relative `require('./util.js')`
-  // resolves against `build.js`'s dir, and `./data.txt` against `process.cwd()`.
-  code: `
+export default syncChildCase(
+  `
     const { execSync } = require('node:child_process');
     const out = execSync('node build.js');
     console.log(out.toString());
   `,
-  expected: 'built:payload',
-  kind: 'exec-sync',
-};
-
-export default c;
+  {
+    setup: {
+      files: {
+        'build.js':
+          '#!/usr/bin/env node\n' +
+          "const fs = require('node:fs');\n" +
+          "const { tag } = require('./util.js');\n" +
+          "const data = fs.readFileSync('./data.txt', 'utf8');\n" +
+          'process.stdout.write(`${tag}:${data}`);\n',
+        'util.js': "module.exports = { tag: 'built' };\n",
+        'data.txt': 'payload',
+      },
+    },
+    // Relative entry (real Node runs the child in the case tmpdir, so `build.js`
+    // resolves against that cwd). The rifty side resolves it against the harness
+    // cwd (`/`, where `setup.files` mount); the relative `require('./util.js')`
+    // resolves against `build.js`'s dir, and `./data.txt` against `process.cwd()`.
+    expected: 'built:payload',
+    expectedPhysicalWorkers: 2,
+  },
+);

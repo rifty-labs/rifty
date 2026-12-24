@@ -52,14 +52,17 @@ import {
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
+import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { unwrittenConfig } from './_git-stash-config.ts';
+import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
+
+import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
@@ -1363,14 +1366,14 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
     const author = await identityFrom(g, ctx.env);
-    const res = await g.merge({ theirs, author, committer: committerFrom(ctx.env, author) });
+    const committer = committerFrom(ctx.env, author);
+    const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
     else if (res.mergeCommit) ctx.stdout.write(`Merge made by the 'ort' strategy.\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -1392,14 +1395,14 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
     const newOid = await g.cherryPick({
       oid,
       committer: committerFrom(ctx.env, await identityFrom(g, ctx.env)),
+      cwd: ctx.cwd,
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
     const subject = (await g.log({ depth: 1 }))[0]?.message.split('\n', 1)[0] ?? '';
     ctx.stdout.write(`[${branch} ${short(newOid)}] ${subject}\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -2027,11 +2030,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
     let client = g;
     if (op === 'push' || op === 'create') {
       const ident = await identityFrom(g, ctx.env);
-      client = makeShellGit(root, ctx, unwrittenConfig(gitFs(ctx), root)).client;
-      if ((await g.getConfig('user.name')) === undefined)
-        await client.setConfig('user.name', ident.name);
-      if ((await g.getConfig('user.email')) === undefined)
-        await client.setConfig('user.email', ident.email);
+      client = makeShellGit(root, ctx, withStashAuthor(gitFs(ctx), root, ident)).client;
     }
     const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
     if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
@@ -2144,8 +2143,8 @@ function fetchRefspec(refspec: string): {
 
 function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delete?: boolean } {
   if (!refspec.includes(':')) return { ref: refspec };
-  const [ref, remoteRef] = refspec.split(':', 2) as [string, string];
-  if (remoteRef === '') throw new NotImplementedError('git.push.refspec');
+  const [ref, remoteRef, more] = refspec.split(':') as [string, string, string?];
+  if (remoteRef === '' || more !== undefined) throw new NotImplementedError('git.push.refspec');
   if (ref === '') return { remoteRef, delete: true };
   return { ref, remoteRef };
 }
@@ -2240,6 +2239,8 @@ async function doNetwork(
   let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean; delete?: boolean } = {};
   try {
     if (rawRefspec !== undefined) {
+      if (verb === 'pull' && rawRefspec.includes(':'))
+        throw new NotImplementedError('git.pull.refspec');
       refspec = verb === 'push' ? pushRefspec(rawRefspec) : fetchRefspec(rawRefspec);
     }
   } catch (e) {
@@ -2262,36 +2263,35 @@ async function doNetwork(
         await g.fetch(target);
         break;
       case 'pull':
-        await g.pull({ ...target, author: await identityFrom(g, ctx.env) });
+        await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
         break;
       case 'push': {
+        const forced = force ? { force: true } : {};
+        // `--tags` adds the tags to the ref named; alone it is all there is to send.
+        let sent: string[] = [];
+        if (!pushTags || rawRefspec !== undefined) {
+          sent = await g.push({
+            ...target,
+            ...(refspec.delete ? { delete: true } : {}),
+            ...forced,
+          });
+        }
         if (pushTags) {
           const tagNames = await g.listTags();
-          if (tagNames.length === 0) {
+          if (tagNames.length === 0 && rawRefspec === undefined) {
             await assertPushTagsRemoteReachable(g, target);
-            break;
           }
           for (const tag of tagNames) {
-            await g.push({
-              ...target,
-              ref: `refs/tags/${tag}`,
-              ...(force ? { force: true } : {}),
-            });
+            const ref = `refs/tags/${tag}`;
+            if (!sent.includes(ref)) await g.push({ ...target, ref, remoteRef: ref, ...forced });
           }
-          break;
         }
-        await g.push({
-          ...target,
-          ...(refspec.delete ? { delete: true } : {}),
-          ...(force ? { force: true } : {}),
-        });
         break;
       }
     }
     return 0;
   } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx, '');
   }
 }
 
@@ -2481,6 +2481,7 @@ const REPO_VERBS = new Set([
   'fetch',
   'pull',
   'push',
+  'rev-parse',
 ]);
 
 async function cloneWorktreeIntents(
@@ -2819,14 +2820,12 @@ async function runGit(
   prepared?: PreparedGitInvocation,
 ): Promise<number> {
   if (ctx.signal?.aborted) return 130;
-
   const sub = args[0];
   const vfs = commandVfs(ctx);
   if (!vfs) {
     ctx.stderr.write('git: no filesystem\n');
     return 128;
   }
-
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
     if (hasEmptyInitDir(args)) {
@@ -2843,7 +2842,6 @@ async function runGit(
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
     if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
   }
-
   // Every other known verb needs a repository. Real git verifies one governs the
   // cwd FIRST (else `fatal: not a git repository`) — we mirror that so a non-repo
   // never silently false-succeeds (e.g. `status` reporting a clean tree).
@@ -2856,6 +2854,13 @@ async function runGit(
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
     const shellGit = makeShellGit(root, ctx);
     const g = shellGit.client;
+    try {
+      // git reads the config before anything else: a line it cannot read stops every command here,
+      // not a commit half way.
+      await g.getConfig('core.bare');
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
+    }
     const portableCtx =
       shellGit.assertPortablePaths === undefined
         ? ctx
@@ -2923,6 +2928,8 @@ async function runGit(
         return doApply(args, portableCtx, vfs, root);
       case 'stash':
         return doStash(g, args, portableCtx, root);
+      case 'rev-parse':
+        return doRevParse(g, args, ctx, root, vfs);
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);

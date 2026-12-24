@@ -490,6 +490,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         flush: () => checkedRuntimeFsFlush(flushProject),
         effects: projectContext.effects,
         listPorts: net?.listPorts,
+        portsHoldLoop: net?.portsHoldLoop,
         async install(args, context, command) {
           if (composition.install === undefined) throw refusal('install');
           const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');

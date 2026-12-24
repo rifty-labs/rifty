@@ -39,6 +39,28 @@ function* cells() {
   }
 }
 
+// Live Node leaves these open: nothing more arrives, so they are read after 300 ms.
+function nodeOpen({ kind, edge, reader, action }) {
+  const [trigger, op] = action.split(':');
+  const idle = reader === 'none' || reader === 'paused';
+  if (kind === 'framed')
+    return idle && (edge === 'abort' || trigger === 'none' || trigger === 'end' || op === 'end');
+  if (kind !== 'client' && kind !== 'server') return false;
+  if (idle && (edge === 'close' || edge === 'deferred' || edge === 'bytes')) return true;
+  if (kind !== 'server') return false;
+  if (edge === 'empty' || edge === 'abort') return trigger === 'none' || trigger === 'finish';
+  return edge === 'bytes' && trigger !== 'end';
+}
+
+// rifty's declared never-closing cells (`socket-edges.ts`: no client FIN after an upgrade), Node
+// closes them: read after 300 ms only in the run given `--declared-open`.
+function declaredOpen({ kind, edge, reader, action }) {
+  const draining = reader === 'flowing' || reader === 'readable';
+  if (kind !== 'server' || !action.startsWith('end:')) return false;
+  return edge === 'empty' || (edge === 'bytes' && draining);
+}
+const declared = process.argv.includes('--declared-open');
+
 async function run({ kind, edge, reader, action }) {
   const [trigger, op, when] = action.split(':');
   let scheduled;
@@ -210,12 +232,19 @@ async function run({ kind, edge, reader, action }) {
     } else peer.write(frame(kind === 'client', true));
   }
   let timer;
-  await Promise.race([
-    done,
-    new Promise((resolve) => {
-      timer = setTimeout(resolve, 300);
-    }),
-  ]);
+  // Every other cell is read at its 'close', never by a clock.
+  if (
+    !nodeOpen({ kind, edge, reader, action }) &&
+    !(declared && declaredOpen({ kind, edge, reader, action }))
+  )
+    await done;
+  else
+    await Promise.race([
+      done,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 300);
+      }),
+    ]);
   clearTimeout(timer);
   await scheduled;
   await new Promise((resolve) => setImmediate(resolve));
@@ -230,13 +259,33 @@ async function run({ kind, edge, reader, action }) {
 (async () => {
   const queue = [...cells()];
   const table = {};
+  const pending = new Set();
+  const open = [];
+  // A cell that never closes, named: no cell has finished for 10 s (longest gap between two
+  // finished cells measured: 673 ms, Node 24 and rifty at load 80-100).
+  let hung;
+  const watch = () => {
+    clearTimeout(hung);
+    hung = setTimeout(() => {
+      console.log(`@@NOCLOSE ${JSON.stringify([...pending].sort())}`);
+      process.exit(1);
+    }, 10_000);
+  };
+  watch();
   async function worker() {
     while (queue.length) {
       const cell = queue.shift();
-      table[Object.values(cell).join('/')] = await run(cell);
+      const id = Object.values(cell).join('/');
+      if (nodeOpen(cell) || (declared && declaredOpen(cell))) open.push(id);
+      pending.add(id);
+      table[id] = await run(cell);
+      pending.delete(id);
+      watch();
     }
   }
   await Promise.all(Array.from({ length: 20 }, worker));
+  clearTimeout(hung);
+  console.log(`@@OPEN ${JSON.stringify(open.sort())}`);
   console.log(`@@EDGES ${JSON.stringify(table)}`);
 })().catch((error) => {
   console.error(error);

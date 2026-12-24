@@ -87,7 +87,18 @@ async function onRifty(
   return result;
 }
 
-for (const entry of ['spawn', 'close', 'net', 'fork', 'exit', 'parent-server', 'html', 'deep']) {
+for (const entry of [
+  'spawn',
+  'close',
+  'close-now',
+  'close-late',
+  'net',
+  'fork',
+  'exit',
+  'parent-server',
+  'html',
+  'deep',
+]) {
   test(`no-COI: a server and its client in two processes, ${entry}.cjs`, async ({ page }) => {
     test.setTimeout(120_000);
     const node = await onNode(childServerFiles, `node ${entry}.cjs`);
@@ -140,13 +151,16 @@ test('no-COI: a bin that ends with its server open closes the port; one that lis
     'early.cjs': `require('node:http').createServer().on('error', () => process.exit(9)).listen(4575); setTimeout(() => process.exit(6), 5);`,
     'again.cjs': `const c = require('node:child_process').spawn('node', ['server.js']); c.stdout.once('data', () => c.kill()); c.on('close', (code, signal) => { process.exitCode = signal === 'SIGTERM' ? 8 : 7; });`,
     'server.js': `require('node:http').createServer().listen(4575, () => console.log('up'));`,
+    // Exits with a client's request open: `serve` after it is held by its own server alone.
+    'gone.cjs': `require('node:http').createServer(() => process.exit(12)).listen(4575, () => require('node:child_process').spawn('node', ['ask.cjs']));`,
+    'unref.cjs': `process.exitCode = 13; require('node:http').createServer().listen(4575).unref();`,
     'page.cjs': `require('node:http').get('http://localhost:4577', (r) => { r.resume(); process.exitCode = r.statusCode === 200 ? 10 : 11; });`,
     'wait.cjs': 'setTimeout(() => {}, 300);',
   };
   // Only the server holds `serve`: its timer is unref'd.
-  const names = ['left', 'next', 'serve', 'early', 'again'];
+  const names = ['left', 'next', 'serve', 'early', 'again', 'gone', 'serve', 'unref'];
   const node = await onNode(files, names.map((name) => `node ${name}.cjs; echo $?`).join('; '));
-  expect(node.out).toBe('5\n3\n4\n6\n8\n');
+  expect(node.out).toBe('5\n3\n4\n6\n8\n12\n4\n13\n');
   await page.goto('/no-coi-harness.html');
   const seen = await page.evaluate(
     async ({ root, files, names }) => {

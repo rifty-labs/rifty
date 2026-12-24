@@ -39,8 +39,9 @@ export function registerPort(
   port: number,
   handler: PortHandler,
   owner?: PortRegistrationOwner,
+  holdsLoop?: () => boolean,
 ): void {
-  registrations.set(port, owner === undefined ? { handler } : { handler, owner });
+  registrations.set(port, { handler, holdsLoop, ...(owner === undefined ? {} : { owner }) });
   events.dispatchEvent(new CustomEvent('register', { detail: { port, owner } }));
 }
 
@@ -92,9 +93,37 @@ export function listPorts(): number[] {
   return [...registrations.keys()].sort((a, b) => a - b);
 }
 
-/** A listening server holds its process's event loop. */
-export function portsHoldLoop(): boolean {
-  return registrations.size > 0;
+/** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
+export const connectionClosed = new WeakMap<Request, Promise<void>>();
+
+/** By the program whose server it is, in a realm that runs several one after the other. */
+const holds = new Map<object, PortRegistrationOwner | undefined>();
+
+/** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */
+export function holdLoop(owner?: PortRegistrationOwner): () => void {
+  const hold = {};
+  holds.set(hold, owner);
+  return () => void holds.delete(hold);
+}
+
+/** The program ended: what it left unanswered holds no later one. */
+export function dropHolds(owner: PortRegistrationOwner): void {
+  for (const [hold, by] of holds) if (by === owner) holds.delete(hold);
+}
+
+/** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
+export const bridgeHold = new WeakMap<Request, () => void>();
+
+/**
+ * A listening server holds its process's event loop, unless the program called `unref()` on it.
+ * `owner`: only of that program's servers.
+ */
+export function portsHoldLoop(owner?: PortRegistrationOwner): boolean {
+  const own = (by?: PortRegistrationOwner) => owner === undefined || by === owner;
+  for (const by of holds.values()) if (own(by)) return true;
+  for (const { holdsLoop, owner: by } of registrations.values())
+    if (own(by) && (holdsLoop?.() ?? true)) return true;
+  return false;
 }
 
 // IANA dynamic/private port range — what a real OS draws ephemeral ports from.
@@ -104,15 +133,15 @@ const EPHEMERAL_MAX = 65535;
 /**
  * Allocate a free virtual ephemeral port for `listen(0)` (Node's "any free
  * port"). The registry is realm-local with no OS sockets, so this scans the
- * ephemeral range for the first port not currently registered: deterministic
+ * ephemeral range for the first port not registered nor `taken` (claimed): deterministic
  * from a clean registry, collision-free against live ports. Allocation does NOT
  * reserve — the caller (`server.listen`) registers the returned port
  * synchronously, before any other code can run, so two `listen(0)` calls get
  * distinct ports.
  */
-export function allocateEphemeralPort(): number {
+export function allocateEphemeralPort(taken: (port: number) => boolean = () => false): number {
   for (let port = EPHEMERAL_MIN; port <= EPHEMERAL_MAX; port++) {
-    if (!registrations.has(port)) return port;
+    if (!registrations.has(port) && !taken(port)) return port;
   }
   throw new Error('listen EADDRINUSE: no free virtual ephemeral port available');
 }

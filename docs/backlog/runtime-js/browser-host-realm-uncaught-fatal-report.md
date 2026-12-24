@@ -14,6 +14,9 @@ PR #421 (ADR-0571) moved this path to the runtime's report
 twice and rolled it back after two regressions (ADR-0445 2026-11-23 lines);
 the user accepted and deferred it (below).
 
+The status too (PR 1441 review, 2026-12-24, its base alike): an `'exit'` listener that sets
+`process.exitCode = 3` after a timer throws gives 3 in Node, 1 in a COI `spawn` child.
+
 Facts established:
 - **Who writes the report.** main: the browser's default report — the Worker
   `error` event left uncanceled propagates to the parent `Worker` object; the

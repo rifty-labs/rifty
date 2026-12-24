@@ -1,0 +1,1 @@
+- No-COI project commands and `runBin`: what an `'exit'` listener queues at a natural exit (a promise job, the rest of an `async` listener, a tick once a guest deleted `process._exiting`) runs before the command ends, as in Node: its output, its files and its `process.exitCode` are the command's. Before, it was dropped, or a tick printed or not by timing.

@@ -3,12 +3,8 @@
  * reaches of it, handed in by the program module's list as a value (ADR-0622). A list without it
  * has no registry route, no resident bin and no port to wait for.
  */
-import { installHttpRegistry, listPorts } from '@riftydev/net';
-import {
-  closeOwnedPorts,
-  createNetBuiltinOverrides,
-  ownedPorts,
-} from '@riftydev/net/internal/builtins';
+import { installHttpRegistry, listPorts, portsHoldLoop } from '@riftydev/net';
+import { closeOwnedPorts, createNetBuiltinOverrides } from '@riftydev/net/internal/builtins';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   type RunNodeEntryOptions,
@@ -26,6 +22,7 @@ export const noCoiNet = {
   installHttpRegistry,
   listPorts,
   openProgramPorts,
+  portsHoldLoop,
   serveProgramPorts,
   startBin,
 };
@@ -40,7 +37,7 @@ function openProgramPorts() {
   return {
     createLoader: (vfs: Parameters<Create>[0], options: Parameters<Create>[1]) =>
       createModuleLoaderWithBuiltinOverrides(vfs, options, builtins),
-    holdLoop: () => ownedPorts(owner).length > 0,
+    holdLoop: () => portsHoldLoop(owner),
     close: () => closeOwnedPorts(owner),
   };
 }

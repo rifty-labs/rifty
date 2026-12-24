@@ -57,9 +57,6 @@ function nextClaimId(): string {
 /** Ports this realm OWNS → the channel answering future claims with `claim-deny`. */
 const owned = new Map<number, BroadcastChannel>();
 
-/** Claims still in their window, by the drop of each. */
-const pending = new Map<() => void, PortRegistrationOwner | undefined>();
-
 function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
   const onClaim = (event: MessageEvent): void => {
     const frame = event.data as PreviewPortFrame;
@@ -76,6 +73,39 @@ function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
   owned.set(port, channel);
 }
 
+const claiming = new Map<
+  number,
+  {
+    readonly won: Promise<boolean>;
+    readonly abandon: () => void;
+    readonly drop: () => void;
+    readonly owner: PortRegistrationOwner | undefined;
+  }
+>();
+
+/** This realm has an open claim on `port`: another `listen` of it here is refused, as in Node. */
+export function isPortClaimed(port: number): boolean {
+  return claiming.has(port);
+}
+
+/** The server was closed before its claim settled: the port is free at once. */
+export function abandonClaim(port: number): void {
+  claiming.get(port)?.abandon();
+}
+
+/** An ended program's claims never settle: nothing of it hears of them in the next one. */
+export function dropClaims(owner: PortRegistrationOwner): void {
+  for (const claim of claiming.values()) if (claim.owner === owner) claim.drop();
+}
+
+/**
+ * Node binds inside `listen()`: a request made right after it finds the server. Here it waits
+ * for this realm's open claim. `false`: none is open, or it was lost.
+ */
+export async function claimWon(port: number): Promise<boolean> {
+  return (await claiming.get(port)?.won) ?? false;
+}
+
 /**
  * Broadcast a bind-claim for `port` and resolve `true` (won — this realm now
  * owns the port and answers future claims) or `false` (an existing owner denied,
@@ -90,20 +120,17 @@ export function claimPort(
   const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
   const myId = nextClaimId();
 
-  return new Promise<boolean>((resolve) => {
+  let abandon!: () => void;
+  let drop!: () => void;
+  const won = new Promise<boolean>((resolve) => {
     let settled = false;
 
     const stop = (): void => {
       settled = true;
-      pending.delete(drop);
+      claiming.delete(port);
       clearTimeout(timer);
       channel.removeEventListener('message', onMessage as EventListener);
     };
-    const drop = (): void => {
-      stop();
-      channel.close();
-    };
-
     const finish = (won: boolean): void => {
       if (settled) return;
       stop();
@@ -123,7 +150,11 @@ export function claimPort(
       }
     };
 
-    pending.set(drop, opts.owner);
+    abandon = () => finish(false);
+    drop = () => {
+      stop();
+      channel.close();
+    };
     channel.addEventListener('message', onMessage as EventListener);
     const timer = setTimeout(() => finish(true), windowMs);
     channel.postMessage({
@@ -133,6 +164,8 @@ export function claimPort(
       id: myId,
     } satisfies PreviewPortFrame);
   });
+  claiming.set(port, { won, abandon, drop, owner: opts.owner });
+  return won;
 }
 
 /**
@@ -146,11 +179,6 @@ export function releasePort(port: number): void {
   if (!channel) return;
   owned.delete(port);
   channel.close();
-}
-
-/** Ends an ended program's claims: they never settle, and lose to no other claimant any more. */
-export function dropClaims(owner: PortRegistrationOwner): void {
-  for (const [drop, claimant] of pending) if (claimant === owner) drop();
 }
 
 /** Test-only: drop every owned-port answerer so module state doesn't leak between tests. */

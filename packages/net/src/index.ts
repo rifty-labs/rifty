@@ -27,9 +27,9 @@ export {
   getHandler,
   isPortRegisteredBy,
   listPorts,
+  portsHoldLoop,
   dispatchToPort,
   onRegistryChange,
-  portsHoldLoop,
 } from './registry.ts';
 export type { PortHandler, PortRegistrationOwner } from './registry.ts';
 export type { AddressInfo } from './server-address.ts';

@@ -23,12 +23,21 @@ export const childServerFiles: Readonly<Record<string, string>> = {
   'server.js': `const http = require('node:http');
 http.createServer((q, s) => s.end('from ' + q.url)).listen(4571, () => console.log('listening'));`,
   'client.js': `${ask(4571)}ask('/client').then((r) => console.log(r));`,
-  // Closes after its reply is out: main loses one in flight (`net/server-close-reply-in-flight`).
+  // Closes after its reply is out.
   'closing-server.js': `const http = require('node:http');
 const server = http.createServer((q, s) => {
   s.end('from ' + q.url);
   if (q.url === '/close') setTimeout(() => server.close(() => console.log('closed')), 1000);
 }).listen(4572, () => console.log('listening'));
+process.on('exit', (code) => console.log('exit', code));`,
+  // Closes with its reply given, then with one still to give.
+  'closing-now-server.js': `const http = require('node:http');
+const server = http.createServer((q, s) => {
+  const late = q.url === '/late';
+  if (!late) s.end('from ' + q.url);
+  server.close(() => console.log('closed'));
+  if (late) setTimeout(() => s.end('from ' + q.url), 300);
+}).listen(4575, () => console.log('listening'));
 process.on('exit', (code) => console.log('exit', code));`,
   'net-server.js': `const net = require('node:net');
 const server = net.createServer((s) => {
@@ -49,6 +58,15 @@ process.on('message', () => server.close(() => process.disconnect()));`,
 child.stdout.on('data', (d) => { rest += d; });
 child.on('close', () => process.stdout.write(rest));
 let rest = '';`,
+  ...Object.fromEntries(
+    ['now', 'late'].map((path) => [
+      `close-${path}.cjs`,
+      `${parent(4575, "spawn('node', ['closing-now-server.js'])", `console.log(await ask('/${path}'));`)}
+child.stdout.on('data', (d) => { rest += d; });
+child.on('close', () => process.stdout.write(rest));
+let rest = '';`,
+    ]),
+  ),
   'net.cjs': parent(
     4573,
     "spawn('node', ['net-server.js'])",
