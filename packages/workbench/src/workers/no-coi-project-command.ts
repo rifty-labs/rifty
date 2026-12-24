@@ -19,6 +19,7 @@ import {
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
+  nodeInfoText,
   openCommandHttp,
   openCommandStdio,
   runNodeEntry,
@@ -314,7 +315,8 @@ export async function runNoCoiProjectCommand(
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
         case 'version':
-          ctx.stdout.write(`${riftyProcess.version}\n`);
+        case 'v8Options':
+          ctx.stdout.write(await nodeInfoText(invocation.kind));
           return 0;
         case 'usageError':
           ctx.stderr.write(invocation.message);

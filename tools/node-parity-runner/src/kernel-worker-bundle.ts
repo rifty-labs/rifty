@@ -77,6 +77,8 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
 const LOCATION_INERT: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/internal/node-startup-options.ts': 'import.meta.resolve: in a comment',
   'packages/runtime-js/src/ipc/node-runtime.ts': 'import.meta.resolve: in a comment',
+  'packages/runtime-js/src/node-cli-info/generated/option-info.js':
+    'import.meta.resolve: in the help text of an option',
   'packages/runtime-js/src/module-loader/import-meta-resolve-parent.ts':
     'import.meta.resolve: in a comment and a string',
   // ADR-0631: the transform code's identity in the store key, not a location; bundled it names the
@@ -88,6 +90,7 @@ const LOCATION_INERT: Readonly<Record<string, string>> = {
 /** Listed files only one of the bundles has; every other listed file is in both. */
 const ONLY_IN: Readonly<Record<string, BundleName>> = {
   'packages/runtime-js/src/ipc/node-runtime.ts': 'kernel',
+  'packages/runtime-js/src/node-cli-info/generated/option-info.js': 'kernel',
   'packages/runtime-js/src/module-loader/esm-transform-store.ts': 'kernel',
   'tools/node-parity-runner/src/bundle-entries.ts': 'case',
   'tools/node-parity-runner/src/kernel-worker-bundle.ts': 'case',
