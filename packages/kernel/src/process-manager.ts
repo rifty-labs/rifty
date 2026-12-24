@@ -581,7 +581,8 @@ export class ProcessManager {
     ownerRoute?: SyncRpcCallerContext,
   ): number {
     if (!this.ownsProcess(ownerPid, ppid)) {
-      throw new Error(`process.reserve: ppid ${ppid} is outside caller ${ownerPid}'s subtree`);
+      const message = `process.reserve: ppid ${ppid} is outside caller ${ownerPid}'s subtree`;
+      throw Object.assign(new Error(message), { code: 'ESRCH' });
     }
     const pid = this.allocateLocalPid();
     this.pendingRemote.set(pid, {
@@ -608,7 +609,8 @@ export class ProcessManager {
     }
     if (!this.ownsProcess(ownerPid, pending.ppid)) {
       this.pendingRemote.delete(pid);
-      throw new Error(`process.commit: parent ${pending.ppid} is no longer owned by ${ownerPid}`);
+      const message = `process.commit: parent ${pending.ppid} is no longer owned by ${ownerPid}`;
+      throw Object.assign(new Error(message), { code: 'ESRCH' });
     }
     this.pendingRemote.delete(pid);
     const { command, cwd, ppid } = pending;
