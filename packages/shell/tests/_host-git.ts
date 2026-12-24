@@ -47,7 +47,8 @@ export function native(cwd: string, args: string[], env: Env = {}) {
       PATH: process.env.PATH,
       HOME: root,
       GIT_CONFIG_NOSYSTEM: '1',
-      // Else a commit leaves a process behind whose lock comes and goes while the files are read.
+      // No detached `maintenance run --auto` after a commit: its `objects/maintenance.lock` comes
+      // and goes under `load()`'s walk (ENOENT). Command-scope only; `config --local` unchanged.
       GIT_CONFIG_COUNT: '1',
       GIT_CONFIG_KEY_0: 'maintenance.auto',
       GIT_CONFIG_VALUE_0: 'false',
