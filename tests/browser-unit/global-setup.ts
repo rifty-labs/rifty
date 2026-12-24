@@ -19,6 +19,17 @@ export default async function globalSetup(): Promise<void> {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
+    // A module that does not load reads as "Failed to fetch dynamically imported module" in the page:
+    // print the browser's reason (Workers' requests too). ERR_ABORTED = the reload below cancelled it.
+    const refused = (reason: string, url: string) =>
+      console.log(`[browser-unit setup] request failed: ${reason} ${url}`);
+    page.context().on('requestfailed', (request) => {
+      const reason = request.failure()?.errorText ?? 'unknown';
+      if (reason !== 'net::ERR_ABORTED') refused(reason, request.url());
+    });
+    page.context().on('response', (response) => {
+      if (response.status() >= 400) refused(`HTTP ${response.status()}`, response.url());
+    });
     const tLoad = Date.now();
     await page.goto(`http://localhost:${port}/unit-harness.html`, { timeout: 60_000 });
     await page.waitForSelector('#browser-unit-harness[data-status="ready"]', { timeout: 30_000 });
