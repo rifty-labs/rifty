@@ -312,7 +312,8 @@ export const notBranch = (start: string): Error =>
  */
 export async function upstreamFor(repo: Repo, name: string, start: string, asked = false) {
   const refs = await readRefs(repo);
-  if (refsNamed(refs, start).length > 1) throw new Error(`ambiguous object name: '${start}'`);
+  const named = refsNamed(refs, start).length + (start === 'HEAD' ? 1 : 0);
+  if (named > 1) throw new Error(`ambiguous object name: '${start}'`);
   const upstream = asked
     ? await branchNamed(repo, refs, start)
     : await upstreamBySetting(repo, refs, name, start);

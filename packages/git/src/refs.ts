@@ -104,7 +104,7 @@ export const refsNamed = (refs: ReadonlyMap<string, RefValue>, name: string): st
 
 /** git's `%(refname:short)`: the shortest name that no other ref answers to. */
 export function shortName(refs: ReadonlyMap<string, RefValue>, ref: string): string {
-  for (const [before, after] of RULES.toReversed()) {
+  for (const [before, after] of [...RULES].reverse()) {
     if (!ref.startsWith(before) || !ref.endsWith(after)) continue;
     const short = ref.slice(before.length, ref.length - after.length);
     if (short && refsNamed(refs, short).every((other) => other === ref)) return short;

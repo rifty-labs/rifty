@@ -169,6 +169,8 @@ const LINES = [
   'branch -u HEAD side',
   'branch -u side side',
   'branch -u old',
+  'branch -u origin/side side',
+  'branch -u origin/main main',
   'branch -u old HEAD',
   'branch -u origin/far fresh',
   'branch -u nope side',
@@ -178,6 +180,7 @@ const LINES = [
   'branch -u main~1 side',
   'branch -u up/main side',
   'branch -u old a b',
+  'branch -u side -u main old',
   'branch -u old -r side',
   'branch -u',
   'branch --set-upstream-to',
@@ -197,6 +200,15 @@ const LINES = [
   'branch --track -f side side',
   'branch --track a..b nope',
   'branch --track -d side',
+  'branch -tD side',
+  'branch -tf side main',
+  'branch -tM old new',
+  'branch -qtf side main',
+  'branch -tu main side',
+  'branch -tt new main',
+  'branch -t=direct new main',
+  'branch --track= new main',
+  'branch --track=x new main',
   // create
   'branch new',
   'branch -- new',
@@ -408,6 +420,23 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
     (r) => r.git('config', 'remote.origin.fetch', '+refs/heads/x:refs/remotes/origin/x'),
   ],
   'follow a name two refs answer to': ['branch -u main side', (r) => r.git('tag', 'main')],
+  'follow HEAD beside a remote branch of that name': [
+    'branch --track new HEAD',
+    (r) => r.git('update-ref', 'refs/remotes/HEAD', 'side'),
+  ],
+  'an upstream by HEAD beside a remote branch of that name': [
+    'branch -u HEAD side',
+    (r) => r.git('update-ref', 'refs/remotes/HEAD', 'side'),
+  ],
+  'follow a remote branch that two lines of the remote fetch': [
+    'branch --track new origin/far',
+    (r) =>
+      r.git('config', '--add', 'remote.origin.fetch', '+refs/pull/*/head:refs/remotes/origin/*'),
+  ],
+  'a commit behind the edge of a shallow clone': [
+    'branch --contains old',
+    (r) => r.write('.git/shallow', native(r.dir, ['rev-parse', 'main~1']).out),
+  ],
   'follow a ref two remotes fetch': ['branch -u origin/far side', twice],
   'a new branch at a ref two remotes fetch': ['branch -f side origin/far', twice],
   'an upstream that is gone, beside a branch of its name': [
@@ -456,6 +485,24 @@ it.each([
       expect([line, byKey(plain(rifty))]).toEqual([line, byKey(plain(git))]);
     } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
   }
+});
+it('a name .git/config cannot hold gets no upstream', async () => {
+  cpSync(base, join(root, 'quote'), { recursive: true });
+  new Repo(join(root, 'quote')).git('branch', 'a"b', 'old');
+  installMemoryFs();
+  load(join(root, 'quote'), '/r');
+  const shell = new Shell({ cwd: '/r' });
+  const config = syncMirror().readFileBytesSync('/r/.git/config');
+  for (const line of [`-u main 'a"b'`, `-u 'a"b' side`, `--track 'c"d' main`]) {
+    const { exitCode, stderr } = await shell.run(`git branch ${line}`);
+    expect([line, exitCode, stderr]).toEqual([
+      line,
+      128,
+      expect.stringContaining('Not implemented: git.config.quote'),
+    ]);
+  }
+  expect(syncMirror().readFileBytesSync('/r/.git/config')).toEqual(config);
+  expect(syncMirror().existsSync('/r/.git/refs/heads/c"d')).toBe(false);
 });
 it('a config with [Remote …]: read as git does, or refused before a write', async () => {
   const setup = (r: Repo) => {
@@ -629,6 +676,8 @@ it('the reflog of a remote branch goes with it, not that of a local one of its n
 it.each([
   'branch --unset-upstream',
   'branch --track=inherit new origin/far',
+  'branch -tinherit new origin/far',
+  'branch -qtdirect new origin/far',
   'branch -u origin/far --list',
   'branch -m side side/deeper',
   'branch -M nest/a nest',
@@ -747,6 +796,8 @@ it.each([19, 28, 34])(
     const lines = commits.map((_, i) => `branch --contains b${i}`);
     await played(setup, [...lines, 'branch -a --contains b1 --contains b9']);
   },
+  // Sixty runs of git and as many of rifty, on a loaded machine.
+  20_000,
 );
 
 const SEED = Number(process.env.RIFTY_BRANCH_SEED ?? 1);

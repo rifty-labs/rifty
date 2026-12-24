@@ -31,13 +31,20 @@ Smaller differences, same table:
 | Case | git 2.53.0 | rifty |
 |---|---|---|
 | a name that two refs answer to, where git goes on | `warning: refname '<x>' is ambiguous.` | no warning |
-| `-d -m`, `-d -l` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
+| `-d -m`, `-d -l`, `-d --contains x`, `-u x --list` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
 | `--list '[[:alpha:]]*'`, `'[a\-c]'`, `'[z-a]'` | matches by class, by the letters; matches nothing | `Not implemented: git.branch.pattern` |
 | `--list '?'` beside a branch `é` | goes by bytes: no match | a match |
 | `-v` with names in wide characters (`新`) | columns by display width | by characters |
 | a branch another worktree is on | listed with `+`, `-vv` gives the path | listed as any other |
 | `branch.autoSetupMerge=inherit`, `branch.autoSetupRebase`, `branch.sort`, `column.ui`, `color.ui=always`, `advice.forceDeleteBranch=false` | followed | not read |
 | an upstream of a ref that two remotes fetch | the error, hints that name the remotes; `branch new <start>` leaves `new` made | the error alone, no branch |
+| an upstream of a ref fetched from outside `refs/heads` alone (`+refs/pull/*/head:refs/remotes/origin/pr/*`) | `branch.<x>.merge` is `refs/pull/42/head` | with `-u`, `--track`: `is not a branch`, exit 128; without them the new branch follows none |
+| an upstream by a branch that is a symbolic ref to another symbolic ref | the last of them | the one in the middle |
+| `%(refname:short)` of a branch named as a file in `.git` (`ORIG_HEAD`); with `core.warnAmbiguousRefs=false` | `heads/ORIG_HEAD`; as short as can be | `ORIG_HEAD`; not read |
+| `-r --contains <commit>`, a remote branch that holds an annotated tag | listed by the commit of the tag | left out |
+| `advice.setUpstreamFailure=false`; `branch.autoSetupMerge=bogus` with `-u`, `--track` | no hint; `bad boolean config value`, exit 128 | the hint; the upstream is set |
+| `branch.<x>.merge=main` (no `refs/heads/`) with remote `.`: `%(upstream)` | `refs/heads/main` | `main` |
+| `-u old side` where the commit of `old` is lost; `--contains HEAD:f` | `not a valid branch point`; `is a blob, not a commit` | that `old` does not exist; `malformed object name` |
 | `@`, `:/two` as a start | HEAD, the commit found | `not a valid object name` |
 | `v2^{}`, `v2^{commit}`, `@{u}` as a start | the commit | `Not implemented: git.revspec.…` |
 | `branch new HEAD:f` | `not a valid branch point`, with a line on the blob | `not a valid object name` |
@@ -46,7 +53,7 @@ Smaller differences, same table:
 | on such a branch git made (`side` and the blank, with a branch `side` beside it): `--show-current`; `commit`; `checkout -b new` | its name; goes to it; starts from it | `side`; goes to `side`; starts from `side`, exit 0 |
 | a link to a directory under `.git/refs` | its refs are read | every command that lists refs stops: `ENOTDIR` |
 | a branch `main.remote` or `main.merge`, in any case of the last word, beside a branch `main` (or any branch whose section reads as a key: `sort` with `branch.sort`), the second of them with a new upstream | both keep theirs | `Not implemented: git.config`; where git wrote both, `-d main`, `-vv` find no upstream of `main` |
-| `-vv` where the commit of one branch is lost | lists the others, exit 0 | `Could not find <oid>`, exit 128 |
+| `-vv`, `--contains` where the commit of one branch is lost | lists the others, exit 0 | `Could not find <oid>`, exit 128 |
 | `-d l`, `branch n l` where the commit of `l` is lost | `couldn't look up commit object for 'refs/heads/l'`, exit 1; `not a valid branch point: 'l'` | `Could not find <oid>`, exit 128; `not a valid object name: 'l'` |
 | `-m l m` where the commit of `l` is lost | exit 128, both names are gone | renamed, exit 0 |
 | in a linked worktree (`.git` is a file) inside the main one | works on the worktree | every git command works on the outer repository: `--show-current` and `-m` take its branch. `docs/public/compat/git.md` says worktrees are refused |
@@ -56,6 +63,7 @@ Smaller differences, same table:
 | `-dr origin/HEAD`, the branch it names is gone | deleted | `remote-tracking branch 'origin/HEAD' not found` |
 | `-D a b`, the storage fails at `b` | neither goes, exit 1 | `a` goes and is said to, an error on `b`, exit 1 |
 | a `.lock` of a ref left by another git | `cannot lock ref` | looked at by `-d` only, in other words |
+| `.git/config.lock` left by another git, a new upstream (`checkout -b` too) | `could not lock config file`, exit 1; a new branch is made, without it | written |
 | `-d`, `-vv` where a commit is dated much later than its children | goes by the graph | may say `not fully merged`, `ahead 1`: the walk stops by date |
 | `-D`, `-m`, `-f` of a branch git is rebasing or bisecting | refused | done |
 | `-m` of a branch that is a symbolic ref | refused | it becomes an ordinary branch |

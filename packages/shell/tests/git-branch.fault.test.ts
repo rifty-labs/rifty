@@ -90,13 +90,14 @@ async function failing(line: string, op: (typeof OPS)[number], n: number, every:
 type Outcome = Awaited<ReturnType<typeof failing>>;
 
 /** `gone`: refs the line deletes or replaces; `from`: the branch it renames. */
-const FORMS: Record<string, { from?: string; gone?: string[]; code?: number }> = {
+const FORMS: Record<string, { from?: string; gone?: string[]; code?: number; out?: string }> = {
   'branch side': { code: 128 },
   'checkout -b side': { code: 128 },
   'branch new side': {},
   'branch new origin/far': {},
   'branch --track new side': {},
   'branch -u origin/far side': {},
+  'branch --contains side': { out: '  side\n' },
   'branch -f side main': { gone: ['heads/side'] },
   'branch -f side origin/far': { gone: ['heads/side'] },
   'branch -m side x': { from: 'side' },
@@ -111,7 +112,11 @@ const FORMS: Record<string, { from?: string; gone?: string[]; code?: number }> =
   'branch -dr origin/far': { gone: ['remotes/origin/far'] },
 };
 
-function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Outcome): string[] {
+function judge(
+  line: string,
+  { from, gone = [], out }: (typeof FORMS)[string],
+  at: Outcome,
+): string[] {
   const { before, after, config, run } = at;
   const wrong: string[] = [];
   for (const [ref, oid] of before) {
@@ -134,6 +139,7 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
   const follows = / -u | --track /.test(line);
   const isSet = text('/r/.git/config') !== config;
   if (follows && isSet !== (run.exitCode === 0)) wrong.push('the upstream is not as said');
+  if (run.exitCode === 129) wrong.push('the line is blamed');
   if (run.exitCode !== 0) {
     if (run.stderr === '') wrong.push('failed in silence');
     const done = [...after].some(([ref, oid]) => before.get(ref) !== oid);
@@ -144,6 +150,7 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
     }
     return wrong;
   }
+  if (out !== undefined && run.stdout !== out) wrong.push('the list is not whole');
   // Told of no failure: all is done. As in git a deleted branch may leave its section, with a word.
   const left = [...gone, ...(from ? [`heads/${from}`] : [])].filter((ref) => {
     const oid = after.get(`refs/${ref}`);

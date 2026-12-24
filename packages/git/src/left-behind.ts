@@ -107,9 +107,9 @@ export async function commitsOnlyIn(
 }
 
 /**
- * Those of `tips` that are `oid` or have it behind them, in one walk. As in git's
- * `paint_down_to_common` it ends where all that is left is behind `oid` too; dates only order it, so
- * wrong ones do not change the answer.
+ * Those of `tips` that are `oid` or have it behind them, in one walk. It ends
+ * when nothing is left to visit but commits behind `oid`. Dates only order it, so wrong ones do not
+ * change the answer.
  */
 export async function tipsWith(
   repo: { fs: GitFs; dir: string; cache: { commits?: Map<string, CommitObject> } },

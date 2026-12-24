@@ -61,6 +61,12 @@ function parseBranch(args: readonly string[]): Plan {
     else if (name === 'contains') values[name] = [...(values[name] ?? []), 'HEAD'];
     else throw new OptionError(`${called ?? `option \`${name}'`} requires a value`);
   };
+  const track = (value: string) => {
+    if (value === 'direct' || value === 'inherit') {
+      throw new NotImplementedError(`git.branch.track=${value}`);
+    }
+    throw new OptionError('option `--track\' expects "direct" or "inherit"');
+  };
   for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
     if (!arg.startsWith('-') || arg === '-') names.push(arg);
     else if (arg === '--') names.push(...rest.splice(0));
@@ -69,16 +75,19 @@ function parseBranch(args: readonly string[]): Plan {
       const valued = VALUES.find((known) => known === arg.slice(2, at));
       const flag = FLAGS[arg.slice(2)];
       if (valued) take(valued, at < arg.length ? arg.slice(at + 1) : undefined);
+      else if (arg.startsWith('--track=')) track(arg.slice(at + 1));
       else if (flag === undefined) throw new NotImplementedError(`git.branch.${arg.slice(2)}`);
       else flags += flag;
     } else {
-      // After `u` its value.
-      const at = `${arg}u`.indexOf('u');
-      const letters = arg.slice(1, at);
-      const unknown = /[^adDflmMqrtv]/.exec(letters)?.[0];
+      // What follows `t` or `u` is its value.
+      const at = `${arg}u`.search(/[tu]/);
+      const [letters, value] = [arg.slice(1, at), arg.slice(at + 1)];
+      const unknown = /[^adDflmMqrv]/.exec(letters)?.[0];
       if (unknown !== undefined) throw new NotImplementedError(`git.branch.${unknown}`);
       flags += letters;
-      if (at < arg.length) take('set-upstream-to', arg.slice(at + 1) || undefined, "switch `u'");
+      if (arg[at] === 'u') take('set-upstream-to', value || undefined, "switch `u'");
+      else if (value) track(value);
+      else if (arg[at] === 't') flags += 't';
     }
   }
   const has = (flag: string) => flags.includes(flag);
@@ -273,7 +282,7 @@ function standing({ upstream }: BranchEntry, named: boolean): string {
   return inner && `[${inner}] `;
 }
 
-/** git's `wildmatch` with no path rule: `*` takes `/` too. */
+/** A pattern of `--list`: here `*` takes `/` too. */
 function patternOf(pattern: string): RegExp {
   const source = pattern.replace(
     /\\(.)|\[([!^]?)(\]?[^\]]*)\]|[\s\S]/g,
