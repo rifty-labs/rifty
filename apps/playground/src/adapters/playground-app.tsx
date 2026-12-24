@@ -510,9 +510,9 @@ export function App(props: AppProps) {
     healthUi.bindSession(undefined);
     const project = bound();
     if (project === undefined) return;
-    const api = editorApi;
-    if (api !== undefined) await api.flushPendingWrites();
+    await project.editorTabs.flushPendingWrites();
     await project.documents.closeAll();
+    project.editorTabs.release();
     unbindEditor();
     setBound(undefined);
     project.unsubscribeScm();
@@ -1562,6 +1562,7 @@ export function App(props: AppProps) {
                       activePath={project.editorTabs.activePath()}
                       gitStatus={gitStatus()}
                       onOpenFile={(path) => void openEditorFile(path)}
+                      onOpenLater={() => project.editorTabs.later(openEditorFile)}
                       onDownloadFile={(path) => void downloadFile(path)}
                       onCompareFiles={(left, right) => void compareFiles(left, right)}
                       onCompareWithHead={(path) => void compareWorkingFileWithHead(path)}

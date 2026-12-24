@@ -26,6 +26,10 @@ export function titleForFilePath(root: string, path: string): string {
   return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : basename(path);
 }
 
+function isInside(path: string, root: string): boolean {
+  return path === root || path.startsWith(root === '/' ? '/' : `${root}/`);
+}
+
 /**
  * A project's open tabs, without Monaco: the strip, the tree and the terminal open, switch and close
  * them while the editor is still loading; the editor then opens a model for each and keeps to the
@@ -50,16 +54,16 @@ export function createEditorTabState(
   const [tabs, setTabs] = createSignal(initial);
   const [activeId, setActiveId] = createSignal(initial[0]?.id ?? NO_ACTIVE_TAB_ID);
 
-  /** Order of the user's actions: the last pick, and the last close of each tab. */
+  /** Counts what the user does to the tabs: a pick, a request, a close. */
   let clock = 0;
   let picked = 0;
-  const closed = new Map<string, number>();
+  /** Paths (with what is under them) and tab ids that were closed, and when. */
+  const closed: { readonly root: string; readonly at: number }[] = [];
+  let released = false;
   let editor: LoadedTabEditor | undefined;
   let reveal: PendingReveal | undefined;
 
   function remove(id: string): void {
-    clock += 1;
-    closed.set(id, clock);
     if (reveal?.id === id) reveal = undefined;
     const before = tabs();
     const next = nextActiveAfterClose(before, id, activeId());
@@ -69,7 +73,12 @@ export function createEditorTabState(
       next && after.some((tab) => tab.id === next) ? next : (after[0]?.id ?? NO_ACTIVE_TAB_ID),
     );
   }
-  const close = (id: string): void => (editor ? editor.closeFile(id) : remove(id));
+  function close(id: string): void {
+    clock += 1;
+    closed.push({ root: id, at: clock });
+    if (editor) editor.closeFile(id);
+    else remove(id);
+  }
 
   return {
     initialFiles,
@@ -91,9 +100,21 @@ export function createEditorTabState(
       const at = clock;
       picked = at;
       return () => {
-        if ((closed.get(id) ?? 0) > at) return 'drop';
+        if (released || closed.some((it) => it.at >= at && isInside(id, it.root))) return 'drop';
         return picked === at || activeId() === NO_ACTIVE_TAB_ID ? 'show' : 'behind';
       };
+    },
+    /** For a file that a rename or a create is about to make: opens it unless the user has done
+     * anything to the tabs since, as a rename keeps the tab of the active file only. */
+    later(open: (path: string) => void): (path: string) => void {
+      const at = clock;
+      return (path) => {
+        if (!released && clock === at) open(path);
+      };
+    },
+    /** The project is closed: nothing asked for in it opens any more. */
+    release(): void {
+      released = true;
     },
     /** `path` must be readable by now, or by the time the editor is there. */
     openFile(
@@ -112,14 +133,14 @@ export function createEditorTabState(
       setActiveId(path);
       if (options.reveal) reveal = { id: path, ...options.reveal };
     },
+    /** For the app's own changes to the files. */
     closePathTree(path: string): void {
+      closed.push({ root: path, at: clock });
       if (editor) {
         editor.closePathTree(path);
         return;
       }
-      const inside = path === '/' ? '/' : `${path}/`;
-      for (const tab of tabs())
-        if (tab.path === path || tab.path.startsWith(inside)) remove(tab.id);
+      for (const tab of tabs()) if (isInside(tab.path, path)) remove(tab.id);
     },
     flushPendingWrites: (): Promise<void> => editor?.flushPendingWrites() ?? Promise.resolve(),
     activePath: (): string | undefined => tabs().find((tab) => tab.id === activeId())?.path,

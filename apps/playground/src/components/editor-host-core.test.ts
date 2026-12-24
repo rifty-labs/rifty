@@ -480,6 +480,39 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
     expect(tabState.activeId()).toBe('/p/a.ts');
   });
 
+  it('a file still being read is not opened if it is deleted, or its folder, or the project closes', () => {
+    const { ids, tabState, vfs } = beforeEditor();
+    vfs.seed('/p/src/in.ts', 'in');
+    const file = '/p/src/in.ts';
+    for (const gone of [file, '/p/src', '/']) {
+      const outcome = tabState.request(file);
+      tabState.closePathTree(gone);
+      tabState.openFile(file, {}, outcome());
+      expect(ids()).not.toContain(file);
+    }
+    const untouched = tabState.request(file);
+    tabState.closePathTree('/p/sr');
+    expect(untouched()).toBe('show');
+    tabState.release();
+    expect(untouched()).toBe('drop');
+  });
+
+  it.each([
+    ['nothing', () => {}, true],
+    ['the rename closes the old tab', (t: EditorTabState) => t.closePathTree('/p/a.ts'), true],
+    ['another tab picked', (t: EditorTabState) => t.select('/p/b.ts'), false],
+    ['another file asked for', (t: EditorTabState) => void t.request('/p/c.ts'), false],
+    ['the tab closed', (t: EditorTabState) => t.close('/p/a.ts'), false],
+    ['the project closed', (t: EditorTabState) => t.release(), false],
+  ])('a renamed or created file, meanwhile: %s', (_name, act, opens) => {
+    const { tabState } = beforeEditor();
+    const opened: string[] = [];
+    const open = tabState.later((path) => void opened.push(path));
+    act(tabState);
+    open('/p/new.ts');
+    expect(opened).toEqual(opens ? ['/p/new.ts'] : []);
+  });
+
   it('an initial file that came late, opened and closed before the load, stays closed', () => {
     const { ids, tabState, vfs, load } = beforeEditor();
     vfs.seed('/p/late.ts', 'late');

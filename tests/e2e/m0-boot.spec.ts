@@ -227,18 +227,27 @@ test.describe('M0 — Foundation', () => {
     await page.locator('.rf-row__input').fill('renamed.css');
     await page.locator('.rf-row__input').press('Enter');
     await expect(editorTab(page, 'renamed.css')).toHaveAttribute('aria-selected', 'true');
-    await editorTab(page, 'project.json').click();
-    await expect(labels).toHaveText(['project-summary.js', 'project.json', 'renamed.css']);
+    // Another tab picked while the rename runs: the renamed file does not come in front of it.
+    await row('renamed.css').focus();
+    await page.keyboard.press('F2');
+    await page.locator('.rf-row__input').fill('again.css');
+    const next = await editorTab(page, 'project.json').elementHandle();
+    await page.locator('.rf-row__input').evaluate((input, tab) => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      (tab as HTMLElement).click();
+    }, next);
+    await expect(row('again.css')).toBeVisible();
+    await expect(labels).toHaveText(['project-summary.js', 'project.json']);
     expect(await page.locator('[data-testid="editor"]').count()).toBe(0);
 
     release();
     const editorLines = page.locator('[data-testid="editor"] .view-lines').first();
     await expect(editorLines).toContainText('"name"', { timeout: 60_000 });
-    await expect(labels).toHaveText(['project-summary.js', 'project.json', 'renamed.css']);
+    await expect(labels).toHaveText(['project-summary.js', 'project.json']);
     await expect(editorTab(page, 'project.json')).toHaveAttribute('aria-selected', 'true');
 
     await page.keyboard.press('ControlOrMeta+w');
-    await expect(labels).toHaveText(['project-summary.js', 'renamed.css']);
+    await expect(labels).toHaveText(['project-summary.js']);
   });
 
   test('non-TypeScript starter does not report missing TypeScript in Problems', async ({

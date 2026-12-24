@@ -116,6 +116,8 @@ export function FileExplorer(props: {
     readonly root: string;
   };
   onOpenFile(path: string): void;
+  /** Called before a mutation; the result opens the file that it made. */
+  onOpenLater(): (path: string) => void;
   onDownloadFile?(path: string): void;
   onCompareFiles?(leftPath: string, rightPath: string): void;
   onCompareWithHead?(path: string): void;
@@ -389,15 +391,16 @@ export function FileExplorer(props: {
     try {
       // reopenActive is planned before the await — the rename closes the old model.
       const plan = planEditSubmit(state, editName(), props.activePath);
+      const open = props.onOpenLater();
       if (plan.kind === 'create-file') {
         await mutations.createFile(plan.path);
-        props.onOpenFile(plan.path);
+        open(plan.path);
       } else if (plan.kind === 'create-dir') {
         await mutations.createDir(plan.path);
         expand(plan.path);
       } else {
         await mutations.renamePath(plan.from, plan.to);
-        if (plan.reopenActive) props.onOpenFile(plan.to);
+        if (plan.reopenActive) open(plan.to);
       }
       cancelEdit();
       refresh();
