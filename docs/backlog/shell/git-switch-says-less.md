@@ -1,0 +1,32 @@
+---
+area: shell
+status: draft
+title: git checkout / git switch do not say where the branch stands to its upstream
+created: 2026-12-24
+why: after a clone git tells on every switch whether there is something to push or pull; rifty is silent
+sources: [host git 2.53.0 beside rifty, packages/shell/tests/git-switch-tree.integration.test.ts]
+code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages/shell/src/commands/_git-checkout.ts]
+---
+
+## Context
+
+`git checkout main`, `main` following `origin/main`; git 2.53.0 on stdout:
+
+| State | git | rifty |
+|---|---|---|
+| equal | `Your branch is up to date with 'origin/main'.` | nothing |
+| ahead | `Your branch is ahead of 'origin/main' by 1 commit.` + `  (use "git push" to publish your local commits)` | nothing |
+| behind | `Your branch is behind 'origin/main' by 1 commit, and can be fast-forwarded.` + `  (use "git pull" to update your local branch)` | nothing |
+| upstream deleted | `Your branch is based on 'origin/main', but the upstream is gone.` + `  (use "git branch --unset-upstream" to fixup)` | nothing |
+| a carried-over file that became a link / got only another mode / has a non-ASCII name | `T`, `M`, the name quoted | `M`, no line, the name as is |
+| leaving loose commits with `advice.detachedHead=false` / `core.abbrev=12` / a subject on two lines | no advice on `git branch`, 12 characters, the lines joined | the advice, 7 characters, the first line |
+| a new branch with `branch.autoSetupRebase=always` | `… by rebasing.`, `branch.<name>.rebase=true` | neither |
+| a new branch with `branch.autoSetupMerge=inherit` | stderr: `warning: asked to inherit tracking from …` | no warning; no upstream, as in git |
+| `checkout <name>` with a name isomorphic-git cannot write (`v2./x`, `a"b` with an upstream) | makes the branch | refused, nothing changes |
+| a followed branch `main.merge` beside `main` | keys of its own | written under `branch.main` (isomorphic-git reads the name as section and key) |
+| a remote with a `^refs/heads/<name>` fetch line | makes `<name>` without an upstream | `Not implemented: git.fetch.negative-refspec`, nothing changes |
+| `switch <name> --` | switches | `Not implemented: git.switch.` |
+| `checkout -f` on an unborn branch | `fatal: You are on a branch yet to be born` | `fatal: Could not find refs/heads/<name>.` |
+
+`git status` has the upstream lines too. Contract sketch: one count of commits on each side for both
+commands; RED rows go into the table test beside git.

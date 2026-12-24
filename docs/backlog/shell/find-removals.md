@@ -24,8 +24,8 @@ entries against GNU (`fixtures/find/removals.*`, `replaced.*`). What it removed 
 - A pattern read otherwise than by glibc: `[![.]*` (it matches nothing there), `[а-я]`.
 - An argument GNU rejects: `-type f,f`; still open, `-mtime +-99999999999999999999` (overflow).
 
-Until then the way out is by hand: rifty has no `xargs`, and `$(find …)` is refused
-(`shell.command-substitution`), so the printed paths are typed again as `rm`'s operands.
+Until then the way out is `find … -print0 | xargs -0r rm` (`rm -rf` for directories): the walk is over before anything goes.
+`find … -exec sh -c '… "$1"' _ {} \;` names `xargs -0r sh …`, which is refused until parameters after `sh -c` land (#1322).
 
 ## Next
 

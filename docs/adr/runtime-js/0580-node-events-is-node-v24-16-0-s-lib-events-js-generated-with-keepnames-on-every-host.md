@@ -237,14 +237,14 @@ Each with its owner; a guard row prints the gap while it holds (`packages/isolat
 |---|---|---|
 | Host `EventTarget`: `getEventListeners(t)`/`listenerCount(t)` throw `TypeError` (`reading 'get'`), `getMaxListeners(t)` before a set `ERR_INVALID_ARG_TYPE` (Node `10`), no EventTarget MaxListeners warning, the brand is the prototype chain, an earlier `stopImmediatePropagation()` hides the abort (`events.once(…, {signal})` then never settles) | Workbench, SDK, in-process | AL `runtime-js/stream-core-abort-listeners-host-event-target`, the user's question |
 | the MaxListeners warning of Node's own `EventTarget` reads `added to [Object].` (Node `added to EventTarget.`, its `inspect.custom`; that unit's `inspect` is rifty's public one, not `emitterName`); pinned in `abort-event-target.test.ts` | isolate | `runtime-js/util-surface-completions` |
-| `EventEmitterAsyncResource#asyncId`/`triggerAsyncId` → `NotImplementedError`; sync-scope `AsyncResource` | all | `runtime-js/async-hooks-silent-stubs`, `runtime-js/async-local-storage-await-context` |
+| `EventEmitterAsyncResource#asyncId`/`triggerAsyncId` → `NotImplementedError` (`AsyncResource` is Node's own since ADR-0636) | all | `runtime-js/async-hooks-silent-stubs` |
 | `SymbolDispose` without `Symbol.dispose` (Chromium 108) = `Symbol.for('nodejs.dispose')` | Chromium < 125 | §Portability inventory |
 | `String(fn)` is the bundle's print; V8 names `EventEmitterAsyncResource2` | bundled hosts | `runtime-js/builtin-function-names` |
 | emitter names in a MaxListeners warning: types, tags, Proxies, chains that do not end, altered built-in prototypes | all | `runtime-js/inspect-default-format-gaps` |
 | constructor names of `process.stdout`/`stderr`/`stdin` | all | `runtime-js/process-stdio-writable-end-surface` |
 | constructor names of `fs.ReadStream`/`WriteStream` | all | `runtime-js/stream-core-node-sources` (8c) |
 | `util.inspect` of an emitter: no symbol keys, one line; symbol keys in `ERR_UNHANDLED_ERROR`; `inspect.custom` | all | `runtime-js/util-surface-completions` |
-| live reads: `AsyncResource`, `process.emitWarning`/`nextTick`, rifty's inspect | all | `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
+| live reads: `process.emitWarning`/`nextTick`, rifty's inspect | all | `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
 | an unhandled non-Error holding a Buffer or Uint8Array of 8 MiB or more ends the run by memory | isolate (measured) | `runtime-js/inspect-enumerates-typed-array-index-keys` |
 | the message lost with no function in `Error.prepareStackTrace` | isolate, Workbench, SDK | `runtime-js/node-source-error-text-lost-without-stack-hook` |
 | a captured rejection's `'error'` before later promise jobs | guest hosts | `runtime-js/next-tick-order-as-node` |

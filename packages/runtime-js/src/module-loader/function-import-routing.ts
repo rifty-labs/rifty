@@ -1,16 +1,21 @@
 import type { Program } from 'acorn';
-import { parse as acornParse } from 'acorn';
 import { maskSource } from '../builtins/host-async-hold.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
-import { applyEdits } from './cjs-source-rewrite.ts';
+import {
+  asyncToken,
+  collectAsyncContextWraps,
+  installMark,
+  parseNotingAsync,
+} from './async-context-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
+import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 
 export type DynamicImport = (specifier: unknown) => Promise<Record<string, unknown>>;
 type Compile = (args: readonly string[]) => unknown;
 
 // `eval`: its literal text may spell `import` with an escape.
-const importToken = /\b(?:import|eval)\b/;
+const routingToken = /\b(?:import|eval)\b/;
 // biome-ignore lint/security/noGlobalEval: a constructed function's scope is the global one.
 const indirectEval = eval;
 const { apply, construct } = Reflect;
@@ -21,8 +26,8 @@ export type FunctionKind = 'function' | 'async function' | 'function*' | 'async 
 
 /**
  * `target` (a realm's `Function`, `AsyncFunction`, …) whose compiled `import()` goes to
- * `dynamicImport`; any other source is the engine's own. `current`: what the
- * global `Function` is at the call, `target` unless the guest replaced it.
+ * `dynamicImport` and whose async code keeps its frame; any other source is the engine's own.
+ * `current`: what the global `Function` is at the call, `target` unless the guest replaced it.
  */
 export function routeConstructor<F extends FunctionConstructor>(
   target: F,
@@ -49,7 +54,11 @@ export function routeConstructor<F extends FunctionConstructor>(
     const sources = args.map((arg) => `${arg}`);
     // The engine's own function first: its SyntaxError is Node's.
     const compiled = native(sources);
-    if (!sources.some((source) => importToken.test(source))) return compiled;
+    if (
+      !kind.startsWith('async') &&
+      !sources.some((source) => routingToken.test(source) || asyncToken.test(source))
+    )
+      return compiled;
     const routed = compileRouted(sources, kind, dynamicImport, baseId);
     if (routed === undefined) return compiled;
     // The engine's function holds what `new.target` and the source text gave it.
@@ -59,7 +68,7 @@ export function routeConstructor<F extends FunctionConstructor>(
   }
 }
 
-/** The constructed function with its `import()`s routed; undefined when it has none. */
+/** The constructed function rewritten; undefined when nothing in it is. */
 function compileRouted(
   sources: readonly string[],
   kind: FunctionKind,
@@ -69,8 +78,12 @@ function compileRouted(
   const body = sources.length === 0 ? '' : sources[sources.length - 1];
   const text = `${kind} anonymous(${sources.slice(0, -1).join(',')}\n) {\n${body}\n}`;
   let program: Program;
+  let suspending: readonly object[];
   try {
-    program = acornParse(text, { ecmaVersion: 'latest', sourceType: 'script' });
+    ({ program, suspending } = parseNotingAsync(text, {
+      ecmaVersion: 'latest',
+      sourceType: 'script',
+    }));
   } catch (error) {
     throw new ModuleLoadError(
       'SYNTAX_ERROR',
@@ -81,9 +94,13 @@ function compileRouted(
   }
   let helper = '__riftyDynamicImport';
   for (let n = 1; text.includes(helper); n++) helper = `__riftyDynamicImport${n}`;
-  const edits = collectRoutingEdits(program, { dynamicImport: helper, sloppy: true });
-  if (edits.length === 0) return undefined;
+  const edits = collectRoutingEdits(program, { dynamicImport: helper, evalIn: text, sloppy: true });
+  const { wraps } = collectAsyncContextWraps(suspending, text);
+  if (edits.length === 0 && wraps.length === 0) return undefined;
   // One line before the text: the body's lines keep the numbers Node gives them.
-  const factory = indirectEval(`(function(${helper}){return ${applyEdits(text, edits)}})`);
+  const { body: rewritten } = applyEdits(text, [wraps, edits]);
+  installMark(text, wraps);
+  installMark(text, edits);
+  const factory = indirectEval(`(function(${helper}){return ${rewritten}})`);
   return (factory as (importer: DynamicImport) => object)(dynamicImport);
 }

@@ -1,5 +1,9 @@
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
-import { clearInterval, setInterval } from '@riftydev/runtime-js/builtins/timers';
+import {
+  clearInterval,
+  setTimeout as realmTimeout,
+  setInterval,
+} from '@riftydev/runtime-js/builtins/timers';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
@@ -70,6 +74,24 @@ describe('no-COI command process terminal (ADR-0445)', () => {
     await run('sleep 0.05');
     expect(fs.existsSync('/project/late.txt')).toBe(false);
     expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next\n' });
+  });
+
+  it('a process.exit ends no other process of `xargs -P`, nor xargs', async () => {
+    const { run } = fixture({
+      '/project/busy.cjs':
+        'const end = Date.now() + 60; while (Date.now() < end); console.log(process.argv[2]); process.exit(0);',
+    });
+    // The worker's own globals: what a process leaves pending, its end clears.
+    const native = globalThis.setTimeout;
+    globalThis.setTimeout = realmTimeout as never;
+    try {
+      expect(await run('echo a b c d | xargs -n1 -P3 node busy.cjs')).toMatchObject({
+        exitCode: 0,
+        stdout: 'a\nb\nc\nd\n',
+      });
+    } finally {
+      globalThis.setTimeout = native;
+    }
   });
 
   it('ends the loop at process.exit before a 0 ms timer queued ahead of the drain', async () => {

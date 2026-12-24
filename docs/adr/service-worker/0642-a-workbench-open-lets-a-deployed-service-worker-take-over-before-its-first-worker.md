@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-12
 
-> TL;DR: on a page that already has a controller, an open asks for the deploy
+> TL;DR: on a page beside an active service worker, an open asks for the deploy
 > (`registration.update()`) and waits until it controls the page, at most 5 s,
 > before it proves control and starts Workers.
 
@@ -38,7 +38,12 @@ with a request every 400 ms. That is inside or after an open.
 - `update()` once per page and registration: later opens only wait for a
   replacement already under way. Chromium looks for a deploy once after a page
   load, delayed while the page is busy; after that none of its own starts.
-- No controller = first install: nothing to replace, no wait.
+- No controller and no active service worker = first install: nothing to replace, no wait.
+- No controller beside an active one (hard reload; unregister then register while another client
+  lives): that one claimed its pages when it activated, so nobody gives this page a controller. It
+  is asked to claim (`SW_CLAIM`), and the deploy is checked for and waited for as above: without the
+  check a hard reload as the first load after a deploy failed, the earlier service worker not
+  knowing `SW_CLAIM` (Chromium starts no check of its own there).
 - `update()` rejects (offline, script gone): the open goes on.
 - 5 s for the whole wait, then the open goes on as before this ADR, the hazard
   included. Chromium holds activation while the earlier service worker still
@@ -50,7 +55,7 @@ with a request every 400 ms. That is inside or after an open.
 
 ## Consequences
 
-- One extra request for the service worker script per load of a controlled page:
+- One extra request for the service worker script per load of a page beside an active one:
   4–20 ms on a quiet page on localhost, a round trip on a real host. The first
   open after a deploy also waits for the new version to install and claim:
   0.04–0.25 s on a quiet page, about 1 s while the page sends 4
