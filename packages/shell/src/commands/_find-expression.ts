@@ -59,8 +59,8 @@ const fail = (message: string): never => {
 const refuse = (word: string, more = ''): never => {
   throw new NotImplementedError(`shell.find.${word}`, `find ${word} is not implemented${more}`);
 };
-export const CHANGE_BY_HAND =
-  'to change files, give the paths to the program: find … -print0 | xargs -0r rm';
+export const byHand = (program: string): string =>
+  `to change files, give the paths to the program: find … -print0 | xargs -0r ${program}`;
 
 /** GNU's own words that rifty's find lacks. */
 const LEFT_OUT = new Set(
@@ -238,7 +238,7 @@ export function parseFind(
         break;
       }
       case '-delete':
-        refuse(word, `; ${CHANGE_BY_HAND}`);
+        refuse(word, `; ${byHand('rm')}`);
         break;
       default:
         if (LEFT_OUT.has(word) || /^-newer[aBcmt]{2}$/u.test(word)) refuse(word);

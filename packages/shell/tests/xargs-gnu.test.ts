@@ -247,6 +247,9 @@ it('the host is asked for each run', async () => {
 it('the line `find -delete` gives works, with nothing found too', async () => {
   const refused = await shell().run('find . -delete');
   const [line] = /find … -print0 \| xargs [^)]*/u.exec(refused.stderr)!;
+  // `-exec PROGRAM`: that program, never `rm` for it.
+  const other = await shell().run('find . -exec node x.js {} +');
+  expect(other.stderr).toContain('find … -print0 | xargs -0r node …)');
   for (const [name, left] of [
     ['none', "a'b\nd\nin\n"],
     ['in', "a'b\nd\n"],

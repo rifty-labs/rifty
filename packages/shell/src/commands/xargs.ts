@@ -402,10 +402,12 @@ class Run {
   }
 }
 
-export function xargsCmd(programs: EnvPrograms): ShellCommand {
+/** `oneProcess`: whatever `-P` says. */
+export function xargsCmd(programs: EnvPrograms, oneProcess: boolean): ShellCommand {
   return async (args, ctx) => {
     try {
       const options = parse(args, ctx);
+      if (oneProcess) options.procs = 1;
       const input = inputOf(options.file, ctx);
       return typeof input === 'number' ? input : await new Run(options, programs, ctx).all(input);
     } catch (error) {

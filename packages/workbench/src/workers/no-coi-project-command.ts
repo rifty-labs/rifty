@@ -218,7 +218,6 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    if (requiresTermination) throw failure;
     // An earlier process of this command left a slot's value the realm cannot put
     // back: this process would observe it (Node: fresh). Loud rather than wrong. Lost
     // attributes or extensibility only (a frozen `Error`) run on, as main did (declared).
@@ -259,14 +258,6 @@ export async function runNoCoiProjectCommand(
     return settled.exitCode;
   };
 
-  // One realm holds one process: `xargs -P` starts several, they run in turn.
-  let last: Promise<unknown> = Promise.resolve();
-  const runNode = (...process: Parameters<typeof executeNode>): Promise<number> => {
-    const run = last.then(() => executeNode(...process));
-    last = run.catch(() => {});
-    return run;
-  };
-
   const makeShell = (cwd: string, env: Record<string, string>, shName?: string): Shell => {
     const shell = new Shell({
       shName,
@@ -274,6 +265,7 @@ export async function runNoCoiProjectCommand(
       env,
       fileSystem: hooks.fs,
       allowBackground: false,
+      oneProcess: true,
       externalNpx: hooks.externalNpm,
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.
@@ -281,7 +273,7 @@ export async function runNoCoiProjectCommand(
         assertProjectCommand(name, input.project.allowedCommands);
       },
       execBin: (entryPath, args, ctx) =>
-        runNode(
+        executeNode(
           {
             vfs: hooks.fs,
             entryPath,
@@ -340,7 +332,7 @@ export async function runNoCoiProjectCommand(
         case 'printProgram':
           throw new NotImplementedError('workbench.node.print-program-context');
         case 'eval':
-          return runNode(
+          return executeNode(
             { ...nodeEvalEntryOptions(invocation), vfs: hooks.fs, cwd: ctx.cwd },
             invocation.scriptArgs,
             invocation.execArgv,
@@ -351,7 +343,7 @@ export async function runNoCoiProjectCommand(
             throw new NotImplementedError('workbench.node.preload-context');
           }
           const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
-          return runNode(
+          return executeNode(
             { vfs: hooks.fs, entryPath, cwd: ctx.cwd },
             [entryPath, ...invocation.scriptArgs],
             [],
