@@ -6,7 +6,7 @@
 import { isNodeBuiltinSpecifier, readBuiltinUncached } from '../builtin-registry.ts';
 import { type Mod, fail, nodeInternals } from '../internals/bindings.ts';
 import { primordials } from '../primordials/node-primordials.ts';
-import * as utilTypes from '../util/util-types.ts';
+import { types as utilTypes } from '../util/util-types.ts';
 import { engineDetails, followPromise, hexOf } from './engine-details.ts';
 import createNodeInspect from './generated/node-inspect.js';
 import { inspectTypes } from './slot-class.ts';

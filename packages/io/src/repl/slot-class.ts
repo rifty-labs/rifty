@@ -4,7 +4,7 @@
  * object's prototypes say which one to try.
  */
 import { primordials } from '../primordials/node-primordials.ts';
-import * as types from '../util/util-types.ts';
+import { types } from '../util/util-types.ts';
 
 type Predicate = (value: unknown) => boolean;
 const P = primordials;
