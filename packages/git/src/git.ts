@@ -1067,20 +1067,22 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        const { tags = [], ...named } = args;
+        const { tags, ...named } = args;
+        const alone = tags && args.ref === undefined && args.remoteRef === undefined;
+        const each = (tags ?? []).map((ref) => ({ ...named, ref, remoteRef: ref, delete: false }));
         const sent: string[] = [];
-        for (const one of [
-          named,
-          ...tags.map((ref) => ({ ...named, ref, remoteRef: ref, delete: false })),
-        ]) {
-          if (one !== named && sent.includes(one.ref ?? '')) continue;
+        // Read once: all of it goes to one address.
+        let place: Awaited<ReturnType<typeof placeOf>> | undefined;
+        for (const one of alone ? each : [named, ...each]) {
+          if (sent.includes(one.ref ?? '')) continue;
           const target = await pushTarget({ fs: carrier.fs, dir }, one);
+          place ??= await placeOf({ url: args.url, remote: target.remote }, true);
           const { refs } = await git.push({
             fs,
             http,
             dir,
             ...target,
-            ...(await placeOf({ url: args.url, remote: target.remote }, true)),
+            ...place,
             corsProxy,
             force: args.force,
             delete: one.delete,

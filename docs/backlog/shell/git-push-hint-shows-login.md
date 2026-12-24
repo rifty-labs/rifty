@@ -21,8 +21,8 @@ To push the current branch and set the remote as upstream, use
 
 git 2.53.0 prints the address with the login here as well. Nothing is sent.
 
-rifty prints it also on a detached HEAD with `remote.pushDefault` set to an address, and with
-`push.default=upstream`; not compared with git.
+Both print it also on a detached HEAD with `remote.pushDefault` set to an address, and with
+`push.default=upstream` (git 2.53.0, 2.56.1). rifty drops it where a remote has the same login.
 
 `addresses()` in `git.ts`, by which logins are cut out of errors, knows the addresses given and those of
 the remotes, not the values of `branch.<name>.remote`, `branch.<name>.pushRemote` and

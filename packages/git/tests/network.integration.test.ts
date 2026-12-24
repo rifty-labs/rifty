@@ -32,7 +32,6 @@ import nodeHttp from 'isomorphic-git/http/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeGit } from '../src/git.ts';
 import type { GitHttp } from '../src/http-plugin.ts';
-import { loginWhenAsked } from '../src/login-when-asked.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 /** Every file under `dir` with its bytes. */
@@ -898,25 +897,52 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
       expect(asked()).toEqual(['GET read - 200', 'POST read - 200']);
     });
 
-    it.each([
-      ['directly', '', 'http://localhost:PORT'],
-      ['through one proxy', '/proxy/a.test', 'http://127.0.0.1:PORT/proxy/b.test'],
-    ])('one address refused opens nothing to another in the same command, %s', async (_, a, b) => {
-      const both = loginWhenAsked(HTTP);
-      const Authorization = `Basic ${Buffer.from('me:good').toString('base64')}`;
-      const ask = (at: string) =>
-        both.request({
-          url: `${at}/repo.git/info/refs?service=git-upload-pack`,
-          headers: { Authorization },
-        });
-      const refused = ['GET read - 401', 'GET read me:good 200'];
-      wants = 'all';
-      asked();
-      await ask(`http://${origin}${a}`);
-      expect(asked()).toEqual(refused);
+    it('a push asks one address, though the config names another meanwhile', async () => {
+      const there: string[] = [];
+      const another = origin.replace('127.0.0.1', 'localhost');
+      const { g, vfs } = facade({
+        http: {
+          async request(req) {
+            there.push(new URL(req.url).host);
+            if (wants === 'all' && req.method === 'POST') {
+              const config = await vfs.readFileText('/c/.git/config');
+              await vfs.writeFile('/c/.git/config', config.replace(origin, another));
+            }
+            return HTTP.request(req);
+          },
+        },
+      });
       wants = 'nothing';
-      await ask(b.replace('PORT', origin.replace(/.*:/, '')));
-      expect(asked()).toEqual(['GET read - 200']);
+      await g.clone({ url: `http://me:good@${origin}/repo.git` });
+      await g.createTag({ name: 'one-address' });
+      there.length = 0;
+      wants = 'all';
+      const tags = ['refs/tags/one-address'];
+      await g.push({ remote: 'origin', ref: 'main', remoteRef: 'refs/heads/one-address', tags });
+      expect(await g.getConfig('remote.origin.url')).toContain(another);
+      expect(there).toEqual(Array(5).fill(origin));
+    });
+
+    it('a push of tags alone leaves the branch, as from git', async () => {
+      const { g } = facade();
+      wants = 'nothing';
+      const url = `http://me:good@${origin}/repo.git`;
+      await g.clone({ url });
+      const bare = join(root, 'repo.git');
+      const main = async () => (await host(bare, 'rev-parse', 'main')).stdout;
+      const before = await main();
+      await g.commit({ message: 'ahead', author: AUTHOR });
+      for (const name of ['alone-1', 'alone-2']) await g.createTag({ name });
+      const tags = ['refs/tags/alone-1', 'refs/tags/alone-2'];
+      expect(await g.push({ remote: 'origin', tags })).toEqual(tags);
+      expect(await main()).toBe(before);
+      expect((await host(bare, 'tag', '--list', 'alone-*')).stdout).toBe('alone-1\nalone-2\n');
+      await host(root, 'clone', url, 'tags-alone');
+      const at = join(root, 'tags-alone');
+      await host(at, 'commit', '--allow-empty', '-m', 'ahead');
+      await host(at, 'tag', 'alone-3');
+      await host(at, 'push', 'origin', '--tags');
+      expect(await main()).toBe(before);
     });
 
     it('a refused login is said as by git, without the login', async () => {

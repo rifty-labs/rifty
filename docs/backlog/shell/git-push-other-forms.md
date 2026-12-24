@@ -24,4 +24,8 @@ code: [packages/git/src/git-push.ts, packages/shell/src/commands/git.ts]
   `push.default=matching`, `push.autoSetupRemote`, `remote.<name>.push`, `remote.<name>.mirror`, a URL
   in `branch.<name>.remote`.
 - `push --tags` and `push <remote> <ref> --tags` ask the server anew for every tag (`GET`, `POST` each); git
-  sends all in one `POST`. A push refused half way leaves the tags before it written.
+  sends all in one `POST`. At a ref the server or the client refuses rifty stops, status 128: the refs
+  after it are not sent. git sends the rest, status 1.
+- `git push --tags` in a repository without tags: git asks the receiver (`pushurl`, `remote.pushDefault`)
+  and says `Everything up-to-date`, status 0. rifty asks `origin` and ends with 128, `Expected "# service=…`:
+  `ls-remote` for a push speaks protocol 2, which has no such line.

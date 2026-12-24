@@ -2244,31 +2244,26 @@ async function doNetwork(
     ...(refspec.remoteRef !== undefined ? { remoteRef: refspec.remoteRef } : {}),
     ...(depth !== undefined ? { depth } : {}),
     ...(singleBranch || refspec.singleBranch ? { singleBranch: true } : {}),
-    ...(tags ? { tags: true } : {}),
     ...(prune ? { prune: true } : {}),
     ...(pruneTags ? { pruneTags: true } : {}),
   };
   try {
     switch (verb) {
       case 'fetch':
-        await g.fetch(target);
+        await g.fetch({ ...target, ...(tags ? { tags: true } : {}) });
         break;
       case 'pull':
         await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
         break;
       case 'push': {
-        const tags = pushTags ? (await g.listTags()).map((tag) => `refs/tags/${tag}`) : [];
-        // `--tags` adds the tags to the ref named; alone it is all there is to send.
-        const alone = pushTags && rawRefspec === undefined;
-        const first = alone ? tags.shift() : undefined;
-        if (alone && first === undefined) {
+        const tags = pushTags && (await g.listTags()).map((tag) => `refs/tags/${tag}`);
+        if (tags && tags.length === 0 && rawRefspec === undefined) {
           await assertPushTagsRemoteReachable(g, target);
           break;
         }
         await g.push({
           ...target,
-          ...(first === undefined ? {} : { ref: first, remoteRef: first }),
-          tags,
+          ...(tags ? { tags } : {}),
           ...(refspec.delete ? { delete: true } : {}),
           ...(force ? { force: true } : {}),
         });

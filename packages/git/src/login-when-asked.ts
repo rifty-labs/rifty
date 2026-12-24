@@ -14,19 +14,17 @@ import type { GitHttp, GitHttpRequest } from './http-plugin.ts';
 /** None in Node, which has no `location`. A worker made of a blob has its maker's. */
 const ownOrigin = () => (globalThis as { location?: { origin?: string } }).location?.origin;
 
-/** `http` for one command: what one address asked for is not another's. */
+/** `http` for one command, which asks one address: what that asked for is not another's. */
 export function loginWhenAsked(http: GitHttp): GitHttp {
-  let asked: string | undefined;
+  let asked = false;
   return {
     async request(req: GitHttpRequest) {
       const { Authorization, ...headers } = req.headers ?? {};
-      // Of the repository: two behind one proxy are two.
-      const address = req.url.replace(/\/(info\/refs\?service=)?git-(upload|receive)-pack$/, '');
-      if (address === asked || URL.parse(req.url)?.origin === ownOrigin()) return http.request(req);
+      if (asked || URL.parse(req.url)?.origin === ownOrigin()) return http.request(req);
       const answer = await http.request({ ...req, headers });
       // 203 is how Azure DevOps refuses, to isomorphic-git too.
       if (answer.statusCode !== 401 && answer.statusCode !== 203) return answer;
-      asked = address;
+      asked = true;
       if (Authorization === undefined) return answer;
       // Read to its end: the connection is free again.
       for await (const _ of answer.body);
