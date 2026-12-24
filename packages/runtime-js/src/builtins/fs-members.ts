@@ -121,7 +121,7 @@ export function glob(pattern: unknown, options: unknown, callback?: unknown): vo
   const cb = cbOf(done) as unknown as (error: unknown, found?: unknown[]) => unknown;
   const owner = sameRealmCallbacks();
   const call: typeof cb = owner ? (...args) => owner.invoke(() => cb(...args)) : cb;
-  // As Node: a throw in the callback is an unhandled rejection.
+  // As Node: a throw in the callback is an unhandled rejection; a same-realm child's, its uncaught exception.
   allOf(newGlob(pattern, o).glob()).then((found) => call(null, found), call);
 }
 /** `ArrayFromAsync`, which Chromium 108 lacks. */
