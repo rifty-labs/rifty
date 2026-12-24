@@ -656,6 +656,8 @@ async function doLog(
   }
   if (pathspecArgs.length > 1)
     return renderCheckoutError(new NotImplementedError('git.log.multiple-pathspecs'), ctx);
+  if (pathspecArgs.some(hasGlobMeta))
+    return renderCheckoutError(new NotImplementedError('git.log.glob-pathspec'), ctx);
   if (refArgs.length > 1) return renderCheckoutError(new NotImplementedError('git.log.refs'), ctx);
   const unsupportedFormat = format === undefined ? undefined : unsupportedLogFormatToken(format);
   if (unsupportedFormat !== undefined) {
@@ -686,21 +688,13 @@ async function doLog(
   try {
     const ref = refArgs[0];
     const filepath = mappedPathspecs[0];
-    if (ref?.includes('..')) {
-      const [base, tip] = ref.split('..');
-      const include = await g.log({ ref: tip || 'HEAD', ...(filepath ? { filepath } : {}) });
-      const exclude = new Set(
-        (await g.log({ ref: base || 'HEAD', ...(filepath ? { filepath } : {}) })).map((e) => e.oid),
-      );
-      entries = include.filter((e) => !exclude.has(e.oid));
-      if (depth !== undefined) entries = entries.slice(0, depth);
-    } else {
-      entries = await g.log({
-        ...(ref ? { ref } : {}),
-        ...(depth !== undefined ? { depth } : {}),
-        ...(filepath ? { filepath } : {}),
-      });
-    }
+    const [not, tip] = ref?.includes('..') ? ref.split('..') : [undefined, ref];
+    entries = await g.log({
+      ref: tip || 'HEAD',
+      ...(not !== undefined ? { not: not || 'HEAD' } : {}),
+      ...(depth !== undefined ? { depth } : {}),
+      ...(filepath !== undefined ? { filepath } : {}),
+    });
   } catch (e) {
     // An UNBORN HEAD (no commit yet) is real git's `fatal: your current branch
     // '<b>' does not have any commits yet` (exit 128) — never the leaked iso-git

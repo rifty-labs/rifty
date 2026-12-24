@@ -407,7 +407,7 @@ const matrices = [
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',
         '⚠️',
-        'Byte-exact short-oid + subject for the frozen fixture core; bounded flags support agent workflows (`%H`, `%h`, `%s`, `%an`, `%ae`) plus parent-range exclusion and single-path history filtering. Default long log is structured and includes merge parents, but does not yet render every real-git header such as `Date:`. Non-integer `-n`/`--max-count` is fatal, never a full-log fallback',
+        'Byte-exact short-oid + subject for the frozen fixture core; bounded flags support agent workflows (`%H`, `%h`, `%s`, `%an`, `%ae`) plus `a..b` ranges and the history of one file or directory. The commits and their order are as in git (`history.test.ts`), but `a..b` never lists a commit `a` reaches; git can where dates run far backwards (eight commits in a row, the first with the newest date: `git log c7..c0` lists `c0`), and with `-- <path>` also where commits have one date. Where a commit is dated before its parent, `a..b -- <path>` can list commits git passes over. `--graph` and glob pathspecs are loud ceilings. Default long log is structured and includes merge parents, but does not yet render every real-git header such as `Date:`. Non-integer `-n`/`--max-count` is fatal, never a full-log fallback',
       ],
       [
         '`diff` / `--staged` / `--cached [<rev>]` / `diff <rev> [<path>]` / `diff <a> <b> [<path>]`',
