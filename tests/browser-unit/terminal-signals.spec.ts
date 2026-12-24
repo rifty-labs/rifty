@@ -248,6 +248,48 @@ test('every level of a tree of programs gets the key and sees its child end as N
   }
 });
 
+/** `sleeping.cjs <parent> <child> <call>`: `L` listens for SIGINT, `n` does not. */
+test('a program asleep in a synchronous call takes the key as Node: dead at once, or once the call returns', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await boot(page, 'terminal-signals-sleeping');
+  const caught = ['child RD', 'child hears', 'child done'];
+  const woken = ['parent hears', 'parent goes on', 'parent exit 0'];
+  const died = 'null SIGINT';
+  // execSync's own `sh` dies of the key; its pipe is the child's until that ends.
+  const rows: readonly (readonly [args: string, node: string[], exit: object])[] = [
+    ...['execSync', 'execFileSync', 'spawnSync'].flatMap((call) => {
+      const how = call === 'spawnSync' ? 'returned' : 'threw';
+      const ends = { code: 0, signal: null };
+      return [
+        [`n n ${call}`, ['child RD'], INTERRUPTED],
+        [`n L ${call}`, caught, INTERRUPTED],
+        [`L n ${call}`, ['child RD', `${how} ${died}`, ...woken], ends],
+        [
+          `L L ${call}`,
+          [...caught, `${how} ${call === 'execSync' ? died : '5 null'}`, ...woken],
+          ends,
+        ],
+      ] as const;
+    }),
+  ];
+  try {
+    const program = new URL('./fixtures/terminal-signals/sleeping.cjs', import.meta.url);
+    await writeOwnerFile(page, '/scratch/sleeping.cjs', readFileSync(program, 'utf8'));
+    const idle = page.workers().length;
+    for (const [args, node, exit] of rows) {
+      const line = `node sleeping.cjs ${args}`;
+      const run = await execLineKeys(page, line, [{ after: 'child RD', key: CTRL_C }]);
+      expect.soft(lines(run.out), line).toEqual(lines(`^C\n${node.join('\n')}`));
+      expect.soft(run.exit, line).toEqual(exit);
+      await expect.poll(() => page.workers().length, { timeout: 10_000 }).toBe(idle);
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 /** A `sh` is dash: it has no listener and dies of the key, whatever its program makes of it. */
 test('a program that died of the key starts nothing more: not the rest of its line, not a child', async ({
   page,
