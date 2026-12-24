@@ -20,6 +20,18 @@ A tarball that does not come:
   `tests/integration/npm-uninstall.parity.test.ts`);
 - required package: the command fails, nothing changes on disk. npm asks for nothing and goes on.
 
+- optional package whose files were edited by hand. Rifty calls it installed when its package.json has the
+  name and version (`isInstalled`, `project-tree.ts`); npm compares with the tree Arborist reads from disk,
+  its record and commands included. Measured beside npm 11.21.3 (review of PR #1410), `opt` with a command
+  and one dependency, `index.js` edited, tarball gone, `npm install`:
+
+  | also changed | npm | rifty |
+  |---|---|---|
+  | package.json cut short | stays, edit kept | removed with the edit |
+  | another `name` in package.json | stays, edit kept | removed with the edit |
+  | `.bin/opt` removed | removed | stays, command made again |
+  | the command's file removed | removed | stays, no command |
+
 Without a lock the registry is also asked for the metadata of each installed package: npm writes a lock
 without `resolved` and `integrity` there.
 
@@ -27,4 +39,4 @@ without `resolved` and `integrity` there.
 
 Neither fetch nor write a package that `node_modules/.package-lock.json` says is there. Its files are the
 user's to edit, and shims and substitutions change them, so the record is the proof, not the tarball's
-integrity. Repeat installs of Nest and Vite, before and after, in the PR.
+integrity: Arborist's actual tree (`loadActual`) decides, not package.json; the four rows above are red first. Repeat installs of Nest and Vite, before and after, in the PR.

@@ -236,6 +236,19 @@ describe('install scripts of packages', () => {
       expect((await updated(cut)).files, `${cut}`).toEqual(files);
   });
 
+  it.each(['{}', '{"packages":{"node_modules/plain":{"resolved":false}}}', '{', 'null'])(
+    'run again over a damaged record of the tree, which is written anew: %s',
+    async (damaged) => {
+      const p = await project({ dependencies: { writes: '1.0.0', plain: '1.0.0' } });
+      await p.run();
+      const before = await p.files();
+      await p.vfs.writeFile(`${CWD}/node_modules/.package-lock.json`, damaged);
+      await p.run();
+      expect(p.ran).toHaveLength(2);
+      expect(await p.files()).toEqual(before);
+    },
+  );
+
   it('of a required package fail the install, which leaves everything as it was', async () => {
     const p = await project({ dependencies: { writes: '1.0.0', needed: '1.0.0' } });
     await p.run();

@@ -245,9 +245,15 @@ function fsPromises(vfs: Vfs, overlay: ReadonlyMap<string, string | null>) {
     },
     readdir: async (path: string, { withFileTypes = false } = {}) => {
       const entries = await vfs.readdir(path);
-      return withFileTypes
-        ? entries.map((entry) => ({ name: entry.name, ...asNode(entry) }))
-        : entries.map(({ name }) => name);
+      if (withFileTypes) return entries.map((entry) => ({ name: entry.name, ...asNode(entry) }));
+      const names = entries.map(({ name }) => name);
+      if (!/\/node_modules(\/@[^/]+)?$/.test(path)) return names;
+      // A directory without package.json is what an install cut off left, or the user's own: npm
+      // would keep its place for it and put the package elsewhere.
+      const isPackage = async (name: string) =>
+        /^[.@]/.test(name) || (await vfs.exists(joinPath(path, name, 'package.json')));
+      const kept = await Promise.all(names.map(isPackage));
+      return names.filter((_, index) => kept[index]);
     },
     readlink: async (path: string) => {
       throw new NotImplementedError('npm-client.linked-package', path);

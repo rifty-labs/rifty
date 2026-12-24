@@ -30,6 +30,7 @@ import {
   dropTreeRecord,
   finishedPackages,
   installedEntries,
+  parseTreeRecord,
   readTreeRecord,
   restoreTreeRecord,
   writeTreeRecord,
@@ -381,7 +382,7 @@ export async function install(
   let resolved: ResolvedProject;
   try {
     resolved = await project.resolve(
-      { lock: existingLockfile, record: parseRecord(record) },
+      { lock: existingLockfile, record: parseTreeRecord(record) as Lockfile | null },
       downloads,
       source !== 'eddy',
     );
@@ -585,14 +586,6 @@ export async function install(
   };
   recordShadowSubstitutionPlanForInstallResult(result, shadowPlan, resolved.ownTwins);
   return result;
-}
-
-function parseRecord(text: string | null): Lockfile | null {
-  try {
-    return text === null ? null : (JSON.parse(text) as Lockfile);
-  } catch {
-    return null;
-  }
 }
 
 /** What goes with an optional package whose script failed. */

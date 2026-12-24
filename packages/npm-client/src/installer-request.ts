@@ -13,8 +13,6 @@ import { parseNpmAlias } from './npm-alias.ts';
 import type { OverrideMap } from './overrides.ts';
 
 export interface NormalizedInstallRequest {
-  readonly rootName: string;
-  readonly rootVersion: string;
   readonly dependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
   /** package.json, or what it would be: the caller may have named the dependencies itself. */
@@ -77,8 +75,6 @@ export async function normalizeInstallArgs(
   assertRegistryDependencySpecs(dependencies, optionalDependencies);
   assertRegistryOverrideTargets(opts.overrides);
   return {
-    rootName,
-    rootVersion: normalizedRootVersion,
     dependencies,
     optionalDependencies,
     manifest: content ?? { name: rootName, version: normalizedRootVersion, dependencies },

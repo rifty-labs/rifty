@@ -82,10 +82,14 @@ export async function finishedPackages(
 }
 
 function recordedPackages(text: string | null): Readonly<Record<string, LockfileEntry>> {
-  if (text === null) return {};
+  return parseTreeRecord(text)?.packages ?? {};
+}
+
+/** Damaged JSON is no record. */
+export function parseTreeRecord(text: string | null): Partial<Lockfile> | null {
   try {
-    return (JSON.parse(text) as Partial<Lockfile> | null)?.packages ?? {};
+    return text === null ? null : JSON.parse(text);
   } catch {
-    return {};
+    return null;
   }
 }

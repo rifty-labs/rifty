@@ -421,6 +421,72 @@ describe('shadow recipe v2 embedded-source authority', () => {
     },
   );
 
+  // Two installs for each write.
+  it(
+    '[fault: torn-state] a first install cut off at any write ends in the same tree the next time',
+    { timeout: 60_000 },
+    async () => {
+      const entries = await scopeEntries('nested');
+      const dependencies = scopeDependencies('nested');
+      /** `cut`: from this write on nothing reaches the disk. */
+      const installed = async (cut = Number.POSITIVE_INFINITY) => {
+        const vfs = new MemoryVfs();
+        await writeProject(vfs, dependencies);
+        let [writes, last] = [0, cut];
+        for (const change of ['mkdir', 'writeFile', 'rm'] as const) {
+          const real = vfs[change].bind(vfs) as (...args: unknown[]) => Promise<void>;
+          Object.assign(vfs, {
+            [change]: async (...args: unknown[]) => {
+              if (writes++ >= last) throw new Error('cut off');
+              return real(...args);
+            },
+          });
+        }
+        const run = () =>
+          installFixture(vfs, new LedgerRegistry(entries), dependencies, new LedgerCache(), []);
+        const outcome = await run().then(() => 'installed', String);
+        const made = writes;
+        if (cut < made) {
+          expect(outcome).toContain('cut off');
+          last = Number.POSITIVE_INFINITY;
+          await run();
+        }
+        return { tree: Object.keys(await snapshotTree(vfs, '/project')).sort(), made };
+      };
+      const { tree, made } = await installed();
+      expect(made).toBeGreaterThan(20);
+      for (let cut = 0; cut < made; cut++)
+        expect((await installed(cut)).tree, `${cut}`).toEqual(tree);
+    },
+  );
+
+  it.each([
+    ['of another protocol', { shadowSubstitutions: { protocol: 'bad', applied: [] } }],
+    ['that is missing', undefined],
+  ])('[fault: provenance-lie] Eddy adopts no complete bundle with a trace %s', async (_, rifty) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const seed = await freshScope('root');
+    const adopt = async (lock: Lockfile) => {
+      const vfs = new MemoryVfs();
+      await writeProject(vfs, seed.dependencies);
+      const bundle = await eddyBundleFor(lock, seed.entries);
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(bundle as unknown as BodyInit));
+      const registry = new LedgerRegistry(seed.entries);
+      return installFixture(
+        vfs,
+        registry,
+        seed.dependencies,
+        new LedgerCache(),
+        [],
+        'https://eddy.test/resolve',
+      );
+    };
+    expect((await adopt(seed.result.lockfile)).source).toBe('eddy');
+    const { rifty: _own, ...lock } = seed.result.lockfile as Lockfile & { rifty?: unknown };
+    const { source, closureHash } = await adopt({ ...lock, ...(rifty && { rifty }) } as Lockfile);
+    expect([source, closureHash]).toEqual(['standard', undefined]);
+  });
+
   it.each(['raw inBundle', 'malformed shadow trace'] as const)(
     '[fault: provenance-lie] generic Eddy keeps %s outside the plan-proven completeness exception',
     async (guard) => {

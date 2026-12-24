@@ -175,8 +175,6 @@ const ROLLUP_REPORT = 'npm: rollup@4.62.2 internals patched from shadow registry
 type RegistryAliasScope = 'root' | 'nested';
 
 interface RegistryAliasFixture {
-  /** Where a retry puts it over the directory without a package.json the failure left. */
-  readonly retriedRoot: string;
   readonly aliasRoot: string;
   readonly dependencies: Record<string, string>;
   readonly entries: readonly RegistryEntry[];
@@ -213,7 +211,6 @@ async function registryAliasFixture(scope: RegistryAliasScope): Promise<Registry
   if (scope === 'root') {
     return {
       aliasRoot: '/project/node_modules/lightningcss',
-      retriedRoot: '/project/node_modules/lightningcss',
       dependencies: { lightningcss: '^1.32.0' },
       entries: baseEntries,
       registry: registry(...baseEntries),
@@ -228,8 +225,6 @@ async function registryAliasFixture(scope: RegistryAliasScope): Promise<Registry
   return {
     // npm hoists the package; its twin goes under it, the name above being taken.
     aliasRoot: '/project/node_modules/lightningcss',
-    // npm takes what is there for a package of no version, and nests.
-    retriedRoot: '/project/node_modules/nested-host/node_modules/lightningcss',
     dependencies: {
       'lightningcss-wasm': '1.32.1',
       'nested-host': '1.0.0',
@@ -812,7 +807,7 @@ describe('shadow materialized-bin commit authority', () => {
         registry: fixture.registry,
         onSubstitution: (line) => reports.push(line),
       });
-      await expectExactRecipeFiles(vfs, fixture.retriedRoot, lightningRecipe.materialization.files);
+      await expectExactRecipeFiles(vfs, fixture.aliasRoot, lightningRecipe.materialization.files);
       expect.soft(await vfs.exists('/project/package-lock.json')).toBe(true);
       expect(reports).toEqual(expectedLightningReports());
     },
@@ -860,7 +855,7 @@ describe('shadow materialized-bin commit authority', () => {
         registry: fixture.registry,
         onSubstitution: (line) => reports.push(line),
       });
-      await expectExactRecipeFiles(vfs, fixture.retriedRoot, lightningRecipe.materialization.files);
+      await expectExactRecipeFiles(vfs, fixture.aliasRoot, lightningRecipe.materialization.files);
       expect.soft(await vfs.exists('/project/package-lock.json')).toBe(true);
       expect(reports).toEqual(expectedLightningReports());
     },

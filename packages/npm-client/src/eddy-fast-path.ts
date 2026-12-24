@@ -31,6 +31,7 @@ import { installedNames } from './installed-tree-cleanup.ts';
 import { missingTarball } from './installer-lockfile-reader.ts';
 import { refusesScripts } from './installer-request.ts';
 import type { InstallOptions } from './installer.ts';
+import { planShadowSubstitutionsFromLockfile } from './internal/shadow/planner.ts';
 import type { Lockfile } from './linker.ts';
 import { pinnedEntryForParent } from './lockfile-lookup.ts';
 import { type TarballCache, computeIntegrity, parseIntegrityAlgorithm } from './tarball-cache.ts';
@@ -361,6 +362,7 @@ async function consumeEddyResponse(
       if (manifest !== null && manifest.asOf.closureHash !== (await closureHashOf(parsed))) {
         return `bundle manifest closure hash ${manifest.asOf.closureHash} does not match its lockfile`;
       }
+      planShadowSubstitutionsFromLockfile(parsed); // throws on a trace that lies: declined
       const paths = await covers(parsed);
       if (paths === null) {
         return 'bundle lockfile does not cover the request (or an override forces a re-resolve)';

@@ -8,3 +8,4 @@
 - `esbuild-wasm` installed beside `esbuild`, and `@rollup/wasm-node` beside `rollup`, take the shared command, as in npm.
 - A version whose `engines` refuse Node 24.16.0 is taken only when no other is in range, as npm does.
 - An entry in `overrides` for `esbuild-wasm`, `sass`, `@rollup/wasm-node`, `bcryptjs` or `lightningcss-wasm` is about the project's own packages; what rifty installs beside `esbuild` and the others keeps its version. Keys with a range (`"semver@>=5"`) are read as npm reads them.
+- An install cut off part-way is completed by the next one in the same place: a directory without `package.json` is no package. A damaged `node_modules/.package-lock.json` no longer stops an install.

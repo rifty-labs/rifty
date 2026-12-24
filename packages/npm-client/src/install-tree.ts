@@ -1,7 +1,7 @@
 /**
- * What an install puts where (ADR-0665). npm's Arborist places every package. What rifty adds, the
- * twins of packages that need native code, and what came inside tarballs is written into the lock
- * Arborist reads next: so npm places it too, around the tree it already has.
+ * What an install puts where (ADR-0665). npm's Arborist places every package. The twins rifty adds
+ * for packages that need native code are written into the lock Arborist reads next, so npm places
+ * them too, beside the tree it has. What came inside tarballs is put in last.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type {
@@ -73,11 +73,14 @@ export async function resolveInstallTree(
   ) => Promise<ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>>,
 ): Promise<InstallTree> {
   const asked = new Set(request.add?.map((spec) => spec.slice(0, spec.indexOf('@', 1))));
-  const known = (lock: Lockfile | null) => lock && textWithTwins(policy, lock, asked);
-  let root = await npm.idealTree(
-    { lock: known(prior.lock), ...(prior.record && { record: known(prior.record)! }) },
-    request,
-  );
+  const lock = prior.lock && textWithTwins(policy, prior.lock, asked);
+  let record: string | undefined;
+  try {
+    record = prior.record ? textWithTwins(policy, prior.record, asked) : undefined;
+  } catch {
+    // Damaged: npm reads the file itself, and does without it.
+  }
+  let root = await npm.idealTree({ lock, ...(record && { record }) }, request);
   const read = root.meta.commit() as Lockfile;
   if (await fillBareEntries(npm, read, ownPlaces(root)))
     root = await npm.idealTree({ lock: JSON.stringify(read) });
