@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from './protocol.ts';
+import { SW_CLAIM, SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from './protocol.ts';
 
 type ScopeListener = (event: ExtendableMessageEvent) => void;
 
@@ -132,5 +132,31 @@ describe('service-worker control ping', () => {
     const pong = replyPort.postMessage.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(pong.type).toBe(SW_PONG);
     expect(pong.transportErrorToken).toBeUndefined();
+  });
+});
+
+describe('service-worker claim', () => {
+  it('claims its clients when a page of its protocol versions asks, and only then', async () => {
+    const messageListeners = await loadMessageListeners();
+    const { clients } = globalThis.self as unknown as { clients: { claim: () => Promise<void> } };
+    const waitUntil = vi.fn();
+    const send = (data: unknown): void => {
+      for (const listener of messageListeners)
+        listener({ data, ports: [], waitUntil } as unknown as ExtendableMessageEvent);
+    };
+    send(null);
+    send({ type: 'other' });
+    const claim = {
+      type: SW_CLAIM,
+      frameVersion: SW_FRAME_VERSION,
+      routingVersion: SW_ROUTING_VERSION,
+    };
+    send({ type: SW_CLAIM });
+    send({ ...claim, frameVersion: '999' });
+    send({ ...claim, routingVersion: '999' });
+    expect(clients.claim).not.toHaveBeenCalled();
+    send(claim);
+    expect(clients.claim).toHaveBeenCalledTimes(1);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
   });
 });
