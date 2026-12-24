@@ -2,13 +2,10 @@ import type { ParityCase } from '../../src/types.ts';
 
 // The hook points are callable defaults (compat modules.md "node:module"): an explicit call
 // honours a patched peer as Node does, but a file's own `require` never reads `_load` or
-// `_resolveFilename`, and a bare request from another search list is a named gap. A patched
-// `prototype._compile` is what the default `.js` handler calls (records inherit it), as Node. `nodeDeclared` pins Node's reading of each
-// declared difference and maps exactly it to rifty's.
-const NODE_READING = {
-  fileRequire: ['dep', 'dep', 'virtual'],
-  gaps: ['extra', 'lib/node_modules/pkg/index.js'],
-};
+// `_resolveFilename`. A patched `prototype._compile` is what the default `.js` handler calls
+// (records inherit it), as Node. `nodeDeclared` pins Node's reading of the declared difference and
+// maps exactly it to rifty's.
+const NODE_READING = ['dep', 'dep', 'virtual'];
 
 const c: ParityCase = {
   setup: {
@@ -49,7 +46,7 @@ const c: ParityCase = {
     const mod = new M(file, null);
     mod.filename = file;
     mod.paths = [path.join(__dirname, 'extra', 'node_modules'), ...M._nodeModulePaths(path.dirname(file))];
-    out.gaps = [gap(() => mod.require('pkg')), gap(() => path.relative(__dirname, M._resolveFilename('pkg', module, false, { paths: [path.join(__dirname, 'lib')] })))];
+    out.searched = [gap(() => mod.require('pkg')), gap(() => path.relative(__dirname, M._resolveFilename('pkg', module, false, { paths: [path.join(__dirname, 'lib')] })))];
     const fresh = new M(path.join(__dirname, 'lib', 'sub', 'fresh.js'), null);
     fresh.filename = fresh.id;
     fresh.paths = M._nodeModulePaths(path.dirname(fresh.id));
@@ -58,15 +55,10 @@ const c: ParityCase = {
   `,
   nodeDeclared: (stdout) => {
     const out = JSON.parse(stdout);
-    const reading = { fileRequire: out.fileRequire, gaps: out.gaps };
-    if (JSON.stringify(reading) !== JSON.stringify(NODE_READING)) {
+    if (JSON.stringify(out.fileRequire) !== JSON.stringify(NODE_READING)) {
       throw new Error(`Node's reading changed: ${stdout}`);
     }
     out.fileRequire = ['MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'MODULE_NOT_FOUND'];
-    out.gaps = [
-      'Not implemented: module._resolveFilename',
-      'Not implemented: module._resolveFilename.options',
-    ];
     return `${JSON.stringify(out)}\n`;
   },
 };

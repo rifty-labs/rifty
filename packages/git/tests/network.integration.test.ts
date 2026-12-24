@@ -21,15 +21,27 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type MemoryVfs, VfsError } from '@riftydev/vfs';
 // `nodeHttp`: real-TCP node http client. Different structural shape from
 // rifty's GitHttp plugin (it's isomorphic-git's stock client) — cast at the
 // test boundary below; the facade only forwards it to git.clone, so the wire
 // behaviour is genuine.
 import nodeHttp from 'isomorphic-git/http/node';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeGit } from '../src/git.ts';
 import type { GitHttp } from '../src/http-plugin.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
+
+/** Every file under `dir` with its bytes. */
+async function snapshot(vfs: MemoryVfs, dir: string): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  for (const { name, isDirectory } of await vfs.readdir(dir)) {
+    const path = `${dir}/${name}`;
+    if (isDirectory) Object.assign(files, await snapshot(vfs, path));
+    else files[path] = Buffer.from(await vfs.readFile(path)).toString('hex');
+  }
+  return files;
+}
 
 /** Real git + git-http-backend usable on this host? */
 function gitHttpBackendAvailable(): boolean {
@@ -290,6 +302,130 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await vfs.exists('/c/.git')).toBe(false);
   });
 
+  /** A bare copy of repo.git, and a push of one more commit to it. */
+  const movingRemote = (name: string) => {
+    const env = { ...process.env, ...FIXED };
+    const bare = join(reposDir, name);
+    execFileSync('git', ['clone', '-q', '--bare', 'repo.git', name], { cwd: reposDir });
+    const advance = () => {
+      const work = mkdtempSync(join(reposDir, 'work-'));
+      execFileSync('git', ['clone', '-q', bare, work], { env });
+      writeFileSync(join(work, 'readme.txt'), 'moved\n');
+      execFileSync('git', ['commit', '-qam', 'moved'], { cwd: work, env });
+      execFileSync('git', ['push', '-q', 'origin', 'main'], { cwd: work, env });
+    };
+    return { url: `http://127.0.0.1:${port}/${name}`, advance };
+  };
+
+  it.each([
+    ['readFile', '/c/.git/objects'],
+    // The clean-up meets this one too.
+    ['readdir', '/c/.git/objects/pack'],
+  ] as const)(
+    '[fault: torn-state] a clone after one that failed at %s checks out what the remote has now',
+    async (verb, broken) => {
+      const { url, advance } = movingRemote(`moving-${verb}.git`);
+      const vfs = memoryVfs();
+      const fs = gitFsOf(vfs);
+      const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
+      const failure = new VfsError('EIO', broken, 'injected');
+      const call = fs.promises[verb] as (path: string, ...rest: unknown[]) => Promise<never>;
+      const spy = vi.spyOn(fs.promises, verb).mockImplementation(async (path, ...rest) => {
+        if (path?.startsWith(broken)) throw failure;
+        return call(path as string, ...rest);
+      });
+      await expect(g.clone({ url, singleBranch: true })).rejects.toBe(failure);
+      spy.mockRestore();
+
+      advance();
+      await g.clone({ url, singleBranch: true });
+      expect(await vfs.readFileText('/c/readme.txt')).toBe('moved\n');
+    },
+  );
+
+  it('[fault: torn-state] a clone after one whose clean-up failed refuses, never takes the old commit', async () => {
+    const { url, advance } = movingRemote('moving-stuck.git');
+    const vfs = memoryVfs();
+    const fs = gitFsOf(vfs);
+    const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
+    const failure = new VfsError('EIO', '/c/.git/objects', 'injected');
+    const { readFile } = fs.promises;
+    vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
+      if (!path?.startsWith(failure.path)) return readFile(path, opts);
+      vi.spyOn(fs.promises, 'unlink').mockRejectedValue(new VfsError('EACCES', '/c', 'stuck'));
+      throw failure;
+    });
+    await expect(g.clone({ url, singleBranch: true })).rejects.toBe(failure);
+    vi.restoreAllMocks();
+
+    advance();
+    await expect(g.clone({ url, singleBranch: true })).rejects.toThrow(
+      "destination path '/c' already exists and is not an empty directory.",
+    );
+  });
+
+  it.each([
+    ['a branch', '.git/refs/heads/main', 'already exists'],
+    ['a remote branch', '.git/refs/remotes/origin/main', 'already exists'],
+    ['a tag', '.git/refs/tags/v1', 'already exists'],
+    ['packed refs', '.git/packed-refs', 'already exists'],
+    ['refs that cannot be listed', undefined, 'injected'],
+  ] as const)('refuses to clone into a .git with %s', async (_, ref, message) => {
+    const vfs = memoryVfs();
+    const fs = gitFsOf(vfs);
+    const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
+    await g.init();
+    if (ref) {
+      await vfs.mkdir(`/c/${ref}`.replace(/\/[^/]*$/, ''), { recursive: true });
+      await vfs.writeFile(`/c/${ref}`, `${'1'.repeat(40)}\n`);
+    } else {
+      await vfs.writeFile('/c/.git/refs/heads/main', `${expectedSha}\n`);
+      const { stat, lstat } = fs.promises;
+      const broken = (read: typeof stat) => async (path: string) => {
+        if (path === '/c/.git/refs/heads/main') throw new VfsError('EIO', path, 'injected');
+        return read(path);
+      };
+      vi.spyOn(fs.promises, 'stat').mockImplementation(broken(stat));
+      vi.spyOn(fs.promises, 'lstat').mockImplementation(broken(lstat));
+    }
+    const request = vi.spyOn(nodeHttp, 'request');
+    const url = `http://127.0.0.1:${port}/repo.git`;
+    await expect(g.clone({ url, singleBranch: true })).rejects.toThrow(message);
+    expect(request).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('refuses to clone into a worktree whose .git is a file', async () => {
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '' });
+    await g.init();
+    const url = `http://127.0.0.1:${port}/repo.git`;
+    await vfs.mkdir('/w', {});
+    await vfs.writeFile('/w/.git', 'gitdir: /c/.git\n');
+    const linked = makeGit({ fs: gitFsOf(vfs), dir: '/w', http: HTTP, corsProxy: '' });
+    await expect(linked.clone({ url, singleBranch: true })).rejects.toThrow('already exists');
+  });
+
+  it('refuses to clone over a repository before any request or write', async () => {
+    const vfs = memoryVfs();
+    const fs = gitFsOf(vfs);
+    const url = `http://127.0.0.1:${port}/repo.git`;
+    const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
+    await g.init();
+    await g.clone({ url, singleBranch: true });
+    await vfs.writeFile('/c/readme.txt', 'my work\n');
+
+    const request = vi.spyOn(nodeHttp, 'request');
+    const verbs = ['writeFile', 'unlink', 'mkdir', 'rmdir', 'symlink', 'chmod'] as const;
+    const writes = verbs.map((verb) => vi.spyOn(fs.promises, verb));
+    const before = await snapshot(vfs, '/c');
+    await expect(g.clone({ url, singleBranch: true })).rejects.toThrow('already exists');
+    expect(request).not.toHaveBeenCalled();
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
+    expect(await snapshot(vfs, '/c')).toEqual(before);
+    vi.restoreAllMocks();
+  });
+
   it('does not claim cleanup ownership of a pre-existing clone gitdir', async () => {
     const vfs = memoryVfs();
     await vfs.mkdir('/owned/.git', { recursive: true });
@@ -421,6 +557,54 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     });
   });
 
+  // The server is in this process: the host's git runs beside it.
+  it.each([
+    ['a branch', 'ordinary', "Merge branch 'ordinary' of "],
+    ['HEAD', 'HEAD', 'Merge http'],
+    ['nothing', undefined, 'Merge http'],
+  ])(
+    "names the address of %s in the merge commit as the host's git does",
+    async (_, ref, start) => {
+      const host = mkdtempSync(join(tmpdir(), 'rifty-pull-'));
+      try {
+        const env = { PATH: process.env.PATH, HOME: host, GIT_CONFIG_NOSYSTEM: '1', ...FIXED };
+        const native = (...args: string[]) =>
+          new Promise<string>((resolve, reject) => {
+            const run = spawn('git', args, { cwd: host, env });
+            let out = '';
+            run.stdout.on('data', (chunk) => {
+              out += chunk;
+            });
+            run.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${code}`))));
+          });
+        const at = `127.0.0.1:${port}/guarded.git`;
+        await native('clone', '-q', '-b', 'safe', `http://${at}`, '.');
+        writeFileSync(join(host, 'mine'), 'mine\n');
+        await native('add', '.');
+        await native('commit', '-qm', 'mine');
+        const address = `http://me:s3"cret@${at}`;
+        await native('pull', '-q', '--no-rebase', address, ...(ref ? [ref] : []));
+
+        const vfs = memoryVfs();
+        const g = makeGit({ fs: gitFsOf(vfs), dir: '/p', http: HTTP, corsProxy: '' });
+        await g.clone({ url: `http://${at}`, ref: 'safe' });
+        await vfs.writeFile('/p/mine', 'mine\n');
+        await g.add('mine');
+        await g.commit({ message: 'mine', author: AUTHOR });
+        await g.pull({ url: address, ref, author: AUTHOR });
+        const [last] = await g.log({ depth: 1 });
+        const theirs = await native('log', '-1', '--format=%s');
+        // The branch's name after it is not this row's.
+        const said = (message = '') => message.trim().replace(/ into safe$/, '');
+        expect(said(last?.message)).toBe(said(theirs));
+        expect(theirs.startsWith(start), theirs).toBe(true);
+        expect(theirs).toContain(`http://127.0.0.1:${port}/guarded`);
+      } finally {
+        rmSync(host, { recursive: true });
+      }
+    },
+  );
+
   it.each([
     ['origin ordinary', { remote: 'origin', ref: 'ordinary' }, 'ordinary update\n'],
     ['<url> ordinary', { url: 'guarded.git', ref: 'ordinary' }, 'ordinary update\n'],
@@ -437,5 +621,54 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     await g.pull({ ...named, ...('url' in named ? { url } : {}), author: AUTHOR });
     expect(await vfs.readFileText('/p/a.txt')).toBe(merged);
     expect(await g.currentBranch()).toBe('safe');
+  });
+
+  it('a fetch before the first commit takes the remote of the branch, and writes its refs alone', async () => {
+    const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/p', http: HTTP, corsProxy: '' });
+    await g.init();
+    await g.addRemote('origin', `http://127.0.0.1:${port}/repo.git`);
+    await g.addRemote('far', `http://127.0.0.1:${port}/guarded.git`);
+    await g.setConfig(`branch.${await g.currentBranch()}.remote`, 'far');
+    await g.fetch();
+    await expect(g.resolveRef('refs/remotes/far/safe')).resolves.toMatch(/^[0-9a-f]{40}$/);
+    await expect(g.resolveRef('refs/remotes/origin/safe')).rejects.toThrow();
+  });
+
+  it.each([
+    ['remote.pushDefault', 'pushdefault.git'],
+    ['branch.main.pushRemote', 'pushremote.git'],
+  ])('a push by %s writes the refs of the remote it went to', async (key, bare) => {
+    execFileSync('git', ['clone', '-q', '--bare', 'repo.git', bare], { cwd: reposDir });
+    execFileSync('git', ['-C', bare, 'config', 'http.receivepack', 'true'], { cwd: reposDir });
+    const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/p', http: HTTP, corsProxy: '' });
+    await g.clone({ url: `http://127.0.0.1:${port}/repo.git` });
+    await g.addRemote('far', `http://127.0.0.1:${port}/${bare}`);
+    await g.setConfig(key, 'far');
+    const mine = await g.commit({ message: 'mine', author: AUTHOR });
+    await g.push();
+    expect(await g.resolveRef('refs/remotes/far/main')).toBe(mine);
+    expect(await g.resolveRef('refs/remotes/origin/main')).toBe(expectedSha);
+  });
+
+  it.each([
+    ['remote.pushDefault', 'an address'],
+    ['branch.main.pushRemote', 'an address'],
+    ['branch.main.remote', '.'],
+  ])('push and fetch <url> where %s is %s', async (key, value) => {
+    const bare = `${key}.git`;
+    execFileSync('git', ['clone', '-q', '--bare', 'repo.git', bare], { cwd: reposDir });
+    execFileSync('git', ['-C', bare, 'config', 'http.receivepack', 'true'], { cwd: reposDir });
+    const url = `http://127.0.0.1:${port}/${bare}`;
+    const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/p', http: HTTP, corsProxy: '' });
+    await g.clone({ url });
+    await g.setConfig(key, value === '.' ? value : url);
+    const mine = await g.commit({ message: 'mine', author: AUTHOR });
+    await expect(g.push({ url, ref: 'main' })).resolves.toEqual(['refs/heads/main']);
+    const there = execFileSync('git', ['-C', bare, 'rev-parse', 'main'], { cwd: reposDir });
+    expect(there.toString().trim()).toBe(mine);
+    await g.push({ url, ref: 'main', remoteRef: 'x' });
+    await g.push({ url, remoteRef: 'x', delete: true });
+    await g.fetch({ url });
+    expect(await g.resolveRef('refs/remotes/origin/main')).toBe(mine);
   });
 });

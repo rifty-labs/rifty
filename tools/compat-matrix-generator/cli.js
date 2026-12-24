@@ -382,7 +382,7 @@ const matrices = [
       [
         '`.gitignore` honored',
         '⚠️',
-        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. Nested negation can still expose an ignored file in status or skip a re-included file in add (backlog `shell/git-ignore-pruning`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
+        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. `.gitignore` files and `.git/info/exclude` are matched as git 2.53 matches them (compared over random rules and trees); `core.excludesFile` and `~/.config/git/ignore` are not read. `core.ignorecase` is read from `.git/config` alone, without its `[include]`s (backlog `shell/git-ignore-matching`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
       ],
       [
         'Repository guard',
@@ -402,12 +402,12 @@ const matrices = [
       [
         '`status --porcelain`',
         '⚠️',
-        'Matches frozen Git 2.50.1 fixtures. Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
+        'Matches the host git over random states of HEAD, index, worktree and ignore rules, compared with its `-uall --no-renames` (a rename is a deletion and an addition): untracked files are listed one by one, where git without `-uall` names their directory (backlog `shell/git-status-porcelain-untracked-dir-collapse`); files of a repository inside are listed too, where git names the repository. Not compared, and different: a file that became a link is `M`, not `T`; a conflict is `MM`, not `UU`; a mode-only change and a submodule are not listed.',
       ],
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',
         '⚠️',
-        'Byte-exact short-oid + subject for the frozen fixture core; bounded flags support agent workflows (`%H`, `%h`, `%s`, `%an`, `%ae`) plus parent-range exclusion and single-path history filtering. Default long log is structured and includes merge parents, but does not yet render every real-git header such as `Date:`. Non-integer `-n`/`--max-count` is fatal, never a full-log fallback',
+        'Byte-exact short-oid + subject for the frozen fixture core; bounded flags support agent workflows (`%H`, `%h`, `%s`, `%an`, `%ae`) plus `a..b` ranges and the history of one file or directory. The commits and their order are as in git (`history.test.ts`), but `a..b` never lists a commit `a` reaches; git can where dates run far backwards (eight commits in a row, the first with the newest date: `git log c7..c0` lists `c0`), and with `-- <path>` also where commits have one date. Where a commit is dated before its parent, `a..b -- <path>` can list commits git passes over. `--graph` and glob pathspecs are loud ceilings. Default long log is structured and includes merge parents, but does not yet render every real-git header such as `Date:`. Non-integer `-n`/`--max-count` is fatal, never a full-log fallback',
       ],
       [
         '`diff` / `--staged` / `--cached [<rev>]` / `diff <rev> [<path>]` / `diff <a> <b> [<path>]`',
@@ -452,7 +452,7 @@ const matrices = [
       [
         '`reset <path>` / `reset --soft|--mixed|--hard <rev>`',
         '✅',
-        'Path reset (`reset [HEAD] -- <path>`) unstages without touching the worktree; tree reset moves HEAD with real soft/mixed/hard index/worktree semantics, including hard-reset removal of tracked paths absent from the target tree, mixed-reset `Unstaged changes after reset:` output, and the hard-reset `HEAD is now at …` stdout summary. Annotated commit tags peel before ref writes; non-commit tag targets are rejected before moving HEAD. Mode+pathspec forms (`reset --hard <path>`) loud-throw until non-HEAD path resets are implemented. Parent arithmetic (`HEAD~1`, `main^`, `HEAD^0`) supported; reflog/peel revspecs stay loud ceilings',
+        'Path reset (`reset [HEAD] -- <path>`) unstages without touching the worktree, also a path only HEAD has; pathspec magic and globs that no file is named like loud-throw; tree reset moves HEAD with real soft/mixed/hard index/worktree semantics, including hard-reset removal of tracked paths absent from the target tree, mixed-reset `Unstaged changes after reset:` output, and the hard-reset `HEAD is now at …` stdout summary. Annotated commit tags peel before ref writes; non-commit tag targets are rejected before moving HEAD. Mode+pathspec forms (`reset --hard <path>`) loud-throw until non-HEAD path resets are implemented. Parent arithmetic (`HEAD~1`, `main^`, `HEAD^0`) supported; reflog/peel revspecs stay loud ceilings',
       ],
       [
         '`show <rev>` / `show <rev>:<path>`',
@@ -492,7 +492,7 @@ const matrices = [
       [
         '`rm` / `mv`',
         '⚠️',
-        "`rm` refuses modified tracked files unless forced, treats `-r` as recursion (not force), validates all pathspecs before mutation, and prints `rm '<path>'` on success. `mv` refuses untracked sources before mutation, moves files into existing directories, and refuses destination overwrite unless forced; `mv <dir>` is still `NotImplementedError('git.mv.directory')`. Both update VFS and index together for tracked files",
+        "`rm` refuses staged and changed files unless forced, in git's words, also a staged file whose directory was moved and is now a link to its new place (git's `rm --cached` takes that one), and settles a conflict without a refusal, treats `-r` as recursion (not force), validates all pathspecs before mutation, and prints `rm '<path>'` on success. `mv` refuses untracked sources before mutation, moves files into existing directories, and refuses destination overwrite unless forced; `mv <dir>` is still `NotImplementedError('git.mv.directory')`. Both update VFS and index together for tracked files",
       ],
       [
         '`config <key>` / `config <key> <value>`',
@@ -599,7 +599,7 @@ const matrices = [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',
       "Where a `push` goes: as git 2.53, refs compared on `git http-backend`: a name goes to the same name, `HEAD` to that of the current branch; without a name by `push.default` (`simple` when unset), so an upstream of another name, or none, is refused with git's text. The remote: `branch.<name>.pushRemote`, `remote.pushDefault`, `branch.<name>.remote`, `origin`. Refused by name: `-u`, `push.default=matching`, `push.autoSetupRemote`, `remote.<name>.mirror`, a `remote.<name>.push` that covers the branch. `push origin v1:x`, where git makes the tag `x`, needs `v1:refs/tags/x`. Not read: `push.followTags`, a second `url` of a remote, `insteadOf` (backlog `shell/git-push-other-forms`).",
       'Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.',
-      'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`.',
+      'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`, and `git rm` does not refuse it.',
       'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',
     ],
   },
