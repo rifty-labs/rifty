@@ -14,10 +14,10 @@ import {
 import { assertCloneable } from '../internal/clone-marks.ts';
 import { createPortLog } from '../internal/message-port-log.ts';
 import {
-  cloneTransferring,
+  type Leaving,
+  cloneLeaving,
   keptPeer,
   messagePortSync,
-  partedPort,
 } from '../internal/message-port-ref.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import { evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
@@ -67,14 +67,6 @@ const POST = 'worker_threads.Worker.postMessage';
 /** Before a guest may replace `crypto`. */
 const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto);
 
-function oneEndStays(transfer: readonly Transferable[]): void {
-  if (transfer.some((item) => partedPort(item, transfer)))
-    throw new NotImplementedError(
-      'worker_threads.Worker.transferList.MessagePort',
-      "the pair's other end is not known to be in this thread (it moved, or came from another): neither thread would hear that the other ended",
-    );
-}
-
 export class KernelThread {
   /** ADR-0449 §1: Node's stdout/stderr streams. */
   readonly stdio: WorkerStdio;
@@ -104,12 +96,15 @@ export class KernelThread {
       isModuleSource(source)
     )
       throw evalModuleGap();
-    oneEndStays(transfer);
     if (value === undefined && transfer.length === 0) return;
-    this.workerData = cloneAtCall(value, transfer, 'worker_threads.Worker.workerData');
-    // Again after the clone: a getter of the data may have posted on the port, closed or moved its peer.
-    oneEndStays(transfer);
+    this.workerData = cloneAtCall(
+      value,
+      transfer,
+      'worker_threads.Worker.workerData',
+      'constructed',
+    );
     this.ports = this.workerData.transfer.flatMap((port, i) => {
+      // After the clone: a getter of the data may have posted on the port, or closed its peer.
       const peer = keptPeer(transfer[i] as object);
       if (peer === undefined) return [];
       const log = peer.fresh ? createPortLog() : null;
@@ -172,7 +167,7 @@ export class KernelThread {
     const transfer = readPostTransferList(transferList, POST);
     if (this.handle?.kind === 'worker') sendKernelMessage(this.handle, msg, transfer, POST);
     // The start failed ('error' follows): Node clones and moves the list at the call all the same.
-    else cloneAtCall(msg, transfer, POST);
+    else cloneAtCall(msg, transfer, POST, 'posted');
   }
 
   kill(): void {
@@ -221,10 +216,11 @@ function cloneAtCall(
   value: unknown,
   transfer: readonly Transferable[],
   surface: string,
+  how: Leaving,
 ): KernelMessage {
   assertCloneable(value);
   try {
-    const moved = cloneTransferring({ value, transfer }, transfer) as {
+    const moved = cloneLeaving({ value, transfer }, transfer, how) as {
       value: unknown;
       transfer: Transferable[];
     };

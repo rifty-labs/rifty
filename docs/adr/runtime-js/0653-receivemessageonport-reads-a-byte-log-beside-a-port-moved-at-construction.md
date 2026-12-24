@@ -36,7 +36,7 @@ since ADR-0647; the answer sat in a port no one could read.
    A port that had posted here before moves the same way, without a log.
 7. So one end stays here. A listed port whose other end is not known to be in this thread is refused as before
    (`worker_threads.Worker.transferList.MessagePort`), and so is posting the kept end on
-   (`MessagePort.transfer.kept`): between two threads nobody would send that last message
+   (`MessagePort.transfer.kept`): asked in one place, where a port leaves the realm: between two threads nobody would send that last message
    (`backlog/runtime-js/worker-threads-port-pair-between-two-threads`).
 
 ## Alternatives

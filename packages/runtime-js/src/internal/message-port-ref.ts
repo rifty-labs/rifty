@@ -20,6 +20,8 @@ interface PortRecord {
   closed: boolean;
   /** This end was transferred away; its copy lives elsewhere. */
   moved: boolean;
+  /** The other end went into a Worker by its constructor: this one stays (ADR-0653 §7). */
+  stays: boolean;
   /** It posted something here: its peer's messages did not all come from where it moved. */
   posted: boolean;
   readonly port: MessagePort;
@@ -35,16 +37,16 @@ export interface KeptPeer {
 
 interface MessagePortRefState {
   readonly channel: typeof MessageChannel;
-  /** The realm's `structuredClone` with this module's transfer bookkeeping, as installed. */
-  readonly structuredClone: typeof structuredClone;
+  readonly clone: Record<Leaving, NativeMethod>;
   readonly owner: (port: object) => SameRealmCallbacks | undefined;
   /** A port closed by its own `close()`, or a recorded port moved away. */
   readonly detached: (port: object) => boolean;
   readonly peer: (port: object) => KeptPeer | undefined;
-  readonly parted: (item: object, list: readonly object[]) => boolean;
   readonly sync: MessagePortSync;
 }
 
+/** How a listed port leaves this realm: in a message, or with `new Worker`. */
+export type Leaving = 'posted' | 'constructed';
 type NativeMethod = (this: unknown, ...args: unknown[]) => unknown;
 export type Forward = (list: readonly unknown[]) => unknown;
 
@@ -199,12 +201,13 @@ export function nodeMessageChannel(): typeof MessageChannel | undefined {
 
 const nativeStructuredClone = globalThis.structuredClone;
 
-/** `structuredClone(value, { transfer })` that keeps the moved ports' records (a moved pair releases). */
-export function cloneTransferring(value: unknown, transfer: readonly unknown[]): unknown {
+/** The clone of what leaves this realm next; the listed ports leave now, by the rules of `how`. */
+export function cloneLeaving(value: unknown, transfer: readonly unknown[], how: Leaving): unknown {
   const state = (globalThis as { [STATE]?: MessagePortRefState })[STATE];
-  return (state?.structuredClone ?? nativeStructuredClone)(value, {
-    transfer: copyList(transfer) as Transferable[],
-  });
+  const options = { transfer: copyList(transfer) as Transferable[] };
+  return state === undefined
+    ? nativeStructuredClone(value, options)
+    : apply(state.clone[how], undefined, [value, options]);
 }
 
 /** Delivery runs after the creating child's synchronous process scope. */
@@ -214,11 +217,6 @@ export function messagePortOwner(port: object) {
 
 export function keptPeer(port: object): KeptPeer | undefined {
   return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.peer(port);
-}
-
-/** A port whose pair is not known to have its other end here, or has none once `list` moves. */
-export function partedPort(item: object, list: readonly object[]): boolean {
-  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.parted(item, list) === true;
 }
 
 /** The realm's synchronous reads (`message-port-sync.ts`); absent on a host with Node's own ports. */
@@ -262,6 +260,7 @@ export function installMessagePortReference(
     referenced: false,
     closed: false,
     moved: false,
+    stays: false,
     posted: false,
   };
   const release = (record: PortRecord): void => {
@@ -343,12 +342,30 @@ export function installMessagePortReference(
     return result;
   });
 
-  const staysHere = (item: unknown): void => {
-    if (isObject(item) && sync.kept(item))
-      throw new NotImplementedError(
-        'MessagePort.transfer.kept',
-        "its pair's other end went into a Worker by the constructor's transferList: neither thread would hear that the other ended",
-      );
+  /**
+   * A thread a constructor gave a port hears the pair's end from the other end's `close()`: that one
+   * stays here (ADR-0653 §7). Asked where a port leaves, whatever the way.
+   */
+  const oneEndStays = (list: readonly unknown[], how: Leaving): void => {
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (!(item instanceof Port) || detached(item)) continue;
+      const record = records.get(item);
+      if (record?.stays)
+        throw new NotImplementedError(
+          'MessagePort.transfer.kept',
+          "its pair's other end went into a Worker by the constructor's transferList: neither thread would hear that the other ended",
+        );
+      if (how === 'posted') continue;
+      let here = record !== undefined && !record.peer.moved;
+      // One that came by `adopt` is its own peer here.
+      for (let j = 0; j < list.length; j++) if (list[j] === record?.peer.port) here = false;
+      if (!here)
+        throw new NotImplementedError(
+          'worker_threads.Worker.transferList.MessagePort',
+          "the pair's other end is not known to be in this thread (it moved, or came from another): neither thread would hear that the other ended",
+        );
+    }
   };
 
   /**
@@ -358,16 +375,16 @@ export function installMessagePortReference(
    * released as closed. The native return value is kept.
    */
   const transferring =
-    (receiverOk: (receiver: unknown) => boolean, sequenceOverload: boolean) =>
+    (receiverOk: (receiver: unknown) => boolean, sequenceOverload: boolean, how: Leaving | null) =>
     (native: NativeMethod, receiver: unknown, args: unknown[]): unknown => {
       if (args.length < 2 || !receiverOk(receiver)) return apply(native, receiver, args);
       const read = readTransfer(args[1], sequenceOverload);
       if (read === null) return apply(native, receiver, args);
+      if (how !== null) oneEndStays(read.list, how);
       const moving: PortRecord[] = [];
       const synced: object[] = [];
       for (let i = 0; i < read.list.length; i++) {
         const item = read.list[i];
-        if (sequenceOverload) staysHere(item); // `structuredClone` keeps it here
         if (isObject(item) && sync.leaving(item)) setOwn(synced, synced.length, item);
         const record = records.get(read.list[i] as object);
         if (record === undefined) continue;
@@ -391,12 +408,18 @@ export function installMessagePortReference(
       setOwn(forwarded, 1, read.forward(withProbe));
       const result = apply(native, receiver, forwarded);
       if (apply(byteLength, probe, []) === 0) {
-        for (let i = 0; i < moving.length; i++) {
-          const record = moving[i] as PortRecord;
-          record.moved = true;
-          release(record);
+        try {
+          // Again: a getter of the value may have given the other end away.
+          if (how !== null) oneEndStays(read.list, how);
+        } finally {
+          for (let i = 0; i < moving.length; i++) {
+            const record = moving[i] as PortRecord;
+            record.moved = true;
+            if (how === 'constructed') record.peer.stays = true;
+            release(record);
+          }
+          for (let i = 0; i < synced.length; i++) sync.moved(synced[i] as object);
         }
-        for (let i = 0; i < synced.length; i++) sync.moved(synced[i] as object);
       }
       return result;
     };
@@ -411,7 +434,7 @@ export function installMessagePortReference(
       }
     };
 
-  wrapMethod(Port.prototype, 'postMessage', transferring(branded(portBrand), true));
+  wrapMethod(Port.prototype, 'postMessage', transferring(branded(portBrand), true, 'posted'));
   wrapMethod(Port.prototype, 'postMessage', (native, receiver, args) => {
     const record = records.get(receiver as object);
     if (record !== undefined) record.posted = true;
@@ -419,10 +442,9 @@ export function installMessagePortReference(
     if (outbox === undefined || args.length === 0) return apply(native, receiver, args);
     // One clone for both ways: a getter runs once, and what the port refuses is never recorded.
     const list = outbox.transferList(args[1], receiver as object);
-    for (let i = 0; i < list.length; i++) staysHere(list[i]);
     let sent: { value: unknown; transfer: unknown[] };
     try {
-      sent = cloneTransferring({ value: args[0], transfer: list }, list) as typeof sent;
+      sent = cloneLeaving({ value: args[0], transfer: list }, list, 'posted') as typeof sent;
     } catch (error) {
       throw outbox.refusal(error);
     }
@@ -432,17 +454,26 @@ export function installMessagePortReference(
   const WorkerCtor = realm.Worker;
   if (typeof WorkerCtor === 'function') {
     const workerBrand = nativeGetter(WorkerCtor.prototype, 'onmessage');
-    wrapMethod(WorkerCtor.prototype, 'postMessage', transferring(branded(workerBrand), true));
+    wrapMethod(
+      WorkerCtor.prototype,
+      'postMessage',
+      transferring(branded(workerBrand), true, 'posted'),
+    );
   }
   // Realm operations (`postMessage` on the worker global, `structuredClone`).
   const isRealm = (receiver: unknown): boolean =>
     receiver === undefined || receiver === null || receiver === realm;
-  for (const [key, sequenceOverload] of [
-    ['postMessage', true],
-    ['structuredClone', false],
+  const nativeClone = realm.structuredClone as unknown as NativeMethod;
+  const cloning = (how: Leaving): NativeMethod =>
+    function clone(...args) {
+      return transferring(isRealm, false, how)(nativeClone, realm, args);
+    };
+  for (const [key, sequenceOverload, how] of [
+    ['postMessage', true, 'posted'],
+    ['structuredClone', false, null], // what it moves stays here
   ] as const) {
     const owner = ownerOf(realm, key);
-    const operation = transferring(isRealm, sequenceOverload);
+    const operation = transferring(isRealm, sequenceOverload, how);
     if (owner !== null) {
       wrapMethod(owner, key, (native, receiver, args) =>
         operation(native, receiver ?? realm, args),
@@ -460,7 +491,7 @@ export function installMessagePortReference(
   Object.defineProperty(realm, STATE, {
     value: {
       channel,
-      structuredClone: realm.structuredClone,
+      clone: { posted: cloning('posted'), constructed: cloning('constructed') },
       detached,
       owner: (port) => records.get(port)?.owner,
       peer: (port) => {
@@ -468,12 +499,6 @@ export function installMessagePortReference(
         return record === undefined || record.peer.moved || record.peer.closed
           ? undefined
           : { port: record.peer.port, fresh: !record.posted };
-      },
-      parted: (item, list) => {
-        if (!(item instanceof Port)) return false;
-        const peer = records.get(item)?.peer;
-        // One that came by `adopt` is its own peer here.
-        return peer === undefined || peer.moved || list.includes(peer.port);
       },
       sync,
     } satisfies MessagePortRefState,

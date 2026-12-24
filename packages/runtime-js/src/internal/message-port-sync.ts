@@ -91,8 +91,6 @@ export interface MessagePortSync {
   adopt(port: MessagePort, link: PortLink, codec: PortMessageCodec): void;
   /** `null`: nothing unread. */
   receive(port: MessagePort): { readonly bytes: Uint8Array } | { readonly value: unknown } | null;
-  /** A port `keep` took, not closed or moved. */
-  kept(port: object): boolean;
   /** A port `adopt` took. */
   outbox(port: object): Outbox | undefined;
   /** Before a transfer of `port`; `true` = `moved` wants to know that it happened. */
@@ -319,7 +317,6 @@ export function installMessagePortSync(
         end: () => writer.end(),
       });
     },
-    kept: (port) => Boolean(states.get(port)?.kept) && !realm.detached(port),
     outbox: (port) => outboxes.get(port),
     receive(port) {
       const state = states.get(port);
