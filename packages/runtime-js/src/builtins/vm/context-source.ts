@@ -393,9 +393,10 @@ class Rewriter {
           site |= EvalSite.inFunction;
         if (place.sloppyThis) site |= EvalSite.sloppyThis;
         this.#edits.insert(node.start, `(${PREFIX}.D(eval)?`);
-        this.#edits.insert(first.start, `${PREFIX}.e(${site}${this.#blocksAround(place)})(`);
+        // Two: the argument may be a sequence, whose own parentheses stay outside.
+        this.#edits.insert(first.start, `${PREFIX}.e(${site}${this.#blocksAround(place)})((`);
         this.#walk(first, place);
-        this.#edits.insert(first.end, `${END})`);
+        this.#edits.insert(first.end, `${END})${END})`);
         for (const argument of node.arguments.slice(1)) this.#walk(argument, place);
         this.#edits.insert(node.end, `${END}:0)`);
         return;

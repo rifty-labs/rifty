@@ -288,7 +288,7 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 | `f['const' + 'ructor']`, `const { constructor } = f`, `a?.f.constructor` | ❌ | The host's `Function`: code built with it runs in the host's global scope, and it is not `=== Function`. `f.constructor` and `f?.constructor` are the context's |
 | Strict write to an undeclared name by destructuring, a loop, inside a `with` or in `eval` code (`"use strict"; [q] = [1]`, `eval("q = 1")`, `with (o) { class { static { q = 1 } } }`) | ❌ | Creates the name (Node: `ReferenceError`) |
 | Strict `x++`, `x += 1` and destructuring to a read-only property | ⚠️ | `TypeError` with V8's text for a proxy (`'set' on proxy: trap returned falsish for property 'x'`; Node: `Cannot assign to read only property 'x' of object '[object Object]'`). `x = 1` has Node's |
-| `eval(…)` where `eval` is a parameter, a `let` or a property of a plain `with` object that holds the context's `eval` | ❌ | Runs as an indirect one: does not see the locals of its caller (Node: a direct one) |
+| `eval(…)` where `eval` is a parameter, a `let` or a property of a plain `with` object that holds the context's `eval` | ❌ | Runs as an indirect one: does not see the locals of its caller (Node: a direct one). A getter named `eval` of a `with` object runs twice |
 | `eval("undefined = 1")` | ❌ | `TypeError` (Node ignores it, as rifty does outside `eval`) |
 | `for (var i = 0 in o)` | ❌ | `SyntaxError` (Node runs it) |
 | `h()` inside `with (o) {}` when `h` is a host function not on `o` | ❌ | Called with the scope object as `this` (Node: `undefined`) |

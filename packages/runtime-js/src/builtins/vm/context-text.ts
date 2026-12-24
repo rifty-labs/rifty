@@ -34,7 +34,7 @@ const UNDO: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`${VM}\\.T\\(this\\)`, 'gu'), 'this'],
   [new RegExp(`\\(${VM}\\.v\\(\\),`, 'gu'), ''],
   [new RegExp(`\\(${VM}\\.D\\(eval\\)\\?`, 'gu'), ''],
-  [new RegExp(`${VM}\\.e\\([^)]*\\)\\(`, 'gu'), ''],
+  [new RegExp(`${VM}\\.e\\([^)]*\\)\\(\\(`, 'gu'), ''],
   [new RegExp(`${VM}\\.[oyk]\\(`, 'gu'), ''],
   [new RegExp(`${VM}\\.a\\b`, 'gu'), 'ª'],
   [new RegExp(`${VM}j`, 'gu'), 'import'],

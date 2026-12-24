@@ -612,6 +612,10 @@ describe('whose `eval` a call gets', () => {
       '(function(){ var a = 1; return eval([eval("a"), (0, eval)("typeof a")].join()) })()',
     'logical assignment':
       '[(eval ??= String) === eval, (eval ||= 1) === eval, (eval &&= eval) === eval]',
+    'a sequence for its argument':
+      'var n = 0; [eval((n++, "n += 2")), n, (function(){ return eval((n++, "typeof n"), n++) })(), n]',
+    'the text of that':
+      '(function(){ return eval((n++, "1"), n++) + eval( (0,1) /* a */ ) }).toString()',
     'its text':
       '(function f(eval2){ with (eval2) return [eval("1"), eval, { eval }, typeof eval, eval?.("2")] }).toString()',
     'taken away':
