@@ -34,3 +34,23 @@ export function abortRace(signal: AbortSignal): AbortRace {
     cleanup: () => signal.removeEventListener('abort', onAbort),
   };
 }
+
+/** Aborts when one of the two does (`AbortSignal.any` is above the browser floor), until left. */
+export function eitherSignal(
+  one: AbortSignal,
+  two: AbortSignal,
+): { readonly signal: AbortSignal; leave(): void } {
+  const either = new AbortController();
+  const heard = [one, two].map((signal) => {
+    const abort = (): void => either.abort(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    return () => signal.removeEventListener('abort', abort);
+  });
+  return {
+    signal: either.signal,
+    leave: () => {
+      for (const stop of heard) stop();
+    },
+  };
+}

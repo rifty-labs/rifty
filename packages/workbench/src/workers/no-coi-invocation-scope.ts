@@ -1,4 +1,4 @@
-import { captureEventEmitterListenerScope } from '@riftydev/io';
+import { type SignalName, captureEventEmitterListenerScope } from '@riftydev/io';
 import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
@@ -19,6 +19,8 @@ export interface NoCoiInvocationScope {
   clearWork(): void;
   /** Ends the processes it started: each releases its hold of the loop before this returns. */
   killChildren(): void;
+  /** To each process it started, and theirs. */
+  signalChildren(signal: SignalName): void;
   end(): void;
 }
 
@@ -33,11 +35,12 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
     riftyProcess.stdout,
     riftyProcess.stderr,
   ].map(captureEventEmitterListenerScope);
+  const children = () =>
+    globalProcessManager
+      .snapshot()
+      .filter(({ pid, ppid }) => ppid === riftyProcess.pid && !priorChildren.has(pid));
   const killChildren = (): void => {
-    for (const child of globalProcessManager.snapshot()) {
-      if (child.ppid === riftyProcess.pid && !priorChildren.has(child.pid))
-        globalProcessManager.kill(child.pid);
-    }
+    for (const { pid } of children()) globalProcessManager.kill(pid);
   };
   const clearWork = (): void => {
     dropSubmittedIo();
@@ -46,6 +49,9 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   return {
     clearWork,
     killChildren,
+    signalChildren(signal) {
+      for (const { pid } of children()) globalProcessManager.signal(pid, signal, true);
+    },
     end() {
       endEnvironment();
       for (const retire of listenerScopes) retire();

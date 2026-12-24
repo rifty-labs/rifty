@@ -1,0 +1,247 @@
+/**
+ * `timeout` against GNU coreutils 9.7: the recorded status, stdout and stderr of every line
+ * (`fixtures/timeout/linux.json`, `capture.mjs`), and what it does to a program, which a host
+ * registers and which hears signals through `ctx.foreground`.
+ */
+import { readFileSync } from 'node:fs';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type ForegroundSignals,
+  Shell,
+  type ShellCommand,
+  type StdinReader,
+} from '../src/index.ts';
+
+type Row = readonly [line: string, status: number, stdout: string, stderr: string];
+const { rows } = JSON.parse(
+  readFileSync(new URL('../fixtures/timeout/linux.json', import.meta.url), 'utf8'),
+) as { readonly rows: readonly Row[] };
+
+const PATH = '/usr/bin:/bin';
+const shell = (): Shell => {
+  const fileSystem = new MemoryFsSync();
+  return new Shell({ env: { PATH }, fileSystem, execBin: async () => 0, execSh: async () => 0 });
+};
+
+describe('timeout against the recorded GNU rows', () => {
+  it.concurrent.each(rows)('%s', async (line, status, stdout, stderr) => {
+    const got = await shell().run(line);
+    expect([got.exitCode, got.stdout, got.stderr]).toEqual([status, stdout, stderr]);
+  });
+});
+
+it.each([
+  ['timeout -s STOP 1 true', 'shell.timeout.-s STOP'],
+  ['timeout -s RTMIN+1 1 true', 'shell.timeout.-s RTMIN+1'],
+  ['timeout -s 40 1 true', 'shell.timeout.-s 40'],
+  ['timeout --help', 'shell.timeout.--help'],
+])('%s is refused by name', async (line, feature) => {
+  const got = await shell().run(line);
+  expect(got.exitCode).toBe(1);
+  expect(got.stderr).toContain(`Not implemented: ${feature}`);
+});
+
+describe('a program under timeout', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** A program that hears `heard` and ends as `answer` says. */
+  function host(answer: (signal: string, end: (status: number) => void) => void) {
+    const sh = shell();
+    const heard: string[] = [];
+    const program: ShellCommand = (_args, ctx) =>
+      new Promise((resolve) => {
+        const leave = ctx.foreground?.join((signal) => {
+          heard.push(signal);
+          answer(signal, (status) => {
+            leave?.(status > 128 ? signal : null);
+            resolve(status);
+          });
+        });
+      });
+    sh.registerCommand('node', program);
+    return { sh, heard };
+  }
+  const dies = (signal: string, end: (status: number) => void): void =>
+    end(signal === 'SIGKILL' ? 137 : 143);
+
+  it.each([
+    ['timeout 5 node server.js', 124],
+    ['timeout -p 5 node server.js', 3],
+  ])('gets the signal and ends by its own listener: %s', async (line, status) => {
+    const { sh, heard } = host((_signal, end) => setTimeout(() => end(3), 700));
+    let done = false;
+    const run = sh.run(line).finally(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(heard).toEqual([]);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(heard).toEqual(['SIGTERM']);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await run).exitCode).toBe(status);
+  });
+
+  it('deaf to the signal gets SIGKILL after -k', async () => {
+    const deaf = (signal: string, end: (status: number) => void): void => {
+      if (signal === 'SIGKILL') end(137);
+    };
+    const { sh, heard } = host(deaf);
+    const run = sh.run('timeout -s INT -k 2 5 node server.js');
+    await vi.advanceTimersByTimeAsync(6_999);
+    expect(heard).toEqual(['SIGINT']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(heard).toEqual(['SIGINT', 'SIGKILL']);
+    expect((await run).exitCode).toBe(137);
+  });
+
+  it('in a line of sh ends that line', async () => {
+    const { sh, heard } = host(dies);
+    const run = sh.run("timeout 5 sh -c 'node a.js; echo after; node b.js'");
+    await vi.runAllTimersAsync();
+    expect(await run).toMatchObject({ exitCode: 124, stdout: '' });
+    expect(heard).toEqual(['SIGTERM']);
+  });
+
+  it('a host command stopped by its abort signal is ended, one that fails says so', async () => {
+    const sh = shell();
+    sh.registerCommand('npm', async (_args, ctx) => {
+      await new Promise((resolve) => ctx.signal?.addEventListener('abort', resolve));
+      throw ctx.signal?.reason;
+    });
+    sh.registerCommand('node', async () => {
+      throw new Error('no such worker');
+    });
+    const run = sh.run('timeout 5 npm run dev; echo "st $?"; timeout -p 5 npm ci');
+    await vi.runAllTimersAsync();
+    expect(await run).toMatchObject({ exitCode: 143, stdout: 'st 124\n', stderr: '' });
+    expect(await sh.run('timeout 5 node a.js')).toMatchObject({
+      exitCode: 1,
+      stderr: 'timeout: no such worker\n',
+    });
+  });
+
+  it('is still in the terminal, which learns only of a death by its own key', async () => {
+    const joined = new Set<(signal: 'SIGINT') => void>();
+    const deaths: (string | null)[] = [];
+    const foreground: ForegroundSignals = {
+      ending: 'SIGTERM',
+      join: (deliver) => {
+        joined.add(deliver);
+        return (diedOf) => {
+          deaths.push(diedOf);
+          joined.delete(deliver);
+        };
+      },
+    };
+    const typed = host(dies);
+    const run = typed.sh.run('timeout 5 node server.js', { foreground });
+    await vi.advanceTimersByTimeAsync(1_000);
+    for (const deliver of joined) deliver('SIGINT');
+    expect((await run).exitCode).toBe(143);
+    expect([typed.heard, deaths, joined.size]).toEqual([['SIGINT'], ['SIGINT'], 0]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const late = host(dies);
+    const timed = late.sh.run('timeout -s INT 5 node server.js', { foreground });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await timed).exitCode).toBe(124);
+    expect([late.heard, deaths]).toEqual([['SIGINT'], ['SIGINT', null]]);
+  });
+
+  it('a command of the shell leaves the terminal input to the next one', async () => {
+    const typed: string[] = [];
+    const waiting = new Set<() => void>();
+    const stdin: StdinReader = {
+      read: async (signal) => {
+        while (!signal?.aborted && typed.length === 0)
+          await new Promise<void>((wake) => {
+            waiting.add(wake);
+            signal?.addEventListener('abort', () => wake(), { once: true });
+          });
+        const line = signal?.aborted ? undefined : typed.shift();
+        return line === undefined || line === '^D' ? null : new TextEncoder().encode(line);
+      },
+    };
+    const run = shell().run('timeout 1 cat; echo "st $?"; cat', { stdin });
+    await vi.advanceTimersByTimeAsync(1_000);
+    typed.push('typed', '^D');
+    for (const wake of waiting) wake();
+    expect((await run).stdout).toBe('st 124\ntyped');
+  });
+
+  it('a command of the shell that goes on is over for the line, and mute', async () => {
+    let end = (_: null): void => {};
+    const input = new Promise<null>((resolve) => {
+      end = resolve;
+    });
+    const written: string[] = [];
+    // A `wc` whose input ends late, whoever asks it to stop.
+    const run = shell().run('timeout 1 wc -l; echo next', {
+      stdin: { read: () => input },
+      onChunk: (chunk) => written.push(chunk),
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await run).stdout).toBe('next\n');
+    end(null);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(written).toEqual(['next\n']);
+  });
+
+  it.each([1, 60])('needs no AbortSignal.any, `timeout %i cat`', async (seconds) => {
+    // Chromium has it from 116, the browser floor is older.
+    vi.spyOn(AbortSignal, 'any').mockImplementation(() => {
+      throw new TypeError('AbortSignal.any is not a function');
+    });
+    const interrupt = new AbortController();
+    const stdin: StdinReader = {
+      read: (signal) =>
+        new Promise((resolve) => {
+          signal?.addEventListener('abort', () => resolve(null), { once: true });
+        }),
+    };
+    const run = shell().run(`timeout ${seconds} cat`, { stdin, signal: interrupt.signal });
+    await vi.advanceTimersByTimeAsync(1_000);
+    interrupt.abort();
+    expect((await run).exitCode).toBe(seconds === 1 ? 124 : 130);
+  });
+
+  it('is its child, in a job of its own too, and ends in time there', async () => {
+    const sh = shell();
+    const seen: unknown[] = [];
+    sh.registerCommand('node', async ([seconds], ctx) => {
+      seen.push(ctx.process);
+      await new Promise<void>((end) => {
+        const leave = ctx.foreground?.join(() => {
+          leave?.('SIGTERM');
+          end();
+        });
+        if (seconds) setTimeout(end, Number(seconds) * 1_000);
+      });
+      return 0;
+    });
+    const run = sh.run(
+      'timeout 5 node & wait $!; echo "$? $!"; env node 1 & wait $!; echo "$? $!"',
+    );
+    await vi.runAllTimersAsync();
+    expect((await run).stdout).toBe('124 2\n0 3\n');
+    expect(seen).toEqual([
+      { pid: 2, replace: false },
+      { pid: 3, replace: true },
+    ]);
+  });
+
+  it('is left alone past what one timer can hold', async () => {
+    const { sh, heard } = host(dies);
+    const run = sh.run('timeout 30d node server.js');
+    await vi.advanceTimersByTimeAsync(30 * 86_400_000 - 1);
+    expect(heard).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await run).exitCode).toBe(124);
+  });
+});

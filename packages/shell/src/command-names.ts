@@ -24,6 +24,7 @@ export const CORE_COMMAND_NAMES = [
   'realpath',
   'seq',
   'sleep',
+  'timeout',
   'true',
   'false',
   'printf',

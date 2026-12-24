@@ -24,6 +24,7 @@ import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd, shFileHere } from './commands/sh.ts';
+import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
 import { DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
 import {
@@ -271,6 +272,7 @@ export class Shell {
     };
     this.commands
       .set('env', envCmd(programs))
+      .set('timeout', timeoutCmd(programs))
       .set('find', findCmd(programs))
       .set('xargs', xargsCmd(programs, this.oneProcess))
       .set(
