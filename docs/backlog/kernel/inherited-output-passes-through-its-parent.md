@@ -65,6 +65,5 @@ reasons to keep the parent's Worker go:
 
 1. `control:listening` and `control:tty-mode` frames of its child pass through the parent, which also
    settles the child's end. Counted above.
-2. `spawn('sh', ['-c', …])`, `git` and `npm` run in the parent's own Worker. `sh` and `git` die of the
-   signal with it, as in Node. `npm` in Node waits for its script and may add its own error: declare
-   the difference, or give `npm` a Worker of its own (separate work).
+2. `spawn('sh', ['-c', …])` and `git` run in the parent's own Worker. They die of the signal with it, as in
+   Node, so nothing is left to close there. An installed `npm` is a `node` child.

@@ -577,17 +577,19 @@ describe('a hosted child process', () => {
       () => {},
       () => {},
     );
-    pipe.accept({ type: 'write', bytes: new Uint8Array(65_537).fill(1) });
-    for (let i = 0; i < 10_000; i += 1) pipe.accept({ type: 'write', bytes: Uint8Array.of(1) });
+    pipe.accept({ type: 'write', bytes: new Uint8Array(65_537) });
+    for (let i = 0; i < 10_000; i += 1)
+      pipe.accept({ type: 'write', bytes: Uint8Array.of(i % 251) });
     pipe.accept({ type: 'end' });
     const stdin = borrowWorkerInput(child);
-    let got = 0;
+    const got: number[] = [];
     for (;;) {
       const bytes = await stdin?.read();
       if (!bytes) break;
-      got += bytes.length;
+      got.push(...bytes);
     }
-    expect(got).toBe(75_537);
+    expect(got).toHaveLength(75_537);
+    expect(got.findIndex((byte, i) => byte !== (i < 65_537 ? 0 : (i - 65_537) % 251))).toBe(-1);
     pipe.dispose();
   });
 
