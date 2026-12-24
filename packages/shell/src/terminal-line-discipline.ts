@@ -34,6 +34,7 @@ const UNSUPPORTED: Readonly<Record<number, string>> = {
 };
 
 const NUL_BYTE = new Uint8Array(1);
+const NOTHING = new Uint8Array(0);
 
 function concat(parts: readonly Uint8Array[]): Uint8Array {
   if (parts.length === 1) return parts[0] as Uint8Array;
@@ -102,7 +103,7 @@ export class TerminalLineDiscipline implements StdinReader {
   setRaw(raw: boolean): void {
     if (raw === this.#raw) return;
     this.#raw = raw;
-    const line = this.#cooked.take();
+    const line = raw ? this.#cooked.take() : NOTHING;
     if (line.length > 0) this.#ready.push({ bytes: line, eof: false });
     if (this.#ready.length === 0) return;
     const run = concat(
@@ -132,7 +133,7 @@ export class TerminalLineDiscipline implements StdinReader {
     } else {
       for (const answer of this.#cooked.type(data)) {
         this.#act(answer);
-        if (this.#aborted) {
+        if (this.#aborted && answer.kind !== 'echo') {
           ack(this.#aborted); // its own INTR ended the input
           return true;
         }
@@ -175,7 +176,7 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#ready.length = 0;
     this.#readySlots = 0;
     this.#settle();
-    return parts.length === 0 ? new Uint8Array(0) : concat(parts).slice();
+    return parts.length === 0 ? NOTHING : concat(parts).slice();
   }
 
   abort(error: Error): void {
@@ -289,10 +290,10 @@ export class TerminalLineDiscipline implements StdinReader {
         this.#release(answer.bytes, answer.ended);
         return;
       case 'signal':
+        this.#echo(answer.echo);
         this.#ready.length = 0;
         this.#readySlots = 0;
         this.#settle();
-        this.#echo(answer.echo);
         this.#hooks.interrupt();
         return;
       case 'refused':

@@ -35,8 +35,8 @@ no `setRawMode`.
 ## Decision
 
 - `TerminalLineDiscipline` (`@riftydev/shell`) is the run's sole tty state:
-  cooked by default, its answers those of a live Linux PTY byte for byte
-  (`CookedInput`: recorded sessions, parity `tty-keys`): INTR → echo `^C` + run abort
+  cooked by default, its answers those of a live Linux PTY (`CookedInput`: recorded
+  sessions, parity `tty-keys`; exceptions: compat `process.md`): INTR → echo `^C` + run abort
   (today's SIGINT path); EOF, ERASE, KILL, WERASE, LNEXT, REPRINT, ICRNL,
   ECHOCTL, column/tab bookkeeping, echo through the run's terminal output.
   Raw: bytes pass unchanged. Switching to raw releases the pending cooked line.

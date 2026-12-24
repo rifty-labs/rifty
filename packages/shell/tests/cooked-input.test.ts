@@ -51,7 +51,8 @@ describe('CookedInput answers as the recorded terminal', () => {
     expect(typed(input, '7f').echo).toBe('082008');
     expect(input.pending).toBe(4094);
     // The last byte of 中 (e4 b8 ad), 4097th here, took the place of the one before it.
-    typed(input, `15${x(4094)}e4b8ad`);
+    typed(input, `15${x(4094)}`);
+    expect(typed(input, 'e4b8ad').echo).toBe('e4b8ad');
     expect(typed(input, '0d').reads).toEqual([`${x(4094)}e40a`]);
   });
 });
