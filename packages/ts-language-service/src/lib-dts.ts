@@ -76,8 +76,7 @@ let libsPromise: Promise<ReadonlyMap<string, string>> | undefined;
  * True when running under a REAL Node.js (vitest/parity), not the browser.
  *
  * `process.versions.node` alone is NOT enough: rifty's in-worker `process` shim
- * impersonates Node (`versions.node` is set — see runtime-js process-identity /
- * the `process-versions-node-honesty` backlog), so a kernel-spawned LS worker
+ * names the Node it claims (`versions.node` is set, ADR-0345), so a kernel-spawned LS worker
  * would wrongly take the Node lib-load path (`import('node:fs')` → Vite's empty
  * browser stub → crash). Gate on the ABSENCE of a browser/worker realm too: real
  * Node has no `window`, no `WorkerGlobalScope`, and no `importScripts`. The LS
