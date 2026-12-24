@@ -92,6 +92,14 @@ const GRAPHS: Published = {
   asks: { '1.0.0': of({ maybe: '1.0.0' }) },
   maybe: { '1.0.0': of({ gone: '1.0.0', leaf: '1.0.0' }) },
   gone: { '1.0.0': {}, '2.0.0': {} },
+  // `guest` works without `leaf`; `placer` brings one it does not accept.
+  guest: {
+    '1.0.0': {
+      peerDependencies: { leaf: '1.0.0' },
+      peerDependenciesMeta: { leaf: { optional: true } },
+    },
+  },
+  placer: { '1.0.0': of({ leaf: '*' }) },
   // Two such packages, each with its own failure, share `leaf`.
   tries: { '1.0.0': { optionalDependencies: { maybe: '1.0.0', perhaps: '1.0.0' } } },
   perhaps: { '1.0.0': of({ lost: '1.0.0', leaf: '1.0.0' }) },
@@ -115,6 +123,12 @@ const GRAPHS: Published = {
   // `clip` carries what `keeper` needs beside its own dependency of that name, one version off.
   clip: { '1.0.0': { ...of({ keeper: '1.0.0', leaf: '1.0.0' }), bundleDependencies: ['keeper'] } },
   keeper: { '1.0.0': of({ leaf: '2.0.0' }) },
+  // `crate` carries a `grade` it does not accept, published with what its authors tested it with.
+  crate: {
+    '1.0.0': { ...of({ filler: '1.0.0', grade: '1.0.0' }), bundleDependencies: ['filler'] },
+  },
+  filler: { '1.0.0': of({ grade: '^1.0.0' }) },
+  grade: { '1.0.0': {}, '1.1.0': { devDependencies: { tool: '1.0.0' } }, '2.0.0': {} },
   // `suite` 2 needs an extension that asks for `suite` 1; others hold another `extension` and `suite`.
   suite: { '1.0.0': {}, '1.1.0': {}, '2.0.0': of({ extension: '^1.0.0' }) },
   picky: { '1.0.0': {}, '1.1.0': { engines: { node: '>=99' } } },
@@ -136,6 +150,7 @@ const LATEST: Dependencies = { old: '1.0.0', rc: '1.0.0', only: '' };
 const CARRIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'carrier@1.0.0': { leaf: '1.0.0' },
   'misfit@1.0.0': { leaf: '1.0.0' },
+  'crate@1.0.0': { filler: '1.0.0', grade: '1.1.0' },
   'clip@1.0.0': { keeper: '1.0.0', leaf: '2.0.0' },
 };
 const NO_TARBALL = ['/gone/-/1.0.0.tgz', '/lost/-/1.0.0.tgz'];
@@ -158,7 +173,10 @@ beforeAll(async () => {
         return concat(buildHeader(path, body.length), padToBlock(body));
       };
       const carried = Object.entries(CARRIED[`${name}@${version}`] ?? {}).map(([inside, its]) =>
-        member(`package/node_modules/${inside}/package.json`, { name: inside, version: its }),
+        member(`package/node_modules/${inside}/package.json`, {
+          ...{ name: inside, version: its },
+          ...PUBLISHED[inside]![its],
+        }),
       );
       const own = member('package/package.json', { name, version, ...fields });
       const bytes = await gzip(concat(own, ...carried, TAR_TRAILER));
@@ -388,7 +406,12 @@ describe('small graphs land where npm puts them', () => {
       [{ 'tries-suite': '1.0.0', 'uses-suite': '1.0.0' }],
     ],
     ['one-string `os` and `cpu`', [{ platforms: '1.0.0' }]],
+    [
+      'one for another platform, beside a package with a bundled one',
+      [{ platforms: '1.0.0', carrier: '1.0.0' }],
+    ],
     ['a version whose `engines` refuse this Node', [{ picky: '^1.0.0' }]],
+    ['an optional peer placed after its asker', [{ guest: '1.0.0', placer: '1.0.0' }]],
   ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
 
   it.each<[string, readonly Dependencies[], Bundles]>([
@@ -417,14 +440,25 @@ describe('small graphs land where npm puts them', () => {
     expect(await app.lock()).toBe(theirs!.text);
   });
 
-  it('a bundled one its package does not accept stays, as in npm', ROW, async () => {
-    const dependencies = { misfit: '1.0.0' };
-    const [theirs] = await npm([dependencies]);
-    expect(versions(theirs!.tree)['node_modules/misfit/node_modules/leaf']).toBe('1.0.0');
-    const app = await project();
-    expect(versions(await app.install(dependencies))).toEqual(versions(theirs!.tree));
-    expect(await app.lock()).toBe(theirs!.text);
-  });
+  it.each<[string, Dependencies, string]>([
+    ['', { misfit: '1.0.0' }, 'node_modules/misfit/node_modules/leaf@1.0.0'],
+    [
+      ' with no devDependencies in the lock',
+      { crate: '1.0.0', grade: '2.0.0' },
+      'node_modules/crate/node_modules/grade@1.1.0',
+    ],
+  ])(
+    'a bundled one its package does not accept stays, as in npm%s',
+    ROW,
+    async (_, dependencies, stays) => {
+      const [theirs] = await npm([dependencies]);
+      const [path, version] = stays.split(/@(?=[^@]*$)/);
+      expect(versions(theirs!.tree)[path!]).toBe(version);
+      const app = await project();
+      expect(versions(await app.install(dependencies))).toEqual(versions(theirs!.tree));
+      expect(await app.lock()).toBe(theirs!.text);
+    },
+  );
 
   it(
     'two optional packages that do not come take with them what only they share',

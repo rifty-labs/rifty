@@ -83,13 +83,9 @@ function aliasMutations(path: string): string[] {
   ]);
 }
 
-function expectedVfsMutations(scope: Scope, writeLock: boolean, isLocked = false): string[] {
+/** By path, as in the lock: what the tarball carries is known before the first write. */
+function expectedVfsMutations(scope: Scope, writeLock: boolean): string[] {
   const paths = scopePaths(scope);
-  const host = [
-    'mkdir:/project/node_modules/nested-host',
-    'write:/project/node_modules/nested-host/package.json',
-  ];
-  const [before, after] = scope === 'root' ? [[], []] : isLocked ? [[], host] : [host, []];
   return [
     'mkdir:/project/node_modules',
     ...(scope === 'nested'
@@ -98,11 +94,15 @@ function expectedVfsMutations(scope: Scope, writeLock: boolean, isLocked = false
           `write:/project/node_modules/${SOURCE}/package.json`,
         ]
       : []),
-    ...before,
     `mkdir:/project/${paths.acquisition}`,
     `mkdir:/project/${paths.child}`,
     ...SOURCE_FILES.map((file) => `write:/project/${paths.acquisition}/${file}`),
-    ...after,
+    ...(scope === 'nested'
+      ? [
+          'mkdir:/project/node_modules/nested-host',
+          'write:/project/node_modules/nested-host/package.json',
+        ]
+      : []),
     ...aliasMutations(paths.alias),
     ...(writeLock ? ['write:/project/package-lock.json'] : []),
   ];
@@ -320,7 +320,7 @@ describe('shadow recipe v2 embedded-source authority', () => {
       expect.soft(cache.puts, `${scope}: cache writes`).toEqual([]);
       expect
         .soft(vfs.mutations, `${scope}: exact VFS writes`)
-        .toEqual(expectedVfsMutations(scope, false, true));
+        .toEqual(expectedVfsMutations(scope, false));
       expect.soft(reports, `${scope}: replay reports`).toEqual(seed.reports);
       expect
         .soft(await snapshotTree(vfs, '/project/node_modules'), `${scope}: replay tree`)
@@ -366,7 +366,7 @@ describe('shadow recipe v2 embedded-source authority', () => {
       expect.soft(cache.puts, `${scope}: exact cache seeds`).toEqual(expectedCache);
       expect
         .soft(vfs.mutations, `${scope}: exact VFS writes`)
-        .toEqual(expectedVfsMutations(scope, true, true));
+        .toEqual(expectedVfsMutations(scope, true));
       expect.soft(reports, `${scope}: Eddy reports`).toEqual(seed.reports);
       expect
         .soft(await snapshotTree(vfs, '/project/node_modules'), `${scope}: Eddy tree`)

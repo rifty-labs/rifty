@@ -72,7 +72,7 @@ test('a cloned project with bcrypt, an install script, TypeScript 7 and prepare 
 
     const removed = await execLine(page, 'npm uninstall typescript');
     expect(removed.exit, removed.out).toBe(0);
-    expect(removed.out).toContain('npm: removed typescript, left 2 package(s)');
+    expect(removed.out).toContain('npm: removed typescript, left 5 package(s)');
     expect((await readOwnerFile(page, '/scratch/package.json')).text).not.toContain('typescript');
     const compiler = '/scratch/node_modules/typescript/package.json';
     expect((await readOwnerFile(page, compiler)).ok).toBe(false);

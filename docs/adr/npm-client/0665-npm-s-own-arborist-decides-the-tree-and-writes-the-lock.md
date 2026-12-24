@@ -23,12 +23,17 @@ Arborist's ideal tree alone is 0.35 s for 599 packages; the slow part is reify, 
 
 - **Bundle.** `tools/publishing/generate-npm-arborist.mjs` takes Arborist from the npm tarball the
   original npm runs from, text unedited: `buildIdealTree`, `loadActual`, `loadVirtual`, `Shrinkwrap`,
-  npa, pick-manifest. Reify, audit, git, glob, SPDX are left out and throw by name when reached.
+  npa, pick-manifest, `calcDepFlags`. Reify, audit, git, glob, SPDX are left out and throw by name when reached.
   `pacote` is rifty's registry client, `fs` the VFS. Loaded by the first install, not at start.
 - **Rifty's part of the tree.** Run 1 is npm's tree of the project. Twins (`esbuild-wasm`,
-  `lightningcss-wasm`, `sass`, `@rollup/wasm-node`, `bcryptjs`) and packages bundled in tarballs are
-  then written into the lock text as edges and entries, and Arborist runs again until nothing is
-  added: npm places them too, around the tree it has. The added edges leave the final lock.
+  `lightningcss-wasm`, `sass`, `@rollup/wasm-node`, `bcryptjs`) are then written into the lock text as
+  edges, and Arborist runs again until each is in place: npm puts them beside the tree it has, whose
+  packages none of them, nor what they depend on, replaces (`canReplaceWith`; between real packages npm
+  would): the project's lock and requests know nothing of a twin. The same lock given twice is refused
+  by name (`npm-client.twin-placement`), never run a third time. The added edges leave the final lock.
+- **What is bundled in a tarball has the last word**, as in npm's reify: after the last run it
+  replaces npm's guess with all below it, what it hides outside goes (`#pruneBundledMetadeps`), and
+  nothing is resolved again. Giving it back to Arborist as a request does not end.
 - **The lock is npm's text**: its key order, its layout (package.json's indent and newline), a
   substituted package with its real `resolved`/`integrity`. Over it only `rifty.shadowSubstitutions`
   and the recipe id on that entry. Bytes already there are not written again (ADR-0023);
@@ -58,7 +63,8 @@ trace admits a replayed pin.
 ## Consequences
 
 - The tree and the lock equal npm's byte for byte wherever nothing is substituted:
-  `tests/integration/npm-placement.parity.test.ts`.
+  `tests/integration/npm-placement.parity.test.ts`; with a twin, all but the twin:
+  `tests/integration/npm-twins.parity.test.ts`.
 - +267 KB (88 KB gzip) in a chunk of its own.
 - An npm upgrade regenerates the bundle; `check:npm-arborist-drift` holds it to the vendored tarball.
 - Removed from npm-client's API: `buildLockfile`, `resolveOverride`, `ResolvedOverrideTarget`.

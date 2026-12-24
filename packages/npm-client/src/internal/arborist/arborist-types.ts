@@ -9,6 +9,8 @@ export interface ArboristEdge {
 }
 
 export interface ArboristNode {
+  /** null takes the node out of its tree. */
+  root: ArboristNode | null;
   /** The path below the project, npm's key in the lock; '' is the project. */
   readonly location: string;
   /** The directory's name, an alias included. */
@@ -23,16 +25,21 @@ export interface ArboristNode {
   readonly inDepBundle: boolean;
   /** An optional package this platform cannot have, or one that failed: in the lock, not on disk. */
   inert: boolean;
-  readonly optional: boolean;
-  readonly extraneous: boolean;
-  readonly dev: boolean;
-  readonly peer: boolean;
-  readonly devOptional: boolean;
+  optional: boolean;
+  extraneous: boolean;
+  dev: boolean;
+  peer: boolean;
+  devOptional: boolean;
   readonly errors: readonly Error[];
   readonly edgesOut: ReadonlyMap<string, ArboristEdge>;
   readonly edgesIn: ReadonlySet<ArboristEdge>;
+  readonly parent: ArboristNode | null;
   readonly children: ReadonlyMap<string, ArboristNode>;
-  readonly inventory: { values(): Iterable<ArboristNode> };
+  /** What `require(name)` finds from here. */
+  resolve(name: string): ArboristNode | undefined;
+  /** Whether another version may take its place for a new request. */
+  canReplaceWith(node: ArboristNode): boolean;
+  readonly inventory: ReadonlyMap<string, ArboristNode>;
   readonly meta: { commit(): unknown; toString(): string };
 }
 
@@ -44,6 +51,7 @@ export interface ArboristOptions {
   readonly cpu: string;
   readonly os: string;
   readonly libc: string;
+  readonly save: boolean;
   readonly packumentCache: object;
   readonly add?: readonly string[];
   readonly rm?: readonly string[];
@@ -60,9 +68,15 @@ export interface NpaSpec {
 export interface ArboristModules {
   readonly Arborist: new (
     options: ArboristOptions,
-  ) => { buildIdealTree(options?: object): Promise<ArboristNode> };
+  ) => {
+    buildIdealTree(options?: object): Promise<ArboristNode>;
+    /** The tree of the lock alone. */
+    loadVirtual(options?: object): Promise<ArboristNode>;
+  };
   /** An optional package that failed goes with these. */
   readonly optionalSet: (node: ArboristNode) => ReadonlySet<ArboristNode>;
+  /** Counts anew who needs what is below the node; its own flags stay. */
+  readonly calcDepFlags: (node: ArboristNode, resetRoot: false) => void;
   readonly lockKeyOrder: readonly string[];
   /** How npm writes a lock. */
   readonly stringifyNicely: (

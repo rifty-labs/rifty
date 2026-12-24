@@ -61,6 +61,7 @@ const ABSENT_FILES =
 const ENTRY = `
 exports.Arborist = require('@npmcli/arborist');
 exports.optionalSet = require('@npmcli/arborist/lib/optional-set.js');
+exports.calcDepFlags = require('@npmcli/arborist/lib/calc-dep-flags.js');
 exports.lockKeyOrder = require('@npmcli/arborist/lib/shrinkwrap.js').keyOrder;
 exports.stringifyNicely = require('json-stringify-nice');
 exports.npa = require('npm-package-arg');

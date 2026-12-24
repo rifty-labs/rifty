@@ -46,12 +46,16 @@ export interface LockTexts {
 export interface IdealTreeRequest {
   readonly add?: readonly string[];
   readonly rm?: readonly string[];
-  /** False: what nobody depends on stays. */
-  readonly prune?: boolean;
+  /** Paths whose packages stay as the lock has them: another version goes below who asks for it. */
+  readonly held?: readonly string[];
 }
 
 export interface Npm {
   idealTree(locks: LockTexts, request?: IdealTreeRequest): Promise<ArboristNode>;
+  /** The tree of a lock alone. */
+  lockedTree(lock: string): Promise<ArboristNode>;
+  /** What is below this node came in its tarball: works out who needs that. */
+  flagBundled(bundler: ArboristNode): void;
   /** One version of a package, as npm reads its manifest. */
   manifest(name: string, version: string): Promise<NpmManifest>;
   /** From now on Arborist reads this version without those optional dependencies. */
@@ -105,25 +109,37 @@ export function createNpm(host: NpmHost): Npm {
     },
     hostProcess(host, (conflict) => npm.eresolve.explain(conflict, PLAIN, 2)),
   ) as ArboristModules;
+  const arboristOver = (lock: string | null) => {
+    overlay.set(joinPath(cwd, 'package-lock.json'), lock);
+    return new npm.Arborist({
+      path: cwd,
+      registry,
+      nodeVersion: NODE_VERSION,
+      npmVersion: NPM_VERSION,
+      ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
+      save: true, // the CLI's own default; Arborist alone has none
+      ...host.options,
+      packumentCache: new Map(), // pacote's; the registry client has its own
+    });
+  };
   return {
-    async idealTree({ lock, record }, { add, rm, prune = true } = {}) {
-      overlay.set(joinPath(cwd, 'package-lock.json'), lock);
+    lockedTree: (lock) => arboristOver(lock).loadVirtual(),
+    flagBundled: (bundler) => npm.calcDepFlags(bundler, false),
+    async idealTree({ lock, record }, { add, rm, held = [] } = {}) {
       if (record !== undefined)
         overlay.set(joinPath(cwd, 'node_modules/.package-lock.json'), record);
-      const arborist = new npm.Arborist({
-        path: cwd,
-        registry,
-        nodeVersion: NODE_VERSION,
-        npmVersion: NPM_VERSION,
-        ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
-        ...host.options,
-        packumentCache: new Map(), // pacote's; the registry client has its own
-      });
+      const arborist = arboristOver(lock);
+      const load = arborist.loadVirtual.bind(arborist);
+      arborist.loadVirtual = async (options) => {
+        const tree = await load(options);
+        for (const node of held.map((path) => tree.inventory.get(path)))
+          if (node) node.canReplaceWith = () => false;
+        return tree;
+      };
       try {
         return await arborist.buildIdealTree({
           ...(add && { add: [...add] }),
           ...(rm && { rm: [...rm] }),
-          prune,
         });
       } catch (error) {
         throw explained(npm, error);

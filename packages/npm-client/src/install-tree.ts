@@ -49,15 +49,15 @@ type Entry = LockfileEntry & Record<string, unknown>;
  * npm keeps a lock's entry for a folder elsewhere in its tree and leaves it alone.
  */
 export function placedPackages(root: ArboristNode): readonly ArboristNode[] {
-  return [...root.inventory.values()].filter(
-    ({ location, inert, inDepBundle, extraneous, resolved }) =>
-      /(^|\/)node_modules\//.test(location) &&
-      !inert &&
-      !inDepBundle &&
-      // One that came in a tarball and nobody asks for.
-      !(extraneous && !resolved),
-  );
+  // Its bundler need not ask for a package that is in its tarball.
+  return ownPlaces(root).filter((node) => node.resolved || !node.package.inBundle);
 }
+
+const ownPlaces = (root: ArboristNode): readonly ArboristNode[] =>
+  [...root.inventory.values()].filter(
+    ({ location, inert, inDepBundle }) =>
+      /(^|\/)node_modules\//.test(location) && !inert && !inDepBundle,
+  );
 
 /**
  * The finished tree. `filesOf` is asked for the tarballs once every twin is placed: what is bundled
@@ -78,12 +78,13 @@ export async function resolveInstallTree(
     { lock: known(prior.lock), ...(prior.record && { record: known(prior.record)! }) },
     request,
   );
-  const bundled = new Set<string>();
+  const read = root.meta.commit() as Lockfile;
+  if (await fillBareEntries(npm, read, ownPlaces(root)))
+    root = await npm.idealTree({ lock: JSON.stringify(read) });
   const given = new Set<string>();
   for (;;) {
     const lock = root.meta.commit() as Lockfile;
-    const placed = placedPackages(root);
-    const bare = await fillBareEntries(npm, lock, placed);
+    const placed = ownPlaces(root);
     const optional = new Set(
       placed.filter((node) => node.optional).map(({ location }) => location),
     );
@@ -107,26 +108,65 @@ export async function resolveInstallTree(
     const isLinked = placed.every(({ location, edgesOut }) =>
       Object.keys(twins.get(location) ?? {}).every((name) => edgesOut.has(name)),
     );
-    const isPlaced = missing.length === 0 && !bare && isLinked;
-    const added = isPlaced ? await addBundled(npm, lock, placed, await filesOf(root), bundled) : [];
-    // Nobody depends on a bundled package npm has dropped once. It stays, `extraneous` in the lock.
-    const prune = added.length === 0 || added.some((path) => !bundled.has(path));
-    for (const path of added) bundled.add(path);
+    const isPlaced = missing.length === 0 && isLinked;
+    if (isPlaced) return await finished(npm, root, lock, twins, await filesOf(root));
     const text = JSON.stringify(lock);
-    // npm drops these copies each time; they are on disk with their tarball.
-    const isRepeated = given.has(text + prune);
-    if (isRepeated && !isPlaced)
+    if (given.has(text))
       throw new NotImplementedError(
         'npm-client.twin-placement',
         `npm does not keep what ${[...twins.keys()].join(', ')} runs on`,
       );
-    if (isPlaced && (added.length === 0 || isRepeated)) {
-      for (const [path, edges] of twins) removeEdges(lock.packages[path]!, edges);
-      return { root, lockfile: JSON.parse(npm.lockText(lock)) as Lockfile, twins };
-    }
-    given.add(text + prune);
-    root = await npm.idealTree({ lock: text }, { prune });
+    given.add(text);
+    root = await npm.idealTree({ lock: text }, { held: placed.map(({ location }) => location) });
   }
+}
+
+/** What came in the tarballs has the last word: npm resolves nothing more once it has unpacked them. */
+async function finished(
+  npm: Npm,
+  ideal: ArboristNode,
+  idealLock: Lockfile,
+  twins: TwinEdges,
+  files: ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>,
+): Promise<InstallTree> {
+  let [root, lock] = [ideal, idealLock];
+  const bundlers = await addBundled(npm, lock, ownPlaces(root), files);
+  if (bundlers.size > 0) {
+    root = await npm.lockedTree(npm.lockText(lock));
+    const nodes = [...root.inventory.values()];
+    // A lock has less than npm's own tree: not what is for another platform; whose nobody is, is of
+    // every kind until somebody asks; `devOptional` is for the overlap alone.
+    for (const node of nodes) {
+      node.inert = ideal.inventory.get(node.location)?.inert ?? false;
+      if (node.extraneous) node.dev = node.optional = node.peer = node.devOptional = true;
+      else if (node.dev || node.optional) node.devOptional = false;
+    }
+    const unpacked = nodes.filter(({ location }) => bundlers.has(location));
+    for (const node of unpacked) npm.flagBundled(node);
+    removeShadowed(unpacked);
+    lock = root.meta.commit() as Lockfile;
+  }
+  for (const [path, edges] of twins)
+    if (lock.packages[path]) removeEdges(lock.packages[path], edges);
+  return { root, lockfile: JSON.parse(npm.lockText(lock)) as Lockfile, twins };
+}
+
+/** As npm's `#pruneBundledMetadeps`: what only bundled packages needed outside is in the tarball. */
+function removeShadowed(bundlers: readonly ArboristNode[]): void {
+  const shadowed = new Set<ArboristNode>();
+  const add = (node: ArboristNode | null | undefined) => node && shadowed.add(node);
+  for (const { parent, children } of bundlers)
+    for (const name of children.keys()) add(parent?.resolve(name));
+  for (const { edgesOut } of shadowed) for (const { to } of edgesOut.values()) add(to);
+  for (let before = Number.NaN; before !== shadowed.size; ) {
+    before = shadowed.size;
+    for (const node of shadowed) {
+      if (![...node.edgesIn].some(({ from }) => !shadowed.has(from))) continue;
+      shadowed.delete(node);
+      node.extraneous = false;
+    }
+  }
+  for (const node of shadowed) node.root = null;
 }
 
 /** Reads a lock the way `resolveInstallTree` starts. */
@@ -294,33 +334,34 @@ async function fillBareEntries(
   return filled.includes(true);
 }
 
-/** Entries of what is bundled in the tarballs, as npm finds it once they are unpacked: their paths. */
+/**
+ * Puts what is bundled in the tarballs in place of npm's guess, with all that was below it. Returns
+ * the bundlers.
+ */
 async function addBundled(
   npm: Npm,
-  lock: Lockfile,
+  { packages }: Lockfile,
   placed: readonly ArboristNode[],
   files: ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>,
-  before: ReadonlySet<string>,
-): Promise<readonly string[]> {
-  const added: string[] = [];
+): Promise<ReadonlySet<string>> {
+  const bundlers = new Set<string>();
   for (const { location } of placed) {
-    if (!lock.packages[location]!.bundleDependencies) continue;
+    if (!packages[location]?.bundleDependencies) continue;
+    const carried = new Map<string, Record<string, unknown>>();
     for (const [file, bytes] of Object.entries(files.get(location) ?? {})) {
       const inside = BUNDLED_MANIFEST.exec(file)?.[1];
-      if (inside === undefined) continue;
-      const path = `${location}/${inside}`;
-      const own = parseManifest(bytes);
-      if (!own) continue;
-      const manifest = await npm.normalize(own);
-      const there = lock.packages[path];
-      if (there?.version === manifest.version) continue;
-      // Its bundler asks for another version, and npm has put that one there.
-      if (there && !there.inBundle && before.has(path)) continue;
-      lock.packages[path] = { ...lockEntry(manifest, path), inBundle: true };
-      added.push(path);
+      const own = inside === undefined ? null : parseManifest(bytes);
+      if (own) carried.set(`${location}/${inside}`, await npm.normalize(own));
     }
+    if (carried.size === 0) continue;
+    bundlers.add(location);
+    for (const path of Object.keys(packages))
+      if ([...carried.keys()].some((at) => path.startsWith(`${at}/node_modules/`)))
+        delete packages[path];
+    for (const [path, manifest] of carried)
+      packages[path] = lockEntry({ ...manifest, inBundle: true, extraneous: true }, path);
   }
-  return added;
+  return bundlers;
 }
 
 /** One that is no package.json makes its directory no package, as for npm. */
@@ -335,8 +376,8 @@ function parseManifest(bytes: Uint8Array): Record<string, unknown> | null {
 const BUNDLED_MANIFEST =
   /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)*node_modules\/(?:@[^/]+\/)?[^/.@][^/]*)\/package\.json$/;
 
-/** Arborist keeps of it what npm's lock has. */
+/** Arborist keeps of it what npm's lock has, but would act on `devDependencies`. */
 function lockEntry(manifest: Readonly<Record<string, unknown>>, path: string): Entry {
-  const { name, _id, _resolved, _integrity, _from, dist, ...entry } = manifest;
+  const { name, _id, _resolved, _integrity, _from, dist, devDependencies, ...entry } = manifest;
   return { ...entry, ...(name === lockfilePathBareName(path) ? {} : { name }) } as Entry;
 }

@@ -25,7 +25,7 @@ function npmSpec(value: string): string {
 /** Whether an override puts another package, or the original on purpose, at `name`. */
 export function namesPackage(overrides: OverrideMap | undefined, name: string): boolean {
   return Object.entries(overrides ?? {}).some(
-    ([key, value]) => key.slice(key.indexOf('>') + 1) === name && /^npm:/i.test(npmSpec(value)),
+    ([key, value]) => keyParts(key).child === name && /^npm:/i.test(npmSpec(value)),
   );
 }
 
@@ -47,8 +47,14 @@ const TWINS: readonly (readonly [string, string])[] = [
   ),
 ];
 
+/** `parent>child`; a `>` of the range in npm's `name@>=1` parts nothing. */
+function keyParts(key: string): { parent: string | undefined; child: string } {
+  const [, parent, child = key] = /^(@?[^@>]+(?:@[^>\s|]+)?)>(.+)$/.exec(key) ?? [];
+  return { parent, child };
+}
+
 /** The package of `[parent>]name[@range]`. */
-const nameOf = (key: string) => /^(?:.*>)?(@?[^@]+)/.exec(key)?.[1];
+const nameOf = (key: string) => /^@?[^@]+/.exec(keyParts(key).child)?.[0];
 
 /** package.json for npm: `overrides` in its form, applied to the direct dependencies too. */
 export function withNpmOverrides(
@@ -64,15 +70,14 @@ export function withNpmOverrides(
   };
   for (const [key, value] of Object.entries(overrides)) {
     const spec = npmSpec(value);
-    const cut = key.indexOf('>');
-    if (cut > 0) {
-      const [parent, child] = [key.slice(0, cut), key.slice(cut + 1)];
-      addBelow(parent, child, spec);
+    const { parent, child: name } = keyParts(key);
+    if (parent !== undefined) {
+      addBelow(parent, name, spec);
       if (parent !== manifest.name) continue;
     }
-    const name = key.slice(cut + 1);
     const below = forNpm[name];
-    if (cut <= 0) forNpm[name] = typeof below === 'object' ? { ...below, '.': spec } : spec;
+    if (parent === undefined)
+      forNpm[name] = typeof below === 'object' ? { ...below, '.': spec } : spec;
     if (spec === '' || spec === '*') continue;
     for (const section of SECTIONS) {
       const listed = out[section] as Readonly<Record<string, string>> | undefined;
