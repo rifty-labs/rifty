@@ -1,9 +1,18 @@
 import { NotImplementedError } from '@riftydev/io';
 import {
+  bridgeCrossRealmPreview,
+  getPreviewTransportError,
+  registerPort,
+  unregisterPort,
+} from '@riftydev/net';
+import {
+  type SerializedRequest,
+  type SerializedResponse,
   type ServiceWorkerRegistrationResult,
   type SyncFsBridge,
   connectSyncFsBridge,
   registerServiceWorker,
+  setupPreviewBridge,
 } from '@riftydev/service-worker';
 
 export interface SandboxServiceWorker {
@@ -96,5 +105,35 @@ export function previewCapability<T extends { readonly feature: string }>(
     feature: row.feature,
     status: 'throwing',
     error: { name: 'NotImplementedError', feature: refusal.feature },
+  };
+}
+
+/** Mount the no-COI toolchain preview bridge, preserving out-of-band transport-error provenance. */
+export function mountToolchainPreview(port: number, ownerToken: string): () => void {
+  const bridge = bridgeCrossRealmPreview(port);
+  registerPort(port, bridge);
+  const tearSw = setupPreviewBridge(
+    async (request: SerializedRequest): Promise<SerializedResponse> => {
+      const response = await bridge.dispatchStruct({
+        url: request.url,
+        method: request.method,
+        headers: request.headers,
+        body: request.body ?? null,
+      });
+      const transportError = getPreviewTransportError(response);
+      return {
+        status: response.status,
+        statusText: response.statusText,
+        headers: Object.fromEntries(response.headers),
+        body: response.body,
+        ...(transportError === undefined ? {} : { transportError }),
+      };
+    },
+    { ownerToken, ports: [port] },
+  );
+  return (): void => {
+    tearSw();
+    unregisterPort(port);
+    bridge.dispose();
   };
 }

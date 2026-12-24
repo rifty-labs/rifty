@@ -1,0 +1,2 @@
+- `delete require.cache[file]` works while that file is still loading: the next `require` runs it again, as in Node. `unrs-resolver` (jest's resolver) reloads itself this way after installing its binding.
+- `import` keeps one module per CommonJS file, as Node does: a file that left `require.cache` no longer runs again for the next ES module that imports it, and one loaded again keeps its first exports there. An entry assigned in `require.cache` before the first `import` is what `import` gets.

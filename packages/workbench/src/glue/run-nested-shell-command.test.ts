@@ -59,4 +59,19 @@ describe('runNestedShellCommand', () => {
 
     await expect(run).resolves.toEqual({ code: null, signal: 'SIGTERM' });
   });
+
+  it('runs the body on the stage it is in: `npm run x 2>/dev/null` leaves stderr no terminal', async () => {
+    const shell = new Shell();
+    const seen: unknown[] = [];
+    shell.registerCommand('probe', async (_args, ctx) => {
+      seen.push([ctx.isTTY, ctx.stderrIsTTY]);
+      return 0;
+    });
+    const { ctx } = context();
+    await runNestedShellCommand(shell, 'probe; probe 1>&2', { ...ctx, stderrIsTTY: false });
+    expect(seen).toEqual([
+      [true, false],
+      [false, false],
+    ]);
+  });
 });

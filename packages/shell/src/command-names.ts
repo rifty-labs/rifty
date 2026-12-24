@@ -92,6 +92,15 @@ export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   'wait',
 ]);
 
+/** Bash's own on top, missing on a typed line only: to dash they are programs. */
+const MISSING_BASH_BUILTIN_NAMES: ReadonlySet<string> = new Set(
+  'bg bind builtin caller compgen complete compopt declare dirs disown enable fc fg history let logout mapfile popd pushd readarray shopt suspend typeset'.split(
+    ' ',
+  ),
+);
+export const isMissingBuiltin = (name: string, bash: boolean): boolean =>
+  MISSING_BUILTIN_NAMES.has(name) || (bash && MISSING_BASH_BUILTIN_NAMES.has(name));
+
 /** dash 0.5.12's builtins: `command -v` prints the name (measured). */
 export const DASH_SH_BUILTINS: ReadonlySet<string> = new Set(
   '. : [ alias bg break cd chdir command continue echo eval exec exit export false fg getopts hash jobs kill local printf pwd read readonly return set shift test times trap true type ulimit umask unalias unset wait'.split(

@@ -34,6 +34,7 @@ import {
   pinnedEntryForParent,
 } from './installer-lockfile-reader.ts';
 import { hasEffectiveTopLevelNameCollision, hasParentScopedOverride } from './installer-peers.ts';
+import { requiredDependencyEdges } from './installer-request.ts';
 import { lockedTriggerPin } from './installer-sources.ts';
 import {
   type ResolveContext,
@@ -603,7 +604,7 @@ function analyzeLockfileRequest(
       return;
     }
     const registryName = hit.entry.name ?? installName;
-    assertShimSupported({ ...hit.entry, name: registryName });
+    assertShimSupported({ ...hit.entry, name: installName, registryName });
     if (reachablePaths.has(hit.installPath)) return;
     reachablePaths.add(hit.installPath);
     const childContext: ResolveContext = {
@@ -613,7 +614,9 @@ function analyzeLockfileRequest(
       parentOrigin: 'lockfile',
       lockfilePathTranslations: [],
     };
-    for (const [childName, childRange] of Object.entries(hit.entry.dependencies ?? {})) {
+    for (const [childName, childRange] of Object.entries(
+      requiredDependencyEdges(hit.entry.dependencies, hit.entry.optionalDependencies),
+    )) {
       if (embeddedPaths.has(`${hit.installPath}/node_modules/${childName}`)) continue;
       visit(childName, childRange, childContext);
     }
@@ -622,7 +625,7 @@ function analyzeLockfileRequest(
     )) {
       visit(companionName, companionRange, {
         ...childContext,
-        companionTriggerVersion: hit.entry.version,
+        companionTrigger: { name: registryName, version: hit.entry.version },
       });
     }
   };

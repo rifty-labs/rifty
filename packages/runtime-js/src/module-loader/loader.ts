@@ -5,6 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
+import { spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -133,7 +134,9 @@ function stringEndsWith(value: string, suffix: string): boolean {
 
 export interface NodeEvalScriptRunner {
   readonly registry: ModuleRegistry;
-  run(source: string): unknown;
+  /** Its cache is the program's: `--require` preloads go through it. */
+  readonly loader: ModuleLoader;
+  run(source: string, compiler?: NodeEvalCompiler): unknown;
   /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
   importModule(source: string): Promise<unknown>;
 }
@@ -653,8 +656,9 @@ function createModuleLoaderCore(
             configurable: true,
           });
       }
+      const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${text}\n//# sourceURL=${name}`,
+        `${text}\n//# sourceURL=${url}`,
       ]);
     },
     importNodeEvalModule(source) {
@@ -694,7 +698,6 @@ export function createNodeEvalScriptRunner(opts: {
   readonly vfs: FsSync;
   readonly cwd: string;
   readonly explicitCommonJs: boolean;
-  readonly compiler?: NodeEvalCompiler;
   readonly name?: NodeEvalName;
   /** `import()` in the source loads through this loader; else it is the host's own. */
   readonly imports?: boolean;
@@ -706,8 +709,9 @@ export function createNodeEvalScriptRunner(opts: {
   });
   return {
     registry: core.loader.registry,
-    run: (source) =>
-      core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler, opts.name, opts.imports),
+    loader: core.loader,
+    run: (source, compiler) =>
+      core.runNodeEvalScript(source, opts.explicitCommonJs, compiler, opts.name, opts.imports),
     importModule: (source) => core.importNodeEvalModule(source),
   };
 }

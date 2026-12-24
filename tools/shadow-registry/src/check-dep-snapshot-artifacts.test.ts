@@ -84,6 +84,19 @@ describe('snapshot artifact drift check', () => {
     expect(() => assertSnapshotArtifactCurrent(expectation())).not.toThrow();
   });
 
+  it('accepts a tree archived with permission bits, not an unknown archive version', () => {
+    const { nodeModules } = snapshot();
+    const archive = { ...nodeModules, version: 2 as const, links: [], modes: { '.bin/x': 0o755 } };
+    const unknown = { ...nodeModules, version: 3 as unknown as 2 };
+
+    expect(() =>
+      assertSnapshotArtifactCurrent(expectation({ ...snapshot(), nodeModules: archive })),
+    ).not.toThrow();
+    expect(() =>
+      assertSnapshotArtifactCurrent(expectation({ ...snapshot(), nodeModules: unknown })),
+    ).toThrow(/metadata is malformed/);
+  });
+
   it('accepts canonical serialized bytes compressed by another valid gzip encoder setting', () => {
     const input = {
       ...expectation(),

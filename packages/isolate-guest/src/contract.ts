@@ -34,6 +34,11 @@ export interface HostFunctions {
   subtleRelease(keyId: number): void;
   /** Synchronous `SubtleCrypto.supports` check on the host (ADR-0625). */
   subtleSupports(argsBytes: Uint8Array): Uint8Array;
+  /**
+   * `process.memoryUsage()` of the run's isolate (ADR-0639), in Node's field order: `rss`,
+   * `heapTotal`, `heapUsed`, `external`, `arrayBuffers`. Undefined: the embedder reads none.
+   */
+  memoryUsage?(): Float64Array | undefined;
 }
 
 /** `globalThis.__riftyIsolateHost`, set by the embedder before the bundle runs. */
