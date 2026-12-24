@@ -319,10 +319,21 @@ context with the worker's top-level-only code cache, profiled with `--cpu-prof`;
    match or the build fails), not by the shim's JS `atob` through `Uint8Array.from`: the bundle's top-level run.
 3. `normalizePath`'s already-normal check without splitting the path; the memory VFS's walk over segments without an
    array: `require`'s `resolve`.
-4. The guest's UTF-8 decode reads an ASCII run of 64+ bytes in place (`String.fromCharCode` over a `Uint8Array` view of
-   the input) instead of copying it unit by unit: `require`'s `read` (module text). Decided once per input: only when
-   half or more of its first KiB (after a dropped BOM) lies in such runs; else main's per-byte copy (scanning short runs
-   is ~25 % slower in a fresh isolate). Known limit: an ASCII lead over a short-run body scans at step 4's cost.
+4. **Tried, removed.** The guest's UTF-8 decode reading an ASCII run of 64+ bytes in place (`String.fromCharCode` over a
+   `Uint8Array` view of the input) instead of unit by unit, for `require`'s `read`. The manager's bar (2026-12-24): kept
+   only if, in the isolate, `read` of both `require pdf-lib` and `require exceljs` drops ≥ 3 ms beyond the cycle spread and
+   `mixed text (main)` stays within it of main. Three forms:
+   - every run scanned: against main (pair below, n 30), `mixed text` entry +2.0 [−3.0–21] ms, +1…1.5 in the quiet
+     cycles; one cold call in a fresh process, 423 KB: 8.0 → 10.3 ms (scanning short runs costs more than copying them
+     before V8 optimizes the loop);
+   - scanned only if the first KiB is under 1 in 16 non-ASCII: runs of 45 ASCII + `я` still scanned (review); harness only;
+   - scanned only if half the first KiB lies in runs of 64+ (`b726aac84`), against the same head with main's decoder
+     (`pair.mjs`, light, 6 × 5, n 30, load 2.5–10.9): `read` pdf-lib −2.0 [−6.0–3.0] ms, exceljs −5.0 [−10–16]; `mixed
+     text` entry 0.0 [−1.0–15], e2e +0.6 [−2.3–75]. A lead unlike its body (an ASCII licence over Cyrillic strings)
+     decoded at the first form's cost (~+23 %).
+
+   Under the bar: removed, the decoder is main's. Its rows (both sides of the choice, flush shapes behind an ASCII lead)
+   pin Node's answers and hold on main's decoder: kept. The rest of `read`'s drop against main is the other steps'.
 5. `templateIndex`'s path list and children lists are prototype-less plain arrays, not `NullArray`s (whose element
    stores V8 13.6 runs several times slower, #1425): the template-index row again. `exec-vm.mjs`, empty file, three
    interleaved pairs, n 11 each: `restoreLayered` 21.2 → 18.6 ms.
