@@ -3,26 +3,15 @@
  * redirects, as dash for a sh file and a `sh -c` line, as bash for a typed line. What a command
  * is and may be belongs to the host: script-execution.ts (a sh file), shell.ts (a line).
  */
-import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { ArithmeticError } from './arithmetic.ts';
 import { expandBraces } from './brace-expand.ts';
 import { runsProgram } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
 import { Expansion, type Reading } from './expansion.ts';
-import {
-  type Fd,
-  type Fds,
-  deviceFd,
-  loneInput,
-  loneOutput,
-  openDiagnostic,
-  openInput,
-  openOutput,
-  pipe,
-  textFd,
-  writerOf,
-} from './fds.ts';
+import { type Fd, type Fds, loneInput, loneOutput, pipe, writerOf } from './fds.ts';
+import { RedirectFailed, Redirects } from './redirects.ts';
 import { ASSIGNMENT, type Use, assignment } from './script-commands.ts';
 import {
   type Command,
@@ -39,12 +28,6 @@ import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-
-/** A redirect failed, its diagnostic written: the command does not start. */
-class RedirectFailed {
-  /** `status`: a word of it failed, not the opening. */
-  constructor(readonly status?: number) {}
-}
 
 /** One command, expanded, its descriptors open. */
 export interface Call {
@@ -108,6 +91,7 @@ export class Runner {
   private readonly bash: boolean;
   private readonly expansion: Expansion;
   private readonly xtrace: Xtrace;
+  private readonly redirects: Redirects;
   constructor(
     private readonly host: RunnerHost,
     /** The process's own descriptors: the only ones an `exec`ed program takes. */
@@ -132,6 +116,7 @@ export class Runner {
       },
     });
     this.xtrace = new Xtrace(host.dialect, this.expansion);
+    this.redirects = new Redirects(host, this.expansion, (...told) => this.report(...told));
   }
 
   private line(at: number): number {
@@ -270,7 +255,7 @@ export class Runner {
     let own = fds;
     try {
       if (redirects.length > 0)
-        own = await this.redirect(redirects, state, fds, undefined, undefined, forked);
+        own = await this.redirects.open(redirects, state, fds, undefined, undefined, forked);
     } catch (error) {
       if (!(error instanceof RedirectFailed)) throw error;
       state.status = error.status ?? (this.bash ? 1 : 2);
@@ -281,7 +266,7 @@ export class Runner {
       await this.compound(command, forked ?? state, own, main);
       if (forked) state.exit = forked.exit;
     } finally {
-      await this.settle(own, state);
+      await this.redirects.settle(own, state);
     }
   }
 
@@ -449,25 +434,6 @@ export class Runner {
     }
   }
 
-  /** What the command wrote is in its files; a write that failed is its status. */
-  private async settle(fds: Fds, state: State, name = this.host.name): Promise<void> {
-    for (const { sink } of new Set(fds.values())) {
-      if (sink === undefined) continue;
-      try {
-        await sink.settle();
-      } catch (error) {
-        this.writeFailed(fds, name, sink.target, error);
-        state.status = 1;
-      }
-    }
-  }
-
-  private writeFailed(fds: Fds, name: string, target: string, error: unknown): void {
-    writerOf(fds, 2).write(
-      `${name}: redirect write failed: ${target}: ${(error as Error).message} [EREDIRECT]\n`,
-    );
-  }
-
   private async simple(
     command: Extract<Command, { kind: 'simple' }>,
     state: State,
@@ -519,7 +485,7 @@ export class Runner {
       const forked = this.bash && forks ? state.clone() : undefined;
       if (forked && name !== undefined) forked.inner = state.inner;
       try {
-        return await this.redirect(command.redirects, state, fds, at, whole, forked);
+        return await this.redirects.open(command.redirects, state, fds, at, whole, forked);
       } catch (error) {
         if (!(error instanceof RedirectFailed)) throw error;
         if (special && !this.bash) throw new Exit(2);
@@ -567,7 +533,7 @@ export class Runner {
         );
       }
     } catch (error) {
-      if (first) await this.settle(redirected, state, name);
+      if (first) await this.redirects.settle(redirected, state, name);
       throw error;
     }
     // bash: the `$?` of a substitution in them.
@@ -607,7 +573,7 @@ export class Runner {
       }
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
     } finally {
-      await this.settle(redirected, state, name);
+      await this.redirects.settle(redirected, state, name);
     }
   }
 
@@ -689,13 +655,9 @@ export class Runner {
   private async words(words: readonly Word[], state: State, fds: Fds): Promise<string[]> {
     const fields: string[] = [];
     for (const word of this.bash ? words.flatMap(expandBraces) : words)
-      for (const field of await this.split(word, state, fds)) fields.push(field);
+      for (const field of await this.expansion.split(word, { state, fds, at: word.at }))
+        fields.push(field);
     return fields;
-  }
-
-  private async split(word: Word, state: State, fds: Fds): Promise<string[]> {
-    const pieces = await this.expansion.read(word, { state, fds, at: word.at });
-    return this.expansion.fields(word, pieces, state);
   }
 
   /** What the command prints, if that is all it does; a failure or a diagnostic runs in its turn. */
@@ -706,125 +668,13 @@ export class Runner {
     at: number,
   ): Promise<Uint8Array | undefined> {
     const own = new Map(this.root);
-    await this.apply(input, own, state, own, at);
+    await this.redirects.apply(input, own, state, own, at);
     const out = pipe();
     const err = pipe();
     const call = callOn(own.set(1, out.output).set(2, err.output));
     if (!this.host.runsOwn?.(call)) return undefined;
     const result = await this.host.run(call);
     return shellCommandExitCode(result) === 0 && err.bytes().length === 0 ? out.bytes() : undefined;
-  }
-
-  /** Apply redirects in order, each target opened before the command starts. */
-  private async redirect(
-    redirects: readonly Redirect[],
-    state: State,
-    fds: Fds,
-    at = redirects[0]!.target.at,
-    whole?: Uint8Array,
-    forked?: State,
-  ): Promise<Fds> {
-    const own = new Map(fds);
-    try {
-      await this.apply(redirects, own, state, fds, at, whole, forked);
-      this.host.redirected?.(redirects, own);
-      return own;
-    } catch (error) {
-      // A diagnostic can be in a file this list opened.
-      if (error instanceof RedirectFailed) await this.settle(own, state);
-      throw error;
-    }
-  }
-
-  private async apply(
-    redirects: readonly Redirect[],
-    own: Map<number, Fd>,
-    state: State,
-    fds: Fds,
-    at: number,
-    whole?: Uint8Array,
-    forked?: State,
-  ): Promise<void> {
-    const fail = (message: string): never => {
-      this.report(own, at, message);
-      throw new RedirectFailed();
-    };
-    const access = { fs: this.host.fs, guard: this.host.guard, cwd: state.cwd };
-    const open = async (op: string, target: string): Promise<Fd> => {
-      try {
-        const device = deviceFd(target, own);
-        if (device) {
-          if (whole?.length) device.writer?.write(whole);
-          return device;
-        }
-        return op === '<'
-          ? openInput(access, target)
-          : await openOutput(access, target, op === '>>', whole);
-      } catch (error) {
-        return this.openFailed(own, op, target, error, fail);
-      }
-    };
-    // dash reads every name, then opens the first; a here-document it reads in its turn.
-    const names = new Map<Redirect, string>();
-    if (!this.bash)
-      for (const redirect of redirects)
-        if (redirect.op !== '<<')
-          names.set(redirect, await this.target(redirect.target, { state, fds, at }, fail));
-    for (const redirect of redirects) {
-      const { op, fd, target } = redirect;
-      // An error in dash's here-document is a failed redirect.
-      const goesOn = forked !== undefined || (op === '<<' && !this.bash);
-      const read = (reading: Promise<string>): Promise<string> =>
-        reading.catch((error: unknown) => {
-          throw goesOn && error instanceof Exit ? new RedirectFailed(error.code) : error;
-        });
-      if (op === '<<' || op === '<<<') {
-        const text = await read(this.expansion.text(target, { state: forked ?? state, fds, at }));
-        own.set(fd, textFd(op === '<<' ? text : `${text}\n`));
-        continue;
-      }
-      const word =
-        names.get(redirect) ??
-        (await read(this.target(target, { state: forked ?? state, fds, at }, fail)));
-      this.host.checkRedirect?.(op, fd, word);
-      if (op !== '>&' && op !== '<&') own.set(fd, await open(op, word));
-      else if (word === '-') own.delete(fd);
-      else if (/^\d+$/u.test(word)) {
-        own.set(fd, own.get(Number(word)) ?? fail(`${word}: Bad file descriptor`));
-      } else if (this.bash && op === '>&' && fd === 1) {
-        // bash's other spelling of `&>word`.
-        const both = await open('>', word);
-        own.set(1, both).set(2, both);
-      } else fail(this.bash ? `${target.raw}: ambiguous redirect` : 'Syntax error: Bad fd number');
-    }
-  }
-
-  private async target(
-    target: Word,
-    from: Reading,
-    fail: (message: string) => never,
-  ): Promise<string> {
-    if (!this.bash) return this.expansion.text(target, from);
-    const fields: string[] = [];
-    for (const word of expandBraces(target))
-      fields.push(...(await this.split(word, from.state, from.fds)));
-    return fields.length === 1 ? fields[0]! : fail(`${target.raw}: ambiguous redirect`);
-  }
-
-  private openFailed(
-    fds: Fds,
-    op: string,
-    target: string,
-    error: unknown,
-    fail: (message: string) => never,
-  ): never {
-    if (error instanceof NotImplementedError) throw error;
-    const why = openDiagnostic(this.bash, op, target, error);
-    if (why !== undefined) return fail(why);
-    // The store's or the host's own refusal, in its words.
-    if (op === '<') throw error;
-    this.writeFailed(fds, this.host.name, target, error);
-    throw new RedirectFailed();
   }
 
   private async substitute(body: Program, { state, fds, track }: Reading): Promise<string> {
@@ -837,7 +687,7 @@ export class Runner {
       own.level++;
       const inner = new Map(fds).set(1, output.output);
       if (!file) return this.list(body, own, inner, false);
-      const chunk = await (await this.redirect(file, own, inner)).get(0)?.reader?.read();
+      const chunk = await (await this.redirects.open(file, own, inner)).get(0)?.reader?.read();
       if (chunk) output.output.writer!.write(chunk);
       own.status = 0;
     }, state).catch((error: unknown) => {

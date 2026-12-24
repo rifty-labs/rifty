@@ -98,6 +98,11 @@ export class Expansion {
     return fields.flatMap((field) => expandGlob(field, state.cwd, this.host.fs, this.bash));
   }
 
+  /** `fields` of a word yet to be read. */
+  async split(word: Word, from: Reading): Promise<string[]> {
+    return this.fields(word, await this.read(word, from), from.state);
+  }
+
   /** `subject` against a `case` pattern. */
   async matches(subject: string, pattern: Word, from: Reading): Promise<boolean> {
     const pieces = await this.read(pattern, from);
