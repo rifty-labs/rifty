@@ -251,7 +251,7 @@ the modules' own top level — not split here.
 **Price** (the template build, once per artifact per consumer process, synchronous on its event loop):
 `registerTemplate` 553 → 4 163 ms (median of 8 processes each; B alone 3 665, the second hold); the analysis itself
 3.0–3.9 s (`pack-cost.mjs`, n 3); the pack 87 709 612 → 88 423 206 B (+713 594, +0.8 %: es-abstract 411 KB of it, exceljs
-57, pdf-lib 30, docx 4.9, pptxgenjs 1.5); `dist/codec.js` 105 → 396 KB (107 → 360 KB after main's ADR-0641; §Final pair: `registerTemplate` 557 → 3 463 ms). README §Sandbox template states «about 5 s»,
+57, pdf-lib 30, docx 4.9, pptxgenjs 1.5) — on head `8ed98a511` (after ADR-0641; `runs/pack-cost-8ed98a511.json`): the analysis 2.3–3.0 s, the pack +416 934 B (+0.5 %: es-abstract 237 KB, exceljs 34, pdf-lib 19, docx 2.8, pptxgenjs 1.3); `dist/codec.js` 105 → 396 KB (107 → 360 KB after main's ADR-0641; §Final pair: `registerTemplate` 557 → 3 463 ms). README §Sandbox template states «about 5 s»,
 watched by `scripts/measure-edges.mjs` (4.6–5.4 s event-loop gap here at load ~6).
 
 ## Final pair: head `8ed98a511` vs main (2026-12-24)
