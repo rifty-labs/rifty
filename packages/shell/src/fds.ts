@@ -60,6 +60,9 @@ function lazyReader(load: () => Uint8Array): LineReader {
       rest = rest.subarray(chunk.byteLength);
       return chunk;
     },
+    giveBack(bytes) {
+      rest = concat([bytes, rest ?? load()]);
+    },
   };
 }
 

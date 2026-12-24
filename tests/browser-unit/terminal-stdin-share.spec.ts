@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { WASI_POLL_JS } from '../../tools/node-parity-runner/cases/wasi/poll-guest.ts';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import {
@@ -31,6 +32,7 @@ const FILES: Readonly<Record<string, string>> = {
     'const b=Buffer.alloc(100);const n=require("fs").readSync(0,b);' +
     'console.log("ASK:"+JSON.stringify(b.subarray(0,n).toString()));',
   'noread.cjs': `${WAIT}console.log("CHILD_READY");process.stdout.on("resize",()=>process.exit(0));`,
+  'poll.cjs': `${WASI_POLL_JS}console.log("POLL_READY");console.log("POLLED:"+poll([{read:0}])[1][3]);`,
   'asnoread.cjs':
     'require("child_process").spawn(process.execPath,["noread.cjs"],{stdio:"inherit"})' +
     '.on("exit",()=>console.log("PARENT_DONE"));',
@@ -82,6 +84,8 @@ const ROWS: readonly { readonly line: string; readonly steps: readonly PtyStep[]
   { line: 'node shnoread.cjs; node ask.cjs', steps: typed('CHILD_READY', 'yes') },
   // node → node on inherited stdin, not reading (Node `async-child-noread`).
   { line: 'node asnoread.cjs; node ask.cjs', steps: typed('CHILD_READY', 'yes') },
+  // A `node:wasi` guest polls the terminal and leaves: the line it found is the next command's.
+  { line: 'node poll.cjs; node ask.cjs', steps: [{ after: 'POLL_READY', key: 'yes\r' }] },
   // A reading grandchild takes its line; the next line stays for the next command (`sh-read`).
   {
     line: 'node shread.cjs; node ask.cjs',

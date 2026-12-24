@@ -24,13 +24,23 @@ export function registerWorkerInput(
         throw Object.assign(new Error('worker stdin: closed caller'), { code: 'EBADF' });
       if (typeof payload !== 'object' || payload === null)
         throw new TypeError('invalid stdin request');
-      const request = payload as { op?: unknown; length?: unknown; wait?: unknown };
+      const request = payload as {
+        op?: unknown;
+        length?: unknown;
+        wait?: unknown;
+        keep?: unknown;
+        bytes?: unknown;
+      };
       if (request.op === 'close') {
         binding.dispose();
         return null;
       }
       if (request.op === 'unwant') {
         binding.input.unwant();
+        return null;
+      }
+      if (request.op === 'giveBack' && request.bytes instanceof Uint8Array) {
+        binding.input.giveBack(request.bytes);
         return null;
       }
       if (
@@ -40,7 +50,7 @@ export function registerWorkerInput(
       ) {
         throw new TypeError('invalid stdin read');
       }
-      return binding.input.read(request.length, request.wait);
+      return binding.input.read(request.length, request.wait, request.keep === true);
     });
     installed.add(dispatcher);
   }
@@ -59,14 +69,17 @@ export function registerWorkerInput(
 
 export function workerInputReader(api: KernelSyncApi): KernelStdioInputReader {
   return {
-    read(length, wait) {
-      const result = api.call(METHOD, { op: 'read', length, wait });
+    read(length, wait, keep = false) {
+      const result = api.call(METHOD, { op: 'read', length, wait, keep });
       if (result !== null && !(result instanceof Uint8Array))
         throw new TypeError('invalid stdin reply');
       return result;
     },
     unwant() {
       api.call(METHOD, { op: 'unwant' });
+    },
+    giveBack(bytes) {
+      api.call(METHOD, { op: 'giveBack', bytes });
     },
     close() {
       api.call(METHOD, { op: 'close' });

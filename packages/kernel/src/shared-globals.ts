@@ -51,10 +51,15 @@ export interface KernelStdioOutputWriter {
 }
 
 export interface KernelStdioInputReader {
-  /** `wait: false` and nothing there: the reader keeps asking until bytes come or {@link unwant}. */
-  read(length: number, wait: boolean): Uint8Array | null;
+  /**
+   * `wait: false` and nothing there: the reader keeps asking until bytes come or {@link unwant}.
+   * `keep`: a poll — the same answer, and the next read finds those bytes (that EOF) still there.
+   */
+  read(length: number, wait: boolean, keep?: boolean): Uint8Array | null;
   /** The reader stopped reading: no more input moves for it. */
   unwant(): void;
+  /** Bytes taken from here for another reader that left them: the next read's first. */
+  giveBack(bytes: Uint8Array): void;
   close(): void;
 }
 

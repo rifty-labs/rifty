@@ -44,6 +44,49 @@ describe('physical worker input ownership', () => {
     input.write(chunk, () => chunk.fill(0x7a));
     expect(Buffer.from(await input.read(3, true)).toString()).toBe('abc');
   });
+  it('a read that keeps answers as the next one, which still finds the bytes', async () => {
+    const input = new WorkerInput(() => {});
+    const kept = input.read(8, true, true);
+    input.write(Buffer.from('abc'), () => {});
+    expect(Buffer.from(await kept).toString()).toBe('abc');
+    expect(await input.read(1, false, true)).toEqual(new Uint8Array([97]));
+    expect(Buffer.from((await input.read(8, false))!).toString()).toBe('abc');
+    input.end();
+    expect(await input.read(8, false, true)).toEqual(new Uint8Array());
+  });
+  // A `node:wasi` poll of a shared fd 0: the bytes it found are the next process's.
+  it.each(['close', 'detach'] as const)(
+    'bytes nobody took go back to the source at %s, in order',
+    async (end) => {
+      const all = Uint8Array.from({ length: WORKER_INPUT_CAPACITY + 5 }, (_, i) => i % 251);
+      let held = all;
+      const source = {
+        read: async () => {
+          const bytes = held;
+          held = new Uint8Array();
+          return bytes;
+        },
+        giveBack: (bytes: Uint8Array) => {
+          held = Uint8Array.from([...bytes, ...held]);
+        },
+      };
+      const input = new WorkerInput(() => {});
+      const detach = input.attach(source, () => {});
+      expect((await input.read(4, true, true))!.length).toBe(4);
+      expect(await input.read(2, false)).toEqual(all.slice(0, 2));
+      if (end === 'detach') detach();
+      input.close();
+      expect(Buffer.from(held).equals(Buffer.from(all.slice(2)))).toBe(true);
+    },
+  );
+  it('bytes given back are read first, before a partly read chunk', async () => {
+    const input = new WorkerInput(() => {});
+    input.write(Buffer.from('abcd'), () => {});
+    expect(Buffer.from((await input.read(1, false))!).toString()).toBe('a');
+    input.giveBack(Buffer.from('XY'));
+    expect(Buffer.from((await input.read(8, false))!).toString()).toBe('XY');
+    expect(Buffer.from((await input.read(8, false))!).toString()).toBe('bcd');
+  });
   it('peer close settles both kinds of pending operation loudly', async () => {
     const reading = new WorkerInput(() => {});
     const read = reading.read(1, true);

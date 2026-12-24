@@ -1,0 +1,1 @@
+- `StdinReader.giveBack?(bytes)`: input a program polled and left is the next command's.

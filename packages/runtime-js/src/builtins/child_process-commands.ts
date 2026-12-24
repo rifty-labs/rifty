@@ -32,6 +32,8 @@ export interface ChildCommandOutput {
  */
 export interface ChildCommandStdinReader {
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
+  /** Bytes a read answered that its reader left (`node:wasi`'s poll): the next read's first. */
+  giveBack?(bytes: Uint8Array): void;
 }
 
 /** One process's stdio, cwd, env and kill signal; on the terminal, its terminal fds (ADR-0619). */
@@ -228,6 +230,11 @@ class StdinQueue implements ChildCommandStdinReader {
     }
   }
 
+  giveBack(bytes: Uint8Array): void {
+    this.#chunks.unshift(bytes);
+    this.#notify();
+  }
+
   #notify(): void {
     for (const wake of [...this.#waiters]) wake();
   }
@@ -295,7 +302,10 @@ export function startHostCommand(
       // read without a signal is the program's own (its commands run in its process): killed, the
       // read leaves and the bytes stay. A child's read carries the child's own end.
       const stdin: ChildCommandStdinReader = inherited
-        ? { read: (signal, length) => inherited.read(signal ?? gone.signal, length) }
+        ? {
+            read: (signal, length) => inherited.read(signal ?? gone.signal, length),
+            giveBack: (bytes) => inherited.giveBack?.(bytes),
+          }
         : queue;
       const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({

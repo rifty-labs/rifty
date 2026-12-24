@@ -254,6 +254,7 @@ function spawnHostProgram(
       // (declared, ADR-0619). `startHostCommand` gives every read a signal.
       read: (signal = new AbortController().signal, length = 64 * 1024) =>
         inherited.read(signal, length).catch(() => null),
+      giveBack: (bytes) => inherited.giveBack?.(bytes),
     },
   );
   const child = new ChildProcess(childStart, proc.handle, null, {

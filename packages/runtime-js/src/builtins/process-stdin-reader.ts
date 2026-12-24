@@ -381,6 +381,13 @@ export function makeStdinReader(
         reads.push(request);
         pump();
       }),
+    giveBack(bytes) {
+      if (closed) return;
+      // In the kernel input they outlive this process, for whoever shares it.
+      if (input && pending.length === 0) return input.giveBack(bytes);
+      pending.unshift(bytes);
+      pump();
+    },
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
   const fd: StdinFdSource = {
@@ -414,8 +421,7 @@ export function makeStdinReader(
         const next = pending[0];
         if (next !== undefined) return next.length > 0 ? 'data' : 'end';
         if (eofReceived || !input) return 'end';
-        // What is there moves into this process's buffer, as a stream's: `readSync` takes it.
-        const bytes = input.read(MAX_PULL, ms === Number.POSITIVE_INFINITY);
+        const bytes = input.read(MAX_PULL, ms === Number.POSITIVE_INFINITY, true);
         wanting = bytes === null;
         if (bytes === null) {
           const left = until - performance.now();
@@ -424,8 +430,7 @@ export function makeStdinReader(
             return 'none';
           }
           sleepSync(Math.min(left, WAIT_STEP_MS));
-        } else if (bytes.length > 0 || isTTY) pending.push(bytes);
-        else end();
+        } else return bytes.length > 0 ? 'data' : 'end';
       }
     },
     read(length, callback) {

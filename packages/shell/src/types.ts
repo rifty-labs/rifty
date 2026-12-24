@@ -29,6 +29,8 @@ export interface StdinReader {
    * Once ended, every read resolves `null` (a terminal's `^D` is `null` for one read).
    */
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
+  /** Bytes a read answered that its reader left unread: the next read's first. */
+  giveBack?(bytes: Uint8Array): void;
 }
 
 /** The terminal behind a stage's stdin (ADR-0619): its termios raw/cooked flag. */

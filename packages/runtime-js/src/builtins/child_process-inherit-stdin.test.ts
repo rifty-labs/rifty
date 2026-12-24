@@ -117,6 +117,24 @@ describe('fork child inheriting stdin', () => {
     },
   );
 
+  // Node's poll moves nothing: what a child only polled is its parent's to read.
+  it('gives a parent the bytes its child polled and did not read', async () => {
+    const terminal = new MessageChannel();
+    const parent = installNodeProcessShim(spec(terminal.port1));
+    const child = workerChild();
+    forwardWorkerStdio(
+      child.handle,
+      resolveWorkerStdio(undefined, activeProcessStdio(), true, false),
+    );
+    terminal.port2.postMessage('abcdef');
+    await tick();
+    expect((await child.input.read(100, true, true))!.length).toBe(6);
+    expect(new TextDecoder().decode((await child.input.read(1, false))!)).toBe('a');
+    child.handle.emit('exit', 0, null);
+    const rest = new Promise((resolve) => parent.stdin.once('data', resolve));
+    expect(String(await rest)).toBe('bcdef');
+  });
+
   // Declared (ADR-0619): the parent closing its fd 0 ends an inheriting child's input (Node: the
   // child's fd stays open).
   it("ends the child's input when the parent closes its fd 0 mid-read", async () => {

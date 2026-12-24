@@ -2,6 +2,7 @@
 
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
+import type { ChildCommandStdinReader } from './child_process-commands.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
 import {
   type NodeEntryTerminalBootstrap,
@@ -119,10 +120,11 @@ let spawnParentTerminal: ChildTerminal | undefined;
 let spawnParentStdin: ReadableSource | undefined;
 
 /** A host program's stdin reader as an inherited fd 0: its child reads it on its own demand. */
-function inheritable(reader: {
-  read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
-}): ReadableSource {
-  const hook: InheritedStdin = { read: (signal, length) => reader.read(signal, length) };
+function inheritable(reader: ChildCommandStdinReader): ReadableSource {
+  const hook: InheritedStdin = {
+    read: (signal, length) => reader.read(signal, length),
+    giveBack: (bytes) => reader.giveBack?.(bytes),
+  };
   // `on`: a readable source by shape; the hook, never a listener, carries its bytes.
   return { [INHERIT_STDIN]: hook, on() {} } as ReadableSource;
 }
@@ -135,7 +137,7 @@ export function withChildParent<T>(
   pid: number,
   start: () => T,
   terminal?: ChildTerminal,
-  stdin?: { read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null> },
+  stdin?: ChildCommandStdinReader,
 ): T {
   const previous = [spawnParentPid, spawnParentTerminal, spawnParentStdin] as const;
   spawnParentPid = pid;

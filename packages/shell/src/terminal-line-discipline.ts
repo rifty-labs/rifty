@@ -273,6 +273,13 @@ export class TerminalLineDiscipline implements StdinReader {
     });
   }
 
+  /** A line its reader found and left (a poll): the next read's, as n_tty keeps it. */
+  giveBack(bytes: Uint8Array): void {
+    this.#ready.unshift({ bytes, eof: false });
+    this.#readySlots += bytes.length;
+    this.#serve();
+  }
+
   #serve(): void {
     while (this.#readers.length > 0) {
       const reader = this.#readers[0] as Reader;

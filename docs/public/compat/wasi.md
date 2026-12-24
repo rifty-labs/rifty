@@ -50,7 +50,7 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `path_rename` | ✅ | A rename (directories and links move, a link is renamed, not followed); same-dir or cross-preopen |
 | `path_symlink` | ⚠️ | Creates a link (ADR-0596). As uvwasi: an absolute target `EPERM`, an empty one `EINVAL`, one climbing above its own start read alone (`../x`, `d/../..`) `ENOTCAPABLE` wherever the link lands |
 | `path_unlink_file` | ✅ | `EISDIR` for directories; `ENOENT` for missing |
-| `poll_oneoff` | ✅ | Clocks, stdin (data, end of input), stdout/stderr, as Node's: which are reported and in what order, a file `EPERM`, a directory `ENOTCAPABLE`; parity `wasi/poll-oneoff*`. preview1 where Node hangs or answers without `userdata`: an absolute timeout, an unknown fd (its own `EBADF` event), a wait nothing can end (`EBADF`). A CPU clock sleeps wall time (Node's too), absolute → `E_INVAL`. Without `SharedArrayBuffer` a wait spins |
+| `poll_oneoff` | ✅ | Clocks, stdin (data, end of input), stdout/stderr, as Node's: which are reported and in what order, a file `EPERM`, a directory `ENOTCAPABLE`; parity `wasi/poll-oneoff*`. preview1 where Node hangs or answers without `userdata`: an absolute timeout, an unknown fd (its own `EBADF` event), a wait nothing can end (`EBADF`). A CPU clock sleeps wall time (Node's too), absolute → `E_INVAL`. Without `SharedArrayBuffer` a wait spins. Bytes it found on a stdin shared with other processes and left unread are the next reader's, once this process ends (Node: at once) |
 | `proc_exit` | ✅ | Throws `WasiExit`; `runWasi` surfaces the code |
 | `proc_raise` | ❌ | `E_NOSYS` — no signal infrastructure |
 | `random_get` | ✅ | `crypto.getRandomValues` (browser + Node ≥ 19) |

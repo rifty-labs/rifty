@@ -1,0 +1,1 @@
+- Child stdin: a read can leave its bytes (`KernelStdioInputReader.read(length, wait, keep)`), and what a child took from a shared source and did not read goes back to it (`WorkerInputSource.giveBack`).

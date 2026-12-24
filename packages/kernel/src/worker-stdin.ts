@@ -26,10 +26,13 @@ interface PendingWrite {
  */
 export interface WorkerInputSource {
   read(signal: AbortSignal, length: number): Promise<Uint8Array | null>;
+  /** Bytes it answered that the reader left unread (a poll moved them): its next read's first. */
+  giveBack?(bytes: Uint8Array): void;
 }
 
 interface PendingRead {
   readonly length: number;
+  readonly keep: boolean;
   readonly resolve: (bytes: Uint8Array) => void;
   readonly reject: (error: Error) => void;
 }
@@ -90,10 +93,30 @@ export class WorkerInput {
     this.#fail = fail;
     this.#demand();
     return () => {
-      if (this.#source !== source) return;
-      this.#source = null;
-      this.#pull?.abort();
+      if (this.#source === source) this.#leave();
     };
+  }
+
+  /** The source keeps what no reader took: the shared fd's next reader finds it there. */
+  #leave(): void {
+    const source = this.#source;
+    this.#source = null;
+    this.#pull?.abort();
+    if (!source?.giveBack) return;
+    const left: Uint8Array[] = [];
+    while (this.#size > 0) left.push(this.#take(WORKER_INPUT_CAPACITY));
+    for (const bytes of left.reverse()) source.giveBack(bytes);
+  }
+
+  /** Before everything queued here. */
+  giveBack(bytes: Uint8Array): void {
+    if (this.#closed || bytes.length === 0) return;
+    const first = this.#chunks[0];
+    if (first) this.#chunks[0] = first.subarray(this.#offset);
+    this.#offset = 0;
+    this.#chunks.unshift(copyOf(bytes, 0, bytes.length));
+    this.#size += bytes.length;
+    this.#wake();
   }
 
   /** The polling reader stopped reading (readStop): no more bytes move for it. */
@@ -120,14 +143,15 @@ export class WorkerInput {
     this.#wake();
   }
 
-  read(length: number, wait: boolean): Uint8Array | null | Promise<Uint8Array> {
+  /** `keep`: the answer stays for the next read (`poll(2)`). */
+  read(length: number, wait: boolean, keep = false): Uint8Array | null | Promise<Uint8Array> {
     if (!Number.isInteger(length) || length < 1 || length > WORKER_INPUT_CAPACITY) {
       throw new RangeError('worker stdin: invalid read length');
     }
     if (this.#closed) throw inputError('EBADF');
     if (this.#size > 0 || this.#ended || this.#eof) {
       this.#want = 0;
-      return this.#take(length);
+      return this.#take(length, keep);
     }
     if (!wait) {
       this.#want = length;
@@ -138,7 +162,7 @@ export class WorkerInput {
     // The guest thread blocks: its stream reads nothing until woken, when it asks again.
     this.#want = 0;
     const read = new Promise<Uint8Array>((resolve, reject) => {
-      this.#read = { length, resolve, reject };
+      this.#read = { length, keep, resolve, reject };
     });
     this.#demand();
     return read;
@@ -146,6 +170,7 @@ export class WorkerInput {
 
   close(): void {
     if (this.#closed) return;
+    this.#leave();
     this.#closed = true;
     this.#chunks.length = 0;
     this.#size = 0;
@@ -153,8 +178,6 @@ export class WorkerInput {
     const writer = this.#write;
     this.#read = null;
     this.#write = null;
-    this.#source = null;
-    this.#pull?.abort();
     reader?.reject(inputError('EBADF'));
     writer?.done(inputError('EPIPE'));
   }
@@ -181,6 +204,10 @@ export class WorkerInput {
     reading.then(
       (bytes) => {
         this.#pull = null;
+        if (bytes?.length && this.#source !== source && source.giveBack) {
+          source.giveBack(bytes);
+          return this.#demand();
+        }
         if (this.#closed) return;
         // Released before the withdrawal reached the source: read, as a Node stream's buffer.
         // More than asked (a `< file` source): queued as a write, copied up to the bound.
@@ -223,14 +250,15 @@ export class WorkerInput {
     }
   }
 
-  #take(length: number): Uint8Array {
+  #take(length: number, keep = false): Uint8Array {
     const chunk = this.#chunks[0];
     if (!chunk) {
-      this.#eof = false;
+      if (!keep) this.#eof = false;
       return new Uint8Array();
     }
     const count = Math.min(length, chunk.length - this.#offset);
     const bytes = new Uint8Array(chunk.subarray(this.#offset, this.#offset + count));
+    if (keep) return bytes;
     this.#offset += count;
     this.#size -= count;
     if (this.#offset === chunk.length) {
@@ -245,7 +273,7 @@ export class WorkerInput {
     if (this.#read && (this.#size > 0 || this.#ended || this.#eof)) {
       const reader = this.#read;
       this.#read = null;
-      reader.resolve(this.#take(reader.length));
+      reader.resolve(this.#take(reader.length, reader.keep));
     }
     try {
       (this.#borrowers.at(-1)?.notify ?? this.notify)();
