@@ -1,3 +1,4 @@
+import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
 import {
   type ProjectPackageJson,
   installedSaveRange,
@@ -41,7 +42,7 @@ import {
 } from '../workers/package-acquisition-authority.ts';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
 import type { InstallStampPromotionResult } from './install-stamp-authority.ts';
-import { isStampedTreeDamage } from './install-stamp.ts';
+import { installStampPath, isStampedTreeDamage } from './install-stamp.ts';
 
 /**
  * Signature of `@riftydev/npm-client.install`. Inlined so tests stub it without
@@ -87,7 +88,11 @@ export interface NpmShellCommandDeps {
       readonly priorSlug?: string;
     },
   ) => Promise<void>;
-  /** Prune a prior tree for an exact empty manifest, inside the acquisition FIFO.
+  /** The installer's `beforeLink`: replaces a stale tree once nothing but writes is left. */
+  readonly beforeLink?: InstallOptions['beforeLink'];
+  /** Whether `beforeLink` will replace this tree. Read after `prepareEmptyInstall`. */
+  readonly replacesTree?: () => boolean;
+  /** Mark a prior tree for replacement under an exact empty manifest, inside the acquisition FIFO.
    * The real installer then materializes the canonical empty lock/tree shape. */
   readonly prepareEmptyInstall?: (ctx: CommandContext) => Promise<void>;
   /** Executes an `npm run <script>` command in the host shell/session. */
@@ -104,6 +109,8 @@ export interface NpmShellCommandDeps {
    *  OPFS failed to hold); `undefined` means "no durability tier" (memory
    *  backend) and reads as clean. */
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
+  /** An install completed and storage kept it. */
+  readonly onInstallKept?: (root: string) => void;
   /** Single owner-realm package mutation authority shared with boot/restore. */
   readonly packageAcquisitionAuthority: PackageAcquisitionAuthority;
   /** Root-aware project slug the install stamp is keyed on so the
@@ -380,10 +387,11 @@ async function readPackageScripts(vfs: Vfs, cwd: string): Promise<Record<string,
 }
 
 async function runPackageScript(
-  args: string[],
+  rawArgs: string[],
   ctx: CommandContext,
   deps: NpmScriptCommandDeps,
 ): Promise<ShellCommandResult> {
+  const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
   const scriptName = args[0];
   if (!scriptName) {
     ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
@@ -404,10 +412,12 @@ async function runPackageScript(
     ctx.stderr.write('npm: script execution is not available in this shell\n');
     return 1;
   }
+  // npm: `--ignore-scripts` still runs the named script, without its pre and post.
+  const hooks = ignoreScripts ? {} : packageScripts;
   const scriptSteps = [
-    [`pre${scriptName}`, packageScripts[`pre${scriptName}`]],
+    [`pre${scriptName}`, hooks[`pre${scriptName}`]],
     [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
-    [`post${scriptName}`, packageScripts[`post${scriptName}`]],
+    [`post${scriptName}`, hooks[`post${scriptName}`]],
   ].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   let result: ShellCommandResult = 0;
   for (const [name, scriptCommand] of scriptSteps) {
@@ -449,6 +459,7 @@ function installFlagKind(
 }
 
 export interface ParsedNpmInstallRequest {
+  readonly ignoreScripts?: boolean;
   readonly target: 'dependencies' | 'devDependencies';
   readonly saveExact?: boolean;
   readonly prefer?: 'online';
@@ -464,7 +475,8 @@ export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInsta
   let prefer: 'online' | undefined;
   let saveExact = false;
   const pkgSpecs: string[] = [];
-  for (const spec of specs) {
+  const { ignoreScripts, rest } = takeIgnoreScripts(specs);
+  for (const spec of rest) {
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
       if (kind === 'global') {
@@ -495,6 +507,7 @@ export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInsta
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
       packageSpecs: pkgSpecs,
     },
   };
@@ -529,7 +542,11 @@ async function runInstall(
       argv: specs,
       context: ctx,
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
-      onPromotion: (result) => reportInstallStampPromotion(ctx, result),
+      onPromotion: (result) => {
+        const reason = installNotKeptReason(result, ctx.cwd);
+        if (reason !== undefined) ctx.stderr.write(`npm: WARNING: ${reason}\n`);
+        if (result.status === 'trusted') deps.onInstallKept?.(root);
+      },
     });
     return 0;
   } catch (error) {
@@ -612,10 +629,7 @@ export async function executeNpmInstallOperation(
         : Object.hasOwn(optionalDependencies, name)
           ? 'optionalDependencies'
           : 'dependencies';
-    const range =
-      parsed.explicit && parsed.range !== '*'
-        ? parsed.range
-        : (maps[section][name] ?? parsed.range);
+    const range = parsed.range === '*' ? (maps[section][name] ?? '*') : parsed.range;
     if (section === 'devDependencies') delete dependencies[name];
     maps[section][name] = range;
     additions.push({ name, range, section });
@@ -629,12 +643,13 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
+  const { ignoreScripts } = request;
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&
     Object.keys(devDependencies).length === 0 &&
     Object.keys(pkg.optionalDependencies).length === 0 &&
-    !hasRootLifecycleScript(pkg.scripts);
+    (ignoreScripts || !hasRootLifecycleScript(pkg.scripts));
   if (nothingToInstall) {
     const packageJsonText = hadPackageJson ? await deps.vfs.readFileText(packageJsonPath) : null;
     if (packageJsonText === null) {
@@ -702,8 +717,11 @@ export async function executeNpmInstallOperation(
       cwd: ctx.cwd,
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
+      ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
+      ...(deps.replacesTree?.() ? { replacesTree: true } : {}),
       ...(deps.resolverUrl ? { resolverUrl: deps.resolverUrl } : {}),
       ...(prefer ? { prefer } : {}),
       ...(resolverClosureHash ? { resolverClosureHash } : {}),
@@ -730,7 +748,9 @@ export async function executeNpmInstallOperation(
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
         const version =
-          result.lockfile.packages[`node_modules/${name}`]?.version ?? skipped?.version;
+          result.substitutedVersions?.[name] ??
+          result.lockfile.packages[`node_modules/${name}`]?.version ??
+          skipped?.version;
         if (!version && skipped !== null)
           throw new Error(`Installed package ${name} has no top-level lock version`);
         const savedRange = installedSaveRange(range, version, request.saveExact);
@@ -883,54 +903,39 @@ function persistFailureLine(report: PersistFailureReport): string {
   return `${report.total} file(s) failed to persist to OPFS${sample}`;
 }
 
-/** Translate the authority's structured durability verdict onto the terminal.
+/** Why an install that completed is not the next boot's, or undefined when nothing is lost.
  * The authority owns drain gates, epochs, identity, and every stamp write. */
-function reportInstallStampPromotion(
-  ctx: CommandContext,
+export function installNotKeptReason(
   result: InstallStampPromotionResult,
-): void {
-  const notDurable = (cause: string): void => {
-    ctx.stderr.write(
-      `npm: WARNING: ${cause} — the install works in this session but is NOT durable; skipping the install stamp (the next boot re-installs)\n`,
-    );
-  };
-  if (result.status === 'trusted' || result.status === 'stale') return;
+  root: string,
+): string | undefined {
+  const notDurable = (cause: string): string =>
+    `${cause} — the install works in this session but is NOT durable; skipping the install stamp (the next boot re-installs)`;
+  if (result.status === 'trusted' || result.status === 'stale') return undefined;
   switch (result.reason) {
     case 'guarded-scope-not-durable': {
       const report = result.report;
-      if (!report) {
-        notDurable('node_modules failed to persist');
-        return;
-      }
-      const example = report.failures.find((failure) => isStampedTreeDamage(failure.path, ctx.cwd));
-      notDurable(persistFailureLine({ failures: example ? [example] : [], total: report.total }));
-      return;
+      if (!report) return notDurable('node_modules failed to persist');
+      const example = report.failures.find((failure) => isStampedTreeDamage(failure.path, root));
+      return notDurable(
+        persistFailureLine({ failures: example ? [example] : [], total: report.total }),
+      );
     }
-    case 'claim-not-durable':
-      ctx.stderr.write(
-        'npm: WARNING: the install stamp failed to persist — the next boot re-installs\n',
-      );
-      return;
+    case 'claim-not-durable': {
+      const failed = result.report?.failures.find(({ path }) => path === installStampPath(root));
+      return `the install stamp failed to persist${failed ? ` (${failed.message})` : ''} — the next boot re-installs`;
+    }
     case 'identity-drift':
-      ctx.stderr.write(
-        'npm: WARNING: package.json changed during the install — install stamp skipped; the next boot re-installs\n',
-      );
-      return;
+      return 'package.json changed during the install — install stamp skipped; the next boot re-installs';
     case 'tree-missing':
-      return;
+      return undefined;
     case 'claim-replaced':
     case 'write-failed':
-      ctx.stderr.write(
-        `npm: WARNING: install stamp write failed (${result.error ?? result.reason}) — the next boot re-installs\n`,
-      );
-      return;
+      return `install stamp write failed (${result.error ?? result.reason}) — the next boot re-installs`;
     case 'flush-failed':
-      notDurable(`install flush failed: ${result.error ?? 'unknown durability error'}`);
-      return;
+      return notDurable(`install flush failed: ${result.error ?? 'unknown durability error'}`);
     case 'revocation-not-durable':
-      ctx.stderr.write(
-        'npm: WARNING: trusted install stamp revocation failed after durability damage — browser storage must recover before reload\n',
-      );
+      return 'trusted install stamp revocation failed after durability damage — browser storage must recover before reload';
   }
 }
 

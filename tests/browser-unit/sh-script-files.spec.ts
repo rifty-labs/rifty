@@ -194,7 +194,7 @@ const files = (root: string): Record<string, string> => ({
   'node_modules/tool/cli.cjs': CLI,
   'node_modules/tool/a': '#!/bin/sh\necho "a:$0:" "$@"\n',
   'node_modules/tool/d': 'echo "d:$0:" "$@"\n',
-  'node_modules/tool/w': `#!/usr/bin/env -S node --no-warnings\nconsole.log('w');\n`,
+  'node_modules/tool/w': `#!/usr/bin/env -S node --no-warnings\nconsole.log('w', process.execArgv, process.argv.slice(2));\n`,
   'node_modules/.bin/tool': launcher(root, 'n', 'cli.cjs'),
   'node_modules/.bin/a': launcher(root, 'a', 'a'),
   'node_modules/.bin/d': launcher(root, 'd', 'd'),
@@ -204,7 +204,7 @@ const files = (root: string): Record<string, string> => ({
   'short.sh': '#!/bin/sh\nnode short.cjs\nsh -c "node short.cjs"\ncat\n',
   'short.cjs': "const b = Buffer.alloc(1); console.log(require('fs').readSync(0, b), String(b));\n",
   digits: '1234\n',
-  'exec-direct.sh': '#!/bin/sh\necho early\nexec ./node_modules/tool/w\n',
+  'exec-direct.sh': '#!/bin/sh\necho early\nexec ./node_modules/tool/w x\n',
   'exec-bare.sh': '#!/bin/sh\necho early\nexec node\n',
   'reach.sh': '#!/bin/sh\necho early\ncat empty\necho late\n',
   script: 'console.log("on stdin")\n',
@@ -313,6 +313,8 @@ const LINES = [
   'node parent.cjs sh-c',
   'echo piped | tool p',
   './node_modules/.bin/a x "y z"',
+  './node_modules/.bin/w x',
+  './exec-direct.sh',
   'd x "y z"',
   './node_modules/.bin/gone x',
   // Launchers reached through the links (contract (1)): path, `sh file`, spawn, `PATH` lookup.
@@ -349,13 +351,6 @@ const LINES = [
   'node_modules/npm/bin/node-gyp-bin/node-gyp rebuild "a b"',
   'npm_config_node_gyp=./node_modules/.bin/a node_modules/npm/bin/node-gyp-bin/node-gyp x',
 ];
-
-// `exec` of a node file whose `#!` line has an option rifty's node refuses: the sh file runs up to
-// it, then the refusal under its name. Node runs them (`w`, status 0).
-const NODE_OPTION: Readonly<Record<string, string>> = {
-  './node_modules/.bin/w x': '',
-  './exec-direct.sh': 'early\n',
-};
 
 // npm 11.21.3's progress spinner (`lib/utils/display.js` Progress.dots, after 200 ms): each frame
 // written, then erased by `cursorTo(0)` + `clearLine(1)`.
@@ -427,7 +422,12 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     for (const path of EXECUTABLE) chmodSync(join(root, path), 0o755);
     for (const [link, target] of Object.entries(LINKS)) symlinkSync(target, join(root, link));
     const nodeDir = dirname(process.execPath);
-    const env = { PATH: `${nodeDir}:${root}/node_modules/.bin:/usr/bin:/bin` };
+    // Bare env: no lane npm guard (tools/registry/src/lane-env.ts), no `CI`. npm's update
+    // notice, a registry answer racing the script's end, is switched off here (#957).
+    const env = {
+      PATH: `${nodeDir}:${root}/node_modules/.bin:/usr/bin:/bin`,
+      npm_config_update_notifier: 'false',
+    };
     // As the Workbench runs each: a terminal line (`input` typed on its terminal).
     const oracle = (line: string, input?: string) =>
       observed(line, terminalLineSync(line, { cwd: root, env, input }), root);
@@ -490,14 +490,6 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
       expect
         .soft(observed(line, run, '/home/project'), `${line}\n${JSON.stringify(run)}`)
         .toEqual(expected[index]);
-    }
-    for (const [line, before] of Object.entries(NODE_OPTION)) {
-      const run = await terminalRun(page, line);
-      expect.soft(run, line).toEqual({
-        stdout: before,
-        stderr: expect.stringContaining('child_process.spawn.node-option'),
-        status: 1,
-      });
     }
     // The terminal's input after the exec: the script never read it, node does.
     const run = await terminalRun(page, 'tool i', 'typed\n');

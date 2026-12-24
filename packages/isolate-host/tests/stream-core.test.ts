@@ -35,7 +35,7 @@ const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
 // Owners (backlog items and ADR-0557's ceilings).
 const TICK = 'runtime-js/next-tick-order-as-node';
 const INSPECT = 'runtime-js/inspect-default-format-gaps';
-const IDENTITY = 'runtime-js/process-versions-node-honesty';
+const IDENTITY = 'runtime-js/process-argv0-in-warning-hint';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
 const INTRINSICS = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 const REPORT =
@@ -85,7 +85,7 @@ const row = (owner: string, name: string, node: string, rifty: string): Pin => (
 
 const at = (o: { exit: string; stderr: string; stdout: string }): Observation => ({
   exit: o.exit,
-  // Node's version line, the last of a fatal report: the guest names its own version.
+  // The report's last line, whose version the pins leave out.
   stderr: stderrWithoutFrames(o.stderr).replace(/^Node\.js v\d+\.\d+\.\d+$/m, 'Node.js <version>'),
   stdout: o.stdout.split('\n'),
   files: [],
@@ -213,9 +213,8 @@ function listed(text: string): string[] {
 }
 // A `marked` row names the caller by its file: the guest's frames are all the bundle's.
 const P1_ROWS = listed(P1).filter((name) => !name.endsWith(' marked'));
-/** Read live, and loud: the first two by io's `Buffer`, the others by rifty's `fs` and store. */
+/** Read live, and loud: the first by io's `Buffer`, the others by rifty's `fs` and store. */
 const P1_LIVE = [
-  'TextEncoder.prototype.encode',
   '%TypedArray%.prototype.set',
   'Array.prototype.slice',
   'Map.prototype.set',
@@ -224,8 +223,6 @@ const P1_LIVE = [
   'Promise.prototype.then',
   'String.prototype.endsWith',
   'String.prototype.includes',
-  'String.prototype.slice',
-  'String.prototype.split',
   'String.prototype.startsWith',
 ];
 /** The same where no promise carries it (the fd table, in a callback's turn): the run ends. */

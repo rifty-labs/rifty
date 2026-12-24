@@ -11,10 +11,11 @@
  */
 
 import type { QuickJSContext } from 'quickjs-emscripten-core';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { membraneHost } from './membrane-host.ts';
 import { Membrane } from './membrane.ts';
 import { ensureVmEngineReady, getQuickJsModuleSync } from './quickjs-loader.ts';
+import { quickjsEngine } from './quickjs-realm.ts';
 
 beforeAll(async () => {
   await ensureVmEngineReady();
@@ -390,4 +391,119 @@ describe('bidirectional callables (T9)', () => {
     membrane.lifetime.releaseWrapper(stored as object);
     expect(membrane.lifetime.disposed).toBe(true);
   });
+});
+
+it('an object whose copy failed half way is copied whole by the next run', () => {
+  let fail = true;
+  const trapped = new Proxy({ last: 3 } as Record<string, number>, {
+    ownKeys(target) {
+      if (fail) throw new Error('trap');
+      return Reflect.ownKeys(target);
+    },
+  });
+  const tree: Record<string, unknown> = { first: { v: 1 }, trapped, after: { v: 2 } };
+  tree.self = tree;
+  const context = { tree };
+  const read =
+    'JSON.stringify([tree.first.v, tree.trapped.last, tree.after.v, tree.self === tree])';
+  try {
+    expect(() => quickjsEngine.runInContext(read, context)).toThrow('trap');
+    fail = false;
+    expect(quickjsEngine.runInContext(read, context)).toBe('[1,3,2,true]');
+  } finally {
+    quickjsEngine.disposeContext(context);
+  }
+});
+
+it('a getter that makes a new object on each read ends the copy, and the context still works', () => {
+  let endless = true;
+  const make = (): object => ({
+    get next() {
+      return endless ? make() : 0;
+    },
+    set next(_value) {},
+    get other() {
+      return endless ? make() : 0;
+    },
+    set other(_value) {},
+    v: 1,
+  });
+  const context = { made: make() };
+  try {
+    expect(() => quickjsEngine.runInContext('made.v', context)).toThrow(RangeError);
+    endless = false;
+    expect(quickjsEngine.runInContext('made.v', context)).toBe(1);
+  } finally {
+    quickjsEngine.disposeContext(context);
+  }
+});
+
+it('copies data 50,000 links deep and refuses one more', () => {
+  const chain = (links: number) => {
+    let head: object = { end: 1 };
+    for (let i = 1; i < links; i++) head = { next: head };
+    return { head };
+  };
+  const read = 'let n = 0; for (let o = head; o; o = o.next) n++; n';
+  const [at, over] = [chain(50_000), chain(50_001)];
+  try {
+    expect(quickjsEngine.runInContext(read, at)).toBe(50_000);
+    expect(() => quickjsEngine.runInContext(read, over)).toThrow(RangeError);
+  } finally {
+    quickjsEngine.disposeContext(at);
+    quickjsEngine.disposeContext(over);
+  }
+});
+
+it('a copy that fails on every run keeps its seeds for the next, not a new set each time', () => {
+  const tree: Record<string, unknown> = { item: { v: 1 }, after: { v: 2 } };
+  tree.self = tree;
+  let fail = true;
+  Object.defineProperty(tree, 'bad', {
+    enumerable: true,
+    get() {
+      if (fail) throw new Error('read');
+      return 3;
+    },
+    set() {},
+  });
+  const context = { tree };
+  const ctx = freshContext();
+  const membrane = new Membrane(ctx, membraneHost);
+  const tracked = vi.spyOn(membrane.lifetime, 'trackInfra');
+  try {
+    // The second run also installs the reflect closure, once.
+    for (let i = 0; i < 2; i++) expect(() => membrane.reseedContext(context)).toThrow('read');
+    const before = tracked.mock.calls.length;
+    for (let i = 0; i < 5; i++) expect(() => membrane.reseedContext(context)).toThrow('read');
+    expect(tracked.mock.calls.length).toBe(before);
+    fail = false;
+    membrane.reseedContext(context);
+    const read = ctx.unwrapResult(
+      ctx.evalCode('[tree.item.v, tree.after.v, tree.bad, tree.self === tree].join()'),
+    );
+    expect(ctx.getString(read)).toBe('1,2,3,true');
+    read.dispose();
+  } finally {
+    membrane.lifetime.markPending();
+  }
+});
+
+it('a context made before the engine memory grew reads keys and lengths after it', () => {
+  const before: Record<string, unknown> = { a: 1 };
+  const read = (code: string) => quickjsEngine.runInContext(code, before);
+  try {
+    expect(read('b = 2')).toBe(2);
+    // Past the 16 MB the engine starts with: every earlier view of its memory is detached.
+    expect(quickjsEngine.runInContext('new Uint8Array(40 << 20).length', {})).toBe(40 << 20);
+    expect(read('c = [1, 2, 3]')).toEqual([1, 2, 3]);
+    expect(Object.keys(before)).toEqual(['a', 'b', 'c']);
+    expect(Object.keys(read('({ d: 4, [Symbol.iterator]: 1 })') as object)).toEqual(['d']);
+    expect([...(read('new Uint8Array([5, 6])') as Uint8Array)]).toEqual([5, 6]);
+    // The guest cannot change what the sweep reads.
+    read('Object.keys = Object.getOwnPropertyNames = () => { throw 1 }; e = 5');
+    expect(before.e).toBe(5);
+  } finally {
+    quickjsEngine.disposeContext(before);
+  }
 });

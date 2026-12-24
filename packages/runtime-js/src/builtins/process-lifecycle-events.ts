@@ -416,7 +416,8 @@ export function attachNodeProcessExit(process: object, exit: NodeProcessExit): v
   });
 }
 
-function exitStateOf(process: unknown): NodeProcessExitLike | null {
+/** Null for a process that is not rifty's own. */
+export function exitStateOf(process: unknown): NodeProcessExitLike | null {
   if ((typeof process !== 'object' && typeof process !== 'function') || process === null) {
     return null;
   }

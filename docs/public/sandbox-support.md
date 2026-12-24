@@ -122,8 +122,8 @@ like any other observation (ADR-0438); no mode ever requires it.
 ### Compose host prerequisites
 
 Host-owned prerequisites come from `checks`. For example, a non-COI host with
-its own Web Lock must also require `page-locks`: the SDK composition itself does
-not need it. A passed private lock probe proves the API operation, not that the
+its own Web Lock must also require `page-locks`: the SDK composition itself
+needs it only for `git` verbs that write. A passed private lock probe proves the API operation, not that the
 host's actual lease is free; acquire that lease when opening.
 
 For an SDK host using `skipServiceWorker: true`, ignore the SW rows (including

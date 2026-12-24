@@ -23,7 +23,7 @@ import {
   officialArchiveFiles,
 } from './_test-fixtures/sass-embedded-substitution.ts';
 import { closureHashOf } from './closure-hash.ts';
-import { EDDY_BUNDLE_FORMAT, packEddyBundle } from './eddy-bundle.ts';
+import { EDDY_BUNDLE_FORMAT, bundleLockfile, packEddyBundle } from './eddy-bundle.ts';
 import { type InstallOptions, type InstallResult, install } from './installer.ts';
 import { shadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import type { Lockfile } from './linker.ts';
@@ -460,9 +460,10 @@ async function boundedSettlement<T>(operation: Promise<T>, label: string) {
 }
 
 async function eddyBundleFor(
-  lockfile: Lockfile,
+  resolved: Lockfile,
   entries: readonly RegistryEntry[],
 ): Promise<Uint8Array> {
+  const lockfile = bundleLockfile(resolved);
   const byUrl = new Map(entries.map((entry) => [entry.manifest.dist.tarball, entry]));
   const tarballs: Array<{
     readonly bytes: Uint8Array;

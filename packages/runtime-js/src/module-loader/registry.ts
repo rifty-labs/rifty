@@ -35,7 +35,7 @@ export interface ModuleRecord {
   children?: CjsModule[];
   loaded?: boolean;
   _compile?(source: string, filename: string): unknown;
-  /** Lazy ESM view of the final CJS exports. Same lifetime as this record. */
+  /** ESM view of the final exports. A CommonJS file's belongs to the file and may outlive this record. */
   cjsNamespace?: Record<string, unknown>;
 }
 

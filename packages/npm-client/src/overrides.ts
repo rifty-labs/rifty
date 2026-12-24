@@ -109,6 +109,15 @@ export function hasNpmAliasOverride(
   );
 }
 
+/** A baked substitute at the name of the package it stands in for. */
+export function isSubstituteInPlace({
+  override,
+  effectiveName,
+  installName = effectiveName,
+}: EffectivePackageRequest): boolean {
+  return override?.source === 'baked' && installName !== effectiveName;
+}
+
 export interface EffectivePackageRequest {
   readonly override: ResolvedOverrideTarget | null;
   readonly effectiveName: string;
@@ -142,7 +151,12 @@ export function resolveEffectivePackageRequest(
   const effectiveName = override?.name ?? alias?.name ?? name;
   const effectiveRange = override?.range ?? (spec === null ? alias?.range : spec) ?? range;
   const installName =
-    hasNpmAliasOverride(name, parent, userOverrides) || (!override && alias) ? name : effectiveName;
+    hasNpmAliasOverride(name, parent, userOverrides) ||
+    (!override && alias) ||
+    // A recipe materializes the requested name itself; a plain redirect (bcrypt) is installed at it.
+    (!alias && override?.source === 'baked' && !builtinRecipeForTier(name, runtimeTier))
+      ? name
+      : effectiveName;
   return {
     override,
     effectiveName,

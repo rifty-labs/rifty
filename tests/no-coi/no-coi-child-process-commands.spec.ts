@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { GIT_PROGRAM, GIT_PROGRAM_OUTPUT } from '../fixtures/git-program.ts';
 import {
   SCRIPT_RUNNER_FILES,
   nodeScriptRunnerOutput,
@@ -125,4 +126,40 @@ test('no-COI: sh files run typed and from a program as under dash', async ({ pag
     { root, files: SH_FILES, lines: SH_LINES },
   );
   expect(observed).toEqual(expected);
+});
+
+test('no-COI: a program runs git and cat as programs, as Node does', async ({ page }) => {
+  test.setTimeout(120_000);
+  const root = process.cwd().replaceAll('\\', '/');
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(
+    async ({ root, program }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.mkdir('/git-program', { recursive: true });
+        await sandbox.fs.writeFile('/git-program/note one.txt', 'note\n');
+        await sandbox.fs.writeFile('/git-program/program.cjs', program);
+        const { status, exitCode, stdout, stderr } = await sandbox
+          .project({ root: '/git-program' })
+          .run('node program.cjs').completion;
+        return { status, exitCode, stdout, stderr };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, program: GIT_PROGRAM },
+  );
+  expect(observed).toEqual({
+    status: 'exited',
+    exitCode: 0,
+    stdout: GIT_PROGRAM_OUTPUT,
+    stderr: '',
+  });
 });

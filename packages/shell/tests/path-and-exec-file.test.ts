@@ -337,7 +337,7 @@ describe('env and an unset PATH (GNU env, dash; parity child_process/sh-env-comm
     expect((await new Shell({ cwd: '/', env: {} }).run('echo "[$PATH]"')).stdout).toBe('[]\n');
   });
 
-  it('#!/usr/bin/env <a command of this shell> is a named refusal, never a miss', async () => {
+  it('#!/usr/bin/env <a command of this shell>: a program for child_process, typed a named refusal', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({ '/p/catself': '#!/usr/bin/env cat\nhi\n' });
     const shell = new Shell({
@@ -355,9 +355,7 @@ describe('env and an unset PATH (GNU env, dash; parity child_process/sh-env-comm
       [],
       { cwd: '/p', env: { PATH: '/usr/bin' }, programs: [] },
     );
-    expect(lookup.kind === 'refusal' && lookup.error.message).toMatch(
-      /child_process\.spawn\.shell-command/,
-    );
+    expect(lookup.kind).toBe('program');
   });
 });
 
@@ -378,15 +376,12 @@ describe('child_process lookup (execvp)', () => {
     expect(kind(commands.lookup('/bin/sh', ['-c', 'true'], at()))).toBe('program');
     expect(kind(commands.lookup('/usr/bin/sh', ['-c', 'true'], at()))).toBe('program');
     expect(kind(commands.lookup('bash', ['-c', 'true'], at()))).toBe('ENOENT');
-    // `sh -c` runs these; ENOENT would tell a tool the machine lacks them.
-    const echo = commands.lookup('echo', ['x'], at());
-    expect(echo.kind === 'refusal' && echo.error.message).toMatch(
-      /child_process\.spawn\.shell-command/,
-    );
-    expect(kind(commands.lookup('git', ['status'], at({ PATH: '/usr/bin' })))).toBe('refusal');
+    // The shell's own commands, started as programs (parity shell-command-program).
+    expect(kind(commands.lookup('echo', ['x'], at()))).toBe('program');
+    expect(kind(commands.lookup('git', ['status'], at({ PATH: '/usr/bin' })))).toBe('program');
     // node's install dir holds node alone (parity command-lookup-matrix, node-dir-only).
     expect(kind(commands.lookup('git', ['status'], at({ PATH: '/usr/local/bin' })))).toBe('ENOENT');
-    expect(kind(commands.lookup('/usr/bin/env', ['node'], at()))).toBe('refusal');
+    expect(kind(commands.lookup('/usr/bin/env', ['node'], at()))).toBe('program');
     expect(kind(commands.lookup('cd', ['/'], at()))).toBe('ENOENT');
     // A PATH without a program directory finds none; a real file earlier on PATH wins.
     expect(kind(commands.lookup('echo', ['x'], at({ PATH: '/nowhere' })))).toBe('ENOENT');
@@ -579,7 +574,7 @@ describe('external npm tools follow the invocation PATH', () => {
         fileSystem: () => fileSystem,
         externalNpx: () => external,
       }).lookup('./script', [], at);
-    expect(lookup(false).kind).toBe('refusal');
+    expect(lookup(false).kind).toBe('program');
     expect(lookup(true)).toEqual({
       kind: 'node',
       argv: ['/usr/local/bin/npx', './script'],

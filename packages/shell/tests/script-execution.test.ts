@@ -112,6 +112,7 @@ function dash(
 /** Each row runs `dash ./test.sh <args>` live and the same file through rifty's executor. */
 const rows: [name: string, source: string, args?: string[]][] = [
   ['positional', 'echo "$0" "$#" "<$1>"; exec node t.cjs "$@"', ['a b', '', '*']],
+  ['node options', 'o=--no-warnings; exec node $o -C prod t.cjs "$@"', ['a']],
   ['zero args', 'exec node t.cjs start "$@" end'],
   ['fields', 'exec node t.cjs pre"$@"post', ['a b', 'c', '']],
   ['unquoted fields', 'x="a  b"; exec node t.cjs $x $1 "" $EMPTY', [' c d ']],

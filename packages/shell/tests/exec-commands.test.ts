@@ -44,9 +44,9 @@ function lookup(file: string, args: readonly string[] = []) {
 const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
 /** sh by any way in; that stock's own refusals (some invocations) stay, said too. */
 const shAbsent = `Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations))`;
-/** A command of sh: stock's refusal (run it through sh -c), which needs the shell. */
+/** A command of sh: a program on stock, it needs the shell. */
 const commandAbsent = (name: string) =>
-  `Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true))`;
+  `Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, and ${ABSENT})`;
 const refusal = (found: ChildCommandLookup) =>
   found.kind === 'refusal' ? `${found.error.name} ${found.error.message}` : found.kind;
 
@@ -81,32 +81,25 @@ describe('exec without the shell', () => {
     const names = [...CORE_COMMAND_NAMES, 'npm', 'bash', 'kill', 'ps', 'node', 'nothing-here'];
     const answers = names.map((name) => [name, refusal(lookup(name).less)]);
     const stockAnswers = names.map((name) => [name, refusal(lookup(name).stock)]);
-    const shellCommand = (name: string) =>
-      `NotImplementedError Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file; run it through sh -c (exec, shell: true))`;
     expect(stockAnswers).toEqual(
       names.map((name) => [
         name,
         SHELL_RUN_PROGRAM_NAMES.has(name)
-          ? shellCommand(name)
+          ? 'program'
           : ['kill', 'ps', 'node'].includes(name)
             ? 'machine'
             : 'error',
       ]),
     );
     expect(answers).toEqual(
-      names.map((name) => {
-        const answer = refusal(lookup(name).stock);
-        return [
-          name,
-          answer.startsWith('NotImplementedError')
-            ? `NotImplementedError ${commandAbsent(name)}`
-            : answer,
-        ];
-      }),
+      stockAnswers.map(([name, answer]) => [
+        name,
+        answer === 'program' ? `NotImplementedError ${commandAbsent(name!)}` : answer,
+      ]),
     );
     expect(lookup('npm').less).toEqual({ kind: 'error', code: 'ENOENT' });
     expect(refusal(lookup('/bin/ls').less)).toBe(`NotImplementedError ${commandAbsent('ls')}`);
-    expect(refusal(lookup('./env-ls').stock)).toMatch(/child_process\.spawn\.shell-command/);
+    expect(lookup('./env-ls').stock.kind).toBe('program');
     expect(refusal(lookup('./env-ls').less)).toBe(`NotImplementedError ${commandAbsent('ls')}`);
   });
 

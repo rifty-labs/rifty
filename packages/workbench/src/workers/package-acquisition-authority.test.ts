@@ -280,6 +280,35 @@ describe('package-acquisition authority', () => {
     });
   });
 
+  it('an open tells a refused lock from a sound one that only misses a download', async () => {
+    const failureFor = async (reason: string) => {
+      const vfs = await seededVfs();
+      const authority = createPackageAcquisitionAuthority({
+        stamps: createInstallStampAuthority({ vfs }),
+        adapter: adapterWith({
+          install: async () => {
+            throw Object.assign(new Error('the lock says no.'), { code: 'EBROKENLOCK', reason });
+          },
+        }),
+      });
+      const opened = await authority.dispatch({
+        type: 'activate-and-ensure',
+        register: () => ({ manifestChanged: false }),
+        from: () => null,
+        to: PROJECT,
+        packageJsonText: PACKAGE_JSON,
+      });
+      return 'failure' in opened ? opened.failure : undefined;
+    };
+
+    expect(await failureFor('shadow-lock-trace')).toMatch(
+      /^the lock says no\. In the terminal: rm -f package-lock\.json && npm install \(/,
+    );
+    expect(await failureFor('shadow-replay-cache-miss')).toMatch(
+      /^the lock says no\. In the terminal: npm install, once that is fixed\./,
+    );
+  });
+
   it('returns exact existing identity and never reaches snapshot or installer', async () => {
     const vfs = await seededVfs();
     await writeInstalledTree(vfs);

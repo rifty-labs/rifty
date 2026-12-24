@@ -1,0 +1,39 @@
+---
+area: runtime-js
+status: draft
+title: Leftovers of the files read on first use — a wasm that runs but lacks an export is kept, a query in the directory URL, service worker, Express's hanging reply
+created: 2026-12-23
+why: embedder mistakes or realms where `zlib.wasm` / `node-crypto.wasm` answer worse than they could; none meets a host that copies one complete build
+sources: [docs/adr/runtime-js/0640-files-a-program-s-first-use-reads-one-reader-one-place-one-override.md]
+code: [packages/runtime-js/src/internal/asset-file.ts, packages/runtime-js/src/zlib-engine/from-file.ts]
+---
+
+## Context
+
+Review of PR #1089, 2026-12-23, Chromium 148:
+
+- A `zlib.wasm` that compiles, has `_initialize` and `zlibVersion` but no `deflateInit2_` (one byte of
+  the export's name changed) is kept until the page reloads: `x.deflateInit2_ is not a function`, no
+  file name, no second read. A cut file, another wasm, an HTML page are named and read again.
+- `__RIFTY_ASSETS_URL = '/assets/?rev=1'` asks for `/assets/?rev=1/zlib.wasm`; README asks for the
+  absolute URL of a directory.
+- `createModuleLoader` in a service worker: `node:zlib` compressed while the engine was inline, now
+  it throws by name: a service worker has no synchronous request (`node:crypto` never worked there).
+  rifty's own service worker runs no guest code.
+- Express with `compression` and no file: the call throws inside the reply (ADR-0640 §3), the terminal
+  names the file, the client that asked for gzip waits for ever; `identity` answers.
+- The loader in a document: a first call in `pagehide`, or under `Permissions-Policy: sync-xhr=()`,
+  throws by name (README); it ran while the engine was inline. The reason in the text, "no answer
+  (offline, …)", does not name these two.
+- The text always advises `__RIFTY_ASSETS_URL` "in the worker": wrong for a document, useless in a
+  service worker. No test holds the service worker's refusal.
+- A Vite 5 build needs `build.target: 'es2022'` too (before #1089 as well); README names only the
+  dev server's option.
+
+## Question
+
+Does an embedder meet any of them? A service worker needs the bytes given to it before the first call.
+
+## Challenge
+
+challenge: 2026-12-23 — finding capture; no premise critic (README §Challenge)

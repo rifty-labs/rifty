@@ -105,6 +105,15 @@ export class CommandResolver {
   ): CommandResolution {
     const builtin = !exec && DASH_BUILTIN_NAMES.has(name) ? this.registered.get(name) : undefined;
     if (builtin) return { kind: 'registered', command: builtin };
+    return this.resolveProgram(name, cwd, env);
+  }
+
+  /** `execvp`'s search: a file or this machine's program on `PATH`; no builtin, no upward `.bin`. */
+  resolveProgram(
+    name: string,
+    cwd: string,
+    env: Readonly<Record<string, string>>,
+  ): CommandResolution {
     if (name.includes('/')) return this.resolveDirect(name, cwd);
     const fs = this.fileSystem();
     // What stands there without running: the search goes on, the last one is the error.

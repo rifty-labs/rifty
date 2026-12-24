@@ -142,7 +142,11 @@ export type FileStart =
   /** `<name> <argv>`: the `#!` line gave sh words of its own. */
   | { readonly kind: 'sh-words'; readonly name: string; readonly argv: readonly string[] }
   /** env's `program` is a command of rifty's sh (`cat`, `ls` …), not a program file. */
-  | { readonly kind: 'shell-command'; readonly program: string };
+  | {
+      readonly kind: 'shell-command';
+      readonly program: string;
+      readonly argv: readonly string[];
+    };
 
 export function isRegularFile(fs: FsSync, path: string): boolean {
   return pathKind(fs, path) === 'file';
@@ -208,7 +212,8 @@ export function startFile(
           return shScript(file, bytes, args);
         }
         if (externalNpx && name === 'npx') return null;
-        if (SHELL_RUN_PROGRAM_NAMES.has(name)) return { kind: 'shell-command', program: name };
+        if (SHELL_RUN_PROGRAM_NAMES.has(name))
+          return { kind: 'shell-command', program: name, argv };
         return null;
       };
       // execvp in PATH order (a name with `/`: run as is, never searched): a file, or this

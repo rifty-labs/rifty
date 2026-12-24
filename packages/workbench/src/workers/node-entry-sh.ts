@@ -13,8 +13,13 @@ type NodeProcess = typeof globalThis.process;
 
 export type ShProcessEnd =
   | { readonly kind: 'exit'; readonly code: number }
-  /** Continue this Worker as `node <entry> <args>`. */
-  | { readonly kind: 'node'; readonly entry: string; readonly args: readonly string[] };
+  /** Continue this Worker as `node <execArgv> <entry> <args>`. */
+  | {
+      readonly kind: 'node';
+      readonly entry: string;
+      readonly args: readonly string[];
+      readonly execArgv: readonly string[];
+    };
 
 export async function runShProcess(
   proc: NodeProcess,
@@ -39,12 +44,16 @@ export async function runShProcess(
     const entry = normalizePath(
       invocation.arg.startsWith('/') ? invocation.arg : joinPath(proc.cwd(), invocation.arg),
     );
-    return { kind: 'node', entry, args: invocation.scriptArgs };
+    return {
+      kind: 'node',
+      entry,
+      args: invocation.scriptArgs,
+      execArgv: invocation.execArgv ?? [],
+    };
   }
 }
 
-/** node of a file without options; any other form runs as the script's child. */
+/** node of a file; any other form (`-e`, `-v`) runs as the script's child. */
 function becomes(argv: readonly string[]): boolean {
-  const invocation = classifyNodeInvocation([...argv]);
-  return invocation.kind === 'entry' && invocation.execArgv === undefined;
+  return classifyNodeInvocation([...argv]).kind === 'entry';
 }

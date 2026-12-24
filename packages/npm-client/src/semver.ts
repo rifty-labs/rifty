@@ -27,7 +27,13 @@ export function compare(a: string, b: string): number {
 
 /** No range, `*` and `latest` admit every version, prereleases included (Arborist `depValid`). */
 export function matchesRange(version: string, range: string | undefined | null): boolean {
-  if (!range || range === '*' || range === 'latest') return true;
+  const wanted = range?.trim();
+  if (!wanted || wanted === '*' || wanted === 'latest') return true;
+  return satisfies(version, wanted, LOOSE);
+}
+
+/** npm-pick-manifest's reading of a range: `*` leaves prereleases out. */
+export function satisfiesRange(version: string, range: string): boolean {
   return satisfies(version, range, LOOSE);
 }
 

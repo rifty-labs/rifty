@@ -534,6 +534,76 @@ describe('install — package ingress preflight (ADR-0261)', () => {
     expect(await vfs.exists('/proj/node_modules')).toBe(false);
   });
 
+  it('beforeLink: once, after every fetch and check; never for an install that cannot complete', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const good = await makeEntry('good', '1.0.0', {}, {}, { 'ok.js': 'ok' });
+    const registry = new FakeRegistry(new Map([['good', new Map([['1.0.0', good]])]]));
+    const seen: string[] = [];
+    const options = { vfs, cwd: '/proj', registry, beforeLink: () => seen.push('link') };
+
+    await expect(
+      install('root', '1.0.0', { good: '1.0.0', gone: '1.0.0' }, options),
+    ).rejects.toThrow();
+    expect(seen).toEqual([]);
+
+    await install(
+      'root',
+      '1.0.0',
+      { good: '1.0.0' },
+      {
+        ...options,
+        assertPortablePaths: () => seen.push('preflight'),
+      },
+    );
+    expect(seen).toEqual(['preflight', 'link']);
+  });
+
+  it('replacesTree: a command two packages claim goes where a clean install puts it', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const db = new Map<string, Map<string, FakeRegistryEntry>>();
+    for (const name of ['a-cli', 'z-cli'])
+      db.set(
+        name,
+        new Map([
+          [
+            '1.0.0',
+            await makeEntry(name, '1.0.0', {}, { bin: { shared: 'x.js' } }, { 'x.js': name }),
+          ],
+        ]),
+      );
+    const options = { vfs, cwd: '/proj', registry: new FakeRegistry(db) };
+    const holder = () => vfs.readFileText('/proj/node_modules/.bin/shared');
+    const both = { 'a-cli': '1.0.0', 'z-cli': '1.0.0' };
+    await install('root', '1.0.0', { 'a-cli': '1.0.0' }, options);
+    await install('root', '1.0.0', both, options);
+    expect(await holder()).toContain('z-cli');
+
+    let cleared: Promise<void> | undefined;
+    await install('root', '1.0.0', both, {
+      ...options,
+      replacesTree: true,
+      beforeLink: () => {
+        cleared = vfs.rm('/proj/node_modules', { recursive: true, force: true });
+      },
+    });
+    await cleared;
+    expect(await holder()).toContain('a-cli');
+  });
+
+  it('a malformed bin fails before beforeLink', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const bad = await makeEntry('bad', '1.0.0', {}, { bin: [1] as never }, { 'x.js': 'x' });
+    const registry = new FakeRegistry(new Map([['bad', new Map([['1.0.0', bad]])]]));
+    const beforeLink = vi.fn();
+    await expect(
+      install('root', '1.0.0', { bad: '1.0.0' }, { vfs, cwd: '/proj', registry, beforeLink }),
+    ).rejects.toThrow('npm-client.package-bin.non-string-array-entry');
+    expect(beforeLink).not.toHaveBeenCalled();
+  });
+
   it('contains and preflights package targets when the install root is /', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set(
