@@ -14,11 +14,7 @@ const HOST = {
   '@riftydev/io': ['NotImplementedError'],
   '@riftydev/io/internal': ['asyncContext'],
   acorn: ['parse'],
-  '../../internal/error-stack-hook.ts': [
-    'addMessageRewrite',
-    'restoreMessage',
-    'setSourceColumn',
-  ],
+  '../../internal/error-stack-hook.ts': ['addMessageRewrite', 'restoreMessage', 'setSourceColumn'],
   '../../internal/host-function.ts': ['HostFunction'],
   '../../internal/node-validators.ts': ['nodeError'],
   '../../internal/proxy-identity.ts': ['runtimeProxy'],
