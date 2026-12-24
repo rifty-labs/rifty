@@ -316,7 +316,8 @@ function createModuleLoaderCore(
       };
       // Once the record's own load has ended: an entry's import job reads it there.
       const load = () => {
-        refuseEsmMain?.();
+        // Node's load cache answers for one the preload has run, before its resolver refuses.
+        if (!defaultRequiredEsm.has(id)) refuseEsmMain?.();
         return importMain(read, publishMainModule);
       };
       void Promise.resolve().then(() => runEsmMain(load));

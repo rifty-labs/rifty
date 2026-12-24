@@ -31,6 +31,8 @@ const files: Record<string, string> = {
     'const js = require.extensions[".js"]; require.extensions[".js"] = (m, f) => { console.log("hook"); js(m, f); };',
   'project/quiet.cjs': QUIET,
   'project/required.cjs': `require("./none/esm.js"); ${QUIET}`,
+  'project/none/value.ts': 'export const n: number = 1;',
+  'project/value.cjs': `console.log(require("./none/value.ts").n); ${QUIET}`,
   'project/imported.cjs': `${QUIET} import("./none/esm.js").then(() => console.log("imported"));`,
   'project/getter.cjs': `const js = require.extensions[".js"];
 Object.defineProperty(require.extensions, ".js", { get() {
@@ -89,6 +91,8 @@ const runs = [
   ['--input-type=module', '-r', './quiet.cjs', 'none/esm.js'],
   ['--input-type=module', ...rawHook, 'none/esm.ts'],
   ['--input-type=module', ...ownHook, 'none/esm.ts'],
+  // Not refused: the load cache has it.
+  ['--input-type=module', '-r', './value.cjs', 'none/value.ts'],
   // No hook: the format alone.
   [OFF, 'none/esm.ts'],
   [OFF, 'none/typed.ts'],
