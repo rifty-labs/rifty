@@ -80,4 +80,51 @@ describe('Shell — multi-line input', () => {
   ])('a heredoc typed line by line is whole at its delimiter: %j', (line, state) => {
     expect(validateShellInput(line)).toBe(state);
   });
+
+  it.each(['echo $((1 + (2 * 3))', '((1 + (2 * 3))', 'echo $((1 + 1)', "echo $((echo ')'"])(
+    'Enter before the last `)` asks for more: %s',
+    (line) => {
+      expect(validateShellInput(line)).toBe('incomplete');
+    },
+  );
+
+  it.each([
+    ['echo ${#a[@]}', 'shell.array'],
+    ['echo ${#a[0]}', 'shell.array'],
+    ['echo $((a[1] + 1))', 'shell.array'],
+    ['echo $((a[1]=2))', 'shell.array'],
+    ['for ((i=a[0]; i<1; i++)); do :; done', 'shell.array'],
+    ['for ((i=0; i<0; a[0]++)); do :; done', 'shell.array'],
+    ['echo ${x:a[0]:1}', 'shell.array'],
+    ['echo ${x:0:a[0]}', 'shell.array'],
+    ['echo ${ echo hi; }', 'shell.parameter-expansion'],
+    ['echo "${x:-$\'\\t\'}"', 'shell.ansi-c-quoting'],
+  ])('refused before anything runs: %s', async (command, feature) => {
+    const fileSystem = new MemoryFsSync();
+    const shell = new Shell({ cwd: '/', fileSystem });
+    await expect(shell.run(`echo a > ran; ${command}`)).rejects.toThrow(feature);
+    expect(fileSystem.existsSync('/ran')).toBe(false);
+  });
+
+  it.each([
+    'echo $((SRANDOM % 6 + 1))',
+    's=$EPOCHREALTIME; echo $((EPOCHREALTIME - s))',
+    'if (( BASH_SUBSHELL != 0 )); then echo no; fi',
+    'if (( ${PPID:-0} == 0 )); then echo root; fi',
+    'SRANDOM=7; echo $((SRANDOM % 6))',
+    // The host names no account.
+    'if (( EUID != 0 )); then echo no; fi',
+  ])('a number bash keeps is refused, not 0: %s', async (line) => {
+    const shell = new Shell({ cwd: '/', fileSystem: new MemoryFsSync() });
+    await expect(shell.run(line)).rejects.toThrow('shell.special-parameter');
+    const own = 'COLUMNS=80; seconds=70; echo $((COLUMNS / 2)) $((seconds / 60))';
+    await expect(shell.run(own)).resolves.toMatchObject({ stdout: '40 1\n' });
+  });
+
+  it.each(['echo "${x:-don\'t}"', 'echo "${x:-\'}"'])(
+    'a `\'` in `"${x-…}"` stays open: %s',
+    (line) => {
+      expect(validateShellInput(line)).toBe('incomplete');
+    },
+  );
 });

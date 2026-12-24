@@ -79,8 +79,6 @@ function carrier(title: string, workspaceId: string, programs: readonly NodeFile
       // `node` needs the package-tree readiness stamp that an install publishes.
       const install = await execLine(page, 'npm install');
       expect(install.exit, install.out).toBe(0);
-      const version = await execLine(page, 'node -p process.version');
-      const riftyVersion = version.out.match(/v\d+\.\d+\.\d+/u)?.[0] ?? version.out;
       // The template root is `"type": "module"`; a typeless nearest package.json
       // restores the oracle's no-package.json semantics (CJS with ESM syntax detection).
       await writeOwnerFile(page, '/scratch/nf/package.json', '{}\n');
@@ -119,7 +117,7 @@ function carrier(title: string, workspaceId: string, programs: readonly NodeFile
             throw new Error(`${program.name}: runner printed no result\n${run.out}`);
           observed = JSON.parse(json) as typeof observed;
         }
-        const expected = nodeFileExpected(oracle, riftyVersion);
+        const expected = nodeFileExpected(oracle);
         const actual = nodeFileNormalized(observed, observed.root);
         dump.push({ program, expected, actual });
         nodeFileVerdict(expect.soft, 'COI', { program, expected, actual });

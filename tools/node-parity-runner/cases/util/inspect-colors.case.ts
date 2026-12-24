@@ -125,6 +125,23 @@ const c: ParityCase = {
     url.pathToFileURL = savedPathToFileURL;
     show('replaced-pathToFileURL', viaUrl);
 
+    // Guest-replaced String.prototype.split/endsWith/startsWith do not break a coloured file: frame.
+    const esm = new Error('x');
+    esm.stack = 'Error: x\\n    at k (' + fileCwd + '/m.mjs:1:1)';
+    const savedFileStr = {};
+    for (const name of ['split', 'endsWith', 'startsWith']) {
+      savedFileStr[name] = String.prototype[name];
+      String.prototype[name] = () => { throw new Error('replaced ' + name); };
+    }
+    let fileFrameText;
+    try {
+      fileFrameText = util.inspect(esm, { colors: true });
+    } catch (e) {
+      fileFrameText = 'threw ' + e.message;
+    }
+    Object.assign(String.prototype, savedFileStr);
+    show('replaced-file-frame', fileFrameText);
+
     // Colours through util.formatWithOptions; %s, %d, %i, %f, %j stay plain, as format's defaults.
     show('format-default', util.format('%o %O', { a: 1 }, { b: 'x' }));
     show('format-directives', util.formatWithOptions({ colors: true }, '%o|%O|%s|%s|%s|%d|%i|%f|%j|%c|', { a: 1 }, { b: 'x' }, { c: 1 }, 5, Symbol('q'), 6, 7, 1.5, { d: 1 }, 'css'));

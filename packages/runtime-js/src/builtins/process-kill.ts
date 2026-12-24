@@ -8,6 +8,7 @@ import {
   signalName,
   signalNames,
 } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
 import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
 import { invalidArgType } from '../internal/node-received.ts';
@@ -98,8 +99,25 @@ export function catches(process: SignalEmitter, signal: SignalName): boolean {
   return signalNames(signal).some((name) => process.listenerCount(name) > 0);
 }
 
-export function emitSignal(process: SignalEmitter, signal: SignalName): void {
-  for (const name of signalNames(signal)) process.emit(name, name, SIGNALS[name]);
+/** `frames`: the async context of each name's listeners. */
+export function emitSignal(
+  process: SignalEmitter,
+  signal: SignalName,
+  frames?: ReadonlyMap<SignalName, object | null>,
+): void {
+  for (const name of signalNames(signal))
+    runInFrame(frames?.get(name) ?? null, process.emit, process, [name, name, SIGNALS[name]]);
+}
+
+/**
+ * Node's stopped loop brings an exiting process nothing; a descendant's signal or kill still passes.
+ * One dead of a signal is not `exiting` here: it passes the terminal's size on to its children.
+ */
+export function admittedFrame(frame: IpcFrame, exiting: boolean): IpcFrame | null {
+  const forDescendant =
+    frame.kind === 'control:kill-tree' ||
+    (frame.kind === 'control:signal' && frame.pid !== undefined);
+  return exiting && !forDescendant ? null : frame;
 }
 
 export interface ProcessSignalsHost {
@@ -124,6 +142,8 @@ export interface ProcessSignalsHost {
 /** A NodeProcess's signals: what it sends, what its listeners take, the default action. */
 export class ProcessSignals {
   readonly #host: ProcessSignalsHost;
+  /** Node's signal handle calls back in the store its first listener was added in. */
+  readonly #frames = new Map<SignalName, object | null>();
   readonly kill: ReturnType<typeof createKill>;
 
   constructor(host: ProcessSignalsHost) {
@@ -139,7 +159,7 @@ export class ProcessSignals {
   receive(signal: SignalName, pid?: number, dying?: true): void {
     if (pid !== undefined) this.#host.table().signalHosted(pid, signal, dying);
     // Caught when sent, as in Node: nothing happens if its last listener has gone since.
-    else emitSignal(this.#host.process, signal);
+    else emitSignal(this.#host.process, signal, this.#frames);
   }
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
@@ -154,6 +174,7 @@ export class ProcessSignals {
     process.on('newListener', (event) => {
       if (!isSignalName(event)) return;
       if (event === 'SIGKILL' || event === 'SIGSTOP') throw errno('EINVAL', 'uv_signal_start');
+      if (process.listenerCount(event) === 0) this.#frames.set(event, asyncContext.c);
       publish(caught | signalBit(event));
     });
     process.on('removeListener', (event) => {

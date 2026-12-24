@@ -297,6 +297,77 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     }
   });
 
+  it('a push that sent something names the pre-push hook it skipped', async () => {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+    const host = (...args: string[]) =>
+      execFileSync('git', args, { cwd: hostRoot, env: HOST_ENV }).toString();
+    host('init', '--bare', '-b', 'main', 'sink.git');
+    host('-C', 'sink.git', 'config', 'http.receivepack', 'true');
+    const { server, port, stdin } = await startGitServer(hostRoot);
+    try {
+      installMemoryFs();
+      const fs = syncMirror();
+      fs.mkdirSync('/repo', { recursive: true });
+      fs.writeFileSync('/repo/a.txt', new TextEncoder().encode('a\n'));
+      const shell = new Shell({ cwd: '/repo', env: ENV });
+      for (const line of ['git init', 'git add a.txt', 'git commit -m sent'])
+        expect((await shell.run(line)).exitCode, line).toBe(0);
+      await shell.run(`git remote add origin http://localhost:${port}/sink.git`);
+      fs.mkdirSync('/repo/.git/hooks', { recursive: true });
+      for (const hook of ['pre-push', 'reference-transaction']) {
+        fs.writeFileSync(`/repo/.git/hooks/${hook}`, new TextEncoder().encode('#!/bin/sh\n'));
+        fs.chmodSync(`/repo/.git/hooks/${hook}`, 0o755);
+      }
+      const pushed = await shell.run('git push origin main');
+      expect(pushed.exitCode, pushed.stderr).toBe(0);
+      expect(pushed.stderr).toContain(
+        'git hooks do not run in rifty: skipped pre-push (.git/hooks)',
+      );
+      expect(host('-C', 'sink.git', 'log', '--format=%s', 'main')).toBe('sent\n');
+      expect(stdin.faults).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(hostRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('takes a branch of the server by its bare name after a clone', async () => {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+    const work = join(hostRoot, 'work');
+    mkdirSync(work);
+    const host = (...args: string[]) => execFileSync('git', args, { cwd: work, env: HOST_ENV });
+    const commit = (text: string) => {
+      writeFileSync(join(work, 'a.txt'), text);
+      host('add', 'a.txt');
+      host('commit', '-m', text.trim());
+    };
+    host('init', '-b', 'main');
+    commit('main\n');
+    host('checkout', '-b', 'feature/x');
+    commit('feature\n');
+    host('checkout', 'main');
+    host('clone', '--bare', '.', join(hostRoot, 'served.git'));
+    const { server, port, stdin } = await startGitServer(hostRoot);
+    try {
+      installMemoryFs();
+      const fs = syncMirror();
+      fs.mkdirSync('/workspace', { recursive: true });
+      const shell = new Shell({ cwd: '/workspace', env: ENV });
+      const clone = await shell.run(`git clone http://localhost:${port}/served.git repo`);
+      expect(clone.exitCode, clone.stderr).toBe(0);
+      const checkout = await shell.run('cd repo && git checkout feature/x && cat a.txt');
+      expect(checkout).toMatchObject({
+        exitCode: 0,
+        stdout: "branch 'feature/x' set up to track 'origin/feature/x'.\nfeature\n",
+        stderr: "Switched to a new branch 'feature/x'\n",
+      });
+      expect(stdin.faults).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(hostRoot, { recursive: true, force: true });
+    }
+  });
+
   it('clones when git closes stdin before the bridge writes the request body', async () => {
     const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
     const work = join(hostRoot, 'work');

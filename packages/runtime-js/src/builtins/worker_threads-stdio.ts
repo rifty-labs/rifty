@@ -4,7 +4,7 @@
  * into the owner's process streams unless `stdout: true` / `stderr: true`.
  */
 
-import { NotImplementedError, Readable } from '@riftydev/io';
+import { NotImplementedError, Readable, admitTask } from '@riftydev/io';
 import { isGuestDead } from '@riftydev/kernel/internal';
 import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
 
@@ -74,7 +74,7 @@ export class WorkerStdio {
       const onData: Listener = (chunk) => {
         // The owner's program is dead, and the thread with it: a child of the thread writes, on the fd.
         if (isGuestDead()) fd?.write(chunk as Uint8Array);
-        else stream.push(chunk);
+        else admitTask(() => stream.push(chunk));
       };
       source.on('data', onData);
       this.#detach.push(() => source.off('data', onData));

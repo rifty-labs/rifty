@@ -3,11 +3,18 @@ export {
   assertCorsReachable,
   assertSupportedTransport,
   BranchExistsError,
+  BranchNameError,
+  CallerDirectoryError,
   CheckoutConflictError,
+  FileOrRemoteBranchError,
   isGitNotFound,
   mapGitNetworkError,
+  NotCommitError,
   PathspecError,
+  RemoteBranchAmbiguityError,
+  StartPointError,
   StashRefusal,
+  UnmergedIndexError,
 } from './errors.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';

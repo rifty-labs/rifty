@@ -686,7 +686,7 @@ test.describe('CLI report template through the worker lifecycle', () => {
     }
   });
 
-  test('optional print distinguishes empty eval argv from its named program-transition gap', async ({
+  test('optional print distinguishes empty eval argv from a program after the terminator', async ({
     page,
     browserName,
   }) => {
@@ -725,10 +725,11 @@ test.describe('CLI report template through the worker lifecycle', () => {
       const browserEmpty = await runWorkbenchInvocation(page, emptyInvocation);
       expect(browserEmpty).toMatchObject({ output: 'undefined', exitCode: 0 });
       const browserProgram = await runWorkbenchInvocation(page, programInvocation);
-      expect(browserProgram.output).toContain(
-        'Not implemented: workbench.node.print-program-context',
-      );
-      expect(browserProgram.exitCode).toBe(1);
+      expect(browserProgram.exitCode).toBe(0);
+      expect(JSON.parse(browserProgram.output)).toEqual({
+        execArgv: ['--print=not-the-source'],
+        argv: [guestPath('/fixtures/a/marker.cjs'), 'alpha', '-x'],
+      });
       problems.assertNoViteImportErrors();
     } finally {
       fixture.close();

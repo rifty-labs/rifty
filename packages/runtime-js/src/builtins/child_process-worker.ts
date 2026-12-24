@@ -2,7 +2,6 @@
 
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
-import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
 import { writeBytesAt } from './fs-fd-sync.ts';
 import { type FdRecord, fdTable } from './fs-fd.ts';
@@ -526,19 +525,22 @@ export function forwardWorkerStdio(handle: StdioHandle, plan: WorkerStdioPlan): 
  */
 export function forkExecArgv(value: unknown): readonly string[] {
   const publicArgv = (publicNodeProcess() as ActiveProcess).execArgv;
-  let tokens = value || publicArgv || [];
+  let execArgv = value || publicArgv || [];
   const launch = readNodeEntryBootstrapIfPresent()?.launch;
-  if (tokens === publicArgv && Array.isArray(tokens) && launch?.kind === 'eval') {
-    const index = tokens.lastIndexOf(launch.source);
-    if (index > 0) tokens = [...tokens.slice(0, index - 1), ...tokens.slice(index + 1)];
+  if (execArgv === publicArgv && Array.isArray(execArgv) && launch?.kind === 'eval') {
+    const index = execArgv.lastIndexOf(launch.source);
+    if (index > 0) execArgv = [...execArgv.slice(0, index - 1), ...execArgv.slice(index + 1)];
   }
   // Node spreads execArgv before spawn validates it; preserve its iterable TypeError.
-  const execArgv = tokens as Iterable<unknown>;
-  // String startup tokens remain the existing named ceiling.
-  return compileNodeStartupOptions(
-    typeof tokens === 'string' ? tokens : [...execArgv],
-    'child_process.fork',
-  ).execArgv;
+  const tokens = [...(execArgv as Iterable<unknown>)];
+  const foreign =
+    typeof execArgv === 'string' ? execArgv : tokens.find((t) => typeof t !== 'string');
+  if (foreign !== undefined)
+    throw new NotImplementedError(
+      'child_process.fork.execArgv',
+      `'${String(foreign)}' is no array of option strings`,
+    );
+  return tokens as string[];
 }
 
 /** A `node` child in its own Worker, whichever tier starts it. */

@@ -1977,20 +1977,20 @@ describe('pty-server', () => {
     expect(exit && exit.type === 'pty:exit' && exit.code).toBe(130);
   });
 
-  it('pty:exit carries env mutated by an inline assignment run', async () => {
+  it('pty:exit carries the exported env a line changed', async () => {
     const { server, out } = harness();
     server.handleFrame({ type: 'pty:open', sid: 's1' });
     await server.handleFrame({
       type: 'pty:exec',
       sid: 's1',
       rid: 'r1',
-      line: 'FOO=bar',
+      line: 'BAR=shell-only; export FOO=bar',
       cols: 80,
       rows: 24,
       isTTY: true,
     });
     const exit = out.find((f) => f.type === 'pty:exit' && f.rid === 'r1');
-    expect(exit && exit.type === 'pty:exit' && exit.env.FOO).toBe('bar');
+    expect(exit && exit.type === 'pty:exit' && exit.env).toEqual({ FOO: 'bar' });
   });
 
   it('pty:open seed makes the session shell start at the restored cwd/env (reload restore)', async () => {

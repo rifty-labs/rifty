@@ -29,6 +29,17 @@ tick. Here the tick asks for more input before EOF. Without a read method
 that request fails. See `process/next-tick-order.test.ts` and the shared
 `next-tick-order-programs.ts` for both rows. Candidate B targets this order.
 
+### Next.js 16 reports an error the page does not have
+
+`next dev --webpack`, Next.js 16.5.3, the `create-next-app` page: the terminal and the browser console show
+`Route "/": Next.js encountered uncached data in generateViewport()` (and `generateMetadata()`). Node shows
+none. Next's `fast-set-immediate.external.js` runs captured immediates from
+`queueMicrotask(() => nextTick(…))` and counts on R2: that tick comes after every microtask. Here it comes
+between them.
+
+Cause checked on Node 24.16.0, 2026-12-23: with `process.nextTick` replaced by an array drained by one
+`queueMicrotask`, both errors appear (2 of 2 runs); without the replacement, none (2 of 2).
+
 ### Generated core on browser hosts (8c-b)
 
 `process/next-tick-order.test.ts` interleaves 12 promise jobs (`c0` through `c11`)
@@ -157,7 +168,7 @@ E 8 of 22, I 8 of 22, W 8 of 25, S 8 of 23 (row 19 since PR #486; 7 each before)
    E ×20, I, W and S rows pinned `node`; what is left on S: `distribution/no-coi-exit-listener-tick-crash`);
    files such late work writes, and writes Node itself makes from work an `'exit'` listener queues,
    are lost as a W spawn child (a later shell read too); from the W shell row 18's write lands 3/3,
-   those from work an `'exit'` listener queues 2 of 3 (`runtime-js/kernel-child-exit-writes-data-loss`),
+   those from work an `'exit'` listener queues 2 of 3 (Node's since 2026-12-24, ADR-0445),
    and the SDK drops a promise job queued in an `'exit'` listener, its output and its writes
    (`distribution/no-coi-exit-microtask-dropped`) — data loss, not order.
 
@@ -343,7 +354,7 @@ the place is approximate by construction (AGENTS §Fidelity).
   reliance on Chromium's task priority (measured on 108 and 148 only), its unfinished design and
   «two caveats that stay in any case», unnamed there. The three exit-time findings this work
   filed (`distribution/no-coi-exit-listener-tick-crash`,
-  `runtime-js/kernel-child-exit-writes-data-loss`, `distribution/no-coi-exit-microtask-dropped`)
+  `runtime-js/kernel-child-exit-writes-data-loss` (closed 2026-12-24), `distribution/no-coi-exit-microtask-dropped`)
   were reported to the user in the same thread as separate defects; they are not part of this
   question or this answer.
 

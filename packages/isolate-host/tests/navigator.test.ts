@@ -110,7 +110,7 @@ describe("navigator values are the guest's identity (parity cases 5–7)", () =>
       1,
       1,
       'Node.js/24',
-      'v24.0.0',
+      process.version,
       'Rifty wasm32',
       'rifty',
     ]);

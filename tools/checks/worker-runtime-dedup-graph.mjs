@@ -51,7 +51,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     id: 'io/node-events',
     source: 'packages/io/src/events/generated/node-events.js',
     kind: 'class+singleton',
-    why: 'EventEmitter class identity, defaultMaxListeners, kShapeMode, NodeError classes',
+    why: 'EventEmitter, AsyncResource and AsyncLocalStorage class identity, defaultMaxListeners, kShapeMode, NodeError classes',
     markers: ['Possible EventEmitter memory leak detected'],
   },
   {
@@ -154,13 +154,6 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     why: 'Timeout/Immediate classes, handlesById/immediates/ioCompletions maps',
     markers: ['_onImmediate', 'unenroll'],
     presenceOnly: true,
-  },
-  {
-    id: 'runtime-js/async_hooks',
-    source: 'packages/runtime-js/src/builtins/misc-stubs.ts',
-    kind: 'class',
-    why: 'AsyncLocalStorage class identity',
-    markers: [],
   },
   {
     id: 'runtime-js/quickjs-loader',
@@ -667,8 +660,8 @@ export function evaluateRealmGraph(
 // empty map/metafile cannot vouch for any other executable code.
 const LINKER_HELPERS = new Set([
   '030aafe64354fc23d5c5b8e30393ff041a1c821ded7b5c0922f4be6af301bb44', // playground (minified)
-  '913456627f0eaa4a3375c383bcebec8c6d8a45473b99575df5cdbb6ed87a9505', // Workbench, COI workers
-  'ca3de87a765f078bb8bea0f74e5caa19449df1aa21afb7a11035ca2de3688956', // Workbench, no-COI worker
+  '066b2f75c3ce2f02eaaf8921f03ad045774dba8c4b945fb5fd170f5f08ad009d', // Workbench, COI workers (whitespace-minified)
+  '6bdd25c6806d62460d11f020c2d5e2ef8e9f42483ce17a86fff299e36fb4e4f6', // Workbench, no-COI worker (whitespace-minified)
 ]);
 
 /** Build a file-info cache for a set of built files + optional `.bundle-inputs.json` map. */

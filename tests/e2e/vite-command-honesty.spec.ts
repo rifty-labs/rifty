@@ -23,6 +23,16 @@ test.describe('honest vite command dispatch', () => {
       timeout: 15_000,
     });
     await expectViteDevServerReady(page, 5174, 90_000);
+    // The starter has no Vite config: a second server, with one.
+    await openShellTerminal(page);
+    await runTerminalLineSettled(
+      page,
+      `printf "console.log('config', 'loaded');\\nexport default {};\\n" > vite.config.js`,
+      30_000,
+    );
+    await runTerminalLine(page, 'vite --port 5175');
+    await expectTerminalContains(page, 'config loaded', 60_000);
+    await expectTerminalContains(page, /ready in/u, 60_000);
     const output = page.locator(
       '.rf-terminal-slot[data-active="true"] [data-testid="terminal-buffer"]',
     );

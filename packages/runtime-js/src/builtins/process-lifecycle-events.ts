@@ -234,11 +234,11 @@ export class NodeProcessExit {
         completeSubmittedIo(this.#host.process);
         this.#host.process.emit('exit', 1);
       }
-    } catch {
-      // Node: "Nothing to be done about it at this point."
-    }
+    } catch {} // Node: "Nothing to be done about it at this point."
     if (claimed) completeSubmittedIo(this.#host.process);
-    this.#fatalExitCode = { value: this.#host.readExitCode() };
+    // Node: a fatal behind a thread's own `'exit'` leaves its status, 0 unless set.
+    const unset = claimed || !this.reportsToParent ? undefined : 0;
+    this.#fatalExitCode = { value: this.#host.readExitCode() ?? unset };
     return this.#terminal;
   }
 
@@ -417,7 +417,8 @@ export function attachNodeProcessExit(process: object, exit: NodeProcessExit): v
   });
 }
 
-function exitStateOf(process: unknown): NodeProcessExitLike | null {
+/** Null for a process that is not rifty's own. */
+export function exitStateOf(process: unknown): NodeProcessExitLike | null {
   if ((typeof process !== 'object' && typeof process !== 'function') || process === null) {
     return null;
   }
@@ -464,9 +465,8 @@ export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
 
 /** Natural exit once loop drained (Node `EmitProcessExitInternal`, then `exitCode ?? 0`). */
 export function exitNodeProcessNaturally(process: unknown): never {
-  const exit = naturalExitState(process);
-  exit.beginNatural();
-  return exit.terminateAsIs(0, false);
+  beginNodeProcessNaturalExit(process);
+  return naturalExitState(process).terminateAsIs(0, false);
 }
 
 function naturalExitState(process: unknown): NodeProcessExitLike {

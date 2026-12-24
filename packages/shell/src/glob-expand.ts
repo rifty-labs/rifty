@@ -39,7 +39,12 @@ function isDirectoryTarget(fs: FsSync, path: string): boolean {
 
 // Bash quotes each protected character in the pattern before matching. A backslash from an
 // unquoted variable can itself escape that quote. Slashes always separate names.
-export function expandGlob({ value: word, pattern }: Field, cwd: string, fs: FsSync): string[] {
+export function expandGlob(
+  { value: word, pattern }: Field,
+  cwd: string,
+  fs: FsSync,
+  bash: boolean,
+): string[] {
   if (!/[*?[]/.test(word)) return [word];
   // Each name with the slashes before it; a trailing run on its own.
   const segments = pattern.match(/\/*[^/]+|\/+$/gu) ?? [];
@@ -59,13 +64,13 @@ export function expandGlob({ value: word, pattern }: Field, cwd: string, fs: FsS
       if (globbed && last) found = found.filter((path) => present(fs, readPath(cwd, path)));
     } else {
       globbed = true;
-      found = found.flatMap((path) => matches(fs, cwd, path + slashes, seg));
+      found = found.flatMap((path) => matches(fs, cwd, path + slashes, seg, bash));
     }
   }
   return globbed && found.length ? found.sort(compareUtf8Bytes) : [word];
 }
 
-function matches(fs: FsSync, cwd: string, prefix: string, seg: string): string[] {
+function matches(fs: FsSync, cwd: string, prefix: string, seg: string, bash: boolean): string[] {
   let entries: readonly { name: string }[];
   try {
     entries = fs.readdirSync(resolve(cwd, prefix || '.'));
@@ -75,6 +80,6 @@ function matches(fs: FsSync, cwd: string, prefix: string, seg: string): string[]
   }
   const includeDot = seg.startsWith('.') || seg.startsWith('\\.');
   return entries
-    .filter(({ name }) => (includeDot || !name.startsWith('.')) && matchSegment(seg, name))
+    .filter(({ name }) => (includeDot || !name.startsWith('.')) && matchSegment(seg, name, bash))
     .map(({ name }) => prefix + name);
 }
