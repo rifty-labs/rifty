@@ -764,6 +764,27 @@ for (const npm of ['rifty’s', 'the original'] as const)
         const end = await execLine(page, 'kill %1; wait; rm up.txt; ps');
         expect.soft(end.out, row).not.toMatch(/ (node|npm|sh)\n/u);
       }
+      // The install a script line or a program started: the line ends by the key, as in bash.
+      await writeOwnerFile(
+        page,
+        '/scratch/package.json',
+        '{"name":"app","version":"1.0.0","scripts":{"setup":"npm install dies@1.0.0"}}',
+      );
+      await writeOwnerFile(
+        page,
+        '/scratch/prog.cjs',
+        "require('node:child_process').spawnSync('npm', ['install', 'dies@1.0.0'], { stdio: 'inherit' });",
+      );
+      for (const line of ['npm run setup', 'node prog.cjs']) {
+        const run = await execLineKeys(page, `node job.cjs & ${line}; echo no`, [
+          { after: 'UP', key: CTRL_C },
+        ]);
+        expect.soft(run.exit, `${line}: ${run.out}`).toEqual(INTERRUPTED);
+        expect.soft(run.out, line).not.toMatch(/^no\r?$|JOB HIT/mu);
+        const end = await execLine(page, 'ls node_modules/dies; kill %1; wait; rm up.txt; ps');
+        expect.soft(end.out, line).toContain('No such file or directory');
+        expect.soft(end.out, line).not.toMatch(/ (node|npm|sh)\r?\n/u);
+      }
     } finally {
       await closeOwner(page);
     }
