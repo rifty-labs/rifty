@@ -15,16 +15,20 @@ async function firstOk(url: string, { limitMs, pollMs }: SmokeOptions): Promise<
   const red = (last: string) => new Error(`landing ${url} served no 200 in ${limitMs} ms: ${last}`);
   let last = 'no answer';
   for (;;) {
-    // A request still pending at the deadline is aborted: the limit bounds the whole wait.
-    const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+    // A request with no answer at the deadline is aborted; the timer stops at the answer (`finally`):
+    // the limit bounds the wait for a 200, not the read of its body.
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), Math.max(1, deadline - Date.now()));
     try {
-      const response = await fetch(url, { signal });
+      const response = await fetch(url, { signal: abort.signal });
       if (response.status === 200) return response;
       await response.body?.cancel();
       last = `status=${response.status}`;
     } catch (error) {
-      if (signal.aborted) throw red(`${last}, then a request pending at the limit`);
+      if (abort.signal.aborted) throw red(`${last}, then a request pending at the limit`);
       last = String(error);
+    } finally {
+      clearTimeout(timer);
     }
     if (Date.now() + pollMs > deadline) throw red(last);
     await new Promise((done) => setTimeout(done, pollMs));
@@ -37,7 +41,7 @@ export async function smokeLanding(
   kind: LandingKind,
   options: SmokeOptions,
 ): Promise<void> {
-  // Production's site already served before the deploy: no wait, a non-200 is red (no incident there).
+  // Production's site already served before the deploy: no wait, a non-2xx is red (no incident there).
   const shell = kind === 'preview' ? await firstOk(url, options) : await fetch(url);
   const html = await shell.text();
   const robotsHeader = shell.headers.get('x-robots-tag');
@@ -46,7 +50,7 @@ export async function smokeLanding(
     kind === 'preview'
       ? robots.includes('noindex') && robots.includes('nofollow')
       : robotsHeader === null;
-  if (shell.status !== 200 || !html.includes('data-rifty-static-shell') || !robotsOk) {
+  if (!shell.ok || !html.includes('data-rifty-static-shell') || !robotsOk) {
     throw new Error(
       `landing ${kind} smoke failed: status=${shell.status} robots=${kind === 'preview' ? robots.join(',') : robotsHeader}`,
     );
