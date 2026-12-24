@@ -41,8 +41,9 @@ pinned as declared):
 
 | | output after the child's shape line | status |
 |---|---|---|
-| Node 24.16.0 under script(1) | `^C` | 130 |
-| rifty head (PR #929) | `^CP exit null SIGTERM isRaw=false` (through sh: `P exit 143 null`) | run.exited `signal: 'SIGTERM'` |
+| Node 24.16.0 under a PTY, 25 of 25, direct and through sh | `^C` | SIGINT (bash: 130) |
+| the same, the parent listening for SIGINT, 25 of 25 | `^CP exit null SIGINT isRaw=false` | 0 |
+| rifty | `^CP exit null SIGTERM isRaw=false` | run.exited `signal: 'SIGTERM'` |
 | rifty main a2b967d39 (child not a TTY there) | `^CP exit null SIGTERM isRaw=false` | run.exited `signal: 'SIGTERM'` |
 
 rifty ends the child first; the parent's `'exit'` listener runs and prints.

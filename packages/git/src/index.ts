@@ -4,6 +4,7 @@ export {
   assertSupportedTransport,
   BranchExistsError,
   BranchNameError,
+  BranchRefusal,
   CallerDirectoryError,
   CheckoutConflictError,
   FileOrRemoteBranchError,
@@ -35,6 +36,10 @@ export {
 } from './http-plugin.ts';
 export type {
   CheckoutInput,
+  BranchDeletion,
+  BranchEntry,
+  BranchInput,
+  BranchResult,
   CheckoutResult,
   CherryPickInput,
   CloneArgs,

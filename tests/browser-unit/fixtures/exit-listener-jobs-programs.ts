@@ -126,9 +126,10 @@ for (const name of names) {
       'thread-jobs.cjs': `const { Worker } = require('node:worker_threads');
 const one = (status) => new Promise((done) => {
   const w = new Worker('./thread-job.cjs', { workerData: status });
-  w.on('message', (m) => console.log('L|message', m));
-  w.on('error', (e) => console.log('L|error', e.message));
-  w.on('exit', (code) => { console.log('L|thread exit', code); done(); });
+  const seen = []; // Two ports: in Node too either comes first (7% of runs the error).
+  w.on('message', (m) => seen.push('L|message ' + m));
+  w.on('error', (e) => seen.push('L|error ' + e.message));
+  w.on('exit', (code) => { for (const row of seen.sort()) console.log(row); console.log('L|thread exit', code); done(); });
 });
 (async () => { await one('status'); await one('throws'); })();`,
       'thread-job.cjs': `const { parentPort, workerData } = require('node:worker_threads');

@@ -1,6 +1,6 @@
 import {
   type BuiltinGroup,
-  bindNodeEventsUtil,
+  bindNodeInternalsUtil,
   registerBuiltin,
   setEncodingNameFormat,
   setReceivedInspect,
@@ -26,7 +26,7 @@ import {
   v8Module,
 } from '../misc-stubs.ts';
 import { ambientModule } from '../module.ts';
-import { dgram, dns, tls, http2 } from '../null-net-stubs.ts';
+import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
 import { defaultPerfHooks } from '../perf_hooks.ts';
@@ -105,7 +105,7 @@ export const baseBuiltins: BuiltinGroup = {
     string_decoder: () => stringDecoderModule,
     dns: () => dns,
     'dns/promises': () => dns.promises,
-    tls: () => tls,
+    tls: createTls,
     dgram: () => dgram,
     http2: () => http2,
     readline: undefined,
@@ -126,7 +126,7 @@ export const baseBuiltins: BuiltinGroup = {
   install() {
     // Node's internal inspect, captured before guest code: a guest's `util.inspect = …` reaches no
     // `node:events` message (MaxListeners warning, `ERR_UNHANDLED_ERROR`, `ERR_INVALID_ARG_TYPE`).
-    bindNodeEventsUtil(utilModule);
+    bindNodeInternalsUtil(utilModule);
     // Captured, not read live: a guest's `util.format = …` must not reach ERR_UNKNOWN_ENCODING.
     setEncodingNameFormat((enc) => utilFormat('%s', enc));
     // Node's internal `inspect(v, { depth: -1 })` of an `ERR_INVALID_ARG_TYPE` value without a constructor name.

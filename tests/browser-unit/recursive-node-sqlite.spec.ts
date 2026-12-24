@@ -575,10 +575,10 @@ console.log('REAL_FORK_BOUNDARY|' + JSON.stringify({
 
 // Fault class: sibling-drift — dev-server children must relay one project namespace
 // for every nested Node mechanism, not only the node-entry bootstrap sibling.
-test('node-server execSync relays the public project root to its nested child', async ({
+test('node-server relays the public project root to an execSync child and finds git', async ({
   page,
 }) => {
-  const marker = 'DEV_EXEC_RELAY|exec-project-only';
+  const marker = 'DEV_EXEC_RELAY|exec-project-only|true';
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-dev-server-recursive-exec',
@@ -587,12 +587,15 @@ test('node-server execSync relays the public project root to its nested child', 
       '/nested-exec.mjs': `import { readFileSync } from 'node:fs';
 process.stdout.write(readFileSync('/home/project/exec-project-only.txt', 'utf8').trim());
 `,
-      '/server.mjs': `import { execSync } from 'node:child_process';
+      '/server.mjs': `import { exec, execSync } from 'node:child_process';
 import { createServer } from 'node:http';
+import { promisify } from 'node:util';
 
 const nested = execSync('node nested-exec.mjs', { cwd: '/home/project' }).toString();
+await promisify(exec)('git init');
+const { stdout } = await promisify(exec)('git rev-parse --is-inside-work-tree');
 createServer((_request, response) => response.end('ok')).listen(3417, () => {
-  console.log('DEV_EXEC_RELAY|' + nested);
+  console.log('DEV_EXEC_RELAY|' + nested + '|' + stdout.trim());
 });
 `,
     }),

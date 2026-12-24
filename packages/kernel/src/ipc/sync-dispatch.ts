@@ -184,13 +184,10 @@ export class SyncRpcDispatcher extends SyncRpcHandlers {
     for (const ring of [...this.attachments]) this.detach(ring);
   }
 
-  /** The backstop pass. During a synchronous wait only known transport relays may run inline. */
-  pumpAttached(relays?: ReadonlySet<string>, deadline?: number): void {
+  /** The backstop pass. */
+  pumpAttached(): void {
     // The live set: a ring that a handler detaches meanwhile is not served.
-    for (const ring of this.attachments) {
-      if (deadline !== undefined && performance.now() >= deadline) break;
-      this.pumpOnce(ring, relays);
-    }
+    for (const ring of this.attachments) this.pumpOnce(ring);
   }
 
   private ensureTimer(): void {
@@ -257,7 +254,7 @@ export class SyncRpcDispatcher extends SyncRpcHandlers {
    * Public for tests that want to drive the dispatcher deterministically
    * instead of waiting on the timer.
    */
-  pumpOnce(ring: SabRing, relays?: ReadonlySet<string>): void {
+  pumpOnce(ring: SabRing): void {
     let bytes: Uint8Array | null;
     try {
       bytes = ring.readRequest();
@@ -287,18 +284,7 @@ export class SyncRpcDispatcher extends SyncRpcHandlers {
     const caller = this.callerContexts.get(ring)?.caller;
     let result: unknown;
     try {
-      // A claimed frame remains protected through its reply. Defer other handlers
-      // to the ordinary event loop, with the same detach fence as async replies.
-      result =
-        relays && !relays.has(req.method)
-          ? Promise.resolve().then(() => {
-              if (
-                this.callerContexts.get(ring)?.caller === caller &&
-                caller?.canResume?.() !== false
-              )
-                return this.dispatch(req, caller);
-            })
-          : this.dispatch(req, caller);
+      result = this.dispatch(req, caller);
     } catch (err) {
       this.writeError(ring, err, req.method);
       return;
