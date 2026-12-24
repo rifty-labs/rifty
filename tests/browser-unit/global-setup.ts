@@ -16,16 +16,21 @@ export default async function globalSetup(): Promise<void> {
   const workspacePath = process.cwd().replaceAll('\\', '/');
   const fixtureUrl = `/@fs${workspacePath}/tests/browser-unit/fixtures/sealed-playground-workbench.ts`;
 
+  const refused = (reason: string, url: string) =>
+    console.log(`[browser-unit setup] request failed: ${reason} ${url}`);
+  // A dep-optimize reload cancels requests: said only if the setup fails.
+  const aborted: string[] = [];
+
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
     // A module that does not load reads as "Failed to fetch dynamically imported module" in the page:
-    // print the browser's reason (Workers' requests too). ERR_ABORTED = the reload below cancelled it.
-    const refused = (reason: string, url: string) =>
-      console.log(`[browser-unit setup] request failed: ${reason} ${url}`);
+    // print the browser's reason, dedicated Workers' requests too (a service worker's are not seen:
+    // the lane's config turns them off).
     page.context().on('requestfailed', (request) => {
       const reason = request.failure()?.errorText ?? 'unknown';
-      if (reason !== 'net::ERR_ABORTED') refused(reason, request.url());
+      if (reason === 'net::ERR_ABORTED') aborted.push(request.url());
+      else refused(reason, request.url());
     });
     page.context().on('response', (response) => {
       if (response.status() >= 400) refused(`HTTP ${response.status()}`, response.url());
@@ -79,6 +84,9 @@ export default async function globalSetup(): Promise<void> {
       optimizeReloadObserved,
     });
     console.log(`[browser-unit setup] timings: ${timings}`);
+  } catch (error) {
+    for (const url of aborted) refused('net::ERR_ABORTED', url);
+    throw error;
   } finally {
     await browser.close();
   }
