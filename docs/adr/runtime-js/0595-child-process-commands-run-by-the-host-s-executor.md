@@ -25,7 +25,13 @@ branch on `error.code`). Script runners (npm, pnpm) start `sh -c '<script>'` wit
    the env's `PATH`, `/bin:/usr/bin` when unset; a directory is remembered as EACCES and the search goes on.
    `/bin/sh`, `/usr/bin/sh` are the rifty shell, `sh -c <line>` only. A file runs by its `#!` line through
    `executable-file.ts`, which the typed shell uses too, so a typed name and `spawn` cannot disagree on what
-   a file is. The typed shell also searches `PATH`, before its upward `node_modules/.bin`.
+   a file is. The typed shell also searches `PATH`, before its upward `node_modules/.bin`. A command of
+   the shell (`git`, `ls`, `cat`) in a program dir runs as a program: its argv literal, no sh between.
+   Such git processes, the terminal's and the Source Control panel share a repository, so whoever
+   writes it does so in its turn, a Web Lock (`repository-lock.ts`, the one way in). Not the owner's
+   mutation guard: it orders single calls, a child's verb is many. Not git's `.git/index.lock`: a
+   realm ends without a chance to remove the file, and the owner would publish it as a project
+   change. Nobody waits for the turn inside the owner's queue, the holder's writes go through it.
 3. **Process shape.** A found program is a kernel same-realm process in the caller's realm, child of the
    caller. Its own children (`node`, the runtime's `ps`/`kill`) start through `io.spawn` under its pid, on
    the tier's normal `node` route, so killing `sh` ends its tree.
@@ -35,6 +41,7 @@ branch on `error.code`). Script runners (npm, pnpm) start `sh -c '<script>'` wit
    Worker eager 1,387,449 → 1,396,458 B; no-COI toolchain Worker 1,576,613 → 1,584,461 B; the shell chunk
    (~595 KB, with git) loads on first use.
 5. **Node argv.** One classifier (`runtime-js/src/node-cli-invocation.ts`) for the terminal and `spawn`.
+   2026-12-23: over Node's option table, `fork` and sh `exec` included (ADR-0632).
 6. **Sync forms.** Failed starts use the same lookup. Workbench COI also admits Node program
    `spawnSync` with all three descriptors inherited (below). Other launches are named refusals.
 

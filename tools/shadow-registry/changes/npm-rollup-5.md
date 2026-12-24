@@ -1,0 +1,1 @@
+- `npm install rollup` with no version installs again: rollup 5, the registry's `latest` since 2026-12-22, was refused as `shadow-registry.rollup@5.2.1`. The install-time shim covers `^5.0.0`, the load-time twin (original npm and pnpm trees) too.

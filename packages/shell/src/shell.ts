@@ -14,9 +14,11 @@ import { isLineBuiltin, isMissingBuiltin } from './command-names.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
+import { findCmd } from './commands/find.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
+import { DEFAULT_PATH } from './executable-file.ts';
 import { Display, type Fd, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
@@ -74,6 +76,11 @@ export interface ShellOptions {
    * reports the first `PATH` hit's bad interpreter.
    */
   binSh?: boolean;
+  /**
+   * True: this Shell is one command started as a program (child_process `spawn('which', …)`): the
+   * command itself is given, not searched; `which` reports what `execvp` finds on `PATH`.
+   */
+  program?: boolean;
   /**
    * Set: this Shell runs one `sh -c` line as dash, named so (`$0`) in its diagnostics. Unset:
    * a terminal's bash, which starts anew after `exit`.
@@ -225,8 +232,10 @@ export class Shell {
     const cwd = normalizePath(options.cwd ?? '/');
     const { params, options: flags = [] } = options.sh ?? {};
     const on = Object.fromEntries([...flags].map((flag) => [flag, true]));
-    // Every shell sets its own `IFS`, whatever the environment holds.
-    const own = [['PS4', '+ '], ...vars, ['IFS', ' \t\n']] as const;
+    // Every shell sets its own `IFS`, whatever the environment holds; a program (`env`) has that one.
+    const own = options.program
+      ? vars
+      : ([['PS4', '+ '], ...vars, ['IFS', ' \t\n']] as [string, string][]);
     this.start = () => Object.assign(new State(new Map(own), new Set(exported), cwd, params), on);
     this.state = this.start();
     this.commandResolver = new CommandResolver(
@@ -246,23 +255,24 @@ export class Shell {
       },
       this.shName === undefined,
       // `which` projects the same live result used by execution and discovery.
-      (n, ctx) => this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
+      (n, ctx) =>
+        options.program
+          ? this.commandResolver.resolveProgram(n, ctx.cwd, { PATH: DEFAULT_PATH, ...ctx.env })
+          : this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
       () => this.listBackgroundJobs(),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),
     );
     for (const [name, cmd] of Object.entries(builtins)) this.commands.set(name, cmd);
-    this.commands.set(
-      'env',
-      envCmd({
-        host: (name) => this.customCommands.get(name),
-        shell: (name) => this.commands.get(name),
-        fileSystem: () => this.activeFileSystem(),
-        execBin: this.execBin,
-        execSh: this.execSh,
-        assertCommand: this.assertCommand,
-      }),
-    );
+    const programs = {
+      host: (name: string) => this.customCommands.get(name),
+      shell: (name: string) => this.commands.get(name),
+      fileSystem: () => this.activeFileSystem(),
+      execBin: this.execBin,
+      execSh: this.execSh,
+      assertCommand: this.assertCommand,
+    };
+    this.commands.set('env', envCmd(programs)).set('find', findCmd(programs));
     if (this.execSh) {
       const execSh = this.execSh;
       this.commands.set(

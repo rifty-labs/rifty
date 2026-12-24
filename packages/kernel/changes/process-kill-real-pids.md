@@ -1,3 +1,3 @@
 - `ProcessManager.signal(pid, signal | null)` is kill(2) over the process table: `'ok'`, `'ESRCH'` or `'EPERM'`; a listener takes the signal, else its default action applies (ADR-0634). `ProcessHandle.signal` and `ProcessIO.onSignal` are its two ends; `kill` stays the hard end of a process and its descendants.
-- `ProcessManager.startPidsAt(now)`: pids count from the clock, so a later session on the same stored project reuses no number of an earlier one.
+- `ProcessManager.startPidsAt(now)`: pids count from the clock, so a later session on the same stored project reuses no number of an earlier one, under 10 process starts a second on average and a clock not set back (ADR-0634).
 - `SpawnOptions.hostOwned`: a process the host runs for itself; a guest's signal to it is `'EPERM'`.

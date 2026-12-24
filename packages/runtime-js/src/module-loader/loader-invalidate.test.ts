@@ -86,4 +86,36 @@ describe('ModuleLoader.invalidate(id?)', () => {
     loader.invalidate('/m.js');
     expect(loader.require('./m.js', '/entry.js')).toBe('v2');
   });
+
+  it('invalidate during a CommonJS load: that import keeps its run, the next one runs the file', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/m.cjs':
+        "const run = (globalThis.__runs = (globalThis.__runs ?? 0) + 1); exports.run = run; if (run === 1) globalThis.__invalidate('/m.cjs');",
+      '/n.mjs': "export { run } from './m.cjs';",
+    });
+    const loader = createModuleLoader(vfs);
+    const guest = globalThis as unknown as Record<string, unknown>;
+    guest.__runs = 0;
+    guest.__invalidate = (id: string) => loader.invalidate(id);
+
+    expect((await loader.import('./m.cjs', '/entry.mjs')).run).toBe(1);
+    expect((await loader.import('./n.mjs', '/entry.mjs')).run).toBe(2);
+  });
+
+  it('invalidate during a CommonJS load whose reload exports the same object: the names keep values', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/s.cjs':
+        "module.exports = globalThis.__shared; exports = module.exports; exports.run = (exports.run ?? 0) + 1; if (exports.run === 1) { globalThis.__invalidate('/s.cjs'); require('./s.cjs'); }",
+      '/n.mjs': "import { run } from './s.cjs'; export { run };",
+    });
+    const loader = createModuleLoader(vfs);
+    const guest = globalThis as unknown as Record<string, unknown>;
+    guest.__shared = {};
+    guest.__invalidate = (id: string) => loader.invalidate(id);
+
+    await loader.import('./s.cjs', '/entry.mjs');
+    expect((await loader.import('./n.mjs', '/entry.mjs')).run).toBe(2);
+  });
 });

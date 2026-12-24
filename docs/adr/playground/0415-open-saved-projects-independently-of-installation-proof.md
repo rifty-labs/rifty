@@ -48,3 +48,5 @@ SDK proof-required open gate. Existing Workbench access, transactions and
 storage recovery remain unchanged.
 
 2026-12-11 — ADR-0602 unifies saved and non-saved child admission into one rule: neither refuses launches for install-stamp state or `/tmp` roots, and shadow `runtimeBindings` attach only when a trusted install claim and a validated traced lockfile both exist (an untrusted lockfile grants no bindings).
+
+2026-12-23 — ADR-0635 extends the rule to the core SDK: a failed restore no longer rejects `openProject`.
