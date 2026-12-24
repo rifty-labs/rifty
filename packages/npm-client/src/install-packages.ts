@@ -24,7 +24,7 @@ import {
   twinDownloadError,
 } from './internal/shadow/substitution.ts';
 import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
-import { nativeSupported } from './native-gate.ts';
+import { assertNativeSupported, nativeSupported } from './native-gate.ts';
 import { normalizePackageBin } from './package-bin.ts';
 import { assertShimSupported, isPatched } from './shadow-shims.ts';
 import { extractPackageTarGz } from './unpacker.ts';
@@ -174,6 +174,9 @@ function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
   try {
     assertShimSupported({ name, version, optionalDependencies: optionalDependenciesOf(node) });
     if (isSubstituted(node, policy) || isPatched(name, version)) return undefined;
+    // Under `--force` npm does not ask.
+    const { cpu, os } = node.package as { readonly cpu?: string[]; readonly os?: string[] };
+    assertNativeSupported(name, version, { cpu, os });
     return policy.refusesScripts && hasScripts(node)
       ? installScriptRefusal(`${name}@${version}`, installScriptOf(scriptsOf(node)))
       : undefined;

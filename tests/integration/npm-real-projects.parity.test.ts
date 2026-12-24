@@ -53,6 +53,13 @@ const PUBLISHED: readonly Published[] = [
     scripts: { install: 'exit 1' },
     dependencies: { 'gyp-build': '1.0.0' },
   },
+  // Peers: one the project's `plain` 1.0.0 cannot be, and that one a level down.
+  { name: 'wants-newer', version: '1.0.0', peerDependencies: { plain: '^1.1.0' } },
+  {
+    name: 'has-wants-newer',
+    version: '1.0.0',
+    dependencies: { 'wants-newer': '1.0.0', plain: '1.0.0' },
+  },
   { name: 'gyp-build', version: '1.0.0', bin: { 'gyp-build': 'index.js' } },
   { name: 'bcryptjs', version: '2.4.3' },
   { name: 'bcryptjs', version: '3.0.3', bin: { bcrypt: 'package.json' } },
@@ -305,6 +312,71 @@ const INSTALLS: readonly {
     env: { npm_config_ignore_scripts: 'true' },
     installed: ['scripted'],
   },
+  {
+    name: "legacy-peer-deps in the project's .npmrc",
+    files: {
+      'package.json': manifest({ dependencies: { plain: '1.0.0', 'wants-newer': '1.0.0' } }),
+      '.npmrc': 'legacy-peer-deps=true\n',
+    },
+    line: 'npm install',
+    installed: ['plain', 'wants-newer'],
+  },
+  {
+    name: '--legacy-peer-deps',
+    files: {
+      'package.json': manifest({ dependencies: { plain: '1.0.0', 'wants-newer': '1.0.0' } }),
+    },
+    line: 'npm install --legacy-peer-deps',
+    installed: ['plain', 'wants-newer'],
+  },
+  {
+    name: 'npm_config_legacy_peer_deps',
+    files: {
+      'package.json': manifest({ dependencies: { plain: '1.0.0', 'wants-newer': '1.0.0' } }),
+    },
+    line: 'npm install',
+    env: { npm_config_legacy_peer_deps: 'true' },
+    installed: ['plain', 'wants-newer'],
+  },
+  {
+    name: '--legacy-peer-deps installs no peer by itself',
+    files: { 'package.json': manifest({ dependencies: {} }) },
+    line: 'npm install --legacy-peer-deps wants-newer',
+    installed: ['wants-newer'],
+  },
+  {
+    name: '--legacy-peer-deps at npm uninstall',
+    files: {
+      'package.json': manifest({
+        dependencies: { plain: '1.0.0', 'wants-newer': '1.0.0', watcher: '1.0.0' },
+      }),
+    },
+    line: 'npm uninstall watcher --legacy-peer-deps',
+    installed: ['plain', 'wants-newer'],
+  },
+  {
+    name: '--force over a peer conflict',
+    files: {
+      'package.json': manifest({ dependencies: { plain: '1.0.0', 'wants-newer': '1.0.0' } }),
+    },
+    line: 'npm install --force',
+    installed: ['plain', 'wants-newer'],
+  },
+  {
+    name: '-f with a package of another version',
+    files: { 'package.json': manifest({ dependencies: { plain: '1.0.0' } }) },
+    line: 'npm install -f wants-newer',
+    installed: ['plain', 'wants-newer'],
+  },
+  {
+    name: 'force in .npmrc',
+    files: {
+      'package.json': manifest({ dependencies: { plain: '1.0.0', 'wants-newer': '1.0.0' } }),
+      '.npmrc': 'force=true\n',
+    },
+    line: 'npm install',
+    installed: ['plain', 'wants-newer'],
+  },
 ];
 
 it.each(INSTALLS)('$name', async ({ files, line, env, installed }) => {
@@ -316,6 +388,57 @@ it.each(INSTALLS)('$name', async ({ files, line, env, installed }) => {
   expect(ours.installed).toEqual(node.installed);
   expect(ours.entries).toEqual(node.entries);
   expect(ours.manifest).toEqual(node.manifest);
+});
+
+it.each<[string, string, Files, object]>([
+  ['a peer conflict of the project', 'npm install', {}, { plain: '1.0.0', 'wants-newer': '1.0.0' }],
+  [
+    '--no-legacy-peer-deps over .npmrc',
+    'npm install --no-legacy-peer-deps',
+    { '.npmrc': 'legacy-peer-deps=true' },
+    { plain: '1.0.0', 'wants-newer': '1.0.0' },
+  ],
+  [
+    'strict-peer-deps: one a level down',
+    'npm install',
+    { '.npmrc': 'strict-peer-deps=true' },
+    { 'has-wants-newer': '1.0.0', plain: '1.0.0' },
+  ],
+  [
+    '--strict-peer-deps',
+    'npm install --strict-peer-deps',
+    {},
+    { 'has-wants-newer': '1.0.0', plain: '1.0.0' },
+  ],
+])('fails with ERESOLVE, and nothing is written: %s', async (_name, line, files, dependencies) => {
+  const all = { ...files, 'package.json': manifest({ dependencies }) };
+  for (const run of [npm, rifty]) {
+    const outcome = await run(all, line);
+    expect(outcome.ok, outcome.output).toBe(false);
+    expect(outcome.output).toContain('ERESOLVE');
+    expect(outcome.installed).toEqual([]);
+  }
+});
+
+it('a lock written under --legacy-peer-deps installs again without it, or not, as with npm', async () => {
+  const files = {
+    'package.json': manifest({ dependencies: { plain: '1.0.0', 'wants-newer': '1.0.0' } }),
+  };
+  for (const again of ['npm install', 'npm install watcher']) {
+    const line = `npm install --legacy-peer-deps && ${again}`;
+    const [node, ours] = [await npm(files, line), await rifty(files, line)];
+    expect(ours.ok, `${node.output}\n${ours.output}`).toBe(node.ok);
+    expect(ours.installed).toEqual(node.installed);
+    expect(ours.entries).toEqual(node.entries);
+  }
+});
+
+it('--force installs no native package', async () => {
+  const files = { 'package.json': manifest({ dependencies: { native: '1.0.0' } }) };
+  const ours = await rifty(files, 'npm install --force');
+  expect(ours.ok).toBe(false);
+  expect(ours.output).toContain('ENATIVEUNSUPPORTED');
+  expect(ours.installed).toEqual([]);
 });
 
 it('without --ignore-scripts a package script is a named refusal that says how to go on', async () => {

@@ -84,6 +84,7 @@ export function openProject({
           throw error;
         }),
       ...(onManifest && { onManifest }),
+      ...(opts.npmOptions && { options: opts.npmOptions }),
       warn: (heading, text) => {
         for (const line of text.split('\n')) opts.onWarning?.(`${heading} ${line}`.trim());
       },
@@ -126,7 +127,12 @@ export function openProject({
         },
         {
           onUnread: (name, error) => unread.set(name, error),
-          onManifest: (manifest) => readAhead(dependenciesOf(manifest)),
+          onManifest: ({ peerDependencies, ...manifest }) =>
+            readAhead(
+              dependenciesOf(
+                opts.npmOptions?.legacyPeerDeps ? manifest : { ...manifest, peerDependencies },
+              ),
+            ),
         },
       );
       const named = (opts.updateNames ?? []).filter((name) => requests[name] !== undefined);

@@ -15,6 +15,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
+import type { NpmTreeOptions } from './ideal-tree.ts';
 import { type Dropped, createDownloads } from './install-packages.ts';
 import {
   type InstallScriptEvent,
@@ -90,6 +91,8 @@ export interface InstallOptions {
   updateNames?: readonly string[];
   /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
   ignoreScripts?: boolean;
+  /** npm `--legacy-peer-deps`, `--strict-peer-deps`, `--force`. No resolver is asked: it knows none. */
+  npmOptions?: NpmTreeOptions;
   /** Runs the packages' install scripts; the caller runs the project's own. Absent: a package or
    * a project with some is refused by name. */
   scripts?: InstallScriptHost;
@@ -341,6 +344,7 @@ export async function install(
   if (
     opts.resolverUrl &&
     opts.uninstall === undefined &&
+    opts.npmOptions === undefined &&
     !(priorLockfile && (opts.updateNames?.length || (await project.keeps(priorLockfile))))
   ) {
     const staged = await tryEddyFastPath(

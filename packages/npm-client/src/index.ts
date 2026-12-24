@@ -62,6 +62,7 @@ export {
 // validates objects EXACTLY as strictly as the client adopts them (a store
 // hit a client would reject must read as a miss and self-heal).
 export { bundleCompletenessGap } from './installer-lockfile-reader.ts';
+export type { NpmTreeOptions } from './ideal-tree.ts';
 export type { OverrideMap } from './overrides.ts';
 export {
   InstallScriptError,

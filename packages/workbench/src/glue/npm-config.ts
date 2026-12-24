@@ -1,3 +1,4 @@
+import type { NpmTreeOptions } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
 
 /** nopt's Boolean reading of a config string, which `.npmrc` and `npm_config_*` share. */
@@ -6,6 +7,12 @@ function npmBoolean(text: string): boolean {
   if (value === 'null' || value === 'false') return false;
   return Number.isNaN(Number(value)) || Number(value) !== 0;
 }
+
+/** The settings that are true or false, of those rifty reads. */
+const BOOLEANS = ['ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'] as const;
+type NpmBoolean = (typeof BOOLEANS)[number];
+export type NpmFlags = Readonly<Partial<Record<NpmBoolean, boolean>>>;
+const isBoolean = (key: string) => (BOOLEANS as readonly string[]).includes(key);
 
 interface NpmConfigSource {
   readonly cwd: string;
@@ -19,7 +26,7 @@ interface NpmConfigSource {
 export async function npmConfigValue(
   vfs: Vfs,
   { cwd, env = {} }: NpmConfigSource,
-  key: 'ignore-scripts' | 'loglevel' | 'registry',
+  key: NpmBoolean | 'loglevel' | 'registry',
 ): Promise<{ readonly value: string; readonly from: string } | undefined> {
   const inherited = npmEnvValue(env, key);
   if (inherited !== undefined)
@@ -41,15 +48,34 @@ export function npmEnvValue(
   )?.[1];
 }
 
-/** npm's `ignore-scripts`: the command line, then {@link npmConfigValue}. */
-export async function npmIgnoreScripts(
+export const npmIgnoreScripts = (vfs: Vfs, source: NpmConfigSource, flag?: boolean) =>
+  npmSetting(vfs, source, 'ignore-scripts', flag);
+
+/** A boolean setting: the command line, then {@link npmConfigValue}. */
+async function npmSetting(
   vfs: Vfs,
   source: NpmConfigSource,
+  key: NpmBoolean,
   flag?: boolean,
 ): Promise<boolean> {
   if (flag !== undefined) return flag;
-  const set = await npmConfigValue(vfs, source, 'ignore-scripts');
+  const set = await npmConfigValue(vfs, source, key);
   return set !== undefined && npmBoolean(set.value);
+}
+
+/** How the project wants its peers placed; undefined: as npm does by itself. */
+export async function npmTreeOptions(
+  vfs: Vfs,
+  source: NpmConfigSource,
+  flags: NpmFlags,
+): Promise<NpmTreeOptions | undefined> {
+  const is = (key: NpmBoolean) => npmSetting(vfs, source, key, flags[key]);
+  const options = {
+    legacyPeerDeps: await is('legacy-peer-deps'),
+    strictPeerDeps: await is('strict-peer-deps'),
+    force: await is('force'),
+  };
+  return Object.values(options).includes(true) ? options : undefined;
 }
 
 /** Of npm's settings, those rifty reads, as npm hands them to its scripts (`set-envs.js`): one that
@@ -57,18 +83,20 @@ export async function npmIgnoreScripts(
 export async function npmSettingsEnv(
   vfs: Vfs,
   at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
-  ignoreScriptsFlag: boolean | undefined,
+  flags: NpmFlags,
 ): Promise<Record<string, string>> {
   const registry = await npmRegistry(vfs, at);
-  const below = await npmIgnoreScripts(vfs, at);
-  const ignore = ignoreScriptsFlag ?? below;
-  const fromCaller =
-    ignoreScriptsFlag === undefined && npmEnvValue(at.env, 'ignore-scripts') !== undefined;
-  return {
-    ...(registry === undefined ? {} : { npm_config_registry: registry }),
-    ...(ignore && !fromCaller ? { npm_config_ignore_scripts: 'true' } : {}),
-    ...(!ignore && below ? { npm_config_ignore_scripts: '' } : {}),
-  };
+  const settings: Record<string, string> =
+    registry === undefined ? {} : { npm_config_registry: registry };
+  for (const key of BOOLEANS) {
+    const below = await npmSetting(vfs, at, key);
+    const value = flags[key] ?? below;
+    const fromCaller = flags[key] === undefined && npmEnvValue(at.env, key) !== undefined;
+    const name = `npm_config_${key.replaceAll('-', '_')}`;
+    if (value && !fromCaller) settings[name] = 'true';
+    if (!value && below) settings[name] = '';
+  }
+  return settings;
 }
 
 const NPM_REGISTRY = 'https://registry.npmjs.org/';
@@ -98,7 +126,7 @@ function npmrcValue(
     if (/^\[[^\]]*\]\s*$/u.test(line)) break;
     const [name = '', ...rest] = line.split('=');
     // `key[]=` makes a list, and any list is true.
-    if (key === 'ignore-scripts' && iniText(name) === `${key}[]`) return 'true';
+    if (isBoolean(key) && iniText(name) === `${key}[]`) return 'true';
     if (iniText(name) === key) result = npmField(iniText(rest.join('=')), key, env);
   }
   return result;
@@ -107,8 +135,8 @@ function npmrcValue(
 /** @npmcli/config's `parse-field.js`: a boolean is read before its variables are. */
 function npmField(raw: string, key: string, env: Readonly<Record<string, string>>): string {
   const text = raw.trim();
-  if (key === 'ignore-scripts' && text === '') return 'true';
-  if (key === 'ignore-scripts' && text === 'undefined') return 'false';
+  if (isBoolean(key) && text === '') return 'true';
+  if (isBoolean(key) && text === 'undefined') return 'false';
   return expand(text, env);
 }
 
@@ -138,32 +166,38 @@ function iniText(text: string): string {
   }
 }
 
+export function takeIgnoreScripts(args: readonly string[]) {
+  const { flags, rest } = takeNpmFlags(args, ['ignore-scripts']);
+  return { ignoreScripts: flags['ignore-scripts'], rest };
+}
+
 /** npm reads its flags anywhere before `--`; nopt takes `true`/`false`, after `=` or next, as the
  * value, and any other text after `=` as the next word. */
-export function takeIgnoreScripts(args: readonly string[]): {
-  readonly ignoreScripts?: boolean;
-  readonly rest: readonly string[];
-} {
-  let ignoreScripts: boolean | undefined;
+export function takeNpmFlags(
+  args: readonly string[],
+  keys: readonly NpmBoolean[] = BOOLEANS,
+): { readonly flags: NpmFlags; readonly rest: readonly string[] } {
+  const flags: Partial<Record<NpmBoolean, boolean>> = {};
   const rest: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    if (arg === '--') return { ignoreScripts, rest: [...rest, ...args.slice(index)] };
-    const flag = /^--(no-)?ignore-scripts(?:=(.*))?$/.exec(arg);
-    if (!flag) {
+    if (arg === '--') return { flags, rest: [...rest, ...args.slice(index)] };
+    const flag = /^--(no-)?([a-z-]+)(?:=(.*))?$/.exec(arg === '-f' ? '--force' : arg);
+    const key = keys.find((name) => name === flag?.[2]);
+    if (!flag || !key) {
       rest.push(arg);
       continue;
     }
-    let value = flag[2];
+    let value = flag[3];
     const next = args[index + 1];
     if (value === undefined && (next === 'true' || next === 'false')) {
       value = next;
       index += 1;
     }
     if (value && value !== 'true' && value !== 'false') rest.push(value);
-    ignoreScripts = (value !== 'false') !== (flag[1] !== undefined);
+    flags[key] = (value !== 'false') !== (flag[1] !== undefined);
   }
-  return { ignoreScripts, rest };
+  return { flags, rest };
 }
 
 /** npm takes the value of `--cpu` after `=` or as the next word. */

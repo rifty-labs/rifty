@@ -1,4 +1,10 @@
-import { joinFlagValues, npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import {
+  type NpmFlags,
+  joinFlagValues,
+  npmIgnoreScripts,
+  npmTreeOptions,
+  takeNpmFlags,
+} from './npm-config.ts';
 import {
   type PackageScriptStarter,
   installScriptHost,
@@ -231,8 +237,6 @@ function installFlagKind(
   if (/^--(?:no-(?:audit|fund|progress)|(?:audit|fund|progress)=false)$/.test(flag)) return 'no-op';
   // A hint: a package the cache holds is not fetched again without it either.
   if (flag === '--prefer-offline') return 'no-op';
-  // It passes over a peer conflict, which this npm only warns of; a native package stays refused.
-  if (flag === '--force' || flag === '-f') return 'no-op';
   // The one processor this npm installs for.
   if (flag === '--cpu=wasm32') return 'no-op';
   return 'unknown';
@@ -241,7 +245,7 @@ function installFlagKind(
 export interface ParsedNpmInstallRequest {
   /** `npm uninstall`: `packageSpecs` leave package.json. */
   readonly uninstall?: true;
-  readonly ignoreScripts?: boolean;
+  readonly flags: NpmFlags;
   readonly target: 'dependencies' | 'devDependencies';
   readonly saveExact?: boolean;
   readonly prefer?: 'online';
@@ -260,7 +264,7 @@ export function parseNpmInstallRequest(
   let prefer: 'online' | undefined;
   let saveExact = false;
   const pkgSpecs: string[] = [];
-  const { ignoreScripts, rest } = takeIgnoreScripts(specs);
+  const { flags, rest } = takeNpmFlags(specs);
   for (const spec of joinFlagValues(rest)) {
     if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
@@ -293,7 +297,7 @@ export function parseNpmInstallRequest(
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
+      flags,
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       packageSpecs: pkgSpecs,
     },
@@ -435,7 +439,8 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.ignoreScripts);
+  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.flags['ignore-scripts']);
+  const npmOptions = await npmTreeOptions(deps.vfs, ctx, request.flags);
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&
@@ -509,6 +514,7 @@ export async function executeNpmInstallOperation(
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
       ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(npmOptions ? { npmOptions } : {}),
       ...(deps.packageScripts === undefined
         ? {}
         : {

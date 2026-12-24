@@ -17,12 +17,23 @@ export interface NpmHost {
   /** package.json, where it is not what is on disk. */
   readonly manifest?: string;
   readonly registry: string;
+  readonly options?: NpmTreeOptions;
   /** `wanted` is the version, range or tag asked for. */
   packument(name: string, wanted: string): Promise<Packument>;
   /** Arborist has picked this one; it asks for its dependencies one after another. */
   onManifest?(manifest: Readonly<Record<string, unknown>>): void;
   /** npm's own warnings: `npm warn <heading> <text>`. */
   warn?(heading: string, text: string): void;
+}
+
+/** npm's own settings of how peers are placed. */
+export interface NpmTreeOptions {
+  /** Peers are nobody's dependencies: neither installed nor in conflict. */
+  readonly legacyPeerDeps?: boolean;
+  /** A conflict fails the install wherever it is, not only at the project itself. */
+  readonly strictPeerDeps?: boolean;
+  /** A conflict is passed over. */
+  readonly force?: boolean;
 }
 
 /** Locks to read instead of what is on disk; null: as if there were none. */
@@ -104,6 +115,7 @@ export function createNpm(host: NpmHost): Npm {
         nodeVersion: NODE_VERSION,
         npmVersion: NPM_VERSION,
         ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
+        ...host.options,
         packumentCache: new Map(), // pacote's; the registry client has its own
       });
       try {

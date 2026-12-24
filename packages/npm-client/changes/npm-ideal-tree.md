@@ -4,3 +4,4 @@
 - **Breaking:** a `package-lock.json` an earlier rifty wrote is refused with `NotImplementedError('npm-client.lockfile.earlier-rifty')`: delete it and install again.
 - **Breaking:** a tree npm closes with a link is refused (`npm-client.linked-package`).
 - **Breaking:** removed `buildLockfile`, `resolveOverride` and `ResolvedOverrideTarget`. New: `jsonLayout`, `serializeWithLayout`, `JsonLayout`.
+- New `InstallOptions.npmOptions`: npm's `legacyPeerDeps`, `strictPeerDeps` and `force`.
