@@ -263,7 +263,8 @@ export class OpfsDrainScheduler {
    * make depending on `last` sufficient — transitivity covers the rest. */
   private readonly registry = new Map<string, ScheduledOp>();
   /** Last PENDING op registered on an IMMEDIATE child path of each dir (root
-   * excluded — '/' can never be re-created). Feeds the create-chain fence. */
+   * excluded — '/' can never be re-created). Feeds the create-chain fence
+   * (lanes) and a replica read's direct-child check (batch). */
   private readonly lastChildIn = new Map<string, ScheduledOp>();
   /** Ready (all deps settled), awaiting a lane — FIFO admission. */
   private readonly ready: ScheduledOp[] = [];
@@ -336,12 +337,19 @@ export class OpfsDrainScheduler {
     resetReporting(op);
     this.pending.set(operation.sequence, op);
     if (this.batch) {
-      for (const path of operation.paths) this.registry.set(path, op);
+      for (const path of operation.paths) {
+        this.registry.set(path, op);
+        const parent = dirnameNormalized(path);
+        if (parent !== '/') this.lastChildIn.set(parent, op); // replica reads (hasPendingFor)
+      }
       this.ready.push(op);
       for (const path of operation.paths) {
-        const bytes = this.hooks.bytesOf?.(path) ?? 0;
-        this.gatherTotal += bytes - (this.gatherBytes.get(path) ?? 0);
-        this.gatherBytes.set(path, bytes);
+        this.countGathered(path);
+        if (operation.op !== 'rename' && operation.op !== 'rm') continue;
+        // Moved or removed with its subtree: what it held counts at its size now.
+        const under = path === '/' ? '/' : `${path}/`;
+        for (const held of this.gatherBytes.keys())
+          if (held.startsWith(under)) this.countGathered(held);
       }
       this.reportCapacityStarved();
       if (this.activeCount > 0) return;
@@ -388,6 +396,16 @@ export class OpfsDrainScheduler {
     for (const prefix of pathPrefixes(path)) {
       if (this.registry.has(prefix)) return true;
     }
+    return false;
+  }
+
+  /** Replica reads: an op is pending at `path`, an ancestor, or (`children`) a direct child —
+   * a directory's listing and mtime; a grandchild changes neither. */
+  hasPendingFor(path: string, children: boolean): boolean {
+    if (this.hasPendingAtOrAbove(path)) return true;
+    if (!children) return false;
+    if (path !== '/') return this.lastChildIn.has(path);
+    for (const key of this.registry.keys()) if (dirnameNormalized(key) === '/') return true;
     return false;
   }
 
@@ -479,6 +497,13 @@ export class OpfsDrainScheduler {
     return this.lastAdmission + REPLICA_GATHER_MS - this.timers.now();
   }
 
+  /** Replica: a gathered path's capture bytes, each path once at its current size. */
+  private countGathered(path: string): void {
+    const bytes = this.hooks.bytesOf?.(path) ?? 0;
+    this.gatherTotal += bytes - (this.gatherBytes.get(path) ?? 0);
+    this.gatherBytes.set(path, bytes);
+  }
+
   /** Arms the gather timer for when the ready ops are due, unless one armed fires no later. */
   private armGather(): void {
     const wait = Math.max(0, this.gatherWait());
@@ -487,7 +512,9 @@ export class OpfsDrainScheduler {
     this.gatherTimer?.clear();
     const timer = this.armRealmTimer(() => {
       this.gatherTimer = null;
-      this.admitBatch();
+      // A timer may fire early (a truncated fractional delay): it waits out the rest.
+      if (this.ready.length > 0 && this.gatherWait() > 0) this.armGather();
+      else this.admitBatch();
     }, wait);
     this.gatherTimer = { clear: timer.clear, at };
   }

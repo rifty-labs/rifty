@@ -675,6 +675,11 @@ export class OpfsFsSync implements FsSync {
     return this.scheduler.afterMutations(apply);
   }
 
+  /** A replica read sees the writes before it that can change its answer (ADR-0643 §7). */
+  readBarrier(path: string, children: boolean): Promise<void> | undefined {
+    if (this.scheduler.hasPendingFor(path, children)) return this.scheduler.reportingBarrier();
+  }
+
   /** Bounded reporting, never real-settle release; full ledger, sampled report. */
   async flush(options?: FlushOptions): Promise<PersistFailureReport> {
     const onProgress = options?.onProgress;

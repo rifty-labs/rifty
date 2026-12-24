@@ -7,8 +7,9 @@ Date: 2026-12
 > batch was admitted less than 100 ms ago — then 100 ms after that admission
 > (at once at 4096 ops or 16 MiB of capture, on every barrier and at a
 > Workbench command's end). A write that follows an admission by less than
-> 100 ms waits for the spacing: it is admitted at most 100 ms after it is made
-> (on a live event loop), or when the commit then running lands if later, and
+> 100 ms waits for the spacing: it is admitted when 100 ms have passed since
+> that admission, on the owner realm's timer (a busy event loop delays it), or
+> when the commit then running lands if later, and
 > is on OPFS when its own commit lands; a page killed before that reopens to
 > the committed prefix. A write after a quiet 100 ms goes as on main.
 
@@ -59,7 +60,9 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    admission is main's microtask, not a 0 ms timer: a timer turn would come
    after the writer's promise chain and gather it into one batch again. The
    timer is the owner realm's: a task that blocks that event loop delays it,
-   as it delays every timer (and main's microtask). Why 100: on the counted
+   as it delays every timer (and main's microtask); one that fires early (a
+   truncated delay, a coarse loop clock) waits out the rest, so two admissions
+   are never closer than 100 ms. Why 100: on the counted
    traces a 100 ms clock removes ~91–94 % of commits (simulated for a delay
    of 25/50/100/200 ms: npm 224/124/67/36, pnpm 304/174/96/50 commits; a
    burst is spaced the same way, one batch per 100 ms) and keeps a whole
@@ -77,7 +80,8 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    segment, ~2× its bytes, transiently. Ready ops waiting out the spacing are due at
    `REPLICA_GATHER_MAX_OPS` = 4096 ops (19× the largest gather counted,
    218 ops; ~1 MB of op records) or `REPLICA_GATHER_MAX_BYTES` = 16 MiB of
-   capture (each path once, at its current size; largest counted 1.94 MB):
+   capture (each path once, at its current size — a path a rename or a
+   recursive rm moved away counts 0; largest counted 1.94 MB):
    a commit costs ~6 ms + 5.4 ms/MB (measured), so past 16 MiB the fixed
    cost is < 7 % of the commit and cutting there loses nothing measurable,
    admitted on the next microtask. The caps bound a spaced gather only: ops
@@ -118,16 +122,39 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    Worker and a kick there cannot be guaranteed to land; `restart()`/
    `dispose()` keep their behavior (no flush) — the spacing bounds that
    loss.
-7. **Who reads the committed store.** The replica's async surface
-   (`readFile`, `stat`, `readdir`, `exists`, `openReadable`) reads the
-   committed store (ADR-0425 §5), which the spacing makes lag the live tree.
-   Its readers:
+7. **A replica read sees the writes before it that change its answer.** The
+   replica's async surface (`readFile`, `stat`, `readdir`; `exists`,
+   `readFileText`, `openReadable` through them) reads the committed store
+   (ADR-0425 §5), which the spacing makes lag the live tree by up to 100 ms
+   plus a commit. Reader that sees it: an embedder's `asyncVfs()` after
+   `initBackend({ namespace })`, which a `Shell` without `fileSystem` runs
+   `git` through: `git init` writes `.git` through the sync mirror and `git add`
+   looks for it through this view — `not a git repository`, every run, on main
+   too (a commit in flight is already wider than that gap). Rule: before its store
+   call a read runs `flush()`'s bounded barrier (`reportingBarrier`: never
+   rejects; a wedged commit releases it at the report timeout; a failed one
+   leaves the read as on main) when an op is pending
+   - at the read's path or an ancestor — a write, a parent's `rm -r`, a rename
+     whose source or destination is the path or an ancestor;
+   - for `stat`/`readdir`, directly inside the path — a create, remove or
+     rename end there changes the listing and the directory's mtime; a
+     grandchild changes neither, so the rule stops at direct children.
+   A link is followed by a second store call on its target path
+   (`LinkResolvingVfs`), with its own check: a pending op on the target or on a
+   directory of its resolved path is seen. Nothing pending → no barrier. Cost:
+   a lookup per path prefix in the scheduler's registry and per-directory
+   child index (`/`'s children: a registry walk, ≤ 4096 ops); a barrier costs
+   one commit of what gathered. Readers:
+   - embedders (above);
    - Workbench owner storage proof: after its own `flush()`;
-   - no-COI installer equality (`InstallMirrorVfs`): only a path
-     `isPersistenceClean` reports with nothing pending (a gathered op is
-     pending);
-   - Workbench and no-COI guest realms: none — their async view is
-     `SyncMirrorVfs`, the live tree;
+   - no-COI installer equality (`InstallMirrorVfs`): `readFile` only on a path
+     `isPersistenceClean` reports with nothing pending at or above it — never
+     waits; `stat` for `mkdir -p` of a clean directory waits only when a direct
+     child is pending. Counted: no read waited in the cached no-COI install
+     (`no-coi-install-dedup.spec.ts`, 3 runs: 12 commits, as without the rule)
+     nor in a Workbench `npm install express` (2 runs);
+   - Workbench and no-COI guest realms: none — kernel workers pair no async
+     view (`sync-rpc-fs.ts`), the no-COI one is `SyncMirrorVfs`, the live tree;
    - a runtime Worker given `storage`: none on the guest stream path — guest
      `fs.createReadStream` is Node's own `internal/fs/streams` ReadStream
      (`installRootStreams`, runtime-js `process-streams.ts`), reading by fd
@@ -137,8 +164,9 @@ microtask flags) schedule events, not persistence: nothing to reuse.
 ## Consequences
 
 - Durability window, documented: without a barrier a write that follows an
-  admission by less than 100 ms is admitted at most 100 ms after it is made
-  (a live event loop), or when the commit then running lands if later, and is
+  admission by less than 100 ms is admitted when 100 ms have passed since that
+  admission, on the owner realm's timer (a busy event loop delays it, §1), or
+  when the commit then running lands if later, and is
   on OPFS when its own commit lands; any other write is admitted as on main
   (when the commit then running lands). A tab, Worker or owner killed before that (tab close,
   reload, crash, SDK `dispose`/`restart` of a still-running resident or
@@ -180,4 +208,11 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   legitimately lose the commit in flight, so only a timing threshold could
   tell admission at the prompt from 100 ms later);
   `tests/browser-unit/runtime-worker-opfs-flush.spec.ts` (a runtime Worker
-  guest streams the bytes it just wrote, §7).
+  guest streams the bytes it just wrote, §7);
+  `tests/browser-unit/replica-async-read.spec.ts` (an embedder's composition,
+  real OPFS, each read right after its write inside the spacing: `git add`
+  after `echo`, readFile/stat/readdir/exists, both rename ends, a directory's
+  mtime, a child after its parent's `rm -r`, a read through a link);
+  `opfs-replica-gather.fault.test.ts` §replica reads (each case of §7's rule
+  admits, a grandchild op and nothing pending admit nothing, a wedged commit
+  releases a read at the report timeout, a failed one leaves it as on main).

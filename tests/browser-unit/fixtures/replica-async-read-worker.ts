@@ -1,0 +1,71 @@
+/// <reference lib="webworker" />
+/**
+ * An embedder's composition over the OPFS replica: `initBackend({ namespace })`
+ * pairs `ReplicaVfs` as the ambient async view, a `Shell` without `fileSystem`
+ * runs `git` through it. See replica-async-read.spec.ts.
+ */
+import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
+import { Shell } from '@riftydev/shell';
+import { OpfsFsSync, asyncVfs, initBackend, syncMirror, syncStore } from '@riftydev/vfs';
+
+declare const self: DedicatedWorkerGlobalScope;
+// Every rifty host installs Node's Buffer (owner, kernel, isolate guest); `git` needs it and a bare
+// Worker lacks it (backlog shell/shell-git-bare-worker-buffer).
+Object.assign(globalThis, { Buffer });
+const text = (value: string) => new TextEncoder().encode(value);
+const failed = (error: Error) => error.message;
+
+self.onmessage = async ({ data }: MessageEvent<{ readonly namespace: string }>) => {
+  try {
+    const origin = await navigator.storage.getDirectory();
+    await origin.removeEntry(data.namespace, { recursive: true }).catch(() => {});
+    await initBackend({ persistence: 'required', namespace: data.namespace });
+    const shell = new Shell({});
+    const git = await shell.run(
+      // `git init`'s own line differs from git's (backlog shell/git-init-output): redirected away.
+      'mkdir -p /w && cd /w && git init > /init.out && echo hi > a && git add a && git status --porcelain',
+    );
+    const view = asyncVfs();
+    const store = syncStore();
+    if (!view || !(store instanceof OpfsFsSync)) throw new Error('no replica pair');
+    const fs = syncMirror();
+    for (const dir of ['/r/d1', '/r/m', '/r/gone']) fs.mkdirSync(dir, { recursive: true });
+    for (const [path, value] of [
+      ['/r/d1/f', 'D'],
+      ['/r/gone/child', 'G'],
+      ['/r/target', 'old'],
+    ] as const)
+      fs.writeFileSync(path, text(value));
+    fs.symlinkSync('/r/target', '/r/ln');
+    await store.flush(); // admitted: each write below falls inside a spacing
+    await new Promise((resolve) => setTimeout(resolve, 2)); // a later mtime
+    // One write, one read: each read's own barrier admits only what came before it.
+    const reads: Record<string, unknown> = {};
+    fs.writeFileSync('/r/f1', text('one'));
+    reads.readFile = await view.readFileText('/r/f1').catch(failed);
+    fs.writeFileSync('/r/f2', text('two!'));
+    reads.statSize = await view.stat('/r/f2').then((stat) => stat.size, failed);
+    fs.writeFileSync('/r/f3', text('3'));
+    reads.readdir = (await view.readdir('/r')).some((entry) => entry.name === 'f3');
+    fs.writeFileSync('/r/f4', text('4'));
+    reads.exists = await view.exists('/r/f4');
+    fs.renameSync('/r/f1', '/r/g1');
+    reads.renameSourceGone = !(await view.exists('/r/f1'));
+    fs.renameSync('/r/f2', '/r/g2');
+    reads.renameDestination = await view.readFileText('/r/g2').catch(failed);
+    fs.renameSync('/r/d1', '/r/d2');
+    reads.dirRenameChild = await view.readFileText('/r/d2/f').catch(failed);
+    fs.writeFileSync('/r/m/new', text('n'));
+    reads.dirMtime = (await view.stat('/r/m')).mtime === fs.statSync('/r/m').mtime;
+    fs.rmSync('/r/gone', { recursive: true });
+    reads.removedWithParent = !(await view.exists('/r/gone/child'));
+    fs.writeFileSync('/r/target', text('new'));
+    reads.throughLink = await view.readFileText('/r/ln').catch(failed);
+    self.postMessage({
+      ok: true,
+      result: { git: { exitCode: git.exitCode, stdout: git.stdout, stderr: git.stderr }, reads },
+    });
+  } catch (error) {
+    self.postMessage({ ok: false, error: error instanceof Error ? error.stack : String(error) });
+  }
+};
