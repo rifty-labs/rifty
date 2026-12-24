@@ -112,7 +112,7 @@ async function makeFetcher(
   tarballs: Record<string, Uint8Array>,
 ): Promise<Fetcher> {
   return async (url: string): Promise<Response> => {
-    if (url.startsWith('tarball:')) {
+    if (url.startsWith('https://registry.fixture.test/-/')) {
       const data = tarballs[url];
       if (!data) return new Response('', { status: 404 });
       return new Response(data as unknown as BodyInit, { status: 200 });
@@ -144,12 +144,14 @@ describe('install — end to end with mock registry', () => {
           '1.0.0': {
             name: 'tiny',
             version: '1.0.0',
-            dist: { tarball: 'tarball:tiny-1.0.0.tgz' },
+            dist: { tarball: 'https://registry.fixture.test/-/tiny-1.0.0.tgz' },
           },
         },
       },
     };
-    const tarballs: Record<string, Uint8Array> = { 'tarball:tiny-1.0.0.tgz': tarball };
+    const tarballs: Record<string, Uint8Array> = {
+      'https://registry.fixture.test/-/tiny-1.0.0.tgz': tarball,
+    };
     const fetcher = await makeFetcher(packuments, tarballs);
     const registry = new RegistryClient({ baseUrl: 'packument:', fetch: fetcher });
 
@@ -190,7 +192,11 @@ describe('install — end to end with mock registry', () => {
       tiny: {
         name: 'tiny',
         versions: {
-          '1.0.0': { name: 'tiny', version: '1.0.0', dist: { tarball: 'tarball:tiny.tgz' } },
+          '1.0.0': {
+            name: 'tiny',
+            version: '1.0.0',
+            dist: { tarball: 'https://registry.fixture.test/-/tiny.tgz' },
+          },
         },
       },
       wrapper: {
@@ -200,12 +206,15 @@ describe('install — end to end with mock registry', () => {
             name: 'wrapper',
             version: '2.0.0',
             dependencies: { tiny: '^1.0.0' },
-            dist: { tarball: 'tarball:wrapper.tgz' },
+            dist: { tarball: 'https://registry.fixture.test/-/wrapper.tgz' },
           },
         },
       },
     };
-    const tarballs = { 'tarball:tiny.tgz': tinyTarball, 'tarball:wrapper.tgz': wrapperTarball };
+    const tarballs = {
+      'https://registry.fixture.test/-/tiny.tgz': tinyTarball,
+      'https://registry.fixture.test/-/wrapper.tgz': wrapperTarball,
+    };
     const fetcher = await makeFetcher(packuments, tarballs);
     const registry = new RegistryClient({ baseUrl: 'packument:', fetch: fetcher });
     const vfs = new MemoryVfs();
@@ -233,10 +242,16 @@ describe('install — end to end with mock registry', () => {
     const packuments: Record<string, Packument> = {
       p: {
         name: 'p',
-        versions: { '1.0.0': { name: 'p', version: '1.0.0', dist: { tarball: 'tarball:p.tgz' } } },
+        versions: {
+          '1.0.0': {
+            name: 'p',
+            version: '1.0.0',
+            dist: { tarball: 'https://registry.fixture.test/-/p.tgz' },
+          },
+        },
       },
     };
-    const tarballs = { 'tarball:p.tgz': tarball };
+    const tarballs = { 'https://registry.fixture.test/-/p.tgz': tarball };
     const fetcher = await makeFetcher(packuments, tarballs);
     const registry = new RegistryClient({ baseUrl: 'packument:', fetch: fetcher });
     const vfs = new MemoryVfs();

@@ -2,19 +2,44 @@
 import { SIGNALS, type SignalName } from '@riftydev/io';
 import type { CommandContext, ForegroundSignals, ProcessExit } from './types.ts';
 
+/** What its own run gets: the command's terminal, and the run's own cancel and foreground. */
+type ShScope = Pick<
+  CommandContext,
+  | 'signal'
+  | 'foreground'
+  | 'isTTY'
+  | 'stderrIsTTY'
+  | 'cols'
+  | 'rows'
+  | 'stdin'
+  | 'terminal'
+  | 'terminalInput'
+  | 'hostRun'
+> & { readonly process?: number; readonly awaitAbortSettlement: true };
+
 /**
  * Runs it as the process it stands for: `sh` listens for no signal, so a key ends it whatever its
  * programs make of the same key. It starts nothing more (`died`), and stops once they have ended.
  */
 export async function runForegroundSh(
   ctx: CommandContext,
-  run: (
-    scope: Pick<CommandContext, 'signal' | 'foreground'>,
-    died: () => boolean,
-  ) => Promise<ProcessExit>,
+  run: (scope: ShScope, died: () => boolean) => Promise<ProcessExit>,
 ): Promise<ProcessExit> {
   const { foreground, signal } = ctx;
-  if (foreground === undefined) return run({ signal }, () => false);
+  const scope: ShScope = {
+    signal,
+    isTTY: ctx.isTTY,
+    stderrIsTTY: ctx.stderrIsTTY,
+    cols: ctx.cols,
+    rows: ctx.rows,
+    stdin: ctx.stdin,
+    terminal: ctx.terminal,
+    ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
+    ...(ctx.process ? { process: ctx.process.pid } : {}),
+    hostRun: ctx.hostRun,
+    awaitAbortSettlement: true,
+  };
+  if (foreground === undefined) return run(scope, () => false);
   const line = new AbortController();
   const cancel = (): void => line.abort();
   if (signal?.aborted) cancel();
@@ -38,7 +63,10 @@ export async function runForegroundSh(
     },
   };
   try {
-    const exit = await run({ signal: line.signal, foreground: own }, () => died !== undefined);
+    const exit = await run(
+      { ...scope, signal: line.signal, foreground: own },
+      () => died !== undefined,
+    );
     if (died === undefined) return exit;
     if (died === 'SIGINT') return { code: null, signal: died };
     return { code: 128 + SIGNALS[died], signal: null };

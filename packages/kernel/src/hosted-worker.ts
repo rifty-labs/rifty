@@ -221,7 +221,8 @@ export function hostWorker(
     const dispatcher = getKernelDispatcher();
     const context = dispatcher.attach(ring, {
       callerPid: pid,
-      canResume: () => live,
+      // Signalled, it may still wait for its children's end: its program runs no further.
+      canResume: () => live && !(child && process?.terminationRequested),
     });
     serveHostedWorkers(context, workers);
     cleanups.unshift(() => dispatcher.detach(ring));

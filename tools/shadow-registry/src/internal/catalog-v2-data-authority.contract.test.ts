@@ -1037,7 +1037,11 @@ describe('shadow recipe v2 data authority', () => {
       {
         id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
         schema: 2,
-        admission: { kind: 'requested-range', unsupportedFeature: 'lightningcss.version' },
+        admission: {
+          kind: 'requested-range',
+          provenRange: '^1.32.0',
+          unsupportedFeature: 'lightningcss.version',
+        },
       },
       {
         id: 'rifty.shadow-substitution.sass-embedded.v2',

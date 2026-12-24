@@ -7,7 +7,7 @@ Pieces:
 - **`resolver`** — semver matching: `1.x`, `^1.2.3`, `~1.2`, `>=1.0.0 <2.0.0`, exact, dist-tags.
 - **`registry`** — `RegistryClient` with a pluggable fetcher (real `fetch` for live use, mock fetcher for tests).
 - **`unpacker`** — gzip + tar extraction into the VFS.
-- **`linker`** — builds a deduplicated `node_modules` tree, writes a lockfile.
+- **`linker`** — writes the `node_modules` tree npm's Arborist decided (`ideal-tree`, `install-tree`).
 - **`overrides`** — applies the shadow registry (D-005) before resolution.
 
 `install({ vfs, cwd, registry })` reads `<cwd>/package.json` and installs
@@ -19,11 +19,14 @@ containing `node_modules/.bin` scope; the playground shell now resolves those
 shims through its PATH-style `.bin` lookup and runs them in supervised Node
 workers. Non-registry specs such as `file:`/local paths, `workspace:`,
 git/GitHub shorthand, URL tarballs, and npm aliases throw named
-`NotImplementedError`s instead of pretending to work. Registry packages declaring install lifecycle scripts (`preinstall`,
-`install`, `postinstall`) throw named `NotImplementedError`s; registry tarball
-`prepare` metadata is ignored because npm does not run it for registry
-dependency installs. Script execution is tracked separately from registry
-resolution/linking.
+`NotImplementedError`s instead of pretending to work.
+
+Packages with install scripts (`preinstall`, `install`, `postinstall`) need
+`InstallOptions.scripts`: an `InstallScriptHost` that runs one shell line with a
+cwd and environment and renames a directory. `install()` calls it in npm's order
+and undoes the install when a required package's script fails
+(`InstallScriptError`). Without a host, and without `ignoreScripts`, such a
+package throws a named `NotImplementedError` (ADR-0649).
 
 `InstallOptions.registry` is optional. All install forms retain local lockfile,
 packument-cache and integrity-checked tarball replay. A required network miss

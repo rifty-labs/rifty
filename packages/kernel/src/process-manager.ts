@@ -81,6 +81,8 @@ export interface SpawnOptions {
   cwd?: string;
   threadIdentity?: { readonly pid: number; readonly ppid: number };
   federated?: boolean;
+  /** execve: the Worker takes the place and pid of `ppid`, a childless handler process. */
+  replace?: boolean;
   /** The host's own process, not a guest's: a guest's signal gets EPERM. */
   hostOwned?: boolean;
   /** A host-managed Worker uses the existing process federation authority. */
@@ -376,11 +378,7 @@ export class ProcessManager {
     if (record.physicalRoute !== undefined) this.physicalRoutes.set(record.physicalRoute, record);
   }
 
-  /**
-   * Drop the per-PID record and clear listeners on `emitters` + `handle`.
-   * Called from both spawn paths (kill + natural exit). The handle object
-   * survives so callers can read `exitCode`. Idempotent.
-   */
+  /** Drop the record and all listeners; callers still read the handle's `exitCode`. Idempotent. */
   private finalize(
     record: ProcessRecord,
     handle: ProcessHandle | null,
@@ -448,17 +446,19 @@ export class ProcessManager {
   spawnWorker(
     command: string,
     spec: SpawnWorkerSpec,
-    ppid = 1,
+    parent = 1,
     options: SpawnOptions = {},
   ): WorkerProcessHandle {
     const thread = options.threadIdentity;
-    if (thread === undefined) this.assertAdmitsChild(ppid);
+    if (thread === undefined) this.assertAdmitsChild(parent);
     const workers = this.workers();
+    const replaced = options.replace ? this.table.get(parent) : undefined;
+    const ppid = replaced?.ppid ?? parent;
     const { cwd, federation, pid } = this.identify(command, ppid, options, spec.cwd);
     return workers.start(this.workerTable, {
       command,
       spec: { ...spec, cwd },
-      pid,
+      pid: replaced?.pid ?? pid,
       ppid: thread?.ppid ?? ppid,
       treeParentPid: ppid,
       published: thread === undefined,
@@ -506,17 +506,15 @@ export class ProcessManager {
   }
 
   list(): ProcessHandle[] {
-    return [...this.table.values()]
-      .map((record) => record.handle)
-      .filter((handle): handle is ProcessHandle => handle !== null);
+    return [...this.table.values()].flatMap(({ handle }) => handle ?? []);
   }
 
   snapshot(): ProcessSnapshot[] {
     return [
       { pid: 1, ppid: 0, command: 'rifty' },
-      ...[...this.table.values()]
-        .filter((record) => record.published)
-        .map(({ pid, ppid, command }) => ({ pid, ppid, command })),
+      ...[...this.table.values()].flatMap(({ published, pid, ppid, command }) =>
+        published ? [{ pid, ppid, command }] : [],
+      ),
     ];
   }
 

@@ -20,7 +20,7 @@ exclusion (PR #314), the Vite CAC hook (ADR-0530) and the Vite root-watch and
 root-URL policies (ADR-0533) are gone. `platform-gap` rows: the starter and default exact Vite pins (the CAC
 hook is deleted) with esbuild Node-entry stand-ins retired by ADR-0539/0543. Sweep source: `esbuild-runtime-policy.json` `patches`,
 `sass-embedded-policy.json`, the substitution catalog, `internalsShims`,
-`bakedOverrides`, installed-file and launch preparations in
+installed-file and launch preparations in
 `tools/shadow-registry/src/runtime/`.
 
 ### Executable adaptations (installed bytes, generated twin source)
@@ -45,9 +45,9 @@ uses its upstream Node API branch; it does not activate that adapter.
 
 | Substitution | Class | Authority | Loud drift anchor | Kill condition |
 |---|---|---|---|---|
-| `esbuild` → requested upstream `esbuild-wasm` version in COI / exact 0.28.0 in no-COI (ADR-0543), `lightningcss` → requested upstream `lightningcss-wasm` version in COI / exact 1.32.0 in no-COI, `sass-embedded` → `sass@1.100.0` (catalog-derived `bakedOverrides`) | `substitution-environment` | the recipes above | recipe admission (exact/semver), digests | none |
+| `esbuild` → requested upstream `esbuild-wasm` version in COI / exact 0.28.0 in no-COI (ADR-0543), `lightningcss` → requested upstream `lightningcss-wasm` version in COI / exact 1.32.0 in no-COI, `sass-embedded` → `sass@1.100.0` | `substitution-environment` | the recipes above | recipe admission (exact/semver), digests | none |
 | Fixed-version recipes replace an npm-written lock's trigger pin: no-COI `esbuild` → 0.28.0, no-COI `lightningcss` → 1.32.0 (npm pins 0.28.2 for Vite 7, 1.33.0 for Vite 8.0.16; measured 2026-12-08) | `substitution-environment` (declared ceiling; COI range recipes replay the pin, ADR-0361 Correction 2026-12-08) | ADR-0543, ADR-0361; compat `esbuild-js-api.md`, `lightningcss.md` | `packages/npm-client/src/installer-npm-lock-trigger-pin.contract.test.ts` pins the replacement per tier; the substitution line names the installed version | a no-COI range recipe serving the pinned version (`npm-client/no-coi-fixed-twin-replaces-lock-pin`, user question open) |
-| `bcrypt` → `bcryptjs@3.0.3` (`bakedOverrides.bcrypt`) | `substitution-environment` | ADR-0006 D-005, ADR-0051 D2; compat `incompatible-packages.md` | exact pin `bcryptjs@3.0.3` (2026-10-16; before, the requested range was reused, `bcrypt@5.1.1` → `No matching version for bcryptjs@5.1.1`): every `bcrypt` range resolves that one version, a registry without it fails `No matching version` | none (native addon). Installed at the requested name since 2026-12-23, lock `name: bcryptjs`: `tests/integration/npm-real-projects.parity.test.ts`, `tests/browser-unit/npm-real-project.spec.ts` |
+| `bcrypt`: `bcrypt.js` over `bcryptjs@3.0.3` beside it (`internalsShims.bcrypt`) | `substitution-environment` | ADR-0006 D-005, ADR-0051 D2, ADR-0665; compat `incompatible-packages.md` | the companion's exact version; the whole API is one file, the same in every `bcrypt` version | none (native addon). `tests/integration/npm-real-projects.parity.test.ts`, `tests/browser-unit/npm-real-project.spec.ts` |
 
 ### Load-time twin catalogue (`@riftydev/shadow-registry/twins`, `redirect` hook)
 

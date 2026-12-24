@@ -60,6 +60,17 @@ const unrefInterval = program(
   'unref-interval',
   `${EXIT_ROW}\nsetInterval(() => console.log('L|tick'), 20).unref();`,
 );
+// A listening server holds the process until its `unref()`; an open connection still does.
+const unrefServer = program(
+  'unref-server',
+  `${EXIT_ROW}
+const http = require('http');
+const s = http.createServer((q, r) => r.end('ok')).on('error', (e) => console.log('L|' + e.code));
+s.listen(4397, () => {
+  s.unref();
+  http.get({ port: 4397, agent: false }, (r) => r.resume().on('end', () => console.log('L|end ' + s.listening)));
+});`,
+);
 // Node src/node_errors.cc TriggerUncaughtException: a no-listener entry throw
 // exits with the 'exit' listeners' exitCode, before any timer; an entry exit()
 // also ends the process before a 0 ms timer queued ahead of it.
@@ -184,6 +195,7 @@ const commandCases: readonly ProcessLifecycleCase[] = [
   shared('natural-exit-code'),
   shared('exit-listener-timer'),
   unrefInterval,
+  unrefServer,
   fatalEntryExitCode,
   fatalEntryTimer,
   exitEntryTimer,
@@ -250,10 +262,14 @@ async function expectNodeStatus(
 }
 
 /** One `sandbox.project().run(line)` in the no-COI toolchain realm. */
-async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Promise<Observed> {
+async function runProjectCommand(
+  page: Page,
+  testCase: ProcessLifecycleCase,
+  runs = 1,
+): Promise<Observed> {
   await page.goto('/no-coi-harness.html');
   return page.evaluate(
-    async ({ root, files, line }) => {
+    async ({ root, files, line, runs }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -267,7 +283,9 @@ async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Pr
         for (const [path, content] of Object.entries(files)) {
           await sandbox.fs.writeFile(`/exit-status/${path}`, content);
         }
-        const run = sandbox.project({ root: '/exit-status' }).run(line);
+        const project = sandbox.project({ root: '/exit-status' });
+        for (let n = 1; n < runs; n++) await project.run(line).completion;
+        const run = project.run(line);
         const timeout = new Promise<'timeout'>((resolve) =>
           setTimeout(() => resolve('timeout'), 20_000),
         );
@@ -286,6 +304,7 @@ async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Pr
       root,
       files: testCase.files,
       line: testCase.line ?? `node ${testCase.nodeArgv.join(' ')}`,
+      runs,
     },
   );
 }
@@ -311,6 +330,11 @@ for (const testCase of commandCases) {
     await expectNodeStatus(testCase, await runProjectCommand(page, testCase), 'project command');
   });
 }
+
+test('a server left listening by one command is gone in the next', async ({ page }) => {
+  test.setTimeout(120_000);
+  await expectNodeStatus(unrefServer, await runProjectCommand(page, unrefServer, 2), 'second run');
+});
 
 // Declared gap (backlog runtime-js/node-eval-work-queued-at-exit-runs): work already
 // queued when exit() runs still runs and prints here; the status is Node's. Pinned

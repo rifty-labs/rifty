@@ -1,0 +1,1 @@
+- `sh -c`, `exec()` and an npm script whose program a signal ended finish with sh's status (`128 + n`, `signal: null`), as with dash. `SIGTERM` and `SIGINT` used to come out as the signal of sh itself.

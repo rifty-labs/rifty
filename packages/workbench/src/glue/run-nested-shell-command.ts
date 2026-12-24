@@ -1,5 +1,7 @@
+import type { InstallScriptExit } from '@riftydev/npm-client';
 import {
   type CommandContext,
+  type CommandProcess,
   type ProcessExit,
   type Shell,
   runForegroundSh,
@@ -19,19 +21,43 @@ export async function runNestedShellCommand(
           else ctx.stderr.write(chunk);
         },
         ...scope,
-        isTTY: ctx.isTTY,
-        stderrIsTTY: ctx.stderrIsTTY,
-        cols: ctx.cols,
-        rows: ctx.rows,
-        stdin: ctx.stdin,
-        ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
-        terminal: ctx.terminal,
-        hostRun: ctx.hostRun,
-        awaitAbortSettlement: true,
       });
       return result.exit;
     });
   } finally {
     await shell.dispose();
   }
+}
+
+/** The same without a terminal: its output kept, its input at its end. */
+export async function runCapturedShellCommand(
+  shell: Shell,
+  command: string,
+  at: {
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly signal?: AbortSignal;
+    readonly process?: CommandProcess;
+  },
+): Promise<InstallScriptExit> {
+  const output = { stdout: '', stderr: '' };
+  const keep = (stream: 'stdout' | 'stderr'): CommandContext['stdout'] => {
+    const decoder = new TextDecoder();
+    return {
+      write(chunk) {
+        output[stream] +=
+          typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
+      },
+    };
+  };
+  const exit = await runNestedShellCommand(shell, command, {
+    cwd: at.cwd,
+    env: { ...at.env },
+    stdout: keep('stdout'),
+    stderr: keep('stderr'),
+    stdin: { read: async () => null },
+    ...(at.signal === undefined ? {} : { signal: at.signal }),
+    ...(at.process === undefined ? {} : { process: at.process }),
+  });
+  return { ...exit, ...output };
 }

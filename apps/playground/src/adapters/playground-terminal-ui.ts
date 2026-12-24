@@ -317,8 +317,8 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
     async runLine(id, line, dimensions = {}) {
       const state = get(id);
       const { typeahead } = dimensions;
-      if (line.trim().length === 0) {
-        typeahead?.hand(typeahead.ahead); // an empty line runs nothing: the next prompt reads on
+      if (line.trim().length === 0 && (!dimensions.stdinIsTTY || state.activeRun !== null)) {
+        typeahead?.hand(typeahead.ahead); // nothing runs: the next prompt reads on
         return 0;
       }
       if (state.activeRun !== null) throw new Error(`Terminal ${id} is busy`);

@@ -8,8 +8,8 @@
  *
  * Each run works for about a minute and keeps its results by commit in the work dir: repeat it
  * until none are left (`RIFTY_NPM_PART=1/2` and `2/2` run side by side). The numbers and both
- * lists go to `<work dir>/report.md`. npm runs with `--ignore-scripts`: its scripts build native
- * code on the host; what rifty's does with a script is in its own result.
+ * lists go to `<work dir>/report.md`. All run with `--ignore-scripts`: npm's scripts would build
+ * native code on the host.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -74,6 +74,15 @@ interface Project {
   dispose(): Promise<void>;
 }
 
+/** By a twin: the packages it stands beside. */
+const TWINS: Readonly<Record<string, readonly string[]>> = {
+  'esbuild-wasm': ['esbuild'],
+  'lightningcss-wasm': ['lightningcss'],
+  sass: ['sass-embedded'],
+  bcryptjs: ['bcrypt'],
+  '@rollup/wasm-node': ['rollup'],
+};
+const TWIN = new RegExp(`^(.*node_modules/)(${Object.keys(TWINS).join('|')})(?:/|$)`, 'u');
 const BIN_OWNER = /\.\.\/((?:@[^/]+\/)?[^/]+)\//u;
 const isForPlatform = ({ os, cpu, libc }: { os?: unknown; cpu?: unknown; libc?: unknown }) =>
   Boolean(os ?? cpu ?? libc);
@@ -92,7 +101,6 @@ async function npmProject(): Promise<Project> {
     npm_config_update_notifier: 'false',
     npm_config_audit: 'false',
     npm_config_fund: 'false',
-    npm_config_ignore_scripts: 'true',
   };
   return {
     read: (path) => readFile(at(path), 'utf8').catch(() => null),
@@ -205,7 +213,9 @@ async function follow({ engine, sequence, start }: Task): Promise<Result> {
           delete map?.[step.slice(2)];
         await project.write('package.json', JSON.stringify(manifest, null, 2));
       }
-      const { ok, output } = await project.run(step.startsWith('- ') ? 'npm install' : step);
+      const { ok, output } = await project.run(
+        `${step.startsWith('- ') ? 'npm install' : step} --ignore-scripts`,
+      );
       const lock = (await project.read('package-lock.json'))?.replaceAll(origin, NPMJS) ?? null;
       firstLock ??= states.length === 0 ? lock : null;
       const bins: Record<string, string> = {};
@@ -277,9 +287,17 @@ async function record(task: Task, file: string): Promise<Result> {
 /** npm's entries `mine` lacks or has otherwise. */
 const lacks = (npm: Tree, mine: Tree) =>
   Object.keys(npm).filter((path) => !Object.hasOwn(mine, path) || mine[path] !== npm[path]);
-/** What `mine` has beside npm's. */
+/** What `mine` has beside npm's and beside the packages a twin of rifty's stands in for. */
 const extras = (npm: Tree, mine: Tree) =>
-  Object.keys(mine).filter((path) => !Object.hasOwn(npm, path));
+  Object.keys(mine).filter((path) => {
+    const [, dir = '', name = ''] = TWIN.exec(path) ?? [];
+    return (
+      !Object.hasOwn(npm, path) &&
+      !(TWINS[name] ?? []).some(
+        (of) => dir.endsWith(`/${of}/node_modules/`) || Object.hasOwn(npm, `${dir}${of}`),
+      )
+    );
+  });
 const some = (label: string, paths: readonly string[], tree: Tree) =>
   paths.length
     ? [
@@ -296,6 +314,7 @@ function worse(npm: Result, base: Result, here: Result): string[] {
     .slice(0, failed)
     .flatMap(({ saved, tree, bins, lockTree, ...at }, index) => {
       const [was, is] = [base.states[index]!, here.states[index]!];
+      if (!at.ok) return is.ok && !was.ok ? [`${index + 1} ${at.step}: npm fails`] : [];
       const step = `${index + 1} ${at.step}`;
       if (!is.ok) return [`${step}: fails: ${is.output}`];
       const more = (list: typeof lacks, theirs: Tree, before: Tree, now: Tree) => {
@@ -315,6 +334,24 @@ function worse(npm: Result, base: Result, here: Result): string[] {
     fails === -1 && base.npmCi === '' && here.npmCi !== '' ? [`npm ci refuses: ${here.npmCi}`] : [];
   return [...found, ...refused];
 }
+
+/** Paths `node_modules` and the lock say differently of. */
+const undescribed = ({ tree, lockTree }: State) =>
+  [...new Set([...Object.keys(tree), ...Object.keys(lockTree)])].filter(
+    (path) => tree[path]?.slice(tree[path].lastIndexOf('@') + 1) !== lockTree[path],
+  );
+
+/** Where the lock does not say what is in `node_modules`, and npm's does. */
+const misdescribed = (npm: Result, here: Result): string[] =>
+  here.states.flatMap((state, index) => {
+    if (!state.ok) return [];
+    const theirs = new Set(undescribed(npm.states[index]!));
+    return some(
+      `${index + 1} ${state.step}: the lock and node_modules differ`,
+      undescribed(state).filter((path) => !theirs.has(path)),
+      state.tree,
+    );
+  });
 
 /** The first thing in which a result is not npm's; '' if none. Extra copies are not counted. */
 function unlike(npm: Result, mine: Result): string {
@@ -361,7 +398,8 @@ async function report(): Promise<string[]> {
         if (result.states.every(({ ok }, index) => ok || !npm.states[index]!.ok))
           through[engine] += 1;
       }
-      bad.push(...worse(npm, base, here).map((text) => `${name}: ${text}`));
+      const found = [...worse(npm, base, here), ...misdescribed(npm, here)];
+      bad.push(...found.map((text) => `${name}: ${text}`));
     }
   }
   const line = (text: string) => `- ${text.replace(/\s+/gu, ' ')}`;

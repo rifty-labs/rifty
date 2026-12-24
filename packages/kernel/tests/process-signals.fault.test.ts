@@ -145,6 +145,53 @@ describe('ProcessManager.signal', () => {
     expect(relay.kill('SIGTERM')).toBe(true);
   });
 
+  it('`replace`: the Worker takes the place and pid of the process that started it', async () => {
+    const manager = new ProcessManager();
+    const ended = vi.fn();
+    const parent = manager.spawn('sh', untilKilled);
+    const job = manager.spawn('node', untilKilled, parent.pid);
+    job.on('exit', ended);
+    setWorkerFactoryForTests(() => new PortWorker());
+    const spec = {
+      entry: { kind: 'source' as const, code: 'void 0;', sourceUrl: '/server.js' },
+      argv: ['rifty', '/server.js'],
+      env: {},
+      cwd: '/workspace',
+    };
+    const worker = manager.spawnWorker('node server.js', spec, job.pid, { replace: true });
+    const child = manager.spawnWorker('node', spec, worker.pid);
+    expect(manager.snapshot().slice(1)).toEqual([
+      { pid: parent.pid, ppid: 1, command: 'sh' },
+      { pid: job.pid, ppid: parent.pid, command: 'node server.js' },
+      { pid: child.pid, ppid: job.pid, command: 'node' },
+    ]);
+    // The process it was is nobody: a late kill of its handle leaves the Worker alone.
+    job.kill('SIGKILL');
+    expect(ended).not.toHaveBeenCalled();
+    const exit = new Promise((resolve) => worker.on('exit', (_code, signal) => resolve(signal)));
+    expect(manager.signal(job.pid, 'SIGKILL')).toBe('ok');
+    expect(await exit).toBe('SIGKILL');
+    expect(manager.signal(job.pid, null)).toBe('ESRCH');
+  });
+
+  it('`replace` whose Worker does not start leaves the process it was, as a failed execve', () => {
+    const manager = new ProcessManager();
+    const job = manager.spawn('node', untilKilled);
+    setWorkerFactoryForTests(() => {
+      throw new Error('no worker');
+    });
+    const spec = {
+      entry: { kind: 'source' as const, code: 'void 0;', sourceUrl: '/server.js' },
+      argv: ['rifty', '/server.js'],
+      env: {},
+      cwd: '/workspace',
+    };
+    expect(() => manager.spawnWorker('node', spec, job.pid, { replace: true })).toThrow();
+    expect(manager.signal(job.pid, null)).toBe('ok');
+    expect(manager.signal(job.pid, 'SIGTERM')).toBe('ok');
+    expect(job.signalCode).toBe('SIGTERM');
+  });
+
   it('runs a listener, else the default action; SIGKILL is never caught', async () => {
     const manager = new ProcessManager();
     const got: SignalName[] = [];

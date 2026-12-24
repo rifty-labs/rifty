@@ -1,0 +1,1 @@
+- `npm install` in a sandbox runs install scripts of packages and of the project, as npm does; `toolchain.install` still refuses a package that has some.
