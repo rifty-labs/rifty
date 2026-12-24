@@ -162,7 +162,7 @@ test("another terminal's `pkill -f vite` ends a dev server the SDK runs, and its
     const server = project.run();
     await server.ready;
     const killed = await line('pgrep -af vite; pkill -f vite; echo "k=$?"');
-    if (!/^\d+ node \S*\/vite\r?\nk=0/u.test(killed)) throw new Error(killed);
+    if (!/^\d+ node \S*\/vite --port 5174\r?\nk=0/u.test(killed)) throw new Error(killed);
     const exit = await server.exited;
     const closed = await server.close();
     // The port is free: the same server starts again on it.
@@ -208,7 +208,7 @@ test("a program's children by name: pgrep and pkill see across processes", async
     const child = spawn('node', ['server.js', '--tag']);
     child.stdout.once('data', () => exec('pgrep -af "[-]-tag"; pkill -f "[-]-tag"; echo "k=$?"', (e, out) =>
       console.log(out.replace(/^\\d+ /, child.pid === parseInt(out) ? 'child ' : 'other '))));
-    child.on('exit', (code, signal) => console.log('exit', code, signal));`,
+    child.on('exit', (code, signal) => console.log('exit ' + code + ' ' + signal));`,
   );
   const out = await run(page, 'node parent.js');
   expect(out).toContain('child node server.js --tag\nk=0\n');
@@ -222,9 +222,9 @@ test("a program's children by name: pgrep and pkill see across processes", async
       const found = execSync('pgrep -f "[-]-tag"', { encoding: 'utf8' });
       console.log(found === child.pid + '\\n' ? 'found' : found);
       const killed = spawnSync('kill', ['-9', String(child.pid)], { encoding: 'utf8' });
-      console.log('kill', killed.status, killed.stderr);
+      console.log('kill ' + killed.status + ' ' + killed.stderr);
     });
-    child.on('exit', (code, signal) => console.log('exit', code, signal));`,
+    child.on('exit', (code, signal) => console.log('exit ' + code + ' ' + signal));`,
   );
   const sync = await run(page, 'node sync.js');
   expect(sync).toContain('found\nkill 0 \n');
