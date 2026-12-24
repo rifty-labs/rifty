@@ -1,4 +1,5 @@
 /** `git push` beside the host's git: the same lines, and what both repositories then hold. */
+import { spawn } from 'node:child_process';
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installMemoryFs } from '@riftydev/vfs/internal';
@@ -435,6 +436,24 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) => r.git('push', '-q', 'origin', 'main', 'main:x').git('pack-refs', '--all'),
     [p('origin', '-d', 'x')],
   ],
+  'a branch where a deleted one had its directory': [
+    (r) => r.git('checkout', '-qb', 'f'),
+    [p('origin', 'main:f/x'), p('-d', 'origin', 'f/x'), p('-u', 'origin', 'f'), p()],
+  ],
+  'a refused branch with shallow in its name': [
+    (r, up) => {
+      r.git('branch', 'fix/shallow-copy');
+      up.write('hooks/update', '#!/bin/sh\ntest "$1" = refs/heads/main\n').chmod(
+        'hooks/update',
+        0o755,
+      );
+    },
+    [p('origin', 'main', 'fix/shallow-copy')],
+  ],
+  'a destination that is no name': [
+    (r) => r,
+    [p('origin', 'main:b..d'), p('origin', 'main:refs/heads/a b'), p('origin', 'main:main/')],
+  ],
   'options git does not have': [(r) => r, [p('--nope'), p('-Z')]],
 };
 
@@ -479,6 +498,53 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
       }
     },
   );
+
+  it('what arrived before the server failed is said and followed [fault: lossy-aggregate]', async () => {
+    const dir = join(root, `stop${serial++}`);
+    cpSync(join(root, 'up.git'), join(dir, 'up.git'), { recursive: true });
+    cpSync(base, join(dir, 'host'), { recursive: true });
+    let sends = 0;
+    const { server, port } = await startGitServer(dir, (env) =>
+      env.REQUEST_METHOD === 'POST' && ++sends === 2
+        ? { cgi: spawn('printf', ['Status: 502 Bad Gateway\\r\\n\\r\\n']) }
+        : gitHttpBackend(env),
+    );
+    const url = `http://localhost:${port}/up.git`;
+    new Repo(join(dir, 'host')).git('remote', 'add', 'origin', url);
+    try {
+      installMemoryFs();
+      load(join(dir, 'host'), '/r');
+      const shell = new Shell({ cwd: '/r', env: ENV });
+      const run = await shell.run('git push -q -u origin main main:side v1');
+      expect([run.exitCode, run.stderr]).toEqual([
+        128,
+        `To ${url}\n * [new branch]      main -> main\nHTTP Error: 502 Bad Gateway\n`,
+      ]);
+      expect(native(join(dir, 'up.git'), REFS).out).toMatch(/^refs\/heads\/main \w+\n$/);
+      const bare = await shell.run('git push');
+      expect([bare.exitCode, bare.stderr]).toEqual([0, 'Everything up-to-date\n']);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it.each([
+    [['-u', 'origin', 'HEAD'], []],
+    [[], ['push.autoSetupRemote', 'true']],
+  ])('push %j follows no branch with a quote in its name', async (args, config) => {
+    const { rifty } = await both(
+      (r) => {
+        r.git('checkout', '-qb', 'a"b');
+        if (config.length > 0) r.git('config', ...config);
+      },
+      [p(...args), p('origin', 'HEAD')],
+    );
+    expect(rifty.said).toMatchObject([
+      { code: 128, err: expect.stringContaining('git.config.quote') },
+      { code: 0 },
+    ]);
+    expect(rifty.config.filter((line) => line.startsWith('branch.'))).toEqual([]);
+  });
 
   it.each([
     [['push.default', 'matching'], p(), 'git.push.default=matching'],

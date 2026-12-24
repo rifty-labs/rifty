@@ -12,6 +12,7 @@ export {
   NotCommitError,
   PathspecError,
   PushRefusal,
+  PushStopped,
   RemoteBranchAmbiguityError,
   StartPointError,
   StashRefusal,

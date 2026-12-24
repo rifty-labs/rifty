@@ -1,8 +1,10 @@
 /** `git push`: what each refspec names here and there, and what became of every ref. */
 import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
-import { PushRefusal, isGitNotFound } from './errors.ts';
+import { PushRefusal, PushStopped, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { isRefName } from './ref-name.ts';
+import { clearRefDirectory } from './switch-ref.ts';
 import type { PushArgs, PushedRef } from './types.ts';
 
 interface Repo {
@@ -73,7 +75,8 @@ async function updateOf(
   if (plain.includes('*') || plain.startsWith('^'))
     throw new NotImplementedError('git.push.wildcard-refspec');
   if (plain === ':') throw new NotImplementedError('git.push.refspec');
-  if (plain === '' || to === '') throw new PushRefusal(`invalid refspec '${spec}'`);
+  if (plain === '' || (to !== undefined && to !== 'HEAD' && !isRefName(to)))
+    throw new PushRefusal(`invalid refspec '${spec}'`);
 
   const remote = (name: string): string | undefined => {
     const [found, other] = places(name).filter((ref) => there.has(ref));
@@ -204,7 +207,13 @@ export async function pushRefs(
       ...(update.src === undefined ? {} : { src: update.src, oid: update.oid as string }),
       ...(old === undefined ? {} : { old }),
     };
-    refs.push(dryRun || ref.status === 'rejected' ? ref : await send(repo, input, ref, transport));
+    try {
+      refs.push(
+        dryRun || ref.status === 'rejected' ? ref : await send(repo, input, ref, transport),
+      );
+    } catch (error) {
+      throw refs.length === 0 ? error : new PushStopped(refs, error);
+    }
   }
   return refs;
 }
@@ -227,6 +236,8 @@ async function send(
   const before = tracks
     ? undefined
     : await git.resolveRef({ ...repo, ref: written }).catch(missing);
+  if (branch !== undefined && src !== undefined)
+    await clearRefDirectory(repo, branch, `refs/remotes/${remote ?? 'origin'}`);
   try {
     await transport.send({
       url,

@@ -237,7 +237,11 @@ export async function guessRemoteBranch(
 }
 
 /** A deleted branch `x/y` leaves an empty directory where a branch `x` goes. */
-async function clearRefDirectory({ fs, dir }: SwitchRepo, name: string): Promise<void> {
+export async function clearRefDirectory(
+  { fs, dir }: Pick<SwitchRepo, 'fs' | 'dir'>,
+  name: string,
+  under = 'refs/heads',
+): Promise<void> {
   const io = fs.promises;
   const clear = async (path: string): Promise<void> => {
     const stat = await io.lstat(path).catch(absentOnProbe);
@@ -245,7 +249,7 @@ async function clearRefDirectory({ fs, dir }: SwitchRepo, name: string): Promise
     for (const child of await io.readdir(path)) await clear(joinPath(path, child));
     await io.rmdir(path);
   };
-  await clear(joinPath(await gitdirOf(fs, dir), 'refs/heads', name));
+  await clear(joinPath(await gitdirOf(fs, dir), under, name));
 }
 
 /** The configured remote's branch a start point names: the new branch follows it. */

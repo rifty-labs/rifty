@@ -6,6 +6,7 @@
  * browser page. Gaps throw a real {@link NotImplementedError} — never a stub.
  */
 import { NotImplementedError } from '@riftydev/io';
+import type { PushedRef } from './types.ts';
 
 /**
  * Typed git USER errors (normal git failures, NOT NotImplementedError ceilings).
@@ -93,6 +94,17 @@ export class NotCommitError extends Error {
   constructor(oid: string, type: string) {
     super(`object ${oid} is a ${type}, not a commit`);
     this.name = 'NotCommitError';
+  }
+}
+
+/** A push that broke off after the server had answered for some refs. */
+export class PushStopped extends Error {
+  constructor(
+    readonly refs: PushedRef[],
+    override readonly cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'PushStopped';
   }
 }
 

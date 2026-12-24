@@ -1,4 +1,11 @@
-import { PushRefusal, type PushTarget, type PushedRef, type makeGit } from '@riftydev/git';
+import {
+  PushRefusal,
+  PushStopped,
+  type PushTarget,
+  type PushedRef,
+  type makeGit,
+} from '@riftydev/git';
+import { NotImplementedError } from '@riftydev/io';
 import { repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError } from './_git-checkout.ts';
@@ -157,9 +164,14 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
     ...(on.tags ? { tags: true } : {}),
     ...(on['follow-tags'] === undefined ? {} : { followTags: on['follow-tags'] }),
   });
+  const follows = on['set-upstream'] || to.setUpstream;
+  // Written as it is by isomorphic-git, a quote makes the config unreadable to git.
+  if (follows && [branch, ...to.specs].some((name) => name?.includes('"')))
+    throw new NotImplementedError('git.config.quote', 'upstream of a branch with a quote');
   const url = shown(to.url);
   if (on.verbose) ctx.stderr.write(`Pushing to ${url}\n`);
   let refs: PushedRef[];
+  let stopped: PushStopped | undefined;
   try {
     refs = await g.push({
       ...to,
@@ -171,10 +183,14 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
       },
     });
   } catch (error) {
-    if (!(error instanceof PushRefusal)) throw error;
-    if (error.fatal) throw error;
-    ctx.stderr.write(`error: ${error.message}\nerror: failed to push some refs to '${url}'\n`);
-    return 1;
+    if (error instanceof PushStopped) {
+      stopped = error;
+      refs = error.refs;
+    } else {
+      if (!(error instanceof PushRefusal) || error.fatal) throw error;
+      ctx.stderr.write(`error: ${error.message}\nerror: failed to push some refs to '${url}'\n`);
+      return 1;
+    }
   }
 
   const row = ctx[on.porcelain ? 'stdout' : 'stderr'];
@@ -182,18 +198,19 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
   const same = refs.filter(({ status }) => status === 'up-to-date');
   const moved = refs.filter((ref) => !refused.includes(ref) && !same.includes(ref));
   const rows = [...(on.verbose || on.porcelain ? same : []), ...moved, ...refused];
-  if (rows.length > 0 && !(on.quiet && refused.length === 0)) {
+  if (rows.length > 0 && !(on.quiet && refused.length === 0 && !stopped)) {
     row.write(`To ${url}\n`);
     for (const ref of rows) row.write(rowOf(ref, on.porcelain ?? false));
   }
   const arrived = refs.filter((ref) => !refused.includes(ref));
-  if (on['set-upstream'] || to.setUpstream) await follow(g, arrived, to, plan, ctx, root);
+  if (follows) await follow(g, arrived, to, plan, ctx, root);
   if (on.verbose && !on['dry-run'] && to.remote !== undefined)
     for (const { dst } of arrived)
       if (dst.startsWith('refs/heads/'))
         ctx.stderr.write(
           `updating local tracking ref 'refs/remotes/${to.remote}/${dst.slice('refs/heads/'.length)}'\n`,
         );
+  if (stopped) throw stopped.cause;
   if (on.porcelain) ctx.stdout.write('Done\n');
   else if (!on.quiet && refused.length === 0 && moved.length === 0)
     ctx.stderr.write('Everything up-to-date\n');

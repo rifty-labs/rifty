@@ -1034,8 +1034,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           assertSupportedTransport(from.url);
           return args.remote ? serverRefs(from) : api.lsRemote(from);
         },
-        send: (one) =>
-          git.push({ fs, http, dir, corsProxy, onAuth, ...one }).catch(mapGitNetworkError),
+        send: (one) => git.push({ fs, http, dir, corsProxy, onAuth, ...one }),
         resolveRevision,
       }),
   };
