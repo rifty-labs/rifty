@@ -56,6 +56,7 @@ type TagPlan =
       readonly force: boolean;
       /** Unless `tag.gpgSign` is overruled. */
       readonly sign: boolean;
+      readonly annotate: boolean;
     };
 
 function parseTag(args: readonly string[]): TagPlan {
@@ -82,6 +83,7 @@ function parseTag(args: readonly string[]): TagPlan {
     name,
     force: on.force,
     sign,
+    annotate: on.annotate,
     ...(object === undefined ? {} : { object }),
     ...(messages === undefined
       ? {}
@@ -101,12 +103,16 @@ export function tagMayWrite(args: readonly string[]): boolean {
 
 async function create(
   g: Git,
-  { name, object, message, force, sign }: Extract<TagPlan, { kind: 'create' }>,
+  { name, object, message, force, sign, annotate }: Extract<TagPlan, { kind: 'create' }>,
   { stdout, stderr }: CommandContext,
   tagger: () => Promise<GitIdentity>,
 ): Promise<number> {
-  if (sign && /^(true|yes|on|[1-9]\d*)$/i.test((await g.getConfig('tag.gpgSign')) ?? ''))
-    throw lacking(TAG, 'gpgSign');
+  const signs = async (key: string) =>
+    /^(true|yes|on|-?[1-9]\d*)$/i.test((await g.getConfig(`tag.${key}`)) ?? '');
+  if (sign && (await signs('gpgSign'))) throw lacking(TAG, 'gpgSign');
+  // git: `-a` on the line overrules this one, `--no-sign` does not.
+  if (message !== undefined && !annotate && (await signs('forceSignAnnotated')))
+    throw lacking(TAG, 'forceSignAnnotated');
   const oid = () => g.resolveRef(`refs/tags/${name}`);
   const old = (await g.listTags()).includes(name) ? await oid() : undefined;
   const { nested } = await g.createTag({

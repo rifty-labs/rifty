@@ -86,7 +86,7 @@ export async function doMv(
     if ((await g.unmergedFiles()).includes(source)) throw refuse('conflicted');
     if (present(fs, at(target))) {
       if (!on.force) throw refuse('destination exists');
-      if (!linked && isDirectory(target)) throw refuse('Cannot overwrite');
+      if (lstat(fs, at(target))?.isDirectory) throw refuse('Cannot overwrite');
       if (on.verbose) ctx.stderr.write(`warning: overwriting '${target}'\n`);
     }
     if (on['dry-run'] || on.verbose) ctx.stdout.write(`Renaming ${source} to ${target}\n`);

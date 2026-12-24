@@ -561,7 +561,7 @@ const matrices = [
       [
         '`tag` list / lightweight / annotated / delete',
         '⚠️',
-        "Lines, codes and refs compared with git 2.53 on the same repository. The object of a tag with an empty message has a newline more than git's, so another id. No editor: `-a` without `-m` is refused. `-s`, `-F`, `-n`, `-l`, `--sort`, `--contains`, `--merged`, `--points-at`, `--format` and `tag.gpgSign=true` → `NotImplementedError('git.tag.<x>')`",
+        "Lines, codes and refs compared with git 2.53 on the same repository. The object of a tag with an empty message has a newline more than git's, so another id. No editor: `-a` without `-m` is refused. `-s`, `-F`, `-n`, `-l`, `--sort`, `--contains`, `--merged`, `--points-at`, `--format` and signing asked for by `tag.gpgSign` or `tag.forceSignAnnotated` → `NotImplementedError('git.tag.<x>')`",
       ],
       [
         '`remote` list / `-v` / add / remove / `ls-remote <url|remote>`',
@@ -595,8 +595,8 @@ const matrices = [
       ],
       [
         '`clone <url> [<dir>]` / `fetch [<remote>]` / `pull [<remote> <ref>]` / `push [<remote> <ref>]` (smart HTTP)',
-        '✅',
-        'Over rifty `node:http` egress; real `git http-backend` clone integration-tested (canonical objects end-to-end). `clone` writes a NEW subdirectory (url basename or explicit `<dir>`), not the cwd; no URL exits 129 with usage; a non-empty destination is refused (`fatal: destination path … already exists…`, exit 128). `fetch`/`pull`/`push` accept a remote NAME (`git push origin main`) resolved from config — not mistaken for a URL transport; `clone`/`fetch` parse `--depth` and `--single-branch`; `clone` parses `--no-tags`; `fetch` parses single `src:dst` refspecs plus `--tags`/`--prune`/`--prune-tags`; `push` parses single `src:dst`, delete refspecs, and `--tags`; multi/wildcard refspecs stay loud ceilings',
+        '⚠️',
+        'Over rifty `node:http` egress; real `git http-backend` clone integration-tested (canonical objects end-to-end). `clone` writes a NEW subdirectory (url basename or explicit `<dir>`), not the cwd; no URL exits 129 with usage; a non-empty destination is refused (`fatal: destination path … already exists…`, exit 128). `fetch`/`pull`/`push` accept a remote NAME (`git push origin main`) resolved from config — not mistaken for a URL transport; `clone`/`fetch` parse `--depth` and `--single-branch`; `clone` parses `--no-tags`; `fetch` parses single `src:dst` refspecs plus `--tags`/`--prune`/`--prune-tags`; without `--tags` it brings no new tags, and it leaves no `FETCH_HEAD` (backlog `shell/git-fetch-tags-fetch-head`); `push` parses single `src:dst`, delete refspecs, and `--tags`; multi/wildcard refspecs stay loud ceilings',
       ],
       [
         '`corsProxy`',

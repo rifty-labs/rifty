@@ -35,10 +35,11 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { moveEntry, unmergedFiles } from './move-entry.ts';
-import { followOneBranch, onlyBranch } from './one-branch.ts';
+import { followOneBranch, narrow, onlyBranch } from './one-branch.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
+import { switchTree } from './switch-tree.ts';
 import type {
   BranchEntry,
   BranchInput,
@@ -179,6 +180,9 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const curBranch = (): Promise<string | undefined> =>
     git.currentBranch({ fs, dir }).then((b) => b || undefined);
+
+  const unbornBranch = async (): Promise<string | undefined> =>
+    (await git.currentBranch({ fs, dir, test: true })) ? undefined : curBranch();
 
   /** Worktree absolute path for a repo-relative `path` (single-slash join). */
   const abs = (path: string): string => `${dir}/${path}`.replace(/\/+/g, '/');
@@ -910,7 +914,10 @@ export function makeGit(opts: MakeGitOptions): Git {
         .lstat(abs('.git'))
         .then(() => true, absentOnProbe);
       try {
-        const splitCheckout = opts.assertPortablePaths !== undefined && args.noCheckout !== true;
+        // The files come last: what may still fail, fails before them.
+        const splitCheckout =
+          (opts.assertPortablePaths !== undefined || args.singleBranch === true) &&
+          args.noCheckout !== true;
         // The name an empty repository leaves unsaid; `git.clone` keeps the repository it finds.
         await git.init({ fs, dir, defaultBranch: 'main' });
         await git.clone({
@@ -935,6 +942,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         ) {
           const upstream = { remote: 'origin', branch: 'main' };
           await (await follow({ fs: carrier.fs, dir }, 'main', upstream))();
+          if (args.singleBranch) await narrow({ fs: carrier.fs, dir }, 'main');
           return { empty: true };
         }
         if (args.singleBranch)
@@ -951,9 +959,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         }
         return { empty: false };
       } catch (e) {
-        if (opts.assertPortablePaths !== undefined && args.noCheckout !== true && !gitdirExisted) {
-          await removeTree(abs('.git')).catch(() => undefined);
-        }
+        if (!gitdirExisted) await removeTree(abs('.git')).catch(() => undefined);
         mapGitNetworkError(e);
       }
     },
@@ -991,42 +997,42 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        const singleBranch = args.singleBranch ?? (await followed(args)) !== undefined;
-        if (opts.assertPortablePaths === undefined) {
-          await git.pull({
-            fs,
-            http,
-            dir,
-            url: args.url,
-            remote: args.remote,
-            corsProxy,
-            ref: args.ref,
-            remoteRef: args.remoteRef,
-            singleBranch,
-            prune: args.prune,
-            pruneTags: args.pruneTags,
-            author: args.author,
-            onAuth,
-          });
+        const from = {
+          fs,
+          http,
+          dir,
+          url: args.url,
+          remote: args.remote,
+          corsProxy,
+          remoteRef: args.remoteRef,
+          singleBranch: args.singleBranch ?? (await followed(args)) !== undefined,
+          prune: args.prune,
+          pruneTags: args.pruneTags,
+          onAuth,
+        };
+        const unborn = await unbornBranch();
+        if (opts.assertPortablePaths === undefined && unborn === undefined) {
+          await git.pull({ ...from, ref: args.ref, author: args.author });
         } else {
           const ref = args.ref ?? (await curBranch());
           if (ref === undefined)
             throw new Error('git pull requires a current branch or explicit ref');
-          const fetched = await git.fetch({
-            fs,
-            http,
-            dir,
-            url: args.url,
-            remote: args.remote,
-            corsProxy,
-            ref,
-            remoteRef: args.remoteRef,
-            singleBranch,
-            prune: args.prune,
-            pruneTags: args.pruneTags,
-            onAuth,
-          });
+          const fetched = await git.fetch({ ...from, ref });
           if (fetched.fetchHead === null) throw new Error('git pull fetched no head');
+          if (unborn !== undefined) {
+            const to = fetched.fetchHead;
+            await preflightTreeUnion([to]);
+            await switchTree({
+              fs: carrier.fs,
+              dir,
+              from: undefined,
+              to,
+              force: false,
+              cwd: undefined,
+            });
+            await git.writeRef({ fs, dir, ref: `refs/heads/${unborn}`, value: to });
+            return;
+          }
           await preflightTreeUnion([await resolveRevision(ref), fetched.fetchHead]);
           await git.merge({
             fs,

@@ -2356,7 +2356,8 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   }
   if (sub === 'mv') {
     try {
-      const { from, to } = parseMv(args);
+      const { from, to, on } = parseMv(args);
+      if (on['dry-run']) return null;
       return { kind: 'mv', rawOperands: [from, to] };
     } catch {
       return null;
@@ -2594,7 +2595,7 @@ async function runGit(
       return 128;
     }
     try {
-      refuseOtherRepository(ctx.env, ctx.cwd, root);
+      refuseOtherRepository(commandFileSystem(ctx), ctx.env, ctx.cwd, root);
     } catch (error) {
       return renderCheckoutError(error, ctx);
     }

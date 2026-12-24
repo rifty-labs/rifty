@@ -2,7 +2,6 @@ import { NotImplementedError } from '@riftydev/io';
 import {
   type LinkResolvingFsSync,
   VfsError,
-  isAbsolute,
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
@@ -71,20 +70,22 @@ export function version(args: readonly string[]): string {
 
 /** The environment names another repository, worktree or index than the ones git finds from `cwd`. */
 export function refuseOtherRepository(
+  fs: LinkResolvingFsSync,
   env: Readonly<Record<string, string>>,
   cwd: string,
   root: string,
 ): void {
-  for (const [name, own] of Object.entries({
-    GIT_DIR: '.git',
-    GIT_WORK_TREE: '',
-    GIT_INDEX_FILE: '.git/index',
-  })) {
+  const refuse = (name: string, own: string, from: string): void => {
     const to = env[name];
-    if (to === undefined) continue;
-    // git gives a hook `.git/index`, and it holds in a subdirectory too: that one is told from the root.
-    const from = name === 'GIT_INDEX_FILE' ? root : cwd;
-    const path = normalizePath(isAbsolute(to) ? to : joinPath(from, to));
+    if (to === undefined) return;
+    const { path } = reach(fs, from, to);
     if (path !== normalizePath(joinPath(root, own))) throw new NotImplementedError(`git.${name}`);
-  }
+  };
+  refuse('GIT_DIR', '.git', cwd);
+  // Told the repository alone, git takes `cwd` for the worktree.
+  if (env.GIT_DIR !== undefined && env.GIT_WORK_TREE === undefined && cwd !== root)
+    throw new NotImplementedError('git.GIT_DIR');
+  refuse('GIT_WORK_TREE', '', cwd);
+  // From the root, as git tells it to a hook: `.git/index` holds in a subdirectory too.
+  refuse('GIT_INDEX_FILE', '.git/index', root);
 }

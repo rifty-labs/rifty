@@ -1,10 +1,12 @@
 /** `git tag`, `git mv`, `git clone`'s line and what stands before the verb, beside the host's git. */
+import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
-import { ENV, Repo, base, load, native, root, save, session } from './_host-git.ts';
+import { ENV, Repo, base, load, native, root, save, session, state } from './_host-git.ts';
 
 beforeAll(() => {
   const repo = new Repo(base);
@@ -93,6 +95,10 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     (r) => r.git('config', 'tag.gpgSign', 'true'),
     [t('--no-sign', 'v'), t('--no-sign', '-m', 'x', 'w'), t()],
   ],
+  'tag: signing not asked for': [
+    (r) => r.git('config', 'tag.forceSignAnnotated', 'true'),
+    [t('v'), t('-a', '-m', 'x', 'w'), t()],
+  ],
   'tag: no commit yet': [(r) => r.git('checkout', '-q', '--orphan', 'z'), [t('v1'), t()]],
   mv: [
     same,
@@ -121,6 +127,10 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
   'mv behind a link': [
     (r) => r.write('d/e/a', 'old\n').link('d/e', 'ld').git('add', 'ld'),
     [mv('-f', 'a', 'ld/')],
+  ],
+  'mv into a directory where a link has the name': [
+    (r) => r.mkdir('k').link('../d/e', 'k/a').link('../d/e', 'k/b').git('add', 'k'),
+    [mv('a', 'k'), mv('-f', 'a', 'k'), mv('-f', 'b', 'k/')],
   ],
   'mv of a conflicted file': [
     (r) =>
@@ -294,6 +304,11 @@ it('what git has and rifty lacks is refused by name', async () => {
     exitCode: 128,
     stderr: expect.stringContaining('Not implemented: git.tag.gpgSign'),
   });
+  await shell.run('git config tag.gpgSign false; git config tag.forceSignAnnotated true');
+  expect(await shell.run('git tag -m x v')).toMatchObject({
+    exitCode: 128,
+    stderr: expect.stringContaining('Not implemented: git.tag.forceSignAnnotated'),
+  });
   expect((await shell.run('git tag; git status --short')).stdout).toBe('noted\nAD q\n?? un\n');
 });
 
@@ -337,6 +352,16 @@ it('a repository the environment names is not passed over', async () => {
   // The one that git finds here anyway.
   const own = { GIT_DIR: '.git', GIT_WORK_TREE: '/r', GIT_INDEX_FILE: '.git/index' };
   expect(await run('tag v', own)).toEqual([0, '']);
+  // The worktree would be `d/e`; no such way; the repository the link stands in is another.
+  syncMirror().symlinkSync('/r/d/e', '/r/ld');
+  for (const [cwd, value] of [
+    ['/r/d/e', '../.git'],
+    ['/r', 'nope/../.git'],
+    ['/r', 'ld/../.git'],
+  ] as const) {
+    const [code, err] = await run('tag w', { GIT_DIR: value }, cwd);
+    expect([code, err]).toEqual([128, expect.stringContaining('Not implemented: git.GIT_DIR')]);
+  }
   const { stdout } = await new Shell({ cwd: '/r', env: ENV }).run('git tag; git -C d tag');
   expect(stdout).toBe('noted\nv\n');
 });
@@ -377,6 +402,25 @@ it.runIf(gitHttpBackendAvailable())('a clone of an empty repository is on main',
       ];
       // With one branch git writes no `remote.origin.fetch` here.
       if (n === 0) expect(says(back)).toEqual(says(host));
+      up.write('a', '1\n').git('add', '.').git('commit', '-qm', 'one').git('branch', 'side');
+      up.git('checkout', '-q', 'side').git('commit', '-q', '--allow-empty', '-m', 's');
+      up.git('checkout', '-q', 'main');
+      await shell.run('echo mine > /r/a');
+      new Repo(host).write('a', 'mine\n');
+      expect((await shell.run('git -C r pull')).exitCode).not.toBe(0);
+      expect(native(host, ['pull', '-q']).code).not.toBe(0);
+      await shell.run('rm /r/a');
+      new Repo(host).rm('a');
+      const pull = n === 0 ? 'pull' : 'pull origin main';
+      expect(await shell.run(`git -C r ${pull}`)).toMatchObject({ exitCode: 0, stderr: '' });
+      expect(native(host, ['pull', '-q']).code).toBe(0);
+      const pulled = join(root, `empty-pulled${n}`);
+      save('/r', pulled);
+      const { config: _, ...is } = state(pulled);
+      const { config: __, ...should } = state(host);
+      if (n === 0) expect(is).toEqual(should);
+      expect(is.refs.includes('side')).toBe(n === 0);
+      up.rm('.git').git('init', '-q', '-b', 'main');
     }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -426,6 +470,31 @@ it.runIf(gitHttpBackendAvailable())('clone asks the server for what its options 
       );
       const follows = ['config', '--get-all', 'remote.origin.fetch'];
       expect(native(back, follows).out, options).toBe(native(host, follows).out);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it.runIf(gitHttpBackendAvailable())('a clone that breaks off leaves nothing', async () => {
+  const up = new Repo(join(root, 'breaks'));
+  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+  up.git('commit', '-qm', 'one').git('tag', 'v1');
+  const { server, port } = await startGitServer(root);
+  const [serve] = server.listeners('request') as ((...args: unknown[]) => void)[];
+  let left = 0;
+  server.removeAllListeners('request').on('request', (...exchange: unknown[]) => {
+    if (left-- > 0) serve?.(...exchange);
+    else (exchange[1] as ServerResponse).writeHead(404).end();
+  });
+  try {
+    for (left of [1, 2]) {
+      installMemoryFs();
+      const shell = new Shell({ cwd: '/', env: ENV });
+      await shell.run('mkdir r');
+      const run = await shell.run(`git clone -q --depth 1 http://localhost:${port}/breaks/.git r`);
+      expect(run.exitCode).toBe(128);
+      expect((await shell.run('ls -A r')).stdout).toBe('');
     }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

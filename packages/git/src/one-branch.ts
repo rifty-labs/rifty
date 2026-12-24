@@ -19,6 +19,11 @@ export async function onlyBranch(repo: Repo, remote?: string): Promise<string | 
   return /^\+?refs\/heads\/([^*:]+):refs\/remotes\/[^*]+$/.exec(line)?.[1];
 }
 
+export async function narrow(repo: Repo, branch: string): Promise<void> {
+  const value = `+refs/heads/${branch}:refs/remotes/origin/${branch}`;
+  await git.setConfig({ ...repo, path: 'remote.origin.fetch', value });
+}
+
 /** After such a clone. isomorphic-git writes the pattern of all branches, and brings no tag. */
 export async function followOneBranch(
   repo: Repo,
@@ -29,8 +34,7 @@ export async function followOneBranch(
 ): Promise<void> {
   const branch = await git.currentBranch({ ...repo, test: true });
   if (!branch) return;
-  const value = `+refs/heads/${branch}:refs/remotes/origin/${branch}`;
-  await git.setConfig({ ...repo, path: 'remote.origin.fetch', value });
+  await narrow(repo, branch);
   if (noTags) return;
   for (const { ref, oid, peeled } of await git.listServerRefs({
     ...net,

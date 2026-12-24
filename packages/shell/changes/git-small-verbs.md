@@ -13,7 +13,7 @@
 - `git tag <name> <object>` takes `HEAD~1` and other revisions, and refuses names git refuses.
 - `git clone --depth <n>` takes one branch and the tags of its commits. Before, it took the tip of every branch and every tag.
 - `git clone --single-branch` brings the tags of its history.
-- `git clone` of an empty repository is on `main` and follows it; before, on `master`. A failed clone leaves no directory behind.
+- `git clone` of an empty repository is on `main` and follows it; before, on `master`. Its first `git pull` brings the files; before, `Could not find …`. A failed clone leaves no directory behind.
 - `git mv` replaces a link to a directory, not a file behind it, and refuses a conflicted file.
-- `git tag` refuses an object that is not there and a name beside a taken one (`v` and `v/1`).
+- `git tag` refuses signing that `tag.gpgSign` or `tag.forceSignAnnotated` asks for (before, the tag was unsigned), an object that is not there and a name beside a taken one (`v` and `v/1`).
 - `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` that name another repository are refused by name. Before, `git` wrote to the one it found.
