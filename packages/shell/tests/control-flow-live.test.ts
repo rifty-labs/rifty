@@ -5,7 +5,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
@@ -26,8 +26,12 @@ const SIMPLE = [
   ...['X=1', 'export X=2', 'unset x', 'set -- p "q r"', 'set --', 'for a; do echo "$a"; done'],
   ...['echo z > nope/x', 'false | true', 'true | false', 'echo q | read x', 'command false'],
   ...['return 2', 'return', 'local x=5', 'x=6', 'eval "x=$i; false"', 'shift; echo $1'],
+  ...['. ./s', '. ./s x || echo or', 'local -', 'local -; set -e', '! . ./s'],
   ...['x=$i false', 'nosuch 2>/dev/null', '{ false; } 2>/dev/null', '{ echo a; } > nope/x'],
 ];
+
+/** The file `s`. */
+const SOURCED = 'false; echo s; x=s; return 4\n';
 
 function programs(seed: number, count: number): string[] {
   let state = seed;
@@ -128,7 +132,9 @@ async function live(path: string, argv0: string, line: string): Promise<Answer> 
     writeFileSync(join(cwd, 'f'), 'x');
     writeFileSync(join(cwd, 'g'), '1\n2\n');
     writeFileSync(join(cwd, 'h'), '1\n2\n3\n');
+    writeFileSync(join(cwd, 's'), SOURCED);
     mkdirSync(join(cwd, 'd'));
+    symlinkSync('d', join(cwd, 'l'));
     const run = spawn(path, ['-c', line], { argv0, cwd, env: ENV, timeout: 10_000 });
     run.stdin.end();
     const text = { stdout: '', stderr: '' };
@@ -163,7 +169,9 @@ async function own(dash: boolean, line: string): Promise<Answer> {
   fileSystem.writeFileSync('/w/f', enc.encode('x'));
   fileSystem.writeFileSync('/w/g', enc.encode('1\n2\n'));
   fileSystem.writeFileSync('/w/h', enc.encode('1\n2\n3\n'));
+  fileSystem.writeFileSync('/w/s', enc.encode(SOURCED));
   fileSystem.mkdirSync('/w/d', { recursive: true });
+  fileSystem.symlinkSync('d', '/w/l');
   const shell = new Shell({ cwd: '/w', env: ENV, fileSystem, ...(dash ? { shName: 'sh' } : {}) });
   const signal = AbortSignal.timeout(2000);
   const run = await shell.run(line, { stdin: { read: async () => null }, signal });

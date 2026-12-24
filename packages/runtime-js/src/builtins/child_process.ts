@@ -8,6 +8,7 @@
 import { createChildOutput } from '@riftydev/kernel/internal';
 
 import { NotImplementedError } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import {
   type ProcessHandle,
   type ProcessIO,
@@ -28,6 +29,7 @@ import {
   NODE_REPL_GAP,
   type NodeInvocation,
   classifyNodeInvocation,
+  nodeInfoText,
 } from '../node-cli-invocation.ts';
 import { inspect } from '../repl/inspect.ts';
 import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts';
@@ -164,8 +166,9 @@ function spawnProcess(
     case 'eval':
       return spawnNodeEval(invocation, opts, stdio, ipc);
     case 'version':
+    case 'v8Options':
       return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
-        io.stdout.write(`${NODE_PROCESS_IDENTITY.version}\n`);
+        io.stdout.write(await nodeInfoText(invocation.kind));
         return { code: 0, signal: null };
       });
     case 'usageError':
@@ -486,9 +489,9 @@ function spawnViaSameRealm(
         io,
         ownHandle,
         inboundIpc: child.inboundIpc,
-        stdoutPush: (chunk) => stdout.push(chunk),
-        stderrPush: (chunk) => stderr.push(chunk),
-        outboundMessages: child,
+        stdoutPush: bindFrame((chunk) => stdout.push(chunk)),
+        stderrPush: bindFrame((chunk) => stderr.push(chunk)),
+        toParent: bindFrame((message) => child.emit('message', message)),
         stdinPipe,
         federated: parent.federated,
       });
@@ -498,8 +501,14 @@ function spawnViaSameRealm(
   );
 
   wiring.handle = handle;
-  handle.on('stdout', (chunk) => stdout.push(chunk));
-  handle.on('stderr', (chunk) => stderr.push(chunk));
+  handle.on(
+    'stdout',
+    bindFrame((chunk) => stdout.push(chunk)),
+  );
+  handle.on(
+    'stderr',
+    bindFrame((chunk) => stderr.push(chunk)),
+  );
   const child = new ChildProcess(childStart, handle, ipc, {
     receiver,
     stdin: stdinPipe.writable,

@@ -1,5 +1,9 @@
 /** What the shell says of a command it cannot start, and its status. */
 import type { MissReason } from './command-resolver.ts';
+import { suggestCommandName } from './command-suggestion.ts';
+import { resolve } from './commands/_shared.ts';
+import { writerOf } from './fds.ts';
+import type { Call } from './runner.ts';
 
 /** Package managers that get a directed npm nudge instead of `command not found`. */
 const PACKAGE_MANAGERS = new Set(['yarn', 'pnpm', 'bun']);
@@ -12,7 +16,7 @@ interface Miss {
 }
 
 /** `path`: what `cmd` names from the current directory. */
-export function commandMiss(
+function commandMiss(
   cmd: string,
   reason: MissReason,
   at: { readonly dash: boolean; readonly exec: boolean; readonly path: string },
@@ -48,4 +52,26 @@ export function commandMiss(
     case 'bare':
       return { status: 127, message: `${cmd}: command not found`, bare: true };
   }
+}
+
+/** Its diagnostic is written; `names`: the commands there are. */
+export function reportMiss(
+  { name, state, fds, where, report }: Call,
+  reason: MissReason,
+  dash: boolean,
+  exec: boolean,
+  names: () => readonly string[],
+): number {
+  const path = name.includes('/') ? resolve(state.cwd, name) : name;
+  const { status, message, bare } = commandMiss(name, reason, { dash, exec, path });
+  // A dash's own command names no file `.` reads, a program it lacks does.
+  if (!bare && (exec || where === '')) {
+    report(message);
+    return status;
+  }
+  const known = reason === 'bare' && message.endsWith(': command not found');
+  const like = known && suggestCommandName(name, names());
+  const hint = like ? `Did you mean '${like}'?\n` : '';
+  writerOf(fds, 2).write(`${where}${message}\n${hint}`);
+  return status;
 }

@@ -30,6 +30,8 @@ const hooks = Module.registerHooks({
         }
       : next(url, context),
 });
+// The generated text saves and restores the async context (ADR-0636): the realm's cell, `ª`.
+require(join(__dirname, '../../../packages/io/src/util/async-context.ts'));
 const { default: createNodeStreamCore } = require(
   join(__dirname, '../../../packages/io/src/streams/node/generated/node-streams.js'),
 );

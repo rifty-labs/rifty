@@ -10,29 +10,42 @@ import { linkView } from '@riftydev/vfs/internal';
 import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
 import { missingOption } from './builtin-options.ts';
 import { builtinCommands } from './builtins.ts';
-import { commandMiss } from './command-miss.ts';
+import { reportMiss } from './command-miss.ts';
 import {
-  CORE_COMMAND_NAMES,
+  BUILTIN_ONLY,
   DASH_SH_BUILTINS,
-  SHELL_RUN_PROGRAM_NAMES,
   isLineBuiltin,
   isMissingBuiltin,
 } from './command-names.ts';
-import { CommandResolver } from './command-resolver.ts';
-import { suggestCommandName } from './command-suggestion.ts';
-import { resolve as resolvePath } from './commands/_shared.ts';
+import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
-import type { ShellJobListItem } from './commands/jobs.ts';
+import { type ShellJobListItem, formatJob } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd, shFileHere } from './commands/sh.ts';
+import { xargsCmd } from './commands/xargs.ts';
 import { DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
-import { Display, type Fd, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
+import {
+  Display,
+  type Fd,
+  type Fds,
+  NULL_FD,
+  type OutputStream,
+  rootFds,
+  untouched,
+  writerOf,
+} from './fds.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type BuiltinHost, lineBuiltin } from './line-builtins.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
-import { DASH_KEYWORDS, type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
+import {
+  DASH_KEYWORDS,
+  type LineOptions,
+  RESERVED_WORDS,
+  parseLine,
+  parsePrompt,
+} from './script-syntax.ts';
 import type { Command, Source } from './script-tree.ts';
 import { runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
@@ -46,6 +59,7 @@ import type {
   TerminalResizeSource,
 } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
+import { refusedPrompts } from './xtrace.ts';
 
 /**
  * Runs a resolved VFS Node entry and resolves its exit (ADR-0137/0362).
@@ -76,6 +90,8 @@ export interface ShellOptions {
   assertCommand?: (name: string, args: readonly string[]) => void;
   /** False rejects every background operator before any command starts. */
   allowBackground?: boolean;
+  /** The host runs one process at a time, in one realm: `xargs -P` starts no second one. */
+  oneProcess?: boolean;
   /**
    * True: this Shell is `/bin/sh` (child_process `sh -c`) and finds a bare name
    * as dash's `execvp`: `PATH` only, past a file whose interpreter is absent.
@@ -97,6 +113,8 @@ export interface ShellOptions {
   sh?: Pick<ShLine, 'params' | 'options'>;
   /** This Shell is a process of its own: `exec` hands it to the program (`CommandContext.replaces`). */
   process?: boolean;
+  /** The account's id: a typed line's `$UID` and `$EUID`. Unset: they have no value, and an expression refuses them. */
+  uid?: number;
   /** The host provides npx as a file on PATH. */
   externalNpx?: boolean;
 }
@@ -210,6 +228,7 @@ export class Shell {
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
   private readonly allowBackground: boolean;
+  private readonly oneProcess: boolean;
   private readonly binSh: boolean;
   private readonly shName?: string;
   private readonly process: boolean;
@@ -227,6 +246,7 @@ export class Shell {
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
     this.allowBackground = options.allowBackground ?? true;
+    this.oneProcess = options.oneProcess ?? false;
     this.binSh = options.binSh ?? false;
     this.shName = options.shName;
     this.process = options.process ?? false;
@@ -237,10 +257,15 @@ export class Shell {
     const cwd = normalizePath(options.cwd ?? '/');
     const { params, options: flags = [] } = options.sh ?? {};
     const on = Object.fromEntries([...flags].map((flag) => [flag, true]));
-    vars.unshift(['PS4', '+ ']);
     // Every shell sets its own `IFS`, whatever the environment holds; a program (`env`) has that one.
-    if (!options.program) vars.push(['IFS', ' \t\n']);
-    this.start = () => Object.assign(new State(new Map(vars), new Set(exported), cwd, params), on);
+    const own = options.program
+      ? vars
+      : ([['PS4', '+ '], ...vars, ['IFS', ' \t\n']] as [string, string][]);
+    const typed = !options.program && this.shName === undefined;
+    this.start = () => {
+      const state = Object.assign(new State(new Map(own), new Set(exported), cwd, params), on);
+      return typed ? state.keep(options.uid) : state;
+    };
     this.state = this.start();
     this.commandResolver = new CommandResolver(
       this.commands,
@@ -255,7 +280,7 @@ export class Shell {
           state.cwd = path;
         },
         home: (ctx) => ctx.env.HOME ?? this.states.get(ctx)?.vars.get('HOME'),
-        previous: (ctx) => (this.states.get(ctx) ?? this.state).vars.get('OLDPWD'),
+        previous: (ctx) => ctx.env.OLDPWD ?? this.states.get(ctx)?.vars.get('OLDPWD'),
       },
       this.shName === undefined,
       // `which` projects the same live result used by execution and discovery.
@@ -276,11 +301,14 @@ export class Shell {
       execSh: this.execSh,
       assertCommand: this.assertCommand,
     };
-    this.commands.set('env', envCmd(programs)).set('find', findCmd(programs));
-    this.commands.set(
-      'sh',
-      shCmd(this.execSh, () => this.activeFileSystem(), runLine),
-    );
+    this.commands
+      .set('env', envCmd(programs))
+      .set('find', findCmd(programs))
+      .set('xargs', xargsCmd(programs, this.oneProcess))
+      .set(
+        'sh',
+        shCmd(this.execSh, () => this.activeFileSystem(), runLine),
+      );
     if (!options.externalNpx)
       this.commands.set(
         'npx',
@@ -317,8 +345,9 @@ export class Shell {
 
   hasCommand(name: string): boolean {
     return (
+      this.state.functions.has(name) ||
       this.commandResolver.resolve(name, this.cwd, searchOn(this.state.vars.get('PATH'))).kind !==
-      'miss'
+        'miss'
     );
   }
 
@@ -369,7 +398,7 @@ export class Shell {
     };
     let parsed: ReturnType<typeof parseLine>;
     try {
-      parsed = this.parse(line);
+      parsed = this.parse({ text: line });
     } catch (error) {
       state.status = error instanceof NotImplementedError ? 1 : 2;
       if (this.shName === undefined || !(error instanceof ScriptSyntaxError)) throw error;
@@ -418,6 +447,8 @@ export class Shell {
       }
       display.flush();
       state.status = 1;
+      // Else every later line is refused, `set +x` too.
+      if (error instanceof NotImplementedError && refusedPrompts.has(error)) state.xtrace = false;
       throw error;
     } finally {
       abort.cleanup();
@@ -425,9 +456,23 @@ export class Shell {
     }
   }
 
-  private parse(text: string): ReturnType<typeof parseLine> {
-    const dialect: LineOptions['dialect'] = this.shName === undefined ? 'bash' : 'sh';
-    return parseLine(text, { dialect, background: this.allowBackground });
+  private parse({ text, file }: Source): ReturnType<typeof parseLine> {
+    return parseLine(text, { ...this.syntax, file });
+  }
+  private get syntax(): LineOptions {
+    const dialect = this.shName === undefined ? 'bash' : 'sh';
+    return { dialect, background: this.allowBackground };
+  }
+
+  /** What `name` is to this command. */
+  private find(
+    name: string,
+    { state, search, standard }: Pick<Call, 'state' | 'search' | 'standard'>,
+    exec = false,
+  ): CommandResolution {
+    const found = this.commandResolver.resolve(name, state.cwd, searchOn(search), exec);
+    const own = standard && found.kind === 'file' && found.source === 'bin';
+    return own ? { kind: 'miss', reason: 'bare' } : found;
   }
 
   private host(scope: Scope): RunnerHost {
@@ -435,14 +480,16 @@ export class Shell {
     return {
       dialect: this.shName === undefined ? 'bash' : 'sh',
       name: this.name,
-      parse: (text) => this.parse(text),
+      parse: (source) => this.parse(source),
+      parsePrompt: (text) => parsePrompt(text, this.syntax),
       fs: this.activeFileSystem(),
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
       special: (name) => SPECIAL.has(name),
       check: (name, args) => this.assertCommand?.(name, args),
       run: (call) => this.execute(call, scope),
-      runsOwn: ({ name, state, search }) => {
-        const found = this.commandResolver.resolve(name, state.cwd, searchOn(search));
+      runsOwn: (call) => {
+        const { name } = call;
+        const found = this.find(name, call);
         // A link can lead to another program.
         const own = found.kind === 'registered' && found.command === this.commands.get(name);
         return own && !this.customCommands.has(name);
@@ -565,6 +612,7 @@ export class Shell {
       assertPortablePaths: this.assertPortablePaths,
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
+      oneProcess: this.oneProcess,
       binSh: this.binSh,
       externalNpx: !this.commands.has('npx'),
     });
@@ -594,12 +642,7 @@ export class Shell {
       const host = this.builtinHost(scope, bash);
       // dash: a special builtin's own assignments stay.
       if (!bash && SPECIAL.has(cmd)) return builtin(call, host);
-      const takeBack = state.lend(call.assigned);
-      try {
-        return await builtin(call, host);
-      } finally {
-        takeBack();
-      }
+      return state.lend(call.assigned, () => builtin(call, host));
     }
     const { options, signal } = scope;
     const stdin = fds.get(0);
@@ -616,7 +659,9 @@ export class Shell {
       stderr,
       isTTY,
       stderrIsTTY: fds.get(2)?.tty === true,
-      ...(exec && this.process && isProcess(state, fds) ? { replaces: true } : {}),
+      ...(exec && this.process && !state.inner && !state.alone && untouched(fds)
+        ? { replaces: true }
+        : {}),
       ...(stdout?.sink ? { stdoutIsFile: true } : {}),
       get cols() {
         return terminal?.current().cols ?? options.cols;
@@ -667,8 +712,6 @@ export class Shell {
   }
 
   private builtinHost(scope: Scope, bash: boolean): BuiltinHost {
-    const found = (name: string, { state, search }: Pick<Call, 'state' | 'search'>) =>
-      this.commandResolver.resolve(name, state.cwd, searchOn(search));
     return {
       bash,
       fs: this.activeFileSystem(),
@@ -696,21 +739,21 @@ export class Shell {
           return name;
         if (call.state.functions.has(name)) return name;
         if (bash ? RESERVED_WORDS.has(name) : DASH_KEYWORDS.has(name)) return name;
-        const resolution = found(name, call);
+        const resolution = this.find(name, call);
         if (resolution.kind === 'miss') return undefined;
         return resolution.spelled ?? name;
       },
       program: (path) =>
-        found(path, { state: this.state, search: undefined }).kind === 'registered',
+        this.find(path, { state: this.state, search: undefined }).kind === 'registered',
     };
   }
 
   /** What runs `cmd`, or the status of there being nothing, its diagnostic written. */
   private resolve(call: Call, exec: boolean): ShellCommand | number {
-    const { name: cmd, state, search, fds } = call;
+    const { name: cmd, state, fds } = call;
     const dash = this.shName !== undefined;
     const fs = this.activeFileSystem();
-    const found = this.commandResolver.resolve(cmd, state.cwd, searchOn(search), exec);
+    const found = this.find(cmd, call, exec);
     // `cd`, `help`, `jobs` are the shell's alone.
     if (found.kind === 'registered' && !(exec && BUILTIN_ONLY.has(cmd))) return found.command;
     // To a dash a file whose interpreter is missing is not there.
@@ -718,17 +761,7 @@ export class Shell {
       if (!exec && isMissingBuiltin(cmd, !dash))
         throw new NotImplementedError('shell.builtin', cmd);
       const reason = found.kind === 'miss' ? found.reason : 'bare';
-      const path = cmd.includes('/') ? resolvePath(state.cwd, cmd) : cmd;
-      const { status, message, bare } = commandMiss(cmd, reason, { dash, exec, path });
-      if (!bare) call.report(message);
-      else {
-        const known =
-          status === 127 && reason === 'bare' && message.endsWith(': command not found');
-        const like = known && suggestCommandName(cmd, this.commandResolver.names(state.cwd));
-        const hint = like ? `Did you mean '${like}'?\n` : '';
-        writerOf(fds, 2).write(`${message}\n${hint}`);
-      }
-      return status;
+      return reportMiss(call, reason, dash, exec, () => this.commandResolver.names(state.cwd));
     }
     const { execBin } = this;
     if (!execBin) {
@@ -760,37 +793,5 @@ const SPECIAL = new Set(
 /** Builtins `exec` finds as programs: they run as the builtin. */
 const TEST = new Set(['test', '[']);
 
-const BUILTIN_ONLY = new Set(
-  CORE_COMMAND_NAMES.filter((name) => !SHELL_RUN_PROGRAM_NAMES.has(name)) as string[],
-);
-
-/** The shell itself, its descriptors as the process got them. */
-const isProcess = (state: State, fds: Fds): boolean =>
-  !state.inner && !state.alone && [0, 1, 2].every((fd) => fds.get(fd)?.own === fd);
-
 const searchOn = (path: string | undefined): Record<string, string> =>
   path === undefined ? {} : { PATH: path };
-
-const formatJob = ({
-  id,
-  status,
-  command,
-}: Pick<BackgroundJob, 'id' | 'status' | 'command'>): string => `[${id}] ${status} ${command}\n`;
-
-/** The run's own descriptors: its input and the display. */
-function rootFds(display: Display, options: RunOptions): Fds {
-  const onTerminal = options.isTTY === true;
-  const reads = options.terminalInput !== undefined;
-  return new Map([
-    ...(options.stdin ? [[0, { own: 0, reader: options.stdin, tty: reads }] as const] : []),
-    [1, { own: 1, writer: display.writer('stdout'), tty: onTerminal }] as const,
-    [
-      2,
-      {
-        own: 2,
-        writer: display.writer('stderr'),
-        tty: options.stderrIsTTY ?? (onTerminal || reads),
-      },
-    ],
-  ]);
-}

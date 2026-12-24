@@ -4658,6 +4658,17 @@
       }
     },
     {
+      "id": "program-own-numbers",
+      "command": "RANDOM=42; echo $RANDOM $((RANDOM % 6)); SECONDS=70; echo $((SECONDS / 60))m; [ \"$UID $EUID\" = \"$(node -p 'process.getuid() + \" \" + process.geteuid()')\" ]; echo $?; UID=3; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "17772 4\n1m\n0\n",
+        "stderr": "bash: UID: readonly variable\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
       "id": "program-subshell-cwd",
       "command": "(cd sub && node -p \"2 + 2\") && ls",
       "setup": {
@@ -4757,11 +4768,22 @@
       }
     },
     {
-      "id": "differs-shell-variables",
+      "id": "shell-line-number",
       "command": "echo \"[$LINENO]\"",
       "setup": {},
       "bash": {
         "stdout": "[1]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-shell-variables",
+      "command": "echo \"[${BASH_VERSION%%.*}]\"",
+      "setup": {},
+      "bash": {
+        "stdout": "[5]\n",
         "stderr": "",
         "exit": 0,
         "files": {}

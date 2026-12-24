@@ -32,15 +32,15 @@ export const CORE_COMMAND_NAMES = [
   'readlink',
   'sed',
   'uname',
+  'xargs',
   'npx',
 ] as const;
 
-/**
- * The ones a POSIX machine has as program files (`/bin`, `/usr/bin`);
- * `cd`, `help`, `jobs` are the shell's alone.
- */
+/** The shell's alone: no program file on a POSIX machine. */
+export const BUILTIN_ONLY: ReadonlySet<string> = new Set(['cd', 'help', 'jobs']);
+/** The ones it has as program files (`/bin`, `/usr/bin`). */
 export const SHELL_RUN_PROGRAM_NAMES: ReadonlySet<string> = new Set(
-  CORE_COMMAND_NAMES.filter((name) => name !== 'cd' && name !== 'help' && name !== 'jobs'),
+  CORE_COMMAND_NAMES.filter((name) => !BUILTIN_ONLY.has(name)),
 );
 
 /**

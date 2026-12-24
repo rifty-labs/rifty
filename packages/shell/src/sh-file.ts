@@ -33,7 +33,7 @@ function textOf(path: string, bytes: Uint8Array): string {
 export function checkShFile(path: string, bytes: Uint8Array): void {
   const text = textOf(path, bytes);
   try {
-    parseLine(text, { dialect: 'sh', background: false });
+    parseLine(text, { dialect: 'sh', background: false, file: path });
   } catch (error) {
     if (!(error instanceof ScriptSyntaxError)) throw error;
   }

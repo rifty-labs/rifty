@@ -6,6 +6,7 @@
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
+import { bashNumber } from './bash-variables.ts';
 import {
   type Flag,
   OPTIONS,
@@ -26,11 +27,9 @@ import { dashNumber, exactExit, exitStatus } from './exit-status.ts';
 import { deviceFd, openInput, writerOf } from './fds.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
 import type { Call } from './runner.ts';
-import type { Source } from './script-tree.ts';
-import { Exit, Jump, Return, type State } from './shell-state.ts';
+import { Exit, Jump, Return, Unassignable } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
 import type { ShellCommandResult } from './types.ts';
-import { ScriptSyntaxError } from './word-syntax.ts';
 
 export interface BuiltinHost {
   readonly bash: boolean;
@@ -83,7 +82,7 @@ function parse(
   const { options, rest } = optionsOf(name, args, bash);
   const { runs, lacks } = spec(name, bash);
   const flags = new Map<string, string>();
-  for (const { letter, value } of options) {
+  for (const { letter, on, value } of options) {
     const known = letter !== ':' && `${runs}${lacks}`.includes(letter);
     if (known && (value !== undefined || !`${runs}${lacks}`.includes(`${letter}:`))) {
       flags.set(letter, value ?? '');
@@ -96,7 +95,9 @@ function parse(
       if (name === 'export' || name === 'unset') throw new Exit(2, false);
       return 2;
     }
-    report(`${name}: -${letter}: ${known ? 'option requires an argument' : 'invalid option'}`);
+    report(
+      `${name}: ${on ? '-' : '+'}${letter}: ${known ? 'option requires an argument' : 'invalid option'}`,
+    );
     writerOf(fds, 2).write(`${name}: usage: ${OPTIONS[name]!.usage}\n`);
     return 2;
   }
@@ -104,6 +105,18 @@ function parse(
 }
 
 const NAME = /^[a-zA-Z_]\w*$/u;
+
+/** False: the variable is not to be assigned, and that is said. */
+function assign({ state, report }: Call, name: string, value: string): boolean {
+  try {
+    state.assign(name, value);
+    return true;
+  } catch (error) {
+    if (!(error instanceof Unassignable)) throw error;
+    report(error.message);
+    return false;
+  }
+}
 
 const exportCommand: Builtin = (call, { bash }) => {
   const parsed = parse(call, bash);
@@ -123,11 +136,14 @@ const exportCommand: Builtin = (call, { bash }) => {
       status = 1;
       continue;
     }
-    if (equals >= 0)
-      state.assign(name, (append ? (state.vars.get(name) ?? '') : '') + operand.slice(equals + 1));
+    if (equals >= 0) {
+      const value = operand.slice(equals + 1);
+      // One not assigned is exported all the same.
+      if (!assign(call, name, append ? state.appended(name, value) : value)) status = 1;
+    }
     if (parsed.flags.has('n')) state.exported.delete(name);
     else {
-      state.exported.add(name);
+      state.export(name);
       // bash: `X=1 export X` keeps it.
       if (bash) assigned.delete(name);
     }
@@ -138,20 +154,25 @@ const exportCommand: Builtin = (call, { bash }) => {
 const unset: Builtin = (call, { bash }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
+  let status = 0;
   for (const name of parsed.rest) {
     if (!bash && !NAME.test(name)) {
       call.report(`unset: ${name}: bad variable name`);
       throw new Exit(2, false);
     }
-    const { vars, exported, functions } = call.state;
+    const { state } = call;
+    if (parsed.flags.has('f')) state.functions.delete(name);
+    else if (state.readonly.has(name)) {
+      call.report(`unset: ${name}: cannot unset: readonly variable`);
+      status = 1;
+    } else if (!bash) {
+      state.vars.delete(name);
+      state.exported.delete(name);
+    }
     // bash: a name that is no variable is a function's.
-    const lone = bash && !parsed.flags.has('v') && !vars.has(name);
-    if (parsed.flags.has('f') || lone) functions.delete(name);
-    if (parsed.flags.has('f')) continue;
-    vars.delete(name);
-    exported.delete(name);
+    else if (!state.unset(name) && !parsed.flags.has('v')) state.functions.delete(name);
   }
-  return 0;
+  return status;
 };
 
 const set: Builtin = ({ args, state, report, fds }, { bash }) => {
@@ -188,14 +209,6 @@ const set: Builtin = ({ args, state, report, fds }, { bash }) => {
   } else if (operands.length > 0) state.params = operands;
   return 0;
 };
-
-/** bash: `[+-]digits`, blanks around, in 64 bits. */
-function bashNumber(word: string): bigint | undefined {
-  const digits = /^[\t\n\v\f\r ]*([+-]?\d+)[\t\n\v\f\r ]*$/u.exec(word)?.[1];
-  if (digits === undefined) return undefined;
-  const n = BigInt(digits.replace('+', ''));
-  return BigInt.asIntN(64, n) === n ? n : undefined;
-}
 
 const exit: Builtin = ({ args, state, report }, { bash }) => {
   if (!bash) {
@@ -248,6 +261,8 @@ const returnCommand: Builtin = (call, { bash }) => {
   }
   const n = numberOf(call, bash, BigInt(state.status));
   if (typeof n !== 'bigint') throw new Return(n.wrong);
+  // dash: a command that failed, as any.
+  if (!bash && state.errexit && !state.tested && n !== 0n) throw new Exit(Number(n) & 255);
   throw new Return(Number(bash ? BigInt.asUintN(8, n) : n));
 };
 
@@ -293,10 +308,14 @@ const local: Builtin = (call, { bash }) => {
       status = 1;
       continue;
     }
+    if (state.readonly.has(name!)) {
+      report(`local: ${name}: readonly variable`);
+      status = 1;
+      continue;
+    }
     // bash starts it unset, dash with the outer value.
     if (state.local(name!) && bash) state.vars.delete(name!);
-    if (value !== undefined)
-      state.assign(name!, (append ? (state.vars.get(name!) ?? '') : '') + value);
+    if (value !== undefined) state.assign(name!, append ? state.appended(name!, value) : value);
   }
   return status;
 };
@@ -304,26 +323,12 @@ const local: Builtin = (call, { bash }) => {
 const evaluate: Builtin = async (call, { bash }) => {
   const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
-  return runText(call, bash, { text: parsed.rest.join(' ') });
+  await call.evaluate({ text: parsed.rest.join(' ') });
+  return call.state.exit;
 };
 
-/** The status of the text; one that is no syntax does not run, and ends a dash. */
-async function runText(call: Call, bash: boolean, source: Source): Promise<ShellCommandResult> {
-  try {
-    await call.evaluate(source);
-    return call.state.exit;
-  } catch (error) {
-    if (!(error instanceof ScriptSyntaxError)) throw error;
-    const why = error.message.replace(/^shell: /u, '');
-    if (source.file !== undefined && bash) writerOf(call.fds, 2).write(`${source.file}: ${why}\n`);
-    else call.report(`${source.file ?? 'eval'}: ${why}`, error.line);
-    if (bash) return 2;
-    throw new Exit(2, false);
-  }
-}
-
 /** `.`, bash's `source`. */
-const source: Builtin = async (call, { bash, fs, wait }) => {
+const source: Builtin = async (call, { bash, fs, signal, wait }) => {
   const { name, state, fds, search, report } = call;
   const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
@@ -344,17 +349,19 @@ const source: Builtin = async (call, { bash, fs, wait }) => {
     ? file
     : (search ?? '')
         .split(':')
-        .map((dir) => (dir === '' ? file : `${dir}/${file}`))
+        .map((dir) => (bash ? `${dir || '.'}/`.replace(/\/\/$/u, '/') : dir && `${dir}/`) + file)
         .concat(bash ? file : [])
-
         .find((each) => file !== '' && fs.statSyncOrNull(resolve(state.cwd, each))?.isFile);
-  if (path === undefined)
+  if (path === undefined) {
+    const directory = bash && file && fs.statSyncOrNull(resolve(state.cwd, file))?.isDirectory;
+    if (directory) return failed(`${name}: ${file}: is a directory`);
     return failed(bash ? `${file}: No such file or directory` : `.: ${file}: not found`);
+  }
   let text = '';
   try {
     const { reader } = deviceFd(path, fds) ?? openInput({ fs, cwd: state.cwd }, path);
     const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-    const next = async () => reader && wait(reader.read());
+    const next = async () => reader && wait(reader.read(signal));
     for (let chunk = await next(); chunk; chunk = await next())
       text += decoder.decode(chunk, { stream: true });
     text += decoder.decode();
@@ -366,15 +373,14 @@ const source: Builtin = async (call, { bash, fs, wait }) => {
     const why = absent && !bash ? 'No such file' : strerror(error);
     return failed(bash ? `${file}: ${why}` : `.: cannot open ${file}: ${why}`);
   }
-  const outer = state.params;
+  const { params: outer, running } = state;
   if (bash && params.length > 0) state.params = params;
+  if (running !== undefined) state.running = 'source';
   try {
-    let status: ShellCommandResult = 0;
-    const run = async (): Promise<void> => {
-      status = await runText(call, bash, { text, file });
-    };
-    return (await state.returning(run)) ? state.exit : status;
+    await state.returning(() => call.evaluate({ text, file: path }));
+    return state.exit;
   } finally {
+    state.running = running;
     if (bash && params.length > 0) state.params = outer;
   }
 };
@@ -439,7 +445,7 @@ const read: Builtin = async (call, { bash, signal, wait }) => {
       );
       return bash ? 1 : 2;
     }
-    state.assign(name, values[i]!);
+    if (!assign(call, name, values[i]!)) return 1;
   }
   return ended ? 1 : 0;
 };
@@ -450,7 +456,8 @@ const command: Builtin = async (call, { bash, run, find }) => {
   const [name, ...args] = parsed.rest;
   if (name === undefined) return 0;
   // `-p`: the machine's own programs, whatever `PATH` is.
-  const from = parsed.flags.has('p') ? { ...call, search: DEFAULT_PATH } : call;
+  const standard = { search: DEFAULT_PATH, standard: true } as const;
+  const from: Call = parsed.flags.has('p') ? { ...call, ...standard } : call;
   if (!parsed.flags.has('v')) {
     try {
       return await run({ ...from, name, args });
@@ -482,19 +489,14 @@ const exec: Builtin = async (call, { bash, exec: start }) => {
   throw new Exit(shellCommandExitCode(result), true, exactExit(result));
 };
 
-const isSet = (state: State, name: string): boolean =>
-  /^\d+$/u.test(name)
-    ? name === '0' || Number(name) <= state.params.length
-    : state.vars.has(name) || name === 'PWD';
-
-const test: Builtin = ({ name, args, state, fds, report }, { bash, fs, program }) => {
+const test: Builtin = ({ name, args, state, fds, report, value }, { bash, fs, program }) => {
   const { status, message } = evaluateTest(name, args, {
     bash,
     fs,
     cwd: state.cwd,
     program,
     terminal: (fd) => fds.get(fd)?.tty === true,
-    variable: (variable) => isSet(state, variable),
+    variable: (variable) => value(variable) !== undefined,
     option: (option) => SET_NAMES.has(option) && state[option as Flag],
   });
   if (message !== undefined) report(message);

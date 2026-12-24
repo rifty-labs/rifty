@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { execPath } from 'node:process';
 import { NotImplementedError } from '@riftydev/io';
-import { type KernelProcessSpec, markRealmExiting } from '@riftydev/kernel';
+import { type IpcFrame, type KernelProcessSpec, markRealmExiting } from '@riftydev/kernel';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   awaitDrain,
+  exitNodeProcessAfterJobs,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   installUnhandledErrorTrap,
@@ -45,6 +46,8 @@ function processWithControl(
 ): {
   readonly process: ReturnType<typeof installNodeProcessShim>;
   readonly frames: unknown[];
+  /** To the process, as its parent does. */
+  send(frame: IpcFrame): void;
   flush(): Promise<void>;
   readonly stderr: string[];
 } {
@@ -81,7 +84,8 @@ function processWithControl(
     ...(awaitTermination === undefined ? {} : { awaitTermination }),
     ...(sealOutput === undefined ? {} : { sealOutput }),
   };
-  return { process: installNodeProcessShim(spec), frames, stderr, flush };
+  const send = (frame: IpcFrame): void => ipc.port2.postMessage(frame);
+  return { process: installNodeProcessShim(spec), frames, send, stderr, flush };
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
@@ -225,6 +229,76 @@ describe('process.exit re-entry (ADR-0445)', () => {
       expect(process.exitCode).toBe(4);
     },
   );
+
+  it("requests a natural exit after the jobs its 'exit' listeners queued, with their exitCode", async () => {
+    const { process, frames, flush } = processWithControl();
+    const seen: string[] = [];
+    process.on('exit', async (code) => {
+      seen.push(`exit ${code}`);
+      for (let i = 0; i < 100; i++) await null;
+      await flush();
+      seen.push(`requests ${frames.length}`);
+      process.exitCode = 4;
+    });
+    process.on('exit', () => {
+      riftySetTimeout(() => seen.push('timer'), 0);
+    });
+    await expect(exitNodeProcessAfterJobs(process)).rejects.toEqual(exitSignal(4));
+    await flush();
+    expect(seen).toEqual(['exit 0', 'requests 0']);
+    expect(frames).toEqual([{ kind: 'control:self-exit', code: 4 }]);
+  });
+
+  it("no frame from the parent reaches a listener once 'exit' began", async () => {
+    const { process, frames, send } = processWithControl();
+    const seen: string[] = [];
+    let running: () => void = () => {};
+    const parentSends = (): void => {
+      send({ kind: 'ipc:message', payload: 1 });
+      send({ kind: 'control:signal', signal: 'SIGUSR2' });
+      send({ kind: 'ipc:tty-resize', cols: 119, rows: 42 });
+    };
+    Object.defineProperty(process.stdout, 'isTTY', { value: true });
+    process.stdout.on('resize', () => {
+      seen.push('resize');
+      running();
+    });
+    for (const event of ['message', 'SIGUSR2', 'SIGWINCH', 'disconnect'])
+      process.on(event, () => seen.push(event));
+    await new Promise<void>((resolve) => {
+      running = resolve;
+      parentSends();
+    });
+    expect(seen.splice(0)).toEqual(['message', 'SIGUSR2', 'resize', 'SIGWINCH']);
+    process.on('exit', async () => {
+      parentSends();
+      send({ kind: 'ipc:tty-resize', cols: 80, rows: 24 });
+      send({ kind: 'ipc:disconnect' });
+      for (let i = 0; i < 3; i++) await tick();
+    });
+    await expect(exitNodeProcessAfterJobs(process)).rejects.toEqual(exitSignal(0));
+    await tick();
+    expect(seen).toEqual([]);
+    expect(frames.at(-1)).toEqual({ kind: 'control:self-exit', code: 0 });
+  });
+
+  it("waits again for a rejection a job's rejection handler leaves", async () => {
+    const { process, frames, flush } = processWithControl();
+    const seen: unknown[] = [];
+    const late = (reason: string): void => {
+      setTimeout(() => handleRealmUnhandledRejection(reason, null), 0);
+    };
+    process.on('unhandledRejection', (reason) => {
+      seen.push(reason);
+      if (seen.length < 5) late(`r${seen.length}`);
+      else process.exitCode = 6;
+    });
+    process.on('exit', () => late('r0'));
+    await expect(exitNodeProcessAfterJobs(process)).rejects.toEqual(exitSignal(6));
+    await flush();
+    expect(seen).toEqual(['r0', 'r1', 'r2', 'r3', 'r4']);
+    expect(frames).toEqual([{ kind: 'control:self-exit', code: 6 }]);
+  });
 
   for (const end of [
     'natural',

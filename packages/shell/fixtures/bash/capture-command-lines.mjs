@@ -590,6 +590,10 @@ const CASES = [
       }),
     },
   ],
+  [
+    'program-own-numbers',
+    `RANDOM=42; echo $RANDOM $((RANDOM % 6)); SECONDS=70; echo $((SECONDS / 60))m; [ "$UID $EUID" = "$(node -p 'process.getuid() + " " + process.geteuid()')" ]; echo $?; UID=3; echo no`,
+  ],
   ['program-subshell-cwd', '(cd sub && node -p "2 + 2") && ls', { 'sub/in': '' }],
   // `differs-*`: rifty answers otherwise, declared: backlog/shell/bash-line-differences.
   ['differs-write-to-closed', 'echo ok >&- && echo success'],
@@ -599,7 +603,8 @@ const CASES = [
   ['differs-delimiter-dollar', 'cat <<"$E"\nhello\n$E'],
   ['differs-spaced-subscript', 'a[1 + 2]=x; echo $?'],
   ['differs-job-stdin', 'echo hi | { cat & } | cat'],
-  ['differs-shell-variables', 'echo "[$LINENO]"'],
+  ['shell-line-number', 'echo "[$LINENO]"'],
+  ['differs-shell-variables', 'echo "[${BASH_VERSION%%.*}]"'],
   ['differs-bang-compound-redirect', '! { :; } > nodir/x; echo $?'],
   ['differs-glob-after-substitution', 'echo *.js $(echo x > out.js)'],
   ['differs-dev-stdout-reopens', '{ echo x; echo y > /dev/stdout; } > f; cat f'],

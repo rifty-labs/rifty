@@ -146,7 +146,7 @@ describe('Shell runs a file by its #! line', () => {
     });
     expect(await shell.run('./bad')).toMatchObject({
       exitCode: 1,
-      stderr: expect.stringContaining('shell.builtin (`trap` in line 2'),
+      stderr: expect.stringContaining('shell.builtin (/p/bad: line 2: `trap`'),
     });
     expect(sh.calls).toEqual([]);
   });

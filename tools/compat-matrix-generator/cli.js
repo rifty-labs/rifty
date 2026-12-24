@@ -165,7 +165,7 @@ const viteCommandMatrix = {
     [
       'Vite 8.4.1 build and preview',
       '⚠️',
-      "Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe: 8.4.1 (the product default) through the Vite helper and as an ordinary npm project. The playground's Vite 8 starter disables HMR in its visible config. 8.0.16 was proven the same way until 2026-12-09.",
+      'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe: 8.4.1 (the product default) through the Vite helper and as an ordinary npm project. 8.0.16 was proven the same way until 2026-12-09.',
     ],
     [
       'Vite 8 build on rolldown WASI binding ≤ 1.3.3: a thread panics when it must park',
@@ -178,9 +178,9 @@ const viteCommandMatrix = {
       "A Vite 8 playground project saved before 2026-12-09 still opens, edits kept, on its saved tree: Vite 8.0.16 with its runtime override and binding 1.0.3, so the park panic above; nothing tells the user that the starter moved (a saved snapshot project is matched by kind/id/template/port only, ADR-0394). A Vite 8 scratch from before 2026-12-09 (edited or not) stays on 8.0.16 and cannot be saved: Save compares it with the new starter's baseline and fails with `ProjectDefinitionMismatchError` (its message says the starter changed, the scratch and its edits stay and keep working, and Reset discards them); the edits stay in the scratch. Reset to starter… moves either to 8.4.1 and discards its edits; a copy can be kept first with the stopped project's Export (status bar) or Download workspace archive. A durable Workbench `projects.vite` project naming no Vite version, defined before 2026-12-09, does not open: `ProjectDefinitionMismatchError` says its definition changed and that resetting or deleting it discards its saved files; to keep it and 8.0.16, pass `viteVersion: '8.0.16'` plus the `/vite.config.js` earlier releases generated (only if the project brought no Vite config of its own: it was generated for no other): together they restore its earlier definition byte for byte, runtime override included. A project saved by 0.12.0 whose definition matches opens on its files, whatever its Vite version; its lock is of an older catalog (`lightningcss.md`), so `workbench.health` names the command that restores its packages, `rm -f package-lock.json && npm install` (they resolve again, so versions may change; ADR-0635). Once this release has opened the storage, 0.12.0 no longer can (`opfs.replica.mode`). A project naming no Vite that brings a lock pinning 8.0.16 installs 8.4.1 and rewrites the lock, as npm 11.17.0 does with the declared manifest.",
     ],
     [
-      'Project without a Vite config (`projects.vite()`, default Vite 8.4.1)',
+      "Project without a Vite config (`projects.vite()`, default Vite 8.4.1; the playground's Vite 7, Vite 8 and TypeScript starters)",
       '⚠️',
-      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`).',
+      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`). A scratch made from one of the three starters while they still carried a config cannot be saved: `ProjectDefinitionMismatchError`; its edits stay and can be exported.',
     ],
     [
       'Vite 8.4.1 esbuild isolation',
@@ -206,6 +206,7 @@ const viteCommandMatrix = {
   tests: [
     '`tests/browser-unit/vite6-upstream-cli.spec.ts`',
     '`tests/browser-unit/vite-without-config.spec.ts`',
+    '`tests/e2e/vite-starter-stock.spec.ts`',
     '`tests/integration/vite-cli-prep.test.ts`',
     '`apps/playground/src/glue/vite-config-seed.test.ts`',
     '`apps/playground/src/glue/vite-config-seed.fault.test.ts`',
@@ -219,7 +220,7 @@ const viteCommandMatrix = {
     '`tests/e2e/generic-dev-server-lifecycle.spec.ts`',
   ],
   limitations: [
-    'The Vite 7.3.6 fixture keeps esbuild 0.28.0 to preserve ADR-0375 exact COI/no-COI build bytes; fresh COI installs resolve the requested range. Vite 8.4.1 dev/build/preview uses Rolldown with an empty esbuild plan; the playground starter keeps HMR disabled in its visible config.',
+    'The Vite 7.3.6 fixture keeps esbuild 0.28.0 to preserve ADR-0375 exact COI/no-COI build bytes; fresh COI installs resolve the requested range. Vite 8.4.1 dev/build/preview uses Rolldown with an empty esbuild plan.',
     'Vite 8 `vite optimize`, other Vite 8 versions, and broader config/plugin parity are not claimed by the Vite 8 build/preview smoke.',
     'Preview traffic traverses the same-origin Service Worker/owner bridge, so `preview.cors` and `preview.allowedHosts` need direct-Node differential proof.',
     'Fallback-port publication when the requested Vite port is busy still needs browser proof; no hidden `strictPort` force exists.',
@@ -512,11 +513,15 @@ const matrices = [
         '⚠️',
         'Correct tree selection: bare = index↔workdir tracked files, staged = tree↔index (unborn HEAD = empty tree), one ref = tree↔workdir with index-gated additions, two refs = tree↔tree. Pathspecs work with or without `--`; missing pathspecs yield an empty diff; trailing-slash directory pathspecs match descendants. `--name-only`, `--name-status`, and `--stat` are supported. Binary changes render `Binary files … differ`. Hunk body is structured LCS, NOT byte-exact git diff text',
       ],
-      ['`branch` / `listBranches` / `currentBranch` / `resolveRef`', '✅', 'Local refs'],
       [
-        '`checkout <branch>` / `-b [<start>]` / `<commit>` (detached)',
-        '✅',
-        "Branch switch, create+switch, detached HEAD; byte-exact stderr vs git 2.50.1 (frozen fixtures); dirty-tree conflict refused with git's exact `error:…Aborting` message (exit 1)",
+        '`branch` / `listBranches` / `currentBranch` / `resolveRef`',
+        '⚠️',
+        "`git branch` lists local branches. The forms that write (`branch <name> [<start>]`, `-d`, `-m`, `-u`, …) → `NotImplementedError('git.branch.<x>')` (exit 128); `git checkout -b <name> [<start>]` makes a branch (backlog `shell/git-branch-create-silently-ignored`)",
+      ],
+      [
+        '`checkout <branch>` / `-b`·`-B <name> [<start>]` / `<commit>` / `--detach [<commit>]` / `-f`',
+        '⚠️',
+        "Files, index and refs move as in git, or the command is refused with git's text and nothing changes (compared with the host git by table and over generated states). ⚠️ An ignored file in the way is refused; git overwrites it (backlog `shell/git-ignore-matching`). Example: a commit that tracks `dist/` or `node_modules/`, which you ignore now. Move or remove the file, or use `-f`, which also drops your other uncommitted edits. Stricter than git: staged changes in a directory that becomes a file are refused with git's words for local changes (commit or stash them); git 2.53.0 drops them: where branch `t` has a file `tool`, `mkdir tool; echo x > tool/x; git add tool; git checkout t` exits 0 and `tool/x` is gone; a switch that puts a file in place of the caller's directory or one above it is refused, git refuses only for the directory itself; `-f` is refused (exit 128) where the caller's directory is a file in the index or the target: with `e` a file in both, `rm e; mkdir e; cd e; git checkout -f t` exits 0 in git 2.53.0 and puts the file back; a file standing where the index has a submodule is refused without `-f`; a tracked directory replaced by a link to its files is refused without `-f`, and with `-f` the link stays while it gives those files after the switch (git goes by the timestamps in its index); a missing object stops the switch before any write; a name that another branch blocks (`a/x` beside `a`) is refused before files move. A write that fails midway leaves the files written so far, with HEAD and the index as they were. In the list of carried-over changes a change of type shows as `M`, a change of mode alone is left out and names are not quoted. A name only a remote has makes the branch and follows the remote one (`checkout.guess`, `checkout.defaultRemote`); `--track` and `--no-guess` are refused by name. Commits left on a detached HEAD are listed. The line on where a branch stands to its upstream (`Your branch is ahead of…`) is not printed (backlog `shell/git-switch-says-less`).",
       ],
       [
         '`checkout [--] <pathspec>` / `<tree-ish> -- <pathspec>` (restore)',
@@ -524,14 +529,14 @@ const matrices = [
         'Restore the worktree from the index or restore both from a tree-ish. HEAD stays unchanged. Restoring a regular file over an existing directory fails with `EISDIR` (backlog `shell/git-checkout-replacement-directory`).',
       ],
       [
-        'checkout `--orphan` / `-B` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',
+        'checkout `--orphan` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',
         '❌',
         "`NotImplementedError('git.checkout.<x>')` (exit 128) — out of the v1 checkout subset, never a leaked plumbing error, never mislabeled as a typo",
       ],
       [
-        '`switch <branch>` / `-c [<start>]` / `--detach <commit>`',
-        '✅',
-        "Branch-only switch / create+switch / detach; byte-exact stderr vs git 2.50.1 (frozen fixtures). `switch --detach` prints the HEAD-line ONLY (no advisory). A non-`--detach` commit → git's `fatal: a branch is expected, got commit` (exit 128); a name that is neither a branch nor any ref → `fatal: invalid reference: <name>` (exit 128); `switch -` (previous branch) → `NotImplementedError('git.switch.previous')` (no reflog)",
+        '`switch <branch>` / `-c`·`-C <name> [<start>]` / `--detach [<commit>]`',
+        '⚠️',
+        "The same move as `checkout`, with its limits. `switch --detach` prints the HEAD-line ONLY (no advisory). A non-`--detach` commit → git's `fatal: a branch is expected, got commit` (exit 128); a name that is neither a branch nor any ref → `fatal: invalid reference: <name>` (exit 128); `switch -` (previous branch) → `NotImplementedError('git.switch.previous')` (no reflog)",
       ],
       [
         '`restore [--staged] [--source=<tree>] <pathspec>`',

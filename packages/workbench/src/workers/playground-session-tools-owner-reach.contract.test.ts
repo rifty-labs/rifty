@@ -342,7 +342,12 @@ describe('owner-resident SCM reaction reach: sequences across the memo', () => {
     await s.git.commit({ message: 'drop', author: IDENTITY, committer: IDENTITY });
     await s.burst(NM, 'b');
     await s.automaticIsTruth();
-    await s.git.checkout({ op: 'switch', ref: 'main' });
+    // Declared gap (backlog `shell/git-ignore-matching`): git overwrites the ignored file.
+    await expect(s.git.checkout({ op: 'switch', ref: 'main' })).rejects.toMatchObject({
+      name: 'CheckoutConflictError',
+    });
+    await s.automaticIsTruth();
+    await s.git.checkout({ op: 'switch', ref: 'main', force: true });
     await s.automaticIsTruth();
     s.write(`${NM}/kept.js`, 'edited on main');
     await s.automaticIsTruth();

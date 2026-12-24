@@ -47,3 +47,9 @@ code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell
 - **A node file named `-v` found on `PATH` `:…`** (K1): Linux execs node with `-v` as written and
   node prints its version (v24.16.0). A spawn: node takes it as its option and prints the same; typed and in a `sh -c` line the file runs (main
   alike; pinned workbench-project-runtime.test.ts «typed node file named -v»).
+- **`$(…)` in `PS4`** (`sh -c`) runs; dash 0.5.12 itself fails to read it (`Syntax error: end of file
+  unexpected`) and prints `PS4` as written.
+- **`command eval`, `command .`, `command local`** (`sh -c`): dash gives each a scope of its own for
+  `local`; here it is the function's, and outside one an error.
+- **`X=1 f`, or an exported `local X`, with `unset X` and `X=2` in `f`** (`sh -c`): `X` stays exported in
+  dash. `unset -fv X`: dash takes the last letter, rifty `f`.

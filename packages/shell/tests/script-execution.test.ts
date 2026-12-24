@@ -240,6 +240,8 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['exit an expanded operand', 'x=300; exit $x'],
   ['exit with a sign and blanks', 'exit " +7 "'],
   ['exit illegal in a pipeline stage', 'echo a | exit -1; echo "after $?"'],
+  ['a line number after a line continuation', 'x=7 \\\nexit bad'],
+  ['a line number after a line continuation, exec', 'x=7 \\\nexec ./absent'],
 ];
 
 describe.runIf(process.platform === 'linux')('script files against dash', () => {
@@ -358,13 +360,7 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       'a line number inside backticks',
       'echo 1\necho 2\nx=`echo a; echo b; PATH=/absent uname`',
       [127, '1\n2\n', './test.sh: 1: uname: not found\n'],
-      [127, '1\n2\n', './test.sh: 4: uname: not found\n'],
-    ],
-    [
-      'a line number after a line continuation',
-      'x=7 \\\nexit bad',
-      [2, '', './test.sh: 2: exit: Illegal number: bad\n'],
-      [2, '', './test.sh: 3: exit: Illegal number: bad\n'],
+      [127, '1\n2\n', './test.sh: 2: uname: not found\n'],
     ],
     // The machine's files are not in rifty's file system: its programs and `/bin`, `/usr/bin` only.
     ['a machine directory', '[ -d /usr/sbin ]; echo $?', [0, '0\n', ''], [0, '1\n', '']],

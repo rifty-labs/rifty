@@ -4,8 +4,10 @@
  * method, and internal-slot getter is captured at module load; no species-sensitive methods
  * (`subarray`, `slice`) or prototype walks (`isPrototypeOf`) are used.
  *
- * Checked statically by `tools/checks/primordials-only.mjs`.
+ * Checked statically by `tools/checks/primordials-only.mjs`. The pack is v4 (a file's loader analysis,
+ * ADR-0572 Corrections 2026-12-21; its context wraps, ADR-0636), the state v2.
  */
+import type { ModuleAnalysis } from '@riftydev/runtime-js/internal';
 import {
   BLOB_FRAME,
   type ExplicitNode,
@@ -31,19 +33,23 @@ function capturePrimordials() {
     Array: NativeArray,
     DataView: NativeDataView,
     Float64Array: NativeFloat64Array,
+    JSON: { parse: JSONParse, stringify: JSONStringify },
     Map: NativeMap,
     Math: { max: MathMax },
     Number: { isSafeInteger: NumberIsSafeInteger },
     Object: {
+      defineProperty: ObjectDefineProperty,
       freeze: ObjectFreeze,
       getOwnPropertyDescriptor: ObjectGetOwnPropertyDescriptor,
       getPrototypeOf: ObjectGetPrototypeOf,
+      hasOwn: ObjectHasOwn,
       setPrototypeOf: ObjectSetPrototypeOf,
     },
     Reflect: { apply: reflectApply },
     String: { fromCharCode: StringFromCharCode },
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
+    WeakMap: NativeWeakMap,
   } = globalThis;
   const call = Function.prototype.call;
   const bind = Function.prototype.bind;
@@ -62,15 +68,20 @@ function capturePrimordials() {
     ArrayPrototype: NativeArray.prototype,
     DataView: NativeDataView,
     Float64Array: NativeFloat64Array,
+    JSONParse,
+    JSONStringify,
     Map: NativeMap,
     MathMax,
     NullArray,
     NumberIsSafeInteger,
+    ObjectDefineProperty,
     ObjectFreeze,
+    ObjectHasOwn,
     ObjectSetPrototypeOf,
     StringFromCharCode,
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
+    WeakMap: NativeWeakMap,
     arraySort: uncurry(
       NativeArray.prototype.sort as (
         this: string[],
@@ -97,6 +108,15 @@ function capturePrimordials() {
     mapGet: uncurry(NativeMap.prototype.get) as <K, V>(m: Map<K, V>, k: K) => V | undefined,
     mapHas: uncurry(NativeMap.prototype.has) as <K>(m: Map<K, unknown>, k: K) => boolean,
     mapSet: uncurry(NativeMap.prototype.set) as <K, V>(m: Map<K, V>, k: K, v: V) => Map<K, V>,
+    weakMapGet: uncurry(NativeWeakMap.prototype.get) as <K extends object, V>(
+      m: WeakMap<K, V>,
+      k: K,
+    ) => V | undefined,
+    weakMapSet: uncurry(NativeWeakMap.prototype.set) as <K extends object, V>(
+      m: WeakMap<K, V>,
+      k: K,
+      v: V,
+    ) => WeakMap<K, V>,
     packMagic,
     reflectApply,
     stateMagic,
@@ -145,6 +165,8 @@ export interface TemplateIndex {
   readonly longest: number;
   /** The most a state's wire bytes and charges exceed its count ({@link layeredStateBudget}) by: one row a template entry. */
   readonly slack: number;
+  /** The loader's analysis of the file whose bytes these are (this index's own view), if packed. */
+  analysis(bytes: Uint8Array): ModuleAnalysis | undefined;
 }
 export interface LayerRow {
   readonly kind: 'lazy' | 'ref';
@@ -179,6 +201,7 @@ export interface LayeredClasses<L> {
 
 export const STATE_MAGIC = P.stateMagic;
 export const LAYER_VERSION = 2;
+const PACK_VERSION = 4;
 const DIR = 1;
 const FILE = 2;
 const LINK = 3;
@@ -188,8 +211,8 @@ export const REF = 2;
 export const STATE_HEAD = 16;
 /** magic + version + entry count + longest path + slack. */
 const PACK_HEAD = 32;
-/** kind + mode + path length + four f64 times + two f64. */
-const PACK_RECORD = 55;
+/** kind + mode + path length + four f64 times + two f64 + analysis offset and units. */
+const PACK_RECORD = 63;
 /** kind + two path lengths + four f64 times. */
 const ROW = 41;
 
@@ -202,6 +225,8 @@ export interface PackEntry {
   readonly mode?: number;
   /** A link's target (`dir` false, no `bytes`). */
   readonly link?: string;
+  /** A file's: runtime-js `analyzeModule` of its bytes. */
+  readonly analysis?: ModuleAnalysis;
 }
 
 const isRow = (n: DescribedNode): n is LayerRow => n.kind === 'lazy' || n.kind === 'ref';
@@ -235,13 +260,99 @@ class TemplateEntryRecord implements TemplateEntry {
 P.ObjectSetPrototypeOf(TemplateEntryRecord.prototype, null);
 P.ObjectFreeze(TemplateEntryRecord.prototype);
 
+type Edit = NonNullable<NonNullable<ModuleAnalysis['cjs']>['edits']>[number];
+type Wrap = Extract<Edit, { open: string }>;
+type Flat = (number | string)[];
+/**
+ * A file's analysis as packed text (UTF-16): a JSON array of the syntax (`''` none), the helper
+ * names and the edits (each `null` none; a replacement as 0, start, end, text; a wrap as 1, or 2 with
+ * its `value`, start, end, open, close).
+ */
+function analysisText(a: ModuleAnalysis | undefined): string {
+  if (a === undefined) return '';
+  const cjs = a.cjs;
+  const edits = cjs?.edits;
+  let flat: Flat | null = null;
+  if (edits !== undefined) {
+    flat = new P.Array<number | string>();
+    for (let i = 0, n = 0; i < edits.length; i++) {
+      const e = edits[i] as Edit;
+      const wrap = P.ObjectHasOwn(e, 'open') ? (e as Wrap) : undefined;
+      flat[n++] = wrap === undefined ? 0 : P.ObjectHasOwn(wrap, 'value') && wrap.value ? 2 : 1;
+      flat[n++] = e.start;
+      flat[n++] = e.end;
+      flat[n++] = wrap === undefined ? (e as Exclude<Edit, Wrap>).text : wrap.open;
+      if (wrap !== undefined) flat[n++] = wrap.close;
+    }
+  }
+  return P.JSONStringify([a.syntax ?? '', cjs === undefined ? null : cjs.helpers, flat]) as string;
+}
+
+/** Edits from their flat record: defined, not assigned (an assignment to a missing index calls a setter on `Array.prototype`). */
+function editsOf(flat: Readonly<Flat> | null): Edit[] | undefined {
+  if (flat === null) return undefined;
+  const out: Edit[] = new P.Array<Edit>();
+  for (let i = 0, n = 0; i < flat.length; n++) {
+    const kind = flat[i++];
+    const start = flat[i++];
+    const end = flat[i++];
+    const text = flat[i++];
+    P.ObjectDefineProperty(out, n, {
+      __proto__: null,
+      value:
+        kind === 0
+          ? { __proto__: null, start, end, text }
+          : { __proto__: null, start, end, open: text, close: flat[i++], value: kind === 2 },
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    } as PropertyDescriptor);
+  }
+  return out;
+}
+
+/**
+ * {@link analysisText} read back: own properties only (every field set, `undefined` too, so a
+ * guest's `Object.prototype` lends none), no intrinsic read past load.
+ */
+function analysisOf(text: string): ModuleAnalysis {
+  const record = P.JSONParse(text) as ['' | 'cjs' | 'esm', [string, string] | null, Flat | null];
+  const syntax = record[0];
+  const helpers = record[1];
+  return {
+    __proto__: null,
+    syntax: syntax === '' ? undefined : syntax,
+    cjs: helpers === null ? undefined : { __proto__: null, helpers, edits: editsOf(record[2]) },
+  } as unknown as ModuleAnalysis;
+}
+
+/** Little-endian UTF-16 units of a record: a unit at a time, no array (its holes and writes reach `Array.prototype`). */
+function recordText(pack: Uint8Array, o: number, units: number): string {
+  let s = '';
+  for (let at = o, end = o + 2 * units; at < end; at += 2)
+    s += P.StringFromCharCode((pack[at] as number) | ((pack[at + 1] as number) << 8));
+  return s;
+}
+
+const byPath = (x: PackEntry, y: PackEntry): number => cmpCodeUnits(x.path, y.path);
+const sortEntries = P.arraySort as unknown as (
+  list: PackEntry[],
+  cmp: (x: PackEntry, y: PackEntry) => number,
+) => PackEntry[];
+
 /**
  * A template's pack: magic, version, entry count, longest path, slack, then per entry kind, mode,
- * path (UTF-16 code units), four times and two numbers — a file's offset and size in the bytes that
+ * path (UTF-16 code units), four times, two numbers — a file's offset and size in the bytes that
  * follow the records, a link's offset and target units there (UTF-16), a directory's subtree as
- * {@link TemplateIndex.weight} needs it (entries, budget). `entries`: parents before their children.
+ * {@link TemplateIndex.weight} needs it (entries, budget) — and a file's analysis as offset and
+ * units there ({@link analysisText}; 0 units: none). Written in path order (UTF-16 code units):
+ * parents before their children, each directory's names as {@link TemplateIndex.children} returns them.
  */
-export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
+export function packTemplate(given: readonly PackEntry[]): Uint8Array {
+  const entries = new P.NullArray<PackEntry>();
+  for (let i = 0; i < given.length; i++) entries[i] = given[i] as PackEntry;
+  sortEntries(entries, byPath);
+
   let records = PACK_HEAD;
   let data = 0;
   let longest = 0;
@@ -249,7 +360,11 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   const trees = new P.Map<string, { n: number; cost: number }>();
   // One parent string per entry: a long path is hashed once, not at each lookup.
   const ups = new P.NullArray<string>();
-  for (let i = 0; i < entries.length; i++) ups[i] = parentOf((entries[i] as PackEntry).path);
+  const analyses = new P.NullArray<string>();
+  for (let i = 0; i < entries.length; i++) {
+    ups[i] = parentOf((entries[i] as PackEntry).path);
+    analyses[i] = analysisText((entries[i] as PackEntry).analysis);
+  }
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i] as PackEntry;
     const size =
@@ -259,7 +374,7 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
           : P.taByteLength(e.bytes)
         : 2 * e.link.length;
     records += PACK_RECORD + 2 * e.path.length;
-    if (!e.dir) data += size;
+    if (!e.dir) data += size + 2 * (analyses[i] as string).length;
     longest = P.MathMax(longest, e.path.length);
     slack += ROW - recordSize(0, null) + 2 * e.path.length;
     const own = P.mapGet(trees, e.path) ?? { n: 0, cost: 0 };
@@ -276,7 +391,7 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   const out = new P.Uint8Array(records + data);
   const view = new P.DataView(P.taBuffer(out), P.taByteOffset(out), P.taByteLength(out));
   P.u8Set(out, P.packMagic, 0);
-  P.dvSetUint32(view, 8, LAYER_VERSION, true);
+  P.dvSetUint32(view, 8, PACK_VERSION, true);
   P.dvSetUint32(view, 12, entries.length, true);
   P.dvSetFloat64(view, 16, longest, true);
   P.dvSetFloat64(view, 24, slack, true);
@@ -319,6 +434,11 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
       true,
     );
     o += 16;
+    const analysis = e.dir ? '' : (analyses[n] as string);
+    const own = link === undefined ? bytesLen : 2 * link.length;
+    P.dvSetUint32(view, o, analysis.length === 0 ? 0 : at + own, true);
+    P.dvSetUint32(view, o + 4, analysis.length, true);
+    o += 8;
     if (e.dir) continue;
     if (link === undefined) {
       if (bytesLen > 0) P.u8Set(out, bytes, records + at);
@@ -327,6 +447,8 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
       for (let j = 0; j < link.length; j++, at += 2)
         P.dvSetUint16(view, records + at, P.strCharCodeAt(link, j), true);
     }
+    for (let j = 0; j < analysis.length; j++, at += 2)
+      P.dvSetUint16(view, records + at, P.strCharCodeAt(analysis, j), true);
   }
   return out;
 }
@@ -334,7 +456,9 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
 /** UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
 export function readUtf16(view: DataView, o: number, units: number): string {
   let s = '';
-  const chunk = new P.NullArray<number>();
+  // No prototype. Not a `NullArray`: V8 13.6 writes its elements several times slower.
+  const chunk: number[] = [];
+  P.ObjectSetPrototypeOf(chunk, null);
   let n = 0;
   for (let i = 0; i < units; i++) {
     chunk[n++] = P.dvGetUint16(view, o + 2 * i, true);
@@ -359,7 +483,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
   const view = new P.DataView(packBuffer, packOffset, packLen);
   for (let i = 0; i < 8; i++)
     if (pack[i] !== P.packMagic[i]) throw new P.TypeError('templateIndex: not a template pack');
-  if (P.dvGetUint32(view, 8, true) !== LAYER_VERSION)
+  if (P.dvGetUint32(view, 8, true) !== PACK_VERSION)
     throw new P.TypeError('templateIndex: pack version');
   const count = P.dvGetUint32(view, 12, true);
   const entries = new P.Map<string, TemplateEntry>();
@@ -370,6 +494,8 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
   const modes = new P.Uint8Array(count * 2);
   const modeView = new P.DataView(P.taBuffer(modes), P.taByteOffset(modes), P.taByteLength(modes));
   const nums = new P.Float64Array(count * 6);
+  // Each file's analysis: offset and units in the bytes after the records.
+  const records = new P.Float64Array(count * 2);
   let o = PACK_HEAD;
   for (let n = 0; n < count; n++) {
     kinds[n] = pack[o++] as number;
@@ -387,10 +513,14 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     o += 32;
     nums[ni + 4] = P.dvGetFloat64(view, o, true);
     nums[ni + 5] = P.dvGetFloat64(view, o + 8, true);
-    o += 16;
+    records[n * 2] = P.dvGetUint32(view, o + 16, true);
+    records[n * 2 + 1] = P.dvGetUint32(view, o + 20, true);
+    o += 24;
   }
   const data = o;
   const empty = new P.Uint8Array(0);
+  // A file's analysis by its bytes view: the embedder looks one up by the view its own read returns.
+  const analyses = new P.WeakMap<Uint8Array, number>();
   for (let i = 0; i < count; i++) {
     const path = paths[i] as string;
     const kind = kinds[i] as number;
@@ -403,6 +533,8 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     const a = nums[ni + 4] as number;
     const b = nums[ni + 5] as number;
     const dir = kind === DIR;
+    const bytes = kind === FILE ? new P.Uint8Array(packBuffer, packOffset + data + a, b) : empty;
+    if ((records[i * 2 + 1] as number) > 0) P.weakMapSet(analyses, bytes, i);
     const entry =
       kind === LINK
         ? new TemplateEntryRecord(
@@ -417,7 +549,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
           )
         : new TemplateEntryRecord(
             dir,
-            dir ? empty : new P.Uint8Array(packBuffer, packOffset + data + a, b),
+            bytes,
             mode,
             undefined,
             mtimeMs,
@@ -442,8 +574,8 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     }
     list[list.length] = nameOf(path);
   }
+  // Sorted already: `packTemplate` writes entries in path order.
   P.mapForEach(kids, (list) => {
-    P.arraySort(list, cmpCodeUnits);
     P.ObjectSetPrototypeOf(list, P.ArrayPrototype);
   });
   const none: readonly string[] = new P.Array();
@@ -461,6 +593,14 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     },
     longest: P.dvGetFloat64(view, 16, true),
     slack: P.dvGetFloat64(view, 24, true),
+    analysis(bytes: Uint8Array) {
+      const i = P.weakMapGet(analyses, bytes);
+      return i === undefined
+        ? undefined
+        : analysisOf(
+            recordText(pack, data + (records[i * 2] as number), records[i * 2 + 1] as number),
+          );
+    },
   } as unknown as TemplateIndex;
 }
 

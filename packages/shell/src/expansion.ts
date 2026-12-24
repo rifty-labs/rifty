@@ -1,15 +1,18 @@
-/**
- * What a word becomes: parameters, `${…}`, `$((…))`, `~`, then field splitting and pathnames, as
- * dash for a sh file and a `sh -c` line, as bash for a typed line. Commands are the runner's.
- */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
+import { refuseKept } from './bash-variables.ts';
 import type { Fds } from './fds.ts';
 import { type Field, expandGlob } from './glob-expand.ts';
 import { matches, replace, trim } from './pattern.ts';
-import type { Dialect, ParameterOp, Part, Program, Word } from './script-tree.ts';
-import type { State } from './shell-state.ts';
+import {
+  type Dialect,
+  PLACE,
+  type ParameterOp,
+  type Part,
+  type Program,
+  type Word,
+} from './script-tree.ts';
+import { type State, Unassignable } from './shell-state.ts';
 
 /** Where a word stands. */
 export interface Reading {
@@ -28,6 +31,8 @@ export interface ExpansionHost {
   /** `$0`. */
   readonly name: string;
   readonly fs: FsSync;
+  /** bash's `$LINENO`, `$FUNCNAME`, `$BASH_SOURCE`, whatever was assigned to them. */
+  place(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined;
   substitute(body: Program, from: Reading): Promise<string>;
   /** Writes the diagnostic; the line ends. */
   fail(message: string, status: number, from: Reading): never;
@@ -43,12 +48,6 @@ type Piece =
     }
   /** `$@`, `$*`. */
   | { readonly quoted: boolean; readonly list: readonly string[]; readonly star: boolean };
-
-/** Numbers bash keeps itself, a value given to them or not. */
-const KEPT =
-  /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|EPOCHSECONDS|E?UID|LINENO|PIPESTATUS|PPID|S?RANDOM|SECONDS)$/u;
-/** Those it starts with, a line's own from then on. */
-const GIVEN = /^(?:COLUMNS|LINES|OPTIND|SHLVL)$/u;
 
 /** Reads parts, and waits where a substitution runs. */
 type Reader<T> = Generator<Promise<string>, T, string>;
@@ -91,6 +90,11 @@ export class Expansion {
     return fields.flatMap((field) => expandGlob(field, state.cwd, this.host.fs, this.bash));
   }
 
+  /** `fields` of a word yet to be read. */
+  async split(word: Word, from: Reading): Promise<string[]> {
+    return this.fields(await this.read(word, from), from.state);
+  }
+
   /** `subject` against a `case` pattern. */
   async matches(subject: string, pattern: Word, from: Reading): Promise<boolean> {
     const pieces = await this.read(pattern, from);
@@ -117,7 +121,7 @@ export class Expansion {
   private evaluate(pieces: readonly Piece[], from: Reading): bigint {
     return evaluate(this.join(pieces, from.state), this.bash, {
       get: (name) => {
-        const value = this.value(name, from.state);
+        const value = this.value(name, from);
         this.lacks(name, value);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
@@ -131,6 +135,7 @@ export class Expansion {
     try {
       return this.evaluate(pieces, from);
     } catch (error) {
+      if (error instanceof Unassignable) return this.host.fail(error.message, 1, from);
       if (!(error instanceof ArithmeticError)) throw error;
       return this.host.fail(of + error.message, this.bash ? 1 : 2, from);
     }
@@ -167,7 +172,7 @@ export class Expansion {
     // dash: `${@…}` without parameters is an empty text.
     const none = all && !this.bash && op !== undefined && state.params.length === 0;
     const list = all && !none ? state.params : undefined;
-    const value = none ? '' : list ? undefined : this.value(name, state);
+    const value = none ? '' : list ? undefined : this.value(name, from);
     const joint = (ifs: boolean): string =>
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     // `${COLUMNS:-80}` has its answer.
@@ -244,7 +249,7 @@ export class Expansion {
     if (fixed) this.host.fail(`${name}: bad variable name`, 2, from);
     const text = this.join(pieces, from.state);
     if (test === '=') {
-      from.state.assign(name, text);
+      this.assign(name, text, from);
       return text;
     }
     const why = empty
@@ -257,6 +262,15 @@ export class Expansion {
       this.unsetStatus(from.state),
       from,
     );
+  }
+
+  private assign(name: string, value: string, from: Reading): void {
+    try {
+      from.state.assign(name, value);
+    } catch (error) {
+      if (!(error instanceof Unassignable)) throw error;
+      this.host.fail(error.message, 1, from);
+    }
   }
 
   /** `${x:offset:length}`, over characters or, for `$@`, `$0` and the parameters. */
@@ -313,23 +327,22 @@ export class Expansion {
     return (text) => replace(text, body!, anchor as '' | '#' | '%', replacement);
   }
 
-  /** Asked for in an expression: they would count as 0, or stand still. */
+  /** Asked for in an expression. */
   private lacks(name: string, value: string | undefined): void {
-    if (this.bash && (KEPT.test(name) || (value === undefined && GIVEN.test(name))))
-      throw new NotImplementedError(
-        'shell.special-parameter',
-        `\`${name}\`: bash's own variables have no value here — use a name of your own, or a node script`,
-      );
+    if (this.bash && !PLACE.test(name)) refuseKept(name, value);
   }
 
   /** `undefined`: unset. */
-  private value(name: string, state: State): string | undefined {
+  value(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined {
+    const { state } = from;
+    const [, place] = (this.bash && PLACE.exec(name)) || [];
+    if (place) return this.host.place(place, from);
     if (name === '?') return String(state.status);
     if (name === '#') return String(state.params.length);
     if (/^0+$/u.test(name)) return this.host.name;
     if (/^\d+$/u.test(name)) return state.params[Number(name) - 1];
     // A shell always has its cwd in PWD.
-    return state.vars.get(name) ?? (name === 'PWD' ? state.cwd : undefined);
+    return state.get(name) ?? (name === 'PWD' ? state.cwd : undefined);
   }
 
   /** `set -u`: the line ends; an interactive shell goes on. */

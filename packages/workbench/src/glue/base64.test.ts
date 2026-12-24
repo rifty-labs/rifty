@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
+import { Buffer as IoBuffer } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
-import { base64ToBytes, bytesToBase64 } from './base64.ts';
+import { base64ToBytes, bytesToBase64, utf8ToBase64 } from './base64.ts';
 
 // Oracle: Node's Buffer base64 (RFC 4648 §4, padded) — the alphabet `btoa`/`atob` speak.
 const bytesOf = (length: number, seed = 1) =>
@@ -22,6 +23,28 @@ describe('glue base64 (byte-exact, standard padded alphabet)', () => {
       const text = bytesToBase64(bytes);
       expect(text).toBe(Buffer.from(bytes).toString('base64'));
       expect(base64ToBytes(text)).toEqual(bytes);
+    }
+  });
+
+  // The tier projection's facade text (`dep-snapshot-runtime-tier.ts`), formerly io's
+  // `Buffer.from(text).toString('base64')`: the same bytes as Node's and io's for every string.
+  it('a string as Buffer encodes it: UTF-8, a lone surrogate as U+FFFD', () => {
+    const everyCodeUnit = String.fromCharCode(...Array.from({ length: 0x10000 }, (_, i) => i));
+    for (const text of [
+      '',
+      'export default 1;\n',
+      'é€😀',
+      '\uD800',
+      '\uDC00',
+      '\uDC00\uD800',
+      'a\uD800b',
+      'x\uDBFF',
+      '\uD83D\uDE00\uD83D',
+      everyCodeUnit,
+      'ü😀\uDFFF'.repeat(0x8000),
+    ]) {
+      expect(utf8ToBase64(text)).toBe(Buffer.from(text).toString('base64'));
+      expect(utf8ToBase64(text)).toBe(IoBuffer.from(text).toString('base64'));
     }
   });
 

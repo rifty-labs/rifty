@@ -1,6 +1,13 @@
 /** The words of script-syntax.ts: quotes, `$…` in all its forms, backticks; and what a parse error says. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import type { Dialect, Part, Program, Redirect, Word } from './script-tree.ts';
+import {
+  type Dialect,
+  PLACE,
+  type Part,
+  type Program,
+  type Redirect,
+  type Word,
+} from './script-tree.ts';
 
 /** A line's refusals: the feature named, and what to do meanwhile. */
 const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string]>> = {
@@ -31,10 +38,10 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
 };
 
 export class ScriptSyntaxError extends SyntaxError {
-  /** `line`: where a dash stopped reading. */
+  /** `line`: where it stands; where a dash stopped reading. */
   constructor(
     message: string,
-    readonly line = 1,
+    readonly line: number,
   ) {
     super(message);
   }
@@ -79,23 +86,30 @@ export abstract class WordSyntax {
   protected heredocs: Heredoc[] = [];
   constructor(
     protected readonly source: string,
+    /** The file it is of: a refusal names it; else ''. */
+    protected readonly path: string,
     protected depth: number,
     protected readonly dialect: Dialect,
     protected readonly background = true,
+    /** The line of the whole text that `source` starts on. */
+    private readonly first = 1,
   ) {}
 
   /** The program of a `$(`, up to its `)` and past it. */
   protected abstract substitution(): Program;
   /** The program that is all of `source`, read as this one is. */
-  protected abstract nestedProgram(source: string): Program;
+  protected abstract nestedProgram(source: string, at: number): Program;
 
   protected line(at: number): number {
-    return this.source.slice(0, at).split('\n').length;
+    return this.first - 1 + this.source.slice(0, at).split('\n').length;
   }
-  /** `dash`: its words for it. */
-  protected unterminated(dash: string, closing: string): never {
+  /** `dash`: its words for it; `at`: what bash says the line of. */
+  protected unterminated(dash: string, closing: string, at: number): never {
     if (this.dialect === 'sh') this.syntax(dash);
-    throw new UnfinishedInput(`shell: unexpected EOF while looking for matching \`${closing}'`);
+    throw new UnfinishedInput(
+      `shell: unexpected EOF while looking for matching \`${closing}'`,
+      this.line(at),
+    );
   }
   /** As dash says it. */
   protected syntax(why: string): never {
@@ -103,9 +117,8 @@ export abstract class WordSyntax {
   }
   protected gap(name: string, what: string, at: number): never {
     const [feature, hint] = LINE_GAPS[name]!;
-    const line = this.line(at);
-    const where = line > 1 ? ` in line ${line}` : '';
-    throw new NotImplementedError(`shell.${feature}`, `\`${what}\`${where}: ${hint}`);
+    const where = this.path === '' ? '' : `${this.path}: line ${this.line(at)}: `;
+    throw new NotImplementedError(`shell.${feature}`, `${where}\`${what}\`: ${hint}`);
   }
   protected get char(): string {
     return this.source[this.i] ?? '';
@@ -138,6 +151,7 @@ export abstract class WordSyntax {
     let hidden = -1;
     const hides = inside?.kind === 'operand' && outer && this.dialect === 'bash';
     let level = 0;
+    let opening = at;
     let quotedStart = 0;
     let raw = '';
     let from = at;
@@ -169,11 +183,12 @@ export abstract class WordSyntax {
       } else if (c === '"' && !plain) {
         inner = !inner;
         if (inner) {
+          opening = start;
           quotedStart = parts.length;
         } else if (parts.length === quotedStart) literal('', true);
       } else if (c === "'" && (!double || (sums && !inner && this.dialect === 'bash'))) {
         const end = this.source.indexOf("'", this.i);
-        if (end < 0) this.unterminated(QUOTED, "'");
+        if (end < 0) this.unterminated(QUOTED, "'", start);
         // No quote to an expression, but bash looks for its end past them.
         literal(double ? this.source.slice(start, end + 1) : this.source.slice(this.i, end), true);
         this.i = end + 1;
@@ -218,8 +233,8 @@ export abstract class WordSyntax {
         literal(c, double);
       }
     }
-    if (inner) this.unterminated(QUOTED, '"');
-    if (hidden >= 0) this.unterminated(QUOTED, "'");
+    if (inner) this.unterminated(QUOTED, '"', opening);
+    if (hidden >= 0) this.unterminated(QUOTED, "'", hidden);
     return { at, raw: raw + this.source.slice(from, this.i), parts };
   }
 
@@ -227,7 +242,7 @@ export abstract class WordSyntax {
   protected arithmetic(start: number): Word | undefined {
     const from = this.i++;
     const expression = this.word({ kind: 'arithmetic', quoted: true, stops: ')' });
-    if (!this.char) this.unterminated("Missing '))'", ')');
+    if (!this.char) this.unterminated("Missing '))'", ')', start);
     this.i++;
     // `((a)\⏎)` that starts a command is two subshells.
     if (this.source[start] === '$') this.continuations();
@@ -236,7 +251,7 @@ export abstract class WordSyntax {
       return this.noElement(expression, start);
     }
     if (this.dialect === 'sh') this.syntax("Missing '))'");
-    if (!this.char) this.unterminated("Missing '))'", ')');
+    if (!this.char) this.unterminated("Missing '))'", ')', start);
     this.i = from;
     return undefined;
   }
@@ -273,33 +288,43 @@ export abstract class WordSyntax {
     const bash = this.dialect === 'bash';
     const rest = this.source.slice(this.i);
     if (bash && /^[ \t\n|]/u.test(rest)) this.lacks(start, 'parameter');
-    if (bash && /^#[a-zA-Z_]\w*\[/u.test(rest)) this.lacks(start, 'array');
+    const sized = /^#([a-zA-Z_]\w*\[[^\]]*\]?)/u.exec(rest)?.[1];
+    if (bash && sized && !PLACE.test(sized)) this.lacks(start, 'array');
     // `${#x}`; not `${#}`, `${#-x}`.
     const from = this.i;
     let name = '';
     if (this.char === '#') {
       this.i++;
-      name = this.lexeme(NAME);
+      name = this.parameterName();
     }
     const length = name !== '' && this.char === '}';
     if (!length) {
       this.i = from;
-      name = this.lexeme(NAME);
+      name = this.parameterName();
     }
     if (bash && name === '!' && /[\w@*#]/u.test(this.char)) this.lacks(start, 'parameter');
     if (bash && name && this.char === '[') this.lacks(start, 'array');
     const op = length ? ({ kind: 'length' } as const) : name ? this.operation(start, quoted) : null;
     if (op === null) {
       this.word({ kind: 'operand', quoted, stops: '}' });
-      this.close();
+      this.close(start);
       return { kind: 'bad', raw: this.source.slice(start, this.i), quoted };
     }
-    this.close();
+    if (op?.kind === 'default' && op.test === '=' && name.endsWith(']')) this.lacks(start, 'array');
+    this.close(start);
     this.special(name, this.source.slice(start, this.i), start);
     return { kind: 'parameter', name, quoted, ...(op ? { op } : {}) };
   }
-  private close(): void {
-    if (this.char !== '}') this.unterminated("Missing '}'", '}');
+  private parameterName(): string {
+    const name = this.lexeme(NAME);
+    const first = `${name}[0]`;
+    if (this.dialect !== 'bash' || !PLACE.test(first) || !this.source.startsWith('[0]', this.i))
+      return name;
+    this.i += 3;
+    return first;
+  }
+  private close(start: number): void {
+    if (this.char !== '}') this.unterminated("Missing '}'", '}', start);
     this.i++;
   }
   private lacks(start: number, name: 'parameter' | 'array'): never {
@@ -367,10 +392,11 @@ export abstract class WordSyntax {
   }
 
   private backticks(double: boolean): Program {
+    const start = this.i - 1;
     let body = '';
     while (this.char) {
       const c = this.source[this.i++]!;
-      if (c === '`') return this.nestedProgram(body);
+      if (c === '`') return this.nestedProgram(body, start);
       if (
         c === '\\' &&
         (this.char === '\n' || '\\`$'.includes(this.char) || (double && this.char === '"'))
@@ -379,6 +405,6 @@ export abstract class WordSyntax {
         this.i++;
       } else body += c;
     }
-    this.unterminated('EOF in backquote substitution', '`');
+    this.unterminated('EOF in backquote substitution', '`', start);
   }
 }

@@ -323,3 +323,25 @@ export function afterGroup(shell: Fds, made: Fds, ended: Fds): Fds {
   }
   return after;
 }
+
+/** The run's own descriptors: its input and the display. */
+export function rootFds(
+  display: Display,
+  run: {
+    readonly stdin?: StdinReader;
+    readonly terminalInput?: unknown;
+    readonly isTTY?: boolean;
+    readonly stderrIsTTY?: boolean;
+  },
+): Fds {
+  const onTerminal = run.isTTY === true;
+  const reads = run.terminalInput !== undefined;
+  const err = run.stderrIsTTY ?? (onTerminal || reads);
+  return new Map([
+    ...(run.stdin ? [[0, { own: 0, reader: run.stdin, tty: reads }] as const] : []),
+    [1, { own: 1, writer: display.writer('stdout'), tty: onTerminal }] as const,
+    [2, { own: 2, writer: display.writer('stderr'), tty: err }],
+  ]);
+}
+/** They are as the process got them. */
+export const untouched = (fds: Fds): boolean => [0, 1, 2].every((fd) => fds.get(fd)?.own === fd);

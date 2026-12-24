@@ -25,18 +25,49 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **A syntax error in `eval`'s or `.`'s text**: none of its lines run; bash runs those before it.
 - **`. file x`** gives the file's `$1`… back after it, also where the file did `set -- …` (bash keeps
   the file's then).
-- **`unset x` in a function called from the one whose `local x` it is** leaves it unset; bash shows
-  the variable outside.
+- **A `PS4` that is no syntax** (`${x`, `$(x`) is told of in rifty's words; bash says
+  `bad substitution`, or runs what it can of `$(x`. One that fails under `set -e`: refused (`shell.prompt`).
+- **`X=1` before a call or `eval`, with a `local X` too**: one variable to bash, two here. An
+  `unset X` below the function takes back the inner one only; after `X=1 eval 'local X; unset X'` the
+  outside shows; `local X` one call further down does not take the caller's value; `X=1 local X` has none.
+- **`unset`**: `-fv` together takes `f` (bash: an error); an exported `local X`, unset and set again, is
+  not exported; `$LINENO`, `$FUNCNAME`, `$BASH_SOURCE` stay after it, and are no
+  function's own (`local LINENO=5`).
+- **`set -u; ${#BASH_SOURCE[0]}`** outside a file ends the line; bash: 0. With `PATH` unset `. lib`
+  names the file `./lib`, bash `lib`.
+- **`$LINENO`** counts from 1 in every typed input, as `bash -c`; an interactive bash goes on counting.
+  Inside backticks, a here-document and a `$(…)` of several lines it can be another line than bash's.
+  A seed that names it (`RANDOM=LINENO`) is `shell.special-parameter`; a program does not get an
+  exported one.
+- **`set -x`: what a command itself assigns** (`x=7 cmd`, in `sh -c` too) is not yet seen by its trace's
+  `PS4='$x '`; `export A=1 2> log` traces `A=1` outside the log.
+- **`local PWD` in a function that runs `cd`**: `$PWD` is the new directory after it, too; bash and dash
+  give the caller's back.
+- **`cd`'s diagnostics** name no shell, and in a file `.` reads neither the file nor the line; so in `sh -c`.
 - **`local x` of an exported variable**, without a value: a program does not get `x`; bash passes
   the outer value.
-- **`PWD` and `OLDPWD`** expand, but a program's environment has neither. `differs-exported-pwd`.
+- **`PWD` and `OLDPWD`** expand, `PWD` after an `unset` too, but a program's environment has neither. `differs-exported-pwd`.
 - **`> /dev/stdout`** (and `/dev/fd/N`) shares the open file; Linux opens it again, truncated.
   `differs-dev-stdout-reopens`.
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
-- **Bash's own variables** (`$RANDOM`, `$SECONDS`, `$LINENO`, `$UID`, `$HOSTNAME`, `$BASH_VERSION`) are
-  empty, and after `SECONDS=0` stay what they were given; in an expression, where that would be a
-  wrong number, a named refusal (`shell.special-parameter`) when reached; `~+` and `~user` stay text. `differs-shell-variables`.
+- **Bash's other own variables** (`$PPID`, `$SHLVL`, `$HOSTNAME`, `$BASH_VERSION`) are empty;
+  in an expression, where that would be a wrong number, a named refusal (`shell.special-parameter`)
+  when reached; `~+` and `~user` stay text. `differs-shell-variables`.
+- **How many numbers of a seed** some forms take: `${RANDOM:0:2}`, `${RANDOM#1}`, `${RANDOM/1/x}` and
+  `${RANDOM^}` one, bash three; `RANDOM=7 cmd` and `export -n RANDOM` none, bash one; `local RANDOM` none, bash four. `RANDOM+=1` adds
+  to the seed or the number the shell itself read last, not to one read in `x=$RANDOM cmd` or
+  `RANDOM=7 cmd`.
+- **A wrong seed** (`RANDOM=1+`) ends the line with bash's message, in `export`, `read` and `for` it is
+  status 1; bash goes on. Under `set -u` an unset name in a seed is 0.
+- **`SECONDS+=5`** adds to the count; in bash to the last number read, and as text (`75`) while none
+  was. `SECONDS=2+3` is always 0; bash, once `$SECONDS` was read, evaluates it.
+- **An exported `RANDOM`**: which number a program gets is not always bash's; an inherited
+  `EPOCHSECONDS` is not passed on. `RANDOM=7 export RANDOM` leaves an ordinary variable, and
+  `SECONDS+=5 cmd` gives `cmd` 5.
+- **A refused `UID` under `set -e`**: a plain `UID=3` ends the line, as in bash; `UID=3 cmd`, a `for`,
+  and a tested `export UID=3`, `read UID` or `((UID = 3))` (left of `||`, in an `if`) do not. bash
+  always ends it.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.
@@ -49,8 +80,9 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **An empty `$( )`** keeps the status before it. `differs-empty-substitution`.
 - **`! { …; } > nodir/x`**: 0, as of a simple command; bash skips the `!`.
   `differs-bang-compound-redirect`.
-- **An expansion error ends the whole input** (`echo ${X:?no}⏎echo b`): bash ends that line of it and
-  runs the next.
+- **An expansion error ends the whole input** (`echo ${X:?no}⏎echo b`), and so does `UID=3`: bash ends that line of it and
+  runs the next, and after `eval` the rest of the line. Under `set -e` an interactive bash ends at some
+  of them; a terminal here keeps its session.
 - **`$*` in a here-document** keeps the blanks of a parameter (`a  b`); bash makes them one.
 - **Under an `IFS` of other characters** bash 5.3 joins and splits by its own internals: `$@` and `$*`
   in an operand (`${x+$@}`), operands in a here-document, `u=${@#p}`; rifty splits them as any value.

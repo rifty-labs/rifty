@@ -110,13 +110,18 @@ function letters(
   return { options, rest: at };
 }
 const SIGNS = /^-./su;
+/** `set`'s and `local`'s. */
 const SET_SIGNS = /^[-+]./su;
 export const setLetters = (args: readonly (string | undefined)[]) =>
   letters(args, (letter) => letter === 'o', SET_SIGNS);
 export const spec = (name: string, bash: boolean) => OPTIONS[name]![bash ? 'bash' : 'dash'];
 export const optionsOf = (name: string, args: readonly (string | undefined)[], bash: boolean) => {
   const { runs, lacks } = spec(name, bash);
-  return letters(args, (letter) => `${runs}${lacks}`.includes(`${letter}:`), SIGNS);
+  return letters(
+    args,
+    (letter) => `${runs}${lacks}`.includes(`${letter}:`),
+    name === 'local' ? SET_SIGNS : SIGNS,
+  );
 };
 
 /** What of these words the real shell runs and this one lacks; `undefined` words are not known yet. */
@@ -142,7 +147,7 @@ export function missingOption(
   const { options, rest } = optionsOf(name, args, bash);
   const { runs, lacks } = spec(name, bash);
   const found = options.find(({ letter }) => letter !== ':' && lacks.includes(letter));
-  if (found) return `${name} -${found.letter}`;
+  if (found) return `${name} ${found.on ? '-' : '+'}${found.letter}`;
   // No arrays (`shell.array`): an element is no variable's name.
   const element = args.slice(rest).find((word) => word && /^[a-zA-Z_]\w*\[/u.test(word));
   if (bash && element && ['read', 'unset', 'local'].includes(name)) return `${name} ${element}`;
