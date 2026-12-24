@@ -25,10 +25,15 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **A syntax error in `eval`'s or `.`'s text**: none of its lines run; bash runs those before it.
 - **`. file x`** gives the file's `$1`… back after it, also where the file did `set -- …` (bash keeps
   the file's then).
-- **A `PS4` that is no syntax** (`${x`, `$(x`) is told of in rifty's words, and `set -e` goes on; bash
-  says `bad substitution` and ends, or runs what it can of `$(x`.
-- **`local X` under `X=1 eval …` or `X=1 . file`** in a function, then `unset X` there: the variable
-  outside shows; to bash it is unset.
+- **A `PS4` that is no syntax** (`${x`, `$(x`) is told of in rifty's words; bash says
+  `bad substitution`, or runs what it can of `$(x`. One that fails under `set -e`: refused (`shell.prompt`).
+- **`X=1` before a call or `eval`, with a `local X` too**: one variable to bash, two here. An
+  `unset X` below the function takes back the inner one only; after `X=1 eval 'local X; unset X'` the
+  outside shows; `local X` one call further down does not take the caller's value; `X=1 local X` has none.
+- **`unset`**: `-fv` together takes `f` (bash: an error); an exported `local X`, unset and set again, is
+  not exported; `$LINENO`, `$FUNCNAME`, `$BASH_SOURCE` stay after it.
+- **`set -u; ${#BASH_SOURCE[0]}`** outside a file ends the line; bash: 0. With `PATH` unset `. lib`
+  names the file `./lib`, bash `lib`.
 - **`$LINENO`** counts from 1 in every typed input, as `bash -c`; an interactive bash goes on counting.
   Inside backticks, a here-document and a `$(…)` of several lines it can be another line than bash's.
 - **`cd`'s diagnostics** name no shell, and in a file `.` reads neither the file nor the line; so in `sh -c`.
@@ -55,7 +60,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **`! { …; } > nodir/x`**: 0, as of a simple command; bash skips the `!`.
   `differs-bang-compound-redirect`.
 - **An expansion error ends the whole input** (`echo ${X:?no}⏎echo b`): bash ends that line of it and
-  runs the next.
+  runs the next, and after `eval` the rest of the line. Under `set -e` an interactive bash ends at some
+  of them; a terminal here keeps its session.
 - **`$*` in a here-document** keeps the blanks of a parameter (`a  b`); bash makes them one.
 - **Under an `IFS` of other characters** bash 5.3 joins and splits by its own internals: `$@` and `$*`
   in an operand (`${x+$@}`), operands in a here-document, `u=${@#p}`; rifty splits them as any value.

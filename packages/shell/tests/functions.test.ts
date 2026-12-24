@@ -99,6 +99,13 @@ describe('a terminal keeps functions', () => {
     expect(sh.hasCommand('greet')).toBe(true);
   });
 
+  it('and the session under `set -e`, past an unset variable in a file', async () => {
+    const { sh } = shell({}, { '/w/conf': ': "${API_URL:?missing}"\n' });
+    await sh.run('x=keep; f() { echo "$x"; }; set -eu');
+    expect((await sh.run('. ./conf || echo no')).stderr).toBe('./conf: line 1: API_URL: missing\n');
+    expect((await sh.run('f')).stdout).toBe('keep\n');
+  });
+
   it("a function typed in is bash's `main` source", async () => {
     const { sh } = shell();
     await sh.run('f() { echo "$FUNCNAME $BASH_SOURCE"; }');
@@ -185,6 +192,15 @@ describe('a text that is no syntax', () => {
       feature: 'shell.background',
     });
   });
+
+  it.each(["set -eu; PS4='$nope '", "set -e; PS4='$((1/0)) '"])(
+    'a `PS4` that fails under `set -e` is: %s',
+    async (line) => {
+      const { sh } = shell();
+      const run = sh.run(`${line}; set -x; echo a > /w/ran`);
+      await expect(run).rejects.toMatchObject({ feature: 'shell.prompt' });
+    },
+  );
 
   it("a prompt's escapes in `PS4` are", async () => {
     const { sh } = shell();

@@ -114,9 +114,9 @@ export class Runner {
         return this.source.file ?? (state.running === undefined ? undefined : 'main');
       },
       substitute: (body, from) => this.substitute(body, from),
-      fail: (message, status, { fds, at }, ends = false) => {
+      fail: (message, status, { fds, at }) => {
         this.report(fds, at, message);
-        throw new Exit(status, ends);
+        throw new Exit(status, false);
       },
     });
     this.xtrace = new Xtrace(host.dialect, this.expansion, (text, { fds, at }) => {
@@ -137,15 +137,15 @@ export class Runner {
   }
 
   /** What a diagnostic starts with: dash names the line, bash a file's. */
-  private where(line: number, file = this.source.file): string {
+  private where(line: number, { file } = this.source): string {
     const { name } = this.host;
     if (this.bash) return `${file === undefined ? name : `${file}: line ${line}`}: `;
     return `${name}: ${line}: ${file === undefined ? '' : `${file}: `}`;
   }
 
   /** The shell's own diagnostic. */
-  private report(fds: Fds, at: number, message: string): void {
-    writerOf(fds, 2).write(`${this.where(this.line(at))}${message}\n`);
+  private report(fds: Fds, at: number, message: string, source = this.source): void {
+    writerOf(fds, 2).write(`${this.where(this.line(at), source)}${message}\n`);
   }
 
   /** The one that runs what stands in `source`. */
@@ -557,10 +557,10 @@ export class Runner {
     const [env, search] = [state.env(assignments), scope.vars.get('PATH')];
     const assigned = new Map(assignments);
     const callOn = (on: Fds): Call => {
-      const { file } = this.source;
+      const { text } = this.source;
       // A dash's own command names no file.
-      const own = this.bash || file === undefined ? this : this.on({ text: this.source.text });
-      const report = (message: string): void => own.report(on, at, message);
+      const source = this.bash ? this.source : { text };
+      const report = (message: string): void => this.report(on, at, message, source);
       const value = (each: string) => this.expansion.value(each, { state, at });
       const evaluate = (source: Source): Promise<void> =>
         this.evaluate(source, state, on, at, main);

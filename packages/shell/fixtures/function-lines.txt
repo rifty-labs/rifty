@@ -113,6 +113,7 @@ set -u; PS4='$nope '; set -x; (echo a); x=$(echo c); echo $x
 PS4='$((i += 1))$((1/0)) '; set -x; echo a; echo $i
 command -v cd; cd d; cd - | grep -c '/'; cd /; cd - > /dev/null; pwd -P | grep -c '/d$'
 cd l; pwd -P | grep -c '/d$'; pwd | grep -c '/l$'; cd ..; cd -P l; pwd | grep -c '/d$'; cd -P /; cd - | grep -c '/d$'
+f() { local -; set -f; local -; set -u; }; f; echo ?; echo "$nope"
 ## bash
 f() { return -1; }; f; echo $?; f() { return abc; }; f; echo "st $?"
 return 3; echo $?; (return 3; echo a); echo $?
@@ -173,12 +174,10 @@ f() { [ -v FUNCNAME ]; echo $?; [ -v BASH_SOURCE ]; echo $?; }; f; [ -v FUNCNAME
 printf 'echo "${BASH_SOURCE[0]} ${BASH_SOURCE[0]%%/*} ${BASH_SOURCE[0]##*/}"\necho "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd | grep -c /d$)"\n' > d/lib; . d/lib; f() { echo "${FUNCNAME[0]} ${#FUNCNAME[0]} ${LINENO[0]:0:1}"; }; f; echo "[${FUNCNAME[0]:-main}] [${BASH_SOURCE[0]}]"
 echo "${FUNCNAME[0]?bad}"; echo no
 set -u; echo "${FUNCNAME[0]}"; echo no
-set -eu; PS4='$nope '; set -x; echo a; echo b
-set -e; PS4='${nope?bad} '; set -x; echo a; echo b
-set -e; PS4='$((1/0)) '; set -x; echo a; echo b
 printf 'cat <<E\nx\n' > e; . ./e; printf 'echo a\ncat <<E\nx' > e; . ./e
 OLDPWD=d; cd -; pwd | grep -c '/d$'; OLDPWD=../d/.; cd -P -; OLDPWD=; cd -; echo $?
 printf 'echo "$BASH_SOURCE"\n' > d/lib; PATH=d/; . lib; cd d; PATH=:/nope; . lib
+PS4='$(false)+ '; set -x; for x in a; do echo $?; done
 ## dash
 f() { return 256; }; f; echo $?
 f() { return -1; }; f; echo no
@@ -206,6 +205,7 @@ printf 'false; echo s\n' > e; set -e; ! . ./e; echo no
 printf 'false; echo s\n' > e; set -e; f() { . ./e; echo f; }; f || echo no; echo no
 printf 'false; echo s\n' > e; set -e; (. ./e; echo q) || echo "or $?"; eval 'false; echo ev' || echo no
 f() { local -; set -e; return 1; }; f; echo no
+printf 'echo s\n' > e; set -e; { . ./e; false; echo x; } || echo or; echo end
 set -e; f() { return 1; }; f || echo or; if f; then echo no; else echo el; fi; f; echo no
 printf 'export 1a\n' > e; . ./e; echo no
 printf '[ a -eq 1 ]\nlocal x\n' > e; . ./e; echo no

@@ -64,9 +64,11 @@ export class Xtrace {
     try {
       return await this.expansion.text(this.parse(text, from), { state, fds, at });
     } catch (error) {
-      // It is told of; the command runs all the same.
-      if (error instanceof Exit && !error.ends) return text;
-      throw error;
+      if (!(error instanceof Exit) || error.ends) throw error;
+      // It is told of. bash ends at some of them under `set -e`; else the command runs.
+      if (this.bash && state.errexit)
+        throw new NotImplementedError('shell.prompt', `PS4 \`${text}\` fails under \`set -e\``);
+      return text;
     } finally {
       Object.assign(state, { xtrace: true, exit });
     }

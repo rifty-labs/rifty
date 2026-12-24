@@ -128,8 +128,9 @@ export class State {
   }
   /** Subshells share frames: a changed one is another. */
   private change(path: readonly Frame[], to: Partial<Frame>): void {
-    const [first, ...inner] = path.toReversed();
-    this.frame = inner.reduce<Frame>((outer, each) => ({ ...each, outer }), { ...first!, ...to });
+    const changed = { ...path.at(-1)!, ...to };
+    const inner = path.slice(0, -1);
+    this.frame = inner.reduceRight<Frame>((outer, each) => ({ ...each, outer }), changed);
   }
 
   get inFunction(): boolean {

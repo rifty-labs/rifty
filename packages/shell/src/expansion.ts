@@ -38,8 +38,8 @@ export interface ExpansionHost {
   /** bash's `$LINENO`, `$FUNCNAME`, `$BASH_SOURCE`, whatever was assigned to them. */
   place(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined;
   substitute(body: Program, from: Reading): Promise<string>;
-  /** Writes the diagnostic; the line ends, the shell too where it `ends`. */
-  fail(message: string, status: number, from: Reading, ends?: boolean): never;
+  /** Writes the diagnostic; the line ends. */
+  fail(message: string, status: number, from: Reading): never;
 }
 
 /** What one part of a word read. */
@@ -165,7 +165,7 @@ export class Expansion {
       else if (part.kind === 'arithmetic')
         pieces.push({ quoted, text: String(yield* this.number(part.expression, from)) });
       else if (part.kind === 'bad')
-        this.wrong(
+        this.host.fail(
           this.bash ? `${part.raw}: bad substitution` : 'Bad substitution',
           this.bash ? 1 : 2,
           from,
@@ -256,9 +256,9 @@ export class Expansion {
     from: Reading,
   ): Reader<string> {
     const fixed = test === '=' && !/^[a-zA-Z_]/u.test(name);
-    if (fixed && this.bash) this.wrong(`$${name}: cannot assign in this way`, 1, from);
+    if (fixed && this.bash) this.host.fail(`$${name}: cannot assign in this way`, 1, from);
     const pieces = yield* this.operand(word, false, from);
-    if (fixed) this.wrong(`${name}: bad variable name`, 2, from);
+    if (fixed) this.host.fail(`${name}: bad variable name`, 2, from);
     const text = this.join(word, pieces, from.state);
     if (test === '=') {
       from.state.assign(name, text);
@@ -269,7 +269,7 @@ export class Expansion {
         ? 'parameter null or not set'
         : 'parameter not set or null'
       : 'parameter not set';
-    return this.wrong(
+    return this.host.fail(
       `${name}: ${word.parts.length > 0 ? text : why}`,
       this.unsetStatus(from.state),
       from,
@@ -356,11 +356,7 @@ export class Expansion {
   private unset(name: string, from: Reading, plain = false): never {
     const positional = plain && this.bash && /^\d/u.test(name) ? '$' : '';
     const why = this.bash ? 'unbound variable' : 'parameter not set';
-    return this.wrong(`${positional}${name}: ${why}`, this.unsetStatus(from.state), from);
-  }
-  /** Under `set -e` bash itself ends at these, not at a wrong number. */
-  private wrong(message: string, status: number, from: Reading): never {
-    return this.host.fail(message, status, from, this.bash && from.state.errexit);
+    return this.host.fail(`${positional}${name}: ${why}`, this.unsetStatus(from.state), from);
   }
   private unsetStatus(state: State): number {
     return this.bash ? (state.inner || state.errexit ? 1 : 127) : 2;
