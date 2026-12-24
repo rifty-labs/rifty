@@ -109,6 +109,8 @@ describe('stopping stdin between readiness and the delivery turn', () => {
       pipe.write(new Uint8Array([80]), () => {});
       pipe.write(abc, () => {});
       expect(await first).toBe('Pabc');
+      input.pause();
+      await turn();
     } finally {
       close();
     }
