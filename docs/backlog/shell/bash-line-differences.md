@@ -27,9 +27,11 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-dev-stdout-reopens`.
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
-- **Bash's own variables** (`$RANDOM`, `$SECONDS`, `$LINENO`, `$UID`, `$HOSTNAME`, `$BASH_VERSION`) are
-  empty, and after `SECONDS=0` stay what they were given; in an expression, where that would be a
-  wrong number, a named refusal (`shell.special-parameter`) when reached; `~+` and `~user` stay text. `differs-shell-variables`.
+- **Bash's other own variables** (`$LINENO`, `$PPID`, `$SHLVL`, `$HOSTNAME`, `$BASH_VERSION`) are empty;
+  in an expression, where that would be a wrong number, a named refusal (`shell.special-parameter`)
+  when reached; `~+` and `~user` stay text. `differs-shell-variables`.
+- **`${RANDOM:0:2}`, `${RANDOM#1}`** take one number of a seed; bash takes three. `RANDOM=1+` ends the
+  line with bash's message; bash goes on.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.

@@ -78,6 +78,8 @@ export interface ShellOptions {
    * a terminal's bash, which starts anew after `exit`.
    */
   shName?: string;
+  /** The account's id: a typed line's `$UID` and `$EUID`. Unset: they have no value, and an expression refuses them. */
+  uid?: number;
   /** The host provides npx as a file on PATH. */
   externalNpx?: boolean;
 }
@@ -222,7 +224,10 @@ export class Shell {
     const exported = Object.keys(env);
     const cwd = normalizePath(options.cwd ?? '/');
     // Every shell sets its own `IFS`, whatever the environment holds.
-    this.start = () => new State(new Map(vars).set('IFS', ' \t\n'), new Set(exported), cwd);
+    this.start = () => {
+      const state = new State(new Map(vars).set('IFS', ' \t\n'), new Set(exported), cwd);
+      return this.shName === undefined ? state.keep(options.uid) : state;
+    };
     this.state = this.start();
     this.commandResolver = new CommandResolver(
       this.commands,
