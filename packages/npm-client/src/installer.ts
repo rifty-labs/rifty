@@ -2,38 +2,21 @@
  * Top-level installer: resolve a name+range, walk transitive deps, fetch
  * tarballs, unpack into the VFS.
  *
- * Placement (ADR-0042): first-wins-flat + nest-on-conflict. A package lives at
- * `node_modules/<name>` when it wins the hoisted slot, else at
- * `<parentInstallPath>/node_modules/<name>`. The walk nests conflicts instead
- * of aborting (`EVERSIONCONFLICT` is dead).
- *
- * ADR-0023: subsequent invocations replay the existing `package-lock.json` and
- * skip network calls when the pin still satisfies the range. Tarballs are
- * cached at `/.rifty/tarball-cache/` so an absent lockfile won't re-download
- * once the cache is warm. The fast path also handles nested entries — see
- * `createLockfileSource` / `pinnedEntryForParent`.
- *
- * Pipeline (D-F unification): lockfile replay and live resolution share one
- * traversal driver (`walkAndPin`, installer-walk.ts) and compose per edge
- * (installer-sources.ts):
- *
- *   - `createLockfileSource` — replays pins from a v3 lockfile entry,
- *     parent-aware walk-up for nested copies.
- *   - `createRegistrySource` — packument fetch + `pickPackumentVersion`,
- *     applies overrides per node.
- *
- * Covered edges replay exact pins; a missing root/policy frontier resolves from
- * metadata without discarding compatible retained subgraphs. `pinToPackage`
- * (installer-pin-package.ts) is the shared materialization seam. This module keeps
- * only the `install` overloads and their orchestration.
+ * npm 11's Arborist decides the tree over the project's package.json, lock and `node_modules`
+ * (ideal-tree.ts, ADR-0665); install-tree.ts has it place what rifty adds; install-packages.ts
+ * downloads. A pin of the lock that still answers its range asks the registry nothing, and its
+ * tarball comes from `/.rifty/tarball-cache/` (ADR-0023). Nothing is written before every package
+ * is there and checked.
  */
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
-import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
+import { tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
+import type { NpmTreeOptions } from './ideal-tree.ts';
+import { createDownloads } from './install-packages.ts';
 import {
   type InstallScriptEvent,
   type InstallScriptHost,
@@ -41,10 +24,14 @@ import {
   runInstallScripts,
   scriptedPackages,
 } from './install-scripts.ts';
+import { placedPackages } from './install-tree.ts';
 import { removeReplacedPackages } from './installed-tree-cleanup.ts';
 import {
   dropTreeRecord,
   finishedPackages,
+  installedEntries,
+  isProof,
+  parseTreeRecord,
   readTreeRecord,
   restoreTreeRecord,
   writeTreeRecord,
@@ -56,40 +43,28 @@ import {
   settlePackageBins,
 } from './installer-bin-claims.ts';
 import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
-import {
-  assertLockfileReplayCoverage,
-  expandReplaySkipClosure,
-  lockfileRootMatchesRequest,
-  preserveSkippedLockfileEntries,
-} from './installer-lockfile-replay.ts';
-import { hasEffectiveTopLevelNameCollision, warnUnsatisfiedPeers } from './installer-peers.ts';
 import { normalizeInstallArgs } from './installer-request.ts';
-import { chooseSource, resolveSubstitutedVersions } from './installer-sources.ts';
-import { type WalkAndPinResult, walkAndPin } from './installer-walk.ts';
-import { assertDirectShadowRecipeAdmissions } from './internal/shadow/admission.ts';
+import type { ArboristNode } from './internal/arborist/arborist-types.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import {
   materializeRegistryShadowSubstitutions,
-  planShadowSubstitutionsFromLockfile,
   planTrustedAppliedShadowSubstitutions,
+  registryAcquisitionInstallPath,
 } from './internal/shadow/planner.ts';
-import {
-  createSubstitutionReporter,
-  eddyShadowReplayCacheMiss,
-  pinnedShadowSubstitutions,
-} from './internal/shadow/substitution.ts';
+import { recordShadowSubstitutionPlan } from './internal/shadow/runtime-tier.ts';
+import { createSubstitutionReporter } from './internal/shadow/substitution.ts';
 import {
   type Lockfile,
   type NormalizedResolvedPackage,
-  buildPreparedInstallLockfile,
   linkInstallPackageBins,
   linkInstallPackageFiles,
   packageBinPath,
   preflightPackageInstallPaths,
 } from './linker.ts';
 import type { OverrideMap } from './overrides.ts';
+import type { ResolvedProject } from './project-tree.ts';
 import type { Packument, RegistryClient } from './registry.ts';
-import { applyInternalsShims, assertShimCompanions } from './shadow-shims.ts';
+import { applyInternalsShims, isPatched } from './shadow-shims.ts';
 import { type TarballCache, VfsTarballCache } from './tarball-cache.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 
@@ -120,6 +95,8 @@ export interface InstallOptions {
   updateNames?: readonly string[];
   /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
   ignoreScripts?: boolean;
+  /** npm `--legacy-peer-deps`, `--strict-peer-deps`, `--force`. No resolver is asked: it knows none. */
+  npmOptions?: NpmTreeOptions;
   /** Runs the packages' install scripts; the caller runs the project's own. Absent: a package or
    * a project with some is refused by name. */
   scripts?: InstallScriptHost;
@@ -164,6 +141,8 @@ export interface InstallOptions {
   /** Storage has the whole tree of the install before: a session that did not make it may take its
    * record (`node_modules/.package-lock.json`) for what is there. */
   keptTree?: boolean;
+  /** `node_modules` is another project's: it says nothing of the versions here. */
+  foreignTree?: boolean;
   /**
    * Opt-in eddy fast path (ADR-0182). When set, and no covering lockfile
    * already gives the zero-network fast path, the client POSTs the dep-set to
@@ -192,6 +171,8 @@ export interface InstallOptions {
    * Default: `console.warn` — a substitution is never silent.
    */
   onSubstitution?: (line: string) => void;
+  /** npm's own warnings, a line each, without `npm warn`: peers it overrides, unfit engines. */
+  onWarning?: (line: string) => void;
   /**
    * Pinned closure hash: try the cacheable `GET <base>/bundle/<hash>` first
    * (browser-HTTP-cache/CDN friendly, preflight-free); ANY failure — miss,
@@ -261,9 +242,6 @@ export interface InstallResult {
   skippedOptionalDependencies?: Readonly<
     Record<string, { readonly name: string; readonly version: string } | null>
   >;
-  /** Named requests a baked substitute stands in for: the requested package's own version, which
-   * npm saves. */
-  substitutedVersions?: Readonly<Record<string, string>>;
   /** Packages of the tree with install scripts, in the order they run. With `scripts` only. */
   installScripts?: readonly InstallScriptPackage[];
   /** Retained for shape compat; always empty since M11 nests conflicts (ADR-0042). */
@@ -331,22 +309,8 @@ export async function install(
     dependenciesOrOpts,
     maybeOpts,
   );
-  const {
-    rootName,
-    rootVersion: normalizedRootVersion,
-    dependencies,
-    optionalDependencies,
-    rootLockfileDependencyMaps,
-    opts,
-  } = request;
+  const { dependencies, optionalDependencies, opts } = request;
   throwIfAborted(opts.signal);
-  assertDirectShadowRecipeAdmissions(
-    dependencies,
-    optionalDependencies,
-    rootName,
-    opts.overrides,
-    opts.runtimeTier,
-  );
   const tarballCache: TarballCache = opts.tarballCache ?? new VfsTarballCache(opts.vfs);
   const fetchCtx: FetchAndUnpackCtx = {
     cache: tarballCache,
@@ -367,25 +331,15 @@ export async function install(
   const substitutions = createSubstitutionReporter(
     opts.onSubstitution ?? ((line) => console.warn(line)),
   );
-  const directEffectiveNameCollision = hasEffectiveTopLevelNameCollision(
-    dependencies,
-    optionalDependencies,
-    rootName,
-    opts.overrides,
-    opts.runtimeTier,
-  );
-
+  const { openProject } = await import('./project-tree.ts');
+  const project = openProject(request);
   const priorLockfile = await readExistingLockfile(opts.vfs, opts.cwd);
-  // Decode once at lockfile ingress; frozen owner-internal consumers receive
-  // this plan rather than reparsing the same clone at every dependency edge.
-  const priorShadowPlan = priorLockfile ? planShadowSubstitutionsFromLockfile(priorLockfile) : null;
   let existingLockfile = priorLockfile;
-  let existingShadowPlan = priorShadowPlan;
 
   // ADR-0182 opt-in fast path: when a resolver is configured AND no covering
   // lockfile already gives the zero-network fast path, fetch + verify eddy's
-  // bundle, seed the cache, and STAGE its lockfile in memory so the existing
-  // fast path below runs with zero packument network. Nothing is committed to
+  // bundle, seed the cache, and STAGE its lockfile in memory so the tree below
+  // is resolved with zero packument network. Nothing is committed to
   // disk here: the on-disk lockfile is written ONLY at the end of a successful
   // install (after link + shims, same as the standard path) — a failure at any
   // later point leaves the user's pre-existing lockfile untouched instead of
@@ -399,20 +353,12 @@ export async function install(
   if (
     opts.resolverUrl &&
     opts.uninstall === undefined &&
-    !(priorLockfile && opts.updateNames?.length) &&
-    !directEffectiveNameCollision &&
-    !existingLockfilePreemptsEddy(
-      existingLockfile,
-      existingShadowPlan,
-      dependencies,
-      optionalDependencies,
-      rootName,
-      opts,
-    )
+    opts.npmOptions === undefined &&
+    !(priorLockfile && (opts.updateNames?.length || (await project.keeps(priorLockfile))))
   ) {
     const staged = await tryEddyFastPath(
       opts,
-      rootName,
+      project.covers,
       dependencies,
       optionalDependencies,
       tarballCache,
@@ -423,39 +369,34 @@ export async function install(
       eddyResolvedAt = staged.resolvedAt;
       eddyResolvedVia = staged.resolvedVia;
       existingLockfile = staged.lockfile;
-      existingShadowPlan = staged.shadowPlan;
     } else {
       eddyFallbackReason = staged.reason;
       eddyFallbackCause = staged.cause;
     }
   }
 
-  const plan = chooseSource(
-    existingLockfile,
-    existingShadowPlan,
-    dependencies,
-    optionalDependencies,
-    source === 'eddy' ? { ...opts, updateNames: undefined } : opts,
-    substitutions,
-  );
-
   const cacheHits = new Map<string, boolean>();
-  let resolved: WalkAndPinResult;
+  const downloads = createDownloads(fetchCtx, (event) => {
+    cacheHits.set(`${event.name}@${event.version}`, event.cacheHit);
+    try {
+      opts.onPackage?.(event);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      console.warn(`install onPackage hook threw for ${event.name}@${event.version}: ${reason}`);
+    }
+  });
+  const record = await readTreeRecord(opts.vfs, opts.cwd);
+  let resolved: ResolvedProject;
   try {
-    resolved = await walkAndPin(
-      plan.source,
-      plan.dependencies,
-      plan.optionalDependencies,
-      rootName,
-      fetchCtx,
-      (event) => {
-        cacheHits.set(`${event.name}@${event.version}`, event.cacheHit);
-        opts.onPackage?.(event);
-      },
+    resolved = await project.resolve(
+      { lock: existingLockfile, record: parseTreeRecord(record) as Lockfile | null },
+      downloads,
+      source !== 'eddy',
     );
   } catch (error) {
+    await downloads.settled();
     throwIfAborted(opts.signal);
-    if (source === 'eddy') throw eddyShadowReplayCacheMiss(error) ?? error;
+    if (source === 'eddy') throw error;
     if (eddyFallbackReason !== undefined) {
       const registryError = error instanceof Error ? error : new Error(String(error));
       throw new AggregateError(
@@ -468,131 +409,63 @@ export async function install(
     }
     throw error;
   }
-  const substitutedVersions = await resolveSubstitutedVersions(
-    { ...dependencies, ...optionalDependencies },
-    rootName,
-    opts,
-  );
   throwIfAborted(opts.signal);
-  // A removal drops what the lock holds and nothing needs, also when no name was in package.json.
-  const fullLockfileReplay =
-    opts.uninstall === undefined &&
-    existingLockfile !== null &&
-    plan.resolution() === 'lockfile' &&
-    lockfileRootMatchesRequest(existingLockfile, rootLockfileDependencyMaps);
-  const packages = [...resolved.packages.values()];
-  const provenancePackages: InstallPackageProvenance[] = [];
-  const seenProvenance = new Set<string>();
-  for (const pkg of packages) {
-    const key = `${pkg.name}@${pkg.version}`;
-    if (seenProvenance.has(key)) continue;
-    seenProvenance.add(key);
-    const shadow = pinnedShadowSubstitutions.get(pkg)?.substitution;
-    const cacheHit = cacheHits.get(key);
-    if (cacheHit === undefined && shadow?.acquisition.kind !== 'synthetic') {
-      throw new Error(`install provenance missing fetch result for ${key}`);
-    }
-    provenancePackages.push({
-      name: pkg.name,
-      version: pkg.version,
-      transport:
-        shadow?.acquisition.kind === 'synthetic'
-          ? 'shadow-registry'
-          : cacheHit
-            ? source === 'eddy'
-              ? 'eddy'
-              : 'cache'
-            : 'registry',
-    });
-  }
-
-  // Runs on both paths (D-F): lockfile entries carry `peerDependencies`, so
-  // warn output is identical whichever path the install took.
-  const shadowPlan = planTrustedAppliedShadowSubstitutions(
-    packages.flatMap((pkg) => {
-      const substitution = pinnedShadowSubstitutions.get(pkg)?.substitution;
-      return substitution === undefined ? [] : [substitution];
-    }),
-  );
-  const embeddedSources = packages.flatMap((pkg) => {
-    const source = pinnedShadowSubstitutions.get(pkg)?.embeddedSource;
-    return source === undefined ? [] : [source];
+  const { tree, packages } = resolved;
+  // Downloads end in any order.
+  const fetched = [...cacheHits].sort(([a], [b]) => (a < b ? -1 : 1));
+  const provenancePackages = fetched.map(([key, cacheHit]): InstallPackageProvenance => {
+    const at = key.lastIndexOf('@');
+    return {
+      ...{ name: key.slice(0, at), version: key.slice(at + 1) },
+      transport: cacheHit ? (source === 'eddy' ? 'eddy' : 'cache') : 'registry',
+    };
   });
-  warnUnsatisfiedPeers(packages);
+  const shadowPlan = planTrustedAppliedShadowSubstitutions(resolved.substitutions);
+  for (const { trigger, acquisition } of shadowPlan.substitutions)
+    if (acquisition.kind === 'registry')
+      substitutions.redirect(
+        ...([trigger.name, trigger.requestedRange] as const),
+        ...([acquisition.name, acquisition.version] as const),
+      );
+  const lockfile = recordShadowSubstitutionPlan(tree.lockfile, shadowPlan);
+  /** What a recipe stands on: its own install scripts and patches have no place there. */
+  const twinPaths = new Set(
+    shadowPlan.substitutions.map((fact) => registryAcquisitionInstallPath(fact)),
+  );
   const preparedPackages = preflightPackageInstallPaths(packages);
   opts.assertPortablePaths?.(packageLinkTargets(opts.cwd, preparedPackages));
-  const shimTargets = packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg));
-  assertShimCompanions(
-    shimTargets,
-    (companion, version) =>
-      plan.resolution() !== 'lockfile' ||
-      Object.entries(existingLockfile?.packages ?? {}).some(
-        ([path, entry]) => path.endsWith(`node_modules/${companion}`) && entry.version === version,
-      ),
-  );
-  const currentBinSources = installPackageBinSources(
-    preparedPackages,
-    shadowPlan,
-    resolved.companionOnlyBinInstallPaths,
-  );
-  // Refuses BEFORE any mutation/linking/lock rewrite.
-  if (fullLockfileReplay) {
-    expandReplaySkipClosure(existingLockfile!, resolved.replayAccounting);
-    assertLockfileReplayCoverage(
-      existingLockfile!,
-      resolved.replayAccounting.reachedLockfilePaths,
-      resolved.replayAccounting.skippedLockfilePaths,
-      existingShadowPlan!,
-    );
-  }
-  const lockfile = buildPreparedInstallLockfile(
-    rootName,
-    normalizedRootVersion,
-    preparedPackages,
-    shadowPlan,
-    embeddedSources,
-    rootLockfileDependencyMaps,
-  );
-  if (fullLockfileReplay) {
-    preserveSkippedLockfileEntries(
-      lockfile,
-      existingLockfile!,
-      resolved.replayAccounting.skippedLockfilePaths,
-    );
-  }
-  const { notFetched } = resolved;
-  if (opts.uninstall !== undefined && notFetched !== undefined) {
-    const { name, error } = notFetched;
-    const reason = error instanceof Error ? error.message : String(error);
-    throw Object.assign(
-      new Error(
-        `optional package ${name} could not be fetched (${reason}), so it is not known what else is still needed. Nothing was changed. Try again when it can be fetched, or remove what asks for it too.`,
-      ),
-      { code: 'EOPTIONALNOTFETCHED' as const, packageName: name },
-    );
-  }
+  const currentBinSources = installPackageBinSources(preparedPackages, shadowPlan);
   const bins = await settlePackageBins(
     opts.replacesTree ? null : opts.vfs,
     opts.cwd,
     currentBinSources,
     opts.replacesTree ? null : priorLockfile,
     lockfile,
-    notFetched !== undefined,
   );
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
+  const skipped = skippedOptionals(tree.root, optionalDependencies);
   const { scripts } = opts;
   const scripted = scripts
     ? scriptedPackages(
-        preparedPackages.filter((entry) => !pinnedShadowSubstitutions.has(entry.package)),
+        preparedPackages.filter(
+          ({ relativePath, package: pkg }) =>
+            !pkg.isInstalled &&
+            !twinPaths.has(relativePath) &&
+            !isPatched(pkg.registryName ?? pkg.name, pkg.version),
+        ),
       )
     : [];
-  const record = await readTreeRecord(opts.vfs, opts.cwd, opts.keptTree === true);
+  // Not of a tree `beforeLink` has replaced.
+  const proof =
+    !opts.replacesTree && isProof(opts.vfs, opts.cwd, record, opts.keptTree === true)
+      ? record
+      : null;
   const { finished, anew } = await finishedPackages(
     opts.vfs,
     opts.cwd,
-    record,
-    preparedPackages.filter((entry) => !pinnedShadowSubstitutions.has(entry.package)),
+    proof,
+    preparedPackages.filter(({ relativePath }) => !twinPaths.has(relativePath)),
     lockfile,
     bins.links,
   );
@@ -601,16 +474,21 @@ export async function install(
       ? []
       : scripted.filter((pkg) => !finished.has(pkg.owner) && !scripts!.denies?.(pkg));
   // As in npm, an unchanged package stays as scripts and patches left it.
-  const toLink = preparedPackages.filter(({ relativePath }) => !finished.has(relativePath));
+  const toLink = preparedPackages.filter(
+    ({ relativePath, package: pkg }) => !pkg.isInstalled && !finished.has(relativePath),
+  );
+  const paths = [
+    ...preparedPackages.map(({ relativePath }) => relativePath),
+    ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
+  ];
   const removed = new Set<string>();
   let changes: TreeUndo | undefined;
   const checkpoint = () => throwIfAborted(opts.signal);
   try {
     await dropTreeRecord(opts.vfs, opts.cwd);
     if (toRun.length > 0) changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink);
-    // `beforeLink` has replaced the whole tree. And what a package that did not come needs, or
-    // where its installed copy is, is not known: npm keeps those, so nothing goes in that run.
-    if (!opts.replacesTree && notFetched === undefined)
+    // `beforeLink` has replaced the whole tree.
+    if (!opts.replacesTree)
       await removeReplacedPackages(
         opts.vfs,
         opts.cwd,
@@ -618,8 +496,9 @@ export async function install(
         {
           ...Object.fromEntries((opts.uninstall ?? []).map((name) => [`node_modules/${name}`, {}])),
           ...priorLockfile?.packages,
+          ...lockfile.packages,
         },
-        lockfile,
+        { ...lockfile, packages: installedEntries(lockfile, new Set(paths)) },
         preparedPackages,
         shadowPlan,
         anew,
@@ -650,7 +529,7 @@ export async function install(
         opts.vfs,
         opts.cwd,
         preparedPackages.flatMap(({ package: pkg, relativePath }) =>
-          pinnedShadowSubstitutions.has(pkg) || !isThere(relativePath) ? [] : [pkg],
+          twinPaths.has(relativePath) || pkg.isInstalled || !isThere(relativePath) ? [] : [pkg],
         ),
         substitutions.line,
         checkpoint,
@@ -661,6 +540,7 @@ export async function install(
       const run = (event: InstallScriptEvent) =>
         runInstallScripts(event, toRun, {
           ...{ cwd: opts.cwd, lockfile, host: scripts!, removed },
+          optionalSet: (path) => optionalPaths(resolved, path),
           checkpoint,
         });
       const work = async () => {
@@ -683,7 +563,7 @@ export async function install(
   } catch (error) {
     if (changes !== undefined) {
       await changes.undo();
-      if (record !== null) await restoreTreeRecord(opts.vfs, opts.cwd, record);
+      if (proof !== null) await restoreTreeRecord(opts.vfs, opts.cwd, proof);
     }
     throwIfAborted(opts.signal);
     throw error;
@@ -700,7 +580,7 @@ export async function install(
       opts.vfs,
       opts.cwd,
       lockfile,
-      new Set(installedPackages.map(({ relativePath }) => relativePath)),
+      new Set(paths.filter((path) => !removed.has(path))),
     );
   throwIfAborted(opts.signal);
   substitutions.flush();
@@ -708,13 +588,10 @@ export async function install(
     packages: installedPackages.map(({ package: pkg }) => pkg),
     lockfile,
     conflicts: [],
-    ...(Object.keys(resolved.skippedOptionalDependencies).length === 0
-      ? {}
-      : { skippedOptionalDependencies: resolved.skippedOptionalDependencies }),
-    ...(Object.keys(substitutedVersions).length === 0 ? {} : { substitutedVersions }),
+    ...(Object.keys(skipped).length === 0 ? {} : { skippedOptionalDependencies: skipped }),
     ...(scripts ? { installScripts: scripted.filter(({ owner }) => !removed.has(owner)) } : {}),
     provenance: {
-      resolution: plan.resolution(),
+      resolution: resolved.resolution,
       packages: provenancePackages,
       ...(eddyFallbackReason === undefined ? {} : { eddyFallback: { reason: eddyFallbackReason } }),
     },
@@ -723,10 +600,25 @@ export async function install(
     ...(eddyResolvedAt === undefined ? {} : { resolvedAt: eddyResolvedAt }),
     ...(eddyResolvedVia === undefined ? {} : { resolvedVia: eddyResolvedVia }),
   };
-  recordShadowSubstitutionPlanForInstallResult(
-    result,
-    shadowPlan,
-    resolved.companionOnlyBinInstallPaths,
-  );
+  recordShadowSubstitutionPlanForInstallResult(result, shadowPlan, resolved.ownTwins);
   return result;
+}
+
+/** What goes with an optional package whose script failed. */
+function optionalPaths({ tree, npm }: ResolvedProject, path: string): readonly string[] {
+  const node = placedPackages(tree.root).find(({ location }) => location === path);
+  return node ? [...npm.dropOptional(node)].map(({ location }) => location) : [path];
+}
+
+function skippedOptionals(
+  root: ArboristNode,
+  optionalDependencies: Readonly<Record<string, string>>,
+): NonNullable<InstallResult['skippedOptionalDependencies']> {
+  const skipped: Record<string, { name: string; version: string } | null> = {};
+  for (const name of Object.keys(optionalDependencies)) {
+    const node = root.edgesOut.get(name)?.to;
+    if (!node?.version) skipped[name] = null;
+    else if (node.inert) skipped[name] = { name: node.packageName, version: node.version };
+  }
+  return skipped;
 }

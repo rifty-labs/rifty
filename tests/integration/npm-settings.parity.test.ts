@@ -1,4 +1,4 @@
-/** `ignore-scripts` and `registry` as @npmcli/config of npm 11.21.3 reads them. */
+/** `ignore-scripts`, `registry` and the settings of peers as @npmcli/config of npm 11.21.3 reads them. */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,9 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   npmIgnoreScripts,
   npmRegistry,
+  npmTreeOptions,
   takeIgnoreScripts,
+  takeNpmFlags,
 } from '../../packages/workbench/src/glue/npm-config.ts';
 import { extractNpm } from '../browser-unit/fixtures/npm-express/oracle.ts';
 
@@ -29,7 +31,7 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-async function npm(rc: string, variables: Record<string, string>, args: readonly string[]) {
+async function npmConfig(rc: string, variables: Record<string, string>, args: readonly string[]) {
   const npmPath = join(dir, 'package');
   const require = createRequire(join(npmPath, 'package.json'));
   const Config = require('@npmcli/config');
@@ -45,11 +47,13 @@ async function npm(rc: string, variables: Record<string, string>, args: readonly
   });
   await config.load();
   config.validate();
-  return {
-    ignoreScripts: Boolean(config.get('ignore-scripts')),
-    registry: config.get('registry'),
-    words: config.parsedArgv.remain.slice(1).filter((word: string) => word !== ''),
-  };
+  const words: string[] = config.parsedArgv.remain.slice(1).filter((word: string) => word !== '');
+  return { is: (key: string) => Boolean(config.get(key)), registry: config.get('registry'), words };
+}
+
+async function npm(...row: Parameters<typeof npmConfig>) {
+  const { is, registry, words } = await npmConfig(...row);
+  return { ignoreScripts: is('ignore-scripts'), registry, words };
 }
 
 async function rifty(rc: string, env: Record<string, string>, args: readonly string[]) {
@@ -147,6 +151,28 @@ it.each([
 ])('%j', async (args) => {
   for (const rc of ['', 'ignore-scripts=true'])
     expect(await rifty(rc, {}, args), rc).toEqual(await npm(rc, {}, args));
+});
+
+it.each([
+  ['legacy-peer-deps=true\nstrict-peer-deps\nforce=0', {}, []],
+  ['legacy-peer-deps=${NO}\nforce=1', {}, ['--legacy-peer-deps']],
+  ['legacy-peer-deps[]=false', {}, ['--no-force', '--strict-peer-deps=false']],
+  ['', { npm_config_legacy_peer_deps: 'true', npm_config_force: 'false' }, ['-f', 'ms']],
+  ['strict-peer-deps=true', { NPM_CONFIG_STRICT_PEER_DEPS: 'false' }, ['--force', 'false']],
+])('how peers are placed: .npmrc %j, environment %j, %j', async (rc, env, args) => {
+  const vfs = new MemoryVfs();
+  await vfs.mkdir('/app');
+  await vfs.writeFile('/app/.npmrc', rc);
+  const { flags, rest } = takeNpmFlags(args);
+  const at = { cwd: '/app', env: { ...VARIABLES, ...env } };
+  const none = { legacyPeerDeps: false, strictPeerDeps: false, force: false };
+  const { is, words } = await npmConfig(rc, at.env, args);
+  expect({ ...none, ...(await npmTreeOptions(vfs, at, flags)) }).toEqual({
+    legacyPeerDeps: is('legacy-peer-deps'),
+    strictPeerDeps: is('strict-peer-deps'),
+    force: is('force'),
+  });
+  expect(rest).toEqual(words);
 });
 
 it('of one setting in both cases, the last', async () => {

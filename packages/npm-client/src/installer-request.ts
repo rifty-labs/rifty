@@ -9,16 +9,14 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import type { InstallOptions } from './installer.ts';
-import type { RootLockfileDependencyMaps } from './linker.ts';
 import { parseNpmAlias } from './npm-alias.ts';
 import type { OverrideMap } from './overrides.ts';
 
 export interface NormalizedInstallRequest {
-  readonly rootName: string;
-  readonly rootVersion: string;
   readonly dependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
-  readonly rootLockfileDependencyMaps: RootLockfileDependencyMaps;
+  /** package.json, or what it would be: the caller may have named the dependencies itself. */
+  readonly manifest: Readonly<Record<string, unknown>>;
   readonly opts: InstallOptions;
 }
 
@@ -32,7 +30,7 @@ export async function normalizeInstallArgs(
   let normalizedRootVersion: string | undefined;
   let dependencies: Record<string, string> | undefined;
   let optionalDependencies: Record<string, string> = {};
-  let rootLockfileDependencyMaps: RootLockfileDependencyMaps | undefined;
+  let content: Readonly<Record<string, unknown>> | undefined;
   let opts: InstallOptions | undefined;
   let shouldReadPackageJson = false;
 
@@ -63,16 +61,7 @@ export async function normalizeInstallArgs(
     );
     rootName = rootName ?? manifest.name ?? 'root';
     normalizedRootVersion = normalizedRootVersion ?? manifest.version ?? '0.0.0';
-    const rootDependencies = { ...manifest.dependencies };
-    rootLockfileDependencyMaps = {
-      dependencies: rootDependencies,
-      devDependencies: { ...manifest.devDependencies },
-      optionalDependencies: { ...manifest.optionalDependencies },
-    };
-    // npm's normalized root omits prod duplicates of optional declarations.
-    for (const name of Object.keys(manifest.optionalDependencies)) {
-      delete rootDependencies[name];
-    }
+    content = manifest.content;
     ({ dependencies, optionalDependencies } = selectRootDependencyEdges(manifest));
     opts = {
       ...opts,
@@ -81,27 +70,24 @@ export async function normalizeInstallArgs(
   }
 
   dependencies ??= {};
-  rootLockfileDependencyMaps ??= {
-    dependencies: { ...dependencies },
-    devDependencies: {},
-    optionalDependencies: { ...optionalDependencies },
-  };
   rootName ??= 'root';
   normalizedRootVersion ??= '0.0.0';
   assertRegistryDependencySpecs(dependencies, optionalDependencies);
   assertRegistryOverrideTargets(opts.overrides);
   return {
-    rootName,
-    rootVersion: normalizedRootVersion,
     dependencies,
     optionalDependencies,
-    rootLockfileDependencyMaps,
+    manifest: content ?? { name: rootName, version: normalizedRootVersion, dependencies },
     opts,
   };
 }
 
 /** npm's root edge precedence: dev, optional, prod. Shared with Eddy prefetch. */
-export function selectRootDependencyEdges(maps: RootLockfileDependencyMaps): {
+export function selectRootDependencyEdges(maps: {
+  readonly dependencies: Readonly<Record<string, string>>;
+  readonly devDependencies: Readonly<Record<string, string>>;
+  readonly optionalDependencies: Readonly<Record<string, string>>;
+}): {
   dependencies: Record<string, string>;
   optionalDependencies: Record<string, string>;
 } {
@@ -114,16 +100,6 @@ export function selectRootDependencyEdges(maps: RootLockfileDependencyMaps): {
   return { dependencies, optionalDependencies };
 }
 
-/** npm: a name in both maps is optional (registry manifest and lock entry alike). */
-export function requiredDependencyEdges(
-  dependencies: Record<string, string> | undefined,
-  optionalDependencies: Record<string, string> | undefined,
-): Record<string, string> {
-  const required = { ...dependencies };
-  for (const name of Object.keys(optionalDependencies ?? {})) delete required[name];
-  return required;
-}
-
 function isInstallOptions(value: unknown): value is InstallOptions {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<InstallOptions>;
@@ -131,6 +107,7 @@ function isInstallOptions(value: unknown): value is InstallOptions {
 }
 
 interface RootPackageJson {
+  readonly content: Readonly<Record<string, unknown>>;
   readonly name?: string;
   readonly version?: string;
   readonly dependencies: Record<string, string>;
@@ -152,6 +129,7 @@ async function readRootPackageJson(
   const raw = parsed as Record<string, unknown>;
   if (!ignoreScripts) assertNoLifecycleScripts(readStringRecord(raw, 'scripts'), 'the project');
   return {
+    content: raw,
     name: typeof raw.name === 'string' ? raw.name : undefined,
     version: typeof raw.version === 'string' ? raw.version : undefined,
     dependencies: readStringRecord(raw, 'dependencies'),
@@ -257,25 +235,17 @@ function unsupportedOverrideTargetSpec(target: string): string | null {
 const ROOT_LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare'] as const;
 const REGISTRY_TARBALL_LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall'] as const;
 
-/** npm's lock flag. Published tarballs are already prepared: `prepare` is no install script. */
-export function hasInstallScript(scripts: Record<string, string> | undefined): boolean {
-  return REGISTRY_TARBALL_LIFECYCLE_SCRIPTS.some((name) => scripts?.[name] !== undefined);
-}
-
-export function assertNoPackageInstallScripts(
-  scripts: Record<string, string> | undefined,
-  owner: string,
-): void {
-  assertNoLifecycleScripts(scripts, owner, REGISTRY_TARBALL_LIFECYCLE_SCRIPTS);
+/** The first to run. Published tarballs are already prepared: `prepare` is no install script. */
+export function installScriptOf(scripts: Record<string, string> | undefined): string | undefined {
+  return REGISTRY_TARBALL_LIFECYCLE_SCRIPTS.find((name) => scripts?.[name] !== undefined);
 }
 
 function assertNoLifecycleScripts(
   scripts: Record<string, string> | undefined,
   owner: string,
-  lifecycleScripts: readonly string[] = ROOT_LIFECYCLE_SCRIPTS,
 ): void {
   if (!scripts) return;
-  for (const name of lifecycleScripts) {
+  for (const name of ROOT_LIFECYCLE_SCRIPTS) {
     if (scripts[name] === undefined) continue;
     throw installScriptRefusal(owner, name);
   }

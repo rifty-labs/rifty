@@ -53,10 +53,15 @@ test('a cloned project with bcrypt, an install script, TypeScript 7 and prepare 
     const lock = await readOwnerFile(page, '/scratch/package-lock.json');
     expect(lock.text).toBe(written.text);
     const { packages } = JSON.parse(lock.text);
-    expect(Object.keys(packages).sort()).toEqual([
+    // Beside them TypeScript's native packages, which npm's lock names for every platform.
+    const ours = Object.keys(packages).filter((path) => !path.includes('/@typescript/'));
+    expect(ours).toEqual([
       '',
       'node_modules/bcrypt',
+      'node_modules/bcryptjs',
       'node_modules/core-js',
+      'node_modules/node-addon-api',
+      'node_modules/node-gyp-build',
       'node_modules/typescript',
     ]);
 
@@ -69,7 +74,7 @@ test('a cloned project with bcrypt, an install script, TypeScript 7 and prepare 
 
     const removed = await execLine(page, 'npm uninstall typescript');
     expect(removed.exit, removed.out).toBe(0);
-    expect(removed.out).toContain('npm: removed typescript, left 2 package(s)');
+    expect(removed.out).toContain('npm: removed typescript, left 5 package(s)');
     expect((await readOwnerFile(page, '/scratch/package.json')).text).not.toContain('typescript');
     const compiler = '/scratch/node_modules/typescript/package.json';
     expect((await readOwnerFile(page, compiler)).ok).toBe(false);
@@ -91,7 +96,7 @@ test('npm install bcrypt saves the range npm saves and a CommonJS program loads 
   try {
     const install = await execLine(page, 'npm install bcrypt');
     expect(install.exit, install.out).toBe(0);
-    expect(install.out).toContain('bcryptjs@3.0.3');
+    expect(install.out).toContain('bcrypt@6.0.0 internals patched');
     expect(JSON.parse((await readOwnerFile(page, '/scratch/package.json')).text)).toEqual({
       ...manifest,
       dependencies: { bcrypt: '^6.0.0' },

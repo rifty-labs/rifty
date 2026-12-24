@@ -42,7 +42,7 @@ it.each([
       );
     const env: Record<string, string> =
       variable === undefined ? {} : { npm_config_ignore_scripts: variable };
-    const settings = await npmSettingsEnv(vfs, { cwd: '/app', env }, flag);
+    const settings = await npmSettingsEnv(vfs, { cwd: '/app', env }, { 'ignore-scripts': flag });
     expect(settings.npm_config_ignore_scripts).toBe(given);
   },
 );

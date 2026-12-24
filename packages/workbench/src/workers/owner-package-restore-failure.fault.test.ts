@@ -1,5 +1,6 @@
 /** ADR-0635: whatever keeps an open from restoring packages, the project opens and is not touched. */
 import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { type InstallOptions, install } from '@riftydev/npm-client';
 import { Shell } from '@riftydev/shell';
 import type { PersistFailureReport } from '@riftydev/vfs';
@@ -161,7 +162,7 @@ const FAILURES: readonly {
       write('/package.json', manifest({ vite: version }));
       write('/package-lock.json', savedBy(version));
     },
-    says: /^EBROKENLOCK: .*no longer replays.*Delete package-lock\.json and run install again.*versions may change\)\.$/,
+    says: /npm-client\.lockfile\.earlier-rifty.* In the terminal: rm -f package-lock\.json && npm install \(/,
     fix: ({ authority, write }: Saved) => {
       authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
       write('/package.json', KLEUR);
@@ -172,16 +173,6 @@ const FAILURES: readonly {
     damage: ({ write }) => write('/package-lock.json', '<<<<<<< HEAD\n'),
     says: /^package-lock\.json cannot be used and was left as it is: .*not valid JSON.*versions may change\)\.$/,
     fix: () => {},
-  },
-  {
-    name: 'a lock with a damaged trace, whose own message names no way out',
-    damage: ({ write }) =>
-      write(
-        '/package-lock.json',
-        savedBy('7.3.6').replace(/"protocol": [^,]+,/, '"protocol": "bad",'),
-      ),
-    says: /trace is malformed.*In the terminal: rm -f package-lock\.json && npm install \(/,
-    fix: ({ authority }) => authority.rmSync(`${ROOT}/package-lock.json`, { force: true }),
   },
   {
     name: 'a manifest without packages that the installer refuses',
@@ -210,7 +201,7 @@ const FAILURES: readonly {
   {
     name: 'a range no version satisfies',
     damage: ({ write }) => write('/package.json', manifest({ kleur: '^99.0.0' })),
-    says: /No matching version for kleur@\^99\.0\.0/,
+    says: /No matching version found for kleur@\^99\.0\.0/,
     fix: ({ write }) => write('/package.json', KLEUR),
   },
   {
@@ -286,7 +277,7 @@ describe('a saved project whose packages cannot be restored', () => {
       await project.state.quiesce();
 
       expect(project.tree()['/node_modules/kleur/package.json']).toBeUndefined();
-      expect(Object.keys(JSON.parse(project.tree()['/package-lock.json']!).packages)).toEqual(['']);
+      expect(JSON.parse(project.tree()['/package-lock.json']!).packages).toEqual({});
       expect(project.claimsInstall()).toBe(true);
     },
   );
@@ -344,6 +335,23 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.claimsInstall()).toBe(false);
     expect(project.onPackagesRestored).not.toHaveBeenCalled();
   });
+
+  it.each(['npm install', 'npm install ms', 'npm install -D ms', 'npm uninstall vite'])(
+    '%s over a lock 0.12.0 wrote: says what to do and changes no file',
+    async (command) => {
+      const project = await savedProject();
+      project.write('/package.json', manifest({ vite: '7.3.6' }));
+      project.write('/package-lock.json', savedBy('7.3.6'));
+      const before = project.tree();
+
+      const { exitCode, stderr } = await project.shell.run(command);
+      await project.state.quiesce();
+
+      expect(exitCode).toBe(1);
+      expect(stderr).toMatch(/earlier-rifty.*package-lock\.json.*: delete it and run npm install/);
+      expect(project.tree()).toEqual(before);
+    },
+  );
 
   it('storage that cannot take the claim: opens, says so, writes nothing', async () => {
     const project = await savedProject();
@@ -623,6 +631,70 @@ describe('an open writes no file of the user', () => {
 
     expect(packageRestoreFailure(await project.open())).toBeDefined();
     expect(userFiles(project)).toEqual(before);
+  });
+
+  // npm 11.21.3, 2026-12-24: over a changed package.json dot entries stay, a file no package owns goes.
+  const OWN = ['.keep', '.cache/tool/state', '.prisma/client/index.js'];
+  const MODULES = '/node_modules';
+  const withOwnEntries = async () => {
+    const project = await savedProject();
+    for (const name of [...OWN, '.bin/gone', 'mine.txt', 'kleur/mine.txt', 'kleur/index.js']) {
+      project.authority.mkdirSync(dirname(`${ROOT}${MODULES}/${name}`), { recursive: true });
+      project.write(`${MODULES}/${name}`, 'mine');
+    }
+    return project;
+  };
+  const mine = (project: Saved) =>
+    Object.entries(project.tree())
+      .filter(([, text]) => text === 'mine')
+      .map(([path]) => path.slice(MODULES.length + 1))
+      .sort();
+
+  it.each([
+    ['an open', manifest({ kleur: '4.1.5', ms: '2.0.0' })],
+    ['npm install', manifest({ kleur: '4.1.5', ms: '2.0.0' })],
+    ['npm install', manifest({})],
+  ])('%s replaces the packages of %j, not the dot entries', async (how, text) => {
+    const project = await withOwnEntries();
+    project.write('/package.json', text);
+    if (how === 'an open') expect(await project.open()).toMatchObject({ outcome: 'installed' });
+    else expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    await project.state.quiesce();
+
+    expect(mine(project)).toEqual([...OWN].sort());
+    expect(project.claimsInstall()).toBe(true);
+    // The next open finds them where they were.
+    expect(await project.open()).toMatchObject({ outcome: 'existing' });
+    expect(mine(project)).toEqual([...OWN].sort());
+  });
+
+  it('the tree of another project at this root goes whole', async () => {
+    const project = await withOwnEntries();
+    const record = JSON.parse(decode(project.claims.read(ROOT)!));
+    project.claims.write(ROOT, encode(JSON.stringify({ ...record, slug: 'another' })), {
+      mkdirTree: false,
+    });
+    expect(await project.open()).toMatchObject({ outcome: 'installed' });
+    expect(mine(project)).toEqual([]);
+  });
+
+  // As npm: without a lock a version stays that is installed and in range; another project's says nothing.
+  it.each([
+    ['its own', 'saved', '2.0.0'],
+    ["another project's", 'another', '2.1.3'],
+  ])('an open without a lock over %s tree', async (_, slug, version) => {
+    const project = await savedProject();
+    project.write('/package.json', manifest({ ms: '2.0.0' }));
+    expect(await project.open()).toMatchObject({ outcome: 'installed' });
+    await project.state.quiesce();
+    const record = JSON.parse(decode(project.claims.read(ROOT)!));
+    project.claims.write(ROOT, encode(JSON.stringify({ ...record, slug })), { mkdirTree: false });
+    project.authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
+    project.write('/package.json', manifest({ ms: '^2.0.0' }));
+
+    expect(await project.open()).toMatchObject({ outcome: 'installed' });
+    const { packages } = JSON.parse(project.tree()['/package-lock.json']!);
+    expect(packages['node_modules/ms'].version).toBe(version);
   });
 
   it.each(['a file', 'a link'])(

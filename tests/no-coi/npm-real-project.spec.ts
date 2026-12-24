@@ -76,7 +76,7 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
   expect(new Set(result.locks).size).toBe(1);
   expect(result.kept).toContain('typescript');
   expect(result.removed.exitCode, result.removed.stderr).toBe(0);
-  expect(result.removed.stdout).toContain('npm: removed typescript, left 2 package(s)');
+  expect(result.removed.stdout).toContain('npm: removed typescript, left 5 package(s)');
   expect(result.left).not.toContain('typescript');
   expect(result.manifest).not.toContain('typescript');
   expect(result.third).toMatchObject({ exitCode: 0, stdout: printed });

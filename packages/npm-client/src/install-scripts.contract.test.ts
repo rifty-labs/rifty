@@ -27,14 +27,19 @@ class Registry extends RegistryClient {
   }
   override async getPackument(name: string): Promise<Packument> {
     const version = {
-      ...{ name, version: '1.0.0', dependencies: {}, dist: { tarball: `fake://${name}` } },
+      ...{
+        name,
+        version: '1.0.0',
+        dependencies: {},
+        dist: { tarball: `https://fake.test/${name}` },
+      },
       ...this.packages[name]!.manifest,
     } as VersionManifest;
     const only = version.version;
     return { name, 'dist-tags': { latest: only }, versions: { [only]: version } };
   }
   override async getTarball(url: string): Promise<Uint8Array> {
-    const name = url.slice('fake://'.length);
+    const name = url.slice('https://fake.test/'.length);
     const { manifest, files } = this.packages[name]!;
     const all = {
       'package.json': JSON.stringify({ name, version: '1.0.0', ...manifest }),
@@ -186,7 +191,7 @@ describe('install scripts of packages', () => {
       'carrier/node_modules/carried postinstall bins',
     ]);
     expect(p.envs['inner post']).toMatchObject({
-      npm_package_resolved: 'fake://inner',
+      npm_package_resolved: 'https://fake.test/inner',
       npm_package_dev: '1',
       npm_package_optional: '',
       npm_package_dev_optional: '',
@@ -288,11 +293,16 @@ describe('install scripts of packages', () => {
       const registry = new Registry({
         ...packages,
         ...{ container: { manifest: container }, tool: { manifest: { bin: 'x.js' } } },
+        tool2: { manifest: { name: 'tool', version: '2.0.0', bin: 'x.js' } },
       });
       registry.getPackument = async (name) => {
         const of = (version: string): VersionManifest =>
           ({
-            ...{ name, version, dependencies: {}, dist: { tarball: `fake://${name}` } },
+            ...{ name, version, dependencies: {} },
+            // For npm one address is one package.
+            dist: {
+              tarball: `https://fake.test/${name === 'tool' && version > '2' ? 'tool2' : name}`,
+            },
             ...(name === 'tool' ? { bin: 'x.js' } : container),
           }) as VersionManifest;
         const all = name === 'tool' ? ['1.0.0', '2.0.0'] : [container.version!];
@@ -388,6 +398,58 @@ describe('install scripts of packages', () => {
     const { [`${CWD}/package.json`]: _then, ...expected } = tree;
     expect(after).toEqual(expected);
   });
+  it('and the tree end as they should when the install before was cut off at any write', async () => {
+    const needed = { manifest: { version: '1.1.0', bin: 'x.js' }, files: { 'new.js': '' } };
+    const registry = new Registry({ ...packages, needed });
+    /** Installed once, then changed; `cut`: from this write on nothing reaches the disk. */
+    const updated = async (cut = Number.POSITIVE_INFINITY) => {
+      const p = await project({ dependencies: { needed: '1.0.0', plain: '1.0.0' } });
+      await p.run();
+      await p.write({ dependencies: { needed: '1.1.0', carrier: '1.0.0', outer: '1.0.0' } });
+      let [writes, last] = [0, cut];
+      for (const change of ['mkdir', 'writeFile', 'rm'] as const) {
+        const real = p.vfs[change].bind(p.vfs) as (...args: unknown[]) => Promise<void>;
+        Object.assign(p.vfs, {
+          [change]: async (...args: unknown[]) => {
+            if (writes++ >= last) throw new Error('cut off');
+            return real(...args);
+          },
+        });
+      }
+      const outcome = await p.run({ registry }).then(() => 'installed', String);
+      const made = writes;
+      if (cut < made) {
+        expect(outcome).toContain('cut off');
+        last = Number.POSITIVE_INFINITY;
+        await p.run({ registry });
+      }
+      // npm killed at the same place leaves what it moved aside too: `.name-hash`.
+      const files = Object.entries(await p.files()).filter(
+        ([path]) => !/node_modules\/(?:\.bin\/)?\.\w+-\w{8}(?:\/|$)/.test(path),
+      );
+      return { files: Object.fromEntries(files), made };
+    };
+    const { files, made } = await updated();
+    expect(Object.keys(files)).toContain(
+      `${CWD}/node_modules/carrier/node_modules/carried/package.json`,
+    );
+    expect(made).toBeGreaterThan(20);
+    for (let cut = 0; cut < made; cut++)
+      expect((await updated(cut)).files, `${cut}`).toEqual(files);
+  }, 60_000);
+
+  it.each(['{}', '{"packages":{"node_modules/plain":{"resolved":false}}}', '{', 'null'])(
+    'run again over a damaged record of the tree, which is written anew: %s',
+    async (damaged) => {
+      const p = await project({ dependencies: { writes: '1.0.0', plain: '1.0.0' } });
+      await p.run();
+      const before = await p.files();
+      await p.vfs.writeFile(`${CWD}/node_modules/.package-lock.json`, damaged);
+      await p.run();
+      expect(p.ran).toHaveLength(2);
+      expect(await p.files()).toEqual(before);
+    },
+  );
 
   it('of a required package fail the install, which leaves everything as it was', async () => {
     const p = await project({ dependencies: { writes: '1.0.0', needed: '1.0.0' } });

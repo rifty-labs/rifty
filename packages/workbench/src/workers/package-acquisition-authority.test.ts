@@ -60,6 +60,7 @@ function esbuildShadowPlan(): ShadowSubstitutionPlan {
         version: '0.28.0',
         resolved: 'https://registry.test/esbuild-wasm-0.28.0.tgz',
         integrity: `sha512-${btoa(String.fromCharCode(...new Uint8Array(64)))}`,
+        installPath: 'node_modules/esbuild-wasm',
       },
       installPath: 'node_modules/esbuild',
     }),
@@ -75,6 +76,7 @@ function relocateFirstSubstitution(
       index === 0
         ? {
             ...substitution,
+            acquisition: { ...substitution.acquisition, installPath: `${installPath}-wasm` },
             materialization: { ...substitution.materialization, installPath },
           }
         : substitution,

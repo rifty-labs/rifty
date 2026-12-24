@@ -1,0 +1,183 @@
+// npm 11.21.3's own Arborist (`buildIdealTree`, `loadActual`, `loadVirtual`, `Shrinkwrap`) →
+// npm-client `internal/arborist/generated/`. Taken from the npm tarball the original npm runs from;
+// upstream text is not edited, modules a tree does not need are left out and throw when reached.
+// The host passes `require` (fs over its VFS, pacote over its registry client) and `process`.
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { builtinModules } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { NODE, cliMode, emit, esbuildVersion } from './node-sources.mjs';
+import { npmSource } from './npm-image.mjs';
+
+const mode = cliMode(process.argv, 'generate-npm-arborist.mjs', 'ADR-0665');
+if (process.version !== NODE)
+  throw new Error(`run on Node ${NODE}: its list of builtins is baked in`);
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const out = join(root, 'packages/npm-client/src/internal/arborist/generated/');
+
+/** What the host gives; anything else upstream reaches for is drift. */
+const HOST = new Set(['events', 'fs', 'fs/promises', 'os', 'pacote', 'primordials', 'url', 'util']);
+/** Node's own `lib/path.js` (vendored for `generate-node-path.mjs`) and what it loads. */
+const NODE_PATH = join(root, 'tools/publishing/node-path/vendor/lib');
+const PATH_LOADS = {
+  'internal/util': 'exports.isWindows = false; exports.getLazy = (get) => get;',
+  'internal/fs/glob': "module.exports = __absent('path.matchesGlob')",
+  'internal/validators': `const typed = (type) => (value, name) => {
+    if (typeof value !== type || value === null)
+      throw new TypeError(\`The "\${name}" argument must be of type \${type}\`);
+  };
+  exports.validateString = typed('string');
+  exports.validateObject = typed('object');`,
+};
+/** `process` is the host's; lru-cache publishes to a channel nobody can subscribe to here. */
+const CONSTANT = {
+  process: 'module.exports = process;',
+  module: `exports.builtinModules = ${JSON.stringify(builtinModules)};`,
+  diagnostics_channel:
+    'const none = { hasSubscribers: false }; exports.channel = exports.tracingChannel = () => none;',
+};
+/** Left out: reaching one throws. Reify, audit and queries are not trees; a git directory, a
+ * `directories.bin` glob and a license check are asked for by name when a project needs them. */
+const ABSENT = new Set([
+  '@npmcli/git',
+  '@npmcli/metavuln-calculator',
+  '@npmcli/query',
+  '@npmcli/run-script',
+  'bin-links',
+  'cacache',
+  'glob',
+  'npm-registry-fetch',
+  'spdx-expression-parse',
+  'ssri',
+]);
+const ABSENT_FILES =
+  /\/@npmcli\/((?:arborist\/lib\/(?:arborist\/(?:reify|rebuild|isolated-reifier)|audit-report|query-selector-all|packument-cache|diff|script-allowed|install-scripts|unreviewed-scripts)\.js|fs\/lib\/(?:cp|move-file|with-).*))$/;
+
+/** Beside the tree: how pacote turns a registry's answer into a manifest, and npm's CLI tells of a
+ * conflict of peers. */
+const ENTRY = `
+exports.Arborist = require('@npmcli/arborist');
+exports.optionalSet = require('@npmcli/arborist/lib/optional-set.js');
+exports.calcDepFlags = require('@npmcli/arborist/lib/calc-dep-flags.js');
+exports.lockKeyOrder = require('@npmcli/arborist/lib/shrinkwrap.js').keyOrder;
+exports.stringifyNicely = require('json-stringify-nice');
+exports.npa = require('npm-package-arg');
+exports.pickManifest = require('npm-pick-manifest');
+exports.PackageJson = require('@npmcli/package-json');
+exports.eresolve = require('../lib/utils/explain-eresolve.js');`;
+
+/** Every bundled package's own license, Node's for `lib/path.js`, npm's for the package it is from. */
+async function licenses(packages) {
+  const texts = [];
+  for (const at of packages.sort()) {
+    const { name, version, license } = JSON.parse(await readFile(`${at}/package.json`, 'utf8'));
+    const file = (await readdir(at)).find((entry) => /^licen[cs]e/i.test(entry));
+    const text = file === undefined ? license : (await readFile(join(at, file), 'utf8')).trim();
+    if (!text) throw new Error(`${name}@${version} names no license`);
+    texts.push(`${name}@${version}\n\n${text}`);
+  }
+  const own = {
+    'npm@11.21.3': 'tools/node-parity-runner/fixtures/npm/vendor/npm.LICENSE',
+    [`node@${NODE.slice(1)}`]: 'tools/publishing/node-path/vendor/LICENSE',
+  };
+  for (const [name, path] of Object.entries(own))
+    texts.unshift(`${name}\n\n${(await readFile(join(root, path), 'utf8')).trim()}`);
+  return `${texts.join(`\n\n${'-'.repeat(80)}\n\n`)}\n`;
+}
+
+const dir = await mkdtemp(join(tmpdir(), 'rifty-npm-arborist-'));
+try {
+  execFileSync('tar', ['-xzf', join(root, npmSource), '-C', dir]);
+  const modules = join(dir, 'package/node_modules');
+  const loads = new Set();
+  const result = await build({
+    stdin: { contents: ENTRY, resolveDir: modules },
+    nodePaths: [modules],
+    bundle: true,
+    write: false,
+    minify: true,
+    keepNames: false,
+    metafile: true,
+    platform: 'neutral',
+    mainFields: ['main'],
+    conditions: ['require', 'node'],
+    format: 'cjs',
+    target: 'es2022',
+    legalComments: 'none',
+    // Only asks whether Arborist's own checkout is the project; no directory is called this.
+    define: { __dirname: JSON.stringify('\0/lib') },
+    logLevel: 'error',
+    plugins: [
+      {
+        name: 'npm-arborist',
+        setup(b) {
+          const absent = (what) => ({ path: what, namespace: 'absent' });
+          b.onResolve({ filter: /.*/ }, async (args) => {
+            if (args.pluginData === 'inner' || args.kind === 'entry-point') return;
+            const id = args.path.replace(/^node:/, '');
+            if (ABSENT.has(id)) return absent(id);
+            if (id === 'path' || id === 'internal/constants' || id in PATH_LOADS)
+              return { path: id, namespace: 'node-path' };
+            if (HOST.has(id)) {
+              loads.add(id);
+              return { path: id, external: true };
+            }
+            if (id in CONSTANT) return { path: id, namespace: 'constant' };
+            if (builtinModules.includes(id)) return absent(`node:${id}`);
+            const found = await b.resolve(args.path, {
+              kind: args.kind,
+              resolveDir: args.resolveDir,
+              importer: args.importer,
+              pluginData: 'inner',
+            });
+            const file = ABSENT_FILES.exec(found.path)?.[1];
+            return file === undefined ? found : absent(file);
+          });
+          b.onLoad({ filter: /.*/, namespace: 'absent' }, ({ path }) => ({
+            contents: `module.exports = __absent(${JSON.stringify(path)})`,
+          }));
+          b.onLoad({ filter: /.*/, namespace: 'node-path' }, async ({ path }) => ({
+            contents:
+              PATH_LOADS[path] ??
+              `const primordials = require('primordials');\n${await readFile(join(NODE_PATH, `${path}.js`), 'utf8')}`,
+          }));
+          b.onLoad({ filter: /.*/, namespace: 'constant' }, ({ path }) => ({
+            contents: CONSTANT[path],
+          }));
+        },
+      },
+    ],
+  });
+  const code = `// Generated by tools/publishing/generate-npm-arborist.mjs; do not edit.
+// npm 11.21.3's bundled @npmcli/arborist; esbuild ${esbuildVersion}. Licenses: LICENSE.
+export default function createNpmArborist(require, process) {
+const exports = {};
+// A mixin that is left out changes nothing; a function that is left out throws when called.
+const __absent = (what) => new Proxy((base) => base, { get: (_, key) => function () { throw new Error(\`npm's \${what} (\${String(key)}) is not in rifty's npm\`); } });
+${result.outputFiles[0].text}
+return exports;
+}
+`;
+  const bytes = new Map();
+  for (const [path, { bytesInOutput }] of Object.entries(
+    Object.values(result.metafile.outputs)[0].inputs,
+  )) {
+    const at = /.*node_modules\/(?:@[^/]+\/)?[^/]+/.exec(path)?.[0];
+    if (at !== undefined && bytesInOutput > 0) bytes.set(at, (bytes.get(at) ?? 0) + bytesInOutput);
+  }
+  const files = { 'arborist.js': code, LICENSE: await licenses([...bytes.keys()]) };
+  await emit(mode, out, files, 'npm-arborist', 'pnpm npm-arborist:generate');
+  console.log(`npm-arborist ${mode}: ${Buffer.byteLength(code)} bytes; host: ${[...loads].sort()}`);
+  if (process.env.SIZES)
+    console.log(
+      [...bytes]
+        .sort((a, b) => b[1] - a[1])
+        .map(([at, size]) => `${at.split('node_modules/').pop()} ${size}`)
+        .join('\n'),
+    );
+} finally {
+  await rm(dir, { recursive: true, force: true });
+}

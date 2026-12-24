@@ -61,3 +61,14 @@ rifty’s established installer computes/persists SHA-512 for cache replay.
 Target/resolved/archive bytes and installed files match; no exact unsigned
 fresh-lock claim. Carrier: `tests/integration/npm-alias.parity.test.ts`,
 `npm-client/reference/pr341-npm-alias-source-authority-evidence.md`.
+
+## Found with npm's own Arborist (#1410, 2026-12-24, npm 11.21.3)
+
+Same packages, other lock text:
+
+- `bundleDependencies: true` in package.json: npm turns it into a list, rifty leaves it, so a
+  package added later is taken into the bundle.
+- `npm install <own optional package>` in a project without `dependencies`: npm puts that section
+  first in the lock's root, rifty last.
+- A bundler wanted by a dev and by an optional dependency, then `npm rm` of the second: what it
+  bundles keeps `devOptional` in npm's lock (npm unpacks only what it adds), rifty's says `dev`.

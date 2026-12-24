@@ -1,12 +1,14 @@
 import type { Vfs, VfsDirent } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
+import type { PlacedPackage } from './install-packages.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
+import { isInTarball } from './lockfile-lookup.ts';
 
 const PACKAGE_PATH = /^node_modules\/(?!\.)/;
 export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
 
-interface PackageIdentity {
+export interface PackageIdentity {
   readonly name?: unknown;
   readonly version?: unknown;
 }
@@ -23,7 +25,7 @@ export async function removeReplacedPackages(
   cwd: string,
   before: Readonly<Record<string, Partial<LockfileEntry>>>,
   next: Lockfile,
-  installing: readonly PreparedInstallPackage[],
+  installing: readonly PreparedInstallPackage<PlacedPackage>[],
   shadowPlan: ShadowSubstitutionPlan,
   /** Placed anew though name and version are there. */
   anew: ReadonlySet<string>,
@@ -37,7 +39,7 @@ export async function removeReplacedPackages(
   const { incoming, bundled } = incomingPackages(installing, shadowPlan);
   const tree = new Set([...Object.keys(after), ...incoming.keys()]);
   /** What a new version of the package around it leaves in place: not what comes in its tarball. */
-  const kept = new Set([...tree].filter((path) => !bundled.has(path) && !after[path]?.inBundle));
+  const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
   for (const path of commands) kept.add(path);
   /** Every directory with one of them somewhere below it. */
   const above = new Set<string>();
@@ -61,13 +63,6 @@ export async function removeReplacedPackages(
       else await remove(at);
     }
   };
-  /** Whether the package directory `path` has the package going there, by name and version. */
-  const holds = async (path: string) => {
-    const goes = incoming.get(path);
-    if (goes === undefined || !(await list(path)).has('package.json')) return false;
-    const there = identity(await vfs.readFileText(joinPath(cwd, `${path}/package.json`)));
-    return there?.name === goes.name && there?.version === goes.version;
-  };
 
   if (!(await vfs.exists(cwd))) return;
 
@@ -85,7 +80,8 @@ export async function removeReplacedPackages(
     } else if (!tree.has(path) || (goes && !found.directory)) {
       await remove(path);
     } else if (goes) {
-      if (anew.has(path) || !(await holds(path))) await clear(path);
+      if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
+        await clear(path);
       const modules = `${path}/node_modules`;
       if (!(await list(path)).get('node_modules')?.isDirectory) continue;
       for (const nested of await packagesIn(modules, list))
@@ -128,24 +124,22 @@ export function treeReader(vfs: Vfs, cwd: string) {
 export async function holds(
   vfs: Vfs,
   dir: string,
-  files: Readonly<Record<string, Uint8Array>>,
+  wanted: PackageIdentity | undefined,
 ): Promise<boolean> {
-  const manifest = files['package.json'];
+  if (wanted === undefined) return false;
+  const there = await packageIn(vfs, dir);
+  return there?.name === wanted.name && there?.version === wanted.version;
+}
+
+export async function packageIn(vfs: Vfs, dir: string): Promise<PackageIdentity | undefined> {
   const at = joinPath(dir, 'package.json');
-  if (manifest === undefined || !(await vfs.exists(at))) return false;
-  try {
-    const there = JSON.parse(await vfs.readFileText(at));
-    const incoming = JSON.parse(new TextDecoder().decode(manifest));
-    return there.name === incoming.name && there.version === incoming.version;
-  } catch {
-    return false;
-  }
+  return (await vfs.exists(at)) ? identity(await vfs.readFileText(at)) : undefined;
 }
 
 /** Every package directory the install writes: placed ones, those in their tarballs, substitutes.
  * Undefined: its manifest names no package. */
 function incomingPackages(
-  installing: readonly PreparedInstallPackage[],
+  installing: readonly PreparedInstallPackage<PlacedPackage>[],
   shadowPlan: ShadowSubstitutionPlan,
 ): {
   readonly incoming: ReadonlyMap<string, PackageIdentity | undefined>;
@@ -156,7 +150,11 @@ function incomingPackages(
   for (const { materialization } of shadowPlan.substitutions)
     incoming.set(materialization.installPath, materialization);
   for (const { relativePath, package: pkg } of installing) {
-    if (!incoming.has(relativePath)) incoming.set(relativePath, undefined);
+    if (!incoming.has(relativePath))
+      incoming.set(
+        relativePath,
+        pkg.isInstalled ? { name: pkg.registryName ?? pkg.name, version: pkg.version } : undefined,
+      );
     for (const [file, bytes] of Object.entries(pkg.files)) {
       const nested = file === 'package.json' ? '' : BUNDLED_MANIFEST.exec(file)?.[1];
       if (nested === undefined) continue;
@@ -168,7 +166,7 @@ function incomingPackages(
   return { incoming, bundled };
 }
 
-function identity(manifest: string): PackageIdentity | undefined {
+export function identity(manifest: string): PackageIdentity | undefined {
   try {
     return JSON.parse(manifest) ?? undefined;
   } catch {

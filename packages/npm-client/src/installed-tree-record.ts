@@ -6,7 +6,7 @@
  */
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
-import { holds, treeReader } from './installed-tree-cleanup.ts';
+import { holds, identity, treeReader } from './installed-tree-cleanup.ts';
 import type { Lockfile, LockfileEntry, PackageBinClaim, PreparedInstallPackage } from './linker.ts';
 
 const recordPath = (cwd: string) => joinPath(cwd, 'node_modules/.package-lock.json');
@@ -14,12 +14,14 @@ const recordPath = (cwd: string) => joinPath(cwd, 'node_modules/.package-lock.js
 /** Those this session wrote, by path. */
 const written = new WeakMap<Vfs, Map<string, string>>();
 
-/** `kept`: storage has the whole tree. Null: no record, or one that proves nothing. */
-export async function readTreeRecord(vfs: Vfs, cwd: string, kept: boolean): Promise<string | null> {
+export async function readTreeRecord(vfs: Vfs, cwd: string): Promise<string | null> {
   const path = recordPath(cwd);
-  if (!(await vfs.exists(path))) return null;
-  const text = await vfs.readFileText(path);
-  return kept || written.get(vfs)?.get(path) === text ? text : null;
+  return (await vfs.exists(path)) ? await vfs.readFileText(path) : null;
+}
+
+/** Whether what a record names is there. `kept`: storage has the whole tree. */
+export function isProof(vfs: Vfs, cwd: string, record: string | null, kept: boolean): boolean {
+  return record !== null && (kept || written.get(vfs)?.get(recordPath(cwd)) === record);
 }
 
 export async function dropTreeRecord(vfs: Vfs, cwd: string): Promise<void> {
@@ -34,6 +36,18 @@ export async function restoreTreeRecord(vfs: Vfs, cwd: string, text: string): Pr
   written.get(vfs)!.set(path, text);
 }
 
+/** What a lock says of the packages at these paths and of what is bundled in them. */
+export function installedEntries(
+  { packages }: Lockfile,
+  installed: ReadonlySet<string>,
+): Lockfile['packages'] {
+  return Object.fromEntries(
+    Object.entries(packages).filter(
+      ([path, entry]) => installed.has(path) || (entry.inBundle && isUnder(path, installed)),
+    ),
+  );
+}
+
 /** `lockfile` is the lock of what is in `node_modules`, `installed` the paths that are there. */
 export async function writeTreeRecord(
   vfs: Vfs,
@@ -42,12 +56,9 @@ export async function writeTreeRecord(
   installed: ReadonlySet<string>,
 ): Promise<void> {
   const { name, version, lockfileVersion, requires } = lockfile;
-  const packages = Object.entries(lockfile.packages).filter(
-    ([path, entry]) => installed.has(path) || (entry.inBundle && isUnder(path, installed)),
-  );
   const record = {
     ...{ name, version, lockfileVersion, requires },
-    packages: Object.fromEntries(packages),
+    packages: installedEntries(lockfile, installed),
   };
   await restoreTreeRecord(vfs, cwd, `${JSON.stringify(record, null, 2)}\n`);
 }
@@ -87,7 +98,9 @@ export async function finishedPackages(
     if (!before || !next) continue;
     if (before.version !== next.version) continue;
     if (before.name !== next.name || before.integrity !== next.integrity) continue;
-    if (!(await holds(vfs, joinPath(cwd, relativePath), pkg.files))) continue;
+    const manifest = pkg.files['package.json'];
+    const wanted = manifest && identity(new TextDecoder().decode(manifest));
+    if (!(await holds(vfs, joinPath(cwd, relativePath), wanted))) continue;
     if ((await locate(relativePath))?.link) continue;
     (without.has(relativePath) ? anew : finished).add(relativePath);
   }
@@ -95,9 +108,14 @@ export async function finishedPackages(
 }
 
 function recordedPackages(text: string): Readonly<Record<string, LockfileEntry>> {
+  return parseTreeRecord(text)?.packages ?? {};
+}
+
+/** Damaged JSON is no record. */
+export function parseTreeRecord(text: string | null): Partial<Lockfile> | null {
   try {
-    return (JSON.parse(text) as Partial<Lockfile> | null)?.packages ?? {};
+    return text === null ? null : JSON.parse(text);
   } catch {
-    return {};
+    return null;
   }
 }

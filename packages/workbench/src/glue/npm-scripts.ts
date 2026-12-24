@@ -11,6 +11,7 @@ import {
   npmIgnoreScripts,
   npmSettingsEnv,
   takeIgnoreScripts,
+  takeNpmFlags,
 } from './npm-config.ts';
 import { lifecycleEnv, npmCommandEnv, scriptFailureReport } from './npm-lifecycle.ts';
 import { atLogLevel, isNpmFailure, npmLog, takeLogLevel } from './npm-log.ts';
@@ -60,13 +61,13 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
     if (ctx === null) return 1;
     const asNpm = async (command: string): Promise<CommandContext> => {
       if (deps.relayed) return ctx;
-      const { ignoreScripts } = takeIgnoreScripts(args);
+      const { flags } = takeNpmFlags(args);
       const env = npmCommandEnv(ctx.env, {
         command,
         cwd: rawContext.cwd,
         prefix: deps.toGuestPath?.(ctx.cwd) ?? ctx.cwd,
         explicitPrefix: invocation.explicitPrefix,
-        settings: await npmSettingsEnv(deps.vfs, ctx, ignoreScripts),
+        settings: await npmSettingsEnv(deps.vfs, ctx, flags),
       });
       return { ...ctx, env };
     };
