@@ -136,15 +136,20 @@ Needs `registryOrigin`, as every load-time twin.
   (native 0.4 s), of hono's 268 files 22–26 s (native 1–4 s, TypeScript 6 in rifty 20–26 s), one
   thread; renderer peak about 1 GB, as TypeScript 6's (2026-12-23, loaded machine).
 - ❌ `tsc --watch`: `NotImplementedError('typescript.tsc.watch')`; the wasip1 build has no file watcher.
+  `-w` inside an `@file` ends in the Go runtime's own dump instead.
 - ❌ The API (`typescript/sync`, `typescript/async`) starts a server through `process.getBuiltinModule`
   and the platform binary: TypeScript's own `Starting or connecting to a TypeScript API server
   requires Node.js 20.16 or later`. Tools on the TypeScript 5/6 API keep needing `typescript@6`, as on Node.
-- ⚠️ `tsc --lsp --stdio` starts and answered a hover as native does; no gate covers it.
+- ⚠️ `tsc --lsp --stdio` starts and answered a hover as native does; no gate covers it. Without COI a
+  child has no synchronous stdin ([wasi.md](./wasi.md)): the server sees its end and exits 0 unasked.
+- ❌ `contentMappers` (tsconfig): the mapper is a process tsc starts, and the wasip1 build starts none:
+  its own `pipe: Not implemented on wasip1`.
 - ⚠️ `--listFiles` names the standard library `bundled:///libs/lib.*.d.ts`, not a path in the
   platform package; `--help` does not wrap to the terminal's width; `tsc -b --verbose` prints UTC times.
 - ❌ Without COI the `vite build` half of a create-vite project's `npm run build` fails, with any `tsc`:
-  Vite 8's rolldown needs `SharedArrayBuffer`, and the built-in npm refuses its lightningcss
-  ([lightningcss.md](./lightningcss.md)). `tsc` itself runs.
+  Vite 8's rolldown needs `SharedArrayBuffer` and says `Cannot find native binding. npm has a bug
+  related to optional dependencies` (`backlog/npm-client/rolldown-wasm-shared-memory-ceiling`); the
+  built-in npm refuses the install over lightningcss ([lightningcss.md](./lightningcss.md)). `tsc` itself runs.
 
 ## Escape hatch
 
