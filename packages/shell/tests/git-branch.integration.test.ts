@@ -529,7 +529,8 @@ it.each(['refs', 'logs/refs'])(
     const { git: before } = await both(setup, 'rev-parse HEAD');
     const over = {
       refs: ['branch -f sym side', 'branch --track -f sym side', 'checkout -B sym side'],
-      'logs/refs': ['branch -M sym new'],
+      // `side` has no reflog.
+      'logs/refs': ['branch -M sym new', 'branch -M side sym'],
     }[under] as string[];
     for (const line of ['branch -M mine sym', ...over]) {
       const { rifty } = await both(setup, line);

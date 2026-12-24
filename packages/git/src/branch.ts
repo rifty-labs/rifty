@@ -450,7 +450,7 @@ async function carried({ fs, dir }: Repo, config: { text: string }, ref: string,
   const entries = log?.isFile() ? await io.readFile(path) : undefined;
   const next = to === undefined ? undefined : joinPath(gitdir, 'logs', HEADS, to);
   if (next) await assertNoLink(fs, path);
-  if (entries && next) await assertNoLink(fs, next);
+  if (next) await assertNoLink(fs, next);
   const moveLog = async () => {
     if (entries === undefined) return;
     if (next !== undefined) {

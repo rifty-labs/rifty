@@ -61,14 +61,16 @@ Smaller differences, same table:
 | `git switch side` with a link to nothing or to a directory under `.git/refs/heads` | switches | `a branch is expected, got commit 'side'`, exit 128: `listBranches` of the facade |
 | a branch made, forced or renamed to where `.git/refs/heads/<x>` is a link (to nothing too; `checkout -b`, `-B`, `switch -c` as well) | the link gives way; `-f` and `-B` over one to a file that is no ref: `reference broken`, exit 128 | `Not implemented: git.refs.link`, nothing changes |
 | `-m`, `-M` to a branch whose reflog is a link | the link gives way | the same refusal |
-| `-m`, `-M` of a branch whose reflog is a link | `reflog for refs/heads/<x> is a symlink`, exit 128 | the same refusal |
+| `-m`, `-M` of a branch whose reflog is a link | `reflog for refs/heads/<x> is a symlink`, exit 128 | the same refusal; `-m x x`: exit 0, nothing changes |
+| `--contains HEAD` where a parent of that commit is lost | 2.53: the list and errors, exit 0; 2.56: `failed to check reachability`, exit 128 | the list where the walk does not need the parent, else `Could not find <oid>`, exit 128 |
+| `--contains <name>` where `git replace` changes the tag `<name>`, or a commit `main~1` goes through | by the replacement | by what is stored: another list, exit 0 |
+| `-rv` with a remote branch that holds an annotated tag | the subject of the tag | of its commit |
 | `git commit`, `git reset` on a branch that is a link | the link gives way; where it leads to no ref, an error (`commit` 128, `reset` 1) | written through the link into the file it leads to |
 | `branch a b c` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
 | `-dr origin/HEAD`, the branch it names is gone | deleted | `remote-tracking branch 'origin/HEAD' not found` |
 | `-D a b`, the storage fails at `b` | neither goes, exit 1 | `a` goes and is said to, an error on `b`, exit 1 |
 | a `.lock` of a ref left by another git | `cannot lock ref` | looked at by `-d` only, in other words |
 | `.git/config.lock` left by another git, a new upstream (`checkout -b` too) | `could not lock config file`, exit 1; a new branch is made, without it | written |
-| `-d`, `-vv` where a commit is dated much later than its children | goes by the graph | may say `not fully merged`, `ahead 1`: the walk stops by date |
 | `-D`, `-m`, `-f` of a branch git is rebasing or bisecting | refused | done |
 | `-m` of a branch that is a symbolic ref | refused | it becomes an ordinary branch |
 | `-f`, `checkout -B` on a branch that is a symbolic ref | the branch it names moves | it becomes an ordinary branch, the one it names stays |
