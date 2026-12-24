@@ -617,14 +617,14 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const api: Git = {
     async init() {
-      // ENOTDIR can mean a gitdir: pointer to an existing config.
-      const fresh = await gatedFs.lstat(abs('.git/config')).then(
-        () => false,
-        (error: unknown) => {
-          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true;
-          return absentOnProbe(error);
-        },
-      );
+      const dotgit = await gatedFs.stat(abs('.git')).catch(absentOnProbe);
+      if (dotgit !== false && dotgit.isFile()) {
+        // git leaves the repository the file names as it is. ENOENT without HEAD: it is none.
+        const pointer = (await gatedFs.readFile(abs('.git'), 'utf8')) as string;
+        await gatedFs.lstat(`${pointer.slice('gitdir: '.length)}/HEAD`);
+        return;
+      }
+      const fresh = (await gatedFs.lstat(abs('.git/config')).catch(absentOnProbe)) === false;
       await git.init({ fs, dir, defaultBranch: 'main' });
       if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
     },

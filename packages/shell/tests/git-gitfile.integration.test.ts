@@ -39,10 +39,10 @@ function everything(dir: string, at = ''): string[] {
 }
 
 let serial = 0;
-async function inside(cwd: string, line: string) {
+async function inside(cwd: string, line: string, from = base) {
   const back = join(root, `back${serial++}`);
   installMemoryFs();
-  load(base, '/r');
+  load(from, '/r');
   const { exitCode, stdout, stderr } = await new Shell({ cwd: join('/r', cwd), env: ENV }).run(
     line,
   );
@@ -102,21 +102,45 @@ describe.each([
 });
 
 describe('git init where `.git` is a file', () => {
-  it('leaves the repository of a submodule as it is', async () => {
-    const before = everything(base);
-    expect(native(join(base, 'lib'), ['init'])).toMatchObject({ code: 0 });
-    expect(everything(base)).toEqual(before);
-    const { files, ...said } = await inside('lib', 'git init');
-    expect(said).toMatchObject({ exitCode: 0, stderr: '' });
-    expect(files).toEqual(before);
-  });
+  const files: Record<string, [cwd: string, setup: (r: Repo) => unknown]> = {
+    'a submodule': ['lib', () => {}],
+    'a linked worktree': ['wt', () => {}],
+    // `hop/..` is the parent of the link's target.
+    'a submodule, through a link': [
+      'lib',
+      (r) => r.link('../.git/modules/lib/logs', 'lib/hop').write('lib/.git', 'gitdir: hop/..\n'),
+    ],
+    'a linked worktree, through a link': [
+      'wt',
+      (r) => r.link('worktrees/wt/logs', '.git/hop').write('wt/.git', 'gitdir: ../.git/hop/..\n'),
+    ],
+  };
+  it.each(Object.entries(files))(
+    'leaves the repository of %s as it is',
+    async (_, [cwd, setup]) => {
+      const host = join(root, `host${serial++}`);
+      cpSync(base, host, { recursive: true, verbatimSymlinks: true });
+      setup(new Repo(host));
+      const before = everything(host);
+      expect(native(join(host, cwd), ['init'])).toMatchObject({ code: 0 });
+      expect(everything(host)).toEqual(before);
+      const { files: after, ...said } = await inside(cwd, 'git init', host);
+      expect(said).toMatchObject({ exitCode: 0, stderr: '' });
+      expect(after).toEqual(before);
+    },
+  );
 
-  it('is refused in a linked worktree', async () => {
-    const { files, ...said } = await inside('wt', 'git init');
-    const stderr = expect.stringMatching(/^Not implemented: git\.gitfile .*\/r\/wt\/\.git/);
-    expect(said).toEqual({ exitCode: 128, stdout: '', stderr });
-    expect(files).toEqual(everything(base));
-  });
+  it.each(['nothing', 'dummy'])(
+    'is refused where the file names no repository: %s',
+    async (name) => {
+      const setup = (r: Repo) =>
+        r.write('dummy/config', '').write('d/.git', `gitdir: ../${name}\n`);
+      const { git, rifty } = await both(setup, 'init', 'd');
+      const err = expect.stringMatching(/^Not implemented: git\.gitfile .*\/r\/d\/\.git/);
+      expect(git).toMatchObject({ code: 128, err: expect.stringMatching(/repository/) });
+      expect(rifty).toEqual({ ...git, err });
+    },
+  );
 
   it('is refused as git refuses it where the file names nothing', async () => {
     const setup = (r: Repo) => r.write('d/.git', 'hello');

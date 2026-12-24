@@ -3,7 +3,7 @@ area: shell
 status: draft
 title: git works where .git is a file, in linked worktrees and submodules
 created: 2026-12-24
-why: agents work in linked worktrees, projects have submodules; there every git command ends with `git.gitfile`, 128
+why: agents work in linked worktrees, projects have submodules; there every git command that needs a repository ends with `git.gitfile`, 128
 sources: [packages/shell/tests/git-gitfile.integration.test.ts, git 2.53.0, git 2.56.1]
 code: [packages/shell/src/commands/_git-gitfile.ts, packages/shell/src/commands/git.ts, packages/git/src/fs-adapter.ts, packages/shell/src/repository-lock.ts]
 ---
@@ -32,3 +32,9 @@ In the outer repository, a submodule `lib` with an edited file (probe 2026-12-24
 - `git reset --hard` drops `lib` from the index, status 0: the next commit deletes the submodule. git keeps it.
 - `git status --porcelain` and `git diff` do not name `lib`, git says ` M lib`.
 - `git stash` is refused as `git.stash.directory-replacement`, git leaves `lib` alone.
+- `git reset` and `git reset lib` do to the index what `reset --hard` does; `git mv lib lob` stages the files of `lib`
+  as files of the outer repository, git moves the submodule and edits `.gitmodules`.
+
+The search does not see that a directory is itself a git directory. In `r/.git/modules/lib`, in `r/.git/worktrees/wt`
+and in a bare repository inside `r`, `git branch -d merged` deletes the branch of `r`, status 0; git works on the
+repository it stands in.

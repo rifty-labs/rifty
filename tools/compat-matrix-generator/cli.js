@@ -387,7 +387,7 @@ const matrices = [
       [
         'Repository guard',
         '⚠️',
-        "Every verb but `init`/`clone` verifies a VALID repo governs the cwd first — real git discovery (walking up) requiring `.git/HEAD`, so a bare/empty/partial `.git` is rejected. NON-repo → `fatal: not a git repository (or any of the parent directories): .git` (exit 128) — never a silent false-success. A `.git` FILE (submodule, linked worktree, `--separate-git-dir`) ends the search: `NotImplementedError('git.gitfile')`, exit 128, before the repository around is read or written; a file with other text, or no path → git's `invalid gitfile format`, `no path in gitfile`. `git init` leaves the repository of a submodule as it is and is refused in a linked worktree (backlog `shell/git-gitfile`)",
+        "Every verb but `init`/`clone` verifies a VALID repo governs the cwd first — real git discovery (walking up) requiring `.git/HEAD`, so a bare/empty/partial `.git` is rejected. NON-repo → `fatal: not a git repository (or any of the parent directories): .git` (exit 128) — never a silent false-success. A `.git` FILE (submodule, linked worktree, `--separate-git-dir`) ends the search: `NotImplementedError('git.gitfile')`, exit 128, before the repository around is read or written; a file with other text, or no path → git's `invalid gitfile format`, `no path in gitfile`. `git init` leaves the repository the file names as it is, status 0 (backlog `shell/git-gitfile`)",
       ],
       [
         '`commit` / `commit -a` / `commit --amend`',

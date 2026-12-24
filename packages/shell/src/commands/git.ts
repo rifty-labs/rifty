@@ -51,7 +51,7 @@ import {
 } from './_git-checkout.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
-import { GitfileError, refuseGitfile, refuseGitfileInit } from './_git-gitfile.ts';
+import { GitfileError, initAt, refuseGitfile } from './_git-gitfile.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
@@ -2833,9 +2833,7 @@ async function runGit(
       ctx.stderr.write('fatal: cannot mkdir : No such file or directory\n');
       return 128;
     }
-    await refuseGitfileInit(vfs, ctx.cwd);
-    const g = makeShellGit(ctx.cwd, ctx).client;
-    await g.init();
+    await initAt(vfs, ctx.cwd, () => makeShellGit(ctx.cwd, ctx).client.init());
     ctx.stdout.write('Initialized empty Git repository\n');
     return 0;
   }

@@ -1,7 +1,7 @@
 /** `.git` that is a file: a submodule, a linked worktree, `--separate-git-dir`. */
 import { NotImplementedError } from '@riftydev/io';
 import type { Vfs } from '@riftydev/vfs';
-import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
+import { VfsError, joinPath } from '@riftydev/vfs/internal';
 
 /** The line on stderr; git's own ends with 128 as well. */
 export class GitfileError extends Error {
@@ -37,13 +37,13 @@ export async function refuseGitfile(vfs: Vfs, dir: string): Promise<void> {
   if (target !== undefined) throw refusal(dir, target);
 }
 
-/**
- * `git init` leaves a whole repository as it is, a submodule's. That of a linked worktree has no
- * config of its own: it would be made anew, over its HEAD.
- */
-export async function refuseGitfileInit(vfs: Vfs, dir: string): Promise<void> {
+/** `git init` leaves the repository the file names as it is. */
+export async function initAt(vfs: Vfs, dir: string, init: () => Promise<void>): Promise<void> {
   const target = await gitfileTarget(vfs, dir);
-  if (target === undefined) return;
-  const gitdir = isAbsolute(target) ? target : joinPath(dir, target);
-  if (!(await vfs.exists(joinPath(gitdir, 'config')))) throw refusal(dir, target);
+  try {
+    await init();
+  } catch (error) {
+    const absent = error instanceof VfsError && ['ENOENT', 'ENOTDIR'].includes(error.code);
+    throw target !== undefined && absent ? refusal(dir, target) : error;
+  }
 }
