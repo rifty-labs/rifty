@@ -21,6 +21,21 @@ const FILES = {
     .listen(4100, () => console.log('up ' + process.pid));`,
   'catch.js': `process.on('SIGTERM', () => { console.log('caught'); setTimeout(() => process.exit(7), 50); });
     require('http').createServer((q, r) => r.end('ok')).listen(4100, () => console.log('up ' + process.pid));`,
+  // Its commands run at the owner while it is blocked, its children's Workers are the owner's.
+  'sync.js': `const { execSync, spawn } = require('child_process');
+    const child = spawn(process.execPath, ['server.js'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout.once('data', () => {
+      console.log('kill=' + execSync('kill -0 ' + child.pid + '; echo $?; kill ' + child.pid + '; echo $?').toString().split('\\n').join(''));
+      child.on('exit', (code, signal) => { console.log('child ' + code + ' ' + signal); setInterval(() => {}, 1000); console.log('idle'); });
+    });`,
+  // Killed by its own command, which it waits for.
+  'self.js': `if (process.argv[2]) process.on('SIGTERM', () => { console.log('caught'); process.exit(3); });
+    require('child_process').execSync('kill ' + process.pid + '; sleep 0.2');
+    console.log('after');
+    if (process.argv[2]) setTimeout(() => {}, 5000);`,
+  'threads.js': `const { Worker } = require('worker_threads'); const { spawn } = require('child_process');
+    new Worker('setInterval(() => {}, 1000)', { eval: true }).on('online', () =>
+      spawn(process.execPath, ['server.js'], { stdio: 'inherit' }));`,
   // OPEN once the port answers, FREE once it does not.
   'port.js': `const want = process.argv[2];
     const ask = () => require('http').get('http://127.0.0.1:4100/', () => done('OPEN')).on('error', () => done('FREE'));
@@ -257,4 +272,42 @@ test("another terminal's `kill <pid>` ends a dev server the SDK runs, and its ru
   // Vite's own SIGTERM listener closes the server and exits.
   expect(exit).toEqual({ code: 143, signal: null });
   expect(again).toBe(5174);
+});
+
+test('a job whose program has a thread and a child: its own commands signal, the job ends whole', async ({
+  page,
+}) => {
+  await boot(page, 'hidden-empty');
+  const idle = page.workers().length;
+  // The program blocks on `kill`, which the owner runs for it.
+  await typed(page, 'node sync.js > sync.log &');
+  expect(
+    await run(page, 'while ! grep -q idle sync.log; do sleep 0.05; done; cat sync.log'),
+  ).toContain('kill=00\nchild null SIGTERM\nidle\n');
+  expect(await run(page, 'kill $!; wait $!; echo "w=$?"')).toContain('w=143\n');
+
+  // As Node 24: no listener, no return; else it runs once the call has returned. With nothing left
+  // to do Node ends before it (backlog: node-eval-unref-timer-fires-during-drain).
+  expect(await run(page, 'node self.js; echo "w=$?"')).toMatch(/w=143\n$/u);
+  expect(await run(page, 'node self.js on; echo "w=$?"')).toMatch(/after\ncaught\nw=3\n$/u);
+
+  for (const [start, signal, status] of [
+    ['node threads.js', '', 143],
+    ['node threads.js', '-9', 137],
+    ['npm run dev', '-9', 137],
+  ] as const) {
+    if (start.startsWith('npm'))
+      await writeOwnerFile(
+        page,
+        '/scratch/package.json',
+        FILES['package.json'].replace('server', 'threads'),
+      );
+    const out = await run(
+      page,
+      `${start} & node port.js OPEN; kill ${signal} $!; wait $!; echo "w=$?"; node port.js FREE`,
+    );
+    expect(out, start).toMatch(new RegExp(`w=${status}\\n(?:.*\\n)*FREE\\n`, 'u'));
+  }
+  expect(await run(page, 'ps')).not.toMatch(/ (node|npm|bash)\n/u);
+  await expect.poll(() => page.workers().length, { timeout: 10_000 }).toBeLessThanOrEqual(idle);
 });

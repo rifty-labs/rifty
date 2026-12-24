@@ -12,7 +12,7 @@
  * source), never globalThis.process.env.
  */
 import { registerBuiltins } from '@riftydev/io';
-import { readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
+import { globalProcessManager, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import {
@@ -94,7 +94,10 @@ async function bootstrapDevServerChild(): Promise<void> {
   });
   // As a node child's realm (ADR-0595): a config or plugin's `exec('git …')`.
   installChildCommandExecutor(
-    createShellChildCommands({ externalNpx: () => !!c.nodeWorkerRuntime.npmImageUrl }),
+    createShellChildCommands({
+      externalNpx: () => !!c.nodeWorkerRuntime.npmImageUrl,
+      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+    }),
   );
 
   setProcessCwd(c.cfg.root);
