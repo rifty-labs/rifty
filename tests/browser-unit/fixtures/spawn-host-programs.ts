@@ -171,6 +171,11 @@ const roles = {
     say('end ' + (read('ended') !== ''));
     await new Promise((resolve) => c.once('close', resolve));
     say('end ' + read('ended'));
+    // The end under way holds the loop, though nothing else does.
+    process.once('exit', () => say('exit'));
+    const last = child('takes', { stdio: ['pipe', 'ignore', 'ignore'] });
+    last.unref();
+    last.stdin.end('x', () => say('finish'));
   },
   takes() {
     const bytes = Buffer.alloc(65536);
