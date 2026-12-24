@@ -255,6 +255,30 @@ it.each(
   expect(repo.reread(...staged)).toEqual(repo.oracle(...staged));
 });
 
+it.each([
+  [
+    'before the first commit, a branch called by its full name',
+    async (repo: Repo) => {
+      await repo.both('branch', 'refs/heads/fresh', 'main');
+      await onRef(repo, 'refs/heads/fresh');
+    },
+  ],
+  [
+    'on a branch whose name ends in U+00A0',
+    (repo: Repo) => onRef(repo, 'refs/heads/topic\u00a0', 'main'),
+  ],
+])('restore --staged %s: the exit code and index of git', async (_, on) => {
+  const repo = await diverged();
+  await on(repo);
+  repo.write('a', 'mine\n');
+  await repo.both('add', 'a');
+  const args = ['restore', '--staged', '.'];
+  const [mine, real] = [await repo.rifty(...args), repo.oracle(...args)];
+  expect(mine.status).toBe(real.status);
+  const staged = ['ls-files', '-s'];
+  expect(repo.reread(...staged)).toEqual(repo.oracle(...staged));
+});
+
 it('merge of a short commit id', async () => {
   const { rifty, files } = await diverged();
   const id = (await rifty('log', '-n', '1', '--format=%h', 'side')).stdout.trim();
