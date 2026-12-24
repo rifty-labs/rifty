@@ -1,3 +1,4 @@
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { pinnedEntryForParent } from './installer-lockfile-reader.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, RootLockfileDependencyMaps } from './linker.ts';
@@ -229,6 +230,14 @@ export interface OptionalEdge {
   readonly depName: string;
   readonly depRange: string;
   readonly parentName: string;
+}
+
+/** Not: the lock has no entry for it, or rifty refuses the package itself (native, install script). */
+export function isNotFetched(error: unknown): boolean {
+  if (error instanceof NotImplementedError)
+    return /^npm-client\.(registry|dependency-spec)\./.test(error.feature);
+  const { code } = Object(error) as { code?: unknown };
+  return code !== 'ENATIVEUNSUPPORTED' && code !== 'EBROKENLOCK';
 }
 
 /** Optional-dependency warn messages, verbatim across sources. A platform-native

@@ -155,12 +155,21 @@ describe('install — native-dependency policy (ADR-0051)', () => {
         `/app/node_modules/${name}/package.json`,
         JSON.stringify({ name, version: '1.0.0' }),
       );
+      // The refusal is no failed fetch: a package that left the lock still goes.
+      await vfs.mkdir('/app/node_modules/old');
+      await vfs.writeFile('/app/node_modules/old/package.json', '{"name":"old"}');
+      const old = { version: '1.0.0', resolved: 'fake://old/1.0.0', integrity: 'sha512-AA==' };
+      await vfs.writeFile(
+        '/app/package-lock.json',
+        JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/old': old } }),
+      );
       const { packages } = await install({ vfs, cwd: '/app', registry });
       expect(packages.map((pkg) => pkg.name)).not.toContain(name);
+      expect(await vfs.exists('/app/node_modules/old')).toBe(false);
     }
   });
 
-  it('refuses to drop an optional package installed at the name its override gives', async () => {
+  it('keeps an optional package installed at the name its override gives', async () => {
     const registry = new FakeRegistry(
       db([await entry('stand-in', '1.0.0'), await entry('other', '1.0.0')]),
     );
@@ -181,10 +190,8 @@ describe('install — native-dependency policy (ADR-0051)', () => {
       if (url.includes('stand-in')) throw new Error('404');
       return getTarball(url);
     };
-    await expect(run({ other: '1.0.0' })).rejects.toMatchObject({
-      code: 'EINSTALLEDNOTFETCHED',
-      path: 'node_modules/stand-in',
-    });
+    await run({ other: '1.0.0' });
+    expect(await vfs.exists('/app/node_modules/stand-in/package.json')).toBe(true);
   });
 
   it('drops the native package of a real npm lock with the entry, on a change of the tree', async () => {
@@ -221,11 +228,9 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     expect(await vfs.exists('/app/node_modules/native')).toBe(false);
   });
 
-  it('refuses to drop an optional package real npm installed by a dist-tag', async () => {
+  it('keeps an optional package real npm installed by a dist-tag', async () => {
     const tagged = await entry('tagged', '1.0.0');
-    const registry = new FakeRegistry(
-      db([tagged, await entry('needs-it', '1.0.0', { dependencies: { tagged: '^1.0.0' } })]),
-    );
+    const registry = new FakeRegistry(db([tagged]));
     const getPackument = registry.getPackument.bind(registry);
     registry.getPackument = async (name) => ({
       ...(await getPackument(name)),
@@ -257,21 +262,8 @@ describe('install — native-dependency policy (ADR-0051)', () => {
         },
       }),
     );
-    await expect(install({ vfs, cwd: '/app', registry })).rejects.toMatchObject({
-      code: 'EINSTALLEDNOTFETCHED',
-      path: 'node_modules/tagged',
-    });
-    // Another package brings the same one: nothing leaves the disk.
-    await vfs.writeFile(
-      '/app/package.json',
-      JSON.stringify({
-        name: 'root',
-        dependencies: { 'needs-it': '1.0.0' },
-        optionalDependencies: { tagged: 'beta' },
-      }),
-    );
-    const { packages } = await install({ vfs, cwd: '/app', registry });
-    expect(packages.map((pkg) => pkg.name)).toContain('tagged');
+    await install({ vfs, cwd: '/app', registry });
+    expect(await vfs.exists('/app/node_modules/tagged/package.json')).toBe(true);
   });
 
   it('goes on without an installed optional package that the lock leaves out', async () => {

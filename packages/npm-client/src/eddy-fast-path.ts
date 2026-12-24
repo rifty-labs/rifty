@@ -29,7 +29,7 @@ import {
   canonicalEddyRequestKey,
   eddyRequestFromPackageJson,
 } from './eddy-request.ts';
-import { installedPackages } from './installed-tree-cleanup.ts';
+import { installedNames } from './installed-tree-cleanup.ts';
 import {
   bundleCompletenessGapForPaths,
   pinnedEntryForParent,
@@ -514,15 +514,12 @@ async function installedOptionalLeftOut(
   { vfs, cwd }: InstallOptions,
   bundle: Lockfile,
 ): Promise<string | undefined> {
-  const names = new Set(
-    Object.entries(bundle.packages).flatMap(([path, { dependencies, optionalDependencies }]) =>
-      Object.keys({ ...dependencies, ...optionalDependencies }).filter(
-        (name) => pinnedEntryForParent(bundle, name, path) === undefined,
-      ),
-    ),
-  );
-  if (names.size === 0) return undefined;
-  return (await installedPackages(vfs, cwd)).find(({ name }) => names.has(name))?.name;
+  const leftOut = new Set<string>();
+  for (const [path, { dependencies, optionalDependencies }] of Object.entries(bundle.packages))
+    for (const name of Object.keys({ ...dependencies, ...optionalDependencies }))
+      if (pinnedEntryForParent(bundle, name, path) === undefined) leftOut.add(name);
+  if (leftOut.size === 0) return undefined;
+  return [...(await installedNames(vfs, cwd))].find((name) => leftOut.has(name));
 }
 
 function declineEddy(

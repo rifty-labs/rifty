@@ -98,7 +98,7 @@ const RIFTY_CODES = [
   'ENATIVEUNSUPPORTED',
   'EBROKENLOCK',
   'EINSTALLPATHCONFLICT',
-  'EINSTALLEDNOTFETCHED',
+  'EOPTIONALNOTFETCHED',
 ];
 
 /** Whether npm would have failed too, and so would print nothing at `silent`. */

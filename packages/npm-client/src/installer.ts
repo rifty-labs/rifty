@@ -34,7 +34,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
-import { assertMissedPackagesStay, planRemovals } from './installed-tree-cleanup.ts';
+import { removeReplacedPackages } from './installed-tree-cleanup.ts';
 import {
   installPackageBinSources,
   packageLinkTargets,
@@ -538,17 +538,33 @@ export async function install(
       resolved.replayAccounting.skippedLockfilePaths,
     );
   }
+  const { notFetched } = resolved;
+  if (opts.uninstall !== undefined && notFetched !== undefined) {
+    const { name, error } = notFetched;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw Object.assign(
+      new Error(
+        `optional package ${name} could not be fetched (${reason}), so it is not known what else is still needed. Nothing was changed. Try again when it can be fetched.`,
+      ),
+      { code: 'EOPTIONALNOTFETCHED' as const, packageName: name },
+    );
+  }
   const bins = await settlePackageBins(
     opts.replacesTree ? null : opts.vfs,
     opts.cwd,
     currentBinSources,
     opts.replacesTree ? null : priorLockfile,
     lockfile,
-    fullLockfileReplay ? resolved.replayAccounting.skippedLockfilePaths : new Set(),
+    notFetched !== undefined,
   );
-  const removals = opts.replacesTree
-    ? ['node_modules']
-    : await planRemovals(
+  throwIfAborted(opts.signal);
+  opts.beforeLink?.();
+  try {
+    const checkpoint = () => throwIfAborted(opts.signal);
+    // `beforeLink` has replaced the whole tree. And what a package that did not come needs, or
+    // where its installed copy is, is not known: npm keeps those, so nothing goes in that run.
+    if (!opts.replacesTree && notFetched === undefined)
+      await removeReplacedPackages(
         opts.vfs,
         opts.cwd,
         // Without a lock only the names tell what the user removed.
@@ -559,17 +575,8 @@ export async function install(
         lockfile,
         preparedPackages,
         shadowPlan,
+        checkpoint,
       );
-  await assertMissedPackagesStay(opts.vfs, opts.cwd, resolved.missedOptionalPackages, removals);
-  throwIfAborted(opts.signal);
-  opts.beforeLink?.();
-  try {
-    const checkpoint = () => throwIfAborted(opts.signal);
-    // `beforeLink` has replaced the whole tree.
-    for (const path of opts.replacesTree ? [] : removals) {
-      checkpoint();
-      await opts.vfs.rm(joinPath(opts.cwd, path), { recursive: true, force: true });
-    }
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,

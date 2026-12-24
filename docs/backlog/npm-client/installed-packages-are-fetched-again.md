@@ -3,8 +3,8 @@ area: npm-client
 status: draft
 title: npm install and npm uninstall fetch packages that are already installed
 created: 2026-12-24
-why: npm fetches nothing for what node_modules already has; rifty fetches every package of the tree its tarball cache lacks, so a change of one package fails when the registry does not answer for another
-user_story: As a developer with an installed project and a registry that fails for one package, I want `npm install <pkg>` and `npm uninstall <pkg>` to work from node_modules as npm does, but today they are refused
+why: npm fetches nothing for what node_modules already has; rifty fetches every package of the tree its tarball cache lacks, so a change of one package depends on the registry answering for the others
+user_story: As a developer with an installed project and a registry that fails for one package, I want `npm install <pkg>` and `npm uninstall <pkg>` to work from node_modules as npm does, but today the first leaves old copies on disk and the second is refused
 sources: [PR #1087, its merge look]
 code:
   - packages/npm-client/src/installer-walk.ts
@@ -17,24 +17,23 @@ A template project comes with `node_modules` and no tarballs, so the first chang
 A tarball that does not come:
 
 - required package: the command fails, nothing changes on disk;
-- optional package, and the install would take an installed copy of it off the disk, or of what that copy
-  needs: the same, `EINSTALLEDNOTFETCHED` (`tests/integration/npm-uninstall.parity.test.ts`, "refused,
-  nothing changes"). Any copy, by name: what would go is compared with what is there, not guessed;
-- the same where a dist-tag asks for it (`dist-tag-dependency-spec-replay`), with the registry up too;
-- nothing of it would go (bare `npm install` over a lock that fits): it stays with its commands, as in npm.
+- optional package, `npm install`: it goes on without it, and takes nothing off the disk in that run, neither
+  files nor commands. rifty does not know what the package needs or where its copy is. So what the new tree
+  leaves out stays: a package that left the lock stays for good, since no later lock names it;
+- optional package, `npm uninstall`: refused before it writes, `EOPTIONALNOTFETCHED`. Without removing files
+  it would say `removed` and leave the package.
 
-npm keeps the installed copy in most of them. rifty is stricter where npm loses it too: a package that has
-to move (`npm install leaf@2` beside a package with an optional `leaf@1`), and package.json with the
-lock of another checkout over the old `node_modules`.
+Rows: `tests/integration/npm-uninstall.parity.test.ts`, "not fetched". The same where a dist-tag asks for it
+(`dist-tag-dependency-spec-replay`), with the registry up too.
 
-Also refused, though the copy would go in any case:
+What is left:
 
-- another version of the package leaves with the package being removed, and the one that stays is not fetched;
-- a native package rifty skips, when the registry does not even answer about it: its kind is not known;
-- a package kept only by an optional peer.
-
-Of two packages with one command, when the holder is not fetched and stays on disk, a bare `npm install` can
-give the command to the other.
+- the lock such an install writes does not have the package. The next `npm install`, with the registry
+  up, fetches nothing for it, and can take a nested copy of it, or what only it needs, off the disk;
+- an optional package of the project's own, over a lock that fits: a bare `npm install` fails with
+  `EBROKENLOCK … unreached-entries` when its tarball does not come. Nothing is lost; npm goes on. Older than the
+  cleanup;
+- the native packages rifty skips are not "not fetched": they leave with their lock entry.
 
 ## Next
 

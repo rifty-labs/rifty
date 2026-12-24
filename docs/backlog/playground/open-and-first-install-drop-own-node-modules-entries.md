@@ -27,7 +27,7 @@ deletes it. By the code also: an install that storage did not keep counts as a c
 an open that failed any `npm install`, with a name too, replaces the tree.
 
 ADR-0635 counts `node_modules` as the Workbench's own. An install then only wrote over the old tree;
-npm-client (`planRemovals`) now cleans it from what is on disk, so the replacement may no longer be
+`removeReplacedPackages` now cleans it from what is on disk, so the replacement may no longer be
 needed (this item's inference, not the ADR's).
 
 ## Question
