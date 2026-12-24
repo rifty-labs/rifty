@@ -336,7 +336,7 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.onPackagesRestored).not.toHaveBeenCalled();
   });
 
-  it.each(['npm install', 'npm install ms', 'npm install -D ms', 'npm uninstall vite'])(
+  it.each(['npm install', 'npm install ms', 'npm install -D ms', 'npm uninstall vite', 'npm ci'])(
     '%s over a lock 0.12.0 wrote: says what to do and changes no file',
     async (command) => {
       const project = await savedProject();
