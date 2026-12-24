@@ -77,6 +77,40 @@ if (isMainThread) {
 }
 `;
 
+/** A thread that ends (argv) while its creator is blocked, and a Worker its queued work asks for. */
+export const THREAD_STARTS_LATE = `const { Worker, isMainThread, workerData } = require('node:worker_threads');
+const fs = require('node:fs');
+if (isMainThread) {
+  const cell = new Int32Array(new SharedArrayBuffer(8));
+  const how = process.argv[2];
+  const thread = new Worker(__filename, { workerData: { cell, how } });
+  thread.on('error', (error) => console.log('error', error.message));
+  thread.on('exit', (code) => console.log('exit', code));
+  Atomics.wait(cell, 0, 0, 20_000);
+  Atomics.wait(cell, 1, 0, 3_000);
+  console.log('ended', cell[0], 'late thread ran', cell[1], fs.existsSync(how + '.txt'));
+} else if (workerData.late) {
+  fs.writeFileSync(workerData.how + '.txt', 'late');
+  Atomics.store(workerData.cell, 1, 1);
+  Atomics.notify(workerData.cell, 1);
+} else {
+  const { cell, how } = workerData;
+  const start = () => new Worker(__filename, { workerData: { cell, how, late: true } });
+  process.once('exit', () => {
+    Atomics.store(cell, 0, 1);
+    Atomics.notify(cell, 0);
+    if (how === 'return') queueMicrotask(start);
+  });
+  // A realm that created a Worker unwinds from exit(), so its queued work runs.
+  const own = new Worker('setInterval(() => {}, 1e6)', { eval: true }).once('online', () => {
+    if (how === 'return') { process.exitCode = 5; own.unref(); return; }
+    queueMicrotask(start);
+    if (how === 'throw') throw new Error('boom');
+    process.exit(7);
+  });
+}
+`;
+
 /**
  * Every way an end starts × depth × the main thread idle or blocked. main → 1 → 2 → 3, each thread
  * ticking (with a sync `fs` call) in its cell. `node ends.cjs`: thread `at` ends by `how`; it and the

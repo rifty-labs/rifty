@@ -20,6 +20,7 @@ import {
   THREAD_ENDS,
   THREAD_ENDS_KILLER,
   THREAD_REFUSED,
+  THREAD_STARTS_LATE,
 } from './fixtures/worker-thread-host-programs.ts';
 
 // `worker_threads` Workers are the host's (ADR-0647), so the host must end every one of them: each
@@ -191,6 +192,7 @@ test('every way a thread or its process ends, at each depth, main idle or blocke
     'ends.cjs': THREAD_ENDS,
     'killer.cjs': THREAD_ENDS_KILLER,
     'refused.cjs': THREAD_REFUSED,
+    'late.cjs': THREAD_STARTS_LATE,
   };
   await gotoHarness(page);
   await bootOwner(page, {
@@ -218,6 +220,7 @@ test('every way a thread or its process ends, at each depth, main idle or blocke
     };
 
     await same(['ends.cjs']);
+    for (const how of ['return', 'throw', 'exit']) await same(['late.cjs', how]);
     for (const how of ['return', 'throw', 'exit', 'signal', 'kill'])
       await same(['ends.cjs', how, 'idle']);
     await same(['ends.cjs', 'kill', 'blocked']);

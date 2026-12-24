@@ -30,8 +30,10 @@ creator yields, and its `fs` still needs the creator.
 4. End: `terminate()` and a finished thread are one message creator → host. The creator's own end,
    whatever its cause, ends its threads at the host with it, theirs included; a request that arrives
    after that starts nothing. A thread that ends itself (`exit()`, a throw, a drained loop) says so to
-   the host too, which ends the threads it started: its creator may be blocked and not relay it. No termination notice crosses a guest realm (ADR-0548): a thread ended
-   in an `'exit'` listener is ended at once, not released to the realm's end.
+   the host too, which ends the threads it started: its creator may be blocked and not relay it. After that it asks
+   for no Worker: work queued before its end may still run. No termination notice crosses a guest
+   realm (ADR-0548): a thread ended in an `'exit'` listener is ended then, not released to the
+   realm's end.
 5. The host keeps an unpublished process record of the thread with a second control port into its
    realm: the root signals, ends and hears the ports of processes the thread spawned.
 6. A host that cannot construct the Worker answers with the reason: the creator gets `'error'`, then

@@ -237,13 +237,18 @@ function publishProcessSpec(
   postToParent: (message: unknown, transfer: Transferable[]) => void,
 ): void {
   watchWorkerControlClose(spec.stdio.ipc);
+  let saidEnd = false;
   const out: KernelProcessSpec = {
     awaitTermination: awaitWorkerTermination,
-    hostWorker: (host) =>
+    hostWorker: (host) => {
+      // Work queued before its end may still run (compat process.md): it starts no Worker.
+      if (saidEnd) return;
+      saidEnd = host === null;
       postToParent(
         { host, attestation: workerOutputAttestation(spec.outputState) },
         host === null ? [] : [...host.transfer, host.events],
-      ),
+      );
+    },
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);
     },
