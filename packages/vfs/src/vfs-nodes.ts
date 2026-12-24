@@ -201,7 +201,7 @@ export class FileNode {
     return out;
   }
   /** `pwrite`: `bytes` copied at `position` (`null`: the end), a gap zero-filled; the offset after them. */
-  write(bytes: Uint8Array, position: number | null): number {
+  write(bytes: Uint8Array, position: number | null, now = VFS_P.DateNow()): number {
     if (!isRealUint8Array(bytes)) throw new VFS_P.TypeError('file data must be a Uint8Array');
     const size = VFS_P.taByteLength(this.#data);
     const start = position ?? size;
@@ -219,7 +219,6 @@ export class FileNode {
     VFS_P.u8Set(room, bytes, start);
     this.#data = viewOf(room, 0, next);
     this.#room = room;
-    const now = VFS_P.DateNow();
     this.mtime = now <= this.mtime ? this.mtime + 1 : now;
     this.metadata.ctime = now;
     return end;
