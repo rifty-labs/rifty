@@ -262,8 +262,8 @@ async function run({ kind, edge, reader, action }) {
   const table = {};
   const pending = new Set();
   const open = [];
-  // A cell that never closes, named: no cell has finished for 10 s (the longest gap between two
-  // finished cells is a 300 ms open read, both sides at load 80).
+  // A cell that never closes, named: no cell has finished for 10 s (longest gap between two
+  // finished cells measured: 673 ms, Node 24 and rifty at load 80-100).
   let hung;
   const watch = () => {
     clearTimeout(hung);

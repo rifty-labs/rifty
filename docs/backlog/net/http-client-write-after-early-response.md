@@ -3,7 +3,7 @@ area: net
 status: draft
 title: ClientRequest.write at an early response's 'end' returns false with `agent: false`
 created: 2026-12-24
-why: a server answering before the upload ends (413, 401) — Node's `req.write()` at the response's `'end'` still returns `true` (socket not yet destroyed), rifty's returns `false`; a client pacing its upload on the return value stops early
+why: a server answering before the upload ends (413, 401) — Node's `req.write()` at the response's `'end'` still returns `true` (socket not yet destroyed), rifty's returns `false`; whether any client observes it is open (both drop the callback and close the request right after)
 sources: [tools/node-parity-runner/cases/http/client-request-early-response.case.ts, docs/public/compat/http.md]
 code: [packages/net/src/http/client-request.ts]
 ---
