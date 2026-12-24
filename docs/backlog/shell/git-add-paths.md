@@ -28,3 +28,5 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
   present but untracked, `git add -uf ignored.log` is a silent no-op in Git.
   The builtin exits 128 with a pathspec error. [Git 2.56.1 in CI](https://github.com/rifty-labs/rifty/actions/runs/50038204588/job/154254614568)
   also exited 128 for both `-u` and `-uf` and gave different advice for ignored operands.
+- `git add -A` or `git commit -a` after 1000 files are deleted writes the index 1000 times: isomorphic-git takes them out one by one.
+- A file that cannot be read among many: git exits 128 and adds none, the builtin keeps the batches before it.

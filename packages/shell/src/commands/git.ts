@@ -201,11 +201,10 @@ async function stageStatusEntries(
   entries: readonly SupportedStatusEntry[],
   opts: { force?: boolean } = {},
 ): Promise<void> {
-  for (const e of entries) {
-    if (e.status === '111') continue;
-    if (e.status[1] === '0') await g.remove(e.filepath);
-    else await g.add(e.filepath, opts);
-  }
+  const changed = entries.filter((e) => e.status !== '111');
+  for (const e of changed) if (e.status[1] === '0') await g.remove(e.filepath);
+  const there = changed.filter((e) => e.status[1] !== '0').map((e) => e.filepath);
+  if (there.length > 0) await g.add(there, opts);
 }
 
 /** Parsed `git commit`. `messages` is one entry per `-m` (git joins them as paragraphs). */
@@ -494,14 +493,11 @@ async function doAdd(
   });
   await stageStatusEntries(g, toStage, { force: plan.force });
 
-  const stagedPaths = new Set(toStage.map((e) => e.filepath));
-  for (const { spec, exists } of resolved) {
-    if (!exists || plan.update) continue;
-    if (stagedPaths.has(spec) && !plan.force) continue;
-    if (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))) {
-      await g.add(spec, { force: plan.force });
-    }
-  }
+  const others = resolved.flatMap(({ spec, exists }) => {
+    const seen = !plan.force && changed.some((e) => pathspecMatch(e.filepath, spec));
+    return exists && !plan.update && !seen ? [spec] : [];
+  });
+  if (others.length > 0) await g.add(others, { force: plan.force });
   return 0;
 }
 

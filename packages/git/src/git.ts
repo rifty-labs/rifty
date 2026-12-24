@@ -16,7 +16,7 @@ import git, {
   type TreeEntry,
   type WalkerEntry,
 } from 'isomorphic-git';
-import { addPath } from './add.ts';
+import { addPaths } from './add.ts';
 import { changeBranch, listBranchEntries } from './branch.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
@@ -91,7 +91,8 @@ function isBinary(bytes: Uint8Array): boolean {
 /** The facade surface returned by {@link makeGit}. */
 export interface Git {
   init(): Promise<void>;
-  add(filepath: string, opts?: { force?: boolean }): Promise<void>;
+  /** Name many files in one call: each call reads and writes the whole index. */
+  add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
@@ -628,7 +629,8 @@ export function makeGit(opts: MakeGitOptions): Git {
       if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
     },
     async add(filepath, addOpts = {}) {
-      await addPath(carrier.statusFs(), dir, filepath, addOpts.force);
+      const paths = typeof filepath === 'string' ? [filepath] : filepath;
+      await addPaths(carrier.statusFs(), dir, paths, addOpts.force);
     },
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
