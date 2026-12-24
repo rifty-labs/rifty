@@ -176,7 +176,8 @@ test('an image that does not come fails only the command that needs it', async (
 });
 
 test('a program installs, reinstalls and uninstalls as with npm', async ({ page }) => {
-  test.setTimeout(180_000);
+  // Four forms, five commands each: 2.5 min on a machine with ten times more to run than cores.
+  test.setTimeout(300_000);
   const forms = ['exec', 'execFile', 'execSync', 'inherit'];
   const exact = [
     'inner.cjs',
