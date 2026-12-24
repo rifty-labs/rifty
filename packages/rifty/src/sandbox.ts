@@ -34,6 +34,7 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { sandboxRegistry } from './sandbox-registry.ts';
+import { flushBeforeRestart } from './sandbox-restart-flush.ts';
 import {
   PREVIEW_BASE,
   bootServiceWorker,
@@ -633,10 +634,10 @@ async function bootToolchainSandbox(
     events.clear();
   }
 
-  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart });
+  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
 
   async function replaceWorker(
-    operation: { readonly restart: SandboxRestartOptions } | { readonly stop: true },
+    operation: { restart: SandboxRestartOptions; flush?: true } | { readonly stop: true },
   ): Promise<SandboxRestartReport> {
     assertLive();
     if (restarting) throw restartBusyError();
@@ -657,6 +658,8 @@ async function bootToolchainSandbox(
           throw new TypeError('sandbox restart beforeStart must be a function');
         }
         relaunch = { preview, beforeStart };
+        const flushed = operation.flush ? flushBeforeRestart(current) : true;
+        if (flushed !== true && !(await flushed)) unflushedMarker = true;
       } else {
         residentRequest = null;
       }
@@ -734,7 +737,7 @@ async function bootToolchainSandbox(
           }
           if (target !== current) return 'replaced';
           unflushedMarker = true;
-          await restart({ preview: { src: '' } });
+          await replaceWorker({ restart: { preview: { src: '' } } });
           return 'replaced';
         },
       });

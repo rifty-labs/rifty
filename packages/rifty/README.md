@@ -607,6 +607,18 @@ It is an explicit realm replacement even without a current resident; acknowledge
 files follow existing recovery guarantees. Ordinary `restart({preview})` still
 relaunches the resident. Both reject overlapping replacement.
 
+On OPFS storage, `restart()` first waits for the files the old Worker holds to reach
+disk, writes no flush covered yet included (`runtime.writeFile`, a running resident
+bin's), and only then replaces the Worker. Two bounds, both counted from the call: the
+Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, is
+replaced then), and its files get at most 30 s in total. `unflushedWrites` is `true`
+when either bound runs out, storage reports a failed write, or a project command,
+`runBin`, a `startBin` launch or a `project.fs` call still owns the Worker: restart
+does not wait for those and replaces it at once, now reporting `true` where it
+reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing
+to wait for: restart replaces the Worker at once, as before. `stopResident()` does not
+wait either.
+
 Raw sandbox.fs also provides readdir/stat/mkdir/rename/rm/flush; relative paths
 remain VFS-rooted. Stat/dirent results are plain VFS metadata records. New
 mutations/flush return applied/persistence receipts (memory/flushed); writeFile
@@ -644,7 +656,7 @@ execution in one Worker. `startBin` is package-generic; the requested port
 resolves only after listen and routes through the existing SW HTTP/WebSocket
 preview bridge. `restart` is explicit because an alive CPU-wedged Worker cannot
 self-report; it visibly reloads the supplied iframe and reports whether a
-public write lacked its flush acknowledgement. Threaded WASM still throws by
+write may not have reached disk (`unflushedWrites`, above). Threaded WASM still throws by
 named feature.
 
 Generic mode takes `maxCpus`: guest programs see `min(host logical cores, maxCpus)` CPUs

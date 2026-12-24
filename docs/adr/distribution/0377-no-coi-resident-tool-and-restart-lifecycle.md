@@ -94,6 +94,16 @@ Candidates:
   pending for good once dying processes ran no timers (after 0.12.0). The failed launch still
   closes the realm; once the bin ended, after a flush of at most the same limit (storage that
   never answers must not hide the end). Fd 1/2 reach `runtime.on` as written.
+- 2026-12-24 — Decisions 3/4, public `restart()` only (user decision): on OPFS, terminate comes
+  after a page-side bounded flush of the old Worker. An `fs.stat('/')` probe must answer within
+  1 s of the call (`RESTART_LIVENESS_TIMEOUT_MS`; none = a CPU-wedged realm, terminate now), then
+  `fs.flush()` gets 30 s in total from the call (`RESTART_FLUSH_TIMEOUT_MS`, = the vfs report
+  bound; its per-op timers start at admission, so they bound no total). `unflushedWrites` then
+  also covers writes no SDK op acknowledged: true when a bound runs out, the flush rejects, or an
+  owned op (command, runBin, launch, project-fs) refuses fs as busy — no wait for that op. Memory
+  storage, a stopped Worker: no wait. `stopResident()` and the runBin/project replacements keep
+  terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`). Consequence "dirty
+  marker covers unacknowledged public writes only" holds for those paths alone.
 
 ## Consequences
 

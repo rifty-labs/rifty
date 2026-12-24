@@ -1,0 +1,163 @@
+import {
+  RESTART_FLUSH_TIMEOUT_MS,
+  RESTART_LIVENESS_TIMEOUT_MS,
+} from '../../packages/rifty/src/sandbox-restart-flush.ts';
+import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
+import { type Page, expect, test } from './fixtures/test.ts';
+
+// restart() waits, bounded, for the old Worker's writes to reach real OPFS (page clock real here).
+const root = process.cwd().replaceAll('\\', '/');
+
+/** Opens a required-OPFS sandbox in `namespace`, runs `body` with it, disposes it. */
+function withSandbox<T, A>(page: Page, namespace: string, arg: A, body: string): Promise<T> {
+  return page.evaluate(
+    async ({ root, namespace, arg, body }) => {
+      const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await sdk.createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        storage: { namespace, persistence: 'required' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      // When the old Worker is let go: restart emits `exit` (reset) right before its dispose.
+      const exits: number[] = [];
+      sandbox.runtime.on((event: { type: string }) => {
+        if (event.type === 'exit') exits.push(performance.now());
+      });
+      const restart = async () => {
+        const start = performance.now();
+        const report = await sandbox.restart({ preview: { src: '' } });
+        const exit = exits.find((at) => at >= start);
+        if (exit === undefined) throw new Error('restart emitted no exit');
+        return { report, disposedAfterMs: exit - start };
+      };
+      try {
+        return await new Function('sandbox', 'restart', 'arg', `return (async () => {${body}})()`)(
+          sandbox,
+          restart,
+          arg,
+        );
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, namespace, arg, body },
+  ) as Promise<T>;
+}
+
+test('restart keeps writes no barrier covers, twice in a row', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const value = await withSandbox(
+    page,
+    'kit-restart-flush',
+    null,
+    `
+    // runtime.writeFile sends no flush; restart is called in the same tick.
+    sandbox.runtime.writeFile('/unbarriered/a.txt', 'first');
+    const first = (await restart()).report;
+    sandbox.runtime.writeFile('/unbarriered/b.txt', 'second');
+    const second = (await restart()).report;
+    const read = (path) => sandbox.fs.readFile(path, 'utf8').catch((error) => error.code);
+    return { first, second, a: await read('/unbarriered/a.txt'), b: await read('/unbarriered/b.txt') };
+    `,
+  );
+  expect(value).toEqual({
+    first: { unflushedWrites: false, resident: null },
+    second: { unflushedWrites: false, resident: null },
+    a: 'first',
+    b: 'second',
+  });
+});
+
+test('a CPU-wedged Worker is let go at the liveness bound, unflushed', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const value = await withSandbox<
+    { report: unknown; disposedAfterMs: number; after: unknown; file: string },
+    null
+  >(
+    page,
+    'kit-restart-wedged-worker',
+    null,
+    `
+    if (!(await sandbox.runtime.eval('1')).ok) throw new Error('program did not load');
+    void sandbox.runtime.eval('while (true) {}').catch(() => {});
+    const { report, disposedAfterMs } = await restart();
+    const after = await sandbox.runtime.eval('1 + 1');
+    await sandbox.fs.writeFile('/after/ok.txt', 'ok');
+    return { report, disposedAfterMs, after: after.ok, file: await sandbox.fs.readFile('/after/ok.txt', 'utf8') };
+    `,
+  );
+  expect(value).toMatchObject({
+    report: { unflushedWrites: true, resident: null },
+    after: true,
+    file: 'ok',
+  });
+  // A timer never fires early; the upper threshold sits ≥2× from the real reading.
+  expect(value.disposedAfterMs).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS);
+  expect(value.disposedAfterMs).toBeLessThan(2.5 * RESTART_LIVENESS_TIMEOUT_MS);
+});
+
+test('a wedged OPFS write is let go at the storage bound, unflushed and not kept', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await page.goto('/no-coi-harness.html');
+  const value = await withSandbox<
+    { report: unknown; disposedAfterMs: number; wedged: string; after: string },
+    string
+  >(
+    page,
+    'kit-restart-wedged-opfs',
+    nativeReplicaProbeSource,
+    `
+    // Native OPFS boundary: the segment write carrying this path never settles.
+    const patched = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(records => records.some(r => r.path === '/wedge/a.txt') ? new Promise(() => {}) : undefined);");
+    if (!patched.ok) throw new Error('native boundary patch failed');
+    sandbox.runtime.writeFile('/wedge/a.txt', 'wedged');
+    const { report, disposedAfterMs } = await restart();
+    const wedged = await sandbox.fs.readFile('/wedge/a.txt', 'utf8').catch((error) => error.code);
+    await sandbox.fs.writeFile('/after/ok.txt', 'ok');
+    return { report, disposedAfterMs, wedged, after: await sandbox.fs.readFile('/after/ok.txt', 'utf8') };
+    `,
+  );
+  expect(value).toMatchObject({
+    report: { unflushedWrites: true, resident: null },
+    wedged: 'ENOENT',
+    after: 'ok',
+  });
+  expect(value.disposedAfterMs).toBeLessThan(2 * RESTART_FLUSH_TIMEOUT_MS);
+});
+
+test('restart while a command is still writing: let go at once, unflushed', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const value = await withSandbox<
+    { report: unknown; disposedAfterMs: number; settled: boolean; next: unknown },
+    null
+  >(
+    page,
+    'kit-restart-command',
+    null,
+    `
+    const project = sandbox.project({ root: '/cmd' });
+    await project.fs.writeFile('package.json', '{"name":"cmd","version":"1.0.0"}');
+    let entered;
+    const entrance = new Promise((resolve) => { entered = resolve; });
+    const active = project.run('echo written > out.txt && echo ENTERED && sleep 20');
+    active.onOutput(({ chunk }) => { if (chunk.includes('ENTERED')) entered(); });
+    await Promise.race([entrance, active.completion.then(() => { throw new Error('command never entered'); })]);
+    const { report, disposedAfterMs } = await restart();
+    const settled = await active.completion.then(() => true);
+    const next = await project.run('echo after').completion;
+    return { report, disposedAfterMs, settled, next: { status: next.status, stdout: next.stdout, error: next.error === undefined ? undefined : String(next.error) } };
+    `,
+  );
+  expect(value).toMatchObject({
+    report: { unflushedWrites: true, resident: null },
+    settled: true,
+    next: { status: 'exited', stdout: 'after\n' },
+  });
+  // Busy is answered at once: no liveness wait.
+  expect(value.disposedAfterMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
+});
