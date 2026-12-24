@@ -258,7 +258,7 @@ package substitution to rifty's npm. The original npm answers what rifty's does 
 no name or with other options, `npx` of a package that is not in the project. The first such
 command downloads the image; if that fails, only that command fails. Commands that would
 change the installed tree behind rifty's record of it (`ci`, `update`, `dedupe`, `prune`,
-`rebuild`, `link`, `audit fix`, `init --workspace`) are refused by name, with what to run instead.
+`rebuild`, `link`, `audit fix`) are refused by name, with what to run instead.
 
 A program finds the same `npm`: `exec('npm run build')`, `spawn('npm', …)`, `npm_execpath`.
 There `install` and `uninstall` are refused for now

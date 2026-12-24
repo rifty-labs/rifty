@@ -20,7 +20,7 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
   abbreviations; compared to the vendored npm by `npm-route.parity.test.ts`):
   - rifty: `install`, `uninstall`; a script by its name, with its arguments;
   - refused by name, with the way out: what changes the tree rifty keeps the record of (`ci`,
-    `update`, `dedupe`, `prune`, `rebuild`, `link`, `audit fix`, `init --workspace` …). The original would drop the substitutes;
+    `update`, `dedupe`, `prune`, `rebuild`, `link`, `audit fix` …). The original would drop the substitutes;
   - the original: the rest, a script with other options (`--if-present`) included.
 - **`npm` in a guest is `node <npm-cli.js>`**: by name on PATH, in `sh -c`, by `npm_execpath`. The
   process asks the table on entry. So it has a pid, stdio, signals and a cwd as any program has, and
