@@ -33,7 +33,8 @@ function bash(line: string, env: Record<string, string> = {}) {
       ...{ cwd, input: '', encoding: 'utf8' },
       env: { ...ENV, ...env },
     });
-    const stderr = run.stderr.replace(/^bash: line \d+: /gmu, 'bash: ');
+    // In a function `bash -c` of 5.2 calls itself `environment`; a typed line and 5.3 do not.
+    const stderr = run.stderr.replace(/^(?:bash|environment): line \d+: /gmu, 'bash: ');
     return { stdout: run.stdout, stderr, status: run.status };
   } finally {
     rmSync(cwd, { recursive: true });
