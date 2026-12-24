@@ -47,6 +47,9 @@ interface ProcessHandleBase extends EventEmitter {
   controlSignal?(pid: number, signal: SignalName): boolean;
 }
 
+/** What the root uses of the realm that hosts a process. */
+export type ProcessRoute = Pick<ProcessHandleBase, 'emit' | 'controlKill' | 'controlSignal'>;
+
 /** Handler process; its control loop may own an external Worker (ADR-0539). */
 export interface SameRealmProcessHandle extends ProcessHandleBase {
   readonly kind: 'same-realm';

@@ -50,7 +50,12 @@ async function bootstrapDevServerChild(): Promise<void> {
   applyNodeProcessTerminalBootstrap(globalThis.process, c.terminal);
   globalThis.process.env = env;
 
-  installNodeWorkerRuntimeConfig(c.nodeWorkerRuntime);
+  installNodeWorkerRuntimeConfig(
+    c.nodeWorkerRuntime,
+    c.remoteFsRoot === undefined || c.publicRoot === undefined
+      ? undefined
+      : { remoteFsRoot: c.remoteFsRoot, publicRoot: c.publicRoot },
+  );
   // node:sqlite self-initializes at first require using the inherited asset.
   installSqliteWasmSyncProvider(c.nodeWorkerRuntime.sqliteWasmUrl);
 

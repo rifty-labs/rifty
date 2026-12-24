@@ -7,9 +7,9 @@ import {
   isWritable,
   loadBuiltin,
   nodeEventsShared,
+  nodeInternals,
   primordials,
 } from '@riftydev/io';
-import { kIsNodeError } from '@riftydev/io/errors';
 import { publicNodeProcess } from './process-public.ts';
 import createNodeReadline from './readline/generated/node-readline.js';
 import { CODE_POINT_WIDTH_RUNS } from './readline/generated/string-width.js';
@@ -57,7 +57,6 @@ const internalBindings: Record<string, () => unknown> = {
 
 const bindings: Record<string, () => unknown> = {
   __proto__: null,
-  buffer: () => builtin('buffer'),
   events: () => builtin('events'),
   fs: () => builtin('fs'),
   os: () => builtin('os'),
@@ -66,6 +65,9 @@ const bindings: Record<string, () => unknown> = {
   timers: () => builtin('timers'),
   // `inspect`/`format` of `internal/util/inspect`'s prelude.
   util: () => ({ format, inspect }),
+  'internal/assert': () => nodeInternals('internal/assert'),
+  'internal/errors': () => nodeInternals('internal/errors'),
+  'internal/validators': () => nodeInternals('internal/validators'),
   'internal/events/abort_listener': () => nodeEventsShared('internal/events/abort_listener'),
   'internal/events/symbols': () => nodeEventsShared('internal/events/symbols'),
   // Node's own `internal/streams/utils` predicate, as `stream.isWritable` exports it.
@@ -76,8 +78,6 @@ const bindings: Record<string, () => unknown> = {
     isEnabled: () => false,
     has: () => gap('process.permission'),
   }),
-  'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
-  'rifty/io-errors': () => ({ kIsNodeError }),
 } as unknown as Record<string, () => unknown>;
 
 /** `process` as Node's readline reads it: each member read from the active process at use. */
