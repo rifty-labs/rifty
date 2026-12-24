@@ -14,6 +14,7 @@ test('concurrently -k and tree-kill: each SIGTERM listener of the tree runs to i
     persistence: 'ephemeral',
     hiddenEmptyBoot: true,
   });
+  const idle = page.workers().length;
   const files = { ...treeKillFiles, ...registryLockFile('package-lock.json', 'bu-concurrently') };
   for (const [path, text] of Object.entries(files))
     await writeOwnerFile(page, `/scratch/${path}`, text);
@@ -28,11 +29,13 @@ test('concurrently -k and tree-kill: each SIGTERM listener of the tree runs to i
     });
   }
   const listed = async () => (await execLine(page, 'ps -A -o pid --no-headers')).out;
-  const idle = page.workers().length;
+  const alone = (line: string) =>
+    expect.poll(() => page.workers().length, { message: line }).toBe(idle);
+  await alone('the lines above');
   const before = await listed();
   for (const [line, marker] of stoppedRows) {
     await execLineUntil(page, line, marker);
-    await expect.poll(() => page.workers().length, { message: line }).toBe(idle);
+    await alone(line);
     expect.soft(await listed(), line).toBe(before);
   }
 });
