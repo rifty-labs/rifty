@@ -20,6 +20,10 @@
 # Idempotent: a package whose trust list already shows repo+workflow is
 # skipped. Requires npm >= 11.15 (`npm trust`).
 #
+# An entry that has never published EXPIRES 48 h after it is made, and `npm trust
+# list` does not show that: a skipped package may still be refused at the tag. Run
+# this right before a tag; renewing: docs/public/publishing.md §Phase 2.
+#
 # Usage:
 #   bash tools/publishing/setup-trusted-publishers.sh
 #   bash tools/publishing/setup-trusted-publishers.sh --dry-run
@@ -103,7 +107,7 @@ for pkg in "${PKGS[@]}"; do
   # stderr stays on the terminal: npm warnings must not corrupt the parsed list.
   current="$(npm trust list "$pkg" --json --registry="$REGISTRY")" || current=""
   if printf '%s' "$current" | node tools/publishing/trusted-publisher.mjs "$REPO" "$WORKFLOW"; then
-    echo "  ✓ already trusted ($REPO / $WORKFLOW) — skip"
+    echo "  ✓ already listed ($REPO / $WORKFLOW) — skip (npm does not say if it expired)"
     continue
   fi
   if npm trust github "$pkg" --repo "$REPO" --file "$WORKFLOW" --allow-publish -y $DRY --registry="$REGISTRY"; then
@@ -127,5 +131,5 @@ fi
 if [ -n "$DRY" ]; then
   echo "✓ dry run complete; no trust config was written."
 else
-  echo "✓ all trusted publishers in place. Then a 'v*' tag publishes tokenlessly."
+  echo "✓ all trusted publishers in place. Push the 'v*' tag within 48 h: a new one that has not published expires."
 fi

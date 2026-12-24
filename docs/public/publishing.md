@@ -85,6 +85,13 @@ Each PR writes its entries as a fragment, one file per affected package: `<pkg d
 
 After each name's one-time token bootstrap and trusted-publisher setup, tagged releases ship the 17 names tokenlessly.
 
+### After the tag: 17 of 17, then the GitHub Release
+
+1. `release.yml` is green and its log has 17 lines `✅ Published package`.
+2. All 17 names answer from the registry: `npm view <pkg>@X.Y.Z version`. A large package shows up late: in v0.13.0 `@riftydev/workbench` was published at 00:19 UTC and visible at 01:14, `@riftydev/runtime-js` took 4 minutes. A `404` in that time is not a failed publish: wait, do not publish again.
+3. A clean install of the new version works in an empty directory outside the repo.
+4. Only then publish the GitHub Release: it tells people to install a version that must already be there.
+
 ### Tooling-version floor (do not regress)
 
 Tokenless OIDC has exact minimums, all satisfied by the repo + workflow:
@@ -177,13 +184,21 @@ On npmjs.com, for **each** published package → **Settings → Trusted Publishe
 
 To skip the per-package toil: `bash tools/publishing/setup-trusted-publishers.sh` — idempotent, covers the tag's 17 names (the `release.yml` filter) via `npm trust github` (npm ≥ 11.15.0); `--only <name>` scopes a rerun. **Tokens don't work for trust ops** (granular + Bypass 2FA → 403, per npm docs) — the script needs an interactive `npm login` session; on the first browser 2FA prompt tick **"skip 2FA for 5 minutes"** and the rest of the loop passes silently. The package must already exist either way (Phase 1).
 
+**A new entry lives 48 hours unless it publishes** (npm since 2026-10-02, [changelog][trust-expiry], [docs][trust-docs]). The first successful publish makes it permanent; without one it expires, can no longer be used or edited, and only a new entry helps. So run the script right before a tag, not in advance. The 17 entries for `rifty-labs/rifty` were made on 2026-12-07 and had never published, and the publish step of v0.13.0 on 2026-12-23 failed on the first package. The log then reads `Skipped OIDC: ERR_PNPM_AUTH_TOKEN_EXCHANGE … 404`, and `E404 … PUT …/@riftydev%2fio`.
+
+- The script cannot see this. `npm trust list` (npm 11.21.3) prints no expiry, so an expired entry is still `already listed … skip`. The package's settings page on npmjs.com shows it.
+- Renew: for each package that has not published through the entry, revoke it (`npm trust revoke`, below), then run the script. An entry that has published stays valid: leave it.
+- npm asks for 2FA only when its output is a terminal. A captured `npm trust list "$pkg" --json` fails with `EOTP` instead, and the script then takes the package for one with no entry. Before the script, run `npm trust list @riftydev/io --registry=https://registry.npmjs.org` in the same terminal and tick "skip 2FA for 5 minutes".
+
 **Repository transfer** (as `vanilla-wave/rifty` → `rifty-labs/rifty`, 2026-12-06): OIDC signs for the new owner, so no tag publishes until each package trusts it. Re-run the script; it adds the new entry beside the old one (npm allows several configs per package since 2026-09) and skips a package that already has it. If the registry refuses a second config, revoke the old one first and re-run. The old entry no longer matches any token — remove it either way: `npm trust list <pkg> --registry=https://registry.npmjs.org`, then `npm trust revoke <pkg> --id <id> --registry=https://registry.npmjs.org` (same login session; 2FA as above). `tools/checks/release-set.test.ts` pins manifests and `netlify.toml` to the script's `REPO` and, in CI, `REPO` to `GITHUB_REPOSITORY`.
 
 ### After that
 
 Every `git push origin vX.Y.Z` publishes the 17 packages tokenlessly via OIDC with provenance. **The repo must stay PUBLIC** — provenance silently emits nothing for a private repo.
 
-A `404`/`ENEEDAUTH` at publish almost always means: a trusted-publisher field typo (owner / repo-name-only / workflow-filename / environment case), a missing `id-token: write`, a stray `NODE_AUTH_TOKEN`, or pnpm pinned below 11.1.3.
+A `404`/`ENEEDAUTH` at publish almost always means: an expired trusted-publisher entry (§Phase 2), a field typo in it (owner / repo-name-only / workflow-filename / environment case), a missing `id-token: write`, a stray `NODE_AUTH_TOKEN`, or pnpm pinned below 11.1.3.
 
 [pnpm#11513]: https://github.com/pnpm/pnpm/issues/11513
 [npm/cli#8544]: https://github.com/npm/cli/issues/8544
+[trust-expiry]: https://github.blog/changelog/2026-10-02-unvalidated-npm-trusted-publishing-configurations-now-expire
+[trust-docs]: https://docs.npmjs.com/trusted-publishers
