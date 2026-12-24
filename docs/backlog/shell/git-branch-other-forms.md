@@ -57,7 +57,7 @@ Smaller differences, same table:
 | `-vv`, `--contains` where the commit of one branch is lost | lists the others, exit 0 | `Could not find <oid>`, exit 128 |
 | `-d l`, `branch n l` where the commit of `l` is lost | `couldn't look up commit object for 'refs/heads/l'`, exit 1; `not a valid branch point: 'l'` | `Could not find <oid>`, exit 128; `not a valid object name: 'l'` |
 | `-m l m` where the commit of `l` is lost | exit 128, both names are gone | renamed, exit 0 |
-| in a linked worktree (`.git` is a file) inside the main one | works on the worktree | every git command works on the outer repository: `--show-current` and `-m` take its branch. `docs/public/compat/git.md` says worktrees are refused |
+| in a linked worktree (`.git` is a file) inside the main one | works on the worktree | `Not implemented: git.gitfile`, exit 128 (`shell/git-gitfile`) |
 | `git switch side` with a link to nothing or to a directory under `.git/refs/heads` | switches | `a branch is expected, got commit 'side'`, exit 128: `listBranches` of the facade |
 | a branch made, forced or renamed to where `.git/refs/heads/<x>` is a link (to nothing too; `checkout -b`, `-B`, `switch -c` as well) | the link gives way; `-f` and `-B` over one to a file that is no ref: `reference broken`, exit 128 | `Not implemented: git.refs.link`, nothing changes |
 | `-m`, `-M` to a branch whose reflog is a link | the link gives way | the same refusal |
