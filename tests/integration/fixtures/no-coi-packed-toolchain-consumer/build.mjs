@@ -43,6 +43,9 @@ for (const name of ['zlib.wasm', 'node-crypto.wasm', 'node-glob.js', 'vm-engine.
   copyFileSync(new URL(name, files), `dist/${name}`);
 
 const report = await measureClientBundles();
+// The proofs run `node:vm` on the measured workers too.
+for (const name of ['generic', 'toolchain'])
+  copyFileSync(new URL('vm-engine.js', files), `measure/${name}/vm-engine.js`);
 for (const row of report.rows) {
   if (!['generic', 'toolchain'].includes(row.name)) continue;
   if (row.compiler.some((path) => row.eager.includes(path))) {
