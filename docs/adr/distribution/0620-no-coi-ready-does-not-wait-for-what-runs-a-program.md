@@ -134,8 +134,8 @@ Hazards found on the way:
   without paying for them before ready (re-export in `primitives.ts`, listed in `NO_COI_START_IO`:
   min +23 / +41 / +9 KB); `check:no-coi-start-io` tells its author so. `buffer-limits.ts` stays
   (+0.7 KB): its probe's engine `RangeError`s, two frames under the module's top level, cost users
-  nothing wherever it sits; under an inspector (Playwright rows) each re-parses that frame's file,
-  here 4.6 KB (§Corrections 2026-12-23). A host bundling the root
+  nothing wherever it sits; under an inspector (Playwright rows) the first re-parses that frame's
+  file once per realm, here 4.6 KB (§Corrections 2026-12-23). A host bundling the root
   unsplit for `EventEmitter` alone now gets the stream stack's io chunk (42 → 202 KB min).
   Rows: `check:no-coi-start-io`, the set spec's owner start graph, the packed proof.
 

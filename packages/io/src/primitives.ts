@@ -4,10 +4,10 @@
  * it fetches before one (install, snapshot: `shellCommandExitCode`, the host broadcast channel).
  * `buffer-limits.ts` too: its load-time probe of the engine's longest string has the engine throw
  * `RangeError`s two frames under its module's top level. Free without an inspector; under one
- * (Playwright, DevTools) each error's stack re-parses the file that frame sits in, kept small here
- * (ADR-0620 2026-12-23 correction). Bundlers place code
- * by file: a re-export here is in the start set. The root re-exports this module and adds what only
- * runs a program (`EventEmitter`, `Buffer`, primordials, streams, …).
+ * (Playwright) the first error's stack re-parses the file that frame sits in, once per realm: kept
+ * small here (ADR-0620 2026-12-23 correction). Bundlers place code by file: a re-export here is in the
+ * start set. The root re-exports this module and adds what only runs a program (`EventEmitter`,
+ * `Buffer`, primordials, streams, …).
  */
 
 export { NotImplementedError } from './errors.ts';
