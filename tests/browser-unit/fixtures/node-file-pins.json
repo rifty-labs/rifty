@@ -742,6 +742,7 @@
     "esm-import-binding-corpus-sample-require": "node",
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
+    "package-self-import": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",
       "stderr": "",
@@ -1596,6 +1597,7 @@
     "esm-import-binding-corpus-sample-require": "node",
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
+    "package-self-import": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",
       "stderr": "",
