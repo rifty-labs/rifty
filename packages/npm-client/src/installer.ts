@@ -544,7 +544,7 @@ export async function install(
     const reason = error instanceof Error ? error.message : String(error);
     throw Object.assign(
       new Error(
-        `optional package ${name} could not be fetched (${reason}), so it is not known what else is still needed. Nothing was changed. Try again when it can be fetched.`,
+        `optional package ${name} could not be fetched (${reason}), so it is not known what else is still needed. Nothing was changed. Try again when it can be fetched, or remove what asks for it too.`,
       ),
       { code: 'EOPTIONALNOTFETCHED' as const, packageName: name },
     );

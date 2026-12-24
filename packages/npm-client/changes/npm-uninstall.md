@@ -1,3 +1,3 @@
 - `InstallOptions.uninstall`: an install after these names left `package.json`. They leave `node_modules` and the lock unless another package needs them, the project's scripts do not run, and Eddy does not pick new versions for what stays.
 - An install over a lock no longer adds a copy of an optional peer whose range the lock's version does not meet (`typescript` of `tsconfck`), as npm.
-- An install that did not get an optional package takes nothing off the disk; with `uninstall` it fails with `EOPTIONALNOTFETCHED` before it writes.
+- An install that did not get an optional package removes no package from the disk; with `uninstall` it fails with `EOPTIONALNOTFETCHED` before it writes.

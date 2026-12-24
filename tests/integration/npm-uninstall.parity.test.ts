@@ -801,7 +801,7 @@ it.each(REMOVALS)('not fetched, npm uninstall is refused, nothing changes: $name
   const name = at.slice(at.lastIndexOf('/') + 1);
   const { reason = `Failed to fetch tarball ${origin}/${name}/-/${version}.tgz: 404` } = row;
   expect(rifty.output).toContain(`could not be fetched (${reason}`);
-  expect(rifty.output).toContain('Nothing was changed. Try again when it can be fetched.');
+  expect(rifty.output).toContain('Nothing was changed. Try again when it can be fetched');
   expect(rifty.after).toEqual(rifty.before);
 });
 
