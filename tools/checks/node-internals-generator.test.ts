@@ -120,6 +120,9 @@ describe('generate-node-internals', () => {
     await expect(
       set("throw new (require('internal/errors').codes.ERR_INVALID_ARG_TPYE)();\n", {}),
     ).rejects.toThrow('probe: not in tools/publishing/node-internals.mjs: ERR_INVALID_ARG_TPYE;');
+    await expect(
+      set("throw new (require('internal/errors').codes.ERR_INVALID_ARG_TYPE_)();\n", {}),
+    ).rejects.toThrow('probe: not in tools/publishing/node-internals.mjs: ERR_INVALID_ARG_TYPE_;');
     // Registered over several lines upstream.
     await expect(
       set("throw new (require('internal/errors').codes.ERR_LOADER_CHAIN_INCOMPLETE)();\n", {}),

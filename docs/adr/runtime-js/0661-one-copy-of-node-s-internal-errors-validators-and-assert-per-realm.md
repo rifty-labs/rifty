@@ -61,3 +61,7 @@ Proof: parity `errors/internal-errors-one-copy`, `readline/errors-before-guest-c
 `stream-core.test.ts` `internal-errors`, `members` (stack headers, one class);
 `tools/checks/node-internals-generator.test.ts` (the refusals); binding mutants
 `packages/runtime-js/tests/node-events-binding-mutants.test.ts`.
+
+## Corrections
+
+- 2026-12-24 — TL;DR: 13.9 KB gzip, not 13.4: 565,205 → 551,340 B as the packed CI lane measures start + runner.
