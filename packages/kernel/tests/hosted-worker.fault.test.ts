@@ -450,6 +450,7 @@ describe('a hosted child process', () => {
   });
 
   describe('a thread of it', () => {
+    let child: WorkerProcessHandle;
     let realm: HostRealmWorker;
     let text: string;
     const startThread = (id: number): void => {
@@ -470,30 +471,42 @@ describe('a hosted child process', () => {
       );
 
     beforeEach(() => {
-      const child = spawn();
-      realm = child.realm;
+      const spawned = spawn();
+      child = spawned.handle;
+      realm = spawned.realm;
       text = '';
-      child.handle.stdout().on('data', (chunk) => {
+      child.stdout().on('data', (chunk) => {
         text += new TextDecoder().decode(chunk as Uint8Array);
       });
       startThread(1);
-      expect(workers.at(-1)?.spec.pid).toBe(child.handle.pid);
+      expect(workers.at(-1)?.spec.pid).toBe(child.pid);
     });
 
-    it("writes to the parent's end of its stdout, and waits for that", async () => {
-      expect(decodeReply(await print().waitReplyAsync(5_000))).toMatchObject({ ok: true });
-      expect(text).toBe('hi');
+    it('goes on after its write, its parent reading or not', async () => {
+      const ring = print();
+      // No task: the parent has not had its turn.
+      for (let i = 0; i < 9; i += 1) await null;
+      expect(decodeReply(ring.waitReply(0))).toMatchObject({ ok: true });
+      expect(text).toBe('');
+      await vi.waitFor(() => expect(text).toBe('hi'));
     });
 
-    it("terminated while it waits: nothing of it comes behind its creator's next line", async () => {
+    it('a kill of the child loses no line written before it, terminated or killed with it', async () => {
       print();
       const reply = request(realm, encodeRequest({ method: 'hosted-worker.end', payload: 1 }));
       expect(decodeReply(reply.waitReply(0))).toMatchObject({ ok: true });
-      expect(workers.at(-1)?.terminated).toBe(1);
-      // Another thread's line comes the same way, behind it.
       startThread(2);
-      await print().waitReplyAsync(5_000);
-      expect(text).toBe('hi');
+      print();
+      expect(child.signal('SIGKILL')).toBe(true);
+      await new Promise((resolve) => child.once('close', resolve));
+      expect(text).toBe('hihi');
+    });
+
+    it('its write after the output of its process has ended gets no reply', async () => {
+      sealWorkerOutput(realm.spec.outputState);
+      const ring = print();
+      for (let i = 0; i < 9; i += 1) await null;
+      expect(() => ring.waitReply(0)).toThrow('timed out');
     });
   });
 });

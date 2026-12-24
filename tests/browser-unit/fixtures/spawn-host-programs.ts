@@ -141,3 +141,28 @@ const roles = {
 };
 roles[role]();
 `;
+
+/** A server that logs through a pino transport, a thread; its parent blocks until it has, then ends it. */
+export const PINO_SERVER = `const { spawn, execSync } = require('node:child_process');
+const fs = require('node:fs');
+const [, , role, stdio] = process.argv;
+if (role === 'server') {
+  const pino = require('pino');
+  const transport = pino.transport({ target: 'pino/file' });
+  const log = pino({ base: null, timestamp: false }, transport);
+  for (let i = 0; i < 3; i += 1) log.info('line ' + i);
+  // Taken by the transport, then written by it.
+  transport.flush(() => setTimeout(fs.writeFileSync, 500, 'logged', ''));
+  setInterval(() => {}, 1000);
+} else if (role === 'client') {
+  setTimeout(process.exit, 20_000, 1);
+  setInterval(() => fs.existsSync('logged') && process.exit(), 20);
+} else {
+  fs.rmSync('logged', { force: true });
+  const server = spawn(process.execPath, [__filename, 'server'], { stdio: ['ignore', stdio, 'inherit'] });
+  server.stdout?.on('data', (chunk) => process.stdout.write(chunk));
+  server.on('close', (code, signal) => console.log('close', code, signal));
+  execSync('node server.cjs client');
+  server.kill();
+}
+`;

@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { type Page, expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import {
@@ -12,7 +13,7 @@ import {
   gotoHarness,
   writeOwnerFile,
 } from './fixtures.ts';
-import { SPAWN_HOST } from './fixtures/spawn-host-programs.ts';
+import { PINO_SERVER, SPAWN_HOST } from './fixtures/spawn-host-programs.ts';
 
 // A `spawn` child's Worker is the host's, as a thread's (ADR-0647): it starts, reads and takes a
 // signal while its parent is blocked, and is gone with it.
@@ -101,6 +102,26 @@ new Worker('setInterval(() => {}, 1000)', { eval: true }).once('online', () => {
   const { exit, out } = await execLine(page, 'npm run show');
   expect(exit, out).toBe(3);
   await workersReturnTo(page, idle);
+});
+
+test('a pino server that its parent ends after a blocking run of its client has logged every line', async ({
+  page,
+}) => {
+  await boot(page, {
+    ...registryLockFile('package-lock.json', 'e2e-pino'),
+    'package.json': readFileSync('tests/registry-locks/e2e-pino/package.json', 'utf8'),
+    'server.cjs': PINO_SERVER,
+  });
+  const install = await execLine(page, 'npm install');
+  expect(install.exit, install.out).toBe(0);
+  for (const stdio of ['pipe', 'inherit']) {
+    const { exit, out } = await execLine(page, `node server.cjs run ${stdio}`);
+    // Live Node 24.16.0, 3 of 3 runs of each.
+    expect([exit, stripVTControlCharacters(lines(out))]).toEqual([
+      0,
+      `${[0, 1, 2].map((i) => `{"level":30,"msg":"line ${i}"}\n`).join('')}close null SIGTERM\n`,
+    ]);
+  }
 });
 
 for (const role of ['blocked', 'deaf', 'waiting', 'locks', 'tree']) {

@@ -17,10 +17,14 @@ export const DESCENDANT_SETTLEMENT_DEADLINE_MS = 1_000;
 export interface ProcessRecord {
   /**
    * Bytes a thread of it wrote to its fd 1/2 (`thread-output-rpc.ts`), after what the process had
-   * written; not shown once `dropped` (shared; 1: its thread was terminated). Resolves when shown;
-   * rejects once its output has ended.
+   * written; shown while `wanted`. Resolves once it is part of the process's output; rejects when
+   * that has ended.
    */
-  writeOutput?(stream: 'stdout' | 'stderr', bytes: Uint8Array, dropped: Int32Array): Promise<void>;
+  writeOutput?(
+    stream: 'stdout' | 'stderr',
+    bytes: Uint8Array,
+    wanted: () => boolean,
+  ): Promise<void>;
   /** The signals its listeners take, a `signalBit` mask. */
   caughtSignals?: number;
   /** A Worker's terminal size since its start, and the child it waits for, blocked on its ring. */

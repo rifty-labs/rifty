@@ -6,6 +6,7 @@ import type { KernelProcessOutput } from './shared-globals.ts';
 import { outputBehind, processOutput, registerThreadOutput } from './thread-output-rpc.ts';
 import {
   type WorkerStdioOutputReceiver,
+  admitThreadWrite,
   bindWorkerStdioOutput,
   bindWorkerStdioOutputReceiver,
   createWorkerOutputState,
@@ -125,6 +126,25 @@ it("a write that waits when its thread is terminated is not shown behind the cre
   lifetime.abort();
   await portsDelivered();
   expect(shown).toEqual(['stdout terminated']);
+});
+
+it('a write that comes by another channel stands where it was made, however late it comes', async () => {
+  main('1');
+  const behind = admitThreadWrite(state);
+  main('2');
+  await portsDelivered();
+  receiver.acceptThreadWrite(behind, () => shown.push('thread'));
+  expect(shown).toEqual(['stdout 1', 'thread', 'stdout 2']);
+});
+
+it('the output has not ended while such a write is on its way; none is taken after the end', async () => {
+  const behind = admitThreadWrite(state);
+  sealWorkerOutput(state);
+  receiver.cut(await cutWorkerOutput(state));
+  expect(shown).toEqual([]);
+  receiver.acceptThreadWrite(behind, () => shown.push('thread'));
+  expect(shown).toEqual(['thread', 'drained']);
+  expect(() => admitThreadWrite(state)).toThrow('closed');
 });
 
 it('a write larger than a request goes in parts that fit the ring; a caller that is no thread is refused', () => {

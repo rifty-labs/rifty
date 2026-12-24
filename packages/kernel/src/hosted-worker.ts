@@ -27,7 +27,11 @@ import { registerThreadOutput } from './thread-output-rpc.ts';
 import type { WorkerInitMessage } from './worker-entry.ts';
 import { type WorkerLike, makeKernelWorker } from './worker-like.ts';
 import { copyOf } from './worker-stdin.ts';
-import { workerOutputAttestation } from './worker-stdio-drain.ts';
+import {
+  type WorkerOutputState,
+  admitThreadWrite,
+  workerOutputAttestation,
+} from './worker-stdio-drain.ts';
 
 const HOST_SET_TIMEOUT = /* @__PURE__ */ globalThis.setTimeout.bind(globalThis);
 
@@ -43,18 +47,17 @@ type ToCreator =
   | { readonly type: 'messageerror' }
   /** A signal ended the child: its Worker is gone. */
   | { readonly type: 'killed'; readonly signal: string }
-  /** A thread of the child wrote to its fd 1/2; answered with `written`. */
+  /** A thread of the child wrote to its fd 1/2, behind so many of the child's own writes. */
   | {
       readonly type: 'output';
       readonly stream: 'stdout' | 'stderr';
       readonly bytes: Uint8Array;
-      readonly dropped: Int32Array;
+      readonly behind: number;
     }
   | InputToCreator;
 
 type ToHost =
   | { readonly type: 'resize'; readonly cols: number; readonly rows: number }
-  | { readonly type: 'written' }
   | InputToHost;
 
 /** The creator's side: Worker-shaped, with the lane both ends share for the Worker's life. */
@@ -181,11 +184,9 @@ export function hostWorker(
   const { place } = creator;
   let process = place?.record;
   let pipe: ReturnType<typeof hostInput> | null = null;
-  const written: (() => void)[] = [];
   events.onmessage = (ev) => {
     const frame = ev.data as ToHost;
-    if (frame.type === 'written') written.shift()?.();
-    else if (frame.type !== 'resize') pipe?.accept(frame);
+    if (frame.type !== 'resize') pipe?.accept(frame);
     else if (child && process !== undefined) {
       process.terminalSize = [frame.cols, frame.rows];
       process.onResize?.(frame.cols, frame.rows);
@@ -233,7 +234,12 @@ export function hostWorker(
         return true;
       };
       const route = routeTo(place.record, post);
-      if (child) takeProcess(place.table, process, context, route, post, { end, tell, written });
+      if (child)
+        takeProcess(place.table, process, context, route, post, {
+          end,
+          tell,
+          output: spec.outputState,
+        });
       else cleanups.unshift(admitThread(place.table, process, context, route, end));
     }
     cleanups.push(() => control.port1.close());
@@ -291,18 +297,18 @@ function takeProcess(
   context: SyncRpcCallerContext,
   route: ProcessRoute,
   post: (frame: IpcFrame) => boolean,
-  worker: { end(): void; tell(frame: ToCreator): void; written: (() => void)[] },
+  worker: { end(): void; tell(frame: ToCreator): void; readonly output: WorkerOutputState },
 ): void {
   record.physicalRoute = context;
   record.route = route;
   record.catchSignal = (signal) =>
     ((record.caughtSignals ?? 0) & signalBit(signal)) !== 0 &&
     post({ kind: 'control:signal', signal });
-  record.writeOutput = (stream, bytes, dropped) =>
-    new Promise((resolve) => {
-      worker.written.push(resolve);
-      worker.tell({ type: 'output', stream, bytes: copyOf(bytes, 0, bytes.length), dropped });
-    });
+  // As into a pipe: the thread goes on, its process's parent reading or not.
+  record.writeOutput = async (stream, bytes) => {
+    const behind = admitThreadWrite(worker.output);
+    worker.tell({ type: 'output', stream, bytes: copyOf(bytes, 0, bytes.length), behind });
+  };
   let kill: (() => void) | null = null;
   record.terminate = (signal, afterDescendants) => {
     if (kill !== null || !table.isLive(record)) return false;

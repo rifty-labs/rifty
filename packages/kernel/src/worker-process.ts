@@ -125,10 +125,8 @@ export function startWorkerProcess(
       super();
       this.#stdoutReadable = createChildOutput();
       this.#stderrReadable = createChildOutput();
-      const project = (stream: 'stdout' | 'stderr', bytes: Uint8Array) => {
-        this.#outputProjected = true;
-        showOutput(stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable, bytes);
-      };
+      const project = (stream: 'stdout' | 'stderr', bytes: Uint8Array) =>
+        this._projectOutput(stream, bytes);
       this.#outputReceiver = bindWorkerStdioOutputReceiver(
         { stdout: ports.stdout, stderr: ports.stderr },
         spawnResult.spec.outputState,
@@ -142,6 +140,15 @@ export function startWorkerProcess(
         },
       );
       record.writeOutput = outputBehind(this.#outputReceiver, project);
+    }
+
+    _projectOutput(stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
+      this.#outputProjected = true;
+      showOutput(stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable, bytes);
+    }
+    /** Of a thread, by the realm that hosts this child and it. */
+    _threadWrite(behind: number, stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
+      this.#outputReceiver.acceptThreadWrite(behind, () => this._projectOutput(stream, bytes));
     }
 
     get cwd(): string {
@@ -718,10 +725,9 @@ export function startWorkerProcess(
   if (hosted) {
     hosted.onframe = (frame) => {
       if (frame.type === 'killed') handle._terminate(frame.signal, undefined, true);
-      else if (frame.type === 'output') {
-        const written = (): void => hosted.tell({ type: 'written' });
-        record.writeOutput?.(frame.stream, frame.bytes, frame.dropped).then(written, () => {});
-      } else spawnResult.hostedInput?.accept(frame);
+      else if (frame.type === 'output')
+        handle._threadWrite(frame.behind, frame.stream, frame.bytes);
+      else spawnResult.hostedInput?.accept(frame);
     };
   }
 

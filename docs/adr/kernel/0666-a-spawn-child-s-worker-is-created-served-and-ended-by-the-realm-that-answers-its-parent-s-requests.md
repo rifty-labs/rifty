@@ -31,11 +31,14 @@ kill, 38 of 45 after `process.exit()`.
 4. A process says its own end to the host, which ends its Worker and those it had started, children and
    threads, then: what it held (a SQLite lock) is free though its parent is blocked. A thread's child
    ends with the thread (`backlog/kernel/process-started-by-a-thread-ends-with-it`).
-5. Gone: requests relayed by guest realms (fs, SQLite, ESM store, signals, ports), forwarded routes in
+5. What a thread of the child writes to fd 1/2 (`kernel.process-output`) goes from the host to the parent
+   with its place among the child's own writes, and the thread goes on. The output state counts such
+   writes: the parent shows no later write, and no end, before each has come.
+6. Gone: requests relayed by guest realms (fs, SQLite, ESM store, signals, ports), forwarded routes in
    the process table, `cascade`, `release()`, the exit mark, the parked leaf, `relayed`. `exit()` blocks
    whatever Workers the process had. Commands the host serves in a guest's own realm (`git`, …) stay in
    that realm's table; the host reaches them by the control port.
-6. no-COI has no ring and no host: its children stay nested in their parent
+7. no-COI has no ring and no host: its children stay nested in their parent
    (`backlog/kernel/nested-worker-notice-drop-residuals`).
 
 Rejected: a proxy process per child in the parent realm with the Worker in the host (two owners of one
