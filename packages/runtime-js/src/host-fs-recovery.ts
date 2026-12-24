@@ -1,5 +1,5 @@
 import { dirname, normalizePath } from '@riftydev/vfs/internal/pure';
-import type { FsOperation, ToolchainActivationState } from './protocol.ts';
+import type { FsOperation, ToolchainActivationState, ToolchainRecoveryTimes } from './protocol.ts';
 
 const absolute = (path: string): string => normalizePath(path.startsWith('/') ? path : `/${path}`);
 const contains = (parent: string, path: string): boolean =>
@@ -33,6 +33,8 @@ function through(links: ReadonlyMap<string, string>, path: string): string {
 export function applyRecoveryFsOperation(
   state: ToolchainActivationState | null,
   op: FsOperation,
+  /** The realm's, with its acknowledgement. */
+  changed: ToolchainRecoveryTimes = {},
 ): ToolchainActivationState | null {
   if (
     state === null ||
@@ -64,10 +66,6 @@ export function applyRecoveryFsOperation(
       path,
       data: typeof op.data === 'string' ? new TextEncoder().encode(op.data) : op.data,
     });
-    times = times.filter(([p]) => p !== path);
-    // The realm's own is this one, a message earlier.
-    const now = Date.now();
-    if (state.times !== undefined) times.push([path, [now, now]]);
     addParents(dirname(path));
   } else if (op.op === 'mkdir') addParents(through(linkMap, absolute(op.path)));
   else if (op.op === 'rm') {
@@ -105,6 +103,7 @@ export function applyRecoveryFsOperation(
     modes = move(modes);
     times = move(times);
   }
+  times.push(...Object.entries(changed));
   return Object.freeze({
     ...state,
     files: Object.freeze([...files].sort((a, b) => a.path.localeCompare(b.path))),

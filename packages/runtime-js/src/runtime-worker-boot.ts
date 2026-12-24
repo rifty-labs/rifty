@@ -332,6 +332,7 @@ export function bootRuntimeWorker(
           fs: syncMirror(),
           invalidate: () => program?.invalidate(),
           flush: flushWorkerFs,
+          times: isSandboxToolchainRealm(),
         });
         post({ type: 'fs-result', result });
         break;

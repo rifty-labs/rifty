@@ -445,6 +445,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         fs: projectFs(),
         invalidate: invalidateRuntimeWorkerModules,
         flush: flushProject,
+        times: true,
       });
       return { fsResult };
     } finally {

@@ -90,6 +90,8 @@ export type FsResult =
         | RuntimeFsStat
         | readonly RuntimeFsDirent[]
         | RuntimeEffects;
+      /** After a change, where the host keeps a recovery image: what it named, each directory on the way. */
+      readonly times?: ToolchainRecoveryTimes;
     }
   | { readonly id: number; readonly ok: false; readonly error: SerializedRuntimeError };
 
