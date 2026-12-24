@@ -6,7 +6,7 @@ import {
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import type { CommandContext } from '../types.ts';
-import { type PathspecMapper, renderCheckoutError } from './_git-checkout.ts';
+import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 import { hasGlobMeta } from './_glob.ts';
@@ -335,6 +335,6 @@ export async function doStatus(
       ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
       return 128;
     }
-    return renderCheckoutError(e, ctx);
+    return renderCheckoutOrFatal(e, ctx);
   }
 }

@@ -11,4 +11,4 @@
 
 - `git status --porcelain` quotes names as git does.
 - An option `git status` or `git init` does not have is refused, with git's code: 129 for one git has not either, 128 for one rifty lacks.
-- `git branch -vv` and `git checkout <branch of a remote>` read `.git/config` as git does: a tab before `=`, a comment after a header, a line that goes on with `\`. The first refused, the second did not see the remote.
+- `git branch -vv` reads the upstream in `.git/config` as git does: a tab before `=`, a comment after a header, a line that goes on with `\`. Before, it refused.

@@ -7,7 +7,6 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { GitConfigManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { configEntries, configValues, sectionOf } from './config-text.ts';
 import {
   BranchExistsError,
   BranchNameError,
@@ -21,7 +20,6 @@ import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRef, isRefName } from './ref-name.ts';
 import { type RefValue, branchNames, readRefs, refsNamed } from './refs.ts';
-import { configFile } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
 import { gitdirOf, insideOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -170,32 +168,41 @@ export function mapRef(from: string, to: string, ref: string): string | undefine
   return to.replace('*', () => ref.slice(head.length, ref.length - tail.length));
 }
 
-/**
- * What each remote fetches: its branches and the refs they are kept at. A line is read whole or the
- * command stops: a guess from half of a line would pick a branch git does not.
- */
-export async function fetched({ fs, dir }: Repo) {
-  const specs: { remote: string; branch: string; kept: string; not: boolean }[] = [];
-  const { text } = await configFile(fs, dir);
-  const sections = configEntries(text).map(sectionOf);
-  for (const section of new Set(sections.filter((name) => name.startsWith('remote.')))) {
-    const remote = section.slice('remote.'.length);
-    for (const spec of configValues(text, `${section}.fetch`)) {
-      const not = spec.startsWith('^');
-      const [branch = '', kept = '', ...rest] = spec.replace(/^[+^]/, '').split(':');
-      const stars = [branch, kept].map((side) => side.split('*').length - 1);
-      // `v2./x` is a name to git, though not to isomorphic-git.
-      const named = [branch, kept].every(
-        (side) => !side || (side !== '@' && isRef(`x/${side.replace('*', 'x')}`)),
-      );
-      const paired = not ? /^\^(?![0-9a-f]{40}$)[^:]+$/i.test(spec) : stars[0] === stars[1];
-      if (rest.length > 0 || !named || !paired || (stars[0] as number) > 1) {
-        throw new Error(`invalid refspec '${spec}'`);
-      }
-      specs.push({ remote, branch, kept, not });
+/** What each remote fetches: its branches and the refs they are kept at. */
+export async function fetched({ fs, dir }: Repo): Promise<Refspec[]> {
+  const specs: Refspec[] = [];
+  for (const { remote } of await git.listRemotes({ fs, dir })) {
+    for (const line of await git.getConfigAll({ fs, dir, path: `remote.${remote}.fetch` })) {
+      specs.push(refspecOf(remote, String(line)));
     }
   }
   return specs;
+}
+
+interface Refspec {
+  remote: string;
+  branch: string;
+  kept: string;
+  not: boolean;
+}
+
+/**
+ * A line is read whole or the command stops: a guess from half of a line would pick a branch git
+ * does not.
+ */
+export function refspecOf(remote: string, spec: string): Refspec {
+  const not = spec.startsWith('^');
+  const [branch = '', kept = '', ...rest] = spec.replace(/^[+^]/, '').split(':');
+  const stars = [branch, kept].map((side) => side.split('*').length - 1);
+  // `v2./x` is a name to git, though not to isomorphic-git.
+  const named = [branch, kept].every(
+    (side) => !side || (side !== '@' && isRef(`x/${side.replace('*', 'x')}`)),
+  );
+  const paired = not ? /^\^(?![0-9a-f]{40}$)[^:]+$/i.test(spec) : stars[0] === stars[1];
+  if (rest.length > 0 || !named || !paired || (stars[0] as number) > 1) {
+    throw new Error(`invalid refspec '${spec}'`);
+  }
+  return { remote, branch, kept, not };
 }
 
 /** A line `^refs/heads/x` takes a branch out again: rifty does not follow it, and says so. */

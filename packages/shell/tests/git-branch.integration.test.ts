@@ -301,13 +301,6 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
         .git('branch', 'nest-b')
         .git('branch', 'Z'),
   ],
-  'a checkout by a remote whose settings are aligned with tabs': [
-    'checkout far',
-    (r) => {
-      const path = join(r.dir, '.git/config');
-      r.write('.git/config', readFileSync(path, 'utf8').replaceAll(' = ', '\t= '));
-    },
-  ],
   'an upstream whose short name is a branch here': [
     'branch -vv',
     (r) => r.git('branch', 'origin/side', 'old'),

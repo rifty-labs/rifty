@@ -201,18 +201,33 @@ it('git status: every option rifty takes, and what git refuses', async () => {
   expect(rifty).toEqual(git);
 });
 
-it('git status: a config git cannot read either', async () => {
+it.each([
+  ['a line without a name', (text: string) => `${text}[branch "x"]\n\t= 1\n`, '= 1'],
+  [
+    'a remote without a value',
+    (text: string) => text.replace('remote = origin', 'remote'),
+    'branch.main.remote',
+  ],
+  [
+    'a merge without a value',
+    (text: string) => text.replace(/merge = .*/, 'merge'),
+    'branch.main.merge',
+  ],
+  [
+    'a fetch without a value',
+    (text: string) => text.replace(/fetch = .*/, 'fetch'),
+    'remote.origin.fetch',
+  ],
+])('git status: a config git refuses too, %s', async (_name, edit, named) => {
   const { git, rifty } = await answers(
     (r) => {
       const path = join(follow(r, 'HEAD~1').dir, '.git/config');
-      r.write('.git/config', `${readFileSync(path, 'utf8')}[branch "x"]\n\t= 1\n`);
+      r.write('.git/config', edit(readFileSync(path, 'utf8')));
     },
     [''],
   );
-  expect([git.status, rifty.status]).toMatchObject([
-    { code: 128, err: 'fatal: bad config line 13 in file .git/config' },
-    { code: 128, err: 'Not implemented: git.config (= 1)' },
-  ]);
+  expect([git.status, rifty.status]).toMatchObject([{ code: 128 }, { code: 128, out: '' }]);
+  expect(rifty.status?.err).toContain(named);
 });
 
 it.each(['d', 'u', 'u/v'])('git status in %s', async (cwd) => {

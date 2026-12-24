@@ -99,15 +99,6 @@ function itemsOf(config: string, key: string) {
   return { setting, header, last: inSection.at(-1) };
 }
 
-/** Every value of `key`, in the order of the file; a name without `=` is `true`, as git reads it. */
-export function configValues(config: string, key: string): string[] {
-  const parts = keyParts(key);
-  return configEntries(config)
-    .filter((entry) => sectionOf(entry) === sectionOf(parts))
-    .filter(({ name }) => name === parts.name.toLowerCase())
-    .map(({ value }) => value ?? 'true');
-}
-
 /** What `git config --get` prints: the last value of `key`. */
 export function configValue(config: string, key: string): string | undefined {
   const { setting } = itemsOf(config, key);
