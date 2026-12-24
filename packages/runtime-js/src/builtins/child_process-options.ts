@@ -4,7 +4,7 @@ import { invalidArgType, invalidArgValue } from '../internal/node-received.ts';
 import { validatedPath } from './fs-arguments.ts';
 import { RIFTY_ACCOUNT } from './machine-identity.ts';
 
-function validateChildString(
+export function validateChildString(
   value: unknown,
   name: string,
   kind: 'argument' | 'property' = 'argument',
@@ -18,12 +18,6 @@ function validateChildString(
 export function validateChildFile(file: unknown): asserts file is string {
   validateChildString(file, 'file');
   if (file === '') throw invalidArgValue('file', file, 'cannot be empty');
-}
-
-/** `exec` and `execSync`: Node hands the line on as `file`. */
-export function validateChildLine(command: unknown): asserts command is string {
-  validateChildString(command, 'command');
-  validateChildFile(command);
 }
 
 /** As Node, a non-string argument passes: the child gets its text. */

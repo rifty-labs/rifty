@@ -29,7 +29,7 @@ import {
   lookupChildCommand,
 } from './child_process-commands.ts';
 import { normalizeExecFileArguments } from './child_process-exec-file-args.ts';
-import { accountStartFailure, validateChildLine } from './child_process-options.ts';
+import { accountStartFailure, validateChildString } from './child_process-options.ts';
 import { type Normalized, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import {
   type SpawnStdio,
@@ -299,7 +299,7 @@ export function execSync(
 ): Buffer;
 export function execSync(command: string, options?: SpawnSyncOptions | null): Buffer | string;
 export function execSync(command: string, options?: SpawnSyncOptions | null): Output {
-  validateChildLine(command);
+  validateChildString(command, 'command');
   const given = { ...options };
   const shell = typeof given.shell === 'string' ? given.shell : true;
   const result = spawnSyncAs('execSync', command, [], { ...given, shell });

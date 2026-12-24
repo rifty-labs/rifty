@@ -48,7 +48,7 @@ import { machineProgram, nodeAnswer } from './child_process-machine.ts';
 import {
   accountStartFailure,
   validateChildArgv0,
-  validateChildLine,
+  validateChildString,
 } from './child_process-options.ts';
 import {
   type BufferedExecutionCallback,
@@ -510,18 +510,17 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     optsOrCb?: ExecOptions | BufferedExecutionCallback,
     cb?: BufferedExecutionCallback,
   ): ChildProcess {
-    validateChildLine(cmd);
+    validateChildString(cmd, 'command');
     const opts: ExecOptions = typeof optsOrCb === 'function' ? {} : (optsOrCb ?? {});
     const cbFinal = (typeof optsOrCb === 'function' ? optsOrCb : cb) ?? (() => {});
     // As Node: checked here, never handed to spawn.
     validateChildArgv0(opts);
     const buffered = normalizeBufferedExecutionOptions(opts);
 
-    // Node: the line runs in `/bin/sh -c` (or the named `shell`), never split here.
-    const shell = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
-    // Node's exec is execFile: spawn takes cwd, env, uid, gid, signal (never stdio); timeout
-    // and killSignal are the collector's.
-    const child = spawn(shell, ['-c', cmd], {
+    // Node's exec is execFile with a `shell`: spawn takes cwd, env, uid, gid, signal (never
+    // stdio); timeout and killSignal are the collector's.
+    const child = spawn(cmd, [], {
+      shell: typeof opts.shell === 'string' ? opts.shell : true,
       cwd: opts.cwd,
       env: opts.env ?? undefined,
       uid: opts.uid,

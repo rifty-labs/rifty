@@ -13,6 +13,7 @@ import {
   validateChildArgs,
   validateChildArgv0,
   validateChildFile,
+  validateChildString,
 } from './child_process-options.ts';
 import { validatedPath } from './fs-arguments.ts';
 
@@ -70,6 +71,7 @@ export function normalizeSpawnCall<O extends CallOptions>(
   }
   validateChildArgv0(given);
   if (!shell) return { file, args, options: opts };
+  if (typeof shell === 'string') validateChildString(shell, 'options.shell');
   if (args.length > 0 && !shellArgsWarned) {
     shellArgsWarned = true;
     const process = loadBuiltin('process') as unknown as {

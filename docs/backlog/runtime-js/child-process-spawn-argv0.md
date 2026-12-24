@@ -16,5 +16,5 @@ Observed (PR t3/sh-line-exit review, Node 24.16.0, dash 0.5.12):
 `child_process.ts` never reads `options.argv0`, so the option is dropped for every program; the
 lookup already carries an `argv0` (`ChildCommandExecutor.lookup` `at.argv0`, the `sh -c` route
 names `$0` from it). The synchronous forms
-refuse the option by name (`child_process.<form>.argv0`); `exec` and `execFile` check and drop it, as Node. Main's too. Owner: runtime-js. Trigger: a program spawning with `argv0`. Dedup: no
+refuse the option by name (`child_process.<form>.argv0`); `exec` and `execFile` check and drop it, as Node. Owner: runtime-js. Trigger: a program spawning with `argv0`. Dedup: no
 `argv0` item in `docs/backlog`.

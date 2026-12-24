@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * What Node refuses before a start: a `command`/`file` that is not a usable string, `argv0`, `uid`
  * and `gid` of a wrong type; an account other than the caller's own is EPERM (a user's process
- * cannot change it), a negative one EINVAL. Own `uid`/`gid` start the child.
+ * cannot change it), -1 EINVAL. Own `uid`/`gid` start the child.
  */
 export default {
   setup: {
@@ -59,6 +59,10 @@ const gid = process.getgid();
     for (const route of ['execSync', 'execFileSync'])
       console.log(route, Object.keys(options).join(), await attempt(() => cp[route]('node', options)));
   for (const command of [5, '', 'ab\\0']) console.log('execSync', command, await attempt(() => cp.execSync(command)));
+  for (const route of ['exec', 'execFile', 'spawn'])
+    for (const shell of ['', 'a\\0'])
+      console.log(route, 'shell', shell, await attempt(() => cp[route]('pwd', { shell })));
+  console.log('exec empty', await attempt(() => cp.exec('', { timeout: -1 })));
   for (const route of ['exec', 'execFile'])
     for (const options of [{ argv0: 5, timeout: -1 }, { cwd: 5, signal: null }])
       console.log(route, Object.keys(options).join(), await attempt(() => cp[route]('node', options)));

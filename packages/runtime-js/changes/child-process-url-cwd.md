@@ -1,3 +1,4 @@
 - `exec`, `execFile`, `spawn` and `fork` take a `file:` URL as `cwd` (`new URL('.', import.meta.url)`), as Node.
 - `exec` and `execSync` check their command, and every form its arguments, `cwd`, `uid`, `gid` and `argv0`, with Node's errors: another account is `EPERM`, one's own runs. `exec` and `execFile` check `argv0` and drop it, as Node.
+- `exec` with `shell: ''` runs the command without a shell, as Node.
 - `timers/promises` functions carry Node's names.
