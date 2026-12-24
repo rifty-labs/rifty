@@ -179,16 +179,27 @@ describe('an exchange that breaks', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('holds its process from the call, before a lock is granted', async () => {
+  it("a realm's first request holds its process from the call, before a lock is granted", async () => {
+    vi.resetModules();
+    const { requestSiblingRealm } = await import('./loopback.ts');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     teardowns.push(() => vi.useRealTimers());
     let refuse!: (reason: Error) => void;
     const locks = new Promise<never>((_, reject) => {
       refuse = reject;
     });
-    const request = vi.spyOn(navigator.locks, 'request').mockReturnValue(locks);
-    teardowns.push(() => request.mockRestore());
-    const answer = expect(send(6017)).rejects.toThrow('over');
+    const grant = vi.spyOn(navigator.locks, 'request').mockReturnValue(locks);
+    teardowns.push(() => grant.mockRestore());
+    const { signal } = new AbortController();
+    const request = {
+      url: 'http://localhost:6017/',
+      method: 'GET',
+      headers: [],
+      body: null,
+      signal,
+    };
+    const asked = requestSiblingRealm(6017, request, 500, new Error('refused'));
+    const answer = expect(asked).rejects.toThrow('over');
     await turn();
     expect(vi.getTimerCount()).toBe(1);
     refuse(new Error('over'));
