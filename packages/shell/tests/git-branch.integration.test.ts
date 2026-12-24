@@ -512,18 +512,23 @@ it.each(['refs', 'logs/refs'])(
     const setup = (r: Repo) => {
       r.git('config', 'core.logAllRefUpdates', 'true').git('checkout', '-q', '-b', 'mine', 'side');
       r.git('checkout', '-q', 'main').write('f', 'mine\n');
-      r.git('update-ref', 'refs/heads/sym', 'old').write('.git/saved', 'mine\n');
+      r.git('update-ref', 'refs/heads/sym', 'old');
       r.rm(`.git/${under}/heads/sym`).link(
         `${'../'.repeat(under.split('/').length + 2)}f`,
         `.git/${under}/heads/sym`,
       );
     };
     const { git: before } = await both(setup, 'rev-parse HEAD');
-    const over = ['branch -f sym side', 'branch --track -f sym side', 'checkout -B sym'];
-    for (const line of ['branch -M mine sym', ...(under === 'refs' ? over : [])]) {
+    const over = {
+      refs: ['branch -f sym side', 'branch --track -f sym side', 'checkout -B sym side'],
+      'logs/refs': ['branch -M sym new'],
+    }[under] as string[];
+    for (const line of ['branch -M mine sym', ...over]) {
       const { rifty } = await both(setup, line);
       const err = expect.stringContaining('Not implemented: git.refs.link ');
       expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err }]);
+      const link = syncMirror().lstatSync(`/r/.git/${under}/heads/sym`);
+      expect([line, link.isSymbolicLink]).toEqual([line, true]);
     }
   },
 );

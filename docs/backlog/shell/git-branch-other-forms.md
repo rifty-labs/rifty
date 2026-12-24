@@ -45,6 +45,8 @@ Smaller differences, same table:
 | `advice.setUpstreamFailure=false`; `branch.autoSetupMerge=bogus` with `-u`, `--track` | no hint; `bad boolean config value`, exit 128 | the hint; the upstream is set |
 | `branch.<x>.merge=main` (no `refs/heads/`) with remote `.`: `%(upstream)` | `refs/heads/main` | `main` |
 | `-u old side` where the commit of `old` is lost; `-u HEAD:f`, `-u FETCH_HEAD`; `--contains HEAD:f` | `not a valid branch point`; `is not a branch`; `is a blob, not a commit` | that it does not exist, twice; `malformed object name` |
+| `FETCH_HEAD` as a start or after `--contains` | the commit | `not a valid object name`; `malformed object name` |
+| `.git/HEAD` is a link to `refs/heads/main` (an old form) | the link gives way | `git checkout side`, `checkout -b` write into `main`: its commit loses the name |
 | `@`, `:/two` as a start | HEAD, the commit found | `not a valid object name` |
 | `v2^{}`, `v2^{commit}`, `@{u}` as a start | the commit | `Not implemented: git.revspec.…` |
 | `branch new HEAD:f` | `not a valid branch point`, with a line on the blob | `not a valid object name` |
@@ -58,8 +60,10 @@ Smaller differences, same table:
 | `-m l m` where the commit of `l` is lost | exit 128, both names are gone | renamed, exit 0 |
 | in a linked worktree (`.git` is a file) inside the main one | works on the worktree | every git command works on the outer repository: `--show-current` and `-m` take its branch. `docs/public/compat/git.md` says worktrees are refused |
 | `git switch side` with a link to nothing or to a directory under `.git/refs/heads` | switches | `a branch is expected, got commit 'side'`, exit 128: `listBranches` of the facade |
-| `-f`, `-M`, `checkout -B` to a branch whose file under `.git/refs/heads` is a link, `-M` to one whose reflog is | the link gives way to the branch; `reference broken`, exit 128, where it leads to no ref | `Not implemented: git.refs.link`, nothing changes |
-| `git commit`, `git reset` on such a branch | the same | written through the link into the file it leads to |
+| a branch made, forced or renamed to where `.git/refs/heads/<x>` is a link (to nothing too; `checkout -b`, `-B`, `switch -c` as well) | the link gives way; `-f` and `-B` over one to a file that is no ref: `reference broken`, exit 128 | `Not implemented: git.refs.link`, nothing changes |
+| `-m`, `-M` to a branch whose reflog is a link | the link gives way | the same refusal |
+| `-m`, `-M` of a branch whose reflog is a link | `reflog for refs/heads/<x> is a symlink`, exit 128 | the same refusal |
+| `git commit`, `git reset` on a branch that is a link | the link gives way; where it leads to no ref, an error (`commit` 128, `reset` 1) | written through the link into the file it leads to |
 | `branch a b c` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
 | `-dr origin/HEAD`, the branch it names is gone | deleted | `remote-tracking branch 'origin/HEAD' not found` |
 | `-D a b`, the storage fails at `b` | neither goes, exit 1 | `a` goes and is said to, an error on `b`, exit 1 |
@@ -68,7 +72,7 @@ Smaller differences, same table:
 | `-d`, `-vv` where a commit is dated much later than its children | goes by the graph | may say `not fully merged`, `ahead 1`: the walk stops by date |
 | `-D`, `-m`, `-f` of a branch git is rebasing or bisecting | refused | done |
 | `-m` of a branch that is a symbolic ref | refused | it becomes an ordinary branch |
-| `-f` on a branch that is a symbolic ref | the branch it names moves | it becomes an ordinary branch, the one it names stays |
+| `-f`, `checkout -B` on a branch that is a symbolic ref | the branch it names moves | it becomes an ordinary branch, the one it names stays |
 | a branch in the way of a new one | `cannot lock ref` is said over a loose branch, not over a packed one | always said |
 | a new upstream for a branch that `-M` left with two (`branch.<x>.remote`, `.merge`) | warns and leaves them | replaces the last of each, no warning |
 
