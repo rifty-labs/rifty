@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /** `node file.ts`: programs, workers and forks written in TypeScript, and what a refused one prints. */
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 25,
+  expectedPhysicalWorkers: 27,
   cwd: '/project',
   setup: {
     files: {
@@ -41,6 +41,13 @@ const c: ParityCase = {
         "require.extensions['.ts'] = (m, f) => m._compile(require('node:fs').readFileSync(f, 'utf8').replace(/enum Color .*/, 'const Color = { Red: 7 };').replace(/: \\w+ =/g, ' ='), f);\n",
       'project/m/cli.ts':
         "#!/usr/bin/env node\nconst n: number = 3;\nexport {};\nconsole.log('cli', n);\n",
+      // `Module.runMain` of the ES module the file is already, running or done.
+      'project/again.ts':
+        "import './run-again.cjs';\nexport const x: number = 1;\nconsole.log('again', x);\n",
+      'project/run-again.cjs': "require('node:module').runMain(require.resolve('./again.ts'));\n",
+      'project/required.ts': "export const x: number = 1;\nconsole.log('required', x);\n",
+      'project/run-required.cjs':
+        "const file = require.resolve('./required.ts');\nrequire(file);\nrequire('node:module').runMain(file);\n",
       'project/linked.cts': 'exports.n = 1 as number;\n',
       'project/leaf.js': 'exports.before = 1;\n',
       'project/leaf.cts': 'exports.before = 1 as number;\n',
@@ -79,7 +86,7 @@ const run = (args) => new Promise((resolve) => {
     ['args.ts', 'x', '--y'], ['api.ts'], ['enum.ts'], ['m/enum.ts'], ['bad.ts'], ['noext.mts'], ['throws.ts'], ['m/view.tsx'],
     ['node_modules/p/index.ts'], ['worker.ts'], ['worker.cts'], ['fork.cts'],
     ['-r', './hook.cjs', 'enum.ts'], ['-r', './hook.cjs', 'entry.ts'], ['m/cli.ts'], ['linked.mjs'],
-    ['evict.cjs']];
+    ['evict.cjs'], ['again.ts'], ['run-required.cjs']];
   for (const args of programs) {
     const [code, out, err] = await run(args);
     console.log(args.join(' '), code);

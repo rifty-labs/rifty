@@ -271,11 +271,12 @@ function createModuleLoaderCore(
       pendingMain = { id: resolved.id, onMain: publishMainModule };
       try {
         // A main has its CommonJS record and its hook even for an ES module text: `_compile` imports it.
-        if (resolved.kind === 'typescript')
-          return executeCjs({ ...resolved, kind: 'cjs' }, { ...deps });
-        return resolved.kind === 'esm'
-          ? executeCjs({ ...resolved, kind: 'cjs' }, { ...deps, registry: customJsRegistry })
-          : deps.loadSync(resolved);
+        if (resolved.kind !== 'esm' && resolved.kind !== 'typescript')
+          return deps.loadSync(resolved);
+        // Beside the ES module this file is already, running or done: its body runs once.
+        const beside = resolved.kind === 'esm' || registry.get(resolved.id)?.kind === 'esm';
+        const target = beside ? customJsRegistry : registry;
+        return executeCjs({ ...resolved, kind: 'cjs' }, { ...deps, registry: target });
       } finally {
         pendingMain = undefined;
       }
