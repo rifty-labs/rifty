@@ -678,6 +678,25 @@ describe('an open writes no file of the user', () => {
     expect(mine(project)).toEqual([]);
   });
 
+  // As npm: without a lock a version stays that is installed and in range; another project's says nothing.
+  it.each([
+    ['its own', 'saved', '2.0.0'],
+    ["another project's", 'another', '2.1.3'],
+  ])('an open without a lock over %s tree', async (_, slug, version) => {
+    const project = await savedProject();
+    project.write('/package.json', manifest({ ms: '2.0.0' }));
+    expect(await project.open()).toMatchObject({ outcome: 'installed' });
+    await project.state.quiesce();
+    const record = JSON.parse(decode(project.claims.read(ROOT)!));
+    project.claims.write(ROOT, encode(JSON.stringify({ ...record, slug })), { mkdirTree: false });
+    project.authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
+    project.write('/package.json', manifest({ ms: '^2.0.0' }));
+
+    expect(await project.open()).toMatchObject({ outcome: 'installed' });
+    const { packages } = JSON.parse(project.tree()['/package-lock.json']!);
+    expect(packages['node_modules/ms'].version).toBe(version);
+  });
+
   it.each(['a file', 'a link'])(
     'reopened after npm install <pkg>, the lock being %s: that install is on record',
     async (lock) => {

@@ -114,10 +114,14 @@ export async function holds(
   dir: string,
   wanted: PackageIdentity | undefined,
 ): Promise<boolean> {
-  const at = joinPath(dir, 'package.json');
-  if (wanted === undefined || !(await vfs.exists(at))) return false;
-  const there = identity(await vfs.readFileText(at));
+  if (wanted === undefined) return false;
+  const there = await packageIn(vfs, dir);
   return there?.name === wanted.name && there?.version === wanted.version;
+}
+
+export async function packageIn(vfs: Vfs, dir: string): Promise<PackageIdentity | undefined> {
+  const at = joinPath(dir, 'package.json');
+  return (await vfs.exists(at)) ? identity(await vfs.readFileText(at)) : undefined;
 }
 
 /** Every package directory the install writes: placed ones, those in their tarballs, substitutes.

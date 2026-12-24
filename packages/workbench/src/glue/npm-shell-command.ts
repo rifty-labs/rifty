@@ -112,6 +112,8 @@ export interface NpmShellCommandDeps {
   readonly beforeLink?: InstallOptions['beforeLink'];
   /** Whether `beforeLink` will replace this tree. Read after `prepareEmptyInstall`. */
   readonly replacesTree?: () => boolean;
+  /** Whether it is another project's. */
+  readonly foreignTree?: () => boolean;
   /** Mark a prior tree for replacement under an exact empty manifest, inside the acquisition FIFO.
    * The real installer then materializes the canonical empty lock/tree shape. */
   readonly prepareEmptyInstall?: (ctx: CommandContext) => Promise<void>;
@@ -530,6 +532,7 @@ export async function executeNpmInstallOperation(
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
       ...(deps.replacesTree?.() ? { replacesTree: true } : {}),
+      ...(deps.foreignTree?.() ? { foreignTree: true } : {}),
       ...(deps.resolverUrl ? { resolverUrl: deps.resolverUrl } : {}),
       ...(prefer ? { prefer } : {}),
       ...(resolverClosureHash ? { resolverClosureHash } : {}),

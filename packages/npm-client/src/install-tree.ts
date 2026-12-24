@@ -379,8 +379,8 @@ function parseManifest(bytes: Uint8Array): Record<string, unknown> | null {
 const BUNDLED_MANIFEST =
   /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)*node_modules\/(?:@[^/]+\/)?[^/.@][^/]*)\/package\.json$/;
 
-/** Arborist keeps of it what npm's lock has, but would act on `devDependencies`. */
+/** Arborist keeps of it what npm's lock has. */
 function lockEntry(manifest: Readonly<Record<string, unknown>>, path: string): Entry {
-  const { name, _id, _resolved, _integrity, _from, dist, devDependencies, ...entry } = manifest;
+  const { name, _id, _resolved, _integrity, _from, dist, ...entry } = manifest;
   return { ...entry, ...(name === lockfilePathBareName(path) ? {} : { name }) } as Entry;
 }

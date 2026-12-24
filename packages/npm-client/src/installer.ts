@@ -136,6 +136,8 @@ export interface InstallOptions {
   beforeLink?: () => void;
   /** `beforeLink` clears `node_modules`: a shared command goes where a clean install puts it. */
   replacesTree?: boolean;
+  /** `node_modules` is another project's: it says nothing of the versions here. */
+  foreignTree?: boolean;
   /**
    * Opt-in eddy fast path (ADR-0182). When set, and no covering lockfile
    * already gives the zero-network fast path, the client POSTs the dep-set to

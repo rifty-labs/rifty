@@ -129,6 +129,21 @@ const GRAPHS: Published = {
   },
   filler: { '1.0.0': of({ grade: '^1.0.0' }) },
   grade: { '1.0.0': {}, '1.1.0': { devDependencies: { tool: '1.0.0' } }, '2.0.0': {} },
+  // `packs` 1.1 brings in its tarball what 1.0 took from outside.
+  packs: {
+    '1.0.0': of({ leaf: '1.0.0' }),
+    '1.1.0': { ...of({ leaf: '1.0.0' }), bundleDependencies: ['leaf'] },
+  },
+  // `chest` carries a `keeper` and, beside it, the `leaf` it refuses.
+  chest: {
+    '1.0.0': {
+      ...of({ keeper: '1.0.0', leaf: '1.0.0' }),
+      bundleDependencies: ['keeper', 'leaf'],
+    },
+  },
+  // Its bundled `keeper` finds `leaf` outside.
+  trunk: { '1.0.0': { ...of({ keeper: '1.0.0' }), bundleDependencies: ['keeper'] } },
+  'tries-carrier': { '1.0.0': { optionalDependencies: { carrier: '1.0.0' } } },
   // `suite` 2 needs an extension that asks for `suite` 1; others hold another `extension` and `suite`.
   suite: { '1.0.0': {}, '1.1.0': {}, '2.0.0': of({ extension: '^1.0.0' }) },
   picky: { '1.0.0': {}, '1.1.0': { engines: { node: '>=99' } } },
@@ -152,6 +167,9 @@ const CARRIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'misfit@1.0.0': { leaf: '1.0.0' },
   'crate@1.0.0': { filler: '1.0.0', grade: '1.1.0' },
   'clip@1.0.0': { keeper: '1.0.0', leaf: '2.0.0' },
+  'packs@1.1.0': { leaf: '1.0.0' },
+  'trunk@1.0.0': { keeper: '1.0.0' },
+  'chest@1.0.0': { keeper: '1.0.0', leaf: '1.0.0' },
 };
 const NO_TARBALL = ['/gone/-/1.0.0.tgz', '/lost/-/1.0.0.tgz'];
 const SETS = fixture<Readonly<Record<string, readonly Dependencies[]>>>('sets.json');
@@ -410,6 +428,11 @@ describe('small graphs land where npm puts them', () => {
       'one for another platform, beside a package with a bundled one',
       [{ platforms: '1.0.0', carrier: '1.0.0' }],
     ],
+    [
+      'what a new version brings in its tarball leaves the top',
+      [{ packs: '1.0.0' }, { packs: '1.1.0' }],
+    ],
+    ['what an optional package bundles is optional', [{ 'tries-carrier': '1.0.0' }]],
     ['a version whose `engines` refuse this Node', [{ picky: '^1.0.0' }]],
     ['an optional peer placed after its asker', [{ guest: '1.0.0', placer: '1.0.0' }]],
   ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
@@ -447,16 +470,42 @@ describe('small graphs land where npm puts them', () => {
       { crate: '1.0.0', grade: '2.0.0' },
       'node_modules/crate/node_modules/grade@1.1.0',
     ],
+    [
+      ' with nothing put below its asker',
+      { chest: '1.0.0' },
+      'node_modules/chest/node_modules/leaf@1.0.0',
+    ],
   ])(
     'a bundled one its package does not accept stays, as in npm%s',
     ROW,
     async (_, dependencies, stays) => {
-      const [theirs] = await npm([dependencies]);
-      const [path, version] = stays.split(/@(?=[^@]*$)/);
-      expect(versions(theirs!.tree)[path!]).toBe(version);
       const app = await project();
-      expect(versions(await app.install(dependencies))).toEqual(versions(theirs!.tree));
-      expect(await app.lock()).toBe(theirs!.text);
+      const [path, version] = stays.split(/@(?=[^@]*$)/);
+      // Installed twice.
+      for (const { tree, text } of await npm([dependencies, dependencies])) {
+        expect(versions(tree)[path!]).toBe(version);
+        expect(versions(await app.install(dependencies))).toEqual(versions(tree));
+        expect(await app.lock()).toBe(text);
+      }
+    },
+  );
+
+  it(
+    'what an optional package bundles needs a dev dependency: neither, as in npm',
+    ROW,
+    async () => {
+      const text = JSON.stringify({
+        ...{ name: 'app', version: '1.0.0' },
+        optionalDependencies: { trunk: '1.0.0' },
+        devDependencies: { leaf: '2.0.0' },
+      });
+      const cwd = await mkdtemp(join(scratch, 'npm-'));
+      await writeFile(join(cwd, 'package.json'), text);
+      await runNpm(cwd, 'install');
+      const app = await project();
+      await app.vfs.writeFile('/project/package.json', text);
+      await app.reinstall();
+      expect(await app.lock()).toBe(await readFile(join(cwd, 'package-lock.json'), 'utf8'));
     },
   );
 

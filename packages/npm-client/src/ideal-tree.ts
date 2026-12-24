@@ -6,8 +6,10 @@
 import { EventEmitter, NotImplementedError, primordials } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { VfsError, dirname, joinPath } from '@riftydev/vfs/internal';
+import { packageIn } from './installed-tree-cleanup.ts';
 import type { ArboristModules, ArboristNode, NpaSpec } from './internal/arborist/arborist-types.ts';
 import createNpmArborist from './internal/arborist/generated/arborist.js';
+import { lockfilePathBareName } from './lockfile-lookup.ts';
 import type { Packument } from './registry.ts';
 import { manifestIntegrity } from './tarball-integrity.ts';
 
@@ -18,6 +20,8 @@ export interface NpmHost {
   readonly manifest?: string;
   readonly registry: string;
   readonly options?: NpmTreeOptions;
+  /** Of a version in `node_modules`: false makes it as if it were not there. */
+  canStay(at: string, name: unknown, version: string): boolean;
   /** `wanted` is the version, range or tag asked for. */
   packument(name: string, wanted: string): Promise<Packument>;
   /** Arborist has picked this one; it asks for its dependencies one after another. */
@@ -83,7 +87,7 @@ export function createNpm(host: NpmHost): Npm {
   if (host.manifest !== undefined) overlay.set(joinPath(cwd, 'package.json'), host.manifest);
   // TODO(backlog: npm-client/foreign-lockfiles)
   for (const name of ['npm-shrinkwrap.json', 'yarn.lock']) overlay.set(joinPath(cwd, name), null);
-  const files = fsPromises(host.vfs, overlay);
+  const files = fsPromises(host, overlay);
   const omitted = new Map<string, readonly string[]>();
   const manifestOf = (request: NpaSpec) => registryManifest(npm, host, request);
   const trimmed = async (request: NpaSpec): Promise<NpmManifest> => {
@@ -209,7 +213,7 @@ function explained(npm: ArboristModules, error: unknown): unknown {
 }
 
 /** `node:fs/promises` as Arborist uses it. */
-function fsPromises(vfs: Vfs, overlay: ReadonlyMap<string, string | null>) {
+function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, string | null>) {
   const statOf = async (path: string) => {
     const over = overlay.get(path);
     if (over === null) throw new VfsError('ENOENT', path);
@@ -248,11 +252,15 @@ function fsPromises(vfs: Vfs, overlay: ReadonlyMap<string, string | null>) {
       if (withFileTypes) return entries.map((entry) => ({ name: entry.name, ...asNode(entry) }));
       const names = entries.map(({ name }) => name);
       if (!/\/node_modules(\/@[^/]+)?$/.test(path)) return names;
-      // A directory without package.json is what an install cut off left, or the user's own: npm
-      // would keep its place for it and put the package elsewhere.
-      const isPackage = async (name: string) =>
-        /^[.@]/.test(name) || (await vfs.exists(joinPath(path, name, 'package.json')));
-      const kept = await Promise.all(names.map(isPackage));
+      // A directory of no version is what an install cut off left, or the user's own: npm would
+      // keep its place for it and put the package elsewhere.
+      const isKept = async (name: string) => {
+        if (/^[.@]/.test(name)) return true;
+        const at = joinPath(path, name);
+        const { name: own, version } = (await packageIn(vfs, at)) ?? {};
+        return typeof version === 'string' && canStay(lockfilePathBareName(at), own, version);
+      };
+      const kept = await Promise.all(names.map(isKept));
       return names.filter((_, index) => kept[index]);
     },
     readlink: async (path: string) => {

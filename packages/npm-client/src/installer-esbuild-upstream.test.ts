@@ -272,6 +272,19 @@ describe('upstream esbuild install policy', () => {
     expect(await f.vfs.readFileText(`${root}/package-lock.json`)).toBe(lock);
     expect(await tree(f.vfs, `${root}/node_modules`)).toEqual(beforeTree);
   }, 60_000);
+
+  it('without its lock a tree of COI becomes one of no COI', async () => {
+    const f = await fixture('0.28.2');
+    await manifest(f.vfs, '^0.28.0');
+    const options = { vfs: f.vfs, cwd: root, registry: f.registry, onSubstitution: () => {} };
+    await install({ ...options, runtimeTier: 'coi' });
+    await f.vfs.rm(`${root}/package-lock.json`);
+    await install({ ...options, runtimeTier: 'no-coi' });
+    for (const name of ['esbuild', 'esbuild-wasm']) {
+      const at = `${root}/node_modules/${name}/package.json`;
+      expect(JSON.parse(await f.vfs.readFileText(at)).version, name).toBe('0.28.0');
+    }
+  }, 60_000);
   // The trace is derived: an install checks the bytes by the lock's integrity and writes it anew.
   it.each(['recipe', 'version', 'file', 'legacy-version', 'legacy-optional'] as const)(
     'corrupt dynamic %s identity: the trace is written again, a changed dependency is refused',

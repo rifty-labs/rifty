@@ -45,6 +45,9 @@ Arborist's ideal tree alone is 0.35 s for 599 packages; the slow part is reify, 
   them out.
 - **A version rifty wrote and cannot give is refused by name**; one npm wrote, which the only
   substitute cannot cover (no-COI), is picked again within its range.
+- **Without a lock Arborist reads `node_modules`**, as in npm, but does not see there: a directory of
+  no version (what an install cut off left; npm keeps its place and nests the package), a version its
+  only substitute cannot cover, another project's tree that the Workbench replaces.
 - **Optional** packages leave the disk with everything only they brought; the lock keeps them. A
   package needed by nobody but its own tarball stays, `extraneous`, as in npm.
 - **An optional package whose tarball does not come** stays when `node_modules` holds this name and

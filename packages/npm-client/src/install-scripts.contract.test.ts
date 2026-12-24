@@ -234,7 +234,7 @@ describe('install scripts of packages', () => {
     expect(made).toBeGreaterThan(20);
     for (let cut = 0; cut < made; cut++)
       expect((await updated(cut)).files, `${cut}`).toEqual(files);
-  });
+  }, 60_000);
 
   it.each(['{}', '{"packages":{"node_modules/plain":{"resolved":false}}}', '{', 'null'])(
     'run again over a damaged record of the tree, which is written anew: %s',

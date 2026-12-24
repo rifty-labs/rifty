@@ -398,6 +398,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           ...baseNpmDeps,
           prepareEmptyInstall: async () => void staleTrees.set(root, staleTrees.get(root) ?? false),
           replacesTree: () => staleTrees.has(root),
+          foreignTree: () => staleTrees.get(root) === true,
           beforeLink: () => {
             const isForeign = staleTrees.get(root) === true;
             if (staleTrees.delete(root)) clearInstalledTree(options.fsSync, root, isForeign);

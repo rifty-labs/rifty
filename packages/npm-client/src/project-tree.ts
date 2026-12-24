@@ -1,5 +1,6 @@
 /** npm over one project and rifty's registry client: the tree of an install, or whether a lock has it. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { MemoryVfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import { type Npm, type NpmHost, createNpm } from './ideal-tree.ts';
 import {
@@ -22,7 +23,7 @@ import {
 import { holds } from './installed-tree-cleanup.ts';
 import { type NormalizedInstallRequest, refusesScripts } from './installer-request.ts';
 import type { InstallOptions, InstallResolution } from './installer.ts';
-import { admittedPackument, assertAdmitted } from './internal/shadow/admission.ts';
+import { admittedPackument, assertAdmitted, isOutOfReach } from './internal/shadow/admission.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
 import { namesPackage, replacements, withNpmOverrides } from './overrides.ts';
@@ -78,7 +79,10 @@ export function openProject({
       return isOriginal ? found : admittedPackument(found, opts.runtimeTier);
     };
     return createNpm({
-      ...{ vfs: opts.vfs, cwd: opts.cwd, manifest: JSON.stringify(forNpm) },
+      ...{ cwd: opts.cwd, manifest: JSON.stringify(forNpm) },
+      vfs: opts.foreignTree ? new MemoryVfs() : opts.vfs,
+      canStay: (at, name, version) =>
+        name !== at || policy.keepsOriginal(at) || !isOutOfReach(at, version, opts.runtimeTier),
       // Only read back into a lock npm writes; the registry client has the real one.
       registry: 'https://registry.npmjs.org/',
       packument: (name, wanted) =>
