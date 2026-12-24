@@ -1,6 +1,11 @@
 import type { makeGit } from '@riftydev/git';
-import { VfsError, joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { lstat } from '../program-dirs.ts';
+import {
+  type LinkResolvingFsSync,
+  VfsError,
+  joinPath,
+  normalizePath,
+} from '@riftydev/vfs/internal';
+import { lstat, reach } from '../program-dirs.ts';
 import type { CommandContext } from '../types.ts';
 import {
   OutsideRepoPathspecError,
@@ -40,6 +45,27 @@ export function parseMv(args: readonly string[]): MvPlan {
   return { from, to, on };
 }
 
+/**
+ * Where the move goes, for the verb and for the plan of its writes. A directory is entered, through
+ * links too; a link named without a `/` at the end is itself the target.
+ */
+export function moveTarget(
+  fs: LinkResolvingFsSync,
+  root: string,
+  from: string,
+  to: string,
+  mapPathspec: PathspecMapper,
+): { readonly source: string; readonly into: boolean; readonly target: string } {
+  const source = from === '' ? '' : mapPathspec(from);
+  const typed = mapPathspec(to === '' ? '.' : to);
+  const linked =
+    !to.endsWith('/') && lstat(fs, normalizePath(joinPath(root, typed)))?.isSymbolicLink === true;
+  const into = !linked && reach(fs, root, `./${typed}`).kind === 'dir';
+  const target =
+    into && source !== '' ? normalizePath(`/${typed}/${source.split('/').pop()}`).slice(1) : typed;
+  return { source, into, target };
+}
+
 export async function doMv(
   g: Git,
   args: readonly string[],
@@ -51,22 +77,7 @@ export async function doMv(
     const { from, to, on } = parseMv(args);
     const fs = commandFileSystem(ctx);
     const at = (path: string): string => normalizePath(joinPath(root, path));
-    const isDirectory = (path: string): boolean => {
-      try {
-        return fs.statSync(at(path)).isDirectory;
-      } catch (error) {
-        if (error instanceof VfsError && /^(ENOENT|ENOTDIR|ELOOP)$/.test(error.code)) return false;
-        throw error;
-      }
-    };
-    const source = from === '' ? '' : mapPathspec(from);
-    const typed = mapPathspec(to === '' ? '.' : to);
-    const linked = !to.endsWith('/') && lstat(fs, at(typed))?.isSymbolicLink === true;
-    const into = !linked && isDirectory(typed);
-    const target =
-      into && source !== ''
-        ? normalizePath(`/${typed}/${source.split('/').pop()}`).slice(1)
-        : typed;
+    const { source, into, target } = moveTarget(fs, root, from, to, mapPathspec);
     const refuse = (why: string, destination = target): GitUsageError =>
       new GitUsageError(`${why}, source=${source}, destination=${destination}`, 128);
 

@@ -31,7 +31,7 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
-import { lstat, physicalCwd } from '../program-dirs.ts';
+import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { branchMayWrite, doBranch } from './_git-branch.ts';
@@ -54,7 +54,7 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
-import { doMv, parseMv } from './_git-mv.ts';
+import { doMv, moveTarget, parseMv } from './_git-mv.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { unwrittenConfig } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
@@ -2275,7 +2275,7 @@ type RepoMutationDescriptor =
   | { readonly kind: 'metadata'; readonly path: 'git' | 'config' }
   | { readonly kind: 'worktree' }
   | { readonly kind: 'rm'; readonly cached: boolean; readonly rawSpecs: readonly string[] }
-  | { readonly kind: 'mv'; readonly rawOperands: readonly [string, string] };
+  | { readonly kind: 'mv'; readonly operands: readonly [from: string, to: string] };
 
 interface GitMutationPlan {
   readonly intents: readonly VfsMutationIntent[];
@@ -2358,7 +2358,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     try {
       const { from, to, on } = parseMv(args);
       if (on['dry-run']) return null;
-      return { kind: 'mv', rawOperands: [from, to] };
+      return { kind: 'mv', operands: [from, to] };
     } catch {
       return null;
     }
@@ -2523,33 +2523,19 @@ async function gitMutationPlan(
     }
     intents = descriptor.cached ? [metadata] : pathIntents(specs, 'rm');
   } else {
-    const [rawSrc, rawDst] = descriptor.rawOperands;
-    if (rawSrc === '') return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
-    let operands: [string, string];
+    let move: ReturnType<typeof moveTarget>;
     try {
-      operands = [mapPathspec(rawSrc), mapPathspec(rawDst === '' ? '.' : rawDst)];
+      move = moveTarget(commandFileSystem(ctx), physicalRoot, ...descriptor.operands, mapPathspec);
     } catch {
       return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     }
-    const [source, target] = operands;
+    const { source, target } = move;
+    // Without a source, or onto itself, the verb refuses.
+    if (source === '' || source === target)
+      return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     const sourcePath = mappedRepoPath(physicalRoot, source);
-    const requestedTarget = mappedRepoPath(physicalRoot, target);
-    const linked =
-      !rawDst?.endsWith('/') &&
-      lstat(commandFileSystem(ctx), requestedTarget)?.isSymbolicLink === true;
-    const targetIsDirectory =
-      !linked &&
-      (await vfs
-        .readdir(requestedTarget)
-        .then(() => true)
-        .catch(() => false));
-    const targetPath = targetIsDirectory
-      ? normalizePath(joinPath(requestedTarget, source.split('/').pop() ?? source))
-      : requestedTarget;
-    intents =
-      rawDst === '' && targetPath === sourcePath
-        ? []
-        : [metadata, { kind: 'rename', sourcePath, targetPath }];
+    const targetPath = mappedRepoPath(physicalRoot, target);
+    intents = [metadata, { kind: 'rename', sourcePath, targetPath }];
   }
   return { intents, verifyRepoRoot: true, expectedRepoRoot: root };
 }
