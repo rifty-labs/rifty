@@ -165,8 +165,9 @@ function selection(
   const known = ({ status }: SupportedStatusEntry): boolean =>
     status[2] !== '0' || (!on.include && !on.all && status[0] === '1');
   // `a/` is no file `a`.
+  const isDirectory = (i: number): boolean => /\/\.?$/.test(operands[i] ?? '');
   const matches = ({ filepath }: SupportedStatusEntry, spec: string, i: number): boolean =>
-    pathspecMatch(filepath, spec) && !(filepath === spec && /\/\.?$/.test(operands[i] ?? ''));
+    pathspecMatch(filepath, spec) && !(filepath === spec && isDirectory(i));
   const missing = operands.filter(
     (_, i) => !entries.some((entry) => known(entry) && matches(entry, specs[i] ?? '', i)),
   );
@@ -178,7 +179,11 @@ function selection(
     const code = `${head}${worktree}${named(entry) ? worktree : only ? head : stage}`;
     return isGitStatusMatrixCode(code) ? [{ ...entry, status: code }] : [];
   });
-  return { missing, taken: entries.filter(named), only, after };
+  const taken = entries.filter(named).map((entry) => {
+    const by = specs.filter((spec, i) => matches(entry, spec, i) && !isDirectory(i));
+    return { ...entry, by: by.reduce((a, b) => (b.length > a.length ? b : a), '') };
+  });
+  return { missing, taken, only, after };
 }
 
 const counted = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -247,8 +252,8 @@ async function commit(
     if (operand.startsWith(':') || hasGlobMeta(operand)) throw lacking(COMMIT, 'pathspec');
     return mapPathspec(operand);
   });
-  const [, name = '', email = ''] = /^([^<]*)<([^>]*)/.exec(plan.author ?? '') ?? [];
-  const named = plan.author?.includes('<') ? { name: name.trim(), email } : undefined;
+  const [, name = '', email] = /^([^<]*)<([^>]*)>/.exec(plan.author ?? '') ?? [];
+  const named = email === undefined ? undefined : { name: name.trim(), email };
   // Else git looks through the history for one like it.
   if (plan.author !== undefined && named === undefined)
     throw lacking(COMMIT, 'author', plan.author);
@@ -268,14 +273,17 @@ async function commit(
   // Without an editor `scissors` does as much as the default.
   if (cleanup !== undefined && !['default', 'whitespace', 'scissors'].includes(cleanup))
     throw lacking(COMMIT, 'cleanup', cleanup);
+  const encoding = await g.getConfig('i18n.commitEncoding');
+  if (encoding !== undefined && !/^utf-?8$/i.test(encoding)) throw lacking(COMMIT, 'encoding');
   const given = await messageFrom(plan, ctx);
   const kept = prior ? tidy(prior.message) : on.edit === false ? '' : undefined;
   const message = given ?? kept;
 
   // Hook: `pre-commit`.
   const next = await g.nextCommit({
-    take: (chosen?.taken ?? []).map(({ filepath, status: [, worktree, stage] }) => ({
+    take: (chosen?.taken ?? []).map(({ by, filepath, status: [, worktree, stage] }) => ({
       filepath,
+      by,
       there: worktree !== '0',
       changed: worktree !== stage,
     })),
@@ -286,7 +294,8 @@ async function commit(
     if (amend) ctx.stderr.write(NOTHING_LEFT);
     const { after } = chosen ?? (await read());
     const left = { status: async () => after, resolveRef: g.resolveRef };
-    ctx.stdout.write(`${amend ? 'No changes' : await commitRefusal(left)}\n`);
+    const why = (await commitRefusal(left)) ?? 'nothing to commit, working tree clean';
+    ctx.stdout.write(`${amend ? 'No changes' : why}\n`);
     return 1;
   }
   if (message === undefined) {

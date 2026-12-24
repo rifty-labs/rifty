@@ -17,6 +17,7 @@ export {
   RemoteBranchAmbiguityError,
   StartPointError,
   StashRefusal,
+  BrokenBranchError,
   NoCommitCheckedOutError,
   UnmergedIndexError,
 } from './errors.ts';

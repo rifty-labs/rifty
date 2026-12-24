@@ -624,6 +624,12 @@ export function makeGit(opts: MakeGitOptions): Git {
     return { op: 'restore', restored };
   }
 
+  /** What git finds out about the disk; isomorphic-git writes the opposite of both. */
+  const tellOfDisk = async (): Promise<void> => {
+    await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
+    await git.setConfig({ fs, dir, path: 'core.filemode', value: 'true' });
+  };
+
   const api: Git = {
     async init() {
       // ENOTDIR can mean a gitdir: pointer to an existing config.
@@ -635,7 +641,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         },
       );
       await git.init({ fs, dir, defaultBranch: 'main' });
-      if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
+      if (fresh) await tellOfDisk();
     },
     async add(filepath, addOpts = {}) {
       await addPath(carrier.statusFs(), dir, filepath, addOpts.force);
@@ -923,9 +929,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           noCheckout: splitCheckout ? true : args.noCheckout,
           onAuth,
         });
-        // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
-        if (!gitdirExisted)
-          await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
+        if (!gitdirExisted) await tellOfDisk();
         if (splitCheckout) {
           const checkoutRef =
             (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));

@@ -21,7 +21,8 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
 - Refused by name: `--dry-run`, `-s`, `--date`, `-c`/`-C`, `--fixup`, `--squash`, `--reset-author`, `--trailer`, `-v`, `-p`,
   `--short`, `--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic,
   `--author` with a name to look for in the history, `-e`, `commit.cleanup` `strip` and `verbatim`,
-  a message (or an amended commit) that is not UTF-8: git turns it into UTF-8 or keeps its `encoding`.
+  `--cleanup`, `--allow-empty-message`, `-u`; a message, an amended commit or an `i18n.commitEncoding` that is not
+  UTF-8: git writes or keeps its `encoding`; an index with a file name that is not UTF-8.
 - With nothing to commit git prints its whole `status`, rifty the last line of it; `--dry-run` needs the same text.
 - A commit that ends a `merge` or a `cherry-pick` (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, left there by another git) is refused
   by name. While one file has a conflict git commits another by its path; rifty refuses as without the path.
@@ -30,4 +31,14 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
   files (`git update-index --split-index`) by `commit` alone, the other verbs read half of it.
 - A lone CR in a message is lost. Names past U+FFFF beside ones from U+E000 are sorted otherwise than in git
   (isomorphic-git, every tree). A blob the index names and the repository lacks is committed; git refuses.
-- No editor: a commit without `-m` or `-F` ends with 1, `--amend` keeps the message.
+- No editor: a commit without `-m` or `-F` ends with 1, `--amend` keeps the message. `--no-edit` after a
+  `merge --squash` or a `revert -n` of another git does not take the message git left in `.git`: `empty commit message`.
+- Found in review, rare: `--amend` drops headers rifty does not know (`change-id` of jj); a date in `--author 'A <a@b> 1500000000 +0000'`
+  is not taken; `--amend` of a commit with an empty author name passes, git refuses; `.git/index.lock` of another git
+  is not looked at; the answers git keeps for a conflict already resolved (`git checkout -m`) are gone from the index;
+  where the branch is a symbolic ref to another one, rifty writes over it and git moves the other;
+  with `core.fileMode` `false` a mode set by `git update-index --chmod` goes into a commit by path, with
+  `core.symlinks` `false` a file in place of a link is committed as a file (isomorphic-git writes that `false`
+  in `init`, and nothing here reads it); `core.autocrlf` changes line ends of a file with a NUL byte;
+  a fast-forward `merge` with a bad `GIT_AUTHOR_DATE` is refused, though it needs none;
+  `git commit d a`, `d` a file staged in place of a directory and gone from the disk: git finds nothing to commit.

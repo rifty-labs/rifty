@@ -14,7 +14,7 @@ export function readOwnerGitEnvironment(): Record<string, string> {
   return out;
 }
 
-/** Owner-realm author identity shared by semantic SCM and the legacy RPC adapter. */
+/** The author of a commit made now. Read at the commit: a bad one refuses it, never the project. */
 export async function resolveOwnerGitCommitIdentity(
   git: GitConfigReader,
   env: Readonly<Record<string, string>> = readOwnerGitEnvironment(),

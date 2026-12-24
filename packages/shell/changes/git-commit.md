@@ -14,3 +14,4 @@
 - A `git commit -a` that is refused or fails leaves the index as it was.
 - `git commit -a` commits a change of mode alone (`chmod +x`), and leaves out files marked `--assume-unchanged`.
 - An empty name is refused; `<`, `>` and line ends in names and addresses no longer reach a commit or a tag.
+- A commit on a branch whose file is empty or damaged is refused; before, it began a new history.

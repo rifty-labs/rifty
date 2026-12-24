@@ -123,6 +123,10 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
       readlink: (p) => inner.readlink(p),
       symlink: (target, p) => inner.symlink(target, p),
       chmod: (p, mode) => inner.chmod(p, mode),
+      async rename(from, to) {
+        assertNoLatchedFailure();
+        await inner.rename(from, to);
+      },
     },
   });
   // Per-instance FIFO: the queue key IS the carrier (one per makeGit).

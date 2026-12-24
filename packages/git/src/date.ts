@@ -39,8 +39,8 @@ function offsetOf(zone: string | undefined): number | undefined {
 function read(text: string): GitDate | undefined {
   const [, at, seconds, end] = SECONDS.exec(text) ?? [];
   if (seconds !== undefined) {
-    // Fewer digits need both: git takes them for a part of another form.
-    if (seconds.length < 9 && !(at && end)) return undefined;
+    // Fewer digits need both, the zone in full: git takes them for a part of another form.
+    if (seconds.length < 9 && !(at && /^[+-]\d{4}$/.test(end ?? ''))) return undefined;
     const timezoneOffset = offsetOf(end);
     return timezoneOffset === undefined
       ? undefined

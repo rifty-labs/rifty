@@ -4,7 +4,12 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type TreeEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { NoCommitCheckedOutError, UnmergedIndexError, isGitNotFound } from './errors.ts';
+import {
+  BrokenBranchError,
+  NoCommitCheckedOutError,
+  UnmergedIndexError,
+  isGitNotFound,
+} from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { shallowOf } from './left-behind.ts';
@@ -20,6 +25,8 @@ export interface TakenFile {
   /** What `status` says: the file is on the disk; its bytes are not the ones of the index. */
   readonly there: boolean;
   readonly changed: boolean;
+  /** The path that named it; none where that was `d/` or no path was given. */
+  readonly by?: string;
 }
 
 export interface NextCommitInput {
@@ -36,7 +43,7 @@ export interface NextCommit {
   /** The parent has the same tree, and the commit is no merge. */
   readonly empty: boolean;
   /** The index that goes with it, where the commit changes the one on the disk. */
-  readonly index?: { readonly before: Uint8Array | false; readonly after: Uint8Array };
+  readonly index?: Uint8Array;
 }
 
 export interface CommitWords {
@@ -59,8 +66,8 @@ async function treeWith(
   for (const [path, leaf] of leaves) {
     const slash = path.indexOf('/');
     if (slash < 0) {
-      if (leaf === undefined) entries.delete(path);
-      else entries.set(path, { path, ...leaf });
+      if (leaf !== undefined) entries.set(path, { path, ...leaf });
+      else if (entries.get(path)?.type !== 'tree') entries.delete(path);
       continue;
     }
     const name = path.slice(0, slash);
@@ -89,17 +96,30 @@ function holding(fs: GitFs, file: string): { fs: GitFs; held: () => Uint8Array |
   return { fs: { promises: { ...io, readFile, writeFile } }, held: () => bytes };
 }
 
+function isUtf8(bytes: Uint8Array): boolean {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * An extension whose name begins in lower case changes what the entries mean (`git help
- * gitformat-index`): isomorphic-git reads past it, and the commit would lose files.
+ * gitformat-index`): isomorphic-git reads past it, and the commit would lose files. A name that is
+ * not UTF-8 it would write back as another one.
  */
 function assertWholeIndex(bytes: Uint8Array): void {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 12 || view.getUint32(4) !== 2) return; // isomorphic-git's own refusal
   let at = 12;
-  for (let entries = view.getUint32(8); entries > 0; entries--)
+  for (let entries = view.getUint32(8); entries > 0; entries--) {
     // 62 bytes, the path, then NULs up to a multiple of eight.
-    at += (bytes.indexOf(0, at + 62) - at + 8) & ~7;
+    const end = bytes.indexOf(0, at + 62);
+    if (!isUtf8(bytes.subarray(at + 62, end))) throw new NotImplementedError('git.index.name');
+    at += (end - at + 8) & ~7;
+  }
   for (; at < bytes.length - 20; at += 8 + view.getUint32(at + 4)) {
     const name = String.fromCharCode(...bytes.subarray(at, at + 4));
     if (/^[^A-Z]/.test(name)) throw new NotImplementedError(`git.index.${name}`);
@@ -109,11 +129,17 @@ function assertWholeIndex(bytes: Uint8Array): void {
 /** isomorphic-git reads a commit as UTF-8, whatever its `encoding`, and puts U+FFFD for the rest. */
 async function assertUtf8(repo: { fs: GitFs; dir: string }, oid: string): Promise<void> {
   const { object } = await git.readObject({ ...repo, oid, format: 'content' });
-  try {
-    new TextDecoder('utf-8', { fatal: true }).decode(object as Uint8Array);
-  } catch {
+  const bytes = object as Uint8Array;
+  const [headers = ''] = new TextDecoder().decode(bytes).split('\n\n', 1);
+  if (!isUtf8(bytes) || /^encoding (?!utf-?8$)/im.test(headers))
     throw new NotImplementedError('git.commit.encoding');
-  }
+}
+
+/** A branch whose file is there and says nothing is broken, not new: its history would be cut off. */
+async function assertUnborn(repo: { fs: GitFs; dir: string }, gitdir: string): Promise<void> {
+  const branch = await git.currentBranch({ ...repo, fullname: true });
+  if (branch && (await repo.fs.promises.lstat(joinPath(gitdir, branch)).catch(absentOnProbe)))
+    throw new BrokenBranchError(branch);
 }
 
 const LINK = 0o120000;
@@ -137,6 +163,7 @@ export async function nextCommit(
     if (isGitNotFound(error)) return undefined;
     throw error;
   });
+  if (oid === undefined) await assertUnborn(repo, gitdir);
   const head = oid === undefined ? undefined : await git.readCommit({ ...repo, oid });
   if (amend && head) await assertUtf8(repo, head.oid);
 
@@ -153,17 +180,15 @@ export async function nextCommit(
   const indexed = { fs: new FileSystem(apart), gitdir, cache: {}, allowUnmerged: true };
   await GitIndexManager.acquire(indexed, async (index) => {
     const conflicts = new Set(index.unmergedPaths);
-    for (const { filepath, there, changed } of take) {
+    for (const { filepath, there, changed, by = '' } of take) {
       const old = index.entriesMap.get(filepath);
       if (!only && old?.flags.assumeValid) continue;
       const path = joinPath(dir, filepath);
-      // By path git takes what the path leads to, even through a link the index does not have.
-      const seen =
-        there || (only && !parentsOf(filepath).some((up) => index.has({ filepath: up })));
+      // By path git takes what the path leads to, even through a link; not where that link is named.
+      const seen = there || (only && (by === filepath || !index.entriesMap.has(by)));
       const stat = seen && (await io.lstat(path).catch(absentOnProbe));
       if (!stat) {
-        // Of a path it lacks isomorphic-git deletes what is below.
-        if (index.has({ filepath })) index.delete({ filepath });
+        if (old) index.delete({ filepath });
         continue;
       }
       if (stat.isDirectory()) throw new NoCommitCheckedOutError(filepath);
@@ -175,6 +200,12 @@ export async function nextCommit(
         ? new TextEncoder().encode(await io.readlink(path))
         : ((await reader.read(path, { autocrlf })) as Uint8Array | null);
       if (blob === null) throw new Error(`could not read '${filepath}'`);
+      if (!old) {
+        for (const up of parentsOf(filepath))
+          if (index.entriesMap.has(up)) index.delete({ filepath: up });
+        // Of a path it lacks isomorphic-git deletes what is below.
+        index.delete({ filepath });
+      }
       index.insert({
         filepath,
         stats: { ...stat, mode },
@@ -211,14 +242,17 @@ export async function nextCommit(
     tree,
     parents,
     empty: others.length === 0 && tree === from,
-    ...(after ? { index: { before, after } } : {}),
+    ...(after ? { index: after } : {}),
   };
 }
 
 /** What git takes away after a commit: the state of a revert or a merge that ended with it. */
 const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MERGE'];
 
-/** Writes the commit, then the index, then moves the branch; where that fails the index goes back. */
+/**
+ * Writes the commit and the index beside the one there is, moves the branch, and puts the index in
+ * its place: until the branch moves, a write that fails changes nothing.
+ */
 export async function makeCommit(
   fs: GitFs,
   dir: string,
@@ -228,18 +262,24 @@ export async function makeCommit(
   const repo = { fs, dir };
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
-  const file = joinPath(gitdir, 'index');
+  const [file, beside] = [joinPath(gitdir, 'index'), joinPath(gitdir, 'index.next')];
   const branch = await git.currentBranch({ ...repo, fullname: true });
   const oid = await git.writeCommit({ ...repo, commit: { ...words, tree, parent: parents } });
   try {
-    if (index) await io.writeFile(file, index.after);
+    if (index) await io.writeFile(beside, index);
     await git.writeRef({ ...repo, ref: branch || 'HEAD', value: oid, force: true });
   } catch (error) {
-    if (index?.before) await io.writeFile(file, index.before);
-    else if (index) await io.unlink(file).catch(absentOnProbe);
+    if (index) await io.unlink(beside).catch(() => undefined);
     throw error;
   }
-  for (const state of ENDED) await io.unlink(joinPath(gitdir, state)).catch(absentOnProbe);
+  try {
+    if (index) await io.rename(beside, file);
+    for (const state of ENDED) await io.unlink(joinPath(gitdir, state)).catch(absentOnProbe);
+  } catch (error) {
+    throw new Error(`the commit ${oid} is made, what follows it failed: ${error}`, {
+      cause: error,
+    });
+  }
   return oid;
 }
 

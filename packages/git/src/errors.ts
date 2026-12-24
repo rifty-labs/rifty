@@ -64,6 +64,14 @@ export class NoCommitCheckedOutError extends Error {
   }
 }
 
+/** The branch HEAD is on has a file that gives no commit. */
+export class BrokenBranchError extends Error {
+  constructor(ref: string) {
+    super(`cannot lock ref 'HEAD': unable to resolve reference '${ref}': reference broken`);
+    this.name = 'BrokenBranchError';
+  }
+}
+
 /** `-f` would put a file where the caller stands, or drop one the index has there. */
 export class CallerDirectoryError extends Error {
   constructor(path: string) {

@@ -1,5 +1,6 @@
 /** `git commit` beside the host's git: the same lines, the same commits, index and files. */
-import { cpSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
 import { VfsError, installMemoryFs } from '@riftydev/vfs/internal';
@@ -59,6 +60,10 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
   'a file said to be unchanged': [
     (r) => edits(r).git('update-index', '--assume-unchanged', 'a').write('t', '1\n'),
     [x('-i', 'a'), x('-a'), x('a')],
+  ],
+  'nothing but a change git was told not to look at': [
+    (r) => r.git('update-index', '--assume-unchanged', 'a').write('a', '3\n'),
+    [x('-a'), x('-i', 'a')],
   ],
   'a tracked file the ignore rules name': [
     (r) => r.write('.gitignore', 'a\nd\n').write('a', '3\n').write('d/c', '3\n'),
@@ -168,6 +173,36 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
   'the same, all at once': [
     (r) => edits(r).rm('d').write('z/c', 'z\n').link('z', 'd'),
     [x('-i', 'd')],
+  ],
+  'a file named behind such a link, staged and not': [
+    (r) => edits(r).rm('d').write('z/c', 'z\n').link('z', 'd').git('add', 'd'),
+    [x('d/c'), x('.')],
+  ],
+  'all files, one of them behind such a link': [
+    (r) => edits(r).rm('d').write('z/c', 'z\n').link('z', 'd').git('add', 'd'),
+    [x('.')],
+  ],
+  'a link staged in a directory that is named': [
+    (r) => {
+      r.write('d/e/f', '1\n').git('add', '.').git('commit', '-qm', 'f').rm('d/e');
+      r.write('z/f', 'z\n').link('../z', 'd/e').git('add', 'd');
+    },
+    [x('d')],
+  ],
+  'a file staged in place of a directory that is back': [
+    (r) => edits(r).rm('d').write('d', '1\n').git('add', 'd').rm('d').write('d/c', 'n\n'),
+    [x('d/c'), ['status', '-s'], x()],
+  ],
+  'a file staged in place of a directory, one of its files committed': [
+    (r) => {
+      r.write('d/k', '1\n').git('add', '.').git('commit', '-qm', 'k').rm('d');
+      r.write('d', '1\n').git('add', 'd').rm('d').write('d/c', 'n\n').write('d/k', 'n\n');
+    },
+    [x('d/c'), ['status', '-s']],
+  ],
+  'an author without its closing bracket is no author': [
+    (r) => edits(r),
+    [x('--author', 'A <a@b> c'), x('-a', '--author', '<>')],
   ],
   'a path with nothing new, other changes staged': [
     (r) => edits(r).git('checkout', '-q', 'a').write('new', '1\n').git('add', 'new'),
@@ -458,8 +493,10 @@ it('a commit that fails leaves the index, HEAD and the files', async () => {
     return true;
   };
   for (const line of ['-am x', '-m x a b t', '--amend -am x', '-i -m x a t']) {
-    for (const place of ['objects/', 'index', 'refs/'])
-      expect(await met(line, 'writeFileSync', `/r/.git/${place}`, 0, false)).toBe(true);
+    // From each write on: a disk that is full stays full.
+    let from = 0;
+    while (await met(line, 'writeFileSync', '/r/.git/', from, false)) from++;
+    expect(from).toBeGreaterThan(3);
     // The first is the read of `git status`.
     let nth = 0;
     while (await met(line, 'readFileBytesSync', '/r/t', nth, true)) nth++;
@@ -476,6 +513,8 @@ it('a date git would read by guessing is refused', async () => {
     '2020-01-02 03:60:05',
     '1600000000 +2400',
     '1600000000 +0060',
+    '@0 Z',
+    '@5 +01:00',
   ]) {
     const env = { GIT_AUTHOR_DATE: date };
     const { rifty } = await both((r) => edits(r), [x()], '', env);
@@ -536,6 +575,87 @@ it('the message in another encoding, or with a NUL byte, is refused', async () =
   expect(kept.said).toMatchObject([
     { code: 128, err: expect.stringContaining('git.commit.encoding') },
   ]);
+});
+
+it('a name in the index that is not UTF-8 is refused, not changed', async () => {
+  const setup = (r: Repo) => {
+    const oid = native(r.dir, ['rev-parse', 'HEAD:a']).out.trim();
+    writeFileSync(join(r.dir, 'names'), Buffer.from(`100644 ${oid}\tf\xff\0`, 'latin1'));
+    execFileSync('git', ['update-index', '-z', '--index-info'], {
+      cwd: r.dir,
+      input: readFileSync(join(r.dir, 'names')),
+    });
+    r.rm('names').write('b', '3\n');
+  };
+  const { rifty } = await both(setup, [x('b'), x('-a')]);
+  const refused = { code: 128, err: expect.stringContaining('git.index.name') };
+  expect(rifty.said).toMatchObject([refused, refused]);
+  const before = await both(setup, []);
+  expect([rifty.refs, rifty.index]).toEqual([before.git.refs, before.git.index]);
+});
+
+it('an encoding of the configuration that is not UTF-8 is refused', async () => {
+  for (const [name, code] of [
+    ['ISO-8859-1', 128],
+    ['utf8', 0],
+    ['UTF-8', 0],
+  ] as const) {
+    const setup = (r: Repo) => edits(r).git('config', 'i18n.commitEncoding', name);
+    const { git, rifty } = await both(setup, [x()]);
+    expect(rifty.said, name).toMatchObject([{ code }]);
+    if (code === 0) expect(rifty).toEqual(git);
+  }
+});
+
+it('a branch whose file says nothing is broken, not new', async () => {
+  for (const text of ['', 'garbage\n']) {
+    const { git, rifty } = await both(
+      (r) => edits(r).write('.git/refs/heads/main', text),
+      [x(), x('-a')],
+    );
+    expect(rifty.said, text).toEqual(git.said);
+    expect([rifty.index, rifty.refs]).toEqual([git.index, git.refs]);
+  }
+});
+
+it('a repository rifty made keeps the executable bit', async () => {
+  installMemoryFs();
+  const fs = syncMirror();
+  fs.mkdirSync('/r', { recursive: true });
+  const shell = new Shell({ cwd: '/r', env: ENV });
+  let serial = 0;
+  const after = async (mode: number, line: string): Promise<string> => {
+    if (mode) fs.chmodSync('/r/run', mode);
+    const run = await shell.run(line);
+    expect(run.exitCode, run.stderr).toBe(0);
+    const to = join(root, `made${serial++}`);
+    save('/r', to);
+    return native(to, ['ls-tree', 'HEAD', 'run']).out.slice(0, 6);
+  };
+  const made = 'git init && echo 1 > run && git add . && git commit -qm one';
+  expect(await after(0, made)).toBe('100644');
+  expect(await after(0o755, 'git commit -qam mode')).toBe('100755');
+  expect(await after(0o644, 'echo 2 > run && git commit -qm path run')).toBe('100644');
+  expect(await after(0o755, 'echo 3 > run && git commit -qam both')).toBe('100755');
+});
+
+it('a commit made whose last steps fail says so', async () => {
+  installMemoryFs();
+  load(base, '/r');
+  const fs = syncMirror();
+  fs.writeFileSync('/r/a', new TextEncoder().encode('3\n'));
+  const real = fs.renameSync;
+  fs.renameSync = (from) => {
+    throw new VfsError('EIO', from);
+  };
+  const run = await new Shell({ cwd: '/r', env: ENV }).run('git commit -qam x');
+  fs.renameSync = real;
+  expect(run.exitCode).toBe(1);
+  const to = join(root, 'half');
+  save('/r', to);
+  const [oid, subject] = native(to, ['log', '-1', '--format=%H %s']).out.trim().split(' ');
+  expect(subject).toBe('x');
+  expect(run.stderr).toContain(`the commit ${oid} is made`);
 });
 
 it('a commit.cleanup of the configuration rifty lacks is refused', async () => {
@@ -627,6 +747,7 @@ it('what git has and rifty lacks is refused by name, and nothing is staged', asy
       x('--fixup', 'HEAD'),
       x('*'),
       x('--author', 'someone', '-a'),
+      x('--author', 'A <a@b', '-a'),
       x('-a', '--dry-run'),
       x('-ae'),
       ['status', '-s'],
@@ -638,6 +759,7 @@ it('what git has and rifty lacks is refused by name, and nothing is staged', asy
     refused('git.commit.date'),
     refused('git.commit.fixup'),
     refused('git.commit.pathspec'),
+    refused('git.commit.author'),
     refused('git.commit.author'),
     refused('git.commit.dry-run'),
     refused('git.commit.edit'),

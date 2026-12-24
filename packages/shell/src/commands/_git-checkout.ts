@@ -9,6 +9,7 @@
 import {
   BranchExistsError,
   BranchNameError,
+  BrokenBranchError,
   CallerDirectoryError,
   CheckoutConflictError,
   type CheckoutResult,
@@ -334,7 +335,12 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     ctx.stderr.write(`${lead}${e.message}${e.message.endsWith('\n') ? '' : '\n'}`);
     return e.exitCode;
   }
-  if (e instanceof EmptyPathspecError || e instanceof DateFormatError || e instanceof IdentError) {
+  if (
+    e instanceof EmptyPathspecError ||
+    e instanceof DateFormatError ||
+    e instanceof IdentError ||
+    e instanceof BrokenBranchError
+  ) {
     ctx.stderr.write(`fatal: ${e.message}\n`);
     return 128;
   }
