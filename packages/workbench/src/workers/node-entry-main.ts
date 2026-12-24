@@ -178,6 +178,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     if (next.kind === 'exit') return nodeExit(next.code);
     entryPath = next.entry;
     proc.argv = [proc.execPath, next.entry, ...next.args];
+    proc.execArgv = [...next.execArgv];
     startTtyMode(proc);
   }
 

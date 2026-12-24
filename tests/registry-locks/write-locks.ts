@@ -64,7 +64,7 @@ export async function writeLock(dir: URL): Promise<string> {
     baseUrl: process.env.REGISTRY_BASE_URL ?? upstream,
     fetch: (input, init) => fetch(input, init),
   });
-  const result = await install({ vfs, cwd: ROOT, registry, runtimeTier });
+  const result = await install({ vfs, cwd: ROOT, registry, runtimeTier, ignoreScripts: true });
   writeFileSync(target, new TextDecoder().decode(await vfs.readFile(`${ROOT}/package-lock.json`)));
   // Lane start fails closed on an entry without integrity or outside the upstream.
   collectLockTarballs([fileURLToPath(target)], upstream);

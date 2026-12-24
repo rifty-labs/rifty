@@ -199,8 +199,12 @@ describe('install — native-dependency policy (ADR-0051)', () => {
       { bcrypt: '^5.1.1' },
       { vfs: new MemoryVfs(), cwd: '/app', registry },
     );
-    const names = result.packages.map((p) => p.name);
-    expect(names).toContain('bcryptjs');
-    expect(names).not.toContain('bcrypt');
+    // Installed at the requested name, as `npm:bcryptjs@3.0.3` would be: `require('bcrypt')` loads it.
+    expect(result.lockfile.packages['node_modules/bcrypt']).toMatchObject({
+      name: 'bcryptjs',
+      version: '3.0.3',
+      resolved: 'fake://bcryptjs/3.0.3',
+    });
+    expect(Object.keys(result.lockfile.packages)).toEqual(['', 'node_modules/bcrypt']);
   });
 });

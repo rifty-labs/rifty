@@ -10,12 +10,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { build } from 'esbuild';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   CJS_FROM_ESM_REFUSED,
   KERNEL_BUNDLE_OPTIONS,
-  buildKernelWorkerBundle,
+  buildWorkerBundle,
   checkBundleInputs,
+  workerBundle,
 } from './kernel-worker-bundle.ts';
 import { runInRifty } from './run-in-rifty.ts';
 
@@ -61,6 +62,10 @@ const esbuildCjsFromEsm = (log: string): boolean =>
     );
 
 describe('kernel Worker bundle (#665)', () => {
+  // In no row's time.
+  beforeAll(async () => {
+    await workerBundle('case');
+  });
   // A full bundle build plus two Worker boots, one through tsx: 10.9 s locally at load ~6.
   it(
     'the bundle boots as the runner starts it, refusing no CommonJS; the entry refuses a preload (execArgv, quoted NODE_OPTIONS)',
@@ -70,7 +75,7 @@ describe('kernel Worker bundle (#665)', () => {
     async () => {
       // As `run-in-rifty.ts` starts it: the bundle, `execArgv: []`. A CommonJS import from ESM
       // during this boot would end it with the banner's refusal instead.
-      const bundle = await buildKernelWorkerBundle(join(dir, 'kernel'));
+      const bundle = await buildWorkerBundle('kernel', join(dir, 'kernel'));
       expect(await bootError(bundle, [])).toBe(NOT_INIT);
 
       // The launch before #665: tsx's preload imports esbuild's CommonJS from ESM (where cjs_lexer
@@ -135,6 +140,13 @@ describe('kernel Worker bundle (#665)', () => {
     },
   );
 
+  it("a case Worker's stacks name the source files and each frame's own function", async () => {
+    const stack = await runInRifty({ code: 'console.log(new Error().stack)', stdin: [] });
+    expect(stack).toMatch(/packages\/runtime-js\/src\/module-loader\/cjs\.ts:\d+:\d+/);
+    expect(stack).not.toContain('case.mjs');
+    expect(stack).toMatch(/at Object\.defaultJsExtension \(/);
+  });
+
   it('a thread built with the bundle options refuses CommonJS imported from ESM, not CommonJS required', async () => {
     // The fixture's lazy `import()` is not a literal (left to Node's loader): built with
     // `KERNEL_BUNDLE_OPTIONS` (banner included) but without the input check, which refuses it.
@@ -176,7 +188,7 @@ describe('kernel Worker bundle (#665)', () => {
       ['unlisted-location.ts', 'location token, on neither list: '],
     ] as const) {
       const entry = fileURLToPath(new URL(fixture, fixtures));
-      await expect(buildKernelWorkerBundle(join(dir, fixture), entry)).rejects.toThrow(
+      await expect(buildWorkerBundle('kernel', join(dir, fixture), entry)).rejects.toThrow(
         `${problem}tools/node-parity-runner/fixtures/kernel-worker-bundle/${fixture}`,
       );
     }
