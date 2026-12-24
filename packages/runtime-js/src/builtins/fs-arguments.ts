@@ -69,9 +69,10 @@ export function validateBoolean(value: unknown, name: string): void {
 /** `getValidatedPath`: a string, a `Buffer` or a file `URL`, as the string it names. */
 export function validatedPath(p: unknown, name = 'path'): string {
   // A view as its UTF-8 text.
-  if (p instanceof Uint8Array) return pathToString(bytesToString(p, 'utf8'));
-  if (typeof p === 'string' || isUrl(p)) return pathToString(p as PathLike);
-  throw invalidArgType(`"${name}" argument`, 'of type string or an instance of Buffer or URL', p);
+  if (p instanceof Uint8Array) return pathToString(bytesToString(p, 'utf8'), name);
+  if (typeof p === 'string' || isUrl(p)) return pathToString(p as PathLike, name);
+  const kind = name.includes('.') ? 'property' : 'argument';
+  throw invalidArgType(`"${name}" ${kind}`, 'of type string or an instance of Buffer or URL', p);
 }
 
 function isUrl(p: unknown): boolean {

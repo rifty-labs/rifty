@@ -91,7 +91,8 @@ and
    the loud synchronous ceiling above. Package-map targets are exact URLs and
    never enter legacy suffix/directory fallback. Package self-reference is
    outside this decision; this changes the already-owned `exports`/`imports`
-   chokepoint.
+   chokepoint. (2026-12-24: a package's own name goes through the same
+   chokepoint before `node_modules`, for both edges.)
 7. **Keep replaceable `.js` dispatch outermost.** A non-default
    `require.extensions['.js']` owns a separate cached CJS projection for the
    same path, even when its ESM job is loaded or in flight. Calling the captured

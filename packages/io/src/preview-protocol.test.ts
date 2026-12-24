@@ -11,6 +11,8 @@ import { describe, expect, it } from 'vitest';
 import {
   PREVIEW_LOCAL_HOST,
   PREVIEW_PREFIX_RE,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  isPreviewUpstreamResponse,
   parsePreviewPath,
   synthesizePreviewUrl,
 } from './preview-protocol.ts';
@@ -58,5 +60,96 @@ describe('exported constants', () => {
     expect(PREVIEW_PREFIX_RE.exec('/preview/3000/foo')).not.toBeNull();
     expect(PREVIEW_PREFIX_RE.exec('/preview/3000')).not.toBeNull();
     expect(PREVIEW_PREFIX_RE.exec('/preview/notaport')).toBeNull();
+  });
+
+  it('isPreviewUpstreamResponse distinguishes real upstream HTTP responses from rifty transport errors and status 0', () => {
+    const token = 'sw-activation-nonce-1234';
+    expect(isPreviewUpstreamResponse(Response.error(), token)).toBe(false);
+    expect(isPreviewUpstreamResponse({ status: 0, headers: new Headers() }, token)).toBe(false);
+    expect(isPreviewUpstreamResponse({ status: Number.NaN, headers: new Headers() }, token)).toBe(
+      false,
+    );
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('sw error', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'some-token' },
+        }),
+        '',
+      ),
+    ).toBe(false);
+    expect(isPreviewUpstreamResponse(new Response('ok', { status: 200 }), token)).toBe(true);
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('Blocked request.', {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: { 'content-type': 'text/plain' },
+        }),
+        token,
+      ),
+    ).toBe(true);
+    expect(isPreviewUpstreamResponse(new Response('not found', { status: 404 }), token)).toBe(true);
+    expect(isPreviewUpstreamResponse(new Response('oops', { status: 500 }), token)).toBe(true);
+    expect(isPreviewUpstreamResponse(new Response('real 502', { status: 502 }), token)).toBe(true);
+    expect(isPreviewUpstreamResponse(new Response('real 503', { status: 503 }), token)).toBe(true);
+    // Guest-spoofed x-rifty-preview-error headers on any status cannot forge the per-SW-instance token.
+    for (const status of [200, 403, 502, 503] as const) {
+      expect(
+        isPreviewUpstreamResponse(
+          new Response('guest spoof', {
+            status,
+            headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
+          }),
+          token,
+        ),
+      ).toBe(true);
+    }
+    // Non-502/503 statuses are always upstream even if the marker matches.
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('guest 200', {
+          status: 200,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: token },
+        }),
+        token,
+      ),
+    ).toBe(true);
+    // Only rifty-synthesized 502/503 carrying the proven SW token are rejected as transport errors.
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('No client to serve preview port 5173', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: token },
+        }),
+        token,
+      ),
+    ).toBe(false);
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('preview-port bridge timeout', {
+          status: 502,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: token },
+        }),
+        token,
+      ),
+    ).toBe(false);
+    // Fallback without token: non-empty marker on 502/503 is treated as transport error; empty/absent is upstream.
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('sw error', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'sw' },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('empty marker', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: '' },
+        }),
+      ),
+    ).toBe(true);
   });
 });

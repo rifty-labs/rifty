@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: Event-loop keepalive — detached fetch + nested-spawn backstop SHIPPED (ADR-0158); residual = depth-2 end-to-end drain guard, blocked on nested node-spawn reachability (host-async carriers SHIPPED: ADR-0529)
+title: Event-loop keepalive — detached fetch + nested-spawn backstop SHIPPED (ADR-0158) (host-async carriers SHIPPED: ADR-0529)
 created: 2026-06-20
-why: ADR-0152 §1 counts a narrow handle set; gap-d (detached fetch uncounted) and gap-e (dispatcher backstop counted) are now closed by ADR-0158. The only residual is verifying the gap-e fix END-TO-END at recursion depth ≥ 2, which is unreachable today (execSync of a node command is EUNSUPPORTED).
+why: ADR-0152 §1 counts a narrow handle set; gap-d (detached fetch uncounted) and gap-e (dispatcher backstop counted) are now closed by ADR-0158. End to end at recursion depth 2: browser-unit `child-sync-commands` (`nested.cjs`).
 user_story: As a Node program detaching a `fetch()` after top-level (`fetch(u).then(r=>r.text()).then(write)`) in a run-to-completion child, I want the realm to stay alive until the response settles (Node parity).
 sources: [ADR-0152, ADR-0158]
 code: [packages/runtime-js/src/builtins/fetch-keepalive.ts, packages/kernel/src/ipc/sync-dispatch.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts]
@@ -30,7 +30,7 @@ SDK owner work also takes guest refs under ADR-0529. Node 24.16.0, `installToolc
 
 ## Residual (blocked)
 
-The gap-e mechanism is proven by the unit guard (backstop is uncounted at any depth). An END-TO-END depth-2 test — a node child that spawns another node child and drains correctly — cannot be written today: `execSync` of a node command is `EUNSUPPORTED` (a speculative host-timer fix was reverted as premature). Add the recursion-depth-2 drain guard when nested node-spawn becomes reachable. This item's own residual is end-to-end verification blocked on an absent capability.
+The gap-e mechanism is proven by the unit guard (backstop is uncounted at any depth) and end to end by browser-unit `child-sync-commands`: a node child whose own child runs `execSync` drains and exits.
 
 **Corrected (2026-10-15):** "no behavioral gap remains" was false — host-task-async
 Node APIs (`buffer.Blob` reads, `fs.openAsBlob`, `WebAssembly.compile`, `crypto.subtle`)

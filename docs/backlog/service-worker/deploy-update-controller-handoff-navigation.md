@@ -6,7 +6,7 @@ created: 2026-12-07
 why: every `sw.js` update still runs `skipWaiting` + `clients.claim` under loading pages; a second SW version overlapping a navigation is proven (built playground, locally) to fail its entry assets — the type-change case #630 removes; whether an update's replacement (a later page's update check, a deploy) does the same is not reproduced, and nothing records what a user's navigation in it gets
 user_story: As a returning playground user, I want a reload or link during a rifty deploy to boot, but today a navigation that meets the new worker's claim may get its entry fetch failed (#627; not reproduced for an update) and now ends in the boot alert + Reload instead
 sources: [https://github.com/rifty-labs/rifty/issues/627, https://github.com/rifty-labs/rifty/pull/630]
-code: [packages/service-worker/src/sw.ts, apps/playground/src/boot.ts, apps/playground/index.html]
+code: [packages/service-worker/src/sw.ts, packages/rifty/src/sandbox-service-worker.ts, apps/playground/src/boot.ts, apps/playground/index.html]
 ---
 
 ## Question
@@ -66,6 +66,20 @@ update need to wait for clients instead of claiming? No carrier chosen.
   and after commit before body, all loaded; none held a claim while B's
   subresources were in flight. Whether a claim in that window suffices for
   `ERR_FAILED` is untested.
+- 2026-12-23, module Workers on an update (same registration, new bytes or new
+  URL): the script request is lost with no response and no error, 10 in 3507
+  replacements, 8–63 ms before `controllerchange`; it reaches neither service
+  worker nor server. A Workbench open now takes the update first (ADR-0642).
+  Still open, by construction, not measured: the no-COI SDK on a controlled page (starts its
+  Worker beside `registerServiceWorker`; seen under a 0.13.0 one: preview answers `protocol version mismatch`
+  until the new one takes over, seconds after load, while `capabilityReport` says `working`; when the takeover
+  came 4–46 ms after a preview iframe's `src`, its `load` never came: 5 of 14 on main, 2026-12-24), a page already running when another tab brings
+  the update. Measured, still open: requests under way through the earlier
+  service worker, the loading page's own included, can hold the replacement for
+  more than 5 s (3 of 94, 3 of 21; a stream 2 of 2, ADR-0642); the open then goes
+  on under the earlier one and the hazard is back. Accepted in ADR-0642: a deploy
+  between two opens of one page in the first seconds after its load; trigger to
+  return: a reproduced hang there.
 - INFERRED, not observed: the subresource is dispatched to a redundant
   controller; browser-side `EnsureControllerServiceWorker` drops it when the
   client has no controller → reconnect fails twice → `net::ERR_FAILED`

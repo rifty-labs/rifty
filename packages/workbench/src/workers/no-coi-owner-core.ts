@@ -490,10 +490,10 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         effects: projectContext.effects,
         listPorts: net?.listPorts,
         portsHoldLoop: net?.portsHoldLoop,
-        async install(args, context) {
+        async install(args, context, command) {
           if (composition.install === undefined) throw refusal('install');
           const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');
-          const parsed = parseNpmInstallRequest(args);
+          const parsed = parseNpmInstallRequest(args, command);
           if (parsed.status === 'rejected') {
             context.stderr.write(parsed.message);
             return 1;

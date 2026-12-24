@@ -61,7 +61,7 @@ const ctx = QuickJS.newContext();                                 // QuickJSCont
 - `ctx.typeof(h) : string` — NOTE: non-standard, mishandles BigInt. Returns "object"/"function"/"symbol"/"string"/"number"/"undefined" etc.
 - `ctx.getNumber(h)` (NaN on err), `ctx.getString(h)`, `ctx.getBigInt(h)`, `ctx.getSymbol(h)`, `ctx.getArrayBuffer(h) : Lifetime<Uint8Array>`
 - `ctx.dump(h) : any` — best-effort JS value. Verified: dump(function) → returns the SOURCE STRING `"function named(){}"` (does NOT throw); dump(Proxy) → returns the TARGET shape `{a:1}` (does NOT throw). So dump is unreliable for fn/proxy fidelity — membrane must branch on `typeof` and mirror, not dump, callables/exotics.
-- `ctx.getLength(h) : number | undefined`
+- `ctx.getLength(h) : number | undefined`. Do not use, nor `getOwnPropertyNames`: both read the answer through a view of the wasm memory taken before the call; the memory's growth (past 16 MB) detaches it and the engine traps. Membrane: `#lengthOf`, `#ownKeys`.
 
 ## Property ops — keys are `QuickJSPropertyKey = number | string | QuickJSHandle`
 - `ctx.getProp(h, key) : QuickJSHandle` — returns a NEW handle you must dispose.

@@ -237,8 +237,6 @@ attempt('broadcast-postmessage', () => {
  try { channel.postMessage(new FormData()); return 'posted'; } finally { channel.close(); }
 });
 // Worker probes parentPort.postMessage, then reports through a cloneable message.
-// File entry only: { eval: true } is a separate declared ceiling
-// (NotImplementedError, backlog runtime-js/worker-eval-data-url-entry), not clone admission.
 const workerSource = [
  "const { parentPort } = require('node:worker_threads');",
  "let probe; try { parentPort.postMessage(new Headers()); probe = ['accepted', 'posted']; } catch (e) { probe = [e.name, e.message, e.code]; }",

@@ -130,7 +130,7 @@ test.describe('M1 - terminal shell', () => {
     await expectTerminalContains(page, /\n6\s+7\s+---\s+40\s+>/u);
   });
 
-  test('the lines agents type to search run: grep as GNU', async ({ page }) => {
+  test('the lines agents type to search run: grep, find and xargs as GNU', async ({ page }) => {
     await bootProjectFiles(page);
     await expectDefaultViteReady(page);
     await openShellTerminal(page);
@@ -147,6 +147,18 @@ test.describe('M1 - terminal shell', () => {
       page,
       /\ng\/a\.ts:1:const a = foo\(1\);\s+1\s+2\s+--\s+4\s+5\s+--\s+11\s+12\s+>/u,
     );
+
+    await runTerminalLine(
+      page,
+      'find g -name node_modules -prune -o -type f -exec grep -l foo {} \\;; find . -type d -mtime +0; find g -type d',
+    );
+    await expectTerminalContains(page, /\ng\/a\.ts\s+g\s+g\/node_modules\s+>/u);
+
+    await runTerminalLine(
+      page,
+      'find g -name "*.ts" -print0 | xargs -0 grep -c foo; echo 21 4 | xargs -n1 node -p "process.argv[1] * 2"; find g -name "b.*" | xargs rm; ls g/node_modules | xargs -r echo left',
+    );
+    await expectTerminalContains(page, /\ng\/a\.ts:1\s+g\/node_modules\/b\.ts:1\s+42\s+8\s+>/u);
   });
 
   test('new terminal receives keyboard focus immediately', async ({ page }) => {

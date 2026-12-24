@@ -29,3 +29,13 @@ export function defineNodeProcessRelease(process: object): void {
     configurable: true,
   });
 }
+
+/** A host's entry into the process, under its symbol: fixed, not enumerable. */
+export function defineHostBridge(process: object, key: symbol, value: unknown): void {
+  Object.defineProperty(process, key, {
+    value,
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  });
+}

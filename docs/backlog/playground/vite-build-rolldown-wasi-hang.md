@@ -66,7 +66,7 @@ share) and the `vite` realm awaited an `'error'` that never came. The seven CI r
   here stayed alive.
 - Local serial repeats (WSL2, 20 CPUs): 0 in 200 builds.
 
-Found on the way, a different defect (`docs/backlog/runtime-js/worker-threads-prompt-start-atomics-wait.md`): a guest that synchronously waits on its own
+Found on the way, a different defect (fixed since: ADR-0647): a guest that synchronously waits on its own
 `worker_threads` Worker deadlocks — deterministic, Node returns in ~30 ms; the second thread above
 is not needed by `vite`, so this is not shown to be #565.
 

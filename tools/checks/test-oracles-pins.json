@@ -179,11 +179,6 @@
       "foreground child stdin pump › rejects and runs kill/exit cleanup once when the stdin source fails ⟫ await settledOr(outcome, 'pending') ⟨50 ms⟩",
       "foreground child stdin pump › stdin failure plus kill throw rejects both faults without waiting for exit ⟫ await settledOr<unknown>(outcome, 'pending') ⟨50 ms⟩"
     ],
-    "packages/workbench/src/glue/vfs-snapshot-port.test.ts": [
-      "snapshot readiness handshake › owner publishes on a page snapshot-req (replaces the blind retry-storm) ⟫ await flush() ⟨20 ms⟩",
-      "snapshot readiness handshake › round-trips: page request → owner publishes → page receives the snapshot ⟫ await flush() ⟨20 ms⟩",
-      "snapshot readiness handshake › subscribeVfsSnapshot ignores the page→owner snapshot-req frame ⟫ await flush() ⟨20 ms⟩"
-    ],
     "packages/workbench/src/workers/no-coi-project-esbuild-cwd.test.ts": [
       "uses each fresh Node invocation cwd for esbuild, preserving its imported cwd after chdir ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
     ],
@@ -210,11 +205,9 @@
       "pty-server › claims one run synchronously; the rejected concurrent run never executes ⟫ await settledOr(Promise.resolve(first).then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
       "pty-server › corrupt-input fault: duplicate active rid cannot emit a false exit for run A ⟫ await settledOr(firstRun.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
       "pty-server › does not emit pty:exit or close ACK until the killed foreground child physically exits ⟫ await settledOr(close.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
-      "pty-server › keeps active run A admission when concurrent run B is rejected ⟫ await settledOr(firstRun.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
       "pty-server › returns a negative resize ACK when the foreground Node/.bin control closes ⟫ await settledOr(run.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
       "pty-server › returns a negative resize ACK when the supervised dev-child resize control closes ⟫ await settledOr(spawned.promise.then(() => 'spawned' as const), 'pending') ⟨50 ms⟩",
       "pty-server › returns a negative resize ACK when the supervised dev-child resize control closes ⟫ await settledOr(started.promise.then(() => 'started' as const), 'pending') ⟨50 ms⟩",
-      "pty-server › returns the exact immutable actor-minted admission only while the PTY run is active ⟫ await settledOr(run.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
       "pty-server › round-trips idle resize through the real client and actor before the next exec ⟫ await expect(settledOr(resized.then(() => 'resolved'), 'pending')).resolves.toBe('pending') ⟨50 ms⟩",
       "pty-server › server close aggregates every actor failure in stable session-id order ⟫ await settledOr(closing.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
       "pty-server › server close aggregates every actor failure in stable session-id order ⟫ await settledOr(closing.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
@@ -393,13 +386,6 @@
     "packages/isolate-guest/tests/host-bridge.test.ts": [
       "createHostBridge argument validation (ADR-0558 §3) › a fired one-shot timer leaves nothing behind in the bridge ⟫ expect(kept).toBeLessThan(4 * 1024 * 1024) #410fba86",
       "createHostBridge argument validation (ADR-0558 §3) › the guest clock starts with the bridge, never at the host process start ⟫ expect(Math.abs(timeOrigin + functions.now() - Date.now())).toBeLessThan(50) #b043acaf"
-    ],
-    "packages/isolate-guest/tests/template-layer.test.ts": [
-      "the layered state reader (ADR-0572 §5) › reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files ⟫ expect(performance.now() - started).toBeLessThan(1500) #60757c81",
-      "the layered state reader (ADR-0572 §5) › renames and removes a tree of 1 000 levels at the cost of one call, and 12 000 levels with no stack ⟫ expect(performance.now() - started).toBeLessThan(20) #5bed47cc",
-      "the reader decodes nothing it has not counted (a guest authors these bytes) › paths longer than V8 hashes by content, 800 of them alike, cost what they weigh ⟫ expect(performance.now() - started).toBeLessThan(1500) #fd010465",
-      "the reader decodes nothing it has not counted (a guest authors these bytes) › rows in their hundreds of thousands stop at the second of one template entry ⟫ expect(performance.now() - started).toBeLessThan(300) #0601ade6",
-      "the reader decodes nothing it has not counted (a guest authors these bytes) › rows stop at the cap, counted as what they stand for ⟫ expect(performance.now() - started).toBeLessThan(1500) #4d630efc"
     ],
     "packages/isolate-host/tests/limits.test.ts": [
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #cb3e18c6"

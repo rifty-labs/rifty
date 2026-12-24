@@ -29,12 +29,17 @@ const c: ParityCase = {
       setup?.(server, p);
       await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
       const failed = [];
+      // The wait counts from the client's own end, however slow the machine.
+      let over;
+      const client = new Promise((ok) => (over = ok));
+      const fail = () => { failed.push(1); over(); };
       const req = http.request({ port: server.address().port, host: '127.0.0.1', method, agent: new http.Agent({ keepAlive }) }, (res) => {
         p('reply ' + res.statusCode);
         let text = '';
-        res.on('data', (d) => (text += d)).on('end', () => p('end ' + text)).on('error', () => failed.push(1));
-      }).on('error', () => failed.push(1));
+        res.on('data', (d) => (text += d)).on('end', () => { p('end ' + text); over(); }).on('error', fail);
+      }).on('error', fail);
       if (body) req.write(body); else req.end();
+      await Promise.race([client, wait(3000)]);
       await wait(ms);
       p('failed ' + (failed.length > 0));
       p('open ' + (await new Promise((ok) => server.getConnections((e, n) => ok(n)))));

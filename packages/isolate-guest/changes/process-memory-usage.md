@@ -1,0 +1,1 @@
+- New optional host function `memoryUsage()` and `createHostBridge` hook `memoryUsage`: the isolate's own memory behind the guest's `process.memoryUsage()`. Without it the call throws as before (ADR-0639).

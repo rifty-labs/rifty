@@ -44,7 +44,7 @@ export const fsMatrix = {
     [
       '`existsSync` / `statSync`',
       '⚠️',
-      'Numeric `Stats` shape/entry identity and `throwIfNoEntry: false` parity; `{ bigint: true }` is a `BigIntStats` as Node on every stat form (see its row); rename ctime transitions remain incomplete (`runtime-js/fs-stats-node-fields`), atime-value fidelity separately tracked.',
+      'The `mtime` of a directory follows its entries, as Linux (`fs/directory-mtime`), kept over a reload; where the store has no time for it (a project stored by an older version, the per-file OPFS layout) it is the time the store was opened. Numeric `Stats` shape/entry identity and `throwIfNoEntry: false` parity; `{ bigint: true }` is a `BigIntStats` as Node on every stat form (see its row); rename ctime transitions remain incomplete (`runtime-js/fs-stats-node-fields`), atime-value fidelity separately tracked.',
     ],
     ['`rmSync({ recursive })`', '✅', 'Tree removal'],
     [
@@ -126,7 +126,11 @@ export const fsMatrix = {
       "`readSync`/`readFileSync(0)` throw `NotImplementedError('fs.readSync.stdin')`: no-COI children receive push-MessagePort stdin, without a pull pipe. Async `fs.read(0)` and `process.stdin` work.",
     ],
     ['`truncate` / zero fill', '✅', 'Sync and promises paths'],
-    ['`mkdtemp` / `opendir`', '✅', 'Sync and promises; async directory iteration'],
+    [
+      '`mkdtemp` / `opendir`',
+      '⚠️',
+      'Sync, callback and promises; async directory iteration. A throw from the callback of a `Dir` read that fetched an entry by I/O is uncaught, where Node calls the callback again with it: `backlog/runtime-js/fs-dir-read-callback-throw`',
+    ],
     [
       '`Dir[Symbol.dispose]()` / `Dir[Symbol.asyncDispose]()`',
       '❌',
@@ -145,7 +149,7 @@ export const fsMatrix = {
     [
       '`fs.watch`',
       '⚠️',
-      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; `null` options accepted, invalid encoding value rejected before target existence (Node order)',
+      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; polled every 250 ms by default (a watched file also halfway), one write reported in one turn to all watchers of a process with one interval; on a host without `scheduler.postTask` (isolate host, older Chromium) a zero-delay timer set by one listener can run before the next watcher hears the write; `null` options accepted, invalid encoding value rejected before target existence (Node order)',
     ],
     [
       '`fs.watchFile` / `fs.unwatchFile`',
@@ -180,12 +184,12 @@ export const fsMatrix = {
     [
       'symbolic links: `symlink`, `readlink`, `lstat`, `realpath` (+ `.native`), `Dirent.isSymbolicLink`, `opendir`, `rm`/`unlink`/`rename` of a link',
       '✅',
-      'As Linux (ADR-0596): file/dir, relative/absolute and dangling links; a walk follows at most 40 (`ELOOP`), counted across its components; `..` after a link is physical; what a path asks for (a trailing `/` or final `.`: a directory, its link followed; the root `/`, `/.`, `/..`: `rmdir` `EBUSY`/`EINVAL`/`ENOTEMPTY`, `writeFile` `EISDIR`; the empty path `ENOENT`, every call) read once by vfs `askedPath` — not Node where a member checks its other arguments only after the path (374 of 1884 cells of `fs/path-argument-forms`, declared; `backlog/runtime-js/fs-argument-checks-before-path`); `rm -r` never follows; the module loader keys a module by its real path (CJS and ESM, no `--preserve-symlinks`). Parity `fs/link-walk-matrix` (+ async shards), `fs/link-hops-across`, `fs/walk-root`, `fs/string-trapped-read`, `fs/path-argument-forms`, `fs/path-argument-checks`, `fs/symlink-basic`, `fs/symlink-walks`, `fs/realpath-links`, `fs/readdir-opendir-links`, `fs/dotdot-physical`, `modules/symlinked-packages-*`, `modules/pnpm-layout`, `modules/pnpm-express-real`',
+      'As Linux (ADR-0596): file/dir, relative/absolute and dangling links; a walk follows at most 40 (`ELOOP`), counted across its components; `..` after a link is physical; what a path asks for (a trailing `/` or final `.`: a directory, its link followed; the root `/`, `/.`, `/..`: `rmdir` `EBUSY`/`EINVAL`/`ENOTEMPTY`, `writeFile` `EISDIR`; the empty path `ENOENT`, every call) read once by vfs `askedPath` — not Node where a member checks its other arguments only after the path (314 of 1884 cells of `fs/path-argument-forms`, declared; `backlog/runtime-js/fs-argument-checks-before-path`); `rm -r` never follows; the module loader keys a module by its real path (CJS and ESM, no `--preserve-symlinks`). Parity `fs/link-walk-matrix` (+ async shards), `fs/link-hops-across`, `fs/walk-root`, `fs/string-trapped-read`, `fs/path-argument-forms`, `fs/path-argument-checks`, `fs/symlink-basic`, `fs/symlink-walks`, `fs/realpath-links`, `fs/readdir-opendir-links`, `fs/dotdot-physical`, `modules/symlinked-packages-*`, `modules/pnpm-layout`, `modules/pnpm-express-real`',
     ],
     [
       '`link`/`linkSync`, `promises.link` (hard links)',
-      '❌',
-      "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no hard links (ADR-0596) — `backlog/runtime-js/fs-hard-links`",
+      '⚠️',
+      "The VFS has no hard links (ADR-0596): `EPERM: operation not permitted, link 'a' -> 'b'`, as Linux on such a filesystem (read live on `mqueue`), and nothing is made. pnpm copies then; a program with no copy path does as on such a filesystem: `fs-extra` 11 `ensureLink` fails, `tar` 7 leaves the linked file out with a warning only (`strict`: an error). The argument checks, `ENOENT`/`ENOTDIR`/`ELOOP` of either path and `EEXIST` come first, as Node, except that here an empty new path is `ENOENT` even when the old path has an error of its own. `nlink` of a file is 1. Parity `fs/hard-link-refusals`, `hard-link-unsupported.test.ts`; `backlog/runtime-js/fs-hard-links`",
     ],
     [
       '`fsync` / `fdatasync` (callback, sync, promise, `FileHandle.sync`/`datasync`)',
@@ -233,9 +237,14 @@ export const fsMatrix = {
       'Named refusals. Only path-based chown following the final link is supported.',
     ],
     [
-      '`glob`/`globSync`/`promises.glob`, `statfs`/`promises.statfs`, `promises.watch`, `Utf8Stream`',
+      '`glob` / `globSync` / `promises.glob`',
+      '✅',
+      "Node v24.16.0's own `lib/internal/fs/glob.js` with its minimatch 10.2.5, generated from pinned sources (`pnpm check:node-glob-drift`): patterns, `exclude` (patterns or a function), `cwd` (a path or a file URL), `withFileTypes`, `followSymlinks`, order of results, argument errors. The first glob of a program reads `node-glob.js` (58 KB, 15 KB gzipped), a file beside the worker's own; without it the call throws naming the file (ADR-0640). A function replaced on `fs` after the first glob is used, Node keeps the earlier one. Parity `fs/glob-*` (random trees and patterns included), `tests/e2e/fs-glob.spec.ts`, `tests/no-coi/no-coi-node-glob.spec.ts`",
+    ],
+    [
+      '`statfs`/`promises.statfs`, `promises.watch`, `Utf8Stream`',
       '❌',
-      "Present, every call throws `NotImplementedError('fs.<name>')`: Node's glob is a full minimatch engine (`backlog/runtime-js/fs-glob-matchesglob-minimatch`); no host filesystem statistics in a browser realm (`statfsSync` row); `promises.watch` iterates Node's own FSEvent handle, which rifty's `fs.watch` has none of (`backlog/runtime-js/fs-filehandle-named-gaps`); `Utf8Stream` (Node's experimental SonicBoom port) not ported (`backlog/runtime-js/fs-filehandle-named-gaps`)",
+      "Present, every call throws `NotImplementedError('fs.<name>')`: no host filesystem statistics in a browser realm (`statfsSync` row); `promises.watch` iterates Node's own FSEvent handle, which rifty's `fs.watch` has none of (`backlog/runtime-js/fs-filehandle-named-gaps`); `Utf8Stream` (Node's experimental SonicBoom port) not ported (`backlog/runtime-js/fs-filehandle-named-gaps`)",
     ],
   ],
   tests: [

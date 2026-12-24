@@ -13,6 +13,7 @@ import {
   deferTick,
   unpooledFromString,
 } from '@riftydev/io';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { nodeError } from './client-headers.ts';
 import { handleCompletion, responseTick, timerDuration } from './client-socket.ts';
 import {
@@ -59,6 +60,8 @@ export class ServerSocket extends Duplex implements MessageSocket {
   #released = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #unread: ReturnType<typeof setTimeout> | undefined;
+  /** Callbacks of pieces that wait behind a blocked write, until they leave (`uncork`). */
+  readonly #held: { run: Done }[] = [];
   /** Stops hearing the client. */
   #unwatch: (() => void) | undefined;
 
@@ -71,7 +74,8 @@ export class ServerSocket extends Duplex implements MessageSocket {
     this.#request = request;
     this.#answered = answered;
     this.#reply = new Reply(request.method, this.writableHighWaterMark, {
-      whole: answered,
+      // Told by `end()` in its own async context if that brought the last byte, else in none.
+      whole: () => runInFrame(null, deferTick, undefined, [answered]),
       gone: () => this.destroy(),
     });
   }
@@ -126,9 +130,27 @@ export class ServerSocket extends Duplex implements MessageSocket {
   }
 
   // Refused before the stream takes it, so the response stays usable.
-  override write(chunk: unknown, ...rest: never[]): boolean {
+  override write(chunk: unknown, ...rest: unknown[]): boolean {
     if (typeof chunk === 'string' && !this.#reply.started) refuseHead(chunk);
-    return super.write(chunk, ...rest);
+    const cb = rest.at(-1);
+    if (typeof cb === 'function' && asyncContext.active && this.#reply.blocked) {
+      const held = { run: cb as Done };
+      this.#held.push(held);
+      rest[rest.length - 1] = (err?: Error | null) => held.run(err);
+    }
+    const room = super.write(chunk, ...(rest as never[]));
+    if (this.writableCorked === 0) this.#bindHeld();
+    return room;
+  }
+
+  override uncork(): void {
+    if (this.writableCorked === 1) this.#bindHeld();
+    super.uncork();
+  }
+
+  /** Node's kernel takes a piece as it leaves: its callback runs in that context, not the reader's. */
+  #bindHeld(): void {
+    for (const held of this.#held.splice(0)) held.run = bindFrame(held.run);
   }
 
   override _write(chunk: string | Uint8Array, encoding: string, done: Done): void {
@@ -148,10 +170,12 @@ export class ServerSocket extends Duplex implements MessageSocket {
           : (chunk as Uint8Array),
       );
     }
-    this.#reply.whenReady((err) => {
-      clearTimeout(this.#unread);
-      done(err);
-    });
+    this.#reply.whenReady(
+      bindFrame((err) => {
+        clearTimeout(this.#unread);
+        done(err);
+      }),
+    );
     if (this.#reply.blocked) ServerSocket.#awaitReader(this);
   }
 
@@ -169,14 +193,19 @@ export class ServerSocket extends Duplex implements MessageSocket {
     this.#reply.end();
     cb(err);
     const closed = (): void => responseTick(() => this.emit('close', !!err));
-    // `net.js`: a write still under way is cancelled as the handle closes.
-    if (this.#reply.blocked)
-      handleCompletion(() => {
-        this.#reply.settle(canceled());
-        closed();
-      });
-    // A handle closes after the ticks under way: a message destroyed with it takes two.
-    else responseTick(() => deferTick(() => deferTick(closed)));
+    const { blocked } = this.#reply;
+    const over = (): void => {
+      // `net.js`: a write still under way is cancelled as the handle closes.
+      if (blocked)
+        handleCompletion(() => {
+          this.#reply.settle(canceled());
+          closed();
+        });
+      // A handle closes after the ticks under way: a message destroyed with it takes two.
+      else responseTick(() => deferTick(() => deferTick(closed)));
+    };
+    // In no request's async context, whoever ended the connection (Node).
+    runInFrame(null, over, undefined, []);
   }
 
   /** `net.Socket.destroySoon` */

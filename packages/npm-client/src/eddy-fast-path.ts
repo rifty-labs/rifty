@@ -27,12 +27,15 @@ import {
   type EddyRequestBody,
   bundleUrlFor,
   canonicalEddyRequestKey,
+  eddyRequestFromPackageJson,
 } from './eddy-request.ts';
+import { installedNames } from './installed-tree-cleanup.ts';
 import {
   bundleCompletenessGapForPaths,
   pinnedEntryForParent,
 } from './installer-lockfile-reader.ts';
 import { hasEffectiveTopLevelNameCollision, hasParentScopedOverride } from './installer-peers.ts';
+import { requiredDependencyEdges } from './installer-request.ts';
 import { lockedTriggerPin } from './installer-sources.ts';
 import {
   type ResolveContext,
@@ -411,10 +414,8 @@ async function consumeEddyResponse(
       if (manifest !== null && manifest.asOf.closureHash !== (await closureHashOf(parsed))) {
         return `bundle manifest closure hash ${manifest.asOf.closureHash} does not match its lockfile`;
       }
-      // A v3 lockfile records effective pins, not which parent-scoped policy
-      // selected them. Local replay has the current request context; an
-      // imported bundle cannot prove that provenance, so keep Eddy additive
-      // and fall back to the standard resolver for this policy shape.
+      // A parent-scoped override keeps to the standard resolver: a v3 lockfile records
+      // effective pins, not which policy selected them. Costs speed only.
       if (hasParentScopedOverride(opts.overrides)) {
         return 'bundle lockfile does not cover the request (or an override forces a re-resolve)';
       }
@@ -441,6 +442,20 @@ async function consumeEddyResponse(
         manifest?.tarballs ?? [],
       );
       if (gap) return gap;
+      const leftOut = await installedOptionalLeftOut(opts, parsed);
+      if (leftOut) return `bundle leaves out ${leftOut}, which is installed`;
+      // Coverage reads the bundle's versions, and `latest` or `*` admits any: a template's `^1`
+      // would answer the user's `pkg@latest`. So the whole request has to be the same.
+      const root = parsed.packages[''];
+      const madeFor = root?.overrides ? eddyRequestFromPackageJson(JSON.stringify(root)) : null;
+      const { overrides = {} } = opts;
+      if (
+        madeFor === null ||
+        canonicalEddyRequestKey(madeFor) !==
+          canonicalEddyRequestKey({ dependencies, optionalDependencies, overrides })
+      ) {
+        return 'bundle was made for another request';
+      }
       lockfile = parsed;
       shadowPlan = requestAnalysis.shadowPlan;
       continue;
@@ -491,6 +506,20 @@ async function consumeEddyResponse(
     lockfile,
     shadowPlan,
   };
+}
+
+/** The resolver goes on without an optional package it could not fetch, and the bundle does not say
+ * so. An installed one is for the standard install to judge. */
+async function installedOptionalLeftOut(
+  { vfs, cwd }: InstallOptions,
+  bundle: Lockfile,
+): Promise<string | undefined> {
+  const leftOut = new Set<string>();
+  for (const [path, { dependencies, optionalDependencies }] of Object.entries(bundle.packages))
+    for (const name of Object.keys({ ...dependencies, ...optionalDependencies }))
+      if (pinnedEntryForParent(bundle, name, path) === undefined) leftOut.add(name);
+  if (leftOut.size === 0) return undefined;
+  return [...(await installedNames(vfs, cwd))].find((name) => leftOut.has(name));
 }
 
 function declineEddy(
@@ -592,7 +621,7 @@ function analyzeLockfileRequest(
       return;
     }
     const registryName = hit.entry.name ?? installName;
-    assertShimSupported({ ...hit.entry, name: registryName });
+    assertShimSupported({ ...hit.entry, name: installName, registryName });
     if (reachablePaths.has(hit.installPath)) return;
     reachablePaths.add(hit.installPath);
     const childContext: ResolveContext = {
@@ -602,7 +631,9 @@ function analyzeLockfileRequest(
       parentOrigin: 'lockfile',
       lockfilePathTranslations: [],
     };
-    for (const [childName, childRange] of Object.entries(hit.entry.dependencies ?? {})) {
+    for (const [childName, childRange] of Object.entries(
+      requiredDependencyEdges(hit.entry.dependencies, hit.entry.optionalDependencies),
+    )) {
       if (embeddedPaths.has(`${hit.installPath}/node_modules/${childName}`)) continue;
       visit(childName, childRange, childContext);
     }
@@ -611,7 +642,7 @@ function analyzeLockfileRequest(
     )) {
       visit(companionName, companionRange, {
         ...childContext,
-        companionTriggerVersion: hit.entry.version,
+        companionTrigger: { name: registryName, version: hit.entry.version },
       });
     }
   };

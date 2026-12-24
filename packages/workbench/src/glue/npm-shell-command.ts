@@ -1,3 +1,5 @@
+import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
+import { atLogLevel, isNpmFailure, npmLog, takeLogLevel } from './npm-log.ts';
 import {
   type ProjectPackageJson,
   installedSaveRange,
@@ -7,6 +9,14 @@ import {
   serializeProjectPackageJson,
   writePackageJson,
 } from './npm-package-json.ts';
+import { appendScriptArguments, scriptWords } from './npm-script-arguments.ts';
+import {
+  UNINSTALL_ALIASES,
+  UNINSTALL_SAVE_FLAG,
+  assertUninstallArguments,
+  uninstallReport,
+  withoutPackages,
+} from './npm-uninstall.ts';
 /**
  * Shell npm commands use the existing installer and package mutation authority.
  * Without a registry, explicit install retains local replay; network misses fail.
@@ -41,7 +51,7 @@ import {
 } from '../workers/package-acquisition-authority.ts';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
 import type { InstallStampPromotionResult } from './install-stamp-authority.ts';
-import { isStampedTreeDamage } from './install-stamp.ts';
+import { installStampPath, isStampedTreeDamage } from './install-stamp.ts';
 
 /**
  * Signature of `@riftydev/npm-client.install`. Inlined so tests stub it without
@@ -87,7 +97,11 @@ export interface NpmShellCommandDeps {
       readonly priorSlug?: string;
     },
   ) => Promise<void>;
-  /** Prune a prior tree for an exact empty manifest, inside the acquisition FIFO.
+  /** The installer's `beforeLink`: replaces a stale tree once nothing but writes is left. */
+  readonly beforeLink?: InstallOptions['beforeLink'];
+  /** Whether `beforeLink` will replace this tree. Read after `prepareEmptyInstall`. */
+  readonly replacesTree?: () => boolean;
+  /** Mark a prior tree for replacement under an exact empty manifest, inside the acquisition FIFO.
    * The real installer then materializes the canonical empty lock/tree shape. */
   readonly prepareEmptyInstall?: (ctx: CommandContext) => Promise<void>;
   /** Executes an `npm run <script>` command in the host shell/session. */
@@ -104,6 +118,8 @@ export interface NpmShellCommandDeps {
    *  OPFS failed to hold); `undefined` means "no durability tier" (memory
    *  backend) and reads as clean. */
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
+  /** An install completed and storage kept it. */
+  readonly onInstallKept?: (root: string) => void;
   /** Single owner-realm package mutation authority shared with boot/restore. */
   readonly packageAcquisitionAuthority: PackageAcquisitionAuthority;
   /** Root-aware project slug the install stamp is keyed on so the
@@ -267,17 +283,31 @@ async function npmPrefixMarker(
  * it with a plain `Shell` instance.
  */
 export function createNpmShellCommand(deps: NpmShellCommandDeps): ShellCommand {
-  return npmCommand(deps, (args, ctx) =>
-    runInstall(args, ctx, deps, deps.packageAcquisitionAuthority, deps.observeInitialInstall),
+  return npmCommand(deps, (args, ctx, command) =>
+    runInstall(
+      command,
+      args,
+      ctx,
+      deps,
+      deps.packageAcquisitionAuthority,
+      deps.observeInitialInstall,
+    ),
   );
 }
+
+export type NpmInstallCommand = 'install' | 'uninstall';
+export type NpmInstallHandler = (
+  args: string[],
+  ctx: CommandContext,
+  command: NpmInstallCommand,
+) => ShellCommandResult | Promise<ShellCommandResult>;
 
 type NpmScriptCommandDeps = Pick<NpmShellCommandDeps, 'vfs' | 'runScript' | 'mapInvocationContext'>;
 
 /** Existing npm parsing/lifecycles for hosts whose installation has a separate owner. */
 export function createNpmScriptShellCommand(
   deps: NpmScriptCommandDeps,
-  install?: ShellCommand,
+  install?: NpmInstallHandler,
 ): ShellCommand {
   return npmCommand(
     deps,
@@ -288,16 +318,19 @@ export function createNpmScriptShellCommand(
   );
 }
 
-function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCommand {
+function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandler): ShellCommand {
   return async (rawArgs, rawContext) => {
-    const invocation = npmPrefixInvocation(rawArgs, rawContext);
+    const { flag, rest } = takeLogLevel(rawArgs);
+    const invocation = npmPrefixInvocation(rest, rawContext);
     if (invocation === null) return 1;
     const { args } = invocation;
     const mapped = deps.mapInvocationContext?.(invocation.context) ?? invocation.context;
     if (invocation.explicitPrefix) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
-    const ctx = invocation.explicitPrefix
+    const prefixed = invocation.explicitPrefix
       ? mapped
       : { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
+    const ctx = await atLogLevel(deps.vfs, prefixed, flag);
+    if (ctx === null) return 1;
     const sub = args[0];
     // Bare `npm` and the help flags print the command list (one per line), but
     // keep npm's observable usage-exit contract: these forms return 1.
@@ -315,8 +348,14 @@ function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCom
         `${args.slice(1).join(' ')} help is outside the browser npm subset`,
       );
     }
-    if (sub === 'install' || sub === 'i' || sub === 'add') {
-      return install(args.slice(1), ctx);
+    const isUninstall = UNINSTALL_ALIASES.has(sub);
+    if (isUninstall || sub === 'install' || sub === 'i' || sub === 'add') {
+      try {
+        return await install(args.slice(1), ctx, isUninstall ? 'uninstall' : 'install');
+      } catch (error) {
+        if (npmLog(ctx).silent && isNpmFailure(error)) return 1;
+        throw error;
+      }
     }
     if (sub === 'run' || sub === 'run-script') {
       return runPackageScript(args.slice(1), ctx, deps);
@@ -337,6 +376,7 @@ function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCom
  *  (no fake separate `i`/`add` commands) so the list stays honest. */
 const NPM_COMMANDS: ReadonlyArray<{ usage: string; summary: string }> = [
   { usage: 'npm install [<pkg>…]', summary: 'install dependencies (aliases: i, add)' },
+  { usage: 'npm uninstall <pkg>…', summary: 'remove dependencies (aliases: rm, remove, un, r)' },
   { usage: 'npm run <script>', summary: 'run a package.json script' },
   { usage: 'npm test', summary: 'run the "test" script' },
   { usage: 'npm start', summary: 'run the "start" script' },
@@ -380,57 +420,59 @@ async function readPackageScripts(vfs: Vfs, cwd: string): Promise<Record<string,
 }
 
 async function runPackageScript(
-  args: string[],
+  rawArgs: string[],
   ctx: CommandContext,
   deps: NpmScriptCommandDeps,
 ): Promise<ShellCommandResult> {
+  const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
+  const log = npmLog(ctx);
   const scriptName = args[0];
+  let packageScripts: Record<string, string>;
+  try {
+    packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
+  } catch (error) {
+    if (log.silent) return 1;
+    throw error;
+  }
   if (!scriptName) {
+    // npm lists the scripts here, and lists nothing at this level.
+    if (log.silent && (await deps.vfs.exists(`${ctx.cwd}/package.json`))) return 0;
     ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
     return 1;
   }
-  if (scriptName.startsWith('-')) {
-    ctx.stderr.write(`npm: flag '${scriptName}' not supported for run\n`);
+  const { flags, operands } = scriptWords(args.slice(1));
+  // Each would run the script in another directory, and the next word is its value.
+  const refused = scriptName.startsWith('-')
+    ? scriptName
+    : flags.find((flag) => /^(?:--prefix|-C|--workspace|-w)(?:=|$)/.test(flag));
+  if (refused !== undefined) {
+    ctx.stderr.write(`npm: flag '${refused.split('=')[0]}' not supported for run\n`);
     return 1;
   }
 
-  const packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
   const command = packageScripts[scriptName];
   if (!command) {
-    ctx.stderr.write(`npm: missing script '${scriptName}'\n`);
+    log.error(`npm: missing script '${scriptName}'\n`);
     return 1;
   }
   if (!deps.runScript) {
     ctx.stderr.write('npm: script execution is not available in this shell\n');
     return 1;
   }
+  // npm: `--ignore-scripts` still runs the named script, without its pre and post.
+  const hooks = ignoreScripts ? {} : packageScripts;
   const scriptSteps = [
-    [`pre${scriptName}`, packageScripts[`pre${scriptName}`]],
-    [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
-    [`post${scriptName}`, packageScripts[`post${scriptName}`]],
+    [`pre${scriptName}`, hooks[`pre${scriptName}`]],
+    [scriptName, appendScriptArguments(command, operands)],
+    [`post${scriptName}`, hooks[`post${scriptName}`]],
   ].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   let result: ShellCommandResult = 0;
   for (const [name, scriptCommand] of scriptSteps) {
-    ctx.stdout.write(`> ${scriptCommand}\n`);
+    log.output(`> ${scriptCommand}\n`);
     result = await deps.runScript(name, scriptCommand, ctx);
     if (shellCommandExitCode(result) !== 0) return result;
   }
   return result;
-}
-
-function scriptForwardArgs(args: readonly string[]): readonly string[] {
-  const rest = args.slice(1);
-  return rest[0] === '--' ? rest.slice(1) : [];
-}
-
-function appendScriptArguments(command: string, args: readonly string[]): string {
-  if (args.length === 0) return command;
-  return `${command} ${args.map(quoteShellWord).join(' ')}`;
-}
-
-function quoteShellWord(value: string): string {
-  if (value.length > 0 && !/[\s'"\\;&|<>$*?\[]/u.test(value)) return value;
-  return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 /** Classify a leading-`-` install flag: which dep map it targets (or global),
@@ -449,6 +491,9 @@ function installFlagKind(
 }
 
 export interface ParsedNpmInstallRequest {
+  /** `npm uninstall`: `packageSpecs` leave package.json. */
+  readonly uninstall?: true;
+  readonly ignoreScripts?: boolean;
   readonly target: 'dependencies' | 'devDependencies';
   readonly saveExact?: boolean;
   readonly prefer?: 'online';
@@ -459,12 +504,17 @@ export type ParsedNpmInstallResult =
   | { readonly status: 'ready'; readonly request: ParsedNpmInstallRequest }
   | { readonly status: 'rejected'; readonly message: string };
 
-export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInstallResult {
+export function parseNpmInstallRequest(
+  specs: readonly string[],
+  command: NpmInstallCommand | undefined,
+): ParsedNpmInstallResult {
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
   let saveExact = false;
   const pkgSpecs: string[] = [];
-  for (const spec of specs) {
+  const { ignoreScripts, rest } = takeIgnoreScripts(specs);
+  for (const spec of rest) {
+    if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
       if (kind === 'global') {
@@ -484,30 +534,33 @@ export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInsta
         };
       }
       // -S/--save keeps npm's existing dependency section.
-
       continue;
     }
     pkgSpecs.push(spec);
   }
+  if (command === 'uninstall') assertUninstallArguments(pkgSpecs);
   return {
     status: 'ready',
     request: {
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       packageSpecs: pkgSpecs,
     },
   };
 }
 
 async function runInstall(
+  command: NpmInstallCommand,
   specs: string[],
   ctx: CommandContext,
   deps: NpmShellCommandDeps,
   packages: PackageAcquisitionAuthority,
   onInitialInstall?: (clean: boolean) => void,
 ): Promise<number> {
-  const parsed = parseNpmInstallRequest(specs);
+  const parsed = parseNpmInstallRequest(specs, command);
   if (parsed.status === 'rejected') {
     ctx.stderr.write(parsed.message);
     return 1;
@@ -527,9 +580,14 @@ async function runInstall(
         };
       },
       argv: specs,
+      command,
       context: ctx,
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
-      onPromotion: (result) => reportInstallStampPromotion(ctx, result),
+      onPromotion: (result) => {
+        const reason = installNotKeptReason(result, ctx.cwd);
+        if (reason !== undefined) ctx.stderr.write(`npm: WARNING: ${reason}\n`);
+        if (result.status === 'trusted') deps.onInstallKept?.(root);
+      },
     });
     return 0;
   } catch (error) {
@@ -564,6 +622,7 @@ export async function executeNpmInstallOperation(
     }
 > {
   const { target, prefer, packageSpecs: pkgSpecs } = request;
+  const log = npmLog(ctx);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
   if (deps.registry === undefined && deps.resolverUrl !== undefined)
     throw new TypeError('Eddy acquisition requires a registry');
@@ -589,7 +648,8 @@ export async function executeNpmInstallOperation(
     });
   }
 
-  const pkg = await readPackageJson(deps.vfs, ctx.cwd);
+  const original = await readPackageJson(deps.vfs, ctx.cwd);
+  const pkg = request.uninstall ? withoutPackages(original, pkgSpecs) : original;
   const packageJsonPath = `${ctx.cwd}/package.json`;
   const hadPackageJson = await deps.vfs.exists(packageJsonPath);
   const previousPackageJson = hadPackageJson ? await deps.vfs.readFile(packageJsonPath) : null;
@@ -602,7 +662,7 @@ export async function executeNpmInstallOperation(
   if (pkgSpecs.length > 0) {
     for (const name of Object.keys(optionalDependencies)) delete dependencies[name];
   }
-  for (const spec of pkgSpecs) {
+  for (const spec of request.uninstall ? [] : pkgSpecs) {
     const parsed = parseSpec(spec);
     const { name } = parsed;
     if (!name) throw new Error(`malformed package spec '${spec}'`);
@@ -612,10 +672,7 @@ export async function executeNpmInstallOperation(
         : Object.hasOwn(optionalDependencies, name)
           ? 'optionalDependencies'
           : 'dependencies';
-    const range =
-      parsed.explicit && parsed.range !== '*'
-        ? parsed.range
-        : (maps[section][name] ?? parsed.range);
+    const range = parsed.range === '*' ? (maps[section][name] ?? '*') : parsed.range;
     if (section === 'devDependencies') delete dependencies[name];
     maps[section][name] = range;
     additions.push({ name, range, section });
@@ -629,16 +686,17 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
+  const { ignoreScripts } = request;
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&
     Object.keys(devDependencies).length === 0 &&
     Object.keys(pkg.optionalDependencies).length === 0 &&
-    !hasRootLifecycleScript(pkg.scripts);
+    (ignoreScripts || !hasRootLifecycleScript(pkg.scripts));
   if (nothingToInstall) {
     const packageJsonText = hadPackageJson ? await deps.vfs.readFileText(packageJsonPath) : null;
     if (packageJsonText === null) {
-      ctx.stdout.write('npm: no dependencies to install\n');
+      log.output('npm: no dependencies to install\n');
       return {
         status: 'noop',
         packageJsonText,
@@ -660,7 +718,7 @@ export async function executeNpmInstallOperation(
 
   let intendedSave: string | undefined;
   const requested = pkgSpecs.length > 0 ? pkgSpecs.join(' ') : 'all from package.json';
-  ctx.stdout.write(`npm: installing ${requested}…\n`);
+  log.output(`npm: ${request.uninstall ? 'removing' : 'installing'} ${requested}…\n`);
   const start = performance.now();
 
   const installFn = deps.install ?? realInstall;
@@ -702,22 +760,24 @@ export async function executeNpmInstallOperation(
       cwd: ctx.cwd,
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(request.uninstall ? { uninstall: pkgSpecs } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
+      ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
+      ...(deps.replacesTree?.() ? { replacesTree: true } : {}),
       ...(deps.resolverUrl ? { resolverUrl: deps.resolverUrl } : {}),
       ...(prefer ? { prefer } : {}),
       ...(resolverClosureHash ? { resolverClosureHash } : {}),
       ...(deps.resolverBundleBaseUrl ? { resolverBundleBaseUrl: deps.resolverBundleBaseUrl } : {}),
       ...(resolverPrefetch ? { resolverPrefetch } : {}),
       onPackage: (event) => {
-        ctx.stdout.write(
-          `npm: + ${event.name}@${event.version}${event.cacheHit ? ' (cached)' : ''}\n`,
-        );
+        log.output(`npm: + ${event.name}@${event.version}${event.cacheHit ? ' (cached)' : ''}\n`);
       },
       // Shadow-registry provenance lines (ADR-0188) belong in the npm output,
       // not the worker devtools console.
       onSubstitution: (line) => {
-        ctx.stdout.write(`${line}\n`);
+        log.output(`${line}\n`);
       },
     });
     const elapsedMs = Math.round(performance.now() - start);
@@ -730,7 +790,9 @@ export async function executeNpmInstallOperation(
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
         const version =
-          result.lockfile.packages[`node_modules/${name}`]?.version ?? skipped?.version;
+          result.substitutedVersions?.[name] ??
+          result.lockfile.packages[`node_modules/${name}`]?.version ??
+          skipped?.version;
         if (!version && skipped !== null)
           throw new Error(`Installed package ${name} has no top-level lock version`);
         const savedRange = installedSaveRange(range, version, request.saveExact);
@@ -783,7 +845,7 @@ export async function executeNpmInstallOperation(
     if (stalePinServed && eddyRequest && deps.learnedPins) {
       const { learnedPins } = deps;
       const servedHash = learnedPin.closureHash;
-      ctx.stdout.write(
+      log.output(
         `npm: eddy cached resolution (as-of ${result.resolvedAt ?? 'unknown'}), refreshing in background\n`,
       );
       void Promise.resolve()
@@ -791,7 +853,7 @@ export async function executeNpmInstallOperation(
         .catch((err) => {
           // Async by design (the prompt already returned); the pin is
           // untouched — the next stale install retries the refresh.
-          ctx.stderr.write(
+          log.warn(
             `npm: WARNING: eddy pin refresh failed (${(err as Error).message}) — retrying on the next install\n`,
           );
         });
@@ -817,17 +879,20 @@ export async function executeNpmInstallOperation(
         .catch((err) => {
           const message = `npm: learned pin write failed: ${(err as Error).message}`;
           console.warn(message);
-          ctx.stderr.write(`${message}\n`);
+          log.warn(`${message}\n`);
         });
     }
     if (result.provenance.eddyFallback) {
-      ctx.stderr.write(
+      log.warn(
         `npm: fast install (eddy) unavailable, using standard install — ${result.provenance.eddyFallback.reason}\n`,
       );
     }
     const via = result.source === 'eddy' ? ' via eddy (fast)' : '';
-    ctx.stdout.write(
-      `npm: installed ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
+    const done = request.uninstall
+      ? uninstallReport(original, pkgSpecs, result.lockfile)
+      : 'npm: installed';
+    log.output(
+      `${done} ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
     );
     return { result, packageJsonText: packageJsonTextAtInstall };
   } catch (err) {
@@ -883,54 +948,39 @@ function persistFailureLine(report: PersistFailureReport): string {
   return `${report.total} file(s) failed to persist to OPFS${sample}`;
 }
 
-/** Translate the authority's structured durability verdict onto the terminal.
+/** Why an install that completed is not the next boot's, or undefined when nothing is lost.
  * The authority owns drain gates, epochs, identity, and every stamp write. */
-function reportInstallStampPromotion(
-  ctx: CommandContext,
+export function installNotKeptReason(
   result: InstallStampPromotionResult,
-): void {
-  const notDurable = (cause: string): void => {
-    ctx.stderr.write(
-      `npm: WARNING: ${cause} — the install works in this session but is NOT durable; skipping the install stamp (the next boot re-installs)\n`,
-    );
-  };
-  if (result.status === 'trusted' || result.status === 'stale') return;
+  root: string,
+): string | undefined {
+  const notDurable = (cause: string): string =>
+    `${cause} — the install works in this session but is NOT durable; skipping the install stamp (the next boot re-installs)`;
+  if (result.status === 'trusted' || result.status === 'stale') return undefined;
   switch (result.reason) {
     case 'guarded-scope-not-durable': {
       const report = result.report;
-      if (!report) {
-        notDurable('node_modules failed to persist');
-        return;
-      }
-      const example = report.failures.find((failure) => isStampedTreeDamage(failure.path, ctx.cwd));
-      notDurable(persistFailureLine({ failures: example ? [example] : [], total: report.total }));
-      return;
+      if (!report) return notDurable('node_modules failed to persist');
+      const example = report.failures.find((failure) => isStampedTreeDamage(failure.path, root));
+      return notDurable(
+        persistFailureLine({ failures: example ? [example] : [], total: report.total }),
+      );
     }
-    case 'claim-not-durable':
-      ctx.stderr.write(
-        'npm: WARNING: the install stamp failed to persist — the next boot re-installs\n',
-      );
-      return;
+    case 'claim-not-durable': {
+      const failed = result.report?.failures.find(({ path }) => path === installStampPath(root));
+      return `the install stamp failed to persist${failed ? ` (${failed.message})` : ''} — the next boot re-installs`;
+    }
     case 'identity-drift':
-      ctx.stderr.write(
-        'npm: WARNING: package.json changed during the install — install stamp skipped; the next boot re-installs\n',
-      );
-      return;
+      return 'package.json changed during the install — install stamp skipped; the next boot re-installs';
     case 'tree-missing':
-      return;
+      return undefined;
     case 'claim-replaced':
     case 'write-failed':
-      ctx.stderr.write(
-        `npm: WARNING: install stamp write failed (${result.error ?? result.reason}) — the next boot re-installs\n`,
-      );
-      return;
+      return `install stamp write failed (${result.error ?? result.reason}) — the next boot re-installs`;
     case 'flush-failed':
-      notDurable(`install flush failed: ${result.error ?? 'unknown durability error'}`);
-      return;
+      return notDurable(`install flush failed: ${result.error ?? 'unknown durability error'}`);
     case 'revocation-not-durable':
-      ctx.stderr.write(
-        'npm: WARNING: trusted install stamp revocation failed after durability damage — browser storage must recover before reload\n',
-      );
+      return 'trusted install stamp revocation failed after durability damage — browser storage must recover before reload';
   }
 }
 
@@ -957,7 +1007,7 @@ function reportInstallError(err: unknown, ctx: CommandContext): number {
     return 1;
   }
   if (e.code === 'EINTEGRITY') {
-    ctx.stderr.write(
+    npmLog(ctx).error(
       `npm: integrity mismatch for ${e.packageName ?? '?'}: expected ${
         e.expected ?? '?'
       }, got ${e.actual ?? '?'}\n`,
@@ -975,6 +1025,7 @@ function reportInstallError(err: unknown, ctx: CommandContext): number {
     );
     return 1;
   }
-  ctx.stderr.write(`npm: install failed: ${e.message}\n`);
+  if (!npmLog(ctx).silent || !isNpmFailure(err))
+    ctx.stderr.write(`npm: install failed: ${e.message}\n`);
   return 1;
 }

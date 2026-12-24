@@ -109,7 +109,7 @@ class OwnerPolicyRegistry extends RegistryClient {
 async function eddyBundleFor(entries: ReadonlyMap<string, RegistryEntry>): Promise<Uint8Array> {
   const dependencies = Object.fromEntries([...entries.keys()].map((name) => [name, '1.0.0']));
   const packages: Lockfile['packages'] = {
-    '': { version: '1.0.0', dependencies },
+    '': { version: '1.0.0', dependencies, overrides: {} },
   };
   const tarballs = [];
   for (const [name, entry] of entries) {
@@ -171,7 +171,7 @@ it('rejects a mixed good/forged tar plan through real OwnerVfs before link write
     });
   }
 
-  const parsed = parseNpmInstallRequest(['good@1.0.0', 'evil@1.0.0']);
+  const parsed = parseNpmInstallRequest(['good@1.0.0', 'evil@1.0.0'], 'install');
   if (parsed.status === 'rejected') throw new Error(parsed.message);
   const sink = { write: (_chunk: string | Uint8Array): void => {} };
 

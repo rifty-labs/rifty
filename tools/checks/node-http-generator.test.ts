@@ -6,7 +6,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { VENDOR as EVENTS_VENDOR } from '../publishing/generate-node-events.mjs';
 import { PINS, VENDOR, WHOLE, generate } from '../publishing/generate-node-http.mjs';
 
 const LIVE = process.version === 'v24.16.0'; // CI runs v24.16.0; the sha256 pins hold elsewhere.
@@ -29,8 +28,7 @@ describe('generate-node-http', () => {
     expect(modules.filter((m) => m.kind === 'whole').map((m) => m.id)).toEqual([...WHOLE].sort());
     for (const { id, kind, text } of modules) {
       if (kind !== 'whole') continue;
-      const vendor = `lib/${id}.js` in PINS ? VENDOR : EVENTS_VENDOR; // `internal/assert`: events'
-      expect(text, id).toBe(await readFile(join(vendor, `lib/${id}.js`), 'utf8'));
+      expect(text, id).toBe(await readFile(join(VENDOR, `lib/${id}.js`), 'utf8'));
     }
     const server = modules.find((m) => m.id === '_http_server')?.text;
     expect(server).toContain(

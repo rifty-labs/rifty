@@ -81,13 +81,13 @@ function headersSent(verb: 'set' | 'remove' | 'append'): Error {
   );
 }
 
-function validateName(name: unknown): asserts name is string {
+export function validateName(name: unknown): asserts name is string {
   if (typeof name !== 'string' || !name || !TOKEN.test(name)) {
     throw invalidHttpToken('Header name', name);
   }
 }
 
-function validateValue(name: string, value: unknown): void {
+export function validateValue(name: string, value: unknown): void {
   if (value === undefined) {
     throw nodeError(
       new TypeError(`Invalid value "undefined" for header "${name}"`),
@@ -111,11 +111,14 @@ export class OutgoingHeaders {
   private readonly entries = new Map<string, [string, OutgoingHeaderValue]>();
   /** Set once the headers are sent; every mutation then throws `ERR_HTTP_HEADERS_SENT`. */
   sent = false;
+  /** Node makes its store at the first name set, and keeps it when the last one is removed. */
+  used = false;
 
   set(name: unknown, value: unknown): void {
     if (this.sent) throw headersSent('set');
     validateName(name);
     validateValue(name, value);
+    this.used = true;
     this.entries.set(name.toLowerCase(), [name, value as OutgoingHeaderValue]);
   }
 
@@ -123,6 +126,7 @@ export class OutgoingHeaders {
     if (this.sent) throw headersSent('append');
     validateName(name);
     validateValue(name, value);
+    this.used = true;
     const entry = this.entries.get(name.toLowerCase());
     if (entry === undefined) {
       this.entries.set(name.toLowerCase(), [name, value as OutgoingHeaderValue]);
@@ -215,4 +219,20 @@ export function rawHeaderPairs(headers: readonly unknown[]): [string, string][] 
     for (let i = 0; i < headers.length; i += 2) add(headers[i], headers[i + 1]);
   }
   return pairs;
+}
+
+export function streamWriteAfterEndError(): Error {
+  return Object.assign(new Error('write after end'), { code: 'ERR_STREAM_WRITE_AFTER_END' });
+}
+
+export function streamDestroyedError(method: string): Error {
+  return Object.assign(new Error(`Cannot call ${method} after a stream was destroyed`), {
+    code: 'ERR_STREAM_DESTROYED',
+  });
+}
+
+export function streamAlreadyFinishedError(method: string): Error {
+  return Object.assign(new Error(`Cannot call ${method} after a stream was finished`), {
+    code: 'ERR_STREAM_ALREADY_FINISHED',
+  });
 }

@@ -1,9 +1,7 @@
 /**
- * Rifty ceiling contract, not Node parity (Node returns host disk/heap/child
+ * Rifty ceiling contract, not Node parity (Node returns host disk/child
  * values the browser realm cannot supply): the Node-own members vitest 4.1.11
- * links or binds at load — `fs.statfsSync`, `process.memoryUsage` with its
- * own `rss` — throw a named
- * `NotImplementedError` when called, never a fabricated value. Their shape is
+ * links at load — `fs.statfsSync` — throw a named `NotImplementedError` when called, never a fabricated value. Their shape is
  * parity-pinned by `modules/builtin-loud-members-link` and
  * `child_process/pool-worker-loud-members`.
  */
@@ -12,7 +10,6 @@ import { spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
 import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from './index.ts';
-import { NodeProcess } from './process.ts';
 
 type Callable = (...args: unknown[]) => unknown;
 
@@ -48,34 +45,6 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expectNamedThrow(() => statfsSync('/tmp'), 'fs.statfsSync');
   });
 
-  // Symbolic links are real (parity: fs/symlink-basic); hard links stay a named gap.
-  it('fs hard-link members throw NotImplementedError (ADR-0596, ADR-0568)', async () => {
-    const fs = loadBuiltin('node:fs') as Record<string, unknown> & {
-      promises: Record<string, unknown>;
-    };
-    for (const name of ['linkSync', 'link'])
-      expectNamedThrow(() => member(fs, name)('a', 'b'), `fs.${name}`);
-    for (const name of ['link'])
-      await expect(member(fs.promises, name)('a', 'b')).rejects.toMatchObject({
-        name: 'NotImplementedError',
-        feature: `fs.${name}`,
-      });
-  });
-
-  it('process.memoryUsage and its bound form throw NotImplementedError("process.memoryUsage")', () => {
-    const process = loadBuiltin('node:process');
-    const memoryUsage = member(process, 'memoryUsage');
-    expectNamedThrow(() => memoryUsage(), 'process.memoryUsage');
-    // vitest 4.1.11 worker init: `const memoryUsage = process.memoryUsage.bind(process)`.
-    const bound = memoryUsage.bind(process);
-    expectNamedThrow(() => bound(), 'process.memoryUsage');
-  });
-
-  it('process.memoryUsage.rss throws NotImplementedError("process.memoryUsage.rss")', () => {
-    const rss = member(member(loadBuiltin('node:process'), 'memoryUsage'), 'rss');
-    expectNamedThrow(() => rss(), 'process.memoryUsage.rss');
-  });
-
   it('process.cpuUsage and v8.getHeapSpaceStatistics throw by name', () => {
     expectNamedThrow(member(loadBuiltin('node:process'), 'cpuUsage'), 'process.cpuUsage');
     expectNamedThrow(
@@ -88,7 +57,7 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     writeFileSync(
       '/loud.js',
       `for (const key of ['memoryUsage', 'cpuUsage'])
-        try { process[key](); } catch (error) { process.stdout.write(error.message + ';'); }`,
+        try { process[key](); } catch (error) { process.stdout.write(error.feature + ';'); }`,
     );
     const child = spawn('node', ['/loud.js']);
     let stdout = '';
@@ -97,11 +66,6 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     });
     await new Promise((resolve) => child.once('close', resolve));
     resetSyncMirror();
-    expect(stdout).toBe('Not implemented: process.memoryUsage;Not implemented: process.cpuUsage;');
-  });
-
-  it('a kernel-seeded NodeProcess carries the same loud member', () => {
-    const memoryUsage = member(new NodeProcess(), 'memoryUsage');
-    expectNamedThrow(() => memoryUsage(), 'process.memoryUsage');
+    expect(stdout).toBe('process.memoryUsage;process.cpuUsage;');
   });
 });

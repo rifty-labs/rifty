@@ -1,4 +1,10 @@
-import { SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from '@riftydev/service-worker';
+import {
+  SW_FRAME_VERSION,
+  SW_PING,
+  SW_PONG,
+  SW_ROUTING_VERSION,
+  getSwTransportErrorToken,
+} from '@riftydev/service-worker';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ServiceWorkerControlAbortedError,
@@ -77,6 +83,7 @@ const exactPong = Object.freeze({
   from: 'service-worker',
   frameVersion: SW_FRAME_VERSION,
   routingVersion: SW_ROUTING_VERSION,
+  transportErrorToken: 'test-sw-token',
 });
 
 function transferredReplyPort(worker: Worker, attempt = 0): MessagePort {
@@ -284,5 +291,36 @@ describe('rifty service-worker control proof', () => {
     expect(container.listenerCount('controllerchange')).toBe(0);
     expect(container.listenerCount('message')).toBe(0);
     expect(timers.pending).toBe(0);
+  });
+
+  it('[fault: provenance-lie] rejects stale v7 SW or missing/empty transportErrorToken and records proven token', async () => {
+    for (const stale of [
+      { ...exactPong, routingVersion: '7', transportErrorToken: undefined },
+      { ...exactPong, transportErrorToken: undefined },
+      { ...exactPong, transportErrorToken: '' },
+    ]) {
+      const container = new Container();
+      const controller = new Worker();
+      const timers = new TestTimers();
+      container.controller = controller;
+      const proof = proveRiftyServiceWorkerControl({ container, timeoutMs: 25, timers });
+      transferredReplyPort(controller).postMessage(stale);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      timers.fireAll();
+      await expect(proof).rejects.toThrow(/PONG/);
+      expect(getSwTransportErrorToken(controller)).toBeUndefined();
+    }
+
+    const container = new Container();
+    const controller = new Worker();
+    const timers = new TestTimers();
+    container.controller = controller;
+    const proof = proveRiftyServiceWorkerControl({ container, timeoutMs: 1_000, timers });
+    transferredReplyPort(controller).postMessage({
+      ...exactPong,
+      transportErrorToken: 'proven-nonce-abc',
+    });
+    await expect(proof).resolves.toBeUndefined();
+    expect(getSwTransportErrorToken(controller)).toBe('proven-nonce-abc');
   });
 });

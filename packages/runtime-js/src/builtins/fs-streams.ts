@@ -34,6 +34,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { VfsError, asyncVfs } from '@riftydev/vfs/internal';
+import { AbortError } from '../internal/abort-error.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -44,6 +45,7 @@ import { resolvePath } from './fs-path.ts';
 import { parseWriteFlags } from './fs-stream-flags.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { masked, parseFileMode } from './process-umask.ts';
+import { storeByteLength, storeBytesSliceCopy } from './view-bytes.ts';
 import { bytesOf, isView, jsViewBytes } from './view-bytes.ts';
 
 const READ_ONLY = parseOpenFlags('r');
@@ -275,11 +277,12 @@ class FileReadStream extends EventEmitter {
     this.strDecoder = opts.encoding ? new ChunkDecoder(opts.encoding) : null;
     this.path = path;
     this.opts = opts;
-    if (opts.signal) {
-      if (opts.signal.aborted) {
-        deferTickThenPool(() => this.abort());
+    const { signal } = opts;
+    if (signal) {
+      if (signal.aborted) {
+        deferTickThenPool(() => this.abort(signal));
       } else {
-        opts.signal.addEventListener('abort', () => this.abort(), { once: true });
+        signal.addEventListener('abort', () => this.abort(signal), { once: true });
       }
     }
     deferTickThenPool(() => this.start());
@@ -292,15 +295,11 @@ class FileReadStream extends EventEmitter {
     if (this.emitCloseOpt) this.emit('close');
   }
 
-  private abort(): void {
+  private abort(signal: AbortSignal): void {
     // Post-'end' abort is a no-op in Node — the stream already finished.
     if (this.destroyed || this.ended) return;
     this.destroyed = true;
-    const err = Object.assign(new Error('The operation was aborted'), {
-      name: 'AbortError',
-      code: 'ABORT_ERR',
-    });
-    this.emit('error', err);
+    this.emit('error', new AbortError(undefined, { cause: signal.reason }));
     this.closeOnce();
   }
 
@@ -402,11 +401,13 @@ class FileReadStream extends EventEmitter {
     }
 
     // Whole-file emit from a byte buffer, chunked across microtasks so the event
-    // loop is not starved. Applies the `start`/`end` window.
+    // loop is not starved. Applies the `start`/`end` window and copies each chunk
+    // via load-time primordials so store bytes are never aliased or leaked.
     const emitFromBytes = (data: Uint8Array): void => {
       if (this.destroyed) return;
+      const total = storeByteLength(data);
       const start = this.opts.start ?? 0;
-      const end = Math.min(exclusiveEnd ?? data.length, data.length);
+      const end = Math.min(exclusiveEnd ?? total, total);
       let i = start;
       const emitChunk = (): void => {
         if (this.destroyed) return;
@@ -414,8 +415,9 @@ class FileReadStream extends EventEmitter {
           this.finishEnd();
           return;
         }
-        const slice = data.subarray(i, Math.min(i + hwm, end));
-        i += slice.length;
+        const chunkLen = Math.min(hwm, end - i);
+        const slice = storeBytesSliceCopy(data, i, chunkLen);
+        i += chunkLen;
         this.emitData(slice);
         deferPool(emitChunk);
       };

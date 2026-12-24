@@ -33,7 +33,7 @@ publishes to LIVE/preview.
 
 ## Out of scope
 
-- User-config host-rejection settlement remains in `service-worker/preview-blocked-host-hang`.
+- Upstream non-2xx / host-rejection 403 preview settlement (closed in `fault-honest-sw-preview` Slice 1).
 
 ## Decisions
 

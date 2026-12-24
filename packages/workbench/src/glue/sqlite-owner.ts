@@ -29,37 +29,13 @@ function decodeBinaryRequest(bytes: Uint8Array): Request {
   return { op: 'write', id, path, offset: position, data };
 }
 
-// Per physical caller, remember only which upstream handles to close on exit.
-// A parent's own connection and its children share one upstream ring.
-export function sqliteControl(
-  call: KernelSyncApi['call'],
-  lifetime?: AbortSignal,
-  layout?: GuestLayout,
-) {
-  const open = new Map<number, string>();
-  lifetime?.addEventListener(
-    'abort',
-    () => {
-      for (const [id, path] of open) {
-        call(METHOD, { op: 'close', path, id });
-      }
-      open.clear();
-    },
-    { once: true },
-  );
+/** A program's file calls, its paths as the owner names them. */
+export function sqliteControl(call: KernelSyncApi['call'], layout?: GuestLayout) {
   return <R extends Request>(request: R): SqliteReply<R> => {
-    let req = request;
-    if (layout) {
-      const resolved = resolveGuestPath(layout, req.path);
-      if (resolved.kind !== 'mount') throw Error('Unmapped SQLite path');
-      req = { ...req, path: resolved.owner };
-    }
-    if (req.op !== 'open' && req.op !== 'delete' && open.get(req.id) !== req.path)
-      throw Error('Unknown SQLite file');
-    const result = call(METHOD, req);
-    if (req.op === 'open') open.set(result as number, req.path);
-    if (req.op === 'close') open.delete(req.id);
-    return result as SqliteReply<R>;
+    if (!layout) return call(METHOD, request) as SqliteReply<R>;
+    const resolved = resolveGuestPath(layout, request.path);
+    if (resolved.kind !== 'mount') throw Error('Unmapped SQLite path');
+    return call(METHOD, { ...request, path: resolved.owner }) as SqliteReply<R>;
   };
 }
 
@@ -217,27 +193,6 @@ export function installSqliteOwner(
       default:
         throw Error('Invalid SQLite operation');
     }
-  };
-  dispatcher.register(METHOD, handle, { decodeBinaryRequest });
-}
-
-/** Nested Workers share their parent's upstream attachment. Only the owner decides locks. */
-export function installSqliteRelay(
-  dispatcher: SyncRpcDispatcher,
-  call: KernelSyncApi['call'],
-  layout?: GuestLayout,
-) {
-  const clients = new WeakMap<AbortSignal, ReturnType<typeof sqliteControl>>();
-  const handle = (raw: unknown, caller?: SyncRpcCallerContext) => {
-    // An upstream detach has already closed the entire subtree.
-    if (caller?.detached?.aborted && (raw as Request)?.op === 'close') return 0;
-    const { req, signal } = requestOf(raw, caller);
-    let forward = clients.get(signal);
-    if (!forward) {
-      forward = sqliteControl(call, signal, layout);
-      clients.set(signal, forward);
-    }
-    return forward(req);
   };
   dispatcher.register(METHOD, handle, { decodeBinaryRequest });
 }

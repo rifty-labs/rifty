@@ -12,11 +12,11 @@ import {
   Stream,
   getDefaultHighWaterMark,
   loadBuiltin,
+  nodeInternals,
   primordials,
   rootStreamTick,
 } from '@riftydev/io';
-import { kIsNodeError } from '@riftydev/io/errors';
-import { debuglog, format, inspect, isUint8Array } from '@riftydev/io/internal';
+import { debuglog, isUint8Array } from '@riftydev/io/internal';
 import createNodeHttp from './generated/node-http.js';
 
 export type HeaderValue = string | number | readonly string[];
@@ -96,7 +96,11 @@ export interface ServerResponse extends OutgoingMessage {
   statusMessage: string | undefined;
   assignSocket(socket: MessageSocket): void;
   detachSocket(socket: MessageSocket): void;
-  writeHead(status: number, reason?: string | WriteHeadHeaders, headers?: WriteHeadHeaders): this;
+  writeHead(
+    status: number,
+    reason?: string | boolean | WriteHeadHeaders | null,
+    headers?: WriteHeadHeaders | null,
+  ): this;
   writeContinue(cb?: Callback): void;
   writeProcessing(cb?: Callback): void;
   writeEarlyHints(hints: Record<string, string | string[]>, cb?: Callback): void;
@@ -170,7 +174,6 @@ const bindings: Record<string, () => unknown> = {
   diagnostics_channel: () => ({ channel: lateChannel }),
   events: () => EventEmitter,
   stream: () => Stream,
-  util: () => ({ format, inspect }),
   'internal/abort_controller': () => ({ AbortController }),
   // No async ids: the tick runs as any other.
   'internal/async_hooks': () => ({
@@ -181,6 +184,9 @@ const bindings: Record<string, () => unknown> = {
       ...a: unknown[]
     ) => run(...a),
   }),
+  'internal/assert': () => nodeInternals('internal/assert'),
+  'internal/errors': () => nodeInternals('internal/errors'),
+  'internal/validators': () => nodeInternals('internal/validators'),
   'internal/constants': () => ({ CHAR_LOWERCASE_B: 98, CHAR_LOWERCASE_E: 101 }),
   // `PerformanceObserver` takes no `'http'` entries here.
   'internal/perf/observe': () => ({
@@ -197,7 +203,6 @@ const bindings: Record<string, () => unknown> = {
   'internal/util/debuglog': () => ({ debuglog }),
   'internal/util/types': () => ({ isUint8Array }),
   'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
-  'rifty/io-errors': () => ({ kIsNodeError }),
 };
 const internalBindings: Record<string, () => unknown> = {
   // `--trace-event-categories` is not a rifty flag.

@@ -10,6 +10,7 @@
  */
 
 import { NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
 import { IncomingMessage, type MessageSocket } from './node-messages.ts';
 
@@ -178,6 +179,10 @@ async function pipeBodyStream(
     return;
   }
   const reader = body.getReader();
+  // The message's events run in the async context it was made in.
+  const frame = asyncContext.c;
+  const push = (chunk: Uint8Array | null): boolean =>
+    runInFrame(frame, target.push, target, [chunk]) as boolean;
   // A failed server pipeline detaches its socket so the handler can reply.
   // Its message is closed, but the exchange still owns the rest of the upload.
   const detached = (): boolean => target instanceof IncomingMessage && !target.socket;
@@ -202,7 +207,7 @@ async function pipeBodyStream(
       parked[demand]?.();
       // The client can already be destroying a dumped response when EOF wins.
       if (target.destroyed && target instanceof IncomingMessageFromFetch && target._dumped)
-        target.push(null);
+        push(null);
     },
     () => {
       // A paused upload sees a peer reset on its next read or reply. Other
@@ -233,7 +238,7 @@ async function pipeBodyStream(
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
-      if (!target.push(unpooledCopy(value)) && left > 0 && !terminal && !target.destroyed) {
+      if (!push(unpooledCopy(value)) && left > 0 && !terminal && !target.destroyed) {
         await new Promise<void>((resolve) => {
           parked[demand] = resolve;
         });
@@ -245,12 +250,16 @@ async function pipeBodyStream(
       onClose();
       return;
     }
-    onComplete();
-    if (!target.destroyed) target.push(null);
+    runInFrame(frame, onComplete, undefined, []);
+    if (!target.destroyed) push(null);
   } catch (err) {
     if (!target.destroyed) {
-      const failure = hooks.failure ? hooks.failure(err) : (err as Error);
-      if (failure !== null) target.destroy(failure);
+      const fail = (): void => {
+        const failure = hooks.failure ? hooks.failure(err) : (err as Error);
+        if (failure !== null) target.destroy(failure);
+      };
+      // A server hears of a lost connection in no store.
+      runInFrame(hooks.request ? null : frame, fail, undefined, []);
     }
   } finally {
     hooks.request?.signal.removeEventListener('abort', onClose);

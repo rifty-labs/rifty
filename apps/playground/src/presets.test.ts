@@ -121,20 +121,16 @@ describe('playground presets', () => {
     expect(presetText(demo)).toContain('summarizeShape');
   });
 
-  // An HMR-enabled Vite preset must own an accept boundary, otherwise every
+  // A Vite preset must own an accept boundary, otherwise every
   // edit degrades to a full reload. Hand-written `import.meta.hot.accept` is
   // one way; a framework plugin that injects one (React Fast Refresh via
   // `@vitejs/plugin-react`) is the other — which one a preset uses is visible
   // in its seeded `vite.config.*`. The no-full-reload behavior itself is proven
   // in the browser by tests/e2e/react-vite-preset.spec.ts (survive-sentinel).
-  it('keeps HMR-enabled browser Vite presets as accept boundaries', () => {
+  it('keeps browser Vite presets as accept boundaries', () => {
     const browserVitePresets = PRESETS.filter((preset) => {
       const spec = resolveProjectSpec(preset.templateId ?? 'vite');
-      return (
-        preset.mode === 'real-vite' &&
-        spec.runtime === 'vite' &&
-        !spec.extraFiles?.['/vite.config.js']?.includes('hmr: false')
-      );
+      return preset.mode === 'real-vite' && spec.runtime === 'vite';
     });
 
     expect(browserVitePresets.map((preset) => preset.id)).toEqual([
@@ -142,6 +138,7 @@ describe('playground presets', () => {
       'node-worker',
       'typescript-ls',
       'real-vite',
+      'vite8',
     ]);
     for (const preset of browserVitePresets) {
       const spec = resolveProjectSpec(preset.templateId ?? 'vite');

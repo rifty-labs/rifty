@@ -1,0 +1,1 @@
+- In the terminal `$UID` and `$EUID` are the account's id, the one `process.getuid()` gives.

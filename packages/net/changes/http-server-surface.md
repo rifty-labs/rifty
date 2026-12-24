@@ -8,3 +8,4 @@
 - `res.statusMessage` is `undefined` until the head is sent, then the status code's own text (Koa's 404 body was `OK`).
 - A program's own fields on `req`, `res`, the socket or the server no longer collide with rifty's state: Eleventy's dev server sent empty pages because `res.body` was taken.
 - `res.write()` and `res.end()` send the head through `res._implicitHeader()` and `res.writeHead()` as in Node, so middleware that wraps `writeHead` runs (`compression`, `express-session` cookies, `response-time`); `res._header` exists; `headersSent` is `true` right after `writeHead`, and a second `writeHead` or a late `setHeader` fails with Node's `ERR_HTTP_HEADERS_SENT`. `writeHead` takes header lists and refuses an invalid status code.
+- A request to a server of another process whose thread is busy waits for it, as in Node, instead of failing with `ECONNREFUSED` after 500 ms. If that server closes or is killed before it takes the request, the client gets `read ECONNRESET`.

@@ -56,4 +56,5 @@ small host rewrites without turning `@riftydev/terminal` into shell/readline.
 
 ## Decisions
 
-- 2026-11-17 — `@riftydev/shell` runs a submitted buffer that holds newlines as a newline-separated command list; its exported validator ignores word-initial `#` comment text and reports `complete` at an unquoted `<<` (the shell then fails loudly, `shell.heredoc`). Gap: an xterm paste reaches the editor with `\r` line ends, which it drops, and the playground wires no validator, so pasted lines join into one: `backlog/terminal/paste-newlines-dropped`.
+- 2026-11-17 — `@riftydev/shell` runs a submitted buffer that holds newlines as a newline-separated command list; its exported validator ignores word-initial `#` comment text and reports `complete` at an unquoted `<<` (the shell then fails loudly, `shell.heredoc`). (Superseded: 2026-12-23.)
+- 2026-12-23 — the playground wires `validateShellInput`: Enter continues input the shell's parser finds unfinished (quote, list, compound, here-document up to its delimiter); a pasted CR or CRLF is a line break in the editor.

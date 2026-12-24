@@ -136,6 +136,42 @@ describe('check:third-party-notices', () => {
     );
   });
 
+  it('records of one upstream version keep every license and every text, each once', () => {
+    const upstream = { name: 'node', version: '24.0.0' };
+    const dirs = ['streams', 'readline', 'url'].map((d) => `pkg/src/${d}/generated`);
+    for (const dir of dirs) put(`${dir}/up.js`, 'export default 1;');
+    put('licenses/node.LICENSE', 'MIT © Node contributors');
+    put('licenses/icu.LICENSE', 'Unicode-3.0 © Unicode, Inc.');
+    put('licenses/copy/node.LICENSE', 'MIT © Node contributors');
+    put('licenses/url/node.LICENSE', 'MIT © Ada authors');
+    const record = (license: string, ...licenseFiles: string[]) => ({
+      files: ['up.js'],
+      ...upstream,
+      license,
+      licenseFiles,
+    });
+    const records = [
+      record('MIT', 'licenses/node.LICENSE'),
+      record('MIT AND Unicode-3.0', 'licenses/copy/node.LICENSE', 'licenses/icu.LICENSE'),
+      record('MIT', 'licenses/url/node.LICENSE'),
+    ];
+    const { entries } = collect(
+      root,
+      'pkg',
+      { ...manifest, generated: Object.fromEntries(dirs.map((d, i) => [d, records[i]])) },
+      { 'dist/a.js': dirs.map((d) => `${d}/up.js`) },
+    );
+    const text = render('@riftydev/pkg', entries);
+    expect(text.match(/^## /gmu)).toEqual(['## ']);
+    expect(text).toContain(' under: MIT, MIT AND Unicode-3.0.\n');
+    expect(text).toContain('\nLicense: MIT, MIT AND Unicode-3.0\n');
+    expect(text.match(/^> .*©.*$/gmu)).toEqual([
+      '> MIT © Node contributors',
+      '> Unicode-3.0 © Unicode, Inc.',
+      '> MIT © Ada authors',
+    ]);
+  });
+
   it('a record covers exactly its own package: a manual record supplies only bare@2.0.0', () => {
     const more = { ...inputs, 'dist/b.js': [...inputs['dist/b.js'], 'node_modules/bare/index.js'] };
     const f = {
@@ -613,7 +649,7 @@ describe('repo manifest', () => {
     const { entries, violations } = collect(process.cwd(), 'packages/runtime-js', manifest, {
       'dist/x.js': [
         'packages/runtime-js/src/builtins/url-legacy/generated/legacy.js',
-        'packages/runtime-js/src/zlib-engine/generated/zlib-wasm.js',
+        'packages/runtime-js/src/zlib-engine/generated/zlib.wasm',
       ],
     });
     expect(violations).toEqual([]);

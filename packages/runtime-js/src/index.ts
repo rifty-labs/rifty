@@ -32,6 +32,11 @@ export type { BuiltinFactory } from './builtins/index.ts';
 export { NODE_PROCESS_IDENTITY } from './builtins/process-identity.ts';
 export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV } from './builtins/account.ts';
 export {
+  type EngineMemoryReading,
+  type MemoryUsage,
+  installEngineMemoryUsage,
+} from './builtins/memory-usage.ts';
+export {
   type EngineHeapReading,
   installEngineHeapStatistics,
 } from './builtins/v8-heap-statistics.ts';
@@ -46,6 +51,7 @@ export {
 } from './builtins/child_process-commands.ts';
 export {
   classifyNodeInvocation,
+  nodeInfoText,
   type NodeInvocation,
 } from './node-cli-invocation.ts';
 export { installRuntimeJsFsHandlers } from './ipc/fs-handlers.ts';

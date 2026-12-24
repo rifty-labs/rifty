@@ -1,0 +1,17 @@
+# shell owner
+
+The shell language and what a line of it runs (ADR-0618).
+
+- **Reading**: `script-syntax.ts` (commands), `word-syntax.ts` (words), `script-tree.ts` (the tree both
+  make). One parser for typed lines (bash), `sh -c` lines and sh files (dash).
+- **Running**: `runner.ts` (the tree), `expansion.ts` (words) with `arithmetic.ts`, `pattern.ts`,
+  `brace-expand.ts`, `glob-expand.ts`; `fds.ts` (descriptors), `redirects.ts`, `shell-state.ts` (what a subshell copies).
+- **Commands that change the shell**: `line-builtins.ts`, `test-expression.ts`, `read-fields.ts`; the
+  options refused by name: `builtin-options.ts`; `set -x`: `xtrace.ts`. Every other command: one file in `commands/`.
+- **Finding a program**: `command-resolver.ts`, `exec-commands.ts`, `executable-file.ts`,
+  `program-dirs.ts`, `child-commands.ts`.
+- **sh files**, narrower: `sh-file.ts`, `script-execution.ts`, `script-commands.ts`.
+- **The session**: `shell.ts`, `terminal-line-discipline.ts` (`cooked-input.ts`: what keys do), `language-service.ts`.
+
+Not here: `node`, `npm` and other programs a host registers; the terminal's screen (terminal);
+pipes, signals and processes (kernel, io).
