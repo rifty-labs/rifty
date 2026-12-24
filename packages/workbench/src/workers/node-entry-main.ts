@@ -32,7 +32,13 @@
 
 import { registerBuiltins } from '@riftydev/io';
 import { globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
-import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
+import {
+  dispatchToPort,
+  listPorts,
+  onRegistryChange,
+  portsHoldLoop,
+  serveCrossRealmPreview,
+} from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
@@ -222,7 +228,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // the bootstrap (not the kernel drain hook) owns the run-vs-serve decision. Net
   // builtins are registered unconditionally — http/net are needed both for
   // servers AND for client scripts that import them; the lifecycle decides
-  // drain-exit from whether any ports or referenced runtime handles remain.
+  // drain-exit from whether any referenced server or runtime handle remains.
   //
   // The unhandledrejection trap + drain hook are ALREADY installed in this realm at
   // module top-level in kernel-worker-entry.ts (`installEventLoopKeepalive()`, beside
@@ -240,13 +246,13 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     await runNodeProgramLifecycle({
       runEntry,
       listPorts: () => listPorts(),
+      portsHoldLoop,
       onPortsChange: (cb) => onRegistryChange(cb),
       // A serve-capable foreground process may be a real long-lived supervisor
       // (nodemon) whose referenced watcher/timer handles are its Node lifetime.
       // The owner signal/peer boundary remains the physical stop authority.
       drainFromLaunch: launch.kind !== 'eval',
-      awaitDrain: () =>
-        awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: () => listPorts().length > 0 }),
+      awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
       servePreview: (port) =>
         serveCrossRealmPreview(
           port,
@@ -259,8 +265,8 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     });
   } else if (launch.kind === 'worker-thread') {
     // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
-    // (a referenced `parentPort` keeps it until terminate()) — then Node's exit.
-    await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY });
+    // (a referenced `parentPort` or a listening server keeps it until terminate()) — then Node's exit.
+    await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop });
     await exitNodeProcessAfterJobs(proc);
   } else {
     // execSync `node <script>` child: Node's natural exit after the loop drains —

@@ -54,6 +54,8 @@ interface CommandHooks {
   ): Promise<number>;
   /** The realm's listening ports; absent without net, where none can listen. */
   readonly listPorts?: () => readonly number[];
+  /** Whether one of them keeps the program running (`server.unref()`). */
+  readonly portsHoldLoop?: () => boolean;
 }
 
 function processExitCode(error: unknown): number | null {
@@ -169,7 +171,7 @@ export async function runNoCoiProjectCommand(
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: number | null = null;
       try {
-        await awaitDrain({ capMs: 600_000, hasRef: portOpen });
+        await awaitDrain({ capMs: 600_000, hasRef: hooks.portsHoldLoop });
       } catch (error) {
         endHttp?.();
         terminal = terminalExitCode(error, invocation, portOpen);
@@ -246,6 +248,11 @@ export async function runNoCoiProjectCommand(
       (error: unknown) => ({ ok: false as const, error }),
     );
     const restored = requiresTermination ? null : restoreGlobals();
+    // An `unref()`ed server outlives its process here: only a new realm drops it.
+    if (!requiresTermination && portOpen()) {
+      retireRealm = true;
+      lostSlot ??= 'a server listening';
+    }
     // A process or Error slot that cannot go back: the program's status
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;

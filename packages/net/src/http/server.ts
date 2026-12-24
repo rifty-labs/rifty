@@ -1,9 +1,8 @@
 /**
- * HTTP `Server` over the port registry: registers a handler that builds
- * `IncomingMessage` + streaming `ServerResponse` for each request and returns
- * the response (a fetch `Response` whose body is the streaming
- * `ReadableStream` written by user code). Also the WebSocket upgrade halves
- * the client (`client.ts`) opens.
+ * HTTP `Server` over the port registry (`net.Server` binds): each request is one connection
+ * with an `IncomingMessage` and a streaming `ServerResponse` for the `'request'` listeners; the
+ * answer is a fetch `Response` whose body is the `ReadableStream` they write. Also the WebSocket
+ * upgrade halves the client (`client.ts`) opens.
  *
  * Scope: registry realm-local per Worker; sibling loopback uses the per-port
  * preview `BroadcastChannel` (`cross-realm/preview-port.ts`, ADR-0180).
@@ -11,28 +10,31 @@
 
 import {
   Buffer,
-  EventEmitter,
   NotImplementedError,
+  deferTick,
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
-import { claimPort, releasePort } from '../cross-realm/port-claim.ts';
+import { REALM, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import {
-  type PortHandler,
-  addrInUseError,
-  allocateEphemeralPort,
-  isPortBound,
-  portRegistrationOwner,
-  registerPort,
-  unregisterPort,
-} from '../registry.ts';
-import { type AddressInfo, createVirtualAddressInfo } from '../server-address.ts';
+  Server as NetServer,
+  type ServerOptions,
+  emitConnection,
+  inheritServer,
+  openConnection,
+  portChanged,
+  serveRequest,
+} from '../net.ts';
+import { connectionClosed } from '../registry.ts';
 import { channelNameFor, portChannelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
-import { IncomingMessage } from './request.ts';
-import { ServerResponse, bindRequest } from './response.ts';
+import { connResetException } from './client-connection.ts';
+import { invalidArgType, outOfRange } from './client-headers.ts';
+import { IncomingMessage, receive } from './request.ts';
+import { ServerResponse, connectionReset } from './response.ts';
+import { ServerSocket, refuseForeignSocket } from './server-socket.ts';
 import {
+  HANDSHAKE_REFUSALS,
   type WebSocketBridgeFrame,
   WebSocketClientSocket,
   WebSocketUpgradeSocket,
@@ -41,207 +43,305 @@ import {
   createWebSocketUpgradeHeaders,
 } from './upgrade-socket.ts';
 
-/**
- * Subset of Node's `net.ListenOptions` accepted by {@link HttpServer.listen}.
- * Only `port` is honoured; `host` is ignored (rifty is loopback-only — see
- * `request.ts`), and `backlog`/`exclusive` are accepted-but-unused for
- * Node-shape parity.
- */
-export interface ListenOptions {
-  port?: number;
-  host?: string;
-  backlog?: number;
-  exclusive?: boolean;
-}
-
 export type RequestListener = (req: IncomingMessage, res: ServerResponse) => void;
 
-export type ServerOptions = Record<string, unknown>;
+/** `http.createServer` options with their Node validation; the server keeps each under its name. */
+const OPTIONS: readonly (readonly [name: string, check: (value: unknown, name: string) => void])[] =
+  [
+    ['maxHeaderSize', assertCount],
+    ['optimizeEmptyRequests', assertBoolean],
+    ['insecureHTTPParser', assertBoolean],
+    ['requestTimeout', assertCount],
+    ['headersTimeout', assertCount],
+    ['keepAliveTimeout', assertCount],
+    ['keepAliveTimeoutBuffer', assertCount],
+    ['connectionsCheckingInterval', assertCount],
+    ['requireHostHeader', assertBoolean],
+    ['joinDuplicateHeaders', assertBoolean],
+    ['rejectNonStandardBodyWrites', assertBoolean],
+  ];
 
-export function assertSupportedServerOptions(options: ServerOptions | undefined): void {
-  if (options === undefined) return;
-  const unsupported = Object.keys(options);
-  if (unsupported.length === 0) return;
-  throw new NotImplementedError(
-    `http.createServer.options.${unsupported[0]}`,
-    'non-empty ServerOptions are not implemented',
-  );
+function assertCount(value: unknown, name: string): void {
+  if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
+  if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
+  if (value < 0 || value > Number.MAX_SAFE_INTEGER)
+    throw outOfRange(name, `>= 0 && <= ${Number.MAX_SAFE_INTEGER}`, value);
 }
 
-export class HttpServer extends EventEmitter {
-  private boundAddress: AddressInfo | null = null;
-  private pendingPort: number | null = null;
-  private readonly handler: RequestListener;
-  // An open socket keeps even a listener-only handler's exchange alive in Node.
-  private readonly liveReplies = new Set<ServerResponse>();
-  private readonly upgradeChannels: BroadcastChannel[] = [];
-  private readonly upgradeSockets: Map<string, WebSocketUpgradeSocket> = new Map();
+function assertBoolean(value: unknown, name: string): void {
+  if (typeof value !== 'boolean') throw invalidArgType(`options.${name}`, 'of type boolean', value);
+}
 
-  constructor(handler: RequestListener = () => {}) {
-    super();
-    this.handler = handler;
+const kMessages = Symbol('messages');
+const kConnections = Symbol('connections');
+const kChecker = Symbol('connectionsChecker');
+const kStopUpgrades = Symbol('stopUpgrades');
+
+/** Node's `http.Server`. What each timeout and option does here: `docs/public/compat/http.md`. */
+export interface HttpServer extends NetServer {
+  timeout: number;
+  requestTimeout: number;
+  headersTimeout: number;
+  keepAliveTimeout: number;
+  keepAliveTimeoutBuffer: number;
+  connectionsCheckingInterval: number;
+  requireHostHeader: boolean;
+  rejectNonStandardBodyWrites: boolean;
+  maxHeaderSize: number | undefined;
+  insecureHTTPParser: boolean | undefined;
+  joinDuplicateHeaders: boolean | undefined;
+  maxHeadersCount: number | null;
+  maxRequestsPerSocket: number;
+  httpAllowHalfOpen: boolean;
+  setTimeout(msecs: number, callback?: (socket: ServerSocket) => void): this;
+  closeAllConnections(): void;
+  closeIdleConnections(): void;
+  [kMessages]: {
+    readonly IncomingMessage: typeof IncomingMessage;
+    readonly ServerResponse: typeof ServerResponse;
+    readonly uniqueHeaders: ReadonlySet<string> | undefined;
+  };
+  [kConnections]: Set<ServerSocket>;
+  [kChecker]?: ReturnType<typeof setInterval> | undefined;
+  [kStopUpgrades]?: () => void;
+}
+
+export interface HttpServerConstructor {
+  new (options?: ServerOptions | RequestListener | null, listener?: RequestListener): HttpServer;
+  (options?: ServerOptions | RequestListener | null, listener?: RequestListener): HttpServer;
+  readonly prototype: HttpServer;
+}
+
+/** `_http_server.js` `storeHTTPOptions` */
+function storeHttpOptions(server: HttpServer, options: ServerOptions): void {
+  for (const [name, check] of OPTIONS) if (options[name] !== undefined) check(options[name], name);
+  const { shouldUpgradeCallback, uniqueHeaders } = options;
+  if (shouldUpgradeCallback !== undefined && typeof shouldUpgradeCallback !== 'function')
+    throw invalidArgType(
+      'options.shouldUpgradeCallback',
+      'of type function',
+      shouldUpgradeCallback,
+    );
+  // Each changes what a program sees, and is not delivered.
+  for (const name of ['optimizeEmptyRequests', 'shouldUpgradeCallback']) {
+    if (options[name]) throw new NotImplementedError(`http.createServer.options.${name}`);
   }
+  const set = options as Partial<HttpServer>;
+  server.maxHeaderSize = set.maxHeaderSize;
+  server.insecureHTTPParser = set.insecureHTTPParser;
+  server.requestTimeout = set.requestTimeout ?? 300_000;
+  server.headersTimeout = set.headersTimeout ?? Math.min(60_000, server.requestTimeout);
+  if (
+    server.requestTimeout > 0 &&
+    server.headersTimeout > 0 &&
+    server.headersTimeout > server.requestTimeout
+  )
+    throw outOfRange('headersTimeout', '<= requestTimeout', server.headersTimeout);
+  server.keepAliveTimeout = set.keepAliveTimeout ?? 5_000;
+  server.keepAliveTimeoutBuffer = set.keepAliveTimeoutBuffer ?? 1_000;
+  server.connectionsCheckingInterval = set.connectionsCheckingInterval ?? 30_000;
+  server.requireHostHeader = set.requireHostHeader ?? true;
+  server.joinDuplicateHeaders = set.joinDuplicateHeaders;
+  server.rejectNonStandardBodyWrites = set.rejectNonStandardBodyWrites ?? false;
+  server[kMessages] = {
+    IncomingMessage: (options.IncomingMessage as typeof IncomingMessage) || IncomingMessage,
+    ServerResponse: (options.ServerResponse as typeof ServerResponse) || ServerResponse,
+    uniqueHeaders: Array.isArray(uniqueHeaders)
+      ? new Set(uniqueHeaders.map((name: string) => name.toLowerCase()))
+      : undefined,
+  };
+}
 
-  /**
-   * Bind the server to a port and register it in the port registry.
-   *
-   * Accepts Node's two principal `Server.listen` shapes:
-   *   - bare number: `listen(port, hostnameOrCb?, cb?)`
-   *   - options object: `listen({ port, host }, cb?)`
-   *
-   * The options form is required by `@effect/platform-node`'s
-   * `NodeHttpServer.layer`, which always calls `listen({ port, host }, cb)`.
-   * Both forms extract a numeric port; `host` is ignored (loopback-only).
-   *
-   * TODO(backlog: net/http-listen-options-overload)
-   */
-  listen(
-    port: number,
-    hostnameOrCb?: string | (() => void),
-    backlogOrCb?: number | (() => void),
-    cb?: () => void,
-  ): this;
-  listen(options: ListenOptions, cb?: () => void): this;
-  listen(portOrOptions: number | ListenOptions, ...rest: unknown[]): this {
-    const requested = typeof portOrOptions === 'number' ? portOrOptions : (portOrOptions.port ?? 0);
-    // Node ignores positional host/backlog here (loopback-only). The callback is
-    // the LAST function argument in any overload shape — including the 4-arg
-    // `listen(port, host, backlog, cb)` that npm `ws` { port } mode uses.
-    const callback = rest.filter((arg) => typeof arg === 'function').pop() as
-      | (() => void)
-      | undefined;
-    // Port already bound in this realm → Node emits an async `'error'` EADDRINUSE
-    // (NOT a sync throw): the server is returned, `'listening'` never fires, and an
-    // unhandled `'error'` on an EventEmitter throws (faithful, ADR-0157 review C3).
-    // Port 0 means "ephemeral / any free port" in Node, so it never collides — the
-    // occupancy check is skipped for it.
-    if (requested !== 0 && isPortBound(requested)) {
-      queueMicrotask(() => this.emit('error', addrInUseError('127.0.0.1', requested)));
-      return this;
-    }
-    // `listen(0)` allocates a virtual ephemeral registry port exposed by `address()`.
-    // Requests run in the async context `listen()` was called in, as Node's connection handles.
-    const register = (port: number): void => {
-      this.boundAddress = createVirtualAddressInfo(port);
-      const handler = bindFrame(((request: Request) => {
-        if (isWebSocketUpgradeRequest(request)) {
-          return new Response('WebSocket upgrade requires the rifty WebSocket bridge transport', {
-            status: 400,
-            statusText: 'Bad Request',
-            headers: { 'content-type': 'text/plain' },
-          });
-        }
-        const req = new IncomingMessage(request);
-        const res = new ServerResponse();
-        res[bindRequest](request, req, this.liveReplies);
-        try {
-          this.handler(req, res);
-          this.emit('request', req, res);
-        } catch (err) {
-          this.liveReplies.delete(res);
-          throw err;
-        }
-        return res.toResponse();
-      }) as never) as PortHandler;
-      registerPort(port, handler, portRegistrationOwner(this));
-      this.listenForWebSocketUpgrades(port);
-    };
-    const port = requested === 0 ? allocateEphemeralPort() : requested;
-    if (requested === 0) {
-      register(port);
-      queueMicrotask(() => {
-        this.emit('listening');
-        callback?.();
-      });
-      return this;
-    }
-    this.pendingPort = port;
-    void claimPort(port).then((won) => {
-      if (this.pendingPort !== port) {
-        if (won) releasePort(port);
-        return;
-      }
-      this.pendingPort = null;
-      if (won) {
-        register(port);
-        this.emit('listening');
-        callback?.();
-      } else {
-        this.emit('error', addrInUseError('127.0.0.1', port));
-      }
+/** `_http_server.js` `setupConnectionsTracking`: a request that stalls is answered 408. */
+function checkConnections(this: HttpServer): void {
+  clearInterval(this[kChecker]);
+  const checker = setInterval(() => {
+    if (this.requestTimeout === 0) return;
+    // `ConnectionsList::Expired` swaps the two when the headers' is the longer one.
+    const limit = Math.max(this.requestTimeout, this.headersTimeout);
+    for (const socket of this[kConnections]) ServerSocket.expire(socket, limit);
+  }, this.connectionsCheckingInterval);
+  checker.unref?.();
+  this[kChecker] = checker;
+}
+
+/** `_http_server.js:560`, a constructor function: `http.Server(app)` runs as in Node. */
+function defineHttpServer(): HttpServerConstructor {
+  function Server(
+    this: HttpServer,
+    options?: ServerOptions | RequestListener | null,
+    requestListener?: RequestListener,
+  ): HttpServer | undefined {
+    if (!(this instanceof Server))
+      return new (Server as unknown as HttpServerConstructor)(options, requestListener);
+    const listener = typeof options === 'function' ? options : requestListener;
+    if (typeof options !== 'object' && typeof options !== 'function' && options !== undefined)
+      throw invalidArgType('options', 'of type object', options);
+    const opts: ServerOptions = typeof options === 'function' ? {} : (options ?? {});
+    storeHttpOptions(this, opts);
+    const { noDelay = true, keepAlive, keepAliveInitialDelay, highWaterMark } = opts;
+    NetServer.call(this as never, {
+      allowHalfOpen: true,
+      noDelay,
+      keepAlive,
+      keepAliveInitialDelay,
+      highWaterMark,
     });
+    if (listener) this.on('request', listener as never);
+    this.on('connection', refuseForeignSocket);
+    this.on('listening', checkConnections as never);
+    this.httpAllowHalfOpen = false;
+    this.timeout = 0;
+    this.maxHeadersCount = null;
+    this.maxRequestsPerSocket = 0;
+    this[kConnections] = new Set();
+    return undefined;
+  }
+  inheritServer(Server, NetServer);
+  const proto = Server.prototype as HttpServer;
+
+  proto.setTimeout = function setTimeout(msecs, callback) {
+    this.timeout = msecs;
+    if (callback) this.on('timeout', callback as never);
     return this;
-  }
-
-  address(): AddressInfo | null {
-    return this.boundAddress === null ? null : { ...this.boundAddress };
-  }
-
-  close(cb?: () => void): this {
-    if (this.boundAddress !== null) {
-      releasePort(this.boundAddress.port); // stop answering cross-realm claims (ADR-0186 D4)
-      unregisterPort(this.boundAddress.port);
-      this.boundAddress = null;
-    }
-    this.pendingPort = null;
-    // Node tells it in the store of the last exchange to end; with one open, none here.
-    const frame = this.liveReplies.size + this.upgradeSockets.size > 0 ? null : asyncContext.c;
-    for (const socket of this.upgradeSockets.values()) socket.destroy();
-    this.upgradeSockets.clear();
-    for (const channel of this.upgradeChannels) {
-      channel.removeEventListener('message', this.onWebSocketBridgeMessage);
-      channel.close();
-    }
-    this.upgradeChannels.length = 0;
-    const closed = () => {
-      this.emit('close');
-      cb?.();
-    };
-    runInFrame(frame, queueMicrotask, undefined, [closed]);
-    return this;
-  }
-
-  private listenForWebSocketUpgrades(port: number): void {
-    if (typeof BroadcastChannel === 'undefined') return;
-    const channel = openHostBroadcastChannel(portChannelNameForPort(port));
-    channel.addEventListener('message', this.onWebSocketBridgeMessage);
-    this.upgradeChannels.push(channel);
-  }
-
-  private onWebSocketBridgeMessage = (event: MessageEvent): void => {
-    const frame = event.data as WebSocketBridgeFrame;
-    const channel = this.upgradeChannels.find((candidate) => candidate === event.currentTarget);
-    if (!channel || this.boundAddress === null) return;
-    if (frame.type === 'open') {
-      this.acceptUpgradeOpenFrame(channel, frame);
-      return;
-    }
-    const socket = this.upgradeSockets.get(frame.cid);
-    if (!socket) return;
-    if (frame.type === 'msg' && frame.data !== undefined) {
-      socket._receiveBridgeMessage(frame.data, frame.opcode);
-      return;
-    }
-    if (frame.type === 'close' && frame.from === 'client') {
-      socket._receiveBridgeClose(frame.code ?? 1000, frame.reason ?? '');
-    }
   };
 
-  private acceptUpgradeOpenFrame(channel: BroadcastChannel, frame: WebSocketBridgeFrame): void {
-    if (this.boundAddress === null) return;
-    if (this.listenerCount('upgrade') === 0) return;
+  proto.closeAllConnections = function closeAllConnections() {
+    for (const socket of this[kConnections]) socket.destroy();
+  };
+
+  // A connection ends with its exchange: none is ever idle.
+  proto.closeIdleConnections = function closeIdleConnections() {};
+
+  proto.close = function close(cb) {
+    clearInterval(this[kChecker]);
+    return NetServer.prototype.close.call(this, cb) as HttpServer;
+  };
+
+  proto[portChanged] = function portOpened(open) {
+    if (open) this[kStopUpgrades] = serveUpgrades(this, (this._handle as { port: number }).port);
+    else this[kStopUpgrades]?.();
+  };
+
+  proto[serveRequest] = function serveHttp(request) {
+    if (isWebSocketUpgradeRequest(request)) {
+      return new Response('WebSocket upgrade requires the rifty WebSocket bridge transport', {
+        status: 400,
+        statusText: 'Bad Request',
+        headers: { 'content-type': 'text/plain' },
+      });
+    }
+    const port = this._handle?.port ?? 0;
+    const connection = openConnection(this, port);
+    let closed = (): void => {};
+    connectionClosed.set(
+      request,
+      new Promise((resolve) => {
+        closed = resolve;
+      }),
+    );
+    const socket = new ServerSocket(port, this.highWaterMark, {
+      answered: connection.answered,
+      closed: () => {
+        this[kConnections].delete(socket);
+        connection.close();
+        closed();
+      },
+    });
+    // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
+    this[kConnections].add(socket);
+    ServerSocket.serve(socket, this);
+    if (this.timeout) socket.setTimeout(this.timeout);
+    const { IncomingMessage, ServerResponse, uniqueHeaders } = this[kMessages];
+    const exchange = async (): Promise<Response> => {
+      let res: InstanceType<typeof ServerResponse> | undefined;
+      try {
+        if (!socket.destroyed) {
+          const req = new IncomingMessage(socket);
+          req[receive](request, {
+            arrived: () => ServerSocket.activity(socket),
+            complete: () => ServerSocket.arrived(socket),
+            broke: () => socket.destroy(),
+          });
+          res = new ServerResponse(req, {
+            highWaterMark: this.highWaterMark,
+            rejectNonStandardBodyWrites: this.rejectNonStandardBodyWrites,
+          });
+          ServerResponse.tie(res, request, req, socket, uniqueHeaders);
+          this.emit('request', req, res);
+        }
+      } catch (err) {
+        // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.
+        deferTick(() => {
+          throw err;
+        });
+      }
+      if (res) return ServerResponse.toResponse(res);
+      socket.destroy();
+      throw connectionReset();
+    };
+    return new Promise((resolve) => emitConnection(this, socket, () => resolve(exchange())));
+  };
+
+  return Server as unknown as HttpServerConstructor;
+}
+
+export const HttpServer: HttpServerConstructor = /* @__PURE__ */ defineHttpServer();
+
+interface Upgraded {
+  readonly socket: WebSocketUpgradeSocket;
+  readonly gone: () => void;
+}
+
+/**
+ * WebSocket opens for the server's port, over the per-port BroadcastChannel (ADR-0189). The
+ * returned stop refuses new ones; an upgraded socket is the program's and outlives `close()`.
+ */
+function serveUpgrades(server: HttpServer, port: number): () => void {
+  if (typeof BroadcastChannel === 'undefined') return () => {};
+  const channel = openHostBroadcastChannel(portChannelNameForPort(port));
+  // Until the peer is gone.
+  const sockets = new Map<string, Upgraded>();
+  let stopped = false;
+  const closeIfDrained = (): void => {
+    if (stopped && sockets.size === 0) channel.close();
+  };
+
+  channel.addEventListener('message', (event: MessageEvent): void => {
+    const frame = event.data as WebSocketBridgeFrame;
+    const open = sockets.get(frame.cid);
+    if (frame.type === 'open') {
+      if (!stopped) accept(frame);
+    } else if (!open) return;
+    else if (frame.type === 'msg' && frame.data !== undefined)
+      WebSocketUpgradeSocket.receive(open.socket, frame.data, frame.opcode);
+    else if (frame.type === 'close' && frame.from === 'client')
+      peerClosed(open, frame.code ?? 1000, frame.reason ?? '');
+  });
+
+  const peerClosed = (open: Upgraded, code: number, reason: string): void => {
+    WebSocketUpgradeSocket.receiveClose(open.socket, code, reason);
+    // The program may keep its half open: it counts for `close()`, not for the process.
+    if (open.socket._readableState.ended) open.gone();
+  };
+
+  const accept = (frame: WebSocketBridgeFrame): void => {
+    if (server.listenerCount('upgrade') === 0) return;
     if (frame.url === undefined) return;
+    const { cid } = frame;
+    const refuse = (reason: string): void =>
+      channel.postMessage({
+        type: 'close',
+        cid,
+        code: 1006,
+        reason,
+        from: 'server',
+      } satisfies WebSocketBridgeFrame);
     let url: URL;
     try {
       url = new URL(frame.url);
     } catch {
-      channel.postMessage({
-        type: 'close',
-        cid: frame.cid,
-        code: 1006,
-        reason: 'invalid websocket url',
-        from: 'server',
-      } satisfies WebSocketBridgeFrame);
+      refuse('invalid websocket url');
       return;
     }
     // Port channel owns remapped guest intent; consumer validates path/protocols (ADR-0189).
@@ -250,41 +350,69 @@ export class HttpServer extends EventEmitter {
     }
     const key = isValidWebSocketKey(frame.key) ? frame.key : createWebSocketKey();
     const protocols = normaliseProtocols(frame.protocols);
+    let connection: ReturnType<typeof openConnection>;
+    try {
+      connection = openConnection(server, port);
+    } catch {
+      refuse('socket hang up');
+      return;
+    }
     const socket = new WebSocketUpgradeSocket({
-      cid: frame.cid,
+      cid,
       url: frame.url,
       protocols,
       encrypted: url.protocol === 'wss:',
-      sendBridgeFrame: (reply) => channel.postMessage(reply),
+      key,
+      sendBridgeFrame: (reply) => {
+        if (sockets.has(cid)) channel.postMessage(reply);
+      },
     });
-    socket._setRequestKey(key);
-    this.upgradeSockets.set(frame.cid, socket);
-    socket.once('close', () => this.upgradeSockets.delete(frame.cid));
-    const req = new IncomingMessage({
-      method: 'GET',
-      url: `http://${url.host}${url.pathname}${url.search}`,
-      headers: createWebSocketUpgradeHeaders({
-        host: url.host,
-        ...(typeof frame.origin === 'string' ? { origin: frame.origin } : {}),
-        key,
-        protocols,
-      }),
-      body: null,
-      socket,
+    const over = new AbortController();
+    const gone = (): void => {
+      over.abort();
+      sockets.delete(cid);
+      connection.release();
+      closeIfDrained();
+    };
+    const upgraded = { socket, gone };
+    sockets.set(cid, upgraded);
+    if (frame.realm !== undefined)
+      onRealmDeath(frame.realm, over.signal, () => peerClosed(upgraded, 1006, ''));
+    socket.once('close', () => {
+      gone();
+      connection.close();
     });
-    this.emit('upgrade', req, socket, Buffer.alloc(0));
-  }
+    Object.assign(socket, { server });
+    emitConnection(server, socket, () => {
+      if (socket.destroyed) return;
+      const req = new server[kMessages].IncomingMessage(socket);
+      req[receive]({
+        method: 'GET',
+        url: `http://${url.host}${url.pathname}${url.search}`,
+        headers: createWebSocketUpgradeHeaders({
+          host: url.host,
+          ...(typeof frame.origin === 'string' ? { origin: frame.origin } : {}),
+          key,
+          protocols,
+        }),
+        body: null,
+        upgrade: true,
+      });
+      server.emit('upgrade', req, socket, Buffer.alloc(0));
+    });
+  };
+
+  return () => {
+    stopped = true;
+    closeIfDrained();
+  };
 }
 
-export function createServer(handler?: RequestListener): HttpServer;
-export function createServer(options: ServerOptions, handler?: RequestListener): HttpServer;
 export function createServer(
-  optionsOrHandler?: ServerOptions | RequestListener,
-  maybeHandler?: RequestListener,
+  options?: ServerOptions | RequestListener | null,
+  requestListener?: RequestListener,
 ): HttpServer {
-  const handler = typeof optionsOrHandler === 'function' ? optionsOrHandler : maybeHandler;
-  if (typeof optionsOrHandler !== 'function') assertSupportedServerOptions(optionsOrHandler);
-  return new HttpServer(handler);
+  return new HttpServer(options, requestListener);
 }
 
 export function connRefusedError(address: string, port: number): Error {
@@ -366,6 +494,8 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
 
   const cleanup = (): void => {
     if (closed) return;
+    // Given up before an answer: a server that still ponders the upgrade learns it.
+    if (!opened) post({ type: 'close', cid, code: 1006, from: 'client' });
     closed = true;
     clearTimeout(connectTimer);
     for (const channel of channels) {
@@ -412,29 +542,36 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
       return;
     }
     if (frame.type === 'msg' && opened && frame.data !== undefined) {
-      socket._receiveBridgeMessage(frame.data, frame.opcode);
+      WebSocketClientSocket.receive(socket, frame.data, frame.opcode);
       return;
     }
     if (frame.type === 'close' && frame.from === 'server') {
       if (!opened) {
         cleanup();
-        opts.onFailure(new Error(frame.reason || 'websocket upgrade rejected'));
+        const reason = frame.reason || 'websocket upgrade rejected';
+        // The bridge carries no refusal's status: no error code of Node's fits one.
+        opts.onFailure(
+          HANDSHAKE_REFUSALS.has(reason) ? new Error(reason) : connResetException(reason),
+        );
         return;
       }
-      socket._receiveBridgeClose(frame.code ?? 1000, frame.reason ?? '');
+      WebSocketClientSocket.receiveClose(socket, frame.code ?? 1000, frame.reason ?? '');
       cleanup();
     }
   };
 
   for (const channel of channels) channel.addEventListener('message', onMessage);
-  post({
-    type: 'open',
-    cid,
-    url: wsUrl,
-    ...(origin === undefined ? {} : { origin }),
-    key,
-    protocols,
-  });
+  void holdRealm().then(() =>
+    post({
+      type: 'open',
+      cid,
+      url: wsUrl,
+      ...(origin === undefined ? {} : { origin }),
+      key,
+      protocols,
+      realm: REALM,
+    }),
+  );
   socket.once('close', cleanup);
   return { socket, cleanup };
 }
@@ -532,7 +669,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
   const onMessage = (event: MessageEvent): void => {
     if (opts.isAborted()) return;
     void normaliseNativeWebSocketMessage(event.data).then(
-      (data) => socket._receiveBridgeMessage(data),
+      (data) => WebSocketClientSocket.receive(socket, data),
       (err) => socket.destroy(err as Error),
     );
   };
@@ -542,7 +679,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
       onError();
       return;
     }
-    socket._receiveBridgeClose(event.code, event.reason);
+    WebSocketClientSocket.receiveClose(socket, event.code, event.reason);
     cleanup();
   };
 
