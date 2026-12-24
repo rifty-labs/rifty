@@ -3,11 +3,13 @@
  * ({@link switchTree}), then the refs. A refusal leaves files, index and refs as they were.
  */
 import { NotImplementedError } from '@riftydev/io';
+import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { BranchExistsError, BranchNameError, StartPointError, isGitNotFound } from './errors.ts';
+import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { statusMatrix } from './status.ts';
-import { switchTree } from './switch-tree.ts';
+import { gitdirOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
 
 type SwitchInput = Extract<CheckoutInput, { op: 'switch' }>;
@@ -69,6 +71,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
       );
     }
   }
+  const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
   const upstream =
     create && startPoint !== undefined ? await remoteBranch(repo, ref, startPoint) : null;
 
@@ -76,11 +79,15 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   const inPlace = create === true && startPoint === undefined && !force;
   let kept: SwitchResult['kept'] = [];
   // Also when only refs move: a host may hold every write back until it has seen the paths.
-  await repo.preflight([from, to].filter((oid) => oid !== undefined));
-  if (!inPlace && to !== undefined) {
+  const beforeWrite = async (): Promise<void> => {
+    await repo.preflight([from, to].filter((oid) => oid !== undefined));
+    if (create && !exists) await clearRefDirectory(repo, ref);
+  };
+  if (inPlace || to === undefined) await beforeWrite();
+  else {
     const root = `${dir}/`.replace(/\/+$/, '/');
     const cwd = input.cwd?.startsWith(root) ? input.cwd.slice(root.length) : undefined;
-    await switchTree({ fs, dir, from, to, force, cwd });
+    await switchTree({ fs, dir, from, to, force, cwd, beforeWrite });
   }
 
   const symbolic = (create || exists) && !detach;
@@ -101,7 +108,6 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 
   const after = await current();
-  const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
   return {
     op: 'switch',
     target: after,
@@ -115,6 +121,18 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
     previousRef: before ?? from,
     headSubject: head?.commit.message.split('\n', 1)[0] ?? '',
   };
+}
+
+/** A deleted branch `x/y` leaves an empty directory where a branch `x` goes. */
+async function clearRefDirectory({ fs, dir }: SwitchRepo, name: string): Promise<void> {
+  const io = fs.promises;
+  const clear = async (path: string): Promise<void> => {
+    const stat = await io.lstat(path).catch(absentOnProbe);
+    if (!stat || !stat.isDirectory()) return;
+    for (const child of await io.readdir(path)) await clear(joinPath(path, child));
+    await io.rmdir(path);
+  };
+  await clear(joinPath(await gitdirOf(fs, dir), 'refs/heads', name));
 }
 
 /** The configured remote's branch a start point names: the new branch follows it. */

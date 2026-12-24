@@ -41,6 +41,14 @@ export class CheckoutConflictError extends Error {
   }
 }
 
+/** `-f` would put a file where the caller stands, or drop one the index has there. */
+export class CallerDirectoryError extends Error {
+  constructor(path: string) {
+    super(`Refusing to remove '${path}' since it is the current working directory.`);
+    this.name = 'CallerDirectoryError';
+  }
+}
+
 /** The index holds an unfinished merge. */
 export class UnmergedIndexError extends Error {
   constructor(readonly files: readonly string[]) {

@@ -2,7 +2,8 @@
  * `git checkout` / `git switch` beside the host's git over generated states: HEAD, the target,
  * the index and the disk disagree at random over a few colliding names. Exit code, files, index
  * and refs are git's, or the state is one where rifty is stricter by decision
- * (`docs/public/compat/git.md`): staged work git may drop is refused or kept.
+ * (`docs/public/compat/git.md`): staged work git may drop is refused or kept, an ignored file in
+ * the way is refused, and so is a file where the index has a submodule.
  * A red names its seed: `SWITCH_SEED=<n> SWITCH_STATES=1` runs that state alone.
  */
 import { spawnSync } from 'node:child_process';
@@ -56,9 +57,11 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 /** `mode:text`; a directory is `dir:`. */
-type Leaf = `${'100644' | '100755' | '120000' | 'dir'}:${string}`;
+type Leaf = `${'100644' | '100755' | '120000' | '160000' | 'dir'}:${string}`;
 type Tree = Map<string, Leaf>;
 const LEAVES: Leaf[] = ['100644:1\n', '100644:2\n', '100644:3\n', '100755:1\n', '120000:e'];
+/** A submodule nobody checked out: an empty directory on the disk. */
+const LINK: Leaf = `160000:${'1'.repeat(40)}`;
 // `a.x` sorts between `a` and `a/`; `A` differs only in case.
 const PATHS = ['a', 'a/b', 'a/b/c', 'a/d/c', 'a.x', 'A', 'e', 'e/f', 'k.log', 'é x'];
 const RULES: { rules: string; nested?: string }[] = [
@@ -68,6 +71,8 @@ const RULES: { rules: string; nested?: string }[] = [
   { rules: '/e\na/*\n!a/d\n' },
   { rules: 'E\nA/B\nK.log\n' },
   { rules: 'a/d/\na/b/\n', nested: '!d/\n!b/\n' },
+  { rules: 'e\n!e/\na\n!a/\n' },
+  { rules: '[!e]\n[!k].log\n' },
 ];
 const COMMANDS = [
   'checkout other',
@@ -106,10 +111,11 @@ function generate(seed: number) {
   const times = (most: number, run: () => void) => {
     for (let i = Math.floor(random() * (most + 1)); i > 0; i--) run();
   };
+  const tracked = () => (random() < 0.08 ? LINK : pick(LEAVES));
   const head: Tree = new Map();
-  for (let i = 0; i < 4; i++) put(head, pick(PATHS), pick(LEAVES));
+  for (let i = 0; i < 4; i++) put(head, pick(PATHS), tracked());
   const target: Tree = new Map([...head].filter(() => random() < 0.6));
-  for (let i = 0; i < 2; i++) put(target, pick(PATHS), pick(LEAVES));
+  for (let i = 0; i < 2; i++) put(target, pick(PATHS), tracked());
   // Changes go where the two commits differ more often than elsewhere.
   const moved = [...new Set([...head.keys(), ...target.keys()])].filter(
     (path) => head.get(path) !== target.get(path),
@@ -118,12 +124,22 @@ function generate(seed: number) {
   const index: Tree = new Map(head);
   times(2, () => {
     const path = spot();
-    put(index, path, pick([undefined, pick(LEAVES), target.get(path), head.get(path)]));
+    put(index, path, pick([undefined, tracked(), target.get(path), head.get(path)]));
   });
-  const disk: Tree = new Map(index);
+  if (seed % 5 === 3) {
+    // Rare by chance alone: a file staged in a directory that becomes a file.
+    const spots = PATHS.filter((path) => [...target.keys()].some((name) => under(path, name)));
+    if (spots.length > 0) put(index, pick(spots), pick(LEAVES));
+  }
+  const onDisk = (leaf: Leaf | undefined): Leaf | undefined => (leaf === LINK ? 'dir:' : leaf);
+  const disk: Tree = new Map([...index].map(([path, leaf]) => [path, onDisk(leaf) as Leaf]));
   times(3, () => {
     const path = spot();
-    put(disk, path, pick([undefined, pick(LEAVES), pick(LEAVES), target.get(path), 'dir:']));
+    put(
+      disk,
+      path,
+      onDisk(pick([undefined, pick(LEAVES), pick(LEAVES), target.get(path), 'dir:'])),
+    );
   });
   const { rules, nested } = pick(RULES);
   const dirs = [...disk].flatMap(([path, leaf]) => {
@@ -156,6 +172,7 @@ function build(dir: string, { head, target, index, disk, rules }: State): void {
     ]
       .map(([path, leaf]) => {
         const [mode, text] = split(leaf);
+        if (leaf === LINK) return `M ${mode} ${text} ${path}\n`;
         return `M ${mode} inline ${path}\n${data(text)}`;
       })
       .join('')}\n`;
@@ -168,7 +185,7 @@ function build(dir: string, { head, target, index, disk, rules }: State): void {
   );
   const entries = [...index].map(([path, leaf]) => {
     const [mode, text] = split(leaf);
-    return `${mode} ${oidOf(text)}\t${path}\n`;
+    return `${mode} ${leaf === LINK ? text : oidOf(text)}\t${path}\n`;
   });
   if (entries.length > 0) must(dir, ['update-index', '--index-info'], entries.join(''));
   else must(dir, ['read-tree', '--empty']);
@@ -280,6 +297,35 @@ function gitMayDrop({ head, target, index }: State): boolean {
   );
 }
 
+/**
+ * The target's directory is staged where HEAD has a file, and changed on the disk: depending on the
+ * names beside it git refuses, goes on, or also brings back a file deleted there.
+ */
+function changedInNewDirectory({ head, target, index, disk }: State): boolean {
+  return [...index].some(
+    ([path, leaf]) =>
+      target.get(path) === leaf &&
+      disk.get(path) !== leaf &&
+      [...head.keys()].some((name) => under(path, name)),
+  );
+}
+
+/** Something git's ignore rules cover stands where one of the commits has something. */
+function ignoredInTheWay(state: State): boolean {
+  const { head, target, disk } = state;
+  const names = [...head.keys(), ...target.keys()];
+  const found = [...disk].filter(([path]) =>
+    names.some((name) => name === path || under(name, path) || under(path, name)),
+  );
+  if (found.length === 0) return false;
+  const dir = join(root, `i${state.seed}`);
+  build(dir, state);
+  const input = found.map(([path]) => `${path}\0`).join('');
+  const covered = git(dir, ['check-ignore', '--no-index', '--stdin', '-z'], input).stdout;
+  rmSync(dir, { recursive: true, force: true });
+  return covered !== '';
+}
+
 async function run(state: State): Promise<string | undefined> {
   const dir = join(root, `s${state.seed}`);
   const host = join(dir, 'host');
@@ -295,8 +341,20 @@ async function run(state: State): Promise<string | undefined> {
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
     if (native.status === rifty.exitCode && same(guest, real)) return;
     const refused = rifty.exitCode !== 0 && same(guest, before);
+    const onSubmodule = [...state.disk].some(
+      ([path, leaf]) => leaf !== 'dir:' && state.index.get(path) === LINK,
+    );
+    const force = state.command.includes('-f');
     if (refused && callerInTheWay(state)) return;
-    if (gitMayDrop(state) && !state.command.includes('-f')) {
+    if (refused && !force) {
+      if (onSubmodule || changedInNewDirectory(state) || ignoredInTheWay(state)) return;
+    }
+    if (changedInNewDirectory(state) && !force && rifty.exitCode === native.status) {
+      const back = real.files.filter((entry) => !guest.files.includes(entry));
+      const deleted = back.every((entry) => !before.files.includes(entry));
+      if (deleted && same({ ...guest, files: [...guest.files, ...back].sort() }, real)) return;
+    }
+    if (gitMayDrop(state) && !force) {
       if (refused) return;
       // Kept: everything git has is there, and only staged files of the user besides.
       const more = guest.index.filter((entry) => !real.index.includes(entry));
@@ -337,3 +395,9 @@ it(`${STATES} generated states end as git ends them, or lose nothing`, async () 
   if (process.env.SWITCH_OUT) writeFileSync(process.env.SWITCH_OUT, red.join('\n===\n'));
   expect(red.slice(0, 3).join('\n'), `${red.length} of ${STATES} states differ`).toBe('');
 }, 300_000);
+
+// Losses beyond the default range: `-f` from a directory the index has as a submodule or a file,
+// `[!k]` and `!e/` in the ignore rules, a file where a submodule goes away.
+it.each([100302, 200239, 200162, 200214, 200360])('generated state %i', async (seed) => {
+  expect(await run(generate(seed))).toBeUndefined();
+});

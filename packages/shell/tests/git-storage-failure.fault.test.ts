@@ -265,3 +265,16 @@ it.each([
   expect(await run(args.filter(Boolean))).toBe(128);
   expect(await snapshotRepo(vfs)).toEqual(before);
 });
+
+it.each([[['checkout', '-b', 'n']], [['switch', '-c', 'n']]])(
+  '[fault: provenance-lie] a new branch on a missing commit is not made: %j',
+  async (args) => {
+    await seedDivergentRepo();
+    const vfs = vfsOrThrow();
+    const oid = await headOid(vfs);
+    await vfs.rm(`/repo/.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`);
+    const before = await snapshotRepo(vfs);
+    expect(await run(args)).toBe(128);
+    expect(await snapshotRepo(vfs)).toEqual(before);
+  },
+);

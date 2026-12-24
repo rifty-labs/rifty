@@ -4,6 +4,7 @@ export {
   assertSupportedTransport,
   BranchExistsError,
   BranchNameError,
+  CallerDirectoryError,
   CheckoutConflictError,
   isGitNotFound,
   mapGitNetworkError,

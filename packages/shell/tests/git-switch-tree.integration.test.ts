@@ -242,8 +242,6 @@ const STATES: Record<string, (repo: Repo) => void> = {
   'edit of a file that becomes a directory': (r) => r.write('df', 'mine\n'),
   'directory where a changed file was': (r) => r.rm('f').write('f/mine', 'mine\n'),
   'file where a tracked directory was': (r) => r.rm('fd').write('fd', 'mine\n'),
-  'ignored file the start has': (r) => r.write('built.log', 'mine\n'),
-  'ignored file in a directory that becomes a file': (r) => r.write('fd/my.log', 'mine\n'),
   'mode of a file the start changes': (r) => r.chmod('f', 0o755),
   'mode undone to the start’s': (r) => r.chmod('run', 0o644),
   'link pointed elsewhere': (r) => r.rm('lnk').link('f', 'lnk'),
@@ -402,6 +400,19 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
     (r) => docs(r).rm('docs').link('nowhere', 'docs'),
     'checkout next',
   ],
+  'link to a directory without these files where a tracked directory was': [
+    (r) => docs(r).rm('docs').link('fd', 'docs'),
+    'checkout next',
+  ],
+  'link to a directory with other files where a tracked directory was': [
+    (r) => docs(r).rm('docs').write('mine/a', 'mine\n').link('mine', 'docs'),
+    'checkout next',
+  ],
+  'link to a directory with a file for a directory where a tracked directory was': [
+    (r) =>
+      r.git('checkout', '-q', 'other').rm('sub').write('mine/deep', 'mine\n').link('mine', 'sub'),
+    'checkout main',
+  ],
   'files of the start staged where a file was': [
     (r) => r.git('rm', '-q', 'df').git('checkout', 'other', '--', 'df'),
   ],
@@ -423,15 +434,14 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
     (r) => docs(r).rm('docs').link('docs', 'docs'),
     'checkout next',
   ],
+  'ignore rule with a negated class': [
+    (r) => r.write('.git/info/exclude', '[!g]one\n').write('gone', 'mine\n'),
+  ],
+  'ignore rule taken back for directories': [
+    (r) => r.write('.git/info/exclude', 'gone\n!gone/\n').write('gone/keep', 'mine\n'),
+  ],
   'ignore rule in another case': [
     (r) => r.write('.git/info/exclude', 'GONE\n').write('gone', 'mine\n'),
-  ],
-  'ignore rule in another case, core.ignorecase': [
-    (r) =>
-      r
-        .git('config', 'core.ignorecase', 'true')
-        .write('.git/info/exclude', 'GONE\n')
-        .write('gone', 'mine\n'),
   ],
   'directory ignored above and taken back below': [
     (r) =>
@@ -439,9 +449,6 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
         .write('.git/info/exclude', 'sub/deep/\n')
         .write('sub/.gitignore', '!deep/\n')
         .write('sub/deep/gone', 'mine\n'),
-  ],
-  'ignored by .git/info/exclude': [
-    (r) => r.write('.git/info/exclude', '/gone\n').write('gone', 'mine\n'),
   ],
   'tracking off by another word': [
     (r) => r.git('config', 'branch.autoSetupMerge', 'no'),
@@ -458,6 +465,60 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
   'remote branch with @ in its name': [
     (r) => r.git('update-ref', 'refs/remotes/origin/x@y', 'other'),
     'checkout -b n origin/x@y',
+  ],
+  'new staged file where a directory was, and the start has nothing': [
+    (r) =>
+      r
+        .git('checkout', '-q', '-b', 'bare')
+        .git('rm', '-q', '-r', 'fd')
+        .git('commit', '-qm', 'bare')
+        .git('checkout', '-q', 'main')
+        .git('rm', '-q', '-r', 'fd')
+        .write('fd', 'mine\n')
+        .git('add', 'fd'),
+    'checkout bare',
+  ],
+  'staged edit of a file that becomes a directory': [
+    (r) => r.write('df', 'mine\n').git('add', 'df'),
+  ],
+  'files left in the directory of a submodule the start has': [
+    (r) =>
+      r
+        .git('checkout', '-q', '-b', 'with')
+        .git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor`)
+        .git('commit', '-qm', 'vendor')
+        .git('checkout', '-q', 'main')
+        .write('vendor/x', 'x\n'),
+    'checkout with',
+  ],
+  'file that becomes a submodule': [
+    (r) =>
+      r
+        .write('lib', 'lib\n')
+        .git('add', 'lib')
+        .git('commit', '-qm', 'file')
+        .git('checkout', '-q', '-b', 'sub')
+        .git('rm', '-q', 'lib')
+        .git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},lib`)
+        .git('commit', '-qm', 'submodule')
+        .git('checkout', '-q', 'main'),
+    'checkout sub',
+  ],
+  'submodule out of the index, its files kept, the caller in it': [
+    (r) =>
+      r
+        .git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor`)
+        .git('commit', '-qm', 'vendor')
+        .git('rm', '-q', '--cached', 'vendor')
+        .write('vendor/x', 'x\n'),
+    'checkout -b n other',
+    'vendor',
+  ],
+  'local changes dropped, no branch named': [local, 'checkout -f'],
+  'local changes dropped, no branch named, --': [local, 'checkout -f --'],
+  'empty directory where the branch goes': [
+    (r) => r.mkdir('.git/refs/heads/n/deep'),
+    'checkout -b n other',
   ],
   'branch told from a path': [() => {}, 'checkout other --'],
   'no such branch, told from a path': [() => {}, 'checkout nope --'],
@@ -499,6 +560,55 @@ it.each(Object.keys(ODD))('%s', async (name) => {
   expect(rifty).toEqual(git);
 });
 
+/**
+ * Declared gap (backlog `shell/git-ignore-matching`): git overwrites a file its ignore rules cover.
+ * `git` is the right answer, `rifty` the refusal until the rules are read as git reads them.
+ */
+const IGNORED: Record<string, { setup: (r: Repo) => void; git: string; rifty: string }> = {
+  'ignored file the start has': {
+    setup: (r) => r.write('built.log', 'mine\n'),
+    git: 'built.log tracked at the start\n',
+    rifty:
+      'error: The following untracked working tree files would be overwritten by checkout:\n\tbuilt.log\nPlease move or remove them before you switch branches.\nAborting\n',
+  },
+  'ignored file in a directory that becomes a file': {
+    setup: (r) => r.write('fd/my.log', 'mine\n'),
+    git: 'fd a file here, a directory on main\n',
+    rifty:
+      'error: Updating the following directories would lose untracked files in them:\n\tfd\n\nAborting\n',
+  },
+  'ignored by .git/info/exclude': {
+    setup: (r) => r.write('.git/info/exclude', '/gone\n').write('gone', 'mine\n'),
+    git: 'gone gone\n',
+    rifty:
+      'error: The following untracked working tree files would be overwritten by checkout:\n\tgone\nPlease move or remove them before you switch branches.\nAborting\n',
+  },
+};
+it.each(Object.keys(IGNORED))('%s: git overwrites it, rifty refuses for now', async (name) => {
+  const row = IGNORED[name] as (typeof IGNORED)[string];
+  const { git, rifty } = await both(row.setup, 'checkout -b n other');
+  expect([git.code, git.head]).toEqual([0, 'ref: refs/heads/n\n']);
+  expect(git.files).toContain(row.git);
+  expect([rifty.code, rifty.head, rifty.err]).toEqual([1, 'ref: refs/heads/main\n', row.rifty]);
+  const forced = await both(row.setup, 'checkout -f -b n other');
+  expect(forced.git.files).toEqual(git.files);
+  expect(forced.rifty).toEqual(forced.git);
+});
+
+it('a forced switch does not delete a file on behalf of a submodule', async () => {
+  const { git, rifty } = await both(
+    (r) =>
+      r
+        .git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},lib`)
+        .git('commit', '-qm', 'lib')
+        .write('lib', 'mine\n'),
+    'checkout -f other',
+  );
+  expect(git.files).toContain('lib mine\n');
+  // git also warns that it could not remove the directory `lib`.
+  expect({ ...rifty, err: '' }).toEqual({ ...git, err: '' });
+});
+
 it('a forced switch keeps the directory of the caller and what is in it', async () => {
   const setup = (r: Repo) => r.write('fd/mine', 'mine\n');
   const { git, rifty } = await both(setup, 'checkout -f other', 'fd');
@@ -506,8 +616,7 @@ it('a forced switch keeps the directory of the caller and what is in it', async 
     128,
     "error: Refusing to remove 'fd' since it is the current working directory.\n",
   ]);
-  expect([rifty.code, rifty.err]).toEqual([128, git.err.replace('error:', 'fatal:')]);
-  expect([rifty.head, rifty.index, rifty.files]).toEqual([git.head, git.index, git.files]);
+  expect(rifty).toEqual(git);
 });
 
 it('a branch name under another branch is refused as by git, and here the files stay', async () => {
