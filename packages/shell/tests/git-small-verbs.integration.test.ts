@@ -307,6 +307,13 @@ it('a hook runs git with the index git names to it', async () => {
     );
     expect(rifty).toEqual(git);
   }
+  installMemoryFs();
+  load(base, '/r');
+  const env = { ...ENV, GIT_INDEX_FILE: '/r/.git/index' };
+  const whole = await new Shell({ cwd: '/r/d', env }).run('git mv c k');
+  expect([whole.exitCode, whole.stderr]).toEqual([0, '']);
+  save('/r', join(root, 'whole'));
+  expect(native(join(root, 'whole'), ['ls-files', 'd']).out).toBe('d/k\n');
 });
 
 it('a repository the environment names is not passed over', async () => {
