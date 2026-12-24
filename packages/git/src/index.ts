@@ -12,6 +12,7 @@ export {
   mapGitNetworkError,
   NotCommitError,
   PathspecError,
+  PushRefusal,
   RemoteBranchAmbiguityError,
   StartPointError,
   StashRefusal,
