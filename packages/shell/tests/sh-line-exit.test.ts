@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { constants } from 'node:os';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { createShellChildCommands } from '../src/child-commands.ts';
@@ -108,6 +109,44 @@ rows.push(
   // The diagnostic names the line the command is on.
   ['echo a\nexit x; echo b', [2, 'a\n', 'sh: 2: exit: Illegal number: x\n']],
 );
+
+/** `killed <SIGNAL>`: a program that signal ends. */
+const KILLED = ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGHUP'] as const;
+type Killed = (typeof KILLED)[number];
+
+describe('a program of a sh -c line ended by a signal', () => {
+  // [status, signal] of sh itself.
+  const lines: [
+    line: string,
+    reading: (signal: Killed) => readonly [number | null, string | null],
+  ][] = [
+    ['node killed', (signal) => [128 + constants.signals[signal], null]],
+    ['true; node killed', (signal) => [128 + constants.signals[signal], null]],
+    ['false || node killed', (signal) => [128 + constants.signals[signal], null]],
+    ['true | node killed', (signal) => [128 + constants.signals[signal], null]],
+    ['node killed; exit', (signal) => [128 + constants.signals[signal], null]],
+    ['node killed; echo $?', () => [0, null]],
+  ];
+  const cases = KILLED.flatMap((signal) =>
+    lines.map(([line, reading]) => [line, signal, reading(signal)] as const),
+  );
+
+  it.each(cases)('is its status: %s, %s', async (line, signal, reading) => {
+    if (hasDash) {
+      const kill = `"${process.execPath}" -e "process.kill(process.pid,'${signal}');setTimeout(()=>{},9e3)"`;
+      const live = spawnSync('/bin/dash', ['-c', line.replace('node killed', kill)], { env: ENV });
+      expect([live.status, live.signal]).toEqual(reading);
+    }
+    const fs = new MemoryFsSync();
+    const at = { cwd: '/', env: ENV, programs: [] };
+    const found = createShellChildCommands({ fileSystem: () => fs }).lookup('sh', ['-c', line], at);
+    if (found.kind !== 'program') throw new Error(`sh lookup: ${found.kind}`);
+    const sink = { write() {} };
+    const spawn = async () => ({ code: null, signal });
+    const exit = await found.run({ ...at, stdout: sink, stderr: sink, spawn });
+    expect([exit.code, exit.signal]).toEqual(reading);
+  });
+});
 
 describe('exit and : in a sh -c line', () => {
   it.each(rows)('%j', async (line, reading, argv0) => {

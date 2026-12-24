@@ -427,7 +427,9 @@ export class Shell {
         fds,
         true,
       );
-      return ended(state.ended);
+      // The program a signal ended was sh's child: sh itself ends with a status.
+      const code = shellCommandExitCode(state.ended);
+      return ended(this.shName === undefined ? state.ended : { code, signal: null });
     } catch (error) {
       if (error instanceof Exit || error instanceof Return) {
         state.status = error.code & 255;
