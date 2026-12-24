@@ -66,6 +66,37 @@ const overFiles = (inner: FsSync, methods: Partial<OpenFile>): FsSync =>
     openFileSync: (path) => ({ ...layeredFile(inner.openFileSync(path), {}), ...methods }),
   });
 
+// Two processes: `renameSync` of a peer lands between any two store calls of this one's `openSync`.
+it.each(['w', 'w+'])(
+  'a file put at the path while `%s` opens it is the one it empties',
+  (flags) => {
+    for (let at = 1; at <= 4; at++) {
+      const inner = store();
+      let calls = 0;
+      const then = <A extends unknown[], R>(call: (...a: A) => R) => {
+        return (...a: A): R => {
+          if (++calls === at) {
+            inner.writeFileSync('/s/n', enc.encode('theirs'));
+            inner.renameSync('/s/n', '/t/f');
+          }
+          return call(...a);
+        };
+      };
+      setSyncMirror(
+        over(inner, {
+          statSync: then((path: string) => inner.statSync(path)),
+          writeFileSync: then((path: string, data: Uint8Array) => inner.writeFileSync(path, data)),
+          openFileSync: then((path: string) => inner.openFileSync(path)),
+        }),
+      );
+      const fd = openSync('/t/f', flags);
+      expect([at, fstatSync(fd).size]).toEqual([at, 0]);
+      writeSync(fd, enc.encode('me'));
+      closeSync(fd);
+    }
+  },
+);
+
 it('a copy with no fd open looks for no fd’s file', () => {
   const asked = () => {
     const inner = store();

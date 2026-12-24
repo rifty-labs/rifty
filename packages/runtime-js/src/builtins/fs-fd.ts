@@ -19,10 +19,10 @@ export interface FdRecord {
 
 export const fdTable = new Map<number, FdRecord>();
 
-/** A same-realm child (`owner`) or, with none, every process of this realm ended: what it left open closes, as a kernel does. */
-export function closeFdsOf(owner?: object): void {
+/** A same-realm child ended: what it left open closes, as a kernel does. */
+export function closeFdsOf(owner: object): void {
   for (const [fd, record] of fdTable)
-    if (owner === undefined || record.owner === owner) {
+    if (record.owner === owner) {
       fdTable.delete(fd);
       record.file.closeSync();
     }

@@ -307,8 +307,18 @@ export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | st
   const created = masked(parseFileMode(mode, 'mode', 0o666));
   // Linux takes the descriptor before it looks at the path: nothing is created.
   if (fdTable.size >= FD_LIMIT) throw fsError('EMFILE', pathToString(p), 'open');
-  openPreflight(p, parsed, created);
-  const file = withSyscall('open', p, () => syncMirror().openFileSync(resolvePath(p)));
+  const { existed } = openPreflight(p, { ...parsed, truncate: false }, created);
+  // Taken first, then emptied: a file another process puts at the path meanwhile is the one opened.
+  const file = withSyscall('open', p, () => {
+    const taken = syncMirror().openFileSync(resolvePath(p));
+    try {
+      if (parsed.truncate && existed) taken.truncateSync(0);
+      return taken;
+    } catch (error) {
+      taken.closeSync();
+      throw error;
+    }
+  });
   const fd = nextFd++;
   fdTable.set(fd, {
     file,

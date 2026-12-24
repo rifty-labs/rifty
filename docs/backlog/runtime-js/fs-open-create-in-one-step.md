@@ -1,17 +1,17 @@
 ---
 area: runtime-js
 status: draft
-title: "`open` that creates or truncates takes the file in the same step at its owner"
+title: "`open` that creates a file takes it in the same step at its owner"
 created: 2026-12-24
-why: "Another process that renames a file over the path between a guest's create/truncate and its open gives the descriptor the new file, and writes by it overwrite that file; Node's descriptor is the file it made"
+why: "Another process that renames a file over the path between a guest's create and its open gives the descriptor the new file, and writes by it overwrite that file; Node's descriptor is the file it made"
 sources: [docs/adr/vfs/0645-an-open-file-in-fssync-is-the-file-not-its-path.md]
 code: [packages/runtime-js/src/builtins/fs-fd-sync.ts, packages/runtime-js/src/ipc/fs-fd-handlers.ts, packages/vfs/src/fs-sync.ts]
 ---
 
 ## Context
 
-Found in the review of PR #1223. `openSync(path, 'w')` in a guest is two exchanges: `openPreflight` creates or empties the
-file by path (`fs.writeChunk`), then `fs.open` takes what is at the path. One process alone cannot see it.
+Found in the review of PR #1223. `openSync(path, 'w')` of a missing file in a guest is two exchanges: `openPreflight` creates it by path (`fs.writeChunk`),
+then `fs.open` takes what is at the path. One process alone cannot see it. An existing file is taken first, then emptied.
 
 Guest A opens 250 files with `wx+` and keeps the descriptors; guest B waits for each to exist and renames another file over it;
 then A writes one byte by each. Replacements A overwrote:

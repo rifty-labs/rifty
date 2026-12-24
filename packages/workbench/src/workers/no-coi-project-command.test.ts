@@ -129,49 +129,6 @@ describe('no-COI invocation command', () => {
     }
   });
 
-  it.each([
-    ['ends', '', 0],
-    ['exits', 'process.exit(3);', 3],
-    ['throws', "throw new Error('x');", 1],
-  ])(
-    'closes what a command that %s left open: its fds are none of the next',
-    async (_n, end, code) => {
-      const { run } = fixture({
-        '/project/leave.cjs': `const fs = require('fs');
-        const fd = fs.openSync('tmp', 'w+');
-        fs.unlinkSync('tmp');
-        fs.writeSync(fd, 'mine');
-        console.log(fd); ${end}`,
-        '/project/look.cjs': `const fs = require('fs');
-        for (const call of [(fd) => fs.fstatSync(fd), (fd) => fs.readSync(fd, Buffer.alloc(4), 0, 4, 0)])
-          try { call(+process.argv[2]); console.log('open'); } catch (e) { console.log(e.message); }`,
-      });
-      const left = await run('node leave.cjs');
-      expect(left.exitCode).toBe(code);
-      expect(await run(`node look.cjs ${left.stdout.trim()}`)).toMatchObject({
-        exitCode: 0,
-        stdout: 'EBADF: bad file descriptor, fstat\nEBADF: bad file descriptor, read\n',
-      });
-    },
-  );
-
-  it('jobs queued at the natural exit still have the fds; what they open is none of the next command', async () => {
-    const { fs, run } = fixture({
-      '/project/late.cjs': `const fs = require('fs');
-        const log = fs.openSync('/project/log', 'w');
-        fs.writeSync(log, 'start');
-        process.on('exit', () => Promise.resolve().then(() => {
-          fs.writeSync(log, '+end');
-          fs.writeFileSync('/project/fd', String(fs.openSync('/project/log', 'r')));
-        }));`,
-      '/project/look.cjs': `const fs = require('fs');
-        try { fs.fstatSync(+fs.readFileSync('fd', 'utf8')); console.log('open'); } catch (e) { console.log(e.code); }`,
-    });
-    expect((await run('node late.cjs')).exitCode).toBe(0);
-    expect(decoder.decode(fs.readFileBytesSync('/project/log'))).toBe('start+end');
-    expect((await run('node look.cjs')).stdout).toBe('EBADF\n');
-  });
-
   it.each(['on', 'once', 'prependListener', 'prependOnceListener'])(
     'retires process %s callbacks before a later command Stop',
     async (method) => {

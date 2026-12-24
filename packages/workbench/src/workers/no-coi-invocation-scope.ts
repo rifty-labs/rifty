@@ -5,7 +5,6 @@ import {
   captureInvocationEnvironment,
   captureTimerBoundary,
   clearTimersSince,
-  closeFdsOf,
 } from '@riftydev/runtime-js/internal';
 
 /**
@@ -20,8 +19,6 @@ export interface NoCoiInvocationScope {
 }
 
 export function openNoCoiInvocationScope(): NoCoiInvocationScope {
-  // What the process before left open: not at its end, jobs queued at a natural exit still use it.
-  closeFdsOf();
   const endEnvironment = captureInvocationEnvironment();
   const timerBoundary = captureTimerBoundary();
   const priorChildren = new Set(globalProcessManager.snapshot().map((process) => process.pid));

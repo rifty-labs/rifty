@@ -38,7 +38,6 @@ export {
   handleRealmUnhandledRejection,
 } from './event-loop-keepalive.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';
-export { closeFdsOf } from '../builtins/fs-fd.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
 export { installedProxyIdentity, proxyIdentity } from './proxy-identity.ts';

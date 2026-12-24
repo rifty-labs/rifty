@@ -37,16 +37,18 @@ check). Node's descriptor is the file it opened: temp files unlinked once opened
 
 ## Consequences
 
-- One store call and one exchange per call by descriptor, as before; the isolate guest's `ino` check and its build patch go.
+- As many store calls and exchanges per call as by path before; the isolate guest's `ino` check and its build patch go.
 - no-COI: a child's descendants share its route, so their files close when the top child ends, not at their own end. What a
-  process left open in the reused realm closes when the next one starts: jobs queued at a natural exit still use it.
+  command left open in the SDK's own realm stays open there, an unlinked file's bytes too, until the sandbox ends
+  (`runtime-js/no-coi-command-leftover-fds`): its fds are not told from those of `runtime.eval`.
 - A same-realm child's fd opened in a promise job has no known owner (`runtime-js/same-realm-child-async-throw-ownership`): it
   closes with the process that holds the realm.
 - An unlinked file held open takes memory until its last close, on OPFS too; Node's takes disk.
 - `cp` over a file still writes in place, so its fds stay `ENOENT` (`runtime-js/fs-cp-replaced-file-identity`). WASI's
   fds keep their own image (`runtime-wasi/wasi-fd-write-by-range`).
 - `FsSync` breaks: every implementation gains the method. `fs.open`/`fs.fdRead`/`fs.fdWrite`/`fs.fd` join the RPC.
-- An open that creates or truncates is still two steps at the owner (`runtime-js/fs-open-create-in-one-step`).
+- `w` takes the file, then empties it by handle. An open that creates one is still two steps at the owner
+  (`runtime-js/fs-open-create-in-one-step`).
 
 ## Alternatives rejected
 
