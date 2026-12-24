@@ -106,6 +106,48 @@ Isolate: no `MessageChannel`, Worker or `http` server in the guest. No browser r
 timer runs first (no check phase); `cb` before `I` (A–C) is a one-turn completion in a foreign
 turn; D's HTTP-from-timer `I,cb,T` (Node never) not analysed.
 
+### A due timer beside an immediate, and a delay of 0
+
+2026-12-24, Linux x64, Node v24.16.0 (100 processes per row), main `926a2acf78`, Workbench and SDK
+alike (20 runs each, no row varied). Each row: `setTimeout(T, d)`, 20 ms busy, `setImmediate(I)`.
+Bold: an order Node never gave.
+
+| context that queued both | Node | main, `d` = 1 | main, `d` = 0 | `d` = 0 with the change below |
+|---|---|---|---|---|
+| main module, a promise job in it, an immediate | `T,I` | **`I,T`** | `T,I` | **`I,T`** |
+| fs callback, timer callback, port message | `I,T` | `I,T` | **`T,I`** | `I,T` |
+
+Without the busy wait, `d` = 0: the lower row is the same; in the upper one Node races, `T,I` 92 to
+94 of 100, main always `T,I`, the change always `I,T`. rifty's immediate is a `MessageChannel` task.
+Chromium runs it ahead of a due delayed task and behind an undelayed one, so each delay has one
+order in every context. After the main module or an immediate Node's next phase is timers.
+
+Node also counts a delay below 1 as 1 ms: `setTimeout(a, 1); setTimeout(b, 0)` runs `a,b`, 100 of
+100; main `b,a`, 20 of 20 on both hosts (node-file `timeout-state-clamped-order` allows it). The
+change, tried on `926a2acf78` and put off:
+
+```diff
+--- packages/runtime-js/src/builtins/timers.ts
+-    const requested = delay === undefined ? 0 : delay * 1;
++    const requested = delay === undefined ? 1 : delay * 1;
+-    if (owner) this.#arm(trunc(after), undefined, requested < 1);
++    if (owner) this.#arm(trunc(after));
+-  #arm(ms: number, start?: number, zero = false) {
++  #arm(ms: number, start?: number) {
+-    const delay = zero ? 0 : max(1, ms + stamp - time);
++    const delay = max(1, ms + stamp - time);
+```
+
+With it the node-file carrier passed on Workbench and SDK, `timeout-state-clamped-order` pinned
+`"node"`. **Condition (manager, 2026-12-24): 0 as 1 ms ships together with due timers ahead of
+immediates after the main module.** Alone it turns the upper row's `d` = 0, the best-known example
+of this order, against Node.
+
+`rejection-with-queued-work` pins a difference from Node: `Promise.reject(…)` beside
+`setTimeout(…, 0)` prints `tick`, `queued`, then the error; Node prints no `queued`. PR #830
+(`a592bc388`) kept the host delay of 0 for that row. With the change the browser hosts print Node's
+stdout: move the two pins (`no-COI`, `COI`), the isolate's stays.
+
 ### Stdin and an immediate pause
 
 Work on #814, 2026-12-16. Start a data listener with `abc` ready and
