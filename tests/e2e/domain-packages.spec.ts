@@ -45,7 +45,7 @@ test('gulp 5 builds and reports a failing task, hapi 16 answers 500, raven 2 kee
     );
     const buffer = (await terminalBuffer(page)).replaceAll(/\s+/gu, '');
     const text = buffer.slice(buffer.lastIndexOf('OUT[') + 4).split(']')[0] as string;
-    const cwd = '/workspace/site';
+    const cwd = '/home/project/site';
     expect([line, plainOutput(decodeURIComponent(text), cwd)]).toEqual([line, output]);
   }
 });

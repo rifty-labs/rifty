@@ -72,6 +72,8 @@ test('gulp 5, hapi 16 and raven 2 answer an error of any callback as in native N
         const project = sandbox.project({ root: '/site' });
         for (const [file, text] of Object.entries(files)) await project.fs.writeFile(file, text);
         const install = await project.run('npm install').completion;
+        // Backlog kernel/machine-system-directories: no `/tmp` here, where gulp's `v8flags` caches.
+        await project.run('mkdir /tmp').completion;
         const runs = [];
         for (const line of lines) runs.push(await project.run(line).completion);
         return { coi: crossOriginIsolated, install, runs };
