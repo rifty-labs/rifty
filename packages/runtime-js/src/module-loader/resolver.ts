@@ -141,15 +141,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
     : undefined;
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
-    const resolved = readResolvedModule(
-      vfs,
-      p,
-      findScope,
-      twinHook,
-      route,
-      false,
-      precomputed,
-    );
+    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, precomputed);
     if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
   };
