@@ -14,6 +14,12 @@ here, and an edit here runs the carrier in CI.
 Each program writes its inputs and outputs in its own directory; the carrier compares every file
 left there (`streams-scenario.ts` header). Programs print no `process` state.
 
+What a row prints never depends on the machine's speed (#1514). A row ends on the event that decides it
+(`'close'`, `'drain'`, a callback), not on a pause: a pool request, a chain of immediates, or a timer armed
+from a tick can outlast any pause on a loaded runner. A pause stays only where its subject is silence
+(nothing more arrives), and then only after every event that decides the row. A deadline (`no settle in
+3s`, a row's `ms`) names a hang; it never decides a value.
+
 - `g-*`: unit 8b's consumer programs (`../../stream-consumers.ts`), every host. Each carries this
   `row()` text verbatim (checked by `tools/node-parity-runner/cases/stream/consumer-guards.test.ts`):
 

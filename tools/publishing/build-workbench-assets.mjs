@@ -18,7 +18,7 @@ const requireNet = createRequire(resolve(root, 'packages/net/package.json'));
 
 export const WORKBENCH_WORKER_ENTRIES = Object.freeze({
   'owner-worker': '@riftydev/workbench/owner-worker',
-  'kernel-worker': './tools/publishing/workbench-kernel-asset.ts',
+  'kernel-worker': './tools/publishing/workbench-kernel-start.ts',
   'node-worker': '@riftydev/workbench/node-worker',
   'dev-server-worker': '@riftydev/workbench/dev-server-worker',
   'typescript-worker': '@riftydev/workbench/typescript-worker',
@@ -156,6 +156,16 @@ export async function buildWorkbenchWorkerGraph({
       ),
     );
     assert(leaked === undefined, `Eager Shell or git in the Node Worker: ${path} holds ${leaked}`);
+  }
+  // The kernel arrives by the start file's `import()` alone (workbench-kernel-start.ts).
+  if (rawEntries['kernel-worker'] === WORKBENCH_WORKER_ENTRIES['kernel-worker']) {
+    const start = rawEntries['kernel-worker'].slice(2);
+    const output = Object.values(workerResult.metafile.outputs).find((o) => o.entryPoint === start);
+    assert.deepEqual(
+      { inputs: Object.keys(output.inputs), imports: output.imports.map(({ kind }) => kind) },
+      { inputs: [start], imports: ['dynamic-import'] },
+      'The kernel Worker starts with more than its start file',
+    );
   }
   for (const [path, output] of Object.entries(workerResult.metafile.outputs)) {
     for (const edge of output.imports) {

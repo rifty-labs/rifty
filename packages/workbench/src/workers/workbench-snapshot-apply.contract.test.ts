@@ -106,6 +106,7 @@ function retainExtras(h: Harness): void {
   write(h, '/user.txt', 'retained ordinary file\n');
   write(h, '/node_modules/ms/local.txt', 'retained local package file\n');
   write(h, '/node_modules/local-only/index.js', 'module.exports = 17;\n');
+  write(h, RECORD, '{ "lockfileVersion": 3, "packages": {}, "rifty": "of another catalog" }\n');
   h.authority.mkdirSync(`${h.root}/empty-local`, { recursive: true });
   h.authority.mkdirSync(`${h.root}/node_modules/ms/empty-local`, { recursive: true });
   h.authority.mkdirSync(TARBALL_CACHE_ROOT, { recursive: true });
@@ -115,7 +116,10 @@ function retainExtras(h: Harness): void {
   );
 }
 
+/** npm's record of the tree the snapshot goes over: a reopened project would read it (ADR-0665). */
+const RECORD = '/node_modules/.package-lock.json';
 const extraPaths = [
+  RECORD,
   '/main.cjs',
   '/user.txt',
   '/node_modules/ms/local.txt',
@@ -160,6 +164,7 @@ function expectConflict(failure: unknown, paths: readonly string[]): void {
 }
 
 function expectPayload(h: Harness, artifact: SavedSnapshotFixture): void {
+  expect.soft(h.authority.existsSync(`${h.root}${RECORD}`)).toBe(false);
   const files: [string, Uint8Array][] = [
     ['/package.json', encoder.encode(artifact.payload.packageJsonText)],
     ['/package-lock.json', encoder.encode(artifact.payload.lockfile)],

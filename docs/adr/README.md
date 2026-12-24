@@ -147,7 +147,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
-| 0649 | node:vm's rewrite engine is V8 with scope over the context object |
+| 0654 | node:vm's rewrite engine is V8 with scope over the context object |
 | 0661 | One copy of Node's internal errors, validators and assert per realm |
 
 ### runtime-wasi
@@ -180,6 +180,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0354 | Preview WebSocket browser Origin propagation |
 | 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
 | 0615 | Build sql.js with public SQLite VFS exports |
+| 0644 | An exchange is one connection of an ordinary http.Server |
 
 ### service-worker
 
@@ -242,6 +243,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0534 | napi-rs packages launch with NAPI_RS_FORCE_WASI=1 |
 | 0543 | Resolve COI esbuild ranges to unmodified upstream Node twins |
 | 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
+| 0649 | Install scripts run inside the install, as npm runs them |
+| 0665 | npm's own Arborist decides the tree and writes the lock |
 
 ### playground
 
@@ -495,6 +498,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0622 | The no-COI owner's entry holds its composition |
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
+| 0650 | Rifty npm first, the original npm answers the rest |
 
 ## Superseded (removed)
 
@@ -682,7 +686,7 @@ superseded.
 | 0276 exact-preplan-or-loud-throw Git clause | 0276 note 2026-07-15 | opaque lower-level worktree plans may use a repo replacement candidate; applied owner endpoints remain the only reset evidence |
 | 0276 Git replacement scope | 0276 note 2026-12-17 | Workbench admits one resolved batch inside the mount before claims and writes |
 | 0010 every-method-throws / terminal-state clause | 0181 | client `request`/`get` route over host `fetch()`; `createServer`/`Agent`/TLS options still loud-throw |
-| 0142 rewrite implementation and its eval / host-global leaks; 0383 D2 degraded-row text | 0649 | V8 with scope over the context object; engine selection unchanged |
+| 0142 rewrite implementation and its eval / host-global leaks; 0383 D2 degraded-row text | 0654 | V8 with scope over the context object; engine selection unchanged |
 | 0142 D1 no-COI toolchain default | 0383 | Tier defaults to rewrite with explicit quickjs opt-in; generic default and engine limits unchanged |
 | 0380 D1 discovery removal | 0382 | Missed example consumer retained; explicit compiler preload prepares synchronous discovery |
 | 0170 synchronous discovery prerequisite | 0382 | preloadTsconfigPaths before opt-in construction; explicit maps/default paths remain immediate |

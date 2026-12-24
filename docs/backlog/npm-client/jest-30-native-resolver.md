@@ -5,7 +5,7 @@ title: "jest 30 installs with its native `unrs-resolver` replaced by the package
 created: 2026-12-24
 why: "`npm install` of a jest 30 project stops at the install script of `@parcel/watcher`; without scripts jest stops at start, because `unrs-resolver` has only native bindings installed"
 user_story: As a developer with a jest 30 project, I want `npx jest` to run its tests as in Node, but today the install or the start fails
-sources: [ADR-0649, PR-1394, docs/public/compat/modules.md]
+sources: [ADR-0654, PR-1394, docs/public/compat/modules.md]
 code: [packages/npm-client/src]
 ---
 

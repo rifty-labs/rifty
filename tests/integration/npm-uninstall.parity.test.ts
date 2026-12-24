@@ -1,12 +1,11 @@
 /**
  * `npm uninstall` by npm 11.21.3 and by rifty's npm over one local registry: package.json and what
- * is left in node_modules. The lock is in rifty's own format: it lists the tree that is left, and
- * rifty's next `npm install` puts the same tree back from it.
+ * is left in node_modules. The lock lists the tree that is left, and rifty's next `npm install` puts
+ * the same tree back from it.
  */
 import { execFile } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -80,7 +79,6 @@ const PUBLISHED: readonly Published[] = [
   { name: 'needs-user', version: '1.0.0', dependencies: { user: '1.0.0' } },
   { name: 'user', version: '1.0.0', optionalDependencies: { leaf: '1.0.0' } },
   { name: 'user', version: '2.0.0' },
-  // rifty gives this user the leaf 1.1.0 beside it: `placement-follows-package-json-order`.
   {
     name: 'two-leaves',
     version: '1.0.0',
@@ -97,6 +95,16 @@ const PUBLISHED: readonly Published[] = [
   { name: 'late', version: '1.0.1' },
   { name: 'late', version: '2.0.0' },
   { name: 'tries-late', version: '1.0.0', optionalDependencies: { late: '^1.0.0' } },
+  // The package that may not come needs an old leaf; or it is a peer of its owner too, in another version.
+  { name: 'old-leaf', version: '1.0.0', dependencies: { leaf: '1.0.0' } },
+  { name: 'tries-old-leaf', version: '1.0.0', optionalDependencies: { 'old-leaf': '1.0.0' } },
+  ...['1.0.0', '1.1.0', '2.0.0'].map((version) => ({ name: 'trio', version })),
+  {
+    name: 'dual',
+    version: '1.0.0',
+    optionalDependencies: { trio: '1.0.0' },
+    peerDependencies: { trio: '1.1.0' },
+  },
   { name: 'maybe-needy', version: '1.0.0', optionalDependencies: { needy: '1.0.0' } },
   { name: 'needs-needy', version: '1.0.0', dependencies: { needy: '1.0.0' } },
   // Commands: of the package itself (typescript) and of a dependency (mime of express 4).
@@ -240,33 +248,6 @@ async function project(manifest: object, installed?: object): Promise<string> {
   return cwd;
 }
 
-type LockEntry = Pick<VersionManifest, 'version' | 'os' | 'cpu'> & { readonly optional?: boolean };
-
-/**
- * What a lock says is in `node_modules`, in the form of `tree`. Like npm's, it may also list an
- * optional package for another platform, by npm's own check; such an entry counts only if it is
- * on disk.
- */
-function described(lock: Record<string, LockEntry>, onDisk: Record<string, string>) {
-  const { checkPlatform } = createRequire(join(scratch, 'package/package.json'))(
-    'npm-install-checks',
-  );
-  const foreign = (entry: LockEntry) => {
-    try {
-      checkPlatform(entry);
-      return false;
-    } catch (error) {
-      expect(error).toMatchObject({ code: 'EBADPLATFORM' });
-      return true;
-    }
-  };
-  return Object.fromEntries(
-    Object.entries(lock)
-      .filter(([path, entry]) => path && (path in onDisk || !entry.optional || !foreign(entry)))
-      .map(([path, { version }]) => [path, version]),
-  );
-}
-
 /**
  * The line in a copy of the project: by the host's npm, and by rifty from npm's files. `edited` is
  * the package.json the user leaves between the install and the line.
@@ -376,6 +357,7 @@ async function both(
       npm: {
         ...node,
         manifest: await readFile(join(native, files[0]), 'utf8'),
+        lock: JSON.parse(await readFile(join(native, files[1]), 'utf8')).packages,
         tree: await tree(
           (path) => readdir(join(native, path)).catch(() => []),
           (path) => readFile(join(native, path), 'utf8'),
@@ -463,6 +445,34 @@ const ROWS: readonly {
       bundleDependencies: ['leaf', 'branch'],
     },
     left: { 'node_modules/branch': '1.0.0', 'node_modules/leaf': '1.1.0' },
+  },
+  {
+    name: 'a package that is also a peer of the project',
+    line: 'npm uninstall branch',
+    manifest: {
+      ...app,
+      dependencies: { platformed: '1.0.0' },
+      devDependencies: { branch: '1.0.0' },
+      peerDependencies: { branch: '^1.0.0', leaf: '^1.0.0' },
+    },
+    left: { 'node_modules/leaf': '1.1.0', 'node_modules/platformed': '1.0.0' },
+  },
+  {
+    name: 'a package that is only a peer of the project',
+    line: 'npm uninstall branch',
+    manifest: {
+      ...app,
+      dependencies: { platformed: '1.0.0' },
+      peerDependencies: { branch: '^1.0.0' },
+    },
+    left: { 'node_modules/platformed': '1.0.0' },
+  },
+  {
+    name: 'a peer of the project stays with a name package.json does not have',
+    line: 'npm uninstall missing',
+    manifest: { ...app, dependencies: { mime: '1.0.0' }, peerDependencies: { leaf: '^1.0.0' } },
+    left: { 'node_modules/leaf': '1.1.0', 'node_modules/mime': '1.0.0' },
+    commands: ['mime'],
   },
   {
     name: 'an optional peer of the project keeps nothing',
@@ -614,12 +624,12 @@ it.each(ROWS)('$name', async ({ line, manifest, installed, left, commands = [] }
   expect(rifty.manifest).toBe(node.manifest);
   expect(rifty.tree).toEqual(node.tree);
   expect(rifty.commands).toEqual(node.commands);
-  expect(described(rifty.lock, rifty.tree)).toEqual(rifty.tree);
+  expect(rifty.lock).toEqual(node.lock);
   expect(rifty.reinstalled).toEqual(rifty.tree);
 });
 
 // npm fetches nothing for what is installed. rifty fetches what its cache lacks, and here the registry
-// does not give it: an optional package that would leave the disk for that alone stops the command.
+// does not give it: an optional package stays where it is installed, as in npm.
 interface Miss {
   name: string;
   line: string;
@@ -633,7 +643,7 @@ interface Miss {
   options?: { lockDeleted?: true; hasRegistry?: false; ownLock?: true; deleted?: string };
   /** The lock is replaced with the package.json: of another checkout. */
   isLockReplaced?: true;
-  /** npm does not keep it there. */
+  /** What was installed there was another copy: the package goes. */
   isGivenUp?: true;
 }
 
@@ -650,16 +660,16 @@ async function prepared({ manifest, edited, isLockReplaced, options }: Miss) {
   };
 }
 
-const INSTALLS: readonly Miss[] = [
+const MISSES: readonly Miss[] = [
   {
-    name: 'npm install <pkg>: of a dependency',
+    name: 'of a dependency',
     line: 'npm install mime',
     manifest: { dependencies: { extra: '1.0.0' } },
     withheld: '/branch/-/1.0.0.tgz',
     at: 'node_modules/branch',
   },
   {
-    name: 'npm install: of the project, beside a new dependency',
+    name: 'of the project, beside a new dependency',
     line: 'npm install --ignore-scripts',
     manifest: { optionalDependencies: { branch: '1.0.0' } },
     edited: { dependencies: { mime: '1.0.0' }, optionalDependencies: { branch: '1.0.0' } },
@@ -667,14 +677,14 @@ const INSTALLS: readonly Miss[] = [
     at: 'node_modules/branch',
   },
   {
-    name: 'npm install <pkg>: another version of it is native',
+    name: 'another version of it is native',
     line: 'npm install mime',
     manifest: { dependencies: { 'tries-grown': '1.0.0', 'tries-new-grown': '1.0.0' } },
     withheld: '/grown/-/1.0.0.tgz',
     at: 'node_modules/grown',
   },
   {
-    name: 'npm install <pkg>: the version asked for instead',
+    name: 'the version asked for instead',
     line: 'npm install leaf@1.1.0',
     manifest: { dependencies: { mime: '1.0.0' }, optionalDependencies: { leaf: '1.0.0' } },
     withheld: '/leaf/-/1.1.0.tgz',
@@ -682,7 +692,7 @@ const INSTALLS: readonly Miss[] = [
     isGivenUp: true,
   },
   {
-    name: 'npm install: it moves with the package that needs it',
+    name: 'it moves with the package that needs it',
     line: 'npm install --ignore-scripts',
     manifest: { dependencies: { leaf: '1.1.0', 'needs-user': '1.0.0' } },
     edited: { dependencies: { leaf: '1.1.0', 'needs-user': '1.0.0', user: '2.0.0' } },
@@ -691,7 +701,7 @@ const INSTALLS: readonly Miss[] = [
     isGivenUp: true,
   },
   {
-    name: 'npm install: package.json and the lock of another checkout',
+    name: 'package.json and the lock of another checkout',
     line: 'npm install --ignore-scripts',
     manifest: { dependencies: { leaf: '1.1.0', 'tries-leaf': '1.0.0' } },
     edited: { dependencies: { 'tries-leaf': '1.0.0' } },
@@ -701,7 +711,7 @@ const INSTALLS: readonly Miss[] = [
     isGivenUp: true,
   },
   {
-    name: 'npm install: no lock, and its parent was cut short',
+    name: 'no lock, and its parent was cut short',
     line: 'npm install --ignore-scripts',
     manifest: { dependencies: { leaf: '1.1.0', 'tries-leaf': '1.0.0' } },
     withheld: '/leaf/-/1.0.0.tgz',
@@ -709,27 +719,27 @@ const INSTALLS: readonly Miss[] = [
     options: { lockDeleted: true, deleted: 'node_modules/tries-leaf/package.json' },
   },
   {
-    name: 'npm install: no lock, and a newer version has come out',
+    name: 'no lock, and a newer version has come out',
     line: 'npm install --ignore-scripts',
     manifest: { dependencies: { late: '2.0.0', 'tries-late': '1.0.0' } },
     withheld: LATE,
     at: 'node_modules/tries-late/node_modules/late',
     options: { lockDeleted: true },
   },
-];
-
-it.each(INSTALLS)('not fetched, nothing leaves the disk: $name', async (row) => {
-  const { line, withheld: missing, at, version = '1.0.0' } = row;
-  const { cwd, options } = await prepared(row);
-  const { npm: node, rifty } = await both(cwd, line, { ...options, withheld: missing });
-  expect(node.ok, node.output).toBe(true);
-  expect(node.tree[at] === version, JSON.stringify(node)).toBe(!row.isGivenUp);
-  expect(rifty.ok, rifty.output).toBe(true);
-  expect(rifty.tree[at]).toBe(version);
-  expect(Object.keys(rifty.after)).toEqual(expect.arrayContaining(Object.keys(rifty.before)));
-});
-
-const REMOVALS: readonly (Miss & { reason?: string })[] = [
+  {
+    name: 'what it needs keeps its place',
+    line: 'npm install exact',
+    manifest: { dependencies: { 'tries-old-leaf': '1.0.0' } },
+    withheld: '/old-leaf/',
+    at: 'node_modules/old-leaf',
+  },
+  {
+    name: 'a peer of its owner too, in another version',
+    line: 'npm install --ignore-scripts',
+    manifest: { dependencies: { dual: '1.0.0', trio: '2.0.0' } },
+    withheld: '/trio/-/1.0.0.tgz',
+    at: 'node_modules/dual/node_modules/trio',
+  },
   {
     name: 'of a dependency',
     line: 'npm uninstall mime',
@@ -768,15 +778,13 @@ const REMOVALS: readonly (Miss & { reason?: string })[] = [
     withheld: '/leaf',
     at: 'node_modules/tries-new-leaf/node_modules/leaf',
     version: '1.1.0',
-    reason: 'Failed to fetch packument leaf: 404',
     options: { lockDeleted: true },
   },
   {
-    name: "rifty's own layout: the copy its parent does not find",
+    name: 'a copy of its own, beside another one of its parent',
     line: 'npm uninstall mime',
     manifest: { dependencies: { mime: '1.0.0', 'two-leaves': '1.0.0', user: '2.0.0' } },
     withheld: '/leaf/-/1.0.0.tgz',
-    // Where npm has it.
     at: 'node_modules/two-leaves/node_modules/user/node_modules/leaf',
     options: { ownLock: true },
   },
@@ -786,26 +794,37 @@ const REMOVALS: readonly (Miss & { reason?: string })[] = [
     manifest: { dependencies: { mime: '1.0.0' }, optionalDependencies: { branch: '1.0.0' } },
     withheld: '/',
     at: 'node_modules/branch',
-    reason: 'Not implemented: npm-client.registry.tarball',
     options: { hasRegistry: false },
   },
 ];
 
-it.each(REMOVALS)('not fetched, npm uninstall is refused, nothing changes: $name', async (row) => {
+/** From a bare `node_modules` npm writes no `resolved` and `integrity`; rifty asks the registry for them. */
+function expectLock(ours: object, npms: object, { options }: Miss) {
+  if (!options?.lockDeleted) return expect(ours).toEqual(npms);
+  const [mine, theirs] = [ours, npms].map((packages) =>
+    JSON.parse(
+      JSON.stringify(packages, (key, value) =>
+        /^(resolved|integrity)$/.test(key) ? undefined : value,
+      ),
+    ),
+  );
+  expect(mine).toEqual(theirs);
+}
+
+it.each(MISSES)('not fetched: $line: $name', async (row) => {
   const { line, withheld: missing, at, version = '1.0.0' } = row;
   const { cwd, options } = await prepared(row);
   const { npm: node, rifty } = await both(cwd, line, { ...options, withheld: missing });
   expect(node.ok, node.output).toBe(true);
-  expect(node.tree[at]).toBe(version);
-  expect(rifty.ok, rifty.output).toBe(false);
-  const name = at.slice(at.lastIndexOf('/') + 1);
-  const { reason = `Failed to fetch tarball ${origin}/${name}/-/${version}.tgz: 404` } = row;
-  expect(rifty.output).toContain(`could not be fetched (${reason}`);
-  expect(rifty.output).toContain('Nothing was changed. Try again when it can be fetched');
-  expect(rifty.after).toEqual(rifty.before);
+  expect(node.tree[at] === version, JSON.stringify(node)).toBe(!row.isGivenUp);
+  expect(rifty.ok, rifty.output).toBe(true);
+  expect(rifty.tree).toEqual(node.tree);
+  // Without a lock the launcher of a package that left stays (docs/public/compat/package-tooling.md).
+  if (!options.lockDeleted) expect(rifty.commands).toEqual(node.commands);
+  expectLock(rifty.lock, node.lock, row);
 });
 
-it.each([...INSTALLS, ...REMOVALS])('everything is fetched: $line: $name', async (row) => {
+it.each(MISSES)('everything is fetched: $line: $name', async (row) => {
   const { cwd, options } = await prepared(row);
   const { npm: node, rifty } = await both(cwd, row.line, {
     ...options,
@@ -813,13 +832,21 @@ it.each([...INSTALLS, ...REMOVALS])('everything is fetched: $line: $name', async
     emptyCache: true,
   });
   expect(rifty.ok, rifty.output).toBe(true);
-  // By name and version: rifty nests some of them elsewhere, and leaves out the native one.
-  const [ours, theirs] = [rifty.tree, node.tree].map((versions) =>
-    Object.entries(versions)
-      .map(([path, version]) => `${path.replace(/.*node_modules\//, '')}@${version}`)
-      .sort(),
+  expect(rifty.tree).toEqual(node.tree);
+  expectLock(rifty.lock, node.lock, row);
+});
+
+it('a package that left with a git pull goes, though a skipped platform package asks for it', async () => {
+  const optionalDependencies = { 'aix-dep': '1.0.0' };
+  const edited = { ...app, optionalDependencies };
+  const { npm: node, rifty } = await both(
+    await project({ ...edited, dependencies: { branch: '1.0.0' } }),
+    'npm install --ignore-scripts',
+    { edited, lockOf: await project(edited) },
   );
-  expect(ours).toEqual(theirs);
+  expect(node.tree).toEqual({});
+  expect(rifty.tree).toEqual(node.tree);
+  expect(rifty.lock).toEqual(node.lock);
 });
 
 it('not fetched, over a lock that fits: a bare npm install keeps it with its commands', async () => {
@@ -894,7 +921,7 @@ it.each([
     expect(outcome.manifest).toBe(before);
     expect(outcome.tree).toEqual({ 'node_modules/leaf': '1.1.0' });
   }
-  expect(described(rifty.lock, rifty.tree)).toEqual(rifty.tree);
+  expect(rifty.lock).toEqual(node.lock);
   expect(rifty.reinstalled).toEqual(rifty.tree);
 });
 
@@ -920,19 +947,36 @@ it('without a lock the package still leaves node_modules', async () => {
   expect(rifty.tree).toEqual(node.tree);
 });
 
-it('an optional peer of the project keeps nothing over a lock rifty wrote', async () => {
-  const cwd = await project({
+it.each([
+  ['stays optional over a lock rifty wrote', { leaf: { optional: true } }, true, {}],
+  ['is required once package.json says so', undefined, false, { 'node_modules/leaf': '1.1.0' }],
+])('a peer of the project %s', async (_name, peerDependenciesMeta, ownLock, left) => {
+  const manifest = {
     ...app,
     dependencies: { branch: '1.0.0' },
     peerDependencies: { leaf: '^1.0.0' },
     peerDependenciesMeta: { leaf: { optional: true } },
+  };
+  const { npm: node, rifty } = await both(await project(manifest), 'npm uninstall branch', {
+    ownLock,
+    edited: { ...manifest, peerDependenciesMeta },
   });
-  const { npm: node, rifty } = await both(cwd, 'npm uninstall branch', { ownLock: true });
-  expect(node.tree).toEqual({});
+  expect(node.tree).toEqual(left);
   expect(rifty.ok, rifty.output).toBe(true);
   expect(rifty.tree).toEqual(node.tree);
-  expect(described(rifty.lock, rifty.tree)).toEqual(rifty.tree);
+  expect(rifty.lock).toEqual(node.lock);
   expect(rifty.reinstalled).toEqual(rifty.tree);
+});
+
+it.each([
+  ['over the lock npm wrote', false],
+  ['from package.json alone', true],
+])('npm install puts a required peer of the project on disk: %s', async (_name, ownLock) => {
+  const cwd = await project({ ...app, peerDependencies: { leaf: '^1.0.0' } });
+  const { npm: node, rifty } = await both(cwd, 'npm install --ignore-scripts', { ownLock });
+  expect(node.tree).toEqual({ 'node_modules/leaf': '1.1.0' });
+  expect(rifty.ok, rifty.output).toBe(true);
+  expect(rifty.tree).toEqual(node.tree);
 });
 
 it('the output tells what left, what another package keeps, and what was not there', async () => {
@@ -971,7 +1015,7 @@ it.each([
   }
 });
 
-it("not fetched by an Eddy resolver, it stays at the name rifty's override gives", async () => {
+it('not fetched by an Eddy resolver, it stays at the name its override stands in for', async () => {
   const eddy = createEddyServer({ registryBaseUrl: origin });
   await eddy.listen(0);
   try {
@@ -985,7 +1029,8 @@ it("not fetched by an Eddy resolver, it stays at the name rifty's override gives
       withheld: '/tool/-/1.0.0.tgz',
     });
     expect(rifty.ok, rifty.output).toBe(true);
-    expect(rifty.tree).toEqual(paths({ extra: '1.0.0', mime: '1.0.0', tool: '1.0.0' }));
+    expect(rifty.tree).toEqual(paths({ extra: '1.0.0', mime: '1.0.0', branch: '1.0.0' }));
+    expect(rifty.lock['node_modules/branch']).toMatchObject({ name: 'tool' });
   } finally {
     await eddy.close();
   }

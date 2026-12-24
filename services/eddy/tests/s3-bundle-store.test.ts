@@ -428,6 +428,7 @@ describe('S3BundleStore', () => {
       expect(lockfile.packages[scopePaths(scope).child]).toEqual({
         version: BUNDLED_VERSION,
         inBundle: true,
+        license: 'MIT',
       });
       expect(parent?.entry).toEqual({
         file: `tarballs/${SOURCE}-${SOURCE_VERSION}.tgz`,

@@ -74,7 +74,6 @@ export const BASELINE = [
   { file: 'packages/workbench/src/workbench/internal/typescript-relay-client.ts', max: 1083 },
   { file: 'packages/net/src/cross-realm/preview-port.ts', max: 1067 },
   { file: 'apps/playground/src/components/FileExplorer.tsx', max: 1043 },
-  { file: 'packages/workbench/src/glue/npm-shell-command.ts', max: 1042 },
   { file: 'packages/runtime-js/src/builtins/fs-streams.ts', max: 1016 },
   { file: 'packages/workbench/src/glue/pty-client.ts', max: 999 },
   { file: 'packages/runtime-js/src/builtins/process.ts', max: 995 },

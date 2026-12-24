@@ -9,6 +9,7 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
+import { claimWon } from '../cross-realm/port-claim.ts';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
@@ -55,11 +56,8 @@ type RequestUrlInput = string | URL;
 
 export type ClientResponse = IncomingMessageFromFetch;
 
-// Bounded ownership-probe window for a cross-realm loopback miss (ADR-0180): an
-// owning realm's `accept` is one BroadcastChannel round-trip away (single-digit
-// ms), so this is generous headroom; no `accept` within it → ECONNREFUSED. The
-// no-listener case pays this latency vs Node's instant refuse (ADR-0180 accepts
-// it — loopback-only, in-browser).
+// Where no realm holds the port (ADR-0180): one that has just begun to listen may still accept. Then
+// ECONNREFUSED, which Node gives at once. A realm that holds it is waited for.
 const CROSS_REALM_PROBE_MS = 500;
 
 function bracketIpv6Host(host: string): string {
@@ -122,9 +120,9 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 }
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
-  const route =
-    out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
+  let route = out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
+  if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out.url);
   const headers = headerRecord(out.headers);
   if (out.socket instanceof DirectSocket && headers.upgrade) {
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
@@ -159,13 +157,13 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   if (route.kind === 'refused') {
     // Loopback miss in THIS realm. Probe sibling realms via the preview broker
     // before refusing (ADR-0180): an owning realm serves the reply (streamed
-    // bodies stay live, chunk-by-chunk); no owner within the probe window →
-    // Node-shaped ECONNREFUSED. The local registry was consulted first.
+    // bodies stay live, chunk-by-chunk); no owner → Node-shaped ECONNREFUSED.
+    // The local registry was consulted first.
     const body = out.body === null ? null : await drainRequestBodyChunks(out.body);
     const crossRealm = await dispatchCrossRealmLoopback(
       route.port,
       { url: out.url, method: out.method, headers, body },
-      { probeTimeoutMs: CROSS_REALM_PROBE_MS },
+      { probeTimeoutMs: CROSS_REALM_PROBE_MS, signal: out.signal },
     );
     if (crossRealm === null) throw connRefusedError(route.address, route.port);
     return { response: crossRealm };

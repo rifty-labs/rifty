@@ -2,7 +2,7 @@
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
  * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
- * `node-glob.js` (ADR-0640) and `vm-engine.js` (ADR-0649), by exact path; a path the build did not
+ * `node-glob.js` (ADR-0640) and `vm-engine.js` (ADR-0654), by exact path; a path the build did not
  * reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';

@@ -4,7 +4,7 @@ status: draft
 title: The in-process parity runner sees two Buffer constructors
 created: 2026-11-17
 why: a framed server using global Buffer.isBuffer in the parity runner rejects a guest Buffer
-sources: [docs/backlog/net/net-framed-socket-utf8-response-decode.md]
+sources: [docs/backlog/net/net-framed-reply-framing.md]
 code: [tools/node-parity-runner/src/run-in-rifty.ts, packages/net/src/net.ts]
 ---
 

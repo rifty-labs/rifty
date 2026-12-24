@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// The `rewrite` engine (ADR-0649) on ordinary sandbox code, incl. V8's sandbox key order
+// The `rewrite` engine (ADR-0654) on ordinary sandbox code, incl. V8's sandbox key order
 // (functions first, then source order), which QuickJS does not reproduce.
 const c: ParityCase = {
   code: `

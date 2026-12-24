@@ -113,9 +113,11 @@ export function childCommandExecutor(): ChildCommandExecutor | null {
 }
 
 const ERRNO = {
+  EPERM: -1,
   ENOENT: -2,
   EACCES: -13,
   ENOTDIR: -20,
+  EINVAL: -22,
   EPIPE: -32,
   ENOBUFS: -105,
   ETIMEDOUT: -110,

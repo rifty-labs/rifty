@@ -309,6 +309,8 @@ class Parser extends WordSyntax {
         if (this.dialect === 'file' || !this.background) this.gap('background', '&', t.at);
         this.take();
         const job = body.splice(first);
+        // bash loses the `!` of a job that is one pipeline.
+        if (this.dialect === 'bash' && job.length === 1) job[0] = { join, stages };
         const text = this.source.slice(from, t.at).trim();
         body.push({ join: ';', stages: [{ kind: 'background', body: job, text, redirects: [] }] });
         this.lines();

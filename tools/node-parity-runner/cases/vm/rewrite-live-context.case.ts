@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// The `rewrite` engine (ADR-0649) the way jest and jsdom use a context: modules called with the
+// The `rewrite` engine (ADR-0654) the way jest and jsdom use a context: modules called with the
 // host's `module`, a window that is its own property, code built at run time, stacks and source text.
 export default {
   code: `

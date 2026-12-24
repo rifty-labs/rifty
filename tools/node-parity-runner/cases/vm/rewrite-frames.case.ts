@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// ADR-0649: a context script runs through `eval`, where V8 names every nameless function `eval`.
+// ADR-0654: a context script runs through `eval`, where V8 names every nameless function `eval`.
 // Under vitest the stack text is vitest's, so the text itself is compared here.
 export default {
   code: `

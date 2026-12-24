@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// The `rewrite` engine (ADR-0649) on ordinary syntax: function hoisting, completion values,
+// The `rewrite` engine (ADR-0654) on ordinary syntax: function hoisting, completion values,
 // destructuring `var` in statement position, shadowed built-ins, `var` kept between runs.
 const c: ParityCase = {
   code: `

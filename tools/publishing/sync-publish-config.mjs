@@ -201,6 +201,7 @@ const SPEC = {
   },
   '@riftydev/npm-client': {
     dir: 'packages/npm-client',
+    noticesLink: true, // bundles third-party code (npm's Arborist): dist/THIRD_PARTY_NOTICES.md
     sideEffects: false,
     // `./installed`: snapshot apply and a saved open without the installer.
     addExports: { './internal': './src/internal/index.ts', './installed': './src/installed.ts' },

@@ -8,6 +8,7 @@ import {
   gzip,
   padToBlock,
 } from './_test-fixtures/tar-builder.ts';
+import { triggerPackument, twinOf } from './_test-fixtures/trigger-packument.mjs';
 import { closureHashOf } from './closure-hash.ts';
 import { EDDY_BUNDLE_FORMAT, bundleLockfile, packEddyBundle } from './eddy-bundle.ts';
 import * as npmClientRoot from './index.ts';
@@ -148,6 +149,12 @@ class LedgerRegistry extends RegistryClient {
 
   override async getPackument(name: string): Promise<Packument> {
     this.#events.push(`packument:${name}`);
+    return this.#packument(name);
+  }
+
+  #packument(name: string): Packument {
+    const twin = twinOf(name);
+    if (twin && !this.#byName.has(name)) return triggerPackument(name, this.#packument(twin));
     const entry = this.#byName.get(name);
     if (!entry) throw new Error(`matrix registry has no packument for ${name}`);
     return {
@@ -320,6 +327,7 @@ async function bundleFor(
   const seen = new Set<string>();
   for (const [installPath, pinned] of Object.entries(lockfile.packages)) {
     if (installPath === '' || !pinned.resolved || !pinned.integrity) continue;
+    if (pinned.riftyShadowRecipe) continue;
     const entry = byUrl.get(pinned.resolved);
     if (!entry) throw new Error(`bundle seed has no bytes for ${pinned.resolved}`);
     const name = entry.manifest.name;
@@ -353,54 +361,35 @@ async function bundleFor(
   });
 }
 
-function supportedFreshEvents(recipe: RecipeCase, shape: Shape): string[] {
-  const twin = recipe.name === 'esbuild' ? 'esbuild-wasm@0.28.0' : 'lightningcss-wasm@1.32.0';
-  const twinName = twin.slice(0, twin.lastIndexOf('@'));
-  return shape === 'direct'
-    ? [`packument:${twinName}`, `cache:get:${twin}`, `tarball:${twinName}`, `cache:put:${twin}`]
-    : [
-        `packument:${HOST}`,
-        `cache:get:${HOST}@1.0.0`,
-        `packument:${twinName}`,
-        `tarball:${HOST}`,
-        `cache:get:${twin}`,
-        `tarball:${twinName}`,
-        `cache:put:${HOST}@1.0.0`,
-        `cache:put:${twin}`,
-      ];
+const twinKey = (recipe: RecipeCase): string => `${recipe.name}-wasm@${recipe.version}`;
+
+/** What an install downloads, in npm's order of the tree: as resolved, or by path from a lock. */
+function downloadedKeys(recipe: RecipeCase, shape: Shape, source: Source): string[] {
+  if (shape === 'direct') return [twinKey(recipe)];
+  const keys = [`${HOST}@1.0.0`, twinKey(recipe)];
+  return source === 'fresh' ? keys : keys.reverse();
 }
 
-function replayCacheEvents(recipe: RecipeCase, shape: Shape): string[] {
-  const twin = recipe.name === 'esbuild' ? 'esbuild-wasm@0.28.0' : 'lightningcss-wasm@1.32.0';
-  return [...(shape === 'transitive' ? [`cache:get:${HOST}@1.0.0`] : []), `cache:get:${twin}`];
-}
-
-function supportedEddyEvents(recipe: RecipeCase, shape: Shape): string[] {
-  const twin = recipe.name === 'esbuild' ? 'esbuild-wasm@0.28.0' : 'lightningcss-wasm@1.32.0';
-  const names = [...(shape === 'transitive' ? [`${HOST}@1.0.0`] : []), twin];
-  return [
-    'eddy:POST',
-    ...names.map((name) => `cache:put:${name}`),
-    ...names.map((name) => `cache:get:${name}`),
-    ...names.map((name) => `cache:get:${name}`),
-  ];
-}
-
-function expectedEvents(testCase: MatrixCase): string[] {
-  if (testCase.outcome === 'supported') {
-    if (testCase.source === 'replay') return replayCacheEvents(testCase.recipe, testCase.shape);
-    if (testCase.source === 'eddy') return supportedEddyEvents(testCase.recipe, testCase.shape);
-    return supportedFreshEvents(testCase.recipe, testCase.shape);
+function expectedEvents({ recipe, shape, source, outcome }: MatrixCase): string[] {
+  const keys = downloadedKeys(recipe, shape, source);
+  const gets = keys.map((key) => `cache:get:${key}`);
+  const puts = keys.map((key) => `cache:put:${key}`);
+  const host = shape === 'transitive' ? [`packument:${HOST}`] : [];
+  if (outcome === 'unsupported') {
+    // Refused by its range: neither its packument nor a tarball of the others is asked for.
+    if (source === 'replay') return [];
+    return source === 'eddy' ? ['eddy:POST', ...host] : host;
   }
-  if (testCase.shape === 'direct') return [];
-  if (testCase.source === 'replay') return [`cache:get:${HOST}@1.0.0`];
-  const host = [
-    `packument:${HOST}`,
-    `cache:get:${HOST}@1.0.0`,
-    `tarball:${HOST}`,
-    `cache:put:${HOST}@1.0.0`,
+  if (source === 'replay') return gets;
+  if (source === 'eddy') return ['eddy:POST', ...puts, ...gets, ...gets];
+  return [
+    ...host,
+    `packument:${recipe.name}`,
+    `packument:${recipe.name}-wasm`,
+    ...gets,
+    ...keys.map((key) => `tarball:${key.slice(0, key.lastIndexOf('@'))}`),
+    ...puts,
   ];
-  return testCase.source === 'eddy' ? ['eddy:POST', ...host] : host;
 }
 
 function exactMultiset(
@@ -414,11 +403,10 @@ function exactMultiset(
 
 function expectEventLedger(actual: readonly string[], testCase: MatrixCase): void {
   const expected = expectedEvents(testCase);
-  // Fresh transitive acquires host + twin concurrently (installer-walk `acquirePin`); each put
-  // waits on its own `crypto.subtle.digest` (threadpool), so cross-package put order is the
-  // scheduler's. Not a contract: the cache is keyed per package, the walk joins acquisitions by
-  // pin, npm (pacote/cacache) orders none either. Held: the microtask-ordered prefix (each
-  // package's get → tarball) stays exact, puts follow it, exactly once each.
+  // Host and twin are downloaded concurrently; each put waits on its own `crypto.subtle.digest`
+  // (threadpool), so their order is the scheduler's. Not a contract: the cache is keyed per
+  // package, npm (pacote/cacache) orders none either. Held: everything before the puts is exact,
+  // puts follow it, exactly once each.
   const concurrentFreshPuts =
     testCase.outcome === 'supported' &&
     testCase.source === 'fresh' &&
@@ -506,9 +494,8 @@ describe('shadow recipe v2 data authority — ordinary install', () => {
       [host, twin],
       [twin, host],
     ] as const) {
-      // Holds `second`'s tarball response until `first` is cached. The hold sits inside the
-      // walk's fetch slot (installer-walk `sem.run`), so it needs FETCH_CONCURRENCY ≥ 2: at 1
-      // acquisition is serial, this order cannot arise, and the hold deadlocks (vitest timeout).
+      // Holds `second`'s tarball response until `first` is cached. The hold sits inside a
+      // download slot, so it needs at least two of them: at one the hold deadlocks (vitest timeout).
       const run = await runCase(
         testCase,
         (cache) => (name) => (name === second.name ? cache.putOf(first.key) : Promise.resolve()),
@@ -631,11 +618,7 @@ async function runCase(
     return { events, result, reports, lockfile };
   }
 
-  expect(caught).toBeInstanceOf(
-    testCase.source === 'eddy' && testCase.shape === 'transitive'
-      ? AggregateError
-      : NotImplementedError,
-  );
+  expect(caught).toBeInstanceOf(testCase.source === 'eddy' ? AggregateError : NotImplementedError);
   for (const writer of writers) expect(writer).not.toHaveBeenCalled();
   expect(admissionFeature(caught)).toBe(testCase.recipe.feature);
   return { events, result, reports, lockfile: undefined };

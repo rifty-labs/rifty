@@ -1,0 +1,8 @@
+{
+  "name": "e2e-error-serializer",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "pino-std-serializers": "7.1.0"
+  }
+}

@@ -160,7 +160,7 @@ limits remain; default-isolation claims in D3/D5/Consequences apply to generic
 or quickjs-selected runtimes, not the tier exception. Capability/compat surfaces
 disclose the accepted rewrite divergences.
 
-2026-12-23: ADR-0649 replaces the rewrite engine's implementation (V8 with scope over the context object);
+2026-12-23: ADR-0654 replaces the rewrite engine's implementation (V8 with scope over the context object);
 its direct-`eval` leak and visible host globals are gone. Selection and QuickJS are unchanged.
 
 ## References

@@ -515,6 +515,13 @@ Use separate storage for client installations and snapshots. Original npm mode
 rejects `toolchain.install` (npm-client). Before mounting, the Worker refuses a
 sandbox with any client install stamp because `npm ci` could partially erase a protected tree.
 
+`npmImageMode: 'fallback'` in `toolchain` keeps the default client, its installs and its
+substitutions, and lets the original npm answer only the commands the client does not have
+(`npm ls`, `npm view`, `npm config`, `npm create` …). The first of them fetches the image, not
+the first project command. Programs of the sandbox find the same `npm` on PATH, installs
+included. `npm update`, `dedupe`, `prune`, `rebuild`, `link` and `audit fix` are refused by name
+(ADR-0650).
+
 ### Registry connection for default shell installs
 
 Set `toolchain.registryOrigin` beside `registryUrl` to route guest
@@ -529,7 +536,7 @@ Set `toolchain: { workerUrl, registryUrl }` when creating the sandbox to allow
 project/agent `npm install [<pkg>…]`. The captured endpoint survives restart;
 `toolchain.registryConnected` is a readonly configuration fact, not a probe.
 The command uses the same installer/claims/activation as host toolchain.install.
-It needs the opened project's package.json; registry semver/tag specs and
+Given packages, it makes a package.json that is not there; registry semver/tag specs and
 `-D`/`--save-dev`, `-E`/`--save-exact`, `-S`/`--save`, `--prefer-online` are supported.
 Manifest/lock dependency maps save resolved npm ranges; failed acquisition restores
 our manifest edit. Concurrent edits remain intact and cannot certify an install.
@@ -537,8 +544,10 @@ our manifest edit. Concurrent edits remain intact and cannot certify an install.
 Omitting the connection is valid: shell install fails before install writes/fetch
 with `sandboxErrorKind(outcome.error) === 'registry-missing'`. Existing dependencies
 remain usable. Per-call host `install({ registryUrl })` does not connect later shell
-calls. Install shares command busy/Stop and project readonly policy; no queue.
-Unsupported specs, flags and lifecycle scripts retain their existing loud errors.
+calls. Install shares command busy/Stop and project readonly policy; installs that programs
+of one command start go one at a time. `npm install` and `npm ci` run install scripts as npm does;
+`toolchain.install` refuses a package that has some. Unsupported specs and flags retain their
+existing loud errors.
 
 ### Agent files and commands without COI
 

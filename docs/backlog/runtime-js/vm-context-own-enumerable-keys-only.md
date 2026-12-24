@@ -11,7 +11,7 @@ code: [packages/runtime-js/src/builtins/vm/membrane.ts]
 
 ## Context
 
-Measured 2026-12-23, Node v24.16.0 vs rifty (QuickJS engine; the `rewrite` engine gives Node's answers to every row here, ADR-0649):
+Measured 2026-12-23, Node v24.16.0 vs rifty (QuickJS engine; the `rewrite` engine gives Node's answers to every row here, ADR-0654):
 
 ```js
 const vm = require('vm');

@@ -65,6 +65,8 @@ export async function prepareDepSnapshotApplication(
     },
     options,
   );
+  // npm's record is of the tree before; the snapshot may bring its own.
+  const record = joinPath(nodeModules.root, '.package-lock.json');
   const cache =
     snapshot.version === 5
       ? undefined
@@ -81,7 +83,7 @@ export async function prepareDepSnapshotApplication(
     packages: snapshot.packages,
     packageJsonText: snapshot.packageJsonText,
     shadowPlan,
-    intents: overlay.intents,
+    intents: [...overlay.intents, { kind: 'rm', path: record } as const],
     async prepareCache() {
       if (!cache) return;
       cache.apply();
@@ -90,6 +92,7 @@ export async function prepareDepSnapshotApplication(
         throw new Error('Snapshot replay cache persistence failed');
     },
     async apply() {
+      if (fs.statSyncOrNull(record)) fs.rmSync(record, { force: true });
       overlay.apply();
     },
   };

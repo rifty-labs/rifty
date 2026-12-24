@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// ADR-0636 inside a context of the `rewrite` engine (ADR-0649): both rewrites of one script, what a
+// ADR-0636 inside a context of the `rewrite` engine (ADR-0654): both rewrites of one script, what a
 // reader sees of them (source text, frames, messages), and a script that uses the insertions' own name.
 export default {
   patchesSharedRealm: true,

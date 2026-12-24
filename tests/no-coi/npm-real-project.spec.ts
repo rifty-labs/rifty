@@ -36,22 +36,24 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
         };
         const packages = async () =>
           (await project.fs.readdir('node_modules')).map((entry: { name: string }) => entry.name);
-        const refused = await run('npm install');
+        const failed = await run('npm install');
+        const written = await project.fs.readFile('package-lock.json', 'utf8');
         const install = await run('npm install --ignore-scripts');
         const lock = await project.fs.readFile('package-lock.json', 'utf8');
         const first = await run('node main.js');
-        const again = await run('npm install --ignore-scripts');
+        await project.fs.writeFile('.npmrc', 'ignore-scripts=true\n');
+        const again = await run('npm install');
         const second = await run('node main.js');
-        const sameLock = (await project.fs.readFile('package-lock.json', 'utf8')) === lock;
+        const relock = await project.fs.readFile('package-lock.json', 'utf8');
         const kept = await packages();
         const removed = await run('npm uninstall typescript');
         return {
-          refused,
+          failed,
           install,
           first,
           again,
           second,
-          sameLock,
+          locks: [written, lock, relock],
           kept,
           removed,
           left: await packages(),
@@ -64,16 +66,17 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
     },
     { root, packageJson, program },
   );
-  expect(result.refused.exitCode).toBe(1);
-  expect(result.refused.stderr).toContain('npm-client.lifecycle.prepare');
+  // The project asks for husky and does not depend on it: as in npm, packages and lock are there.
+  expect(result.failed.exitCode, result.failed.stderr).toBe(127);
+  expect(result.failed.stderr).toContain('npm error command sh -c husky');
   expect(result.install.exitCode, result.install.stderr).toBe(0);
   expect(result.first).toMatchObject({ exitCode: 0, stdout: printed });
   expect(result.again.exitCode, result.again.stderr).toBe(0);
   expect(result.second).toMatchObject({ exitCode: 0, stdout: printed });
-  expect(result.sameLock).toBe(true);
+  expect(new Set(result.locks).size).toBe(1);
   expect(result.kept).toContain('typescript');
   expect(result.removed.exitCode, result.removed.stderr).toBe(0);
-  expect(result.removed.stdout).toContain('npm: removed typescript, left 2 package(s)');
+  expect(result.removed.stdout).toContain('npm: removed typescript, left 5 package(s)');
   expect(result.left).not.toContain('typescript');
   expect(result.manifest).not.toContain('typescript');
   expect(result.third).toMatchObject({ exitCode: 0, stdout: printed });

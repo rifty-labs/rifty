@@ -44,7 +44,8 @@ sibling, and every worker its unhashed `zlib.wasm`, `node-crypto.wasm`, `node-gl
 program's or a git commit's first compression (26 KB gzipped; git works without it), first `node:crypto` key, signature,
 cipher or password hash (0.7 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped) and first `node:vm` context on the `rewrite` engine (11 KB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
-directory path).
+directory path). Serve names with a content hash as `Cache-Control: public, max-age=31536000, immutable`:
+every process start asks for them, and otherwise waits for the server each time.
 No host Worker/SW bundling or builtin aliases.
 
 Serve JS as JavaScript and WASM as `application/wasm`, from a secure context.
@@ -77,7 +78,9 @@ dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` REA
 copy these four of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
 `globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
-`tools/publishing/workbench-kernel-asset.ts`, and
+`tools/publishing/workbench-kernel-asset.ts`,
+`tools/publishing/workbench-kernel-start.ts` (the published `kernel-worker.js`: it loads the
+kernel with `import()`, so Chromium keeps its compiled code between process starts), and
 `apps/playground/build/workbench-workers-plugin.ts` are the source examples
 (with `apps/playground/src/workers/quickjs-kernel-worker-host.ts` for unbundled
 Vite dev).
@@ -249,6 +252,21 @@ installer is disabled in this mode. Project open refuses snapshot application
 and existing npm-client install stamps because `npm ci` could partially
 remove a protected tree. Use a new project without a snapshot. Original npm does no
 native package substitution.
+
+### Keep rifty's npm, add the rest
+
+`npmImageMode: 'fallback'` beside `npmImageUrl` leaves installs, snapshots and native
+package substitution to rifty's npm. The original npm answers what rifty's does not have:
+`ls`, `view`, `outdated`, `audit`, `config`, `pkg`, `pack`, `init`, `create`, `npm run` with
+no name or with other options, `npx` of a package that is not in the project. The first such
+command downloads the image; if that fails, only that command fails. Commands that would
+change the installed tree behind rifty's record of it (`update`, `dedupe`, `prune`, `rebuild`,
+`link`, `audit fix`) are refused by name, with what to run instead.
+
+A program finds the same `npm`: `exec('npm run build')`, `spawn('npm', …)`, `npm_execpath`.
+Its `npm install`, `ci` and `uninstall` are the terminal's, in the program's directory, so
+`npx create-…` packages install what they make. Omission is `'replace'`, the mode above. See
+ADR-0650.
 
 ### Use pnpm in the terminal
 
