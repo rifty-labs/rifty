@@ -694,19 +694,22 @@ describe('artifact downloads (issue #1432)', () => {
       expect(downloads[0], job).toContain(what);
       expect(downloads[0], job).not.toContain('continue-on-error');
     }
+    expect(jobBlock(workflow, 'ci-gate')).not.toContain('continue-on-error');
     const action = readFileSync('.github/actions/download-artifact/action.yml', 'utf8');
     const steps = action.split(/\n {4}- /u).slice(2);
-    const shape = steps.map((step) => ({
-      after: /if: steps\.(\w+)\.outcome == 'failure'/u.exec(step)?.[1],
-      does: step.includes('uses: actions/download-artifact@') ? 'download' : 'clean',
-      verdict: !step.includes('continue-on-error: true'),
-    }));
+    const shape = steps.map((step) => [
+      /^id: (\w+)$/mu.exec(step.replace(/^ +/gmu, ''))?.[1],
+      /if: steps\.(\w+)\.outcome == 'failure'/u.exec(step)?.[1],
+      /(?:uses|run): (.+)/u.exec(step)?.[1],
+      step.includes('continue-on-error: true') ? 'forgiven' : 'verdict',
+    ]);
+    const download = 'actions/download-artifact@v4';
     expect(shape).toEqual([
-      { after: undefined, does: 'download', verdict: false },
-      { after: 'first', does: 'clean', verdict: true },
-      { after: 'first', does: 'download', verdict: false },
-      { after: 'second', does: 'clean', verdict: true },
-      { after: 'second', does: 'download', verdict: true },
+      ['first', undefined, download, 'forgiven'],
+      [undefined, 'first', 'rm -rf -- "$DEST" && sleep 10', 'verdict'],
+      ['second', 'first', download, 'forgiven'],
+      [undefined, 'second', 'rm -rf -- "$DEST" && sleep 30', 'verdict'],
+      [undefined, 'second', download, 'verdict'],
     ]);
   });
 });
