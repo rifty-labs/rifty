@@ -62,8 +62,17 @@ class PortWorker implements WorkerLike {
   postMessage(message: unknown): void {
     this.init ??= message as typeof this.init;
   }
-  addEventListener(): void {}
-  removeEventListener(): void {}
+  readonly #heard = new Map<string, (event: MessageEvent) => void>();
+  addEventListener(type: string, listener: (event: MessageEvent) => void): void {
+    this.#heard.set(type, listener);
+  }
+  removeEventListener(type: string): void {
+    this.#heard.delete(type);
+  }
+  /** What the browser reports when its program throws and nothing catches it. */
+  throws(message: string): void {
+    this.#heard.get('error')?.({ message } as unknown as MessageEvent);
+  }
 }
 
 function spawnWorker(manager: ProcessManager) {
@@ -410,6 +419,14 @@ describe('ProcessManager.signal', () => {
     manager.signalHosted(sh.pid, 'SIGINT', true);
     finish();
     await vi.waitFor(() => expect([sh.exitCode, sh.signalCode]).toEqual([null, 'SIGINT']));
+  });
+
+  it('a dying process that throws before it hears of it still died of the signal', async () => {
+    const manager = new ProcessManager();
+    const { handle, worker } = spawnWorker(manager);
+    manager.signalHosted(handle.pid, 'SIGINT', true);
+    worker.throws('Uncaught Error: late');
+    await vi.waitFor(() => expect([handle.exitCode, handle.signalCode]).toEqual([null, 'SIGINT']));
   });
 
   it('refuses a malformed dying frame', () => {

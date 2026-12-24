@@ -487,15 +487,12 @@ export function startWorkerProcess(
       // runs nothing after its report). It is a report from a running realm, not its death: cut,
       // sealed or not, after an accepted end too, so output committed before it arrives. A writer
       // that died mid-write needs a physical stop or owner teardown.
-      if (this.#terminalOutcome === null) {
-        fenceWorker(record);
-        this.#terminalOutcome = {
-          kind: 'exit',
-          code: 1,
-          cause: 'failure',
-          error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
-        };
-      }
+      this._acceptOutcome({
+        kind: 'exit',
+        code: 1,
+        cause: 'failure',
+        error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
+      });
       // The spawn boundary already attached the invalid-state diagnostic to this report.
       if (invalidOutput) this._abandonTerminal(true);
       else this._startOutputCut();
