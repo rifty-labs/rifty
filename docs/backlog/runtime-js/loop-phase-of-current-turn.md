@@ -148,6 +148,26 @@ of this order, against Node.
 (`a592bc388`) kept the host delay of 0 for that row. With the change the browser hosts print Node's
 stdout: move the two pins (`no-COI`, `COI`), the isolate's stays.
 
+**Due timers first: prototyped 2026-12-24 on main `f54326db1`, no PR (manager).** The three wrong
+cases: a due timer of 1 ms or more behind an immediate queued with it by the main module or an
+immediate (Node: timer first); `setTimeout(b, 0)` ahead of an earlier `setTimeout(a, 1)` (Node:
+`a,b`); a due `setTimeout(0)` ahead of an immediate queued with it in an fs, HTTP or timer callback
+(Node: immediate first). No real program found that sees them: in 721 installed packages no
+function queues both so that the order matters (a scan of direct calls in one function's scope).
+
+- Shape: an immediate queued by the main module or an immediate gives its turn to each timer due by
+  then; the change above goes in with it. `timers.ts` and the entry, +68/−8 lines, +0.24 KB gzip;
+  over #1222 + #1400 five files, +83/−13. Tests and docs not counted.
+- **Only over PR #1400.** On main alone nothing marks a port message's turn: its immediate, first in
+  Node and on main, came second. Over #1400, which opens every turn, that case is Node's.
+- Price of the list: the prototype looks through all armed timers for each due one. 5000 timers of
+  1 ms: 38 → 68 ms on the SDK (Node 32). It needs timers kept in due order, not written or measured.
+  Loops of 20 000 immediates cost as on main, within noise.
+- `beforeExit` stayed finite and as in Node over #1222 + #1400. An unref'd 1 ms interval ran 4 times
+  after the last work, main once (`node-eval-unref-timer-fires-during-drain.md`).
+- Not checked: Workbench over #1400, timers of same-realm children (the prototype reads the root
+  scope's only), the isolate, the node-file carrier on Workbench.
+
 ### Stdin and an immediate pause
 
 Work on #814, 2026-12-16. Start a data listener with `abc` ready and
