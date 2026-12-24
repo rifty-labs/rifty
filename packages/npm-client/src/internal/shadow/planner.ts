@@ -10,6 +10,8 @@ import {
 } from '@riftydev/shadow-registry/internal';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
+import type { Lockfile } from '../../linker.ts';
+import { pinnedEntryForParent } from '../../lockfile-lookup.ts';
 import { matchesRange } from '../../semver.ts';
 import { registryMetadataProjection } from './registry-projection.ts';
 import { isSchemaOneBuiltinShadowSubstitutionIdentity } from './schema-one-identity.ts';
@@ -27,6 +29,8 @@ export interface AppliedShadowSubstitution {
         version: string;
         resolved: string;
         integrity: string;
+        /** Where the substitute's own code finds its twin. */
+        installPath: string;
       }>;
   readonly materialization: Readonly<{
     installPath: string;
@@ -67,6 +71,7 @@ export interface AttestBuiltinShadowSubstitutionInput {
         version: string;
         resolved: string;
         integrity: string;
+        installPath: string;
       }>;
 }
 
@@ -172,6 +177,7 @@ function materializationFact(recipe: BuiltinShadowSubstitutionRecipe, installPat
 function acquisitionFact(
   recipe: BuiltinShadowSubstitutionRecipe,
   inputValue: unknown,
+  from: string,
 ): AppliedShadowSubstitution['acquisition'] {
   const inputRecord = plain(inputValue, 'shadow acquisition');
   const kind = inputRecord.kind;
@@ -180,7 +186,7 @@ function acquisitionFact(
       ? exact(inputValue, ['kind'], 'synthetic shadow acquisition')
       : exact(
           inputValue,
-          ['integrity', 'kind', 'name', 'resolved', 'version'],
+          ['installPath', 'integrity', 'kind', 'name', 'resolved', 'version'],
           'registry shadow acquisition',
         );
   if (recipe.acquisition.kind !== input.kind)
@@ -194,11 +200,13 @@ function acquisitionFact(
     throw new TypeError('shadow substitution acquisition coordinates drifted');
   }
   const resolved = text(input.resolved, 'shadow acquisition resolved');
+  const installPath = text(input.installPath, 'shadow acquisition installPath');
+  // Of its own scope or one above: nowhere else would Node look.
+  const scope = installPath.slice(0, -`node_modules/${name}`.length);
+  if (`${scope}node_modules/${name}` !== installPath || !`${from}/`.startsWith(scope))
+    throw new TypeError(`${from} cannot reach a shadow acquisition at ${installPath}`);
   return {
-    kind: 'registry',
-    name,
-    version,
-    resolved,
+    ...{ kind: 'registry', name, version, resolved, installPath },
     integrity: strictIntegrity(input.integrity, 'shadow acquisition integrity'),
   };
 }
@@ -231,6 +239,10 @@ export function attestBuiltinShadowSubstitution(
     version,
     input.substitutionId === undefined ? undefined : text(input.substitutionId, 'substitutionId'),
   );
+  const materialization = materializationFact(
+    recipe,
+    text(input.installPath, 'shadow installPath'),
+  );
   const fact: AppliedShadowSubstitution = {
     catalog: {
       id: builtinShadowSubstitutionCatalog.id,
@@ -239,8 +251,8 @@ export function attestBuiltinShadowSubstitution(
     substitutionId: recipe.id,
     recipeDigest: recipe.digest,
     trigger: { name, requestedRange, version },
-    acquisition: acquisitionFact(recipe, input.acquisition),
-    materialization: materializationFact(recipe, text(input.installPath, 'shadow installPath')),
+    acquisition: acquisitionFact(recipe, input.acquisition, materialization.installPath),
+    materialization,
     ...(recipe.binding ? { binding: { adapterId: recipe.binding.adapterId } } : {}),
   };
   return freezeDeep(fact);
@@ -279,10 +291,9 @@ function decodeApplied(value: unknown): AppliedShadowSubstitution {
     catalog.id !== builtinShadowSubstitutionCatalog.id ||
     catalog.digest !== builtinShadowSubstitutionCatalog.digest
   ) {
-    // ADR-0543: a catalog change invalidates older traced locks; no migration. Install again fails
-    // the same way, so the exit named is the one that works, with its cost.
+    // ADR-0543: a catalog change invalidates older traces; an install writes a new one.
     throw brokenShadowTrace(
-      `package-lock.json was written by a rifty whose shadow substitution catalog (${text(catalog.id, 'applied catalog id')} ${text(catalog.digest, 'applied catalog digest').slice(0, 12)}) this rifty no longer replays (current ${builtinShadowSubstitutionCatalog.digest.slice(0, 12)}); an older catalog's lock is not migrated. Nothing was installed. Delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.`,
+      `package-lock.json was written by a rifty whose shadow substitution catalog (${text(catalog.id, 'applied catalog id')} ${text(catalog.digest, 'applied catalog digest').slice(0, 12)}) this rifty no longer replays (current ${builtinShadowSubstitutionCatalog.digest.slice(0, 12)}); run npm install again.`,
       new TypeError('applied shadow substitution catalog identity drifted'),
     );
   }
@@ -300,12 +311,13 @@ function decodeApplied(value: unknown): AppliedShadowSubstitution {
   ) {
     throw new TypeError('applied requestedRange is invalid');
   }
-  const acquisition = acquisitionFact(recipe, raw.acquisition);
   const materialization = exact(
     raw.materialization,
     ['files', 'installPath', 'name', 'version'],
     'applied materialization',
   );
+  const installPath = text(materialization.installPath, 'applied installPath');
+  const acquisition = acquisitionFact(recipe, raw.acquisition, installPath);
   const suppliedFiles = decodeDenseDataArray(
     materialization.files,
     'applied materialization files',
@@ -329,7 +341,6 @@ function decodeApplied(value: unknown): AppliedShadowSubstitution {
     const binding = exact(raw.binding, ['adapterId'], 'applied binding');
     suppliedBinding = { adapterId: text(binding.adapterId, 'applied binding adapterId') };
   }
-  const installPath = text(materialization.installPath, 'applied installPath');
   const decoded = attestBuiltinShadowSubstitution({
     substitutionId,
     trigger: {
@@ -661,7 +672,10 @@ function matchesStringRecord(
   );
 }
 
-function decodeTraceAcquisition(value: unknown): Readonly<{
+function decodeTraceAcquisition(
+  value: unknown,
+  pathOf: (name: string) => string,
+): Readonly<{
   applied: AppliedShadowSubstitution['acquisition'];
   trace: ShadowSubstitutionLockfileTraceFact['acquisition'];
 }> {
@@ -690,9 +704,10 @@ function decodeTraceAcquisition(value: unknown): Readonly<{
     ],
     'registry shadow trace acquisition',
   );
+  const name = text(registry.name, 'shadow trace acquisition name');
   const applied = {
     kind: 'registry' as const,
-    name: text(registry.name, 'shadow trace acquisition name'),
+    name,
     version: text(registry.version, 'shadow trace acquisition version'),
     resolved: text(registry.resolved, 'shadow trace acquisition resolved'),
     integrity: strictIntegrity(registry.integrity, 'shadow trace acquisition integrity'),
@@ -731,7 +746,7 @@ function decodeTraceAcquisition(value: unknown): Readonly<{
     },
   );
   return {
-    applied,
+    applied: { ...applied, installPath: pathOf(name) },
     trace: {
       ...applied,
       dependencies,
@@ -743,7 +758,11 @@ function decodeTraceAcquisition(value: unknown): Readonly<{
   };
 }
 
-function decodeTraceApplied(value: unknown): Readonly<{
+/** The trace says which twin a substitute has, the lock's packages where it is. */
+function decodeTraceApplied(
+  value: unknown,
+  packages: Readonly<Record<string, unknown>>,
+): Readonly<{
   applied: AppliedShadowSubstitution;
   trace: ShadowSubstitutionLockfileTraceFact;
 }> {
@@ -761,12 +780,17 @@ function decodeTraceApplied(value: unknown): Readonly<{
     ],
     'shadow trace applied substitution',
   );
-  const acquisition = decodeTraceAcquisition(raw.acquisition);
   const materialization = exact(
     raw.materialization,
     ['bin', 'files', 'installPath', 'name', 'version'],
     'shadow trace materialization',
   );
+  const from = text(materialization.installPath, 'shadow trace installPath');
+  const acquisition = decodeTraceAcquisition(raw.acquisition, (name) => {
+    const found = pinnedEntryForParent({ packages: packages as Lockfile['packages'] }, name, from);
+    if (!found) throw brokenShadowTrace(`${from} has no ${name} in the lock`);
+    return found.installPath;
+  });
   const bin = strictStringRecord(materialization.bin, 'shadow trace materialization bin');
   const applied = decodeApplied({
     catalog: raw.catalog,
@@ -803,18 +827,12 @@ function hasReservedShadowIdentity(value: unknown): boolean {
   );
 }
 
+/** Where the substitute's own code finds its twin. */
 export function registryAcquisitionInstallPath(substitution: AppliedShadowSubstitution): string {
   if (substitution.acquisition.kind !== 'registry') {
     throw new TypeError('registry acquisition path requires a registry substitution');
   }
-  const suffix = `node_modules/${substitution.materialization.name}`;
-  const installPath = substitution.materialization.installPath;
-  if (!installPath.endsWith(suffix)) {
-    throw new TypeError(`shadow materialization has invalid install path ${installPath}`);
-  }
-  return `${installPath.slice(0, installPath.length - substitution.materialization.name.length)}${
-    substitution.acquisition.name
-  }`;
+  return substitution.acquisition.installPath;
 }
 
 export function registryShadowEmbeddedSourcesFromLockfile(
@@ -862,7 +880,14 @@ export function registryShadowEmbeddedSourcesFromLockfile(
         acquisitionEntry.optionalDependencies,
         `lockfile package ${acquisitionInstallPath} optionalDependencies`,
       );
-      if (!matchesStringRecord(acquisitionOptionalDependencies, projection.optionalDependencies))
+      if (
+        !matchesStringRecord(acquisitionOptionalDependencies, projection.optionalDependencies) &&
+        // The twin the project also asked for has what the recipe omits.
+        !matchesStringRecord(acquisitionOptionalDependencies, {
+          ...projection.optionalDependencies,
+          ...projection.omittedOptionalDependencies,
+        })
+      )
         throw brokenShadowTrace(
           `registry shadow substitution ${substitution.substitutionId} optional dependency projection drifted`,
         );
@@ -892,9 +917,7 @@ export function registryShadowEmbeddedSourcesFromLockfile(
       );
       if (
         suppliedBundleDependencies.length !== projection.bundledDependencies.length ||
-        suppliedBundleDependencies.some(
-          (name, index) => name !== projection.bundledDependencies[index],
-        )
+        suppliedBundleDependencies.some((name) => !projection.bundledDependencies.includes(name))
       ) {
         throw brokenShadowTrace(
           `registry shadow substitution ${substitution.substitutionId} bundle membership drifted`,
@@ -918,11 +941,7 @@ export function registryShadowEmbeddedSourcesFromLockfile(
           );
         }
         const installPath = `${acquisitionInstallPath}/node_modules/${name}`;
-        const child = exact(
-          packages[installPath],
-          ['inBundle', 'version'],
-          `lockfile package ${installPath}`,
-        );
+        const child = plain(packages[installPath], `lockfile package ${installPath}`);
         if (
           child.inBundle !== true ||
           typeof child.version !== 'string' ||
@@ -986,14 +1005,6 @@ function validateLockfileEntryProvenance(
       `registry shadow substitution ${substitution.substitutionId} does not match its acquisition entry`,
     );
   }
-  if (
-    acquisitionPath !== materializationPath &&
-    (Object.hasOwn(entry, 'resolved') || Object.hasOwn(entry, 'integrity'))
-  ) {
-    throw brokenShadowTrace(
-      `registry shadow substitution ${substitution.substitutionId} materialization alias has forged provenance`,
-    );
-  }
 }
 
 export function planShadowSubstitutionsFromLockfile(value: unknown): ShadowSubstitutionPlan {
@@ -1025,7 +1036,7 @@ export function planShadowSubstitutionsFromLockfile(value: unknown): ShadowSubst
     rejectSchemaOneTrace(rawApplied);
     if (trace.protocol !== SHADOW_LOCKFILE_PROTOCOL)
       throw new TypeError('shadow lockfile trace protocol is unsupported');
-    const decodedTrace = rawApplied.map(decodeTraceApplied);
+    const decodedTrace = rawApplied.map((fact) => decodeTraceApplied(fact, packages));
     const suppliedApplied = decodedTrace.map(({ applied }) => applied);
     const plan = planTrustedAppliedShadowSubstitutions(suppliedApplied);
     for (const substitution of plan.substitutions) {

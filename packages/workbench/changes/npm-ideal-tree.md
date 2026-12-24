@@ -1,0 +1,4 @@
+- `npm install` gives npm's tree and lock (ADR-0665, see `@riftydev/npm-client`). A project saved with a lock of an earlier rifty opens; restoring its packages and `npm install` ask to delete `package-lock.json`.
+- `npm install <name>@<no such version>` says what npm says: `No matching version found for …`.
+- An open with a changed `package.json`, and the first `npm install` after it, keep the dot entries of `node_modules` (`.cache`, `.prisma`), as npm does. They went with the old tree.
+- `--legacy-peer-deps`, `--strict-peer-deps` and `--force`, from the command line, `npm_config_*` or the project's `.npmrc`, place peers as npm does.

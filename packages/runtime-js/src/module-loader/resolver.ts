@@ -8,7 +8,7 @@ import {
   hasEncodedPathSeparator,
 } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
-import { ModuleLoadError } from './errors.ts';
+import { ModuleLoadError, pathNotExported } from './errors.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,
@@ -257,6 +257,7 @@ export function createResolver(
       pkgCache,
       specifier,
       fromDir,
+      opts.fromFile,
       opts.esm,
       orderFor(opts.esm),
       opts.lookup,
@@ -401,6 +402,7 @@ function resolveSpecifierToFile(
   pkgCache: PkgCache,
   specifier: string,
   fromDir: string,
+  fromFile: string,
   esm: boolean,
   order: FileDirResolutionOrder,
   lookup?: Iterable<string>,
@@ -420,7 +422,7 @@ function resolveSpecifierToFile(
     return null;
   }
   if (isAbsolute(specifier)) return find(normalizePath(specifier));
-  return resolveBareSpecifier(vfs, pkgCache, specifier, fromDir, esm, order, lookup);
+  return resolveBareSpecifier(vfs, pkgCache, specifier, fromDir, fromFile, esm, order, lookup);
 }
 
 /**
@@ -582,16 +584,17 @@ function resolveBareSpecifier(
   pkgCache: PkgCache,
   specifier: string,
   fromDir: string,
+  fromFile: string,
   esm: boolean,
   order: FileDirResolutionOrder,
   lookup?: Iterable<string>,
 ): string | null {
   // The asking package's own name, whatever directories `lookup` gives (Node `trySelf`).
-  const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, esm);
+  const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, fromFile, esm);
   if (self !== null) return self;
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
   for (const nodeModulesDir of lookup ?? nodeModulesPaths(fromDir)) {
-    const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, esm);
+    const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, fromFile, esm);
     if (exported !== null) return exported;
 
     const candidate = joinPath(nodeModulesDir, specifier);
@@ -651,6 +654,7 @@ function resolveOwnName(
   pkgCache: PkgCache,
   specifier: string,
   fromDir: string,
+  fromFile: string,
   esm: boolean,
 ): string | null {
   const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
@@ -660,7 +664,7 @@ function resolveOwnName(
   if (specifier !== name && !specifier.startsWith(`${name}/`)) return null;
   if (esm && parsePackageRequest(specifier)?.name !== name) return null;
   const subpath = `.${specifier.slice(name.length)}`;
-  return resolveExported(vfs, scope.dir, exports, specifier, subpath, esm);
+  return resolveExported(vfs, scope.dir, exports, specifier, subpath, esm, fromFile);
 }
 
 function resolvePackageExports(
@@ -668,6 +672,7 @@ function resolvePackageExports(
   pkgCache: PkgCache,
   nodeModulesDir: string,
   specifier: string,
+  fromFile: string,
   esm: boolean,
 ): string | null {
   const parsed = parsePackageRequest(specifier);
@@ -678,7 +683,8 @@ function resolvePackageExports(
   const pkg = readPackageJson(vfs, pkgCache, pkgJsonPath);
   if (pkg.exports === undefined || pkg.exports === null) return null;
 
-  return resolveExported(vfs, pkgDir, pkg.exports, specifier, parsed.subpath, esm);
+  const importedFrom = esm ? fromFile : null;
+  return resolveExported(vfs, pkgDir, pkg.exports, specifier, parsed.subpath, esm, importedFrom);
 }
 
 function resolveExported(
@@ -688,15 +694,12 @@ function resolveExported(
   specifier: string,
   subpath: string,
   esm: boolean,
+  importedFrom: string | null,
 ): string {
   const pkgJsonPath = joinPath(pkgDir, 'package.json');
   const target = resolveExports(exports, subpath, esm);
   if (target === null) {
-    throw new ModuleLoadError(
-      'ERR_PACKAGE_PATH_NOT_EXPORTED',
-      subpath,
-      `Package subpath '${subpath}' is not defined by 'exports' in ${pkgJsonPath}`,
-    );
+    throw pathNotExported(subpath, pkgJsonPath, importedFrom);
   }
 
   const targetPath = joinPath(pkgDir, target);
@@ -758,7 +761,15 @@ function resolveImportsSpecifier(
   }
   if (isAbsolute(resolved)) return resolveExactPackageTarget(vfs, normalizePath(resolved));
   // Bare specifier — recurse through the normal bare resolver.
-  return resolveBareSpecifier(vfs, pkgCache, resolved, dir, esm, order);
+  return resolveBareSpecifier(
+    vfs,
+    pkgCache,
+    resolved,
+    dir,
+    joinPath(dir, 'package.json'),
+    esm,
+    order,
+  );
 }
 
 function resolveImports(field: ExportsField, specifier: string, esm: boolean): string | null {

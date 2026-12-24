@@ -1424,7 +1424,7 @@
     },
     "stack-realms": "node",
     "stack-vm-contexts": {
-      "stdout": "typeof\t\"undefined\"\nlate\t\"    at E (eval.js:1:46)\"\nhook\t\"    at <eval> (eval.js:1:49)\\n\"\nread-in-main\t\"    at E (eval.js:1:46)\"\nmain-hook\t\"    at <eval> (eval.js:1:10)\\n\"\n",
+      "stdout": "typeof\t\"undefined\"\nlate\t\"    at E (eval.js:1:46)\"\nhook\t\"    at <eval> (eval.js:1:49)\\n\"\nread-in-main\t\"Error: late\"\nmain-hook\t\"Error: x\\n    at <eval> (eval.js:1:10)\"\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -2084,32 +2084,32 @@
     },
     "syntax-error-entry": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';'\n    at [eval]:1:196 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';'\n    at [eval]:1:196 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stray-closing-brace": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:279 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:279 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stray-brace-closed-later": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:227 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:227 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "wrapper-escape": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required\n    at [eval]:1:243 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required\n    at [eval]:1:243 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-dependency": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/lib/broken.js',\n  importer: '<root>/lib/broken.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/lib/broken.js',\n  importer: '<root>/lib/broken.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-missing-paren": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list\n    at [eval]:1:198 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list\n    at [eval]:1:198 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "module-not-found-dependency": {

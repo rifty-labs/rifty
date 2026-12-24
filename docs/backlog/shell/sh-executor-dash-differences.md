@@ -73,3 +73,7 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
   `local`; here it is the function's, and outside one an error.
 - **`X=1 f`, or an exported `local X`, with `unset X` and `X=2` in `f`** (`sh -c`): `X` stays exported in
   dash. `unset -fv X`: dash takes the last letter, rifty `f`.
+- **A program killed by a signal** (`sh -c 'node -p "process.kill(process.pid, \'SIGKILL\')"'`): dash prints
+  `Killed`, `Terminated`, `Aborted (core dumped)`, … on its own stderr (none for SIGINT and SIGPIPE); rifty
+  prints nothing. The status is dash's, 137. Pinned: `npm error Killed` of an install script, `said` in
+  `tests/browser-unit/fixtures/npm-fallback/scripts.ts` (cases `bad`, `own-killed`).
