@@ -1599,6 +1599,7 @@
     "worker-thread-fd-past-captured-streams": "node",
     "worker-thread-fd-wasi-past-captured-streams": "node",
     "worker-thread-fd-reader-throws": "node",
+    "child-crash-report-reader-throws": "node",
     "worker-threads-terminate-in-exit-listener-exit": "node",
     "worker-threads-terminate-in-exit-listener-natural": "node",
     "worker-threads-terminate-in-exit-listener-uncaught": {

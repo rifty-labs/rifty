@@ -113,6 +113,18 @@ if (!isMainThread) {
 }
 `;
 
+/** The same reader, on the report of a child's crash: no thread. */
+const CRASH_READER_THROWS = `if (process.argv[2]) setTimeout(() => { throw new Error('boom'); }, 1);
+else {
+  let caught = 0;
+  process.on('uncaughtException', (error) => { if (caught++ === 0) console.log('caught', error.message); });
+  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child']);
+  child.stderr.on('data', () => { throw new Error('reader'); });
+  const hung = setTimeout(() => { console.log('no close'); process.exit(9); }, 20_000);
+  child.on('close', (code, signal) => { clearTimeout(hung); console.log('close', code, signal); });
+}
+`;
+
 const atExit = (how: 'write' | 'writeSync', end?: 'exit' | 'throw'): NodeFileProgram => ({
   name: `worker-thread-fd-${how}-while-creator-ends${end === undefined ? '' : `-${end}`}`,
   files: { 'main.js': FD_AT_EXIT },
@@ -148,5 +160,11 @@ export const workerThreadFdPrograms: readonly NodeFileProgram[] = [
     files: { 'main.js': READER_THROWS },
     argv: ['main.js'],
     nodeStdout: 'caught reader\ntick\ntrue 0 null\n',
+  },
+  {
+    name: 'child-crash-report-reader-throws',
+    files: { 'main.js': CRASH_READER_THROWS },
+    argv: ['main.js'],
+    nodeStdout: 'caught reader\nclose 1 null\n',
   },
 ];

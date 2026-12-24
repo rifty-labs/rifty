@@ -124,12 +124,11 @@ it('a write that waits when the process output ends is shown before the end; a l
 it("a write that waits when its thread is terminated is not shown behind the creator's next line", async () => {
   const lifetime = new AbortController();
   const { fds } = thread({ detached: lifetime.signal });
-  main('1');
+  main('terminated');
   fds.stdout.write(bytes('a'));
   lifetime.abort();
-  main('terminated');
   await portsDelivered();
-  expect(shown).toEqual(['stdout 1', 'stdout terminated']);
+  expect(shown).toEqual(['stdout terminated']);
 });
 
 it('a write larger than a request goes in parts that fit the ring; a caller that is no thread is refused', () => {

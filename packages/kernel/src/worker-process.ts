@@ -609,7 +609,7 @@ export function startWorkerProcess(
         if (this.#terminalDiagnostics.length) {
           for (const diagnostic of this.#terminalDiagnostics.splice(0)) {
             if (inherited) inherited.project('stderr', diagnostic);
-            else this.#stderrReadable.push(diagnostic);
+            else showOutput(this.#stderrReadable, diagnostic);
           }
           queueMicrotask(finish);
           return;
