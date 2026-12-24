@@ -97,7 +97,9 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
   (−0.5…+4.6), of 4 MB in 1 KB chunks −1.6 % (−2.8…0); an empty `for await` over a `Readable` +14 % (+6…+21), 22 ns an object. In
   batches of tens of milliseconds, both versions in turn on one core, client and server in one process:
   a Fastify reply +4.6 % (+3.5…+6.2), an Express one +2.4 % (+0.5…+4.3), a bare call and `await` +36 %
-  (+34…+39; 55 → about 75 ns). With a store, alternating runs: `pipeline` +4 %, Express +0.5 %, the empty
+  (+34…+39; 55 → about 75 ns). No one part holds it: Fastify without
+  the wrappers of callbacks while no store exists −1.1 % (−2.6…+0.9), without the rewrite −1.3 %
+  (−4.1…+0.8). With a store, alternating runs: `pipeline` +4 %, Express +0.5 %, the empty
   `for await` +53 %. Loading a package again in a warm process, CPU: typescript 920 → 934 ms,
   undici 86 → 91, fastify 29 → 36, express and Inquirer no difference. Generic client bundle +SIZE.
 - (-) Async recursion overflows a third earlier (Chromium Worker: 4 550 → 3 010 calls of a bare
