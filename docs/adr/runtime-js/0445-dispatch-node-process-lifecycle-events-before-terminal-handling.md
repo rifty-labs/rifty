@@ -269,3 +269,10 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   a Worker (`hasSpawnedWorker()`, one-way, realm-wide): blocked, it could drop that Worker's
   queued termination notice (ADR-0548); no reset, since no script-visible signal says a
   notice arrived.
+- 2026-12-24 — a kernel child's natural exit requests its end after the jobs its `'exit'`
+  listeners queued (`exitNodeProcessAfterJobs`). Was: the request went out as the listeners
+  returned, the parent cut on it, and an `async` listener lost its output (3 of 68 to 65 of 68
+  runs), its files and always its `exitCode` or throw (#966). The wait is two host tasks, as rule 7:
+  the first behind the jobs, the second behind an `unhandledrejection` they left. The parent is
+  unchanged. No-COI hosts keep the request at the listeners' return
+  (backlog `distribution/no-coi-exit-microtask-dropped`).

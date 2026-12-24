@@ -16,6 +16,7 @@
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
+  beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   dispatchUnhandledRejection,
   isDrainOnlyNodeProcess,
@@ -28,6 +29,7 @@ import {
   takeUndispatchedRethrow,
   terminateFatal,
   terminateFatalToParent,
+  terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 
 const PromiseConstructorPrimordial = Promise;
@@ -543,6 +545,27 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
     ]);
     const drained = awaitDrain({ ...opts, entryPending: () => pending });
     void reflectApplyPrimordial(promiseThenPrimordial, drained, [resolve, reject]);
+  });
+}
+
+/**
+ * A kernel child's natural exit. Its parent cuts output, files and status at the exit request, and
+ * Node runs every job the `'exit'` listeners queued before it reads `exitCode`: the first host task
+ * is behind those jobs, the second behind the `unhandledrejection` one of them left (ADR-0445 rule 7).
+ * No timer or I/O callback runs meanwhile: the process is exiting. Rejects with the exit signal.
+ */
+export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
+  return new PromiseConstructorPrimordial<never>((_, reject) => {
+    beginNodeProcessNaturalExit(process);
+    const { hostSetTimeout } = keepaliveState();
+    const end = (): void => {
+      try {
+        terminateNodeProcess(process, 0);
+      } catch (signal) {
+        reject(signal);
+      }
+    };
+    hostSetTimeout(() => hostSetTimeout(end, 0), 0);
   });
 }
 

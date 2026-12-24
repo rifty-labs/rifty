@@ -5,6 +5,7 @@ import { type KernelProcessSpec, markRealmExiting } from '@riftydev/kernel';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   awaitDrain,
+  exitNodeProcessAfterJobs,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   installUnhandledErrorTrap,
@@ -225,6 +226,25 @@ describe('process.exit re-entry (ADR-0445)', () => {
       expect(process.exitCode).toBe(4);
     },
   );
+
+  it("requests a natural exit after the jobs its 'exit' listeners queued, with their exitCode", async () => {
+    const { process, frames, flush } = processWithControl();
+    const seen: string[] = [];
+    process.on('exit', async (code) => {
+      seen.push(`exit ${code}`);
+      for (let i = 0; i < 100; i++) await null;
+      await flush();
+      seen.push(`requests ${frames.length}`);
+      process.exitCode = 4;
+    });
+    process.on('exit', () => {
+      riftySetTimeout(() => seen.push('timer'), 0);
+    });
+    await expect(exitNodeProcessAfterJobs(process)).rejects.toEqual(exitSignal(4));
+    await flush();
+    expect(seen).toEqual(['exit 0', 'requests 0']);
+    expect(frames).toEqual([{ kind: 'control:self-exit', code: 4 }]);
+  });
 
   for (const end of [
     'natural',

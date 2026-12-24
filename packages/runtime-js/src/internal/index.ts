@@ -35,6 +35,7 @@ export {
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 export {
+  exitNodeProcessAfterJobs,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
 } from './event-loop-keepalive.ts';

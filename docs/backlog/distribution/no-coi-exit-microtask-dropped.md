@@ -19,7 +19,7 @@ writes `witness.txt` = `before`, then an `'exit'` listener logs `exit` and queue
 | Node v24.16.0 (`node-oracle.sh`) | `exit,mt` | `before,mt` | 0 (300/300) |
 | no-COI SDK (`sdk-probe.spec.ts`, `sandbox.fs.readFile` after the command) | `exit` | `before` | 0, `status: exited`, `worker: retained` (5/5, +5; review 3/3) |
 | isolate `runCode` / `exec` | `exit,mt` | `exec`: `before,mt` | 0 (5/5) |
-| COI Workbench | `exit,mt` | lost or raced: `runtime-js/kernel-child-exit-writes-data-loss` | 0 |
+| COI Workbench, since 2026-12-24 | `exit,mt` | `before,mt` | 0 |
 
 Chromium 148, main `b8008af5d` + PR #491 (and its head `2123177c0`).
 
