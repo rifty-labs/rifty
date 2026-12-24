@@ -58,14 +58,19 @@ test.describe('ADR-0307 — vite temp churn leaves trust and Scratch intact', ()
     await runTerminalLineSettled(page, 'cd /home/project', 30_000);
 
     // The install claim survived the churn: the revoke path would have deleted
-    // the stamp file; a demote would have left it pending — cat proves it is
-    // still present as a v4 claim.
+    // the stamp file; a demote would have left it pending.
     await runTerminalLineSettled(
       page,
       'cat /home/project/node_modules/.rifty-install-stamp.json | grep version',
       60_000,
     );
     await expectTerminalContains(page, '"version": 4');
+    await runTerminalLineSettled(
+      page,
+      'grep pending /home/project/node_modules/.rifty-install-stamp.json || echo NOT-PENDING',
+      60_000,
+    );
+    await expectTerminalContains(page, /\nNOT-PENDING/u);
 
     // Still clean after reading through the tree.
     await expect(page.locator('[data-action="open-launcher"][data-dirty="true"]')).toHaveCount(0);

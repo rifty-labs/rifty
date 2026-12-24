@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-12
 
-> TL;DR: on a page that already has a controller, an open asks for the deploy
+> TL;DR: on a page beside an active service worker, an open asks for the deploy
 > (`registration.update()`) and waits until it controls the page, at most 5 s,
 > before it proves control and starts Workers.
 
@@ -55,7 +55,7 @@ with a request every 400 ms. That is inside or after an open.
 
 ## Consequences
 
-- One extra request for the service worker script per load of a controlled page:
+- One extra request for the service worker script per load of a page beside an active one:
   4–20 ms on a quiet page on localhost, a round trip on a real host. The first
   open after a deploy also waits for the new version to install and claim:
   0.04–0.25 s on a quiet page, about 1 s while the page sends 4

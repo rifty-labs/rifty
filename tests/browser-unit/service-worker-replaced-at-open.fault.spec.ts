@@ -50,7 +50,7 @@ async function openAcrossDeploy(page: Page, url: string): Promise<{ replacedLate
     let atFirstWorker: ServiceWorker | null | undefined;
     globalThis.Worker = new Proxy(globalThis.Worker, {
       construct(target, args) {
-        atFirstWorker ??= container.controller;
+        if (atFirstWorker === undefined) atFirstWorker = container.controller;
         return Reflect.construct(target, args, target) as Worker;
       },
     });
