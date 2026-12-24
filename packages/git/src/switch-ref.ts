@@ -352,7 +352,9 @@ export async function follow(
 /** `git diff-index --name-status HEAD`. */
 async function localChanges({ statusFs, dir }: SwitchRepo): Promise<SwitchResult['kept']> {
   const kept: SwitchResult['kept'] = [];
-  for (const [path, head, workdir, stage] of await statusMatrix(statusFs(), dir)) {
+  for (const [path, head, workdir, stage] of await statusMatrix(statusFs(), dir, {
+    tracked: true,
+  })) {
     if (stage === 0 || workdir === 0) {
       if (head) kept.push({ change: 'D', path });
     } else if (head === 0) kept.push({ change: 'A', path });

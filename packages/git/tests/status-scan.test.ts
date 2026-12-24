@@ -124,11 +124,31 @@ it('[fault: poisoned-cache] a write during status is visible on the next call', 
   expect(await porcelain(g)).toEqual(['?? .gitignore', '?? added', '?? old']);
 });
 
+it.each(['status', 'add'] as const)(
+  '[fault: observable-order] %s passes over an ignored file deleted while it runs',
+  async (command) => {
+    const { fs, g, write } = await repo();
+    write('.gitignore', '*.tmp\n');
+    write('a');
+    write('b.tmp');
+    const { readdir } = fs.promises;
+    vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
+      const names = await readdir(path);
+      if (path === dir && names.includes('b.tmp')) await fs.promises.unlink('/r/b.tmp');
+      return names;
+    });
+    if (command === 'add') await g.add('.');
+    expect(await porcelain(g)).toEqual(
+      command === 'add' ? ['A  .gitignore', 'A  a'] : ['?? .gitignore', '?? a'],
+    );
+  },
+);
+
 it('keeps the physical lstat distinct from the lexically joined listing', async () => {
   const { disk, fs } = await repo();
   disk.mkdirSync('/r/x', {});
   disk.mkdirSync('/other/d', { recursive: true });
-  disk.mkdirSync('/other/r', {});
+  disk.mkdirSync('/other/r/.git', { recursive: true });
   disk.writeFileSync('/other/r/x', new Uint8Array());
   disk.symlinkSync('/other/d', '/link');
   const alias = '/link/../r';

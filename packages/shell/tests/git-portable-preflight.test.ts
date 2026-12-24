@@ -310,6 +310,24 @@ it('git mv preflights its exact source and resolved destination before writing',
   expect(await git.status()).toEqual(before);
 });
 
+it('git rm publishes the names after -- as names', async () => {
+  await seedBranchWithClaim('ordinary/other.txt');
+  const fs = syncMirror();
+  for (const name of ['-f', '--cached']) fs.writeFileSync(`/repo/${name}`, new Uint8Array([1]));
+  const { shell, batches } = rejectingShell();
+  expect((await shell.run('git add . && git commit -m names')).exitCode).toBe(0);
+  batches.length = 0;
+  expect((await shell.run('git rm -- -f --cached')).exitCode).toBe(0);
+  expect(batches).toEqual([
+    [
+      ...(REPO_REPLACEMENT_BATCH[0] ?? []),
+      { kind: 'rm', path: '/repo/-f' },
+      { kind: 'rm', path: '/repo/--cached' },
+    ],
+  ]);
+  expect(fs.existsSync('/repo/-f') || fs.existsSync('/repo/--cached')).toBe(false);
+});
+
 it('awaits one owner preflight for an entire branch switch before moving HEAD or writing', async () => {
   await seedBranchWithClaim('ordinary/other.txt');
   const repo = await client();

@@ -727,7 +727,7 @@ it.each(Object.keys(STRANGE))('%s: refused, nothing changes', async (name) => {
     change(r);
   };
   const { git: before } = await both(setup, 'rev-parse HEAD');
-  for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
+  for (const line of ['branch -vv', 'branch --contains topic', 'branch -d topic', 'checkout main']) {
     const { rifty } = await both(setup, line);
     expect(rifty.err).toContain(`git.history (what .git/${names}`);
     expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
