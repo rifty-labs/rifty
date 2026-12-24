@@ -46,7 +46,7 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/util/async-context.ts',
-    5,
+    7,
     'The guest’s own `queueMicrotask`, wrapped to keep its frame; no call of rifty’s',
   ],
   [
@@ -76,7 +76,7 @@ export const ALLOWED = [
     2,
     'marks the end of a settled reaction; runs no guest code',
   ],
-  ['packages/io/src/deferral.ts', 2, 'the helper itself, over the engine’s function'],
+  ['packages/io/src/deferral.ts', 1, 'the helper itself'],
   [
     'packages/io/src/streams/pipeline.ts',
     2,
@@ -124,7 +124,7 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/process.ts',
-    2,
+    1,
     'the tick queue’s drain; `nextTick` refuses before it',
   ],
   ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],

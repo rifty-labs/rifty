@@ -20,8 +20,6 @@ import { readBuiltinUncached } from './builtin-registry.ts';
 import { asyncContext, bindFrame } from './util/async-context.ts';
 
 type Run = () => void;
-/** The engine's: `run` keeps its frame itself, and its error is a callback's, not a promise job's. */
-const enqueueMicrotask = globalThis.queueMicrotask;
 let isEnding: (owner?: unknown) => boolean = () => false;
 
 /** runtime-js: whether `owner`'s process (default: the active one) is ending. */
@@ -39,10 +37,12 @@ export function loopStopped(owner?: unknown): boolean {
   return isEnding(owner);
 }
 
+/** `run` keeps its frame itself; its error is a callback's, not a promise job's (`asyncContext.q`). */
 function defer(run: Run, refused: boolean, inCall?: Run): void {
-  if (!refused || typeof run !== 'function')
-    enqueueMicrotask(asyncContext.active ? bindFrame(run) : run);
-  else inCall?.();
+  if (!refused || typeof run !== 'function') {
+    const enqueue = asyncContext.q ?? queueMicrotask;
+    enqueue(asyncContext.active ? bindFrame(run) : run);
+  } else inCall?.();
 }
 
 function admit(run: Run, refused: boolean): void {

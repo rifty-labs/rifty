@@ -8,7 +8,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 
 | Feature | Status | Notes |
 |---|---|---|
-| `http.createServer` | ✅ | Request handler, `listen(port)`, registered port dispatch |
+| `http.createServer` | ✅ | Request handler, `listen(port)`, registered port dispatch; what a request listener throws is the process’s uncaught error, as in Node (parity `process/throwing-callbacks`) |
 | `server.on('upgrade')` WebSocket | ⚠️ | Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). |
 | WebSocket bridge flow control | ⚠️ | A paused reader buffers frames until resume. It cannot slow the sender. Unread bytes can exceed the high-water mark. See `net/ws-bridge-flow-control`. |
 | WebSocket closing handshake and half-close | ⚠️ | The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). A raw client that reads Close and never replies stays open until the client ends it. Node closes it when the server’s timeout expires. Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`. |

@@ -28,6 +28,8 @@ export interface AsyncContextCell {
   c: object | null;
   /** Set by the first `AsyncLocalStorage`: until then every frame is `null`. */
   active: boolean;
+  /** The engine's `queueMicrotask`, once `activateAsyncContext` wrapped it: for work that keeps its own frame. */
+  q?: typeof queueMicrotask;
   /** Once the program made a `node:domain` (`carryDomains`). */
   domains?: DomainRuns;
   /** The state of a function resumed now: 0, or `undefined` inside an async generator's `next()`. */
@@ -475,6 +477,7 @@ export function activateAsyncContext(): void {
     }.resolve,
   );
   const enqueueOwn = holder.queueMicrotask as (fn: unknown) => void;
+  cell.q = enqueueOwn as typeof queueMicrotask;
   define(
     holder,
     'queueMicrotask',

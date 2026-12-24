@@ -36,7 +36,12 @@ import {
   type SafeFinalizationRegistryLike,
   primordials,
 } from '../primordials/node-primordials.ts';
-import { asyncContext, enterFrame } from '../util/async-context.ts';
+import {
+  type DomainHook,
+  type DomainRuns,
+  asyncContext,
+  enterFrame,
+} from '../util/async-context.ts';
 import createNodeEvents from './generated/node-events.js';
 
 type Fn = (...args: unknown[]) => unknown;
@@ -236,6 +241,8 @@ const hostEventTarget = (host: Host): NodeEventTarget => ({
  */
 const asyncHooksBinding = (): Mod => {
   const hooked = (): boolean => asyncContext.domains !== undefined;
+  /** Asked for only where `hooked()`. */
+  const hook = (): DomainHook => (asyncContext.domains as DomainRuns).hook;
   let ids = 0;
   let collected: SafeFinalizationRegistryLike<number> | undefined;
   return {
@@ -246,14 +253,12 @@ const asyncHooksBinding = (): Mod => {
     newAsyncId: (): number => ++ids,
     getDefaultTriggerAsyncId: (): number => 0,
     emitInit: (id: number, type: string, trigger: number, resource: object): void =>
-      asyncContext.domains?.hook.init(id, type, trigger, resource),
+      hook().init(id, type, trigger, resource),
     emitBefore: (id: number): void => asyncContext.domains?.hook.before(id),
-    emitAfter: (id: number): void => asyncContext.domains?.hook.after(id),
+    emitAfter: (id: number): void => hook().after(id),
     emitDestroy: (id: number): void => asyncContext.domains?.hook.destroy(id),
     registerDestroyHook(resource: object, id: number): void {
-      collected ??= new (P().SafeFinalizationRegistry)<number>((gone) =>
-        asyncContext.domains?.hook.destroy(gone),
-      );
+      collected ??= new (P().SafeFinalizationRegistry)(hook().destroy);
       collected.register(resource, id);
     },
     hasAsyncIdStack: hooked,
