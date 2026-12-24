@@ -65,12 +65,23 @@ export type PinnedPackage = NormalizedResolvedPackage & {
   installPath: string;
 };
 
+/** An optional package the install goes on without: it could not be fetched. */
+export interface MissedOptionalPackage {
+  readonly name: string;
+  /** The version, or the range when the registry did not give even that. */
+  readonly wanted: string;
+  /** Where it is if it is installed. */
+  readonly path: string;
+  readonly error: unknown;
+}
+
 export interface WalkAndPinResult {
   readonly packages: Map<string, PinnedPackage>;
   readonly skippedOptionalDependencies: Readonly<
     Record<string, { readonly name: string; readonly version: string } | null>
   >;
   readonly companionOnlyBinInstallPaths: ReadonlySet<string>;
+  readonly missedOptionalPackages: readonly MissedOptionalPackage[];
   readonly replayAccounting: LockfileReplayAccounting;
 }
 
@@ -296,6 +307,12 @@ export async function walkAndPin(
   const skippedOptionalDependencies: Record<string, { name: string; version: string } | null> =
     Object.create(null);
   const replayAccounting = createLockfileReplayAccounting();
+  const missedOptionalPackages: MissedOptionalPackage[] = [];
+  const missOptional = (pin: ResolvedPin, installPath: string, error: unknown): void => {
+    recordReplaySkippedPin(replayAccounting, pin);
+    const { name, version: wanted } = pin;
+    missedOptionalPackages.push({ name, wanted, path: pin.installPath ?? installPath, error });
+  };
   /** Install paths already scheduled this walk (synchronous path-level dedup,
    * replaces `pinned.has` since `pinned` is now populated at the await site). */
   const scheduled = new Map<
@@ -509,7 +526,7 @@ export async function walkAndPin(
         }
       } catch (err) {
         throwIfAborted(fetchCtx.signal);
-        recordReplaySkippedPin(replayAccounting, pin);
+        missOptional(pin, installPath, err);
         // Roll back the claims THIS visit made (#24): a later REQUIRED visit of the same name
         // must not find it `scheduled`, or a required dep is dropped while the install succeeds.
         scheduled.delete(installPath);
@@ -606,8 +623,9 @@ export async function walkAndPin(
     for (const [name, range] of Object.entries(topLevelOptionalDependencies)) {
       const desc = { depName: name, depRange: range, parentName: rootName };
       let selected: Pick<ResolvedPin, 'name' | 'version'> | undefined;
+      let pin: ResolvedPin | undefined;
       try {
-        const pin = await source.resolve(name, range, rootContext, (identity) => {
+        pin = await source.resolve(name, range, rootContext, (identity) => {
           selected = identity;
         });
         selected = pin;
@@ -624,6 +642,9 @@ export async function walkAndPin(
         skippedOptionalDependencies[name] = selected
           ? { name: selected.name, version: selected.version }
           : null;
+        const path = `node_modules/${name}`;
+        if (pin) missOptional(pin, path, error);
+        else missedOptionalPackages.push({ name, wanted: range, path, error });
         recordReplaySkippedError(replayAccounting, error);
         warnOptional(desc, error);
       }
@@ -668,7 +689,7 @@ export async function walkAndPin(
     if (outcome.status === 'rejected') {
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure !== null) {
-        recordReplaySkippedPin(replayAccounting, task.pin);
+        missOptional(task.pin, task.installPath, outcome.reason);
         warnOptional(optionalFailure, outcome.reason);
         continue;
       }
@@ -681,7 +702,7 @@ export async function walkAndPin(
     } catch (error) {
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure === null) throw error;
-      recordReplaySkippedPin(replayAccounting, task.pin);
+      missOptional(task.pin, task.installPath, error);
       warnOptional(optionalFailure, error);
     }
   }
@@ -695,6 +716,7 @@ export async function walkAndPin(
     packages: pinned,
     skippedOptionalDependencies,
     companionOnlyBinInstallPaths,
+    missedOptionalPackages,
     replayAccounting,
   };
 }

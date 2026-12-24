@@ -19,9 +19,9 @@ package.json and the lock become what real `npm uninstall branch` leaves, and `n
 leaves an empty tree, rifty exits 0, says `installed 0 package(s)` and keeps `branch` and `leaf`.
 
 `npm uninstall branch` in rifty is right (row in `tests/integration/npm-uninstall.parity.test.ts`): there
-only a skipped package that is on disk keeps its entries.
+the entries of skipped packages leave the lock.
 
 ## Next
 
-The same rule for the cleanup of a full replay: its entries stay in the lock, as npm's do, but do not
-count as installed. A package on disk whose tarball cannot be fetched now has to stay.
+In a full replay the entries of skipped packages stay in the lock, as npm's do, but must not count as
+installed for the cleanup. An installed package whose tarball cannot be fetched now has to stay.

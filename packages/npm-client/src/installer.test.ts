@@ -14,6 +14,7 @@ import { install } from './installer.ts';
 import type { Packument, VersionManifest } from './registry.ts';
 import { RegistryClient } from './registry.ts';
 import type { TarballCache } from './tarball-cache.ts';
+import { TARBALL_CACHE_ROOT } from './tarball-integrity.ts';
 
 interface FakeRegistryEntry {
   manifest: VersionManifest;
@@ -590,6 +591,29 @@ describe('install — package ingress preflight (ADR-0261)', () => {
     });
     await cleared;
     expect(await holder()).toContain('a-cli');
+  });
+
+  it('replacesTree: an installed optional package that does not come stops a replay of the lock', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile(
+      '/proj/package.json',
+      JSON.stringify({ name: 'root', version: '1.0.0', optionalDependencies: { opt: '1.0.0' } }),
+    );
+    const db = new Map([['opt', new Map([['1.0.0', await makeEntry('opt', '1.0.0')]])]]);
+    const beforeLink = vi.fn();
+    const options = { vfs, cwd: '/proj', registry: new FakeRegistry(db) };
+    await install(options);
+    db.clear();
+    await vfs.rm(TARBALL_CACHE_ROOT, { recursive: true });
+    await expect(install({ ...options, replacesTree: true, beforeLink })).rejects.toMatchObject({
+      code: 'EINSTALLEDNOTFETCHED',
+      path: 'node_modules/opt',
+    });
+    expect(beforeLink).not.toHaveBeenCalled();
+    // Merged into the tree, the lock's entry keeps it.
+    await install(options);
+    expect(await vfs.exists('/proj/node_modules/opt/package.json')).toBe(true);
   });
 
   it('a malformed bin fails before beforeLink', async () => {

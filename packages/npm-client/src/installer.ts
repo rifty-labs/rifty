@@ -34,7 +34,10 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
-import { removeReplacedPackages } from './installed-tree-cleanup.ts';
+import {
+  assertInstalledOptionalsFetched,
+  removeReplacedPackages,
+} from './installed-tree-cleanup.ts';
 import {
   installPackageBinSources,
   packageLinkTargets,
@@ -522,13 +525,15 @@ export async function install(
       resolved.replayAccounting.skippedLockfilePaths,
       existingShadowPlan!,
     );
-  } else if (existingLockfile !== null) {
-    // npm keeps an optional package that is installed and cannot be fetched now. One for another
-    // platform was never installed, and what only it needs may go.
-    const { skippedLockfilePaths } = resolved.replayAccounting;
-    for (const path of skippedLockfilePaths)
-      if (!(await opts.vfs.exists(joinPath(opts.cwd, path)))) skippedLockfilePaths.delete(path);
-    expandReplaySkipClosure(existingLockfile, resolved.replayAccounting);
+  }
+  // Merged into the tree, a full replay keeps the entry of a missed package, and so its files.
+  if (!fullLockfileReplay || opts.replacesTree) {
+    await assertInstalledOptionalsFetched(
+      opts.vfs,
+      opts.cwd,
+      resolved.missedOptionalPackages,
+      resolved.packages,
+    );
   }
   const lockfile = buildPreparedInstallLockfile(
     rootName,
@@ -538,11 +543,13 @@ export async function install(
     embeddedSources,
     rootLockfileDependencyMaps,
   );
-  preserveSkippedLockfileEntries(
-    lockfile,
-    existingLockfile,
-    resolved.replayAccounting.skippedLockfilePaths,
-  );
+  if (fullLockfileReplay) {
+    preserveSkippedLockfileEntries(
+      lockfile,
+      existingLockfile!,
+      resolved.replayAccounting.skippedLockfilePaths,
+    );
+  }
   const bins = await settlePackageBins(
     opts.replacesTree ? null : opts.vfs,
     opts.cwd,

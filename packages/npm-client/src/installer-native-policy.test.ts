@@ -132,6 +132,32 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     expect(msg).not.toContain('ENATIVEUNSUPPORTED');
   });
 
+  it.each([
+    ['native', { cpu: ['x64'] }],
+    ['scripted', { scripts: { postinstall: 'node x.js' }, hasInstallScript: true }],
+  ])('skips an optional %s package that real npm left in node_modules', async (name, extra) => {
+    const registry = new FakeRegistry(
+      db([
+        await entry('app', '1.0.0', { optionalDependencies: { [name]: '1.0.0' } }),
+        await entry(name, '1.0.0', extra),
+      ]),
+    );
+    for (const dependencies of [
+      { dependencies: { app: '1.0.0' } },
+      { optionalDependencies: { [name]: '1.0.0' } },
+    ]) {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir(`/app/node_modules/${name}`, { recursive: true });
+      await vfs.writeFile('/app/package.json', JSON.stringify({ name: 'root', ...dependencies }));
+      await vfs.writeFile(
+        `/app/node_modules/${name}/package.json`,
+        JSON.stringify({ name, version: '1.0.0' }),
+      );
+      const { packages } = await install({ vfs, cwd: '/app', registry });
+      expect(packages.map((pkg) => pkg.name)).not.toContain(name);
+    }
+  });
+
   it('a GENUINE optional failure (not native) still warns "could not be installed"', async () => {
     // `ghost-opt` is declared optional but absent from the registry → its fetch
     // throws a non-native error. That path keeps the louder wording (a real,

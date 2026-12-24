@@ -1,7 +1,11 @@
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs, VfsDirent } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
+import type { MissedOptionalPackage } from './installer-walk.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
+import { parseNpmAlias } from './npm-alias.ts';
+import { matchesRange } from './semver.ts';
 
 const PACKAGE_PATH = /^node_modules\/(?!\.)/;
 const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
@@ -108,6 +112,36 @@ export async function removeReplacedPackages(
       for (const nested of await packagesIn(modules, list))
         if (!tree.has(nested)) await remove(nested);
     }
+  }
+}
+
+/**
+ * Refuses, before anything is written, an install that would take an installed optional package off
+ * the disk only because its tarball does not come. npm leaves it alone: it fetches nothing for what
+ * is installed. A package that is not there, or cannot run here, is skipped as ever.
+ */
+export async function assertInstalledOptionalsFetched(
+  vfs: Vfs,
+  cwd: string,
+  missed: readonly MissedOptionalPackage[],
+  next: ReadonlyMap<string, unknown>,
+): Promise<void> {
+  for (const { name, wanted, path, error } of missed) {
+    const isRefused =
+      error instanceof NotImplementedError ||
+      (error as { code?: unknown })?.code === 'ENATIVEUNSUPPORTED';
+    const manifest = joinPath(cwd, `${path}/package.json`);
+    if (isRefused || next.has(path) || !(await vfs.exists(manifest))) continue;
+    const version = identity(await vfs.readFileText(manifest))?.version;
+    const range = parseNpmAlias(wanted)?.range ?? wanted;
+    if (typeof version !== 'string' || !matchesRange(version, range)) continue;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw Object.assign(
+      new Error(
+        `optional package ${name}@${version} is installed and could not be fetched (${reason}). Nothing was changed. Try again when the registry answers, or delete ${path} to go on without it.`,
+      ),
+      { code: 'EINSTALLEDNOTFETCHED' as const, packageName: name, path },
+    );
   }
 }
 

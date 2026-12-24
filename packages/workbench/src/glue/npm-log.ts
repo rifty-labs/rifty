@@ -94,7 +94,12 @@ export function npmLog(ctx: Pick<CommandContext, 'env' | 'stdout' | 'stderr'>): 
   };
 }
 
-const RIFTY_CODES = ['ENATIVEUNSUPPORTED', 'EBROKENLOCK', 'EINSTALLPATHCONFLICT'];
+const RIFTY_CODES = [
+  'ENATIVEUNSUPPORTED',
+  'EBROKENLOCK',
+  'EINSTALLPATHCONFLICT',
+  'EINSTALLEDNOTFETCHED',
+];
 
 /** Whether npm would have failed too, and so would print nothing at `silent`. */
 export function isNpmFailure(error: unknown): boolean {
