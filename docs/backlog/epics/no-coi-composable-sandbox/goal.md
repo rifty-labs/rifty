@@ -130,9 +130,6 @@ evidence, not the user's full conversation; the facts below were checked against
 - PR #760 is a source of ideas and code for small PRs, closed when this goal is done (user,
   2026-12-17).
 - Taken by the manager, 2026-12-17, the user may overturn:
-  - I3 also holds against each PR's own base and the pre-epic code; I5 covers every way in, not
-    only Node modules.
-  - git is a capability of its own beside shell: a shell without it answers `git` with the I5 error.
   - «минимальный размер» is counted in bytes fetched until the build ends; code of an uncomposed
     capability is also absent from the artifacts (Outcome). User, 2026-12-18, on bytes until the
     build ends: «и стартовый набор смотрим и финальный» — before ready and until built, both.
@@ -147,6 +144,12 @@ evidence, not the user's full conversation; the facts below were checked against
 - Node's fetch is a capability of its own (`fetch`, apart from `net`; in `main` since PR #983). Weak
   spot: a plugin that downloads something fails on the set the same way (user, 2026-12-23: «ок по
   всем пунктам»).
+- I3 also holds against each PR's own base and the pre-epic code. Weak spot: pace — a series of
+  measurements holds the machine about three hours while `main` moves on (user, 2026-12-24: «ок»).
+- I5 covers every way in, not only Node modules. Weak spot: a little refusal code stays in the set
+  (user, 2026-12-24: «ок»).
+- git is a capability of its own beside shell: a shell without it answers `git` with the I5 error.
+  Weak spot: a host with shell and git names two capabilities (user, 2026-12-24: «ок»).
 - The scenario starts from a dependency snapshot; `npm install` is an optional capability, measured
   as its own route (user, 2026-12-18: «в сценарии install опционален. Хочется чтобы был минимальный
   размер при работе из снэпшота с зависимостями»).
