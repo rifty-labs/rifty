@@ -190,7 +190,7 @@ async function commitsOf(g: Git, names: readonly string[]): Promise<string[]> {
   const commits: string[] = [];
   for (const name of names) {
     commits.push(
-      await g.resolveRevision(name).catch((error: unknown) => {
+      await g.resolveRevision(name.replace(/^@(?=$|[~^])/, 'HEAD')).catch((error: unknown) => {
         if (error instanceof NotImplementedError) throw error;
         throwIfStorageFailure(error);
         const why = error instanceof NotCommitError ? `${error.message}\nerror: ` : '';
@@ -241,7 +241,7 @@ async function list(g: Git, plan: Plan, ctx: CommandContext): Promise<number> {
     local,
     remote,
     verbose: verbose > 0,
-    follows: format?.includes('%(upstream'),
+    follows: format?.replaceAll('%%', '').includes('%(upstream'),
     contains: values.contains && (await commitsOf(g, values.contains)),
   });
   const patterns = names.map(patternOf);

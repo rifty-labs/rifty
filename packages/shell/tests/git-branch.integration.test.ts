@@ -82,6 +82,7 @@ async function same(line: string, setup: (r: Repo) => void = () => {}) {
 
 const detach = (r: Repo) => r.git('checkout', '-q', '--detach');
 const dotted = (r: Repo) => r.git('branch', 'v2./x', 'side');
+const PULLS = '+refs/pull/*/head:refs/remotes/origin/*';
 const twice = (r: Repo) =>
   r
     .git('config', 'remote.two.url', 'x')
@@ -150,6 +151,8 @@ const LINES = [
   'branch --contains side --contains main',
   'branch --contains noted -l nest/*',
   'branch --contains HEAD~1',
+  'branch --contains @',
+  'branch --contains @~1 --contains @^2',
   'branch --contains nope',
   'branch --contains tree',
   'branch --contains -a',
@@ -376,6 +379,26 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
     'branch loose',
     (r) => r.link('missing', '.git/refs/heads/stale'),
   ],
+  'a branch where a link to nothing is': [
+    'branch stale',
+    (r) => r.link('missing', '.git/refs/heads/stale'),
+  ],
+  'a branch moved, a link to another one': [
+    'branch -f twin main',
+    (r) => r.git('branch', 'one', 'old').link('one', '.git/refs/heads/twin'),
+  ],
+  'a rename over a link to a file': [
+    'branch -M side sym',
+    (r) => r.link('../../../f', '.git/refs/heads/sym'),
+  ],
+  'follow a ref two remotes fetch, one from outside refs/heads': [
+    'branch -u origin/far side',
+    (r) => r.git('config', 'remote.two.url', 'x').git('config', 'remote.two.fetch', PULLS),
+  ],
+  'a format with the text of a field, in a config rifty does not read': [
+    'branch --format=%%(upstream)',
+    (r) => r.git('config', 'include.path', 'more'),
+  ],
   'a switch to a branch isomorphic-git would not name': ['switch v2./x', dotted],
   'a list with a branch isomorphic-git would not name': ['branch -av', dotted],
   'merged to a branch isomorphic-git would not name': [
@@ -402,6 +425,14 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
   'the short name of a remote branch, a branch and a tag in its way': [
     'branch -a --format=%(refname:short)',
     (r) => r.git('branch', 'origin/far').git('tag', 'origin/main'),
+  ],
+  'the short name of a branch HEAD': [
+    'branch -a --format=%(refname:short)',
+    (r) => r.git('update-ref', 'refs/heads/HEAD', 'old'),
+  ],
+  'the short name of the HEAD of a remote HEAD': [
+    'branch -a --format=%(refname:short)',
+    (r) => r.git('update-ref', 'refs/remotes/HEAD/HEAD', 'old'),
   ],
   'follow with the setting off': [
     'branch --track new origin/far',
@@ -479,6 +510,7 @@ it.each([
   };
   const { git: before } = await both(setup, 'rev-parse HEAD');
   const lines = ['-d side', '-m side x', '-M side old', '-D side', '-f side origin/far', '-vv'];
+  lines.push('-u origin/far side', '--track new origin/far', '-a --format=%(upstream)');
   for (const line of lines) {
     const { git, rifty } = await both(setup, `branch ${line}`);
     if (!rifty.err.startsWith('Not implemented: git.config ')) {
@@ -486,6 +518,28 @@ it.each([
     } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
   }
 });
+it('a branch in the place of a link into the tree leaves the file it leads to', async () => {
+  const setup = (r: Repo) => r.link('../../../f', '.git/refs/heads/sym');
+  for (const line of ['branch -f sym side', 'branch --track -f sym side', 'checkout -B sym side']) {
+    const { git, rifty } = await both(setup, line);
+    // git takes the link for a broken ref.
+    expect([line, git.code, rifty.code, rifty.files]).toEqual([line, 128, 0, git.files]);
+  }
+});
+it.each(['-u origin/far side', '--track new origin/far'])(
+  'branch %s, the remote in another file: refused as a config that is not read',
+  async (line) => {
+    const setup = (r: Repo) => {
+      r.git('config', '--remove-section', 'remote.origin').git('config', 'include.path', 'more');
+      r.write('.git/more', '[remote "origin"]\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n');
+    };
+    const { git: before } = await both(setup, 'rev-parse HEAD');
+    const { git, rifty } = await both(setup, `branch ${line}`);
+    expect(git.code).toBe(0);
+    const err = expect.stringContaining('Not implemented: git.config ');
+    expect(rifty).toEqual({ ...before, code: 128, out: '', err });
+  },
+);
 it('a name .git/config cannot hold gets no upstream', async () => {
   cpSync(base, join(root, 'quote'), { recursive: true });
   new Repo(join(root, 'quote')).git('branch', 'a"b', 'old');

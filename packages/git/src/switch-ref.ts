@@ -238,9 +238,15 @@ export async function guessRemoteBranch(
   return only;
 }
 
-/** A deleted branch `x/y` leaves an empty directory where a branch `x` goes. */
+/**
+ * Before a branch is written: a deleted branch `x/y` leaves an empty directory where a branch `x`
+ * goes, and through a link the write would go to the file it leads to.
+ */
 export async function clearRefDirectory({ fs, dir }: Repo, name: string): Promise<void> {
-  await clearDirectory(fs, joinPath(await gitdirOf(fs, dir), 'refs/heads', name));
+  const path = joinPath(await gitdirOf(fs, dir), 'refs/heads', name);
+  const stat = (await fs.promises.lstat(path).catch(absentOnProbe)) || undefined;
+  if (stat?.isSymbolicLink()) await fs.promises.unlink(path);
+  else await clearDirectory(fs, path);
 }
 
 /** Takes out a directory that holds only empty ones. */
@@ -262,7 +268,7 @@ async function branchNamed(repo: Repo, refs: ReadonlyMap<string, RefValue>, star
   const from = new Map<string, string>();
   for (const { remote, branch, kept } of specs) {
     const source = kept && mapRef(kept, branch, full);
-    if (source?.startsWith('refs/heads/') && !from.has(remote)) from.set(remote, source);
+    if (source && !from.has(remote)) from.set(remote, source);
   }
   if (from.size > 1) throw new Error(`not tracking: ambiguous information for ref '${full}'`);
   const [remote, source] = [...from][0] ?? ['.', full];

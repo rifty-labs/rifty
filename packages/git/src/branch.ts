@@ -55,7 +55,9 @@ const branchesIn = (refs: ReadonlyMap<string, RefValue>): string[] =>
   [...refs.keys()].filter((ref) => ref.startsWith(HEADS)).map((ref) => ref.slice(HEADS.length));
 
 export async function changeBranch(repo: BranchRepo, input: BranchInput): Promise<BranchResult> {
-  assertRead(await configText(repo));
+  // A remote may be in the other file.
+  const asked = input.op === 'follow' || (input.op === 'create' && input.track);
+  assertRead(await configText(repo), asked);
   if (input.op === 'create') return create(repo, input);
   if (input.op === 'follow') return setUpstream(repo, input);
   return input.op === 'rename' ? rename(repo, input) : remove(repo, input);

@@ -107,7 +107,8 @@ export function shortName(refs: ReadonlyMap<string, RefValue>, ref: string): str
   for (const [before, after] of [...RULES].reverse()) {
     if (!ref.startsWith(before) || !ref.endsWith(after)) continue;
     const short = ref.slice(before.length, ref.length - after.length);
-    if (short && refsNamed(refs, short).every((other) => other === ref)) return short;
+    if (short && short !== 'HEAD' && refsNamed(refs, short).every((other) => other === ref))
+      return short;
   }
   return ref;
 }
