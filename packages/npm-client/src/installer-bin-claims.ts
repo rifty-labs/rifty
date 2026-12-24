@@ -4,10 +4,7 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { lockfilePathBareName } from './installer-lockfile-reader.ts';
-import type { PinnedPackage } from './installer-walk.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
-import { pinnedShadowSubstitutions } from './internal/shadow/substitution.ts';
 import type {
   Lockfile,
   PackageBinClaim,
@@ -20,6 +17,7 @@ import {
   packageBinPath,
   packageBinShim,
 } from './linker.ts';
+import { lockfilePathBareName } from './lockfile-lookup.ts';
 
 /** Compute and contain the complete tarball target set before link mutates. */
 export function packageLinkTargets(
@@ -48,18 +46,10 @@ export function packageLinkTargets(
 }
 
 export function installPackageBinSources(
-  packages: readonly PreparedInstallPackage<PinnedPackage>[],
+  packages: readonly PreparedInstallPackage[],
   shadowPlan: ShadowSubstitutionPlan,
-  companionOnlyInstallPaths: ReadonlySet<string>,
 ): readonly PackageBinSource[] {
-  const sources: PackageBinSource[] = packages.map((prepared) => ({
-    package:
-      companionOnlyInstallPaths.has(prepared.relativePath) ||
-      pinnedShadowSubstitutions.has(prepared.package)
-        ? { name: prepared.package.name }
-        : prepared.package,
-    nodeModulesDir: prepared.nodeModulesDir,
-  }));
+  const sources: PackageBinSource[] = [...packages];
   for (const substitution of shadowPlan.substitutions) {
     const recipe = builtinShadowSubstitutionCatalog.recipes.find(
       (candidate) => candidate.id === substitution.substitutionId,

@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { type JsonLayout, jsonLayout, serializeWithLayout } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
 import valid from 'semver/functions/valid.js';
 import subset from 'semver/ranges/subset.js';
@@ -28,7 +29,7 @@ export interface ProjectPackageJson {
   readonly devDependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
   /** Of the file read; npm writes it back the same way. */
-  readonly layout?: { readonly indent: string; readonly newline: string };
+  readonly layout?: JsonLayout;
 }
 
 /** npm sorts these when it saves. */
@@ -116,9 +117,6 @@ export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPac
     throw new Error(`npm: package.json at ${path} must be an object`);
   }
   const raw = parsed as Record<string, unknown>;
-  // npm's rule (json-parse-even-better-errors): a file on one line stays on one line.
-  const [, newline = '\n', indent = '  '] = /^\{\}((?:\r?\n)+)?$/.exec(text) ??
-    /^\s*\{((?:\r?\n)+)(\s*)/.exec(text) ?? ['', '', ''];
   const dependencies = readPackageJsonStringMap(raw, 'dependencies');
   const scripts = readPackageJsonScripts(raw);
   const devDependencies = readPackageJsonStringMap(raw, 'devDependencies');
@@ -131,7 +129,7 @@ export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPac
     dependencies,
     devDependencies,
     optionalDependencies,
-    layout: { indent, newline },
+    layout: jsonLayout(text),
   };
 }
 
@@ -184,6 +182,5 @@ export function serializeProjectPackageJson(pkg: ProjectPackageJson): string {
       raw[field] = Object.fromEntries(
         Object.entries(raw[field]).sort(([a], [b]) => a.localeCompare(b, 'en')),
       );
-  const { indent, newline } = pkg.layout ?? { indent: '  ', newline: '\n' };
-  return `${JSON.stringify(raw, null, indent)}\n`.replaceAll('\n', newline);
+  return serializeWithLayout(raw, pkg.layout ?? { indent: '  ', newline: '\n' });
 }

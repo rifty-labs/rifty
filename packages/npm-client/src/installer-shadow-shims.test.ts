@@ -4,7 +4,9 @@
  * companion lockstep pins, range gate, and the substitution provenance lines —
  * fresh install AND lockfile replay.
  */
-import { internalsShims } from '@riftydev/shadow-registry';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -19,16 +21,14 @@ import {
   gzip,
   padToBlock,
 } from './_test-fixtures/tar-builder.ts';
+import { triggerPackument, twinOf } from './_test-fixtures/trigger-packument.mjs';
 import { closureHashOf } from './closure-hash.ts';
 import { EDDY_BUNDLE_FORMAT, packEddyBundle } from './eddy-bundle.ts';
 import { install } from './installer.ts';
 import { shadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import type { Lockfile } from './linker.ts';
-import { resolveOverride } from './overrides.ts';
 import type { Packument, VersionManifest } from './registry.ts';
 import { RegistryClient } from './registry.ts';
-import { matchesRange } from './semver.ts';
-import { applyInternalsShims } from './shadow-shims.ts';
 import { computeIntegrity } from './tarball-cache.ts';
 
 type FixtureManifest = VersionManifest & {
@@ -56,6 +56,11 @@ class FakeRegistry extends RegistryClient {
   }
   override async getPackument(name: string): Promise<Packument> {
     this.packumentReads++;
+    const twin = twinOf(name);
+    if (twin && !this.db.has(name)) return triggerPackument(name, this.packument(twin));
+    return this.packument(name);
+  }
+  private packument(name: string): Packument {
     const versions = this.db.get(name);
     if (!versions) throw new Error(`fake registry: no packument for ${name}`);
     const versionsMap: Record<string, VersionManifest> = {};
@@ -66,7 +71,7 @@ class FakeRegistry extends RegistryClient {
   }
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
     this.tarballReads++;
-    const match = /^fake:\/\/([^|]+)\|(.+)$/.exec(tarballUrl);
+    const match = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match) throw new Error(`fake registry: bad tarball url ${tarballUrl}`);
     const entry = this.db.get(decodeURIComponent(match[1] ?? ''))?.get(match[2] ?? '');
     if (!entry) throw new Error(`fake registry: no tarball for ${tarballUrl}`);
@@ -105,7 +110,7 @@ async function makeEntry(
   return {
     manifest: {
       ...manifestFields,
-      dist: { tarball: `fake://${encodeURIComponent(name)}|${version}` },
+      dist: { tarball: `https://fake.test/${encodeURIComponent(name)}/${version}` },
     },
     tarball: await gzip(concat(...chunks, TAR_TRAILER)),
   };
@@ -246,7 +251,10 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     'installs rollup %s as published: it has no native build to replace',
     async (version, dependencies) => {
       const fsevents = await makeEntry('fsevents', '2.3.3');
-      fsevents.manifest.scripts = { install: 'node-gyp rebuild' };
+      Object.assign(fsevents.manifest, {
+        os: ['darwin'],
+        scripts: { install: 'node-gyp rebuild' },
+      });
       const entries = db(
         [
           'rollup',
@@ -258,10 +266,11 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
       const installed = async (dependencies: Record<string, string>, vfs?: MemoryVfs) => {
         const run = await installFixture(entries, dependencies, vfs);
         expect(Object.keys(run.result.lockfile.packages).sort()).toEqual(
-          ['', 'node_modules/host', 'node_modules/rollup'].filter(
+          ['', 'node_modules/fsevents', 'node_modules/host', 'node_modules/rollup'].filter(
             (path) => path !== 'node_modules/host' || dependencies.host,
           ),
         );
+        expect(await run.vfs.exists('/proj/node_modules/fsevents')).toBe(false);
         expect(await readText(run.vfs, '/proj/node_modules/rollup/dist/native.js')).toBe(
           REAL_ROLLUP_NATIVE,
         );
@@ -285,8 +294,11 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect.soft(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(launcher('rollup'));
     expect(await readText(vfs, '/proj/node_modules/.bin/helper')).toBe(launcher('helper'));
     const packageNames = ['rollup', '@rollup/wasm-node'] as const;
+    const commandsOf = ({ packages }: typeof fresh) =>
+      packageNames.map((name) => packages.find((pkg) => pkg.name === name)?.bin);
+    // The companion is rifty's: its manifest and the lock name a command it does not bring.
+    expect(commandsOf(fresh)).toEqual([ROLLUP_BIN, undefined]);
     for (const name of packageNames) {
-      expect(fresh.packages.find((pkg) => pkg.name === name)?.bin).toEqual(ROLLUP_BIN);
       expect(fresh.lockfile.packages[`node_modules/${name}`]?.bin).toEqual(ROLLUP_BIN);
       expect(
         JSON.parse(await readText(vfs, `/proj/node_modules/${name}/package.json`)),
@@ -310,9 +322,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(await Promise.all(metadataPaths.map((path) => readText(vfs, path)))).toEqual(
       freshMetadata,
     );
-    for (const name of packageNames) {
-      expect(replay.packages.find((pkg) => pkg.name === name)?.bin).toEqual(ROLLUP_BIN);
-    }
+    expect(commandsOf(replay)).toEqual([ROLLUP_BIN, undefined]);
 
     const { registry: ordinaryRegistry, result: ordinary } = await installFixture(
       entries,
@@ -357,47 +367,35 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     },
   );
 
-  it('[fault: lossy-aggregate] keys claim demand by identity and recorded install path', async () => {
+  it('[fault: lossy-aggregate] tells a companion from the same package asked for, by install path', async () => {
     const entries = db(
       ['rollup', await cliEntry('rollup', '4.63.0')],
-      ['rollup', await cliEntry('rollup', '4.62.2', { '@rollup/wasm-node': '4.62.2' })],
+      ['rollup', await cliEntry('rollup', '4.62.2')],
       ['@rollup/wasm-node', await cliEntry('@rollup/wasm-node', '4.63.0', {}, 'wasm-rollup')],
       ['@rollup/wasm-node', await cliEntry('@rollup/wasm-node', '4.62.2', {}, 'wasm-rollup')],
-      ['host', await makeEntry('host', '1.0.0', { rollup: '4.62.2' })],
+      [
+        'host',
+        await makeEntry('host', '1.0.0', { rollup: '4.62.2', '@rollup/wasm-node': '4.62.2' }),
+      ],
     );
-    const { result: seed, vfs } = await installFixture(entries, {
-      rollup: '4.63.0',
-      host: '1.0.0',
-    });
-    const lock = structuredClone(seed.lockfile);
-    const rootRollup = lock.packages['node_modules/rollup'];
-    const rootWasm = lock.packages['node_modules/@rollup/wasm-node'];
-    const host = lock.packages['node_modules/host'];
-    const nestedRollup = 'node_modules/host/node_modules/rollup';
-    const nestedWasm = `${nestedRollup}/node_modules/@rollup/wasm-node`;
-    if (!rootRollup || !rootWasm || !host) throw new Error('test setup: incomplete seed lock');
-    host.dependencies = { rollup: '4.63.0' };
-    lock.packages[nestedRollup] = {
-      ...rootRollup,
-      dependencies: { '@rollup/wasm-node': '4.63.0' },
-    };
-    lock.packages[nestedWasm] = { ...rootWasm };
-    await vfs.writeFile('/proj/package-lock.json', JSON.stringify(lock));
-
-    const writes = vi.spyOn(vfs, 'writeFile');
-    const { result } = await installFixture(entries, { rollup: '4.63.0', host: '1.0.0' }, vfs);
-    expect
-      .soft(writes.mock.calls.filter(([path]) => path === '/proj/node_modules/.bin/wasm-rollup'))
-      .toHaveLength(0);
-    expect.soft(await vfs.exists('/proj/node_modules/.bin/wasm-rollup')).toBe(false);
-    expect(await readText(vfs, `/proj/${nestedRollup}/node_modules/.bin/wasm-rollup`)).toBe(
-      launcher('@rollup/wasm-node'),
-    );
-    expect(
-      result.packages
-        .filter(({ name, version }) => name === '@rollup/wasm-node' && version === '4.63.0')
-        .map(({ installPath }) => installPath),
-    ).toEqual(['node_modules/@rollup/wasm-node', nestedWasm]);
+    const roots = { rollup: '4.63.0', host: '1.0.0' };
+    const vfs = new MemoryVfs();
+    for (const _ of ['fresh', 'replay']) {
+      const { result } = await installFixture(entries, roots, vfs);
+      // npm hoists the one `host` asks for; the other goes under the rollup it is for.
+      expect(await readText(vfs, '/proj/node_modules/.bin/wasm-rollup')).toBe(
+        launcher('@rollup/wasm-node'),
+      );
+      expect(await vfs.exists('/proj/node_modules/rollup/node_modules/.bin')).toBe(false);
+      expect(
+        result.packages
+          .filter(({ name }) => name === '@rollup/wasm-node')
+          .map(({ installPath, bin }) => [installPath, bin !== undefined]),
+      ).toEqual([
+        ['node_modules/@rollup/wasm-node', true],
+        ['node_modules/rollup/node_modules/@rollup/wasm-node', false],
+      ]);
+    }
   });
 
   it('patches a NESTED rollup copy at its actual install path with a lockstep companion', async () => {
@@ -440,7 +438,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(await vfs.exists('/proj/node_modules/@rollup/wasm-node/package.json')).toBe(true);
     expect(
       await vfs.exists(
-        '/proj/node_modules/uses-old-rollup/node_modules/rollup/node_modules/@rollup/wasm-node/package.json',
+        '/proj/node_modules/uses-old-rollup/node_modules/@rollup/wasm-node/package.json',
       ),
     ).toBe(true);
     expect(lines).toContain('npm: rollup@4.63.0 internals patched from shadow registry');
@@ -483,7 +481,6 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     root.dependencies = { ...root.dependencies, rollup: '5.0.0' };
     lockfile.packages['node_modules/rollup'] = {
       version: '5.0.0',
-      dependencies: {},
       optionalDependencies: unsupported.manifest.optionalDependencies,
       resolved: unsupported.manifest.dist.tarball,
       integrity: await computeIntegrity(unsupported.tarball),
@@ -526,27 +523,18 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
         optionalDependencies: { 'optional-root': '1.0.0' },
       }),
     );
-    const optionalRoot = await makeEntry('optional-root', '1.0.0', { rollup: '5.0.0' });
-    const unsupported = await rollup5();
+    const optionalRoot = await makeEntry('optional-root', '1.0.0');
     const lockfile: Lockfile = {
       name: 'root',
       version: '1.0.0',
       lockfileVersion: 3,
       requires: true,
       packages: {
-        '': { version: '1.0.0', dependencies: { 'optional-root': '1.0.0' } },
+        '': { version: '1.0.0', optionalDependencies: { 'optional-root': '1.0.0' } },
         'node_modules/optional-root': {
           version: '1.0.0',
-          dependencies: { rollup: '5.0.0' },
           resolved: optionalRoot.manifest.dist.tarball,
           integrity: await computeIntegrity(optionalRoot.tarball),
-        },
-        'node_modules/rollup': {
-          version: '5.0.0',
-          dependencies: {},
-          optionalDependencies: unsupported.manifest.optionalDependencies,
-          resolved: unsupported.manifest.dist.tarball,
-          integrity: await computeIntegrity(unsupported.tarball),
         },
       },
     };
@@ -565,9 +553,9 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
       lockfileText: JSON.stringify(lockfile),
       tarballs: [],
     });
-    const registry = new FakeRegistry(db(['optional-root', optionalRoot], ['rollup', unsupported]));
+    const registry = new FakeRegistry(db(['optional-root', optionalRoot]));
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(bundle as unknown as BodyInit));
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const result = await install({
       vfs,
@@ -586,14 +574,9 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
       transport: 'registry',
     });
     expect(result.packages.map(({ name }) => name)).toEqual(['optional-root']);
-    expect(warn.mock.calls.map(([message]) => String(message))).toContainEqual(
-      expect.stringContaining(
-        'optional dependency optional-root@1.0.0 of root could not be installed',
-      ),
-    );
   });
 
-  it('[fault: provenance-lie] does not lose an earlier optional metadata frontier when a later child is unsupported', async () => {
+  it('[fault: provenance-lie] leaves out an optional package with all it brought when a dependency of it is refused', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
     await vfs.writeFile(
@@ -602,7 +585,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
         name: 'root',
         version: '1.0.0',
         optionalDependencies: { 'optional-root': '1.0.0' },
-        overrides: { 'optional-root>foo': 'bar@2.0.0' },
+        overrides: { foo: 'bar@2.0.0' },
       }),
     );
     const optionalRoot = await makeEntry('optional-root', '1.0.0', {
@@ -673,12 +656,8 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(result.provenance.eddyFallback?.reason).toMatch(
       /bundle lockfile does not cover the request|override forces a re-resolve/,
     );
-    expect(result.packages.map(({ name }) => name).sort()).toEqual(['bar', 'optional-root']);
-    expect(result.provenance.packages).toContainEqual({
-      name: 'bar',
-      version: '2.0.0',
-      transport: 'registry',
-    });
+    expect(result.packages).toEqual([]);
+    expect(await vfs.readdir('/proj/node_modules')).toEqual([]);
   });
 
   it('acquires a missing pre-shim companion through the configured registry (ADR-0399)', async () => {
@@ -762,26 +741,6 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     await install({ vfs, cwd: '/proj', registry: online });
     expect(await vfs.exists('/proj/node_modules/@rollup/wasm-node')).toBe(true);
   });
-
-  it('applyInternalsShims refuses a companion at a drifted version', async () => {
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj/node_modules/rollup/dist', { recursive: true });
-    await expect(
-      applyInternalsShims(
-        vfs,
-        '/proj',
-        [
-          { name: 'rollup', version: '4.62.2', installPath: 'node_modules/rollup' },
-          {
-            name: '@rollup/wasm-node',
-            version: '4.62.1',
-            installPath: 'node_modules/@rollup/wasm-node',
-          },
-        ],
-        () => {},
-      ),
-    ).rejects.toThrow(/companion/i);
-  });
 });
 
 describe('shadow substitutions — registry twins + retained legacy redirects', () => {
@@ -831,7 +790,7 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
     const wasm = await vfs.readFile('/proj/node_modules/esbuild-wasm/esbuild.wasm');
     expect(wasm.byteLength).toBe(13_918_738);
     expect(createHash('sha256').update(wasm).digest('hex')).toBe(exactEsbuildWasmSha256);
-    expect(registry.packumentReads).toBe(1);
+    expect(registry.packumentReads).toBe(2);
     expect(registry.tarballReads).toBe(1);
     expect(fresh).toContain(MATERIALIZE_LINE);
 
@@ -851,8 +810,35 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
     expect(replay).toContain(MATERIALIZE_LINE);
     expect(await readText(vfs, '/proj/node_modules/esbuild/lib/main.cjs')).toBe(aliasMain);
     expect(await vfs.readFile('/proj/node_modules/esbuild-wasm/esbuild.wasm')).toEqual(wasm);
-    expect(registry.packumentReads).toBe(1);
+    expect(registry.packumentReads).toBe(2);
     expect(registry.tarballReads).toBe(1);
+  });
+
+  it.each([
+    { 'esbuild-wasm': '0.28.0', esbuild: '^0.28.0' },
+    { esbuild: '^0.28.0', 'esbuild-wasm': '0.28.0' },
+  ])('beside its twin asked for by the project: %j', async (dependencies) => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const registry = new FakeRegistry(await esbuildDb());
+    const run = async () => {
+      const said: string[] = [];
+      const onSubstitution = (line: string) => said.push(line);
+      await install('root', '1.0.0', dependencies, {
+        ...{ vfs, cwd: '/proj', registry, onSubstitution },
+      });
+      expect(said).toContain(MATERIALIZE_LINE);
+      return await readText(vfs, '/proj/package-lock.json');
+    };
+    const lock = await run();
+    const { packages, rifty } = JSON.parse(lock);
+    expect(Object.keys(packages)).toEqual([
+      '',
+      'node_modules/esbuild',
+      'node_modules/esbuild-wasm',
+    ]);
+    expect(rifty.shadowSubstitutions.applied).toHaveLength(1);
+    expect(await run()).toBe(lock);
   });
 
   it('materializes a transitive registry-twin recipe on fresh AND replay', async () => {
@@ -884,7 +870,7 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
     });
     expect(first.lockfile.packages['node_modules/esbuild-wasm']).toMatchObject({
       version: '0.28.0',
-      resolved: 'fake://esbuild-wasm|0.28.0',
+      resolved: 'https://fake.test/esbuild-wasm/0.28.0',
       integrity: expect.stringMatching(/^sha512-/u),
     });
     expect(first.lockfile.rifty?.shadowSubstitutions.applied).toHaveLength(1);
@@ -896,7 +882,7 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
         },
       ],
     });
-    expect(registry.packumentReads).toBe(2);
+    expect(registry.packumentReads).toBe(3);
     expect(registry.tarballReads).toBe(2);
 
     const replay: string[] = [];
@@ -919,7 +905,7 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
     expect(await vfs.readFile('/proj/node_modules/esbuild/lib/main.cjs')).toEqual(firstMain);
     expect(await vfs.readFile('/proj/node_modules/esbuild/bin/esbuild')).toEqual(firstBin);
     expect(await vfs.readFile('/proj/node_modules/esbuild-wasm/esbuild.wasm')).toEqual(firstWasm);
-    expect(registry.packumentReads).toBe(2);
+    expect(registry.packumentReads).toBe(3);
     expect(registry.tarballReads).toBe(2);
   });
 
@@ -1136,13 +1122,72 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
       },
     );
     expect(replay).toEqual([]);
-    expect(await vfs.exists('/proj/node_modules/user-esbuild-target/package.json')).toBe(true);
+    const installed = await readText(vfs, '/proj/node_modules/esbuild/package.json');
+    expect(JSON.parse(installed)).toMatchObject({ name: 'user-esbuild-target' });
   });
 
-  it('prints a redirect line for a plain baked redirect without an internals shim (bcrypt)', async () => {
+  it('an override added over a lock with the substitute puts its own target there, and leaves nothing of the substitute', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    const registry = new FakeRegistry(db(['bcryptjs', await makeEntry('bcryptjs', '3.0.3')]));
+    const registry = new FakeRegistry(await esbuildDb());
+    const run = async (overrides: Record<string, string>) => {
+      const said: string[] = [];
+      const onSubstitution = (line: string) => said.push(line);
+      await install(
+        'root',
+        '1.0.0',
+        { esbuild: '^0.28.0' },
+        {
+          ...{ vfs, cwd: '/proj', registry, overrides, onSubstitution },
+        },
+      );
+      const { packages } = JSON.parse(await readText(vfs, '/proj/package-lock.json')) as Lockfile;
+      const { name } = JSON.parse(await readText(vfs, '/proj/node_modules/esbuild/package.json'));
+      return { said: said.length, name, packages };
+    };
+    expect(await run({})).toMatchObject({ said: 2, name: 'esbuild' });
+    const over = await run({ esbuild: 'user-esbuild-target@0.28.0' });
+    expect(over).toMatchObject({ said: 0, name: 'user-esbuild-target' });
+    expect(Object.keys(over.packages)).toEqual(['', 'node_modules/esbuild']);
+    expect(over.packages['node_modules/esbuild']).not.toHaveProperty('riftyShadowRecipe');
+    expect(await vfs.exists('/proj/node_modules/esbuild-wasm')).toBe(false);
+    // npm 11.21.3 keeps a target whose version the range admits (`ms: npm:is-odd@2.0.0`, dropped).
+    expect(await run({})).toEqual(over);
+  });
+
+  it.each<{ left: string; dependencies: Record<string, string> }>([
+    { left: 'its own twin', dependencies: { 'esbuild-wasm': '0.28.0' } },
+    { left: 'another package', dependencies: { 'user-esbuild-target': '0.28.0' } },
+  ])(
+    'the last substituted package taken out leaves no trace in the lock: $left stays',
+    async ({ dependencies }) => {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir('/proj', { recursive: true });
+      const registry = new FakeRegistry(await esbuildDb());
+      const run = async (request: Record<string, string>) => {
+        await install('root', '1.0.0', request, { vfs, cwd: '/proj', registry });
+        return JSON.parse(await readText(vfs, '/proj/package-lock.json')) as Lockfile;
+      };
+      expect(await run({ ...dependencies, esbuild: '^0.28.0' })).toHaveProperty('rifty');
+      const lock = await run(dependencies);
+      expect(lock).not.toHaveProperty('rifty');
+      expect(Object.keys(lock.packages)).toEqual([
+        '',
+        ...Object.keys(dependencies).map((name) => `node_modules/${name}`),
+      ]);
+      expect(await run(dependencies)).toEqual(lock);
+    },
+  );
+
+  it('patches bcrypt over bcryptjs and says so', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const registry = new FakeRegistry(
+      db(
+        ['bcrypt', await makeEntry('bcrypt', '5.1.1', {}, { 'bcrypt.js': '// native' })],
+        ['bcryptjs', await makeEntry('bcryptjs', '3.0.3')],
+      ),
+    );
     const lines: string[] = [];
     await install(
       'root',
@@ -1155,10 +1200,10 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
         onSubstitution: (line) => lines.push(line),
       },
     );
-    expect(lines).toContain(
-      'npm: bcrypt@^5.1.1 → bcryptjs@3.0.3 (substituted from shadow registry, ADR-0051)',
+    expect(lines).toEqual(['npm: bcrypt@5.1.1 internals patched from shadow registry']);
+    expect(await readText(vfs, '/proj/node_modules/bcrypt/bcrypt.js')).toContain(
+      "require('bcryptjs')",
     );
-    expect(lines.filter((l) => l.includes('internals patched'))).toEqual([]);
   });
 
   it('does NOT attribute a USER override to the shadow registry', async () => {
@@ -1210,21 +1255,7 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
       },
     );
     expect(lines).toEqual([]);
-    expect(await vfs.exists('/proj/node_modules/user-esbuild-target/package.json')).toBe(true);
+    const installed = await readText(vfs, '/proj/node_modules/esbuild/package.json');
+    expect(JSON.parse(installed)).toMatchObject({ name: 'user-esbuild-target' });
   });
 });
-
-describe('shadow-registry data consistency (npm-client is the semver-aware side)', () => {
-  it('every baked alias override target version satisfies its internals-shim range', () => {
-    for (const [source, shim] of Object.entries(internalsShims)) {
-      if (!shim.into) continue;
-      const override = resolveOverride(shim.into, undefined, {});
-      expect(override?.name).toBe(source);
-      // Baked alias overrides pin an exact target version; it must be in range.
-      expect(override?.range && matchesRange(override.range, shim.range)).toBe(true);
-    }
-  });
-});
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';

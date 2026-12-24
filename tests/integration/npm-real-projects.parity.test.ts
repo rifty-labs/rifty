@@ -436,8 +436,12 @@ it('npm run under ignore-scripts keeps the script and drops its pre and post', a
   }
 });
 
+/** npm's tree, and bcryptjs, which the patched bcrypt.js asks for. */
+const withTwin = (installed: readonly string[]) =>
+  [...new Set([...installed, 'node_modules/bcryptjs'])].sort();
+
 it.each(['bcrypt', 'bcrypt@5.1.1', 'bcrypt@^5.0.0', '-E bcrypt', '-D bcrypt'])(
-  'npm install %s saves the range npm saves and installs bcryptjs at node_modules/bcrypt',
+  'npm install %s saves the range npm saves and installs its tree with bcryptjs in it',
   async (args) => {
     const files = { 'package.json': manifest({}) };
     const node = await npm(files, `npm install --ignore-scripts ${args}`);
@@ -445,8 +449,8 @@ it.each(['bcrypt', 'bcrypt@5.1.1', 'bcrypt@^5.0.0', '-E bcrypt', '-D bcrypt'])(
     expect(node.ok, node.output).toBe(true);
     expect(ours.ok, ours.output).toBe(true);
     expect(ours.manifest).toEqual(node.manifest);
-    expect(ours.installed).toEqual(['node_modules/bcrypt']);
-    expect(ours.output).toMatch(/npm: bcrypt@\S+ → bcryptjs@3\.0\.3 \(substituted/);
+    expect(ours.installed).toEqual(withTwin(node.installed));
+    expect(ours.output).toMatch(/npm: bcrypt@\S+ internals patched from shadow registry/);
     const again = await rifty(
       {
         'package.json': JSON.stringify(ours.manifest),
@@ -455,7 +459,7 @@ it.each(['bcrypt', 'bcrypt@5.1.1', 'bcrypt@^5.0.0', '-E bcrypt', '-D bcrypt'])(
       'npm install',
     );
     expect(again.ok, again.output).toBe(true);
-    expect(again.installed).toEqual(['node_modules/bcrypt']);
+    expect(again.installed).toEqual(ours.installed);
     expect(again.lock).toBe(ours.lock);
   },
 );
@@ -465,11 +469,23 @@ it('npm install bcrypt@<no such version> names the version, as npm does', async 
   const node = await npm(files, 'npm install bcrypt@99.0.0');
   const ours = await rifty(files, 'npm install bcrypt@99.0.0');
   expect(node.ok).toBe(false);
-  expect(node.output).toContain('bcrypt@99.0.0');
   expect(ours.ok).toBe(false);
-  expect(ours.output).toContain('No matching version for bcrypt@99.0.0');
+  const says = 'No matching version found for bcrypt@99.0.0';
+  expect(node.output).toContain(says);
+  expect(ours.output).toContain(says);
   expect(ours.manifest).toEqual(node.manifest);
   expect(ours.installed).toEqual([]);
+});
+
+it('npm install <optional dependency>@<no such tag> fails and leaves package.json', async () => {
+  const files = await locked({ optionalDependencies: { plain: '1.0.0' } });
+  for (const run of [npm, rifty]) {
+    const outcome = await run(files, 'npm install plain@nope');
+    expect(outcome.ok, outcome.output).toBe(false);
+    expect(outcome.output).toContain('No matching version found for plain@nope');
+    expect(outcome.manifest).toEqual(JSON.parse(files['package.json'] as string));
+    expect(outcome.lock).toBe(files['package-lock.json']);
+  }
 });
 
 it('bcrypt installs beside bcryptjs, whose launcher has the name bcrypt', async () => {
@@ -480,7 +496,8 @@ it('bcrypt installs beside bcryptjs, whose launcher has the name bcrypt', async 
   const ours = await rifty(files, 'npm install');
   expect(node.ok, node.output).toBe(true);
   expect(ours.ok, ours.output).toBe(true);
-  expect(ours.installed).toEqual(['node_modules/bcrypt', 'node_modules/bcryptjs']);
+  expect(node.installed).toContain('node_modules/bcryptjs');
+  expect(ours.installed).toEqual(node.installed);
 });
 
 it("a project's own alias for bcrypt installs what it names", async () => {
@@ -496,7 +513,10 @@ it.each(["npm's own", "rifty's with bcryptjs at its own name"])(
   'bcrypt comes to its name over a lock: %s',
   async (writer) => {
     const packageJson = manifest({ dependencies: { bcrypt: '^6.0.0', plain: '1.0.0' } });
-    const { lock } = await npm({ 'package.json': packageJson }, 'npm install --ignore-scripts');
+    const { lock, installed } = await npm(
+      { 'package.json': packageJson },
+      'npm install --ignore-scripts',
+    );
     const written = JSON.parse(lock as string);
     if (writer !== "npm's own") {
       const { packages } = JSON.parse(
@@ -508,6 +528,6 @@ it.each(["npm's own", "rifty's with bcryptjs at its own name"])(
     const project = { 'package.json': packageJson, 'package-lock.json': JSON.stringify(written) };
     const ours = await rifty(project, 'npm install');
     expect(ours.ok, ours.output).toBe(true);
-    expect(ours.installed).toEqual(['node_modules/bcrypt', 'node_modules/plain']);
+    expect(ours.installed).toEqual(withTwin(installed));
   },
 );

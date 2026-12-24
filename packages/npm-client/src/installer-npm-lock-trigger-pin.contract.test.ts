@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { triggerPackument } from './_test-fixtures/trigger-packument.mjs';
 import { closureHashOf } from './closure-hash.ts';
 import { EDDY_BUNDLE_FORMAT, packEddyBundle } from './eddy-bundle.ts';
 import { install } from './installer.ts';
@@ -61,12 +62,14 @@ async function upstream(unpublished: readonly string[] = []) {
       requests.push(path);
       const entry = entries.find(({ version }) => path === `/esbuild-wasm-${version}.tgz`);
       if (entry) return new Response(new Uint8Array(entry.bytes));
-      if (path !== '/esbuild-wasm') throw new Error(`Unexpected registry request ${path}`);
-      return Response.json({
+      const twin = {
         name: 'esbuild-wasm',
         'dist-tags': { latest: '0.28.2' },
         versions: Object.fromEntries(entries.map((entry) => [entry.version, entry.manifest])),
-      });
+      };
+      if (path === '/esbuild') return Response.json(triggerPackument('esbuild', twin));
+      if (path !== '/esbuild-wasm') throw new Error(`Unexpected registry request ${path}`);
+      return Response.json(twin);
     },
   });
   return { registry, requests };
@@ -113,8 +116,11 @@ async function lightningcssUpstream(manifestOnly: readonly string[] = []) {
       const path = new URL(input).pathname;
       const entry = entries.find(({ version }) => path === `/lightningcss-wasm-${version}.tgz`);
       if (entry) return new Response(new Uint8Array(entry.bytes));
-      if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
-      return Response.json({
+      if (path === '/detect-libc/-/detect-libc-2.1.2.tgz')
+        return new Response(
+          readFileSync(new URL('./_test-fixtures/detect-libc-2.1.2.tgz', import.meta.url)),
+        );
+      const twin = {
         name: 'lightningcss-wasm',
         'dist-tags': { latest: '1.33.0' },
         versions: Object.fromEntries([
@@ -131,7 +137,10 @@ async function lightningcssUpstream(manifestOnly: readonly string[] = []) {
           ]),
           ...entries.map((entry) => [entry.version, entry.manifest]),
         ]),
-      });
+      };
+      if (path === '/lightningcss') return Response.json(triggerPackument('lightningcss', twin));
+      if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
+      return Response.json(twin);
     },
   });
 }
@@ -238,7 +247,7 @@ describe('COI: an npm lock replays its esbuild pin through the range twin', () =
     await expect(
       replay(npmLock('esbuild-0.28.0-under-caret'), '^0.28.0', 'coi', ['0.28.0']),
     ).rejects.toThrow(
-      'Not implemented: esbuild.version (esbuild@0.28.0 is pinned by package-lock.json; its twin esbuild-wasm@0.28.0 is not published)',
+      'Not implemented: esbuild.version (esbuild@0.28.0 runs on its twin esbuild-wasm@0.28.0, which is not published)',
     );
   });
 

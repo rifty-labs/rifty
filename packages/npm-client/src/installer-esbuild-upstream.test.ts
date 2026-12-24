@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryVfs } from '@riftydev/vfs';
 import { describe, expect, it } from 'vitest';
+import { triggerPackument } from './_test-fixtures/trigger-packument.mjs';
 import { install } from './installer.ts';
 import { shadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import { RegistryClient, type VersionManifest } from './registry.ts';
@@ -86,6 +87,8 @@ async function fixture(requested: string) {
         files,
         manifest: {
           ...manifest,
+          // The registry's own reading of the archive's `directories.bin`.
+          bin: { esbuild: 'bin/esbuild' },
           dist: {
             tarball: `https://upstream-fixture.test/esbuild-wasm-${version}.tgz`,
             integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
@@ -102,12 +105,14 @@ async function fixture(requested: string) {
       requests.push(path);
       const entry = entries.find((entry) => path === `/esbuild-wasm-${entry.version}.tgz`);
       if (entry) return new Response(new Uint8Array(entry.bytes));
-      if (path !== '/esbuild-wasm') throw new Error(`Unexpected registry request ${path}`);
-      return Response.json({
+      const twin = {
         name: 'esbuild-wasm',
         'dist-tags': { latest: '0.28.2' },
         versions: Object.fromEntries(entries.map((entry) => [entry.version, entry.manifest])),
-      });
+      };
+      if (path === '/esbuild') return Response.json(triggerPackument('esbuild', twin));
+      if (path !== '/esbuild-wasm') throw new Error(`Unexpected registry request ${path}`);
+      return Response.json(twin);
     },
   });
   const vfs = new MemoryVfs();
@@ -267,8 +272,9 @@ describe('upstream esbuild install policy', () => {
     expect(await f.vfs.readFileText(`${root}/package-lock.json`)).toBe(lock);
     expect(await tree(f.vfs, `${root}/node_modules`)).toEqual(beforeTree);
   }, 60_000);
+  // The trace is derived: an install checks the bytes by the lock's integrity and writes it anew.
   it.each(['recipe', 'version', 'file', 'legacy-version', 'legacy-optional'] as const)(
-    'rejects corrupt dynamic %s identity before publication',
+    'corrupt dynamic %s identity: the trace is written again, a changed dependency is refused',
     async (field) => {
       const legacy = field.startsWith('legacy-');
       const f = await fixture(legacy ? '0.28.0' : '0.25.12');
@@ -282,7 +288,8 @@ describe('upstream esbuild install policy', () => {
       };
       await install(options);
       const beforeTree = await tree(f.vfs, `${root}/node_modules`);
-      const lock = JSON.parse(await f.vfs.readFileText(`${root}/package-lock.json`));
+      const intact = await f.vfs.readFileText(`${root}/package-lock.json`);
+      const lock = JSON.parse(intact);
       const fact = lock.rifty.shadowSubstitutions.applied[0];
       if (field === 'legacy-optional')
         lock.packages['node_modules/esbuild-wasm'].optionalDependencies = { phantom: '1.0.0' };
@@ -293,10 +300,13 @@ describe('upstream esbuild install policy', () => {
       await f.vfs.writeFile(`${root}/package-lock.json`, tampered);
       const failure = await install({ ...options, registry: undefined }).then(
         () => null,
-        (error: { code?: string }) => error.code,
+        (error: { feature?: string }) => error.feature,
       );
-      expect(failure).toBe('EBROKENLOCK');
-      expect(await f.vfs.readFileText(`${root}/package-lock.json`)).toBe(tampered);
+      const isRefused = field === 'legacy-optional';
+      expect(failure).toBe(isRefused ? 'esbuild.acquisition' : null);
+      expect(await f.vfs.readFileText(`${root}/package-lock.json`)).toBe(
+        isRefused ? tampered : intact,
+      );
       expect(await tree(f.vfs, `${root}/node_modules`)).toEqual(beforeTree);
     },
   );

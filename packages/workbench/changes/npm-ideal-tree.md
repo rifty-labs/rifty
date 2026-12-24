@@ -1,0 +1,2 @@
+- `npm install` gives npm's tree and lock (ADR-0665, see `@riftydev/npm-client`). A project saved with a lock of an earlier rifty opens; restoring its packages and `npm install` ask to delete `package-lock.json`.
+- `npm install <name>@<no such version>` says what npm says: `No matching version found for …`.

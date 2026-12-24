@@ -1,0 +1,317 @@
+/** Downloads the packages of a tree and settles which of them reach the disk. */
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import {
+  type FetchAndUnpackCtx,
+  type FetchAndUnpackResult,
+  fetchAndUnpackToCache,
+} from './fetch-and-unpack.ts';
+import type { Npm } from './ideal-tree.ts';
+import { type InstallTree, type TreePolicy, placedPackages } from './install-tree.ts';
+import { installScriptOf, installScriptRefusal } from './installer-request.ts';
+import type { ArboristNode } from './internal/arborist/arborist-types.ts';
+import { substitutionRecipe } from './internal/shadow/admission.ts';
+import {
+  type AppliedShadowSubstitution,
+  attestBuiltinShadowSubstitution,
+} from './internal/shadow/planner.ts';
+import { assertRegistryShadowProjection } from './internal/shadow/registry-projection.ts';
+import {
+  BAD_ARCHIVE,
+  type SubstitutedPackage,
+  type TwinOrigin,
+  assertTwinTarball,
+  companionError,
+  twinDownloadError,
+} from './internal/shadow/substitution.ts';
+import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
+import { nativeSupported } from './native-gate.ts';
+import { normalizePackageBin } from './package-bin.ts';
+import { assertShimSupported, isPatched } from './shadow-shims.ts';
+import { extractPackageTarGz } from './unpacker.ts';
+import { throwIfAborted } from './utils/abort-signal.ts';
+import { Semaphore } from './utils/semaphore.ts';
+
+/** A package from a tarball of its own, at its path. */
+export type PlacedPackage = NormalizedResolvedPackage & {
+  /** The registry's name, where the directory's is an alias. */
+  readonly registryName?: string;
+  readonly resolved: string;
+  readonly integrity: string;
+  readonly hasInstallScript?: true;
+  readonly installPath: string;
+};
+
+export interface InstallPackages {
+  readonly packages: readonly PlacedPackage[];
+  readonly substitutions: readonly AppliedShadowSubstitution[];
+  /** Twins nobody but rifty asked for: they bring no commands (their `bin` is in the lock). */
+  readonly ownTwins: ReadonlySet<string>;
+  /** They stay in the lock and not on disk. */
+  readonly dropped: Dropped;
+}
+
+/** Optional packages that failed, each with the error it goes for. */
+export type Dropped = ReadonlyMap<ArboristNode, unknown>;
+
+interface Unpacked {
+  readonly files: Record<string, Uint8Array>;
+  readonly modes: Record<string, number>;
+  readonly integrity: string;
+}
+
+const FETCH_CONCURRENCY = 8;
+
+/** Tarballs by what they are, each downloaded once; one tree after another may ask. */
+export function createDownloads(
+  ctx: FetchAndUnpackCtx,
+  onPackage: (event: { name: string; version: string; cacheHit: boolean }) => void,
+) {
+  const slots = new Semaphore(FETCH_CONCURRENCY);
+  const started = new Map<string, Promise<Unpacked>>();
+  const unpack = async ({ name, packageName, version, resolved, integrity }: ArboristNode) => {
+    const spec = {
+      ...{ name: packageName, version, resolved: resolved! },
+      ...(integrity && { integrity }),
+    };
+    const got: FetchAndUnpackResult = await slots.run(() => fetchAndUnpackToCache(spec, ctx));
+    onPackage({ name, version, cacheHit: got.cacheHit });
+    const files = await extractPackageTarGz(got.bytes).catch((error) => {
+      if (error.code === 'EINVALIDPACKAGETAR' || error.name === 'NotImplementedError') throw error;
+      throw badArchive(`${packageName}@${version}`, error);
+    });
+    return { ...files, integrity: got.integrity };
+  };
+  const start = (node: ArboristNode): Promise<Unpacked> => {
+    const { name, packageName, version, resolved, integrity } = node;
+    const key = JSON.stringify([name, packageName, version, resolved, integrity]);
+    let download = started.get(key);
+    if (download === undefined) {
+      download = unpack(node);
+      started.set(key, download);
+      // Whoever needs it awaits it; until then a failure is not an unhandled one.
+      void download.catch(() => {});
+    }
+    return download;
+  };
+  return { start, settled: () => Promise.allSettled(started.values()) };
+}
+
+/** npm's code; the engine's own words may be none. */
+function badArchive(id: string, cause: unknown): Error {
+  const error = new Error(`${id}: its tarball cannot be unpacked`, { cause });
+  return Object.assign(error, { code: BAD_ARCHIVE });
+}
+
+export type Downloads = ReturnType<typeof createDownloads>;
+
+/**
+ * What may not be installed, and all that goes with it; a required one fails the install before
+ * anything is downloaded.
+ */
+export function refusedPackages(root: ArboristNode, policy: PackagePolicy, npm: Npm): Dropped {
+  const out = new Map<ArboristNode, unknown>();
+  for (const node of placedPackages(root)) {
+    if (out.has(node)) continue;
+    const error = refusal(node, policy);
+    if (error) leaveOut(node, error, npm, out);
+  }
+  return out;
+}
+
+export interface PackagePolicy extends TreePolicy {
+  readonly refusesScripts: boolean;
+}
+
+function leaveOut(
+  node: ArboristNode,
+  error: unknown,
+  npm: Npm,
+  out: Map<ArboristNode, unknown>,
+): void {
+  if (!node.optional) throw error;
+  for (const gone of npm.optionalSet(node)) if (!out.has(gone)) out.set(gone, error);
+  out.set(node, error);
+}
+
+/** npm says nothing of them; rifty has reasons of its own. `unread` has the errors of packages the
+ * tree is without. */
+export function warnLeftOut(
+  root: ArboristNode,
+  policy: TreePolicy,
+  dropped: Dropped,
+  unread: ReadonlyMap<string, unknown>,
+): void {
+  for (const from of [root, ...placedPackages(root)]) {
+    if (dropped.has(from) || isSubstituted(from, policy)) continue;
+    for (const { name, spec, type, to } of from.edgesOut.values()) {
+      if (type !== 'optional') continue;
+      const { cpu, os } = (to?.package ?? {}) as {
+        readonly cpu?: string[];
+        readonly os?: string[];
+      };
+      const error = (to && dropped.get(to)) ?? unread.get(name);
+      if (error !== undefined)
+        console.warn(
+          `optional dependency ${name}@${spec} of ${from.packageName} could not be installed: ${error instanceof Error ? error.message : error}`,
+        );
+      else if (to?.inert && !nativeSupported({ cpu }))
+        console.warn(
+          `npm: skipped optional native dependency ${name}@${spec} (expected — rifty runs JS+WASI only, ADR-0051)`,
+        );
+      else if (to?.inert)
+        console.warn(
+          `npm: skipped optional dependency ${name}@${spec} (os: ${JSON.stringify(os)})`,
+        );
+    }
+  }
+}
+
+function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
+  if (node.isLink) return new NotImplementedError('npm-client.linked-package', node.location);
+  const { packageName: name, version } = node;
+  const refused = policy.refused.get(`${name}@${version}`);
+  if (refused) return refused;
+  try {
+    assertShimSupported({ name, version, optionalDependencies: optionalDependenciesOf(node) });
+    if (isSubstituted(node, policy) || isPatched(name, version)) return undefined;
+    return policy.refusesScripts && hasScripts(node)
+      ? installScriptRefusal(`${name}@${version}`, installScriptOf(scriptsOf(node)))
+      : undefined;
+  } catch (error) {
+    return error;
+  }
+}
+
+const scriptsOf = (node: ArboristNode) =>
+  node.package.scripts as Record<string, string> | undefined;
+
+const hasScripts = (node: ArboristNode) =>
+  node.package.hasInstallScript === true || installScriptOf(scriptsOf(node)) !== undefined;
+
+const optionalDependenciesOf = (node: ArboristNode) =>
+  (node.package.optionalDependencies ?? {}) as Record<string, string>;
+
+/** Its own tarball is never downloaded: the recipe's files go there. */
+export function isSubstituted(node: ArboristNode, policy: TreePolicy): boolean {
+  return recipeAt(node, policy) !== undefined;
+}
+
+function recipeAt({ name, packageName, version }: ArboristNode, policy: TreePolicy) {
+  return name === packageName && !policy.keepsOriginal(name)
+    ? substitutionRecipe(name, version, policy.runtimeTier)
+    : undefined;
+}
+
+/** What a twin that cannot be downloaded stands in for. */
+function substitutedBy(twin: ArboristNode, policy: TreePolicy): SubstitutedPackage | undefined {
+  for (const { from } of twin.edgesIn) {
+    const recipe = recipeAt(from, policy);
+    if (recipe?.acquisition.kind === 'registry' && recipe.acquisition.name === twin.name)
+      return {
+        ...{ recipeId: recipe.id, locked: `${from.name}@${from.version}` },
+        ...{ substitute: `${twin.packageName}@${twin.version}`, resolved: twin.resolved! },
+      };
+  }
+  return undefined;
+}
+
+/** For what is said of a failed download. */
+export interface DownloadFacts {
+  readonly signal: AbortSignal | undefined;
+  readonly hasRegistry: boolean;
+  originOf(node: ArboristNode): TwinOrigin;
+}
+
+export async function installPackages(
+  { root, twins, lockfile }: InstallTree,
+  policy: PackagePolicy,
+  npm: Npm,
+  downloads: Downloads,
+  { signal, hasRegistry, originOf }: DownloadFacts,
+): Promise<InstallPackages> {
+  const placed = placedPackages(root);
+  const dropped = new Map(refusedPackages(root, policy, npm));
+  const unpacked = new Map<ArboristNode, Unpacked>();
+  for (const node of placed) {
+    if (dropped.has(node) || isSubstituted(node, policy)) continue;
+    try {
+      unpacked.set(node, await downloads.start(node));
+    } catch (error) {
+      throwIfAborted(signal);
+      // A tarball that writes outside its package: no matter who can do without it.
+      if ((error as { readonly code?: unknown }).code === 'EINVALIDPACKAGETAR') throw error;
+      const patched = [...node.edgesIn].find(
+        ({ from }) => twins.get(from.location)?.[node.name] && !isSubstituted(from, policy),
+      )?.from;
+      if (patched) throw companionError(`${patched.name}@${patched.version}`, node, error);
+      const owner = substitutedBy(node, policy);
+      leaveOut(
+        node,
+        owner ? twinDownloadError(owner, originOf(node), hasRegistry, error) : error,
+        npm,
+        dropped,
+      );
+    }
+  }
+  const kept = placed.filter((node) => !dropped.has(node));
+  const packages: PlacedPackage[] = [];
+  const substitutions: AppliedShadowSubstitution[] = [];
+  const ownTwins = new Set<string>();
+  for (const node of kept) {
+    const got = unpacked.get(node);
+    if (got !== undefined) {
+      const { name, packageName, version, location } = node;
+      const asked = [...node.edgesIn].some(
+        ({ from }) => twins.get(from.location)?.[name] === undefined,
+      );
+      if (!asked) ownTwins.add(location);
+      const bin = normalizePackageBin(packageName, node.package.bin);
+      const { files, modes, integrity } = got;
+      recordIntegrity(lockfile, location, integrity);
+      packages.push({
+        ...{ name, version, files, integrity, installPath: location, resolved: node.resolved! },
+        dependencies: (node.package.dependencies ?? {}) as Record<string, string>,
+        ...(packageName !== name && { registryName: packageName }),
+        ...(Object.keys(modes).length > 0 && { modes }),
+        ...(bin && asked && { bin }),
+        ...(hasScripts(node) && { hasInstallScript: true as const }),
+      });
+      continue;
+    }
+    const recipe = recipeAt(node, policy);
+    if (recipe?.acquisition.kind !== 'registry')
+      throw new TypeError(`${node.location} has neither a tarball nor a substitute`);
+    const twin = node.edgesOut.get(recipe.acquisition.name)?.to;
+    const source = twin && unpacked.get(twin);
+    if (!twin || !source) throw new TypeError(`${node.location} has no twin in the tree`);
+    const projection = assertRegistryShadowProjection(recipe, twin.package, true);
+    assertTwinTarball(recipe, projection, source.files, `${twin.packageName}@${twin.version}`);
+    const [asker] = [...node.edgesIn].sort((a, b) => (a.from.location < b.from.location ? -1 : 1));
+    substitutions.push(
+      attestBuiltinShadowSubstitution({
+        substitutionId: recipe.id,
+        trigger: {
+          name: node.name,
+          requestedRange: asker?.spec || null,
+          version: recipe.trigger.version,
+        },
+        installPath: node.location,
+        acquisition: {
+          ...{ kind: 'registry', name: twin.packageName, version: twin.version },
+          ...{ resolved: twin.resolved!, integrity: source.integrity },
+          installPath: twin.location,
+        },
+      }),
+    );
+  }
+  return { packages, substitutions, ownTwins, dropped };
+}
+
+/** Of a package whose registry gives none: where npm has the field, before all but these three. */
+function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
+  const entry = packages[location]!;
+  if (entry.integrity) return;
+  const { name, version, resolved, ...rest } = entry;
+  const start = { ...(name && { name }), version, ...(resolved && { resolved }) };
+  packages[location] = { ...start, integrity, ...rest };
+}

@@ -1,23 +1,7 @@
-/**
- * Unit tests for the walk-up helper that powers parent-aware lockfile replay.
- *
- * Background: pre-ADR-0042-follow-on, `installer-lockfile-reader` only
- * supported bare-name lookups (`node_modules/<name>`), which forced the
- * lockfile fast path to opt out whenever the lockfile contained any nested
- * entry. The opt-out cost was one extra packument round-trip per package on
- * every reinstall of a project with a diamond conflict (every real-world
- * graph hits this — express, vite, opencode all do).
- *
- * `pinnedEntryForParent` is the lookup primitive that fixes that. It
- * mirrors Node's resolver: walk up the parent's install path, checking
- * `<scope>/node_modules/<name>` at each ancestor scope, stop on the first
- * hit. The lockfile fast-path source uses this to ask "given that I'm
- * resolving `<name>` from a package installed at `<parentInstallPath>`,
- * which lockfile entry should I pin?"
- */
+/** npm places by it and Node finds by it: the nearest `node_modules` above has the package. */
 import { describe, expect, it } from 'vitest';
-import { pinnedEntryForParent } from './installer-lockfile-reader.ts';
 import type { Lockfile } from './linker.ts';
+import { pinnedEntryForParent } from './lockfile-lookup.ts';
 
 /** Tiny lockfile factory — only the fields the helper looks at. */
 function lockfile(packages: Record<string, { version: string }>): Lockfile {

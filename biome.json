@@ -37,6 +37,7 @@
       "packages/runtime-js/src/module-loader/generated/typescript-browser.js",
       "packages/runtime-js/src/builtins/fetch/generated/classes.js",
       "packages/runtime-js/src/builtins/url-legacy/generated/**",
+      "packages/npm-client/src/internal/arborist/generated/arborist.js",
       "packages/runtime-js/src/builtins/path-node/generated/**",
       "packages/isolate-guest/src/guest/node-encoding/generated/**",
       "packages/isolate-guest/src/guest/exodus-bytes/generated/**",

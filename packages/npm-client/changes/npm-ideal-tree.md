@@ -1,0 +1,6 @@
+- `install()` places packages and writes `package-lock.json` with npm 11.21.3's own code (`@npmcli/arborist`, a chunk of its own, loaded by the first install; ADR-0665): the same tree and the same lock text as `npm install`. Peer dependencies are installed, or the install stops with npm's `ERESOLVE`; an incomplete lock is repaired; `bundleDependencies` of the project and of packages are honoured; a dependency may name any dist-tag (`"react": "canary"`).
+- A package rifty replaces (`esbuild`, `lightningcss`, `sass-embedded`, `rollup`'s native part, `bcrypt`) keeps its real lock entry, and its replacement is one more package in the tree. `bcrypt` is the real package over `bcryptjs`; npm accepts these locks.
+- Metadata of several levels of dependencies is requested at once; large projects install faster.
+- **Breaking:** a `package-lock.json` an earlier rifty wrote is refused with `NotImplementedError('npm-client.lockfile.earlier-rifty')`: delete it and install again.
+- **Breaking:** a tree npm closes with a link is refused (`npm-client.linked-package`).
+- **Breaking:** removed `buildLockfile`, `resolveOverride` and `ResolvedOverrideTarget`. New: `jsonLayout`, `serializeWithLayout`, `JsonLayout`.

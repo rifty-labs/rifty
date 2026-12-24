@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { triggerPackument } from '../../../packages/npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { extractTarGz } from '../../../packages/npm-client/src/unpacker.ts';
 import { produceDependencySnapshot } from '../../../packages/workbench/src/glue/dep-snapshot-producer.ts';
 import { lockText, manifestText, tree } from './frontend-build-project.ts';
@@ -51,6 +52,9 @@ export async function bake(out: string) {
     manifest.dist.tarball,
     manifest.dist.integrity,
   );
+  // npm picks esbuild from its own packument; the recipe stands in for 0.28.0 alone.
+  const twin = { 'dist-tags': {}, versions: { [manifest.version]: manifest } };
+  Object.assign(packuments.get('esbuild')!.versions, triggerPackument('esbuild', twin).versions);
 
   const priorFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
@@ -58,8 +62,9 @@ export async function bake(out: string) {
     const path = decodeURIComponent(url.slice(REGISTRY.length));
     const tarball = tarballs.get(path);
     if (tarball) return new Response(tarball.slice());
-    const doc = packuments.get(path.slice(1));
-    if (doc) return Response.json({ name: path.slice(1), 'dist-tags': {}, ...doc });
+    const name = path.slice(1);
+    const doc = packuments.get(name);
+    if (doc) return Response.json({ name, 'dist-tags': {}, ...doc });
     return new Response('{"error":"Not found"}', { status: 404 });
   };
   try {

@@ -48,8 +48,8 @@ Oracle: npm 11.21.3 / Node 24.16.0,
   equal (two `typescript` versions, one under an alias) go by path order.
 - rifty's lock entry for a substitution's twin (`esbuild-wasm`, `sass`) has no `bin`.
   Asked for by its own name, the twin has it read from its archive: `bin`, else
-  `directories.bin`. No other package: npm reads neither when it installs
-  (`backlog/npm-client/twin-lock-entry-without-bin`).
+  `directories.bin`. No other package: npm reads neither when it installs.
+  2026-12-24, ADR-0665: the twin's entry is npm's own, with `bin`.
 
 Candidates:
 

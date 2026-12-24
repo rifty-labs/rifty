@@ -2,6 +2,7 @@ import type { Vfs, VfsDirent } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
+import { isInTarball } from './lockfile-lookup.ts';
 
 const PACKAGE_PATH = /^node_modules\/(?!\.)/;
 const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
@@ -33,7 +34,7 @@ export async function removeReplacedPackages(
   const { incoming, bundled } = incomingPackages(installing, shadowPlan);
   const tree = new Set([...Object.keys(after), ...incoming.keys()]);
   /** What a new version of the package around it leaves in place: not what comes in its tarball. */
-  const kept = new Set([...tree].filter((path) => !bundled.has(path) && !after[path]?.inBundle));
+  const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
   /** Every directory with one of them somewhere below it. */
   const above = new Set<string>();
   for (const path of kept)

@@ -5,7 +5,7 @@ import {
   canReprojectShadowRecipe,
 } from '@riftydev/shadow-registry/internal';
 import type { Lockfile } from '../../linker.ts';
-import { builtinRecipeForRequest, registryRecipeForResolution } from './admission.ts';
+import { substitutionRecipe } from './admission.ts';
 import {
   type ShadowSubstitutionPlan,
   attestBuiltinShadowSubstitution,
@@ -28,18 +28,7 @@ export function reprojectShadowLockfile(lockfile: Lockfile, runtimeTier: ShadowR
     if (from?.runtimeTier === undefined || from.runtimeTier === runtimeTier) return fact;
     if (fact.acquisition.kind !== 'registry')
       throw new NotImplementedError('shadow-registry.runtime-tier.source');
-    const recipe = registryRecipeForResolution(
-      builtinRecipeForRequest(
-        fact.trigger.name,
-        fact.trigger.requestedRange,
-        undefined,
-        undefined,
-        fact.acquisition.version,
-        runtimeTier,
-      ),
-      fact.acquisition.name,
-      fact.acquisition.version,
-    );
+    const recipe = substitutionRecipe(fact.trigger.name, fact.trigger.version, runtimeTier);
     if (!recipe || !canReprojectShadowRecipe(from, recipe))
       throw new NotImplementedError(
         'shadow-registry.runtime-tier.source',
@@ -76,26 +65,17 @@ export function recordShadowSubstitutionPlan(
     throw new TypeError('trusted installer shadow plan invariant failed');
   }
   for (const substitution of plan.substitutions) {
-    const recipe = builtinRecipeById(substitution.substitutionId, substitution.trigger.version);
-    if (!recipe) {
-      throw new NotImplementedError(
-        `shadow-registry.substitutionRecipe.${substitution.substitutionId}`,
-      );
-    }
-    let entry = lockfile.packages[substitution.materialization.installPath];
-    if (!entry) {
-      entry = { version: substitution.materialization.version };
-      lockfile.packages[substitution.materialization.installPath] = entry;
-    } else if (entry.version !== substitution.materialization.version) {
+    const entry = lockfile.packages[substitution.materialization.installPath];
+    if (entry?.version !== substitution.materialization.version) {
       throw new TypeError(`shadow substitution ${substitution.substitutionId} entry drifted`);
     }
-    if (Object.keys(recipe.materialization.bin).length === 0) Reflect.deleteProperty(entry, 'bin');
-    else entry.bin = { ...recipe.materialization.bin };
     entry.riftyShadowRecipe = substitution.substitutionId;
   }
-  if (plan.substitutions.length === 0) return lockfile;
+  // npm keeps the prior lock's: of a substitute that has left.
+  const { rifty: _prior, ...own } = lockfile;
+  if (plan.substitutions.length === 0) return own;
   return {
-    ...lockfile,
+    ...own,
     rifty: {
       shadowSubstitutions: createShadowSubstitutionLockfileTrace(plan, lockfile),
     },

@@ -83,28 +83,33 @@ function aliasMutations(path: string): string[] {
   ]);
 }
 
-function expectedVfsMutations(scope: Scope, writeLock: boolean): string[] {
+function expectedVfsMutations(scope: Scope, writeLock: boolean, isLocked = false): string[] {
   const paths = scopePaths(scope);
+  const host = [
+    'mkdir:/project/node_modules/nested-host',
+    'write:/project/node_modules/nested-host/package.json',
+  ];
+  const [before, after] = scope === 'root' ? [[], []] : isLocked ? [[], host] : [host, []];
   return [
     'mkdir:/project/node_modules',
     ...(scope === 'nested'
       ? [
           `mkdir:/project/node_modules/${SOURCE}`,
           `write:/project/node_modules/${SOURCE}/package.json`,
-          'mkdir:/project/node_modules/nested-host',
-          'write:/project/node_modules/nested-host/package.json',
         ]
       : []),
+    ...before,
     `mkdir:/project/${paths.acquisition}`,
     `mkdir:/project/${paths.child}`,
     ...SOURCE_FILES.map((file) => `write:/project/${paths.acquisition}/${file}`),
+    ...after,
     ...aliasMutations(paths.alias),
-    ...(scope === 'nested' ? aliasMutations('node_modules/lightningcss') : []),
     ...(writeLock ? ['write:/project/package-lock.json'] : []),
   ];
 }
 
-function expectedSources(scope: Scope) {
+/** In npm's order of the tree: as resolved, or by path from a lock. */
+function expectedSources(scope: Scope, isLocked = false) {
   const facts =
     scope === 'root'
       ? [{ name: SOURCE, version: SOURCE_VERSION, url: SOURCE_URL }]
@@ -117,9 +122,11 @@ function expectedSources(scope: Scope) {
           },
           { name: SOURCE, version: SOURCE_VERSION, url: SOURCE_URL },
         ];
+  if (isLocked && scope === 'nested') facts.push(facts.splice(1, 1)[0]!);
   return {
     cache: facts.map(({ name, version }) => `${name}@${version}`),
-    packuments: scope === 'root' ? [SOURCE] : [SOURCE, 'nested-host'],
+    packuments:
+      scope === 'root' ? ['lightningcss', SOURCE] : [SOURCE, 'nested-host', 'lightningcss'],
     tarballs: facts.map(({ url }) => url),
   };
 }
@@ -149,6 +156,7 @@ async function expectEmbeddedAuthority(
   expect.soft(child, `${scope}: embedded child lock fact`).toEqual({
     version: BUNDLED_VERSION,
     inBundle: true,
+    license: 'MIT',
   });
   expect
     .soft(result.lockfile.packages[`node_modules/${BUNDLED}`], `${scope}: no root child lock`)
@@ -187,14 +195,6 @@ async function expectEmbeddedAuthority(
   await expect
     .soft(vfs.exists('/project/node_modules/.bin/acquired-only'), `${scope}: acquired-only bin`)
     .resolves.toBe(false);
-}
-
-function lockError(error: unknown): Readonly<{ code?: unknown; reason?: unknown }> {
-  if (error === null || typeof error !== 'object') return {};
-  return {
-    code: 'code' in error ? error.code : undefined,
-    reason: 'reason' in error ? error.reason : undefined,
-  };
 }
 
 function exactMultiset(
@@ -314,11 +314,13 @@ describe('shadow recipe v2 embedded-source authority', () => {
         .toEqual(lockBytes);
       expect.soft(registry.packumentReads, `${scope}: registry packuments`).toEqual([]);
       expect.soft(registry.tarballReads, `${scope}: registry tarballs`).toEqual([]);
-      expect.soft(cache.gets, `${scope}: exact cache reads`).toEqual(expectedSources(scope).cache);
+      expect
+        .soft(cache.gets, `${scope}: exact cache reads`)
+        .toEqual(expectedSources(scope, true).cache);
       expect.soft(cache.puts, `${scope}: cache writes`).toEqual([]);
       expect
         .soft(vfs.mutations, `${scope}: exact VFS writes`)
-        .toEqual(expectedVfsMutations(scope, false));
+        .toEqual(expectedVfsMutations(scope, false, true));
       expect.soft(reports, `${scope}: replay reports`).toEqual(seed.reports);
       expect
         .soft(await snapshotTree(vfs, '/project/node_modules'), `${scope}: replay tree`)
@@ -357,14 +359,14 @@ describe('shadow recipe v2 embedded-source authority', () => {
       expect.soft(fetchSpy, `${scope}: one Eddy request`).toHaveBeenCalledTimes(1);
       expect.soft(registry.packumentReads, `${scope}: registry packuments`).toEqual([]);
       expect.soft(registry.tarballReads, `${scope}: registry tarballs`).toEqual([]);
-      const expectedCache = expectedSources(scope).cache;
+      const expectedCache = expectedSources(scope, true).cache;
       expect
         .soft(cache.gets, `${scope}: exact cache reads`)
         .toEqual([...expectedCache, ...expectedCache]);
       expect.soft(cache.puts, `${scope}: exact cache seeds`).toEqual(expectedCache);
       expect
         .soft(vfs.mutations, `${scope}: exact VFS writes`)
-        .toEqual(expectedVfsMutations(scope, true));
+        .toEqual(expectedVfsMutations(scope, true, true));
       expect.soft(reports, `${scope}: Eddy reports`).toEqual(seed.reports);
       expect
         .soft(await snapshotTree(vfs, '/project/node_modules'), `${scope}: Eddy tree`)
@@ -390,48 +392,32 @@ describe('shadow recipe v2 embedded-source authority', () => {
       },
     ]),
   )(
-    '[fault: corrupt-input/observable-order] rejects $scope child $label drift as EBROKENLOCK before publication',
-    async ({ scope, label, mutate }) => {
+    '[fault: corrupt-input/provenance-lie] writes $scope child $label as the tarball has it, as npm does',
+    async ({ scope, mutate }) => {
       const seed = await freshScope(scope);
-      const lock = parentOnlyLockfile(seed.result.lockfile, scope);
+      const expectedLock = parentOnlyLockfile(seed.result.lockfile, scope);
+      const lock = structuredClone(expectedLock);
       const child = lock.packages[scopePaths(scope).child] as EmbeddedLockfileEntry | undefined;
       if (!child) throw new Error(`${scope} corruption fixture lacks its child lock fact`);
       mutate(child);
-      const cache = await parentOnlyCache(seed.entries);
       const vfs = new MemoryVfs();
-      const lockBytes = await writeProject(vfs, seed.dependencies, lock);
-      if (!lockBytes) throw new Error('corrupt replay lock bytes are missing');
+      await writeProject(vfs, seed.dependencies, lock);
       const registry = new LedgerRegistry([]);
-      const reports: string[] = [];
-      const writers = [
-        vi.spyOn(vfs, 'mkdir'),
-        vi.spyOn(vfs, 'writeFile'),
-        vi.spyOn(vfs, 'rm'),
-        vi.spyOn(vfs, 'utimes'),
-      ];
 
-      const outcome = await installFixture(vfs, registry, seed.dependencies, cache, reports).then(
-        (value) => ({ kind: 'resolved' as const, value }),
-        (error: unknown) => ({ kind: 'rejected' as const, error }),
+      const replay = await installFixture(
+        vfs,
+        registry,
+        seed.dependencies,
+        await parentOnlyCache(seed.entries),
+        [],
       );
 
-      expect.soft(outcome.kind, `${scope} ${label}: outcome`).toBe('rejected');
-      expect
-        .soft(lockError(outcome.kind === 'rejected' ? outcome.error : undefined))
-        .toEqual({ code: 'EBROKENLOCK', reason: 'shadow-trace-drift' });
-      expect.soft(registry.packumentReads, `${scope} ${label}: packuments`).toEqual([]);
-      expect.soft(registry.tarballReads, `${scope} ${label}: tarballs`).toEqual([]);
-      // Protocol v2 carries the exact child version; lock/trace drift owns the
-      // rejection before parent bytes for both child fields.
-      expect.soft(cache.gets, `${scope} ${label}: pre-cache rejection`).toEqual([]);
-      expect.soft(cache.gets.filter((entry) => entry.startsWith(`${BUNDLED}@`))).toEqual([]);
-      expect.soft(cache.puts, `${scope} ${label}: cache writes`).toEqual([]);
-      expect.soft(reports, `${scope} ${label}: reports`).toEqual([]);
-      for (const writer of writers) {
-        expect.soft(writer, `${scope} ${label}: ${writer.getMockName()}`).not.toHaveBeenCalled();
-      }
-      expect.soft(await vfs.readFile('/project/package-lock.json')).toEqual(lockBytes);
-      await expect.soft(vfs.exists('/project/node_modules')).resolves.toBe(false);
+      await expectEmbeddedAuthority(vfs, replay, scope);
+      expect(registry.packumentReads).toEqual([]);
+      expect(registry.tarballReads).toEqual([]);
+      expect(JSON.parse(await vfs.readFileText('/project/package-lock.json'))).toEqual(
+        expectedLock,
+      );
     },
   );
 

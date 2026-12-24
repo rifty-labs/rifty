@@ -4,6 +4,7 @@ import { TARBALL_CACHE_ROOT, serializePackageJson } from '@riftydev/npm-client';
 import type { CommandContext } from '@riftydev/shell';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { triggerPackument } from '../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { produceDependencySnapshot } from '../glue/dep-snapshot-producer.ts';
 import { parseNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -48,6 +49,13 @@ async function registry() {
   };
   const msTarball = new Uint8Array(await readFile(new URL('ms-2.0.0.tgz', msRoot)));
   const msTarballUrl = `${registryUrl}/ms/-/ms-2.0.0.tgz`;
+  const twin = {
+    name: metadata.name,
+    'dist-tags': { latest: metadata.version },
+    versions: {
+      [metadata.version]: { ...metadata, dist: { ...metadata.dist, tarball: tarballUrl } },
+    },
+  };
   const requests: string[] = [];
   const assets = new Map<string, Uint8Array>();
   /** Seam: urls answered 404 once (the registry briefly cannot serve them). */
@@ -58,14 +66,9 @@ async function registry() {
     if (missingOnce.delete(url)) return new Response('not found', { status: 404 });
     const asset = assets.get(url);
     if (asset) return new Response(asset.slice());
-    if (url === `${registryUrl}/lightningcss-wasm`)
-      return Response.json({
-        name: metadata.name,
-        'dist-tags': { latest: metadata.version },
-        versions: {
-          [metadata.version]: { ...metadata, dist: { ...metadata.dist, tarball: tarballUrl } },
-        },
-      });
+    if (url === `${registryUrl}/lightningcss-wasm`) return Response.json(twin);
+    if (url === `${registryUrl}/lightningcss`)
+      return Response.json(triggerPackument('lightningcss', twin));
     if (url === tarballUrl) return new Response(tarball.slice());
     if (url === `${registryUrl}/ms`)
       return Response.json({
@@ -95,7 +98,9 @@ async function applied(profile: 'replay' | 'frozen') {
       ),
       'utf8',
     ),
-  ) as { readonly packages: Readonly<Record<string, unknown>> };
+  ) as { readonly packages: Readonly<Record<string, Readonly<Record<string, string>>>> };
+  // The package alone: its own dependencies are no matter of these rows.
+  const { version, resolved, integrity } = lock.packages['node_modules/lightningcss']!;
   const manifest = {
     name: 'frozen-install',
     version: '1.0.0',
@@ -112,7 +117,7 @@ async function applied(profile: 'replay' | 'frozen') {
       requires: true,
       packages: {
         '': manifest,
-        'node_modules/lightningcss': lock.packages['node_modules/lightningcss'],
+        'node_modules/lightningcss': { version, resolved, integrity },
       },
     }),
     profile,

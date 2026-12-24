@@ -53,6 +53,10 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   // bcrypt's substitute is bcryptjs.
   bcrypt: { '6.0.0': { scripts: { install: 'exit 1' } } },
   bcryptjs: { '3.0.3': {} },
+  // esbuild's is esbuild-wasm, from its own tarball.
+  esbuild: {
+    '0.28.0': { bin: { esbuild: 'only-in-0.28.0.js' }, scripts: { postinstall: 'exit 1' } },
+  },
   lone: { '1.0.0': { dependencies: { under: '1.0.0' } } },
   under: { '1.0.0': {} },
   other: { '1.0.0': {} },

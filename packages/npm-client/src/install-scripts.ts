@@ -5,8 +5,7 @@
  */
 import { joinPath } from '@riftydev/vfs/internal';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
-import type { Lockfile, PreparedInstallPackage, ResolvedPackage } from './linker.ts';
-import { lockfileMarks, optionalSetOf } from './lockfile-marks.ts';
+import type { Lockfile, LockfileEntry, PreparedInstallPackage, ResolvedPackage } from './linker.ts';
 
 const EVENTS = ['preinstall', 'install', 'postinstall'] as const;
 export type InstallScriptEvent = (typeof EVENTS)[number];
@@ -149,16 +148,17 @@ export async function runInstallScripts(
     readonly lockfile: Lockfile;
     readonly host: InstallScriptHost;
     readonly removed: Set<string>;
+    /** What goes with an optional package that failed. */
+    optionalSet(path: string): Iterable<string>;
     readonly checkpoint: () => void;
   },
 ): Promise<void> {
   const { cwd, lockfile, host, removed, checkpoint } = tree;
-  const marksOf = lockfileMarks(lockfile);
   for (const { installPath, owner, bundled, manifest, scripts } of packages) {
     const command = scripts[event];
     if (command === undefined || removed.has(installPath)) continue;
     checkpoint();
-    const marks = marksOf(owner);
+    const marks: LockfileEntry = lockfile.packages[owner]!;
     // npm: a bundled package has neither, and `null` reaches the environment as text.
     const none = bundled ? 'null' : undefined;
     const { resolved = none, integrity = none } = lockfile.packages[installPath] ?? {};
@@ -180,7 +180,7 @@ export async function runInstallScripts(
     checkpoint();
     if (exit.code === 0) continue;
     if (!marks.optional) throw new InstallScriptError({ command, path }, exit);
-    for (const gone of optionalSetOf(lockfile, owner)) {
+    for (const gone of tree.optionalSet(owner)) {
       removed.add(gone);
       await host.remove(joinPath(cwd, gone));
     }

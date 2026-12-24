@@ -26,14 +26,19 @@ class Registry extends RegistryClient {
   }
   override async getPackument(name: string): Promise<Packument> {
     const version = {
-      ...{ name, version: '1.0.0', dependencies: {}, dist: { tarball: `fake://${name}` } },
+      ...{
+        name,
+        version: '1.0.0',
+        dependencies: {},
+        dist: { tarball: `https://fake.test/${name}` },
+      },
       ...this.packages[name]!.manifest,
     } as VersionManifest;
     const only = version.version;
     return { name, 'dist-tags': { latest: only }, versions: { [only]: version } };
   }
   override async getTarball(url: string): Promise<Uint8Array> {
-    const name = url.slice('fake://'.length);
+    const name = url.slice('https://fake.test/'.length);
     const { manifest, files } = this.packages[name]!;
     const all = {
       'package.json': JSON.stringify({ name, version: '1.0.0', ...manifest }),
@@ -157,7 +162,7 @@ describe('install scripts of packages', () => {
       'carrier/node_modules/carried postinstall bins',
     ]);
     expect(p.envs['inner post']).toMatchObject({
-      npm_package_resolved: 'fake://inner',
+      npm_package_resolved: 'https://fake.test/inner',
       npm_package_dev: '1',
       npm_package_optional: '',
       npm_package_dev_optional: '',

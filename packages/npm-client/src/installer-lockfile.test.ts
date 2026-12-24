@@ -33,7 +33,7 @@ class CountingFakeRegistry extends RegistryClient {
   }
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
     this.calls.tarball.push(tarballUrl);
-    const match = /^fake:\/\/([^/]+)\/(.+)$/.exec(tarballUrl);
+    const match = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match) throw new Error(`fake registry: bad tarball url ${tarballUrl}`);
     const [, name, version] = match;
     const entry = this.db.get(name ?? '')?.get(version ?? '');
@@ -53,7 +53,7 @@ async function makeEntry(
       name,
       version,
       dependencies,
-      dist: { tarball: `fake://${name}/${version}` },
+      dist: { tarball: `https://fake.test/${name}/${version}` },
       ...extra,
     },
     tarball: await makePackageTarball(name, version),
@@ -179,53 +179,33 @@ describe('readExistingLockfile — legacy lockfileVersion', () => {
   });
 });
 
-/**
- * P1 semantic divergence (ADR-0023 follow-up): the lockfile fast path used to
- * replay pins verbatim, ignoring overrides. So if a user shipped a lockfile
- * pinning `foo@1.0.0` and then added an override redirecting `foo → bar`, the
- * next `install()` would happily reuse the `foo` pin and the override would
- * silently no-op until a full live resolve was forced. The fix walks each
- * top-level dep + every subgraph entry through `resolveOverride()` and falls
- * through to live-resolve when an override would redirect to a name that the
- * lockfile does not already pin.
- */
+const readName = async (vfs: MemoryVfs, path: string): Promise<unknown> =>
+  JSON.parse(await vfs.readFileText(`${path}/package.json`)).name;
+
 describe('install — lockfile fast path re-applies overrides', () => {
-  it('falls through to live-resolve when a user override redirects a locked dep to a new name', async () => {
+  it('asks for what a new override puts in the place of a locked package', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('foo', new Map([['1.0.0', await makeEntry('foo', '1.0.0')]]));
-    db.set('bar', new Map([['1.0.0', await makeEntry('bar', '1.0.0')]]));
-
-    // Step 1: produce a lockfile that pins `foo@1.0.0`, no overrides yet.
-    const seedRegistry = new CountingFakeRegistry(db);
+    db.set('bar', new Map([['2.0.0', await makeEntry('bar', '2.0.0')]]));
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
+    const seedRegistry = new CountingFakeRegistry(db);
     await install('root', '1.0.0', { foo: '1.0.0' }, { vfs, cwd: '/proj', registry: seedRegistry });
-    expect(await vfs.exists('/proj/node_modules/foo/package.json')).toBe(true);
 
-    // Step 2: same vfs (so the lockfile and tarball cache are intact), new
-    // registry with fresh counters, and a user override that redirects
-    // `foo → bar`. The fast path must NOT replay the `foo` pin — it has to
-    // fall through to live resolve so `bar` ends up installed.
     const registry = new CountingFakeRegistry(db);
     const result = await install(
       'root',
       '1.0.0',
       { foo: '1.0.0' },
-      {
-        vfs,
-        cwd: '/proj',
-        registry,
-        overrides: { foo: 'bar@1.0.0' },
-      },
+      { vfs, cwd: '/proj', registry, overrides: { foo: 'bar@2.0.0' } },
     );
 
-    // Live resolve fetched bar's packument and tarball — proof the fast path
-    // was skipped.
-    expect(registry.calls.packument).toContain('bar');
-    expect(registry.calls.tarball.some((url) => url.includes('bar'))).toBe(true);
-    // And the installed package is `bar`, not `foo`.
-    expect(result.packages.map((p) => p.name)).toContain('bar');
-    expect(await vfs.exists('/proj/node_modules/bar/package.json')).toBe(true);
+    expect(registry.calls).toEqual({
+      packument: ['bar'],
+      tarball: ['https://fake.test/bar/2.0.0'],
+    });
+    expect(result.packages).toMatchObject([{ name: 'foo', registryName: 'bar' }]);
+    expect(await readName(vfs, '/proj/node_modules/foo')).toBe('bar');
   });
 
   it('replays an override-redirected top-level dependency from lockfile on the second install', async () => {
@@ -243,8 +223,8 @@ describe('install — lockfile fast path re-applies overrides', () => {
       { foo: '1.0.0' },
       { vfs, cwd: '/proj', registry: firstRegistry, overrides },
     );
-    expect(first.packages.map((p) => p.name)).toEqual(['bar']);
-    expect(await vfs.exists('/proj/node_modules/bar/package.json')).toBe(true);
+    expect(first.packages).toMatchObject([{ name: 'foo', registryName: 'bar' }]);
+    expect(await readName(vfs, '/proj/node_modules/foo')).toBe('bar');
 
     const secondRegistry = new CountingFakeRegistry(db);
     const second = await install(
@@ -254,7 +234,7 @@ describe('install — lockfile fast path re-applies overrides', () => {
       { vfs, cwd: '/proj', registry: secondRegistry, overrides },
     );
 
-    expect(second.packages.map((p) => p.name)).toEqual(['bar']);
+    expect(second.packages).toMatchObject([{ name: 'foo', registryName: 'bar' }]);
     expect(secondRegistry.calls.packument).toEqual([]);
     expect(secondRegistry.calls.tarball).toEqual([]);
   });
@@ -273,7 +253,7 @@ describe('install — lockfile fast path re-applies overrides', () => {
       { parent: '1.0.0' },
       { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db), overrides },
     );
-    expect(await vfs.exists('/proj/node_modules/bar/package.json')).toBe(true);
+    expect(await readName(vfs, '/proj/node_modules/child')).toBe('bar');
 
     const registry = new CountingFakeRegistry(db);
     const result = await install(
@@ -283,7 +263,7 @@ describe('install — lockfile fast path re-applies overrides', () => {
       { vfs, cwd: '/proj', registry, overrides },
     );
 
-    expect(result.packages.map((p) => p.name).sort()).toEqual(['bar', 'parent']);
+    expect(result.packages.map((p) => p.name).sort()).toEqual(['child', 'parent']);
     expect(registry.calls).toEqual({ packument: [], tarball: [] });
   });
 
@@ -347,6 +327,16 @@ describe('install — lockfile fast path re-applies overrides', () => {
   });
 });
 
+type LockPackages = Record<string, Record<string, unknown>>;
+
+async function editLock(vfs: MemoryVfs, edit: (packages: LockPackages) => void): Promise<void> {
+  const lock = JSON.parse(await vfs.readFileText('/proj/package-lock.json'));
+  edit(lock.packages);
+  await vfs.writeFile('/proj/package-lock.json', JSON.stringify(lock));
+}
+
+const OTHER_BYTES = `sha512-${'A'.repeat(86)}==`;
+
 describe('install — partial lockfile reuse', () => {
   it('[fault: frozen-assumption] re-resolves only a transitive range-drifted lock entry', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
@@ -399,7 +389,7 @@ describe('install — partial lockfile reuse', () => {
       expect(result.provenance.resolution).toBe('metadata');
       expect(registry.calls).toEqual({
         packument: ['child'],
-        tarball: ['fake://child/2.0.0'],
+        tarball: ['https://fake.test/child/2.0.0'],
       });
       expect(result.lockfile.packages['node_modules/parent']?.version).toBe('1.0.0');
       expect(result.lockfile.packages['node_modules/child']?.version).toBe('2.0.0');
@@ -488,7 +478,7 @@ describe('install — partial lockfile reuse', () => {
     expect(result.provenance.resolution).toBe('metadata');
     expect(registry.calls).toEqual({
       packument: ['newcomer'],
-      tarball: ['fake://newcomer/1.0.0'],
+      tarball: ['https://fake.test/newcomer/1.0.0'],
     });
     for (const [path, entry] of Object.entries(retainedEntries)) {
       expect(result.lockfile.packages[path]).toEqual(entry);
@@ -499,7 +489,7 @@ describe('install — partial lockfile reuse', () => {
     expect(result.lockfile.packages['node_modules/newcomer']?.version).toBe('1.0.0');
   });
 
-  it('keeps request-order placement when a new subgraph conflicts with a retained pin', async () => {
+  it('leaves a retained pin its place when a new subgraph conflicts with it', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set(
       'retained-parent',
@@ -533,10 +523,10 @@ describe('install — partial lockfile reuse', () => {
     );
 
     expect(registry.calls.packument).toEqual(['new-parent', 'shared']);
-    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('2.0.0');
-    expect(
-      result.lockfile.packages['node_modules/retained-parent/node_modules/shared']?.version,
-    ).toBe('1.0.0');
+    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('1.0.0');
+    expect(result.lockfile.packages['node_modules/new-parent/node_modules/shared']?.version).toBe(
+      '2.0.0',
+    );
   });
 
   it('lets a new direct root own flat while relocating its retained transitive copy', async () => {
@@ -603,7 +593,7 @@ describe('install — partial lockfile reuse', () => {
     expect(result.lockfile.packages['/node_modules/shared']).toBeUndefined();
   });
 
-  it('relocates a replayed pin when a changed root subtree claims its old flat path first', async () => {
+  it('leaves a retained pin its place when a changed root brings another version', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set(
       'wrapper',
@@ -639,13 +629,13 @@ describe('install — partial lockfile reuse', () => {
       { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
     );
 
-    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('2.0.0');
-    expect(result.lockfile.packages['node_modules/wrapper/node_modules/shared']?.version).toBe(
-      '1.0.0',
+    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('1.0.0');
+    expect(result.lockfile.packages['node_modules/new-parent/node_modules/shared']?.version).toBe(
+      '2.0.0',
     );
   });
 
-  it('rebases retained descendants under the actual path of a relocated parent', async () => {
+  it('keeps retained descendants resolvable from a relocated parent', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('blocker', new Map([['1.0.0', await makeEntry('blocker', '1.0.0', { dep: '2.0.0' })]]));
     db.set('owner', new Map([['1.0.0', await makeEntry('owner', '1.0.0', { pkg: '1.0.0' })]]));
@@ -676,9 +666,8 @@ describe('install — partial lockfile reuse', () => {
 
     expect(result.lockfile.packages['node_modules/pkg']?.version).toBe('2.0.0');
     expect(result.lockfile.packages['node_modules/owner/node_modules/pkg']?.version).toBe('1.0.0');
-    expect(
-      result.lockfile.packages['node_modules/owner/node_modules/pkg/node_modules/dep']?.version,
-    ).toBe('1.0.0');
+    expect(result.lockfile.packages['node_modules/owner/node_modules/dep']?.version).toBe('1.0.0');
+    expect(result.lockfile.packages['node_modules/dep']?.version).toBe('2.0.0');
     expect(result.lockfile.packages['node_modules/pkg/node_modules/dep']).toBeUndefined();
   });
 
@@ -727,7 +716,10 @@ describe('install — partial lockfile reuse', () => {
     expect(result.lockfile.packages['node_modules/host']).toEqual(
       before.packages['node_modules/host'],
     );
-    expect(result.lockfile.packages['node_modules/bar']?.version).toBe('2.0.0');
+    expect(result.lockfile.packages['node_modules/foo']).toMatchObject({
+      name: 'bar',
+      version: '2.0.0',
+    });
     expect(result.lockfile.packages['node_modules/newcomer']?.version).toBe('1.0.0');
   });
 
@@ -779,7 +771,10 @@ describe('install — partial lockfile reuse', () => {
       expect(result.source).toBe('standard');
       expect(result.provenance.eddyFallback?.reason).toMatch(/expected Eddy probe failure/);
       expect(registry.calls.packument).toEqual(['bar']);
-      expect(result.lockfile.packages['node_modules/bar']?.version).toBe('2.0.0');
+      expect(result.lockfile.packages['node_modules/foo']).toMatchObject({
+        name: 'bar',
+        version: '2.0.0',
+      });
     } finally {
       console.warn = originalWarn;
       vi.unstubAllGlobals();
@@ -789,127 +784,48 @@ describe('install — partial lockfile reuse', () => {
   it.each([
     ['alias first', { foo: '1.0.0', bar: '2.0.0' }],
     ['target first', { bar: '2.0.0', foo: '1.0.0' }],
-  ])(
-    '[fault: lossy-aggregate] rejects incompatible direct effective-name collisions (%s)',
-    async (_label, request) => {
-      const db = new Map<string, Map<string, FakeRegistryEntry>>();
-      db.set(
-        'bar',
-        new Map([
-          ['1.0.0', await makeEntry('bar', '1.0.0')],
-          ['2.0.0', await makeEntry('bar', '2.0.0')],
-        ]),
-      );
-      const vfs = new MemoryVfs();
-      await vfs.mkdir('/proj', { recursive: true });
-      const overrides = { foo: 'bar@1.0.0' };
-      await install(
-        'root',
-        '1.0.0',
-        { foo: '1.0.0' },
-        {
-          vfs,
-          cwd: '/proj',
-          registry: new CountingFakeRegistry(db),
-          overrides,
-        },
-      );
-      const lockPath = joinPath('/proj', 'package-lock.json');
-      const before = await vfs.readFile(lockPath);
-
-      await expect(
-        install('root', '1.0.0', request, {
-          vfs,
-          cwd: '/proj',
-          registry: new CountingFakeRegistry(db),
-          overrides,
-        }),
-      ).rejects.toMatchObject({
-        code: 'EINSTALLPATHCONFLICT',
-        installPath: 'node_modules/bar',
-      });
-      expect(await vfs.readFile(lockPath)).toEqual(before);
-      expect(await vfs.exists('/node_modules/bar')).toBe(false);
-    },
-  );
-
-  it('[fault: corrupt-input] never swallows retained lock corruption through a root optional boundary', async () => {
+  ])('puts an overridden name beside its target, each at its own path (%s)', async (_, request) => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set('optional', new Map([['1.0.0', await makeEntry('optional', '1.0.0')]]));
-    db.set('newcomer', new Map([['1.0.0', await makeEntry('newcomer', '1.0.0')]]));
+    db.set(
+      'bar',
+      new Map([
+        ['1.0.0', await makeEntry('bar', '1.0.0')],
+        ['2.0.0', await makeEntry('bar', '2.0.0')],
+      ]),
+    );
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    const packageJson = (withNewcomer: boolean) =>
-      JSON.stringify({
-        name: 'root',
-        version: '1.0.0',
-        dependencies: withNewcomer ? { newcomer: '1.0.0' } : {},
-        optionalDependencies: { optional: '1.0.0' },
-      });
-    await vfs.writeFile('/proj/package.json', packageJson(false));
-    await install({ vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) });
-    const lockPath = joinPath('/proj', 'package-lock.json');
-    const lockfile = JSON.parse(await vfs.readFileText(lockPath)) as {
-      packages: Record<string, { integrity?: string }>;
-    };
-    // biome-ignore lint/performance/noDelete: fault injection needs a malformed retained entry
-    delete lockfile.packages['node_modules/optional']?.integrity;
-    await vfs.writeFile(lockPath, JSON.stringify(lockfile));
-    const before = await vfs.readFile(lockPath);
-    await vfs.writeFile('/proj/package.json', packageJson(true));
-
-    await expect(
-      install({
-        vfs,
-        cwd: '/proj',
-        registry: new CountingFakeRegistry(db),
-      }),
-    ).rejects.toMatchObject({ code: 'EBROKENLOCK', reason: 'malformed-entry' });
-    expect(await vfs.readFile(lockPath)).toEqual(before);
-    expect(await vfs.exists('/proj/node_modules/newcomer')).toBe(false);
+    const registry = new CountingFakeRegistry(db);
+    const { lockfile } = await install('root', '1.0.0', request, {
+      ...{ vfs, cwd: '/proj', registry, overrides: { foo: 'bar@1.0.0' } },
+    });
+    expect(lockfile.packages).toMatchObject({
+      'node_modules/bar': { version: '2.0.0' },
+      'node_modules/foo': { name: 'bar', version: '1.0.0' },
+    });
   });
 
-  it('keeps a corrupt retained subgraph loud and publishes no partial mutation', async () => {
+  it('[fault: corrupt-input] keeps retained bytes that are not the locked ones loud and publishes nothing', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('foo', new Map([['1.0.0', await makeEntry('foo', '1.0.0', { bar: '1.0.0' })]]));
     db.set('bar', new Map([['1.0.0', await makeEntry('bar', '1.0.0')]]));
     db.set('newcomer', new Map([['1.0.0', await makeEntry('newcomer', '1.0.0')]]));
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    await install(
-      'root',
-      '1.0.0',
-      { foo: '1.0.0' },
-      {
-        vfs,
-        cwd: '/proj',
-        registry: new CountingFakeRegistry(db),
-      },
-    );
-    const lockPath = joinPath('/proj', 'package-lock.json');
-    const lockfile = JSON.parse(await vfs.readFileText(lockPath)) as {
-      packages: Record<string, { integrity?: string }>;
-    };
-    // biome-ignore lint/performance/noDelete: fault injection needs a malformed retained entry
-    delete lockfile.packages['node_modules/bar']?.integrity;
-    await vfs.writeFile(lockPath, JSON.stringify(lockfile));
-    const corruptBytes = await vfs.readFile(lockPath);
-    const registry = new CountingFakeRegistry(db);
+    const run = (request: Record<string, string>) =>
+      install('root', '1.0.0', request, {
+        ...{ vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
+      });
+    await run({ foo: '1.0.0' });
+    await editLock(vfs, (packages) => {
+      packages['node_modules/bar']!.integrity = OTHER_BYTES;
+    });
+    const corruptBytes = await vfs.readFile('/proj/package-lock.json');
 
-    await expect(
-      install(
-        'root',
-        '1.0.0',
-        { foo: '1.0.0', newcomer: '1.0.0' },
-        {
-          vfs,
-          cwd: '/proj',
-          registry,
-        },
-      ),
-    ).rejects.toMatchObject({ code: 'EBROKENLOCK', reason: 'malformed-entry' });
-    expect(registry.calls.tarball).toEqual([]);
-    expect(await vfs.readFile(lockPath)).toEqual(corruptBytes);
+    await expect(run({ foo: '1.0.0', newcomer: '1.0.0' })).rejects.toThrow(
+      'Integrity mismatch for bar@1.0.0',
+    );
+    expect(await vfs.readFile('/proj/package-lock.json')).toEqual(corruptBytes);
     expect(await vfs.exists('/proj/node_modules/newcomer')).toBe(false);
   });
 
@@ -926,13 +842,9 @@ describe('install — partial lockfile reuse', () => {
       { foo: '1.0.0' },
       { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
     );
-    const lockPath = joinPath('/proj', 'package-lock.json');
-    const lockfile = JSON.parse(await vfs.readFileText(lockPath)) as {
-      packages: Record<string, { integrity?: string }>;
-    };
-    // biome-ignore lint/performance/noDelete: fault injection needs malformed retained data
-    delete lockfile.packages['node_modules/broken']?.integrity;
-    await vfs.writeFile(lockPath, JSON.stringify(lockfile));
+    await editLock(vfs, (packages) => {
+      packages['node_modules/broken']!.integrity = OTHER_BYTES;
+    });
 
     let releaseGate: (() => void) | undefined;
     let markStarted: (() => void) | undefined;
@@ -944,7 +856,7 @@ describe('install — partial lockfile reuse', () => {
     });
     class GatedRegistry extends CountingFakeRegistry {
       override async getTarball(tarballUrl: string): Promise<Uint8Array> {
-        if (tarballUrl === 'fake://newcomer/1.0.0') {
+        if (tarballUrl === 'https://fake.test/newcomer/1.0.0') {
           markStarted?.();
           await gate;
         }
@@ -973,86 +885,53 @@ describe('install — partial lockfile reuse', () => {
     expect(outcome).toBe('pending');
     releaseGate?.();
     await expect(observed).resolves.toMatchObject({
-      code: 'EBROKENLOCK',
-      reason: 'malformed-entry',
+      message: expect.stringContaining('Integrity mismatch for broken@1.0.0'),
     });
   });
 });
 
-/**
- * Lockfile-replay was previously tolerating malformed entries (missing
- * `resolved`/`integrity`) by returning `null` from the source — the walk
- * silently stopped and produced a partial install. That hid corruption.
- * Follow-ups doc item #21 promoted this to a hard `EBROKENLOCK` throw so
- * the operator sees the gap.
- */
-describe('install — lockfile fast path rejects malformed entries (EBROKENLOCK)', () => {
-  it('throws when a transitive subgraph entry is missing `integrity`', async () => {
-    const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set('foo', new Map([['1.0.0', await makeEntry('foo', '1.0.0', { bar: '1.0.0' })]]));
-    db.set('bar', new Map([['1.0.0', await makeEntry('bar', '1.0.0')]]));
+const BAR = 'node_modules/bar';
+const ORPHAN = 'node_modules/orphan';
+const PEER = 'node_modules/peer';
 
-    // Seed a valid lockfile, then hand-edit it to drop `integrity` on bar.
-    const seedRegistry = new CountingFakeRegistry(db);
+// npm 11.21.3 installs each as well; the first two entries it leaves as they are.
+describe('install — a lock that says less, or more, than the tree needs', () => {
+  it.each<[string, (packages: LockPackages) => void, string[]]>([
+    ['no integrity', (packages) => Reflect.deleteProperty(packages[BAR]!, 'integrity'), []],
+    ['no resolved', (packages) => Reflect.deleteProperty(packages[BAR]!, 'resolved'), ['bar']],
+    [
+      'an entry nothing asks for',
+      (packages) => Object.assign(packages, { [ORPHAN]: packages[BAR] }),
+      [],
+    ],
+    ['no entry for a dependency', (packages) => Reflect.deleteProperty(packages, BAR), ['bar']],
+    ['no entry for a peer', (packages) => Reflect.deleteProperty(packages, PEER), ['peer']],
+  ])('[fault: corrupt-input] makes good %s', async (_, edit, packument) => {
+    const db = new Map<string, Map<string, FakeRegistryEntry>>();
+    const peerDependencies = { peer: '1.0.0' };
+    db.set(
+      'foo',
+      new Map([['1.0.0', await makeEntry('foo', '1.0.0', { bar: '1.0.0' }, { peerDependencies })]]),
+    );
+    db.set('bar', new Map([['1.0.0', await makeEntry('bar', '1.0.0')]]));
+    db.set('peer', new Map([['1.0.0', await makeEntry('peer', '1.0.0')]]));
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    await install('root', '1.0.0', { foo: '1.0.0' }, { vfs, cwd: '/proj', registry: seedRegistry });
-
-    const lockPath = joinPath('/proj', 'package-lock.json');
-    const lockText = await vfs.readFileText(lockPath);
-    const lock = JSON.parse(lockText) as {
-      packages: Record<string, { integrity?: string; resolved?: string }>;
-    };
-    // biome-ignore lint/performance/noDelete: test corruption requires actual key deletion
-    delete lock.packages['node_modules/bar']?.integrity;
-    await vfs.writeFile(lockPath, JSON.stringify(lock));
-
-    // Re-install with the corrupted lockfile. The fast path must throw.
-    const registry = new CountingFakeRegistry(db);
-    let caught: unknown;
-    try {
-      await install('root', '1.0.0', { foo: '1.0.0' }, { vfs, cwd: '/proj', registry });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(Error);
-    const err = caught as Error & { code?: string; packageName?: string; reason?: string };
-    expect(err.code).toBe('EBROKENLOCK');
-    expect(err.packageName).toBe('bar');
-    expect(err.reason).toBe('malformed-entry');
-    expect(err.message).toContain('integrity');
-  });
-
-  it('throws when a transitive subgraph entry is missing `resolved`', async () => {
-    const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set('foo', new Map([['1.0.0', await makeEntry('foo', '1.0.0', { bar: '1.0.0' })]]));
-    db.set('bar', new Map([['1.0.0', await makeEntry('bar', '1.0.0')]]));
-
-    const seedRegistry = new CountingFakeRegistry(db);
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    await install('root', '1.0.0', { foo: '1.0.0' }, { vfs, cwd: '/proj', registry: seedRegistry });
-
-    const lockPath = joinPath('/proj', 'package-lock.json');
-    const lockText = await vfs.readFileText(lockPath);
-    const lock = JSON.parse(lockText) as {
-      packages: Record<string, { integrity?: string; resolved?: string }>;
-    };
-    // biome-ignore lint/performance/noDelete: test corruption requires actual key deletion
-    delete lock.packages['node_modules/bar']?.resolved;
-    await vfs.writeFile(lockPath, JSON.stringify(lock));
+    const run = (registry: RegistryClient) =>
+      install('root', '1.0.0', { foo: '1.0.0' }, { vfs, cwd: '/proj', registry });
+    const { lockfile } = await run(new CountingFakeRegistry(db));
+    await editLock(vfs, edit);
+    await vfs.rm('/proj/node_modules', { recursive: true });
 
     const registry = new CountingFakeRegistry(db);
-    let caught: unknown;
-    try {
-      await install('root', '1.0.0', { foo: '1.0.0' }, { vfs, cwd: '/proj', registry });
-    } catch (err) {
-      caught = err;
-    }
-    const err = caught as Error & { code?: string; packageName?: string; reason?: string };
-    expect(err.code).toBe('EBROKENLOCK');
-    expect(err.reason).toBe('malformed-entry');
-    expect(err.message).toContain('resolved');
+    expect((await run(registry)).lockfile).toEqual(lockfile);
+    expect(registry.calls.packument).toEqual(packument);
+    expect(JSON.parse(await vfs.readFileText('/proj/package-lock.json'))).toEqual(lockfile);
+    expect((await vfs.readdir('/proj/node_modules')).map(({ name }) => name).sort()).toEqual([
+      'bar',
+      'foo',
+      'peer',
+    ]);
   });
 });
 
@@ -1179,47 +1058,6 @@ describe('install — npm-authored lockfile replay', () => {
     } finally {
       warn.mockRestore();
     }
-  });
-
-  it('fails before lockfile rewrite when a lock entry is unreachable', async () => {
-    const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set('app', new Map([['1.0.0', await makeEntry('app', '1.0.0')]]));
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    await install(
-      'root',
-      '1.0.0',
-      { app: '1.0.0' },
-      {
-        vfs,
-        cwd: '/proj',
-        registry: new CountingFakeRegistry(db),
-      },
-    );
-
-    const lockPath = joinPath('/proj', 'package-lock.json');
-    const before = await vfs.readFileText(lockPath);
-    const lock = JSON.parse(before) as {
-      packages: Record<string, Record<string, unknown>>;
-    };
-    lock.packages['node_modules/orphan'] = { ...lock.packages['node_modules/app'] };
-    await vfs.writeFile(lockPath, JSON.stringify(lock));
-    const mutated = await vfs.readFileText(lockPath);
-
-    const err = await install(
-      'root',
-      '1.0.0',
-      { app: '1.0.0' },
-      {
-        vfs,
-        cwd: '/proj',
-        registry: new CountingFakeRegistry(db),
-      },
-    ).catch((error: unknown) => error as Error & { code?: string; reason?: string });
-
-    expect(err).toMatchObject({ code: 'EBROKENLOCK', reason: 'unreached-entries' });
-    expect((err as Error).message).toContain('node_modules/orphan');
-    expect(await vfs.readFileText(lockPath)).toBe(mutated);
   });
 
   it('keeps lock-only descendants of a cpu-skipped optional out of the gate and in the rewrite (sharp shape)', async () => {
@@ -1514,47 +1352,6 @@ describe('install — npm-authored lockfile replay', () => {
     expect(replay.packages.filter(({ name }) => name === 'a')).toHaveLength(1);
   });
 
-  it('skips a peer absent from the lock and keeps the unsatisfied-peer warning verbatim', async () => {
-    const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set(
-      'plugin',
-      new Map([
-        ['1.0.0', await makeEntry('plugin', '1.0.0', {}, { peerDependencies: { ghost: '1.0.0' } })],
-      ]),
-    );
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    const warnSeed = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      await install(
-        'root',
-        '1.0.0',
-        { plugin: '1.0.0' },
-        { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
-      );
-    } finally {
-      warnSeed.mockRestore();
-    }
-
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const registry = new CountingFakeRegistry(db);
-      const replay = await install(
-        'root',
-        '1.0.0',
-        { plugin: '1.0.0' },
-        { vfs, cwd: '/proj', registry },
-      );
-      expect(replay.packages.map(({ name }) => name)).toEqual(['plugin']);
-      expect(registry.calls).toEqual({ packument: [], tarball: [] });
-      expect(warn.mock.calls.map(([message]) => String(message))).toContainEqual(
-        'peer dependency ghost@1.0.0 required by plugin but not installed',
-      );
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
   it('installs a peer that is also required elsewhere exactly once', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('app', new Map([['1.0.0', await makeEntry('app', '1.0.0', { host: '1.0.0' })]]));
@@ -1586,47 +1383,35 @@ describe('install — npm-authored lockfile replay', () => {
 });
 
 describe('install — npm-authored lockfile replay faults', () => {
+  // npm fails on each as well; what it lets through is let through here.
   it.each([
-    ['optionalDependencies as array', 'node_modules/app', 'optionalDependencies', ['x']],
-    [
-      'optionalDependencies with non-string range',
-      'node_modules/app',
-      'optionalDependencies',
-      { dep: 5 },
-    ],
-    ['peerDependencies as string', 'node_modules/app', 'peerDependencies', 'nope'],
-    ['cpu as string', 'node_modules/app', 'cpu', 'x64'],
-    ['os as object', 'node_modules/app', 'os', { linux: true }],
+    ['optionalDependencies', { dep: 5 }, 'must provide string spec'],
+    ['cpu', 'x64', 'x64'],
+    ['os', { linux: true }, 'not iterable'],
   ])(
-    '[fault: corrupt-input] rejects malformed entry field loudly (%s)',
-    async (_label, entryPath, field, value) => {
+    '[fault: corrupt-input] fails over a malformed %s with the lock untouched',
+    async (field, value, says) => {
       const db = new Map<string, Map<string, FakeRegistryEntry>>();
       db.set('app', new Map([['1.0.0', await makeEntry('app', '1.0.0')]]));
       const vfs = new MemoryVfs();
       await vfs.mkdir('/proj', { recursive: true });
-      await install(
-        'root',
-        '1.0.0',
-        { app: '1.0.0' },
-        { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
-      );
-      const lockPath = joinPath('/proj', 'package-lock.json');
-      const lock = JSON.parse(await vfs.readFileText(lockPath)) as {
-        packages: Record<string, Record<string, unknown>>;
-      };
-      lock.packages[entryPath]![field] = value;
-      await vfs.writeFile(lockPath, JSON.stringify(lock));
-      const mutated = await vfs.readFileText(lockPath);
-
-      await expect(
+      const run = () =>
         install(
           'root',
           '1.0.0',
           { app: '1.0.0' },
-          { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
-        ),
-      ).rejects.toMatchObject({ code: 'EBROKENLOCK', reason: 'malformed-entry' });
-      expect(await vfs.readFileText(lockPath)).toBe(mutated);
+          {
+            ...{ vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
+          },
+        );
+      await run();
+      await editLock(vfs, (packages) => {
+        packages['node_modules/app']![field] = value;
+      });
+      const mutated = await vfs.readFileText('/proj/package-lock.json');
+
+      await expect(run()).rejects.toThrow(says);
+      expect(await vfs.readFileText('/proj/package-lock.json')).toBe(mutated);
     },
   );
 
@@ -1676,38 +1461,6 @@ describe('install — npm-authored lockfile replay faults', () => {
     }
   });
 
-  it('[fault: false-fallback] a missing entry on a required edge still aborts loudly', async () => {
-    const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set('app', new Map([['1.0.0', await makeEntry('app', '1.0.0', { dep: '1.0.0' })]]));
-    db.set('dep', new Map([['1.0.0', await makeEntry('dep', '1.0.0')]]));
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    await install(
-      'root',
-      '1.0.0',
-      { app: '1.0.0' },
-      { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
-    );
-    const lockPath = joinPath('/proj', 'package-lock.json');
-    const lock = JSON.parse(await vfs.readFileText(lockPath)) as {
-      packages: Record<string, Record<string, unknown>>;
-    };
-    // biome-ignore lint/performance/noDelete: fault injection removes the pinned entry
-    delete lock.packages['node_modules/dep'];
-    await vfs.writeFile(lockPath, JSON.stringify(lock));
-    const mutated = await vfs.readFileText(lockPath);
-
-    await expect(
-      install(
-        'root',
-        '1.0.0',
-        { app: '1.0.0' },
-        { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
-      ),
-    ).rejects.toMatchObject({ code: 'EBROKENLOCK', reason: 'missing-entry' });
-    expect(await vfs.readFileText(lockPath)).toBe(mutated);
-  });
-
   it('[fault: torn-state] aborts loudly when peer acquisition fails on a required-demand path', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('app', new Map([['1.0.0', await makeEntry('app', '1.0.0')]]));
@@ -1726,7 +1479,7 @@ describe('install — npm-authored lockfile replay faults', () => {
     lock.packages['node_modules/app']!.peerDependencies = { phantom: '1.0.0' };
     lock.packages['node_modules/phantom'] = {
       version: '1.0.0',
-      resolved: 'fake://phantom/1.0.0',
+      resolved: 'https://fake.test/phantom/1.0.0',
       integrity: `sha512-${'A'.repeat(86)}==`,
     };
     await vfs.writeFile(lockPath, JSON.stringify(lock));
@@ -1739,55 +1492,9 @@ describe('install — npm-authored lockfile replay faults', () => {
         { app: '1.0.0' },
         { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
       ),
-    ).rejects.toThrow('no tarball for fake://phantom/1.0.0');
+    ).rejects.toThrow('no tarball for https://fake.test/phantom/1.0.0');
     expect(await vfs.readFileText(lockPath)).toBe(mutated);
     expect(await vfs.exists('/proj/node_modules/phantom')).toBe(false);
-  });
-
-  it('[fault: lossy-aggregate] the gate names the orphan, never a recorded cpu skip', async () => {
-    const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set(
-      'app',
-      new Map([
-        [
-          '1.0.0',
-          await makeEntry('app', '1.0.0', {}, { optionalDependencies: { native: '1.0.0' } }),
-        ],
-      ]),
-    );
-    db.set('native', new Map([['1.0.0', await makeEntry('native', '1.0.0')]]));
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    await install(
-      'root',
-      '1.0.0',
-      { app: '1.0.0' },
-      { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
-    );
-    const lockPath = joinPath('/proj', 'package-lock.json');
-    const lock = JSON.parse(await vfs.readFileText(lockPath)) as {
-      packages: Record<string, Record<string, unknown>>;
-    };
-    lock.packages['node_modules/app']!.optionalDependencies = { native: '1.0.0' };
-    lock.packages['node_modules/native']!.cpu = ['x64'];
-    lock.packages['node_modules/orphan'] = { ...lock.packages['node_modules/app'] };
-    await vfs.writeFile(lockPath, JSON.stringify(lock));
-
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const err = await install(
-        'root',
-        '1.0.0',
-        { app: '1.0.0' },
-        { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
-      ).catch((error: unknown) => error as Error & { unreachedEntries?: string[] });
-      expect(err).toMatchObject({ code: 'EBROKENLOCK', reason: 'unreached-entries' });
-      expect((err as { unreachedEntries?: string[] }).unreachedEntries).toEqual([
-        'node_modules/orphan',
-      ]);
-    } finally {
-      warn.mockRestore();
-    }
   });
 
   it('replays a rifty-authored lock byte-identically with zero network use', async () => {

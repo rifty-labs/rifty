@@ -1,0 +1,247 @@
+/**
+ * The tree npm would install: npm 11.21.3's own Arborist decides which version of every package goes
+ * where, over rifty's VFS and registry client (ADR-0665). It reads the project's package.json,
+ * package-lock.json and `node_modules`, and writes nothing.
+ */
+import { EventEmitter, NotImplementedError, primordials } from '@riftydev/io/internal/primitives';
+import type { Vfs } from '@riftydev/vfs';
+import { VfsError, dirname, joinPath } from '@riftydev/vfs/internal';
+import type { ArboristModules, ArboristNode, NpaSpec } from './internal/arborist/arborist-types.ts';
+import createNpmArborist from './internal/arborist/generated/arborist.js';
+import type { Packument } from './registry.ts';
+import { manifestIntegrity } from './tarball-integrity.ts';
+
+export interface NpmHost {
+  readonly vfs: Vfs;
+  readonly cwd: string;
+  /** package.json, where it is not what is on disk. */
+  readonly manifest?: string;
+  readonly registry: string;
+  /** `wanted` is the version, range or tag asked for. */
+  packument(name: string, wanted: string): Promise<Packument>;
+  /** Arborist has picked this one; it asks for its dependencies one after another. */
+  onManifest?(manifest: Readonly<Record<string, unknown>>): void;
+  /** npm's own warnings: `npm warn <heading> <text>`. */
+  warn?(heading: string, text: string): void;
+}
+
+/** Locks to read instead of what is on disk; null: as if there were none. */
+export interface LockTexts {
+  readonly lock: string | null;
+  /** `node_modules/.package-lock.json`. */
+  readonly record?: string;
+}
+
+export interface IdealTreeRequest {
+  readonly add?: readonly string[];
+  readonly rm?: readonly string[];
+  /** False: what nobody depends on stays. */
+  readonly prune?: boolean;
+}
+
+export interface Npm {
+  idealTree(locks: LockTexts, request?: IdealTreeRequest): Promise<ArboristNode>;
+  /** One version of a package, as npm reads its manifest. */
+  manifest(name: string, version: string): Promise<NpmManifest>;
+  /** From now on Arborist reads this version without those optional dependencies. */
+  omitOptional(name: string, version: string, omitted: readonly string[]): void;
+  /** A package.json, as npm reads it. */
+  normalize(content: object): Promise<Record<string, unknown>>;
+  /** The lock's text, as npm writes it. */
+  lockText(lock: object): string;
+  optionalSet(node: ArboristNode): ReadonlySet<ArboristNode>;
+}
+
+type NpmManifest = Record<string, unknown> & {
+  readonly _resolved?: string;
+  readonly _integrity?: string;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
+};
+
+const NODE_VERSION = 'v24.16.0';
+const NPM_VERSION = '11.21.3';
+
+export function createNpm(host: NpmHost): Npm {
+  const { cwd, registry } = host;
+  const overlay = new Map<string, string | null>();
+  if (host.manifest !== undefined) overlay.set(joinPath(cwd, 'package.json'), host.manifest);
+  // TODO(backlog: npm-client/foreign-lockfiles)
+  for (const name of ['npm-shrinkwrap.json', 'yarn.lock']) overlay.set(joinPath(cwd, name), null);
+  const files = fsPromises(host.vfs, overlay);
+  const omitted = new Map<string, readonly string[]>();
+  const manifestOf = (request: NpaSpec) => registryManifest(npm, host, request);
+  const trimmed = async (request: NpaSpec): Promise<NpmManifest> => {
+    const manifest = await manifestOf(request);
+    const names = omitted.get(manifest._id as string);
+    if (names === undefined) return manifest;
+    const { optionalDependencies, ...rest } = manifest;
+    const kept = Object.entries(optionalDependencies ?? {}).filter(([dep]) => !names.includes(dep));
+    return { ...rest, ...(kept.length > 0 && { optionalDependencies: Object.fromEntries(kept) }) };
+  };
+  const picked = async (request: NpaSpec) => {
+    const manifest = await trimmed(request);
+    host.onManifest?.(manifest);
+    return manifest;
+  };
+  const npm: ArboristModules = createNpmArborist(
+    (id: string) => {
+      if (id === 'fs/promises') return files;
+      if (id === 'pacote') return { manifest: picked };
+      const found = HOST[id];
+      if (found === undefined) throw new Error(`npm's Arborist asks for ${id}`);
+      return found;
+    },
+    hostProcess(host, (conflict) => explain(npm, conflict, 2)),
+  ) as ArboristModules;
+  return {
+    async idealTree({ lock, record }, { add, rm, prune = true } = {}) {
+      overlay.set(joinPath(cwd, 'package-lock.json'), lock);
+      if (record !== undefined)
+        overlay.set(joinPath(cwd, 'node_modules/.package-lock.json'), record);
+      const arborist = new npm.Arborist({
+        path: cwd,
+        registry,
+        nodeVersion: NODE_VERSION,
+        npmVersion: NPM_VERSION,
+        ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
+        packumentCache: new Map(), // pacote's; the registry client has its own
+      });
+      try {
+        return await arborist.buildIdealTree({
+          ...(add && { add: [...add] }),
+          ...(rm && { rm: [...rm] }),
+          prune,
+        });
+      } catch (error) {
+        throw explained(npm, error);
+      }
+    },
+    manifest: (name, version) => manifestOf(npm.npa(`${name}@${version}`)),
+    omitOptional: (name, version, names) => void omitted.set(`${name}@${version}`, names),
+    normalize: (content) => normalized(npm, content),
+    lockText: (lock) => npm.stringifyNicely(lock, npm.lockKeyOrder, 2),
+    optionalSet: npm.optionalSet,
+  };
+}
+
+const HOST: Readonly<Record<string, unknown>> = {
+  events: Object.assign(EventEmitter, { EventEmitter }),
+  fs: {},
+  // The number of cpus sets how many metadata requests are ahead; the registry client has its own limit.
+  os: { homedir: () => '/', cpus: () => new Array(8) },
+  primordials,
+  url: { URL },
+  util: { inspect: { custom: Symbol.for('nodejs.util.inspect.custom') } },
+};
+
+function hostProcess({ cwd, warn }: NpmHost, explainConflict: (conflict: object) => string) {
+  return {
+    platform: 'linux',
+    arch: 'wasm32',
+    version: NODE_VERSION,
+    env: {},
+    // npm finds the libc by it.
+    report: { getReport: () => ({ header: { glibcVersionRuntime: '2.36' } }) },
+    stderr: {},
+    cwd: () => cwd,
+    emit(event: string, level: string, heading: string, text: string, about?: object) {
+      if (event !== 'log' || level !== 'warn') return;
+      warn?.(heading, text);
+      if (heading === 'ERESOLVE' && about) warn?.('', explainConflict(about));
+      else if (about) warn?.(heading, JSON.stringify(about));
+    },
+  };
+}
+
+/** chalk that colors nothing. */
+const PLAIN: object = new Proxy((text: string) => text, { get: () => PLAIN });
+
+const explain = (npm: ArboristModules, conflict: object, depth: number) =>
+  npm.explainEresolve(conflict, PLAIN, depth);
+
+/** npm's CLI prints these from the error's fields. */
+function explained(npm: ArboristModules, error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  const { code, pkgid, required, current } = error as Error &
+    Readonly<Record<'code' | 'pkgid' | 'required' | 'current', unknown>>;
+  if (code === 'ERESOLVE') error.message = `ERESOLVE ${error.message}\n\n${explain(npm, error, 4)}`;
+  if (code === 'EBADPLATFORM')
+    error.message = `EBADPLATFORM Unsupported platform for ${pkgid}: wanted ${JSON.stringify(required)} (current: ${JSON.stringify(current)})`;
+  return error;
+}
+
+/** `node:fs/promises` as Arborist uses it. */
+function fsPromises(vfs: Vfs, overlay: ReadonlyMap<string, string | null>) {
+  const statOf = async (path: string) => {
+    const over = overlay.get(path);
+    if (over === null) throw new VfsError('ENOENT', path);
+    if (over !== undefined && !(await vfs.exists(path)))
+      return { isFile: true, isDirectory: false, isSymbolicLink: false, mtime: 0 };
+    return await vfs.stat(path);
+  };
+  const asNode = (stat: {
+    readonly isFile: boolean;
+    readonly isDirectory: boolean;
+    readonly isSymbolicLink?: boolean;
+    readonly mtime?: number;
+  }) => ({
+    mtime: new Date(stat.mtime ?? 0),
+    isFile: () => stat.isFile,
+    isDirectory: () => stat.isDirectory,
+    isSymbolicLink: () => stat.isSymbolicLink === true,
+  });
+  return {
+    readFile: async (path: string) => {
+      const over = overlay.get(path);
+      if (over === null) throw new VfsError('ENOENT', path);
+      return over ?? (await vfs.readFileText(path));
+    },
+    access: async (path: string) => void (await statOf(path)),
+    stat: async (path: string) => asNode(await statOf(path)),
+    lstat: async (path: string) => {
+      if (path === '/') return asNode(await statOf(path));
+      const name = path.slice(path.lastIndexOf('/') + 1);
+      const entry = (await vfs.readdir(dirname(path))).find((found) => found.name === name);
+      if (entry === undefined) throw new VfsError('ENOENT', path);
+      return asNode(entry);
+    },
+    readdir: async (path: string, { withFileTypes = false } = {}) => {
+      const entries = await vfs.readdir(path);
+      return withFileTypes
+        ? entries.map((entry) => ({ name: entry.name, ...asNode(entry) }))
+        : entries.map(({ name }) => name);
+    },
+    readlink: async (path: string) => {
+      throw new NotImplementedError('npm-client.linked-package', path);
+    },
+  };
+}
+
+/** pacote's registry fetcher: the version npm takes, its manifest normalized as npm does. */
+async function registryManifest(
+  npm: ArboristModules,
+  host: NpmHost,
+  request: NpaSpec,
+): Promise<NpmManifest> {
+  const spec = request.subSpec ?? npm.npa(request);
+  if (spec.name === null || !['version', 'range', 'tag'].includes(spec.type))
+    throw new NotImplementedError(`npm-client.dependency-spec.${spec.type}`, request.raw);
+  const packument = await host.packument(spec.name, spec.fetchSpec);
+  const picked = npm.pickManifest(packument, spec.fetchSpec, {
+    nodeVersion: NODE_VERSION,
+    npmVersion: NPM_VERSION,
+  });
+  const manifest = await normalized(npm, picked);
+  const dist = manifest.dist as { tarball?: string } | undefined;
+  return {
+    ...manifest,
+    _from: request.raw,
+    _resolved: dist?.tarball,
+    _integrity: dist && manifestIntegrity(manifest as never, spec.name),
+  };
+}
+
+async function normalized(npm: ArboristModules, content: object) {
+  const steps = npm.PackageJson.normalizeSteps.filter((step) => step !== '_attributes');
+  return (await new npm.PackageJson().fromContent(content).normalize({ steps })).content;
+}

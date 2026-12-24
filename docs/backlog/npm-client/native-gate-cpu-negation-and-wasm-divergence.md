@@ -11,9 +11,7 @@ code: [packages/npm-client/src/native-gate.ts]
 ## Context
 
 Observed 2026-12-11 during PR #774 cross-review (`t3/guest-arch-wasm32`, ADR-0601).
-Deduped against `docs/backlog/npm-client/lock-platform-string-form.md` (distinct:
-that item covers string-form `os`/`cpu` rather than array negation / `'wasm'` vs
-`'wasm32'`), `docs/process/traps.md`, and `docs/adr/README.md` §Declined concepts
+Deduped against `docs/process/traps.md` and `docs/adr/README.md` §Declined concepts
 (no match; ADR-0156 amended ADR-0051 to admit `wasm32` alongside `wasm`).
 
 `nativeSupported` (`packages/npm-client/src/native-gate.ts:15`) evaluates:

@@ -32,7 +32,7 @@ class FakeRegistry extends RegistryClient {
     };
   }
   override async getTarball(url: string): Promise<Uint8Array> {
-    const m = /^fake:\/\/([^/]+)\/(.+)$/.exec(url);
+    const m = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(url);
     if (!m) throw new Error(`bad url ${url}`);
     const e = this.db.get(m[1] ?? '')?.get(m[2] ?? '');
     if (!e) throw new Error(`no tarball ${url}`);
@@ -50,7 +50,7 @@ async function entry(
       name,
       version,
       dependencies: {},
-      dist: { tarball: `fake://${name}/${version}` },
+      dist: { tarball: `https://fake.test/${name}/${version}` },
       ...extra,
     },
     tarball: await makePackageTarball(name, version),
@@ -151,27 +151,18 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     expect(msg).not.toMatch(/skipped optional native/);
   });
 
-  it('does NOT reject a pure-JS package that pins only `os` (no `cpu`)', async () => {
-    const registry = new FakeRegistry(db([await entry('os-only', '1.0.0', { os: ['darwin'] })]));
-    const result = await install(
-      'root',
-      '1.0.0',
-      { 'os-only': '1.0.0' },
-      { vfs: new MemoryVfs(), cwd: '/app', registry },
-    );
-    expect(result.packages.map((p) => p.name)).toContain('os-only');
-  });
-
-  it('does NOT reject a `cpu: ["wasm"]` package', async () => {
-    const registry = new FakeRegistry(db([await entry('wasm-pkg', '1.0.0', { cpu: ['wasm'] })]));
-    const result = await install(
-      'root',
-      '1.0.0',
-      { 'wasm-pkg': '1.0.0' },
-      { vfs: new MemoryVfs(), cwd: '/app', registry },
-    );
-    expect(result.packages.map((p) => p.name)).toContain('wasm-pkg');
-  });
+  // npm 11.21.3 on Linux, rifty's `process.platform`: `npm error code EBADPLATFORM`.
+  it.each([{ os: ['darwin'] }, { cpu: ['wasm'] }])(
+    'refuses a required package for another platform, as npm does: %o',
+    async (platform) => {
+      const registry = new FakeRegistry(db([await entry('elsewhere', '1.0.0', platform)]));
+      const vfs = new MemoryVfs();
+      await expect(
+        install('root', '1.0.0', { elsewhere: '1.0.0' }, { vfs, cwd: '/app', registry }),
+      ).rejects.toMatchObject({ code: 'EBADPLATFORM' });
+      expect(await vfs.exists('/app/node_modules')).toBe(false);
+    },
+  );
 
   it('does NOT reject a `cpu: ["wasm32"]` package', async () => {
     const registry = new FakeRegistry(
@@ -186,25 +177,29 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     expect(result.packages.map((p) => p.name)).toContain('wasm32-pkg');
   });
 
-  it('a baked override (bcrypt → bcryptjs) pre-empts the native check', async () => {
-    // `bcrypt` is in bakedOverrides → bcryptjs; the native bcrypt is never even
-    // fetched (the override redirects before the manifest read). bcryptjs is
-    // pure-JS (no cpu) and installs cleanly.
-    // The baked override pins `bcryptjs@3.0.3`: a current `bcrypt` range
-    // (bcryptjs has no 5.x) still resolves the pinned target.
-    const registry = new FakeRegistry(db([await entry('bcryptjs', '3.0.3')]));
+  it('bcrypt is installed as asked, its native binding replaced over bcryptjs', async () => {
+    const registry = new FakeRegistry(
+      db([
+        await entry('bcrypt', '5.1.1', { hasInstallScript: true } as Partial<VersionManifest>),
+        await entry('bcryptjs', '3.0.3'),
+      ]),
+    );
+    const vfs = new MemoryVfs();
     const result = await install(
       'root',
       '1.0.0',
       { bcrypt: '^5.1.1' },
-      { vfs: new MemoryVfs(), cwd: '/app', registry },
+      { vfs, cwd: '/app', registry },
     );
-    // Installed at the requested name, as `npm:bcryptjs@3.0.3` would be: `require('bcrypt')` loads it.
-    expect(result.lockfile.packages['node_modules/bcrypt']).toMatchObject({
-      name: 'bcryptjs',
-      version: '3.0.3',
-      resolved: 'fake://bcryptjs/3.0.3',
-    });
-    expect(Object.keys(result.lockfile.packages)).toEqual(['', 'node_modules/bcrypt']);
+    expect(
+      Object.entries(result.lockfile.packages).map(([path, { version }]) => [path, version]),
+    ).toEqual([
+      ['', '1.0.0'],
+      ['node_modules/bcrypt', '5.1.1'],
+      ['node_modules/bcryptjs', '3.0.3'],
+    ]);
+    expect(await vfs.readFileText('/app/node_modules/bcrypt/bcrypt.js')).toContain(
+      "require('bcryptjs')",
+    );
   });
 });

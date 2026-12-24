@@ -1,44 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { bakedOverrides, internalsShims } from './index.ts';
-import { builtinShadowSubstitutionCatalog } from './internal/index.ts';
+import { internalsShims } from './index.ts';
 
 describe('shadow-registry', () => {
-  it('bakedOverrides contains the bcrypt → bcryptjs entry', () => {
-    expect(bakedOverrides.bcrypt).toBe('bcryptjs@3.0.3');
-  });
-
-  it('derives the exact esbuild registry twin without the legacy internal shim', () => {
-    expect(bakedOverrides.esbuild).toBe('esbuild-wasm@0.28.0');
-    expect(internalsShims['@esbuild/wasi-preview1']).toBeUndefined();
-  });
-
-  it('bakedOverrides replaces lightningcss with the WASM artifact', () => {
-    expect(bakedOverrides.lightningcss).toBe('lightningcss-wasm@1.32.0');
-  });
-
-  it('bakedOverrides replaces exact sass-embedded with the exact pure Sass twin', () => {
-    expect(bakedOverrides['sass-embedded']).toBe('sass@1.100.0');
-  });
-
-  it('derives default-tier registry redirects from the owner-decoded catalog', () => {
-    const registryRedirects = Object.fromEntries(
-      builtinShadowSubstitutionCatalog.recipes.flatMap((recipe) =>
-        recipe.acquisition.kind === 'registry' && recipe.runtimeTier !== 'coi'
-          ? [
-              [
-                recipe.trigger.name,
-                `${recipe.acquisition.name}@${recipe.acquisition.version}`,
-              ] as const,
-            ]
-          : [],
-      ),
-    );
-
-    expect(bakedOverrides).toEqual({ bcrypt: 'bcryptjs@3.0.3', ...registryRedirects });
-  });
-
   it('internalsShims are keyed by installed trigger with package-relative file paths', () => {
-    expect(Object.keys(internalsShims).sort()).toEqual(['lightningcss-wasm', 'rollup']);
+    expect(Object.keys(internalsShims).sort()).toEqual(['bcrypt', 'rollup']);
     for (const shim of Object.values(internalsShims)) {
       expect(shim.range.length).toBeGreaterThan(0);
       for (const rel of Object.keys(shim.files)) {
@@ -71,14 +36,11 @@ describe('shadow-registry', () => {
   });
 
   it('rollup shim companion-pins @rollup/wasm-node in lockstep', () => {
-    expect(internalsShims.rollup?.companions).toEqual(['@rollup/wasm-node']);
+    expect(internalsShims.rollup?.companions).toEqual({ '@rollup/wasm-node': '$version' });
   });
 
-  it('lightningcss alias shim delegates both entrypoints to lightningcss-wasm', () => {
-    const shim = internalsShims['lightningcss-wasm'];
-    expect(shim?.into).toBe('lightningcss');
-    expect(shim?.files['package.json']).toContain('"lightningcss"');
-    expect(shim?.files['index.mjs']).toContain("from 'lightningcss-wasm'");
-    expect(shim?.files['index.cjs']).toContain("require('lightningcss-wasm')");
+  it('bcrypt shim replaces its one file over the pinned bcryptjs', () => {
+    expect(internalsShims.bcrypt?.companions).toEqual({ bcryptjs: '3.0.3' });
+    expect(internalsShims.bcrypt?.files['bcrypt.js']).toContain("require('bcryptjs')");
   });
 });

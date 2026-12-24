@@ -535,6 +535,9 @@ export async function executeNpmInstallOperation(
       onSubstitution: (line) => {
         log.output(`${line}\n`);
       },
+      onWarning: (line) => {
+        log.warn(`npm warn ${line}\n`);
+      },
     });
     const elapsedMs = Math.round(performance.now() - start);
 
@@ -546,9 +549,7 @@ export async function executeNpmInstallOperation(
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
         const version =
-          result.substitutedVersions?.[name] ??
-          result.lockfile.packages[`node_modules/${name}`]?.version ??
-          skipped?.version;
+          result.lockfile.packages[`node_modules/${name}`]?.version ?? skipped?.version;
         if (!version && skipped !== null)
           throw new Error(`Installed package ${name} has no top-level lock version`);
         const savedRange = installedSaveRange(range, version, request.saveExact);

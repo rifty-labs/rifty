@@ -161,7 +161,7 @@ const FAILURES: readonly {
       write('/package.json', manifest({ vite: version }));
       write('/package-lock.json', savedBy(version));
     },
-    says: /^EBROKENLOCK: .*no longer replays.*Delete package-lock\.json and run install again.*versions may change\)\.$/,
+    says: /npm-client\.lockfile\.earlier-rifty.* In the terminal: rm -f package-lock\.json && npm install \(/,
     fix: ({ authority, write }: Saved) => {
       authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
       write('/package.json', KLEUR);
@@ -172,16 +172,6 @@ const FAILURES: readonly {
     damage: ({ write }) => write('/package-lock.json', '<<<<<<< HEAD\n'),
     says: /^package-lock\.json cannot be used and was left as it is: .*not valid JSON.*versions may change\)\.$/,
     fix: () => {},
-  },
-  {
-    name: 'a lock with a damaged trace, whose own message names no way out',
-    damage: ({ write }) =>
-      write(
-        '/package-lock.json',
-        savedBy('7.3.6').replace(/"protocol": [^,]+,/, '"protocol": "bad",'),
-      ),
-    says: /trace is malformed.*In the terminal: rm -f package-lock\.json && npm install \(/,
-    fix: ({ authority }) => authority.rmSync(`${ROOT}/package-lock.json`, { force: true }),
   },
   {
     name: 'a manifest without packages that the installer refuses',
@@ -210,7 +200,7 @@ const FAILURES: readonly {
   {
     name: 'a range no version satisfies',
     damage: ({ write }) => write('/package.json', manifest({ kleur: '^99.0.0' })),
-    says: /No matching version for kleur@\^99\.0\.0/,
+    says: /No matching version found for kleur@\^99\.0\.0/,
     fix: ({ write }) => write('/package.json', KLEUR),
   },
   {
@@ -286,7 +276,7 @@ describe('a saved project whose packages cannot be restored', () => {
       await project.state.quiesce();
 
       expect(project.tree()['/node_modules/kleur/package.json']).toBeUndefined();
-      expect(Object.keys(JSON.parse(project.tree()['/package-lock.json']!).packages)).toEqual(['']);
+      expect(JSON.parse(project.tree()['/package-lock.json']!).packages).toEqual({});
       expect(project.claimsInstall()).toBe(true);
     },
   );

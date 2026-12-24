@@ -26,9 +26,7 @@ import {
 /** Installed names whose replay under an npm lock reads a packument: substitution triggers, companion owners. */
 const TRIGGERS = new Set([
   ...builtinShadowSubstitutionCatalog.recipes.map((recipe) => recipe.trigger.name),
-  ...Object.entries(internalsShims)
-    .filter(([, shim]) => (shim.companions?.length ?? 0) > 0)
-    .map(([name]) => name),
+  ...Object.keys(internalsShims),
 ]);
 
 const locks = LANE_LOCK_ROOTS.flatMap(locksUnder).map((file) => ({
@@ -37,8 +35,8 @@ const locks = LANE_LOCK_ROOTS.flatMap(locksUnder).map((file) => ({
 }));
 /** A companion comes only with versions its shim covers: rollup 2 and 3 replay as published. */
 const triggersOf = (lock: Lockfile) =>
-  Object.entries(lock.packages).filter(([key, { version }]) => {
-    const name = key.slice(key.lastIndexOf('node_modules/') + 13);
+  Object.entries(lock.packages).filter(([key, { name: alias, version }]) => {
+    const name = alias ?? key.slice(key.lastIndexOf('node_modules/') + 13);
     if (!TRIGGERS.has(name)) return false;
     return (
       internalsShims[name]?.companions === undefined ||
@@ -48,17 +46,25 @@ const triggersOf = (lock: Lockfile) =>
 const declaredNpmLocks = new Set(
   [...readAllowlistEntries().values()].flatMap((entry) => entry.locks),
 );
+/** npm's own lock is what its spec expects back; every packument the install reads is recorded there. */
+const RECORDED = 'tests/registry-locks/bu-npm-real-project/package-lock.json';
 
 describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () => {
   it('the trigger set is the catalog’s (no silent empty)', () => {
-    expect([...TRIGGERS].sort()).toEqual(['esbuild', 'lightningcss', 'rollup', 'sass-embedded']);
+    expect([...TRIGGERS].sort()).toEqual([
+      'bcrypt',
+      'esbuild',
+      'lightningcss',
+      'rollup',
+      'sass-embedded',
+    ]);
   });
 
-  it('every npm-written lock naming a trigger is an allowlist entry’s declared subject, and only those', () => {
+  it('every npm-written lock naming a trigger is an allowlist entry’s declared subject or its packuments are recorded, and only those', () => {
     const npmWithTrigger = locks
       .filter(({ lock }) => lock.rifty === undefined && triggersOf(lock).length > 0)
       .map(({ file }) => file);
-    expect(npmWithTrigger.sort()).toEqual([...declaredNpmLocks].sort());
+    expect(npmWithTrigger.sort()).toEqual([...declaredNpmLocks, RECORDED].sort());
   });
 
   it('every substitute a rifty lock records is a tarball lane start prefetches (its `packages` entry)', () => {

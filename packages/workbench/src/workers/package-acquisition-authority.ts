@@ -116,12 +116,13 @@ function restoreFailureText(error: unknown, root: string): string {
     error instanceof PackageAcquisitionError && error.failure === 'claim'
       ? `Storage did not take the install record: ${detail}`
       : detail;
-  // npm install over a refused lock is refused again. Not every lock fault carries the code, so any
-  // other cause names both ways; a lock that only misses a download is sound and is one of those.
-  const { code, reason } = (cause ?? {}) as { readonly code?: unknown; readonly reason?: unknown };
+  // npm install over a refused lock is refused again. A lock fault without a code names both ways,
+  // and so does a lock that only misses a download: it is sound.
+  const { code, reason, feature } = (cause ?? {}) as Readonly<Record<string, unknown>>;
   const reresolve = 'rm -f package-lock.json && npm install (installed versions may change)';
   const command =
-    code === 'EBROKENLOCK' && reason !== 'shadow-replay-cache-miss'
+    (code === 'EBROKENLOCK' && reason !== 'shadow-replay-cache-miss') ||
+    feature === 'npm-client.lockfile.earlier-rifty'
       ? reresolve
       : `npm install, once that is fixed. If package-lock.json is at fault: ${reresolve}`;
   return `${what.replace(/\.$/, '')}. In the terminal: ${command}.`;

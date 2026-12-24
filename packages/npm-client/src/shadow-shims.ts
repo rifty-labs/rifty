@@ -24,11 +24,6 @@ export interface ShimTargetPackage {
   readonly installPath?: string;
 }
 
-/** User-facing name a shim substitutes (`esbuild` for the wasi-preview1 alias). */
-function publicName(name: string, shim: InternalsShim): string {
-  return shim.into ?? name;
-}
-
 /**
  * Loud range gate: a version of a shimmed package outside the proven range
  * must never get a stale shim silently (backlog contract). No-op for
@@ -43,72 +38,44 @@ export function assertShimSupported({
   const shim = internalsShims[name];
   if (!shim || matchesRange(version, shim.range)) return;
   const native = (dependency: string) => dependency.startsWith(`@${name}/${name}-`);
-  if (!shim.into && !Object.keys(optionalDependencies).some(native)) return;
+  if (!Object.keys(optionalDependencies).some(native)) return;
   throw new NotImplementedError(
-    `shadow-registry.${publicName(name, shim)}@${version}`,
+    `shadow-registry.${name}@${version}`,
     `internals shim is proven for ${name}@${shim.range} only — see docs/public/compat/incompatible-packages.md`,
   );
 }
 
 /**
- * Companion requests a shimmed package needs installed alongside, pinned to
- * EXACTLY the trigger's version (the rollup ↔ @rollup/wasm-node AST buffer
- * layout is version-coupled). The dep walk injects these as extra visits;
- * they are NOT persisted as lockfile dep edges — replay re-derives them from
- * (name, version), keeping the lockfile format unchanged (ADR-0188).
+ * The packages a shimmed one needs beside it: rollup's twin at rollup's own version (their AST
+ * buffer is version-coupled). No edge of the lock: they follow from the name and version (ADR-0188).
  */
 export function companionRequestsFor(name: string, version: string): Record<string, string> {
-  const shim = internalsShims[name];
-  if (!shim?.companions?.length || !matchesRange(version, shim.range)) return {};
-  const out: Record<string, string> = {};
-  for (const companion of shim.companions) out[companion] = version;
-  return out;
+  const shim = shimOf(name, version);
+  return Object.fromEntries(
+    Object.entries(shim?.companions ?? {}).map(([companion, wanted]) => [
+      companion,
+      wanted === '$version' ? version : wanted,
+    ]),
+  );
 }
 
-/** Alias placement: same `node_modules` scope as the trigger, under `into`. */
-function aliasInstallPath(installPath: string, name: string, into: string): string {
-  const suffix = `node_modules/${name}`;
-  if (!installPath.endsWith(suffix)) {
-    throw new Error(`Invalid installPath for ${name}: ${installPath}`);
-  }
-  return `${installPath.slice(0, installPath.length - name.length)}${into}`;
+/** Whether rifty replaces files of the package itself: its install scripts build what they replace. */
+export function isPatched(name: string, version: string): boolean {
+  return shimOf(name, version) !== undefined;
+}
+
+function shimOf(name: string, version: string): InternalsShim | undefined {
+  const shim = internalsShims[name];
+  return shim && matchesRange(version, shim.range) ? shim : undefined;
 }
 
 const enc = new TextEncoder();
 
 /**
- * Companion lockstep. Needs only the pinned set, so an install checks it before its first write.
- * `wasRequested`: the install asked for that companion, so its absence is a failed download.
- */
-export function assertShimCompanions(
-  packages: readonly ShimTargetPackage[],
-  wasRequested: (companion: string, version: string) => boolean = () => false,
-): void {
-  const installed = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
-  for (const pkg of packages) {
-    for (const companion of Object.keys(companionRequestsFor(pkg.name, pkg.version))) {
-      // Fresh installs pin this by construction (the walk injects it); a replayed lockfile can
-      // drift, and an optional companion can fail to download. Loud: "authoritative or error".
-      if (installed.has(`${companion}@${pkg.version}`)) continue;
-      if (wasRequested(companion, pkg.version))
-        throw new Error(
-          `${companion}@${pkg.version}, which ${pkg.name}@${pkg.version} needs here, could not be downloaded`,
-        );
-      throw Object.assign(
-        new Error(
-          `EBROKENLOCK: shadow-registry companion ${companion}@${pkg.version} required by ${pkg.name}@${pkg.version} is not in the installed set (lockfile predates install-time shims or drifted). Delete package-lock.json and re-install.`,
-        ),
-        { code: 'EBROKENLOCK', packageName: companion, reason: 'companion-drift' as const },
-      );
-    }
-  }
-}
-
-/**
  * Post-link pass: write every registered shim into its pinned copy's install
- * dir (alias shims into the sibling dir named `into`), verify companion
- * lockstep, and report one provenance line per applied shim. Deterministic
- * function of the pinned set — replay reproduces byte-identical files.
+ * dir and report one provenance
+ * line per applied shim. Deterministic function of the pinned set — replay
+ * reproduces byte-identical files.
  */
 export async function applyInternalsShims(
   vfs: Vfs,
@@ -117,25 +84,19 @@ export async function applyInternalsShims(
   report: (line: string) => void,
   checkpoint: () => void = () => {},
 ): Promise<void> {
-  assertShimCompanions(packages);
   for (const pkg of packages) {
     checkpoint();
-    const shim = internalsShims[pkg.name];
+    const shim = shimOf(pkg.name, pkg.version);
     if (!shim) continue;
-    assertShimSupported(pkg);
-    if (!matchesRange(pkg.version, shim.range)) continue;
     const installPath = pkg.installPath ?? `node_modules/${pkg.name}`;
-    const targetRel = shim.into ? aliasInstallPath(installPath, pkg.name, shim.into) : installPath;
     for (const [rel, content] of Object.entries(shim.files)) {
       checkpoint();
-      const fullPath = joinPath(cwd, `${targetRel}/${rel}`);
+      const fullPath = joinPath(cwd, `${installPath}/${rel}`);
       await vfs.mkdir(fullPath.slice(0, fullPath.lastIndexOf('/')), { recursive: true });
       checkpoint();
       await vfs.writeFile(fullPath, enc.encode(content));
       checkpoint();
     }
-    report(
-      `npm: ${publicName(pkg.name, shim)}@${pkg.version} internals patched from shadow registry`,
-    );
+    report(`npm: ${pkg.name}@${pkg.version} internals patched from shadow registry`);
   }
 }
