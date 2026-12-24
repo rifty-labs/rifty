@@ -313,7 +313,7 @@ export async function doStatus(
     const rows = await statusRows(g, specs, untracked === 'all');
     if (untracked === 'no') rows.untracked.length = 0;
     const high = (await g.getConfig('core.quotePath')) !== 'false';
-    const from = format === 'porcelain' || nul ? '.' : mapPathspec('.');
+    const from = format === 'porcelain' ? '.' : mapPathspec('.');
     const name = (path: string): string => quotePath(relative(from, path), high);
     if (format === 'long') {
       ctx.stdout.write(longStatus(await standing(g), rows, untracked !== 'no', name));

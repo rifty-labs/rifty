@@ -46,8 +46,7 @@ export function parseOptions(verb: VerbOptions, args: readonly string[]): Parsed
       operands.push(arg);
     } else if (arg.startsWith('--')) {
       const [, typed = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(arg) ?? [];
-      const found = long.includes(typed) ? [typed] : long.filter((name) => name.startsWith(typed));
-      const [name, other] = found;
+      const [name, other] = long.filter((option) => option.startsWith(typed));
       if (name === undefined) throw new GitUsageError(`unknown option \`${typed}'\n${usage}`);
       if (other !== undefined) {
         throw new GitUsageError(

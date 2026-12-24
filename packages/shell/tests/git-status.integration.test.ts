@@ -36,7 +36,11 @@ const work = (r: Repo): Repo =>
     .write('sp f', '3\n')
     .write('new', '1\n')
     .write('u/x', '1\n')
-    .write('u/v/y', '1\n');
+    .write('u/v/y', '1\n')
+    // `-` and `.` sort before the `/` of `d/` and `u/`.
+    .write('u-z', '1\n')
+    .write('d.x', '1\n')
+    .git('add', 'd.x');
 const names = (r: Repo): Repo =>
   ['ж/ы', 'q"uo', 't\tb', 'n/sp ace', 'line\nfeed', '\x7f', '\x01']
     .reduce((repo, name) => repo.write(name, '1\n'), r)
