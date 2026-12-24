@@ -6,7 +6,13 @@ import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
-import { applyEdits, cjsHelperNames } from './cjs-source-rewrite.ts';
+import {
+  type CjsAnalysis,
+  type Edit,
+  analyzedCjsSource,
+  applyEdits,
+  cjsHelperNames,
+} from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
@@ -97,6 +103,8 @@ export interface CjsLoaderDeps {
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
   readonly modulePrototype: object;
+  /** The analysis computed ahead for exactly `source`, taken once (`ResolvedModule.analysis`). */
+  precomputedCjs?(source: string): CjsAnalysis | undefined;
 }
 
 export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename: string) => void;
@@ -138,7 +146,18 @@ export function rewriteCjsSource(
   dynamicImport: string,
   functionConstructor?: string,
 ): string {
-  if (!routingToken.test(source)) return source;
+  const edits = cjsRoutingEdits(source, id, dynamicImport, functionConstructor);
+  return edits.length === 0 ? source : applyEdits(source, edits);
+}
+
+/** {@link rewriteCjsSource}'s edits. */
+function cjsRoutingEdits(
+  source: string,
+  id: string,
+  dynamicImport: string,
+  functionConstructor?: string,
+): Edit[] {
+  if (!routingToken.test(source)) return [];
   let program: Program;
   try {
     program = acornParse(source, {
@@ -158,8 +177,15 @@ export function rewriteCjsSource(
       id,
     );
   }
-  const edits = collectRoutingEdits(program, { dynamicImport, functionConstructor, sloppy: true });
-  return edits.length === 0 ? source : applyEdits(source, edits);
+  return collectRoutingEdits(program, { dynamicImport, functionConstructor, sloppy: true });
+}
+
+/** What {@link compileCjsSource} compiles of `sourceText`: its helper names and their edits. */
+export function analyzeCjsSource(sourceText: string, filename: string): CjsAnalysis {
+  const helpers = cjsHelperNames(sourceText);
+  const edits = cjsRoutingEdits(sourceText, filename, ...helpers);
+  // Own `edits`, `undefined` too: a guest's `Object.prototype` lends none.
+  return { helpers, edits: edits.length === 0 ? undefined : edits };
 }
 
 /** `import()` of the CommonJS code in `filename`. */
@@ -193,8 +219,11 @@ export function compileCjsSource(
     __dirname: string,
   ) => void;
 
-  const helpers = cjsHelperNames(sourceText);
-  const source = rewriteCjsSource(sourceText, filename, ...helpers);
+  // A record (ADR-0572 Corrections 2026-12-21) also stands for the factory's body check.
+  const known = deps.precomputedCjs?.(sourceText);
+  const analysis = known ?? analyzeCjsSource(sourceText, filename);
+  const { helpers } = analysis;
+  const source = analyzedCjsSource(sourceText, analysis);
   let fn: CjsFactory;
   try {
     fn = compileCjsFactory(
@@ -202,6 +231,7 @@ export function compileCjsSource(
       source,
       filename,
       deps.childGlobal,
+      known !== undefined,
     )(
       dynamicImport,
       routeConstructor(HostFunction, 'function', dynamicImport, filename, guestFunction),

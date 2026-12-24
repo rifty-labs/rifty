@@ -15,6 +15,7 @@ import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
+import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import {
   type CjsExtensionHook,
   type CjsExtensions,
@@ -52,7 +53,14 @@ import {
 } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { createRequireResolve } from './require-resolve.ts';
-import { hasUnmappedExtension } from './resolved-module-read.ts';
+import {
+  type ModuleAnalysisLookup,
+  formatOf,
+  hasUnmappedExtension,
+  importedMain,
+  isEsmMain,
+  safeEndsWith,
+} from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
@@ -90,6 +98,8 @@ export interface ModuleLoaderOptions {
   readonly twinSubstitution?: TwinSubstitution;
   /** Plans other realms made of the same source (`esm-transform-store.ts`, ADR-0631). */
   readonly esmTransformStore?: EsmTransformStore;
+  /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template, ADR-0572). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 export interface ModuleLoader {
@@ -124,15 +134,11 @@ const STUB_FROM_FILE_DEFAULT = '/__entry__';
 // biome-ignore lint/security/noGlobalEval: exact unwrapped Node CLI eval seam.
 const indirectEvalPrimordial = globalThis.eval;
 const objectDefinePropertyPrimordial = Object.defineProperty;
+const objectHasOwnPrimordial = Object.hasOwn;
 const jsonParsePrimordial = JSON.parse;
 const reflectApplyPrimordial = Reflect.apply;
-const stringEndsWithPrimordial = String.prototype.endsWith;
 
 export { prepareNodeEvalCompiler, projectNodeEvalError };
-
-function stringEndsWith(value: string, suffix: string): boolean {
-  return reflectApplyPrimordial(stringEndsWithPrimordial, value, [suffix]) as boolean;
-}
 
 export interface NodeEvalScriptRunner {
   readonly registry: ModuleRegistry;
@@ -194,14 +200,6 @@ function installNodeEvalCjsBindings(
   }
 }
 
-/** The format Node's `.js` handler names to `_compile`; undefined: by the text's syntax. */
-function formatOf({ id, packageType }: ResolvedModule): 'commonjs' | 'module' | undefined {
-  if (stringEndsWith(id, '.cjs')) return 'commonjs';
-  if (stringEndsWith(id, '.mjs')) return 'module';
-  if (!stringEndsWith(id, '.js')) return undefined;
-  return packageType === 'commonjs' || packageType === 'module' ? packageType : undefined;
-}
-
 const functionToken = /\bFunction\b/;
 
 function createModuleLoaderCore(
@@ -260,7 +258,7 @@ function createModuleLoaderCore(
     loadBuiltin: loadBuiltinForLoader,
   });
   // Node's `.js` handler also takes a file of an unmapped extension (ESM by syntax detection).
-  const viaJsHook = (id: string): boolean => stringEndsWith(id, '.js') || hasUnmappedExtension(id);
+  const viaJsHook = (id: string): boolean => safeEndsWith(id, '.js') || hasUnmappedExtension(id);
   const loadDefaultEsm = (resolved: ResolvedModule): unknown => {
     const value = requireEsm(resolved, { ...deps });
     defaultRequiredEsm.add(resolved.id);
@@ -295,12 +293,7 @@ function createModuleLoaderCore(
       } catch {
         return false; // `_load` reports it.
       }
-      // By name and package type alone: the ES module loader refuses an extension it does not know.
-      const typed =
-        main.packageType === 'module'
-          ? !stringEndsWith(main.id, '.cjs') && !stringEndsWith(main.id, '.cts')
-          : stringEndsWith(main.id, '.mjs');
-      if (main.kind !== 'wasm' && !typed) return false;
+      if (!isEsmMain(main)) return false;
       void runEsmMain(() => importMain(() => main, publishMainModule));
       return true;
     },
@@ -311,11 +304,7 @@ function createModuleLoaderCore(
       // Node imports the file anew: a CommonJS one is this record, already run.
       const { id } = compiled;
       const read = () => {
-        let main = resolver.resolve(id, { fromFile: id, esm: true });
-        // Node strips a `.ts` itself; here only the hook reads it. It has no format for the other two.
-        if (main.kind === 'cjs' && stringEndsWith(id, '.ts')) main = compiled;
-        else if (stringEndsWith(id, '.tsx') || stringEndsWith(id, '.jsx'))
-          main = { ...main, kind: 'unknown' };
+        const main = importedMain(resolver.resolve(id, { fromFile: id, esm: true }), compiled);
         if (main.kind === 'esm') {
           // The ES module takes the name from the CommonJS record, `Module._cache` keeps that one.
           if (registry.get(id)?.kind !== 'esm') registry.invalidate(id);
@@ -348,6 +337,8 @@ function createModuleLoaderCore(
   const stagePendingResolved = (resolved: ResolvedModule) => {
     if (!resolved.twinCandidate) pendingResolved = resolved;
   };
+  // What the default `.js` hook read with the text it compiles: valid for that text only.
+  let pendingAnalysis: { readonly source: string; readonly analysis: CjsAnalysis } | undefined;
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     const resolved = consumePendingResolved(filename);
     // An `import` that read the file as CommonJS holds this record (extensionless, `"type": "commonjs"`).
@@ -363,6 +354,9 @@ function createModuleLoaderCore(
     // The read has looked for ES module syntax where nothing names the format: no second parse.
     const looked = format === undefined && viaJsHook(filename);
     detected = looked ? { ...resolved, source: text } : undefined;
+    // Own only: a guest's `Object.prototype.analysis` is no record.
+    const analysis = objectHasOwnPrimordial(resolved, 'analysis') ? resolved.analysis : undefined;
+    if (analysis !== undefined) pendingAnalysis = { source: resolved.source, analysis };
     module._compile(text, filename, format);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
@@ -480,6 +474,11 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
+    precomputedCjs(source: string): CjsAnalysis | undefined {
+      const pending = pendingAnalysis;
+      pendingAnalysis = undefined;
+      return pending?.source === source ? pending.analysis : undefined;
+    },
     // Node's `new Module`: the current `Module.prototype`, `Object.prototype` when not an object.
     get modulePrototype(): object {
       const proto: unknown = nodeModule.Module.prototype;
@@ -774,10 +773,14 @@ export function createNodeEvalScriptRunner(opts: {
   /** `import()` in the source loads through this loader; else it is the host's own. */
   readonly imports?: boolean;
   readonly twinSubstitution?: TwinSubstitution;
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }): NodeEvalScriptRunner {
   const core = createModuleLoaderCore(opts.vfs, {
     cwd: opts.cwd,
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+    ...(opts.precomputedAnalysis === undefined
+      ? {}
+      : { precomputedAnalysis: opts.precomputedAnalysis }),
   });
   return {
     registry: core.loader.registry,

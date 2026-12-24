@@ -127,6 +127,40 @@ test('`2>&1` shows output as the program writes it, and Ctrl+C ends the line', a
   await shows(page, 'status 130');
 });
 
+test('a loop typed line by line runs, Ctrl+C ends one that starts no program, `exit` keeps the tab', async ({
+  page,
+}) => {
+  await runTerminalLine(page, 'for n in 1 2; do');
+  for (const line of ['  [ $n = 1 ] && continue', '  node -p "$n * 21"', 'done']) {
+    await page.keyboard.insertText(line);
+    await page.keyboard.press('Enter');
+  }
+  await shows(page, '42');
+  await idle(page);
+  const loop = 'echo spinning; while true; do :; done; echo after';
+  await runTerminalLine(page, loop);
+  await shows(page, 'spinning');
+  await page.keyboard.press('Control+c');
+  await idle(page);
+  expect(await rows(page)).not.toContain('after');
+  expect(await terminalHistoryExitCode(page, loop)).toBe(130);
+  const script = 'set -e; mkdir -p in; cd in; false; echo "went on"';
+  await runTerminalLineSettled(page, script);
+  expect(await rows(page)).not.toContain('went on');
+  expect(await terminalHistoryExitCode(page, script)).toBe(1);
+  await runTerminalLineSettled(
+    page,
+    'false; echo "still here: $(basename "$PWD")" > pwd.txt; cat pwd.txt',
+  );
+  expect((await rows(page)).some((row) => /^still here: (?!in$)/u.test(row))).toBe(true);
+  const quit = 'echo bye; exit 3; echo stayed';
+  await runTerminalLineSettled(page, quit);
+  expect(await terminalHistoryExitCode(page, quit)).toBe(3);
+  expect(await rows(page)).not.toContain('stayed');
+  await runTerminalLineSettled(page, 'echo "back"');
+  await shows(page, 'back');
+});
+
 test('servers started with `&`, their output in a file, answer the lines after', async ({
   page,
 }) => {

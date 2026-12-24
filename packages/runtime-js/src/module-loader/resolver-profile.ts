@@ -87,14 +87,23 @@ export function activeConditions(esm: boolean): readonly string[] {
   return esm ? userEsmConditions : userCjsConditions;
 }
 
-/** Node's ambiguous `.js` syntax detection after package-scope classification. */
+/**
+ * Node's ambiguous `.js` syntax detection after package-scope classification; `known`: the
+ * detection of `source` computed ahead ({@link detectSyntax}).
+ */
 export function detectJavaScriptKind(
   scopeType: string | undefined,
   source: string,
   syntaxDetection: boolean,
+  known?: 'cjs' | 'esm',
 ): 'cjs' | 'esm' {
   if (scopeType === 'module') return 'esm';
   if (scopeType === 'commonjs' || !syntaxDetection) return 'cjs';
+  return known ?? detectSyntax(source);
+}
+
+/** Node's syntax detection of a file no package type classifies: ES module only if it fails as CommonJS and parses as one. */
+export function detectSyntax(source: string): 'cjs' | 'esm' {
   return !parsesAsCommonJs(source) && parsesWithAcorn(source, 'module') ? 'esm' : 'cjs';
 }
 

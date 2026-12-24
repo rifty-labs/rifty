@@ -10,6 +10,7 @@ import {
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
+  type ModuleAnalysisLookup,
   type ModuleKind,
   type ModuleRoute,
   type ResolvedModule,
@@ -79,6 +80,8 @@ export interface ResolverOptions {
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 // Declaration files (`.d.ts`/`.d.cts`/`.d.mts`) are types-only — no runnable JS;
@@ -144,9 +147,11 @@ export function createResolver(
   const twinHook = resolverOpts.twinSubstitution?.(vfs);
   const orderFor = (esm: boolean) =>
     esm ? IMPORT_RESOLUTION : requireResolutionOrder(requireExtensions());
+  // Read once, before guest code: a guest's later `Object.prototype.precomputedAnalysis` is none.
+  const precomputed = resolverOpts.precomputedAnalysis;
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
-    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route);
+    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, precomputed);
     if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
   };
@@ -197,14 +202,8 @@ export function createResolver(
     }
 
     if (specifier.startsWith('#')) {
-      const filePath = resolveImportsSpecifier(
-        vfs,
-        pkgCache,
-        specifier,
-        fromDir,
-        opts.esm,
-        orderFor(opts.esm),
-      );
+      const order = orderFor(opts.esm);
+      const filePath = resolveImportsSpecifier(vfs, pkgCache, specifier, fromDir, opts.esm, order);
       if (filePath === null) {
         throw new ModuleLoadError(
           'MODULE_NOT_FOUND',
