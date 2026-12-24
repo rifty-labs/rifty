@@ -142,6 +142,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
+| 0664 | Browser hosts run process.nextTick in Node's order: a turn around every loop entry, a postTask hop past the microtasks |
 
 ### runtime-wasi
 

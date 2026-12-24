@@ -1,5 +1,6 @@
 // Every way the event loop enters guest code: a promise job, then a tick, queued in the callback.
 // Node runs the tick first (its callback scope closes before the microtasks) in each of them.
+// A new event rifty emits after an `await` of its own is noticed only if a step here causes it (ADR-0664).
 const path = require('node:path');
 const wanted = process.argv.slice(2);
 const processes = wanted.includes('processes');
@@ -26,7 +27,8 @@ if (turns !== undefined) {
   for (const name of ['on', 'once', 'addListener', 'prependListener']) {
     const add = proto[name];
     proto[name] = function (event, listener) {
-      if (frames()[2] && typeof listener === 'function') ours.add(listener);
+      const [, , caller, outer] = frames(); // a stream's own `on` calls this one
+      if ((caller || outer) && typeof listener === 'function') ours.add(listener);
       return Reflect.apply(add, this, [event, listener]);
     };
   }

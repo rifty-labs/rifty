@@ -16,6 +16,7 @@ import {
   deferTick,
   unpooledCopy,
 } from '@riftydev/io';
+import { runTurn } from '@riftydev/io/internal';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
 
 /**
@@ -238,7 +239,7 @@ async function pipeBodyStream(
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
-      if (!target.push(unpooledCopy(value)) && !terminal && !target.destroyed) {
+      if (!runTurn(() => target.push(unpooledCopy(value))) && !terminal && !target.destroyed) {
         await new Promise<void>((resolve) => {
           target[demand] = resolve;
         });

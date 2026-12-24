@@ -6,9 +6,13 @@
  */
 import { closeTurn, openTurn, runtimeProxy, turnMustWait } from '@riftydev/io/internal';
 
+type NativeMethod = (...args: unknown[]) => unknown;
 type Handler = (this: unknown, event: Event) => unknown;
-/** Their answer (`preventDefault`) is read when the listener returns. */
-const ANSWERED = new Set(['error', 'unhandledrejection', 'beforeunload']);
+/**
+ * Not wrapped: an `abort` runs inside its caller's turn; the global scope's error traps
+ * (`event-loop-keepalive.ts`) answer before they return and open their turn themselves.
+ */
+const OWN = new Set<unknown>(['error', 'unhandledrejection']);
 const SOURCES = ['MessagePort', 'BroadcastChannel', 'Worker', 'WebSocket', 'EventSource'] as const;
 
 const { apply } = Reflect;
@@ -18,12 +22,7 @@ function asTurn(listener: object): Handler {
   const known = turns.get(listener);
   if (known !== undefined) return known;
   const run: Handler = function (event) {
-    if (
-      event.isTrusted &&
-      !ANSWERED.has(event.type) &&
-      turnMustWait(() => apply(run, this, [event]))
-    )
-      return;
+    if (event.isTrusted && turnMustWait(() => apply(run, this, [event]))) return;
     const turn = event.isTrusted && openTurn();
     let returned = false;
     try {
@@ -44,18 +43,15 @@ function asTurn(listener: object): Handler {
 const isListener = (value: unknown): value is object =>
   typeof value === 'function' || (typeof value === 'object' && value !== null);
 
-function wrapMethod(owner: object, key: string): void {
+function wrapMethod(
+  owner: object,
+  key: string,
+  call: (native: NativeMethod, target: unknown, args: unknown[]) => unknown,
+): void {
   const descriptor = Object.getOwnPropertyDescriptor(owner, key);
   if (typeof descriptor?.value !== 'function') return;
-  Object.defineProperty(owner, key, {
-    ...descriptor,
-    value: runtimeProxy(descriptor.value as (...args: unknown[]) => unknown, {
-      apply: (native, target, args) =>
-        args[0] !== 'abort' && isListener(args[1])
-          ? apply(native, target, [args[0], asTurn(args[1]), ...args.slice(2)])
-          : apply(native, target, args),
-    }),
-  });
+  const value = runtimeProxy(descriptor.value as NativeMethod, { apply: call });
+  Object.defineProperty(owner, key, { ...descriptor, value });
 }
 
 function wrapHandlers(owner: object): void {
@@ -87,8 +83,17 @@ function wrapHandlers(owner: object): void {
 
 /** Once per realm, before its first listener that must be a turn. */
 export function installTurnEvents(): void {
-  wrapMethod(EventTarget.prototype, 'addEventListener');
-  wrapMethod(EventTarget.prototype, 'removeEventListener');
+  wrapMethod(EventTarget.prototype, 'addEventListener', (native, target, args) =>
+    args[0] !== 'abort' && !(target === globalThis && OWN.has(args[0])) && isListener(args[1])
+      ? apply(native, target, [args[0], asTurn(args[1]), ...args.slice(2)])
+      : apply(native, target, args),
+  );
+  wrapMethod(EventTarget.prototype, 'removeEventListener', (native, target, args) => {
+    const run = isListener(args[1]) ? turns.get(args[1]) : undefined;
+    if (run !== undefined) apply(native, target, [args[0], run, ...args.slice(2)]);
+    // Added before this module came: under its own identity.
+    return apply(native, target, args);
+  });
   for (const name of SOURCES) {
     const source = (globalThis as unknown as Record<string, { prototype: object } | undefined>)[
       name

@@ -276,7 +276,7 @@
     },
     "throw-from-promise-reaction": {
       "stdout": "",
-      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n    at wrapF (<runtime>/packages/runtime-js/src/builtins/process.ts)\n",
+      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n",
       "exitCode": 1
     },
     "throw-in-emitter-listener": {
@@ -1003,7 +1003,7 @@
     },
     "throw-from-promise-reaction": {
       "stdout": "",
-      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n    at wrapF (<runtime>/packages/runtime-js/src/builtins/process.ts)\n",
+      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n",
       "exitCode": 1
     },
     "throw-in-emitter-listener": {

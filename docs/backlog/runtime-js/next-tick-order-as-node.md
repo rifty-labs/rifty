@@ -303,51 +303,10 @@ host. Rows left on the browser hosts:
 `queueMicrotask` ran).** Rejected: native `await` and async iterator steps are invisible to it, so
 the place is approximate by construction (AGENTS §Fidelity).
 
-## Browser half in product code (draft branch `t3/next-tick-browser`, 2026-12-24)
+## Browser half: shipped (ADR-0664)
 
-Candidate B for Workbench and SDK, not merged: the choice is the user's (Decisions). Chromium 148.
-`packages/io/src/util/turn.ts`: `runTurn` / `enterTurn` close a turn (ticks, then its microtasks); a tick queued with
-no turn open hops through one `user-blocking` `postTask`, which holds the event loop; `deferPool` / `deferTask` are
-turns, `deferTick` queues on the tick queue. The `Promise.prototype.then` patch is not installed.
-
-**The pinned rows.** Both hosts: the 18 rows pinned to rifty's order print Node's line — `top-microtask-first`,
-`then-before-tick`, `finally-tick`, `thenable-tick`, `in-promise-job`, `in-queue-microtask`, `after-await`,
-`async-iterator`, `fs-promise`, `nested`, `esm-top`, `paused-no-read`, `review-map`, `review-pipeline`,
-`review-for-await`, `promise-surface`, `then-surface`, `replaced-queue-microtask`. The rows that were Node's stay so
-(SDK 9, Workbench 10). Not Node's: SDK `exit-in-tick` (nothing ends its realm per command, as before).
-Not run: Workbench `in-worker` and `in-child` (page 3 of the spec was cut off by a time limit; pages 4–6 not started); their pins are the old ones. In-process rows do not move (run), nor
-should the isolate's (not run): neither has `scheduler.postTask`.
-Not Node's either: a rejection against an immediate queued earlier (R3, `late-unhandled-rejection-drain`), and the
-minority line of Node's own race in `uncaughtException`'s handler.
-
-**A turn that finds ticks waiting** hops behind them, in order, one per task: `next-tick-turn.test.ts`, a `postTask`
-that loses to every other task by 20 ms (`proto/gate-lose.cjs`): `t,tp,imm`; three immediates, each closed before the
-next. Running the turn at once reds both.
-
-**Ends of the process** (`reference/next-tick-order/browser-turns/`, Workbench): `exit()` with ticks waiting drops them
-(`exit-wait`), a natural exit waits for them (`natural-exit`), a throwing tick reaches `uncaughtException` and the ticks
-behind it run after (`uncaught-tick`: Node's `job,ue a,t2`, main `ue a,t2,job`), a fatal one ends with 1 (`fatal-tick`).
-
-**Turn entries** (`browser-turns/entries.cjs`: `then(p); nextTick(t)` in 27 callbacks, Node `t,p` in each): main 27 of 27; the draft
-20 of 27 in the last run. The seven: `dns.lookup` (rifty calls back inside the call, so the entry is a promise job there),
-http `listening` / request / response, a server's `close`, a child's `exit`, a guest `MessagePort`'s `onmessage`. All but
-`dns.lookup` are wrapped since; that change is not run in a browser. A guest `port.addEventListener('message')` is not wrapped:
-expected `p,t`, where main gives Node's.
-
-**What real code gains.** `next dev --webpack` 16.5.3 prints 19–21 false «uncached data» lines on main, 0 here (3 runs
-each), Node 0. commander 15.1.0 under `node --test` (the `t3/node-test-runner` branch): `addHelpText` fails on that branch
-alone and passes with these ticks; the other 6 failures of 1430 are the same on both (spawnSync, `.ts`, symlinks the driver drops).
-
-**Stack traces.** rifty's frame `runTurn` (`turn.ts`) shows in some guest stacks: SDK pins of uncaught-error rows and both
-hosts' `fs-no-signal-stacks` are red until moved.
-
-**Cost.** 1e4 await-on-tick 25–38 ms against 5–13. Loopback http 2.5–2.9 thousand requests a second on main, 3.3–8.4
-here; the CPU profile (5 s): main's process sits idle 3135 of 5274 ms, 4.4 ms per batch of 20, here 375 of 5334, and a
-request costs the same work (0.15 and 0.13 ms). Same work, less waiting: nothing is lost. The likely
-wait is the browser's 4 ms floor for nested `setTimeout` (`loopTask`, `net/src/http/client-socket.ts`), whose count a
-`postTask` hop would restart; inferred from the 4.4 ms, not measured alone.
-
-**Without `scheduler.postTask`** the realm keeps today's order (compat `process.md`); no second mechanism.
+Candidate B on Workbench and SDK, carriers: node-file rows `next-tick-*` and `loop-entries*`, `next-tick-turn.test.ts`.
+Programs: `reference/next-tick-order/browser-turns/`. Open here: the isolate (question 1) and in-process hosts.
 
 ## Decisions
 
@@ -393,6 +352,9 @@ wait is the browser's 4 ms floor for nested `setTimeout` (`loopTask`, `net/src/h
   were reported to the user in the same thread as separate defects; they are not part of this
   question or this answer.
 
+- 2026-12-24 — the user (relayed by the manager): yes to Node's `nextTick` order on the browser hosts, having seen the
+  price: about 2 µs for a tick queued from a promise, 25–38 against 5–13 ms per 10 000. This answers question 2. ADR-0664.
+
 ## Question
 
 B is the only candidate that reaches the kind-1 and kind-2 rows (in-process and isolate as measured;
@@ -405,7 +367,7 @@ goal's carrier programs and the office libraries show once the core is wired.
    cancel and every other isolate in that worker; the pool kills the worker 1 s after that deadline
    once the blocked calls reach theirs) or asynchronous (no hold; adds ≈ 0.56–1.42 s to that loop, ≈ 50–130× Node's 11 ms; a
    stream not measured)?
-2. browser hosts: is Node's order there worth ≈ 1.7–2.9 µs per tick batch queued in a microtask
+2. (answered 2026-12-24: yes) browser hosts: is Node's order there worth ≈ 1.7–2.9 µs per tick batch queued in a microtask
    (1e4 await-on-tick 25–34 ms vs 5–10), with these residuals as compat ⚠️ — a guest turn the browser
    enters directly (to be listed by a sweep first); the reliance on Chromium's task priority (a
    fallback may be needed on Firefox 114/115 and WebKit, not probed); R3 against a foreign message

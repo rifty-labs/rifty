@@ -184,7 +184,9 @@ export class Server extends EventEmitter {
     // (server returned, no `'listening'`; ADR-0157 review C3). Port 0 = ephemeral,
     // never collides — skip the check for it.
     if (requested !== 0 && isPortBound(requested)) {
-      queueMicrotask(() => this.emit('error', addrInUseError('127.0.0.1', requested)));
+      queueMicrotask(() =>
+        runTurn(() => this.emit('error', addrInUseError('127.0.0.1', requested))),
+      );
       return this;
     }
     // `listen(0)` / `listen({ port: 0 })` allocates a virtual ephemeral port from
@@ -246,7 +248,7 @@ export class Server extends EventEmitter {
           callback?.();
         });
       } else {
-        this.emit('error', addrInUseError('127.0.0.1', resolvedPort));
+        runTurn(() => this.emit('error', addrInUseError('127.0.0.1', resolvedPort)));
       }
     });
     return this;

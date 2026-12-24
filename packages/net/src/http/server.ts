@@ -115,7 +115,9 @@ export class HttpServer extends EventEmitter {
     // Port 0 means "ephemeral / any free port" in Node, so it never collides — the
     // occupancy check is skipped for it.
     if (requested !== 0 && isPortBound(requested)) {
-      queueMicrotask(() => this.emit('error', addrInUseError('127.0.0.1', requested)));
+      queueMicrotask(() =>
+        runTurn(() => this.emit('error', addrInUseError('127.0.0.1', requested))),
+      );
       return this;
     }
     // `listen(0)` allocates a virtual ephemeral registry port exposed by `address()`.
@@ -171,7 +173,7 @@ export class HttpServer extends EventEmitter {
           callback?.();
         });
       } else {
-        this.emit('error', addrInUseError('127.0.0.1', port));
+        runTurn(() => this.emit('error', addrInUseError('127.0.0.1', port)));
       }
     });
     return this;
