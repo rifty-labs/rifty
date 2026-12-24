@@ -148,8 +148,8 @@ export function setNoCoiChildHostPort(port: MessagePort): void {
   parent = {
     start: ({ token, init, transfer, events }) =>
       port.postMessage({ token, init }, [events, ...transfer]),
-    // Unanswered (no Service Worker, the 35 s XHR timeout), the owner ends it when it reads the port:
-    // a write of it already queued there can still land. Not a throw into the parent's guest.
+    // Unanswered (no Service Worker; owner or page blocked ≥ 30 s: the SW's 504), the owner ends it when
+    // it reads the port: a write of it already queued there lands then (ADR-0673). Not a throw.
     end(token) {
       try {
         const api = readKernelSyncApi();

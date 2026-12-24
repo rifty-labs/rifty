@@ -80,7 +80,7 @@ afterEach(() => {
 });
 
 describe('a no-COI child at the owner', () => {
-  it('starts on its parent’s request, gets its init at its ready and its own route', () => {
+  it('starts on its parent’s request, gets its init at its ready and its own route, which its end refuses', async () => {
     hostNoCoiChild(request('a').request);
     const [worker] = RecordingWorker.made;
     expect(worker?.url).toBe('/c.js');
@@ -91,6 +91,14 @@ describe('a no-COI child at the owner', () => {
     expect(worker?.posted[0]?.transfer).toHaveLength(3);
     endNoCoiChild('a');
     expect(worker?.terminated).toBe(true);
+    // Its route is gone: what it still asks by it, a child here, is refused.
+    const late = request('a-late', endpoint.href);
+    hostNoCoiChild(late.request);
+    await turn();
+    expect([RecordingWorker.made, late.heard]).toEqual([
+      [worker],
+      [{ type: 'error', message: "the no-COI child's route is refused" }],
+    ]);
   });
 
   it('an end before its start: that start starts nothing', async () => {

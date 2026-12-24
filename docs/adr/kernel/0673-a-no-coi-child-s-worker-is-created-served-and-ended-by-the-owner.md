@@ -25,10 +25,13 @@ none answering `evaluate`.
    realm). The owner ends the Worker and those it started, drops its token, so a request still on its
    way is refused, and closes its host port, so a start it sent is not served. The parent calls it
    before `io.complete()` and on a kill before its `'exit'`: after `'close'` nothing of it lands.
-   Unanswered (no Service Worker, the XHR's 35 s timeout) the end goes by the host port instead,
-   never a throw into the parent's guest; a write of the child already queued at the owner can land
-   then. The owner ended: the parent, its Worker, ends with it. The parent ended during the call: no
-   code of it runs again, and the owner ends what it started.
+   Unanswered (no Service Worker; the owner or the page blocked ≥ 30 s, the SW's 504) the end goes
+   by the host port instead, never a throw into the parent's guest. A write the child sent before
+   the end, still queued at the blocked owner, is applied when the owner resumes, after the
+   parent's `'close'`: before what the parent reads after `'close'` (same SW queue), but its mtime
+   is later. Node applies it before. Not worse than main, where any such write landed after
+   `'close'`, blocked owner or not. The owner ended: the parent, its Worker, ends with it. The
+   parent ended during the call: no code of it runs again, and the owner ends what it started.
 3. A token's end that comes before its start is kept; that start then starts nothing. A token taken,
    a caller that is gone, a frame of another shape start nothing; an unknown or repeated end ends
    nothing. Without its token no realm ends a child, and none sees another's.
