@@ -135,7 +135,8 @@ no-coi-bench-dist-rebuilt).
   Brotli bytes sent); package metadata not at all. `startSet` is the same code on both routes: the
   route starts after ready. A file the bundler emits and nobody fetches is not counted: these bytes
   do not show that a capability is absent from the artifacts.
-- **Sent by ready**: rifty's gzip bytes the server had sent when ready came, per timed run and
+- **Sent by ready**: rifty's gzip bytes the server had handed to the socket when ready came (on
+  `fast-4g`, a part once the link frees it), per timed run and
   network, whatever ready waited for: on a slow link what runs a program shares the wire with
   opening, so this exceeds `startSet`.
 - **Source groups**: each minified byte goes through the bundle's source map to its source file;
@@ -175,5 +176,10 @@ no-coi-bench-dist-rebuilt).
   scenario's server now anchors to the wall clock as it starts, to the microsecond, seconds before
   the page. `run --runs 0` on `8a317e5c0` and on this change: `min`, file counts and order per stage,
   groups and `dist` equal; names and gzip differ as between two checkouts of one commit.
+- 2026-12-24, sent by ready: a part is stamped as it is handed to the socket, no longer after the
+  write returns. The page can get the bytes and reach ready before Node takes the stamp: CI run
+  51596725663 counted a file ready awaited as after it; locally, on 2 cores, the stamp came up to
+  1.3 ms after the hand-off. Bytes may now count up to that much earlier; no `run --runs 0` field
+  reads this stamp.
 
 Not a CI lane, no budget.
