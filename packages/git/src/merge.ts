@@ -11,7 +11,7 @@ import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
-import { EMPTY_TREE, type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
+import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
 import type { CherryPickInput, MergeInput, MergeSummary } from './types.ts';
 
 export interface MergeRepo {
@@ -23,6 +23,8 @@ export interface MergeRepo {
   preflight(refs: string[]): Promise<void>;
 }
 type Verb = 'merge' | 'cherry-pick';
+
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 const orAbsent = (error: unknown): undefined => {
   if (isGitNotFound(error)) return undefined;
@@ -182,7 +184,10 @@ async function changeTree(
   entries: Entries,
 ): Promise<string | undefined> {
   const files = tree === undefined ? [] : (await git.readTree({ ...repo, oid: tree })).tree;
-  const names = new Map(files.map((entry) => [entry.path, entry]));
+  // An empty directory stays only in a tree nothing changes, as in git.
+  const names = new Map(
+    files.filter(({ oid }) => oid !== EMPTY_TREE).map((entry) => [entry.path, entry]),
+  );
   const below = new Map<string, Entries>();
   for (const [path, file] of entries) {
     const slash = path.indexOf('/');

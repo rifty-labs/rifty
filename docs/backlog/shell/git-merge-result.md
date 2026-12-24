@@ -28,6 +28,9 @@ Refused, where git goes on; nothing lost:
 - two best common ancestors that conflict: git goes on with the markers in the files; more than two;
 - `pull <url>` without a remote `origin`; `pull origin +topic`.
 
+A tree that records a directory with nothing but empty directories in it (no git command writes one): git leaves it out
+of the merge, rifty keeps it.
+
 The message of `merge side~1`: git says `Merge branch 'side' (early part)`, rifty `Merge commit 'side~1'`.
 
 Renames: `shell/git-merge-renames`. Conflict state itself (markers, `MERGE_HEAD`, `--abort`, `--continue`):

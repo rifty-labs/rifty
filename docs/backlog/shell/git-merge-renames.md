@@ -37,4 +37,7 @@ trees merged with 0 where git stops:
 With two best common ancestors rifty refuses what a rename could change (`git.<verb>.conflict`, `git.<verb>.criss-cross`),
 and also a file deleted on both sides beside any new one, unless the same files are gone and new on both.
 
+With any number of them it refuses a file that one side made a directory of the same name, or the other way round, and
+the other side deleted: git merges unless it sees a rename.
+
 isomorphic-git's merge took several ancestors where git has one, and refused; now such a merge is made, without its renames seen.

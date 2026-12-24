@@ -9,8 +9,6 @@ import git, { type WalkerEntry } from 'isomorphic-git';
 import type { GitFs } from './fs-adapter.ts';
 import { type MergeLabels, isBinary, mergeLines } from './line-merge.ts';
 
-export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
-
 export interface TreeFile {
   readonly oid: string;
   readonly mode: number;
@@ -67,8 +65,6 @@ export async function threeWay(
       const [from, one, two] = await Promise.all(found.map((entry) => entry?.type()));
       // A file and a directory changed places here, and the other side has neither: a rename, maybe.
       if (from && !(one && two) && (one ?? two ?? from) !== from) unsupported.add(path);
-      // git keeps an empty directory of a tree only where all three have it.
-      if (!equal && oids[1] === EMPTY_TREE) entries.set(path, null);
       for (const [i, entry] of found.entries()) {
         if (!entry) continue;
         if ([from, one, two][i] !== 'tree') {
