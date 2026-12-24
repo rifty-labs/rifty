@@ -761,7 +761,7 @@ describe('templateIndex reads each path and link target as packed', () => {
     expect([...index.children('/')]).toEqual(names.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)));
   });
 
-  it("a realm whose Array.prototype and Object.prototype have index setters: none runs, the index answers the same", () => {
+  it('a realm whose Array.prototype and Object.prototype have index setters: none runs, the index answers the same', () => {
     const pack = packTemplate(entries);
     const want = templateIndex(pack);
     const ran: string[] = [];
@@ -787,7 +787,8 @@ describe('templateIndex reads each path and link target as packed', () => {
       Array.prototype.length = length;
     }
     expect(ran).toEqual([]);
-    for (const d of ['/', ...dirs]) expect([...(got?.children(d) ?? [])]).toEqual([...want.children(d)]);
+    for (const d of ['/', ...dirs])
+      expect([...(got?.children(d) ?? [])]).toEqual([...want.children(d)]);
     for (const e of entries) expect(got?.get(e.path)?.link).toBe(want.get(e.path)?.link);
   });
 
