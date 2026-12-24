@@ -8,6 +8,7 @@
  * `patchPromiseForNextTick` makes every then-callback drain them first: in Node workers only, at
  * the pre-entry seam (WASI realms leave `then` native). A `.then` captured earlier bypasses it.
  */
+import { browserGlobals } from '@riftydev/io';
 import type { SignalName } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import {
@@ -119,7 +120,7 @@ export interface NodeProcessDescendantAuthority {
 
 function installProcessExitErrorTrap(): void {
   if (processExitErrorTrapInstalled) return;
-  const target = globalThis as unknown as {
+  const target = browserGlobals() as unknown as {
     addEventListener?: (type: string, listener: (event: unknown) => void) => void;
   };
   if (typeof target.addEventListener !== 'function') return;

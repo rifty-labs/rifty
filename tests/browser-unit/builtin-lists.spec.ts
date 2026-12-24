@@ -1,14 +1,104 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
-const print =
-  "process.stdout.write(JSON.stringify(require('node:module').builtinModules) + '\\n');";
+interface Lists {
+  readonly builtins: readonly string[];
+  /** Every name a program can read off its global, a Worker's prototypes included. */
+  readonly globals: readonly string[];
+}
+const names = `(() => {
+  const globals = new Set();
+  for (let o = globalThis; o && o !== Object.prototype; o = Object.getPrototypeOf(o))
+    for (const key of Reflect.ownKeys(o)) if (key !== 'constructor') globals.add(String(key));
+  return [...globals].sort();
+})()`;
+const print = `{
+  const { builtinModules: builtins } = require('node:module');
+  process.stdout.write(JSON.stringify({ builtins, globals: ${names} }) + '\\n');
+}`;
+
+// Declared (compat process.md, "Global names"): what a program has and Node's does not. The whole set
+// is compared, so a name a later Chromium adds, or a new one of rifty's, is red here.
+const EXTRA_GLOBALS = [
+  'DOMMatrix',
+  'PERSISTENT',
+  'Symbol(rifty.realm.v1)',
+  'TEMPORARY',
+  'addEventListener',
+  'dispatchEvent',
+  'removeEventListener',
+  'ª',
+];
+/** What importing rifty adds to a page or a Worker of the embedder's. */
+const IMPORT_GLOBALS = ['Symbol(rifty.realm.v1)', 'ª'];
+/** What Node has and a browser's Worker lacks: a program run in the embedder's Worker needs them there. */
+const NODE_ONLY_GLOBALS = ['Buffer', 'clearImmediate', 'global', 'process', 'setImmediate'];
+/** Of `runtime.eval`, the host's console. */
+const CONSOLE_GLOBALS = ['__riftyImport', 'require'];
+const TOOLCHAIN_GLOBALS = ['Symbol(rifty.runtime-js.sandbox-toolchain.v1)'];
+/** The dev server's own: Vite puts the app's `define` on the global of a `?worker` import. */
+const VITE_DEV_GLOBALS = ['__dirname', '__filename'];
+const workspacePath = process.cwd().replaceAll('\\', '/');
+/** Live Node's, of a file: `-e` and stdin put `require`, `module`, … on the global. */
+let nodeGlobals: readonly string[];
+test.beforeAll(() => {
+  const root = mkdtempSync(join(tmpdir(), 'rifty-global-names-'));
+  writeFileSync(join(root, 'list.cjs'), print);
+  const out = execFileSync(process.execPath, ['list.cjs'], { cwd: root }).toString();
+  rmSync(root, { recursive: true });
+  nodeGlobals = (JSON.parse(out) as Lists).globals;
+});
+const expectGlobals = (
+  { globals }: Lists,
+  extra: readonly string[],
+  missing: readonly string[],
+): void =>
+  expect({
+    extra: globals.filter((name) => !nodeGlobals.includes(name)),
+    missing: nodeGlobals.filter((name) => !globals.includes(name)),
+  }).toEqual({ extra: [...EXTRA_GLOBALS, ...extra].sort(), missing });
+
+/** A realm of the embedder's: rifty takes no name off its global, and adds the declared ones only. */
+const expectKept = (
+  before: readonly string[],
+  after: readonly string[],
+  added: readonly string[],
+): void =>
+  expect({
+    added: after.filter((name) => !before.includes(name)),
+    gone: before.filter((name) => !after.includes(name)),
+  }).toEqual({ added: [...added].sort(), gone: [] });
+
+/** The global names of a Worker of this page before rifty. */
+const plainWorker = (page: Page): Promise<string[]> =>
+  page.evaluate(
+    (names) =>
+      new Promise<string[]>((resolve, reject) => {
+        const url = URL.createObjectURL(
+          new Blob([`postMessage(${names})`], { type: 'text/javascript' }),
+        );
+        const worker = new Worker(url, { type: 'module' });
+        worker.onerror = () => reject(new Error('plain Worker did not start'));
+        worker.onmessage = ({ data }) => {
+          worker.terminate();
+          URL.revokeObjectURL(url);
+          resolve(data);
+        };
+      }),
+    names,
+  );
 
 /**
  * Each realm a program runs in is its own worker with its own entry, so its own list of builtins:
  * a child is not missing a module its parent has.
  */
-test('every Node realm of a project carries the same builtins', async ({ page }) => {
+test('every Node realm of a project carries the same builtins, and the global names of Node', async ({
+  page,
+}) => {
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'builtin-lists',
@@ -33,18 +123,67 @@ next(() => spawn('node', ['list.cjs'], { stdio: 'inherit' }))
     const lists = out
       .trim()
       .split('\n')
-      .map((line) => JSON.parse(line) as string[]);
+      .map((line) => JSON.parse(line) as Lists);
     expect(lists).toHaveLength(5);
     for (const list of lists) expect(list).toEqual(lists[0]);
     for (const name of ['child_process', 'worker_threads', 'vm', 'wasi', 'net', 'http', 'https'])
-      expect(lists[0]).toContain(name);
-    expect(lists[0]?.at(-1)).toBe('sqlite');
+      expect(lists[0]?.builtins).toContain(name);
+    expect(lists[0]?.builtins.at(-1)).toBe('sqlite');
+    for (const list of lists) expectGlobals(list, VITE_DEV_GLOBALS, ['Navigator']);
   } finally {
     await closeOwner(page);
   }
 });
 
-const workspacePath = process.cwd().replaceAll('\\', '/');
+test("importing rifty's public entries leaves the page its global names", async ({ page }) => {
+  await gotoHarness(page);
+  const { before, after } = await page.evaluate(
+    async ({ entries, names }) => {
+      const read = new Function(`return ${names}`) as () => string[];
+      const before = read();
+      for (const entry of entries) await import(entry);
+      return { before, after: read() };
+    },
+    {
+      names,
+      entries: [
+        ...['git', 'io', 'kernel', 'net', 'npm-client', 'rifty', 'runtime-js', 'runtime-wasi'],
+        ...['service-worker', 'shell', 'terminal', 'ts-language-service', 'vfs', 'workbench'],
+      ].map((name) => `/@fs${workspacePath}/packages/${name}/src/index.ts`),
+    },
+  );
+  expectKept(before, after, IMPORT_GLOBALS);
+});
+
+test("the embedder's Worker keeps its global names under runtime.eval", async ({ page }) => {
+  await gotoHarness(page);
+  const list = await page.evaluate(
+    async ({ root, print }) => {
+      const { spawnRuntime } = await import(`/@fs${root}/packages/runtime-js/src/index.ts`);
+      const runtime = spawnRuntime({
+        workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
+      });
+      try {
+        let out = '';
+        runtime.on((event: { type: string; chunk: string }) => {
+          if (event.type === 'stdout') out += event.chunk;
+        });
+        const result = await runtime.eval(print);
+        if (!result.ok) throw new Error(JSON.stringify(result));
+        return JSON.parse(out) as Lists;
+      } finally {
+        runtime.dispose();
+      }
+    },
+    { root: workspacePath, print },
+  );
+  expectKept(await plainWorker(page), list.globals, [
+    ...IMPORT_GLOBALS,
+    ...NODE_ONLY_GLOBALS,
+    ...CONSOLE_GLOBALS,
+  ]);
+});
+
 const noCoiRealms = `${print}
 const { exec, fork, spawn } = require('node:child_process');
 const next = (start) => new Promise((done) => start().on('exit', done));
@@ -54,8 +193,8 @@ exec('node list.cjs', (error, out) => {
   next(() => spawn('node', ['list.cjs'], { stdio: 'inherit' })).then(() => next(() => fork('./list.cjs')));
 });`;
 
-/** Every realm of the no-COI toolchain (program, exec, spawn, fork): Workers stay COI-only. */
-async function noCoiLists(page: Page): Promise<{ coi: boolean; lists: string[][] }> {
+/** The no-COI toolchain's realms: the program's, the embedder's Worker, then exec, spawn, fork. */
+async function noCoiLists(page: Page): Promise<{ coi: boolean; lists: Lists[] }> {
   return await page.evaluate(
     async ({ root, list, realms }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
@@ -77,7 +216,7 @@ async function noCoiLists(page: Page): Promise<{ coi: boolean; lists: string[][]
         const lists = done.stdout
           .trim()
           .split('\n')
-          .map((line: string) => JSON.parse(line) as string[]);
+          .map((line: string) => JSON.parse(line) as Lists);
         return { coi: crossOriginIsolated, lists };
       } finally {
         sandbox.dispose();
@@ -92,7 +231,7 @@ async function noCoiLists(page: Page): Promise<{ coi: boolean; lists: string[][]
  * without `sqlite`, which no-COI does not carry. A program can read the order:
  * `module.builtinModules`.
  */
-test('the no-COI toolchain carries the builtins of a COI project in the same order', async ({
+test("the no-COI toolchain carries the builtins of a COI project in the same order; its children have the global names of Node, its program the embedder Worker's", async ({
   page,
   context,
 }) => {
@@ -102,19 +241,19 @@ test('the no-COI toolchain carries the builtins of a COI project in the same ord
     template: 'hidden-empty',
     persistence: 'ephemeral',
   });
-  let coiList: string[];
+  let coiList: readonly string[];
   try {
     await writeOwnerFile(page, '/scratch/list.cjs', print);
     const { exit, out } = await execLine(page, 'node list.cjs');
     expect(exit, out).toBe(0);
-    coiList = JSON.parse(out.trim()) as string[];
+    coiList = (JSON.parse(out.trim()) as Lists).builtins;
   } finally {
     await closeOwner(page);
   }
   expect(coiList.at(-1)).toBe('sqlite');
   const expected = coiList.slice(0, -1);
 
-  const onCoiHost = await noCoiLists(page);
+  const onCoiHost = { ...(await noCoiLists(page)), before: await plainWorker(page) };
   expect(onCoiHost.coi).toBe(true);
 
   const headerless = await context.newPage();
@@ -129,11 +268,27 @@ test('the no-COI toolchain carries the builtins of a COI project in the same ord
     await route.fulfill({ response: upstream, headers });
   });
   await headerless.goto('/unit-harness.html?no-coi=1');
-  const onNoCoiHost = await noCoiLists(headerless);
+  const onNoCoiHost = {
+    ...(await noCoiLists(headerless)),
+    before: await plainWorker(headerless),
+  };
   expect(onNoCoiHost.coi).toBe(false);
 
-  for (const { lists } of [onCoiHost, onNoCoiHost]) {
+  for (const { coi, lists, before } of [onCoiHost, onNoCoiHost]) {
     expect(lists).toHaveLength(4);
-    for (const list of lists) expect(list).toEqual(expected);
+    for (const list of lists) expect(list.builtins).toEqual(expected);
+    const [program, ...children] = lists;
+    expectKept(before, program?.globals ?? [], [
+      ...IMPORT_GLOBALS,
+      ...NODE_ONLY_GLOBALS,
+      ...TOOLCHAIN_GLOBALS,
+    ]);
+    for (const list of children)
+      expectGlobals(
+        list,
+        TOOLCHAIN_GLOBALS,
+        // The page has none without cross-origin isolation.
+        coi ? ['Navigator'] : ['Navigator', 'SharedArrayBuffer'],
+      );
   }
 });

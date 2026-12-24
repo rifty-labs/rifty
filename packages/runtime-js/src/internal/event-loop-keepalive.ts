@@ -13,6 +13,7 @@
  * matrix).
  */
 
+import { browserGlobals, realmRecord } from '@riftydev/io';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
@@ -79,13 +80,12 @@ type NodeEvalPendingTerminal =
 
 const KEEPALIVE_STATE = Symbol.for('rifty.runtime-js.event-loop-keepalive.v1');
 
-/** The realm at load: `globalThis` is a binding guest code can rebind around a call. */
-const realm = globalThis as typeof globalThis & { [KEEPALIVE_STATE]?: KeepaliveState };
+const record = realmRecord as { [KEEPALIVE_STATE]?: KeepaliveState };
 
 /** The realm's one state; created at load, before guest code, and read only from here after. */
 function createKeepaliveState(): KeepaliveState {
-  if (realm[KEEPALIVE_STATE] === undefined) {
-    Object.defineProperty(realm, KEEPALIVE_STATE, {
+  if (record[KEEPALIVE_STATE] === undefined) {
+    Object.defineProperty(record, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
         rejection: null,
@@ -96,14 +96,14 @@ function createKeepaliveState(): KeepaliveState {
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
         // wrapper. Store the first bundle's capture on the realm so later
         // node-entry chunks share both the counter and the original timer.
-        hostSetTimeout: realm.setTimeout.bind(realm),
+        hostSetTimeout: globalThis.setTimeout.bind(globalThis),
       } satisfies KeepaliveState,
       configurable: false,
       enumerable: false,
       writable: false,
     });
   }
-  return realm[KEEPALIVE_STATE] as KeepaliveState;
+  return record[KEEPALIVE_STATE] as KeepaliveState;
 }
 // Created later, at a first `ref()`, the slot could be a guest's accessor and its creation ran
 // `Object.defineProperty`/`bind` inside post-guest paths (a hold).
@@ -652,7 +652,7 @@ export function handleRealmUnhandledRejection(reason: unknown, promise: unknown)
 }
 
 export function installUnhandledErrorTrap(
-  target: ErrorTarget = self as unknown as ErrorTarget,
+  target: ErrorTarget = browserGlobals() as unknown as ErrorTarget,
 ): void {
   target.addEventListener('error', (event) => {
     const reason =
@@ -678,7 +678,7 @@ export function installUnhandledErrorTrap(
  * keeps default reporting while its run-to-completion drain records the reason.
  */
 export function installUnhandledRejectionTrap(
-  target: RejectionTarget = self as unknown as RejectionTarget,
+  target: RejectionTarget = browserGlobals() as unknown as RejectionTarget,
 ): void {
   target.addEventListener('unhandledrejection', (ev: RejectionEventLike) => {
     if (handleRealmUnhandledRejection(ev.reason, ev.promise)) ev.preventDefault?.();

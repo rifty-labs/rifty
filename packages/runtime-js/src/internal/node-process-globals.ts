@@ -1,6 +1,3 @@
-import { isMarkedAsUntransferable } from '@riftydev/io';
-import { inFlightIo } from '../builtins/fs-io-submitted.ts';
-import { undispatchedRethrowSlot } from '../builtins/process-lifecycle-events.ts';
 import { readRuntimeGlobal } from './worker-globals.ts';
 
 const realm = globalThis;
@@ -40,11 +37,16 @@ export const NODE_EVAL_BUILTIN_GLOBALS: readonly string[] =
 /** What `import()` in eval source is rewritten to: as long as `import`, so columns stay Node's. */
 export const NODE_EVAL_IMPORT = '$rimp0';
 const ErrorPrimordial = Error;
+/** What a console line has and a Node program does not (`runtime-program.ts`). */
+const CONSOLE_MIRRORS = [
+  ['require', 'require'],
+  ['__riftyImport', 'import'],
+] as const;
 
 /**
  * A host running Node processes in place in a reused realm opens this before
- * guest code: rifty's console `require` mirror is hidden (a Node process has no
- * global `require`). Eval bindings, Error stack slots (ADR-0581) and the supplied
+ * guest code: the console's `require` and `__riftyImport` are hidden (a Node process
+ * has neither). Eval bindings, Error stack slots (ADR-0581) and the supplied
  * process's own descriptors are restored on exit. A new or changed locked
  * global also retires this realm after the command.
  * `unrestored` names a binding it could not return (a guest made it
@@ -70,12 +72,12 @@ export function captureNodeProcessGlobals(
   evaluates: boolean,
   process?: object,
 ): () => NodeProcessGlobalsRestore {
-  const consoleRequire = readRuntimeGlobal('require');
-  const mirror = descriptorOf(realm, 'require');
-  const hidden =
-    consoleRequire !== null &&
-    mirror?.value === consoleRequire &&
-    reflectDeletePropertyPrimordial(realm, 'require');
+  const hidden = CONSOLE_MIRRORS.flatMap(([name, key]) => {
+    const published = readRuntimeGlobal(key);
+    const mirror = descriptorOf(realm, name);
+    if (published === null || mirror?.value !== published) return [];
+    return reflectDeletePropertyPrimordial(realm, name) ? [[name, mirror] as const] : [];
+  });
   const prior = evaluates
     ? [...NODE_EVAL_CJS_BINDINGS, ...NODE_EVAL_BUILTIN_GLOBALS, NODE_EVAL_IMPORT].map(
         (key) => [key, descriptorOf(realm, key)] as const,
@@ -104,24 +106,19 @@ export function captureNodeProcessGlobals(
           : reflectDefinePropertyPrimordial(realm, key, descriptor);
       if (!restored) unrestored ??= key;
     }
-    if (
-      hidden &&
-      mirror !== undefined &&
-      descriptorOf(realm, 'require') === undefined &&
-      !reflectDefinePropertyPrimordial(realm, 'require', mirror)
-    )
-      unrestored ??= 'require';
+    for (const [name, mirror] of hidden) {
+      if (
+        descriptorOf(realm, name) === undefined &&
+        !reflectDefinePropertyPrimordial(realm, name, mirror)
+      )
+        unrestored ??= name;
+    }
     return { unrestored, retire, lostValue };
   };
 }
 
 /** runBin shares these slots but keeps its console require and Error lifetime. */
 export function captureNodeProcessIdentity(process: object) {
-  // Install the locked slots first needed on process exit or an uncaught error.
-  inFlightIo();
-  undispatchedRethrowSlot();
-  // Without Worker clone admission the first mark lookup creates the Buffer pool's realm WeakSet.
-  isMarkedAsUntransferable(process);
   const restore = captureSlots(process, 'process');
   // removeAllListeners swaps the table. Keep the captured table out of the guest's reach.
   const table = descriptorOf(process, '_events');

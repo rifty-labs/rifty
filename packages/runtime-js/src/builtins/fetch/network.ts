@@ -1,4 +1,9 @@
-import { type NodeNetworkFetch, NotImplementedError, primordials } from '@riftydev/io';
+import {
+  type NodeNetworkFetch,
+  NotImplementedError,
+  browserGlobals,
+  primordials,
+} from '@riftydev/io';
 import { commandHttpEnd } from '../../internal/command-http.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
@@ -54,7 +59,8 @@ function transportReferrer(request: RequestState): string | undefined {
   const referrer = request.referrer;
   if (referrer === 'no-referrer' || request.referrerPolicy === 'no-referrer') return '';
   if (referrer === 'client') return undefined;
-  if (typeof location !== 'undefined' && referrer.origin !== location.origin)
+  const { location } = browserGlobals();
+  if (location !== undefined && referrer.origin !== location.origin)
     throw new NotImplementedError('fetch.referrer');
   return referrer.href;
 }

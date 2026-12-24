@@ -2,6 +2,7 @@ import {
   EventEmitter,
   type Readable,
   type Writable,
+  browserGlobals,
   inheritedPageMemory,
   retireEventEmitterListeners,
 } from '@riftydev/io';
@@ -81,6 +82,7 @@ export function spawnNoCoiChild(
           });
           let worker: Worker;
           try {
+            const { Worker } = browserGlobals();
             worker = new Worker(transport.workerUrl, { type: 'module', name: NO_COI_CHILD_NAME });
           } catch (error) {
             closePorts();

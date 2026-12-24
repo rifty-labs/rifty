@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { NotImplementedError, browserGlobals } from '@riftydev/io/internal/primitives';
 import type { KernelSyncApi } from '@riftydev/kernel';
 // Not the root or `./internal`: ProcessManager and Worker stdio would join the owner's start graph.
 import {
@@ -142,7 +142,7 @@ export function installNoCoiChildFsOwner(
 
 /** Native synchronous XHR blocks only this child Worker; the owner stays async. */
 export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
-  const NativeXHR = XMLHttpRequest;
+  const NativeXHR = browserGlobals().XMLHttpRequest;
   // `globalThis.`: see `openNoCoiChildRoute`.
   const marked = new globalThis.URL(endpoint).searchParams.get('answers') === 'marked';
   const exchange = (bytes: Uint8Array): unknown => {

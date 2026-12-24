@@ -9,10 +9,11 @@
  * set responseType. The wasm URL is a bundled same-origin asset (D-004: no
  * hardcoded external URLs), HTTP-cached after the first realm's fetch.
  */
+import { browserGlobals } from '@riftydev/io/internal/primitives';
 import { setSqliteEngineSyncProvider } from '@riftydev/net/sqlite/engine';
 
 export function fetchWasmBytesSync(url: string): Uint8Array {
-  const xhr = new XMLHttpRequest();
+  const xhr = new (browserGlobals().XMLHttpRequest)();
   xhr.open('GET', url, false);
   xhr.overrideMimeType('text/plain; charset=x-user-defined');
   xhr.send();

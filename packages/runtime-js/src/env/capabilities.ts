@@ -1,3 +1,5 @@
+import { browserGlobals } from '@riftydev/io';
+
 export interface Capabilities {
   readonly crossOriginIsolated: boolean;
   readonly sharedArrayBuffer: boolean;
@@ -19,7 +21,7 @@ export interface CapabilityCheck {
 const REQUIRED_FOR_M2: readonly (keyof Capabilities)[] = ['worker', 'serviceWorker'];
 
 export function detectCapabilities(): CapabilityCheck {
-  const g = globalThis as unknown as Record<string, unknown>;
+  const g = browserGlobals() as unknown as Record<string, unknown>;
   const navigatorAny = (g.navigator ?? {}) as Record<string, unknown>;
 
   const capabilities: Capabilities = {
@@ -49,7 +51,7 @@ export function detectCapabilities(): CapabilityCheck {
 }
 
 function detectOpfsSyncAccessHandle(): boolean {
-  const g = globalThis as unknown as Record<string, unknown>;
+  const g = browserGlobals() as unknown as Record<string, unknown>;
   if (
     typeof g.FileSystemFileHandle === 'undefined' ||
     typeof (g.FileSystemFileHandle as { prototype?: unknown }).prototype !== 'object'

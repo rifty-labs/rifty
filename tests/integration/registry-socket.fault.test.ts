@@ -3,7 +3,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { Client } from 'undici-pnpm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { NODE_NETWORK_FETCH, connectHttpTls } from '../../packages/io/src/index.ts';
+import { NODE_NETWORK_FETCH, connectHttpTls, realmRecord } from '../../packages/io/src/index.ts';
 import { installHttpRegistry } from '../../packages/net/src/index.ts';
 import '../../packages/net/src/register-builtins.ts';
 import { createNodeNetworkTransport } from '../../packages/runtime-js/src/builtins/fetch/install.ts';
@@ -29,7 +29,7 @@ beforeAll(async () => {
   installHttpRegistry(
     JSON.stringify({ origin: `https://${host}`, base: `http://${local}:${port}` }),
   );
-  Object.defineProperty(globalThis, NODE_NETWORK_FETCH, {
+  Object.defineProperty(realmRecord, NODE_NETWORK_FETCH, {
     configurable: true,
     value: createNodeNetworkTransport((url, init) => {
       signals.push(init!.signal!);
@@ -38,7 +38,7 @@ beforeAll(async () => {
   });
 });
 afterAll(() => {
-  Reflect.deleteProperty(globalThis, NODE_NETWORK_FETCH);
+  Reflect.deleteProperty(realmRecord, NODE_NETWORK_FETCH);
   server.closeAllConnections();
   server.close();
 });

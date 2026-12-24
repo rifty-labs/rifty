@@ -148,6 +148,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
 | 0661 | One copy of Node's internal errors, validators and assert per realm |
+| 0675 | A guest program's global object has Node's names |
 
 ### runtime-wasi
 

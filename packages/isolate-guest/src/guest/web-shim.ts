@@ -585,6 +585,7 @@ export function installCeilingGlobals(): void {
   // Not a ceiling (Node's shape, guest values); installed here so the runtime's
   // load-time detection still sees no `navigator`, as before.
   installNavigator();
+  definePropertyPrimordial(globalThis, Symbol.toStringTag, { value: 'global', configurable: true });
   // Node's own methods (enumerable, no `prototype`), rejecting as Node's do on a bad source.
   const streaming = {
     compileStreaming(_source: unknown): Promise<never> {

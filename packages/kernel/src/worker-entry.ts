@@ -35,7 +35,7 @@
  *     follow-ups.
  */
 
-import { inheritGuestMaxCpus, inheritPageMemory } from '@riftydev/io';
+import { browserGlobals, inheritGuestMaxCpus, inheritPageMemory } from '@riftydev/io';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from './ipc/sab-ring.ts';
 import { SyncRpcClient } from './ipc/sync-client.ts';
 import {
@@ -503,7 +503,7 @@ interface DedicatedWorkerGlobalScope extends EventTarget {
 const installedTargets = new WeakSet<DedicatedWorkerGlobalScope>();
 
 export function installWorkerEntry(
-  target: DedicatedWorkerGlobalScope = self as DedicatedWorkerGlobalScope,
+  target: DedicatedWorkerGlobalScope = browserGlobals() as unknown as DedicatedWorkerGlobalScope,
 ): void {
   if (installedTargets.has(target)) return;
   installedTargets.add(target);

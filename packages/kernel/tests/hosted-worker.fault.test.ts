@@ -3,6 +3,7 @@
  * The host's Worker is the one stand-in (Node has no DOM Worker); the creator's ProcessManager, the
  * host's, the request, ports and rings are real.
  */
+import { realmRecord } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostInput } from '../src/hosted-input.ts';
 import { type HostedWorkers, hostWorker, serveHostedWorkers } from '../src/hosted-worker.ts';
@@ -124,7 +125,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const end of [...threads.values()]) end?.();
   for (const key of [KERNEL_PROCESS_SPEC_KEY, KERNEL_SYNC_CALL_KEY, KERNEL_SYNC_BINARY_CALL_KEY])
-    Reflect.deleteProperty(globalThis, key);
+    Reflect.deleteProperty(realmRecord, key);
   clearWorkerFactoryForTests();
   clearKernelWorkerUrl();
   clearKernelDispatcher();
@@ -193,7 +194,7 @@ describe('a hosted worker_threads Worker', () => {
   it('terminate() that overtakes the request: the host starts no Worker', () => {
     const late: (HostWorkerRequest | null)[] = [];
     const spec41 = readKernelProcessSpec() as KernelProcessSpec;
-    Reflect.deleteProperty(globalThis, KERNEL_PROCESS_SPEC_KEY);
+    Reflect.deleteProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY);
     publishKernelProcessSpec({ ...spec41, hostWorker: (request) => void late.push(request) });
     const { handle } = start();
     handle.kill('SIGKILL');
@@ -314,8 +315,8 @@ describe('a hosted child process', () => {
 
   afterEach(() => {
     program.kill('SIGKILL');
-    Reflect.deleteProperty(globalThis, KERNEL_SYNC_CALL_KEY);
-    Reflect.deleteProperty(globalThis, KERNEL_SYNC_BINARY_CALL_KEY);
+    Reflect.deleteProperty(realmRecord, KERNEL_SYNC_CALL_KEY);
+    Reflect.deleteProperty(realmRecord, KERNEL_SYNC_BINARY_CALL_KEY);
   });
 
   async function ask(realm: HostRealmWorker, method: string, payload: unknown): Promise<unknown> {

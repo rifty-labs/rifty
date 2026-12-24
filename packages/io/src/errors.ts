@@ -3,6 +3,8 @@
  * (so the gap is loud, not silent). The `feature` argument should follow
  * `module.method` form (e.g. `'fs.watch'`).
  */
+import { realmRecord } from './realm-record.ts';
+
 const defineOwnProperty = Object.defineProperty;
 
 export class NotImplementedError extends Error {
@@ -34,10 +36,10 @@ export const kIsNodeError: symbol = realmNodeErrorSymbol();
 
 function realmNodeErrorSymbol(): symbol {
   const slot = Symbol.for('rifty.io.kIsNodeError.v1');
-  const published: unknown = Reflect.get(globalThis, slot);
+  const published: unknown = Reflect.get(realmRecord, slot);
   if (typeof published === 'symbol') return published;
   const created = Symbol('kIsNodeError');
-  Reflect.defineProperty(globalThis, slot, {
+  Reflect.defineProperty(realmRecord, slot, {
     value: created,
     configurable: false,
     enumerable: false,
@@ -46,5 +48,5 @@ function realmNodeErrorSymbol(): symbol {
   return created;
 }
 
-/** Registry slot of the realm's `Error.prepareStackTrace` owner (runtime-js `internal/error-stack-hook.ts`). */
+/** `realmRecord` key of the realm's `Error.prepareStackTrace` owner (runtime-js `internal/error-stack-hook.ts`). */
 export const STACK_HOOK_OWNER = Symbol.for('rifty.runtime-js.error-stack-hook.v1');

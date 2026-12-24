@@ -1,4 +1,4 @@
-import { type PageMemory, inheritPageMemory } from '@riftydev/io';
+import { type PageMemory, browserGlobals, inheritPageMemory } from '@riftydev/io';
 import {
   type KernelProcessSpec,
   type KernelSyncApi,
@@ -26,7 +26,7 @@ import {
   drainProgramEntry,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
-import { installRealmFunction } from '../module-loader/realm-function.ts';
+import { installGuestRealm } from '../internal/guest-realm.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { nodeEvalEntryOptions } from '../node-cli-invocation.ts';
 import { installConsole } from '../repl/console.ts';
@@ -72,7 +72,7 @@ export function installNoCoiChildWorker(
     entry?: string,
   ) => Promise<TwinSubstitution>,
 ): void {
-  const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
+  const scope = browserGlobals() as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
     scope.removeEventListener('message', listener as EventListener);
@@ -153,7 +153,7 @@ export function installNoCoiChildWorker(
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
-      installRealmFunction();
+      installGuestRealm();
       if (init.eval !== undefined) {
         await runNodeEntry({
           ...nodeEvalEntryOptions(init.eval),

@@ -15,11 +15,13 @@
  *      attached to one URL entry. The worker bootstrap publishes it before
  *      the pre-entry hook; higher runtimes select their own protocol and
  *      decode the opaque payload.
- * Values live on `globalThis` under string keys (cross-bundle sharing — no
+ * Values live in the realm's record (`realmRecord`) under string keys (cross-bundle sharing — no
  * module identity to rely on across the Worker boundary). The helpers below
- * are the only sanctioned interface; reaching into `globalThis[...]` directly
+ * are the only sanctioned interface; reaching into the record directly
  * is untyped and leaks `any`.
  */
+
+import { realmRecord } from '@riftydev/io';
 
 /** Type of the in-Worker sync call shim. Narrow so callers stay `any`-free. */
 export type KernelSyncCall = (method: string, payload: unknown) => unknown;
@@ -148,7 +150,7 @@ interface GlobalWithKernelHooks {
 }
 
 function asGlobal(): GlobalWithKernelHooks {
-  return globalThis as unknown as GlobalWithKernelHooks;
+  return realmRecord as unknown as GlobalWithKernelHooks;
 }
 
 /**
@@ -159,8 +161,8 @@ export function publishKernelSyncApi(api: KernelSyncApi): void {
   if (typeof api.call !== 'function' || typeof api.callBinary !== 'function') {
     throw new TypeError('publishKernelSyncApi: JSON and binary calls are required');
   }
-  const callBefore = Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_CALL_KEY);
-  const binaryBefore = Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_BINARY_CALL_KEY);
+  const callBefore = Object.getOwnPropertyDescriptor(realmRecord, KERNEL_SYNC_CALL_KEY);
+  const binaryBefore = Object.getOwnPropertyDescriptor(realmRecord, KERNEL_SYNC_BINARY_CALL_KEY);
   let callPublished = false;
   try {
     defineSyncCall(KERNEL_SYNC_CALL_KEY, api.call);
@@ -176,7 +178,7 @@ export function publishKernelSyncApi(api: KernelSyncApi): void {
 /**
  * Read the sync-call API published in this realm; `null` when the kernel
  * bootstrap hasn't run. The returned `call` is the canonical entry point —
- * higher layers MUST use it, not `globalThis[KERNEL_SYNC_CALL_KEY]`.
+ * higher layers MUST use it, not `realmRecord[KERNEL_SYNC_CALL_KEY]`.
  */
 export function readKernelSyncApi(): KernelSyncApi | null {
   const call = asGlobal()[KERNEL_SYNC_CALL_KEY];
@@ -198,7 +200,7 @@ function defineSyncCall(
   key: typeof KERNEL_SYNC_CALL_KEY | typeof KERNEL_SYNC_BINARY_CALL_KEY,
   value: KernelSyncCall | KernelSyncBinaryCall,
 ): void {
-  Object.defineProperty(globalThis, key, {
+  Object.defineProperty(realmRecord, key, {
     value,
     writable: false,
     configurable: true,
@@ -208,21 +210,21 @@ function defineSyncCall(
 
 function restoreProperty(key: string, descriptor: PropertyDescriptor | undefined): void {
   if (descriptor === undefined) {
-    Reflect.deleteProperty(globalThis, key);
+    Reflect.deleteProperty(realmRecord, key);
     return;
   }
-  Object.defineProperty(globalThis, key, descriptor);
+  Object.defineProperty(realmRecord, key, descriptor);
 }
 
 /**
- * Install the per-process {@link KernelProcessSpec} on this realm's globalThis
+ * Install the per-process {@link KernelProcessSpec} in this realm's record
  * as a non-enumerable value (ADR-0039). The worker bootstrap calls this once
  * per spawn, after attaching the SAB ring and before the optional pre-entry
  * hook (the runtime-js installer that builds the Node `process`). Idempotent —
  * re-publishing overwrites (configurable: true).
  */
 export function publishKernelProcessSpec(spec: KernelProcessSpec): void {
-  Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+  Object.defineProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY, {
     value: spec,
     writable: false,
     configurable: true,
@@ -249,7 +251,7 @@ export function readKernelProcessSpec(): KernelProcessSpec | null {
  * discovery; the higher runtime reads it through {@link readKernelEntryBootstrap}.
  */
 export function publishKernelEntryBootstrap(bootstrap: KernelEntryBootstrapEnvelope | null): void {
-  Object.defineProperty(globalThis, KERNEL_ENTRY_BOOTSTRAP_KEY, {
+  Object.defineProperty(realmRecord, KERNEL_ENTRY_BOOTSTRAP_KEY, {
     value: bootstrap,
     writable: false,
     configurable: true,

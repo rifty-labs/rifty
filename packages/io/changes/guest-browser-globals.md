@@ -1,0 +1,1 @@
+- Internal: `browserGlobals()` gives rifty's code the browser's names a program no longer sees, `realmRecord` holds what rifty keeps once per realm (ADR-0675).

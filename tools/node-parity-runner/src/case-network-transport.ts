@@ -1,4 +1,5 @@
 import { NODE_NETWORK_FETCH, type NodeNetworkFetch } from '../../../packages/io/src/host-fetch.ts';
+import { realmRecord } from '../../../packages/io/src/realm-record.ts';
 import { createNodeNetworkTransport } from '../../../packages/runtime-js/src/builtins/fetch/install.ts';
 
 /**
@@ -7,13 +8,13 @@ import { createNodeNetworkTransport } from '../../../packages/runtime-js/src/bui
  * Built at the case's first exchange: building Fetch loads builtins a case without one must not see.
  */
 export function installCaseNetworkTransport(): () => void {
-  if (Object.hasOwn(globalThis, NODE_NETWORK_FETCH)) return () => {};
+  if (Object.hasOwn(realmRecord, NODE_NETWORK_FETCH)) return () => {};
   const hostFetch = globalThis.fetch.bind(globalThis);
   let transport: NodeNetworkFetch | undefined;
   const value: NodeNetworkFetch = (url, init) => {
     transport ??= createNodeNetworkTransport(hostFetch);
     return transport(url, init);
   };
-  Object.defineProperty(globalThis, NODE_NETWORK_FETCH, { configurable: true, value });
-  return () => Reflect.deleteProperty(globalThis, NODE_NETWORK_FETCH);
+  Object.defineProperty(realmRecord, NODE_NETWORK_FETCH, { configurable: true, value });
+  return () => Reflect.deleteProperty(realmRecord, NODE_NETWORK_FETCH);
 }

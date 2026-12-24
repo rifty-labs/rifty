@@ -3,7 +3,12 @@
  * `NodeProcess` listeners before any terminal path (Node v24); `exit()` keeps `_exiting`, one
  * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
  */
-import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
+import {
+  kEnhanceStackBeforeInspector,
+  primordials,
+  realmRecord,
+  setProcessEndingProbe,
+} from '@riftydev/io';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
@@ -625,7 +630,7 @@ interface UndispatchedRethrowSlot {
 }
 
 export function undispatchedRethrowSlot(): UndispatchedRethrowSlot {
-  const realm = globalThis as typeof globalThis & {
+  const realm = realmRecord as {
     [UNDISPATCHED_RETHROW]?: UndispatchedRethrowSlot;
   };
   if (realm[UNDISPATCHED_RETHROW] === undefined) {

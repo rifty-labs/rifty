@@ -3,7 +3,7 @@
  * and `internal/util/colors.js` `shouldColorize`: the one env → colour-depth rule. Primordials,
  * as Node's: a guest's later `RegExp.prototype.exec = …` changes no depth.
  */
-import { loadBuiltin, primordials } from '@riftydev/io';
+import { loadBuiltin, primordials, realmRecord } from '@riftydev/io';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 
 const {
@@ -126,7 +126,7 @@ function colorProcess(): ColorProcess {
  */
 const WARNED = Symbol.for('rifty.runtime-js.tty-colors-warned.v1');
 const warned: WarnedSet = (() => {
-  const realm = globalThis as { [WARNED]?: WarnedSet };
+  const realm = realmRecord as { [WARNED]?: WarnedSet };
   const existing = realm[WARNED];
   if (existing !== undefined) return existing;
   const created = new SafeWeakSet();

@@ -1,0 +1,1 @@
+- Internal: the page's origin is read past a program's Node globals (ADR-0675).

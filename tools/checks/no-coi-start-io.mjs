@@ -25,6 +25,8 @@ const STREAMS = 'packages/io/src/streams/host.ts';
 /** The io modules the no-COI owner's start graph may reach, each in the start set. */
 export const NO_COI_START_IO = Object.freeze([
   'packages/io/src/primitives.ts',
+  'packages/io/src/realm-record.ts',
+  'packages/io/src/browser-globals.ts',
   'packages/io/src/errors.ts',
   'packages/io/src/buffer-limits.ts',
   'packages/io/src/process-exit.ts',

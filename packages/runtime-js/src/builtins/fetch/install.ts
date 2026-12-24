@@ -2,6 +2,7 @@ import {
   NODE_NETWORK_FETCH,
   type NodeNetworkFetch,
   loadBuiltin,
+  realmRecord,
   registerBuiltins,
 } from '@riftydev/io';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
@@ -61,7 +62,7 @@ export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void 
     fetch: createGuestFetch(classes, nativeFetch),
   });
   if (target === globalThis)
-    Object.defineProperty(globalThis, NODE_NETWORK_FETCH, {
+    Object.defineProperty(realmRecord, NODE_NETWORK_FETCH, {
       value: createNodeNetworkFetch(classes, nativeFetch),
     });
 }

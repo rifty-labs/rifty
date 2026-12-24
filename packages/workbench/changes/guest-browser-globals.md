@@ -1,0 +1,1 @@
+- **Breaking:** programs, their children and Workers, and the dev server see Node's global names only: no `self`, `postMessage`, `XMLHttpRequest`. In the no-COI toolchain Worker only children do: the Worker is yours, its global stays (ADR-0675).

@@ -202,7 +202,6 @@ const rows = {
   channelSubscriber: require('node:diagnostics_channel').hasSubscribers('shared-channel'),
   consoleRequire: typeof globalThis.require,
   consoleImport: typeof globalThis.__riftyImport,
-  riftyNamespace: typeof globalThis.__rifty,
   env: typeof process.env.SHARED_ENV,
   processListeners: process.listenerCount('exit') + process.listenerCount('sharedEvent'),
   stdioListeners: process.stdout.listenerCount('sharedEvent'),
@@ -428,8 +427,8 @@ for (const mode of evalModes) {
   });
 }
 
-// Declared: rifty's value of each realm state a later `node` sees — what an
-// earlier command left, and rifty's own `__riftyImport`/`__rifty` globals.
+// Declared: rifty's value of each realm state a later `node` sees: what an
+// earlier command left.
 const SHARED: Readonly<Record<string, string>> = {
   guestGlobal: 'number',
   evalVar: 'number',
@@ -440,8 +439,6 @@ const SHARED: Readonly<Record<string, string>> = {
   builtinState: '77',
   channelSubscriber: 'true',
   staleChannelSubscriber: 'ran',
-  consoleImport: 'function',
-  riftyNamespace: 'object',
 };
 
 test('a later node cannot refresh a timer of an ended command', async ({ page }) => {
@@ -578,7 +575,7 @@ test('console eval keeps its require around project-command node', async ({ page
         const project = sandbox.project({ root: projectRoot });
         const probe = async (): Promise<string> => {
           await sandbox.runtime.eval(
-            `__rifty.require('node:fs').writeFileSync('${projectRoot}/console.txt', typeof require === 'function' ? 'require ' + typeof require('node:fs').readFileSync : typeof require)`,
+            `process.getBuiltinModule('node:fs').writeFileSync('${projectRoot}/console.txt', typeof require === 'function' ? 'require ' + typeof require('node:fs').readFileSync : typeof require)`,
           );
           return await project.fs.readFile('console.txt', 'utf8');
         };

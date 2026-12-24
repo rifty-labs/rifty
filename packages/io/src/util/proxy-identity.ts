@@ -1,3 +1,5 @@
+import { realmRecord } from '../realm-record.ts';
+
 export interface ProxyIdentity {
   isProxy(value: unknown): boolean;
   record(value: object, isProxy: boolean): void;
@@ -72,7 +74,7 @@ export function createProxyIdentity(): ProxyIdentity {
 }
 
 const key = Symbol.for('rifty.proxy-identity');
-const realm = globalThis as unknown as Record<symbol, ProxyIdentity | undefined>;
+const realm = realmRecord as Record<symbol, ProxyIdentity | undefined>;
 const defineProperty = Object.defineProperty;
 const NativeProxy = globalThis.Proxy;
 

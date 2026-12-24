@@ -23,7 +23,7 @@
  * kernel host) sees the same marks.
  */
 
-import { isMarkedAsUntransferable, markAsUntransferable } from '@riftydev/io';
+import { isMarkedAsUntransferable, markAsUntransferable, realmRecord } from '@riftydev/io';
 import { installedProxyIdentity } from './proxy-identity.ts';
 
 // The untransferable mark is io's (the Buffer pool slab carries it).
@@ -38,7 +38,7 @@ interface CloneMarks {
 const MARKS = Symbol.for('rifty.runtime-js.clone-marks.v1');
 
 function realmMarks(): CloneMarks {
-  const realm = globalThis as typeof globalThis & { [MARKS]?: CloneMarks };
+  const realm = realmRecord as { [MARKS]?: CloneMarks };
   const existing = realm[MARKS];
   if (existing !== undefined) return existing;
   const marks: CloneMarks = Object.freeze({

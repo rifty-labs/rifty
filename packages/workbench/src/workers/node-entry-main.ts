@@ -53,7 +53,7 @@ import {
   exitNodeProcessAfterJobs,
   installChildCommandExecutor,
   installConsole,
-  installRealmFunction,
+  installGuestRealm,
   nodeEvalEntryOptions,
   runNodeEntry,
   startTtyMode,
@@ -190,7 +190,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     });
   }
 
-  installRealmFunction();
+  installGuestRealm();
 
   /**
    * The entry, then its loop's drain (ADR-0594): a program's drain runs from launch, so an

@@ -4,6 +4,7 @@
  * `exitCode` 0 or unset, each stalled module's warning on stderr, then `exitCode` 13,
  * all before `'exit'` — whose listeners see 13 and may change it.
  */
+import { realmRecord } from '@riftydev/io';
 import type { NodeProcessExitHost } from './process-lifecycle-events.ts';
 
 /** Node's `ExitCode::kUnsettledTopLevelAwait`. */
@@ -15,7 +16,7 @@ interface PendingEntry {
 }
 
 const SLOT = Symbol.for('rifty.runtime-js.unsettled-entry.v1');
-const realm = globalThis as typeof globalThis & { [SLOT]?: { pending: PendingEntry | null } };
+const realm = realmRecord as { [SLOT]?: { pending: PendingEntry | null } };
 // One per realm, created at load (before guest code): the entry and the process may be
 // in different bundles.
 if (realm[SLOT] === undefined) {

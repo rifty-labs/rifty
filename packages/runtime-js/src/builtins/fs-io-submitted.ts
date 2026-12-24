@@ -1,4 +1,4 @@
-import { primordials } from '@riftydev/io';
+import { primordials, realmRecord } from '@riftydev/io';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 /**
@@ -11,7 +11,7 @@ const IN_FLIGHT = Symbol.for('rifty.runtime-js.fs-io-turn.in-flight.v1');
 export function inFlightIo(owner?: SameRealmCallbacks): Set<() => void> {
   // A logical child has its own pool. The realm process still shares its slot across bundles.
   if (owner) return owner.submitted;
-  const realm = globalThis as typeof globalThis & { [IN_FLIGHT]?: Set<() => void> };
+  const realm = realmRecord as { [IN_FLIGHT]?: Set<() => void> };
   if (realm[IN_FLIGHT] === undefined) {
     primordials.ObjectDefineProperty(realm, IN_FLIGHT, {
       value: new primordials.Set(),

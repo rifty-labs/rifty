@@ -9,7 +9,7 @@ import { runtimeProxy } from './proxy-identity.ts';
  * referencing a port of a split pair, is a named throw, never a hang.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, browserGlobals, realmRecord } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
 import { markUncountedSource } from './pending-imports.ts';
 
@@ -179,7 +179,7 @@ export function readTransfer(
 
 /** `require('node:worker_threads').MessageChannel`: the recorded constructor once installed. */
 export function nodeMessageChannel(): typeof MessageChannel | undefined {
-  const state = (globalThis as { [STATE]?: MessagePortRefState })[STATE];
+  const state = (realmRecord as { [STATE]?: MessagePortRefState })[STATE];
   return state?.channel ?? globalThis.MessageChannel;
 }
 
@@ -187,7 +187,7 @@ const nativeStructuredClone = globalThis.structuredClone;
 
 /** `structuredClone(value, { transfer })` that keeps the moved ports' records (a moved pair releases). */
 export function cloneTransferring(value: unknown, transfer: readonly unknown[]): unknown {
-  const state = (globalThis as { [STATE]?: MessagePortRefState })[STATE];
+  const state = (realmRecord as { [STATE]?: MessagePortRefState })[STATE];
   return (state?.structuredClone ?? nativeStructuredClone)(value, {
     transfer: copyList(transfer) as Transferable[],
   });
@@ -195,12 +195,12 @@ export function cloneTransferring(value: unknown, transfer: readonly unknown[]):
 
 /** Delivery runs after the creating child's synchronous process scope. */
 export function messagePortOwner(port: object) {
-  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
+  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
 }
 
 /** Node's "already detached" port: its own `close()` ran, or (recorded ports) an earlier transfer moved it. */
 export function isDetachedMessagePort(port: object): boolean {
-  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.detached(port) === true;
+  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.detached(port) === true;
 }
 
 /**
@@ -210,11 +210,11 @@ export function isDetachedMessagePort(port: object): boolean {
 export function installMessagePortReference(
   readOwner?: () => SameRealmCallbacks | undefined,
 ): void {
-  const realm = globalThis as typeof globalThis & { [STATE]?: MessagePortRefState };
+  const realm = globalThis;
   const Port = realm.MessagePort;
   const Channel = realm.MessageChannel;
   if (typeof Port !== 'function' || typeof Channel !== 'function') return;
-  if ('ref' in Port.prototype || realm[STATE] !== undefined) return;
+  if ('ref' in Port.prototype || realmRecord[STATE] !== undefined) return;
 
   const records = new WeakMap<object, PortRecord>();
   const portBrand = nativeGetter(Port.prototype, 'onmessage');
@@ -355,7 +355,7 @@ export function installMessagePortReference(
     };
 
   wrapMethod(Port.prototype, 'postMessage', transferring(branded(portBrand), true));
-  const WorkerCtor = realm.Worker;
+  const WorkerCtor = browserGlobals().Worker;
   if (typeof WorkerCtor === 'function') {
     const workerBrand = nativeGetter(WorkerCtor.prototype, 'onmessage');
     wrapMethod(WorkerCtor.prototype, 'postMessage', transferring(branded(workerBrand), true));
@@ -385,7 +385,7 @@ export function installMessagePortReference(
   Object.defineProperty(realm, 'MessageChannel', { ...globalChannel, value: channel });
   const detached = (port: object): boolean =>
     closedEnds.has(port) || records.get(port)?.moved === true;
-  Object.defineProperty(realm, STATE, {
+  Object.defineProperty(realmRecord, STATE, {
     value: {
       channel,
       structuredClone: realm.structuredClone,
