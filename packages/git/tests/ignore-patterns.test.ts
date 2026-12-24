@@ -172,24 +172,35 @@ it('each file is read once, also by questions side by side', async () => {
   ]);
 });
 
-it.each(['.gitignore', 'd/.gitignore', '.git/info/exclude', '.git/config'])(
-  'a storage error of %s is no answer',
-  async (broken) => {
-    const text = {
-      '.gitignore': '',
-      'd/.gitignore': '',
-      '.git/info/exclude': '',
-      '.git/config': '',
-    };
-    const { disk, rules } = memory(text);
-    const real = disk.readFileBytesSync.bind(disk);
-    vi.spyOn(disk, 'readFileBytesSync').mockImplementation((path) => {
-      if (path === `/r/${broken}`) throw new VfsError('EIO', path, 'injected');
-      return real(path);
-    });
-    await expect(rules.cover('d/a', false)).rejects.toThrow('injected');
-  },
-);
+it('.git/info/exclude is read only where no .gitignore decides', async () => {
+  const { disk, rules } = memory({ '.gitignore': 'a\nd/*', '.git/info/exclude': '!a\nb' });
+  const read = vi.spyOn(disk, 'readFileBytesSync');
+  expect(await rules.cover('a', false)).toBe(true);
+  expect(read).not.toHaveBeenCalledWith('/r/.git/info/exclude');
+  expect(await rules.cover('b', false)).toBe(true);
+  expect(read).toHaveBeenCalledWith('/r/.git/info/exclude');
+});
+
+// ENOENT: the file goes away after it was seen; its rules are not known to be none.
+const FILES = ['.gitignore', 'd/.gitignore', '.git/info/exclude', '.git/config'];
+it.each([
+  ...FILES.map((file) => ['EIO', file] as const),
+  ...FILES.slice(0, 3).map((file) => ['ENOENT', file] as const),
+])('%s of %s is no answer', async (code, broken) => {
+  const text = {
+    '.gitignore': '',
+    'd/.gitignore': '',
+    '.git/info/exclude': '',
+    '.git/config': '',
+  };
+  const { disk, rules } = memory(text);
+  const real = disk.readFileBytesSync.bind(disk);
+  vi.spyOn(disk, 'readFileBytesSync').mockImplementation((path) => {
+    if (path === `/r/${broken}`) throw new VfsError(code, path, 'injected');
+    return real(path);
+  });
+  await expect(rules.cover('d/a', false)).rejects.toThrow('injected');
+});
 
 // Tried one after another these would outlast any timeout.
 it('many * and sets on a long name', async () => {

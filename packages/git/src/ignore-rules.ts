@@ -4,6 +4,7 @@
  * so a rule read otherwise than git reads it loses a user's file (`tests/ignore-rules.test.ts`,
  * `tests/ignore-patterns.test.ts` ask both).
  * Not read: `core.excludesFile`. Its rules are the weakest, so without it only fewer paths match.
+ * A rule file that is there and cannot be read is an error; git goes on without it, and overwrites.
  * `core.ignorecase` is read from `$GIT_DIR/config` alone, without its `[include]`s.
  */
 import { NotImplementedError } from '@riftydev/io';
@@ -22,7 +23,7 @@ interface Rule {
 
 interface Directory {
   readonly fold: boolean;
-  /** Strongest first; undefined: the directory is ignored. */
+  /** Of every `.gitignore` down to here, strongest first; undefined: the directory is ignored. */
   readonly rules: readonly Rule[] | undefined;
 }
 
@@ -47,16 +48,24 @@ const literal =
   (text, ends) =>
     ends.filter((at) => text.startsWith(part, at)).map((at) => at + part.length);
 
+/** `ranges`: pairs of first and last member. */
+function isIn(ranges: string, byte: number): boolean {
+  for (let n = 0; n < ranges.length; n += 2)
+    if (byte >= ranges.charCodeAt(n) && byte <= ranges.charCodeAt(n + 1)) return true;
+  return false;
+}
+
 const oneOf =
-  (bytes: ReadonlySet<number>): Piece =>
+  (ranges: string, negated: boolean): Piece =>
   (text, ends) =>
-    ends.filter((at) => bytes.has(text.charCodeAt(at))).map((at) => at + 1);
+    ends
+      .filter(
+        (at) =>
+          at < text.length && text[at] !== '/' && isIn(ranges, text.charCodeAt(at)) !== negated,
+      )
+      .map((at) => at + 1);
 
-const SLASH = 47;
-const allBut = (bytes: ReadonlySet<number>): Set<number> =>
-  new Set(range(0, 255).filter((byte) => byte !== SLASH && !bytes.has(byte)));
-
-const anyByte = oneOf(allBut(new Set()));
+const anyByte = oneOf('', true);
 
 const withinName: Piece = (text, ends) => {
   const reached: number[] = [];
@@ -80,7 +89,6 @@ const wholeDirectories: Piece = (text, [first = 0]) => {
 
 const anything: Piece = (text, [first = 0]) => range(first, text.length);
 
-/** Pairs of first and last member. */
 const CLASSES = new Map([
   ['alnum', '09AZaz'],
   ['alpha', 'AZaz'],
@@ -98,13 +106,13 @@ const CLASSES = new Map([
 
 const MEMBER = /\[:([^\]]*):\]|\\?(.)(?:-(?!\])\\?(.))?/sy;
 
-/** The set whose members start at `at`, and the offset behind its `]`. */
+/** The ranges of the set whose members start at `at`, and the offset behind its `]`. */
 function readSet(
   pattern: string,
   at: number,
   fold: boolean,
-): { bytes: Set<number>; next: number } | undefined {
-  const bytes = new Set<number>();
+): { ranges: string; next: number } | undefined {
+  let ranges = '';
   let next = at;
   do {
     MEMBER.lastIndex = next;
@@ -113,18 +121,18 @@ function readSet(
     next = MEMBER.lastIndex;
     const [, className, first = '', last] = member;
     // Also the start of a range that runs backwards.
-    if (first) bytes.add(first.charCodeAt(0));
-    const ranges = className !== undefined ? CLASSES.get(className) : last ? first + last : '';
-    if (ranges === undefined) return undefined;
-    for (let n = 0; n < ranges.length; n += 2)
-      for (const byte of range(ranges.charCodeAt(n), ranges.charCodeAt(n + 1))) {
-        bytes.add(byte);
-        // Texts are lower case then; a lone capital stays without a match.
-        if (fold) bytes.add(lowerAscii(String.fromCharCode(byte)).charCodeAt(0));
-      }
+    ranges += first + first;
+    const added = className !== undefined ? CLASSES.get(className) : last ? first + last : '';
+    if (added === undefined) return undefined;
+    ranges += added;
+    // Texts are lower case then; a lone capital stays without a match.
+    for (let n = 0; fold && n < added.length; n += 2) {
+      const from = Math.max(added.charCodeAt(n), 65);
+      const to = Math.min(added.charCodeAt(n + 1), 90);
+      if (from <= to) ranges += String.fromCharCode(from + 32, to + 32);
+    }
   } while (pattern[next] !== ']');
-  bytes.delete(SLASH);
-  return { bytes, next: next + 1 };
+  return { ranges, next: next + 1 };
 }
 
 const TOKEN = /(\*+)|(\?)|\[([!^]?)|\\(.)|([^*?[\\]+)/sy;
@@ -151,12 +159,11 @@ function readPattern(pattern: string, fold: boolean): Piece[] | undefined {
         next++;
       } else if (deep && (next === pattern.length || pattern.startsWith('\\/', next)))
         span = anything;
-      // Twice in a row is no more than once.
-      if (pieces.at(-1) !== span) pieces.push(span);
+      pieces.push(span);
     } else {
       const set = readSet(pattern, next, fold);
       if (!set) return undefined;
-      pieces.push(oneOf(setSign ? allBut(set.bytes) : set.bytes));
+      pieces.push(oneOf(set.ranges, setSign !== ''));
       next = set.next;
     }
   }
@@ -211,12 +218,6 @@ function readRules(file: string, from: number, fold: boolean): Rule[] {
     .reverse();
 }
 
-/** `path` as bytes, in a directory that is not ignored itself. */
-function ignores(rules: readonly Rule[], path: string, directory: boolean): boolean {
-  const deciding = rules.find((rule) => rule.matches(path, directory));
-  return deciding !== undefined && !deciding.restores;
-}
-
 const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
 /** `core.ignorecase`. A value in another form is refused, not guessed: a wrong answer loses a file. */
@@ -238,6 +239,7 @@ type Repo = Readonly<{ fs: GitFs; dir: string; gitdir: string }>;
 export class IgnoreRules {
   readonly #repo: Repo;
   readonly #directories = new Map<string, Promise<Directory>>();
+  #exclude: Promise<Rule[]> | undefined;
 
   constructor(repo: Repo) {
     this.#repo = repo;
@@ -246,7 +248,23 @@ export class IgnoreRules {
   /** Whether git ignores the untracked `path` (relative to `dir`, `/` between names). `directory`: it is one. */
   async cover(path: string, directory: boolean): Promise<boolean> {
     const { fold, rules } = await this.#directory(parentOf(path));
-    return !rules || ignores(rules, pathText(path, fold), directory);
+    return !rules || (await this.#ignores(rules, pathText(path, fold), directory, fold));
+  }
+
+  /** `text`: a path in a directory that is not ignored itself. */
+  async #ignores(
+    rules: readonly Rule[],
+    text: string,
+    directory: boolean,
+    fold: boolean,
+  ): Promise<boolean> {
+    const matching = (rule: Rule) => rule.matches(text, directory);
+    let deciding = rules.find(matching);
+    if (!deciding) {
+      this.#exclude ??= this.#rules('stat', joinPath(this.#repo.gitdir, 'info/exclude'), 0, fold);
+      deciding = (await this.#exclude).find(matching);
+    }
+    return deciding !== undefined && !deciding.restores;
   }
 
   #directory(path: string): Promise<Directory> {
@@ -261,15 +279,13 @@ export class IgnoreRules {
       .readFile(joinPath(gitdir, 'config'), 'utf8')
       .catch(absentOnProbe);
     const fold = foldsCase(String(config || ''));
-    const exclude = await this.#rules('stat', joinPath(gitdir, 'info/exclude'), 0, fold);
-    const own = await this.#rules('lstat', joinPath(dir, '.gitignore'), 0, fold);
-    return { fold, rules: [...own, ...exclude] };
+    return { fold, rules: await this.#rules('lstat', joinPath(dir, '.gitignore'), 0, fold) };
   }
 
   async #below(path: string): Promise<Directory> {
     const { fold, rules } = await this.#directory(parentOf(path));
     const text = pathText(path, fold);
-    if (!rules || ignores(rules, text, true)) return { fold, rules: undefined };
+    if (!rules || (await this.#ignores(rules, text, true, fold))) return { fold, rules: undefined };
     const own = await this.#rules(
       'lstat',
       joinPath(this.#repo.dir, path, '.gitignore'),
@@ -281,12 +297,8 @@ export class IgnoreRules {
 
   async #rules(look: 'stat' | 'lstat', file: string, from: number, fold: boolean): Promise<Rule[]> {
     const { promises } = this.#repo.fs;
-    try {
-      if (!(await promises[look](file)).isFile()) return [];
-      return readRules(byteText(await promises.readFile(file)), from, fold);
-    } catch (error) {
-      absentOnProbe(error);
-      return [];
-    }
+    const found = await promises[look](file).catch(absentOnProbe);
+    if (!found || !found.isFile()) return [];
+    return readRules(byteText(await promises.readFile(file)), from, fold);
   }
 }
