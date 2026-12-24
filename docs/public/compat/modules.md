@@ -168,7 +168,7 @@ jest 29.7.0 needs the `rewrite` engine, and `require.resolve.paths`, which rifty
 |---|---|---|
 | No-COI toolchain | `npx jest`, as it is | Node's report and exit code; node, jsdom and happy-dom environments, happy-dom's `enableJavaScriptEvaluation` too |
 | Workbench | `__RIFTY_VM_ENGINE=rewrite npx jest` | The same tests pass and fail as in Node |
-| Workbench, or `vmEngine: 'quickjs'` | `npx jest` | Every test file fails: `TypeError: undefined is not a function` at `installCommonGlobals` |
+| Workbench, QuickJS (default) | `npx jest` | Every test file fails: `TypeError: undefined is not a function` at `installCommonGlobals` |
 
 Shared, faithful on both engines: writes from context code (assignments incl.
 compound/update/destructuring, `var`/function declarations incl. statement-position destructuring
