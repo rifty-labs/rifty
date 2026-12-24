@@ -3069,7 +3069,7 @@
       }
     },
     {
-      "id": "gap-command-builtin",
+      "id": "command-exec",
       "command": "echo pre > pre.txt; command exec echo a",
       "setup": {},
       "bash": {
@@ -4816,7 +4816,7 @@
       }
     },
     {
-      "id": "differs-empty-substitution",
+      "id": "empty-substitution",
       "command": "false; a=$( ); echo $?",
       "setup": {},
       "bash": {

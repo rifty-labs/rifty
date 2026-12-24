@@ -54,10 +54,8 @@ const GIVEN = /^(?:COLUMNS|LINES|OPTIND|SHLVL)$/u;
 type Reader<T> = Generator<Promise<string>, T, string>;
 
 export class Expansion {
-  private readonly file: boolean;
   private readonly bash: boolean;
   constructor(private readonly host: ExpansionHost) {
-    this.file = host.dialect === 'file';
     this.bash = host.dialect === 'bash';
   }
 
@@ -78,26 +76,25 @@ export class Expansion {
 
   /** A word as one text: an assignment, a `case` subject, a here-document's body. */
   async text(word: Word, from: Reading): Promise<string> {
-    return this.join(word, await this.read(word, from), from.state);
+    return this.join(await this.read(word, from), from.state);
   }
-  join(word: Word, pieces: readonly Piece[], state: State, assigns = false): string {
-    return this.expand(word, pieces, state, false, assigns)
+  join(pieces: readonly Piece[], state: State, assigns = false): string {
+    return this.expand(pieces, state, false, assigns)
       .map((field) => field.value)
       .join('');
   }
 
   /** A word's fields: split, then each a pathname pattern. */
-  fields(word: Word, pieces: readonly Piece[], state: State, assigns = false): string[] {
-    const fields = this.expand(word, pieces, state, true, assigns);
-    // A sh file refuses a pattern where it could expand (script-commands.ts, `expand`).
-    if (this.file || state.noglob) return fields.map((field) => field.value);
+  fields(pieces: readonly Piece[], state: State, assigns = false): string[] {
+    const fields = this.expand(pieces, state, true, assigns);
+    if (state.noglob) return fields.map((field) => field.value);
     return fields.flatMap((field) => expandGlob(field, state.cwd, this.host.fs, this.bash));
   }
 
   /** `subject` against a `case` pattern. */
   async matches(subject: string, pattern: Word, from: Reading): Promise<boolean> {
     const pieces = await this.read(pattern, from);
-    return matches(subject, this.pattern(pattern, pieces, from.state), { dash: !this.bash });
+    return matches(subject, this.pattern(pieces, from.state), { dash: !this.bash });
   }
 
   /** The value of an expression; what is wrong with it throws `ArithmeticError`. */
@@ -107,18 +104,18 @@ export class Expansion {
     trace: (text: string) => Promise<void>,
   ): Promise<bigint> {
     const pieces = await this.read(expression, { ...from, sum: true });
-    if (from.state.xtrace) await trace(this.join(expression, pieces, from.state));
-    return this.evaluate(expression, pieces, from);
+    if (from.state.xtrace) await trace(this.join(pieces, from.state));
+    return this.evaluate(pieces, from);
   }
 
-  private pattern(word: Word, pieces: readonly Piece[], state: State): string {
-    return this.expand(word, pieces, state, false)
+  private pattern(pieces: readonly Piece[], state: State): string {
+    return this.expand(pieces, state, false)
       .map((field) => field.pattern)
       .join('');
   }
 
-  private evaluate(expression: Word, pieces: readonly Piece[], from: Reading): bigint {
-    return evaluate(this.join(expression, pieces, from.state), this.bash, {
+  private evaluate(pieces: readonly Piece[], from: Reading): bigint {
+    return evaluate(this.join(pieces, from.state), this.bash, {
       get: (name) => {
         const value = this.value(name, from.state);
         this.lacks(name, value);
@@ -132,7 +129,7 @@ export class Expansion {
   private *number(expression: Word, from: Reading, of = ''): Reader<bigint> {
     const pieces = yield* this.pieces(expression, { ...from, sum: true });
     try {
-      return this.evaluate(expression, pieces, from);
+      return this.evaluate(pieces, from);
     } catch (error) {
       if (!(error instanceof ArithmeticError)) throw error;
       return this.host.fail(of + error.message, this.bash ? 1 : 2, from);
@@ -220,7 +217,7 @@ export class Expansion {
     const pieces: Piece[] = yield* this.pieces(word, from);
     // `"${x-}"` is an empty field.
     if (quoted) return [...pieces, { quoted, text: '' }];
-    const home = this.file ? undefined : from.state.vars.get('HOME');
+    const home = from.state.vars.get('HOME');
     return pieces.flatMap((piece): Piece[] => {
       if (!('text' in piece) || piece.quoted || !piece.written) return [piece];
       const { text, written } = piece;
@@ -245,7 +242,7 @@ export class Expansion {
     if (fixed && this.bash) this.host.fail(`$${name}: cannot assign in this way`, 1, from);
     const pieces = yield* this.operand(word, false, from);
     if (fixed) this.host.fail(`${name}: bad variable name`, 2, from);
-    const text = this.join(word, pieces, from.state);
+    const text = this.join(pieces, from.state);
     if (test === '=') {
       from.state.assign(name, text);
       return text;
@@ -287,7 +284,7 @@ export class Expansion {
     from: Reading,
   ): Reader<(text: string) => string> {
     const { state } = from;
-    const pattern = this.pattern(op.pattern, yield* this.pieces(op.pattern, from), state);
+    const pattern = this.pattern(yield* this.pieces(op.pattern, from), state);
     const how = { dash: !this.bash };
     if (op.kind === 'trim') return (text) => trim(text, pattern, op.side, op.longest, how);
     if (op.kind === 'case') {
@@ -346,13 +343,7 @@ export class Expansion {
   }
 
   /** Quoted text stays whole, unquoted expansions split on `IFS`. */
-  private expand(
-    word: Word,
-    pieces: readonly Piece[],
-    state: State,
-    split: boolean,
-    assigns = false,
-  ): Field[] {
+  private expand(pieces: readonly Piece[], state: State, split: boolean, assigns = false): Field[] {
     const fields: Field[] = [];
     let value = '';
     let pattern = '';
@@ -379,13 +370,6 @@ export class Expansion {
         return;
       }
       const ifs = state.vars.get('IFS') ?? ' \t\n';
-      if (this.file && ifs !== ' \t\n')
-        throw new NotImplementedError(
-          'shell.script.ifs',
-          `field splitting on ${JSON.stringify(ifs)}`,
-        );
-      if (this.file && /[*?[]/u.test(text))
-        throw new NotImplementedError('shell.script.pathname', word.raw);
       for (const char of text) {
         if (!ifs.includes(char)) {
           plain(char);
@@ -401,7 +385,7 @@ export class Expansion {
         }
       }
     };
-    const home = this.file ? undefined : state.vars.get('HOME');
+    const home = state.vars.get('HOME');
     for (const piece of pieces) {
       const { quoted: whole } = piece;
       if ('text' in piece && piece.written) {

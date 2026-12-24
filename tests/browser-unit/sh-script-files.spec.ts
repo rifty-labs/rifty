@@ -179,6 +179,9 @@ const EXECUTABLE = [
   `${APP}/node_modules/.bin/sa`,
   `${APP}/node_modules/.bin/sd`,
   'real/dir/x.sh',
+  'left.sh',
+  'programs.sh',
+  '.husky/_/pre-commit',
 ];
 
 const files = (root: string): Record<string, string> => ({
@@ -198,7 +201,63 @@ const files = (root: string): Record<string, string> => ({
   'exec-direct.sh': '#!/bin/sh\necho early\nexec ./node_modules/tool/w\n',
   'exec-bare.sh': '#!/bin/sh\necho early\nexec node\n',
   'reach.sh': '#!/bin/sh\necho early\ncat empty\necho late\n',
-  'refused.sh': '#!/bin/sh\necho early\nprintf x\n',
+  'refused.sh': '#!/bin/sh\necho early\ntrap x 0\n',
+  // Programs of the script share its fd 0: each reads what it reads, the rest is the next one's.
+  'left.sh': `#!/bin/sh
+node -e "const b = Buffer.alloc(4); console.log(require('fs').readSync(0, b), String(b))"
+true
+read line
+echo "line $line"
+node ahead.cjs </dev/null
+cat
+exec node cli.cjs "$@"
+`,
+  'ahead.cjs': "process.stdin.on('data', (b) => console.log('data ' + b)).on('end', () => console.log('end'));\n",
+  'cli.cjs': "console.log(process.argv.slice(2), require('fs').readFileSync(0, 'utf8'));\n",
+  'programs.sh': `#!/bin/sh
+set -e
+out=$(node -e 'console.log(process.argv.slice(1))' a "b c")
+echo "$out" "$#" "$2"
+export V=1
+node -e 'console.log(process.env.V)' || echo no
+./node_modules/.bin/a from script
+tool2 2>/dev/null || echo "missing $?"
+node -e 'process.exit(5)' && echo no || echo "status $?"
+(cd real && node -e 'console.log(process.cwd().split("/").pop())')
+node -e 'console.error("to file")' 2>log; cat log
+echo piped | node -e 'process.stdin.on("data", (b) => console.log("got " + b))'
+sh -c 'echo "$0 $1"' zero one
+. ./part.sh
+node -e 'process.exit(6)'
+echo never
+`,
+  'part.sh': 'echo "part $V"\n',
+  // husky 9.1.7, unchanged.
+  '.husky/_/h': `#!/usr/bin/env sh
+[ "$HUSKY" = "2" ] && set -x
+n=$(basename "$0")
+s=$(dirname "$(dirname "$0")")/$n
+
+[ ! -f "$s" ] && exit 0
+
+if [ -f "$HOME/.huskyrc" ]; then
+\techo "husky - '~/.huskyrc' is DEPRECATED, please move your code to ~/.config/husky/init.sh"
+fi
+i="\${XDG_CONFIG_HOME:-$HOME/.config}/husky/init.sh"
+[ -f "$i" ] && . "$i"
+
+[ "\${HUSKY-}" = "0" ] && exit 0
+
+export PATH="node_modules/.bin:$PATH"
+sh -e "$s" "$@"
+c=$?
+
+[ $c != 0 ] && echo "husky - $n script failed (code $c)"
+[ $c = 127 ] && echo "husky - command not found in PATH=$PATH"
+exit $c
+`,
+  '.husky/_/pre-commit': '#!/usr/bin/env sh\n. "$(dirname "$0")/h"',
+  '.husky/pre-commit': 'a staged\nnode -e "process.exit(process.env.FAIL ? 4 : 0)"\necho checked\n',
   // An exec target judged by its resolved path: `/bin//sh -c` is `sh -c`.
   'canonical.sh': '#!/bin/sh\necho early\ns=/bin//sh\nexec "$s" -c "echo line"\n',
   'refused.cjs': REFUSED,
@@ -251,6 +310,14 @@ const LINES = [
   'node spawn-path.cjs ./bin/ d x',
   'cd lnk && ./x.sh',
   'node pwd.cjs',
+  'printf "1234first\\nsecond\\nthird\\n" | ./left.sh x',
+  './left.sh x <package.json',
+  './programs.sh p "q r"',
+  'sh -e ./programs.sh',
+  'node spawn-path.cjs - ./programs.sh p',
+  '.husky/_/pre-commit',
+  'FAIL=1 .husky/_/pre-commit; echo $?',
+  'HUSKY=0 .husky/_/pre-commit; echo $?',
 ];
 
 /** Refused by name: earlier output stands, the refused command has no effect, a failure status. */

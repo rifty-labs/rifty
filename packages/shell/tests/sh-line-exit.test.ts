@@ -164,10 +164,7 @@ describe('exit and : in a sh -c line', () => {
 
 // Declared in backlog/shell/sh-executor-dash-differences.
 describe('declared differences from dash in a sh -c line', () => {
-  it.each<[string, Reading, Reading]>([
-    ['echo "a\\tb"', [0, 'a\tb\n', ''], [0, 'a\\tb\n', '']],
-    ['echo -e x', [0, '-e x\n', ''], [0, 'x\n', '']],
-  ])('%j', async (line, linux, ours) => {
+  it.each<[string, Reading, Reading]>([])('%j', async (line, linux, ours) => {
     if (hasDash) expect(dash(line)).toEqual(linux);
     expect(await rifty(line)).toEqual(ours);
   });

@@ -13,6 +13,14 @@ export interface ShLine {
   readonly options: ReadonlySet<Flag>;
 }
 
+/** `sh <argv>` of a file as its process gets it: the file first unless options stand before it. */
+export function fileArgv(
+  { file, args, options }: Extract<ShInvocation, { kind: 'file' }>,
+  argv: readonly string[],
+): readonly string[] {
+  return options.size > 0 || /^[-+]/u.test(file) ? argv : [file, ...args];
+}
+
 /** dash still scans options after -c. A lone + continues, - and -- end the scan. */
 export function parseShInvocation(argv: readonly string[]): ShInvocation {
   let command = false;

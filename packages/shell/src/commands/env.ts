@@ -25,8 +25,8 @@ export interface EnvPrograms {
   readonly shell: (name: string) => ShellCommand | undefined;
   readonly fileSystem: () => FsSync;
   readonly execBin?: FileExecutor;
-  /** Starts this machine's `sh` on a file (`$0`, args). */
-  readonly execSh?: FileExecutor;
+  /** Runs this machine's `sh` on a file (`$0`, args). */
+  readonly execSh: FileExecutor;
   readonly assertCommand?: (name: string, args: readonly string[]) => void;
 }
 
@@ -44,15 +44,17 @@ async function execvp(
   const fs = programs.fileSystem();
   const run = (path: string, spelled: string): Promise<ShellCommandResult> => {
     if (programs.execBin) {
-      const node = programs.host('node') ?? programs.shell('node');
+      const own = {
+        node: programs.host('node') ?? programs.shell('node'),
+        sh: programs.shell('sh')!,
+      };
       const { execBin, execSh } = programs;
       const file = { path, spelled };
-      return runFile(fs, execBin, execSh, node, name, file, args, ctx, !programs.shell('npx'));
+      return runFile(fs, execBin, execSh, own, name, file, args, ctx, !programs.shell('npx'));
     }
     ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
     return Promise.resolve(126);
   };
-  // `sh` is this machine's sh where the shell has one (`execSh`).
   const program = (file: string): ShellCommand | undefined =>
     programs.host(file) ??
     (SHELL_RUN_PROGRAM_NAMES.has(file) || file === 'sh' ? programs.shell(file) : undefined);

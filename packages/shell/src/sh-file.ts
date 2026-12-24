@@ -91,8 +91,8 @@ export type FileExecutor = (
 export async function runFile(
   fs: FsSync,
   execBin: FileExecutor,
-  execSh: FileExecutor | undefined,
-  node: ShellCommand | undefined,
+  execSh: FileExecutor,
+  own: { readonly node: ShellCommand | undefined; readonly sh: ShellCommand },
   cmd: string,
   file: Admitted,
   args: string[],
@@ -106,18 +106,21 @@ export async function runFile(
       if (started.options.length === 0) {
         return execBin(nodeEntry(fs, ctx.cwd, started.argv[0]!), started.argv.slice(1), ctx);
       }
-      if (node === undefined) {
+      if (own.node === undefined) {
         throw new NotImplementedError(
           'shell.exec.node-option',
           `${path}: node options on its '#!' line need a node command in this shell`,
         );
       }
       // node parses its options and finds its script from its cwd, the physical one (getcwd).
-      return node([...started.options, ...started.argv], { ...ctx, cwd: physicalCwd(fs, ctx.cwd) });
+      return own.node([...started.options, ...started.argv], {
+        ...ctx,
+        cwd: physicalCwd(fs, ctx.cwd),
+      });
+    case 'sh-words':
+      return own.sh([...started.argv], { ...ctx, argv0: started.name });
     case 'sh': {
       checkShFile(started.path, started.bytes);
-      if (execSh === undefined)
-        throw new NotImplementedError('shell.script.host', `${path}: this host runs no sh process`);
       const [zero, ...rest] = started.argv;
       return execSh(zero!, rest, ctx);
     }

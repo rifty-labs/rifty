@@ -57,8 +57,8 @@ export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` (the file as written) in `cwd`, the physical dir (getcwd). */
   | { readonly kind: 'node'; readonly argv: readonly string[]; readonly cwd: string }
-  /** `sh <file> <args>` (ADR-0618): the host's sh process runs the preflighted file; `argv[0]` is `$0`. */
-  | { readonly kind: 'sh'; readonly argv: readonly string[] }
+  /** `sh <file> <args>` (ADR-0618): the host's sh process runs the checked file; `run`: a host without one. */
+  | { readonly kind: 'sh'; readonly argv: readonly string[]; readonly run: ChildCommandProgram }
   /** One of `at.programs` (the runtime's own), found in a program dir: the runtime runs it. */
   | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
@@ -128,6 +128,8 @@ function fileLookup(
       return started;
     case 'sh':
       return shell.shFile(started.path, started.bytes, started.argv);
+    case 'sh-words':
+      return shell.sh(started.name, fs, started.argv, at);
     case 'node':
       return {
         kind: 'node',
@@ -214,14 +216,13 @@ function shellAbsent(feature: string, detail: string): ChildCommandLookup {
 
 /**
  * With the shell added, what stock still refuses stays refused: sh invocations it lacks
- * (sh-invocation.ts), a sh file outside a COI Worker (runtime-js `spawnShFile`), a command of sh by
- * name. Each text says so, deferring to stock's refusal rather than listing its cases. Texts built
+ * (sh-invocation.ts), a command of sh by name. Each text says so, deferring to stock's refusal rather than listing its cases. Texts built
  * inside functions: a top-level template is kept by the bundler where this is unused (stock).
  */
 function shAbsent(): ChildCommandLookup {
   return shellAbsent(
     'sh',
-    `${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker)`,
+    `${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations)`,
   );
 }
 

@@ -10,8 +10,10 @@ import { linkView } from '@riftydev/vfs/internal';
 import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
 import { missingOption } from './builtin-options.ts';
 import { builtinCommands } from './builtins.ts';
+import { commandMiss } from './command-miss.ts';
 import {
   CORE_COMMAND_NAMES,
+  DASH_SH_BUILTINS,
   SHELL_RUN_PROGRAM_NAMES,
   isLineBuiltin,
   isMissingBuiltin,
@@ -22,14 +24,14 @@ import { resolve as resolvePath } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
-import { shCmd } from './commands/sh.ts';
+import { shCmd, shFileHere } from './commands/sh.ts';
+import { lacksInterpreter } from './executable-file.ts';
 import { Display, type Fd, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type BuiltinHost, lineBuiltin } from './line-builtins.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
-import { KEYWORDS } from './script-commands.ts';
-import { type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
+import { DASH_KEYWORDS, type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
 import type { Command, Source } from './script-tree.ts';
 import { runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
@@ -41,8 +43,8 @@ import type {
   ShellCommandResult,
   TerminalInput,
   TerminalResizeSource,
-  Writer,
 } from './types.ts';
+import { ScriptSyntaxError } from './word-syntax.ts';
 
 /**
  * Runs a resolved VFS Node entry and resolves its exit (ADR-0137/0362).
@@ -63,7 +65,7 @@ export interface ShellOptions {
   fileSystem?: FsSync;
   /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
   execBin?: BinExecutor;
-  /** Starts this machine's `sh` on a file (`$0`, args) as a process (ADR-0618). */
+  /** Starts this machine's `sh` on a file (`$0`, args) as a process (ADR-0618); unset: it runs in a fresh Shell. */
   execSh?: BinExecutor;
   /** Host policy boundary for every authoritative VFS mutation. */
   mutationGuard?: VfsMutationGuard;
@@ -182,16 +184,6 @@ class Interrupted {
 /** Exit code for a command interrupted by SIGINT (128 + SIGINT(2)). */
 const SIGINT_EXIT = 130;
 
-/** Package managers that get a directed npm nudge instead of `command not found`. */
-const PACKAGE_MANAGERS = new Set(['yarn', 'pnpm', 'bun']);
-
-/** Directed nudge for a recognized package manager (rifty wires only npm). */
-function packageManagerNudge(cmd: string): string | null {
-  return PACKAGE_MANAGERS.has(cmd)
-    ? `${cmd}: not available — rifty wires npm (try: npm install …)\n`
-    : null;
-}
-
 export class Shell {
   private state: State;
   /** The shell as it started: what `exit` returns the terminal to. */
@@ -204,7 +196,9 @@ export class Shell {
   private readonly backgroundJobs: BackgroundJob[] = [];
   private backgroundSeq = 0;
   private readonly execBin?: BinExecutor;
-  private readonly execSh?: BinExecutor;
+  private readonly execSh: BinExecutor;
+  /** Set by the host. */
+  private readonly shProcess?: BinExecutor;
   private readonly fileSystem?: FsSync;
   private readonly mutationGuard?: VfsMutationGuard;
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
@@ -218,9 +212,11 @@ export class Shell {
 
   constructor(options: ShellOptions = {}) {
     this.execBin = options.execBin;
-    this.execSh = options.execSh;
     // A namespace follows links (ADR-0596); an injected raw store would answer `ELINK`.
     this.fileSystem = options.fileSystem && linkView(options.fileSystem);
+    const runLine: Shell['runShLine'] = (line, sh, ctx) => this.runShLine(line, sh, ctx);
+    this.shProcess = options.execSh;
+    this.execSh = options.execSh ?? shFileHere(() => this.activeFileSystem(), runLine);
     this.mutationGuard = options.mutationGuard;
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
@@ -273,17 +269,10 @@ export class Shell {
         assertCommand: this.assertCommand,
       }),
     );
-    if (this.execSh) {
-      const execSh = this.execSh;
-      this.commands.set(
-        'sh',
-        shCmd(
-          execSh,
-          () => this.activeFileSystem(),
-          (line, sh, ctx) => this.runShLine(line, sh, ctx),
-        ),
-      );
-    }
+    this.commands.set(
+      'sh',
+      shCmd(this.execSh, () => this.activeFileSystem(), runLine),
+    );
     if (!options.externalNpx)
       this.commands.set(
         'npx',
@@ -375,7 +364,9 @@ export class Shell {
       parsed = this.parse(line);
     } catch (error) {
       state.status = error instanceof NotImplementedError ? 1 : 2;
-      throw error;
+      if (this.shName === undefined || !(error instanceof ScriptSyntaxError)) throw error;
+      display.write(`${this.name}: ${error.line}: ${error.message}\n`, 'stderr');
+      return ended(state.exit);
     }
     if (parsed.program.length === 0) return ended({ code: 0, signal: null });
     // A run cancelled before dispatch starts NOTHING, a background job included.
@@ -560,7 +551,7 @@ export class Shell {
       cwd,
       env,
       execBin: this.execBin,
-      execSh: this.execSh,
+      execSh: this.shProcess,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
       assertPortablePaths: this.assertPortablePaths,
@@ -689,12 +680,17 @@ export class Shell {
         return this.execute(call, scope, true);
       },
       find: (name, call) => {
-        if (isLineBuiltin(name, bash) || isMissingBuiltin(name, bash)) return name;
+        if (
+          bash
+            ? isLineBuiltin(name, bash) || isMissingBuiltin(name, bash)
+            : DASH_SH_BUILTINS.has(name)
+        )
+          return name;
         if (call.state.functions.has(name)) return name;
-        if (bash ? RESERVED_WORDS.has(name) : KEYWORDS.has(name)) return name;
+        if (bash ? RESERVED_WORDS.has(name) : DASH_KEYWORDS.has(name)) return name;
         const resolution = found(name, call);
         if (resolution.kind === 'miss') return undefined;
-        return resolution.kind === 'file' ? resolution.spelled : name;
+        return resolution.spelled ?? name;
       },
       program: (path) =>
         found(path, { state: this.state, search: undefined }).kind === 'registered',
@@ -704,59 +700,43 @@ export class Shell {
   /** What runs `cmd`, or the status of there being nothing, its diagnostic written. */
   private resolve(call: Call, exec: boolean): ShellCommand | number {
     const { name: cmd, state, search, fds } = call;
-    const failed = (status: number, message: string): number => {
-      writerOf(fds, 2).write(message);
-      return status;
-    };
-    const resolution = this.commandResolver.resolve(cmd, state.cwd, searchOn(search));
+    const dash = this.shName !== undefined;
+    const fs = this.activeFileSystem();
+    const found = this.commandResolver.resolve(cmd, state.cwd, searchOn(search), exec);
     // `cd`, `help`, `jobs` are the shell's alone.
-    const own = exec && BUILTIN_ONLY.has(cmd);
-    if (resolution.kind === 'registered' && !own) return resolution.command;
-    if (resolution.kind !== 'file') {
-      const dash = this.shName !== undefined;
-      if (!exec && isMissingBuiltin(cmd, !dash)) throw new NotImplementedError('shell.builtin', cmd);
-      // A recognized package manager → a directed npm nudge INSTEAD of the
-      // generic miss + a wrong `Did you mean 'npm'?`.
-      const nudge = packageManagerNudge(cmd);
-      if (nudge) return failed(127, nudge);
-      const reason = resolution.kind === 'miss' ? resolution.reason : 'bare';
-      if (exec || dash) {
-        const denied = reason === 'directory';
-        if (!dash && cmd.includes('/')) {
-          const why = denied ? 'Is a directory' : 'No such file or directory';
-          call.report(`${resolvePath(state.cwd, cmd)}: ${why}`);
-          return denied ? 126 : 127;
-        }
-        call.report(`${exec ? 'exec: ' : ''}${cmd}: ${denied ? 'Permission denied' : 'not found'}`);
-        return denied ? 126 : 127;
+    if (found.kind === 'registered' && !(exec && BUILTIN_ONLY.has(cmd))) return found.command;
+    // To a dash a file whose interpreter is missing is not there.
+    if (found.kind !== 'file' || (dash && lacksInterpreter(fs, found.path))) {
+      if (!exec && isMissingBuiltin(cmd, !dash))
+        throw new NotImplementedError('shell.builtin', cmd);
+      const reason = found.kind === 'miss' ? found.reason : 'bare';
+      const path = resolvePath(state.cwd, cmd);
+      const { status, message, bare } = commandMiss(cmd, reason, { dash, exec, path });
+      if (!bare) call.report(message);
+      else {
+        const known =
+          status === 127 && reason === 'bare' && message.endsWith(': command not found');
+        const like = known && suggestCommandName(cmd, this.commandResolver.names(state.cwd));
+        const hint = like ? `Did you mean '${like}'?\n` : '';
+        writerOf(fds, 2).write(`${message}\n${hint}`);
       }
-      switch (reason) {
-        case 'missing-path':
-          return failed(127, `${cmd}: No such file or directory\n`);
-        case 'not-directory':
-          return failed(126, `${cmd}: Not a directory\n`);
-        case 'directory':
-          return failed(126, `${cmd}: is a directory\n`);
-      }
-      const suggestion = suggestCommandName(cmd, this.commandResolver.names(state.cwd));
-      const hint = suggestion ? `Did you mean '${suggestion}'?\n` : '';
-      return failed(127, `${cmd}: command not found\n${hint}`);
+      return status;
     }
     const { execBin } = this;
     if (!execBin) {
-      const at = resolution.path;
-      return failed(126, `${cmd}: cannot execute ${at}: no Node executor configured\n`);
+      writerOf(fds, 2).write(`${cmd}: cannot execute ${found.path}: no Node executor configured\n`);
+      return 126;
     }
     // VFS programs share the normal handler path, inheriting SIGINT and
     // redirect behavior. File resolutions always carry a normalized absolute.
     return (args, ctx) =>
       runFile(
-        this.activeFileSystem(),
+        fs,
         execBin,
         this.execSh,
-        this.commands.get('node'),
+        { node: this.commands.get('node'), sh: this.commands.get('sh')! },
         cmd,
-        resolution,
+        found,
         args,
         ctx,
         !this.commands.has('npx'),

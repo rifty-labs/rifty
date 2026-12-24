@@ -104,7 +104,7 @@ export const realpath: ShellCommand = async (args, ctx) => {
 };
 
 /** `-m`: the longest prefix that resolves (links followed), the rest normalized onto it. */
-function canonicalMissing(fs: LinkResolvingFsSync, abs: string): string {
+export function canonicalMissing(fs: LinkResolvingFsSync, abs: string): string {
   const parts = abs.split('/');
   for (let i = parts.length; ; i--) {
     try {

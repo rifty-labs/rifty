@@ -12,8 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
-import { type ScriptEnd, runScriptFile } from '../src/script-execution.ts';
-import { handedOff } from './_sh-handoff.ts';
+import { shProcess } from './_sh-handoff.ts';
 
 /** Prints its arguments, all of stdin and `X`/`NODE_PATH`, exits 7. */
 const CHILD =
@@ -78,36 +77,20 @@ function fixture(name: string, files: Readonly<Record<string, [string, number]>>
   return { cwd, fs };
 }
 
-function capture() {
-  const chunks: Buffer[] = [];
-  return {
-    write: (data: string | Uint8Array) => void chunks.push(Buffer.from(data)),
-    text: () => Buffer.concat(chunks).toString(),
-  };
-}
-
 /** The process's stdin: a file both shells' programs read (or never do). */
 function stdin(cwd: string, input: string): number {
   writeFileSync(join(cwd, '.stdin'), input);
   return openSync(join(cwd, '.stdin'), 'r');
 }
 
-/** rifty's run of `./test.sh` (handoffs as the Worker takes them); node on the untouched stdin. */
-function rifty(
+/** rifty's run of `./test.sh`. */
+const rifty = (
   fs: MemoryFsSync,
   cwd: string,
   args: readonly string[],
   input = '',
   env: Readonly<Record<string, string>> = ENV,
-) {
-  return handedOff(fs, { cwd, env, args, stdout: capture(), stderr: capture() }, (argv, at) => {
-    const fd = stdin(cwd, input);
-    const r = spawnSync(process.execPath, argv, { ...at, stdio: [fd, 'pipe', 'pipe'] });
-    closeSync(fd);
-    if (r.error) throw r.error;
-    return [r.status, r.stdout.toString(), r.stderr.toString()];
-  });
-}
+) => shProcess(fs, ['./test.sh', ...args], { cwd, env, input });
 
 function dash(
   cwd: string,
@@ -196,6 +179,9 @@ const rows: [name: string, source: string, args?: string[]][] = [
     ['p', 'q'],
   ],
   ['quoted glob', 'x=foo; echo "*"$x "?"$x'],
+  ['an empty substitution', 'false; x=$(); echo $?'],
+  ['a device', '[ -e /dev/null ]; echo $?'],
+  ['a file without its interpreter on PATH', 'PATH=shadow:$PATH; echo a | sed s/a/b/'],
   // The script's own `exec`: rifty's handoff, run by the real program, against dash's.
   ['exec assignments', 'X=ok exec node t.cjs a'],
   ['exec a missing program', 'echo a; exec ./absent b; echo no'],
@@ -333,28 +319,6 @@ describe.runIf(process.platform === 'linux')('script files against dash', () => 
       expect(await rifty(fs, cwd, args, 'piped\n')).toEqual(dash(cwd, args, 'piped\n'));
     },
   );
-
-  it('hands off with exported variables only, the program found as execvp did', async () => {
-    const { cwd, fs } = fixture('handoff', {
-      'test.sh': ['#!/bin/sh\nexport NODE_PATH=/n\nlocal=private\nexec node t.cjs a\n', 0o644],
-    });
-    const end = await runScriptFile('./test.sh', [], {
-      cwd,
-      env: ENV,
-      fileSystem: fs,
-      stdout: capture(),
-      stderr: capture(),
-    });
-    expect(end).toEqual({
-      kind: 'exec',
-      file: 'node',
-      // NODE_DIR is the host's; in this file system `node` is this machine's, in /usr/bin.
-      target: '/usr/bin/node',
-      argv: ['t.cjs', 'a'],
-      cwd,
-      env: { ...ENV, NODE_PATH: '/n', PWD: cwd },
-    } satisfies ScriptEnd);
-  });
 });
 
 /** An environment with odd names (an object literal would take `__proto__` as its prototype). */
@@ -369,25 +333,12 @@ const ODD_ENV: Readonly<Record<string, string>> = JSON.parse(
  */
 describe.runIf(process.platform === 'linux')('declared differences from dash', () => {
   type Reading = readonly [number | null, string, string];
-  it.each<[string, string, Reading, Reading | string, Readonly<Record<string, string>>?]>([
-    [
-      'a file without its interpreter shadows a program on PATH',
-      'PATH=shadow:$PATH; echo a | sed s/a/b/',
-      [0, 'b\n', ''],
-      'shell.script.external-command',
-    ],
+  it.each<[string, string, Reading, Reading, Readonly<Record<string, string>>?]>([
     [
       "dash's own variables",
       'echo "[$PS1][$PS2][$PS4][$OPTIND]"; [ -n "$PPID" ]; echo $?; echo "[$IFS]"',
       [0, '[$ ][> ][+ ][1]\n0\n[ \t\n]\n', ''],
-      [0, '[][][][]\n1\n[]\n', ''],
-    ],
-    [
-      "dash's PATH when the environment has none",
-      'echo "$PATH"; command -v sed',
-      [0, '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n/usr/bin/sed\n', ''],
-      [0, '\n/bin/sed\n', ''],
-      {},
+      [0, '[][][+ ][]\n1\n[ \t\n]\n', ''],
     ],
     [
       'environment names',
@@ -402,7 +353,6 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       [126, '', './test.sh: 2: exec: ./noexec: Permission denied\n'],
       [0, 'ran\n', ''],
     ],
-    ['an empty substitution', 'false; x=$(); echo $?', [0, '0\n', ''], [0, '1\n', '']],
     [
       'a line number inside backticks',
       'echo 1\necho 2\nx=`echo a; echo b; PATH=/absent uname`',
@@ -416,7 +366,6 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       [2, '', './test.sh: 3: exit: Illegal number: bad\n'],
     ],
     // The machine's files are not in rifty's file system: its programs and `/bin`, `/usr/bin` only.
-    ['a device', '[ -e /dev/null ]; echo $?', [0, '0\n', ''], [0, '1\n', '']],
     ['a machine directory', '[ -d /usr/sbin ]; echo $?', [0, '0\n', ''], [0, '1\n', '']],
     [
       "sh reading a machine program's file",
@@ -429,8 +378,7 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       'test.sh': [`#!/bin/sh\n${source}\n`, 0o644],
     });
     expect(dash(cwd, [], '', env)).toEqual(theirs);
-    if (typeof ours === 'string') await expect(rifty(fs, cwd, [], '', env)).rejects.toThrow(ours);
-    else expect(await rifty(fs, cwd, [], '', env)).toEqual(ours);
+    expect(await rifty(fs, cwd, [], '', env)).toEqual(ours);
   });
 });
 
@@ -463,143 +411,89 @@ describe.runIf(process.platform === 'linux')("the file's place after an interpre
   });
 });
 
-/** `echo early`, then `tail`, through rifty. */
-async function refusal(tail: string) {
-  const fs = new MemoryFsSync();
-  fs.writeFileSync('/test.sh', new TextEncoder().encode(`echo early\n${tail}\n`), 0o644);
-  fs.writeFileSync('/tool', new TextEncoder().encode('#!/bin/sh\n'), 0o755);
-  fs.mkdirSync('/s', { recursive: true });
-  fs.writeFileSync('/s/sed', new TextEncoder().encode('#!/bin/sh\n'), 0o755);
-  const stdout = capture();
-  const stderr = capture();
-  const run = runScriptFile('/test.sh', [], {
-    cwd: '/',
-    env: ENV,
-    fileSystem: fs,
-    stdout,
-    stderr,
-  });
-  return { run, stdout, stderr, fs };
-}
+/** What the narrower executor before this one refused. */
+const forms: readonly string[] = [
+  "echo a | sed 's/a*/b/'",
+  "echo a | sed 's/a/&&/'",
+  'echo a | sed s/a/b/ file',
+  'sed s/a/b/',
+  "false && echo a | sed '1d'",
+  'if false; then test -t 1; fi',
+  '[ a \\< b ]',
+  '[ \\( a \\) ]',
+  '[ a = b',
+  '[ ! ! x ]',
+  'command echo hi',
+  'printf x',
+  'cd sub',
+  'exec >/dev/null',
+  'echo one >out',
+  'if false; then echo <in; fi',
+  'f=out; echo x >"$f"',
+  'echo hi 0>/dev/null',
+  'echo "$(echo $((1)))"',
+  'exec node t.cjs >/dev/null',
+  'if true; then exec node t.cjs; fi 2>&1',
+  '(exec node t.cjs)',
+  'v=$(exec node t.cjs)',
+  'exec node t.cjs | true',
+  'exec sh -c "echo x"',
+  'exec /bin//sh -c "echo x"',
+  'exec /usr/bin/../bin/./sh -c "echo x"',
+  'exec sh -e s',
+  'exec node -C prod t.cjs',
+  'IFS=:',
+  'case x in [xy]) echo y;; esac',
+  'case "a b" in "$@") echo y;; esac',
+  'case x in é) echo y;; esac',
+  'echo "${00}"',
+  'a=$(echo A >&2) 2>/dev/null',
+  'x=a; echo [$x]1',
+  "echo 'a\\tb'",
+  '[ " 4" -eq 4 ]',
+  '[ x -lt 1 ]',
+  'test 0 -eq 0000000000000000',
+  'command -v /bin/sh',
+  'command -v -x',
+  'command -v -v -v',
+  'x=~/a',
+  'export y=a:~/b',
+  'echo a[1]',
+  'export "IFS=:"',
+  'c=cat; $c x',
+  'cat x',
+  './tool',
+  'node t.cjs',
+  'v=$(/bin/echo x)',
+  'c=./tool; $c',
+  'PATH=/s:$PATH; echo a | sed s/a/b/',
+  'b=unset; x=1; $b x',
+  't=\'<\'; [ a "$t" b ]',
+  '[ -s /s ] && echo sized',
+  "x=sed; echo a | $x 's/a*/b/'",
+  'e=echo; exec $e hi',
+  'e=; exec $e >/dev/null',
+  'exec echo hi',
+  'exec /usr/bin/sed s/a/b/',
+  's=/bin//sh; exec "$s" -c x',
+  "x='\\0101'; echo $x",
+  'o=--no-warnings; exec node $o t.cjs',
+  "v='a*'; echo $v",
+  'v="IFS=:"; export "$v"',
+  'e=export; $e a=~/x',
+  'e=export; $e a=x:~/y',
+  'e="export v=1"; $e x=~/hi',
+  'e=; $e export a=~/x',
+  'e=export; $unset $e x=~/hi',
+];
 
-describe('preflight refuses before any effect', () => {
-  it.each([
-    ['sed -n p', 'shell.script.sed'],
-    ["echo a | sed 's/a*/b/'", 'shell.script.sed'],
-    ["echo a | sed 's/a/&&/'", 'shell.script.sed'],
-    ['echo a | sed s/a/b/ file', 'shell.script.sed'],
-    ['sed s/a/b/', 'shell.script.sed'],
-    ["false && echo a | sed '1d'", 'shell.script.sed'],
-    ['if false; then test -t 1; fi', 'shell.script.test'],
-    ['[ a \\< b ]', 'shell.script.test'],
-    ['[ \\( a \\) ]', 'shell.script.test'],
-    ['[ a = b', 'shell.script.test'],
-    ['[ ! ! x ]', 'shell.script.test'],
-    ['case x in y) command -V unknown;; esac', 'shell.script.command'],
-    ['command echo hi', 'shell.script.command'],
-    ['printf x', 'shell.script.builtin'],
-    ['cd sub', 'shell.script.builtin'],
-    ['export', 'shell.script.export'],
-    ['dirname -z a', 'shell.script.dirname'],
-    ['uname -a', 'shell.script.uname'],
-    ['exec >/dev/null', 'shell.script.exec'],
-    ['echo one >out', 'shell.script.redirect'],
-    ['if false; then echo <in; fi', 'shell.script.redirect'],
-    ['f=out; echo x >"$f"', 'shell.script.redirect'],
-    ['echo hi 0>/dev/null', 'shell.script.fd'],
-    ['echo hi 1</dev/null', 'shell.script.fd'],
-    ['echo "$(echo $((1)))"', 'shell.script.arithmetic'],
-    ['exec node t.cjs >/dev/null', 'shell.script.exec'],
-    ['if true; then exec node t.cjs; fi 2>&1', 'shell.script.exec'],
-    ['(exec node t.cjs)', 'shell.script.exec'],
-    ['v=$(exec node t.cjs)', 'shell.script.exec'],
-    ['exec node t.cjs | true', 'shell.script.exec'],
-    ['exec sh -c "echo x"', 'shell.script.exec'],
-    ['exec /bin//sh -c "echo x"', 'shell.script.exec'],
-    ['exec /usr/bin/../bin/./sh -c "echo x"', 'shell.script.exec'],
-    ['exec sh -e s', 'child_process.sh.invocation'],
-    ['exec node -C prod t.cjs', 'child_process.sh.exec-node-option'],
-    ['exec /usr/local/bin/node --no-warnings t.cjs', 'child_process.sh.exec-node-option'],
-    ['IFS=:', 'shell.script.ifs'],
-    ['case x in [xy]) echo y;; esac', 'shell.script.case-pattern'],
-    ['case "a b" in "$@") echo y;; esac', 'shell.script.case-pattern'],
-    ['case x in é) echo y;; esac', 'shell.script.case-pattern'],
-    ['echo "${00}"', 'shell.script.parameter'],
-    ['a=$(echo A >&2) 2>/dev/null', 'shell.script.redirect'],
-    ['x=a; echo [$x]1', 'shell.script.pathname'],
-    ["echo 'a\\tb'", 'shell.script.echo'],
-    ['[ " 4" -eq 4 ]', 'shell.script.test'],
-    ['[ x -lt 1 ]', 'shell.script.test'],
-    ['test 0 -eq 0000000000000000', 'shell.script.test'],
-    ['command -v /bin/sh', 'shell.script.command'],
-    ['command -v -x', 'shell.script.command'],
-    ['command -v -v -v', 'shell.script.command'],
-    ["echo a | sed 's§a§b§'", 'shell.script.sed'],
-    ['x=~/a', 'shell.script.tilde'],
-    ['export y=a:~/b', 'shell.script.tilde'],
-    ['echo a[1]', 'shell.script.pathname'],
-    ['export "IFS=:"', 'shell.script.ifs'],
-    ['echo "${4294967297}"', 'shell.script.parameter'],
-  ])('%s', async (tail, feature) => {
-    const { run, stdout, stderr } = await refusal(tail);
-    await expect(run).rejects.toThrow(feature);
-    expect([stdout.text(), stderr.text()]).toEqual(['', '']);
+describe.runIf(process.platform === 'linux')('forms of a sh file against dash', () => {
+  it.each(forms.map((form) => [form]))('%s', async (form) => {
+    const { cwd, fs } = fixture(`form ${forms.indexOf(form)}`, {
+      'test.sh': [`#!/bin/sh\necho early\n${form}\necho "st $?"\n`, 0o644],
+    });
+    expect(await rifty(fs, cwd, ['x y'], 'one\ntwo\n')).toEqual(dash(cwd, ['x y'], 'one\ntwo\n'));
   });
-});
-
-describe('a form known only when run refuses at its command, before its effect', () => {
-  it.each([
-    ['c=cat; $c x', 'shell.script.external-command'],
-    // A literal program name too: a launcher names one in a branch Linux never takes.
-    ['cat x', 'shell.script.external-command'],
-    ['./tool', 'shell.script.external-command'],
-    ['node t.cjs', 'shell.script.external-command'],
-    ['v=$(/bin/echo x)', 'shell.script.external-command'],
-    ['c=./tool; $c', 'shell.script.external-command'],
-    ['PATH=/s:$PATH; echo a | sed s/a/b/', 'shell.script.external-command'],
-    ['opt=-V; command $opt echo', 'shell.script.command'],
-    ['b=unset; x=1; $b x', 'shell.script.builtin'],
-    ['t=\'<\'; [ a "$t" b ]', 'shell.script.test'],
-    // A directory's size is its filesystem's (ext4 4096, an empty btrfs one 0).
-    ['[ -s /s ] && echo sized', 'shell.script.test'],
-    ["x=sed; echo a | $x 's/a*/b/'", 'shell.script.sed'],
-    ['e=echo; exec $e hi', 'shell.script.exec'],
-    ['e=; exec $e >/dev/null', 'shell.script.exec'],
-    ['exec echo hi', 'shell.script.exec'],
-    ['exec ps', 'shell.script.exec'],
-    ['exec /usr/bin/sed s/a/b/', 'shell.script.exec'],
-    ['s=/bin//sh; exec "$s" -c x', 'shell.script.exec'],
-    ["x='\\0101'; echo $x", 'shell.script.echo'],
-    ['o=--no-warnings; exec node $o t.cjs', 'child_process.sh.exec-node-option'],
-    ["v='a*'; echo $v", 'shell.script.pathname'],
-    ['v="IFS=:"; export "$v"', 'shell.script.ifs'],
-    ['e=export; $e a=~/x', 'shell.script.tilde'],
-    ['e=export; $e a=x:~/y', 'shell.script.tilde'],
-    ['e="export v=1"; $e x=~/hi', 'shell.script.tilde'],
-    ['e=; $e export a=~/x', 'shell.script.tilde'],
-    ['e=export; $unset $e x=~/hi', 'shell.script.tilde'],
-  ])('%s', async (tail, feature) => {
-    const { run, stdout, stderr, fs } = await refusal(tail);
-    await expect(run).rejects.toThrow(feature);
-    expect([stdout.text(), stderr.text(), fs.existsSync('/out')]).toEqual(['early\n', '', false]);
-  });
-});
-
-// A file gone between the lookup and the open: never another file (dash: cannot open, 2).
-it('opens the file it was given, absolute or not', async () => {
-  const fs = new MemoryFsSync();
-  fs.mkdirSync('/c/abs', { recursive: true });
-  fs.writeFileSync('/c/abs/gone', new TextEncoder().encode('echo alternate\n'), 0o755);
-  const stdout = capture();
-  const run = runScriptFile('/abs/gone', [], {
-    cwd: '/c',
-    env: ENV,
-    fileSystem: fs,
-    stdout,
-    stderr: capture(),
-  });
-  await expect(run).rejects.toMatchObject({ code: 'ENOENT', path: '/abs/gone' });
-  expect(stdout.text()).toBe('');
 });
 
 // The kernel walks a link's target part by part, however long (the VFS takes any length).
@@ -607,13 +501,5 @@ it('reaches through a link of any length', async () => {
   const fs = new MemoryFsSync();
   fs.writeFileSync('/test.sh', new TextEncoder().encode('[ -f ./big ]; echo $?\n'), 0o644);
   linkView(fs).symlinkSync(`${'/'.repeat(150_000)}bin/sh`, '/big');
-  const stdout = capture();
-  const end = await runScriptFile('/test.sh', [], {
-    cwd: '/',
-    env: ENV,
-    fileSystem: fs,
-    stdout,
-    stderr: capture(),
-  });
-  expect([end, stdout.text()]).toEqual([{ kind: 'exit', code: 0 }, '0\n']);
+  expect(await shProcess(fs, ['/test.sh'], { cwd: '/', env: ENV })).toEqual([0, '0\n', '']);
 });

@@ -1,13 +1,12 @@
 /**
  * A sh file's process (ADR-0618): the script runs in this Worker before any
- * Node program and starts no child, so the process's stdin stays untouched.
- * A top-level `exec` of node makes this same process (PID, ppid, stdio,
- * kernel handle) that program, as Linux `execve`; `exec` of another sh file
- * runs it in the same process.
+ * Node program, on the process's own stdio; its programs are its children.
+ * `exec` of node in the script's own shell makes this same process (PID, ppid,
+ * stdio, kernel handle) that program, as Linux `execve`; `exec` of another sh
+ * file runs it in the same process.
  */
-import { NotImplementedError } from '@riftydev/io';
-import { classifyNodeInvocation, lookupChildCommand } from '@riftydev/runtime-js/internal';
-import { execTarget, runShFile } from '@riftydev/shell/child-commands';
+import { classifyNodeInvocation, groupHooks } from '@riftydev/runtime-js/internal';
+import { type ShellChildCommandOptions, runShFile } from '@riftydev/shell/child-commands';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 
 type NodeProcess = typeof globalThis.process;
@@ -17,68 +16,35 @@ export type ShProcessEnd =
   /** Continue this Worker as `node <entry> <args>`. */
   | { readonly kind: 'node'; readonly entry: string; readonly args: readonly string[] };
 
-export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShProcessEnd> {
-  const stdout = { write: (chunk: string | Uint8Array) => void proc.stdout.write(chunk) };
-  const stderr = { write: (chunk: string | Uint8Array) => void proc.stderr.write(chunk) };
-  let [name, args]: [string, readonly string[]] = [zero, proc.argv.slice(2)];
+export async function runShProcess(
+  proc: NodeProcess,
+  zero: string,
+  options: ShellChildCommandOptions,
+): Promise<ShProcessEnd> {
+  let argv: readonly string[] = [zero, ...proc.argv.slice(2)];
   for (;;) {
-    const env = proc.env as Record<string, string>;
-    const end = await runShFile(name, args, {
-      cwd: proc.cwd(),
-      env,
-      stdout,
-      stderr,
-    });
-    if (end.kind === 'exit') return end;
-    proc.env = { ...end.env };
+    const end = await runShFile(argv, options, groupHooks.childProcess!.commandIo(), becomes);
+    if ('code' in end) return { kind: 'exit', code: end.code ?? 1 };
+    proc.env = { ...end.at.env };
     // chdir(2) + getcwd: the physical cwd, whatever spelling the process started with.
-    proc.chdir(end.cwd);
-    const line = `exec ${end.file} ${end.argv.join(' ')}`;
-    // What `exec` reached runs (no second search); the caller's spelling is only what it sees.
-    const found = execTarget(end, (file, argv, argv0) =>
-      lookupChildCommand(file, argv, { cwd: end.cwd, env: end.env, argv0 }),
-    );
+    proc.chdir(end.at.cwd);
     // Another sh file: this process stays a shell.
-    if (found.kind === 'sh') {
-      [name, args] = [found.argv[0]!, found.argv.slice(1)];
+    if (end.program.kind === 'sh') {
+      argv = end.program.argv;
       continue;
     }
-    // sh's or env's own diagnostic (a file it cannot open, a program it cannot find).
-    if (found.kind === 'program') {
-      const exit = await found.run({
-        cwd: end.cwd,
-        env: end.env,
-        stdout,
-        stderr,
-        programs: [],
-        spawn: () => Promise.reject(new NotImplementedError('child_process.sh.exec', line)),
-      });
-      if (exit.signal === null) return { kind: 'exit', code: exit.code };
-    }
-    const argv =
-      found.kind === 'node'
-        ? found.argv
-        : found.kind === 'machine' && found.name === 'node'
-          ? end.argv
-          : undefined;
-    const invocation = argv && classifyNodeInvocation(argv);
-    if (
-      invocation?.kind === 'badOption' ||
-      (invocation?.kind === 'entry' && invocation.execArgv !== undefined)
-    )
-      throw new NotImplementedError(
-        'child_process.sh.exec-node-option',
-        `${line}: node options at exec`,
-      );
-    if (invocation?.kind !== 'entry')
-      throw new NotImplementedError(
-        'child_process.sh.exec',
-        `${line}: becomes 'node <file>' or a sh file only`,
-      );
+    const invocation = classifyNodeInvocation([...end.argv]);
+    if (invocation.kind !== 'entry') throw new Error(`exec node ${end.argv.join(' ')}`);
     // Relative to node's cwd (physical, above), not the logical PWD.
     const entry = normalizePath(
       invocation.arg.startsWith('/') ? invocation.arg : joinPath(proc.cwd(), invocation.arg),
     );
     return { kind: 'node', entry, args: invocation.scriptArgs };
   }
+}
+
+/** node of a file without options; any other form runs as the script's child. */
+function becomes(argv: readonly string[]): boolean {
+  const invocation = classifyNodeInvocation([...argv]);
+  return invocation.kind === 'entry' && invocation.execArgv === undefined;
 }

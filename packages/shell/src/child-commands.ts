@@ -22,10 +22,9 @@ import {
 } from './exec-commands.ts';
 import { physicalCwd } from './program-dirs.ts';
 import { checkShFile, openShFile, readShFile } from './sh-file.ts';
-import { type ShInvocation, type ShLine, parseShInvocation } from './sh-invocation.ts';
+import { type ShInvocation, type ShLine, fileArgv, parseShInvocation } from './sh-invocation.ts';
 import { Replaced } from './shell-state.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
-import { ScriptSyntaxError } from './word-syntax.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export type { CommandContext } from './types.ts';
@@ -77,21 +76,23 @@ async function start(
   argv: readonly string[],
   found: ChildCommandFound,
   ctx: CommandContext,
+  becomes?: (argv: readonly string[]) => boolean,
 ): Promise<ProcessExit> {
-  if (ctx.replaces && (found.kind === 'sh' || found.kind === 'node' || name === 'node'))
-    throw new Replaced(found, argv, { cwd: ctx.cwd, env: ctx.env });
+  const node = found.kind === 'node' ? found.argv : /(?:^|\/)node$/u.test(name) ? argv : undefined;
+  if (ctx.replaces && (found.kind === 'sh' || (node && becomes?.(node))))
+    throw new Replaced(found, node ?? argv, { cwd: ctx.cwd, env: ctx.env });
   return shellExit(await io.spawn(name, argv, found, stdioOf(ctx)));
 }
 
 /** A program sh reads, by `-c` or from a file: it runs in a fresh Shell with this process's cwd, env and stdio. */
 interface ShProgram extends ShLine {
   readonly text: string;
-  /** The process is this sh's own: `exec` gives it away, `Replaced` thrown. */
-  readonly process?: boolean;
+  /** The process is this sh's own: `exec` gives it to a sh file, or to a node this allows (`Replaced`). */
+  readonly becomes?: (argv: readonly string[]) => boolean;
 }
 
 async function runSh(
-  { text, process, zero = 'sh', ...sh }: ShProgram,
+  { text, becomes, zero = 'sh', ...sh }: ShProgram,
   options: ShellChildCommandOptions,
   io: ChildCommandIo,
 ): Promise<ChildCommandExit> {
@@ -106,17 +107,17 @@ async function runSh(
     binSh: true,
     shName: zero,
     sh,
-    process,
+    process: becomes !== undefined,
     externalNpx: externalNpx?.(),
     assertCommand,
     execBin: async (path, argv, ctx) => {
       const args = [path, ...argv];
       const cwd = physicalCwd(fileSystem?.() ?? syncMirror(), ctx.cwd); // getcwd's
-      return start(io, 'node', args, { kind: 'node', argv: args, cwd }, { ...ctx, cwd });
+      return start(io, 'node', args, { kind: 'node', argv: args, cwd }, { ...ctx, cwd }, becomes);
     },
     execSh: async (path, argv, ctx) => {
       const args = [path, ...argv];
-      return start(io, 'sh', args, { kind: 'sh', argv: args }, ctx);
+      return start(io, 'sh', args, shFile(args, options), ctx, becomes);
     },
   });
   // What this sh found starts as found: `sh` is this machine's sh again, `$0` its argv[0].
@@ -129,7 +130,7 @@ async function runSh(
           ? shellLookup(ctx.argv0 ?? name, fs, argv, at, options)
           : { kind: 'machine', name };
       if (found.kind === 'refusal') throw found.error;
-      return start(io, name, argv, found, ctx);
+      return start(io, name, argv, found, ctx, becomes);
     });
   }
   try {
@@ -167,6 +168,14 @@ function shellProgram(
   };
 }
 
+const shFile = (argv: readonly string[], options: ShellChildCommandOptions) =>
+  ({
+    kind: 'sh',
+    argv,
+    // Never `Replaced`: this sh has no process of its own to give away.
+    run: (io) => runShFile(argv, options, io) as Promise<ChildCommandExit>,
+  }) satisfies ChildCommandFound;
+
 /** The one start of this machine's sh: its options parsed once, a line or a file. */
 function shellLookup(
   name: string,
@@ -180,7 +189,7 @@ function shellLookup(
     if (invocation.kind === 'line')
       return { kind: 'program', run: shellProgram(invocation, name, options) };
     const failed = openShFile(fs, name, invocation.file, at.cwd);
-    if (failed === undefined) return { kind: 'sh', argv: args };
+    if (failed === undefined) return shFile(fileArgv(invocation, args), options);
     return {
       kind: 'program',
       run: async (io) => {
@@ -191,13 +200,12 @@ function shellLookup(
   });
 }
 
-/** A preflight refusal (unsupported or invalid sh) as the lookup's refusal. */
+/** A preflight refusal (what rifty lacks in the sh) as the lookup's refusal. */
 function checked<T>(lookup: () => T): T | Extract<ChildCommandLookup, { kind: 'refusal' }> {
   try {
     return lookup();
   } catch (error) {
-    if (error instanceof NotImplementedError || error instanceof ScriptSyntaxError)
-      return { kind: 'refusal', error };
+    if (error instanceof NotImplementedError) return { kind: 'refusal', error };
     throw error;
   }
 }
@@ -224,6 +232,7 @@ export async function runShFile(
   argv: readonly string[],
   options: ShellChildCommandOptions,
   io: ChildCommandIo,
+  becomes?: (argv: readonly string[]) => boolean,
 ): Promise<ChildCommandExit | Replaced> {
   const invocation = parseShInvocation(argv);
   if (invocation.kind !== 'file') throw new Error(`runShFile: ${argv.join(' ')}`);
@@ -234,7 +243,7 @@ export async function runShFile(
     io.stderr.write(text.message);
     return { code: text.code, signal: null };
   }
-  const program = { text, zero: file, params: args, options: flags, process: true };
+  const program = { text, zero: file, params: args, options: flags, ...(becomes && { becomes }) };
   try {
     return await runSh(program, options, io);
   } catch (error) {
@@ -254,7 +263,7 @@ export function createShellChildCommands(
       shFile: (path, bytes, argv) =>
         checked(() => {
           checkShFile(path, bytes);
-          return { kind: 'sh', argv };
+          return shFile(argv, options);
         }),
       command: shellCommandRefusal,
     },

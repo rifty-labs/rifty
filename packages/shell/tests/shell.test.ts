@@ -117,11 +117,10 @@ describe('Shell — builtins', () => {
   it('a builtin the shell lacks refuses the whole line before anything runs', async () => {
     const sh = new Shell();
     for (const [line, name] of [
-      ['exec echo a', 'exec'],
       ['A=1 trap - EXIT', 'trap'],
       ['echo first; wait && echo yes || echo no', 'wait'],
       ['echo x > out.txt && f() { times; }', 'times'],
-      ['"exec" 3>f', 'exec'],
+      ['"trap" 3>f', 'trap'],
       ['for i in 1; do command -- type f; done', 'type'],
       ['npm run dev > dev.log 2>&1 & disown', 'disown'],
     ] as const) {
@@ -189,9 +188,9 @@ describe('Shell — builtins', () => {
 
   it('suppresses the fuzzy suggestion for denylisted external tools', async () => {
     const sh = new Shell();
-    // Each of these is edit-distance ≤ threshold to a builtin (cut→cat, sed→seq,
-    // tree→true, cls→ls) and would otherwise produce a confidently-wrong Run.
-    for (const tool of ['cut', 'sed', 'tree', 'cls']) {
+    // Each of these is edit-distance ≤ threshold to a builtin (cut→cat, tree→true,
+    // cls→ls) and would otherwise produce a confidently-wrong Run.
+    for (const tool of ['cut', 'tree', 'cls']) {
       const r = await sh.run(tool);
       expect(r.exitCode).toBe(127);
       expect(r.stderr).toContain(`${tool}: command not found`);

@@ -2,11 +2,9 @@
  * The COI Worker route's child: a node entry, or a sh file (ADR-0618) whose
  * top-level `exec` becomes that same process's program.
  */
-import { NotImplementedError } from '@riftydev/io';
 import { type ProcessHandle, getKernelWorkerUrl, isSabIpcSupported } from '@riftydev/kernel';
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
-import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { ChildProcess, childStart } from './child_process-child.ts';
 import type { SpawnOptions } from './child_process-exec-file-args.ts';
 import { type ChildTerminal, bindChildTerminal } from './child_process-terminal.ts';
@@ -50,14 +48,7 @@ export function spawnShFile(
   argv: readonly string[],
   opts: SpawnOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
-  ipc: NodeIpcSerialization | null,
 ): ChildProcess {
-  if (ipc !== null || isSandboxToolchainRealm() || !nodeWorkerRouteAvailable()) {
-    throw new NotImplementedError(
-      'child_process.sh.script-file',
-      `sh ${argv.join(' ')}: a sh file runs in a COI Worker only, without an IPC channel`,
-    );
-  }
   // On the terminal as a node child is: its `exec`'d program is this process (ADR-0619).
   const terminal = childTerminalOf(stdio);
   const handle = kernelWorkers().spawnChild('sh', argv, {

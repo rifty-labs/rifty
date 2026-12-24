@@ -29,6 +29,9 @@ export const CORE_COMMAND_NAMES = [
   'printf',
   'cp',
   'mv',
+  'readlink',
+  'sed',
+  'uname',
   'npx',
 ] as const;
 

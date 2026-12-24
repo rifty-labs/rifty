@@ -23,8 +23,11 @@ import { programDirName, reach, spellings } from './program-dirs.ts';
 
 export type ExecutableKind =
   | { readonly kind: 'node' }
-  /** `#!/bin/sh`, no `#!`, or an interpreter the kernel's buffer cuts (ENOEXEC → `sh file`). */
-  | { readonly kind: 'sh-script' }
+  /**
+   * `#!/bin/sh`, no `#!`, or an interpreter the kernel's buffer cuts (ENOEXEC → `sh file`);
+   * `options`: `#!/bin/sh -e`, the interpreter and its one argument.
+   */
+  | { readonly kind: 'sh-script'; readonly options?: readonly [sh: string, argument: string] }
   /**
    * `#!/usr/bin/env <program>`: env finds `program` on `PATH` (startFile);
    * `-S` splits the line, its further words go before the file.
@@ -73,6 +76,8 @@ export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
   const { interpreter, argument } = parsed;
   const line = argument === null ? interpreter : `${interpreter} ${argument}`;
   if (ENV.has(interpreter)) return envForm(argument, line);
+  if (SH.has(interpreter) && argument !== null)
+    return { kind: 'sh-script', options: [interpreter, argument] };
   if (SH.has(interpreter) || isNodeInterpreter(parsed)) {
     if (argument !== null) {
       throw new NotImplementedError(
@@ -134,6 +139,8 @@ export type FileStart =
       readonly path: string;
       readonly bytes: Uint8Array;
     }
+  /** `<name> <argv>`: the `#!` line gave sh words of its own. */
+  | { readonly kind: 'sh-words'; readonly name: string; readonly argv: readonly string[] }
   /** env's `program` is a command of rifty's sh (`cat`, `ls` …), not a program file. */
   | { readonly kind: 'shell-command'; readonly program: string };
 
@@ -183,6 +190,10 @@ export function startFile(
     case 'node':
       return { kind: 'node', options: [], argv: [spelled, ...args] };
     case 'sh-script':
+      if (kind.options) {
+        const [name, argument] = kind.options;
+        return { kind: 'sh-words', name, argv: [argument, spelled, ...args] };
+      }
       return shScript(file, bytes, args);
     case 'bad-interpreter':
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
@@ -193,11 +204,7 @@ export function startFile(
       const machine = (name: string): FileStart | null => {
         if (name === 'node') return { kind: 'node', options: words, argv: [spelled, ...args] };
         if (name === 'sh') {
-          if (words.length)
-            throw new NotImplementedError(
-              'shell.exec.interpreter-argument',
-              `${path}: sh ${words.join(' ')}`,
-            );
+          if (words.length > 0) return { kind: 'sh-words', name, argv };
           return shScript(file, bytes, args);
         }
         if (externalNpx && name === 'npx') return null;

@@ -26,7 +26,8 @@ import { reach, spellings } from './program-dirs.ts';
 import type { ShellCommand } from './types.ts';
 
 export type CommandResolution =
-  | { readonly kind: 'registered'; readonly command: ShellCommand }
+  /** `spelled`: `/bin/sh` found it on `PATH`, a program of this machine. */
+  | { readonly kind: 'registered'; readonly command: ShellCommand; readonly spelled?: string }
   | {
       readonly kind: 'file';
       /** Where execve reached it: what opens. */
@@ -37,8 +38,9 @@ export type CommandResolution =
     }
   | {
       readonly kind: 'miss';
-      readonly reason: 'bare' | 'missing-path' | 'not-directory' | 'directory';
+      readonly reason: MissReason;
     };
+export type MissReason = 'bare' | 'missing-path' | 'not-directory' | 'directory' | 'loop';
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error
@@ -74,8 +76,10 @@ export class CommandResolver {
     name: string,
     cwd: string,
     env: Readonly<Record<string, string>> = {},
+    /** Programs only: `exec`. */
+    exec = false,
   ): CommandResolution {
-    if (this.binSh) return this.resolveBinSh(name, cwd, env);
+    if (this.binSh) return this.resolveBinSh(name, cwd, env, exec);
     const command = this.registered.get(name);
     if (command) return { kind: 'registered', command };
 
@@ -97,23 +101,26 @@ export class CommandResolver {
     name: string,
     cwd: string,
     env: Readonly<Record<string, string>>,
+    exec: boolean,
   ): CommandResolution {
-    const builtin = DASH_BUILTIN_NAMES.has(name) ? this.registered.get(name) : undefined;
+    const builtin = !exec && DASH_BUILTIN_NAMES.has(name) ? this.registered.get(name) : undefined;
     if (builtin) return { kind: 'registered', command: builtin };
     if (name.includes('/')) return this.resolveDirect(name, cwd);
     const fs = this.fileSystem();
+    // What stands there without running: the search goes on, the last one is the error.
+    let reason: MissReason = name === '' ? 'directory' : 'bare';
     for (const spelled of spellings(name, env.PATH ?? '')) {
       const reached = reach(fs, cwd, spelled);
       if (reached.kind === 'file') {
         if (!lacksInterpreter(fs, reached.path))
           return { kind: 'file', path: reached.path, spelled, source: 'path' };
-      } else if (reached.kind === 'missing' && reached.path) {
-        // A directory there is execve's EACCES: it shadows the program, the search goes on.
+      } else if (reached.kind !== 'missing') reason = 'directory';
+      else if (reached.path) {
         const program = this.program(programDirName(reached.path) ?? '');
-        if (program) return { kind: 'registered', command: program };
-      }
+        if (program) return { kind: 'registered', command: program, spelled };
+      } else if (reached.code === 'ELOOP') reason = 'loop';
     }
-    return { kind: 'miss', reason: 'bare' };
+    return { kind: 'miss', reason };
   }
 
   /** POSIX `PATH` search; `null` when `PATH` is unset or holds no such file. */
@@ -181,6 +188,7 @@ export class CommandResolver {
     if (reached.kind === 'dir') return { kind: 'miss', reason: 'directory' };
     if (reached.kind !== 'missing') throw new Error(`Unsupported VFS entry type: ${reached.path}`);
     if (reached.code === 'ENOTDIR') return { kind: 'miss', reason: 'not-directory' };
+    if (reached.code === 'ELOOP') return { kind: 'miss', reason: 'loop' };
     const { path } = reached;
     const program = path && (this.registered.get(path) ?? this.program(programDirName(path) ?? ''));
     return program

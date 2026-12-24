@@ -65,8 +65,8 @@ export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` (the file as written) in `cwd`, the physical dir (getcwd). */
   | { readonly kind: 'node'; readonly argv: readonly string[]; readonly cwd: string }
-  /** `sh <file> <args>` (ADR-0618): a sh process runs the preflighted file; `argv[0]` is `$0`. */
-  | { readonly kind: 'sh'; readonly argv: readonly string[] }
+  /** `sh <file> <args>` (ADR-0618): a sh process runs the checked file; without a Worker route, `run` in this realm. */
+  | { readonly kind: 'sh'; readonly argv: readonly string[]; readonly run: ChildCommandProgram }
   /** One of `at.programs` (runtime-js's own), found in a program dir: runtime-js runs it. */
   | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }

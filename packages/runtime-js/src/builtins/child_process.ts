@@ -228,7 +228,13 @@ function spawnCommand(
       cwd: found.cwd,
     });
   }
-  if (found.kind === 'sh') return spawnShFile(found.argv, taken, stdio, ipc);
+  if (
+    found.kind === 'sh' &&
+    ipc === null &&
+    !isSandboxToolchainRealm() &&
+    nodeWorkerRouteAvailable()
+  )
+    return spawnShFile(found.argv, taken, stdio);
   return spawnHostProgram(launch, file, taken, stdio, ipc, found.run);
 }
 

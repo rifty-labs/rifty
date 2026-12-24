@@ -30,13 +30,16 @@ import { mkdir } from './commands/mkdir.ts';
 import { mv } from './commands/mv.ts';
 import { printf } from './commands/printf.ts';
 import { pwd } from './commands/pwd.ts';
+import { readlink } from './commands/readlink.ts';
 import { realpath } from './commands/realpath.ts';
 import { rm } from './commands/rm.ts';
+import { sed } from './commands/sed.ts';
 import { seq } from './commands/seq.ts';
 import { sleep } from './commands/sleep.ts';
 import { tail } from './commands/tail.ts';
 import { touch } from './commands/touch.ts';
 import { falseCmd, trueCmd } from './commands/true-false.ts';
+import { uname } from './commands/uname.ts';
 import { wc } from './commands/wc.ts';
 import { which } from './commands/which.ts';
 import type { ShellCommand } from './types.ts';
@@ -73,6 +76,7 @@ export function builtinCommands(
     wc,
     basename,
     dirname,
+    readlink,
     realpath,
     seq,
     sleep,
@@ -81,5 +85,7 @@ export function builtinCommands(
     printf,
     cp,
     mv,
+    sed,
+    uname,
   };
 }

@@ -1,6 +1,6 @@
 /** The syntax tree of a sh file or a line (script-syntax.ts reads it, runner.ts runs it). */
-/** `file`: a sh file (dash, narrower tables); `sh`: a `sh -c` line (dash); `bash`: a typed line. */
-export type Dialect = 'file' | 'sh' | 'bash';
+/** `sh`: a sh file, a `sh -c` line (dash); `bash`: a typed line. */
+export type Dialect = 'sh' | 'bash';
 
 export type Part = { quoted: boolean } & (
   | { kind: 'literal'; text: string }

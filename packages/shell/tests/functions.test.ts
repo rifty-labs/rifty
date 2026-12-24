@@ -100,7 +100,7 @@ describe('a text that is no syntax', () => {
     const { sh } = shell({ shName: 'sh' });
     const run = await sh.run("eval 'echo a; )'; echo no");
     expect(run).toMatchObject({ exitCode: 2, stdout: '' });
-    expect(run.stderr).toMatch(/^sh: 1: eval: syntax error/u);
+    expect(run.stderr).toMatch(/^sh: 1: eval: Syntax error: "\)" unexpected\n$/u);
     expect(await sh.run("command eval ')'; echo $?")).toMatchObject({ stdout: '2\n' });
   });
 
