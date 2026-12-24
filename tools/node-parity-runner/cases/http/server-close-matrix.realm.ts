@@ -35,6 +35,8 @@ export type Message =
   | { readonly type: 'closed'; readonly id: string; readonly outcome: Outcome }
   | { readonly type: 'client'; readonly id: string; readonly log: string }
   | { readonly type: 'over'; readonly held: boolean; readonly uncaught: readonly string[] }
+  /** The machine refused a cell its port or its connection: no outcome, and nobody to wait for. */
+  | { readonly type: 'refused'; readonly error: string }
   | { readonly type: 'stop' };
 
 /** Cells between their first byte and their `close()` at a time. */
@@ -71,6 +73,8 @@ const inTime = (stage: Promise<void>): Promise<void> => Promise.race([stage, wai
 /** `close()` may finish before its client has read all. */
 const reading = (cell: Cell): boolean =>
   isBig(cell) && cell.client !== 'never' && cell.leaver === 'nobody';
+
+const post = (message: Message): void => parentPort?.postMessage(message);
 
 interface Client {
   readonly got: Promise<void>;
@@ -116,6 +120,8 @@ function startClient({ http }: Lib, cell: Cell, port: number): Client {
     });
   });
   req.on('error', (err) => {
+    if ((err as { code?: string }).code === 'EADDRNOTAVAIL')
+      post({ type: 'refused', error: `${cell.id}: ${err.message}` });
     note((err as { code?: string }).code ?? err.message);
     got.open();
     done.open();
@@ -264,8 +270,6 @@ function startServer(lib: Lib, cell: Cell, close: () => void, refuse: (e: Error)
   };
 }
 
-const post = (message: Message): void => parentPort?.postMessage(message);
-
 function runServers(lib: Lib, cells: readonly Cell[], places: Record<string, number>): void {
   const heard = new Map<string, Record<'got' | 'left' | 'said', ReturnType<typeof gate>>>();
   const killed = gate();
@@ -295,9 +299,15 @@ function runServers(lib: Lib, cells: readonly Cell[], places: Record<string, num
       refused ??= err.message;
     };
     const served = startServer(lib, cell, close, refuse);
-    await new Promise<void>((resolve) =>
-      served.server.listen(lib.port(places[cell.id] ?? 0), '127.0.0.1', resolve),
-    );
+    await new Promise<void>((resolve) => {
+      const failed = (err: Error): void =>
+        post({ type: 'refused', error: `${cell.id}: ${err.message}` });
+      served.server.once('error', failed);
+      served.server.listen(lib.port(places[cell.id] ?? 0), '127.0.0.1', () => {
+        served.server.off('error', failed);
+        resolve();
+      });
+    });
     const { port } = served.server.address() as NodeNet.AddressInfo;
     let client: Client | undefined;
     const remote = { got: gate(), left: gate(), said: gate() };

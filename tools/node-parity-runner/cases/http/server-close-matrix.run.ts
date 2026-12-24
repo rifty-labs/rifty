@@ -52,7 +52,9 @@ export async function runMatrix(cells: readonly Cell[], repo?: string): Promise<
       return Array.from({ length: count }, (_, i) => own.filter((_cell, n) => n % count === i));
     });
     const runs = await Promise.all(
-      parts.map((part) => runPart(entry, { cells: part, places, node: repo === undefined })),
+      parts
+        .filter((part) => part.length > 0)
+        .map((part) => runPart(entry, { cells: part, places, node: repo === undefined })),
     );
     return {
       outcomes: new Map(runs.flatMap((run) => [...run.outcomes])),

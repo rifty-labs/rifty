@@ -41,7 +41,12 @@ async function runPart(entry: string, { cells, places, node }: Part): Promise<Pa
     );
     const killed = new Set(cells.filter((c) => c.leaver === 'killed-client').map((c) => c.id));
     const over = await new Promise<Extract<Message, { type: 'over' }>>((resolve, reject) => {
-      for (const worker of workers) worker.on('error', reject);
+      for (const worker of workers) {
+        worker.on('error', reject);
+        worker.on('message', (message: Message) => {
+          if (message.type === 'refused') reject(new Error(message.error));
+        });
+      }
       for (const worker of [toKill, clients])
         worker.on('message', (message: Message) => {
           if (message.type === 'client') logs.set(message.id, message.log);
