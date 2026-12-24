@@ -308,10 +308,12 @@ test('what a thread holds is free once its end is known, as in Node, and already
     );
     // Declared gap (backlog kernel/spawn-child-waits-for-a-blocked-parent): Node's answer is right.
     expect(lines(node(dir, ['blocked.cjs']).out)).toBe(
-      '/ answered\n/fs answered\n/terminate answered',
+      '/ answered\n/fs answered\n/terminate answered\n/exit answered',
     );
     const blocked = await execLine(page, 'node blocked.cjs');
-    soft(lines(blocked.out)).toBe('/ answered\n/fs no answer\n/terminate no answer');
+    soft(lines(blocked.out)).toBe(
+      '/ answered\n/fs no answer\n/terminate no answer\n/exit no answer',
+    );
   } finally {
     await closeOwner(page);
     rmSync(dir, { recursive: true, force: true });

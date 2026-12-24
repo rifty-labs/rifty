@@ -433,14 +433,15 @@ const { spawn, execSync } = require('node:child_process');
 const http = require('node:http');
 const [, , role, port, path] = process.argv;
 if (!isMainThread) {
-  parentPort.on('message', () => {});
+  parentPort.on('message', () => process.exit(3));
   parentPort.postMessage('up');
 } else if (role === 'server') {
   const thread = new Worker(__filename);
   const server = http.createServer((request, response) => {
     if (request.url === '/fs') require('node:fs').readdirSync('.');
     if (request.url === '/terminate') thread.terminate();
-    response.end('answered');
+    if (request.url !== '/exit') return response.end('answered');
+    thread.on('exit', () => response.end('answered')).postMessage('exit');
   });
   thread.once('message', () => server.listen(0, () => console.log(String(server.address().port))));
 } else if (role === 'client') {
@@ -448,7 +449,7 @@ if (!isMainThread) {
   http.get({ host: '127.0.0.1', port, path }, () => end('answered'));
   setTimeout(end, 3500, 'no answer');
 } else {
-  const paths = ['/', '/fs', '/terminate'];
+  const paths = ['/', '/fs', '/terminate', '/exit'];
   const next = () => {
     const path = paths.shift();
     if (path === undefined) return;

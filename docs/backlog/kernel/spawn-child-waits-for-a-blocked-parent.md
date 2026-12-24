@@ -1,7 +1,7 @@
 ---
 area: kernel
 status: draft
-title: A `spawn` child's sync `fs` and `Worker#terminate()` wait while its parent is blocked
+title: A `spawn` child's sync `fs` and the end of its threads wait while its parent is blocked
 created: 2026-12-24
 why: A server started with `spawn` and tested with `execSync` of its client hangs as soon as its handler reads a file; in Node it answers
 user_story: As a dev whose script spawns a server and runs `execSync('node client.js')` against it, I want the client to get its answer, but today both wait for each other
@@ -19,9 +19,9 @@ parent serves nothing. Chromium Workbench, 2026-12-24, one run each: the parent 
 | --- | --- | --- | --- |
 | nothing, `kill()` of its own child, `new Worker()` | answers | answers | answers |
 | `fs.readdirSync('.')` | answers | hangs | hangs |
-| `thread.terminate()` | answers | answers | hangs |
+| `thread.terminate()`, or awaits the `'exit'` of a thread that ends by itself | answers | answers | hangs |
 
-`terminate()` is a sync call since ADR-0647 §4: as a message it left the thread's SQLite lock held after
+A thread's end is a sync call since ADR-0647 §4: as a message it left the thread's SQLite lock held after
 `await terminate()`.
 
 ## Direction
