@@ -53,6 +53,7 @@ const cases: {
     'deep-signal.cjs',
     'ended-parent.cjs',
     'killed-writer.cjs',
+    'blocked-owner.cjs',
   ].map((entry) => ({ entry, persistence: 'preferred' as const })),
   // ADR-0673: a child realm that constructs a Worker throws, so these trees fail unless the owner does.
   ...['nested.cjs', 'deep-signal.cjs', 'ended-parent.cjs', 'killed-writer.cjs'].map((entry) => ({
@@ -87,7 +88,9 @@ for (const {
   test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''})`, async ({
     page,
   }) => {
-    test.setTimeout(120_000);
+    // Its owner is blocked past the SW's 30 s on purpose: in Node and in rifty.
+    const blocked = entry === 'blocked-owner.cjs';
+    test.setTimeout(blocked ? 300_000 : 120_000);
     const directory = await mkdtemp(join(tmpdir(), 'rifty-no-coi-child-'));
     try {
       const files: Record<string, string> = {};
@@ -108,7 +111,7 @@ for (const {
       }
       const oracle = await exec(process.execPath, [entry], {
         cwd: directory,
-        timeout: 20_000,
+        timeout: blocked ? 90_000 : 20_000,
         env: { NO_COLOR: '1', PATH: dirname(process.execPath) },
       });
       await test.info().attach('node-oracle', {
@@ -119,7 +122,17 @@ for (const {
         coi ? `http://localhost:${coiPort}/unit-harness.html` : '/no-coi-harness.html',
       );
       const observed = await page.evaluate(
-        async ({ root, files, entry, persistence, relative, wrapper, narrow, guarded }) => {
+        async ({
+          root,
+          files,
+          entry,
+          persistence,
+          relative,
+          wrapper,
+          narrow,
+          guarded,
+          withinMs,
+        }) => {
           const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
           const sandbox = await createSandbox({
             requireCrossOriginIsolation: false,
@@ -147,7 +160,7 @@ for (const {
             const result = await Promise.race([
               sandbox.project({ root: '/children' }).run(`node ${entry}`).completion,
               new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error('child acceptance timed out')), 30_000),
+                setTimeout(() => reject(new Error('child acceptance timed out')), withinMs),
               ),
             ]);
             return {
@@ -162,7 +175,17 @@ for (const {
             throw error;
           }
         },
-        { root, files, entry, persistence, relative, wrapper, narrow, guarded },
+        {
+          root,
+          files,
+          entry,
+          persistence,
+          relative,
+          wrapper,
+          narrow,
+          guarded,
+          withinMs: blocked ? 120_000 : 30_000,
+        },
       );
       if (narrow) expect(observed.controlled).toBe(false);
       expect(observed.coi).toBe(coi);

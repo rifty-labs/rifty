@@ -148,15 +148,20 @@ export function setNoCoiChildHostPort(port: MessagePort): void {
   parent = {
     start: ({ token, init, transfer, events }) =>
       port.postMessage({ token, init }, [events, ...transfer]),
-    // Unanswered (no Service Worker; owner or page blocked ≥ 30 s: the SW's 504), the owner ends it when
-    // it reads the port: a write of it already queued there lands then (ADR-0673). Not a throw.
+    // A blocked owner or page (the SW's 504): asked again, so no 'exit' comes before the child's end.
+    // Owner unreachable (no Service Worker, page gone): it ends the child when it reads the port.
     end(token) {
-      try {
-        const api = readKernelSyncApi();
-        if (api === null) throw new Error(`${END_RPC}: no sync API`);
-        api.call(END_RPC, token);
-      } catch {
-        port.postMessage({ end: token });
+      for (;;) {
+        try {
+          const api = readKernelSyncApi();
+          if (api === null) throw new Error(`${END_RPC}: no sync API`);
+          api.call(END_RPC, token);
+          return;
+        } catch (error) {
+          if ((error as { status?: unknown }).status === 504) continue;
+          port.postMessage({ end: token });
+          return;
+        }
       }
     },
   };

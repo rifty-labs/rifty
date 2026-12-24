@@ -176,9 +176,11 @@ export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
         'child_process.spawn.service-worker',
         `the rifty Service Worker did not intercept this child Worker (HTTP ${xhr.status})`,
       );
+    // `status` 504: the SW's own timer, its owner or page alive and blocked (`sync-fs-bridge.ts`).
     if (xhr.status !== 200)
-      throw new Error(
-        `child filesystem transport failed (${xhr.status}); mutation outcome unknown`,
+      throw Object.assign(
+        new Error(`child filesystem transport failed (${xhr.status}); mutation outcome unknown`),
+        { status: xhr.status },
       );
     const reply = decodeReply(new Uint8Array(xhr.response as ArrayBuffer));
     if (reply.ok) return reply.value;

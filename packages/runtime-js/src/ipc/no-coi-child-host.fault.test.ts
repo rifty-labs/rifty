@@ -227,7 +227,7 @@ describe('a no-COI child at the owner', () => {
 });
 
 describe('a nested parent ends its child', () => {
-  it('by a sync call that returns once its Worker is ended; unanswered, by its port, never a throw', async () => {
+  it('by a sync call that returns once its Worker is ended, asked again while the owner is blocked; owner unreachable, by its port; never a throw', async () => {
     hostNoCoiChild(request('nested-parent').request);
     const [parent] = RecordingWorker.made;
     parent?.ready();
@@ -244,9 +244,14 @@ describe('a nested parent ends its child', () => {
     expect(() => host.end('n1')).not.toThrow();
     await turn();
     expect(first.terminated).toBe(true);
-    // The owner does not answer: no Service Worker, a timeout, a refused route.
+    // The owner is unreachable: the page gone (the SW's 503), no Service Worker, a refused route.
+    const failed = (status: number) =>
+      Object.assign(
+        new Error(`child filesystem transport failed (${status}); mutation outcome unknown`),
+        { status },
+      );
     let answer: (method: string, token: unknown) => unknown = () => {
-      throw new Error('child filesystem transport failed (504); mutation outcome unknown');
+      throw failed(503);
     };
     publishKernelSyncApi({
       call: (method, token) => answer(method, token),
@@ -266,6 +271,17 @@ describe('a nested parent ends its child', () => {
     const third = await child('n3');
     host.end('n3');
     expect(third.terminated).toBe(true);
+    // The owner or the page blocked (the SW's 504): asked again until answered, so the child is
+    // ended before its parent hears of it, as when answered at once.
+    let blocked = 2;
+    const answered = answer;
+    answer = (method, token) => {
+      if (blocked-- > 0) throw failed(504);
+      return answered(method, token);
+    };
+    const fourth = await child('n4');
+    host.end('n4');
+    expect([blocked, fourth.terminated]).toEqual([-1, true]);
     endNoCoiChild('nested-parent');
   });
 });
