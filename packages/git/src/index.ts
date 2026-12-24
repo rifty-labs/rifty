@@ -6,6 +6,7 @@ export {
   BranchNameError,
   CallerDirectoryError,
   CheckoutConflictError,
+  MergeRefusedError,
   isGitNotFound,
   mapGitNetworkError,
   PathspecError,

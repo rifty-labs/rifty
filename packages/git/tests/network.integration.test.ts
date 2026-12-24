@@ -317,4 +317,74 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await vfs.readFileText('/p/a.txt')).toBe('ordinary update\n');
     expect(await g.resolveRef('HEAD')).not.toBe(before);
   });
+
+  describe.each([
+    ['no path policy', undefined],
+    ['a path policy', assertNoClaim],
+  ])('a pull over uncommitted work, %s', (_, assertPortablePaths) => {
+    async function cloned() {
+      const vfs = memoryVfs();
+      const g = makeGit({
+        fs: gitFsOf(vfs),
+        dir: '/p',
+        http: HTTP,
+        corsProxy: '',
+        ...(assertPortablePaths ? { assertPortablePaths } : {}),
+      });
+      const url = `http://127.0.0.1:${port}/guarded.git`;
+      await g.clone({ url, ref: 'safe', singleBranch: true });
+      const pull = (ref = 'safe') =>
+        g.pull({ url, ref, remoteRef: 'ordinary', singleBranch: true, author: AUTHOR });
+      return { vfs, g, pull, head: await g.resolveRef('HEAD') };
+    }
+
+    it('keeps what is not in its way', async () => {
+      const { vfs, g, pull, head } = await cloned();
+      await vfs.writeFile('/p/n', 'staged\n');
+      await g.add('n');
+      await vfs.writeFile('/p/u', 'untracked\n');
+      await pull();
+      expect(await vfs.readFileText('/p/a.txt')).toBe('ordinary update\n');
+      expect(await g.resolveRef('HEAD')).not.toBe(head);
+      expect(await g.status()).toMatchObject([
+        { filepath: 'a.txt', status: '111' },
+        { filepath: 'n', status: '022' },
+        { filepath: 'u', status: '020' },
+      ]);
+    });
+
+    it('refuses to write over an edit', async () => {
+      const { vfs, g, pull, head } = await cloned();
+      await vfs.writeFile('/p/a.txt', 'mine\n');
+      const index = await vfs.readFile('/p/.git/index');
+      await expect(pull()).rejects.toMatchObject({
+        name: 'MergeRefusedError',
+        fastForward: true,
+        cause: { refusals: [{ why: 'changed', files: ['a.txt'] }] },
+      });
+      expect(await vfs.readFileText('/p/a.txt')).toBe('mine\n');
+      expect(await vfs.readFile('/p/.git/index')).toEqual(index);
+      expect(await g.resolveRef('HEAD')).toBe(head);
+    });
+
+    it('stops at a conflict before it merges', async () => {
+      const { vfs, g, pull } = await cloned();
+      await vfs.writeFile('/p/a.txt', 'mine\n');
+      await g.add('a.txt');
+      const mine = await g.commit({ message: 'mine', author: AUTHOR });
+      await expect(pull()).rejects.toThrow(
+        'git.pull.conflict (the merge was not started and your files are as they were: rifty cannot stop at a conflict. Conflicts: a.txt)',
+      );
+      expect(await vfs.readFileText('/p/a.txt')).toBe('mine\n');
+      expect(await g.resolveRef('HEAD')).toBe(mine);
+    });
+
+    // `git pull <url> ordinary` on `safe`.
+    it('merges another branch into the current one', async () => {
+      const { vfs, g, pull } = await cloned();
+      await pull('ordinary');
+      expect(await vfs.readFileText('/p/a.txt')).toBe('ordinary update\n');
+      expect(await g.currentBranch()).toBe('safe');
+    });
+  });
 });

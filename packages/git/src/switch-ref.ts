@@ -9,7 +9,7 @@ import { BranchExistsError, BranchNameError, StartPointError, isGitNotFound } fr
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { statusMatrix } from './status.ts';
-import { gitdirOf, switchTree } from './switch-tree.ts';
+import { gitdirOf, insideOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
 
 type SwitchInput = Extract<CheckoutInput, { op: 'switch' }>;
@@ -83,9 +83,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   await repo.preflight([from, to].filter((oid) => oid !== undefined));
   if (create) await clearRefDirectory(repo, ref);
   if (!inPlace && to !== undefined) {
-    const root = `${dir}/`.replace(/\/+$/, '/');
-    const cwd = input.cwd?.startsWith(root) ? input.cwd.slice(root.length) : undefined;
-    await switchTree({ fs, dir, from, to, force, cwd });
+    await switchTree({ fs, dir, from, to, force, cwd: insideOf(dir, input.cwd) });
   }
 
   const symbolic = (create || exists) && !detach;

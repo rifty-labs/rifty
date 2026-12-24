@@ -99,6 +99,8 @@ export interface PullArgs {
   singleBranch?: boolean;
   prune?: boolean;
   pruneTags?: boolean;
+  /** The caller's directory: git keeps it when it empties. */
+  cwd?: string;
 }
 
 /** Args for `push()` — `url`/`remote` optional (config fallback). */
@@ -222,6 +224,8 @@ export interface MergeInput {
   committer?: GitIdentity;
   message?: string;
   fastForwardOnly?: boolean;
+  /** The caller's directory: git keeps it when it empties. */
+  cwd?: string;
 }
 
 export interface MergeSummary {
@@ -234,6 +238,7 @@ export interface MergeSummary {
 export interface CherryPickInput {
   oid: string;
   committer?: GitIdentity;
+  cwd?: string;
 }
 
 export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create';

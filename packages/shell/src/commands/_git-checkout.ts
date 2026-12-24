@@ -213,6 +213,20 @@ export function renderSwitch(
   }
 }
 
+export function renderRefusals(
+  { refusals }: CheckoutConflictError,
+  ctx: CommandContext,
+  by: 'checkout' | 'merge' = 'checkout',
+): void {
+  const say = (text: string): string =>
+    by === 'merge' ? text.replace(/checkout:$/, 'merge:').replace('switch branches', by) : text;
+  for (const { why, files } of refusals) {
+    const [lead, advice] = REFUSALS[why].map(say);
+    ctx.stderr.write(`error: ${lead}\n${files.map((f) => `\t${f}\n`).join('')}${advice}\n`);
+  }
+  ctx.stderr.write('Aborting\n');
+}
+
 /**
  * Map a typed checkout error to git's exact stderr + exit code. Caught INSIDE
  * {@link doCheckout} so it never reaches the shell's generic handler. Returns
@@ -220,11 +234,7 @@ export function renderSwitch(
  */
 export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
   if (e instanceof CheckoutConflictError) {
-    for (const { why, files } of e.refusals) {
-      const [lead, advice] = REFUSALS[why];
-      ctx.stderr.write(`error: ${lead}\n${files.map((f) => `\t${f}\n`).join('')}${advice}\n`);
-    }
-    ctx.stderr.write('Aborting\n');
+    renderRefusals(e, ctx);
     return 1;
   }
   if (e instanceof UnmergedIndexError) {
