@@ -21,12 +21,13 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { VfsError } from '@riftydev/vfs';
 // `nodeHttp`: real-TCP node http client. Different structural shape from
 // rifty's GitHttp plugin (it's isomorphic-git's stock client) — cast at the
 // test boundary below; the facade only forwards it to git.clone, so the wire
 // behaviour is genuine.
 import nodeHttp from 'isomorphic-git/http/node';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeGit } from '../src/git.ts';
 import type { GitHttp } from '../src/http-plugin.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
@@ -255,6 +256,33 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await vfs.exists('/c/a.txt')).toBe(false);
     expect(await vfs.exists(`/c/${CLAIM}`)).toBe(false);
     expect(await vfs.exists('/c/.git')).toBe(false);
+  });
+
+  it('[fault: torn-state] a clone after a failed one checks out what the remote has now', async () => {
+    const url = `http://127.0.0.1:${port}/moving.git`;
+    execFileSync('git', ['clone', '-q', '--bare', 'repo.git', 'moving.git'], { cwd: reposDir });
+    const vfs = memoryVfs();
+    const fs = gitFsOf(vfs);
+    const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
+    const failure = new VfsError('EIO', '/c/.git/objects', 'injected');
+    const { readFile } = fs.promises;
+    const broken = vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
+      if (path?.startsWith(failure.path)) throw failure;
+      return readFile(path, opts);
+    });
+    await expect(g.clone({ url, singleBranch: true })).rejects.toBe(failure);
+    broken.mockRestore();
+    expect.soft(await vfs.exists('/c/.git')).toBe(false);
+
+    const env = { ...process.env, ...FIXED };
+    writeFileSync(join(workDir, 'readme.txt'), 'moved\n');
+    execFileSync('git', ['commit', '-qam', 'moved'], { cwd: workDir, env });
+    execFileSync('git', ['push', '-q', join(reposDir, 'moving.git'), 'main'], {
+      cwd: workDir,
+      env,
+    });
+    await g.clone({ url, singleBranch: true });
+    expect(await vfs.readFileText('/c/readme.txt')).toBe('moved\n');
   });
 
   it('does not claim cleanup ownership of a pre-existing clone gitdir', async () => {

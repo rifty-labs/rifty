@@ -1,11 +1,10 @@
 /**
- * Exact-read-failure carrier (ADR-0357). isomorphic-git's `FileSystem.read`
- * collapses EVERY `readFile` rejection into `null` ("absent") and its `readdir`
- * collapses non-ENOTDIR rejections into `[]` ("empty") — a storage failure
- * (EIO/EACCES/EDQUOT) becomes false history, false status, or a parentless
- * commit. The carrier latches the first non-absence rejection observed during a
- * facade operation and rethrows it — even when isomorphic-git swallowed it and
- * "succeeded". While a failure is latched, mutating fs verbs fail-stop with it:
+ * Exact-read-failure carrier (ADR-0357). isomorphic-git catches read rejections
+ * on many paths (before 1.45 in `FileSystem.read` and `readdir` themselves) and
+ * goes on as if the file were absent — a storage failure (EIO/EACCES/EDQUOT)
+ * becomes false history, false status, or a parentless commit. The carrier
+ * latches the first non-absence rejection observed during a facade operation
+ * and rethrows it — even when isomorphic-git swallowed it and "succeeded". While a failure is latched, mutating fs verbs fail-stop with it:
  * a swallowed read must never seed a write (e.g. an unreadable parent ref
  * becoming a parentless commit that moves the branch). Absence stays proven:
  * ENOENT/ENOTDIR/EISDIR are POSIX probe outcomes real git treats as "not
@@ -48,7 +47,7 @@ interface OperationContext {
 
 export interface OperationFs {
   readonly fs: GitFs;
-  /** `fs` that also latches `lstat`: isomorphic-git's walk swallows its errors inside readdir. */
+  /** `fs` that also latches `lstat`, for a walk. */
   statusFs(): GitFs;
 }
 
@@ -129,8 +128,14 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
       stat: (p) => inner.stat(p),
       lstat: (p) => (latchLstat ? checkedRead(() => inner.lstat(p)) : inner.lstat(p)),
       readlink: (p) => inner.readlink(p),
-      symlink: (target, p) => inner.symlink(target, p),
-      chmod: (p, mode) => inner.chmod(p, mode),
+      async symlink(target, p) {
+        assertNoLatchedFailure();
+        await inner.symlink(target, p);
+      },
+      async chmod(p, mode) {
+        assertNoLatchedFailure();
+        await inner.chmod(p, mode);
+      },
     };
     return { promises };
   };

@@ -183,13 +183,12 @@ function oncePerPath<T>(read: (path: string) => Promise<T>) {
   };
 }
 
-/** One read-only walk. Keep the original promises (including misses) above the ADR-0357 carrier. */
-export function statusMatrix(fs: GitFs, dir: string) {
+/** `fs` for one read-only walk. Keep the original promises (including misses) above the ADR-0357 carrier. */
+export function scanFs(fs: GitFs): GitFs {
   const inner = fs.promises;
   const rules = oncePerPath((path) => inner.readFile(path, 'utf8'));
   const lstat = oncePerPath((path) => inner.lstat(path));
-  const leaf = Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' });
-  const scan: GitFs = {
+  return {
     promises: {
       ...inner,
       stat: oncePerPath((path) => inner.stat(path)),
@@ -201,12 +200,18 @@ export function statusMatrix(fs: GitFs, dir: string) {
           : inner.readFile(path, opts);
       },
       async readdir(path) {
-        // GitWalkerFs asks for children before it asks for the entry type.
-        // Leave link handling to worktreeLinksAsLeaves. External metadata can use links.
-        if ((await lstat(path)).isFile()) throw leaf;
-        return inner.readdir(path);
+        // GitWalkerFs types every entry before the ignore rules drop it, and fails on a missing
+        // one. An entry deleted since the listing is no entry.
+        const names = await inner.readdir(path);
+        const found = await Promise.all(
+          names.map((name) => lstat(joinPath(path, name)).catch(absentOnProbe)),
+        );
+        return names.filter((_, i) => found[i]);
       },
     },
   };
-  return git.statusMatrix({ fs: scan, dir, refresh: false });
+}
+
+export function statusMatrix(fs: GitFs, dir: string) {
+  return git.statusMatrix({ fs: scanFs(fs), dir, refresh: false });
 }

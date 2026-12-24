@@ -108,7 +108,7 @@ function stubGitFs(
       lstat: unused,
       readlink: unused,
       symlink: async (_target, p) => onWrite(p),
-      chmod: async () => undefined,
+      chmod: async (p) => onWrite(p),
     },
   };
 }
@@ -664,14 +664,14 @@ it('[fault: unbounded-read][fault: observable-order] a stalled network head hold
   );
 }, 10_000);
 
-// Fail-stop matrix: 4 mutating verbs × 3 latch identities, one INDEPENDENT case
+// Fail-stop matrix: 6 mutating verbs × 3 latch identities, one INDEPENDENT case
 // each — a red cell never hides the cells after it.
 const FAILSTOP_LATCHES = [
   ['a VfsError', (): unknown => new VfsError('EIO', '/latched', 'latched read failure')],
   ['an undefined', (): unknown => undefined],
   ['a null', (): unknown => null],
 ] as const;
-const FAILSTOP_VERBS = ['writeFile', 'unlink', 'mkdir', 'rmdir'] as const;
+const FAILSTOP_VERBS = ['writeFile', 'unlink', 'mkdir', 'rmdir', 'symlink', 'chmod'] as const;
 for (const [latchName, makeLatch] of FAILSTOP_LATCHES) {
   for (const verb of FAILSTOP_VERBS) {
     it(`[fault: torn-state][fault: sibling-drift] ${verb} fail-stops with ${latchName} latch — exact rejection, zero delegate effects`, async () => {
@@ -695,7 +695,11 @@ for (const [latchName, makeLatch] of FAILSTOP_LATCHES) {
                 ? carrier.fs.promises.unlink('/u')
                 : verb === 'mkdir'
                   ? carrier.fs.promises.mkdir('/m')
-                  : carrier.fs.promises.rmdir('/d');
+                  : verb === 'rmdir'
+                    ? carrier.fs.promises.rmdir('/d')
+                    : verb === 'symlink'
+                      ? carrier.fs.promises.symlink('/w', '/l')
+                      : carrier.fs.promises.chmod('/w', 0o755);
           verbOutcome = await run.then(
             () => 'RESOLVED',
             (error: unknown) => error,
@@ -949,9 +953,11 @@ it('[fault: quota-perm-fail] a failed directory probe stays loud even on an igno
 
 it('[fault: provenance-lie] a directory read resumed after status failed belongs to that walk', async () => {
   const { fs, vfs, g } = await seededRepo();
-  await vfs.writeFile('/r/bad', 'x');
-  const first = new VfsError('EIO', '/r/bad', 'failed sibling');
-  const late = new VfsError('EIO', '/r/src', 'abandoned directory');
+  await vfs.mkdir('/r/lib', {});
+  await vfs.writeFile('/r/lib/bad', 'x');
+  await vfs.mkdir('/r/new/deep', { recursive: true });
+  const first = new VfsError('EIO', '/r/lib/bad', 'failed sibling');
+  const late = new VfsError('EIO', '/r/new/deep', 'abandoned directory');
   let resume!: () => void;
   const hold = new Promise<void>((resolve) => {
     resume = resolve;

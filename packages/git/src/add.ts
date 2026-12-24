@@ -3,6 +3,7 @@ import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { pathspecMatch } from './pathspec.ts';
+import { scanFs } from './status.ts';
 
 // isomorphic-git checks ignore rules before index membership. Force only leaves.
 export async function addPath(fs: GitFs, dir: string, spec: string, force = false): Promise<void> {
@@ -28,6 +29,7 @@ export async function addPath(fs: GitFs, dir: string, spec: string, force = fals
 
   const entries = await git.statusMatrix({
     ...args,
+    fs: scanFs(fs),
     filepaths: [filepath],
     refresh: false,
     ignored: force,

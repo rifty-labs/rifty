@@ -10,7 +10,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import git, {
   type FsClient,
-  type HttpClient,
   type MergeResult,
   type ServerRef,
   type TreeEntry,
@@ -152,27 +151,32 @@ export interface Git {
 export function makeGit(opts: MakeGitOptions): Git {
   // No facade operation settles while hiding a non-absence storage read
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
+  // Each call builds its method anew: bind what the caller can change meanwhile.
+  const bound = {
+    ...opts,
+    http: opts.http ?? riftyGitHttp(),
+    corsProxy: opts.corsProxy ?? getGitCorsProxyUrl(),
+  };
   return guardSurface(
-    (own) => gitOver(opts, own),
+    (own) => gitOver(bound, own),
     carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir)),
   );
 }
 
 /** The facade over the fs of one operation. */
-function gitOver(opts: MakeGitOptions, carrier: OperationFs): Git {
+function gitOver(
+  opts: MakeGitOptions & Required<Pick<MakeGitOptions, 'http' | 'corsProxy'>>,
+  carrier: OperationFs,
+): Git {
   // isomorphic-git types fs as a union of callback and promise clients.
   const fs = carrier.fs as unknown as FsClient;
   // Facade-issued workdir mutations honor the same fail-stop gate; only the
   // clone-failure cleanup (removeTree) stays raw — cleanup must not be blocked.
   const gatedFs = carrier.fs.promises;
   const dir = opts.dir;
-  // Resolve the network transport once: http plugin, CORS proxy (D-004), and an
-  // onAuth bridge from our narrowed GitAuthProvider to isomorphic-git's callback.
-  // The plugin's `request.signal` is typed `AbortSignal` (narrower + more correct
-  // than isomorphic-git's `signal?: object`); param-contravariance rejects the
-  // narrowing, so cast once here at the boundary (same pattern as `fs` above).
-  const http = (opts.http ?? riftyGitHttp()) as unknown as HttpClient;
-  const corsProxy = opts.corsProxy ?? getGitCorsProxyUrl();
+  // The network transport: http plugin, CORS proxy (D-004), and an onAuth bridge
+  // from our narrowed GitAuthProvider to isomorphic-git's callback.
+  const { http, corsProxy } = opts;
   const onAuth = opts.onAuth
     ? (url: string): { username: string; password?: string } | undefined => opts.onAuth?.(url)
     : undefined;
@@ -541,7 +545,7 @@ function gitOver(opts: MakeGitOptions, carrier: OperationFs): Git {
     ]);
   };
 
-  /** Match isomorphic-git's clone-failure cleanup after a two-phase checkout. */
+  /** isomorphic-git's own clone-failure cleanup, past the write gate that refuses it. */
   const removeTree = async (path: string): Promise<void> => {
     let stat: Awaited<ReturnType<typeof opts.fs.promises.lstat>>;
     try {
@@ -951,9 +955,8 @@ function gitOver(opts: MakeGitOptions, carrier: OperationFs): Git {
           await git.checkout({ fs, dir, ref: checkoutRef });
         }
       } catch (e) {
-        if (opts.assertPortablePaths !== undefined && args.noCheckout !== true && !gitdirExisted) {
-          await removeTree(abs('.git')).catch(() => undefined);
-        }
+        // A `.git` left behind keeps its old branch: the next clone would check that out.
+        if (!gitdirExisted) await removeTree(abs('.git')).catch(() => undefined);
         mapGitNetworkError(e);
       }
     },
