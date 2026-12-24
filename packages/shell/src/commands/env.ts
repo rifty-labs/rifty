@@ -74,8 +74,7 @@ export function findProgram(
   for (const spelled of spellings(name, ctx.env.PATH ?? DEFAULT_PATH)) {
     const reached = reach(fs, ctx.cwd, spelled);
     if (reached.kind === 'file') {
-      if (name.includes('/') || !lacksInterpreter(fs, reached.path))
-        return file(reached.path, spelled);
+      if (!lacksInterpreter(fs, reached.path)) return file(reached.path, spelled);
     } else if (reached.kind !== 'missing') {
       // execvp's EACCES: remembered, the search goes on; it shadows the dir's program.
       denied = true;

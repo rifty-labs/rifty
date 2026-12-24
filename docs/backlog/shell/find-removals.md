@@ -24,7 +24,7 @@ entries against GNU (`fixtures/find/removals.*`, `replaced.*`). What it removed 
 - A pattern read otherwise than by glibc: `[![.]*` (it matches nothing there), `[а-я]`.
 - An argument GNU rejects: `-type f,f`; still open, `-mtime +-99999999999999999999` (overflow).
 
-Until then the way out is `find … -print0 | xargs -0 rm -r`: the walk is over before anything goes.
+Until then the way out is `find … -print0 | xargs -0r rm` (`rm -rf` for directories): the walk is over before anything goes.
 
 ## Next
 

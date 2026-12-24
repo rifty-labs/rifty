@@ -219,8 +219,10 @@ const EMPTY: StdinReader = { read: async () => null };
 const TURN = 50;
 
 class Run {
+  /** The last failure's. */
   private status = 0;
-  private stopped?: Stop;
+  /** Nothing more starts. */
+  private stopped = false;
   private thrown?: { readonly error: unknown };
   private readonly running = new Set<Promise<void>>();
   private started = false;
@@ -239,17 +241,18 @@ class Run {
   ) {}
 
   async all(input: StdinReader): Promise<number> {
+    let own = 0;
     try {
       await this.read(input);
     } catch (error) {
       if (!(error instanceof Stop)) throw error;
-      this.stopped ??= error;
+      own = error.status;
     } finally {
       while (this.running.size > 0) await Promise.all(this.running);
     }
     if (this.thrown) throw this.thrown.error;
     if (this.ctx.signal?.aborted) return 130;
-    return this.stopped?.status ?? this.status;
+    return this.status || own;
   }
 
   private async read(input: StdinReader): Promise<void> {
@@ -302,9 +305,9 @@ class Run {
     this.ctx.stderr.write(`xargs: ${message}\n`);
   }
 
-  private fail(message: string, status = 1): never {
+  private fail(message: string): never {
     this.say(message);
-    throw new Stop(status);
+    throw new Stop(1);
   }
 
   private async push(word: string, size = enc.encode(word).length): Promise<void> {
@@ -358,7 +361,7 @@ class Run {
       await new Promise((resume) => setTimeout(resume));
       this.turn = Date.now();
     }
-    if (this.stopped || this.thrown || ctx.signal?.aborted) throw this.stopped ?? new Stop(130);
+    if (this.stopped || this.thrown || ctx.signal?.aborted) throw new Stop(0);
     if (trace) ctx.stderr.write(`${words.map(shellEscape).join(' ')}\n`);
     const [name, ...args] = words;
     this.programs.assertCommand?.(name!, args);
@@ -366,7 +369,8 @@ class Run {
     if (typeof program !== 'function') {
       const { denied } = program;
       const why = denied ? 'Permission denied' : 'No such file or directory';
-      this.fail(`${name}: ${why}`, denied ? 126 : 127);
+      this.status = denied ? 126 : 127;
+      this.fail(`${name}: ${why}`);
     }
     const child: Promise<void> = this.child(name!, program, args)
       .catch((error: unknown) => {
@@ -379,18 +383,21 @@ class Run {
   private async child(name: string, program: ShellCommand, args: string[]): Promise<void> {
     const { ctx, options } = this;
     const { terminalInput: _, ...rest } = ctx;
-    const own = options.file === undefined ? { ...rest, stdin: EMPTY } : ctx;
+    const own = (options.file ?? '-') === '-' ? { ...rest, stdin: EMPTY } : ctx;
     this.ended(name, await program(args, own));
   }
 
   private ended(name: string, result: ShellCommandResult): void {
+    if (this.ctx.signal?.aborted) return;
     const { code, signal } = typeof result === 'number' ? { code: result, signal: null } : result;
     if (signal !== null) {
       this.say(`${name}: terminated by signal ${shellCommandExitCode(result) - 128}`);
-      this.stopped ??= new Stop(125);
+      this.status = 125;
+      this.stopped = true;
     } else if (code === 255) {
       this.say(`${name}: exited with status 255; aborting`);
-      this.stopped ??= new Stop(124);
+      this.status = 124;
+      this.stopped = true;
     } else if (code !== 0) this.status = 123;
   }
 }

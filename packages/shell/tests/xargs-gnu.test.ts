@@ -57,6 +57,13 @@ it('a command line has at most 128 KiB, and what the environment leaves of 2 MiB
   const input = Array.from({ length: 100_000 }, (_, i) => `${i + 1}\n`).join('');
   const run = await shell().run('xargs echo | wc -lc', { stdin: given(input) });
   expect(run.stdout.trim().split(/ +/u)).toEqual(['5', '588895']);
+  for (const [length, status] of [
+    [131_066, 0],
+    [131_067, 1],
+  ] as const) {
+    const one = await shell().run('xargs echo', { stdin: given('x'.repeat(length)) });
+    expect(one.exitCode).toBe(status);
+  }
   const wide = await shell({ env: { A: '1' } }).run('xargs -s 9999999 true', { stdin: given() });
   expect(wide.stderr).toBe('xargs: value 9999999 for -s option should be <= 2095100\n');
 });
@@ -114,6 +121,47 @@ it('255 starts nothing more and waits for what runs', async () => {
   expect(log.join(' ')).toBe('+a +b -b -a');
 });
 
+// Live: `printf "1 bad'x" | xargs -n1 false`; `… 'exit 255' 'sleep 1; exit 3' | xargs -P2 -d '\\n' -n1 sh -c`.
+it('the last failure is the status, its own error only without one', async () => {
+  const quote = await shell().run('xargs -n1 false', { stdin: given("1 bad'x") });
+  expect(quote.stderr).toContain('unmatched single quote');
+  expect(quote.exitCode).toBe(123);
+  for (const [statuses, status] of [
+    [[255, 3], 123],
+    [[3, 255], 124],
+  ] as const) {
+    const { sh, end, settle } = slow();
+    const run = sh.run('xargs -n1 -P 2 slow', { stdin: given('a b') });
+    await settle();
+    await end('a', statuses[0]);
+    await end('b', statuses[1]);
+    expect((await run).exitCode).toBe(status);
+  }
+});
+
+it("what runs reads nothing, with `-a FILE` xargs' own input", async () => {
+  const own = await shell().run('echo - > dash; xargs -a dash cat', { stdin: given('own\n') });
+  expect(own.stdout).toBe('own\n');
+  for (const options of ['-L1', '-a - -L1']) {
+    const none = await shell().run(`xargs ${options} cat`, { stdin: given('-\n', 'in\n') });
+    expect(none).toMatchObject({ exitCode: 0, stdout: '1 2\n', stderr: '' });
+  }
+});
+
+// Live: `echo 1 2 | xargs -n1 ./bad`, `env ./bad`.
+it('a file whose interpreter is absent is not found', async () => {
+  const sh = shell();
+  await sh.run("printf '#!/no/such\\n' > bad");
+  expect(await sh.run('xargs -n1 ./bad', { stdin: given('1 2') })).toMatchObject({
+    exitCode: 127,
+    stderr: 'xargs: ./bad: No such file or directory\n',
+  });
+  expect(await sh.run('env ./bad')).toMatchObject({
+    exitCode: 127,
+    stderr: "env: './bad': No such file or directory\n",
+  });
+});
+
 it('runs what it has before the input ends', async () => {
   const { sh, log, end, settle } = slow();
   let close = (): void => {};
@@ -146,8 +194,24 @@ it('Ctrl+C: nothing more starts, at the input and between runs', async () => {
     signal: abort.signal,
     awaitAbortSettlement: true,
   });
+  await new Promise((resolve) => setImmediate(resolve));
   abort.abort();
   expect(await waiting).toMatchObject({ exitCode: 130, stdout: '' });
+
+  // Live, on a terminal: SIGINT ends xargs too, without a word of what it ended.
+  const pressed = new AbortController();
+  const sh = shell();
+  let runs = 0;
+  sh.registerCommand('runs', (_, { signal }) => {
+    runs++;
+    const ended = { code: null, signal: 'SIGTERM' } as const;
+    setImmediate(() => pressed.abort());
+    return new Promise((resolve) => signal?.addEventListener('abort', () => resolve(ended)));
+  });
+  const options = { stdin: given('a b'), signal: pressed.signal, awaitAbortSettlement: true };
+  const during = await sh.run('xargs -n1 runs', options);
+  expect(during).toMatchObject({ exitCode: 130, stderr: '' });
+  expect(runs).toBe(1);
 
   const signal = AbortSignal.timeout(100);
   const endless = { read: async () => enc.encode('a b c d e f\n') };
@@ -180,6 +244,18 @@ it('the host is asked for each run', async () => {
   expect(run.exitCode).not.toBe(0);
 });
 
+it('the line `find -delete` gives works, with nothing found too', async () => {
+  const refused = await shell().run('find . -delete');
+  const [line] = /find … -print0 \| xargs [^)]*/u.exec(refused.stderr)!;
+  for (const [name, left] of [
+    ['none', "a'b\nd\nin\n"],
+    ['in', "a'b\nd\n"],
+  ] as const) {
+    const run = await shell().run(`${line.replace('…', `. -name ${name}`)} && ls`);
+    expect(run).toMatchObject({ stdout: left, stderr: '' });
+  }
+});
+
 it.each([
   ['-p', '-p'],
   ['--interactive', '-p'],
@@ -200,6 +276,7 @@ it.each([
   ['ls -1 in d/ | xargs -I{} echo "<{}>"', '<in>\n<d/:>\n', ''],
   ['find . -name "*n" -print0 | xargs -0 grep -l 1', './in\n', ''],
   ['find . -type f | xargs -d "\\n" rm; ls', 'd\n', ''],
+  ['echo in | xargs ls --nope', '', 'shell.ls.--nope'],
   ['echo src/a.ts | xargs dirname | xargs -I% basename %/b.js .js', 'b\n', ''],
   ['echo a b | xargs /bin/echo x', 'x a b\n', ''],
   ['echo A=1 | FOO=3 xargs env | grep FOO', 'FOO=3\n', ''],

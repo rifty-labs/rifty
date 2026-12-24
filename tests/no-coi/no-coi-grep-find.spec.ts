@@ -23,7 +23,7 @@ test('no-COI project command: grep, find and xargs as GNU', async ({ page }) => 
         'cat src/a.ts | grep -A1 "a\\|zz" | grep -v bar; ' +
         'find . -name node_modules -prune -o -type f -exec grep -c foo {} \\; -print; ' +
         'find . -type d -mtime +0; find . -mindepth 1 -not -path "*/node_modules*" -not -name "*.json"; ' +
-        'find . -name "*.ts" -print0 | xargs -0 grep -c foo; echo 21 4 | xargs -n1 node -p "process.argv[1] * 2"';
+        'find . -name "*.ts" -print0 | xargs -0 grep -c foo; echo 21 4 | xargs -P2 -n1 node -p "process.argv[1] * 2"';
       return await sandbox.project({ root: '/p' }).run(line).completion;
     } finally {
       sandbox.dispose();
