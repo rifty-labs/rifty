@@ -49,7 +49,6 @@ export async function bootServiceWorker(
   },
   registerSw: ((url: string, scope?: string) => Promise<unknown>) | undefined,
   logger: Pick<Console, 'warn'>,
-  hardReloaded: boolean,
 ): Promise<SandboxServiceWorker> {
   if (options.skipServiceWorker) return { active: false };
   const url = options.serviceWorkerUrl ?? '/sw.js';
@@ -63,7 +62,8 @@ export async function bootServiceWorker(
       | undefined;
     const registration = result?.registration;
     if (registration === undefined) return { active: true };
-    if (hardReloaded)
+    // Active, and the page in its scope has no controller: nobody gives it one (ADR-0642).
+    if (navigator.serviceWorker.controller === null && location.href.startsWith(registration.scope))
       await awaitServiceWorkerReplacement(navigator.serviceWorker, registration, window);
     return { active: true, registration, hasOwnScope: scope !== undefined };
   } catch (err) {
@@ -73,14 +73,24 @@ export async function bootServiceWorker(
   }
 }
 
-/** Default: the page's controller. Narrow scope: a SW intercepts only Workers whose URL is inside it. */
+/** Another registration's service worker controls the page. */
+function isForeignControlled({ registration }: SandboxServiceWorker): boolean {
+  const controller = globalThis.navigator?.serviceWorker?.controller;
+  return Boolean(controller && registration && controller !== registration.active);
+}
+
+/**
+ * Default: the page's controller. With a scope of its own, or a page another service worker controls:
+ * the registered one, which intercepts only Workers whose URL is inside its scope.
+ */
 export async function connectChildBridge(
   onRequest: Parameters<typeof connectSyncFsBridge>[0],
   sw: SandboxServiceWorker,
   workerUrl: string,
 ): Promise<SyncFsBridge> {
   const { registration } = sw;
-  if (!sw.hasOwnScope || registration === undefined) return connectSyncFsBridge(onRequest);
+  if (registration === undefined || !(sw.hasOwnScope || isForeignControlled(sw)))
+    return connectSyncFsBridge(onRequest);
   const child = new URL(workerUrl, document.baseURI).href;
   if (!child.startsWith(registration.scope))
     throw new Error(
@@ -128,9 +138,7 @@ export function previewCapability<T extends { readonly feature: string }>(
   if (row.feature !== 'toolchain.dev-hmr') return row;
   const refusal = previewRefusal(sw);
   if (refusal === null) {
-    const controller = globalThis.navigator?.serviceWorker?.controller;
-    if (controller && (sw.registration === undefined || controller === sw.registration.active))
-      return row;
+    if (globalThis.navigator?.serviceWorker?.controller && !isForeignControlled(sw)) return row;
     return {
       feature: row.feature,
       status: 'degraded',

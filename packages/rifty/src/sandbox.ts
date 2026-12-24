@@ -189,7 +189,7 @@ export interface Sandbox {
 export interface ToolchainSandbox extends Sandbox {
   project(options: SandboxProjectOptions): SandboxProject;
   readonly toolchain: SandboxToolchain;
-  /** As of the read: a Service Worker may take the page over after the opening. */
+  /** Of a live sandbox, as of the read: a Service Worker may take the page over after the opening. */
   readonly capabilityReport: SandboxCapabilityReport;
   restart(options: SandboxRestartOptions): Promise<SandboxRestartReport>;
   /** Replace the Worker without relaunching its resident; host owns the preview element. */
@@ -342,7 +342,7 @@ async function bootSandbox(
     const isHardReload = isHardReloaded(options);
     const hardReloaded = isHardReload && (await isHardReload);
     // Both start now: neither needs the other before `toolchainReady`. The opening settles after both.
-    const serviceWorker = bootServiceWorker(options, deps.registerSw, logger, hardReloaded);
+    const serviceWorker = bootServiceWorker(options, deps.registerSw, logger);
     // Firefox: a `blob:` Worker and its children never reach a Service Worker that came later.
     // Chromium may lose the script of a Worker asked for while a deploy takes the page (ADR-0642).
     if (hardReloaded || workerUrl.startsWith('blob:')) await serviceWorker;
@@ -364,12 +364,7 @@ async function bootSandbox(
     deps.initVfs ?? (async () => (await import('./default-vfs.ts')).initBackend()),
     logger,
   );
-  const { swError } = await bootServiceWorker(
-    options,
-    deps.registerSw,
-    logger,
-    await isHardReloaded(options),
-  );
+  const { swError } = await bootServiceWorker(options, deps.registerSw, logger);
 
   const spawn = deps.spawn ?? spawnRuntime;
   const native = spawn({ workerUrl: String(options.workerUrl), ...(maxCpus && { maxCpus }) });

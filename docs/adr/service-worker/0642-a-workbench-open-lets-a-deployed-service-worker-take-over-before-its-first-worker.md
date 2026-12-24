@@ -35,8 +35,8 @@ with a request every 400 ms. That is inside or after an open.
   or is `redundant`. `activated` ends the wait too, for a page another
   registration controls; alone it would cost 1 s, Chromium reports it that long
   after the claim.
-- `update()` once per page and registration: an open during the check waits for the same one, later
-  opens only for a replacement already under way. Chromium looks for a deploy once after a page
+- `update()` once per page and registration: an open that reaches the check while it runs waits
+  for the same one, later opens only for a replacement already under way. Chromium looks for a deploy once after a page
   load, delayed while the page is busy; after that none of its own starts.
 - No controller and no active service worker = first install: nothing to replace, no wait.
 - No controller beside an active one (hard reload; unregister then register while another client
@@ -45,8 +45,10 @@ with a request every 400 ms. That is inside or after an open.
   check a hard reload as the first load after a deploy failed, the earlier service worker not
   knowing `SW_CLAIM` (Chromium starts no check of its own there).
 - The SDK (`createSandbox`) does the same, by the same function (`packages/service-worker/src/replacement.ts`),
-  only on a page without a controller beside an active service worker; there its Worker starts after the
-  wait, since the check may bring a deploy. Every other SDK open is as before this ADR.
+  only on a page in the registration's scope that has no controller once `register()` has settled. On a hard
+  reload its Worker starts after the wait, since the check may bring a deploy; a service worker that only
+  `register()` brings back (unregistered while another client lives) is seen too late for that, and the Worker
+  starts beside it. Every other SDK open is as before this ADR.
 - `update()` rejects (offline, script gone): the open goes on.
 - 5 s for the whole wait, then the open goes on as before this ADR, the hazard
   included. Chromium holds activation while the earlier service worker still
