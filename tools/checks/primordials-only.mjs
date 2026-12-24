@@ -35,7 +35,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const FILES = {
   'packages/io/src/abort-signal-patch.ts': ['captureHost'],
   'packages/io/src/node-event-target-symbols.ts': [],
-  'packages/io/src/events/bindings.ts': ['captureHost'],
+  'packages/io/src/events/bindings.ts': [],
+  'packages/io/src/internals/bindings.ts': ['captureHost'],
   'packages/io/src/util/async-context.ts': ['holder', 'enqueue'],
   'packages/io/src/streams/node/bindings.ts': ['captureHost', 'sharedArrayBufferByteLength'],
   'packages/io/src/builtin-registry.ts': [],

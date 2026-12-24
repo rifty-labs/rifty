@@ -70,6 +70,7 @@
       "tools/publishing/node-readline/vendor/**",
       "packages/runtime-js/src/builtins/readline/generated/**",
       "packages/io/src/events/generated/**",
+      "packages/io/src/internals/generated/**",
       "tools/publishing/node-primordials/vendor/**",
       "packages/io/src/primordials/generated/**",
       "tools/publishing/node-comparisons/vendor/**",

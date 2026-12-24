@@ -1,8 +1,8 @@
 // Node's per-process JS timeline. Native observer counters and bootstrap clocks
 // aren't available. The host EventTarget needs construction with its own brand.
-// `util.parseArgs`'s two files ride along for the common internals they share (`builtins/perf/parse-args.ts`).
+// `util.parseArgs`'s two files ride along (`builtins/perf/parse-args.ts`).
 import { fileURLToPath } from 'node:url';
-import { PINS, PRELUDE, VENDOR } from './generate-node-events.mjs';
+import { PINS, VENDOR } from './generate-node-events.mjs';
 import { buildModuleSet, printNamedLoader } from './node-module-set.mjs';
 import { NODE, cliMode, emit, nodeLicensePart, vendorReader } from './node-sources.mjs';
 
@@ -97,7 +97,6 @@ const set = await buildModuleSet({
   read,
   isWhole: (id) =>
     [
-      'internal/assert',
       'internal/histogram',
       'internal/perf/performance_entry',
       'internal/perf/resource_timing',
@@ -105,24 +104,35 @@ const set = await buildModuleSet({
       'internal/util/parse_args/utils',
     ].includes(id),
   prelude: {
-    ...PRELUDE,
     'internal/util': `const {customInspectSymbol, kEmptyObject, kEnumerableProperty, lazyDOMException} = require('perf/util');\n`,
     'internal/perf/observe': "const {unsupportedObservation} = require('perf/util');\n",
   },
   wants: {
-    'internal/util/inspect': ['format', 'inspect'],
     'internal/perf/observe': ['PerformanceObserver', 'PerformanceObserverEntryList'],
   },
   expected: {
     bindings: {
-      buffer: ['Buffer'],
+      'internal/assert': [],
+      'internal/errors': ['codes'],
       'internal/event_target': ['Event', 'EventTarget', 'defineEventHandler', 'kTrustEvent'],
       'internal/options': ['getOptionValue'],
       'internal/perf/event_loop_utilization': ['eventLoopUtilization'],
-      'internal/perf/nodetiming': ['nodeTiming'],
+      'internal/perf/nodetiming': ['[computed]', 'nodeTiming'],
       'internal/perf/timerify': [],
       'internal/perf/utils': ['getTimeOriginTimestamp', 'now'],
-      'internal/v8/startup_snapshot': ['namespace'],
+      'internal/validators': [
+        'validateArray',
+        'validateBoolean',
+        'validateBooleanArray',
+        'validateFunction',
+        'validateInteger',
+        'validateNumber',
+        'validateObject',
+        'validateString',
+        'validateStringArray',
+        'validateThisInternalField',
+        'validateUnion',
+      ],
       'internal/webidl': ['convertToInt'],
       'internal/worker/js_transferable': [
         'kClone',
@@ -137,12 +147,11 @@ const set = await buildModuleSet({
         'lazyDOMException',
         'unsupportedObservation',
       ],
-      'rifty/io-errors': ['kIsNodeError'],
       timers: ['setImmediate'],
-      util: ['format', 'inspect'],
+      util: ['inspect'],
     },
     internalBindings: ['performance'],
-    hostGlobals: ['Infinity', 'arguments', 'undefined'],
+    hostGlobals: ['arguments', 'undefined'],
   },
 });
 
