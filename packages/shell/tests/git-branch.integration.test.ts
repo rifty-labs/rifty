@@ -666,6 +666,12 @@ it.each<[string, string, (r: Repo) => void]>([
     (r) => r.git('update-ref', 'refs/heads/FETCH_HEAD', 'main').git('fetch', '-q', '.', 'side'),
   ],
   ['a branch and a broken tag', 'side', (r) => r.write('.git/refs/tags/side', 'main~0\n')],
+  [
+    'a branch and a tag, core.warnAmbiguousRefs off,',
+    'side',
+    (r) =>
+      r.git('update-ref', 'refs/tags/side', 'main').git('config', 'core.warnAmbiguousRefs', '0'),
+  ],
 ])('the start is %s of one name', async (_, start, setup) => {
   await same(`branch -f old ${start}`, setup);
 });

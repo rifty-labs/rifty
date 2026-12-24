@@ -15,7 +15,7 @@ import {
   StartPointError,
   isGitNotFound,
 } from './errors.ts';
-import { absentOnProbe } from './exact-read-failures.ts';
+import { absentOnProbe, isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRef, isRefName } from './ref-name.ts';
@@ -76,7 +76,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   if (create && startPoint === undefined) to = from;
   else if (create) {
     to = await repo.resolveRevision(startPoint as string).catch((cause: unknown) => {
-      if (cause instanceof NotImplementedError) throw cause;
+      if (cause instanceof NotImplementedError || isDiskFailure(cause)) throw cause;
       throw new StartPointError(startPoint as string, ref, { cause });
     });
   } else {
@@ -294,7 +294,10 @@ async function assertOwnKeys({ fs, dir }: Repo, name: string): Promise<void> {
 /** {@link remoteBranch}, or a refusal of a name the config cannot hold. */
 export async function upstreamFor(repo: Repo, name: string, start: string) {
   const [meant, another] = await refsMeant(repo, start);
-  if (another) throw new Error(`ambiguous object name: '${start}'`);
+  const setting = 'core.warnAmbiguousRefs';
+  if (another && isOn(setting, (await configOf(repo, setting)) ?? 'true')) {
+    throw new Error(`ambiguous object name: '${start}'`);
+  }
   const upstream = await remoteBranch(repo, meant?.ref, name, start);
   // Written as it is by isomorphic-git, a quote makes the config unreadable to git.
   if (upstream && `${name}${upstream.branch}`.includes('"')) {

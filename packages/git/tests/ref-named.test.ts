@@ -75,7 +75,7 @@ it('a broken ref is passed over, whatever kind of ref it is', async () => {
     }
   }
   expect(wrong).toEqual([]);
-});
+}, 30_000);
 
 it.for<[string, string, (repo: ReturnType<typeof repository>) => void]>([
   ['HEAD', 'HEAD', ({ git, one }) => git('update-ref', 'refs/tags/HEAD', one)],

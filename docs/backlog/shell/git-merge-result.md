@@ -38,6 +38,9 @@ The message of `merge side~1`: git says `Merge branch 'side' (early part)`, rift
 Renames: `shell/git-merge-renames`. Conflict state itself (markers, `MERGE_HEAD`, `--abort`, `--continue`):
 `shell/git-state-workflows-reflog-conflicts-patches`.
 
+`checkout -b` and `switch -c` with a start: a disk that fails midway leaves a new branch, and the error does not say so
+(`git branch` does; seen with the judge of `git-branch.fault.test.ts`).
+
 `merge FETCH_HEAD` is refused by name: git takes from the file what `fetch` marked for a merge. `@` for `HEAD` is unknown in
 any revision. `git-push.ts`, `switch-ref.ts` and for `HEAD` `merge.ts` still ask `git.resolveRef`, which never ends on a
 ref that leads to itself (`refsMeant` in `refs.ts` does).

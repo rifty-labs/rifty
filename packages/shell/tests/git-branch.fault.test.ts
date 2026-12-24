@@ -87,6 +87,7 @@ async function failing(line: string, op: (typeof OPS)[number], n: number, every:
   });
   return { hit: calls >= n, before, config, run, after: refs(), logs, head: text('/r/.git/HEAD') };
 }
+const LOST_NAME = /not a valid object|is not a commit|invalid reference/;
 type Outcome = Awaited<ReturnType<typeof failing>>;
 
 /** `gone`: refs the line deletes or replaces; `from`: the branch it renames. */
@@ -131,8 +132,7 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
   if (/branch is renamed/.test(run.stderr) && kept) wrong.push('the old name is there');
   if (run.exitCode !== 0) {
     if (run.stderr === '') wrong.push('failed in silence');
-    if (/not a valid object/.test(run.stderr))
-      wrong.push('a failed read is said to be a lost name');
+    if (LOST_NAME.test(run.stderr)) wrong.push('a failed read is said to be a lost name');
     const done = [...after].some(([ref, oid]) => before.get(ref) !== oid);
     if (done && !/ is (made|written|renamed)/.test(run.stderr))
       wrong.push('what is done is unsaid');
@@ -173,6 +173,21 @@ it.each(
       if (at.hit) continue;
       expect(at.run.exitCode).toBe(FORMS[line]?.code ?? 0);
       break;
+    }
+  },
+);
+
+it.each(['checkout -b new side', 'switch -c new side'])(
+  '[fault: quota-perm-fail] git %s: a read that fails is not said to be a lost name',
+  async (line) => {
+    for (const op of ['statSync', 'readFileBytesSync'] as const) {
+      for (let n = 1; ; n++) {
+        const { hit, run } = await failing(line, op, n, false);
+        expect.soft({ op, n, stderr: run.stderr }).not.toMatchObject({
+          stderr: expect.stringMatching(LOST_NAME),
+        });
+        if (!hit) break;
+      }
     }
   },
 );
