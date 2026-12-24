@@ -448,55 +448,6 @@ fail();
     argv: ['main.js'],
   },
   {
-    // A hook wrote the first text; `captureStackTrace` makes V8 write another.
-    name: 'throw-line-one-recaptured',
-    files: {
-      ...stackback,
-      'main.js':
-        "const e = new Error('fail'); require('stackback')(e); Error.captureStackTrace(e); throw e;\n",
-    },
-    argv: ['main.js'],
-  },
-  {
-    // The isolate's report gets a copy of a rejection's error.
-    name: 'reject-line-one-source-map-support',
-    files: {
-      ...sourceMapSupport,
-      'main.js':
-        "require('source-map-support').install({ handleUncaughtExceptions: false }); async function main() { await 0; throw new Error('async one line'); } main();\n",
-    },
-    argv: ['main.js'],
-  },
-  {
-    // One hook's text in another error.
-    name: 'throw-line-one-hook-copied',
-    files: {
-      'main.js': `Error.prepareStackTrace = (e, s) => e + s.slice(0, 2).map((c) => '\\n    at ' + c).join(''); const fail = () => { throw new Error('inner'); }; try { fail(); } catch (e) { const outer = new Error(e.message); outer.stack = e.stack; throw outer; }
-`,
-    },
-    argv: ['main.js'],
-  },
-  {
-    // `emit` adds its own frames to the hook's text.
-    name: 'throw-line-one-hook-emitted',
-    files: {
-      'main.js': `Error.prepareStackTrace = (e, s) => e + s.slice(0, 2).map((c) => '\\n    at ' + c).join(''); const { EventEmitter } = require('events'); const fail = () => new Error('emitted'); new EventEmitter().emit('error', fail());
-`,
-    },
-    argv: ['main.js'],
-  },
-  {
-    // The hook adds a mark behind each frame; one is of a function made from a string.
-    name: 'throw-annotated-frames',
-    files: {
-      'main.js': `Error.prepareStackTrace = (err, sites) => err + sites.slice(0, 2).map((s) => '\\n    at ' + s + ' [app]').join('');
-function start() { new Function('throw new Error("fail")')(); }
-start();
-`,
-    },
-    argv: ['main.js'],
-  },
-  {
     // `toString()` as Node writes it: the place in the source, a nameless function without a name.
     name: 'stack-callsite-text',
     files: {

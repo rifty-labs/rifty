@@ -3,11 +3,16 @@
  * `NodeProcess` listeners before any terminal path (Node v24); `exit()` keeps `_exiting`, one
  * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
  */
-import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
-import { isHookText, rememberHookText } from '../internal/error-stack-hook.ts';
+import { primordials, setProcessEndingProbe } from '@riftydev/io';
+import { leaveColumnsToReport } from '../internal/error-stack-hook.ts';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
-import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
+import {
+  FATAL_TRAILER,
+  beforeInspector,
+  formatFatalReport,
+  formatFatalStack,
+} from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { toUint8ExitCode } from './process-exit-code.ts';
@@ -764,28 +769,12 @@ let nodeFatalReport = false;
 /** Isolate guest switch (ADR-0557/0571): use Node's fatal report (`fatal-report.ts`). */
 export function installNodeFatalReport(): void {
   nodeFatalReport = true;
+  leaveColumnsToReport();
 }
 
 /** Whether the realm prints Node's fatal report (`installNodeFatalReport`). */
 export function nodeFatalReportInstalled(): boolean {
   return nodeFatalReport;
-}
-
-/** Node `fatalExceptionStackEnhancers.beforeInspector` (`kEnhanceStackBeforeInspector`). */
-function beforeInspector(error: unknown): void {
-  if ((typeof error !== 'object' && typeof error !== 'function') || error === null) return;
-  const enhance = (error as Record<symbol, unknown>)[kEnhanceStackBeforeInspector];
-  if (typeof enhance !== 'function') return;
-  try {
-    const owned = error as { stack?: unknown };
-    const { stack } = owned;
-    const enhanced = (enhance as () => unknown)();
-    if (typeof stack === 'string' && typeof enhanced === 'string' && isHookText(stack))
-      rememberHookText(enhanced);
-    owned.stack = enhanced;
-  } catch {
-    // Node: enhancing only; a failure leaves the stack.
-  }
 }
 
 /** Fatal text: `err.stack` on browser hosts, or Node's report in isolate guest (with fallbacks). */

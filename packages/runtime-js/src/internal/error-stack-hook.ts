@@ -13,8 +13,7 @@
  *
  * A module whose source assigns `prepareStackTrace` installs the same accessor, so a
  * guest hook gets the frames of loader-compiled modules as Node's: a file name, no
- * `eval` ({@link nameModuleFrames}). The default text is not touched, so the fatal report must
- * know whose text it reads: {@link isHookText}.
+ * `eval` ({@link nameModuleFrames}).
  *
  * Realm-wide, not module-wide: a production realm can load two bundles with a
  * copy of this module each (kernel worker + node-entry); the first copy's owner
@@ -33,9 +32,6 @@ import {
 
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
-/** How many of the last hook texts the owner keeps. */
-const HOOK_TEXTS = 64;
-
 interface StackHookOwner {
   readonly install: () => void;
   readonly format: (error: object, trace: readonly unknown[]) => string;
@@ -45,8 +41,7 @@ interface StackHookOwner {
   readonly putBack: (value: unknown) => boolean;
   readonly nameModule: (url: string, frames: ModuleFrames, source: string) => void;
   readonly modules: (url: string) => ModuleFrames | undefined;
-  readonly rememberHookText: (text: string) => void;
-  readonly isHookText: (stack: string) => boolean;
+  readonly leaveColumnsToReport: () => void;
 }
 
 const owner: StackHookOwner =
@@ -120,16 +115,11 @@ export function cjsLineOnePrefix(filename: string): number | undefined {
 }
 
 /**
- * Whether a guest's hook wrote `stack` (one of the last {@link HOOK_TEXTS}): it holds the source's
- * places already. By the text, as the error may be a copy: a rejection's in the isolate, `structuredClone`.
+ * For a realm whose fatal report moves every line-1 column back itself (the isolate): hooks read
+ * V8's column there, as the report cannot tell a hook's text from V8's.
  */
-export function isHookText(stack: string): boolean {
-  return owner.isHookText(stack);
-}
-
-/** `text` is a hook's text with more of its frames added. */
-export function rememberHookText(text: string): void {
-  owner.rememberHookText(text);
+export function leaveColumnsToReport(): void {
+  owner.leaveColumnsToReport();
 }
 
 /**
@@ -163,23 +153,11 @@ function createOwner(): StackHookOwner {
   const moduleFrames = new Map<string, ModuleFrames>();
   const modules = (url: string) =>
     apply(MapPrototypeGet, moduleFrames, [url]) as ModuleFrames | undefined;
-
-  /** The last texts of guest hooks, a ring: own elements, so no guest setter or iterator is met. */
-  const hookTexts: string[] = [];
-  let nextHookText = 0;
-  const forgetHookTexts = () => {
-    for (let i = 0; i < HOOK_TEXTS; i++)
-      defineProperty(hookTexts, i, {
-        __proto__: null,
-        value: '',
-        writable: true,
-        configurable: true,
-      } as PropertyDescriptor);
-  };
-  forgetHookTexts();
-  const rememberHookText = (text: string) => {
-    hookTexts[nextHookText] = text;
-    nextHookText = (nextHookText + 1) % HOOK_TEXTS;
+  let columnsForReport = false;
+  /** What a hook reads of them. */
+  const hookModules = (url: string) => {
+    const frames = modules(url);
+    return frames && columnsForReport ? { file: frames.file } : frames;
   };
   /** Set by the first offset script; only offset identities are projected. */
   let projecting = false;
@@ -250,9 +228,7 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-        const text = apply(hook, this, [error, projecting ? projectTrace(trace, modules) : trace]);
-        if (typeof text === 'string') rememberHookText(text);
-        return text;
+        return apply(hook, this, [error, projecting ? projectTrace(trace, hookModules) : trace]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
@@ -301,17 +277,14 @@ function createOwner(): StackHookOwner {
       if (!isAccessorInstalled()) {
         // Gone with its program: nothing reads that program's hook any more.
         assigned = undefined;
-        forgetHookTexts();
         return false;
       }
       ErrorCtor.prepareStackTrace = value;
       return assigned === unwrap(value);
     },
     modules,
-    rememberHookText,
-    isHookText(stack) {
-      for (let i = 0; i < HOOK_TEXTS; i++) if (stack !== '' && hookTexts[i] === stack) return true;
-      return false;
+    leaveColumnsToReport() {
+      columnsForReport = true;
     },
     nameModule(url, frames, source) {
       apply(MapPrototypeSet, moduleFrames, [url, frames]);

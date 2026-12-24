@@ -1,1 +1,0 @@
-- Internal: the isolate's fatal report reads each error's stack inside an inspected value through its own function.

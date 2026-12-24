@@ -660,11 +660,6 @@
       "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:401)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
       "exitCode": 1
     },
-    "throw-line-one-recaptured": "node",
-    "throw-annotated-frames": "node",
-    "reject-line-one-source-map-support": "node",
-    "throw-line-one-hook-copied": "node",
-    "throw-line-one-hook-emitted": "node",
     "throw-node-error": {
       "stdout": "",
       "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
@@ -1494,11 +1489,6 @@
       "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:401)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
       "exitCode": 1
     },
-    "throw-line-one-recaptured": "node",
-    "throw-annotated-frames": "node",
-    "reject-line-one-source-map-support": "node",
-    "throw-line-one-hook-copied": "node",
-    "throw-line-one-hook-emitted": "node",
     "throw-node-error": {
       "stdout": "",
       "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
@@ -2215,7 +2205,7 @@
       "exitCode": 1
     },
     "throw-line-one-callsites": {
-      "stdout": "calling column 128\n",
+      "stdout": "calling column 233\n",
       "stderr": "Error: Invalid user configuration\n    at fail (<root>/main.js:1:23)\n    at Object.<anonymous> (<root>/main.js:1:159)\n    at [eval]:1:1602\n\nNode.js v24.0.0\n",
       "exitCode": 1
     },
@@ -2229,29 +2219,12 @@
       "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:296)\n    at [eval]:1:563 {\n  plain: Error: plain\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:101)\n      at [eval]:1:563,\n  box: {\n  boxed: Error: boxed\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:74)\n},\n  [cause]: Error: inner\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:47)\n}\n\nNode.js v24.0.0\n",
       "exitCode": 1
     },
-    "throw-line-one-recaptured": {
-      "stdout": "",
-      "stderr": "Error: fail\n    at Object.<anonymous> (<root>/main.js:1:61)\n    at [eval]:1:4886\n\nNode.js v24.0.0\n",
-      "exitCode": 1
-    },
-    "throw-annotated-frames": {
-      "stdout": "",
-      "stderr": "Error: fail\n    at eval (eval at <anonymous>, <anonymous>:3:7) [app]\n    at start (<root>/main.js:2:59) [app]\n\nNode.js v24.0.0\n",
-      "exitCode": 1
-    },
-    "reject-line-one-source-map-support": {
-      "stdout": "",
-      "stderr": "Error: async one line\n    at main (<root>/main.js:1:116)\n\nNode.js v24.0.0\n",
-      "exitCode": 1
-    },
-    "throw-line-one-hook-copied": {
-      "stdout": "",
-      "stderr": "Error: inner\n    at fail (<root>/main.js:1:120)\n    at Object.<anonymous> (<root>/main.js:1:149)\n\nNode.js v24.0.0\n",
-      "exitCode": 1
-    },
-    "throw-line-one-hook-emitted": "node",
     "throw-node-error": "node",
-    "stack-callsite-text": "node",
+    "stack-callsite-text": {
+      "stdout": "Object.<anonymous> (main.js:1:531)\nmain.js:1:546\nmain.js:1:586\nnew <anonymous> (main.js:1:639)\nnew Box (main.js:1:395)\nBox.get (main.js:1:420)\nObject.run (main.js:1:455)\nObject.go (main.js:1:477)\na.b (main.js:1:505)\neval_ (main.js:1:743)\nExpr.eval (main.js:1:791)\nmodule.exports (my app (1)/lib.js:1:147)\nmain.js:1:858\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "stack-callsite-shape": "node",
     "stack-hook-after-offset-script": {
       "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",

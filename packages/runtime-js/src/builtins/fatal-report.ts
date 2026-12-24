@@ -12,11 +12,12 @@
  * location is guest code (`[eval]`, a file in the guest VFS) or a V8 builtin
  * called from guest code.
  */
+import { kEnhanceStackBeforeInspector } from '@riftydev/io';
 import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
-import { cjsLineOnePrefix, isHookText, moduleFileOf } from '../internal/error-stack-hook.ts';
+import { cjsLineOnePrefix, moduleFileOf } from '../internal/error-stack-hook.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
-import { inspect, inspectForReport } from '../repl/inspect.ts';
+import { inspect } from '../repl/inspect.ts';
 import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
@@ -125,15 +126,12 @@ function frameKind(frame: string): FrameKind {
   }
 }
 
-/** `frameKind` of a line a guest's hook wrote, in whatever form: only rifty's own places are known. */
-function writtenKind(line: string): FrameKind {
-  if (/(?:rifty-isolate-guest\.js|<isolated-vm>)(?::\d|\)|$)/u.test(line)) return 'runtime';
-  return /\((?:<anonymous>|native|index \d+)\)/u.test(line) ? 'builtin' : 'user';
-}
-
 /** The stack with rifty-runtime frames dropped; a builtin frame stays when guest code called it. */
 /** Text after a frame's closing `)` (or its bare `file:line:col`), with balanced parens. */
 function frameTail(line: string): string {
+  // A nameless function's: the path may hold spaces and parentheses.
+  const path = /^\s+at (?:async )?(?:file:\/\/)?\/.*:\d+:\d+(.*)$/u.exec(line);
+  if (path !== null) return path[1] as string;
   let depth = 0;
   for (let i = line.indexOf(' at ') + 4; i < line.length; i += 1) {
     const c = line[i];
@@ -155,23 +153,18 @@ function withFileName(line: string): string {
   return url === undefined || file === undefined ? line : line.replace(url, () => file);
 }
 
-/** `asWritten`: one error's text from a guest's hook, at the source's places already. */
-function guestStack(
-  stack: string,
-  asWritten = false,
-): { readonly text: string; readonly frames: string[] } {
+function guestStack(stack: string): { readonly text: string; readonly frames: string[] } {
   // Every frame line of the text, a nested error's included (an inspected
   // prop, `[errors]`, an object holding an error).
   // A nested error's last frame may end in a comma before the next property
   // or ` {` before the error's own properties. Keep that suffix even if the frame goes.
-  const lines = stack.split('\n').map(asWritten ? withoutRuntimeOrigin : withFileName);
-  const suffixes = lines.map((line) => (!asWritten && FRAME.test(line) ? frameTail(line) : ''));
+  const lines = stack.split('\n').map(withFileName);
+  const suffixes = lines.map((line) => (FRAME.test(line) ? frameTail(line) : ''));
   for (let i = 0; i < lines.length; i += 1) {
     const suffix = suffixes[i] as string;
     if (suffix !== '') lines[i] = (lines[i] as string).slice(0, -suffix.length);
   }
-  const kindOf = asWritten ? writtenKind : frameKind;
-  const kinds = lines.map((line) => (FRAME.test(line) ? kindOf(line) : null));
+  const kinds = lines.map((line) => (FRAME.test(line) ? frameKind(line) : null));
   const out: string[] = [];
   const frames: string[] = [];
   for (let i = 0; i < lines.length; i += 1) {
@@ -197,7 +190,7 @@ function guestStack(
       if (suffix !== '' && out.length > 0) out.push(`${out.pop() as string}${suffix}`);
       continue;
     }
-    const frame = kind === 'user' && !asWritten ? asNodeFrame(line) : line;
+    const frame = kind === 'user' ? asNodeFrame(line) : line;
     out.push(`${frame}${suffix}`);
     frames.push(frame);
   }
@@ -206,24 +199,21 @@ function guestStack(
 
 const EVAL_NAMED = /^(\s+at )(async )?(new )?(?:([^\s()]+)\.)?eval(?: \[as ([^\]]+)\])? \((.*)\)$/u;
 
-/** rifty's Function routing is the origin V8 records for `new Function`: not a guest place. */
-function withoutRuntimeOrigin(line: string): string {
-  if (!line.includes('(eval at ')) return line;
-  // A module compiled from a string records its eval origin without a position.
-  return line.replace(/eval at ([^\s(),]+) \(([^()]+)\)/gu, (whole, name: string, at: string) =>
-    frameKind(`    at x (${/:\d+:\d+$/u.test(at) ? at : `${at}:1:1`})`) === 'runtime'
-      ? `eval at ${name}`
-      : whole,
-  );
-}
-
 /**
  * A CJS factory frame as Node's `compileFunction` script shows it: line 1
  * columns without the shared-line prefix, and V8's `eval` name for an
  * anonymous function of eval-compiled code removed (Node: no name).
  */
 function asNodeFrame(frame: string): string {
-  if (frame.includes('(eval at ')) return withoutRuntimeOrigin(frame);
+  if (frame.includes('(eval at ')) {
+    // rifty's Function routing is the origin V8 records: not a guest place.
+    // A module compiled from a string records its eval origin without a position.
+    return frame.replace(/eval at ([^\s(),]+) \(([^()]+)\)/gu, (whole, name: string, at: string) =>
+      frameKind(`    at x (${/:\d+:\d+$/u.test(at) ? at : `${at}:1:1`})`) === 'runtime'
+        ? `eval at ${name}`
+        : whole,
+    );
+  }
   const location = frameLocation(frame);
   const prefix =
     location === null
@@ -340,7 +330,7 @@ function propValue(value: unknown, indent: number, state: InspectState, depth: n
     const pad = ' '.repeat(indent);
     return `[\n${pad}  ${items.join(`,\n${pad}  `)}\n${pad}]`;
   }
-  return inspectForReport(value, REPORT_DEPTH - depth, hookedStack);
+  return inspect(value, { depth: REPORT_DEPTH - depth, customInspect: false });
 }
 
 /** A dense array's elements when each is an own data primitive, else null. */
@@ -429,15 +419,6 @@ function protectMessage(stack: string, error: object): string {
   return `${stack.slice(0, at)}${message.replace(/\n(?=\s+at )/gu, `\n${messageLine}`)}${stack.slice(end)}`;
 }
 
-/** Frame lines of `text` marked too: `guestStack` leaves them as they are. */
-const protectFrames = (text: string) => text.replace(/\n(?=\s+at )/gu, `\n${messageLine}`);
-
-/** The stack of an error inside an inspected value; one a guest's hook wrote is kept as written. */
-function hookedStack(error: object, stack: string): string {
-  if (!isHookText(stack)) return stack;
-  return protectFrames(guestStack(protectMessage(stack, error), true).text);
-}
-
 const unmark = (text: string) => text.replaceAll(messageLine, '');
 
 /** Node `improveStack`: `NotFound [Error]: …` when the class name hides the error's name. */
@@ -462,17 +443,16 @@ function improveStack(stack: string, error: object): string {
 
 /** Node `formatError` + `reduceToSingleString`; accessors read as `[Getter]`, never run. */
 function inspectError(error: object, indent: number, state: InspectState, depth: number): string {
-  const stack = stackOf(error) ?? (reflectApply(errorToString, error, []) as string);
-  const text = protectMessage(stack, error);
-  const hooked = isHookText(stack);
-  const raw = hooked ? guestStack(text, true).text : text;
+  const raw = protectMessage(
+    stackOf(error) ?? (reflectApply(errorToString, error, []) as string),
+    error,
+  );
   const shaped = nodeShapedLoaderError(error);
   state.ancestors.push(error);
-  // Other frames are projected once, over the whole report (`guestStack`).
+  // Frames are projected once, over the whole report (`guestStack`).
   let base = improveStack(nodeInternalHead(raw, error), error);
   // Node brackets a stackless error; a runtime-decorated stack is not one.
   if (!/\n\s+at /u.test(raw) && !decorated.has(error)) base = `[${base}]`;
-  if (hooked) base = protectFrames(base);
   if (indent > 0) base = base.replaceAll('\n', `\n${' '.repeat(indent)}`);
   const entries: string[] = [];
   // Own enumerable keys, then enumerable symbols (Node prints `Symbol(x): v`).
@@ -539,7 +519,7 @@ export function formatFatalReport(error: unknown): string {
   if (!isErrorLike(error)) {
     const body =
       (typeof error === 'object' && error !== null) || typeof error === 'function'
-        ? unmark(guestStack(inspectForReport(error, REPORT_DEPTH, hookedStack)).text)
+        ? guestStack(inspect(error, { depth: REPORT_DEPTH, customInspect: false })).text
         : `${primitiveText(error)}\n${HINT}`;
     return `${body}\n${FATAL_TRAILER}`;
   }
@@ -564,5 +544,17 @@ export function formatFatalStack(error: unknown): string | null {
   const stack = stackOf(error);
   return stack === null
     ? null
-    : `${unmark(guestStack(protectMessage(stack, error), isHookText(stack)).text)}\n${FATAL_TRAILER}`;
+    : `${unmark(guestStack(protectMessage(stack, error)).text)}\n${FATAL_TRAILER}`;
+}
+
+/** Node `fatalExceptionStackEnhancers.beforeInspector` (`kEnhanceStackBeforeInspector`). */
+export function beforeInspector(error: unknown): void {
+  if ((typeof error !== 'object' && typeof error !== 'function') || error === null) return;
+  const enhance = (error as Record<symbol, unknown>)[kEnhanceStackBeforeInspector];
+  if (typeof enhance !== 'function') return;
+  try {
+    (error as { stack?: unknown }).stack = (enhance as () => unknown)();
+  } catch {
+    // Node: enhancing only; a failure leaves the stack.
+  }
 }
