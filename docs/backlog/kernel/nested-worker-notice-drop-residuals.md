@@ -110,6 +110,21 @@ creator, so a terminal program and its threads hold none and the `terminate(); e
 0 Workers (`worker-thread-host.fault`). Left: async `spawn` children, nested in their guest parent, and
 the threads of such a child, nested there too.
 
+2026-12-24 (#1240 review), dev browser-unit, both trees at once in one run, extra Workers 5–15 s after
+the last run; all of them answer no CDP call. Parent `spawn`s a child, `SIGKILL`s it on its first
+output and ends in the child's `'close'`:
+
+| Child, how the parent ends | main da77e00f3 | ADR-0647 |
+|---|---|---|
+| no threads, drained loop | 51 of 160 | 48 of 160 |
+| 4 starting threads, drained loop | 1 of 160 | 47 of 160 |
+| 4 starting threads, `process.exit()` after 0 / 15 / 100 ms busy | 42 of 45 | 38 of 45 |
+| 4 threads, ends by itself, parent's loop drained | 14 of 20 | 0 of 20 |
+
+One drop, hit or missed by when the child's end lands in the parent's: ADR-0647 moves that moment for
+a child with threads (it now leaks as one without). Likely because the child no longer waits for
+Workers nested in it; not measured.
+
 2026-12-16 (#825), rejected ring wake. Chromium 148, five runs each, real
 `SabRing.waitReply` blocked when the owner called `terminate()`. A following
 `Atomics.notify` woke one caller, which waited again (no reply), physical close

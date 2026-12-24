@@ -48,6 +48,10 @@ creator yields, and its `fs` still needs the creator.
   ESM transform store (ADR-0631): pnpm's threads no longer transform worker.js each.
 - `spawn` children are still nested in their guest parent; a child whose parent is blocked starts its
   threads when the parent yields, like the child itself. ADR-0548 still covers those children.
+- A parent that kills a `spawn` child with starting threads and lets its loop drain now keeps its realm
+  as often as with a child without threads (47 of 160, main 1 of 160; with `process.exit()` both trees
+  do, 38 and 42 of 45): the drop of `backlog/kernel/nested-worker-notice-drop-residuals`, cured only
+  by hosting `spawn` children the same way.
 - Chromium runs a busy realm up to ~2 s past `terminate()`, wherever it is nested
   (`backlog/kernel/busy-thread-runs-after-terminate`).
 - no-COI: no `worker_threads` Workers, unchanged.
