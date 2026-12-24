@@ -255,6 +255,40 @@ describe('restart() storage wait (OPFS)', () => {
     sandbox.dispose();
   });
 
+  it('restart from an exit-error listener: replaced at once, no liveness wait, unflushed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sandbox = await open();
+    let restarting: ReturnType<ToolchainSandbox['restart']> | undefined;
+    sandbox.runtime.on((event) => {
+      if (event.type === 'exit' && event.reason === 'error')
+        restarting ??= sandbox.restart({ preview: { src: '' } });
+    });
+    for (const listener of worker(0).listeners.error ?? [])
+      listener({ message: 'boom', preventDefault() {} });
+    if (restarting === undefined) throw new Error('listener did not restart');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker(0).fsOps()).toEqual([]);
+    await expect(replaced(1, restarting)).resolves.toEqual({
+      unflushedWrites: true,
+      resident: null,
+    });
+    sandbox.dispose();
+  });
+
+  it('a flush answered without persistence on disk is unflushed', async () => {
+    const sandbox = await open();
+    const restarting = sandbox.restart({ preview: { src: '' } });
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', { ok: true, value: { applied: 'yes', persistence: 'unknown' } });
+    await expect(replaced(1, restarting)).resolves.toEqual({
+      unflushedWrites: true,
+      resident: null,
+    });
+    sandbox.dispose();
+  });
+
   it('dispose during the wait ends the restart without a replacement Worker', async () => {
     const sandbox = await open();
     const restarting = sandbox.restart({ preview: { src: '' } });

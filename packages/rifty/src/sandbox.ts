@@ -34,7 +34,7 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { sandboxRegistry } from './sandbox-registry.ts';
-import { flushBeforeRestart, restartBusyError } from './sandbox-restart.ts';
+import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
 import {
   PREVIEW_BASE,
   bootServiceWorker,
@@ -501,6 +501,7 @@ async function bootToolchainSandbox(
     detachCurrent();
     detachCurrent = current.on((event) => {
       if (event.type === 'exit' && event.reason === 'error') {
+        markCrashed(current);
         if (pendingWrites > 0) unflushedMarker = true;
         tearPreview?.();
         tearPreview = null;

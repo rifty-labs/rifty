@@ -11,6 +11,12 @@ export const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
 /** Total bound on `restart()`'s storage flush, from its call (= vfs report timeout, ADR-0358). */
 export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
 
+const crashed = new WeakSet<ToolchainRuntimeController>();
+/** From the sandbox's own `exit` (error) listener, which runs before the caller's: `isReady()` is still true there. */
+export function markCrashed(target: ToolchainRuntimeController): void {
+  crashed.add(target);
+}
+
 /**
  * Before public `restart()` disposes the old Worker (stop/replace paths do not wait: backlog
  * `restart-loses-unbarriered-opfs-guest-writes`). true = what it holds is on disk, or nothing to
@@ -21,7 +27,7 @@ export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
  */
 export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
   if (backend(target) !== 'opfs') return true;
-  if (!target.isReady()) return false;
+  if (!target.isReady() || crashed.has(target)) return false;
   return flushOpfs(target);
 }
 
