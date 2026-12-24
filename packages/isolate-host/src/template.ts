@@ -110,7 +110,7 @@ function decode(c: Codec, artifact: Uint8Array): Template {
     }
     // The codec's walk refuses what a state cannot hold (a name, a time) by name.
     const budget = c.snapshotBudget(fs);
-    const pack = c.packTemplate(packEntries(fs));
+    const pack = c.packTemplate(packEntries(c, fs));
     const index = c.templateIndex(pack);
     return { identity, key: key(identity), pack, index, budget };
   } catch (error) {
@@ -119,14 +119,22 @@ function decode(c: Codec, artifact: Uint8Array): Template {
   }
 }
 
-/** Every entry of `fs`, a directory before its children, with its times and mode (the pack's input). */
-function packEntries(fs: MemoryFs): PackEntry[] {
+/**
+ * Every entry of `fs`, a directory before its children, with its times and mode (the pack's input),
+ * a file with the loader's analysis of it (ADR-0572 Corrections 2026-12-21: computed here once, not
+ * in each run).
+ */
+function packEntries(c: Codec, fs: MemoryFs): PackEntry[] {
   const out: PackEntry[] = [];
   fs.describe((node) => {
     const { path, times } = node;
     if (node.kind === 'link') out.push({ path, dir: false, link: node.target, times });
     else if (node.kind === 'dir') out.push({ path, dir: true, mode: node.mode, times });
-    else out.push({ path, dir: false, bytes: node.bytes, mode: node.mode, times });
+    else {
+      const analysis = c.analyzeModule(path, node.bytes);
+      const file = { path, dir: false, bytes: node.bytes, mode: node.mode, times };
+      out.push(analysis === undefined ? file : { ...file, analysis });
+    }
   });
   return out;
 }

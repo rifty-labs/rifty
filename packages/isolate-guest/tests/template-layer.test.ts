@@ -5,7 +5,9 @@
  */
 import { LayeredFsSync, MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
+import { crc32 } from '../src/snapshot-encode.ts';
 import { snapshotBudget, snapshotFs } from '../src/snapshot.ts';
+import { readUtf16 } from '../src/template-layer-encode.ts';
 import {
   type DescribedNode,
   decodeLayeredState,
@@ -19,6 +21,7 @@ import {
 const T0 = 1_600_000_000_000;
 const TIMES = { mtimeMs: T0, atimeMs: T0, ctimeMs: T0, birthtimeMs: T0 };
 const enc = new TextEncoder();
+const dec = new TextDecoder();
 const PACK = packTemplate([
   { path: '/', dir: true, times: TIMES },
   { path: '/node_modules', dir: true, times: TIMES },
@@ -132,6 +135,7 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     const view = new DataView(out.buffer);
     out[0] = 1;
     view.setUint32(1, path, true);
+    view.setUint32(5, 0x78_002f, true); // `/x`, in as many units as `path` says
     if (5 + 2 * path + 4 <= body) view.setUint32(5 + 2 * path, origin, true);
     return out;
   };
@@ -142,14 +146,18 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     const view = new DataView(out.buffer);
     out[54] = 2;
     view.setUint32(55, path, true);
+    view.setUint32(59, 0x78_002f, true); // `/x`, in as many units as `path` says
     if (59 + 2 * path + 42 <= body) view.setFloat64(59 + 2 * path + 34, size, true);
+    // A blob with a wrong checksum is refused before its records are read.
+    view.setUint32(body - 4, crc32(out, body - 4), true);
     return out;
   };
+  // Past the end by one byte (the file size: by 1 TiB, 0 in its low 32 bits): no other check refuses.
   const fields: [string, () => Uint8Array][] = [
     ['a row path of 60 MiB', () => rawState(EMPTY_BLOB, 1, row(UNITS, 1, 5 + 2 * UNITS + 200))],
     ['an origin of 60 MiB', () => rawState(EMPTY_BLOB, 1, row(2, UNITS, 9 + 4 + 2 * UNITS + 40))],
-    ['a row path past the end', () => rawState(EMPTY_BLOB, 1, row(0xffffffff, 1, 64))],
-    ['an origin past the end', () => rawState(EMPTY_BLOB, 1, row(2, 0xffffffff, 64))],
+    ['a row path past the end', () => rawState(EMPTY_BLOB, 1, row(30, 1, 64))],
+    ['an origin past the end', () => rawState(EMPTY_BLOB, 1, row(2, 13, 38))],
     ['a row count past the end', () => rawState(EMPTY_BLOB, 0xffffffff, new Uint8Array(0))],
     [
       'a blob path of 60 MiB',
@@ -157,7 +165,7 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     ],
     [
       'a blob file size past the end',
-      () => rawState(blobOf(2, 2 ** 40, 200), 0, new Uint8Array(0)),
+      () => rawState(blobOf(2, 2 ** 40, 110), 0, new Uint8Array(0)),
     ],
     [
       'a blob length past the end',
@@ -168,22 +176,43 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
       },
     ],
   ];
-  for (const [name, make] of fields)
-    it(`${name}: refused, under 8 192 code units of text made`, () => {
-      const bytes = make();
-      let made = 0;
-      const real = String.fromCharCode;
-      String.fromCharCode = (...units: number[]) => {
-        made += units.length;
-        return real(...units);
-      };
+  /** What the reader answers to `bytes`, and the code units of text it made. */
+  const reading = async (bytes: Uint8Array): Promise<{ answer: string; made: number }> => {
+    let made = 0;
+    const real = String.fromCharCode;
+    String.fromCharCode = (...units: number[]) => {
+      made += units.length;
+      return real(...units);
+    };
+    try {
+      // Loaded anew: the row decoder calls the `fromCharCode` it captured at module load.
+      vi.resetModules();
+      const layer = await import('../src/template-layer.ts');
+      const index = layer.templateIndex(PACK);
+      made = 0;
       try {
-        expect(refused(bytes, MAX)).toMatch(/^ERR_FS_SNAPSHOT_(CORRUPT|TOO_LARGE)$/);
-      } finally {
-        String.fromCharCode = real;
+        layer.decodeLayeredState(CLASSES, index, bytes, MAX);
+        return { answer: 'accepted', made };
+      } catch (e) {
+        return { answer: (e as { code?: string }).code ?? String(e), made };
       }
+    } finally {
+      String.fromCharCode = real;
+      vi.resetModules();
+    }
+  };
+  for (const [name, make] of fields)
+    it(`${name}: refused, under 8 192 code units of text made`, async () => {
+      const { answer, made } = await reading(make());
+      expect(answer).toMatch(/^ERR_FS_SNAPSHOT_(CORRUPT|TOO_LARGE)$/);
       expect(made).toBeLessThan(8192);
     });
+
+  it("the count above sees the blob's paths and a row's path and origin", async () => {
+    const bytes = rawState(EMPTY_BLOB, 1, rawRows([[1, '/x', '/node_modules']]));
+    const made = '/'.length + '/x'.length + '/node_modules'.length;
+    expect(await reading(bytes)).toEqual({ answer: 'accepted', made });
+  });
 
   it('rows stop at the cap, counted as what they stand for', () => {
     const rows = rawRows(Array.from({ length: 20_000 }, (_, i) => [1, `/r${i}`, wide(i)] as const));
@@ -253,6 +282,59 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
       ]),
     );
     expect(keys.map(([, key]) => key.length).filter((n) => n > 16_383)).toEqual([]);
+  });
+});
+
+describe('the UTF-16 decoder of paths and link targets (ADR-0626)', () => {
+  it('reads every code unit as Node does in a realm whose intrinsics were replaced after load', () => {
+    // Every unit once (lone surrogates too), then lengths around a chunk of 4 096, at an odd offset.
+    const text = Buffer.alloc(1 + 2 * 0x1_0000);
+    for (let i = 0; i < 0x1_0000; i++) text.writeUInt16LE(i, 1 + 2 * i);
+    const view = new DataView(text.buffer, text.byteOffset, text.byteLength);
+    const lengths = [0, 1, 2, 4095, 4096, 4097, 8192, 12_289, 0x1_0000];
+    const got = lengths.map(() => 'not read');
+
+    const value = () => {
+      throw new Error('a replaced intrinsic ran');
+    };
+    const slot = { get: value, set: value, configurable: true };
+    const replaced: { on: object; key: PropertyKey; to: PropertyDescriptor }[] = [
+      ...[0, 1, 4095].map((key) => ({ on: Array.prototype, key, to: slot })),
+      { on: Object.prototype, key: 2, to: slot },
+      ...['push', 'join', Symbol.iterator].map((key) => ({
+        on: Array.prototype,
+        key,
+        to: { value },
+      })),
+      { on: DataView.prototype, key: 'getUint16', to: { value } },
+      { on: String, key: 'fromCharCode', to: { value } },
+      { on: Reflect, key: 'apply', to: { value } },
+      { on: Object, key: 'setPrototypeOf', to: { value } },
+      { on: Function.prototype, key: 'call', to: { value } },
+      { on: Function.prototype, key: 'apply', to: { value } },
+    ];
+    const { defineProperty, getOwnPropertyDescriptor } = Object;
+    const { length } = Array.prototype; // index 4095 grows it
+    const was = replaced.map(({ on, key }) => getOwnPropertyDescriptor(on, key));
+    // Between the two loops nothing but the decoder runs: no iterator, no call through a prototype.
+    try {
+      for (let i = 0; i < replaced.length; i++) {
+        const { on, key, to } = replaced[i] as (typeof replaced)[number];
+        defineProperty(on, key, to);
+      }
+      for (let i = 0; i < lengths.length; i++) got[i] = readUtf16(view, 1, lengths[i] as number);
+    } finally {
+      for (let i = 0; i < replaced.length; i++) {
+        const { on, key } = replaced[i] as (typeof replaced)[number];
+        const old = was[i];
+        if (old === undefined) delete (on as Record<PropertyKey, unknown>)[key];
+        else defineProperty(on, key, old);
+      }
+      Array.prototype.length = length;
+    }
+    expect(Array.prototype).toHaveLength(0);
+    for (const [i, units] of lengths.entries())
+      expect(got[i] === text.toString('utf16le', 1, 1 + 2 * units), `${units} units`).toBe(true);
   });
 });
 
@@ -393,6 +475,29 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     expect(back.readFileBytesSync(p)).toBe(INDEX.get(p)?.bytes);
     back.renameSync('/node_modules/a', '/workspace/a');
     expect(back.readFileBytesSync('/workspace/a/index.js')).toBe(INDEX.get(p)?.bytes);
+  });
+
+  it('lists a template directory sorted whatever order its entries were given in (the pack is written in path order)', () => {
+    const index = templateIndex(
+      packTemplate([
+        { path: '/', dir: true, times: TIMES },
+        { path: '/d', dir: true, times: TIMES },
+        { path: '/d/b', dir: true, times: TIMES },
+        { path: '/d/b/z.js', dir: false, bytes: enc.encode('z'), times: TIMES },
+        { path: '/d/a-b', dir: false, bytes: enc.encode('ab'), times: TIMES },
+        { path: '/d/a', dir: false, bytes: enc.encode('a'), times: TIMES },
+        { path: '/d/B', dir: false, bytes: enc.encode('B'), times: TIMES },
+      ]),
+    );
+    expect(index.children('/d')).toEqual(['B', 'a', 'a-b', 'b']);
+    expect(new LayeredFsSync(index).readdirSync('/d').map((e) => e.name)).toEqual([
+      'B',
+      'a',
+      'a-b',
+      'b',
+    ]);
+    expect(dec.decode(index.get('/d/a-b')?.bytes)).toBe('ab');
+    expect(dec.decode(index.get('/d/b/z.js')?.bytes)).toBe('z');
   });
 
   it('what the reader accepts the writer writes: an origin has one row, a second is refused', () => {
