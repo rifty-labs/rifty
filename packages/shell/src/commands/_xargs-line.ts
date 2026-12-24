@@ -26,38 +26,37 @@ const bytes = (text: string): number => encoder.encode(text).length;
 /** The line being filled; it starts with the command. */
 export class CommandLine {
   readonly #command: readonly string[];
-  readonly #commandSize: number;
   readonly #limits: Limits;
-  #words: string[];
-  #size: number;
+  /** Bytes the command leaves to the input. */
+  readonly #free: number;
+  #input: string[] = [];
+  #used = 0;
 
   constructor(command: readonly string[], limits: Limits) {
     this.#command = command;
-    this.#commandSize = command.reduce((sum, word) => sum + bytes(word) + 1, 0);
     this.#limits = limits;
-    this.#words = [...command];
-    this.#size = this.#commandSize;
-    if (this.#size > limits.size) throw new XargsLineError(SINGLE);
+    this.#free = command.reduce((free, word) => free - bytes(word) - 1, limits.size);
+    if (this.#free < 0) throw new XargsLineError(SINGLE);
   }
 
   /** Of the next line to run, the command included. */
   get words(): readonly string[] {
-    return this.#words;
+    return [...this.#command, ...this.#input];
   }
 
   /** Words from the input among them. */
   get taken(): number {
-    return this.#words.length - this.#command.length;
+    return this.#input.length;
+  }
+
+  /** Bytes a word may have to go in. */
+  get room(): number {
+    return this.#free - this.#used - 1;
   }
 
   /** Nothing more goes in: it has `count` words. */
   get full(): boolean {
     return this.#limits.count > 0 && this.taken >= this.#limits.count;
-  }
-
-  /** Bytes a word may have to go in. */
-  get room(): number {
-    return this.#limits.size - this.#size - 1;
   }
 
   /** Adds an input word of `size` bytes; `false`: no room, the line has to run first. */
@@ -67,15 +66,15 @@ export class CommandLine {
       if (this.#limits.strict) throw new XargsLineError(LIST);
       return false;
     }
-    this.#words.push(word);
-    this.#size += size + 1;
+    this.#input.push(word);
+    this.#used += size + 1;
     return true;
   }
 
   /** The line has run: back to the command alone. */
   clear(): void {
-    this.#words = [...this.#command];
-    this.#size = this.#commandSize;
+    this.#input = [];
+    this.#used = 0;
   }
 }
 
