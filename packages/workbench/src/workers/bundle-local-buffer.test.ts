@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { types } from 'node:util';
 import {
   KERNEL_PROCESS_SPEC_KEY,
   type KernelProcessSpec,
@@ -78,16 +79,18 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
       platform: 'browser' as const,
       target: 'es2022',
       nodePaths: [resolve(repoRoot, 'packages/workbench/node_modules')],
+      outExtension: { '.js': '.mjs' },
     };
 
     try {
       // 1. Per-entry bundling (separate builds): each bundle carries its own @riftydev/io Buffer.
-      const sepDir = join(work, 'separate');
+      // Under node_modules: Node loads these megabytes, not Vite in Vitest's main process, where
+      // every fork's module load would wait (#1436, trap vitest-built-mjs-blocks-main).
+      const sepDir = join(work, 'node_modules/separate');
       await build({
         ...common,
         entryPoints: { host: hostSrc },
         outdir: sepDir,
-        entryNames: '[name].mjs',
       });
       await build({
         ...common,
@@ -96,7 +99,6 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
           'node-entry-main': resolve(workersDir, 'node-entry-main.ts'),
         },
         outdir: sepDir,
-        entryNames: '[name].mjs',
         external: ['node:*'],
       });
       // Also bundle owner, dev-server, and ts-lsp bootstraps separately so all four child
@@ -111,21 +113,18 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
         ...common,
         entryPoints: { 'owner-worker': resolve(workersDir, 'workbench-owner-bootstrap.ts') },
         outdir: sepDir,
-        entryNames: '[name].mjs',
         external: ['node:*'],
       });
       await build({
         ...common,
         entryPoints: { 'dev-server-worker': resolve(workersDir, 'dev-server-child-bootstrap.ts') },
         outdir: sepDir,
-        entryNames: '[name].mjs',
         external: ['node:*'],
       });
       await build({
         ...common,
         entryPoints: { 'typescript-worker': resolve(workersDir, 'ts-lsp-worker-entry.ts') },
         outdir: sepDir,
-        entryNames: '[name].mjs',
         alias: builtinAliases,
         define: { __filename: '"/typescript.js"', __dirname: '"/"' },
         external: ['node:*'],
@@ -142,6 +141,7 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
       )) as {
         runNodeEntryBootstrap(): Promise<void>;
       };
+      expect(types.isModuleNamespaceObject(sepHost)).toBe(true);
 
       const specKey = KERNEL_PROCESS_SPEC_KEY;
       const hadSpec = Object.prototype.hasOwnProperty.call(globalThis, specKey);
@@ -211,14 +211,13 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
       expect((tsLspError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
 
       // 2. One shared ESM splitting graph: host and child share one @riftydev/io Buffer chunk.
-      const sharedDir = join(work, 'shared');
+      const sharedDir = join(work, 'node_modules/shared');
       await build({
         ...common,
         splitting: true,
         entryPoints: { host: hostSrc, child: childSrc },
         outdir: sharedDir,
-        entryNames: '[name].mjs',
-        chunkNames: 'chunk-[hash].mjs',
+        chunkNames: 'chunk-[hash]',
       });
       const sharedHost = (await import(pathToFileURL(join(sharedDir, 'host.mjs')).href)) as {
         installHost(): unknown;
