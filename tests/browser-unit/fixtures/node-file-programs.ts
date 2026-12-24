@@ -90,6 +90,7 @@ import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 import { workerTerminateCutPrograms } from './worker-terminate-cut-programs.ts';
+import { workerThreadHostPrograms } from './worker-thread-host-programs.ts';
 import { workerTransferListPrograms } from './worker-transfer-list-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
@@ -727,6 +728,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
+  ...workerThreadHostPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
   ...exitOutputSealPrograms,
@@ -780,6 +782,32 @@ export const fatalPrograms: readonly NodeFileProgram[] = [
     files: {
       'main.js': "const n = 0;\nrequire('./lib/dep');\n",
       'lib/dep.js': "function f() {\n  throw new TypeError('bad thing');\n}\nf();\n",
+    },
+    argv: ['main.js'],
+  },
+  // The loader's insertions around an `await` (ADR-0636) are in neither the line, the caret nor the
+  // columns, and the engine's own message for the awaited value is the source's.
+  {
+    name: 'throw-after-await',
+    files: {
+      'main.js':
+        "const load = async () => {\n  const a = await 1; const b = await a; throw new Error('late ' + b);\n};\nload();\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'throw-after-await-module',
+    files: {
+      'main.mjs':
+        'const a = await 1; const run = async () => { await a; return (await a).missing(); };\nawait run();\n',
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'throw-in-awaited-executor',
+    files: {
+      'main.js':
+        "(async () => {\n  const done = await new Promise(() => { throw new RangeError('no'); });\n})();\n",
     },
     argv: ['main.js'],
   },

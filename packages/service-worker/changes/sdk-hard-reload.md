@@ -1,0 +1,1 @@
+- New export `awaitServiceWorkerReplacement`, moved from Workbench: lets a deployed service worker take the page over and asks the active one to claim a page without a controller (ADR-0642).

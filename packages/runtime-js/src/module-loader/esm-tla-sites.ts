@@ -9,7 +9,7 @@
  * a statement before it (labels included), never around its iterable: V8 names that
  * expression's text in `… is not async iterable`. No insertion adds a line: no line
  * moves; a token after one on its line (the await's, its operand's end, a `for await`'s
- * close) moves right by its length (declared, backlog runtime-js/esm-tla-marker-columns).
+ * close) moves right by its length (stack columns are mapped back, ADR-0636).
  */
 import type { Program } from 'acorn';
 import type { EsmWrap } from './esm-edits.ts';

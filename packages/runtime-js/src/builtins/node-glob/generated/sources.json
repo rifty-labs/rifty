@@ -1,0 +1,12 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "4de9c193cf09ff894d680e585aac310a8ed0bb960321d9a1aa9f80eca420cbc1",
+  "sources": {
+    "deps/minimatch/index.js": "23f1e425aa0813670574fe2c0241f591ef5463aacf2a23e3284654a49245fd4c",
+    "lib/internal/fs/glob.js": "b3b3ebcf41f691438f8d91555bbabb9cd22d04ed434448daa11e90198c7d732e",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18",
+    "deps/minimatch/brace-expansion.LICENSE": "9c63a23124d68cd30cd316a94a1a0bca34f032786df6df69fc4b5f136bac8d2e",
+    "deps/minimatch/balanced-match.LICENSE": "d408f38ffa3355c5faec517153295338892eb0f1ea43f57874bb23c6075979b5"
+  }
+}

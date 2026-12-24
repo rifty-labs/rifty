@@ -30,18 +30,14 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
   `Permission denied` or skips it. `[ -x ]` reads the bit.
 - **An empty substitution**: `false; x=$(); echo $?` prints 0 in dash, 1 in rifty (the
   status before it).
-- **A line number inside backticks**: dash counts from the backtick body (`1:`); rifty counts
-  from the file (`4:`).
+- **A line number inside backticks**: dash counts from the backtick body (`1:`); rifty names
+  a line of the file, not always the command's.
 - **The machine's files**: only its programs and `/bin`, `/usr/bin` are in rifty's file
   system. `[ -e /dev/null ]` and `[ -d /usr/sbin ]` are 1 (dash 0); `exec sh /bin/sh` cannot open
   it (dash reads the binary: a syntax error, 2).
 - **spawn's errors** (`ChildCommandLookup` carries ENOENT/EACCES only): through a file
   (`./tool/.`, `./node_modules/.bin/a/`) Node gives `ENOTDIR`, rifty `ENOENT`; a link loop (`./loop`) Node `ELOOP`, rifty
   `ENOENT`; a loop on `PATH` before a match (`PATH=lp:.`) Node `ELOOP`, rifty starts the match.
-- **A diagnostic after a line continuation names the command's line** (`x=7 \⏎exit bad`,
-  `x=7 \⏎exec ./absent`): dash names the line the simple command starts on (`./test.sh: 2: …`),
-  rifty the command word's (`3`). Main's too, for `exec` (PR t3/sh-line-exit review). Pinned
-  `script-execution.test.ts` «a line number after a line continuation».
 - **`sh -c` without a line** (`spawn('/usr/bin/sh', ['-c'])`): dash `/usr/bin/sh: 0: -c requires
   an argument`, rifty `sh: 0: …` (main's too).
 - **A file gone between the lookup and the open**: rifty rejects with the path's `ENOENT`
@@ -71,5 +67,9 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **Globs in a `sh -c` or npm line** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a
   character (dash a byte: `caf?.js` misses `café.js`). Pinned `sh-line-exit.test.ts` «declared
   differences».
-- **`cd nope` in a `sh -c` line** is status 1 in bash's words (dash 2, `can't cd to`). Same row.
-- **`source x` in a `sh -c` line** is refused by name (dash: no such program, 127).
+- **`$(…)` in `PS4`** (`sh -c`) runs; dash 0.5.12 itself fails to read it (`Syntax error: end of file
+  unexpected`) and prints `PS4` as written.
+- **`command eval`, `command .`, `command local`** (`sh -c`): dash gives each a scope of its own for
+  `local`; here it is the function's, and outside one an error.
+- **`X=1 f`, or an exported `local X`, with `unset X` and `X=2` in `f`** (`sh -c`): `X` stays exported in
+  dash. `unset -fv X`: dash takes the last letter, rifty `f`.

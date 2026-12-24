@@ -1,6 +1,9 @@
 import { setKernelWorkerUrl } from '@riftydev/kernel';
 import { installHttpRegistry } from '@riftydev/net';
-import { configureNodeEntryWorker } from '@riftydev/runtime-js/builtins/node-entry-url';
+import {
+  type NodeEntryThreadRoots,
+  configureNodeEntryWorker,
+} from '@riftydev/runtime-js/builtins/node-entry-url';
 import { type NpmImageMode, validateNpmImageMode } from '../glue/npm-image-mode.ts';
 
 export interface NodeWorkerRuntimeConfig {
@@ -141,11 +144,12 @@ export function readNodeWorkerRuntimeConfigFromProcess(
 /** Validate once, then atomically install both recursive-worker seams. */
 export function installNodeWorkerRuntimeConfig(
   config: NodeWorkerRuntimeConfig,
+  threadRoots?: NodeEntryThreadRoots,
 ): Readonly<Record<string, string>> {
   const snapshot = snapshotNodeWorkerRuntimeConfig(config, 'node-worker-runtime-config');
   const runtimeEnv = buildNodeWorkerRuntimeEnv(snapshot);
   installHttpRegistry(snapshot.httpRegistry);
   setKernelWorkerUrl(snapshot.kernelWorkerUrl);
-  configureNodeEntryWorker(snapshot.nodeEntryWorkerUrl, runtimeEnv);
+  configureNodeEntryWorker(snapshot.nodeEntryWorkerUrl, runtimeEnv, threadRoots);
   return runtimeEnv;
 }
