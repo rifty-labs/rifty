@@ -4,7 +4,7 @@ import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/inte
 import { afterEach, describe, expect, it } from 'vitest';
 import './index.ts';
 import { spawn } from './child_process.ts';
-import { fdTable } from './fs-fd.ts';
+import { type FdRecord, fdTable } from './fs-fd.ts';
 import fs from './fs.ts';
 
 /** The realm's store; `held`: its files opened and not closed. */
@@ -37,8 +37,10 @@ describe('the fd table', () => {
   it('is full at Linux’s limit: EMFILE before the path is touched, and a close makes room', () => {
     store();
     fs.writeFileSync('/f', 'AAAA');
-    const fds: number[] = [];
-    for (let i = 0; i < 524285; i++) fds.push(fs.openSync('/f', 'r'));
+    // All but the last hold the first one's record: as many opens took 4 s on a CI runner.
+    const record = fdTable.get(fs.openSync('/f', 'r')) as FdRecord;
+    for (let i = 1; i < 524284; i++) fdTable.set(1e9 + i, record);
+    const last = fs.openSync('/f', 'r');
     for (const [path, flags] of [
       ['/f', 'r'],
       ['/new', 'w'],
@@ -55,7 +57,7 @@ describe('the fd table', () => {
         }),
       );
     expect([fs.existsSync('/new'), fs.readFileSync('/f', 'utf8')]).toEqual([false, 'AAAA']);
-    fs.closeSync(fds.pop() as number);
+    fs.closeSync(last);
     fs.closeSync(fs.openSync('/new', 'w'));
     expect(fs.existsSync('/new')).toBe(true);
   });
