@@ -1,3 +1,6 @@
+import { enc } from './_shared.ts';
+import type { Item } from './_xargs-items.ts';
+
 /** What ends `xargs`: a line that does not fit; status 1. */
 export class XargsLineError extends Error {}
 
@@ -10,18 +13,10 @@ export interface Limits {
   readonly strict: boolean;
 }
 
-/** The input's item; `size`: its bytes. `cut`: it had a zero byte, `text` stood before it. */
-export interface Piece {
-  readonly text: string;
-  readonly size: number;
-  readonly cut: boolean;
-}
-
 const SINGLE = 'cannot fit single argument within argument list size limit';
 const LIST = 'argument list too long';
 
-const encoder = new TextEncoder();
-const bytes = (text: string): number => encoder.encode(text).length;
+const bytes = (text: string): number => enc.encode(text).length;
 
 /** The line being filled; it starts with the command. */
 export class CommandLine {
@@ -39,12 +34,7 @@ export class CommandLine {
     if (this.#free < 0) throw new XargsLineError(SINGLE);
   }
 
-  /** Of the next line to run, the command included. */
-  get words(): readonly string[] {
-    return [...this.#command, ...this.#input];
-  }
-
-  /** Words from the input among them. */
+  /** Words from the input so far. */
   get taken(): number {
     return this.#input.length;
   }
@@ -71,10 +61,12 @@ export class CommandLine {
     return true;
   }
 
-  /** The line has run: back to the command alone. */
-  clear(): void {
+  /** The line to run, the command included; the next one starts. */
+  take(): string[] {
+    const line = [...this.#command, ...this.#input];
     this.#input = [];
     this.#used = 0;
+    return line;
   }
 }
 
@@ -82,15 +74,18 @@ export class CommandLine {
 export function replaced(
   command: readonly string[],
   mark: string,
-  item: Piece,
+  item: Extract<Item, { kind: 'argument' }>,
   size: number,
 ): string[] {
   let total = 0;
   return command.map((word, index) => {
     const isName = index === 0;
-    const parts = isName ? [word] : word.split(mark);
+    // An empty mark is in an empty word once.
+    const parts = isName ? [word] : word === mark ? ['', ''] : word.split(mark);
     const length = bytes(parts.join('')) + (parts.length - 1) * item.size;
-    if (!isName && (mark === '' || length > size - 2)) throw new XargsLineError('command too long');
+    if (!isName && word !== '' && (mark === '' || length > size - 2)) {
+      throw new XargsLineError('command too long');
+    }
     total += length + 1;
     if (total > size) throw new XargsLineError(isName ? SINGLE : LIST);
     // A cut item ends its word, yet `length` has the whole.

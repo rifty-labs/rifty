@@ -11,9 +11,14 @@ export interface Operators {
 
 /**
  * `test` of bash 5. In parentheses it is 5.2's (and dash's): 5.3 takes a lone word there for the
- * expression's first (`'' -o ( a )` is false).
+ * expression's first (`'' -o ( a )` is false). `bracket`: the line was `[ … ]`, `words` are those
+ * between.
  */
-export function bashTest(words: readonly string[], operators: Operators): boolean {
+export function bashTest(
+  words: readonly string[],
+  operators: Operators,
+  bracket: boolean,
+): boolean {
   const [first = '', second = '', third = ''] = words;
   const last = words.at(-1);
   switch (words.length) {
@@ -29,51 +34,27 @@ export function bashTest(words: readonly string[], operators: Operators): boolea
       if (operators.isBinary(second)) return operators.binary(first, second, third);
       if (second === '-a') return first !== '' && third !== '';
       if (second === '-o') return first !== '' || third !== '';
-      if (first === '!') return !bashTest(words.slice(1), operators);
+      if (first === '!') return !bashTest(words.slice(1), operators, bracket);
       if (first === '(' && last === ')') return second !== '';
       throw new TestError(`${second}: binary operator expected`);
     case 4:
-      if (first === '!') return !bashTest(words.slice(1), operators);
-      if (first === '(' && last === ')') return bashTest(words.slice(1, -1), operators);
+      if (first === '!') return !bashTest(words.slice(1), operators, bracket);
+      if (first === '(' && last === ')') return bashTest(words.slice(1, -1), operators, bracket);
   }
-  return evaluated(words, operators);
+  return evaluated(words, operators, bracket ? ']' : undefined);
 }
 
-function evaluated(words: readonly string[], operators: Operators): boolean {
+/** `end`: what stands after the words. */
+function evaluated(
+  words: readonly string[],
+  operators: Operators,
+  end: string | undefined,
+): boolean {
   let at = 0;
 
-  // No short circuit: the errors of every part show.
-  const expression = (): boolean => {
-    let either = false;
-    let both = true;
-    for (;;) {
-      both = operand() && both;
-      const next = words[at];
-      if (next !== '-a') {
-        either ||= both;
-        if (next !== '-o') return either;
-        both = true;
-      }
-      at++;
-    }
-  };
-
-  const operand = (): boolean => {
-    let wanted = true;
-    for (; words[at] === '!'; at++) wanted = !wanted;
-    return value() === wanted;
-  };
-
-  const value = (): boolean => {
+  const simple = (): boolean => {
     const [first, second = '', third] = words.slice(at, at + 3);
     if (first === undefined) throw new TestError('argument expected');
-    if (first === '(') {
-      at++;
-      const inner = expression();
-      const close = words[at++];
-      if (close === ')') return inner;
-      throw new TestError(`\`)' expected${close === undefined ? '' : `, found ${close}`}`);
-    }
     if (third !== undefined && operators.isBinary(second)) {
       at += 3;
       return operators.binary(first, second, third);
@@ -86,10 +67,42 @@ function evaluated(words: readonly string[], operators: Operators): boolean {
     return first !== '';
   };
 
-  const answer = expression();
-  const extra = words[at];
-  if (extra === undefined) return answer;
-  throw new TestError(
-    extra.startsWith('-') ? `syntax error: \`${extra}' unexpected` : 'too many arguments',
-  );
+  // `either`: of the parts of `-o` before; `both`: of `-a`; `wanted`: what the operand has to be.
+  const start = { either: false, both: true, wanted: true };
+  const outer: (typeof start)[] = [];
+  let group = { ...start };
+  for (;;) {
+    for (; words[at] === '!' || words[at] === '('; at++) {
+      if (words[at] === '!') {
+        group.wanted = !group.wanted;
+      } else {
+        outer.push(group);
+        group = { ...start };
+      }
+    }
+    let value = simple();
+    // After an operand; a `)` makes its group one.
+    for (;;) {
+      group.both &&= value === group.wanted;
+      group.wanted = true;
+      const next = words[at++];
+      if (next === '-a') break;
+      group.either ||= group.both;
+      group.both = true;
+      if (next === '-o') break;
+      value = group.either;
+      const around = outer.pop();
+      if (!around) {
+        if (next === undefined) return value;
+        throw new TestError(
+          next.startsWith('-') ? `syntax error: \`${next}' unexpected` : 'too many arguments',
+        );
+      }
+      if (next !== ')') {
+        const found = next ?? end;
+        throw new TestError(`\`)' expected${found === undefined ? '' : `, found ${found}`}`);
+      }
+      group = around;
+    }
+  }
 }

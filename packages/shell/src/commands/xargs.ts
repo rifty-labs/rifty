@@ -177,10 +177,12 @@ function parse(args: readonly string[], ctx: CommandContext): Options {
         options.replace = name === 'i' ? value || '{}' : value;
         break;
       case 'L':
-      case 'l':
+      case 'l': {
+        const lines = name === 'l' && !value ? 1 : numberOf(name, value, 1, Number.MAX_VALUE);
         only('lines', name === 'L' ? '-L' : '--max-lines/-l');
-        options.lines = name === 'l' && !value ? 1 : numberOf(name, value, 1, Number.MAX_VALUE);
+        options.lines = lines;
         break;
+      }
       case 'n': {
         const count = numberOf(name, value, 1, Number.MAX_VALUE);
         // `-I` is one at a time already.
@@ -263,10 +265,8 @@ class Run {
     let ended = 0;
     const run = async (): Promise<void> => {
       if (!line) return;
-      const { words } = line;
-      line.clear();
       ended = 0;
-      await this.exec(words);
+      await this.exec(line.take());
     };
     const splitting = {
       ...(delimiter !== undefined && { delimiter }),

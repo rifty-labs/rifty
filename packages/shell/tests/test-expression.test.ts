@@ -34,6 +34,11 @@ cases.push(
   ['', '-eq', '0'],
   ['1.5', '-gt', '1'],
   ['é', '<', 'z'],
+  // A group left open: `[` names its `]`.
+  ['(', 'a', '-a', 'b'],
+  ['(', '1', '=', 'b'],
+  ['a', '-a', '(', 'b'],
+  ['a', '-a', '(', 'b', '1', '2'],
   ...[
     '-e',
     '-r',
@@ -89,49 +94,62 @@ it('reads a word in parentheses as itself', () => {
     ).toEqual([0, 1, 0]);
 });
 
+// Live bash 5.2 and 5.3: the same.
+it('reads 20000 parentheses in one another', () => {
+  const at = { fs: seeded(), cwd: '/w', program: no, terminal: no, variable: no, option: no };
+  const of = (word: string) => Array<string>(20_000).fill(word);
+  const words = [...of('('), 'x', '=', 'x', ...of(')')];
+  expect(evaluateTest('test', words, { bash: true, ...at })).toEqual({ status: 0 });
+});
+
 for (const [dialect, path, present] of shells)
   describe.runIf(process.platform === 'linux' && present)(`test vs live ${dialect}`, () => {
-    it('gives each row its status and message', () => {
-      const cwd = mkdtempSync(join(tmpdir(), 'rifty-test-expression-'));
-      try {
-        const quoted = cases.map((words) => words.map((word) => `'${word}'`).join(' '));
-        const script = `umask 022; mkdir d; printf x > f; : > e; ln -s f l
+    it.each(['test', '['] as const)(
+      'gives each row of `%s` its status and message',
+      (name) => {
+        const cwd = mkdtempSync(join(tmpdir(), 'rifty-test-expression-'));
+        try {
+          const quoted = cases.map((words) =>
+            [name, ...words.map((word) => `'${word}'`), ...(name === '[' ? [']'] : [])].join(' '),
+          );
+          const script = `umask 022; mkdir d; printf x > f; : > e; ln -s f l
 exec 2>&1
 ${quoted
   // dash 0.5.12 reads past its words on some malformed rows and dies.
-  .map((words) => (dialect === 'dash' ? `(test ${words})` : `test ${words}`))
-  .map((line) => `${line} </dev/null; echo "=$?"`)
+  .map((line) => `${dialect === 'dash' ? `(${line})` : line} </dev/null; echo "=$?"`)
   .join('\n')}`;
-        const run = spawnSync(path, ['-s'], {
-          cwd,
-          input: script,
-          encoding: 'utf8',
-          maxBuffer: 1 << 28,
-          env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
-        });
-        const live = run.stdout
-          .replace(/^\S+: (?:line )?\d+: /gmu, '')
-          // bash 5.2's wording.
-          .replaceAll('integer expression expected', 'integer expected')
-          .split(/(?<==\d+)\n/u);
-        const fs = seeded();
-        const differ = cases.flatMap((words, i) => {
-          const { status, message } = evaluateTest('test', words, {
-            bash: dialect === 'bash',
-            fs,
-            cwd: '/w',
-            program: no,
-            terminal: no,
-            variable: no,
-            option: no,
+          const run = spawnSync(path, ['-s'], {
+            cwd,
+            input: script,
+            encoding: 'utf8',
+            maxBuffer: 1 << 28,
+            env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
           });
-          if (live[i]?.endsWith('=139') || (dialect === 'bash' && skipped(words))) return [];
-          const own = `${message === undefined ? '' : `${message}\n`}=${status}`;
-          return own === live[i] ? [] : [{ row: quoted[i], own, live: live[i] }];
-        });
-        expect(differ).toEqual([]);
-      } finally {
-        rmSync(cwd, { recursive: true, force: true });
-      }
-    }, 60_000);
+          const live = run.stdout
+            .replace(/^\S+: (?:line )?\d+: /gmu, '')
+            // bash 5.2's wording.
+            .replaceAll('integer expression expected', 'integer expected')
+            .split(/(?<==\d+)\n/u);
+          const fs = seeded();
+          const differ = cases.flatMap((words, i) => {
+            const { status, message } = evaluateTest(name, name === '[' ? [...words, ']'] : words, {
+              bash: dialect === 'bash',
+              fs,
+              cwd: '/w',
+              program: no,
+              terminal: no,
+              variable: no,
+              option: no,
+            });
+            if (live[i]?.endsWith('=139') || (dialect === 'bash' && skipped(words))) return [];
+            const own = `${message === undefined ? '' : `${message}\n`}=${status}`;
+            return own === live[i] ? [] : [{ row: quoted[i], own, live: live[i] }];
+          });
+          expect(differ).toEqual([]);
+        } finally {
+          rmSync(cwd, { recursive: true, force: true });
+        }
+      },
+      60_000,
+    );
   });

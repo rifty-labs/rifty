@@ -43,12 +43,16 @@ export function evaluateTest(
   const end = words.length - (bracket ? 1 : 0);
   try {
     const result = at.bash
-      ? bashTest(words.slice(0, end), {
-          isUnary: (word) => UNARY.bash.has(word),
-          isBinary: (word) => BINARY.bash.has(word),
-          unary: (operator, operand) => unary(operator, operand, at),
-          binary: (left, operator, right) => binary(left, operator, right, at),
-        })
+      ? bashTest(
+          words.slice(0, end),
+          {
+            isUnary: (word) => UNARY.bash.has(word),
+            isBinary: (word) => BINARY.bash.has(word),
+            unary: (operator, operand) => unary(operator, operand, at),
+            binary: (left, operator, right) => binary(left, operator, right, at),
+          },
+          bracket,
+        )
       : new DashTest(words.slice(0, end), at).run();
     return { status: result ? 0 : 1 };
   } catch (error) {

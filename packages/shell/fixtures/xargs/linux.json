@@ -480,6 +480,20 @@
     ],
     ["a b\nc d\n", ["-0", "-E", "", "printf", "[%s]", "X{}"], 0, "[X{}][a b\nc d\n]", ""],
     [
+      "a b\nc d\n",
+      ["-I{}", "-L0", "printf", "[%s]", "X{}"],
+      1,
+      "",
+      "xargs: value 0 for -L option should be >= 1\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-n2", "-l0", "printf", "[%s]", "X{}"],
+      1,
+      "",
+      "xargs: value 0 for -l option should be >= 1\nTry 'xargs --help' for more information.\n"
+    ],
+    [
       "a b\nc\n",
       ["-I{}", "printf", "[%s]", "{}{}", "z", "{", ""],
       0,
@@ -489,6 +503,12 @@
     ["  a b  \n\n\"c d\"\n", ["-I{}", "printf", "[%s]", "{}"], 0, "[a b  ][c d]", ""],
     ["a", ["-I{}", "{}", "x"], 127, "", "xargs: {}: No such file or directory\n"],
     ["a", ["-I", "", "echo", "x"], 1, "", "xargs: command too long\n"],
+    ["abc\n", ["-I", "", "echo", ""], 0, "abc\n", ""],
+    ["abc\n", ["-I", "", "echo", "", ""], 0, "abc abc\n", ""],
+    ["1234567\n", ["-s12", "-I", "", "echo", ""], 1, "", "xargs: argument list too long\n"],
+    ["1234567\n", ["-s13", "-I", "", "echo", ""], 0, "1234567\n", ""],
+    ["\u0000a\u0000", ["-0", "-I", "", "echo", ""], 0, "\na\n", ""],
+    ["''\n", ["-s1", "-I{}", "", ""], 1, "", "xargs: argument list too long\n"],
     [
       "a b\nc d\n",
       ["-I", "", "-n2", "echo", "x"],
