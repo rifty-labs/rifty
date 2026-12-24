@@ -18,9 +18,9 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
 
 - **One table** (`glue/npm-route.ts`) over npm's own reading of its arguments (nopt, aliases,
   abbreviations; compared to the vendored npm by `npm-route.parity.test.ts`):
-  - rifty: `install`, `uninstall`; a script by its name with `-- <arguments>`;
-  - refused by name, with the way out: what changes the tree rifty keeps the record of (`ci`,
-    `update`, `dedupe`, `prune`, `rebuild`, `link`, `audit fix` …). The original would drop the substitutes;
+  - rifty: `install`, `ci`, `uninstall`; a script by its name with `-- <arguments>`;
+  - refused by name, with the way out: what changes the tree rifty keeps the record of
+    (`update`, `dedupe`, `prune`, `rebuild`, `link`, `audit fix` …). The original would drop the substitutes;
   - the original: the rest, a script with other options (`--if-present`) included.
 - **`npm` in a guest is `node <npm-cli.js>`**: by name on PATH, in `sh -c`, by `npm_execpath`. The
   process asks the table on entry. So it has a pid, stdio, signals and a cwd as any program has, and
@@ -30,7 +30,6 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
 - **The connected registry** is in npm's builtin config in the image, under every other source: a
   project's `.npmrc` goes before it.
 - **`npx`** stays rifty's for a bin of the project; other forms are the original npx.
-- `npm ci` moves to rifty's side when its installer keeps npm's lock as npm does.
 - **An install a program starts runs in the owner**, where typed ones queue (admission, stamp, Eddy).
   Its npm process asks by `npm.install` (sync RPC): start, then short calls for the output so far,
   50 ms apart on its own timer. A call that waited for the install would hold every process on the

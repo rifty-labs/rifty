@@ -31,7 +31,10 @@ export interface ArboristNode {
   readonly edgesOut: ReadonlyMap<string, ArboristEdge>;
   readonly edgesIn: ReadonlySet<ArboristEdge>;
   readonly children: ReadonlyMap<string, ArboristNode>;
-  readonly inventory: { values(): Iterable<ArboristNode> };
+  readonly inventory: {
+    values(): Iterable<ArboristNode>;
+    get(location: string): ArboristNode | undefined;
+  };
   readonly meta: { commit(): unknown; toString(): string };
 }
 
@@ -59,7 +62,11 @@ export interface NpaSpec {
 export interface ArboristModules {
   readonly Arborist: new (
     options: ArboristOptions,
-  ) => { buildIdealTree(options?: object): Promise<ArboristNode> };
+  ) => {
+    buildIdealTree(options?: object): Promise<ArboristNode>;
+    /** The tree of the lock alone. */
+    loadVirtual(): Promise<ArboristNode>;
+  };
   /** An optional package that failed goes with these. */
   readonly optionalSet: (node: ArboristNode) => ReadonlySet<ArboristNode>;
   readonly lockKeyOrder: readonly string[];

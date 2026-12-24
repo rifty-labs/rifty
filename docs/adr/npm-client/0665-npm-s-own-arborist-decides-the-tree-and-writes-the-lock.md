@@ -43,6 +43,13 @@ Arborist's ideal tree alone is 0.35 s for 599 packages; the slow part is reify, 
 - **Optional** packages leave the disk with everything only they brought; the lock keeps them. A
   package needed by nobody but its own tarball stays, `extraneous`, as in npm.
 
+- **`npm ci`** (`frozenLockfile`) compares the lock's own tree (`loadVirtual`) with the ideal one, as
+  npm does, and refuses in npm's words before anything changes. The lock is not written, so what
+  stands in for which package is in npm's record of the disk, `node_modules/.package-lock.json`,
+  field `rifty`: it goes with the tree it describes and is as trusted as it. Readers of a saved
+  project take the record first, `package-lock.json` without one. A pin the only substitute cannot
+  cover is refused here, not picked again.
+
 Stricter than npm, on purpose: a tarball that writes outside its package fails the install across an
 optional edge too. Refused by name: a tree npm closes with a link (`npm-client.linked-package`),
 `overrides` with nested or `$` values, `npm-shrinkwrap.json`, `yarn.lock`, locks v1/v2.

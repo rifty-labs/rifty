@@ -164,6 +164,9 @@ describe('who answers', () => {
     ['run dev --silent', ['run', 'dev', '--silent']],
     ['--loglevel error run dev', ['run', '--loglevel', 'error', 'dev']],
     ['test -s -- -s', ['test', '-s', '--', '-s']],
+    ['ci', ['ci']],
+    ['ic', ['ci']],
+    ['clean-install --ignore-scripts', ['ci', '--ignore-scripts']],
   ])('rifty: npm %s', (line, args) => {
     expect(routeNpm(line.split(' '))).toEqual({ by: 'rifty', args });
   });
@@ -195,8 +198,6 @@ describe('who answers', () => {
     ['audit fix --force', 'audit fix'],
     ['--json audit --force fix', 'audit fix'],
     ['it', 'install-test'],
-    ['ci', 'ci'],
-    ['clean-install --ignore-scripts', 'ci'],
   ])('a named refusal: npm %s', (line, command) => {
     expect(routeNpm(line.split(' '))).toMatchObject({ by: 'refusal', command });
   });

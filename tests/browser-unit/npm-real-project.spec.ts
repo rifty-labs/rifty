@@ -5,8 +5,10 @@
  * committed lock's. Install semantics against real npm:
  * `tests/integration/npm-real-projects.parity.test.ts`.
  */
+import { randomUUID } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { type Page, expect, test } from '@playwright/test';
+import { routeNpmsOwnLock } from '../registry-locks/npm-lock.ts';
 import {
   bootOwner,
   closeOwner,
@@ -94,6 +96,58 @@ test('npm install bcrypt saves the range npm saves and a CommonJS program loads 
       dependencies: { bcrypt: '^6.0.0' },
     });
     expect(await run(page)).toEqual({ exit: 0, out: 'true\n' });
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('npm ci leaves npm’s own lock as it is, and Vite builds after a page load', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const lock = await routeNpmsOwnLock(page, 'bu-vite-7.3.6-dev');
+  const options = {
+    workspaceId: `npm-ci-${randomUUID()}`,
+    persistence: 'required',
+    plan: {
+      kind: 'vite',
+      id: 'scratch',
+      starterId: 'npm-ci',
+      templateId: 'browser-unit:npm-ci',
+      files: {
+        '/package.json': JSON.stringify({ devDependencies: { vite: '7.3.6' } }),
+        '/package-lock.json': lock,
+        '/index.html': '<!doctype html><script type="module" src="/main.ts"></script>\n',
+        '/main.ts': '',
+      },
+      firstMaterialization: { kind: 'install' },
+      port: 5174,
+    },
+  } as const;
+  const readLock = async () => (await readOwnerFile(page, '/scratch/package-lock.json')).text;
+  await gotoHarness(page);
+  await bootOwner(page, options);
+  try {
+    const ci = await execLine(page, 'npm ci --ignore-scripts');
+    expect(ci.exit, ci.out).toBe(0);
+    // An edit: an untouched scratch project opens anew from its starter (ADR-0414).
+    const edit = `echo 'const marker: string = "built"; document.title = marker;' > main.ts`;
+    expect(await execLine(page, edit)).toEqual({ exit: 0, out: '' });
+    expect(await readLock()).toBe(lock);
+  } finally {
+    await closeOwner(page);
+  }
+  await gotoHarness(page);
+  await bootOwner(page, options);
+  try {
+    const built = await execLine(page, 'npx vite build');
+    expect(built.exit, built.out).toBe(0);
+    expect(built.out).toContain('built in');
+    expect(await readLock()).toBe(lock);
+    const { packages } = JSON.parse(lock);
+    const installed = await execLine(page, 'npm install --ignore-scripts');
+    expect(installed.exit, installed.out).toBe(0);
+    expect(JSON.parse(await readLock()).packages).toMatchObject(packages);
   } finally {
     await closeOwner(page);
   }

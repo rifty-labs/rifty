@@ -1,0 +1,2 @@
+- `InstallOptions.frozenLockfile`: `npm ci`. Installs exactly what `package-lock.json` says and replaces `node_modules`; a missing lock, or one out of sync with `package.json`, rejects with `EUSAGE` and npm's text before anything changes. The lock is not written.
+- `node_modules/.package-lock.json` also names what stands in for which package (field `rifty`).

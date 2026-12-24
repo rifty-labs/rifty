@@ -18,6 +18,7 @@ import {
 import { installArtifactIdentityForTier } from '../glue/install-artifact-identity.ts';
 import { decideInstallPrefetch, startInstallPrefetch } from '../glue/install-prefetch.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
+import { readInstalledLock } from '../glue/installed-lock.ts';
 import { npmLog } from '../glue/npm-log.ts';
 import {
   type NpmShellCommandDeps,
@@ -97,22 +98,18 @@ function optionalFile(authority: OwnerVfsAuthority, path: string): Uint8Array | 
   return authority.statSyncOrNull(path)?.isFile === true ? authority.readFileBytesSync(path) : null;
 }
 
-function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
-  const path = normalizePath(`${root}/package-lock.json`);
-  const bytes = optionalFile(authority, path);
-  if (bytes === null) {
-    return Object.freeze({ lockfileVersion: 3, packages: Object.freeze({}) });
-  }
+function lockValue(bytes: Uint8Array | null, root: string): unknown {
+  if (bytes === null) return Object.freeze({ lockfileVersion: 3, packages: Object.freeze({}) });
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch (error) {
-    throw new Error(`package lock is not UTF-8 at ${path}`, { cause: error });
+    throw new Error(`package lock is not UTF-8 in ${root}`, { cause: error });
   }
   try {
     return JSON.parse(text) as unknown;
   } catch (error) {
-    throw new Error(`package lock is not valid JSON at ${path}`, { cause: error });
+    throw new Error(`package lock is not valid JSON in ${root}`, { cause: error });
   }
 }
 
@@ -129,7 +126,7 @@ function assertInputsNotLinks(authority: OwnerVfsAuthority, root: string): void 
 function assertRestorableInputs(authority: OwnerVfsAuthority, root: string): void {
   if (!authority.existsSync(`${root}/package.json`)) throw new Error('package.json is missing');
   try {
-    packageLockValue(authority, root);
+    lockValue(optionalFile(authority, `${root}/package-lock.json`), root);
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     throw Object.assign(
@@ -292,7 +289,11 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         if (configured?.cfg.root === project.root && configured.slug === project.slug)
           configured = updated;
       },
-      readPackageLock: async (project) => packageLockValue(options.fsSync, project.root),
+      readPackageLock: async ({ root }) =>
+        lockValue(
+          readInstalledLock(root, (path) => optionalFile(options.fsSync, path)),
+          root,
+        ),
       writeFirstInstallLockfile: async ({ project, lockfile }) => {
         const path = normalizePath(`${project.root}/package-lock.json`);
         const bytes = enc.encode(lockfile);

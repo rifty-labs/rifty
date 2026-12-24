@@ -8,6 +8,7 @@ import type {
   BuiltinShadowSubstitutionRecipe,
   ShadowRuntimeTier,
 } from '@riftydev/shadow-registry/internal';
+import { assertInSync } from './frozen-lockfile.ts';
 import type { IdealTreeRequest, Npm } from './ideal-tree.ts';
 import type { ArboristNode } from './internal/arborist/arborist-types.ts';
 import { isOutOfReach, isProven, substitutionRecipe } from './internal/shadow/admission.ts';
@@ -32,6 +33,8 @@ export interface InstallTree {
 export interface PriorTree {
   readonly lock: Lockfile | null;
   readonly record: Lockfile | null;
+  /** `npm ci`: a tree the lock does not have is refused. */
+  readonly frozen?: boolean;
 }
 
 export interface TreePolicy {
@@ -69,11 +72,12 @@ export async function resolveInstallTree(
   ) => Promise<ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>>,
 ): Promise<InstallTree> {
   const asked = new Set(request.add?.map((spec) => spec.slice(0, spec.indexOf('@', 1))));
-  const known = (lock: Lockfile | null) => lock && textWithTwins(policy, lock, asked);
+  const known = (lock: Lockfile | null) => lock && textWithTwins(policy, lock, asked, prior.frozen);
   let root = await npm.idealTree(
     { lock: known(prior.lock), ...(prior.record && { record: known(prior.record)! }) },
     request,
   );
+  if (prior.frozen) assertInSync(await npm.lockedTree(known(prior.lock)!), root);
   const bundled = new Set<string>();
   for (;;) {
     const lock = root.meta.commit() as Lockfile;
@@ -123,12 +127,13 @@ export async function answersAlone(npm: Npm, policy: TreePolicy, lock: Lockfile)
 /**
  * The lock with the edges to those twins it has: else npm drops them as nobody's. Where the only
  * substitute is for another version, npm picks again if its own lock or the user's request leads
- * there; a version rifty recorded is refused, not moved.
+ * there; a version rifty recorded, or any under `npm ci`, is refused, not moved.
  */
 function textWithTwins(
   policy: TreePolicy,
   lock: Lockfile,
   asked: ReadonlySet<string> = new Set(),
+  frozen = false,
 ): string {
   const entries = Object.entries(lock.packages).map(([path, entry]) => [path, { ...entry }]);
   const copy: Lockfile = { ...lock, packages: Object.fromEntries(entries) };
@@ -136,7 +141,7 @@ function textWithTwins(
     const at = lockfilePathBareName(path);
     // Older rifty's own scheme: no address npm can ask.
     if (entry.resolved?.startsWith('rifty:')) Reflect.deleteProperty(entry, 'resolved');
-    if (isInTarball(copy, path) || (entry.name ?? at) !== at) continue;
+    if (frozen || isInTarball(copy, path) || (entry.name ?? at) !== at) continue;
     if (policy.keepsOriginal(at)) {
       // Pinned as a substitute: says nothing of what the override asks for.
       if (entry.riftyShadowRecipe) delete copy.packages[path];

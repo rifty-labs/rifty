@@ -131,8 +131,13 @@ export function unreviewedScripts(
     .join('');
 }
 
-/** npm's report and exit code when a package's script failed the install; `undefined`: it did not. */
-export function reportFailedScript(error: unknown, context: CommandContext): number | undefined {
+/** Failures that end as npm's: a package's script, `npm ci` over a lock it cannot install. The exit code. */
+export function reportAsNpm(error: unknown, context: CommandContext): number | undefined {
+  if (error instanceof Error && (error as { code?: unknown }).code === 'EUSAGE') {
+    const lines = ['code EUSAGE', '', ...error.message.split('\n')];
+    npmLog(context).error(lines.map((line) => `npm error ${line}`.trimEnd().concat('\n')).join(''));
+    return 1;
+  }
   if (!(error instanceof InstallScriptError)) return undefined;
   const { script, exit } = error;
   npmLog(context).error(scriptFailureReport(script, exit));

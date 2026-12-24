@@ -1,0 +1,1 @@
+- `npm ci` in the terminal and from programs: npm 11.21.3's checks, a clean `node_modules`, scripts, and an untouched `package-lock.json`.
