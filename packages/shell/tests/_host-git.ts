@@ -49,6 +49,7 @@ export function native(cwd: string, args: string[], env: Env = {}) {
       GIT_CONFIG_NOSYSTEM: '1',
       LC_ALL: 'C',
       GIT_CEILING_DIRECTORIES: root,
+      ...env,
     },
   });
   return { code: run.status, out: run.stdout, err: run.stderr };
