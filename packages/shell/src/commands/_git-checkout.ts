@@ -13,6 +13,7 @@ import {
   CheckoutConflictError,
   type CheckoutResult,
   FileOrRemoteBranchError,
+  NotCommitError,
   PathspecError,
   RemoteBranchAmbiguityError,
   StartPointError,
@@ -403,6 +404,9 @@ export async function revisionExists(g: Git, rev: string): Promise<boolean> {
     return true;
   } catch (e) {
     if (e instanceof NotImplementedError) throw e;
+    if (e instanceof NotCommitError) {
+      throw new Error(`Cannot switch branch to a non-commit '${rev}'`, { cause: e });
+    }
     throwIfStorageFailure(e);
     if (await hasResolvableRevisionBase(g, rev)) throw new RevisionArgumentError(rev);
     return false;

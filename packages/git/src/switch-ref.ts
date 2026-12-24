@@ -16,6 +16,7 @@ import {
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind } from './left-behind.ts';
+import { isRefName } from './ref-name.ts';
 import { statusMatrix } from './status.ts';
 import { gitdirOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -37,12 +38,6 @@ const orAbsent = (error: unknown): undefined => {
   if (isGitNotFound(error)) return undefined;
   throw error;
 };
-
-/** `git check-ref-format --branch`. */
-function isBranchName(name: string): boolean {
-  const control = [...name].some((char) => char <= ' ' || char === '\x7f');
-  return !control && !/^-|^HEAD$|^@$|(^|[/.])([/.]|$)|@\{|[~^:?*[\\]|\.lock(\/|$)/.test(name);
-}
 
 export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<SwitchResult> {
   const { fs, dir } = repo;
@@ -66,7 +61,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
       : await repo.resolveRevision(ref);
   }
   if (create) {
-    if (!isBranchName(ref)) throw new BranchNameError(ref);
+    if (!isRefName(ref)) throw new BranchNameError(ref);
     if (exists && create !== 'reset') throw new BranchExistsError(ref);
     // git moves the files first and fails after; here nothing has moved.
     const inTheWay = branches.find((b) => b.startsWith(`${ref}/`) || ref.startsWith(`${b}/`));
@@ -80,6 +75,11 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
   const upstream =
     create && startPoint !== undefined ? await remoteBranch(repo, ref, startPoint) : null;
+
+  // Written as it is by isomorphic-git, a quote makes the config unreadable to git.
+  if (upstream && `${ref}${upstream.branch}`.includes('"')) {
+    throw new NotImplementedError('git.config.quote', `upstream of a branch named ${ref}`);
+  }
 
   // Before the first write: a history it cannot read refuses the switch.
   let left: SwitchResult['left'];
@@ -160,7 +160,7 @@ function isOn(path: string, value: string): boolean {
 function mapRef(from: string, to: string, ref: string): string | undefined {
   const [head, tail] = from.split('*') as [string, string?];
   if (tail === undefined) return from === ref ? to : undefined;
-  if (ref.length <= head.length + tail.length) return undefined;
+  if (ref.length < head.length + tail.length) return undefined;
   if (!ref.startsWith(head) || !ref.endsWith(tail)) return undefined;
   return to.replace('*', () => ref.slice(head.length, ref.length - tail.length));
 }
@@ -171,7 +171,9 @@ async function fetched({ fs, dir }: Repo) {
   for (const { remote } of await git.listRemotes({ fs, dir })) {
     for (const spec of await git.getConfigAll({ fs, dir, path: `remote.${remote}.fetch` })) {
       const [branch, kept] = String(spec).replace(/^\+/, '').split(':');
-      if (branch && kept) specs.push({ remote, branch, kept });
+      if (!branch || !kept) continue;
+      if (branch.includes('*') !== kept.includes('*')) throw new Error(`invalid refspec '${spec}'`);
+      specs.push({ remote, branch, kept });
     }
   }
   return specs;
@@ -183,15 +185,16 @@ export async function guessRemoteBranch(
   file?: string,
 ): Promise<string | undefined> {
   const { fs, dir } = repo;
-  if (!isBranchName(name)) return undefined;
+  if (!isRefName(name)) return undefined;
   if (!isOn('checkout.guess', (await configOf(repo, 'checkout.guess')) ?? 'true')) return undefined;
-  // A tag of a tree or a file: the name is taken, though it names no commit.
-  if (await git.resolveRef({ fs, dir, ref: `refs/tags/${name}` }).catch(orAbsent)) return undefined;
   const having = new Map<string, string>();
   for (const { remote, branch, kept } of await fetched(repo)) {
     const ref = mapRef(branch, kept, `refs/heads/${name}`);
-    if (!ref || having.has(remote)) continue;
-    if (await git.resolveRef({ fs, dir, ref }).catch(orAbsent)) having.set(remote, ref);
+    // Of a remote's lines the first that names the branch counts.
+    if (ref && !having.has(remote)) having.set(remote, ref);
+  }
+  for (const [remote, ref] of having) {
+    if (!(await git.resolveRef({ fs, dir, ref }).catch(orAbsent))) having.delete(remote);
   }
   if (having.size === 0) return undefined;
   const preferred = (await configOf(repo, 'checkout.defaultRemote')) ?? '';

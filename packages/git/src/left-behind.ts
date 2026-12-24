@@ -4,6 +4,7 @@ import { FileSystem } from 'isomorphic-git/models';
 import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { isRefName } from './ref-name.ts';
 import { gitdirOf } from './switch-tree.ts';
 
 interface Seen {
@@ -49,21 +50,23 @@ export async function commitsLeftBehind(
     }
   };
   const visit = async (oid: string, held: boolean): Promise<void> => {
-    const known = seen.get(oid);
-    if (known) {
-      if (held) hold(known);
-      return;
+    let at = seen.get(oid);
+    if (!at) {
+      const { commit } = await git.readCommit({ ...args, oid });
+      at = { oid, commit, held: false };
+      seen.set(oid, at);
+      const date = dateOf(at);
+      const older = queue.findIndex((other) => dateOf(other) < date);
+      queue.splice(older < 0 ? queue.length : older, 0, at);
     }
-    const { commit } = await git.readCommit({ ...args, oid });
-    const at = { oid, commit, held };
-    seen.set(oid, at);
-    const older = queue.findIndex((other) => dateOf(other) < dateOf(at));
-    queue.splice(older < 0 ? queue.length : older, 0, at);
+    if (held) hold(at);
   };
   await visit(to, true);
   // `git.resolveRef` reads the whole of packed-refs for each ref: only for symbolic ones.
   const packed = await GitRefManager.packedRefs({ fs: new FileSystem(repo.fs), gitdir });
   for (const name of await git.listRefs({ ...repo, filepath: 'refs' })) {
+    // A lock, a `.DS_Store`, the commit packed-refs notes under a tag (`v1^{}`).
+    if (!isRefName(name)) continue;
     const ref = `refs/${name}`;
     const file = await io.readFile(`${gitdir}/${ref}`, 'utf8').catch(absentOnProbe);
     let oid = String(file || packed.get(ref) || '').trim();

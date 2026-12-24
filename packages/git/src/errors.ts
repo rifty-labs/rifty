@@ -88,6 +88,14 @@ export class FileOrRemoteBranchError extends Error {
   }
 }
 
+/** A revision that names a tree or a file. */
+export class NotCommitError extends Error {
+  constructor(oid: string, type: string) {
+    super(`object ${oid} is a ${type}, not a commit`);
+    this.name = 'NotCommitError';
+  }
+}
+
 /** A name git takes for no branch. */
 export class BranchNameError extends Error {
   constructor(readonly branch: string) {

@@ -803,6 +803,41 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
     'checkout 1234',
     (r) => r.git('update-ref', 'refs/remotes/origin/1234', 'main').git('branch', '1234', 'other'),
   ],
+  'a remote that fetches names with a start, this one the shortest': [
+    'checkout f',
+    (r) =>
+      r
+        .write('f', 'mine\n')
+        .git('update-ref', 'refs/remotes/origin/f', 'other')
+        .git('config', 'remote.origin.fetch', '+refs/heads/f*:refs/remotes/origin/f*'),
+  ],
+  'a remote whose first matching line leads nowhere': [
+    'checkout -f far',
+    (r) =>
+      r
+        .write('f', 'mine\n')
+        .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/gone/*')
+        .git('config', '--add', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'),
+  ],
+  'a remote with a line git cannot read': [
+    'checkout -f far',
+    (r) =>
+      r
+        .write('f', 'mine\n')
+        .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/far'),
+  ],
+  'a tag of a tree': [
+    'checkout -f far',
+    (r) => r.git('tag', 'far', 'HEAD^{tree}').write('f', 'mine\n'),
+  ],
+  'a tag of a tree, a changed file of its name': [
+    'checkout f',
+    (r) =>
+      r
+        .git('tag', 'f', 'HEAD^{tree}')
+        .write('f', 'mine\n')
+        .git('update-ref', 'refs/remotes/origin/f', 'other'),
+  ],
   'tracking off': ['checkout far', (r) => r.git('config', 'branch.autoSetupMerge', 'false')],
   'guessing off, switch': ['switch far', (r) => r.git('config', 'checkout.guess', 'false')],
   'a name nobody has': ['checkout nope'],
@@ -851,6 +886,21 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
     'checkout -B n main',
     (r) => detached(r, 2).git('branch', 'n'),
   ],
+  'a loose commit an old value of a packed tag holds': [
+    'checkout main',
+    (r) =>
+      detached(r, 1)
+        .git('tag', '-a', '-m', 'x', 'moved')
+        .git('pack-refs', '--all')
+        .git('tag', '-f', 'moved', 'main'),
+  ],
+  'a loose commit beside files that are no refs': [
+    'checkout main',
+    (r) =>
+      detached(r, 1)
+        .write('.git/refs/heads/.DS_Store', 'x\n')
+        .write('.git/refs/heads/main.lock', `${oid(r, 'HEAD')}\n`),
+  ],
   'a loose commit beside a branch with a commit missing': [
     'checkout main',
     (r) => {
@@ -896,19 +946,23 @@ it.each(Object.keys(REMOTE))('%s', async (name) => {
   expect(rifty).toEqual(git);
 });
 
-it('checkout -f of a tag of a tree changes nothing, whatever branch a remote has', async () => {
-  const { git, rifty } = await both(
-    (r) => r.git('tag', 'far', 'HEAD^{tree}').write('f', 'mine\n'),
-    'checkout -f far',
-  );
-  expect(git).toMatchObject({
-    code: 128,
-    err: "fatal: Cannot switch branch to a non-commit 'far'\n",
-  });
+it.each<[string, string, (repo: Repo) => void]>([
+  // The commit is on no branch: its id leads to a file.
+  ['a short id of a file', 'f719', (r) => r.git('update-ref', 'refs/remotes/origin/f719', 'other')],
+  ['a name .git/config cannot hold', 'a"b', () => {}],
+  ['a name isomorphic-git does not write', 'v2./topic', () => {}],
+])('checkout -f of %s changes nothing', async (_, name, setup) => {
+  const start = (r: Repo) => {
+    setup(r);
+    r.write('f', 'mine\n').git('update-ref', `refs/remotes/origin/${name}`, 'other');
+  };
+  const { rifty } = await both(start, `checkout -f '${name}'`);
+  const { git: before } = await both(start, 'rev-parse HEAD');
   expect(rifty).toEqual({
-    ...git,
-    code: 1,
-    err: "error: pathspec 'far' did not match any file(s) known to git\n",
+    ...before,
+    code: name === 'v2./topic' ? 1 : 128,
+    out: '',
+    err: expect.stringMatching(/./),
   });
 });
 

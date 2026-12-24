@@ -22,6 +22,8 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | leaving loose commits with `advice.detachedHead=false` / `core.abbrev=12` / a subject on two lines | no advice on `git branch`, 12 characters, the lines joined | the advice, 7 characters, the first line |
 | a new branch with `branch.autoSetupRebase=always` | `… by rebasing.`, `branch.<name>.rebase=true` | neither |
 | a new branch with `branch.autoSetupMerge=inherit` | stderr: `warning: asked to inherit tracking from …` | no warning; no upstream, as in git |
+| `checkout <name>` with a name isomorphic-git cannot write (`v2./x`, `a"b` with an upstream) | makes the branch | refused, nothing changes |
+| a remote with a `^refs/heads/<name>` fetch line | the branch gets no upstream | it follows the remote one |
 | `switch <name> --` | switches | `Not implemented: git.switch.` |
 | `checkout -f` on an unborn branch | `fatal: You are on a branch yet to be born` | `fatal: Could not find refs/heads/<name>.` |
 

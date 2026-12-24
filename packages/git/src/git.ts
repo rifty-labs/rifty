@@ -19,6 +19,7 @@ import git, {
 import { addPath } from './add.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
+  NotCommitError,
   PathspecError,
   assertCorsReachable,
   assertSupportedTransport,
@@ -221,7 +222,7 @@ export function makeGit(opts: MakeGitOptions): Git {
   const peelTagToCommit = async (oid: string): Promise<string> => {
     const peeled = await peelTag(oid);
     if (peeled.type !== 'commit') {
-      throw new Error(`object ${peeled.oid} is a ${peeled.type}, not a commit`);
+      throw new NotCommitError(peeled.oid, peeled.type);
     }
     return peeled.oid;
   };
