@@ -224,14 +224,17 @@ const manifest = (fields: object) =>
 const STALE = { 'node_modules/stale/index.js': 'stale', 'node_modules/.cache/x': 'x' };
 
 /** A checkout with npm's own lock, and a `node_modules` of something else. */
-async function locked(fields: object, now: object = fields): Promise<Files> {
+async function locked(fields: object, now: object = fields, flag = ''): Promise<Files> {
   const { own, code, output } = await npm(
     { 'package.json': manifest(fields) },
-    'npm install --ignore-scripts --package-lock-only',
+    `npm install --ignore-scripts --package-lock-only ${flag}`,
   );
   expect(code, output).toBe(0);
   return { ...own, 'package.json': manifest(now), ...STALE };
 }
+
+/** `peered` wants `plain` 1. */
+const conflict = { dependencies: { peered: '1.0.0', plain: '2.0.0' } };
 
 describe('installs what the lock says and changes neither file', () => {
   const rows: readonly [string, () => Promise<Files>, string?][] = [
@@ -297,6 +300,19 @@ describe('installs what the lock says and changes neither file', () => {
         '.npmrc': 'ignore-scripts=true\n',
       }),
     ],
+    [
+      'a lock made under legacy-peer-deps, which .npmrc has',
+      async () => ({
+        ...(await locked(conflict, conflict, '--legacy-peer-deps')),
+        '.npmrc': 'legacy-peer-deps=true\n',
+      }),
+    ],
+    [
+      '--legacy-peer-deps over a lock without the peer',
+      () => locked({ dependencies: { peered: '1.0.0' } }, undefined, '--legacy-peer-deps'),
+      'npm ci --legacy-peer-deps',
+    ],
+    ['--force', () => locked(conflict, conflict, '--force'), 'npm ci --force'],
   ];
   it.each(rows)('%s', async (_, project, line = 'npm ci') => {
     const files = await project();
@@ -367,6 +383,16 @@ describe('refuses a lock it cannot install, before it touches node_modules', () 
     for (const run of [npm, rifty]) {
       const silent = await run(files, 'npm ci --silent');
       expect([silent.code, silent.output]).toEqual([1, '']);
+    }
+  });
+
+  it('a lock made under --legacy-peer-deps, without it: as npm', async () => {
+    for (const fields of [conflict, { dependencies: { peered: '1.0.0' } }]) {
+      const files = await locked(fields, fields, '--legacy-peer-deps');
+      const [real, ours] = [await npm(files, 'npm ci'), await rifty(files, 'npm ci')];
+      const said = ({ output }: Outcome) => /\b(?:ERESOLVE|EUSAGE)\b/.exec(output)?.[0];
+      expect([ours.code, said(ours)], ours.output).toEqual([real.code, said(real)]);
+      expect(ours.installed).toEqual(real.installed);
     }
   });
 
