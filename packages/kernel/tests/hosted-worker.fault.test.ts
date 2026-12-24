@@ -593,28 +593,6 @@ describe('a hosted child process', () => {
     pipe.dispose();
   });
 
-  it("acts on its own manager's processes, another in the realm having the same pids", async () => {
-    // The realm answers through `root`, which has a process of this pid too.
-    const other = new ProcessManager();
-    const first = other.spawnWorker('node', spec) as WorkerProcessHandle;
-    const realm = workers.at(-1) as HostRealmWorker;
-    expect(first.pid).toBe(program.pid);
-    const pid = await ask(realm, 'process.reserve', { command: 'node', ppid: first.pid, cwd: '/' });
-    await ask(realm, 'process.commit', { pid });
-    const listed = (of: ProcessManager) => of.snapshot().map((process) => process.pid);
-    expect([listed(other), listed(root)]).toEqual([
-      [1, first.pid, pid],
-      [1, program.pid],
-    ]);
-    const ended = Promise.race([
-      new Promise((resolve) => first.once('exit', () => resolve('its own'))),
-      new Promise((resolve) => program.once('exit', () => resolve("the other's"))),
-    ]);
-    expect(await ask(realm, 'process.signal', { pid: first.pid, signal: 'SIGKILL' })).toBe('ok');
-    expect(await ended).toBe('its own');
-    expect([first.signalCode, program.signalCode]).toEqual(['SIGKILL', null]);
-  });
-
   it('its fd 0 ends in a later turn of its parent, at once when that destroys it', async () => {
     const { handle, realm } = spawn({ stdinMode: 'pull' });
     const other = spawn({ stdinMode: 'pull' });

@@ -1,6 +1,5 @@
 /** A guest realm's calls to the ledger above it: the RPC names and a child's lease of a pid there. */
 
-import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import { positivePid } from './process-control-frame.ts';
 import type { ProcessFederationLease } from './process-record.ts';
 import { readKernelSyncApi } from './shared-globals.ts';
@@ -67,16 +66,5 @@ export function reserveProcessFederation(
         previewScope: control.previewScope ?? null,
       });
     },
-  };
-}
-
-/** The process that calls, as its ring's attachment names it. */
-export function rpcOwner(
-  context: SyncRpcCallerContext | undefined,
-  method: string,
-): { readonly pid: number; readonly route: SyncRpcCallerContext } {
-  return {
-    pid: positivePid(context?.callerPid, `${method} caller`),
-    route: context as SyncRpcCallerContext,
   };
 }
