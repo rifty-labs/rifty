@@ -6,7 +6,7 @@ import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
-import { logStash, mendStashLog } from './stash-log.ts';
+import { dropStash, logStash, mendStashLog } from './stash-log.ts';
 import { planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
@@ -129,13 +129,13 @@ export async function stashChanges(
       );
     if ((refIdx ?? 0) >= entries.length)
       throw new StashRefusal(`fatal: log for 'stash' only has ${entries.length} entries`, 128);
-    if (op === 'drop') {
-      await git.stash({ ...repo, op, refIdx });
-      return;
-    }
-    const oid = await manager.getStashSHA(refIdx ?? 0, entries);
+    const oid = entries[refIdx ?? 0]?.split(' ')[1];
     if (!oid) throw new StashRefusal('No stash entries found.');
     const { commit } = await git.readCommit({ ...repo, oid });
+    if (op === 'drop') {
+      await dropStash(repo, refIdx ?? 0);
+      return;
+    }
     await preflight([oid, ...commit.parent]);
     const [parent, second] = commit.parent;
     if (!parent || !second) throw new StashRefusal('Not a stash-like commit');
@@ -143,7 +143,10 @@ export async function stashChanges(
     // reader compares blob IDs instead of treating the tree as a full snapshot.
     const marker = (await git.readCommit({ ...repo, oid: second })).commit.message;
     if (/^stash-(Index|WorkDir): WIP on /.test(marker)) {
-      await git.stash({ ...repo, op, refIdx });
+      // It looks for the ref in a file of its own, which `git gc` puts away.
+      await manager.writeStashRef(entries[0].split(' ')[1]);
+      await git.stash({ ...repo, op: 'apply', refIdx });
+      if (op === 'pop') await dropStash(repo, refIdx ?? 0);
       return;
     }
     if (commit.parent.length !== 2 || !marker.startsWith('index on '))
@@ -259,6 +262,6 @@ export async function stashChanges(
       if (index) await git.remove({ ...repo, filepath: path });
     }
   }
-  if (op === 'pop') await git.stash({ ...repo, op: 'drop', refIdx });
+  if (op === 'pop') await dropStash(repo, refIdx ?? 0);
   return saved;
 }

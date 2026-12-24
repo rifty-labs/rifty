@@ -33,7 +33,7 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
-import { mendStashLog } from './stash-log.ts';
+import { clearStashes, listStashes } from './stash-log.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { gitdirOf } from './switch-tree.ts';
@@ -883,27 +883,9 @@ export function makeGit(opts: MakeGitOptions): Git {
           ensureParentDirs,
         );
       }
-      if (op === 'list') {
-        const gitdir = await gitdirOf(carrier.fs, dir);
-        await mendStashLog({ fs: carrier.fs, dir, gitdir });
-      }
-      const result: unknown = await git.stash({ fs, dir, op });
-      if (op === 'list') {
-        const lines =
-          typeof result === 'string'
-            ? result.split('\n').filter((line) => line.length > 0)
-            : Array.isArray(result)
-              ? result.filter((line): line is string => typeof line === 'string')
-              : [];
-        return lines.map((line, fallbackIndex) => {
-          const match = /^stash@\{(\d+)\}:\s*(.*)$/.exec(line);
-          return {
-            index: match?.[1] === undefined ? fallbackIndex : Number(match[1]),
-            message: match?.[2] ?? line,
-          };
-        });
-      }
-      return typeof result === 'string' ? result : undefined;
+      const repo = { fs: carrier.fs, dir, gitdir: await gitdirOf(carrier.fs, dir) };
+      if (op === 'list') return listStashes(repo);
+      await clearStashes(repo);
     },
     async clone(args) {
       assertSupportedTransport(args.url);

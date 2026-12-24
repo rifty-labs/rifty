@@ -1,8 +1,9 @@
 /** Stashes of rifty as the host's git lists, pops and drops them: both work in one repository. */
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, promises, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import git from 'isomorphic-git';
 import { GitStashManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -14,13 +15,23 @@ const fs = { promises } as unknown as GitFs;
 async function repo(name = 'T U', email = 't@example.com') {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-stash-log-'));
   onTestFinished(() => rmSync(dir, { recursive: true }));
-  const native = (...args: string[]) =>
-    execFileSync('git', args, {
+  const native = (...args: string[]) => {
+    const { status, stdout, stderr } = spawnSync('git', args, {
       cwd: dir,
-      stdio: 'pipe',
       encoding: 'utf8',
-      env: { HOME: dir, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' },
-    }).trimEnd();
+      env: {
+        HOME: dir,
+        PATH: process.env.PATH,
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_AUTHOR_DATE: process.env.GIT_AUTHOR_DATE,
+        GIT_COMMITTER_DATE: process.env.GIT_COMMITTER_DATE,
+      },
+    });
+    if (status !== 0) throw new Error(stderr);
+    // git goes on after it, and may take another stash than the one asked for.
+    expect(stderr).not.toContain('log for ref');
+    return stdout.trimEnd();
+  };
   const write = (text: string) => writeFileSync(join(dir, 'a'), text);
   native('init', '-q', '-b', 'main');
   native('config', 'user.name', name);
@@ -50,9 +61,9 @@ const rows = (stack: readonly string[]) =>
 
 describe('git after one command of rifty in a repository with old stashes', () => {
   for (const count of [1, 2, 3])
-    for (const command of ['list', 'push', 'apply', 'pop', 'drop'] as const)
+    for (const command of ['create', 'push', 'apply', 'pop', 'drop'] as const)
       it(`${command} with ${count}`, async () => {
-        const { native, write, g, old, list, file } = await repo();
+        const { native, write, g, log, old, list, file } = await repo();
         let stack: string[] = [];
         for (let n = 1; n <= count; n++) {
           await old(`s${n}`);
@@ -60,15 +71,16 @@ describe('git after one command of rifty in a repository with old stashes', () =
         }
         expect(list()).toEqual([]);
 
+        const before = log();
+        const listed = stack.map((message, index) => ({ index, message: `On main: ${message}` }));
+        expect(await g.stash('list')).toEqual(listed);
+        expect(log()).toBe(before);
+
         if (command === 'push') {
           write('new');
           stack = ['new', ...stack];
         }
-        const answer = await g.stash(command, command === 'push' ? 'new' : undefined);
-        if (command === 'list')
-          expect(answer).toEqual(
-            stack.map((message, index) => ({ index, message: `On main: ${message}` })),
-          );
+        await g.stash(command, command === 'push' ? 'new' : undefined);
         if (command === 'apply' || command === 'pop') {
           expect(file()).toBe(stack[0]);
           native('checkout', '-q', '--', 'a');
@@ -95,6 +107,7 @@ it.each([
   ['T U', 't@example.com', 'plain'],
   ['T <x> U', 't<x>@y', ' two\n\n\tlines \n'],
   ['T', 't', 'a\r\nb  c\td'],
+  ['T', 't', '日本\u3000語\u00a0 \u2028x'],
 ])('the lines of `%s` <%s> with %j are those of git', async (name, email, message) => {
   const logs = await Promise.all(
     ['git', 'rifty'].map(async (by) => {
@@ -104,6 +117,11 @@ it.each([
         if (by === 'git') native('stash', 'push', '-q', '-m', message);
         else await g.stash('push', message);
       }
+      expect(await g.stash('list')).toEqual(
+        native('stash', 'list', '--format=%gs')
+          .split('\n')
+          .map((message, index) => ({ index, message })),
+      );
       const [first, second] = [native('rev-parse', 'stash@{1}'), native('rev-parse', 'stash@{0}')];
       return log()
         .replaceAll(first, 'FIRST')
@@ -114,11 +132,118 @@ it.each([
   expect(logs[1]).toBe(logs[0]);
 });
 
+describe('git pops the stash asked for', () => {
+  for (const made of ['old', 'new'] as const)
+    for (const dropped of [undefined, 0, 1, 2, 3])
+      it(`${made} ones, ${dropped === undefined ? 'none' : `stash@{${dropped}}`} dropped in rifty`, async () => {
+        const { native, write, g, old, list, file } = await repo();
+        const stack = ['s4', 's3', 's2', 's1'];
+        for (const message of stack.toReversed())
+          if (made === 'old') await old(message);
+          else {
+            write(message);
+            await g.stash('push', message);
+          }
+        if (dropped === undefined) await g.stash('create');
+        else {
+          await g.stash(dropped === 2 ? 'pop' : 'drop', undefined, dropped);
+          native('checkout', '-q', '--', 'a');
+          stack.splice(dropped, 1);
+        }
+        expect(list()).toEqual(rows(stack));
+        expect(() => native('stash', 'show', `stash@{${stack.length}}`)).toThrow('only has');
+        for (const index of [stack.length - 1, 1]) {
+          native('stash', 'pop', `stash@{${index}}`);
+          expect(file()).toBe(stack.splice(index, 1)[0]);
+          native('checkout', '-q', '--', 'a');
+          expect(list()).toEqual(rows(stack));
+        }
+      });
+});
+
+describe('after `git gc` on the host, which packs refs/stash', () => {
+  for (const command of ['apply', 'pop', 'drop', 'clear'] as const)
+    for (const count of [1, 2])
+      it(`${command} of ${count}`, async () => {
+        const { native, write, g, list, file } = await repo();
+        let stack = ['s2', 's1'].slice(-count);
+        for (const message of stack.toReversed()) {
+          write(message);
+          await g.stash('push', message);
+        }
+        native('gc', '-q');
+        await g.stash(command);
+        expect(file()).toBe(command === 'apply' || command === 'pop' ? stack[0] : 'base');
+        if (command !== 'apply') stack = command === 'clear' ? [] : stack.slice(1);
+        expect(list()).toEqual(rows(stack));
+        expect(native('for-each-ref', 'refs/stash')).toBe(
+          stack.length ? `${native('rev-parse', 'stash@{0}')} commit\trefs/stash` : '',
+        );
+      });
+});
+
+it('the same stash twice in one second is one entry, as in git', async () => {
+  vi.setSystemTime(1_700_000_000_000);
+  for (const name of ['GIT_AUTHOR_DATE', 'GIT_COMMITTER_DATE'])
+    vi.stubEnv(name, '1700000000 +0000');
+  onTestFinished(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+  const lists = await Promise.all(
+    ['git', 'rifty'].map(async (by) => {
+      const { native, write, g, list } = await repo();
+      for (let n = 0; n < 2; n++) {
+        write('x');
+        if (by === 'git') native('stash', 'push', '-q', '-m', 'same');
+        else await g.stash('push', 'same');
+      }
+      return list();
+    }),
+  );
+  expect(lists[1]).toEqual(lists[0]);
+  expect(lists[1]).toEqual(rows(['same']));
+});
+
+it('a log with SHA-256 names is listed; the other commands refuse and leave it alone', async () => {
+  const { dir, native, write, log } = await repo();
+  rmSync(join(dir, '.git'), { recursive: true });
+  native('init', '-q', '-b', 'main', '--object-format=sha256');
+  native('config', 'user.name', 'T');
+  native('config', 'user.email', 't');
+  native('add', 'a');
+  native('commit', '-qm', 'two');
+  for (const text of ['x', 'y']) {
+    write(text);
+    native('stash', 'push', '-q', '-m', text);
+  }
+  const before = log();
+  const g = makeGit({ fs, dir });
+  expect(await g.stash('list')).toHaveLength(2);
+  for (const command of ['push', 'apply', 'pop', 'drop'] as const)
+    await expect(g.stash(command)).rejects.toThrow('git.object-format.sha256');
+  expect(log()).toBe(before);
+});
+
+it('a stash of isomorphic-git comes back after `git gc` too', async () => {
+  const { dir, native, write, g, file } = await repo();
+  write('saved');
+  await git.stash({ fs, dir, op: 'push' });
+  write('newer');
+  await g.stash('push', 'newer');
+  native('gc', '-q');
+  await g.stash('drop');
+  native('pack-refs', '--all');
+  await g.stash('pop');
+  expect([file(), await g.stash('list')]).toEqual(['saved', []]);
+});
+
 it('an old message in several lines is one entry again', async () => {
   const { g, old, list, native } = await repo();
-  await old('two\n\nlines');
+  await old('two\r\n\nlines');
   await old('next');
   expect(await g.stash('list')).toHaveLength(2);
+  await g.stash('create');
   expect(list()).toEqual(rows(['next', 'two lines']));
   native('stash', 'drop');
   expect(list()).toEqual(rows(['two lines']));
@@ -138,7 +263,7 @@ it('an entry has the time and the zone of its commit', async () => {
 it('an old line without an address is listed too', async () => {
   const { g, old, list } = await repo('T', '');
   await old('s1');
-  await g.stash('list');
+  await g.stash('create');
   expect(list()).toEqual(rows(['s1']));
 });
 
@@ -153,7 +278,7 @@ it("git's own lines stay as they are", async () => {
   write('x');
   native('stash', 'push', '-q', '-m', 'mine <a> 1 +0000');
   const before = log();
-  await g.stash('list');
+  await g.stash('create');
   expect(log()).toBe(before);
 });
 
@@ -172,7 +297,9 @@ describe('[fault: EIO] the log', () => {
     write('edit');
     const [before, tip] = [log(), native('rev-parse', 'refs/stash')];
     const { error, fs } = broken(verb);
-    for (const command of ['push', 'list', 'drop'] as const)
+    for (const command of verb === 'readFile'
+      ? (['push', 'list', 'drop'] as const)
+      : (['push', 'drop'] as const))
       await expect(makeGit({ fs, dir }).stash(command)).rejects.toBe(error);
     expect([log(), native('rev-parse', 'refs/stash'), file()]).toEqual([before, tip, 'edit']);
   });
