@@ -167,12 +167,10 @@ test('npm run dev & of the project whose server the Workbench starts: as any oth
   expect(pid, started).toBeDefined();
   expect(await run(page, 'node port.js OPEN; ps')).toMatch(new RegExp(`^ *${pid} .* npm$`, 'mu'));
   expect(await typed(page, 'kill %1')).not.toContain('No such');
-  // Enter, as a user waits for the notice.
-  let told = '';
-  await expect(async () => {
-    told += await typed(page, '');
-    expect(told).toContain('[1]+  Terminated                 npm run dev\n');
-  }).toPass();
+  // Without a terminal's input no line tells of it: Enter does.
+  await run(page, 'while kill -0 $! 2>/dev/null; do sleep 0.02; done');
+  const told = await typed(page, '');
+  expect(told).toContain('[1]+  Terminated                 npm run dev\n');
   expect(told).not.toContain('dev-server child');
   for (const [signal, status] of [
     ['TERM', 143],
