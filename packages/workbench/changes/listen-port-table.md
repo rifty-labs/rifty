@@ -1,0 +1,1 @@
+- A server in a `worker_threads` thread answers its main thread and other processes; it was `ECONNREFUSED`. (ADR-0671)

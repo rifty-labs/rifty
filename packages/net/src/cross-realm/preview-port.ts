@@ -22,6 +22,7 @@ import {
   NotImplementedError,
   type PreviewTransportErrorSource,
   decompressHost,
+  hasPortTable,
   normalizePreviewPrefix,
 } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
@@ -41,7 +42,7 @@ import {
   markPreviewTransportError,
   plainPreviewResponse,
 } from './preview-transport-error.ts';
-import { LAST_FRAMES_MS, REALM, holdPort, holdRealm, portHeld } from './realm-life.ts';
+import { LAST_FRAMES_MS, REALM, holdPort, holdRealm, portHolder } from './realm-life.ts';
 
 /**
  * Version of the page↔worker preview-port wire-frame. Net-local — see the
@@ -840,8 +841,8 @@ export function bridgeCrossRealmPreview(
  *
  *  - the owning realm's `Response`. A streamed reply's body is a LIVE `ReadableStream` fed from
  *    `reply-stream-*` frames AS THEY ARRIVE; or
- *  - `null` when no realm held the port as it asked, nor accepts within `probeTimeoutMs` (one that
- *    has just begun to listen): `ECONNREFUSED`.
+ *  - `null` when no realm held the port as it asked: `ECONNREFUSED`. Without a table of ports
+ *    (ADR-0671) one that has just begun to listen may still accept within `probeTimeoutMs`.
  *
  * A realm that holds the port is waited for without a clock, as a connection in the kernel's
  * backlog is; if it gives the port up or dies before it accepts, the connection is reset.
@@ -922,16 +923,16 @@ export function dispatchCrossRealmLoopback(
     const ask = (): void => {
       timer = setTimeout(() => void probe().catch(fail), probeTimeoutMs);
     };
-    // The port's lock tells who is there, not the clock: that one only asks. Its timer holds the
+    // The port's holder tells who is there, not the clock: that one only asks. Its timer holds the
     // process until the owner accepts.
     const probe = async (): Promise<void> => {
       ask();
       const held = await asked;
-      const still = held && (await portHeld(port));
+      const still = held !== 0 && (await portHolder(port)) === held;
       if (taken) return;
       if (still) {
         channel.postMessage({ type: 'probe', requestId } satisfies PreviewPortFrame);
-      } else if (held) {
+      } else if (held !== 0) {
         clearTimeout(timer);
         timer = setTimeout(reset, LAST_FRAMES_MS);
       } else {
@@ -1032,8 +1033,13 @@ export function dispatchCrossRealmLoopback(
       realm: REALM,
     };
     ask();
-    const asked = Promise.all([portHeld(port), holdRealm()]).then(([held]) => {
-      if (!left) channel.postMessage(frame);
+    const asked = Promise.all([portHolder(port), holdRealm()]).then(([held]) => {
+      if (left) return held;
+      if (held !== 0 || !hasPortTable()) channel.postMessage(frame);
+      else {
+        settleWith(null); // The table knows every server.
+        leave();
+      }
       return held;
     });
     asked.catch(fail);

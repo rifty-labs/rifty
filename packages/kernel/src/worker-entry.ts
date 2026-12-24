@@ -35,7 +35,13 @@
  *     follow-ups.
  */
 
-import { inheritGuestMaxCpus, inheritPageMemory } from '@riftydev/io';
+import {
+  type PortTable,
+  endRun,
+  inheritGuestMaxCpus,
+  inheritPageMemory,
+  inheritPortTable,
+} from '@riftydev/io';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from './ipc/sab-ring.ts';
 import { SyncRpcClient } from './ipc/sync-client.ts';
 import {
@@ -72,6 +78,12 @@ import {
   watchWorkerControlClose,
   workerOutputAttestation,
 } from './worker-stdio-drain.ts';
+
+/** The program is over: no output of its after this, and its ports are free. */
+function endProgram(state: WorkerOutputState): boolean {
+  endRun();
+  return sealWorkerOutput(state);
+}
 
 const scheduleWorkerMicrotask = globalThis.queueMicrotask.bind(globalThis);
 
@@ -249,7 +261,7 @@ function publishProcessSpec(
       readKernelSyncApi()?.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask });
     },
     sealOutput: () => {
-      sealWorkerOutput(spec.outputState);
+      endProgram(spec.outputState);
     },
     pid: spec.pid,
     ppid: spec.ppid,
@@ -429,7 +441,7 @@ export function finalizeWorkerEntry(
     attestation: workerOutputAttestation(spec.outputState),
   };
   let firstError: unknown;
-  const childSealed = sealWorkerOutput(spec.outputState);
+  const childSealed = endProgram(spec.outputState);
   try {
     if (childSealed) {
       sealWorkerControl(spec.outputState, spec.stdio.ipc);
@@ -466,7 +478,7 @@ export function installWorkerPeerCloseAttestation(
     }
     closing = true;
     try {
-      if (sealWorkerOutput(spec.outputState)) {
+      if (endProgram(spec.outputState)) {
         try {
           spec.stdio.ipc.postMessage({ kind: 'control:peer-closing' });
         } catch {
@@ -513,7 +525,11 @@ export function installWorkerEntry(
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
     const msg = ev.data as
-      | (WorkerInitMessage & { readonly pageMemory?: unknown; readonly maxCpus?: unknown })
+      | (WorkerInitMessage & {
+          readonly pageMemory?: unknown;
+          readonly maxCpus?: unknown;
+          readonly portTable?: PortTable;
+        })
       | undefined;
     if (!msg || msg.type !== 'init') return;
     // Init is one-shot: detach so a stray second message doesn't double-execute.
@@ -526,7 +542,7 @@ export function installWorkerEntry(
         if (event.defaultPrevented) return;
         // A thread's creator ends it on the report: it must not wait for that end.
         if (spec.hostControl && !spec.hostedThread) announceWorkerReport(spec.outputState);
-        sealWorkerOutput(spec.outputState);
+        endProgram(spec.outputState);
       });
     });
     const stderr = bindWorkerStdioOutput(
@@ -548,6 +564,7 @@ export function installWorkerEntry(
         );
         publishSyncCallShim(ring);
         inheritPageMemory(msg.pageMemory);
+        inheritPortTable(msg.portTable);
         inheritGuestMaxCpus(msg.maxCpus);
         publishProcessSpec(workerSpec, postToParent);
       },

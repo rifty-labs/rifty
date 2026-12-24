@@ -3,6 +3,8 @@
  * its Web Locks go: a realm that talks to another holds one for life, and the peer waits for it.
  * A client that leaves while its realm lives says so in a frame.
  */
+import { hasPortTable, portOwner } from '@riftydev/io';
+
 export const REALM_LOCK_PREFIX = 'rifty:realm:';
 const PORT_LOCK_PREFIX = 'rifty:port:';
 
@@ -45,9 +47,10 @@ export function onRealmDeath(realm: string, over: AbortSignal, died: () => void)
 
 /**
  * This realm answers for `port` until the returned call. Its thread may be busy for any time: the
- * lock answers for it, as the kernel does for a listening socket.
+ * lock answers for it, as the kernel does for a listening socket; with a table of ports, that does.
  */
 export function holdPort(port: number): () => void {
+  if (hasPortTable()) return () => {};
   let release!: () => void;
   const released = new Promise<void>((resolve) => {
     release = resolve;
@@ -56,9 +59,13 @@ export function holdPort(port: number): () => void {
   return release;
 }
 
-/** Whether a realm answers for `port`. No `query()`: Node 24.16's tells of its own thread alone. */
-export async function portHeld(port: number): Promise<boolean> {
+/**
+ * Who answers for `port`; 0: nobody. The table knows from the `listen` on, and which one. Without it
+ * the lock says that there is one. No `query()`: Node 24.16's tells of its own thread alone.
+ */
+export async function portHolder(port: number): Promise<number> {
+  if (hasPortTable()) return portOwner(port);
   const options = { mode: 'shared', ifAvailable: true } as const;
-  if (locks === undefined) return false;
-  return locks.request(PORT_LOCK_PREFIX + port, options, (lock) => lock === null);
+  if (locks === undefined) return 0;
+  return locks.request(PORT_LOCK_PREFIX + port, options, (lock) => (lock === null ? 1 : 0));
 }

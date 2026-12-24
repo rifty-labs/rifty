@@ -12,7 +12,13 @@
  * for the terminated Worker's lifetime to own an already-queued error event.
  */
 
-import { inheritedGuestMaxCpus, pageMemoryForWorker } from '@riftydev/io';
+import {
+  type PortTable,
+  endRun,
+  inheritedGuestMaxCpus,
+  pageMemoryForWorker,
+  portTableForWorker,
+} from '@riftydev/io';
 import { HostedInput } from './hosted-input.ts';
 import {
   type HostedCreator,
@@ -193,6 +199,7 @@ export function spawnWithWorkerInput(
   const { pid, ppid } = identity;
 
   let terminated = false;
+  let portTable: PortTable | undefined;
   let stdin: { input: Pick<WorkerInput, 'write' | 'end' | 'attach'>; dispose(): void } | undefined;
   let ring: SabRing | null = null;
   let worker: WorkerLike | null = null;
@@ -231,6 +238,7 @@ export function spawnWithWorkerInput(
   function tearDownWorker(): void {
     if (terminated) return;
     terminated = true;
+    if (portTable !== undefined) endRun(portTable.run);
     endHostedWorkers(hostedWorkers);
     try {
       stdin?.dispose();
@@ -451,6 +459,7 @@ export function spawnWithWorkerInput(
       serve: spec.serve,
     };
 
+    portTable = portTableForWorker();
     hosted = identity.hosted ? requestHostedWorker(identity.hosted === 'child') : null;
     dispatcher = getKernelDispatcher();
     if (hosted === null) {
@@ -479,6 +488,7 @@ export function spawnWithWorkerInput(
     const inherited = {
       ...init,
       ...(pageMemory === undefined ? {} : { pageMemory }),
+      ...(portTable === undefined ? {} : { portTable }),
       ...(maxCpus === undefined ? {} : { maxCpus }),
     };
     worker.postMessage(inherited, [

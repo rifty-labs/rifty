@@ -58,6 +58,14 @@ A write callback of a response that throws after `end()`, with an `uncaughtExcep
 closes the connections (2026-12-24, PR #1027 review): Node emits the response's `'close'`, rifty does
 not (`'finish'` never comes, and `'close'` waits for it); the handler reads no store, Node's the callback's.
 
+Write callbacks of a response, same review (Node v24.16.0):
+- `res.write(300000 bytes, a); res.destroy(); res.write('x', b)` in one turn: Node calls `a`, then `b`,
+  both with `ERR_STREAM_DESTROYED`; rifty `b`, then `a`;
+- a client that leaves after the first `'data'` of a 300 000-byte write: Node calls back with no error
+  (the kernel took it), rifty with `ECANCELED`; at 80 bytes and at 8 MB they agree;
+- `process._exiting` set before the first write of a turn and cleared after it: the response holds the
+  callbacks of its later writes until it is collected itself; each is still called once.
+
 The timing rows in `socket-edges.cjs` call end or destroy synchronously,
 from a tick, microtask, immediate or timer. Two differing live Node traces
 are counted and excluded. `socket-edges.ts` records the remaining differences:

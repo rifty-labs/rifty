@@ -24,6 +24,8 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
   took) the waiting write's, and so do callbacks of later writes;
 - write callbacks of an HTTP response, one turn's writes: an `enterWith` in one is not seen by the next
   (Node: seen); a `destroy()` in the same turn runs them with no store when the buffer is full (Node: its own);
+  a program that creates its first `AsyncLocalStorage` between two writes of one turn: the second's
+  callback reads its own store (Node: none, the first writer's);
 - `dns.lookup` calls back inside the call: an `enterWith` there stays for the caller;
 - `'close'` of a server closed while a connection is open: an answer being written or just given, an
   upgraded socket, one of a raw `net.Server` (Node: the store of the last one to end);

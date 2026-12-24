@@ -623,6 +623,7 @@ function installSeededProcessMode(
 async function installHttpMode(): Promise<() => void> {
   await import('@riftydev/net/register-builtins');
   const { dispatchToPort, listPorts, unregisterPort } = await import('@riftydev/net/registry');
+  (await import('../../../packages/io/src/port-table.ts')).createPortTable();
   // The cross-realm bind-claim (ADR-0186) defers `listen()`'s `'listening'`/cb by
   // a window so a sibling realm can deny. The parity harness is single-realm (no
   // denier), and these cases issue the request INSIDE the listen callback — run

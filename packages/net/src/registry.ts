@@ -131,11 +131,16 @@ const EPHEMERAL_MAX = 65535;
  * synchronously, before any other code can run, so two `listen(0)` calls get
  * distinct ports.
  */
-export function allocateEphemeralPort(taken: (port: number) => boolean = () => false): number {
-  for (let port = EPHEMERAL_MIN; port <= EPHEMERAL_MAX; port++) {
+export function allocateEphemeralPort(
+  taken: (port: number) => boolean = () => false,
+  first = 0,
+): number {
+  const count = EPHEMERAL_MAX - EPHEMERAL_MIN + 1;
+  for (let i = 0; i < count; i++) {
+    const port = EPHEMERAL_MIN + ((first + i) % count);
     if (!registrations.has(port) && !taken(port)) return port;
   }
-  throw new Error('listen EADDRINUSE: no free virtual ephemeral port available');
+  return 0;
 }
 
 export async function dispatchToPort(port: number, request: Request): Promise<Response> {
