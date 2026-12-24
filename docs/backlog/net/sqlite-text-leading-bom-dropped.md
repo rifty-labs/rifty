@@ -20,13 +20,15 @@ Probe (`node p.mjs`, mkdtemp dir, Node v24.16.0 vs sql.js@1.14.1 on that Node):
 `SELECT ? AS v` bound `'\ufeffx'` → Node `feff 78`, sql.js `78`;
 `SELECT CAST(X'EFBBBF6869' AS TEXT)` → Node `feff 68 69`, sql.js `68 69`;
 alias `"\ufeffc"` key → Node `feff 63`, sql.js `63`. Stored bytes are fine:
-`hex(?)` = `EFBBBF78`, `length(?)` = 2. User-function args aren't reachable:
-`function()`/`aggregate()` throw (`sqlite-unwired-members`).
+`hex(?)` = `EFBBBF78`, `length(?)` = 2. User-function arguments keep it (`custom-functions.ts` decodes itself).
 Compat: `docs/public/compat/process.md:102` `node:sqlite` ✅, no TEXT caveat.
 Fault: corrupt-input (lossy decode) at the sql.js → shim boundary.
 Dedup: git grep `sql.js|node:sqlite|BOM|TextDecoder` over docs/backlog,
 traps.md, ADR index §Declined: no match (net/sqlite-* cover bigint, metadata,
 OPFS, DQS, members, parity, registration).
+
+2026-12-23 (PR #1042 review): the same decoder cuts a TEXT value at its first NUL: `SELECT 'a' || char(0) || 'b'`
+→ Node `a\0b`, rifty `a`. `Statement#getBlob(i)` of sql.js returned all three bytes, so the shim can read TEXT itself.
 
 ## Question
 
