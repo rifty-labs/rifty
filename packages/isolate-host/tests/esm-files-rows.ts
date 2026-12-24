@@ -569,30 +569,29 @@ console.log(a, box.n)
     },
   },
   {
+    name: "a caught ERR_PACKAGE_PATH_NOT_EXPORTED of require: Node's Error, its stack head read late",
+    files: {
+      'main.cjs': `for (const id of ['pkg', 'pkg/x']) try { require(id) } catch (e) {
+  e.message = 'plugin: ' + e.message
+  console.log(e.stack.split('\\n')[0], e.constructor === Error, Object.keys(e))
+}`,
+      'node_modules/pkg/package.json': '{"name":"pkg","exports":{"./a":"./i.js"}}',
+      'node_modules/pkg/i.js': '',
+    },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
     name: 'a subpath the package does not export',
     files: {
-      'main.mjs': `try { await import('pkg/x') } catch (e) { console.log(e.code, e.message) }`,
+      'main.mjs': `for (const id of ['pkg/x', 'app', 'app/y']) try { await import(id) } catch (e) { console.log(e.code, e.message) }`,
+      'package.json': '{"name":"app","exports":{"./a":"./main.mjs"}}',
       'node_modules/pkg/package.json': '{"name":"pkg","exports":{".":"./i.js"}}',
       'node_modules/pkg/i.js': '',
       'node_modules/pkg/x.js': '',
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: {
-        stdout:
-          'ERR_PACKAGE_PATH_NOT_EXPORTED Package subpath \'./x\' is not defined by "exports" in /workspace/node_modules/pkg/package.json imported from /workspace/main.mjs\n',
-        stderr: '',
-        exitCode: 0,
-      },
-      guest: {
-        stdout:
-          "ERR_PACKAGE_PATH_NOT_EXPORTED Package subpath './x' is not defined by 'exports' in /workspace/node_modules/pkg/package.json\n",
-        stderr: '',
-        exitCode: 0,
-      },
-    },
   },
   {
     name: 'a package imports itself by name',
@@ -1435,7 +1434,7 @@ for (const key of ['has', 'get']) {
       node: { stdout: '', stderr: '', exitCode: 0 },
       guest: {
         stdout: '',
-        stderr: `Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE',\n  specifier: '/workspace/cli',\n  importer: '/workspace/cli',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
+        stderr: `Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE'\n}\n\nNode.js ${process.version}\n`,
         exitCode: 1,
       },
     },

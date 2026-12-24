@@ -218,3 +218,16 @@ it('creates a branch at an explicit start-point, not HEAD', async () => {
   expect(await g.resolveRef('topic')).toBe(await g.resolveRef('feat'));
   expect(await g.resolveRef('topic')).not.toBe(await g.resolveRef('main'));
 });
+
+it('a switch does not depend on ignore rules it cannot read', async () => {
+  await g.setConfig('core.ignorecase', '+1');
+  await vfs.writeFile('/r/untracked', 'mine');
+  await expect(g.status()).rejects.toThrow('core.ignorecase');
+  await vfs.writeFile('/r/new', 'staged');
+  await g.add('new', { force: true });
+  const { kept } = await g.checkout({ op: 'switch', ref: 'feat' }).then((r) => {
+    if (r.op !== 'switch') throw new Error(r.op);
+    return r;
+  });
+  expect(kept).toEqual([{ change: 'A', path: 'new' }]);
+});

@@ -1,0 +1,4 @@
+- **Breaking:** removed `bakedOverrides` and `OverrideMap`; of `InternalsShim`, `into` and `apiVersion` are gone and `companions` maps a package name to its version (`$version`: the trigger's own).
+- `internalsShims.bcrypt`: `bcrypt.js` over `bcryptjs@3.0.3`.
+- `check:snapshot-artifact-drift` reads snapshots with links and permission bits, and checks each substitution the snapshot's lock names by its directory.
+- Repo tooling: `tools/untrace-lockfile.ts` is gone; an install writes the trace anew.

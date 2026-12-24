@@ -1,6 +1,6 @@
 # npm-client owner
 
-Registry acquisition, dependency request normalization, placement traversal,
+Registry acquisition, dependency request normalization, npm's Arborist (placement, the lock),
 lock replay, integrity/cache, unpacking and linking belong here. npm alias
 keys own install paths; canonical package names own acquisition identity.
 `internal/shadow/` owns registry substitution admission/materialization.

@@ -13,6 +13,9 @@ Date: 2026-05-27
 > first removes what the new tree replaces, judged by the disk and not only by the prior lock.
 > npm also removes top-level entries no lock names; rifty keeps them, they may be the user's.
 
+> Superseded in placement (2026-12-24, ADR-0665): npm's Arborist places every package; the cleanup
+> of the correction above stands.
+
 ## Context
 
 ADR-0023 ratified lockfile-reuse for `@riftydev/npm-client.install` but deferred *nested* installs to M11. Pre-M11 the linker was flat-only: every (name, version) lived at `node_modules/<name>/`, and any second version of a name aborted with `EVERSIONCONFLICT` (A-031). Fine for M9's small fixtures; the 2026-05-27 opt-in live `express@^4` install proved it insufficient for real transitive graphs:

@@ -3,15 +3,10 @@
  * this code; owners in each `describe`). Each pins rifty's text; a fix turns it red, and the
  * row joins parity `util/format-percent-s`.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import '../../../packages/runtime-js/src/builtins/index.ts';
-import { loadBuiltin } from '../../../packages/io/src/builtin-registry.ts';
 import util from '../../../packages/runtime-js/src/builtins/util.ts';
-import { ensureVmEngineReady } from '../../../packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
 
-const vm = loadBuiltin('node:vm') as {
-  runInNewContext(code: string): unknown;
-};
 const format = (v: unknown): string => {
   try {
     return util.format('%s', v);
@@ -19,10 +14,6 @@ const format = (v: unknown): string => {
     return `throw ${(e as Error).message}`;
   }
 };
-
-beforeAll(async () => {
-  await ensureVmEngineReady();
-});
 
 describe('util.format %s: declared rows (runtime-js/format-inspect-proxy-traps)', () => {
   it('a trap throwing on the toString/Symbol.toPrimitive read or own check throws', () => {
@@ -49,17 +40,5 @@ describe('util.format %s: declared rows (runtime-js/format-inspect-proxy-traps)'
     // so its walk goes through the chain's Proxy to null; rifty reads a null end as built-in.
     const value = Object.create(new Proxy(Object.create(null), { get: () => () => 1 }));
     expect(format(value)).toBe('{}');
-  });
-});
-
-describe('util.format %s: declared rows (runtime-js/vm-membrane-percent-s-branch)', () => {
-  it('a vm Date or Error takes the String() branch where Node inspects', () => {
-    // Node: `1970-01-01T00:00:00.000Z` / the stack; rifty's membrane prototypes have no own
-    // `constructor`, so the toString reads as a user one.
-    const date = vm.runInNewContext('new Date(0)') as Date;
-    expect(format(date)).toBe(String(date));
-    expect(format(date)).not.toBe('1970-01-01T00:00:00.000Z');
-    const error = vm.runInNewContext('new Error("m")') as Error;
-    expect(format(error)).toBe('Error: m');
   });
 });

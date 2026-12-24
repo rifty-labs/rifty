@@ -60,7 +60,7 @@ class PolicyRegistry extends RegistryClient {
         version,
         dependencies: {},
         ...fields,
-        dist: { tarball: `policy://${name}/${version}` },
+        dist: { tarball: `https://policy.test/${name}/${version}` },
       };
       packument['dist-tags'] = { latest: version };
       this.packuments.set(name, packument);
@@ -74,7 +74,7 @@ class PolicyRegistry extends RegistryClient {
   }
 
   override async getTarball(url: string): Promise<Uint8Array> {
-    const match = /^policy:\/\/([^/]+)\/(.+)$/.exec(url);
+    const match = /^https:\/\/policy\.test\/([^/]+)\/(.+)$/.exec(url);
     if (!match?.[1] || !match[2]) throw new Error(`bad tarball url ${url}`);
     return makePackageTarball(match[1], match[2]);
   }

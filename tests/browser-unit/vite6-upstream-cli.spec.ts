@@ -10,6 +10,8 @@ import { browserRegistryPackages } from '../integration/browser-registry-fixture
 import { startInstalledRegistry } from '../integration/installed-registry.mjs';
 import { bootOwner, closeOwner, execLine, gotoHarness } from './fixtures.ts';
 
+const NO_BYTES = `sha512-${Buffer.alloc(64).toString('base64')}`;
+
 // I6 only: reach the real Vite 6 build action. This is not a verified Vite 6 lane.
 test('Vite 6.4.4 npm install and npx build reach the upstream CLI', async ({ page, context }) => {
   const packages = await browserRegistryPackages(process.cwd());
@@ -34,13 +36,19 @@ test('Vite 6.4.4 npm install and npx build reach the upstream CLI', async ({ pag
       shasum: createHash('sha1').update(bytes).digest('hex'),
     });
   }
+  // Rifty puts the twin's code there: the manifest alone, without its native packages.
+  const { optionalDependencies: _native, ...esbuild } = packages.get('esbuild')!.manifest;
+  packages.set('esbuild', {
+    ...{ name: 'esbuild', tarball: null, integrity: NO_BYTES },
+    manifest: { ...esbuild, version: '0.25.12' },
+  });
   const root = mkdtempSync(join(tmpdir(), 'rifty-vite6-cli-'));
   const registry = await startInstalledRegistry(packages);
   let ownerOpen = false;
   try {
     // Same upstream wasm twins on Node, without host-native optional binaries.
     for (const [name, entry] of packages) {
-      if (name === 'esbuild' || name === 'rollup') continue;
+      if (name === 'rollup' || entry.tarball === null) continue;
       const installedName =
         name === 'esbuild-wasm' ? 'esbuild' : name === '@rollup/wasm-node' ? 'rollup' : name;
       const destination = join(root, 'node_modules', installedName);

@@ -56,11 +56,16 @@ function scenario(name, body) {
   }
   report.push(() => lines.push(`${name} => ${summary()}`));
 }
+// Armed from an immediate, after the ticks that arm the scenarios' `_construct` timers: every scenario
+// timer (≤ 3 ms, none armed by another) is due before it, and what follows one runs in ticks. Armed in the
+// main script, a stall before those ticks let it run first (`never-constructed`).
 function done(ms = 40) {
-  setTimeout(() => {
-    for (const f of report) f();
-    for (const line of lines) console.log(line);
-  }, ms);
+  setImmediate(() =>
+    setTimeout(() => {
+      for (const f of report) f();
+      for (const line of lines) console.log(line);
+    }, ms),
+  );
 }
 const CLASSES = [Readable, Writable, Duplex, Transform, PassThrough];
 const feed = (s) => {

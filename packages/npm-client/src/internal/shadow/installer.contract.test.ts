@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
-import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs, type Vfs } from '@riftydev/vfs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -13,8 +12,9 @@ import {
   gzip,
   padToBlock,
 } from '../../_test-fixtures/tar-builder.ts';
+import { triggerPackument, twinOf } from '../../_test-fixtures/trigger-packument.mjs';
 import { install } from '../../installer.ts';
-import type { Lockfile, LockfileEntry } from '../../linker.ts';
+import type { Lockfile } from '../../linker.ts';
 import type { Packument, VersionManifest } from '../../registry.ts';
 import { RegistryClient } from '../../registry.ts';
 import type { TarballCache } from '../../tarball-cache.ts';
@@ -82,6 +82,12 @@ class EsbuildRegistry extends RegistryClient {
 
   override async getPackument(name: string): Promise<Packument> {
     this.packumentReads += 1;
+    return this.#packument(name);
+  }
+
+  #packument(name: string): Packument {
+    const twin = twinOf(name);
+    if (twin) return triggerPackument(name, this.#packument(twin));
     if (name !== 'esbuild-wasm') throw new Error(`unexpected registry package ${name}`);
     const manifest: VersionManifest & { readonly bundleDependencies?: readonly string[] } = {
       name,
@@ -153,6 +159,8 @@ class LightningRegistry extends RegistryClient {
   }
 
   override async getPackument(name: string): Promise<Packument> {
+    const twin = twinOf(name);
+    if (twin) return triggerPackument(name, await this.getPackument(twin));
     let manifest: VersionManifest;
     if (name === 'lightningcss-wasm') {
       const parent: LightningManifest = {
@@ -339,28 +347,19 @@ function expectShadowTraceDrift(lockfile: Lockfile): void {
   });
 }
 
-function schemaOneInstallerLockfile(kind: 'single' | 'reverse-multi'): unknown {
+function schemaOneInstallerLockfile(): unknown {
   const lockfile = structuredClone(schemaOneShadowLockfile) as unknown as {
     packages: Record<string, unknown>;
-    rifty: {
-      shadowSubstitutions: {
-        applied: Array<{ trigger: { name: string } }>;
-      };
-    };
+    rifty: { shadowSubstitutions: { applied: Array<{ trigger: { name: string } }> } };
   };
-  if (kind === 'reverse-multi') return lockfile;
   const esbuild = lockfile.packages['node_modules/esbuild'];
   if (!esbuild) throw new Error('schema-1 fixture is missing the esbuild entry');
   lockfile.packages = {
-    '': {
-      version: '1.0.0',
-      dependencies: { esbuild: '0.28.0' },
-    },
+    '': { version: '1.0.0', dependencies: { esbuild: '0.28.0' } },
     'node_modules/esbuild': esbuild,
   };
-  lockfile.rifty.shadowSubstitutions.applied = lockfile.rifty.shadowSubstitutions.applied.filter(
-    ({ trigger }) => trigger.name === 'esbuild',
-  );
+  const trace = lockfile.rifty.shadowSubstitutions;
+  trace.applied = trace.applied.filter(({ trigger }) => trigger.name === 'esbuild');
   return lockfile;
 }
 
@@ -412,12 +411,13 @@ describe('shadow substitution installer boundary', () => {
     const firstPackage = await vfs.readFile('/project/node_modules/esbuild/package.json');
     const firstWasm = await vfs.readFile('/project/node_modules/esbuild-wasm/esbuild.wasm');
 
-    expect(firstRegistry.packumentReads).toBe(1);
+    expect(firstRegistry.packumentReads).toBe(2);
     expect(firstRegistry.tarballReads).toBe(1);
     expect(firstWasm.byteLength).toBe(13_918_738);
     expect(createHash('sha256').update(firstWasm).digest('hex')).toBe(exactEsbuildWasmSha256);
     expect(first.lockfile.packages['node_modules/esbuild']).toMatchObject({
       version: '0.28.0',
+      resolved: 'https://registry.test/never-served/esbuild-0.28.0.tgz',
       riftyShadowRecipe: 'rifty.shadow-substitution.esbuild.v2',
     });
     expect(first.lockfile.packages['node_modules/esbuild-wasm']).toMatchObject({
@@ -448,111 +448,51 @@ describe('shadow substitution installer boundary', () => {
     expect(replay.lockfile).toEqual(first.lockfile);
   });
 
-  it.each([
-    ['single', { esbuild: '^0.28.0' }, 'esbuild'],
-    ['reverse-multi', { esbuild: '^0.28.0', lightningcss: '^1.32.0' }, 'lightningcss'],
-  ] as const)(
-    'rejects the schema-1 %s trace before registry, Eddy, or VFS mutation',
-    async (kind, dependencies, packageName) => {
-      const vfs = new MemoryVfs();
-      await vfs.mkdir('/project', { recursive: true });
-      await vfs.writeFile(
-        '/project/package.json',
-        JSON.stringify({ name: 'fixture', version: '1.0.0', dependencies }),
-      );
-      await vfs.writeFile(
-        '/project/package-lock.json',
-        JSON.stringify(schemaOneInstallerLockfile(kind)),
-      );
+  it('writes the lock of an older rifty anew, schema-1 trace and `rifty:` address included', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/project', { recursive: true });
+    await vfs.writeFile('/project/package-lock.json', JSON.stringify(schemaOneInstallerLockfile()));
+    const registry = await esbuildRegistry();
 
-      const registry = new RejectingRegistry();
-      const fetchSpy = vi
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(new Response('', { status: 599 }));
-      const writers = [
-        vi.spyOn(vfs, 'writeFile'),
-        vi.spyOn(vfs, 'mkdir'),
-        vi.spyOn(vfs, 'rm'),
-        vi.spyOn(vfs, 'utimes'),
-      ];
-
-      let caught: unknown;
-      try {
-        await install({
-          vfs,
-          cwd: '/project',
-          registry,
-          resolverUrl: 'https://eddy.test/resolve',
-          tarballCache: new MemoryTarballCache(),
-          onSubstitution: () => {},
-        });
-      } catch (error) {
-        caught = error;
-      }
-
-      expect(caught).toMatchObject({
-        code: 'EBROKENLOCK',
-        reason: 'shadow-trace-drift',
-        packageName,
-      });
-      expect(registry.reads).toBe(0);
-      expect(fetchSpy).not.toHaveBeenCalled();
-      for (const writer of writers) expect(writer).not.toHaveBeenCalled();
-    },
-  );
-});
-
-describe('a lock traced by an older shadow catalog (ADR-0543: no migration)', () => {
-  // The catalog every rifty-traced lock carried before the lightningcss COI range recipe (main, 2026-12-07).
-  const PRIOR_CATALOG_DIGEST = '3e068704b4d20ccee89d0471843ccb54e682687ee3b63a651e69beab6a43b7e8';
-
-  it('is refused before anything is installed, naming the exit that works — and that exit works', async () => {
-    const traced = new MemoryVfs();
-    await traced.mkdir('/project', { recursive: true });
-    await install(
+    const { lockfile } = await install(
       'fixture',
       '1.0.0',
       { esbuild: '^0.28.0' },
-      { vfs: traced, cwd: '/project', registry: await esbuildRegistry(), onSubstitution: () => {} },
+      { vfs, cwd: '/project', registry, onSubstitution: () => {} },
     );
-    const lock = JSON.parse(
-      new TextDecoder().decode(await traced.readFile('/project/package-lock.json')),
-    ) as Lockfile;
-    for (const fact of lock.rifty!.shadowSubstitutions.applied) {
-      Reflect.set(fact.catalog, 'digest', PRIOR_CATALOG_DIGEST);
-    }
 
+    expect(lockfile).toEqual(await freshLockfile({ esbuild: '^0.28.0' }, await esbuildRegistry()));
+    expect(await vfs.exists('/project/node_modules/esbuild-wasm/esbuild.wasm')).toBe(true);
+  });
+});
+
+describe('a lock traced by an older shadow catalog', () => {
+  // The catalog every rifty-traced lock carried before the lightningcss COI range recipe (main, 2026-12-07).
+  const PRIOR_CATALOG_DIGEST = '3e068704b4d20ccee89d0471843ccb54e682687ee3b63a651e69beab6a43b7e8';
+
+  it('is traced anew over the same pins, the registry not asked', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/project', { recursive: true });
-    await vfs.writeFile('/project/package-lock.json', `${JSON.stringify(lock, null, 2)}\n`);
-    const registry = new RejectingRegistry();
-    await expect(
+    const run = (registry: RegistryClient) =>
       install(
         'fixture',
         '1.0.0',
         { esbuild: '^0.28.0' },
         { vfs, cwd: '/project', registry, onSubstitution: () => {} },
-      ),
-    ).rejects.toMatchObject({
-      code: 'EBROKENLOCK',
-      reason: 'shadow-trace-drift',
-      message: `EBROKENLOCK: package-lock.json was written by a rifty whose shadow substitution catalog (rifty.shadow-substitutions.builtin.v2 3e068704b4d2) this rifty no longer replays (current ${builtinShadowSubstitutionCatalog.digest.slice(0, 12)}); an older catalog's lock is not migrated. Nothing was installed. Delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.`,
-    });
-    expect(registry.reads).toBe(0);
-    expect(await vfs.exists('/project/node_modules')).toBe(false);
+      );
+    const { lockfile: current } = await run(await esbuildRegistry());
+    const old = structuredClone(current);
+    for (const fact of old.rifty!.shadowSubstitutions.applied)
+      Reflect.set(fact.catalog, 'digest', PRIOR_CATALOG_DIGEST);
+    expectShadowTraceDrift(old);
+    await vfs.writeFile('/project/package-lock.json', `${JSON.stringify(old, null, 2)}\n`);
 
-    // The stated exit: delete the lock, install again.
-    await vfs.rm('/project/package-lock.json');
-    const reinstalled = await install(
-      'fixture',
-      '1.0.0',
-      { esbuild: '^0.28.0' },
-      { vfs, cwd: '/project', registry: await esbuildRegistry(), onSubstitution: () => {} },
-    );
-    expect(reinstalled.lockfile.rifty?.shadowSubstitutions.applied[0]?.catalog.digest).toBe(
-      builtinShadowSubstitutionCatalog.digest,
-    );
-    expect(await vfs.exists('/project/node_modules/esbuild/lib/main.cjs')).toBe(true);
+    const registry = new RejectingRegistry();
+    const { lockfile } = await run(registry);
+
+    expect(registry.reads).toBe(0);
+    expect(lockfile).toEqual(current);
+    expect(JSON.parse(await vfs.readFileText('/project/package-lock.json'))).toEqual(current);
   });
 });
 
@@ -573,7 +513,7 @@ describe('esbuild-wasm registry-twin fault publication', () => {
         install('fixture', '1.0.0', { esbuild: '^0.28.0' }, { vfs, cwd: '/project', registry }),
       ).rejects.toMatchObject({ feature: 'esbuild.acquisition' });
 
-      expect(registry.packumentReads).toBe(1);
+      expect(registry.packumentReads).toBe(2);
       expect(registry.tarballReads).toBe(0);
       expect(await vfs.exists('/project/node_modules')).toBe(false);
       expect(await vfs.exists('/project/package-lock.json')).toBe(false);
@@ -754,7 +694,7 @@ describe('esbuild-wasm registry-twin fault publication', () => {
           tarballCache: cache,
         },
       ),
-    ).rejects.toMatchObject({ code: 'EBROKENLOCK' });
+    ).rejects.toMatchObject({ code: 'TAR_BAD_ARCHIVE' });
     expect(await vfs.exists('/project/node_modules')).toBe(false);
 
     cache.replace('esbuild-wasm', '0.28.0', source.integrity, source.bytes);
@@ -805,46 +745,6 @@ describe('shadow substitution lockfile provenance', () => {
     expect(caught).toMatchObject({
       feature: 'npm-client.lockfile.shadowSubstitutionTrace',
     });
-  });
-
-  it.each([
-    [
-      'missing rifty scheme',
-      (entry: LockfileEntry) => {
-        entry.resolved = 'shadow-substitution/rifty.shadow-substitution.esbuild.v2';
-      },
-    ],
-    [
-      'forged URL',
-      (entry: LockfileEntry) => {
-        entry.resolved = 'https://registry.test/esbuild-0.28.0.tgz';
-      },
-    ],
-    [
-      'wrong recipe id',
-      (entry: LockfileEntry) => {
-        entry.resolved = `rifty:shadow-substitution/forged@${'0'.repeat(64)}`;
-      },
-    ],
-    [
-      'wrong recipe digest',
-      (entry: LockfileEntry) => {
-        entry.resolved = `rifty:shadow-substitution/rifty.shadow-substitution.esbuild.v2@${'0'.repeat(64)}`;
-      },
-    ],
-    [
-      'registry integrity',
-      (entry: LockfileEntry) => {
-        entry.integrity = `sha512-${btoa(String.fromCharCode(...new Uint8Array(64)))}`;
-      },
-    ],
-  ] as const)('rejects registry materialization alias provenance drift: %s', (_label, tamper) => {
-    const lockfile = structuredClone(synthetic);
-    const entry = lockfile.packages['node_modules/esbuild'];
-    if (!entry) throw new Error('fresh synthetic lockfile entry missing');
-    tamper(entry);
-
-    expectShadowTraceDrift(lockfile);
   });
 
   it.each([
@@ -928,19 +828,6 @@ describe('shadow substitution lockfile provenance', () => {
       if (!fact) throw new Error('fresh esbuild trace fact missing');
       const acquisition = fact.acquisition as unknown as Record<string, unknown>;
       acquisition[field] = field === 'version' ? '0.0.0' : `forged-${field}`;
-      expectShadowTraceDrift(lockfile);
-    },
-  );
-
-  it.each(['resolved', 'integrity'] as const)(
-    'rejects forged %s provenance on the registry materialization alias',
-    (field) => {
-      const lockfile = structuredClone(registry);
-      const alias = lockfile.packages['node_modules/lightningcss'];
-      const acquisition = lockfile.packages['node_modules/lightningcss-wasm'];
-      if (!alias || !acquisition) throw new Error('fresh registry lockfile entries missing');
-      alias[field] = acquisition[field];
-
       expectShadowTraceDrift(lockfile);
     },
   );

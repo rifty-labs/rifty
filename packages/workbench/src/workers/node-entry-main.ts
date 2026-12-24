@@ -64,6 +64,7 @@ import {
 } from '@riftydev/runtime-js/internal/twin-substitution';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
+import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmCommands } from '../glue/npm-entry.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -76,6 +77,7 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
+import { enterNpm } from './npm-process.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
@@ -154,7 +156,10 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
   installChildCommandExecutor(
-    createShellChildCommands({ externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl }),
+    createShellChildCommands({
+      ...npmCommands(() => nodeWorkerRuntimeConfig),
+      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+    }),
   );
 
   // ADR-0618: a sh file runs first; its `exec node <file>` continues as this same process.
@@ -165,6 +170,17 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     proc.argv = [proc.execPath, next.entry, ...next.args];
     proc.execArgv = [...next.execArgv];
     startTtyMode(proc);
+  }
+
+  const { npmImageUrl, npmImageMode } = nodeWorkerRuntimeConfig;
+  const npmFallback = !!npmImageUrl && npmImageMode === 'fallback';
+  const originalNpm = !!npmImageUrl && !npmFallback;
+  if (launch.kind === 'program' && !originalNpm && isNpmEntry(requiredEntryPath(entryPath))) {
+    const code = await enterNpm(requiredEntryPath(entryPath), proc, {
+      install: (message) => readKernelSyncApi()!.call(NPM_INSTALL, message),
+      ...(npmFallback ? { mount: () => void readKernelSyncApi()!.call(NPM_MOUNT, {}) } : {}),
+    });
+    if (code !== undefined) return nodeExit(code);
   }
 
   // Every recursive Node entry gets the same host-provided sqlite engine source.

@@ -183,6 +183,73 @@ test.describe('M0 — Foundation', () => {
     });
   });
 
+  test('starter tabs work while the editor chunk is held; the editor opens what they show', async ({
+    page,
+  }) => {
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/EditorHost.tsx*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/');
+    await pickStarter(page, 'project-files');
+
+    const tabs = page.locator('[role="tablist"][aria-label="Open editors"] [role="tab"]');
+    const labels = tabs.locator('.rf-tab__label');
+    await expect(labels).toHaveText([
+      'main.js',
+      'project-summary.js',
+      'project.json',
+      'workspace.css',
+    ]);
+    await expect(editorTab(page, 'main.js')).toHaveAttribute('aria-selected', 'true');
+    // The tree works on the same tabs: opened there, closed on the strip, another one picked.
+    const row = (name: string) =>
+      page.locator('.rf-row[role="treeitem"]', { hasText: name }).first();
+    if ((await row('src').getAttribute('aria-expanded')) !== 'true') await row('src').click();
+    await row('project-summary.js').click();
+    await expect(row('project-summary.js')).toHaveAttribute('data-active', 'true');
+    // In one task: the file is closed while the owner still reads it.
+    const steps = [
+      row('main.js'),
+      page.getByRole('button', { name: 'Close main.js', exact: true }),
+      editorTab(page, 'workspace.css'),
+    ];
+    const handles = await Promise.all(steps.map((step) => step.elementHandle()));
+    await page.evaluate((elements) => {
+      for (const element of elements) (element as HTMLElement).click();
+    }, handles);
+    await row('workspace.css').focus();
+    await page.keyboard.press('F2');
+    await page.locator('.rf-row__input').fill('renamed.css');
+    await page.locator('.rf-row__input').press('Enter');
+    await expect(editorTab(page, 'renamed.css')).toHaveAttribute('aria-selected', 'true');
+    // Another tab picked while the rename runs: the renamed file does not come in front of it.
+    await row('renamed.css').focus();
+    await page.keyboard.press('F2');
+    await page.locator('.rf-row__input').fill('again.css');
+    const next = await editorTab(page, 'project.json').elementHandle();
+    await page.locator('.rf-row__input').evaluate((input, tab) => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      (tab as HTMLElement).click();
+    }, next);
+    await expect(row('again.css')).toBeVisible();
+    await expect(labels).toHaveText(['project-summary.js', 'project.json']);
+    expect(await page.locator('[data-testid="editor"]').count()).toBe(0);
+
+    release();
+    const editorLines = page.locator('[data-testid="editor"] .view-lines').first();
+    await expect(editorLines).toContainText('"name"', { timeout: 60_000 });
+    await expect(labels).toHaveText(['project-summary.js', 'project.json']);
+    await expect(editorTab(page, 'project.json')).toHaveAttribute('aria-selected', 'true');
+
+    await page.keyboard.press('ControlOrMeta+w');
+    await expect(labels).toHaveText(['project-summary.js']);
+  });
+
   test('non-TypeScript starter does not report missing TypeScript in Problems', async ({
     page,
   }) => {

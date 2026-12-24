@@ -70,3 +70,19 @@ export function serializePackageJson(value: unknown): string {
   }
   return `${canonicalJson(value, new Set())}\n`;
 }
+
+export interface JsonLayout {
+  readonly indent: string;
+  readonly newline: string;
+}
+
+/** npm's rule (json-parse-even-better-errors): a file on one line has neither. */
+export function jsonLayout(text: string): JsonLayout {
+  const [, newline = '\n', indent = '  '] = /^\{\}((?:\r?\n)+)?$/.exec(text) ??
+    /^\s*\{((?:\r?\n)+)(\s*)/.exec(text) ?? ['', '', ''];
+  return { indent, newline };
+}
+
+export function serializeWithLayout(value: unknown, { indent, newline }: JsonLayout): string {
+  return `${JSON.stringify(value, null, indent)}\n`.replaceAll('\n', newline);
+}
