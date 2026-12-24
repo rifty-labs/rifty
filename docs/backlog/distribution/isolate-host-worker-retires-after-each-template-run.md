@@ -72,6 +72,37 @@ once in a full isolate suite on PR #516. Alone it is green 8 of 8 on both. The w
 larger) 257–260 → 317–322 on all CPUs, and on four 260 and 266, then a new worker from 248–249 (it took one more at that point in both rounds, where main took none in two); about +6 MB a run on
 each, the template's bytes included. Cause: the isolate track's investigation, not this measurement.
 
+2026-12-24 (answers «Not measured: where what stays lives» for `runCode`; linux-x64, 8 CPUs, glibc 2.43, Node v24.16.0; load 32–88, so a time is
+good only against its pair). Bursts of 4 `runCode('console.log(1)')` on one worker, the line moved away in a copy of the build:
+
+- RSS after 4 / 20 / 40 / 200 / 400 / 1 200 calls: 179 / 212 / 224 / 231 / 241 / 254 MiB. A plateau, at the line: after 200 calls nine
+  workers held 230–241 (5) or 264–267 (4); the two groups differ by one ~34 MiB block of glibc's main arena, returned or not (whose: not found).
+- What stays at 231 MiB: malloc memory free but not returned ~70 (~105 in the high group; arenas 10 → 39 as threads go 15 → 32; `malloc_trim(0)`
+  gives 40–90 back); V8 pages of disposed isolates' young generations ~65 (about 50 less at `memoryLimitMb: 64`; gone after 12 s idle);
+  binary and libraries 48; the worker's own V8 heap 25 (14–16 used after a GC at any count, 1 200 and 2 400 calls included); malloc in use 12
+  (+ ~2 KiB a call, as isolated-vm alone: 1–1.9); external 3. No growing structure of ours found.
+- At the 256 line: 14 new workers over 5 200 calls in 11 consumers, a worker's life 56–96 calls or, once, 2 148. A new worker's call 319 ms
+  against 57 warm, its burst of 4 376 against 90. `malloc_trim` has no JS API in Node.
+
+Tried and not taken: `MALLOC_ARENA_MAX=N` in the worker's environment. The bar (manager): no class of calls slower than without it beyond the
+noise. Pools with and without it in one consumer, steps interleaved, the line moved away; warm wall, median of the paired ratios [95 %]; «same» = a
+second pool without it:
+
+| 4 at once | same | 2 | 4 | 8 |
+|---|---|---|---|---|
+| buffers of 200–1 000 B, run 1 (43 steps) | +0.9 % | +125 % | +37 % | +2.3 % |
+| the same, run 2 (93 steps) | +0.8 % [−1.7 +5.2] | — | +85 % [+49 +99] | +6.3 % [+0.7 +10.6] |
+| … run 2: total wall / CPU / voluntary switches a step | +1.5 % / +0.5 % / 21 594 (without: 22 137) | — | +71 % / +39 % / 63 319 | **+26 % / +16 % / 36 751** |
+| buffers of 1–65 KiB, runs 1; 2 | −1.3; +1.1 % | +31 % | +6.8; +5.3 % | +2.0; −3.1 % |
+| `console.log(1)`, runs 1; 2 | +4.3; +1.2 % | +22 % | +8.4; −5.0 % | −1.4; −9.8 % |
+| 4 MB of output; objects; zlib | −2.5; −5.0; +3.1 % | — | +11; +4.0; +3.1 % | +5.5; −0.4; +3.8 % |
+| template pdf; docx; xlsx | −2.6; −2.4; +8.4 % | — | +3.8; +3.2; +18 % | +1.1; +4.6; +1.6 % |
+
+The isolates of a worker wait for each other's arena: the switches and the CPU rise with the wall. At 8 it depends on which threads share an
+arena: 27 % of run 2's steps took over 1.5 × the pair's time, none of «same». The gain was real: with 2, 1 new worker over 5 200 calls instead of
+14, and RSS after the small-buffer class 643 / 751 / 945 MiB at 2 / 4 / 8 against 2 375. Not measured: replacements at the line with 8 over a long
+run, other values, musl, macOS. So the variable is not set: a replaced worker is an honest cost, isolates waiting for each other a slower warm call.
+
 ## Challenge
 
 challenge: 2026-12-01 — none yet (rewritten as the remainder of PR #517, numbers from its review and its reference)
