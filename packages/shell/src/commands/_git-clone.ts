@@ -58,11 +58,11 @@ interface ClonePlan {
 
 export function parseClone(args: readonly string[]): ClonePlan {
   const { options, operands } = parseOptions(CLONE, args.slice(1));
-  const on = { quiet: false, 'single-branch': false, tags: true };
+  const on: Record<string, boolean> = { quiet: false, tags: true };
   let depth: number | undefined;
   for (const { name, value = '' } of options) {
     const bare = name.replace(/^no-/, '');
-    if (Object.hasOwn(on, bare)) on[bare as keyof typeof on] = bare === name;
+    if (bare === 'single-branch' || Object.hasOwn(on, bare)) on[bare] = bare === name;
     else if (name === 'depth') {
       depth = Number.parseInt(value, 10);
       if (!(depth > 0)) throw new GitUsageError(`depth ${value} is not a positive number`, 128);
@@ -74,8 +74,8 @@ export function parseClone(args: readonly string[]): ClonePlan {
     throw new GitUsageError(`fatal: You must specify a repository to clone.\n\n${CLONE.usage}`);
   return {
     url,
-    quiet: on.quiet,
-    singleBranch: on['single-branch'],
+    quiet: on.quiet === true,
+    singleBranch: on['single-branch'] ?? depth !== undefined,
     noTags: !on.tags,
     ...(dir === undefined ? {} : { dir }),
     ...(depth === undefined ? {} : { depth }),

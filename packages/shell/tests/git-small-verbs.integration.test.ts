@@ -214,18 +214,24 @@ it('clone -q says no more than what went wrong', async () => {
   expect(quiet.exitCode).toBe(128);
 });
 
-// Tags beside `--single-branch`, and `--depth` alone, differ from git: backlog `shell/git-clone-one-branch-tags`.
 const ASKED = [
   '',
   '--no-tags',
   '--single-branch --no-tags',
   '--depth 1 --no-single-branch --no-tags',
+  '--single-branch',
+  '--depth 1',
+  '--depth 2',
+  '--depth 1 --no-tags',
 ];
 it.runIf(gitHttpBackendAvailable())('clone asks the server for what its options say', async () => {
   const up = new Repo(join(root, 'up'));
   up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
   up.git('commit', '-qm', 'one').git('branch', 'side').git('tag', 'v1');
-  up.write('a', '2\n').git('commit', '-qam', 'two').git('tag', 'v2');
+  up.git('tag', '-am', 'm', 'va1');
+  up.write('a', '2\n').git('commit', '-qam', 'two').git('tag', 'v2').git('tag', '-am', 'm', 'va2');
+  up.git('checkout', '-q', 'side').write('b', '').git('add', '.').git('commit', '-qm', 'side');
+  up.git('tag', 'vs').git('checkout', '-q', 'main');
   const { server, port } = await startGitServer(root);
   const url = `http://localhost:${port}/up/.git`;
   const refs = ['for-each-ref', '--format=%(refname) %(objectname)'];
@@ -248,6 +254,46 @@ it.runIf(gitHttpBackendAvailable())('clone asks the server for what its options 
       expect(native(back, refs).out, options).toBe(native(host, refs).out);
       expect(native(back, ['rev-list', '--all']).out, options).toBe(
         native(host, ['rev-list', '--all']).out,
+      );
+      const follows = ['config', '--get-all', 'remote.origin.fetch'];
+      expect(native(back, follows).out, options).toBe(native(host, follows).out);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it.runIf(gitHttpBackendAvailable())('a clone of one branch stays with it', async () => {
+  const up = new Repo(join(root, 'one'));
+  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+  up.git('commit', '-qm', 'one').git('branch', 'side');
+  const { server, port } = await startGitServer(root);
+  const host = join(root, 'one-host');
+  native(root, ['clone', '-q', '--depth', '1', `file://${up.dir}`, host]);
+  installMemoryFs();
+  const shell = new Shell({ cwd: '/', env: ENV });
+  const run = (line: string) => shell.run(`git ${line}`);
+  try {
+    expect((await run(`clone -q --depth 1 http://localhost:${port}/one/.git r`)).exitCode).toBe(0);
+    for (const [n, line] of ['fetch', 'pull -q', 'fetch origin side'].entries()) {
+      for (const branch of ['side', 'main'])
+        up.git('checkout', '-q', branch).git(
+          'commit',
+          '-q',
+          '--allow-empty',
+          '-m',
+          `${branch}${n}`,
+        );
+      expect(native(host, line.split(' ')).code).toBe(0);
+      expect((await run(`-C r ${line.replace(' -q', '')}`)).exitCode, line).toBe(0);
+      const back = join(root, `one-back${n}`);
+      save('/r', back);
+      const refs = ['for-each-ref', '--format=%(refname) %(objectname)'];
+      expect(native(back, refs).out, line).toBe(native(host, refs).out);
+      const has = (branch: string) =>
+        native(back, ['cat-file', '-t', native(up.dir, ['rev-parse', branch]).out.trim()]).code;
+      expect([has('main'), has('side')], line).toEqual(
+        line === 'fetch origin side' ? [128, 0] : [0, 128],
       );
     }
   } finally {

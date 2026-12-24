@@ -34,6 +34,7 @@ import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
+import { followOneBranch, onlyBranch } from './one-branch.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { assertTagName, guessRemoteBranch, switchRef } from './switch-ref.ts';
@@ -168,6 +169,10 @@ export function makeGit(opts: MakeGitOptions): Git {
   const onAuth = opts.onAuth
     ? (url: string): { username: string; password?: string } | undefined => opts.onAuth?.(url)
     : undefined;
+
+  /** The branch a remote's clone was made of alone; an address has none. */
+  const followed = async ({ url, remote }: { url?: string; remote?: string }) =>
+    url === undefined ? onlyBranch({ fs: carrier.fs, dir }, remote) : undefined;
 
   const curBranch = (): Promise<string | undefined> =>
     git.currentBranch({ fs, dir }).then((b) => b || undefined);
@@ -954,6 +959,12 @@ export function makeGit(opts: MakeGitOptions): Git {
           noCheckout: splitCheckout ? true : args.noCheckout,
           onAuth,
         });
+        if (args.singleBranch)
+          await followOneBranch(
+            { fs: carrier.fs, dir },
+            { http, url: args.url, corsProxy, onAuth },
+            args,
+          );
         if (splitCheckout) {
           const checkoutRef =
             (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));
@@ -973,6 +984,8 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
+        const only = args.tags ? undefined : await followed(args);
+        const own = args.ref === undefined && args.remoteRef === undefined ? only : undefined;
         await git.fetch({
           fs,
           http,
@@ -981,8 +994,8 @@ export function makeGit(opts: MakeGitOptions): Git {
           remote: args.remote,
           corsProxy,
           ref: args.ref,
-          remoteRef: args.remoteRef,
-          singleBranch: args.singleBranch,
+          remoteRef: own === undefined ? args.remoteRef : `refs/heads/${own}`,
+          singleBranch: args.singleBranch ?? only !== undefined,
           depth: args.depth,
           tags: args.tags,
           prune: args.prune,
@@ -999,6 +1012,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
+        const singleBranch = args.singleBranch ?? (await followed(args)) !== undefined;
         if (opts.assertPortablePaths === undefined) {
           await git.pull({
             fs,
@@ -1009,7 +1023,7 @@ export function makeGit(opts: MakeGitOptions): Git {
             corsProxy,
             ref: args.ref,
             remoteRef: args.remoteRef,
-            singleBranch: args.singleBranch,
+            singleBranch,
             prune: args.prune,
             pruneTags: args.pruneTags,
             author: args.author,
@@ -1028,7 +1042,7 @@ export function makeGit(opts: MakeGitOptions): Git {
             corsProxy,
             ref,
             remoteRef: args.remoteRef,
-            singleBranch: args.singleBranch,
+            singleBranch,
             prune: args.prune,
             pruneTags: args.pruneTags,
             onAuth,
