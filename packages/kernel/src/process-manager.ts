@@ -94,8 +94,7 @@ export const DEFAULT_CWD = '/workspace';
 const ROUTE_REMOTE_LISTENING = Symbol('ProcessManager.routeRemoteListening');
 const ROUTE_REMOTE_PEER_DEATH = Symbol('ProcessManager.routeRemotePeerDeath');
 const HAS_LOCAL_AUTHORITY = Symbol('ProcessManager.hasLocalAuthority');
-/** Every manager's: the realm's one answers a request of any Worker here. */
-const physicalRoutes = new WeakMap<SyncRpcCallerContext, ProcessRecord>();
+const physicalRoutes = new WeakMap<SyncRpcCallerContext, ProcessRecord>(); // every manager's
 
 function waitForAbort(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
