@@ -216,6 +216,9 @@ test.describe('M0 — Foundation', () => {
     await expect(editorLines).toContainText('"name"', { timeout: 60_000 });
     await expect(labels).toHaveText(['project-summary.js', 'project.json', 'workspace.css']);
     await expect(editorTab(page, 'project.json')).toHaveAttribute('aria-selected', 'true');
+
+    await page.keyboard.press('ControlOrMeta+w');
+    await expect(labels).toHaveText(['project-summary.js', 'workspace.css']);
   });
 
   test('non-TypeScript starter does not report missing TypeScript in Problems', async ({
