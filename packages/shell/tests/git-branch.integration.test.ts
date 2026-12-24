@@ -63,12 +63,17 @@ const withoutHeadWarning = <T extends Side>(side: T): T => ({
   ...side,
   err: side.err.replace(/^warning: deleting branch .*\n.*not yet merged to HEAD\n/gm, ''),
 });
+/** git 2.56 has a line more on a lost start commit than 2.53. */
+const withoutReadError = <T extends Side>(side: T): T => ({
+  ...side,
+  err: side.err.replace(/^error: Could not read [0-9a-f]{40}\n(?=fatal: not a valid branch)/, ''),
+});
 async function same(line: string, setup: (r: Repo) => void = () => {}) {
   const pair = await both(setup, line);
   const born = setup !== unborn;
   const git = born ? pair.git : withoutHeadWarning(pair.git);
   const rifty = born ? pair.rifty : withoutHeadWarning(pair.rifty);
-  expect(byKey(plain(rifty))).toEqual(byKey(plain(git)));
+  expect(byKey(plain(rifty))).toEqual(byKey(plain(withoutReadError(git))));
   return { git, rifty };
 }
 
