@@ -170,10 +170,10 @@ function answer(path: string): { status: number; json?: unknown; body?: Buffer }
   return { status: 404, json: { error: 'Not found' } };
 }
 
-export async function routeRegistry(page: Page): Promise<void> {
+export async function routeRegistry(page: Page, answers = answer): Promise<void> {
   await page.context().route('**/npm-registry/**', (route) => {
     const { pathname } = new URL(route.request().url());
-    const { json, ...rest } = answer(pathname.slice(pathname.indexOf('/npm-registry') + 13)) ?? {};
+    const { json, ...rest } = answers(pathname.slice(pathname.indexOf('/npm-registry') + 13)) ?? {};
     if (rest.status === undefined) return;
     return route.fulfill(json === undefined ? rest : { ...rest, json });
   });

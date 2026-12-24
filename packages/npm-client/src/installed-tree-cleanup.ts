@@ -4,7 +4,7 @@ import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
 
 const PACKAGE_PATH = /^node_modules\/(?!\.)/;
-const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
+export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
 
 interface PackageIdentity {
   readonly name?: unknown;
@@ -25,47 +25,30 @@ export async function removeReplacedPackages(
   next: Lockfile,
   installing: readonly PreparedInstallPackage[],
   shadowPlan: ShadowSubstitutionPlan,
+  /** Placed anew though name and version are there. */
+  anew: ReadonlySet<string>,
+  /** The commands of unchanged packages: they outlive a new version of the package around them. */
+  commands: readonly string[],
   checkpoint: () => void,
+  discard: (path: string) => Promise<void> = (path) =>
+    vfs.rm(joinPath(cwd, path), { recursive: true, force: true }),
 ): Promise<void> {
   const after = next.packages;
   const { incoming, bundled } = incomingPackages(installing, shadowPlan);
   const tree = new Set([...Object.keys(after), ...incoming.keys()]);
   /** What a new version of the package around it leaves in place: not what comes in its tarball. */
   const kept = new Set([...tree].filter((path) => !bundled.has(path) && !after[path]?.inBundle));
+  for (const path of commands) kept.add(path);
   /** Every directory with one of them somewhere below it. */
   const above = new Set<string>();
   for (const path of kept)
     for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1))
       above.add(path.slice(0, end));
 
-  const listed = new Map<string, Map<string, VfsDirent>>();
-  /** `dir` is a directory that is there. */
-  const list = async (dir: string) => {
-    let entries = listed.get(dir);
-    if (entries === undefined) {
-      entries = new Map(
-        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
-      );
-      listed.set(dir, entries);
-    }
-    return entries;
-  };
-  /** The first link on the way to `path`, else `path` itself; undefined when nothing is there. */
-  const locate = async (path: string) => {
-    let at = '';
-    let entry: VfsDirent | undefined;
-    for (const name of path.split('/')) {
-      if (entry && !entry.isDirectory) return undefined;
-      entry = (await list(at)).get(name);
-      if (entry === undefined) return undefined;
-      at = joinPath(at, name);
-      if (entry.isSymbolicLink) break;
-    }
-    return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
-  };
+  const { listed, list, locate } = treeReader(vfs, cwd);
   const remove = async (path: string) => {
     checkpoint();
-    await vfs.rm(joinPath(cwd, path), { recursive: true, force: true });
+    await discard(path);
     const slash = path.lastIndexOf('/');
     listed.get(path.slice(0, Math.max(slash, 0)))?.delete(path.slice(slash + 1));
   };
@@ -102,12 +85,60 @@ export async function removeReplacedPackages(
     } else if (!tree.has(path) || (goes && !found.directory)) {
       await remove(path);
     } else if (goes) {
-      if (!(await holds(path))) await clear(path);
+      if (anew.has(path) || !(await holds(path))) await clear(path);
       const modules = `${path}/node_modules`;
       if (!(await list(path)).get('node_modules')?.isDirectory) continue;
       for (const nested of await packagesIn(modules, list))
         if (!tree.has(nested)) await remove(nested);
     }
+  }
+}
+
+/** What is on disk below `cwd`, each directory read once. */
+export function treeReader(vfs: Vfs, cwd: string) {
+  const listed = new Map<string, Map<string, VfsDirent>>();
+  /** `dir` is a directory that is there. */
+  const list = async (dir: string) => {
+    let entries = listed.get(dir);
+    if (entries === undefined) {
+      entries = new Map(
+        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
+      );
+      listed.set(dir, entries);
+    }
+    return entries;
+  };
+  /** The first link on the way to `path`, else `path` itself; undefined when nothing is there. */
+  const locate = async (path: string) => {
+    let at = '';
+    let entry: VfsDirent | undefined;
+    for (const name of path.split('/')) {
+      if (entry && !entry.isDirectory) return undefined;
+      entry = (await list(at)).get(name);
+      if (entry === undefined) return undefined;
+      at = joinPath(at, name);
+      if (entry.isSymbolicLink) break;
+    }
+    return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
+  };
+  return { listed, list, locate };
+}
+
+/** Whether `dir` is a copy of the package `files` make up, by name and version. */
+export async function holds(
+  vfs: Vfs,
+  dir: string,
+  files: Readonly<Record<string, Uint8Array>>,
+): Promise<boolean> {
+  const manifest = files['package.json'];
+  const at = joinPath(dir, 'package.json');
+  if (manifest === undefined || !(await vfs.exists(at))) return false;
+  try {
+    const there = JSON.parse(await vfs.readFileText(at));
+    const incoming = JSON.parse(new TextDecoder().decode(manifest));
+    return there.name === incoming.name && there.version === incoming.version;
+  } catch {
+    return false;
   }
 }
 

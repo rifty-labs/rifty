@@ -1247,6 +1247,36 @@ describe('npm-shell-command — package.json rollback on failed named install', 
     expect(await vfs.readFileText('/proj/package.json')).toBe(before);
   });
 
+  it('takes only its own change out of a package.json edited during it', async () => {
+    const own = { devDependencies: { kleur: '^4.0.0' }, dependencies: { ms: '^2.0.0' } };
+    for (const [line, before, after] of [
+      ['npm install debug kleur@4.1.5', own, own],
+      ['npm uninstall ms', own, own],
+      ['npm install debug', {}, {}],
+      ['npm install debug', null, {}],
+    ] as const) {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir('/proj', { recursive: true });
+      if (before) await vfs.writeFile('/proj/package.json', JSON.stringify(before));
+      const read = async () => JSON.parse(await vfs.readFileText('/proj/package.json'));
+      const install: InstallFn = async () => {
+        await vfs.writeFile(
+          '/proj/package.json',
+          JSON.stringify({ ...(await read()), by: 'user' }),
+        );
+        throw new Error('a script failed');
+      };
+      const shell = new Shell({ cwd: '/proj' });
+      shell.registerCommand(
+        'npm',
+        createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
+      );
+      expect((await runShell(shell, line)).exitCode).toBe(1);
+      const { name: _name, version: _version, private: _private, ...left } = await read();
+      expect(left, line).toEqual({ ...after, by: 'user' });
+    }
+  });
+
   it('removes the package.json the install itself created', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
@@ -2401,6 +2431,109 @@ describe('npm-shell-command — background durability with authority-held FIFO',
       expect(rec.stderr.join('')).toContain('package.json changed during the install');
     });
     expect(await trustedStamp(vfs)).toBeNull(); // never a stamp for { …, evil } OR the stale snapshot
+  });
+
+  it('takes `ignore-scripts` from .npmrc, npm’s variables and the flag, the later first', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/.npmrc', 'ignore-scripts=true\n');
+    const ignored: unknown[] = [];
+    const install: InstallFn = (options: string | InstallOptions) => {
+      ignored.push((options as InstallOptions).ignoreScripts === true);
+      return installActual(options);
+    };
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
+    );
+    for (const line of [
+      'npm install debug',
+      'npm_config_ignore_scripts=false npm install debug',
+      'npm install debug --ignore-scripts=false',
+      'npm install debug --ignore-scripts',
+    ])
+      await runShell(shell, line);
+    expect(ignored).toEqual([true, false, false, true]);
+  });
+
+  it('takes `ignore-scripts` for the project’s scripts before an install script can change it', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/package.json', '{"scripts":{"prepare":"build"}}');
+    const install: InstallFn = async (options: string | InstallOptions) => {
+      const result = await installActual(options);
+      await vfs.writeFile('/proj/.npmrc', 'ignore-scripts=true\n');
+      return result;
+    };
+    const ran: string[] = [];
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({
+        ...{ vfs, registry: fixtureRegistry, install },
+        packageScripts: {
+          run: async () => ({ code: 0, signal: null, stdout: '', stderr: '' }),
+          rename: async () => {},
+          remove: async () => {},
+          toGuestPath: (path) => path,
+        },
+        runScript: async (name) => {
+          ran.push(name);
+          return 0;
+        },
+      }),
+    );
+    await runShell(shell, 'npm install');
+    expect(ran).toEqual(['prepare']);
+    await runShell(shell, 'npm install');
+    expect(ran).toEqual(['prepare']);
+  });
+
+  it('says that storage has the tree of the install before, also for another package.json', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const kept: unknown[] = [];
+    const install: InstallFn = (options: string | InstallOptions) => {
+      kept.push((options as InstallOptions).keptTree);
+      return installActual(options);
+    };
+    const flush = async () => ({ failures: [], total: 0 });
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, install, flush }),
+    );
+    await runShell(shell, 'npm install debug');
+    await vi.waitFor(async () => expect(await trustedStamp(vfs)).not.toBeNull());
+    await runShell(shell, 'npm install ms');
+    expect(kept).toEqual([undefined, true]);
+  });
+
+  it('a script’s change of package.json stays; the range of the package asked for is saved in it', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const install: InstallFn = async (options: string | InstallOptions) => {
+      const result = await installActual(options);
+      const text = JSON.parse(await vfs.readFileText('/proj/package.json'));
+      await vfs.writeFile('/proj/package.json', JSON.stringify({ ...text, touched: true }));
+      return result;
+    };
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
+    );
+    const { exitCode, rec } = await runShell(shell, 'npm install debug');
+    expect(exitCode, rec.stderr.join('')).toBe(0);
+    const read = async (name: string) => JSON.parse(await vfs.readFileText(`/proj/${name}`));
+    const lock = await read('package-lock.json');
+    const range = `^${lock.packages['node_modules/debug'].version}`;
+    expect(await read('package.json')).toMatchObject({
+      touched: true,
+      dependencies: { debug: range },
+    });
+    expect(lock.packages[''].dependencies).toEqual({ debug: range });
   });
 
   it('a section move during the authority-held drain still fails the byte-exact manifest guard', async () => {

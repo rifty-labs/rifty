@@ -18,12 +18,15 @@ import {
 } from '@riftydev/shell';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
 import type { NpmImageMode } from '../glue/npm-image-mode.ts';
-import { NPM_CLI, NPX_CLI, routeNpm } from '../glue/npm-route.ts';
-import { npmScriptEnv } from '../glue/npm-script-env.ts';
+import { routeNpm } from '../glue/npm-route.ts';
 import type { OwnerToPageFrame, PageToOwnerFrame } from '../glue/pty-protocol.ts';
 import { reachableCwd } from '../glue/reachable-cwd.ts';
-import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
+import {
+  runCapturedShellCommand,
+  runNestedShellCommand,
+} from '../glue/run-nested-shell-command.ts';
 import { nodeProjectRootShellCommand } from '../workbench/internal/node-command.ts';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import { toProjectPath } from '../workbench/project-file-boundary.ts';
@@ -294,7 +297,8 @@ export function createWorkbenchProjectRuntime(
   const makeShell = (
     cwd: string | undefined,
     env: Record<string, string>,
-    ptySid: string,
+    /** Absent: nobody's terminal, as an install script of a package. */
+    ptySid: string | undefined,
     shName?: string,
   ): Shell => {
     const captureOrigin = createPreviewOriginCapture(ptySid);
@@ -356,7 +360,6 @@ export function createWorkbenchProjectRuntime(
             controller: devServer,
             ctx: {
               ...ctx,
-              env: npmScriptEnv(ctx.env),
               cwd: namespace.toGuestPath(ctx.cwd),
               fileSystem: namespace.fileSystem,
               mutationGuard: namespace.mutationGuard,
@@ -365,13 +368,13 @@ export function createWorkbenchProjectRuntime(
           });
         }
         // A script line is npm's `sh -c` line.
-        const nested = makeShell(ctx.cwd, npmScriptEnv(ctx.env), ptySid, 'sh');
+        const nested = makeShell(ctx.cwd, { ...ctx.env }, ptySid, 'sh');
         const exit = await runNestedShellCommand(nested, command, ctx);
         if (devServer !== null) previews.publish();
         return exit;
       },
       {
-        mapInvocationContext: namespace.toOwnerContext,
+        ...npmHost,
         ...(options.observeNpmOperation === undefined
           ? {}
           : { observeOperation: options.observeNpmOperation }),
@@ -447,6 +450,18 @@ export function createWorkbenchProjectRuntime(
     return shell;
   };
 
+  const npmHost: OwnerNpmCommandOptions = {
+    mapInvocationContext: namespace.toOwnerContext,
+    toGuestPath: namespace.toGuestPath,
+    packageScripts: {
+      toGuestPath: namespace.toGuestPath,
+      rename: async (from, to) => options.authority.renameSync(from, to),
+      remove: async (path) => options.authority.rmSync(path, { recursive: true, force: true }),
+      run: (line, at) =>
+        runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, undefined, 'sh'), line, at),
+    },
+  };
+
   const ptyServer = createPtyServer({
     send,
     makeShell: (seed, sid) => makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid),
@@ -519,7 +534,8 @@ export function createWorkbenchProjectRuntime(
   // Scripts run in the program's own npm process (npm-process-run.ts): only installs come here.
   const noScripts = () => Promise.reject(new Error('an npm script reached the owner'));
   const programNpm = options.packageState.createNpmCommand(noScripts, {
-    mapInvocationContext: namespace.toOwnerContext,
+    ...npmHost,
+    relayed: true,
     ...(options.observeNpmOperation === undefined
       ? {}
       : { observeOperation: options.observeNpmOperation }),

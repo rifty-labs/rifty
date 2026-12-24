@@ -2625,10 +2625,13 @@ describe('Workbench project runtime', () => {
 
     h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-npm-mutations' });
 
-    expect(createNpmCommand).toHaveBeenCalledWith(expect.any(Function), {
-      observeOperation: expect.any(Function),
-      mapInvocationContext: expect.any(Function),
-    });
+    expect(createNpmCommand).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({
+        observeOperation: expect.any(Function),
+        mapInvocationContext: expect.any(Function),
+      }),
+    );
     await h.runtime.close();
   });
 

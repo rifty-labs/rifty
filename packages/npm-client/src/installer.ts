@@ -34,7 +34,22 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
+import {
+  type InstallScriptEvent,
+  type InstallScriptHost,
+  type InstallScriptPackage,
+  runInstallScripts,
+  scriptedPackages,
+} from './install-scripts.ts';
 import { removeReplacedPackages } from './installed-tree-cleanup.ts';
+import {
+  dropTreeRecord,
+  finishedPackages,
+  readTreeRecord,
+  restoreTreeRecord,
+  writeTreeRecord,
+} from './installed-tree-record.ts';
+import { type TreeUndo, treeUndo } from './installed-tree-undo.ts';
 import {
   installPackageBinSources,
   packageLinkTargets,
@@ -69,6 +84,7 @@ import {
   buildPreparedInstallLockfile,
   linkInstallPackageBins,
   linkInstallPackageFiles,
+  packageBinPath,
   preflightPackageInstallPaths,
 } from './linker.ts';
 import type { OverrideMap } from './overrides.ts';
@@ -104,6 +120,9 @@ export interface InstallOptions {
   updateNames?: readonly string[];
   /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
   ignoreScripts?: boolean;
+  /** Runs the packages' install scripts; the caller runs the project's own. Absent: a package or
+   * a project with some is refused by name. */
+  scripts?: InstallScriptHost;
   /**
    * `npm uninstall`: the names that left package.json, and `node_modules` with it unless another
    * package needs them. The project's scripts do not run, and no resolver re-picks what stays.
@@ -142,6 +161,9 @@ export interface InstallOptions {
   beforeLink?: () => void;
   /** `beforeLink` clears `node_modules`: a shared command goes where a clean install puts it. */
   replacesTree?: boolean;
+  /** Storage has the whole tree of the install before: a session that did not make it may take its
+   * record (`node_modules/.package-lock.json`) for what is there. */
+  keptTree?: boolean;
   /**
    * Opt-in eddy fast path (ADR-0182). When set, and no covering lockfile
    * already gives the zero-network fast path, the client POSTs the dep-set to
@@ -242,6 +264,8 @@ export interface InstallResult {
   /** Named requests a baked substitute stands in for: the requested package's own version, which
    * npm saves. */
   substitutedVersions?: Readonly<Record<string, string>>;
+  /** Packages of the tree with install scripts, in the order they run. With `scripts` only. */
+  installScripts?: readonly InstallScriptPackage[];
   /** Retained for shape compat; always empty since M11 nests conflicts (ADR-0042). */
   conflicts: { name: string; firstVersion: string; secondVersion: string }[];
   /** Exact acquisition facts; ADR-0258. Never infer these from `source`. */
@@ -374,8 +398,6 @@ export async function install(
   let eddyFallbackCause: Error | undefined;
   if (
     opts.resolverUrl &&
-    // Eddy resolves without this option: it leaves out optional packages with install scripts.
-    opts.ignoreScripts !== true &&
     opts.uninstall === undefined &&
     !(priorLockfile && opts.updateNames?.length) &&
     !directEffectiveNameCollision &&
@@ -559,8 +581,33 @@ export async function install(
   );
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
+  const { scripts } = opts;
+  const scripted = scripts
+    ? scriptedPackages(
+        preparedPackages.filter((entry) => !pinnedShadowSubstitutions.has(entry.package)),
+      )
+    : [];
+  const record = await readTreeRecord(opts.vfs, opts.cwd, opts.keptTree === true);
+  const { finished, anew } = await finishedPackages(
+    opts.vfs,
+    opts.cwd,
+    record,
+    preparedPackages.filter((entry) => !pinnedShadowSubstitutions.has(entry.package)),
+    lockfile,
+    bins.links,
+  );
+  const toRun =
+    opts.ignoreScripts === true
+      ? []
+      : scripted.filter((pkg) => !finished.has(pkg.owner) && !scripts!.denies?.(pkg));
+  // As in npm, an unchanged package stays as scripts and patches left it.
+  const toLink = preparedPackages.filter(({ relativePath }) => !finished.has(relativePath));
+  const removed = new Set<string>();
+  let changes: TreeUndo | undefined;
+  const checkpoint = () => throwIfAborted(opts.signal);
   try {
-    const checkpoint = () => throwIfAborted(opts.signal);
+    await dropTreeRecord(opts.vfs, opts.cwd);
+    if (toRun.length > 0) changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink);
     // `beforeLink` has replaced the whole tree. And what a package that did not come needs, or
     // where its installed copy is, is not known: npm keeps those, so nothing goes in that run.
     if (!opts.replacesTree && notFetched === undefined)
@@ -575,9 +622,14 @@ export async function install(
         lockfile,
         preparedPackages,
         shadowPlan,
+        anew,
+        bins.links
+          .filter(({ nodeModulesDir, owner }) => finished.has(`${nodeModulesDir}/${owner}`))
+          .map(packageBinPath),
         checkpoint,
+        changes?.discard ?? (scripts && ((path) => scripts.remove(joinPath(opts.cwd, path)))),
       );
-    await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
+    await linkInstallPackageFiles(opts.vfs, opts.cwd, toLink, checkpoint);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,
       opts.cwd,
@@ -585,32 +637,82 @@ export async function install(
       substitutions.line,
       checkpoint,
     );
-    await linkInstallPackageBins(opts.vfs, opts.cwd, bins.links, checkpoint);
-    // ADR-0188: install-time internals shims into the actual installed dirs —
-    // AFTER package files, aliases, and bins. Both paths (+ eddy).
-    await applyInternalsShims(opts.vfs, opts.cwd, shimTargets, substitutions.line, checkpoint);
+    const isThere = (path: string) => !removed.has(path);
+    const linkBins = async () => {
+      const claims = bins.links.filter(({ nodeModulesDir, owner }) =>
+        isThere(`${nodeModulesDir}/${owner}`),
+      );
+      for (const claim of claims) await changes?.vacate(packageBinPath(claim));
+      await linkInstallPackageBins(opts.vfs, opts.cwd, claims, checkpoint);
+      // ADR-0188: install-time internals shims into the actual installed dirs —
+      // AFTER package files, aliases, and bins. Both paths (+ eddy).
+      await applyInternalsShims(
+        opts.vfs,
+        opts.cwd,
+        preparedPackages.flatMap(({ package: pkg, relativePath }) =>
+          pinnedShadowSubstitutions.has(pkg) || !isThere(relativePath) ? [] : [pkg],
+        ),
+        substitutions.line,
+        checkpoint,
+      );
+    };
+    if (toRun.length === 0) await linkBins();
+    else {
+      const run = (event: InstallScriptEvent) =>
+        runInstallScripts(event, toRun, {
+          ...{ cwd: opts.cwd, lockfile, host: scripts!, removed },
+          checkpoint,
+        });
+      const work = async () => {
+        await run('preinstall');
+        await linkBins();
+        await run('install');
+        await run('postinstall');
+      };
+      await (scripts!.during ? scripts!.during(shadowPlan, work) : work());
+      for (const { nodeModulesDir, owner, command } of bins.links)
+        if (!isThere(`${nodeModulesDir}/${owner}`))
+          await opts.vfs.rm(joinPath(opts.cwd, nodeModulesDir, '.bin', command), { force: true });
+    }
     // Last: an install that fails above keeps every launcher it found.
     for (const path of bins.removed) {
       checkpoint();
-      await opts.vfs.rm(joinPath(opts.cwd, path), { force: true });
+      await (changes?.vacate(path) ?? opts.vfs.rm(joinPath(opts.cwd, path), { force: true }));
     }
+    for (const path of removed) await scripts!.remove(joinPath(opts.cwd, path));
   } catch (error) {
+    if (changes !== undefined) {
+      await changes.undo();
+      if (record !== null) await restoreTreeRecord(opts.vfs, opts.cwd, record);
+    }
     throwIfAborted(opts.signal);
     throw error;
   }
   throwIfAborted(opts.signal);
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
   await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
+  await changes?.done();
+  const installedPackages = preparedPackages.filter(
+    ({ relativePath }) => !removed.has(relativePath),
+  );
+  if (scripts)
+    await writeTreeRecord(
+      opts.vfs,
+      opts.cwd,
+      lockfile,
+      new Set(installedPackages.map(({ relativePath }) => relativePath)),
+    );
   throwIfAborted(opts.signal);
   substitutions.flush();
   const result: InstallResult = {
-    packages,
+    packages: installedPackages.map(({ package: pkg }) => pkg),
     lockfile,
     conflicts: [],
     ...(Object.keys(resolved.skippedOptionalDependencies).length === 0
       ? {}
       : { skippedOptionalDependencies: resolved.skippedOptionalDependencies }),
     ...(Object.keys(substitutedVersions).length === 0 ? {} : { substitutedVersions }),
+    ...(scripts ? { installScripts: scripted.filter(({ owner }) => !removed.has(owner)) } : {}),
     provenance: {
       resolution: plan.resolution(),
       packages: provenancePackages,

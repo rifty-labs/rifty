@@ -14,7 +14,7 @@ type Manifest = { name: string; version: string; dist?: Record<string, unknown> 
  * esbuild-wasm 0.28.0 (the no-COI recipe's) with its original registry answer. Anything else
  * answers 404, as an absent package: the `@napi-rs/lzma-linux-x64-gnu` packument (skipped by its
  * `cpu` either way) and darwin-only `fsevents`, which a real registry adds to the payload
- * (+23.5 KB gzip; `dist` unchanged; backlog `npm-client/lockfile-replay-skips-lifecycle-gate`).
+ * (+23.5 KB gzip; `dist` unchanged).
  */
 export async function bake(out: string) {
   const tarballs = new Map<string, Buffer>();

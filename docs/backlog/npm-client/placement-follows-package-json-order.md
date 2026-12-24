@@ -29,6 +29,9 @@ The order also decides whether a nested copy gets its version. `a@1.0.0` (needs 
 `b` its own `leaf`; so does rifty with `z` first, or over npm's lock. Seen in Nest 11 without a lock:
 `express/node_modules/type-is@2.1.0` loads `content-type@1.0.5`. Older than the sorting.
 
+The lock file differs from npm's in two more ways over the same tree: the order of its entries, and no
+`hasInstallScript` on the entry of a project with install scripts of its own.
+
 ## Next
 
 npm's placement: the order in which Arborist visits and hoists, not the file's. Judge with

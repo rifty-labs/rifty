@@ -5,7 +5,7 @@ import { SyncRpcDispatcher, createSabRing, encodeRequest } from '@riftydev/kerne
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildNpmImage } from '../../../../tools/publishing/npm-image.mjs';
-import { NPM_MOUNT } from './npm-process.ts';
+import { NPM_MOUNT } from '../glue/npm-entry.ts';
 import { createProjectNpm, installNpmMount } from './owner-npm-image.ts';
 
 let server: Server;

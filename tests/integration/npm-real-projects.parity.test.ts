@@ -281,6 +281,7 @@ const INSTALLS: readonly {
   readonly name: string;
   readonly files: Files;
   readonly line: string;
+  readonly env?: Files;
   readonly installed: readonly string[];
 }[] = [
   {
@@ -324,13 +325,32 @@ const INSTALLS: readonly {
     line: 'npm install --ignore-scripts',
     installed: [],
   },
+  {
+    name: "ignore-scripts in the project's .npmrc",
+    files: {
+      'package.json': manifest({ scripts: failing, dependencies: { scripted: '1.0.0' } }),
+      '.npmrc': '; team settings\nignore-scripts = "true" ; no scripts\n',
+    },
+    line: 'npm install',
+    installed: ['scripted'],
+  },
+  {
+    name: 'npm_config_ignore_scripts over .npmrc',
+    files: {
+      'package.json': manifest({ scripts: failing, dependencies: { scripted: '1.0.0' } }),
+      '.npmrc': 'ignore-scripts=false\n',
+    },
+    line: 'npm install',
+    env: { npm_config_ignore_scripts: 'true' },
+    installed: ['scripted'],
+  },
 ];
 
-it.each(INSTALLS)('$name', async ({ files, line, installed }) => {
-  const node = await npm(files, line);
+it.each(INSTALLS)('$name', async ({ files, line, env, installed }) => {
+  const node = await npm(files, line, env);
   expect(node.ok, node.output).toBe(true);
   expect(node.installed).toEqual(installed.map((name) => `node_modules/${name}`));
-  const ours = await rifty(files, line);
+  const ours = await rifty(files, line, env);
   expect(ours.ok, ours.output).toBe(true);
   expect(ours.installed).toEqual(node.installed);
   expect(ours.entries).toEqual(node.entries);
@@ -491,25 +511,43 @@ it('--ignore-scripts with Eddy configured installs the optional package Eddy lea
       url,
     );
     expect(refused.ok).toBe(false);
-    expect(refused.output).toContain('scripted@1.0.0 has an install script ("postinstall")');
+    // Eddy's lock says only that the package has one.
+    expect(refused.output).toContain('scripted@1.0.0 has an install script ("install")');
     expect(refused.output).toContain('--ignore-scripts');
   } finally {
     await eddy.close();
   }
 });
 
-it('npm run --ignore-scripts keeps the script and drops its pre and post', async () => {
-  const scripts = { prea: 'echo PRE', a: 'echo A', posta: 'echo POST' };
-  const files = { 'package.json': manifest({ scripts }) };
+it.each([
+  'ignore-scripts ; why',
+  'ignore-scripts=',
+  'ignore-scripts = false # why',
+  '# ignore-scripts',
+])('.npmrc line %j reads as npm reads it', async (line) => {
+  const files = {
+    'package.json': manifest({ scripts: { prea: 'echo PRE', a: 'echo A' } }),
+    '.npmrc': `${line}\n`,
+  };
+  const pre = (outcome: Outcome) => /^PRE$/m.test(outcome.output);
+  expect(pre(await rifty(files, 'npm run a'))).toBe(pre(await npm(files, 'npm run a')));
+});
+
+it('npm run under ignore-scripts keeps the script and drops its pre and post', async () => {
+  const files = {
+    'package.json': manifest({ scripts: { prea: 'echo PRE', a: 'echo A', posta: 'echo POST' } }),
+    '.npmrc': 'ignore-scripts=true\n',
+  };
   const said = (outcome: Outcome) =>
     outcome.output.split('\n').filter((line) => /^(PRE|A|POST)$/.test(line));
-  for (const [line, expected] of [
-    ['npm run a', ['PRE', 'A', 'POST']],
-    ['npm run a --ignore-scripts', ['A']],
-    ['npm run --ignore-scripts a', ['A']],
-  ] as const) {
-    expect(said(await npm(files, line))).toEqual(expected);
-    expect(said(await rifty(files, line))).toEqual(expected);
+  expect(said(await npm(files, 'npm run a'))).toEqual(['A']);
+  expect(said(await rifty(files, 'npm run a'))).toEqual(['A']);
+  const all = { 'package.json': files['package.json'] };
+  expect(said(await npm(all, 'npm run a'))).toEqual(['PRE', 'A', 'POST']);
+  expect(said(await rifty(all, 'npm run a'))).toEqual(['PRE', 'A', 'POST']);
+  for (const line of ['npm run a --ignore-scripts', 'npm run --ignore-scripts a']) {
+    expect(said(await npm(all, line))).toEqual(['A']);
+    expect(said(await rifty(all, line))).toEqual(['A']);
   }
 });
 

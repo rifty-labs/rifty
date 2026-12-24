@@ -1,0 +1,192 @@
+/**
+ * Install scripts of packages (ADR-0649), in npm's order: `preinstall` of every package, bins,
+ * `install`, `postinstall`; by depth, then path. A failed one of a required package fails the
+ * install; an optional package goes, with the packages only it needs.
+ */
+import { joinPath } from '@riftydev/vfs/internal';
+import { BUNDLED_MANIFEST } from './installed-tree-cleanup.ts';
+import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
+import type { Lockfile, PreparedInstallPackage, ResolvedPackage } from './linker.ts';
+import { lockfileMarks, optionalSetOf } from './lockfile-marks.ts';
+
+const EVENTS = ['preinstall', 'install', 'postinstall'] as const;
+export type InstallScriptEvent = (typeof EVENTS)[number];
+
+/** A package of the tree that has install scripts. */
+export interface InstallScriptPackage {
+  /** By the registry: what its own manifest claims is not trusted. */
+  readonly name: string;
+  readonly version: string;
+  /** Inside another package's tarball. */
+  readonly bundled: boolean;
+  readonly scripts: Readonly<Partial<Record<InstallScriptEvent, string>>>;
+}
+
+export interface InstallScript {
+  readonly event: InstallScriptEvent;
+  readonly command: string;
+  /** The package's directory. */
+  readonly path: string;
+  /** Its package.json. */
+  readonly manifest: Readonly<Record<string, unknown>>;
+  /** npm's variables of the package's place in the tree (`npm_package_optional`, …). */
+  readonly env: Readonly<Record<string, string>>;
+}
+
+export interface InstallScriptExit {
+  readonly code: number | null;
+  readonly signal: string | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** What a host that can start processes gives the installer to run install scripts. */
+export interface InstallScriptHost {
+  run(script: InstallScript): Promise<InstallScriptExit>;
+  rename(from: string, to: string): Promise<void>;
+  /** `rm -rf`, also of a project a script installed there. */
+  remove(path: string): Promise<void>;
+  /** npm's `allowScripts`: a refused package is installed without its scripts. */
+  denies?(pkg: InstallScriptPackage): boolean;
+  /** Around all of them: the tree is in place, `plan` is what rifty substitutes in it. */
+  during?<T>(plan: ShadowSubstitutionPlan, work: () => Promise<T>): Promise<T>;
+}
+
+/** A required package's script failed: the install is undone. */
+export class InstallScriptError extends Error {
+  override readonly name = 'InstallScriptError';
+  constructor(
+    readonly script: Pick<InstallScript, 'command' | 'path'>,
+    readonly exit: InstallScriptExit,
+  ) {
+    super(`command failed: sh -c ${script.command} (in ${script.path})`);
+  }
+}
+
+export interface ScriptedPackage extends InstallScriptPackage {
+  readonly installPath: string;
+  /** Whose tarball it came in: its own path when not bundled. */
+  readonly owner: string;
+  readonly manifest: Readonly<Record<string, unknown>>;
+}
+
+type Tarball = ResolvedPackage & {
+  readonly registryName?: string;
+  readonly hasInstallScript?: true;
+};
+
+/** Which of the packages have install scripts; npm reads them where the registry or the lock says. */
+export function scriptedPackages(
+  packages: readonly PreparedInstallPackage<Tarball>[],
+): readonly ScriptedPackage[] {
+  const found: ScriptedPackage[] = [];
+  for (const { package: pkg, relativePath } of packages) {
+    const { files } = pkg;
+    const add = (dir: string, bundled: boolean) => {
+      const manifest = manifestIn(files, `${dir}package.json`);
+      const scripts = installScriptsOf(manifest, Object.hasOwn(files, `${dir}binding.gyp`));
+      if (Object.keys(scripts).length === 0) return;
+      found.push({
+        name: bundled ? String(manifest.name) : (pkg.registryName ?? pkg.name),
+        version: bundled ? String(manifest.version) : pkg.version,
+        bundled,
+        scripts,
+        installPath: `${relativePath}/${dir}`.slice(0, -1),
+        owner: relativePath,
+        manifest,
+      });
+    };
+    if (pkg.hasInstallScript || Object.hasOwn(files, 'binding.gyp')) add('', false);
+    if (!bundles(manifestIn(files, 'package.json'))) continue;
+    for (const file of Object.keys(files)) {
+      const dir = BUNDLED_MANIFEST.exec(file)?.[1];
+      if (dir !== undefined) add(dir, true);
+    }
+  }
+  const depth = (path: string) => path.split('/node_modules/').length;
+  return found.sort(
+    ({ installPath: a }, { installPath: b }) => depth(a) - depth(b) || a.localeCompare(b, 'en'),
+  );
+}
+
+/** npm looks into the `node_modules` of a tarball only where its package bundles something. */
+function bundles(manifest: Readonly<Record<string, unknown>>): boolean {
+  const names = manifest.bundleDependencies ?? manifest.bundledDependencies;
+  return names === true || (!!names && Object.keys(names).length > 0);
+}
+
+function manifestIn(
+  files: Readonly<Record<string, Uint8Array>>,
+  path: string,
+): Readonly<Record<string, unknown>> {
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(files[path]));
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    // npm: no scripts in a package.json it cannot read.
+    return {};
+  }
+}
+
+function installScriptsOf(
+  { scripts, gypfile }: Readonly<Record<string, unknown>>,
+  gyp: boolean,
+): InstallScriptPackage['scripts'] {
+  const declared = (scripts && typeof scripts === 'object' ? scripts : {}) as Record<
+    string,
+    unknown
+  >;
+  const found: Partial<Record<InstallScriptEvent, string>> = {};
+  for (const event of EVENTS) {
+    const command = declared[event];
+    if (typeof command === 'string' && command !== '') found[event] = command;
+  }
+  if (gyp && gypfile !== false && !found.install && !found.preinstall)
+    found.install = 'node-gyp rebuild';
+  return found;
+}
+
+/** Runs one event of every package in turn. An optional package that failed joins `removed`; it goes
+ * once all have run (npm's `_trashList`), so a later failure leaves its old version. */
+export async function runInstallScripts(
+  event: InstallScriptEvent,
+  packages: readonly ScriptedPackage[],
+  tree: {
+    readonly cwd: string;
+    readonly lockfile: Lockfile;
+    readonly host: InstallScriptHost;
+    readonly removed: Set<string>;
+    readonly checkpoint: () => void;
+  },
+): Promise<void> {
+  const { cwd, lockfile, host, removed, checkpoint } = tree;
+  const marksOf = lockfileMarks(lockfile);
+  for (const { installPath, owner, bundled, manifest, scripts } of packages) {
+    const command = scripts[event];
+    if (command === undefined || removed.has(installPath) || removed.has(owner)) continue;
+    checkpoint();
+    const marks = marksOf(owner);
+    // npm: a bundled package has neither, and `null` reaches the environment as text.
+    const none = bundled ? 'null' : undefined;
+    const { resolved = none, integrity = none } = lockfile.packages[installPath] ?? {};
+    const path = joinPath(cwd, installPath);
+    const exit = await host.run({
+      event,
+      command,
+      path,
+      manifest,
+      env: {
+        ...(resolved === undefined ? {} : { npm_package_resolved: resolved }),
+        ...(integrity === undefined ? {} : { npm_package_integrity: integrity }),
+        npm_package_optional: marks.optional ? '1' : '',
+        npm_package_dev: marks.dev ? '1' : '',
+        npm_package_peer: marks.peer ? '1' : '',
+        npm_package_dev_optional: marks.devOptional ? '1' : '',
+      },
+    });
+    checkpoint();
+    if (exit.code === 0) continue;
+    if (!marks.optional) throw new InstallScriptError({ command, path }, exit);
+    for (const gone of optionalSetOf(lockfile, owner)) removed.add(gone);
+  }
+}

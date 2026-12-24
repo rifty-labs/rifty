@@ -6,8 +6,6 @@
 import type { SyncRpcCallerContext } from '@riftydev/kernel';
 import { isNpmFailure, isSilent } from '../glue/npm-log.ts';
 
-export const NPM_INSTALL = 'npm.install';
-
 export interface NpmInstallRequest {
   /** npm's arguments, the command first. */
   readonly args: readonly string[];
@@ -31,7 +29,7 @@ export type NpmProgramInstall = (
   signal: AbortSignal,
 ) => Promise<number>;
 
-interface Progress {
+export interface Progress {
   readonly output: readonly (readonly [fd: 1 | 2, text: string])[];
   readonly exit?: number;
 }

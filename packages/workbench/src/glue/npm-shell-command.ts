@@ -1,4 +1,10 @@
-import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
+import { joinFlagValues, npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import {
+  type PackageScriptStarter,
+  installScriptHost,
+  reportFailedScript,
+  unreviewedScripts,
+} from './npm-install-scripts.ts';
 import { isNpmFailure, npmLog } from './npm-log.ts';
 import {
   type ProjectPackageJson,
@@ -6,6 +12,8 @@ import {
   parseSpec,
   readPackageJson,
   serializeProjectPackageJson,
+  withAdditions,
+  withoutOurChanges,
   writePackageJson,
 } from './npm-package-json.ts';
 import { type NpmInstallCommand, npmCommand } from './npm-scripts.ts';
@@ -98,15 +106,23 @@ export interface NpmShellCommandDeps {
   readonly beforeLink?: InstallOptions['beforeLink'];
   /** Whether `beforeLink` will replace this tree. Read after `prepareEmptyInstall`. */
   readonly replacesTree?: () => boolean;
+  /** Storage has the whole tree of the install before (no-COI; the execution says it with COI). */
+  readonly keptTree?: boolean;
   /** Mark a prior tree for replacement under an exact empty manifest, inside the acquisition FIFO.
    * The real installer then materializes the canonical empty lock/tree shape. */
   readonly prepareEmptyInstall?: (ctx: CommandContext) => Promise<void>;
-  /** Executes an `npm run <script>` command in the host shell/session. */
+  /** Runs a script of the project in the host shell/session; its environment is `ctx.env`. */
   readonly runScript?: (
     name: string,
     command: string,
     ctx: CommandContext,
   ) => Promise<ShellCommandResult>;
+  /** Starts the packages' install scripts. Absent: a package that has some is refused by name. */
+  readonly packageScripts?: PackageScriptStarter;
+  /** A directory as the project's programs name it. */
+  readonly toGuestPath?: (path: string) => string;
+  /** From npm's own process, which set npm's environment and runs the project's scripts. */
+  readonly relayed?: true;
   /** Drains the VFS write-through during authority-owned background settlement
    *  (npm parity: real `npm install` exit does not fsync node_modules; a
    *  reload before the drain settles only costs a re-install, never a torn
@@ -249,12 +265,7 @@ export function parseNpmInstallRequest(
   let saveExact = false;
   const pkgSpecs: string[] = [];
   const { ignoreScripts, rest } = takeIgnoreScripts(specs);
-  // npm takes the value after `=` or as the next word.
-  const words = rest.flatMap((word, index) => {
-    if (rest[index - 1] === '--cpu') return [];
-    return word === '--cpu' ? [`--cpu=${rest[index + 1] ?? ''}`] : [word];
-  });
-  for (const spec of words) {
+  for (const spec of joinFlagValues(rest)) {
     if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
@@ -286,7 +297,7 @@ export function parseNpmInstallRequest(
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       packageSpecs: pkgSpecs,
     },
@@ -323,6 +334,7 @@ async function runInstall(
       argv: specs,
       command,
       context: ctx,
+      ...(deps.packageScripts === undefined ? {} : { scripts: deps.packageScripts }),
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
       onPromotion: (result) => {
         const reason = installNotKeptReason(result, ctx.cwd);
@@ -429,13 +441,12 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const { ignoreScripts } = request;
+  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.ignoreScripts);
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&
     Object.keys(devDependencies).length === 0 &&
-    Object.keys(pkg.optionalDependencies).length === 0 &&
-    (ignoreScripts || !hasRootLifecycleScript(pkg.scripts));
+    Object.keys(pkg.optionalDependencies).length === 0;
   if (nothingToInstall) {
     const packageJsonText = hadPackageJson ? await deps.vfs.readFileText(packageJsonPath) : null;
     if (packageJsonText === null) {
@@ -504,11 +515,20 @@ export async function executeNpmInstallOperation(
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
       ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(deps.packageScripts === undefined
+        ? {}
+        : {
+            scripts: installScriptHost(deps.packageScripts, {
+              context: ctx,
+              allowScripts: pkg.raw.allowScripts,
+            }),
+          }),
       ...(request.uninstall ? { uninstall: pkgSpecs } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
       ...(deps.replacesTree?.() ? { replacesTree: true } : {}),
+      ...(deps.keptTree || execution?.keptTree ? { keptTree: true } : {}),
       ...(deps.resolverUrl ? { resolverUrl: deps.resolverUrl } : {}),
       ...(prefer ? { prefer } : {}),
       ...(resolverClosureHash ? { resolverClosureHash } : {}),
@@ -526,10 +546,14 @@ export async function executeNpmInstallOperation(
     const elapsedMs = Math.round(performance.now() - start);
 
     if (ctx.signal?.aborted) throw ctx.signal.reason;
-    if (
-      additions.length > 0 &&
-      (await deps.vfs.readFileText(packageJsonPath).catch(() => null)) === packageJsonTextAtInstall
-    ) {
+    const packageJsonTextNow = await deps.vfs.readFileText(packageJsonPath).catch(() => null);
+    // A script, or the user meanwhile, changed it: the names asked for go in, as with npm. npm also
+    // drops a dependency added meanwhile; here it stays.
+    const edited =
+      packageJsonTextNow === packageJsonTextAtInstall
+        ? undefined
+        : await readPackageJson(deps.vfs, ctx.cwd).catch(() => null);
+    if (additions.length > 0 && packageJsonTextNow !== null && edited !== null) {
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
         const version =
@@ -550,7 +574,7 @@ export async function executeNpmInstallOperation(
           optionalDependencies[name] = saved;
         }
       }
-      const savedPackage = changedPackage();
+      const savedPackage = edited ? withAdditions(edited, additions, maps) : changedPackage();
       intendedSave = serializeProjectPackageJson(savedPackage);
       await writePackageJson(deps.vfs, ctx.cwd, savedPackage);
       const root = result.lockfile.packages[''];
@@ -569,7 +593,8 @@ export async function executeNpmInstallOperation(
         `${ctx.cwd}/package-lock.json`,
         `${JSON.stringify(result.lockfile, null, 2)}\n`,
       );
-      packageJsonTextAtInstall = intendedSave;
+      // An edited one was not what the tree was made of: the text of then stays its identity.
+      if (!edited) packageJsonTextAtInstall = intendedSave;
     }
     // A STALE pin actually served this install (SWR): the tree came from a
     // ≤24h-old cached resolution — say so loudly (`as-of` = the SERVED
@@ -637,30 +662,26 @@ export async function executeNpmInstallOperation(
     log.output(
       `${done} ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
     );
+    const unreviewed = unreviewedScripts(result.installScripts ?? [], pkg.raw.allowScripts);
+    if (unreviewed && !ignoreScripts) log.warn(unreviewed);
     return { result, packageJsonText: packageJsonTextAtInstall };
   } catch (err) {
-    const currentManifest = await deps.vfs.readFileText(packageJsonPath).catch(() => null);
-    if (
-      pkgSpecs.length > 0 &&
-      (currentManifest === packageJsonTextAtInstall || currentManifest === intendedSave)
-    ) {
-      if (previousPackageJson) {
-        await deps.vfs.writeFile(packageJsonPath, previousPackageJson);
+    if (pkgSpecs.length > 0) {
+      const now = await deps.vfs.readFileText(packageJsonPath).catch(() => null);
+      if (now === packageJsonTextAtInstall || now === intendedSave) {
+        if (previousPackageJson) await deps.vfs.writeFile(packageJsonPath, previousPackageJson);
+        else await deps.vfs.rm(packageJsonPath, { force: true });
       } else {
-        await deps.vfs.rm(packageJsonPath, { force: true });
+        // A script, or the user meanwhile, changed it: that stays, as with npm.
+        const edited =
+          now === null ? null : await readPackageJson(deps.vfs, ctx.cwd).catch(() => null);
+        const ours = JSON.parse(packageJsonTextAtInstall ?? '{}');
+        const raw = edited && withoutOurChanges(edited.raw, ours, original.raw);
+        if (raw) await writePackageJson(deps.vfs, ctx.cwd, { ...edited, raw });
       }
     }
     throw err;
   }
-}
-
-function hasRootLifecycleScript(scripts: Record<string, string>): boolean {
-  return (
-    scripts.preinstall !== undefined ||
-    scripts.install !== undefined ||
-    scripts.postinstall !== undefined ||
-    scripts.prepare !== undefined
-  );
 }
 
 /**
@@ -732,6 +753,8 @@ export function installNotKeptReason(
  * fall through with the raw message so the operator still sees what happened.
  */
 function reportInstallError(err: unknown, ctx: CommandContext): number {
+  const failedScript = reportFailedScript(err, ctx);
+  if (failedScript !== undefined) return failedScript;
   const e = err as Error & {
     code?: string;
     packageName?: string;

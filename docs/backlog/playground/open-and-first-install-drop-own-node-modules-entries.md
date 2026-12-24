@@ -1,7 +1,7 @@
 ---
 area: playground
 status: draft
-title: Opening a project with a changed package.json, or the first npm install after it, removes the user's own entries of node_modules
+title: Opening a project with a changed package.json, or the first npm install over a tree without npm's record, removes the user's own entries of node_modules
 created: 2026-12-24
 why: The Workbench replaces the whole `node_modules` there (ADR-0635), so `.keep`, `.cache` and a file the user put in it go; npm keeps dot entries, and npm-client keeps every top-level entry it did not install
 sources: [ADR-0635, docs/public/compat/package-tooling.md, packages/npm-client/src/installed-tree-cleanup.ts]
@@ -19,7 +19,7 @@ Found reviewing PR #1085 (2026-12-24). Probe over `savedProject()` of
 | open, nothing changed | stay |
 | `npm install ms` in the terminal, then `npm install` after an edit of package.json | stay |
 | package.json edited, open | gone |
-| package.json edited, first `npm install` in the terminal | gone |
+| package.json edited, first `npm install` in the terminal | stay if storage has npm's record of the whole tree (ADR-0649), else gone |
 | no dependencies left, `npm install` | gone |
 
 `prepareInstall`, `prepareEmptyInstall` and the open mark the tree in `staleTrees`; `beforeLink`

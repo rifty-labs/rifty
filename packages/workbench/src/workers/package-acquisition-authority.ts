@@ -4,6 +4,7 @@ import {
   planShadowSubstitutionsFromLockfile,
 } from '@riftydev/npm-client/internal';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { inPackageScript, installInItself } from '../glue/install-in-script.ts';
 import type {
   InstallStampAuthority,
   InstallStampClaim,
@@ -83,6 +84,15 @@ interface AdmissionWaiter {
   readonly resolve: () => void;
 }
 
+/** An install running its packages' scripts, which hold no place in the queue of their own. */
+interface ScriptWindow {
+  readonly root: string;
+  readonly plan: ShadowSubstitutionPlan;
+  closed: boolean;
+  draining: boolean;
+  drained: Promise<void>;
+}
+
 const EMPTY_SHADOW_PLAN = planShadowSubstitutionsFromLockfile({
   lockfileVersion: 3,
   packages: {},
@@ -157,6 +167,10 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   readonly #knownProjects = new Map<string, PackageAcquisitionProject>();
   readonly #packageTrees = new Map<string, PublishedPackageTree>();
   readonly #admissionWaiters = new Set<AdmissionWaiter>();
+  /** The innermost last: a script may start an install in a directory of its own. */
+  readonly #windows: ScriptWindow[] = [];
+  /** Finished ahead of an earlier admission. */
+  readonly #finishedAdmissions = new Set<number>();
   #draining = false;
   #lastAdmission = 0;
   #completedAdmission = 0;
@@ -312,6 +326,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     try {
       await this.dispatch({
         type: 'guarded-mutation',
+        settledTree: true,
         resolveTransitions: () => [],
         mutate: async () => {
           let rebindAvailable = true;
@@ -411,6 +426,13 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   }
 
   #startDrain(): void {
+    const window = this.#windows.at(-1);
+    if (window !== undefined) {
+      if (window.draining) return;
+      window.draining = true;
+      window.drained = this.#drainWindow(window);
+      return;
+    }
     if (this.#draining) return;
     this.#draining = true;
     void this.#drain();
@@ -421,23 +443,72 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       while (this.#queue.length > 0) {
         const entry = this.#queue.shift();
         if (!entry) break;
-        try {
-          if (entry.kind === 'child-admission') {
-            await this.#runChildAdmission(entry);
-          } else {
-            entry.queuedAbortCleanup?.();
-            entry.queuedAbortCleanup = null;
-            if (entry.state !== 'cancelled') {
-              entry.state = 'active';
-              await this.#runCommand(entry);
-            }
-          }
-        } finally {
-          this.#completeAdmission(entry.admission);
-        }
+        await this.#runEntry(entry);
       }
     } finally {
       this.#draining = false;
+    }
+  }
+
+  async #runEntry(entry: QueueEntry): Promise<void> {
+    try {
+      if (entry.kind === 'child-admission') {
+        await this.#runChildAdmission(entry);
+      } else {
+        entry.queuedAbortCleanup?.();
+        entry.queuedAbortCleanup = null;
+        if (entry.state !== 'cancelled') {
+          entry.state = 'active';
+          await this.#runCommand(entry);
+        }
+      }
+    } finally {
+      this.#completeAdmission(entry.admission);
+    }
+  }
+
+  async #drainWindow(window: ScriptWindow): Promise<void> {
+    try {
+      while (!window.closed) {
+        const next = this.#queue.findIndex((entry) => this.#passesScripts(entry));
+        if (next < 0) return;
+        const [entry] = this.#queue.splice(next, 1);
+        await this.#runEntry(entry!);
+      }
+    } finally {
+      // In the turn that found nothing: what comes in after it starts a drain of its own.
+      window.draining = false;
+    }
+  }
+
+  /** What a running install script may have asked for: waiting for its install would never end. */
+  #passesScripts(entry: QueueEntry): boolean {
+    if (entry.kind === 'child-admission') return true;
+    const { command } = entry;
+    if (command.type === 'guarded-mutation') return command.settledTree !== true;
+    if (command.type === 'package-json-edit') return true;
+    return command.type === 'terminal-install' && inPackageScript(command.context?.env ?? {});
+  }
+
+  async #duringScripts<T>(
+    root: string,
+    plan: ShadowSubstitutionPlan,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const window: ScriptWindow = {
+      ...{ root, plan, closed: false, draining: false },
+      drained: Promise.resolve(),
+    };
+    this.#windows.push(window);
+    this.#startDrain();
+    try {
+      return await work();
+    } finally {
+      window.closed = true;
+      await window.drained;
+      this.#windows.pop();
+      // What came in for the script that started this install.
+      if (this.#windows.length > 0) this.#startDrain();
     }
   }
 
@@ -538,7 +609,10 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       .sort(([left], [right]) => right.length - left.length || left.localeCompare(right));
     const ancestry: PublishedPackageTreeEntry[] = [];
     for (const [knownRoot, knownProject] of knownAncestry) {
-      const tree = await this.#resolveTrustedTree(knownRoot, knownProject);
+      const window = this.#windows.find(({ root }) => root === knownRoot);
+      const tree = window
+        ? { project: knownProject, plan: window.plan }
+        : await this.#resolveTrustedTree(knownRoot, knownProject);
       if (tree !== null) ancestry.push([knownRoot, tree]);
     }
     const nearest = knownAncestry[0];
@@ -562,9 +636,11 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   }
 
   #completeAdmission(admission: number): void {
-    this.#completedAdmission = admission;
+    this.#finishedAdmissions.add(admission);
+    while (this.#finishedAdmissions.delete(this.#completedAdmission + 1))
+      this.#completedAdmission += 1;
     for (const waiter of this.#admissionWaiters) {
-      if (waiter.through > admission) continue;
+      if (waiter.through > this.#completedAdmission) continue;
       this.#admissionWaiters.delete(waiter);
       waiter.resolve();
     }
@@ -583,6 +659,12 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         return this.#ensure(command);
       case 'terminal-install': {
         const project = resolveScheduledProject(command);
+        if (this.#windows.some(({ root }) => root === project.root))
+          throw new PackageAcquisitionError(
+            'terminal-install',
+            `package install failed for ${project.projectId}`,
+            { failure: 'install', cause: installInItself(project.root), snapshotFailures: [] },
+          );
         this.#rememberProject(project);
         return this.#install({ ...command, project }, [], null, undefined, (result) => {
           presentTerminal?.(project, result);
@@ -592,7 +674,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         if (command.preflight && !(await command.preflight())) return;
         const project = resolveScheduledProject(command);
         this.#rememberProject(project);
-        await this.#runGuardedMutation([{ mode: 'demote', project }], command.mutate);
+        await this.#applyMutationTransitions([{ mode: 'demote', project }], true);
+        await command.mutate();
         return;
       }
       case 'reset': {
@@ -613,8 +696,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       }
       case 'guarded-mutation':
         if (command.preflight && !(await command.preflight())) return;
-        await this.#applyMutationTransitions(command.resolveTransitions());
-        await command.mutate((targets) => this.#applyMutationTransitions(targets));
+        await this.#applyMutationTransitions(command.resolveTransitions(), true);
+        await command.mutate((targets) => this.#applyMutationTransitions(targets, true));
         return;
       case 'project-switch':
         if (command.from) this.#rememberProject(command.from);
@@ -835,7 +918,11 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     return this.#resolveTreeGuards?.(normalizePath(root), this.knownProjects()) ?? [];
   }
 
-  async #applyMutationTransitions(rawTransitions: readonly PackageMutationTransition[]) {
+  /** `edits`: not an install; what they demote for is package.json, a tree they change they revoke. */
+  async #applyMutationTransitions(
+    rawTransitions: readonly PackageMutationTransition[],
+    edits = false,
+  ) {
     if (this.#adapter.originalNpm) return;
     const canonicalTransitions = rawTransitions.map((raw): PackageMutationTransition => {
       const root = normalizeSchedulingRoot(raw.mode === 'revoke' ? raw.root : raw.project.root);
@@ -867,23 +954,23 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       return leftRoot < rightRoot ? -1 : leftRoot > rightRoot ? 1 : 0;
     });
     for (const transition of transitions) {
+      // The install that runs scripts there holds the claim already; its promotion compares
+      // package.json.
+      if (
+        transition.mode === 'demote' &&
+        this.#windows.some(({ root }) => root === transition.project.root)
+      )
+        continue;
       this.#invalidatePackageTrees(
         transition.mode === 'revoke' ? transition.root : transition.project.root,
       );
       if (transition.mode === 'revoke') {
         await this.#stamps.revoke({ root: transition.root }, this.#stampTransition);
       } else {
-        await this.#stamps.demote(transition.project, this.#stampTransition);
+        const options = { ...this.#stampTransition, treeStays: edits };
+        await this.#stamps.demote(transition.project, options);
       }
     }
-  }
-
-  async #runGuardedMutation(
-    transitions: readonly PackageMutationTransition[],
-    mutate: () => Promise<void>,
-  ): Promise<void> {
-    await this.#applyMutationTransitions(transitions);
-    await mutate();
   }
 
   async #trustedProvenance(
@@ -1172,9 +1259,15 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         sessionInstallActivity,
         ...(priorSessionSlug !== undefined ? { priorSessionSlug } : {}),
         priorTrustedTree,
+        // A claim handed over is of a tree something else may have changed since.
+        keptTree: priorClaim === null && claim.keptTree === true,
         ...(claim.priorSlug ? { priorSlug: claim.priorSlug } : {}),
+        duringScripts: (plan, work) => this.#duringScripts(rootKey, plan, work),
+        revokeClaims: (roots) =>
+          this.#applyMutationTransitions(roots.map((root) => ({ mode: 'revoke', root }))),
       });
     } catch (cause) {
+      await this.#stamps.keepTree(claim, this.#stampTransition);
       throw new PackageAcquisitionError(
         request.type,
         `package install failed for ${request.project.projectId}`,

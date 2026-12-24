@@ -44,7 +44,7 @@ import {
   packageRestoreFailure,
 } from '../workbench/project-materialization.ts';
 import { guestPrivateRoot } from './guest-layout.ts';
-import { assertFreshSandbox } from './install-claim-guard.ts';
+import { assertFreshSandbox, scriptsOfInstall } from './install-claim-guard.ts';
 import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
@@ -391,8 +391,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           request.type === 'terminal-install' ? request.command : undefined,
         );
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
-        const { root } = request.project;
-        const config = configs.get(configKey(root, request.project.slug));
+        const { root, slug } = request.project;
+        const config = configs.get(configKey(root, slug));
+        const scripts = request.type === 'terminal-install' ? request.scripts : undefined;
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
           prepareEmptyInstall: async () => void staleTrees.add(root),
@@ -402,6 +403,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
               options.fsSync.rmSync(`${root}/node_modules`, { recursive: true, force: true });
           },
           packageAcquisitionAuthority: packages,
+          ...(scripts && {
+            packageScripts: scriptsOfInstall(scripts, execution, options.fsSync),
+          }),
         };
         const operationDeps: NpmShellCommandDeps = config
           ? {
@@ -410,12 +414,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 // At an open `prepareEnsure` has done this, without the user's files.
                 if (request.type === 'ensure' || !config.fromScratch || !info.fullInstall) return;
                 if (normalizePath(ctx.cwd) !== normalizePath(request.project.root)) return;
-                if (info.priorTrustedTree) return;
-                if (info.priorSessionSlug === request.project.slug) return;
+                if (info.priorTrustedTree || info.priorSessionSlug === slug) return;
                 const manifestIsForeign =
-                  (info.priorSessionSlug !== undefined &&
-                    info.priorSessionSlug !== request.project.slug) ||
-                  (info.priorSlug !== undefined && info.priorSlug !== request.project.slug);
+                  (info.priorSessionSlug ?? slug) !== slug || (info.priorSlug ?? slug) !== slug;
+                // npm's record of this project's tree still holds (ADR-0649).
+                const record = `${root}/node_modules/.package-lock.json`;
+                if (execution.keptTree && !manifestIsForeign && options.fsSync.existsSync(record))
+                  return;
                 staleTrees.add(root);
                 prepareProjectInstallTree(options.fsSync, request.project.root, {
                   keepTree: true,
@@ -757,7 +762,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     projectSave: (input, operation) => packages.projectSave(input, operation),
     reserveChildAdmission,
     reassertTemplateNodeModules,
-    createNpmCommand: (runScript, commandOptions = {}) => {
+    createNpmCommand: (runScript, { mapInvocationContext, observeOperation, ...npm } = {}) => {
       return async (args, context) => {
         let initialInstallFinalized = false;
         const command = createNpmShellCommand({
@@ -767,19 +772,18 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           onInstallKept: (root) => {
             if (unrestored.delete(root)) options.onPackagesRestored?.();
           },
-          ...(commandOptions.mapInvocationContext === undefined
-            ? {}
-            : { mapInvocationContext: commandOptions.mapInvocationContext }),
+          ...npm,
+          ...(mapInvocationContext === undefined ? {} : { mapInvocationContext }),
           observeInitialInstall: (finalized) => {
             initialInstallFinalized = finalized;
           },
         });
         const config = configured;
         const execute = () => Promise.resolve(command(args, context));
-        if (commandOptions.observeOperation === undefined) return execute();
-        return commandOptions.observeOperation({
+        if (observeOperation === undefined) return execute();
+        return observeOperation({
           args,
-          cwd: (commandOptions.mapInvocationContext?.(context) ?? context).cwd,
+          cwd: (mapInvocationContext?.(context) ?? context).cwd,
           ...(config === undefined
             ? {}
             : { project: { root: config.cfg.root, packageJson: config.cfg.packageJson } }),

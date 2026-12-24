@@ -2,7 +2,7 @@
  * Who answers one `npm …`: rifty's own commands, the original npm of the image, or a named
  * refusal. The one table for a typed `npm` and for `npm` started by a program.
  */
-import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
+import { takeIgnoreScripts } from './npm-config.ts';
 import { takeLogLevel } from './npm-log.ts';
 import {
   NPM_ALIASES,
@@ -19,11 +19,6 @@ export type NpmRoute =
   | { readonly by: 'rifty'; readonly args: readonly string[] }
   | { readonly by: 'original' }
   | { readonly by: 'refusal'; readonly command: string; readonly instead: string };
-
-/** npm's files, in the image. `npm …` is `node <NPM_CLI> …` here on every path to it. */
-export const NPM_ROOT = '/usr/local/lib/node_modules/npm';
-export const NPM_CLI = `${NPM_ROOT}/bin/npm-cli.js`;
-export const NPX_CLI = `${NPM_ROOT}/bin/npx-cli.js`;
 
 const INSTALLS = new Set(['install', 'uninstall']);
 const SCRIPTS = new Set(['run', 'test', 'start', 'stop', 'restart']);

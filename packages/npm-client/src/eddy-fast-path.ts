@@ -35,6 +35,7 @@ import {
   pinnedEntryForParent,
 } from './installer-lockfile-reader.ts';
 import { hasEffectiveTopLevelNameCollision, hasParentScopedOverride } from './installer-peers.ts';
+import { refusesScripts } from './installer-request.ts';
 import { requiredDependencyEdges } from './installer-request.ts';
 import { lockedTriggerPin } from './installer-sources.ts';
 import {
@@ -376,6 +377,8 @@ async function consumeEddyResponse(
       if (parsed.format !== EDDY_BUNDLE_FORMAT) {
         return `unsupported EddyBundle format: ${JSON.stringify(parsed.format)}`;
       }
+      if (!refusesScripts(opts) && parsed.installScripts !== 'kept')
+        return 'the resolver leaves out packages with install scripts';
       // Content-addressed GET/prefetch: the served object must BE the hash we
       // asked for (a wrong one = CDN/cache mixup). Checked at member 1, before
       // any seed/write.
