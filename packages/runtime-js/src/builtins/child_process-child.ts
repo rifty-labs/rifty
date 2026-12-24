@@ -298,18 +298,10 @@ export class ChildProcess extends EventEmitter {
     }
   }
 
-  /**
-   * A parent dead of a signal holds no end of a pipe: its child's output goes nowhere, its input and
-   * IPC end. Its own child only: a sh's is the sh's to show.
-   */
-  #letGoAtDeath(handle: ProcessHandle, { stdin, stdout, stderr, expose }: ChildStreams): void {
+  /** A parent dead of a signal holds no end of a pipe: its child's input and IPC end. */
+  #letGoAtDeath(handle: ProcessHandle, { stdin, expose }: ChildStreams): void {
     if (!this.#isOwn(handle)) return;
-    const pipes = [stdout, stderr].filter((_, index) => expose[index + 1]);
     const cancel = atGuestDeath(() => {
-      for (const pipe of pipes) {
-        retireEventEmitterListeners(pipe);
-        pipe.on('data', () => {});
-      }
       if (expose[0]) stdin.end();
       if (this.connected && handle.kind === 'worker') handle.disconnect();
     });
