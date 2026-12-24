@@ -222,11 +222,13 @@ const EMPTY: StdinReader = { read: async () => null };
 const TURN = 50;
 
 class Run {
-  /** The highest of the failures', but the last one's once one of them kept a command from starting. */
+  /** The highest of the failures'. */
   private status = 0;
+  /** The first failure's after which nothing more starts, and the highest of those after it. */
+  private stopped = 0;
+  private later = 0;
+  /** It kept a command from starting. */
   private cut = false;
-  /** Nothing more starts. */
-  private stopped = false;
   private thrown?: { readonly error: unknown };
   private readonly running = new Set<Promise<void>>();
   private started = false;
@@ -253,7 +255,7 @@ class Run {
     }
     if (this.thrown) throw this.thrown.error;
     if (this.ctx.signal?.aborted) return 130;
-    return this.status || own;
+    return (this.cut ? this.later || this.stopped : this.status) || own;
   }
 
   private async read(input: StdinReader): Promise<void> {
@@ -330,8 +332,8 @@ class Run {
       await new Promise((resume) => setTimeout(resume));
       this.turn = Date.now();
     }
-    this.cut = this.stopped;
-    if (this.stopped || this.thrown || ctx.signal?.aborted) throw new Stop(0);
+    this.cut = this.stopped > 0;
+    if (this.cut || this.thrown || ctx.signal?.aborted) throw new Stop(0);
     if (trace) ctx.stderr.write(`${words.map(shellEscape).join(' ')}\n`);
     const [name, ...args] = words;
     this.programs.assertCommand?.(name!, args);
@@ -363,16 +365,17 @@ class Run {
     if (signal !== null) {
       this.say(`${name}: terminated by signal ${shellCommandExitCode(result) - 128}`);
       this.failed(125);
-      this.stopped = true;
+      this.stopped ||= 125;
     } else if (code === 255) {
       this.say(`${name}: exited with status 255; aborting`);
       this.failed(124);
-      this.stopped = true;
+      this.stopped ||= 124;
     } else if (code !== 0) this.failed(123);
   }
 
   private failed(status: number): void {
-    this.status = this.cut ? status : Math.max(this.status, status);
+    this.status = Math.max(this.status, status);
+    if (this.stopped > 0) this.later = Math.max(this.later, status);
   }
 }
 

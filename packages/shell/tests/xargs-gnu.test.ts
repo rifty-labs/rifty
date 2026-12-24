@@ -121,23 +121,40 @@ it('255 starts nothing more and waits for what runs', async () => {
 });
 
 // Live: `printf "1 bad'x" | xargs -n1 false`; `… 'exit 255' 'sleep 1; exit 3' | xargs -P2 -d '\\n' -n1 sh -c`,
-// and with a third line, which waits for a place and is not run.
-it('the highest failure is the status, the last one after a command was not started for it', async () => {
+// with a line more, and with that line only after both ended.
+it('of several failures its status is the highest, or of those after the one that stopped it', async () => {
   const quote = await shell().run('xargs -n1 false', { stdin: given("1 bad'x") });
   expect(quote.stderr).toContain('unmatched single quote');
   expect(quote.exitCode).toBe(123);
-  for (const [input, statuses, status] of [
-    ['a b', [255, 3], 124],
-    ['a b', [3, 255], 124],
-    ['a b c', [255, 3], 123],
-    ["a b 'c", [255, 3], 124],
+  for (const [statuses, more, status] of [
+    [[255, 3], '', 124],
+    [[3, 255], '', 124],
+    [[255, 3], " 'c", 124],
+    [[255, 3], ' last', 123],
+    [[255, 0], ' last', 124],
+    [[255, 255, 3], ' last', 124],
   ] as const) {
-    const { sh, end, settle } = slow();
-    const run = sh.run('xargs -n1 -P 2 slow', { stdin: given(input) });
-    await settle();
-    await end('a', statuses[0]);
-    await end('b', statuses[1]);
-    expect((await run).exitCode).toBe(status);
+    for (const late of [false, true]) {
+      const { sh, log, end, settle } = slow();
+      const items = statuses.map((_, i) => `${i}`);
+      let ended = (): void => {};
+      const all = new Promise<void>((resolve) => {
+        ended = resolve;
+      });
+      const chunks = late ? [`${items.join(' ')} `, more] : [items.join(' ') + more];
+      const stdin = {
+        read: async () => {
+          if (late && chunks.length === 1) await all;
+          return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
+        },
+      };
+      const run = sh.run(`xargs -n1 -P ${items.length} slow`, { stdin });
+      await settle();
+      for (const [i, one] of statuses.entries()) await end(`${i}`, one);
+      ended();
+      expect([(await run).exitCode, late, statuses, more]).toEqual([status, late, statuses, more]);
+      expect(log).not.toContain('+last');
+    }
   }
 });
 
