@@ -1,0 +1,3 @@
+### Fixed
+
+- Stashes made in rifty are seen by host git: `git stash list` shows them, and `git stash pop` or `drop` keeps the others. In a repository with older stashes run any `git stash` command in rifty first, `git stash list` is enough.

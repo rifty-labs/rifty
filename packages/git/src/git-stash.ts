@@ -6,6 +6,7 @@ import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
+import { logStash, mendStashLog } from './stash-log.ts';
 import { planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
@@ -28,7 +29,7 @@ interface Edit {
 }
 
 /** isomorphic-git's stash discards modes and filters tracked paths by .gitignore.
- * Keep its ref/reflog format but save Git's two trees with their actual modes. */
+ * Save Git's two trees with their actual modes. */
 export async function stashChanges(
   fs: GitFs,
   dir: string,
@@ -47,6 +48,7 @@ export async function stashChanges(
     : dotgit;
   const repo = { fs, dir, gitdir };
   const manager = new GitStashManager({ ...repo, fs: new FileSystem(fs) });
+  await mendStashLog(repo);
   const edits: Edit[] = [];
   const plan = async (path: string, target: Entry, index: boolean, mode?: number) => {
     if (!target) {
@@ -116,7 +118,7 @@ export async function stashChanges(
     });
     if (op === 'create') return saved;
     await manager.writeStashRef(saved);
-    await manager.writeStashReflogEntry({ stashCommit: saved, message: subject });
+    await logStash(repo, saved, subject);
   } else {
     const entries = await manager.readStashReflogs({});
     if (!entries.length)

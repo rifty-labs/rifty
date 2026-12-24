@@ -33,8 +33,10 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
+import { mendStashLog } from './stash-log.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
+import { gitdirOf } from './switch-tree.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -880,6 +882,10 @@ export function makeGit(opts: MakeGitOptions): Git {
           preflightTreeUnion,
           ensureParentDirs,
         );
+      }
+      if (op === 'list') {
+        const gitdir = await gitdirOf(carrier.fs, dir);
+        await mendStashLog({ fs: carrier.fs, dir, gitdir });
       }
       const result: unknown = await git.stash({ fs, dir, op });
       if (op === 'list') {
