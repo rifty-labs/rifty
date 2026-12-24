@@ -108,7 +108,7 @@ function stubGitFs(
       lstat: unused,
       readlink: unused,
       symlink: async (_target, p) => onWrite(p),
-      chmod: async () => undefined,
+      chmod: async (p) => onWrite(p),
     },
   };
 }
@@ -664,14 +664,14 @@ it('[fault: unbounded-read][fault: observable-order] a stalled network head hold
   );
 }, 10_000);
 
-// Fail-stop matrix: 4 mutating verbs × 3 latch identities, one INDEPENDENT case
+// Fail-stop matrix: 6 mutating verbs × 3 latch identities, one INDEPENDENT case
 // each — a red cell never hides the cells after it.
 const FAILSTOP_LATCHES = [
   ['a VfsError', (): unknown => new VfsError('EIO', '/latched', 'latched read failure')],
   ['an undefined', (): unknown => undefined],
   ['a null', (): unknown => null],
 ] as const;
-const FAILSTOP_VERBS = ['writeFile', 'unlink', 'mkdir', 'rmdir'] as const;
+const FAILSTOP_VERBS = ['writeFile', 'unlink', 'mkdir', 'rmdir', 'symlink', 'chmod'] as const;
 for (const [latchName, makeLatch] of FAILSTOP_LATCHES) {
   for (const verb of FAILSTOP_VERBS) {
     it(`[fault: torn-state][fault: sibling-drift] ${verb} fail-stops with ${latchName} latch — exact rejection, zero delegate effects`, async () => {
@@ -695,7 +695,11 @@ for (const [latchName, makeLatch] of FAILSTOP_LATCHES) {
                 ? carrier.fs.promises.unlink('/u')
                 : verb === 'mkdir'
                   ? carrier.fs.promises.mkdir('/m')
-                  : carrier.fs.promises.rmdir('/d');
+                  : verb === 'rmdir'
+                    ? carrier.fs.promises.rmdir('/d')
+                    : verb === 'symlink'
+                      ? carrier.fs.promises.symlink('/w', '/l')
+                      : carrier.fs.promises.chmod('/w', 0o755);
           verbOutcome = await run.then(
             () => 'RESOLVED',
             (error: unknown) => error,
@@ -827,6 +831,75 @@ it('[fault: observable-order][fault: provenance-lie] an abandoned parallel read 
   expect(statusAfter.rejected).toBe(false);
 });
 
+it.each(['merge', 'cherryPick'] as const)(
+  '[fault: provenance-lie] what a failed %s left running does not fail the next command',
+  async (command) => {
+    const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+    const paths = ['a', 'b', 'd/a', 'd/b'];
+    let reached = true;
+    // The object storage dies at the k-th read of an object, for every k the command gets to.
+    for (let k = 0; reached; k++) {
+      const vfs = memoryVfs();
+      await vfs.mkdir('/r/d', { recursive: true });
+      const fs = gitFsOf(vfs);
+      const g = makeGit({ fs, dir: '/r' });
+      const commit = async (text: string, names: string[]) => {
+        for (const name of names) {
+          await vfs.writeFile(`/r/${name}`, `${text}\n`);
+          await g.add(name);
+        }
+        return g.commit({ message: text, author: ID, committer: ID });
+      };
+      await g.init();
+      const base = await commit('one', paths);
+      const theirs = await commit('theirs', ['a', 'd/a']);
+      await g.reset({ mode: 'hard', target: base });
+      await commit('ours', ['b', 'd/b']);
+
+      let reads = 0;
+      const { readFile } = fs.promises;
+      vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
+        const isObject = path?.includes('/objects/') === true;
+        if (isObject && reads++ >= k) throw new VfsError('EIO', path, 'injected');
+        // Reads of one directory do not end together.
+        for (let i = 0; i < reads % 4; i++) await tick();
+        return readFile.call(fs.promises, path, opts);
+      });
+      const run =
+        command === 'merge'
+          ? g.merge({ theirs, author: ID })
+          : g.cherryPick({ oid: theirs, committer: ID });
+      const { rejected } = await settlement(run);
+      reached = reads > k;
+      expect(rejected).toBe(reached);
+      // Reads the index alone.
+      expect(await g.listFiles()).toEqual(paths);
+    }
+  },
+);
+
+it('[fault: torn-state] a failed operation does not write under the next one', async () => {
+  const vfs = memoryVfs();
+  const failure = new VfsError('EIO', '/bad', 'injected');
+  const base = gitFsOf(vfs);
+  failReadsOf(base, failure);
+  const carrier = carryExactReadFailures(base);
+  let failed: GitFs | undefined;
+  const first = carrier.guard(async ({ fs }) => {
+    failed = fs;
+    await fs.promises.readFile('/bad');
+  });
+  expect(await rejectedValue(first)).toBe(failure);
+
+  await carrier.guard(async ({ fs }) => {
+    expect(await rejectedValue(failed?.promises.writeFile('/late', 'x') as Promise<void>)).toBe(
+      failure,
+    );
+    await fs.promises.writeFile('/own', 'x');
+  });
+  expect((await vfs.readdir('/')).map((entry) => entry.name)).toEqual(['own']);
+});
+
 it('absence stays trustworthy: an unborn HEAD still reports git absence, not a storage failure', async () => {
   const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
@@ -880,9 +953,11 @@ it('[fault: quota-perm-fail] a failed directory probe stays loud even on an igno
 
 it('[fault: provenance-lie] a directory read resumed after status failed belongs to that walk', async () => {
   const { fs, vfs, g } = await seededRepo();
-  await vfs.writeFile('/r/bad', 'x');
-  const first = new VfsError('EIO', '/r/bad', 'failed sibling');
-  const late = new VfsError('EIO', '/r/src', 'abandoned directory');
+  await vfs.mkdir('/r/lib', {});
+  await vfs.writeFile('/r/lib/bad', 'x');
+  await vfs.mkdir('/r/new/deep', { recursive: true });
+  const first = new VfsError('EIO', '/r/lib/bad', 'failed sibling');
+  const late = new VfsError('EIO', '/r/new/deep', 'abandoned directory');
   let resume!: () => void;
   const hold = new Promise<void>((resolve) => {
     resume = resolve;

@@ -21,6 +21,7 @@ import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { BinExecutorDeps, BinSpawnRequest, BinWorkerHandle } from '../glue/bin-executor.ts';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';
 import { runForegroundChild } from '../glue/run-foreground-child.ts';
+import { processPlace } from '../glue/shell-processes.ts';
 import { isBinShimPath } from './bin-entry-path.ts';
 import {
   type ReserveOwnerChildAdmission,
@@ -111,7 +112,7 @@ export function createOwnerChildBinExecutor(
           nodeWorkerRuntimeEnv,
           reservation.snapshot.runtimeBindings,
         ),
-        1,
+        ...processPlace(ctx.process),
       );
       if (spawned.kind !== 'worker') {
         throw new Error(`owner-child-bin-executor: expected worker handle, got ${spawned.kind}`);

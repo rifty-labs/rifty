@@ -1,15 +1,16 @@
-/**
- * Host options -> normalized owner input: the ONE validation authority for the
- * public `WorkbenchOptions` (and, by derivation, `PlaygroundWorkbenchOptions`).
- * Split out of open-workbench.ts under the file-size ratchet; keeping it whole
- * keeps a second, drifting option parser from appearing beside it.
- */
 import { normalizePreviewPrefix, validateGuestMaxCpus } from '@riftydev/io';
 import { isLoopbackHost } from '@riftydev/net';
 import {
   DEFAULT_READY_TIMEOUT_MS,
   configurePreviewServiceWorkerUrl,
 } from '@riftydev/service-worker';
+/**
+ * Host options -> normalized owner input: the ONE validation authority for the
+ * public `WorkbenchOptions` (and, by derivation, `PlaygroundWorkbenchOptions`).
+ * Split out of open-workbench.ts under the file-size ratchet; keeping it whole
+ * keeps a second, drifting option parser from appearing beside it.
+ */
+import { type NpmImageMode, validateNpmImageMode } from '../../glue/npm-image-mode.ts';
 import { assertPublicProjectRoot } from '../../workers/guest-layout.ts';
 import {
   type OwnerStorageConfig,
@@ -73,6 +74,12 @@ export interface WorkbenchOptions {
   readonly publicProjectRoot?: string;
   /** Provisional. Serve original npm and npx from the matching same-origin asset. */
   readonly npmImageUrl?: string;
+  /**
+   * What the image answers: every npm and npx command (`'replace'`, omission), or only those rifty's
+   * own npm does not have (`'fallback'`): it installs and runs scripts, and the image is
+   * downloaded by the first command that needs it.
+   */
+  readonly npmImageMode?: NpmImageMode;
   /**
    * Guest programs see min(host logical cores, this) CPUs (ADR-0629): a positive integer;
    * omission keeps 4.
@@ -155,6 +162,7 @@ export function validateWorkbenchOptions(
   ) {
     throw new TypeError('npmImageUrl must be a same-origin HTTP(S) URL without credentials');
   }
+  const npmImageMode = validateNpmImageMode(root.npmImageMode, npmImageUrl !== undefined);
   if (npmImageUrl && packageAcquisition.mode === 'registry') {
     const registry = packageAcquisition.registryOrigin ?? packageAcquisition.registryUrl;
     if (isLoopbackHost(new URL(registry).hostname)) {
@@ -235,6 +243,7 @@ export function validateWorkbenchOptions(
       }),
       packageAcquisition,
       ...(npmImageUrl && { npmImageUrl: npmImageUrl.href }),
+      ...(npmImageMode && { npmImageMode }),
       ...(maxCpus === undefined ? {} : { maxCpus }),
       ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     }),

@@ -1,0 +1,82 @@
+/**
+ * The index takes a commit's entries: `git reset`, `git restore --staged`. isomorphic-git's
+ * `resetIndex` knows no mode, so a link or an executable the disk has otherwise became a plain file,
+ * and the next commit recorded that.
+ */
+import { GitIndexManager } from 'isomorphic-git/managers';
+import { FileSystem } from 'isomorphic-git/models';
+import type { GitFs } from './fs-adapter.ts';
+import { pathspecMatch } from './pathspec.ts';
+import { type Change, type Stat, changedPaths, gitdirOf, parentsOf, same } from './switch-tree.ts';
+
+// Of no file: status compares the content.
+const NO_FILE = {
+  ctimeSeconds: 0,
+  ctimeNanoseconds: 0,
+  mtimeSeconds: 0,
+  mtimeNanoseconds: 0,
+  dev: 0,
+  ino: 0,
+  uid: 0,
+  gid: 0,
+  size: 0,
+};
+
+/** The commit's files the caller wrote, each as it was right after. */
+export type Written = Map<string, Stat>;
+
+interface Selection {
+  /** What these name in the commit or the index, alone. */
+  readonly pathspecs?: readonly string[];
+  /** Hears of a pathspec that names nothing before anything is written, and may throw. */
+  readonly noMatch?: ((pathspec: string) => void) | undefined;
+  /** Status need not read these. */
+  readonly written?: Written | undefined;
+}
+
+/** What a conflict left in several stages. */
+export async function unmergedPaths(fs: GitFs, dir: string): Promise<string[]> {
+  const gitdir = await gitdirOf(fs, dir);
+  let paths: string[] = [];
+  await GitIndexManager.acquire({ fs: new FileSystem(fs), gitdir, cache: {} }, async (index) => {
+    paths = index.unmergedPaths;
+  });
+  return paths;
+}
+
+/** `ref`: none on an unborn branch. */
+export async function resetIndex(
+  { fs, dir }: { readonly fs: GitFs; readonly dir: string },
+  ref: string | undefined,
+  { pathspecs, noMatch, written }: Selection = {},
+): Promise<void> {
+  const cache = {};
+  const target: Map<string, Change> =
+    ref === undefined ? new Map() : await changedPaths({ fs, dir }, cache, undefined, ref);
+  const gitdir = await gitdirOf(fs, dir);
+  await GitIndexManager.acquire({ fs: new FileSystem(fs), gitdir, cache }, async (index) => {
+    const staged = new Map(index.entries.map((entry) => [entry.path, entry]));
+    for (const path of index.unmergedPaths) staged.delete(path);
+    const known = [...new Set([...target.keys(), ...staged.keys(), ...index.unmergedPaths])];
+    for (const spec of pathspecs ?? [])
+      if (!known.some((path) => pathspecMatch(path, spec))) noMatch?.(spec);
+    const selected = (path: string): boolean =>
+      pathspecs?.some((spec) => pathspecMatch(path, spec)) ?? true;
+    const write = [...target].flatMap(([path, { to }]) =>
+      to && selected(path) && (written?.has(path) || !same(staged.get(path), to))
+        ? [{ path, ...to }]
+        : [],
+    );
+    const placed = new Set(write.map(({ path }) => path));
+    const above = new Set([...placed].flatMap(parentsOf));
+    for (const path of known) {
+      const gone = selected(path) && !target.has(path);
+      // A file and a directory do not share a name.
+      const barred = above.has(path) || parentsOf(path).some((parent) => placed.has(parent));
+      if (gone || barred || placed.has(path)) index.delete({ filepath: path });
+    }
+    for (const { path, oid, mode } of write) {
+      index.insert({ filepath: path, oid, stats: { ...(written?.get(path) ?? NO_FILE), mode } });
+    }
+  });
+}

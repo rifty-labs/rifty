@@ -19,12 +19,15 @@ none answering `evaluate`.
 
 1. The parent builds the whole init and asks by its host port (owner's realm: in place) with a token
    it made, its child's ports and a lane for the Worker's error. The owner constructs the Worker,
-   posts the init on its `ready`, with the child's own host port and its own caller token for the
-   SW route (an alias of its parent's caller: process federation routes by that caller).
+   posts the init on its `ready`, with the child's own host port. Its SW route is the one its parent
+   opened for it: a caller of its own, started within its parent's (ADR-0650; federation routes
+   by that caller's context), never the token it is ended by.
 2. End: `no-coi-child.end` with the token, a sync XHR like any child request (in place in the owner's
-   realm). The owner ends the Worker and those it started, drops its token, so a request still on its
-   way is refused, and closes its host port, so a start it sent is not served. The parent calls it
-   before `io.complete()` and on a kill before its `'exit'`: after `'close'` nothing of it lands.
+   realm). The owner ends the Worker and those it started, ends its caller (and the callers within
+   it), so a request still on its way is refused, and closes its host port, so a start it sent is
+   not served. A start refused never had a Worker; its caller ends when the parent closes the route
+   it opened for it. The parent calls the end before `io.complete()` and on a kill before its
+   `'exit'`: after `'close'` nothing of it lands.
    The owner or the page blocked ≥ 30 s (the SW's 504): asked again until answered, where an `fs`
    call fails: no `'exit'` before the owner ended the child, and the child's write queued before
    is applied before `'close'` (`no-coi-blocked-owner.spec.ts`). What the user sees: a nested

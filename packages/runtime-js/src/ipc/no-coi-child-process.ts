@@ -91,9 +91,10 @@ export function spawnNoCoiChild(
                 host.end(token);
               } finally {
                 events.port1.close();
-                closePorts();
                 io.signal.removeEventListener('abort', cleanup);
                 resolve();
+                // Last: it calls the owner, which may not answer.
+                closePorts();
               }
             };
             const cleanup = (): void => {

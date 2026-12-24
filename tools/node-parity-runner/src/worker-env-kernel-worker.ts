@@ -1,7 +1,13 @@
 import { createRequire } from 'node:module';
 import hostProcess from 'node:process';
 import { parentPort, workerData } from 'node:worker_threads';
-import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
+import {
+  dispatchToPort,
+  listPorts,
+  onRegistryChange,
+  portsHoldLoop,
+  serveCrossRealmPreview,
+} from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import {
   SyncRpcFsSync,
@@ -17,6 +23,7 @@ import { setSyncMirror } from '@riftydev/vfs/internal';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from '../../../packages/kernel/src/ipc/sab-ring.ts';
 import { SyncRpcClient } from '../../../packages/kernel/src/ipc/sync-client.ts';
 import { PROCESS_CAUGHT_SIGNALS_RPC } from '../../../packages/kernel/src/process-federation.ts';
+import { globalProcessManager } from '../../../packages/kernel/src/process-manager.ts';
 import {
   type KernelSyncApi,
   publishKernelProcessSpec,
@@ -319,7 +326,9 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
   publishKernelSyncApi(createSyncApi(spec));
   setKernelWorkerUrl('parity://kernel-worker');
-  installChildCommandExecutor(createShellChildCommands());
+  installChildCommandExecutor(
+    createShellChildCommands({ signal: (pid, signal) => globalProcessManager.signal(pid, signal) }),
+  );
   // As node-entry-bootstrap.ts does: a program's console.log is its stdout.
   const proc = globalThis.process;
   installConsole({
@@ -345,11 +354,11 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   await runNodeProgramLifecycle({
     runEntry,
     listPorts,
+    portsHoldLoop,
     onPortsChange: onRegistryChange,
     // ADR-0594: a program's drain runs from launch, as the Workbench bootstrap's.
     drainFromLaunch: true,
-    awaitDrain: () =>
-      awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: () => listPorts().length > 0 }),
+    awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
     servePreview: (port) =>
       serveCrossRealmPreview(
         port,

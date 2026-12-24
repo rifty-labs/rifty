@@ -11,7 +11,11 @@ import {
   noCoiChildHost,
   setNoCoiChildHostPort,
 } from './no-coi-child-host.ts';
-import { openNoCoiChildRoute, setNoCoiChildTransport } from './no-coi-child-transport.ts';
+import {
+  createNoCoiChildSyncApi,
+  openNoCoiChildRoute,
+  setNoCoiChildTransport,
+} from './no-coi-child-transport.ts';
 import type { NoCoiChildInit } from './no-coi-child-worker.ts';
 
 class RecordingWorker extends EventTarget {
@@ -41,17 +45,22 @@ class RecordingWorker extends EventTarget {
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 10));
 const open: MessagePort[] = [];
-let route: ReturnType<typeof openNoCoiChildRoute>;
+const routes: ReturnType<typeof openNoCoiChildRoute>[] = [];
 
-/** A child's request as a parent builds it; `lane`: the parent's end of its events. */
-function request(token: string, endpoint = route.transport.endpoint) {
+/** A child's request as a parent builds it, with the route it opened for it (its own caller). */
+function request(token: string, endpoint?: string) {
+  const route = openNoCoiChildRoute(false);
+  routes.push(route);
   const events = new MessageChannel();
   const control = new MessageChannel();
   const stdin = new MessageChannel();
   const heard: unknown[] = [];
   events.port1.onmessage = (event) => heard.push(event.data);
   open.push(events.port1, control.port1, stdin.port1);
-  const init = { type: 'no-coi-child-init', transport: { ...route.transport, endpoint } };
+  const init = {
+    type: 'no-coi-child-init',
+    transport: { ...route.transport, endpoint: endpoint ?? route.transport.endpoint },
+  };
   return {
     heard,
     request: {
@@ -70,24 +79,26 @@ beforeEach(() => {
     endpoint: 'https://h/__rifty_sync_fs/s?answers=marked',
     workerUrl: '/c.js',
   });
-  route = openNoCoiChildRoute(false);
 });
 
 afterEach(() => {
-  route.close();
+  for (const route of routes.splice(0)) route.close();
   for (const port of open.splice(0)) port.close();
   vi.unstubAllGlobals();
 });
 
 describe('a no-COI child at the owner', () => {
   it('starts on its parent’s request, gets its init at its ready and its own route, which its end refuses', async () => {
-    hostNoCoiChild(request('a').request);
+    const { request: asked } = request('a');
+    hostNoCoiChild(asked);
     const [worker] = RecordingWorker.made;
     expect(worker?.url).toBe('/c.js');
     expect(worker?.posted).toEqual([]);
     worker?.ready();
     const endpoint = new URL(worker?.posted[0]?.data.transport.endpoint ?? '');
-    expect(endpoint.searchParams.get('caller')).toBe('a');
+    expect(endpoint.href).toBe(asked.init.transport.endpoint);
+    // Its caller is its route's, not the token its parent ends it by.
+    expect(endpoint.searchParams.get('caller')).not.toBe('a');
     expect(worker?.posted[0]?.transfer).toHaveLength(3);
     endNoCoiChild('a');
     expect(worker?.terminated).toBe(true);
@@ -137,19 +148,15 @@ describe('a no-COI child at the owner', () => {
     expect(RecordingWorker.made[0]?.terminated).toBe(true);
   });
 
-  it('a parent whose route is gone, or a token that names a route already, starts nothing', async () => {
+  it('a child whose route is gone starts nothing', async () => {
     const gone = openNoCoiChildRoute(false);
     gone.close();
     const orphan = request('orphan', gone.transport.endpoint);
     hostNoCoiChild(orphan.request);
-    const caller = new URL(route.transport.endpoint).searchParams.get('caller') as string;
-    const taken = request(caller);
-    hostNoCoiChild(taken.request);
     await turn();
     expect(RecordingWorker.made).toEqual([]);
-    expect([orphan.heard, taken.heard]).toEqual([
-      [{ type: 'error', message: "the no-COI child's route is refused" }],
-      [{ type: 'error', message: "the no-COI child's route is refused" }],
+    expect(orphan.heard).toEqual([
+      { type: 'error', message: "the no-COI child's route is refused" },
     ]);
   });
 
@@ -245,11 +252,25 @@ describe('a nested parent ends its child', () => {
     await turn();
     expect(first.terminated).toBe(true);
     // The owner is unreachable: the page gone (the SW's 503), no Service Worker, a refused route.
-    const failed = (status: number) =>
-      Object.assign(
-        new Error(`child filesystem transport failed (${status}); mutation outcome unknown`),
-        { status },
+    // What the child's transport throws when the marking SW answers `code` (XHR: absent in Node).
+    const failed = (code: number): unknown => {
+      vi.stubGlobal(
+        'XMLHttpRequest',
+        class {
+          status = code;
+          response = null;
+          open() {}
+          send() {}
+          getResponseHeader = () => 'v1';
+        },
       );
+      try {
+        createNoCoiChildSyncApi('https://h/__rifty_sync_fs/s?answers=marked').call('stat', {});
+      } catch (error) {
+        return error;
+      }
+      throw new Error('answered');
+    };
     let answer: (method: string, token: unknown) => unknown = () => {
       throw failed(503);
     };

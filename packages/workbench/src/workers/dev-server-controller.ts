@@ -128,7 +128,8 @@ export function createDevServerController(deps: DevServerControllerDeps): DevSer
         }
       } catch (error) {
         if (error instanceof DevServerRunError) physicalExit = error.exit;
-        if (ctx.signal.aborted && error instanceof DevServerRunError) {
+        // Its run was ending: the child's exit is the stop, not a failure.
+        if (ctx.signal.aborted && physicalExit) {
           failed = false;
         } else {
           failed = true;

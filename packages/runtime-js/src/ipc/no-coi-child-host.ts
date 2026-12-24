@@ -9,9 +9,9 @@ import { readKernelSyncApi } from '@riftydev/kernel';
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
 import {
   NO_COI_CHILD_NAME,
-  aliasNoCoiCaller,
-  dropNoCoiCaller,
   noCoiChildTransport,
+  noCoiOwnerUnanswered,
+  noCoiRouteCaller,
 } from './no-coi-child-transport.ts';
 import type { NoCoiChildInit } from './no-coi-child-worker.ts';
 
@@ -48,8 +48,8 @@ export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string
     refuse(overtaken ? null : 'no-COI child token is taken');
     return;
   }
-  const endpoint = aliasNoCoiCaller(init.transport.endpoint, token);
-  if (endpoint === null) {
+  const caller = noCoiRouteCaller(init.transport.endpoint);
+  if (caller === null) {
     refuse("the no-COI child's route is refused");
     return;
   }
@@ -60,7 +60,6 @@ export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string
       name: NO_COI_CHILD_NAME,
     });
   } catch (error) {
-    dropNoCoiCaller(token);
     refuse(error instanceof Error ? error.message : String(error));
     return;
   }
@@ -71,7 +70,7 @@ export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string
   const end = (): void => {
     live = false;
     worker.terminate();
-    dropNoCoiCaller(token);
+    caller.end();
     host.port1.close();
     events.close();
     siblings?.delete(token);
@@ -89,10 +88,7 @@ export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string
   const ready = (event: MessageEvent): void => {
     if (event.data?.type !== 'no-coi-child-ready' || !live) return;
     worker.removeEventListener('message', ready);
-    worker.postMessage(
-      { ...init, transport: { ...init.transport, endpoint } } satisfies NoCoiChildInit,
-      [...transfer, host.port2],
-    );
+    worker.postMessage(init, [...transfer, host.port2]);
   };
   worker.addEventListener('message', ready);
   host.port1.onmessage = (event: MessageEvent) => {
@@ -158,7 +154,7 @@ export function setNoCoiChildHostPort(port: MessagePort): void {
           api.call(END_RPC, token);
           return;
         } catch (error) {
-          if ((error as { status?: unknown } | null)?.status === 504) continue;
+          if (noCoiOwnerUnanswered(error)) continue;
           port.postMessage({ end: token });
           return;
         }

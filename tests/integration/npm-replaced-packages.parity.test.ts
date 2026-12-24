@@ -53,6 +53,10 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   // bcrypt's substitute is bcryptjs.
   bcrypt: { '6.0.0': { scripts: { install: 'exit 1' } } },
   bcryptjs: { '3.0.3': {} },
+  // esbuild's is esbuild-wasm, from its own tarball.
+  esbuild: {
+    '0.28.0': { bin: { esbuild: 'only-in-0.28.0.js' }, scripts: { postinstall: 'exit 1' } },
+  },
   lone: { '1.0.0': { dependencies: { under: '1.0.0' } } },
   under: { '1.0.0': {}, '2.0.0': {} },
   other: { '1.0.0': {} },
@@ -428,6 +432,29 @@ it('an unchanged reinstall removes nothing', async () => {
   await project.install({ ...dependencies, esbuild: '0.28.0' });
   // A launcher is written anew each time.
   expect(rm.mock.calls.filter(([path]) => !path.includes('/.bin/'))).toEqual([]);
+});
+
+it.each<[string, readonly Dependencies[]]>([
+  ['asked for beside it', [{}, { 'esbuild-wasm': '0.28.0' }]],
+  ['asked for, installed again', [{}, { 'esbuild-wasm': '0.28.0' }, { 'esbuild-wasm': '0.28.0' }]],
+  ['asked for and dropped', [{}, { 'esbuild-wasm': '0.28.0' }, {}, {}]],
+  ['asked for from the start', [{ 'esbuild-wasm': '0.28.0' }]],
+])("the command esbuild and its stand-in esbuild-wasm, %s: npm's owner", async (_, steps) => {
+  const owners = async (project: Project) => {
+    // esbuild's own script fails here.
+    await project.write('.npmrc', 'ignore-scripts=true');
+    for (const step of steps) await project.install({ esbuild: '0.28.0', ...step });
+    const launcher = await project.read('node_modules/.bin/esbuild');
+    const bins = { esbuild: 'only-in-0.28.0.js', 'esbuild-wasm': 'bin/esbuild' };
+    const isOwner = async ([name, bin]: [string, string]) =>
+      launcher.includes(`'../${name}/`) ||
+      launcher === (await project.read(`node_modules/${name}/${bin}`).catch(() => null));
+    const found = await Promise.all(Object.entries(bins).map(isOwner));
+    return Object.keys(bins).filter((_name, index) => found[index]);
+  };
+  const npm = await owners(await npmProject());
+  expect(npm).toHaveLength(1);
+  expect(await owners(await riftyProject())).toEqual(npm);
 });
 
 it('a new version keeps the nested copy both versions need, and nothing else', async () => {

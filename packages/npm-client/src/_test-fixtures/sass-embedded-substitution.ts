@@ -4,6 +4,7 @@ import type { Packument, RegistryRequestOptions, VersionManifest } from '../regi
 import { RegistryClient } from '../registry.ts';
 import { type TarballCache, computeIntegrity } from '../tarball-cache.ts';
 import { TAR_TRAILER, buildHeader, concat, gzip, padToBlock } from './tar-builder.ts';
+import { triggerPackument, twinOf } from './trigger-packument.mjs';
 
 export const SASS_TRIGGER = 'sass-embedded';
 export const SASS_TRIGGER_VERSION = '1.100.0';
@@ -214,6 +215,12 @@ export class SassFixtureRegistry extends RegistryClient {
 
   override async getPackument(name: string): Promise<Packument> {
     this.packumentReads.push(name);
+    return this.#packument(name);
+  }
+
+  #packument(name: string): Packument {
+    const twin = twinOf(name);
+    if (twin && !this.#byName.has(name)) return triggerPackument(name, this.#packument(twin));
     const versions = this.#byName.get(name);
     if (!versions) {
       throw new Error(`Sass contract forbids registry packument ${name}`);

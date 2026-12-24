@@ -3,9 +3,9 @@
  * `XMLHttpRequest` is an absent browser API in Node; the answers are the ones
  * the rifty SW (marked) or a host's server (unmarked) gives.
  */
-import { encodeReply } from '@riftydev/kernel';
+import { encodeReply, encodeRequest } from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createNoCoiChildSyncApi } from './no-coi-child-transport.ts';
+import { createNoCoiChildSyncApi, noCoiOwnerUnanswered } from './no-coi-child-transport.ts';
 
 function answering(status: number, headers: Record<string, string>, body: Uint8Array) {
   return class {
@@ -80,6 +80,23 @@ describe('a child request the rifty SW answered', () => {
       `child filesystem transport failed (${status}); mutation outcome unknown`,
     );
   });
+
+  it('SW 504 (its own timer: owner or page blocked) is told apart, off the error the guest gets', () => {
+    const thrown = (status: number, endpoint?: string): unknown => {
+      try {
+        call(status, endpoint === undefined ? sw : {}, text, endpoint);
+      } catch (error) {
+        return error;
+      }
+    };
+    const blocked = thrown(504);
+    expect([blocked, thrown(503), thrown(504, LEGACY)].map(noCoiOwnerUnanswered)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(Reflect.ownKeys(blocked as object).sort()).toEqual(['message', 'stack']);
+  });
 });
 
 describe('an endpoint from a SW that predates the marks (still active after an upgrade)', () => {
@@ -91,6 +108,60 @@ describe('an endpoint from a SW that predates the marks (still active after an u
     expect(() => call(status, {}, text, LEGACY)).toThrow(
       `child filesystem transport failed (${status}); mutation outcome unknown`,
     );
+  });
+});
+
+describe('a process a child started', () => {
+  it('is a caller of its own: its end, or its parent’s, tells the owner', async () => {
+    const realm = async () => {
+      vi.resetModules();
+      return await import('./no-coi-child-transport.ts');
+    };
+    const [child, owner] = [await realm(), await realm()];
+    // The owner's: its realm is the last one made.
+    const { getKernelHandlers } = await import('@riftydev/kernel/internal/rpc');
+    const target = new EventTarget();
+    const { port1, port2 } = new MessageChannel();
+    owner.installNoCoiChildFsOwner(target, () => {});
+    target.dispatchEvent(
+      Object.assign(new Event('message'), {
+        data: { type: 'no-coi-child-fs-connect', endpoint: 'https://h/s/t', workerUrl: 'w' },
+        ports: [port1],
+      }),
+    );
+    const first = owner.openNoCoiChildRoute(false);
+    const signals: AbortSignal[] = [];
+    const routes: unknown[] = [];
+    getKernelHandlers().register('seen', (call, route) => {
+      signals.push(owner.noCoiCallerEnded(call as string));
+      routes.push(route);
+    });
+    const callerOf = (endpoint: string) => new URL(endpoint).searchParams.get('caller')!;
+    const ask = (endpoint: string, method: string, payload: unknown) =>
+      port1.onmessage!.call(port1, {
+        data: {
+          caller: callerOf(endpoint),
+          bytes: encodeRequest({ method, payload }),
+        },
+        ports: [new MessageChannel().port1],
+      } as unknown as MessageEvent);
+    child.setNoCoiChildTransport(first.transport, (method, payload) => {
+      void ask(first.transport.endpoint, method, payload);
+      return null;
+    });
+    const [killed, left] = [child.openNoCoiChildRoute(true), child.openNoCoiChildRoute(true)];
+    for (const { endpoint } of [first.transport, killed.transport, left.transport])
+      await ask(endpoint, 'seen', callerOf(endpoint));
+    // The kernel's signals go down by this very object: one for the child and those under it.
+    expect(routes.map((route) => route === first.context)).toEqual([true, true, true]);
+    const aborted = () => signals.map((signal) => signal.aborted);
+    expect(aborted()).toEqual([false, false, false]);
+    killed.close();
+    await vi.waitFor(() => expect(aborted()).toEqual([false, true, false]));
+    first.close();
+    expect(aborted()).toEqual([true, true, true]);
+    port1.close();
+    port2.close();
   });
 });
 
