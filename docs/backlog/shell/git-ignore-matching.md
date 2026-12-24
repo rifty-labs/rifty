@@ -5,7 +5,7 @@ title: Ignore rules are not matched as git matches them
 created: 2026-12-24
 why: "`git stash pop` overwrites an untracked file git keeps; a switch refuses every ignored file in the way, because the matcher cannot be trusted to say which ones git may overwrite"
 sources: [host git 2.53.0 beside rifty, packages/shell/tests/git-switch-generated.integration.test.ts, docs/public/compat/git.md]
-code: [packages/git/src/git-stash.ts, packages/git/src/status.ts, packages/git/src/add.ts, packages/git/src/switch-tree.ts, packages/shell/tests/git-switch-tree.integration.test.ts, packages/workbench/src/workers/workbench-project-vfs.test.ts]
+code: [packages/git/src/git-stash.ts, packages/git/src/status.ts, packages/git/src/add.ts, packages/git/src/switch-tree.ts, packages/shell/tests/git-switch-tree.integration.test.ts, packages/workbench/src/workers/workbench-project-vfs.test.ts, packages/workbench/src/workers/playground-session-tools-owner-reach.contract.test.ts]
 ---
 
 ## Context
@@ -37,6 +37,10 @@ Related: `shell/git-ignore-pruning` (nested negations in status and add),
 
 git's own matching (`dir.c`, `wildmatch.c`) for every caller above, compared with
 `git check-ignore` over generated patterns and paths. It ends by removing the refusal: a switch
-overwrites an ignored file as git does. The rows with both answers written down lose the `rifty`
-one: `IGNORED` in `git-switch-tree.integration.test.ts`, the node_modules row in
-`workbench-project-vfs.test.ts`, `ignoredInTheWay` in the generator, and the ⚠️ in compat.
+overwrites an ignored file as git does. These must return to git's result:
+
+- the node_modules row in `workbench-project-vfs.test.ts` (`checkout old`, `checkout -b n old`);
+- "branch switch to a branch tracking a file in an ignored dir" in
+  `playground-session-tools-owner-reach.contract.test.ts`: the plain switch passes, no `force`;
+- `IGNORED` in `git-switch-tree.integration.test.ts`, `ignoredInTheWay` in the generator, the ⚠️ in
+  compat.
