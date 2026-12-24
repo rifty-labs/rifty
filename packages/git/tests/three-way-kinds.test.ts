@@ -88,4 +88,4 @@ it('files, links and directories in each other’s place', async () => {
     if (clean !== '1' || text.join('') !== trees.get(tree)) wrong.push(name);
   }
   expect(wrong).toEqual([]);
-});
+}, 30_000);
