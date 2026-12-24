@@ -1,2 +1,2 @@
 - `node -e`, `-p` and a program on stdin take TypeScript as Node 24 does; new: `--input-type=commonjs-typescript` / `module-typescript`, `--[no-]strip-types` (also as `--[no-]experimental-strip-types`), `--experimental-transform-types` (`enum`, `namespace`).
-- `node -r <hook> <file>`: the hook takes a main before its format is looked at, as in Node, whatever its extension and syntax (ts-node, `@babel/register`, a wrapped `require.extensions['.js']`); an extensionless ES module main under `"type": "commonjs"` runs nothing and exits 0, as in Node.
+- `node -r <hook> <file>`: for a TypeScript file or an unknown extension the hook takes the main before its format is looked at, as in Node, whatever its syntax (ts-node, `@babel/register`), `--no-strip-types` included.

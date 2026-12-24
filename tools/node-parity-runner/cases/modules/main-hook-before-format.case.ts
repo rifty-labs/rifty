@@ -2,8 +2,10 @@ import type { ParityCase } from '../../src/types.ts';
 import { RUN_NODE } from '../child_process/node-command-line-program.ts';
 
 /**
- * Node's order for a main: the ES module loader by name and package type alone, else the longest
- * registered hook first and the format from what the hook compiled.
+ * Node's order for a TypeScript or unknown-extension main: the ES module loader by name and package
+ * type alone, else the longest registered hook first and the format from what the hook compiled.
+ * An ES module `.js` or extensionless main goes past its hook: backlog
+ * `runtime-js/main-entry-preloaded-extension-hook`.
  */
 const EXTENSIONS = ['.ts', '.mts', '.cts', '.foo', '.js', ''];
 const TEXTS = {
@@ -18,6 +20,8 @@ const toCommonJs =
   '.replace(/import (\\w+) from ("\\w+");/, "const $1 = require($2);").replace(/: number/g, "")';
 const own = (compile: string) =>
   `for (const x of ${suffixes}) require.extensions[x] = (m, f) => { console.log("hook"); m._compile(require("node:fs").readFileSync(f, "utf8")${compile}, f); };`;
+const QUIET =
+  'const js = require.extensions[".js"]; require.extensions[".js"] = (m, f) => js(m, f);';
 const files: Record<string, string> = {
   // ts-node: compiles to CommonJS.
   'project/own.cjs': own(toCommonJs),
@@ -25,6 +29,14 @@ const files: Record<string, string> = {
   'project/raw.cjs': own(''),
   'project/wrap.cjs':
     'const js = require.extensions[".js"]; require.extensions[".js"] = (m, f) => { console.log("hook"); js(m, f); };',
+  'project/quiet.cjs': QUIET,
+  'project/required.cjs': `require("./none/esm.js"); require("./none/esm.ts"); ${QUIET}`,
+  'project/imported.cjs': `${QUIET} import("./none/esm.js").then(() => console.log("imported"));`,
+  'project/getter.cjs': `const js = require.extensions[".js"];
+Object.defineProperty(require.extensions, ".js", { get() {
+  if (!require.cache[require.resolve("./none/cjs.js")]) throw new Error("not cached");
+  return js;
+} });`,
   // pirates (@babel/register): `_compile` replaced around the previous handler.
   'project/pirates.cjs': `const js = require.extensions[".js"];
 for (const x of ${suffixes}) {
@@ -50,8 +62,6 @@ const runs = [
     [...hook, 'none/esm.ts'],
     [OFF, ...hook, 'none/esm.ts'],
     [...hook, 'none/esm.foo'],
-    [...hook, 'none/esm.js'],
-    [...hook, 'none/esm'],
   ]),
   ...[ownHook, rawHook].flatMap((hook) => [
     [OFF, ...hook, 'none/typed.ts'],
@@ -70,6 +80,16 @@ const runs = [
   // CommonJS by name in any package.
   [...ownHook, 'module/esm.cts'],
   [...rawHook, 'module/cjs.cts'],
+  // The preload has run the main, or imports it: it runs once.
+  ['-r', './required.cjs', 'none/esm.js'],
+  ['-r', './required.cjs', 'none/esm.ts'],
+  ['-r', './imported.cjs', 'none/esm.js'],
+  // The table is read once the main is in `require.cache`.
+  ['-r', './getter.cjs', 'none/cjs.js'],
+  // Refused for an ES module main only, the one a hook leaves included.
+  ['--input-type=module', '-r', './quiet.cjs', 'none/esm.js'],
+  ['--input-type=module', ...rawHook, 'none/esm.ts'],
+  ['--input-type=module', ...ownHook, 'none/esm.ts'],
   // No hook: the format alone.
   [OFF, 'none/esm.ts'],
   [OFF, 'none/typed.ts'],
@@ -83,6 +103,6 @@ export default {
   setup: { files },
   code: `${RUN_NODE}
 // The kind of the failure: rifty words a syntax error its own way (compat "Fatal error stderr bytes").
-const kind = (text) => /Unknown file extension/.test(text) ? 'unknown extension' : /Error/.test(text) ? 'error' : '';
+const kind = (text) => (/Unknown file extension|ERR_INPUT_TYPE_NOT_ALLOWED/.exec(text) || /Error|$/.exec(text))[0];
 (async () => { for (const args of ${JSON.stringify(runs)}) await run(args, { show: kind }); })();`,
 } satisfies ParityCase;

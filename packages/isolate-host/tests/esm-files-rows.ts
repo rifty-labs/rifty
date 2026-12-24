@@ -1439,8 +1439,19 @@ for (const key of ['has', 'get']) {
       cli: 'import p from "node:path";\nconsole.log("ran", p.sep);\n',
     },
     entry: 'cli',
-    // Node: the CommonJS loader detects ESM, the ES module loader then reads the scope's
-    // "commonjs" and returns the main's own, still empty, CommonJS record: nothing runs.
     compare: 'all',
+    pin: {
+      owner:
+        'backlog runtime-js/esm-loader-node-divergences; compat modules.md "ES module resolution and shapes Node differs on"',
+      // Node: the CommonJS loader detects ESM, the ES module loader then reads the scope's
+      // "commonjs" and returns the main's own, still empty, CommonJS record: nothing runs.
+      node: { stdout: '', stderr: '', exitCode: 0 },
+      guest: {
+        stdout: '',
+        stderr:
+          "Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE',\n  specifier: '/workspace/cli',\n  importer: '/workspace/cli',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
+        exitCode: 1,
+      },
+    },
   },
 ];

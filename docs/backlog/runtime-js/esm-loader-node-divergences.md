@@ -104,10 +104,13 @@ Loud (throws where Node loads, or Node's error under another text):
   Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`) is `MODULE_NOT_FOUND`,
   `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`) is `ERR_MODULE_NOT_FOUND: Cannot find package …`, `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
   involving require(esm) is not allowed…` tail).
-- `node <file>` of an extensionless file under `"type": "commonjs"` with `import`/`export` and a
-  syntax error of its own (`import fs from "fs"; const n: number = 1`), or a `.js` there whose `-r`
-  hook leaves such text: the syntax error, exit 1. Node 24.16.0: nothing runs, exit 0 (its ES module
-  loader returns the main's own still-empty CommonJS record, `loadESMFromCJS`).
+- `node <file>` of an extensionless ESM-syntax file under `"type": "commonjs"` (2026-12-20, row
+  `extensionless ESM-syntax entry in a "type": "commonjs" package`): `ERR_REQUIRE_CYCLE_MODULE`,
+  exit 1. Node 24.16.0: nothing runs, exit 0 — the CommonJS loader detects ESM, its ES module
+  loader reads the scope's `commonjs` and returns the main's own still-empty CommonJS record
+  (`cjs/loader.js` `loadESMFromCJS` → `esm/get_format.js`); `import()` of that file in Node is
+  `ERR_REQUIRE_CYCLE_MODULE` too.
+
 - an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (PR #971 review r2,
   2026-12-20; parity `modules/extensionless-two-routes` cells `commonjs esm si`/`di`, pinned): rifty
   runs the ES module once, the import fails `ERR_REQUIRE_CYCLE_MODULE`, a later
