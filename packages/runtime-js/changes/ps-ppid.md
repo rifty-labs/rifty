@@ -1,0 +1,1 @@
+- `concurrently -k` and `tree-kill` end a program through its `SIGTERM` listener: `ps -o pid --no-headers --ppid <pid>` works, and a signal to an `sh` child ends `sh` alone, as in Node.

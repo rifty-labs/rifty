@@ -50,6 +50,10 @@ export interface ProcessRecord {
   killPendingCut?(): boolean;
   /** Runs the process's listener for `signal`: false when it has none. */
   catchSignal?(signal: SignalName): boolean;
+  /** Dead of a signal, as its parent saw; the record stays while its children hold its output. */
+  dyingOf?: SignalName;
+  /** Ends it alone, its children live on (`SpawnOptions.childrenOutlive`). */
+  die?(signal: SignalName): void;
   fail(code: number): boolean;
   peerFail(error: Error): boolean;
 }

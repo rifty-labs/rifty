@@ -116,6 +116,75 @@ describe('ProcessManager.signal', () => {
     expect(child.signalCode).toBe('SIGKILL');
   });
 
+  describe('a program without a Worker (`childrenOutlive`)', () => {
+    /** `sh`: its line stops on its signal, it returns once its child has closed. */
+    function shell(manager: ProcessManager) {
+      const got: SignalName[] = [];
+      const events: string[] = [];
+      let release = (): void => {};
+      const program = (io: ProcessIO): Promise<void> => {
+        io.signal.addEventListener('abort', () => events.push('stopped'), { once: true });
+        return new Promise((resolve) => {
+          release = () => {
+            io.write('stdout', 'last words');
+            resolve();
+          };
+        });
+      };
+      const sh = manager.spawn('sh', program, undefined, { childrenOutlive: true });
+      for (const name of ['stdout', 'exit', 'close'])
+        sh.on(name, (...args) => events.push(`${name} ${args.join()}`));
+      const child = manager.spawn('node', catching(['SIGTERM'], got), sh.pid);
+      return { sh, child, got, events, release: () => release() };
+    }
+
+    it('dies alone of a signal; its output closes with its program', async () => {
+      const manager = new ProcessManager();
+      const { sh, child, got, events, release } = shell(manager);
+      await Promise.resolve();
+      expect(manager.signal(sh.pid, 'SIGTERM')).toBe('ok');
+      expect(events).toEqual(['stopped', 'exit ,SIGTERM']);
+      expect(manager.isDying(sh.pid)).toBe(true);
+      expect(manager.signal(sh.pid, null)).toBe('ESRCH');
+      expect(sh.signal('SIGKILL')).toBe(true);
+      expect(() => manager.spawn('node', untilKilled, sh.pid)).toThrow('is terminating');
+
+      expect(manager.signal(child.pid, 'SIGTERM')).toBe('ok');
+      expect(got).toEqual(['SIGTERM']);
+      expect(child.signalCode).toBeNull();
+      release();
+      await vi.waitFor(() => expect(events.at(-1)).toBe('close ,SIGTERM'));
+      expect(events).toEqual(['stopped', 'exit ,SIGTERM', 'stdout last words', 'close ,SIGTERM']);
+      expect(manager.list()).toEqual([]);
+    });
+
+    it('takes its orphans with it when the host ends the tree, or its parent ends', async () => {
+      for (const how of ['tree', 'parent'] as const) {
+        const manager = new ProcessManager();
+        const parent = manager.spawn('node', untilKilled);
+        const { sh, child, events } = shell(manager);
+        const nested = manager.spawn('sh', () => new Promise<void>(() => {}), parent.pid, {
+          childrenOutlive: true,
+        });
+        const orphan = manager.spawn('node', untilKilled, nested.pid);
+        await Promise.resolve();
+        manager.signal(sh.pid, 'SIGTERM');
+        manager.signal(nested.pid, 'SIGTERM');
+        expect([child.signalCode, orphan.signalCode]).toEqual([null, null]);
+        if (how === 'tree') {
+          expect(sh.kill('SIGKILL')).toBe(true);
+          expect(child.signalCode).toBe('SIGKILL');
+          expect(events.at(-1)).toBe('close ,SIGTERM');
+        } else {
+          expect(parent.kill()).toBe(true);
+          expect(orphan.signalCode).toBe('SIGTERM');
+          expect(manager.signal(nested.pid, null)).toBe('ESRCH');
+          expect(manager.list().map(({ pid }) => pid)).toEqual([sh.pid, child.pid]);
+        }
+      }
+    });
+  });
+
   it(
     "lets go of an ended program's listener while its parent keeps the handle",
     {

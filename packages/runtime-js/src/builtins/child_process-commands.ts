@@ -314,7 +314,7 @@ export function startHostCommand(
       io.complete(exit.signal === null ? exit.code : 128 + (SIGNAL_NUMBERS[exit.signal] ?? 0));
     },
     at.ppid,
-    nodeChildSpawnOptions(at.cwd, at.federated),
+    { ...nodeChildSpawnOptions(at.cwd, at.federated), childrenOutlive: true },
   );
   wiring.handle = handle;
   handle.on(

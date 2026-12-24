@@ -5,7 +5,7 @@ export {
   readRootProcessSnapshot,
 } from './process-manager.ts';
 export type { SignalOutcome } from './process-signals.ts';
-export { formatProcessSnapshot } from './process-snapshot.ts';
+export { type ProcessListing, formatProcessSnapshot } from './process-snapshot.ts';
 export type { WorkerInputSource } from './worker-stdin.ts';
 export { type IpcFrame, decodeIpcFrame } from './process-control-frame.ts';
 export type {

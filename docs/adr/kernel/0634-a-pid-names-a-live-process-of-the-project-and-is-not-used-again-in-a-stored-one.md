@@ -42,3 +42,11 @@ Rejected:
 - The guarantee needs fewer than 10 process starts a second on average over a session, and a clock
   that is not set back past an earlier session. The range repeats after 6.8 years.
 - A stopped run still ends without its `SIGINT` listener: `backlog/terminal/catchable-sigint-in-terminal`.
+
+## Amendments
+
+- 2026-12-24: a program without a Worker (`sh`) dies of a signal alone (`SpawnOptions.childrenOutlive`):
+  its children's Workers belong to the realm that started it. Its `'exit'` comes at once, its `'close'`
+  with its last child's output, and its record stays till then, so what ends the tree still finds them.
+  `tree-kill` signals `sh` before its children's listeners end, or before the children themselves. A
+  node process still ends its descendants: its Worker hosts theirs.
