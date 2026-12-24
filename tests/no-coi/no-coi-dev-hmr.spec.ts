@@ -522,20 +522,24 @@ test('resident readiness ignores selected auxiliary ports and refuses a delayed 
       }),
       '/port-proof/node_modules/plain-dev/server.cjs': `const http = require('node:http');
 http.createServer((_req, res) => res.end('aux')).listen(5194, '127.0.0.1', () => {
+  console.log('auxiliary port open');
   process.stdin.once('data', () => http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<output id="hmr-marker" data-boot-id="aux-target">aux-target</output>'); }).listen(5195, '127.0.0.1'));
 });`,
     });
     const resident = await page.evaluate(async () => {
       const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
-      // A start owns the Worker once its runner has landed (ADR-0620); before, an eval goes first.
-      await sandbox.runtime.eval('0');
+      const auxiliary = new Promise<void>((resolve) => {
+        sandbox.runtime.on((event) => {
+          if (event.type === 'stdout' && event.chunk.includes('auxiliary port open')) resolve();
+        });
+      });
       const starting = sandbox.toolchain.startBin({
         cwd: '/port-proof',
         binPath: '/port-proof/node_modules/.bin/plain-dev',
         args: [],
         port: 5195,
       });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.race([auxiliary, starting]);
       const inspect = async (operation: Promise<unknown>) => {
         try {
           await operation;
@@ -548,7 +552,7 @@ http.createServer((_req, res) => res.end('aux')).listen(5194, '127.0.0.1', () =>
         sandbox.runtime.eval('42'),
         inspect(sandbox.fs.readFile('/port-proof/node_modules/plain-dev/package.json')),
       ]);
-      // The bin listens on its port only now: the start was still under way above.
+      // The bin opens its own port only now: the start was still under way above.
       sandbox.runtime.writeStdin('listen\n');
       const started = await starting;
       const evalDuringStart = evalResult.ok
