@@ -165,7 +165,7 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
     ...(on.tags ? { tags: true } : {}),
   });
   const follows = on['set-upstream'] || to.setUpstream;
-  // Written as it is by isomorphic-git, a quote makes the config unreadable to git.
+  // isomorphic-git does not find an escaped name again.
   if (follows && [branch, ...to.specs].some((name) => name?.includes('"')))
     throw new NotImplementedError('git.config.quote', 'upstream of a branch with a quote');
   const url = shown(to.url);
@@ -251,10 +251,7 @@ async function follow(
       ctx.stdout.write(`Would set upstream of '${local}' to '${there}' of '${from}'\n`);
       continue;
     }
-    const write = async (): Promise<void> => {
-      await g.setConfig(`branch.${local}.remote`, from);
-      await g.setConfig(`branch.${local}.merge`, dst);
-    };
+    const write = () => g.setUpstream(local, { remote: from, branch: there });
     await repositoryTurn({ fileSystem: commandFileSystem(ctx), root }, write, ctx.signal);
     if (!on.quiet)
       ctx.stdout.write(

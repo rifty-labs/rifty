@@ -3,42 +3,31 @@
  * redirects, as dash for a sh file and a `sh -c` line, as bash for a typed line. What a command
  * is and may be belongs to the host: script-execution.ts (a sh file), shell.ts (a line).
  */
-import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
-import { VfsError } from '@riftydev/vfs/internal';
 import { ArithmeticError } from './arithmetic.ts';
 import { expandBraces } from './brace-expand.ts';
 import { runsProgram } from './command-names.ts';
-import { strerror } from './commands/_shared.ts';
+import { exactExit } from './exit-status.ts';
 import { Expansion, type Reading } from './expansion.ts';
-import {
-  type Fd,
-  type Fds,
-  deviceFd,
-  loneOutput,
-  openInput,
-  openOutput,
-  pipe,
-  textFd,
-  writerOf,
-} from './fds.ts';
+import { type Fd, type Fds, loneInput, loneOutput, pipe, writerOf } from './fds.ts';
+import { RedirectFailed, Redirects } from './redirects.ts';
 import { ASSIGNMENT, type Use, assignment } from './script-commands.ts';
-import type { Command, Dialect, Program, Redirect, Word } from './script-tree.ts';
-import { Exit, Jump, type State, Unassignable } from './shell-state.ts';
+import {
+  type Command,
+  type Dialect,
+  type Program,
+  type Redirect,
+  type Source,
+  type Word,
+  literalText,
+} from './script-tree.ts';
+import { Exit, Jump, Return, type State, Unassignable } from './shell-state.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
+import { ScriptSyntaxError } from './word-syntax.ts';
+import { Xtrace, quoteAssignment } from './xtrace.ts';
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-
-/** A redirect failed, its diagnostic written: the command does not start. */
-class RedirectFailed {
-  /** `status`: a word of it failed, not the opening. */
-  constructor(readonly status?: number) {}
-}
-
-export function exactExit(result: ShellCommandResult): ProcessExit {
-  const code = shellCommandExitCode(result); // refuses a malformed result
-  return typeof result === 'number' ? { code, signal: null } : result;
-}
 
 /** One command, expanded, its descriptors open. */
 export interface Call {
@@ -52,15 +41,24 @@ export interface Call {
   readonly env: Record<string, string>;
   /** The `PATH` it is found on. */
   readonly search: string | undefined;
+  /** `command -p`: there only, not in the project's `node_modules/.bin`. */
+  readonly standard?: true;
+  /** Before a diagnostic that names no shell: the line of the file `.` reads, else nothing. */
+  readonly where: string;
   /** The shell's own diagnostic about it. */
   report(message: string): void;
+  /** A variable's or a parameter's value. */
+  value(name: string): string | undefined;
+  /** `eval`, `.`: runs the text as if it stood here; one that is no syntax does not, and ends a dash. */
+  evaluate(source: Source): Promise<void>;
 }
+/** One a program needs is far below; one that never ends would take the shell's memory. */
+const DEEPEST = 5000;
 
 export interface RunnerHost {
   readonly dialect: Dialect;
   /** `$0`, and the name in the shell's own diagnostics. */
   readonly name: string;
-  readonly source: string;
   readonly fs: FsSync;
   readonly guard?: VfsMutationGuard;
   /** Its assignments stay in the shell; a failed redirect of it ends a dash. */
@@ -71,6 +69,10 @@ export interface RunnerHost {
   run(call: Call): Promise<ShellCommandResult>;
   /** `call` runs the shell's own command of that name now. */
   runsOwn?(call: Call): boolean;
+  /** Reads the text `eval` and `.` run. */
+  parse?(source: Source): { readonly program: Program; readonly warnings: readonly string[] };
+  /** Reads `PS4`. */
+  parsePrompt?(text: string): Word;
   /** Starts `body &`; the shell goes on. */
   background?(
     job: Extract<Command, { kind: 'background' }>,
@@ -78,6 +80,7 @@ export interface RunnerHost {
     fds: Fds,
     /** The shell itself started it, not a subshell or a pipeline's stage. */
     main: boolean,
+    source: Source,
   ): void;
   /** A command's redirects are made: `fds` is what it holds from here. */
   redirected?(redirects: readonly Redirect[], fds: Fds): void;
@@ -91,30 +94,63 @@ export class Runner {
   private readonly file: boolean;
   private readonly bash: boolean;
   private readonly expansion: Expansion;
-  /** When a loop last let the host's events in. */
-  private turned = performance.now();
+  private readonly xtrace: Xtrace;
+  private readonly redirects: Redirects;
   constructor(
     private readonly host: RunnerHost,
     /** The process's own descriptors: the only ones an `exec`ed program takes. */
     private readonly root: Fds,
+    private readonly source: Source,
+    /** When a loop or a call last let the host's events in. */
+    private readonly clock = { turned: performance.now() },
   ) {
     this.file = host.dialect === 'file';
     this.bash = host.dialect === 'bash';
     this.expansion = new Expansion({
       ...{ dialect: host.dialect, name: host.name, fs: host.fs },
+      place: (name, { state, at }) => {
+        if (name === 'LINENO') return String(this.line(at));
+        if (name === 'FUNCNAME') return state.running;
+        return this.source.file ?? (state.running === undefined ? undefined : 'main');
+      },
       substitute: (body, from) => this.substitute(body, from),
       fail: (message, status, { fds, at }) => {
         this.report(fds, at, message);
         throw new Exit(status, false);
       },
     });
+    this.xtrace = new Xtrace(host.dialect, this.expansion, (text, { fds, at }) => {
+      try {
+        return host.parsePrompt!(text);
+      } catch (error) {
+        if (!(error instanceof ScriptSyntaxError)) throw error;
+        this.report(fds, at, reason(error));
+        throw new Exit(2, false);
+      }
+    });
+    this.redirects = new Redirects(host, this.expansion, (...told) => this.report(...told));
   }
 
-  /** The shell's own diagnostic: dash names the line. */
-  private report(fds: Fds, at: number, message: string): void {
-    const { name, source } = this.host;
-    const line = this.bash ? '' : ` ${source.slice(0, at).split('\n').length}:`;
-    writerOf(fds, 2).write(`${name}:${line} ${message}\n`);
+  private line(at: number): number {
+    const { text, first = 1 } = this.source;
+    return first - 1 + text.slice(0, at).split('\n').length;
+  }
+
+  /** What a diagnostic starts with: dash names the line, bash a file's. */
+  private where(line: number, { file } = this.source): string {
+    const { name } = this.host;
+    if (this.bash) return `${file === undefined ? name : `${file}: line ${line}`}: `;
+    return `${name}: ${line}: ${file === undefined ? '' : `${file}: `}`;
+  }
+
+  /** The shell's own diagnostic. */
+  private report(fds: Fds, at: number, message: string, source = this.source): void {
+    writerOf(fds, 2).write(`${this.where(this.line(at), source)}${message}\n`);
+  }
+
+  /** The one that runs what stands in `source`. */
+  private on(source: Source): Runner {
+    return source === this.source ? this : new Runner(this.host, this.root, source, this.clock);
   }
 
   /** `main`: the program's own shell, not a subshell of it. */
@@ -195,9 +231,10 @@ export class Runner {
     const own = state.clone();
     try {
       await run(own);
-      return own.exit;
+      return own.ended;
     } catch (error) {
-      if (error instanceof Exit) return { code: error.code, signal: null };
+      if (error instanceof Exit || error instanceof Return)
+        return { code: error.code & 255, signal: null };
       if (error instanceof Jump) return own.exit;
       throw error;
     }
@@ -206,8 +243,19 @@ export class Runner {
   private async command(command: Command, state: State, fds: Fds, main: boolean): Promise<void> {
     if (command.kind === 'simple') return this.simple(command, state, fds, main);
     if (command.kind === 'background') {
-      this.host.background!(command, state, fds, main);
+      this.host.background!(command, state, fds, main, this.source);
       state.status = 0;
+      return;
+    }
+    if (command.kind === 'function') {
+      const name = literalText(command.name);
+      const valid = name === command.name.raw;
+      const { text } = this.source;
+      // A dash names a file only while `.` reads it.
+      const source = this.bash ? this.source : { text };
+      if (valid) state.functions.set(name, { body: command.body, source });
+      else this.report(fds, command.name.at, `\`${command.name.raw}': not a valid identifier`);
+      state.status = valid ? 0 : 1;
       return;
     }
     // bash reads a subshell's redirects in it, dash before it.
@@ -218,7 +266,7 @@ export class Runner {
     let own = fds;
     try {
       if (redirects.length > 0)
-        own = await this.redirect(redirects, state, fds, undefined, undefined, forked);
+        own = await this.redirects.open(redirects, state, fds, undefined, undefined, forked);
     } catch (error) {
       if (!(error instanceof RedirectFailed)) throw error;
       state.status = error.status ?? (this.bash ? 1 : 2);
@@ -229,12 +277,12 @@ export class Runner {
       await this.compound(command, forked ?? state, own, main);
       if (forked) state.exit = forked.exit;
     } finally {
-      await this.settle(own, state);
+      await this.redirects.settle(own, state);
     }
   }
 
   private async compound(
-    command: Exclude<Command, { kind: 'simple' | 'background' }>,
+    command: Exclude<Command, { kind: 'simple' | 'background' | 'function' }>,
     state: State,
     own: Fds,
     main: boolean,
@@ -256,17 +304,22 @@ export class Runner {
       else await this.list(command.otherwise, state, own, main);
     } else if (command.kind === 'for') {
       const words = command.words
-        ? (await this.words(command.words, state, own)).values()
+        ? (await this.words(command.words, { state, fds: own, at: command.at })).values()
         : state.params.values();
       let wrong = false;
       await this.loop(state, async () => {
         const { value, done } = words.next();
         if (done) return false;
+        if (this.bash) {
+          const written = command.words?.map(({ raw }) => raw).join(' ') ?? '"$@"';
+          const from = { state, fds: own, at: command.at };
+          await this.xtrace.line(`for ${command.name} in ${written}`, from);
+        }
         try {
           state.assign(command.name, value);
         } catch (error) {
           if (!(error instanceof Unassignable)) throw error;
-          this.report(own, command.words?.[0]?.at ?? 0, error.message);
+          this.report(own, command.at, error.message);
           wrong = true;
           return false;
         }
@@ -293,8 +346,11 @@ export class Runner {
       });
     } else if (command.kind === 'count') {
       const from = { state, fds: own, at: command.init.at };
-      const value = async (expression: Word): Promise<bigint | undefined> =>
-        expression.raw.trim() === '' ? 1n : this.arithmetic(expression, from);
+      const value = async (expression: Word): Promise<bigint | undefined> => {
+        if (expression.raw.trim() !== '') return this.arithmetic(expression, from);
+        await this.xtrace.line('(( 1 ))', from);
+        return 1n;
+      };
       if ((await value(command.init)) === undefined) return;
       let started = false;
       let wrong = false;
@@ -318,7 +374,9 @@ export class Runner {
   /** `((…))`; `undefined`: an error, its diagnostic written. */
   private async arithmetic(expression: Word, from: Reading): Promise<bigint | undefined> {
     try {
-      return await this.expansion.compute(expression, from);
+      return await this.expansion.compute(expression, from, (text) =>
+        this.xtrace.line(`(( ${text} ))`, from),
+      );
     } catch (error) {
       const unassignable = error instanceof Unassignable;
       if (!unassignable && !(error instanceof ArithmeticError)) throw error;
@@ -335,6 +393,12 @@ export class Runner {
     main: boolean,
   ): Promise<void> {
     const track = { status: 0 };
+    if (this.bash)
+      await this.xtrace.line(`case ${command.subject.raw} in`, {
+        state,
+        fds,
+        at: command.subject.at,
+      });
     const subject = await this.expansion.text(command.subject, {
       ...{ state, fds, at: command.subject.at, track },
     });
@@ -357,19 +421,22 @@ export class Runner {
     state.exit = result;
   }
 
+  /** Builtins alone never leave the microtask queue: Ctrl+C could not arrive. */
+  private async breathe(): Promise<void> {
+    this.host.checkpoint?.();
+    if (performance.now() - this.clock.turned <= 50) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    this.clock.turned = performance.now();
+    this.host.checkpoint?.();
+  }
+
   /** `turn` runs one body, or says the loop is over; `last`: how the body before it ended. */
   private async loop(state: State, turn: (last: ProcessExit) => Promise<boolean>): Promise<void> {
     let last: ProcessExit = { code: 0, signal: null };
     state.loops++;
     try {
       for (;;) {
-        this.host.checkpoint?.();
-        // Builtins alone never leave the microtask queue: Ctrl+C could not arrive.
-        if (performance.now() - this.turned > 50) {
-          await new Promise((resolve) => setTimeout(resolve, 0));
-          this.turned = performance.now();
-          this.host.checkpoint?.();
-        }
+        await this.breathe();
         try {
           if (!(await turn(last))) break;
         } catch (error) {
@@ -388,25 +455,6 @@ export class Runner {
     }
   }
 
-  /** What the command wrote is in its files; a write that failed is its status. */
-  private async settle(fds: Fds, state: State, name = this.host.name): Promise<void> {
-    for (const { sink } of new Set(fds.values())) {
-      if (sink === undefined) continue;
-      try {
-        await sink.settle();
-      } catch (error) {
-        this.writeFailed(fds, name, sink.target, error);
-        state.status = 1;
-      }
-    }
-  }
-
-  private writeFailed(fds: Fds, name: string, target: string, error: unknown): void {
-    writerOf(fds, 2).write(
-      `${name}: redirect write failed: ${target}: ${(error as Error).message} [EREDIRECT]\n`,
-    );
-  }
-
   private async simple(
     command: Extract<Command, { kind: 'simple' }>,
     state: State,
@@ -414,7 +462,7 @@ export class Runner {
     main: boolean,
   ): Promise<void> {
     const track = { status: 0 };
-    const at = command.words[0]?.at ?? command.assignments[0]?.at ?? 0;
+    const at = command.assignments[0]?.at ?? command.words[0]?.at ?? 0;
     const from: Reading = { state, fds, at, track };
     const fields: string[] = [];
     // `export` takes its `name=value` operands as assignments: not split.
@@ -434,11 +482,12 @@ export class Runner {
       else fields.push(this.expansion.join(word, pieces, state, true));
       // bash decides on the word as written, dash on the first field but `command`.
       const leads = this.bash ? words[0]!.raw : fields.find((f) => !/^(command|--)$/u.test(f));
-      declaration = leads === 'export';
+      declaration = leads === 'export' || leads === 'local';
     }
     const [name, ...args] = fields;
-    const special = name !== undefined && this.host.special(name);
-    if (name !== undefined) {
+    const called = name === undefined ? undefined : state.functions.get(name);
+    const special = name !== undefined && !called && this.host.special(name);
+    if (name !== undefined && !called) {
       const own = command.redirects.length > 0;
       this.host.check(name, args, {
         top: main,
@@ -450,12 +499,14 @@ export class Runner {
     // bash reads their words in the program's own process: what one assigns or fails at stays there.
     // A redirect of stdin alone has a process too.
     const forks =
-      name === undefined ? command.redirects.some(({ fd }) => fd === 0) : runsProgram(fields);
+      name === undefined
+        ? command.redirects.some(({ fd }) => fd === 0)
+        : !called && runsProgram(fields);
     const open = async (whole?: Uint8Array): Promise<Fds | undefined> => {
       const forked = this.bash && forks ? state.clone() : undefined;
       if (forked && name !== undefined) forked.inner = state.inner;
       try {
-        return await this.redirect(command.redirects, state, fds, at, whole, forked);
+        return await this.redirects.open(command.redirects, state, fds, at, whole, forked);
       } catch (error) {
         if (!(error instanceof RedirectFailed)) throw error;
         if (special && !this.bash) throw new Exit(2);
@@ -466,7 +517,7 @@ export class Runner {
     // dash opens the files before it reads the assignments, bash after.
     const dash = !this.bash && !this.file;
     const input =
-      name !== undefined && this.host.guard
+      name !== undefined && !called && this.host.guard
         ? loneOutput(command.redirects, name, args, state.nounset, dash ? command.assignments : [])
         : undefined;
     // Without redirects nothing waits here: the command starts in the turn its line was submitted.
@@ -499,24 +550,43 @@ export class Runner {
         // In bash a special builtin's assignments are its own; in dash they stay.
         if (scope !== state && (this.bash || !special)) scope.exported.add(key!);
         const given = value.slice(value.indexOf('=') + 1);
-        scope.set(key!, append ? scope.appended(key!, given) : given);
+        const whole = append ? scope.appended(key!, given) : given;
+        if (this.bash && state.xtrace) {
+          const alone = append && name === undefined;
+          await this.xtrace.line(
+            alone ? quoteAssignment(`${key}+`, given) : quoteAssignment(key!, whole),
+            from,
+          );
+        }
+        scope.set(key!, whole);
       }
     } catch (error) {
       if (error instanceof Unassignable) this.report(redirected, at, error.message);
-      if (first) await this.settle(redirected, state, name);
+      if (first) await this.redirects.settle(redirected, state, name);
       throw error instanceof Unassignable ? new Exit(1, false) : error;
     }
     // bash: the `$?` of a substitution in them.
     if (this.bash && scope !== state) state.exit = scope.exit;
     // A later one can have changed it: `x=1 y=$((x += 1))`.
     const assignments = [...names].map((key): [string, string] => [key, scope.vars.get(key)!]);
+    if (state.xtrace) await this.xtrace.command(fields, assignments, from);
     if (special && !this.bash) for (const pair of assignments) state.assign(...pair);
     // The command's environment and search path carry its assignments, a special builtin's too.
     const [env, search] = [state.env(assignments), scope.vars.get('PATH')];
     const assigned = new Map(assignments);
     const callOn = (on: Fds): Call => {
-      const report = (message: string): void => this.report(on, at, message);
-      return { name: name!, args, state, fds: on, assigned, env, search, report };
+      const { text } = this.source;
+      // A dash's own command names no file.
+      const source = this.bash ? this.source : { text };
+      const report = (message: string): void => this.report(on, at, message, source);
+      const value = (each: string) => this.expansion.value(each, { state, at });
+      const evaluate = (source: Source): Promise<void> =>
+        this.evaluate(source, state, on, at, main);
+      const where = this.source.file === undefined ? '' : this.where(this.line(at));
+      return {
+        ...{ name: name!, args, state, fds: on, assigned, env, search, where },
+        ...{ report, evaluate, value },
+      };
     };
     const whole = input && (await this.whole(input, state, callOn, at));
     if (command.redirects.length > 0 && !first) redirected = await open(whole);
@@ -527,23 +597,109 @@ export class Runner {
     }
     try {
       if (whole) this.host.checkpoint?.();
+      if (called) {
+        const { body } = called;
+        const { file } = this.source;
+        // A dash names the file it is reading, wherever the function is from.
+        const source = this.bash || file === undefined ? called.source : { ...called.source, file };
+        const run = (): Promise<void> => this.on(source).command(body, state, redirected, main);
+        return await this.deeper(name, state, redirected, at, () =>
+          state.call(name, args, assigned, run),
+        );
+      }
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
     } finally {
-      await this.settle(redirected, state, name);
+      await this.redirects.settle(redirected, state, name);
     }
   }
 
-  /** The fields of a `for`'s words. */
-  private async words(words: readonly Word[], state: State, fds: Fds): Promise<string[]> {
-    const fields: string[] = [];
-    for (const word of this.bash ? words.flatMap(expandBraces) : words)
-      for (const field of await this.split(word, state, fds)) fields.push(field);
-    return fields;
+  /** A call inside a call: its depth has a bound. */
+  private async deeper(
+    name: string,
+    state: State,
+    fds: Fds,
+    at: number,
+    run: () => Promise<void>,
+  ): Promise<void> {
+    await this.breathe();
+    if (state.depth >= DEEPEST) {
+      this.report(fds, at, `${name}: maximum function nesting level exceeded (${DEEPEST})`);
+      throw new Exit(1, false);
+    }
+    state.depth++;
+    try {
+      await run();
+    } finally {
+      state.depth--;
+    }
   }
 
-  private async split(word: Word, state: State, fds: Fds): Promise<string[]> {
-    const pieces = await this.expansion.read(word, { state, fds, at: word.at });
-    return this.expansion.fields(word, pieces, state);
+  private async evaluate(
+    given: Source,
+    state: State,
+    fds: Fds,
+    at: number,
+    main: boolean,
+  ): Promise<void> {
+    const evals = given.file === undefined;
+    const { file } = this.source;
+    // To bash its first line is the one it stands on; a dash says `eval` where it names a file.
+    const source = !evals
+      ? given
+      : this.bash
+        ? { ...given, first: this.line(at), ...(file === undefined ? {} : { file }) }
+        : { ...given, file: 'eval' };
+    let parsed: ReturnType<NonNullable<RunnerHost['parse']>>;
+    try {
+      parsed = this.host.parse!(this.bash ? source : given);
+    } catch (error) {
+      if (!(error instanceof ScriptSyntaxError)) throw error;
+      this.on(source).misread(error, evals, fds);
+      if (!this.bash) throw new Exit(2, false);
+      state.status = 2;
+      return;
+    }
+    const { program, warnings } = parsed;
+    // At the end of the text it is.
+    const end = source.text.replace(/\n$/u, '').length;
+    for (const warning of warnings) this.on(source).report(fds, end, warning);
+    if (program.length === 0) state.status = 0;
+    else
+      await this.deeper(source.file ?? 'eval', state, fds, 0, async () => {
+        const { tested } = state;
+        // To a dash a file is a program of its own: `. ./f || …` does not test what is in it.
+        if (!this.bash && !evals) state.tested = false;
+        state.level++;
+        try {
+          await this.on(source).list(program, state, fds, main);
+        } finally {
+          state.level--;
+          state.tested = tested;
+        }
+      });
+  }
+
+  /** `source` is no syntax: where, and bash's look at the line. */
+  private misread({ message, line: at }: ScriptSyntaxError, evals: boolean, fds: Fds): void {
+    const { text, file, first = 1 } = this.source;
+    const line = first - 1 + at;
+    const why = reason({ message });
+    const err = writerOf(fds, 2);
+    if (!this.bash) {
+      err.write(`${this.where(line)}${why}\n`);
+      return;
+    }
+    const where = `${file ?? this.host.name}: ${evals ? 'eval: ' : ''}line ${line}: `;
+    err.write(`${where}${why}\n`);
+    if (why.includes(' near ')) err.write(`${where}\`${text.split('\n')[at - 1]}'\n`);
+  }
+
+  /** The fields of a `for`'s words. */
+  private async words(words: readonly Word[], from: Reading): Promise<string[]> {
+    const fields: string[] = [];
+    for (const word of this.bash ? words.flatMap(expandBraces) : words)
+      for (const field of await this.expansion.split(word, from)) fields.push(field);
+    return fields;
   }
 
   /** What the command prints, if that is all it does; a failure or a diagnostic runs in its turn. */
@@ -555,7 +711,7 @@ export class Runner {
   ): Promise<Uint8Array | undefined> {
     const own = new Map(this.root);
     // Read again in its turn, that time for good.
-    await this.apply(input, own, state.clone(), own, at);
+    await this.redirects.apply(input, own, state.clone(), own, at);
     const out = pipe();
     const err = pipe();
     const call = callOn(own.set(1, out.output).set(2, err.output));
@@ -564,141 +720,17 @@ export class Runner {
     return shellCommandExitCode(result) === 0 && err.bytes().length === 0 ? out.bytes() : undefined;
   }
 
-  /** Apply redirects in order, each target opened before the command starts. */
-  private async redirect(
-    redirects: readonly Redirect[],
-    state: State,
-    fds: Fds,
-    at = redirects[0]!.target.at,
-    whole?: Uint8Array,
-    forked?: State,
-  ): Promise<Fds> {
-    const own = new Map(fds);
-    try {
-      await this.apply(redirects, own, state, fds, at, whole, forked);
-      this.host.redirected?.(redirects, own);
-      return own;
-    } catch (error) {
-      // A diagnostic can be in a file this list opened.
-      if (error instanceof RedirectFailed) await this.settle(own, state);
-      throw error;
-    }
-  }
-
-  private async apply(
-    redirects: readonly Redirect[],
-    own: Map<number, Fd>,
-    state: State,
-    fds: Fds,
-    at: number,
-    whole?: Uint8Array,
-    forked?: State,
-  ): Promise<void> {
-    const fail = (message: string): never => {
-      this.report(own, at, message);
-      throw new RedirectFailed();
-    };
-    const access = { fs: this.host.fs, guard: this.host.guard, cwd: state.cwd };
-    const open = async (op: string, target: string): Promise<Fd> => {
-      try {
-        const device = deviceFd(target, own);
-        if (device) {
-          if (whole?.length) device.writer?.write(whole);
-          return device;
-        }
-        return op === '<'
-          ? openInput(access, target)
-          : await openOutput(access, target, op === '>>', whole);
-      } catch (error) {
-        return this.openFailed(own, op, target, error, fail);
-      }
-    };
-    // dash reads every name, then opens the first; a here-document it reads in its turn.
-    const names = new Map<Redirect, string>();
-    if (!this.bash)
-      for (const redirect of redirects)
-        if (redirect.op !== '<<')
-          names.set(redirect, await this.target(redirect.target, { state, fds, at }, fail));
-    for (const redirect of redirects) {
-      const { op, fd, target } = redirect;
-      // An error in dash's here-document is a failed redirect.
-      const goesOn = forked !== undefined || (op === '<<' && !this.bash);
-      const read = (reading: Promise<string>): Promise<string> =>
-        reading.catch((error: unknown) => {
-          throw goesOn && error instanceof Exit ? new RedirectFailed(error.code) : error;
-        });
-      if (op === '<<' || op === '<<<') {
-        const text = await read(this.expansion.text(target, { state: forked ?? state, fds, at }));
-        own.set(fd, textFd(op === '<<' ? text : `${text}\n`));
-        continue;
-      }
-      const word =
-        names.get(redirect) ??
-        (await read(this.target(target, { state: forked ?? state, fds, at }, fail)));
-      this.host.checkRedirect?.(op, fd, word);
-      if (op !== '>&' && op !== '<&') own.set(fd, await open(op, word));
-      else if (word === '-') own.delete(fd);
-      else if (/^\d+$/u.test(word)) {
-        own.set(fd, own.get(Number(word)) ?? fail(`${word}: Bad file descriptor`));
-      } else if (this.bash && op === '>&' && fd === 1) {
-        // bash's other spelling of `&>word`.
-        const both = await open('>', word);
-        own.set(1, both).set(2, both);
-      } else fail(this.bash ? `${target.raw}: ambiguous redirect` : 'Syntax error: Bad fd number');
-    }
-  }
-
-  private async target(
-    target: Word,
-    from: Reading,
-    fail: (message: string) => never,
-  ): Promise<string> {
-    if (!this.bash) return this.expansion.text(target, from);
-    const fields: string[] = [];
-    for (const word of expandBraces(target))
-      fields.push(...(await this.split(word, from.state, from.fds)));
-    return fields.length === 1 ? fields[0]! : fail(`${target.raw}: ambiguous redirect`);
-  }
-
-  private openFailed(
-    fds: Fds,
-    op: string,
-    target: string,
-    error: unknown,
-    fail: (message: string) => never,
-  ): never {
-    if (error instanceof NotImplementedError) throw error;
-    const reason = error instanceof VfsError ? strerror(error) : undefined;
-    // Not an errno of open(2): the store's or the host's own refusal, in its words.
-    if (!(error instanceof VfsError) || reason === error.code) {
-      if (op === '<') throw error;
-      this.writeFailed(fds, this.host.name, target, error);
-      throw new RedirectFailed();
-    }
-    if (this.bash) return fail(`${target}: ${reason}`);
-    const absent = error.code === 'ENOENT' || error.code === 'ENOTDIR';
-    if (op === '<') return fail(`cannot open ${target}: ${absent ? 'No such file' : reason}`);
-    return fail(`cannot create ${target}: ${absent ? 'Directory nonexistent' : reason}`);
-  }
-
   private async substitute(body: Program, { state, fds, track }: Reading): Promise<string> {
-    // bash: `$(< file)` is the file.
-    const only = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
-    const reads =
-      this.bash &&
-      only?.kind === 'simple' &&
-      only.words.length + only.assignments.length === 0 &&
-      only.redirects.length === 1 &&
-      only.redirects[0]!.op === '<' &&
-      only.redirects[0]!.fd === 0;
+    const file = this.bash ? loneInput(body) : undefined;
     const output = pipe();
     const exit = await this.subshell(async (own) => {
       // bash starts it without `set -e`; dash without the test around it.
       if (this.bash) own.errexit = false;
       else own.tested = false;
+      own.level++;
       const inner = new Map(fds).set(1, output.output);
-      if (!reads) return this.list(body, own, inner, false);
-      const chunk = await (await this.redirect(only.redirects, own, inner)).get(0)?.reader?.read();
+      if (!file) return this.list(body, own, inner, false);
+      const chunk = await (await this.redirects.open(file, own, inner)).get(0)?.reader?.read();
       if (chunk) output.output.writer!.write(chunk);
       own.status = 0;
     }, state).catch((error: unknown) => {
@@ -714,4 +746,6 @@ export class Runner {
   }
 }
 
+const reason = ({ message }: { readonly message: string }): string =>
+  message.replace(/^shell: /u, '');
 const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;

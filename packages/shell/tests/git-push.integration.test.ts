@@ -179,6 +179,10 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) => r.git('checkout', '-qb', 'a/b'),
     [p('-u', 'origin', 'HEAD')],
   ],
+  '-u for branches whose names read as keys of another': [
+    (r) => r.git('branch', 'main.remote').git('branch', 'main.merge'),
+    [p('-u', 'origin', 'main', 'main.remote', 'main.merge')],
+  ],
   'with no upstream': [(r) => sent(r), [p(), p('origin')]],
   'with an upstream of another name': [
     (r) =>

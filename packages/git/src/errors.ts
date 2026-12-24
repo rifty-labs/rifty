@@ -42,6 +42,21 @@ export class CheckoutConflictError extends Error {
   }
 }
 
+/** `merge` or `cherry-pick` would lose uncommitted work. Nothing was written, no ref moved. */
+export class MergeRefusedError extends Error {
+  constructor(
+    readonly verb: 'merge' | 'cherry-pick',
+    readonly fastForward: boolean,
+    /** Every staged path, where git wants an index equal to HEAD. */
+    readonly staged: readonly string[],
+    /** Else the files in the way. */
+    override readonly cause?: CheckoutConflictError,
+  ) {
+    super(`${verb} would overwrite local changes`);
+    this.name = 'MergeRefusedError';
+  }
+}
+
 /** `-f` would put a file where the caller stands, or drop one the index has there. */
 export class CallerDirectoryError extends Error {
   constructor(path: string) {
@@ -87,6 +102,11 @@ export class FileOrRemoteBranchError extends Error {
     super(`'${name}' could be both a local file and a tracking branch.`);
     this.name = 'FileOrRemoteBranchError';
   }
+}
+
+/** Why a branch cannot take its new name: the cause of `branch rename failed`. */
+export class BranchRefusal extends Error {
+  override readonly name = 'BranchRefusal';
 }
 
 /** A revision that names a tree or a file. */

@@ -226,7 +226,7 @@ const GIT_INIT_CONFIG = `[core]
 \tbare = false
 \tlogallrefupdates = true
 \tsymlinks = false
-\tignorecase = true
+\tignorecase = false
 `;
 
 const PROJECT_GITIGNORE = `node_modules/

@@ -12,10 +12,9 @@
  * - `internal/crypto/keys`: `util.types`' two. Two distinct `CryptoKey`s: a
  *   host key's material is not readable synchronously → `internal/crypto/util` throws
  *   `NotImplementedError('util.isDeepStrictEqual.CryptoKey')` (compat ❌).
- * - `internal/errors`: `ERR_INTERNAL_ASSERTION` only (Node's `assert.fail` on an unknown boxed type:
- *   unreachable, every boxed primitive is one of the five checks).
+ * - `internal/assert`: the realm's one copy (`nodeInternals`).
  */
-import { NotImplementedError, primordials } from '@riftydev/io';
+import { NotImplementedError, nodeInternals, primordials } from '@riftydev/io';
 import { withCode } from '../../internal/primordial-error.ts';
 import bufferModule from '../buffer.ts';
 import { types } from '../util-types.ts';
@@ -118,16 +117,6 @@ function compare(a: ArrayBufferView, b: ArrayBufferView): number {
   return x.length === y.length ? 0 : x.length < y.length ? -1 : 1;
 }
 
-const ASSERTION_SUFFIX =
-  'This is caused by either a bug in Node.js or incorrect usage of Node.js internals.\n' +
-  'Please open an issue with this stack trace at https://github.com/nodejs/node/issues\n';
-class ERR_INTERNAL_ASSERTION extends Error {
-  constructor(message?: string) {
-    super(message === undefined ? ASSERTION_SUFFIX : `${message}\n${ASSERTION_SUFFIX}`);
-    withCode(this, 'ERR_INTERNAL_ASSERTION');
-  }
-}
-
 const INTERNAL_BINDINGS: Readonly<Record<string, unknown>> = {
   __proto__: null,
   buffer: { compare },
@@ -144,7 +133,7 @@ const BINDINGS: Readonly<Record<string, () => unknown>> = {
   'internal/crypto/util': () => {
     throw new NotImplementedError('util.isDeepStrictEqual.CryptoKey');
   },
-  'internal/errors': () => ({ codes: { ERR_INTERNAL_ASSERTION } }),
+  'internal/assert': () => nodeInternals('internal/assert'),
 } as unknown as Record<string, () => unknown>;
 const unknownId = (kind: string, id: string): never => {
   throw new (P.Error as unknown as ErrorConstructor)(`node-comparisons: no ${kind} ${id}`);
