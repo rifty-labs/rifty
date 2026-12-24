@@ -6,6 +6,7 @@ export interface WorkbenchWorkerGraphOptions {
   readonly entryNames?: string;
   readonly chunkNames?: string;
   readonly minify?: boolean;
+  readonly minifyWhitespace?: boolean;
   readonly sourcemap?: boolean;
   readonly footer?: string;
 }
@@ -28,3 +29,8 @@ export interface WorkbenchWorkerGraphResult {
 export function buildWorkbenchWorkerGraph(
   options: WorkbenchWorkerGraphOptions,
 ): Promise<WorkbenchWorkerGraphResult>;
+
+/** The published `dist/assets` worker graphs: COI, then no-COI. */
+export function buildPublishedWorkerGraphs(
+  outdir?: string,
+): Promise<[WorkbenchWorkerGraphResult, WorkbenchWorkerGraphResult]>;

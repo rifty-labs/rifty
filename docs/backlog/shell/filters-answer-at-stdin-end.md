@@ -1,0 +1,16 @@
+---
+area: shell
+status: draft
+title: "`grep`, `head` and `cat -n` answer before their stdin ends"
+created: 2026-12-23
+why: a program that writes to `spawn('head', ['-n', '1'])` and waits for the line before it ends stdin waits forever
+sources: [docs/public/compat/process.md]
+code: [packages/shell/src/commands/_shared.ts, packages/shell/src/commands/grep.ts, packages/shell/src/commands/_file-parts.ts]
+---
+
+## Context
+
+Found in the PR #1210 review. They read stdin with `readAllStdin`, so `head -n 1` and
+`grep --line-buffered` print nothing while stdin is open; GNU's print each line as it comes, and `head`
+exits after its last one. `cat` without options does it since #1210. `tail` and `wc` answer at the end
+in GNU too: only `head`, `grep` and `cat` with options differ.
