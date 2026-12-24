@@ -66,11 +66,15 @@ const overFiles = (inner: FsSync, methods: Partial<OpenFile>): FsSync =>
     openFileSync: (path) => ({ ...layeredFile(inner.openFileSync(path), {}), ...methods }),
   });
 
-// Two processes: `renameSync` of a peer lands between any two store calls of this one's `openSync`.
+// Two processes: a peer renames its file over the path before each store call of `openSync`.
 it.each(['w', 'w+'])(
-  'a file put at the path while `%s` opens it is the one it empties',
+  '`%s` empties the file it opened, never one put at the path later',
   (flags) => {
-    for (let at = 1; at <= 4; at++) {
+    for (const [at, left] of [
+      [1, 'me'], // before the look at the path
+      [2, 'me'], // before the file is taken
+      [3, 'theirs'], // before it is emptied
+    ] as const) {
       const inner = store();
       let calls = 0;
       const then = <A extends unknown[], R>(call: (...a: A) => R) => {
@@ -86,13 +90,20 @@ it.each(['w', 'w+'])(
         over(inner, {
           statSync: then((path: string) => inner.statSync(path)),
           writeFileSync: then((path: string, data: Uint8Array) => inner.writeFileSync(path, data)),
-          openFileSync: then((path: string) => inner.openFileSync(path)),
+          openFileSync: then((path: string): OpenFile => {
+            const file = inner.openFileSync(path);
+            return {
+              ...layeredFile(file, {}),
+              truncateSync: then((size: number) => file.truncateSync(size)),
+            };
+          }),
         }),
       );
       const fd = openSync('/t/f', flags);
-      expect([at, fstatSync(fd).size]).toEqual([at, 0]);
+      expect([at, calls, fstatSync(fd).size]).toEqual([at, 3, 0]);
       writeSync(fd, enc.encode('me'));
       closeSync(fd);
+      expect(new TextDecoder().decode(inner.readFileBytesSync('/t/f'))).toBe(left);
     }
   },
 );
