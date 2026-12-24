@@ -1,0 +1,263 @@
+/**
+ * ADR-0673, the owner's side of a no-COI child: what a parent's realm may ask of it, in any order.
+ * `Worker` is an absent browser API in Node: this one records what the owner constructs and ends.
+ */
+import { publishKernelSyncApi } from '@riftydev/kernel';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type NoCoiChildRequest,
+  endNoCoiChild,
+  hostNoCoiChild,
+  noCoiChildHost,
+  setNoCoiChildHostPort,
+} from './no-coi-child-host.ts';
+import { openNoCoiChildRoute, setNoCoiChildTransport } from './no-coi-child-transport.ts';
+import type { NoCoiChildInit } from './no-coi-child-worker.ts';
+
+class RecordingWorker extends EventTarget {
+  static made: RecordingWorker[] = [];
+  posted: { data: NoCoiChildInit; transfer: MessagePort[] }[] = [];
+  terminated = false;
+  constructor(readonly url: string) {
+    super();
+    RecordingWorker.made.push(this);
+  }
+  postMessage(data: NoCoiChildInit, transfer: MessagePort[]): void {
+    this.posted.push({ data, transfer });
+  }
+  terminate(): void {
+    this.terminated = true;
+  }
+  ready(): void {
+    this.dispatchEvent(new MessageEvent('message', { data: { type: 'no-coi-child-ready' } }));
+  }
+  /** The host port the owner gave it: what its realm asks its children by. */
+  host(): MessagePort {
+    const port = this.posted[0]?.transfer.at(-1);
+    if (!port) throw new Error('not initialised');
+    return port;
+  }
+}
+
+const turn = () => new Promise((resolve) => setTimeout(resolve, 10));
+const open: MessagePort[] = [];
+let route: ReturnType<typeof openNoCoiChildRoute>;
+
+/** A child's request as a parent builds it; `lane`: the parent's end of its events. */
+function request(token: string, endpoint = route.transport.endpoint) {
+  const events = new MessageChannel();
+  const control = new MessageChannel();
+  const stdin = new MessageChannel();
+  const heard: unknown[] = [];
+  events.port1.onmessage = (event) => heard.push(event.data);
+  open.push(events.port1, control.port1, stdin.port1);
+  const init = { type: 'no-coi-child-init', transport: { ...route.transport, endpoint } };
+  return {
+    heard,
+    request: {
+      token,
+      init: init as unknown as NoCoiChildInit,
+      transfer: [control.port2, stdin.port2],
+      events: events.port2,
+    } satisfies NoCoiChildRequest,
+  };
+}
+
+beforeEach(() => {
+  RecordingWorker.made = [];
+  vi.stubGlobal('Worker', RecordingWorker);
+  setNoCoiChildTransport({
+    endpoint: 'https://h/__rifty_sync_fs/s?answers=marked',
+    workerUrl: '/c.js',
+  });
+  route = openNoCoiChildRoute(false);
+});
+
+afterEach(() => {
+  route.close();
+  for (const port of open.splice(0)) port.close();
+  vi.unstubAllGlobals();
+});
+
+describe('a no-COI child at the owner', () => {
+  it('starts on its parent’s request, gets its init at its ready and its own route', () => {
+    hostNoCoiChild(request('a').request);
+    const [worker] = RecordingWorker.made;
+    expect(worker?.url).toBe('/c.js');
+    expect(worker?.posted).toEqual([]);
+    worker?.ready();
+    const endpoint = new URL(worker?.posted[0]?.data.transport.endpoint ?? '');
+    expect(endpoint.searchParams.get('caller')).toBe('a');
+    expect(worker?.posted[0]?.transfer).toHaveLength(3);
+    endNoCoiChild('a');
+    expect(worker?.terminated).toBe(true);
+  });
+
+  it('an end before its start: that start starts nothing', async () => {
+    endNoCoiChild('early');
+    const { heard, request: asked } = request('early');
+    hostNoCoiChild(asked);
+    await turn();
+    expect([RecordingWorker.made, heard]).toEqual([[], []]);
+    // Kept once only: the token can start a child again.
+    hostNoCoiChild(request('early').request);
+    expect(RecordingWorker.made).toHaveLength(1);
+    endNoCoiChild('early');
+  });
+
+  it('a repeated or unknown end ends nothing else', () => {
+    hostNoCoiChild(request('one').request);
+    hostNoCoiChild(request('two').request);
+    const [one, two] = RecordingWorker.made;
+    endNoCoiChild('one');
+    endNoCoiChild('one');
+    endNoCoiChild('nobody');
+    expect([one?.terminated, two?.terminated]).toEqual([true, false]);
+    endNoCoiChild('two');
+    expect(two?.terminated).toBe(true);
+  });
+
+  it('a token taken starts nothing and leaves the child that has it', async () => {
+    hostNoCoiChild(request('same').request);
+    const again = request('same');
+    hostNoCoiChild(again.request);
+    await turn();
+    expect(RecordingWorker.made).toHaveLength(1);
+    expect(again.heard).toEqual([{ type: 'error', message: 'no-COI child token is taken' }]);
+    expect(RecordingWorker.made[0]?.terminated).toBe(false);
+    endNoCoiChild('same');
+    expect(RecordingWorker.made[0]?.terminated).toBe(true);
+  });
+
+  it('a parent whose route is gone, or a token that names a route already, starts nothing', async () => {
+    const gone = openNoCoiChildRoute(false);
+    gone.close();
+    const orphan = request('orphan', gone.transport.endpoint);
+    hostNoCoiChild(orphan.request);
+    const caller = new URL(route.transport.endpoint).searchParams.get('caller') as string;
+    const taken = request(caller);
+    hostNoCoiChild(taken.request);
+    await turn();
+    expect(RecordingWorker.made).toEqual([]);
+    expect([orphan.heard, taken.heard]).toEqual([
+      [{ type: 'error', message: "the no-COI child's route is refused" }],
+      [{ type: 'error', message: "the no-COI child's route is refused" }],
+    ]);
+  });
+
+  it('a parent ended before its child’s ready ends the child, which never gets its init', async () => {
+    hostNoCoiChild(request('parent').request);
+    const [parent] = RecordingWorker.made;
+    parent?.ready();
+    const { request: asked } = request('child');
+    parent
+      ?.host()
+      .postMessage({ token: asked.token, init: asked.init }, [asked.events, ...asked.transfer]);
+    await turn();
+    const child = RecordingWorker.made[1];
+    expect(child?.url).toBe('/c.js');
+    endNoCoiChild('parent');
+    child?.ready();
+    expect([parent?.terminated, child?.terminated, child?.posted]).toEqual([true, true, []]);
+  });
+
+  it('a start its parent sent before its end, or a frame of another shape, starts nothing', async () => {
+    hostNoCoiChild(request('sender').request);
+    const [sender] = RecordingWorker.made;
+    sender?.ready();
+    const port = sender?.host() as MessagePort;
+    port.postMessage({ token: 7, init: {} }, [new MessageChannel().port1]);
+    port.postMessage({ token: 'x', init: {} });
+    await turn();
+    expect(RecordingWorker.made).toHaveLength(1);
+    const late = request('late').request;
+    port.postMessage({ token: late.token, init: late.init }, [late.events, ...late.transfer]);
+    endNoCoiChild('sender');
+    await turn();
+    expect(RecordingWorker.made).toHaveLength(1);
+    // The token it named is not taken: it was never started.
+    hostNoCoiChild(request('late').request);
+    expect(RecordingWorker.made).toHaveLength(2);
+    endNoCoiChild('late');
+  });
+
+  it('each parent’s children are its own: ending one parent ends only those it started', async () => {
+    const parents = ['p1', 'p2'].map((token) => {
+      hostNoCoiChild(request(token).request);
+      const worker = RecordingWorker.made.at(-1) as RecordingWorker;
+      worker.ready();
+      return worker;
+    });
+    for (const [i, parent] of parents.entries()) {
+      const { request: asked } = request(`c${i + 1}`);
+      parent
+        .host()
+        .postMessage({ token: asked.token, init: asked.init }, [asked.events, ...asked.transfer]);
+    }
+    await turn();
+    const [, , c1, c2] = RecordingWorker.made;
+    endNoCoiChild('p1');
+    expect([c1?.terminated, c2?.terminated]).toEqual([true, false]);
+    endNoCoiChild('c2');
+    expect(c2?.terminated).toBe(true);
+    endNoCoiChild('p2');
+  });
+
+  it('a Worker error reaches its parent until its end, not after', async () => {
+    const { heard, request: asked } = request('failing');
+    hostNoCoiChild(asked);
+    const [worker] = RecordingWorker.made;
+    const fail = (message: string) =>
+      worker?.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { message }));
+    fail('boom');
+    await turn();
+    endNoCoiChild('failing');
+    fail('late');
+    await turn();
+    expect(heard).toEqual([{ type: 'error', message: 'boom' }]);
+  });
+});
+
+describe('a nested parent ends its child', () => {
+  it('by a sync call that returns once its Worker is ended; unanswered, by its port, never a throw', async () => {
+    hostNoCoiChild(request('nested-parent').request);
+    const [parent] = RecordingWorker.made;
+    parent?.ready();
+    // What runs in the parent's realm: its host port, its sync API.
+    setNoCoiChildHostPort(parent?.host() as MessagePort);
+    const host = noCoiChildHost();
+    const child = async (token: string) => {
+      host.start(request(token).request);
+      await turn();
+      return RecordingWorker.made.at(-1) as RecordingWorker;
+    };
+    // No sync API at all (the bootstrap never ran).
+    const first = await child('n1');
+    expect(() => host.end('n1')).not.toThrow();
+    await turn();
+    expect(first.terminated).toBe(true);
+    // The owner does not answer: no Service Worker, a timeout, a refused route.
+    let answer: (method: string, token: unknown) => unknown = () => {
+      throw new Error('child filesystem transport failed (504); mutation outcome unknown');
+    };
+    publishKernelSyncApi({
+      call: (method, token) => answer(method, token),
+      callBinary: () => null,
+    });
+    const second = await child('n2');
+    expect(() => host.end('n2')).not.toThrow();
+    expect(second.terminated).toBe(false);
+    await turn();
+    expect(second.terminated).toBe(true);
+    // Answered, as the owner's handler does.
+    answer = (method, token) => {
+      expect(method).toBe('no-coi-child.end');
+      endNoCoiChild(token as string);
+      return null;
+    };
+    const third = await child('n3');
+    host.end('n3');
+    expect(third.terminated).toBe(true);
+    endNoCoiChild('nested-parent');
+  });
+});
