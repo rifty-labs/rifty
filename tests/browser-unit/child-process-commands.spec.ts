@@ -54,7 +54,7 @@ test('programs run git: a script, simple-git, an npm script', async ({ page }) =
     'simple.cjs': `
 const git = require('simple-git')();
 (async () => {
-  console.log((await git.init()).existing);
+  console.log(JSON.stringify((await git.init()).existing));
   await git.add('.');
   console.log(JSON.stringify(await git.diff(['--cached', '--name-only'])));
   await git.raw('config', 'user.name', 'T');
