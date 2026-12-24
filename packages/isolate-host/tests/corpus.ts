@@ -187,6 +187,10 @@ export const CORPUS: readonly Row[] = [
     code: "const fs = require('fs'), m = process.umask(), perm = (p) => fs.statSync(p).mode & 0o777; fs.mkdirSync('u/r', { recursive: true }); fs.writeFileSync('u/f', 'x'); console.log(typeof m, perm('u/f') === (0o666 & ~m), perm('u') === (0o777 & ~m), perm('u/r') === (0o777 & ~m), process.umask(m) === m, process.umask(m.toString(8)) === m, process.umask() === m)",
   },
   {
+    label: 'process-env-inherits-object',
+    code: "const { env } = process; for (const key of Object.keys(env)) delete env[key]; env.A = '1'; console.log(env.hasOwnProperty('A'), env.hasOwnProperty('B'), String(env), env instanceof Object, env)",
+  },
+  {
     label: 'process-umask-invalid-args',
     code: "for (const a of [null, true, 10n, () => 0, 1.5, -1, 2 ** 32, '77777777777', '8', ' 22']) { try { process.umask(a); console.log('accepted') } catch (e) { console.log(e.name, e.code, e.message) } }",
   },

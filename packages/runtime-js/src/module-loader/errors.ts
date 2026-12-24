@@ -13,9 +13,9 @@ export type ModuleLoadErrorCode =
   | 'TSCONFIG_PARSE_ERROR';
 
 export class ModuleLoadError extends Error {
-  readonly code: ModuleLoadErrorCode;
-  readonly specifier: string;
-  readonly importer?: string;
+  declare readonly code: ModuleLoadErrorCode;
+  declare readonly specifier: string;
+  declare readonly importer?: string;
   /**
    * Node-faithful `MODULE_NOT_FOUND` require-stack: the chain of requiring
    * modules (Node lists the immediate requirer first), EMPTY for a top-level
@@ -24,7 +24,7 @@ export class ModuleLoadError extends Error {
    * codes. Deeper ancestors collapse to the immediate requirer (the resolver
    * sees only `importer`) — see docs/public/compat/process.md.
    */
-  readonly requireStack?: readonly string[];
+  declare readonly requireStack?: readonly string[];
 
   constructor(
     code: ModuleLoadErrorCode,
@@ -34,13 +34,31 @@ export class ModuleLoadError extends Error {
     requireStack?: readonly string[],
   ) {
     super(message);
-    this.name =
-      (code === 'MODULE_NOT_FOUND' && requireStack !== undefined) || code.startsWith('ERR_REQUIRE_')
-        ? 'Error'
-        : 'ModuleLoadError';
+    // Codes Node raises too: the guest sees Node's plain `Error`, loader-only fields hidden.
+    const internal = code.startsWith('ERR_REQUIRE_');
+    const nodeShaped = internal || (code === 'MODULE_NOT_FOUND' && requireStack !== undefined);
+    const hidden = (key: string, value: unknown) =>
+      Object.defineProperty(this, key, {
+        value,
+        enumerable: !nodeShaped,
+        configurable: true,
+        writable: true,
+      });
+    if (!nodeShaped) this.name = 'ModuleLoadError';
+    else hidden('constructor', Error);
+    if (internal) {
+      // Node's `captureLargerStackTrace`: the code is in the stack's head only. No class here names
+      // itself: a bundler would rename it `_ModuleLoadError`.
+      hidden('name', `Error [${code}]`);
+      Error.captureStackTrace(this, new.target);
+      // The first read formats it: before the name goes.
+      Reflect.get(this, 'stack');
+      Reflect.deleteProperty(this, 'name');
+      hidden('toString', () => `${this.name} [${code}]: ${this.message}`);
+    }
     this.code = code;
-    this.specifier = specifier;
-    if (importer !== undefined) this.importer = importer;
+    hidden('specifier', specifier);
+    if (importer !== undefined) hidden('importer', importer);
     if (requireStack !== undefined) this.requireStack = requireStack;
   }
 }

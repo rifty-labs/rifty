@@ -1,0 +1,58 @@
+import type { ParityCase } from '../../src/types.ts';
+
+/**
+ * The prototype chain and the class name of a value a `node:vm` context returns, as a program (and
+ * `util.format('%s')`) reads them. The chain is the context's: `instanceof` a host class is false.
+ * Declared: the chain of a `Date`, `RegExp`, typed array or `Error` ends at its own classes (compat
+ * modules.md, `backlog/runtime-js/vm-membrane-percent-s-branch`).
+ */
+const c: ParityCase = {
+  code: `const vm = require('node:vm');
+const util = require('node:util');
+const names = (value) => {
+  const chain = [];
+  for (let p = Object.getPrototypeOf(value); p !== null; p = Object.getPrototypeOf(p))
+    chain.push(Object.hasOwn(p, 'constructor') ? p.constructor.name : '-');
+  return chain.join(' > ');
+};
+for (const src of [
+  '[1, 2]', '[]', '({ a: 1 })', 'Object.create(null)', '(function f() {})', '() => 1', 'async () => 1',
+  'class K { constructor() { this.x = 1 } }; new K()', 'class L extends Array {}; L.from([1])',
+  'class P { m() { return 1 } }; class Q extends P {}; new Q()',
+  'new Date(0)', '/a/g', 'new Uint8Array([1, 2])', 'new Float64Array(1)', 'new DataView(new ArrayBuffer(1))',
+  'new Error("m")', 'new TypeError("m")',
+]) {
+  const value = vm.runInNewContext(src);
+  const proto = Object.getPrototypeOf(value);
+  const own = proto && Object.getOwnPropertyDescriptor(proto, 'constructor');
+  console.log(src, '|', names(value), '|', value instanceof Object,
+    own && [typeof own.value, own.enumerable, own.writable, own.configurable].join(),
+    own && own.value.prototype === proto, own && value instanceof own.value,
+    own && value.constructor === own.value);
+}
+console.log(util.format('%s', vm.runInNewContext('new Date(0)')));
+console.log(util.format('%s', vm.runInNewContext('new Error("m")')).split('\\n')[0]);
+console.log(util.format('%s', vm.runInNewContext('/a/g')), vm.runInNewContext('({ d: new Date(0), r: /a/, k: new (class K {}) })'));
+console.log(util.inspect(vm.runInNewContext('new RangeError("m")')).split('\\n')[0]);
+for (const src of [
+  'new Error("two\\\\nlines")', 'new RangeError()', 'class E extends Error { get name() { return "Own" } }; new E("m")',
+  'const e = new Error("m"); e.stack = "mine"; e', 'try { throw new SyntaxError("s") } catch (e) { e }',
+  'const f = new Error("m"); f.name = "N"; f.toString()',
+]) {
+  const error = vm.runInNewContext(src);
+  console.log(src, '|', typeof error === 'string' ? error : JSON.stringify(error.stack.split(/\\n +at /)[0]));
+}
+const ctx = vm.createContext();
+const K = vm.runInContext('globalThis.K = class K {}; K', ctx);
+const k = vm.runInContext('new K()', ctx);
+console.log(k instanceof K, K.prototype === Object.getPrototypeOf(k), K.name, k.constructor === K);
+console.log(Object.keys(vm.runInNewContext('[1]')).join(), Object.keys(vm.runInNewContext('() => 1')).length);
+`,
+  nodeDeclared: (stdout) =>
+    stdout.replaceAll(
+      /^(new Date|\/a|new \w+Array|new \w*Error)(.*?\| \w+(?: > TypedArray)?)(?: > Error)? > Object /gm,
+      '$1$2 ',
+    ),
+};
+
+export default c;

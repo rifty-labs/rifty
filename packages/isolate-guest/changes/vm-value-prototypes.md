@@ -1,0 +1,1 @@
+- `process.env.hasOwnProperty()` works, as in Node (was not a function).

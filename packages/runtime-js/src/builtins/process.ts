@@ -519,7 +519,7 @@ export class NodeProcess extends EventEmitter {
       this.pid = 1;
       this.ppid = 0;
       this.argv = [this.execPath, 'repl'];
-      this.env = Object.create(null);
+      this.env = {};
       this.stdout = makeDefaultStdioWriter(1, nextTick);
       this.stderr = makeDefaultStdioWriter(2, nextTick);
       const reader = makeStdinReader();

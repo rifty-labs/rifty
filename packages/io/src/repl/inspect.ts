@@ -6,7 +6,7 @@
 
 import { Buffer, getInspectMaxBytes } from '../buffer.ts';
 import { primordials } from '../primordials/node-primordials.ts';
-import { isDate } from '../util/util-types.ts';
+import { isDate, isNativeError, isRegExp } from '../util/util-types.ts';
 import { type Stylize, colorTables, markStackFrames } from './inspect-colors.ts';
 
 // rifty's historical default nesting cap. Node's own default is 2; matching that
@@ -206,7 +206,8 @@ function inspectValue(
   if (type === 'symbol') return s((value as symbol).toString(), 'symbol');
   if (type === 'function')
     return s(formatFunction(value as (...args: unknown[]) => unknown), 'special');
-  if (value instanceof Error) return formatError(value, context);
+  // By slot, as Node: a `node:vm` context's `Error`/`RegExp` is no `instanceof` this realm's.
+  if (isNativeError(value) || value instanceof Error) return formatError(value, context);
   const date = isDate(value);
   if (
     date ||
@@ -215,7 +216,7 @@ function inspectValue(
   ) {
     return formatDate(value as object, date, depth, context, maxDepth);
   }
-  if (value instanceof RegExp)
+  if (isRegExp(value) || value instanceof RegExp)
     return s(reflectApplyPrimordial(regExpPrimordialToString, value, []), 'regexp');
   if (value instanceof Promise) return `Promise { ${s('<pending>', 'special')} }`;
   // Buffer renders as Node's `<Buffer 01 02 …>` hex, truncated at the live
