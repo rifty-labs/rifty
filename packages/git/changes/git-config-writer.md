@@ -7,6 +7,8 @@
 - `listRemotes()` lists remotes by name, one without a url too.
 - `stash('push')` keeps a `\` in `user.name`; it was doubled.
 - `getConfig()` refuses a value with an escape git does not know (`\d`).
+- `core.autocrlf` converts as git does: LF in a blob, CRLF on disk with `true`, `input` only on the way in, a binary file left alone. `stash('pop')` gave a CRLF file back with LF, and `add()` took the CR out of a binary file whose bytes are UTF-8.
+- `core.filemode = 0` and `1` no longer stop `add()` and `status()`.
 
 ### Added
 

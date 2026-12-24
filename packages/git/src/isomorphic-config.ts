@@ -1,5 +1,5 @@
 /**
- * isomorphic-git reads `.git/config` by itself: remotes, `branch.*`, `core.autocrlf`, `core.filemode`,
+ * isomorphic-git reads `.git/config` by itself: remotes, `branch.*`, `core.filemode`,
  * the author of a stash. Its reader knows less than git's grammar, so it is shown the settings in the
  * one form it takes without loss: not git's grammar, rifty's own readers take the file itself. It
  * never writes the file: its writer would put that form there.
@@ -26,8 +26,12 @@ function shown(config: string): string {
   let text = '';
   try {
     for (const { section, subsection, name, value } of configEntries(config)) {
+      // It has the bytes converted already ({@link withLineEnds}).
+      if (section === 'core' && name === 'autocrlf') continue;
       const header = subsection === undefined ? section : `${section} "${subsection}"`;
-      text += `[${header}]\n\t${name}${value === undefined ? '' : ` = ${written(value)}`}\n`;
+      // Of git's numbers for a boolean it knows none.
+      const known = section === 'core' ? ({ 0: 'false', 1: 'true' }[value ?? ''] ?? value) : value;
+      text += `[${header}]\n\t${name}${known === undefined ? '' : ` = ${written(known)}`}\n`;
     }
   } catch {
     return config; // Refused, with its line, by the first command or call that reads it as git does.

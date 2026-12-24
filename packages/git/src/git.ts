@@ -31,6 +31,7 @@ import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
 import { lineDiff } from './line-diff.ts';
+import { withLineEnds } from './line-ends.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import {
   addRemote,
@@ -147,7 +148,9 @@ export interface Git {
 export function makeGit(opts: MakeGitOptions): Git {
   // No facade operation settles while hiding a non-absence storage read
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
-  const carrier = carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir));
+  const carrier = carryExactReadFailures(
+    withLineEnds(worktreeLinksAsLeaves(opts.fs, opts.dir), opts.dir),
+  );
   // isomorphic-git types fs as a union of callback and promise clients.
   const shown = (from: GitFs) => withShownConfig(from, opts.dir);
   const fs = shown(carrier.fs) as unknown as FsClient;

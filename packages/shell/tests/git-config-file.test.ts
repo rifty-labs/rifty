@@ -127,20 +127,21 @@ it('remote add and remote remove refuse where git refuses', async () => {
 });
 
 // isomorphic-git reads both settings by itself, and its reader knows no such header.
-it.each(['[core] # mine', '[user][core]', '[core]\t; c'])(
-  'core.autocrlf and core.filemode under %s count',
-  async (header) => {
-    const { write, config, run, seed, disk, cwd } = await pair();
-    await seed();
-    write('new', 'a\r\n');
-    config(`${header}\n\tautocrlf = true\n\tfilemode\t= false\n`);
-    chmodSync(join(cwd, 'first'), 0o755);
-    disk.chmodSync('/r/first', 0o755);
-    expect(await run('status', '--porcelain')).toBe('?? new\n');
-    const added = makeCtx({ cwd: '/r' });
-    expect(await git(['add', 'new'], added.ctx), added.err()).toBe(0);
-    const shown = makeCtx({ cwd: '/r' });
-    await git(['show', ':new'], shown.ctx);
-    expect(shown.out()).toBe('a\n');
-  },
-);
+it.each([
+  ['[core] # mine', 'false'],
+  ['[user][core]', 'off'],
+  ['[core]\t; c', '0'],
+])('core.autocrlf and core.filemode under %s count, %s', async (header, off) => {
+  const { write, config, run, seed, disk, cwd } = await pair();
+  await seed();
+  write('new', 'a\r\n');
+  config(`${header}\n\tautocrlf = true\n\tfilemode\t= ${off}\n`);
+  chmodSync(join(cwd, 'first'), 0o755);
+  disk.chmodSync('/r/first', 0o755);
+  expect(await run('status', '--porcelain')).toBe('?? new\n');
+  const added = makeCtx({ cwd: '/r' });
+  expect(await git(['add', 'new'], added.ctx), added.err()).toBe(0);
+  const shown = makeCtx({ cwd: '/r' });
+  await git(['show', ':new'], shown.ctx);
+  expect(shown.out()).toBe('a\n');
+});
