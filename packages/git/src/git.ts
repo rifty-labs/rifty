@@ -206,7 +206,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   // The network transport: http plugin, CORS proxy (D-004), and an onAuth bridge
   // from our narrowed GitAuthProvider to isomorphic-git's callback.
   const { dir, corsProxy } = bound;
-  const http = loginWhenAsked(bound.http);
   const repo = { fs: carrier.fs, dir };
   const onAuthFailure = (url: string): never => {
     throw new AuthenticationFailedError(url);
@@ -214,6 +213,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   // Asked with the login of the address when the server refused it.
   const onAuth = (url: string, { username, password }: GitAuth) =>
     opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
+  const net = { http: loginWhenAsked(bound.http), corsProxy, onAuth, onAuthFailure };
 
   const curBranch = (): Promise<string | undefined> =>
     git.currentBranch({ fs, dir }).then((b) => b || undefined);
@@ -920,11 +920,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       assertCorsReachable(args.url, corsProxy);
       try {
         return await git.listServerRefs({
-          http,
+          ...net,
           url: escapedLogin(args.url),
-          corsProxy,
-          onAuth,
-          onAuthFailure,
           ...(args.prefix ? { prefix: args.prefix } : {}),
           ...(args.forPush ? { forPush: true } : {}),
         });
@@ -981,17 +978,14 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         const splitCheckout = opts.assertPortablePaths !== undefined && args.noCheckout !== true;
         await git.clone({
           fs,
-          http,
+          ...net,
           dir,
           url: escapedLogin(args.url),
-          corsProxy,
           ref: args.ref,
           singleBranch: args.singleBranch,
           depth: args.depth,
           noTags: args.noTags,
           noCheckout: splitCheckout ? true : args.noCheckout,
-          onAuth,
-          onAuthFailure,
         });
         // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
         if (!gitdir) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
@@ -1014,10 +1008,9 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       try {
         await git.fetch({
           fs,
-          http,
+          ...net,
           dir,
           ...(await placeOf(args)),
-          corsProxy,
           ref: args.ref,
           remoteRef: args.remoteRef,
           singleBranch: args.singleBranch,
@@ -1025,8 +1018,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           tags: args.tags,
           prune: args.prune,
           pruneTags: args.pruneTags,
-          onAuth,
-          onAuthFailure,
         });
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
@@ -1047,11 +1038,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         const from = { ...place, ref, remoteRef, singleBranch, prune, pruneTags };
         const { fetchHead, fetchHeadDescription } = await git.fetch({
           fs,
-          http,
+          ...net,
           dir,
-          corsProxy,
-          onAuth,
-          onAuthFailure,
           ...from,
         });
         if (fetchHead === null) throw new Error('git pull fetched no head');
@@ -1083,8 +1071,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           if (!url) throw new Error('No configured push destination.');
           assertSupportedTransport(url);
           assertCorsReachable(url, corsProxy);
-          const to = { http, url, corsProxy, forPush: true, onAuth, onAuthFailure };
-          await git.listServerRefs({ ...to, protocolVersion: 1 });
+          await git.listServerRefs({ ...net, url, forPush: true, protocolVersion: 1 });
           return [];
         }
         const sent: string[] = [];
@@ -1096,15 +1083,12 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           place ??= await placeOf({ url: args.url, remote: target.remote }, true);
           const { refs } = await git.push({
             fs,
-            http,
+            ...net,
             dir,
             ...target,
             ...place,
-            corsProxy,
             force: args.force,
             delete: one.delete,
-            onAuth,
-            onAuthFailure,
           });
           sent.push(...Object.keys(refs));
         }
