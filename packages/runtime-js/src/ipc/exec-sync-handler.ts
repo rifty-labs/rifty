@@ -192,7 +192,10 @@ async function startUnder(
     return { code: 127, signal: null };
   }
   const child = await start(startNode, ppid, file, args, found, stdio, terminal);
-  const kill = (): void => void child.handle.signal('SIGTERM');
+  const kill = (): void => {
+    // As `spawnUnder`: the line died of a signal its child has too.
+    if (!globalProcessManager.signals.isDying(ppid)) child.handle.signal('SIGTERM');
+  };
   stdio.signal?.addEventListener('abort', kill, { once: true });
   if (stdio.signal?.aborted) kill();
   return child.ended.finally(() => stdio.signal?.removeEventListener('abort', kill));

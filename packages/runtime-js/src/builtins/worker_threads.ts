@@ -121,6 +121,7 @@ export class Worker extends EventEmitter {
 
   constructor(script: WorkerScript, opts: WorkerOptions = {}) {
     super();
+    assertGuestAlive();
     this.ownerProcess = (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
     const entry = parseWorkerEntry(script, getProcessCwd(), opts.eval);

@@ -387,13 +387,10 @@ export function startWorkerProcess(
     _fail(code: number): boolean {
       return this._transition({ kind: 'exit', code, cause: 'failure' });
     }
-    _sealedExit(code: number): void {
-      if (
-        !this._transition({ kind: 'exit', code, cause: 'natural' }) &&
-        this.#terminalOutcome !== null
-      ) {
-        this._startOutputCut('peer-close');
-      }
+    /** `null`: the end it asked for has its outcome already, or that is on its way. */
+    _sealedExit(code: number | null): void {
+      if (code !== null && this._transition({ kind: 'exit', code, cause: 'natural' })) return;
+      if (this.#terminalOutcome !== null) this._startOutputCut('peer-close');
     }
     _peerFail(error: Error): boolean {
       const outcome = { kind: 'peererror', error } satisfies WorkerTerminalOutcome;
