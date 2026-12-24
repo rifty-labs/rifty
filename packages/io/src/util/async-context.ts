@@ -327,9 +327,12 @@ const warm = (): void => {
   const state = new GeneratorState();
   new cell.w({}, state, 1);
   new Resumed(0, state);
-  const iterable = cell.i([] as never, '', state) as Record<symbol, () => Iterator<unknown>>;
-  iterable[SymbolIterator]?.().next();
-  for (const name of ['r', 'p', 'k', 'x'] as const) state[name];
+  // No array: the program may have replaced its iterator by the second time.
+  const own = { [SymbolIterator]: () => ({ next: () => undefined }) };
+  const walked = cell.i(own, '', state) as Record<symbol, () => { next: () => unknown }>;
+  const { next } = (walked[SymbolIterator] as () => { next: () => unknown })();
+  next();
+  new Resumed([state.r, state.p, state.k, state.x], state);
 };
 warm();
 

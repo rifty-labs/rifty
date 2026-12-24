@@ -32,8 +32,13 @@ const c: ParityCase = {
     });
     server.on('close', see('close'));
     server.listen(0, '127.0.0.1', async () => {
-      const { AsyncLocalStorage } = require('node:async_hooks');
-      S = new AsyncLocalStorage();
+      const hooks = require('node:async_hooks');
+      const iterator = Array.prototype[Symbol.iterator];
+      let walked = 0;
+      Array.prototype[Symbol.iterator] = function () { walked++; return iterator.call(this); };
+      S = new hooks.AsyncLocalStorage();
+      Array.prototype[Symbol.iterator] = iterator;
+      console.log('replaced iterator called', walked);
       await S.run('own', async () => {
         settle();
         refreshed.refresh();
