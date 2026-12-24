@@ -148,8 +148,9 @@ evidence, not the user's full conversation; the facts below were checked against
   measurements holds the machine about three hours while `main` moves on (user, 2026-12-24: «ок»).
 - I5 covers every way in, not only Node modules. Weak spot: a little refusal code stays in the set
   (user, 2026-12-24: «ок»).
-- git is a capability of its own beside shell: a shell without it answers `git` with the I5 error.
-  Weak spot: a host with shell and git names two capabilities (user, 2026-12-24: «ок»).
+- git is a capability of its own beside shell. Weak spot: a host with shell and git names two
+  capabilities (user, 2026-12-24: «ок»). A shell without it answers `git` with the I5 error
+  (manager, 2026-12-17).
 - The scenario starts from a dependency snapshot; `npm install` is an optional capability, measured
   as its own route (user, 2026-12-18: «в сценарии install опционален. Хочется чтобы был минимальный
   размер при работе из снэпшота с зависимостями»).
