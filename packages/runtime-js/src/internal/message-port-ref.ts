@@ -20,6 +20,8 @@ interface PortRecord {
   closed: boolean;
   /** This end was transferred away; its copy lives elsewhere. */
   moved: boolean;
+  /** Its transfer runs: a getter of the value may ask for the other end's. */
+  leaving: boolean;
   /** The other end went into a Worker by its constructor: this one stays (ADR-0653 §7). */
   stays: boolean;
   /** It posted something here: its peer's messages did not all come from where it moved. */
@@ -244,6 +246,7 @@ export function installMessagePortReference(
 
   const records = new WeakMap<object, PortRecord>();
   const portBrand = nativeGetter(Port.prototype, 'onmessage');
+  const startPort = Port.prototype.start as NativeMethod;
   const port1 = nativeGetter(Channel.prototype, 'port1');
   const port2 = nativeGetter(Channel.prototype, 'port2');
   // Detach test of the transfer probe only — this module's own native fixed-length
@@ -260,6 +263,7 @@ export function installMessagePortReference(
     referenced: false,
     closed: false,
     moved: false,
+    leaving: false,
     stays: false,
     posted: false,
   };
@@ -296,6 +300,8 @@ export function installMessagePortReference(
       if (record.referenced) return;
       record.referenced = true;
       keepaliveRef();
+      // One that came by `adopt` lets go when it hears its pair's end: a stopped port hears nothing.
+      if (record.peer.port === record.port) apply(startPort, record.port, []);
     },
     unref(this: unknown): void {
       const record = recordOf(this);
@@ -342,22 +348,34 @@ export function installMessagePortReference(
     return result;
   });
 
+  const branded =
+    (brand: NativeMethod) =>
+    (receiver: unknown): boolean => {
+      try {
+        Reflect.apply(brand, receiver, []);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
   /**
    * A thread a constructor gave a port hears the pair's end from the other end's `close()`: that one
    * stays here (ADR-0653 §7). Asked where a port leaves, whatever the way.
    */
+  const isPort = branded(portBrand);
   const oneEndStays = (list: readonly unknown[], how: Leaving): void => {
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
-      if (!(item instanceof Port) || detached(item)) continue;
+      if (!isObject(item) || detached(item)) continue;
       const record = records.get(item);
       if (how === 'posted' && record?.stays)
         throw new NotImplementedError(
           'MessagePort.transfer.kept',
           "its pair's other end went into a Worker by the constructor's transferList: neither thread would hear that the other ended",
         );
-      if (how === 'posted') continue;
-      let here = record !== undefined && !record.peer.moved;
+      if (how === 'posted' || !isPort(item)) continue;
+      let here = record !== undefined && !record.peer.moved && !record.peer.leaving;
       // One that came by `adopt` is its own peer here.
       for (let j = 0; j < list.length; j++) if (list[j] === record?.peer.port) here = false;
       if (!here)
@@ -406,40 +424,42 @@ export function installMessagePortReference(
       const withProbe = copyList(read.list);
       setOwn(withProbe, withProbe.length, probe);
       setOwn(forwarded, 1, read.forward(withProbe));
-      const result = apply(native, receiver, forwarded);
-      if (apply(byteLength, probe, []) === 0) {
-        try {
-          // Again: a getter of the value may have given the other end away.
-          if (how !== null) oneEndStays(read.list, how);
-        } finally {
+      const mark = (on: boolean): void => {
+        for (let i = 0; i < moving.length; i++) {
+          const record = moving[i] as PortRecord;
+          if (record.moved) continue;
+          record.leaving = on;
+          if (how === 'constructed') record.peer.stays = on;
+        }
+      };
+      mark(true);
+      let gone = false;
+      try {
+        const result = apply(native, receiver, forwarded);
+        gone = apply(byteLength, probe, []) === 0;
+        return result;
+      } finally {
+        if (!gone) mark(false);
+        else {
           for (let i = 0; i < moving.length; i++) {
             const record = moving[i] as PortRecord;
             record.moved = true;
-            if (how === 'constructed') record.peer.stays = true;
             release(record);
           }
           for (let i = 0; i < synced.length; i++) sync.moved(synced[i] as object);
         }
-      }
-      return result;
-    };
-  const branded =
-    (brand: NativeMethod) =>
-    (receiver: unknown): boolean => {
-      try {
-        Reflect.apply(brand, receiver, []);
-        return true;
-      } catch {
-        return false;
       }
     };
 
   wrapMethod(Port.prototype, 'postMessage', transferring(branded(portBrand), true, 'posted'));
   wrapMethod(Port.prototype, 'postMessage', (native, receiver, args) => {
     const record = records.get(receiver as object);
-    if (record !== undefined) record.posted = true;
     const outbox = sync.outbox(receiver as object);
-    if (outbox === undefined || args.length === 0) return apply(native, receiver, args);
+    if (outbox === undefined || args.length === 0) {
+      const result = apply(native, receiver, args);
+      if (record !== undefined) record.posted = true; // a refused post sent nothing
+      return result;
+    }
     // One clone for both ways: a getter runs once, and what the port refuses is never recorded.
     const list = outbox.transferList(args[1], receiver as object);
     let sent: { value: unknown; transfer: unknown[] };

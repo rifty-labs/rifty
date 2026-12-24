@@ -198,6 +198,18 @@ const rest = async ({ port, end }) => {
     new Worker('', { eval: true, workerData: { port: port2, get x() { idle.postMessage(port1, [port1]); return 1; } }, transferList: [port2] }).unref();
     return 'go';
   });
+  {
+    const { port1, port2 } = new MessageChannel();
+    const other = new MessageChannel();
+    const goes = attempt('one end in a post, the other by its getter', () => {
+      other.port1.postMessage({ port1, get x() { ways.constructor(port2).unref(); return 1; } }, [port1]);
+      return 'goes';
+    });
+    if (!goes) ways.constructor(port2).unref(); // refused, both stayed as they were
+    const bare = Object.setPrototypeOf(port1, null);
+    attempt('an end without its prototype', () => { other.port1.postMessage(1, [bare]); return 'goes'; });
+    Object.setPrototypeOf(port1, MessagePort.prototype).close();
+  }
   attempt('an end structuredClone moved, then the other', () => {
     const { port1, port2 } = new MessageChannel();
     structuredClone(port1, { transfer: [port1] });
@@ -252,6 +264,7 @@ if (what === 'unref, held') port.once('message', () => setTimeout(() => { port.o
 if (what === 'echo') { require('node:worker_threads').parentPort.postMessage('up'); port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); }
 if (what === undefined) require('node:worker_threads').parentPort.once('message', ({ port }) => { require('node:worker_threads').parentPort.postMessage('up'); port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); setTimeout(() => {}, 1500); });
 if (what === 'getter') { port.postMessage('after'); up(); }
+if (what === 'ref') { port.ref(); up(); }
 if (what === 'lists') {
   for (const list of [5, { transfer: 5 }, { transfer: null }, 'x', [port], [{}]]) {
     try { port.postMessage('sent', list); } catch (e) { port.postMessage(e.name + ' ' + e.code + ' ' + e.message); }
@@ -379,8 +392,16 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
     console.log('thread:', what, answers, await t.end);
   }
   console.log('thread: removed', await start('removed').end);
+  let t = start('ref');
+  t.wait(0);
+  await turn();
+  t.port.close();
+  console.log('thread: ref, no listener', await t.end);
+  t = start('three', (port) => { try { port.postMessage(() => {}); } catch (e) { return e.name; } });
+  t.wait(0);
+  console.log('after a refused post', read(t.port), await t.end);
   // Held messages do not keep a thread whose port is unref'd, however many come.
-  let t = start('unref, held');
+  t = start('unref, held');
   t.port.on('message', (v) => { t.port.postMessage(v); t.port.postMessage(v); });
   for (let i = 1; i < 21; i++) t.port.postMessage(i);
   console.log('thread: unref, held', await Promise.race([t.end, turn(4000).then(() => 'still runs')]));
