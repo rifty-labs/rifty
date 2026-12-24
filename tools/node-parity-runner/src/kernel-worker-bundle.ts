@@ -20,9 +20,10 @@
  * maps + `process.setSourceMapsEnabled`); tsconfig: tsx reads the cwd's, the bundle each file's
  * nearest (same transform options today: all extend `tsconfig.base.json`). Bundling adds what
  * `LOCATION_BOUND` restores and `checkBundleInputs` refuses, and runs node_modules JS through
- * that transform too (tsx leaves it as is: `Function#toString` of such code differs).
+ * that transform too, and our generated `.js` (tsx leaves both as is: `Function#toString` of such
+ * code differs; `NAME_HELPER`).
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -218,6 +219,13 @@ export const KERNEL_BUNDLE_OPTIONS: Readonly<BuildOptions> = {
   logOverride: { 'unsupported-dynamic-import': 'warning', 'unsupported-require-call': 'warning' },
 };
 
+/**
+ * esbuild's `keepNames` helper: it runs at each function's creation, in plain JS too, so a guest's
+ * `Object.prototype.get` must not reach its descriptor (`zlib/intrinsics`).
+ */
+const NAME_HELPER = '__defProp(target,"name",{value,configurable:true})';
+const NAME_HELPER_OWN = '__defProp(target,"name",{__proto__:null,value,configurable:true})';
+
 export async function buildWorkerBundle(
   name: BundleName,
   outdir: string,
@@ -228,6 +236,7 @@ export async function buildWorkerBundle(
     entryPoints: { [name]: entry },
     outdir,
     metafile: true,
+    write: false,
   });
   const unresolved = result.warnings
     .filter((w) => w.id === 'unsupported-dynamic-import' || w.id === 'unsupported-require-call')
@@ -241,7 +250,12 @@ export async function buildWorkerBundle(
   if (problems.length > 0) {
     throw new Error(`${name} worker bundle refused:\n  ${problems.join('\n  ')}`);
   }
-  return pathToFileURL(join(outdir, `${name}.mjs`));
+  const code = result.outputFiles[0]?.text.split(NAME_HELPER) ?? [];
+  if (code.length !== 2) throw new Error(`${name} worker bundle: esbuild's name helper not found`);
+  const file = join(outdir, `${name}.mjs`);
+  mkdirSync(outdir, { recursive: true });
+  writeFileSync(file, code.join(NAME_HELPER_OWN));
+  return pathToFileURL(file);
 }
 
 /**
@@ -262,7 +276,13 @@ export function workerBundle(name: BundleName): Promise<URL> {
   let bundle = bundles.get(name);
   if (bundle === undefined) {
     const outdir = mkdtempSync(join(tmpdir(), `rifty-parity-${name}-`));
-    process.once('exit', () => rmSync(outdir, { recursive: true, force: true }));
+    const remove = (): void => rmSync(outdir, { recursive: true, force: true });
+    process.once('exit', remove);
+    // How vitest ends a test file's process: no 'exit' event, 17 MB left behind.
+    process.once('SIGTERM', () => {
+      remove();
+      process.kill(process.pid, 'SIGTERM');
+    });
     bundle = buildWorkerBundle(name, outdir);
     bundles.set(name, bundle);
   }
