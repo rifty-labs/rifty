@@ -210,10 +210,18 @@ test.describe('M0 — Foundation', () => {
     const row = (name: string) =>
       page.locator('.rf-row[role="treeitem"]', { hasText: name }).first();
     if ((await row('src').getAttribute('aria-expanded')) !== 'true') await row('src').click();
-    await row('main.js').click();
-    await expect(row('main.js')).toHaveAttribute('data-active', 'true');
-    await page.getByRole('button', { name: 'Close main.js', exact: true }).click();
-    await editorTab(page, 'workspace.css').click();
+    await row('project-summary.js').click();
+    await expect(row('project-summary.js')).toHaveAttribute('data-active', 'true');
+    // In one task: the file is closed while the owner still reads it.
+    const steps = [
+      row('main.js'),
+      page.getByRole('button', { name: 'Close main.js', exact: true }),
+      editorTab(page, 'workspace.css'),
+    ];
+    const handles = await Promise.all(steps.map((step) => step.elementHandle()));
+    await page.evaluate((elements) => {
+      for (const element of elements) (element as HTMLElement).click();
+    }, handles);
     await row('workspace.css').focus();
     await page.keyboard.press('F2');
     await page.locator('.rf-row__input').fill('renamed.css');

@@ -23,7 +23,7 @@ import {
   type EditorHostSurface,
   createEditorHostCore,
 } from './editor-host-core.ts';
-import { createEditorTabState } from './editor-tab-state.ts';
+import { type EditorTabState, createEditorTabState } from './editor-tab-state.ts';
 
 const enc = new TextEncoder();
 
@@ -466,29 +466,84 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
     }
   });
 
-  it('a diff asked for before a later pick opens behind it; asked for last, it is shown', async () => {
-    for (const pickLater of [true, false]) {
+  it('a file that took time to read: a later pick keeps the focus, a later close keeps it closed', () => {
+    const { ids, tabState, vfs } = beforeEditor();
+    vfs.seed('/p/slow.ts', 'slow');
+    const [slow, a] = [tabState.request('/p/slow.ts'), tabState.request('/p/a.ts')];
+    tabState.close('/p/a.ts');
+    tabState.select('/p/c.ts');
+    tabState.openFile('/p/slow.ts', {}, slow());
+    tabState.openFile('/p/a.ts', {}, a());
+    expect(ids()).toEqual(['/p/b.ts', '/p/c.ts', '/p/slow.ts']);
+    expect(tabState.activeId()).toBe('/p/c.ts');
+    tabState.openFile('/p/a.ts', {}, tabState.request('/p/a.ts')()); // asked for again
+    expect(tabState.activeId()).toBe('/p/a.ts');
+  });
+
+  it('an initial file that came late, opened and closed before the load, stays closed', () => {
+    const { ids, tabState, vfs, load } = beforeEditor();
+    vfs.seed('/p/late.ts', 'late');
+    tabState.openFile('/p/late.ts');
+    tabState.close('/p/late.ts');
+    load();
+    vfs.publishFrame();
+    expect(ids()).toEqual(['/p/a.ts', '/p/b.ts', '/p/c.ts']);
+  });
+
+  it('a closed tab takes its line with it: opened again, the cursor stays put', () => {
+    const { tabState, load } = beforeEditor();
+    tabState.openFile('/p/b.ts', { reveal: { line: 2, column: 3 } });
+    tabState.close('/p/b.ts');
+    tabState.openFile('/p/b.ts');
+    expect(load().surface.position()).toBeUndefined();
+  });
+
+  it.each([
+    ['nothing since', () => {}, 'diff'],
+    ['another tab picked', (t: EditorTabState) => t.select('/p/b.ts'), '/p/b.ts'],
+    [
+      'another tab picked, then every tab closed',
+      (t: EditorTabState) => {
+        t.select('/p/b.ts');
+        for (const tab of t.tabs()) t.close(tab.id);
+      },
+      'diff',
+    ],
+  ])('a text diff that took time to read, %s', (_name, act, shown) => {
+    const { ids, tabState, load } = beforeEditor();
+    const { core } = load();
+    const outcome = tabState.request('diff');
+    act(tabState);
+    const sides = { original: 'x', modified: 'y', originalTitle: 'l', modifiedTitle: 'r' };
+    core.api.openTextDiff({ ...sides, id: 'diff', path: '/p/b.ts', title: 't', outcome });
+    expect(ids()).toContain('diff');
+    expect(tabState.activeId()).toBe(shown);
+  });
+
+  it('a diff with HEAD: a later pick stays in front of it, wherever the pick was made', async () => {
+    for (const pick of ['strip', 'definition', 'none']) {
       const { ids, tabState, originals, load } = beforeEditor();
-      const activate = tabState.chooseLater();
-      if (pickLater) tabState.select('/p/b.ts');
       const { core } = load();
-      core.api.openWorkingDiff({ path: '/p/a.ts', ref: 'HEAD', activate });
+      const outcome = tabState.request('/p/a.ts');
+      core.api.openWorkingDiff({ path: '/p/a.ts', ref: 'HEAD', outcome });
+      if (pick === 'strip') tabState.select('/p/b.ts');
+      if (pick === 'definition') core.openInHostEditor(mustModel(core, '/p/b.ts').uri);
       originals.resolve('old');
       await settle();
       expect(ids()).toContain('diff:HEAD:/p/a.ts');
-      expect(tabState.activeId()).toBe(pickLater ? '/p/b.ts' : 'diff:HEAD:/p/a.ts');
-      const text = { path: '/p/b.ts', title: 't', originalTitle: 'l', modifiedTitle: 'r' };
-      const later = tabState.chooseLater();
-      if (pickLater) tabState.openFile('/p/c.ts');
-      core.api.openTextDiff({ ...text, id: 'cmp', original: 'x', modified: 'y', activate: later });
-      expect(tabState.activeId()).toBe(pickLater ? '/p/c.ts' : 'cmp');
+      expect(tabState.activeId()).toBe(pick === 'none' ? 'diff:HEAD:/p/a.ts' : '/p/b.ts');
     }
   });
 
-  it('of two diffs asked for, the later one is to be shown', () => {
-    const { tabState } = beforeEditor();
-    const [first, second] = [tabState.chooseLater(), tabState.chooseLater()];
-    expect([first(), second()]).toEqual([false, true]);
+  it('a diff with HEAD asked for before the load goes with its closed file', async () => {
+    const { ids, tabState, originals, load } = beforeEditor();
+    const outcome = tabState.request('/p/a.ts');
+    tabState.close('/p/a.ts');
+    const { core } = load();
+    core.api.openWorkingDiff({ path: '/p/a.ts', ref: 'HEAD', outcome });
+    originals.resolve('old');
+    await settle();
+    expect(ids()).toEqual(['/p/b.ts', '/p/c.ts']);
   });
 
   it('once loaded, a close from the strip publishes the pending edit', async () => {

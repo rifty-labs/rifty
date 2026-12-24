@@ -480,13 +480,14 @@ export function App(props: AppProps) {
   async function openEditorFile(path: string, options?: EditorOpenFileOptions): Promise<void> {
     const project = bound();
     if (project === undefined) return;
+    const outcome = project.editorTabs.request(path);
     try {
       project.mirror.admitFile(
         await project.documents.open(path, {
           fresh: !editorApi?.openPathsUnder(path).includes(path),
         }),
       );
-      if (bound() === project) project.editorTabs.openFile(path, options);
+      if (bound() === project) project.editorTabs.openFile(path, options, outcome());
     } catch (error) {
       if (bound() === project) flashError(`Open failed: ${errorMessage(error)}`);
     }
@@ -992,7 +993,8 @@ export function App(props: AppProps) {
   async function openScmDiff(change: PlaygroundScmSupportedChange): Promise<void> {
     const project = bound();
     if (project === undefined) return;
-    const activate = project.editorTabs.chooseLater();
+    const id = `scm:${change.area}:${change.path}:${change.code}`;
+    const outcome = project.editorTabs.request(id);
     try {
       await editorApi?.flushPendingWrites();
       const diff = await project.context.tools.scm.diff(change);
@@ -1003,10 +1005,10 @@ export function App(props: AppProps) {
       );
       withProjectEditor(project, (api) =>
         api.openTextDiff({
-          id: `scm:${change.area}:${change.path}:${change.code}`,
+          id,
           path: change.path,
           ...presentation,
-          activate,
+          outcome,
           original: decodeText(`${diff.original.source}:${change.path}`, diff.original.bytes),
           modified: decodeText(`${diff.modified.source}:${change.path}`, diff.modified.bytes),
         }),
@@ -1019,7 +1021,8 @@ export function App(props: AppProps) {
   async function compareFiles(left: string, right: string): Promise<void> {
     const project = bound();
     if (project === undefined) return;
-    const activate = project.editorTabs.chooseLater();
+    const id = `compare:${left}:${right}`;
+    const outcome = project.editorTabs.request(id);
     try {
       const [leftBytes, rightBytes] = await Promise.all([
         project.mirror.ensureFile(left),
@@ -1027,12 +1030,12 @@ export function App(props: AppProps) {
       ]);
       withProjectEditor(project, (api) =>
         api.openTextDiff({
-          id: `compare:${left}:${right}`,
+          id,
           path: right,
           title: `${projectFileName(left)} ↔ ${projectFileName(right)}`,
           originalTitle: projectFileName(left),
           modifiedTitle: projectFileName(right),
-          activate,
+          outcome,
           original: decodeText(left, leftBytes),
           modified: decodeText(right, rightBytes),
         }),
@@ -1045,12 +1048,12 @@ export function App(props: AppProps) {
   async function compareWorkingFileWithHead(path: string): Promise<void> {
     const project = bound();
     if (project === undefined) return;
-    const activate = project.editorTabs.chooseLater();
+    const outcome = project.editorTabs.request(path);
     try {
       await editorApi?.flushPendingWrites();
       await project.context.tools.scm.refresh();
       if (bound() !== project) return;
-      withProjectEditor(project, (api) => api.openWorkingDiff({ path, ref: 'HEAD', activate }));
+      withProjectEditor(project, (api) => api.openWorkingDiff({ path, ref: 'HEAD', outcome }));
     } catch (error) {
       if (bound() === project) flashError(`Compare failed: ${errorMessage(error)}`);
     }

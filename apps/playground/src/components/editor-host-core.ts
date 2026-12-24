@@ -713,6 +713,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
   }
 
   function openWorkingDiff(input: EditorWorkingDiffInput): void {
+    if (input.outcome?.() === 'drop') return;
     const path = input.path;
     const tabId = tabIdForPath(path);
     let disposeModified = false;
@@ -770,7 +771,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
             dirty: false,
           }),
         );
-        if (input.activate?.() !== false) setActiveId(id);
+        if (input.outcome?.() !== 'behind') setActiveId(id);
       },
       (err: unknown) => {
         const pending = pendingDiffOpens.get(id);
@@ -783,6 +784,8 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
   }
 
   function openTextDiff(input: EditorTextDiffInput): void {
+    const outcome = input.outcome?.() ?? 'show';
+    if (outcome === 'drop') return;
     const previous = diffModels.get(input.id);
     previous?.original.dispose();
     if (previous?.disposeModified) previous.modified.dispose();
@@ -823,7 +826,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
         dirty: false,
       }),
     );
-    if (input.activate?.() !== false) setActiveId(input.id);
+    if (outcome === 'show') setActiveId(input.id);
   }
 
   function closeFile(path: string, opts: { readonly flushPending?: boolean } = {}): void {
@@ -1025,7 +1028,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     const model = id === undefined ? undefined : models.get(id);
     if (!id || !model) return false;
     if (editor.getModel() !== model) editor.setModel(model);
-    setActiveId(id);
+    props.tabState.select(id);
     editor.updateOptions({ readOnly: readOnlyPaths.has(id) });
     if (selectionOrPosition) revealEditorTarget(selectionOrPosition);
     editor.focus();
