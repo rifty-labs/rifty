@@ -336,6 +336,7 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
         .git('config', 'remote.origin.push', 'HEAD:refs/for/main')
         .git('config', '--add', 'remote.origin.push', 'refs/heads/ma*ain:refs/over/*lap')
         .git('config', '--add', 'remote.origin.push', 'refs/heads/*1:refs/no/*')
+        .git('config', '--add', 'remote.origin.push', 'refs/heads/m*x:refs/no/*')
         .git('config', '--add', 'remote.origin.push', '+refs/heads/m*n:refs/x/*-y')
         .git('config', '--add', 'remote.origin.push', 'refs/heads/main:never')
         .git('config', '--add', 'remote.origin.push', 'refs/tags/v1')
@@ -394,6 +395,21 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
   '-q beside a refusal, -v to an address': [
     (r) => r.git('push', '-q', 'origin', 'v1').git('tag', '-f', 'v1'),
     [p('-q', 'origin', 'main', 'v1'), p('-v', 'UP', 'main:z')],
+  ],
+  'remote.<name>.push with a +': [
+    (r) =>
+      sent(r.git('config', 'remote.origin.push', '+refs/heads/*:refs/heads/*')).git(
+        'commit',
+        '-q',
+        '--amend',
+        '-m',
+        'new',
+      ),
+    [p('origin', 'main')],
+  ],
+  '--follow-tags leaves a tag that is named': [
+    (r) => r,
+    [p('--follow-tags', 'origin', 'main', 'v1:refs/tags/va')],
   ],
   'the last colon parts a refspec': [(r) => r, [p('origin', 'nope:a:x')]],
   'a commit without a name needs a destination': [
