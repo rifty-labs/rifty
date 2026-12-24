@@ -31,7 +31,9 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   in an expression, where that would be a wrong number, a named refusal (`shell.special-parameter`)
   when reached; `~+` and `~user` stay text. `differs-shell-variables`.
 - **How many numbers of a seed** some forms take: `${RANDOM:0:2}`, `${RANDOM#1}`, `${RANDOM/1/x}` and
-  `${RANDOM^}` one, bash three; `RANDOM=7 cmd` and `export -n RANDOM` none, bash one.
+  `${RANDOM^}` one, bash three; `RANDOM=7 cmd` and `export -n RANDOM` none, bash one. `RANDOM+=1` adds
+  to the seed or the number the shell itself read last, not to one read in `x=$RANDOM cmd` or
+  `RANDOM=7 cmd`.
 - **A wrong seed** (`RANDOM=1+`) ends the line with bash's message, in `export`, `read` and `for` it is
   status 1; bash goes on. Under `set -u` an unset name in a seed is 0.
 - **`SECONDS+=5`** adds to the count; in bash to the last number read, and as text (`75`) while none
@@ -39,8 +41,9 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **An exported `RANDOM`**: which number a program gets is not always bash's; an inherited
   `EPOCHSECONDS` is not passed on. `RANDOM=7 export RANDOM` leaves an ordinary variable, and
   `SECONDS+=5 cmd` gives `cmd` 5.
-- **`UID=3` under `set -e`** ends the line as any failed command does: not in `UID=3 cmd`, a `for`, or
-  left of `||`. bash always ends it.
+- **A refused `UID` under `set -e`**: a plain `UID=3` ends the line, as in bash; `UID=3 cmd`, a `for`,
+  and a tested `export UID=3`, `read UID` or `((UID = 3))` (left of `||`, in an `if`) do not. bash
+  always ends it.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.
