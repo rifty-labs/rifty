@@ -1,5 +1,6 @@
 import { DEFAULT_PREVIEW_PREFIX } from '@riftydev/io';
 import {
+  SW_CLAIM,
   SW_FRAME_VERSION,
   SW_PING,
   SW_PONG,
@@ -55,6 +56,10 @@ export interface ReplaceableServiceWorker extends ServiceWorkerControlWorker, Ev
  * for a deploy at the same URL runs after the page has loaded, so it is asked for here.
  * Offline, or with a replacement that requests still under way hold up, the open goes on under the
  * earlier one.
+ *
+ * A page without a controller beside an active service worker (hard reload; unregister then register
+ * while another client lives) gets none by itself: that one claimed its pages when it activated. It
+ * is asked to claim again.
  */
 export async function awaitServiceWorkerReplacement(
   container: ServiceWorkerControlContainer,
@@ -68,7 +73,14 @@ export async function awaitServiceWorkerReplacement(
 ): Promise<void> {
   const isChecked = checkedRegistrations.has(registration);
   checkedRegistrations.add(registration);
-  if (container.controller === null) return;
+  if (container.controller === null) {
+    // First install: it claims the page when it activates.
+    if (registration.active === null) return;
+    registration.active.postMessage(
+      { type: SW_CLAIM, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION },
+      [],
+    );
+  }
   let timerId: number | undefined;
   const ended = new AbortController();
   let check = (): void => {};

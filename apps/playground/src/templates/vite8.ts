@@ -1,13 +1,8 @@
 import bakedSnapshotIdentities from '../generated/baked-snapshot-identities.json';
 /**
- * Vite 8 opt-in template. Dev/build/preview are proven; HMR stays disabled
- * until its socket path has separate parity evidence (ADR-0161/0317).
+ * Vite 8 opt-in template: no Vite config, as `npm create vite`.
  */
-import {
-  DEFAULT_VITE8_CONFIG_JS,
-  DEFAULT_VITE8_CONFIG_PATH,
-  DEFAULT_VITE8_VERSION,
-} from '../vite-project-policy.ts';
+import { DEFAULT_VITE8_VERSION } from '../vite-project-policy.ts';
 import type { ViteProjectSpec } from './project-spec.ts';
 
 const INITIAL_MAIN_JS = `const message =
@@ -37,8 +32,4 @@ export const VITE8_TEMPLATE: ViteProjectSpec = {
   defaultPort: 5174,
   estimatedBootSeconds: 25,
   htmlTitle: 'rifty + real Vite 8 (Rolldown, worker)',
-  extraFiles: {
-    // Rolldown optimizer/HMR remain off in user-visible template policy.
-    [DEFAULT_VITE8_CONFIG_PATH]: DEFAULT_VITE8_CONFIG_JS,
-  },
 };
