@@ -51,6 +51,7 @@ import {
 } from './_git-checkout.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
+import { GitfileError, refuseGitfile, refuseGitfileInit } from './_git-gitfile.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
@@ -2413,14 +2414,15 @@ function parentDir(p: string): string {
 /**
  * Walk up from `start` for the directory that holds a VALID `.git` (real git's
  * repository discovery). Validity = `.git/HEAD` exists — a bare `mkdir .git`,
- * an empty/partial `.git`, or a `.git` FILE (gitlink, which rifty never creates)
- * is NOT a repo, so discovery keeps walking up (else a stray `.git` would make a
- * non-repo falsely look clean). Returns the repo root, or `null` if none governs.
+ * an empty/partial `.git` is NOT a repo, so discovery keeps walking up (else a
+ * stray `.git` would make a non-repo falsely look clean). A `.git` FILE ends the
+ * search: `GitfileError`. Returns the repo root, or `null` if none governs.
  */
 async function findRepoRoot(vfs: Vfs, start: string): Promise<string | null> {
   let dir = normalizePath(start);
   for (;;) {
     if (await vfs.exists(joinPath(dir, '.git/HEAD'))) return dir;
+    await refuseGitfile(vfs, dir);
     const parent = parentDir(dir);
     if (parent === dir) return null; // reached `/` without finding a valid `.git`
     dir = parent;
@@ -2831,6 +2833,7 @@ async function runGit(
       ctx.stderr.write('fatal: cannot mkdir : No such file or directory\n');
       return 128;
     }
+    await refuseGitfileInit(vfs, ctx.cwd);
     const g = makeShellGit(ctx.cwd, ctx).client;
     await g.init();
     ctx.stdout.write('Initialized empty Git repository\n');
@@ -2980,6 +2983,10 @@ export const git: ShellCommand = async (args, outer) => {
     return await repositoryTurn(at(ctx, root), verb, ctx.signal);
   } catch (error) {
     if (ctx.signal?.aborted) return 130;
+    if (error instanceof GitfileError) {
+      ctx.stderr.write(`${error.message}\n`);
+      return 128;
+    }
     if (!(error instanceof RepositoryBusyError)) throw error;
     ctx.stderr.write(`fatal: ${error.message}\n`);
     return 128;
