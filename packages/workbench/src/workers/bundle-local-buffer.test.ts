@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { types } from 'node:util';
 import {
   KERNEL_PROCESS_SPEC_KEY,
   type KernelProcessSpec,
@@ -142,6 +143,8 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
       )) as {
         runNodeEntryBootstrap(): Promise<void>;
       };
+      // Loaded by Node, not transformed in Vitest's main process, where every fork waits (#1436).
+      expect(types.isModuleNamespaceObject(sepHost)).toBe(true);
 
       const specKey = KERNEL_PROCESS_SPEC_KEY;
       const hadSpec = Object.prototype.hasOwnProperty.call(globalThis, specKey);
