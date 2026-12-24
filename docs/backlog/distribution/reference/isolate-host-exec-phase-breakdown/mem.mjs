@@ -26,8 +26,8 @@ const sb = await createSandbox();
 await sb.writeFile('a.js', 'console.log(1)');
 out.execFloor = await floor(async (mb) => ok1(await sb.exec('a.js', { memoryLimitMb: mb })));
 await sb.writeFile('h.js', HEAP);
-const hr = [],
-  he = [];
+const hr = [];
+const he = [];
 for (let i = 0; i < 15; i++) {
   hr.push(Number((await runCode(HEAP)).stdout));
   he.push(Number((await sb.exec('h.js')).stdout));
@@ -51,8 +51,8 @@ const passes = async (file, args, mb, n) => {
   return ok;
 };
 async function least(file, args) {
-  let lo = 64,
-    hi = 320;
+  let lo = 64;
+  let hi = 320;
   if ((await passes(file, args, hi, 1)) !== 1) return { least: Number.NaN, note: 'fails at 320' };
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
