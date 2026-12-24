@@ -13,16 +13,10 @@ export interface EditorOpenFileOptions {
   readonly reveal?: { readonly line: number; readonly column: number };
 }
 
-/** What to do with a tab that opens later than it was asked for: `behind` the active one if another
- * was picked since, not at all if it was closed since. */
-export type EditorOpenOutcome = 'show' | 'behind' | 'drop';
-
 export interface EditorWorkingDiffInput {
   readonly path: string;
   readonly ref: string;
   readonly modified?: string;
-  /** Asked when the diff is ready; absent: show it. */
-  readonly outcome?: () => EditorOpenOutcome;
   readonly deleted?: boolean;
   readonly hasOriginal?: boolean;
 }
@@ -35,8 +29,6 @@ export interface EditorTextDiffInput {
   readonly modifiedTitle: string;
   readonly original: string;
   readonly modified: string;
-  /** Asked when the diff is ready; absent: show it. */
-  readonly outcome?: () => EditorOpenOutcome;
 }
 
 export interface EditorGitOriginalTextInput {

@@ -426,17 +426,6 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
     expect(surface.editorModel()?.getValue()).toBe('ccc');
   });
 
-  it('a link to a line opens its tab at once; the editor jumps there when it is ready', () => {
-    const { ids, tabState, vfs, load } = beforeEditor();
-    vfs.seed('/p/linked.ts', 'one\ntwo');
-    tabState.openFile('/p/linked.ts', { reveal: { line: 2, column: 3 } });
-    expect(ids().at(-1)).toBe('/p/linked.ts');
-    expect(tabState.activePath()).toBe('/p/linked.ts');
-    const { surface } = load();
-    expect(surface.editorModel()?.getValue()).toBe('one\ntwo');
-    expect(surface.position()).toEqual({ lineNumber: 2, column: 3 });
-  });
-
   it('a tree path that goes away takes its tabs with it, and only those', () => {
     const { ids, tabState, vfs, load } = beforeEditor();
     vfs.seed('/p/src/in.ts', 'in');
@@ -466,51 +455,54 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
     }
   });
 
-  it('a file that took time to read: a later pick keeps the focus, a later close keeps it closed', () => {
-    const { ids, tabState, vfs } = beforeEditor();
-    vfs.seed('/p/slow.ts', 'slow');
-    const [slow, a] = [tabState.request('/p/slow.ts'), tabState.request('/p/a.ts')];
-    tabState.close('/p/a.ts');
-    tabState.select('/p/c.ts');
-    tabState.openFile('/p/slow.ts', {}, slow());
-    tabState.openFile('/p/a.ts', {}, a());
-    expect(ids()).toEqual(['/p/b.ts', '/p/c.ts', '/p/slow.ts']);
-    expect(tabState.activeId()).toBe('/p/c.ts');
-    tabState.openFile('/p/a.ts', {}, tabState.request('/p/a.ts')()); // asked for again
-    expect(tabState.activeId()).toBe('/p/a.ts');
-  });
+  type Act = (t: EditorTabState) => unknown;
+  const later: readonly (readonly [string, Act, boolean])[] = [
+    ['nothing', () => {}, true],
+    ['its tab is closed', (t) => t.close('/p/a.ts'), false],
+    ['another tab is closed', (t) => t.close('/p/b.ts'), false],
+    ['Ctrl+W', (t) => t.closeActive(), false],
+    ['another tab is picked', (t) => t.select('/p/b.ts'), false],
+    ['another file is asked for', (t) => t.later(), false],
+    ['another file is renamed or made', (t) => t.afterMutation(() => {}), false],
+    ['the project closes', (t) => t.release(), false],
+  ];
 
-  it('a file still being read is not opened if it is deleted, or its folder, or the project closes', () => {
-    const { ids, tabState, vfs } = beforeEditor();
-    vfs.seed('/p/src/in.ts', 'in');
-    const file = '/p/src/in.ts';
-    for (const gone of [file, '/p/src', '/']) {
-      const outcome = tabState.request(file);
-      tabState.closePathTree(gone);
-      tabState.openFile(file, {}, outcome());
-      expect(ids()).not.toContain(file);
-    }
-    const untouched = tabState.request(file);
-    tabState.closePathTree('/p/sr');
-    expect(untouched()).toBe('show');
-    tabState.release();
-    expect(untouched()).toBe('drop');
+  it.each([
+    ...later,
+    ['its file or folder goes away', (t: EditorTabState) => t.closePathTree('/p'), false] as const,
+  ])('a file being read or a diff waiting for the editor, then %s', (_name, act, wanted) => {
+    const { tabState, load } = beforeEditor();
+    const waiting = tabState.later();
+    act(tabState);
+    expect(waiting()).toBe(wanted);
+    load(); // the wait can end after the load
+    expect(waiting()).toBe(wanted);
   });
 
   it.each([
-    ['nothing', () => {}, true],
-    ['the rename closes the old tab', (t: EditorTabState) => t.closePathTree('/p/a.ts'), true],
-    ['another tab picked', (t: EditorTabState) => t.select('/p/b.ts'), false],
-    ['another file asked for', (t: EditorTabState) => void t.request('/p/c.ts'), false],
-    ['the tab closed', (t: EditorTabState) => t.close('/p/a.ts'), false],
-    ['the project closed', (t: EditorTabState) => t.release(), false],
-  ])('a renamed or created file, meanwhile: %s', (_name, act, opens) => {
+    ...later,
+    [
+      'its own rename closes the old tab',
+      (t: EditorTabState) => t.closePathTree('/p/a.ts'),
+      true,
+    ] as const,
+  ])('a file that a rename or a create makes, then %s', (_name, act, opens) => {
     const { tabState } = beforeEditor();
     const opened: string[] = [];
-    const open = tabState.later((path) => void opened.push(path));
+    const open = tabState.afterMutation((path) => void opened.push(path));
     act(tabState);
     open('/p/new.ts');
     expect(opened).toEqual(opens ? ['/p/new.ts'] : []);
+  });
+
+  it('asked for in the loaded editor: always carried out, until the project closes', () => {
+    const { tabState, load } = beforeEditor();
+    load();
+    const waiting = tabState.later();
+    for (const [, act] of later.slice(0, -1)) act(tabState);
+    expect(waiting()).toBe(true);
+    tabState.release();
+    expect(waiting()).toBe(false);
   });
 
   it('an initial file that came late, opened and closed before the load, stays closed', () => {
@@ -521,62 +513,6 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
     load();
     vfs.publishFrame();
     expect(ids()).toEqual(['/p/a.ts', '/p/b.ts', '/p/c.ts']);
-  });
-
-  it('a closed tab takes its line with it: opened again, the cursor stays put', () => {
-    const { tabState, load } = beforeEditor();
-    tabState.openFile('/p/b.ts', { reveal: { line: 2, column: 3 } });
-    tabState.close('/p/b.ts');
-    tabState.openFile('/p/b.ts');
-    expect(load().surface.position()).toBeUndefined();
-  });
-
-  it.each([
-    ['nothing since', () => {}, 'diff'],
-    ['another tab picked', (t: EditorTabState) => t.select('/p/b.ts'), '/p/b.ts'],
-    [
-      'another tab picked, then every tab closed',
-      (t: EditorTabState) => {
-        t.select('/p/b.ts');
-        for (const tab of t.tabs()) t.close(tab.id);
-      },
-      'diff',
-    ],
-  ])('a text diff that took time to read, %s', (_name, act, shown) => {
-    const { ids, tabState, load } = beforeEditor();
-    const { core } = load();
-    const outcome = tabState.request('diff');
-    act(tabState);
-    const sides = { original: 'x', modified: 'y', originalTitle: 'l', modifiedTitle: 'r' };
-    core.api.openTextDiff({ ...sides, id: 'diff', path: '/p/b.ts', title: 't', outcome });
-    expect(ids()).toContain('diff');
-    expect(tabState.activeId()).toBe(shown);
-  });
-
-  it('a diff with HEAD: a later pick stays in front of it, wherever the pick was made', async () => {
-    for (const pick of ['strip', 'definition', 'none']) {
-      const { ids, tabState, originals, load } = beforeEditor();
-      const { core } = load();
-      const outcome = tabState.request('/p/a.ts');
-      core.api.openWorkingDiff({ path: '/p/a.ts', ref: 'HEAD', outcome });
-      if (pick === 'strip') tabState.select('/p/b.ts');
-      if (pick === 'definition') core.openInHostEditor(mustModel(core, '/p/b.ts').uri);
-      originals.resolve('old');
-      await settle();
-      expect(ids()).toContain('diff:HEAD:/p/a.ts');
-      expect(tabState.activeId()).toBe(pick === 'none' ? 'diff:HEAD:/p/a.ts' : '/p/b.ts');
-    }
-  });
-
-  it('a diff with HEAD asked for before the load goes with its closed file', async () => {
-    const { ids, tabState, originals, load } = beforeEditor();
-    const outcome = tabState.request('/p/a.ts');
-    tabState.close('/p/a.ts');
-    const { core } = load();
-    core.api.openWorkingDiff({ path: '/p/a.ts', ref: 'HEAD', outcome });
-    originals.resolve('old');
-    await settle();
-    expect(ids()).toEqual(['/p/b.ts', '/p/c.ts']);
   });
 
   it('once loaded, a close from the strip publishes the pending edit', async () => {

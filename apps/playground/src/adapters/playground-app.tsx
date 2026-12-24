@@ -472,22 +472,28 @@ export function App(props: AppProps) {
     });
   }
 
-  function withProjectEditor(project: BoundProject, operation: (api: EditorApi) => void): void {
+  function withProjectEditor(
+    project: BoundProject,
+    wanted: () => boolean,
+    operation: (api: EditorApi) => void,
+  ): void {
     if (bound() !== project) return;
-    editorOpQueue.runOrQueue(editorApi, true, project.editorContextKey, operation);
+    editorOpQueue.runOrQueue(editorApi, true, project.editorContextKey, (api) => {
+      if (wanted()) operation(api);
+    });
   }
 
   async function openEditorFile(path: string, options?: EditorOpenFileOptions): Promise<void> {
     const project = bound();
     if (project === undefined) return;
-    const outcome = project.editorTabs.request(path);
+    const wanted = project.editorTabs.later();
     try {
       project.mirror.admitFile(
         await project.documents.open(path, {
           fresh: !editorApi?.openPathsUnder(path).includes(path),
         }),
       );
-      if (bound() === project) project.editorTabs.openFile(path, options, outcome());
+      if (wanted()) project.editorTabs.openFile(path, options);
     } catch (error) {
       if (bound() === project) flashError(`Open failed: ${errorMessage(error)}`);
     }
@@ -993,22 +999,16 @@ export function App(props: AppProps) {
   async function openScmDiff(change: PlaygroundScmSupportedChange): Promise<void> {
     const project = bound();
     if (project === undefined) return;
-    const id = `scm:${change.area}:${change.path}:${change.code}`;
-    const outcome = project.editorTabs.request(id);
+    const wanted = project.editorTabs.later();
     try {
       await editorApi?.flushPendingWrites();
       const diff = await project.context.tools.scm.diff(change);
-      const presentation = playgroundScmDiffPresentation(
-        projectFileName(change.path),
-        change,
-        diff,
-      );
-      withProjectEditor(project, (api) =>
+      const shown = playgroundScmDiffPresentation(projectFileName(change.path), change, diff);
+      withProjectEditor(project, wanted, (api) =>
         api.openTextDiff({
-          id,
+          id: `scm:${change.area}:${change.path}:${change.code}`,
           path: change.path,
-          ...presentation,
-          outcome,
+          ...shown,
           original: decodeText(`${diff.original.source}:${change.path}`, diff.original.bytes),
           modified: decodeText(`${diff.modified.source}:${change.path}`, diff.modified.bytes),
         }),
@@ -1021,21 +1021,19 @@ export function App(props: AppProps) {
   async function compareFiles(left: string, right: string): Promise<void> {
     const project = bound();
     if (project === undefined) return;
-    const id = `compare:${left}:${right}`;
-    const outcome = project.editorTabs.request(id);
+    const wanted = project.editorTabs.later();
     try {
       const [leftBytes, rightBytes] = await Promise.all([
         project.mirror.ensureFile(left),
         project.mirror.ensureFile(right),
       ]);
-      withProjectEditor(project, (api) =>
+      withProjectEditor(project, wanted, (api) =>
         api.openTextDiff({
-          id,
+          id: `compare:${left}:${right}`,
           path: right,
           title: `${projectFileName(left)} ↔ ${projectFileName(right)}`,
           originalTitle: projectFileName(left),
           modifiedTitle: projectFileName(right),
-          outcome,
           original: decodeText(left, leftBytes),
           modified: decodeText(right, rightBytes),
         }),
@@ -1048,11 +1046,11 @@ export function App(props: AppProps) {
   async function compareWorkingFileWithHead(path: string): Promise<void> {
     const project = bound();
     if (project === undefined) return;
-    const outcome = project.editorTabs.request(path);
+    const wanted = project.editorTabs.later();
     try {
       await editorApi?.flushPendingWrites();
       await project.context.tools.scm.refresh();
-      withProjectEditor(project, (api) => api.openWorkingDiff({ path, ref: 'HEAD', outcome }));
+      withProjectEditor(project, wanted, (api) => api.openWorkingDiff({ path, ref: 'HEAD' }));
     } catch (error) {
       if (bound() === project) flashError(`Compare failed: ${errorMessage(error)}`);
     }
@@ -1561,7 +1559,7 @@ export function App(props: AppProps) {
                       activePath={project.editorTabs.activePath()}
                       gitStatus={gitStatus()}
                       onOpenFile={(path) => void openEditorFile(path)}
-                      onOpenLater={() => project.editorTabs.later(openEditorFile)}
+                      onOpenLater={() => project.editorTabs.afterMutation(openEditorFile)}
                       onDownloadFile={(path) => void downloadFile(path)}
                       onCompareFiles={(left, right) => void compareFiles(left, right)}
                       onCompareWithHead={(path) => void compareWorkingFileWithHead(path)}

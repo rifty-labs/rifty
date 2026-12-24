@@ -24,11 +24,7 @@ import {
   setDirty,
 } from '../glue/editor-tabs.ts';
 import { looksBinary } from '../glue/fs-ops.ts';
-import {
-  NO_ACTIVE_TAB_ID,
-  type PendingReveal,
-  titleForFilePath as titleUnder,
-} from './editor-tab-state.ts';
+import { NO_ACTIVE_TAB_ID, titleForFilePath as titleUnder } from './editor-tab-state.ts';
 
 import type {
   EditorApi,
@@ -94,7 +90,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
   // A reveal queued by `openFile({reveal})` (ADR-0166 P1.9c Problems jump),
   // applied once the target tab is the editor's active model (the activeId effect
   // runs after the signal write). {tabId, line, column} — 1-based Monaco coords.
-  let pendingReveal: PendingReveal | undefined;
+  let pendingReveal: { id: string; line: number; column: number } | undefined;
 
   const models = new Map<string, monaco.editor.ITextModel>();
   // Reverse index `model.uri.toString() → tab id` (ADR-0166 phase 2): an LS
@@ -713,7 +709,6 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
   }
 
   function openWorkingDiff(input: EditorWorkingDiffInput): void {
-    if (input.outcome?.() === 'drop') return;
     const path = input.path;
     const tabId = tabIdForPath(path);
     let disposeModified = false;
@@ -771,7 +766,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
             dirty: false,
           }),
         );
-        if (input.outcome?.() !== 'behind') setActiveId(id);
+        setActiveId(id);
       },
       (err: unknown) => {
         const pending = pendingDiffOpens.get(id);
@@ -784,8 +779,6 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
   }
 
   function openTextDiff(input: EditorTextDiffInput): void {
-    const outcome = input.outcome?.() ?? 'show';
-    if (outcome === 'drop') return;
     const previous = diffModels.get(input.id);
     previous?.original.dispose();
     if (previous?.disposeModified) previous.modified.dispose();
@@ -826,7 +819,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
         dirty: false,
       }),
     );
-    if (outcome === 'show') setActiveId(input.id);
+    setActiveId(input.id);
   }
 
   function closeFile(path: string, opts: { readonly flushPending?: boolean } = {}): void {
@@ -1130,7 +1123,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     },
   };
 
-  pendingReveal = props.tabState.attachEditor({ ...api, closeFile });
+  props.tabState.attachEditor({ ...api, closeFile });
   /** Models for the tabs opened while Monaco was loading; one the user closed meanwhile stays closed. */
   function openTabsInEditor(): void {
     for (const { id } of tabs()) {
