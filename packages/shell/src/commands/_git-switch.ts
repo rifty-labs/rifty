@@ -9,12 +9,7 @@
 import { StartPointError, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
-import {
-  renderCheckoutError,
-  renderCheckoutOrFatal,
-  renderSwitch,
-  revisionExists,
-} from './_git-checkout.ts';
+import { renderCheckoutOrFatal, renderSwitch, revisionExists } from './_git-checkout.ts';
 
 /**
  * The facade returned by {@link makeGit}. Its named interface (`Git`) is not on
@@ -48,8 +43,12 @@ function parseSwitch(args: string[]): SwitchPlan {
   for (let i = 0; i < rest.length; i++) {
     const t = rest[i] as string;
     if (t === '-c' || t === '--create' || t === '-C' || t === '--force-create') {
+      const force = t === '-C' || t === '--force-create';
+      if (createName !== undefined && reset !== force) {
+        throw new Error("options '-c', '-C', and '--orphan' cannot be used together");
+      }
       createName = rest[++i];
-      reset = t === '-C' || t === '--force-create';
+      reset = force;
       if (createName === undefined) {
         throw new NotImplementedError(`git.switch.${reset ? 'C' : 'c'}-missing-name`);
       }
@@ -68,7 +67,7 @@ function parseSwitch(args: string[]): SwitchPlan {
   }
 
   if (createName !== undefined) {
-    if (detach) throw new NotImplementedError('git.switch.detach-args');
+    if (detach) throw new Error("'--detach' cannot be used with '-b/-B/--orphan'");
     if (positionals.length > 1) throw new NotImplementedError('git.switch.args');
     return { kind: 'create', name: createName, reset, startPoint: positionals[0] };
   }
@@ -94,7 +93,7 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
   try {
     plan = parseSwitch(args);
   } catch (e) {
-    return renderCheckoutError(e, ctx);
+    return renderCheckoutOrFatal(e, ctx);
   }
 
   try {

@@ -1,12 +1,11 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, joinPath } from '@riftydev/vfs/internal';
-import ignore from 'ignore';
 import git, { type TreeEntry, type WalkerEntry, type WalkerIterate } from 'isomorphic-git';
 import { GitStashManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal, isGitNotFound } from './errors.ts';
-import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { ignoredCollision } from './ignored-collision.ts';
 import { planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
@@ -21,33 +20,6 @@ const iterate: WalkerIterate = async (walk, children) => {
   for (const row of children) if (row[0] || row[1]) results.push(await walk(row));
   return results;
 };
-
-// git.isIgnored always folds case. An overwrite needs the repository's actual rule.
-async function ignoredCollision(repo: { fs: GitFs; dir: string; gitdir: string }, path: string) {
-  const ignorecase = Boolean(await git.getConfig({ ...repo, path: 'core.ignorecase' }));
-  const parts = path.split('/');
-  const scopes = [];
-  let dir = repo.dir;
-  for (const [i, name] of parts.entries()) {
-    const rules = await repo.fs.promises
-      .readFile(joinPath(dir, '.gitignore'), 'utf8')
-      .catch(absentOnProbe);
-    if (rules) scopes.push({ start: i, matcher: ignore({ ignorecase }).add(String(rules)) });
-    const directory = i < parts.length - 1;
-    let ignored = false;
-    for (const { start, matcher } of scopes) {
-      const relative = parts.slice(start, i + 1).join('/') + (directory ? '/' : '');
-      const match = matcher.test(relative);
-      if (match.ignored || match.unignored) ignored = match.ignored;
-      // A deeper rule can re-include this directory. Don't let this scope
-      // independently prune it again while testing the next component.
-      if (directory && match.ignored) matcher.add(`!${'/*'.repeat(i - start + 1)}/`);
-    }
-    if (ignored) return true;
-    dir = joinPath(dir, name);
-  }
-  return false;
-}
 
 interface Edit {
   path: string;

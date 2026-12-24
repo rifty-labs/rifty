@@ -239,8 +239,6 @@ const STATES: Record<string, (repo: Repo) => void> = {
   'untracked file beside the start’s': (r) => r.write('sub/deep/mine', 'mine\n'),
   'untracked file in a directory that becomes a file': (r) => r.write('fd/mine', 'mine\n'),
   'edit in a directory that becomes a file': (r) => r.write('fd/x', 'mine\n'),
-  'staged file in a directory that becomes a file': (r) =>
-    r.write('fd/mine', 'mine\n').git('add', 'fd/mine'),
   'edit of a file that becomes a directory': (r) => r.write('df', 'mine\n'),
   'directory where a changed file was': (r) => r.rm('f').write('f/mine', 'mine\n'),
   'file where a tracked directory was': (r) => r.rm('fd').write('fd', 'mine\n'),
@@ -339,10 +337,38 @@ it.each([
   'switch -c other light',
   'switch --detach nope',
   'switch nope',
+  // Refused by the command line.
+  'checkout -f -B n other -- f',
+  'checkout -f -b n -- f',
+  'checkout -f -B n -b m other',
+  'checkout -b n --detach other',
+  'checkout -b n -- other',
+  'checkout -f --detach other -- f',
+  'switch -c m -C n other',
+  'switch -c n --detach other',
 ])('%s, with local changes', async (form) => {
   const { git, rifty } = await both(local, form);
   expect(rifty).toEqual(git);
 });
+
+/** `main` tracks `docs/a` and `docs/b`; `next` changes only the first. */
+const docs = (r: Repo) =>
+  r
+    .write('docs/a', 'a\n')
+    .write('docs/b', 'b\n')
+    .git('add', 'docs')
+    .git('commit', '-qm', 'docs')
+    .git('checkout', '-q', '-b', 'next')
+    .write('docs/a', 'more\n')
+    .git('commit', '-qam', 'next')
+    .git('checkout', '-q', 'main');
+const unmerged = (r: Repo) =>
+  r
+    .git('checkout', '-q', '-b', 'side', 'other')
+    .write('f', 'side\n')
+    .git('commit', '-qam', 'side')
+    .git('checkout', '-q', 'main')
+    .fails('merge', 'side');
 
 const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: string]> = {
   'the way back': [(r) => r.git('checkout', '-q', 'other'), 'checkout -b n main'],
@@ -361,15 +387,80 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
     (r) => r.git('mv', 'fd', 'moved').link('moved', 'fd').git('reset', '-q'),
   ],
   'repository where the start has a file': [(r) => r.mkdir('gone').git('init', '-q', 'gone')],
-  'unfinished merge': [
+  'unfinished merge': [unmerged],
+  'unfinished merge, dropped': [unmerged, 'checkout -f main'],
+  'unfinished merge, dropped for another branch': [unmerged, 'checkout -f other'],
+  'file where a tracked directory was, one file in it changes': [
+    (r) => docs(r).rm('docs').write('docs', 'mine\n'),
+    'checkout next',
+  ],
+  'ignored file where a tracked directory was': [
+    (r) => docs(r).rm('docs').write('docs', 'mine\n').write('.git/info/exclude', 'docs\n'),
+    'checkout next',
+  ],
+  'link to nowhere where a tracked directory was': [
+    (r) => docs(r).rm('docs').link('nowhere', 'docs'),
+    'checkout next',
+  ],
+  'files of the start staged where a file was': [
+    (r) => r.git('rm', '-q', 'df').git('checkout', 'other', '--', 'df'),
+  ],
+  'new staged file where the start has a directory, gone from disk': [
+    (r) => r.write('sub', 'mine\n').git('add', 'sub').rm('sub'),
+  ],
+  'carried-over changes in the order of names': [
+    (r) => r.write('a.x', 'mine\n').write('a/x', 'mine\n').git('add', 'a.x', 'a/x'),
+  ],
+  'link to its directory’s files where a tracked directory was, forced': [
+    (r) => r.git('mv', 'fd', 'moved').git('reset', '-q').link('moved', 'fd'),
+    'checkout -f HEAD',
+  ],
+  'link to itself where a tracked directory was': [
+    (r) => r.rm('fd').link('fd', 'fd'),
+    'checkout -f HEAD',
+  ],
+  'link to itself where a tracked directory was, one file in it changes': [
+    (r) => docs(r).rm('docs').link('docs', 'docs'),
+    'checkout next',
+  ],
+  'ignore rule in another case': [
+    (r) => r.write('.git/info/exclude', 'GONE\n').write('gone', 'mine\n'),
+  ],
+  'ignore rule in another case, core.ignorecase': [
     (r) =>
       r
-        .git('checkout', '-q', '-b', 'side', 'other')
-        .write('f', 'side\n')
-        .git('commit', '-qam', 'side')
-        .git('checkout', '-q', 'main')
-        .fails('merge', 'side'),
+        .git('config', 'core.ignorecase', 'true')
+        .write('.git/info/exclude', 'GONE\n')
+        .write('gone', 'mine\n'),
   ],
+  'directory ignored above and taken back below': [
+    (r) =>
+      r
+        .write('.git/info/exclude', 'sub/deep/\n')
+        .write('sub/.gitignore', '!deep/\n')
+        .write('sub/deep/gone', 'mine\n'),
+  ],
+  'ignored by .git/info/exclude': [
+    (r) => r.write('.git/info/exclude', '/gone\n').write('gone', 'mine\n'),
+  ],
+  'tracking off by another word': [
+    (r) => r.git('config', 'branch.autoSetupMerge', 'no'),
+    'checkout -b n origin/far',
+  ],
+  'tracking of the same name only, another name': [
+    (r) => r.git('config', 'branch.autoSetupMerge', 'simple'),
+    'checkout -b n origin/far',
+  ],
+  'tracking of the same name only, the same name': [
+    (r) => r.git('config', 'branch.autoSetupMerge', 'simple'),
+    'checkout -b far origin/far',
+  ],
+  'remote branch with @ in its name': [
+    (r) => r.git('update-ref', 'refs/remotes/origin/x@y', 'other'),
+    'checkout -b n origin/x@y',
+  ],
+  'branch told from a path': [() => {}, 'checkout other --'],
+  'no such branch, told from a path': [() => {}, 'checkout nope --'],
   'modes not tracked': [(r) => r.git('config', 'core.filemode', 'false').chmod('f', 0o755)],
   'emptied directory of the caller': [
     (r) => r.git('checkout', '-q', 'other'),
@@ -406,6 +497,20 @@ it.each(Object.keys(ODD))('%s', async (name) => {
   const [setup, args = 'checkout -b n other', cwd] = ODD[name] as (typeof ODD)[string];
   const { git, rifty } = await both(setup, args, cwd);
   expect(rifty).toEqual(git);
+});
+
+it('a forced switch keeps the directory of the caller and what is in it', async () => {
+  const setup = (r: Repo) => r.write('fd/mine', 'mine\n');
+  const { git, rifty } = await both(setup, 'checkout -f other', 'fd');
+  expect([git.code, git.err]).toEqual([
+    128,
+    "error: Refusing to remove 'fd' since it is the current working directory.\n",
+  ]);
+  expect([rifty.code, rifty.err]).toEqual([
+    1,
+    'error: Refusing to remove the current working directory:\n\tfd\n\nAborting\n',
+  ]);
+  expect([rifty.head, rifty.index, rifty.files]).toEqual([git.head, git.index, git.files]);
 });
 
 it('a branch name under another branch is refused as by git, and here the files stay', async () => {
@@ -448,6 +553,7 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
     (r) => twoRemotes(r).git('config', 'checkout.defaultRemote', 'up'),
   ],
   'guessing off': ['checkout far', (r) => r.git('config', 'checkout.guess', 'false')],
+  'tracking off': ['checkout far', (r) => r.git('config', 'branch.autoSetupMerge', 'false')],
   'guessing off, switch': ['switch far', (r) => r.git('config', 'checkout.guess', 'false')],
   'a name nobody has': ['checkout nope'],
   'a name nobody has, switch': ['switch nope'],
@@ -498,3 +604,31 @@ hint: checkout.defaultRemote=origin in your config.
 fatal: 'far' matched multiple (2) remote tracking branches
 `);
 });
+
+it.each([
+  ['alone', () => {}],
+  // With a name between `tool` and `tool/` in the index git keeps the file and drops `tool`.
+  ['beside tool.js', (r: Repo) => r.write('tool.js', 'js\n').git('add', 'tool.js')],
+] as const)(
+  'a new staged file in a directory that becomes a file is never lost, %s',
+  async (_, beside) => {
+    const { git, rifty } = await both((r) => {
+      beside(r);
+      r.git('commit', '-qm', 'tools', '--allow-empty')
+        .git('checkout', '-q', '-b', 'next')
+        .write('tool', 'tool\n')
+        .git('add', 'tool')
+        .git('commit', '-qm', 'next')
+        .git('checkout', '-q', 'main')
+        .write('tool/mine', 'mine\n')
+        .git('add', 'tool');
+    }, 'checkout next');
+    expect(git.code).toBe(0);
+    expect([rifty.code, rifty.err]).toEqual([
+      1,
+      'error: Your local changes to the following files would be overwritten by checkout:\n\ttool/mine\nPlease commit your changes or stash them before you switch branches.\nAborting\n',
+    ]);
+    expect(rifty.status).toBe('A  tool/mine\n');
+    expect(rifty.files).toContain('tool/mine mine\n');
+  },
+);

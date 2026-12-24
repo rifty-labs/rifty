@@ -78,7 +78,8 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
       );
     }
   }
-  const upstream = create && startPoint !== undefined ? await remoteBranch(repo, startPoint) : null;
+  const upstream =
+    create && startPoint !== undefined ? await remoteBranch(repo, ref, startPoint) : null;
 
   // `-b <name>` alone names the commit HEAD is on: git does not look at the files.
   const inPlace = create === true && startPoint === undefined && !force;
@@ -135,13 +136,16 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
 
 const subjectOf = (message = ''): string => message.split('\n', 1)[0] as string;
 
+/** git's spellings of a false config value. */
+const OFF = /^(false|no|off|0)$/i;
+
 export async function guessRemoteBranch(
   { fs, dir }: { fs: GitFs; dir: string },
   name: string,
   file?: string,
 ): Promise<string | undefined> {
   const config = async (path: string) => git.getConfig({ fs, dir, path });
-  if (String(await config('checkout.guess')) === 'false') return undefined;
+  if (OFF.test(String(await config('checkout.guess')))) return undefined;
   const having: string[] = [];
   for (const { remote } of await git.listRemotes({ fs, dir })) {
     const ref = `refs/remotes/${remote}/${name}`;
@@ -158,16 +162,19 @@ export async function guessRemoteBranch(
 }
 
 /** The configured remote's branch a start point names: the new branch follows it. */
-async function remoteBranch({ fs, dir }: SwitchRepo, start: string) {
-  if (/[~^@]/.test(start)) return null;
-  if ((await git.getConfig({ fs, dir, path: 'branch.autoSetupMerge' })) === 'false') return null;
+async function remoteBranch({ fs, dir }: SwitchRepo, name: string, start: string) {
+  if (/[~^]|@\{/.test(start)) return null;
+  const setup = String(await git.getConfig({ fs, dir, path: 'branch.autoSetupMerge' }));
+  if (OFF.test(setup)) return null;
   let full = await git.expandRef({ fs, dir, ref: start }).catch(orAbsent);
   if (full?.startsWith('refs/remotes/') && full.endsWith('/HEAD')) {
     full = await git.resolveRef({ fs, dir, ref: full, depth: 2 });
   }
   for (const { remote } of await git.listRemotes({ fs, dir })) {
     const prefix = `refs/remotes/${remote}/`;
-    if (full?.startsWith(prefix)) return { remote, branch: full.slice(prefix.length) };
+    if (!full?.startsWith(prefix)) continue;
+    const branch = full.slice(prefix.length);
+    return setup === 'simple' && branch !== name ? null : { remote, branch };
   }
   return null;
 }
@@ -181,5 +188,5 @@ async function localChanges({ statusFs, dir }: SwitchRepo): Promise<SwitchResult
     } else if (head === 0) kept.push({ change: 'A', path });
     else if (workdir !== 1 || stage !== 1) kept.push({ change: 'M', path });
   }
-  return kept;
+  return kept.sort((a, b) => (a.path < b.path ? -1 : 1));
 }

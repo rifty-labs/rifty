@@ -250,3 +250,18 @@ it('[fault: quota-perm-fail] checkout -b <name> <start> that cannot write a file
   expect(outcome).toEqual({ rejected: true, value: failure });
   expect(await snapshotRepo(vfs)).toEqual(before);
 });
+
+it.each([
+  ['checkout', 'feature-x'],
+  ['checkout', '-f', 'feature-x'],
+])('[fault: provenance-lie] switch with a missing object changes nothing: %j', async (...args) => {
+  await seedDivergentRepo();
+  const vfs = vfsOrThrow();
+  // `one\n`, the text of a.txt on feature-x.
+  await vfs.rm('/repo/.git/objects/56/26abf0f72e58d7a153368ba57db4c673c0e171');
+  await vfs.writeFile('/repo/aa.txt', 'staged after a.txt\n');
+  await run(['add', 'aa.txt']);
+  const before = await snapshotRepo(vfs);
+  expect(await run(args.filter(Boolean))).toBe(128);
+  expect(await snapshotRepo(vfs)).toEqual(before);
+});
