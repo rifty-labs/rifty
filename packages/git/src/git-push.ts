@@ -19,7 +19,7 @@ function mapped(lines: readonly string[], ref: string): string | undefined {
     const [, force = '', source = '', to] = /^(\+?)([^:]*):(.+)$/.exec(line) ?? [];
     if (to === undefined) continue;
     const [head = '', tail] = source.split('*');
-    if (tail === undefined && source === ref) return `${force}${ref}:${to}`;
+    if (source === ref) return `${force}${ref}:${to}`;
     if (tail === undefined || ref.length < head.length + tail.length) continue;
     if (!ref.startsWith(head) || !ref.endsWith(tail)) continue;
     const name = ref.slice(head.length, ref.length - tail.length);

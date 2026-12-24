@@ -184,7 +184,7 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
   const rows = [...(on.verbose || on.porcelain ? same : []), ...moved, ...refused];
   if (rows.length > 0 && !(on.quiet && refused.length === 0)) {
     row.write(`To ${url}\n`);
-    for (const ref of on.quiet ? refused : rows) row.write(rowOf(ref, on.porcelain ?? false));
+    for (const ref of rows) row.write(rowOf(ref, on.porcelain ?? false));
   }
   const arrived = refs.filter((ref) => !refused.includes(ref));
   if (on['set-upstream'] || to.setUpstream) await follow(g, arrived, to, plan, ctx, root);
