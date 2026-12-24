@@ -13,13 +13,59 @@ import { NotImplementedError } from '@riftydev/io';
  * structured data (files/branch/pathspec/arg) the renderer needs.
  */
 
-/** A switch/checkout would overwrite uncommitted local changes. */
+/** Why a switch keeps the files as they are, in the order git reports the reasons. */
+export const CHECKOUT_REFUSALS = [
+  /** The index holds something neither commit has. */
+  'staged',
+  /** The file on disk is not what the index says. */
+  'changed',
+  /** A directory that becomes a file holds untracked files. */
+  'directory',
+  /** The caller's own directory becomes a file. */
+  'cwd',
+  'untracked-overwritten',
+  'untracked-removed',
+] as const;
+export type CheckoutRefusal = (typeof CHECKOUT_REFUSALS)[number];
+
+/** A switch would lose uncommitted local changes or untracked files. Nothing was written. */
 export class CheckoutConflictError extends Error {
-  readonly files: string[];
-  constructor(files: string[]) {
+  readonly refusals: readonly { readonly why: CheckoutRefusal; readonly files: string[] }[];
+  constructor(refused: ReadonlyMap<CheckoutRefusal, Iterable<string>>) {
     super('checkout would overwrite local changes');
     this.name = 'CheckoutConflictError';
-    this.files = files;
+    this.refusals = CHECKOUT_REFUSALS.flatMap((why) => {
+      const files = [...(refused.get(why) ?? [])].sort();
+      return files.length > 0 ? [{ why, files }] : [];
+    });
+  }
+}
+
+/** The index holds an unfinished merge. */
+export class UnmergedIndexError extends Error {
+  constructor(readonly files: readonly string[]) {
+    super('you need to resolve your current index first');
+    this.name = 'UnmergedIndexError';
+  }
+}
+
+/** `checkout -b <branch> <start>` where `<start>` names no commit. */
+export class StartPointError extends Error {
+  constructor(
+    readonly start: string,
+    readonly branch: string,
+    options?: ErrorOptions,
+  ) {
+    super(`'${start}' is not a commit and a branch '${branch}' cannot be created from it`, options);
+    this.name = 'StartPointError';
+  }
+}
+
+/** A name git takes for no branch. */
+export class BranchNameError extends Error {
+  constructor(readonly branch: string) {
+    super(`'${branch}' is not a valid branch name`);
+    this.name = 'BranchNameError';
   }
 }
 

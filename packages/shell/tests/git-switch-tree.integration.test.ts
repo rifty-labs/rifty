@@ -1,0 +1,422 @@
+/**
+ * `git checkout` / `git switch` beside the host's git. git builds the repository and the local
+ * state, the same command line runs in both, and git reads both results back: a path rifty
+ * loses, keeps or stages otherwise is a red row.
+ */
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { syncMirror } from '@riftydev/vfs';
+import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+
+const root = mkdtempSync(join(tmpdir(), 'rifty-switch-tree-'));
+const base = join(root, 'base');
+const ENV = {
+  GIT_AUTHOR_NAME: 'T',
+  GIT_AUTHOR_EMAIL: 't@example.com',
+  GIT_AUTHOR_DATE: '1600000000 +0000',
+  GIT_COMMITTER_NAME: 'T',
+  GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_COMMITTER_DATE: '1600000000 +0000',
+};
+
+function native(cwd: string, args: string[]) {
+  const run = spawnSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...ENV,
+      PATH: process.env.PATH,
+      HOME: root,
+      GIT_CONFIG_NOSYSTEM: '1',
+      LC_ALL: 'C',
+      GIT_CEILING_DIRECTORIES: root,
+    },
+  });
+  return { code: run.status, out: run.stdout, err: run.stderr };
+}
+
+/** Host-side setup in a repository copy. */
+class Repo {
+  constructor(readonly dir: string) {}
+  git(...args: string[]): this {
+    const run = native(this.dir, args);
+    if (run.code !== 0) throw new Error(`git ${args.join(' ')}: ${run.err}`);
+    return this;
+  }
+  fails(...args: string[]): this {
+    if (native(this.dir, args).code === 0) throw new Error(`git ${args.join(' ')} passed`);
+    return this;
+  }
+  write(path: string, text: string): this {
+    mkdirSync(join(this.dir, path, '..'), { recursive: true });
+    writeFileSync(join(this.dir, path), text);
+    return this;
+  }
+  rm(path: string): this {
+    rmSync(join(this.dir, path), { recursive: true });
+    return this;
+  }
+  link(target: string, path: string): this {
+    symlinkSync(target, join(this.dir, path));
+    return this;
+  }
+  chmod(path: string, mode: number): this {
+    chmodSync(join(this.dir, path), mode);
+    return this;
+  }
+  mkdir(path: string): this {
+    mkdirSync(join(this.dir, path), { recursive: true });
+    return this;
+  }
+}
+
+beforeAll(() => {
+  mkdirSync(base);
+  new Repo(base)
+    .git('init', '-q', '-b', 'main')
+    .write('.gitignore', '*.log\n')
+    .write('f', 'one\n')
+    .write('same', 'same\n')
+    .write('gone', 'gone\n')
+    .write('sub/deep/gone', 'deep\n')
+    .write('sub/two', 'two\n')
+    .write('fd', 'a file here, a directory on main\n')
+    .write('df/x', 'a directory here, a file on main\n')
+    .write('run', 'run\n')
+    .write('lnk', 'regular\n')
+    .write('built.log', 'tracked at the start\n')
+    .git('add', '-A', '-f')
+    .git('commit', '-qm', 'first')
+    .git('branch', 'other')
+    .git('tag', 'light')
+    .git('tag', '-a', '-m', 'note', 'noted')
+    .git('update-ref', 'refs/remotes/origin/far', 'HEAD')
+    .git('config', 'remote.origin.url', 'http://127.0.0.1:1/x')
+    .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*')
+    .git('rm', '-q', '-r', 'gone', 'sub', 'fd', 'df', 'lnk', 'built.log')
+    .write('f', 'two\n')
+    .write('added', 'added\n')
+    .write('fd/x', 'x\n')
+    .write('df', 'df\n')
+    .link('same', 'lnk')
+    .chmod('run', 0o755)
+    .git('add', '-A')
+    .git('commit', '-qm', 'second');
+});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => resetSyncMirror());
+
+/** Host directory → rifty's memory files, and back for git to read. */
+function load(from: string, to: string): void {
+  const fs = syncMirror();
+  fs.mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) {
+    const [host, guest] = [join(from, name), `${to}/${name}`];
+    const stat = lstatSync(host);
+    if (stat.isSymbolicLink()) fs.symlinkSync(readlinkSync(host), guest);
+    else if (stat.isDirectory()) load(host, guest);
+    else {
+      fs.writeFileSync(guest, readFileSync(host));
+      fs.chmodSync(guest, stat.mode & 0o777);
+    }
+  }
+}
+function save(from: string, to: string): void {
+  const fs = syncMirror();
+  mkdirSync(to, { recursive: true });
+  for (const { name, isSymbolicLink } of fs.readdirSync(from)) {
+    const [guest, host] = [`${from}/${name}`, join(to, name)];
+    const stat = fs.lstatSync(guest);
+    if (isSymbolicLink) symlinkSync(fs.readlinkSync(guest), host);
+    else if (stat.isDirectory) save(guest, host);
+    else {
+      writeFileSync(host, fs.readFileBytesSync(guest));
+      chmodSync(host, (stat.mode ?? 0o644) & 0o777);
+    }
+  }
+}
+
+/** Everything a user can lose, as git and the host's files show it. */
+function state(dir: string) {
+  const files: string[] = [];
+  const walk = (at: string): void => {
+    for (const name of readdirSync(join(dir, at)).sort()) {
+      const path = at ? `${at}/${name}` : name;
+      if (path === '.git') continue;
+      const stat = lstatSync(join(dir, path));
+      if (stat.isSymbolicLink()) files.push(`${path} -> ${readlinkSync(join(dir, path))}`);
+      else if (stat.isDirectory()) {
+        files.push(`${path}/`);
+        walk(path);
+      } else {
+        const x = stat.mode & 0o100 ? '*' : '';
+        files.push(`${path}${x} ${readFileSync(join(dir, path), 'utf8')}`);
+      }
+    }
+  };
+  walk('');
+  const read = (...args: string[]) => native(dir, args).out;
+  return {
+    head: readFileSync(join(dir, '.git/HEAD'), 'utf8'),
+    refs: read('for-each-ref', '--format=%(refname) %(objectname) %(upstream)'),
+    index: read('ls-files', '-s'),
+    status: read('status', '--short', '-uall', '--ignored'),
+    files,
+  };
+}
+
+let serial = 0;
+async function both(setup: (repo: Repo) => void, args: string, cwd = '') {
+  const dir = join(root, `c${serial++}`);
+  const [host, back] = [join(dir, 'host'), join(dir, 'back')];
+  cpSync(base, host, { recursive: true, verbatimSymlinks: true });
+  setup(new Repo(host));
+  installMemoryFs();
+  load(host, '/r');
+  const shell = new Shell({ cwd: join('/r', cwd), env: ENV });
+  const res = await shell.run(`git ${args}`);
+  const git = native(join(host, cwd), args.split(' '));
+  save('/r', back);
+  const pair = {
+    git: { ...git, ...state(host) },
+    rifty: { code: res.exitCode, out: res.stdout, err: res.stderr, ...state(back) },
+  };
+  rmSync(dir, { recursive: true, force: true });
+  return pair;
+}
+
+const STATES: Record<string, (repo: Repo) => void> = {
+  clean: () => {},
+  'edit of a file the start changes': (r) => r.write('f', 'mine\n'),
+  'staged edit of it': (r) => r.write('f', 'mine\n').git('add', 'f'),
+  'staged edit of it, file as committed': (r) =>
+    r.write('f', 'mine\n').git('add', 'f').write('f', 'two\n'),
+  'staged edit of it, then another edit': (r) =>
+    r.write('f', 'mine\n').git('add', 'f').write('f', 'more\n'),
+  'edit to what the start has': (r) => r.write('f', 'one\n'),
+  'staged edit to what the start has': (r) => r.write('f', 'one\n').git('add', 'f'),
+  'staged to what the start has, then edited': (r) =>
+    r.write('f', 'one\n').git('add', 'f').write('f', 'more\n'),
+  'edit of a file both have': (r) => r.write('same', 'mine\n'),
+  'staged edit of a file both have': (r) => r.write('same', 'mine\n').git('add', 'same'),
+  'edit of a file the start lacks': (r) => r.write('added', 'mine\n'),
+  'staged edit of a file the start lacks': (r) => r.write('added', 'mine\n').git('add', 'added'),
+  'deleted file the start changes': (r) => r.rm('f'),
+  'staged deletion of a file the start changes': (r) => r.git('rm', '-q', 'f'),
+  'staged deletion of a file both have': (r) => r.git('rm', '-q', 'same'),
+  'staged deletion of a file the start lacks': (r) => r.git('rm', '-q', 'added'),
+  'deleted file the start lacks': (r) => r.rm('added'),
+  'file taken out of the index, kept on disk': (r) => r.git('rm', '-q', '--cached', 'added'),
+  'changed file out of the index, kept on disk': (r) => r.git('rm', '-q', '--cached', 'f'),
+  'new staged file': (r) => r.write('mine', 'mine\n').git('add', 'mine'),
+  'new staged file, gone from disk': (r) => r.write('mine', 'mine\n').git('add', 'mine').rm('mine'),
+  'new staged file the start has, other text': (r) => r.write('gone', 'mine\n').git('add', 'gone'),
+  'new staged file the start has, same text': (r) => r.write('gone', 'gone\n').git('add', 'gone'),
+  'untracked file': (r) => r.write('notes', 'mine\n'),
+  'untracked file the start has, other text': (r) => r.write('gone', 'mine\n'),
+  'untracked file the start has, same text': (r) => r.write('gone', 'gone\n'),
+  'untracked link the start has as a file': (r) => r.link('same', 'gone'),
+  'untracked file where the start has a directory': (r) => r.write('sub', 'mine\n'),
+  'untracked directory where the start has a file': (r) => r.write('gone/mine', 'mine\n'),
+  'empty directory where the start has a file': (r) => r.mkdir('gone/empty'),
+  'untracked file under a new directory of the start': (r) => r.write('sub/mine', 'mine\n'),
+  'untracked file beside the start’s': (r) => r.write('sub/deep/mine', 'mine\n'),
+  'untracked file in a directory that becomes a file': (r) => r.write('fd/mine', 'mine\n'),
+  'edit in a directory that becomes a file': (r) => r.write('fd/x', 'mine\n'),
+  'staged file in a directory that becomes a file': (r) =>
+    r.write('fd/mine', 'mine\n').git('add', 'fd/mine'),
+  'edit of a file that becomes a directory': (r) => r.write('df', 'mine\n'),
+  'directory where a changed file was': (r) => r.rm('f').write('f/mine', 'mine\n'),
+  'file where a tracked directory was': (r) => r.rm('fd').write('fd', 'mine\n'),
+  'ignored file the start has': (r) => r.write('built.log', 'mine\n'),
+  'ignored file in a directory that becomes a file': (r) => r.write('fd/my.log', 'mine\n'),
+  'mode of a file the start changes': (r) => r.chmod('f', 0o755),
+  'mode undone to the start’s': (r) => r.chmod('run', 0o644),
+  'link pointed elsewhere': (r) => r.rm('lnk').link('f', 'lnk'),
+  'link replaced by its text': (r) => r.rm('lnk').write('lnk', 'same'),
+  'several at once': (r) =>
+    r
+      .write('f', 'mine\n')
+      .write('added', 'mine\n')
+      .git('add', 'added')
+      .write('gone', 'mine\n')
+      .write('sub/deep/gone', 'mine\n')
+      .write('fd/mine', 'mine\n'),
+};
+const EVERY_STATE = ['checkout -b n other', 'checkout -f other'];
+it.each(Object.keys(STATES).flatMap((name) => EVERY_STATE.map((form) => [form, name] as const)))(
+  '%s: %s',
+  async (form, name) => {
+    const { git, rifty } = await both(STATES[name] as (repo: Repo) => void, form);
+    expect(rifty).toEqual(git);
+  },
+);
+
+/** One state per outcome, for the other spellings and start points of the same move. */
+const OUTCOMES = [
+  'clean',
+  'edit of a file the start changes',
+  'staged edit of it',
+  'edit of a file both have',
+  'new staged file',
+  'untracked file the start has, other text',
+];
+const FORMS = [
+  'checkout -B n other',
+  'checkout -B main other',
+  'checkout -f -b n other',
+  'checkout other',
+  'checkout --detach other',
+  'switch -c n other',
+  'switch -C n other',
+  'switch -C main other',
+  'switch other',
+  'switch --detach other',
+  'checkout -b n light',
+  'checkout -b n noted',
+  'checkout -b n HEAD~1',
+  'checkout -b n <id>',
+  'checkout -b n origin/far',
+  'switch -c n origin/far',
+  'checkout -B other main',
+];
+it.each(FORMS.flatMap((form) => OUTCOMES.map((name) => [form, name] as const)))(
+  '%s: %s',
+  async (form, name) => {
+    const id = native(base, ['rev-parse', '--short', 'other']).out.trim();
+    const { git, rifty } = await both(
+      STATES[name] as (repo: Repo) => void,
+      form.replace('<id>', id),
+    );
+    expect(rifty).toEqual(git);
+  },
+);
+
+/** Same commit: nothing moves, whatever is staged or edited. */
+const local = (r: Repo) =>
+  r.write('f', 'mine\n').git('add', 'f').write('same', 'mine\n').write('notes', 'mine\n');
+it.each([
+  'checkout -b n',
+  'checkout -b n HEAD',
+  'checkout -b n main',
+  'checkout -B n',
+  'checkout -B main',
+  'checkout -B other',
+  'checkout -f -b n',
+  'checkout main',
+  'checkout -f main',
+  'checkout HEAD',
+  'checkout -f HEAD',
+  'checkout --detach',
+  'switch -c n',
+  'switch -C main',
+  'switch main',
+  'switch --detach',
+  // Refused by name before anything moves.
+  'checkout -b other light',
+  'checkout -b other nope',
+  'checkout -b n nope',
+  'checkout -b a..b light',
+  'checkout -B a.lock light',
+  'checkout --detach nope',
+  'switch -c n nope',
+  'switch -c other light',
+  'switch --detach nope',
+  'switch nope',
+])('%s, with local changes', async (form) => {
+  const { git, rifty } = await both(local, form);
+  expect(rifty).toEqual(git);
+});
+
+const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: string]> = {
+  'the way back': [(r) => r.git('checkout', '-q', 'other'), 'checkout -b n main'],
+  'the way back, forced': [(r) => r.git('checkout', '-q', 'other'), 'checkout -f main'],
+  'untracked files the start has and lacks': [
+    (r) => r.write('gone', 'mine\n').git('rm', '-q', '--cached', 'added'),
+  ],
+  'new staged file where the start has a directory': [
+    (r) => r.write('sub', 'mine\n').git('add', 'sub'),
+  ],
+  'staged, then edited in a directory that becomes a file': [
+    (r) => r.write('fd/mine', 'mine\n').git('add', 'fd/mine').write('fd/mine', 'more\n'),
+  ],
+  'untracked link where the start has a directory': [(r) => r.link('fd', 'sub')],
+  'tracked directory now a link': [
+    (r) => r.git('mv', 'fd', 'moved').link('moved', 'fd').git('reset', '-q'),
+  ],
+  'repository where the start has a file': [(r) => r.mkdir('gone').git('init', '-q', 'gone')],
+  'unfinished merge': [
+    (r) =>
+      r
+        .git('checkout', '-q', '-b', 'side', 'other')
+        .write('f', 'side\n')
+        .git('commit', '-qam', 'side')
+        .git('checkout', '-q', 'main')
+        .fails('merge', 'side'),
+  ],
+  'modes not tracked': [(r) => r.git('config', 'core.filemode', 'false').chmod('f', 0o755)],
+  'emptied directory of the caller': [
+    (r) => r.git('checkout', '-q', 'other'),
+    'checkout -b n main',
+    'sub/deep',
+  ],
+  'directory of the caller that becomes a file': [() => {}, 'checkout -b n other', 'fd'],
+  'submodule the start has': [
+    (r) =>
+      r
+        .git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor`)
+        .git('commit', '-qm', 'vendor')
+        .mkdir('vendor')
+        .git('branch', 'with')
+        .git('reset', '-q', '--hard', 'HEAD~1'),
+    'checkout -b n with',
+  ],
+  'packed objects and refs': [(r) => r.git('gc', '-q')],
+  'unborn branch': [(r) => r.git('switch', '-q', '--orphan', 'empty'), 'checkout -b n'],
+  'unborn branch, start named': [
+    (r) => r.git('switch', '-q', '--orphan', 'empty'),
+    'checkout -b n other',
+  ],
+  'unborn branch, file in the way': [
+    (r) => r.git('switch', '-q', '--orphan', 'empty').write('f', 'mine\n'),
+    'checkout -b n other',
+  ],
+  'tracking off': [
+    (r) => r.git('config', 'branch.autoSetupMerge', 'false'),
+    'checkout -b n origin/far',
+  ],
+};
+it.each(Object.keys(ODD))('%s', async (name) => {
+  const [setup, args = 'checkout -b n other', cwd] = ODD[name] as (typeof ODD)[string];
+  const { git, rifty } = await both(setup, args, cwd);
+  expect(rifty).toEqual(git);
+});
+
+it('a branch name under another branch is refused as by git, and here the files stay', async () => {
+  const before = await both(() => {}, 'status --short');
+  const { git, rifty } = await both(() => {}, 'checkout -b other/x light');
+  expect([rifty.code, rifty.err]).toEqual([git.code, git.err]);
+  // git has moved the files by then and leaves them so.
+  expect([git.head, git.status]).toEqual([before.git.head, expect.stringContaining('M  f')]);
+  expect([rifty.head, rifty.index, rifty.files]).toEqual([
+    before.git.head,
+    before.git.index,
+    before.git.files,
+  ]);
+});

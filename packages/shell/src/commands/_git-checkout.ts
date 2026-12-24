@@ -1,16 +1,19 @@
 /**
  * `git checkout` — branch-switch + file-restore over the {@link makeGit} facade,
  * byte-exact to real git 2.50.1. Split out of `git.ts` (the package's `_`-prefixed
- * helper-module convention) since checkout is the largest sub-feature. ALL messages
- * go to stderr; stdout stays empty. Ceiling flags/globs throw loud (exit 128);
+ * helper-module convention) since checkout is the largest sub-feature. Messages go to
+ * stderr; carried-over changes and tracking to stdout. Ceiling flags/globs throw loud (exit 128);
  * typed git user-errors map to git's exact stderr (caught here, never reaching the
  * shell's generic handler).
  */
 import {
   BranchExistsError,
+  BranchNameError,
   CheckoutConflictError,
   type CheckoutResult,
   PathspecError,
+  StartPointError,
+  UnmergedIndexError,
   type makeGit,
   pathspecMatch,
   requireSupportedStatusEntries,
@@ -139,9 +142,31 @@ export class RevisionArgumentError extends Error {
   }
 }
 
+/** git's words round the paths of one refusal (`setup_unpack_trees_porcelain`). */
+const REFUSALS: Record<CheckoutConflictError['refusals'][number]['why'], [string, string]> = {
+  staged: [
+    'Your local changes to the following files would be overwritten by checkout:',
+    'Please commit your changes or stash them before you switch branches.',
+  ],
+  changed: [
+    'Your local changes to the following files would be overwritten by checkout:',
+    'Please commit your changes or stash them before you switch branches.',
+  ],
+  directory: ['Updating the following directories would lose untracked files in them:', ''],
+  cwd: ['Refusing to remove the current working directory:', ''],
+  'untracked-overwritten': [
+    'The following untracked working tree files would be overwritten by checkout:',
+    'Please move or remove them before you switch branches.',
+  ],
+  'untracked-removed': [
+    'The following untracked working tree files would be removed by checkout:',
+    'Please move or remove them before you switch branches.',
+  ],
+};
+
 /**
- * Render a `switch`-result to stderr (stdout stays empty, matching real git —
- * every checkout/switch message is stderr). `arg` is the verbatim ref the user
+ * Render a `switch`-result as real git does: carried-over changes and tracking to stdout, every
+ * other message to stderr. `arg` is the verbatim ref the user
  * typed, needed for the detached advisory's `Note: switching to '<ARG>'.` line.
  * `detachedStyle` picks the detached text: `checkout` = full advisory,
  * `switch` = HEAD-line only.
@@ -152,8 +177,14 @@ export function renderSwitch(
   ctx: CommandContext,
   detachedStyle: DetachedStyle = 'checkout',
 ): void {
+  for (const { change, path } of res.kept) ctx.stdout.write(`${change}\t${path}\n`);
+  if (res.upstream !== undefined) {
+    ctx.stdout.write(`branch '${res.target}' set up to track '${res.upstream}'.\n`);
+  }
+  // `git checkout HEAD` goes nowhere and says so by silence.
+  if (arg === 'HEAD' && detachedStyle === 'checkout') return;
   if (res.detached) {
-    const headLine = `HEAD is now at ${res.oid.slice(0, 7)} ${res.headSubject}\n`;
+    const headLine = `HEAD is now at ${res.oid?.slice(0, 7)} ${res.headSubject}\n`;
     if (detachedStyle === 'switch') {
       // `git switch --detach` prints ONLY the HEAD-line — NO advisory block.
       ctx.stderr.write(headLine);
@@ -171,6 +202,9 @@ export function renderSwitch(
   const target = res.target;
   if (res.created) {
     ctx.stderr.write(`Switched to a new branch '${target}'\n`);
+  } else if (res.reset) {
+    const verb = res.alreadyOn ? 'Reset' : 'Switched to and reset';
+    ctx.stderr.write(`${verb} branch '${target}'\n`);
   } else if (res.alreadyOn) {
     ctx.stderr.write(`Already on '${target}'\n`);
   } else {
@@ -185,12 +219,27 @@ export function renderSwitch(
  */
 export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
   if (e instanceof CheckoutConflictError) {
-    let msg =
-      'error: Your local changes to the following files would be overwritten by checkout:\n';
-    for (const f of e.files) msg += `\t${f}\n`;
-    msg += 'Please commit your changes or stash them before you switch branches.\nAborting\n';
-    ctx.stderr.write(msg);
+    for (const { why, files } of e.refusals) {
+      const [lead, advice] = REFUSALS[why];
+      ctx.stderr.write(`error: ${lead}\n${files.map((f) => `\t${f}\n`).join('')}${advice}\n`);
+    }
+    ctx.stderr.write('Aborting\n');
     return 1;
+  }
+  if (e instanceof UnmergedIndexError) {
+    for (const file of e.files) ctx.stdout.write(`${file}: needs merge\n`);
+    ctx.stderr.write(`error: ${e.message}\n`);
+    return 1;
+  }
+  if (e instanceof StartPointError) {
+    ctx.stderr.write(`fatal: ${e.message}\n`);
+    return 128;
+  }
+  if (e instanceof BranchNameError) {
+    ctx.stderr.write(
+      `fatal: ${e.message}\nhint: See 'git help check-ref-format'\nhint: Disable this message with "git config set advice.refSyntax false"\n`,
+    );
+    return 128;
   }
   if (e instanceof PathspecError) {
     ctx.stderr.write(`error: pathspec '${e.pathspec}' did not match any file(s) known to git\n`);
@@ -246,7 +295,8 @@ export function renderRevisionAndPathAmbiguity(arg: string, ctx: CommandContext)
  * during parse (loud {@link NotImplementedError}), never silently ignored.
  */
 type CheckoutPlan =
-  | { kind: 'create'; name: string; startPoint?: string; force: boolean }
+  | { kind: 'create'; name: string; reset: boolean; startPoint?: string; force: boolean }
+  | { kind: 'detach'; commit: string; force: boolean }
   | { kind: 'restore-explicit'; pathspecs: string[]; source?: string }
   | { kind: 'positional'; positionals: string[]; force: boolean };
 
@@ -256,7 +306,8 @@ export type PreparedCheckoutPlan =
       readonly kind: 'switch';
       readonly ref: string;
       readonly force: boolean;
-      readonly create: boolean;
+      readonly create: boolean | 'reset';
+      readonly detach?: true;
       readonly startPoint?: string;
     }
   | { readonly kind: 'restore'; readonly pathspecs: readonly string[]; readonly source?: string }
@@ -304,7 +355,6 @@ export async function revisionExists(g: Git, rev: string): Promise<boolean> {
  * `-m`/`--merge` and `-t`/`--track`; the bare `-` (previous-branch) is its own.
  */
 const CEILING_FLAGS = new Map<string, string>([
-  ['-B', 'B'],
   ['--orphan', 'orphan'],
   ['-p', 'patch'],
   ['--patch', 'patch'],
@@ -320,7 +370,7 @@ const CEILING_FLAGS = new Map<string, string>([
 /**
  * Parse `args` (args[0]==='checkout'). Throws {@link NotImplementedError} for any
  * ceiling flag/arg so the gap is loud (exit 128). `--` splits tree-ish source
- * (before, ≤1) from pathspecs (after). `-b <name> [<start>]` → create.
+ * (before, ≤1) from pathspecs (after). `-b`/`-B <name> [<start>]` → create.
  */
 export function parseCheckout(args: string[]): CheckoutPlan {
   const rest = args.slice(1);
@@ -329,15 +379,24 @@ export function parseCheckout(args: string[]): CheckoutPlan {
   const afterDashDash = dashDash === -1 ? [] : rest.slice(dashDash + 1);
 
   let force = false;
+  let detach = false;
+  let reset = false;
   let createName: string | undefined;
   let startPoint: string | undefined;
   const positionals: string[] = [];
 
   for (let i = 0; i < flagTokens.length; i++) {
     const t = flagTokens[i] as string;
-    if (t === '-b') {
+    if (t === '-b' || t === '-B') {
       createName = flagTokens[++i];
-      if (createName === undefined) throw new NotImplementedError('git.checkout.b-missing-name');
+      reset = t === '-B';
+      if (createName === undefined) {
+        throw new NotImplementedError(`git.checkout.${t.slice(1)}-missing-name`);
+      }
+      continue;
+    }
+    if (t === '-d' || t === '--detach') {
+      detach = true;
       continue;
     }
     if (t === '-f' || t === '--force') {
@@ -363,11 +422,17 @@ export function parseCheckout(args: string[]): CheckoutPlan {
     }
   }
 
+  if (detach) {
+    if (createName !== undefined || dashDash !== -1 || positionals.length > 1) {
+      throw new NotImplementedError('git.checkout.detach-args');
+    }
+    return { kind: 'detach', commit: positionals[0] ?? 'HEAD', force };
+  }
   if (createName !== undefined) {
     if (afterDashDash.includes('') || positionals[0] === '') throw new EmptyPathspecError();
     if (positionals.length > 1) throw new NotImplementedError('git.checkout.args');
     startPoint = positionals[0];
-    return { kind: 'create', name: createName, startPoint, force };
+    return { kind: 'create', name: createName, reset, startPoint, force };
   }
   if (dashDash !== -1) {
     if (positionals.length > 1) throw new NotImplementedError('git.checkout.args');
@@ -398,9 +463,15 @@ export async function prepareCheckout(
       kind: 'switch',
       ref: plan.name,
       force: plan.force,
-      create: true,
+      create: plan.reset ? 'reset' : true,
       ...(plan.startPoint !== undefined ? { startPoint: plan.startPoint } : {}),
     };
+  }
+  if (plan.kind === 'detach') {
+    if (!(await revisionExists(g, plan.commit))) {
+      throw new Error(`git checkout: --detach does not take a path argument '${plan.commit}'`);
+    }
+    return { kind: 'switch', ref: plan.commit, force: plan.force, create: false, detach: true };
   }
   if (plan.kind === 'restore-explicit') {
     return plan.pathspecs.length === 0
@@ -453,7 +524,7 @@ export async function prepareCheckout(
 
 /**
  * `git checkout` — branch-switch + file-restore over the {@link makeGit} facade,
- * byte-exact to real git 2.50.1. ALL messages go to stderr; stdout stays empty.
+ * byte-exact to real git 2.50.1. Streams: {@link renderSwitch}.
  * Ceiling flags/globs throw loud (exit 128); typed git user-errors map to git's
  * exact stderr (caught here, never reaching the generic handler).
  */
@@ -476,11 +547,14 @@ export async function doCheckout(
       const res = await g.checkout({
         op: 'switch',
         ref: plan.ref,
-        ...(plan.create ? { create: true as const } : {}),
+        create: plan.create,
         ...(plan.startPoint !== undefined ? { startPoint: plan.startPoint } : {}),
+        ...(plan.detach ? { detach: true } : {}),
         force: plan.force,
+        cwd: ctx.cwd,
       });
-      if (res.op === 'switch') renderSwitch(res, plan.ref, ctx);
+      // `--detach` asked for it: no advice.
+      if (res.op === 'switch') renderSwitch(res, plan.ref, ctx, plan.detach && 'switch');
       return 0;
     }
 

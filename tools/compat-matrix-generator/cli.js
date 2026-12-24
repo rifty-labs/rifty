@@ -514,9 +514,9 @@ const matrices = [
       ],
       ['`branch` / `listBranches` / `currentBranch` / `resolveRef`', '✅', 'Local refs'],
       [
-        '`checkout <branch>` / `-b [<start>]` / `<commit>` (detached)',
-        '✅',
-        "Branch switch, create+switch, detached HEAD; byte-exact stderr vs git 2.50.1 (frozen fixtures); dirty-tree conflict refused with git's exact `error:…Aborting` message (exit 1)",
+        '`checkout <branch>` / `-b`·`-B <name> [<start>]` / `<commit>` / `--detach [<commit>]` / `-f`',
+        '⚠️',
+        "Files, index and refs move as in git, or stay as they were: local changes and untracked files are kept or refused with git's text (compared with the host git by table). A name that another branch blocks (`a/x` beside `a`) is refused before files move; git moves them first. Leaving a detached HEAD prints no `Previous HEAD position…` and no warning about commits left behind (backlog `shell/git-switch-says-less`).",
       ],
       [
         '`checkout [--] <pathspec>` / `<tree-ish> -- <pathspec>` (restore)',
@@ -524,14 +524,14 @@ const matrices = [
         'Restore the worktree from the index or restore both from a tree-ish. HEAD stays unchanged. Restoring a regular file over an existing directory fails with `EISDIR` (backlog `shell/git-checkout-replacement-directory`).',
       ],
       [
-        'checkout `--orphan` / `-B` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',
+        'checkout `--orphan` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',
         '❌',
         "`NotImplementedError('git.checkout.<x>')` (exit 128) — out of the v1 checkout subset, never a leaked plumbing error, never mislabeled as a typo",
       ],
       [
-        '`switch <branch>` / `-c [<start>]` / `--detach <commit>`',
-        '✅',
-        "Branch-only switch / create+switch / detach; byte-exact stderr vs git 2.50.1 (frozen fixtures). `switch --detach` prints the HEAD-line ONLY (no advisory). A non-`--detach` commit → git's `fatal: a branch is expected, got commit` (exit 128); a name that is neither a branch nor any ref → `fatal: invalid reference: <name>` (exit 128); `switch -` (previous branch) → `NotImplementedError('git.switch.previous')` (no reflog)",
+        '`switch <branch>` / `-c`·`-C <name> [<start>]` / `--detach [<commit>]`',
+        '⚠️',
+        "The same move as `checkout`, with its limits. `switch --detach` prints the HEAD-line ONLY (no advisory). A non-`--detach` commit → git's `fatal: a branch is expected, got commit` (exit 128); a name that is neither a branch nor any ref → `fatal: invalid reference: <name>` (exit 128); `switch -` (previous branch) → `NotImplementedError('git.switch.previous')` (no reflog)",
       ],
       [
         '`restore [--staged] [--source=<tree>] <pathspec>`',

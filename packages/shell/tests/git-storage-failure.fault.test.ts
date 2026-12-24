@@ -220,3 +220,33 @@ for (const scenario of PROBE_CASES) {
     expect(after).toEqual(before);
   });
 }
+
+it('[fault: quota-perm-fail][fault: provenance-lie] checkout -b <name> <start> that cannot read a local file changes nothing', async () => {
+  await seedDivergentRepo();
+  const vfs = vfsOrThrow();
+  await vfs.writeFile('/repo/a.txt', 'mine\n');
+  const before = await snapshotRepo(vfs);
+  const failure = new VfsError('EIO', '/repo/a.txt');
+  failReads((path) => path === '/repo/a.txt', failure);
+  const outcome = await settlement(run(['checkout', '-b', 'n', 'feature-x']));
+  vi.restoreAllMocks();
+  expect(outcome).toEqual({ rejected: true, value: failure });
+  expect(await snapshotRepo(vfs)).toEqual(before);
+});
+
+it('[fault: quota-perm-fail] checkout -b <name> <start> that cannot write a file leaves HEAD and creates no branch', async () => {
+  await seedDivergentRepo();
+  const vfs = vfsOrThrow();
+  const before = await snapshotRepo(vfs);
+  const failure = new VfsError('EDQUOT', '/repo/a.txt');
+  const fs = syncMirror();
+  const writeFile = fs.writeFileSync.bind(fs);
+  vi.spyOn(fs, 'writeFileSync').mockImplementation((path, ...rest) => {
+    if (path === '/repo/a.txt') throw failure;
+    return writeFile(path, ...rest);
+  });
+  const outcome = await settlement(run(['checkout', '-b', 'n', 'feature-x']));
+  vi.restoreAllMocks();
+  expect(outcome).toEqual({ rejected: true, value: failure });
+  expect(await snapshotRepo(vfs)).toEqual(before);
+});

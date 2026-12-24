@@ -1,0 +1,143 @@
+/**
+ * `git checkout` / `git switch` of a branch or commit: names are checked, then the files move
+ * ({@link switchTree}), then the refs. A refusal leaves files, index and refs as they were.
+ */
+import { NotImplementedError } from '@riftydev/io';
+import git from 'isomorphic-git';
+import { BranchExistsError, BranchNameError, StartPointError, isGitNotFound } from './errors.ts';
+import type { GitFs } from './fs-adapter.ts';
+import { statusMatrix } from './status.ts';
+import { switchTree } from './switch-tree.ts';
+import type { CheckoutInput, CheckoutResult } from './types.ts';
+
+type SwitchInput = Extract<CheckoutInput, { op: 'switch' }>;
+type SwitchResult = Extract<CheckoutResult, { op: 'switch' }>;
+
+export interface SwitchRepo {
+  readonly fs: GitFs;
+  /** A fresh view for one status walk. */
+  statusFs(): GitFs;
+  readonly dir: string;
+  resolveRevision(rev: string): Promise<string>;
+  /** The host's word on every path of the two commits, before anything is written. */
+  preflight(refs: string[]): Promise<void>;
+}
+
+const orAbsent = (error: unknown): undefined => {
+  if (isGitNotFound(error)) return undefined;
+  throw error;
+};
+
+/** `git check-ref-format --branch`. */
+function assertBranchName(name: string): void {
+  const control = [...name].some((char) => char <= ' ' || char === '\x7f');
+  if (control || /^-|^HEAD$|^@$|(^|[/.])([/.]|$)|@\{|[~^:?*[\\]|\.lock(\/|$)/.test(name)) {
+    throw new BranchNameError(name);
+  }
+}
+
+export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<SwitchResult> {
+  const { fs, dir } = repo;
+  const { ref, create, startPoint, force = false, detach = false } = input;
+  const current = async () => (await git.currentBranch({ fs, dir })) || undefined;
+  const before = await current();
+  const from = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
+  const branches = await git.listBranches({ fs, dir });
+  const exists = branches.includes(ref);
+
+  let to: string | undefined;
+  if (create && startPoint === undefined) to = from;
+  else if (create) {
+    to = await repo.resolveRevision(startPoint as string).catch((cause: unknown) => {
+      if (cause instanceof NotImplementedError) throw cause;
+      throw new StartPointError(startPoint as string, ref, { cause });
+    });
+  } else {
+    to = exists
+      ? await git.resolveRef({ fs, dir, ref: `refs/heads/${ref}` })
+      : await repo.resolveRevision(ref);
+  }
+  if (create) {
+    assertBranchName(ref);
+    if (exists && create !== 'reset') throw new BranchExistsError(ref);
+    // git moves the files first and fails after; here nothing has moved.
+    const inTheWay = branches.find((b) => b.startsWith(`${ref}/`) || ref.startsWith(`${b}/`));
+    if (inTheWay !== undefined) {
+      const at = `refs/heads/${ref}`;
+      throw new Error(
+        `cannot lock ref '${at}': 'refs/heads/${inTheWay}' exists; cannot create '${at}'`,
+      );
+    }
+  }
+  const upstream = create && startPoint !== undefined ? await remoteBranch(repo, startPoint) : null;
+
+  // `-b <name>` alone names the commit HEAD is on: git does not look at the files.
+  const inPlace = create === true && startPoint === undefined && !force;
+  let kept: SwitchResult['kept'] = [];
+  if (!inPlace && to !== undefined) {
+    await repo.preflight(from === undefined ? [to] : [from, to]);
+    const root = `${dir}/`.replace(/\/+$/, '/');
+    const cwd = input.cwd?.startsWith(root) ? input.cwd.slice(root.length) : undefined;
+    await switchTree({ fs, dir, from, to, force, cwd });
+  }
+
+  const symbolic = (create || exists) && !detach;
+  if (create && to !== undefined) {
+    await git.writeRef({ fs, dir, ref: `refs/heads/${ref}`, value: to, force: true });
+  }
+  if (symbolic) {
+    const value = `refs/heads/${ref}`;
+    await git.writeRef({ fs, dir, ref: 'HEAD', value, symbolic: true, force: true });
+  } else if (ref !== 'HEAD' || detach) {
+    await git.writeRef({ fs, dir, ref: 'HEAD', value: to as string, force: true });
+  }
+  if (upstream) {
+    await git.setConfig({ fs, dir, path: `branch.${ref}.remote`, value: upstream.remote });
+    const merge = `refs/heads/${upstream.branch}`;
+    await git.setConfig({ fs, dir, path: `branch.${ref}.merge`, value: merge });
+  }
+  if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
+
+  const after = await current();
+  const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
+  return {
+    op: 'switch',
+    target: after,
+    oid: to,
+    detached: after === undefined,
+    created: Boolean(create) && !exists,
+    reset: Boolean(create) && exists,
+    alreadyOn: after !== undefined && after === before,
+    upstream: upstream ? `${upstream.remote}/${upstream.branch}` : undefined,
+    kept,
+    previousRef: before ?? from,
+    headSubject: head?.commit.message.split('\n', 1)[0] ?? '',
+  };
+}
+
+/** The configured remote's branch a start point names: the new branch follows it. */
+async function remoteBranch({ fs, dir }: SwitchRepo, start: string) {
+  if (/[~^@]/.test(start)) return null;
+  if ((await git.getConfig({ fs, dir, path: 'branch.autoSetupMerge' })) === 'false') return null;
+  let full = await git.expandRef({ fs, dir, ref: start }).catch(orAbsent);
+  if (full?.startsWith('refs/remotes/') && full.endsWith('/HEAD')) {
+    full = await git.resolveRef({ fs, dir, ref: full, depth: 2 });
+  }
+  for (const { remote } of await git.listRemotes({ fs, dir })) {
+    const prefix = `refs/remotes/${remote}/`;
+    if (full?.startsWith(prefix)) return { remote, branch: full.slice(prefix.length) };
+  }
+  return null;
+}
+
+/** `git diff-index --name-status HEAD`. */
+async function localChanges({ statusFs, dir }: SwitchRepo): Promise<SwitchResult['kept']> {
+  const kept: SwitchResult['kept'] = [];
+  for (const [path, head, workdir, stage] of await statusMatrix(statusFs(), dir)) {
+    if (stage === 0 || workdir === 0) {
+      if (head) kept.push({ change: 'D', path });
+    } else if (head === 0) kept.push({ change: 'A', path });
+    else if (workdir !== 1 || stage !== 1) kept.push({ change: 'M', path });
+  }
+  return kept;
+}
