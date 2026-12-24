@@ -211,7 +211,7 @@ it('git status: every option rifty takes, and what git refuses', async () => {
 });
 
 it.each([
-  ['a line without a name', (text: string) => `${text}[branch "x"]\n\t= 1\n`, '= 1'],
+  ['a line without a name', (text: string) => `${text}[branch "x"]\n\t= 1\n`, 'bad config line 13'],
   [
     'a remote without a value',
     (text: string) => text.replace('remote = origin', 'remote'),

@@ -20,7 +20,7 @@ import { warnSkippedHooks } from './_git-hooks.ts';
 import { authorFrom, committerFrom, formatDate } from './_git-identity.ts';
 import { isEmptyMessage, tidy } from './_git-message.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
-import { quotePath } from './_git-quote.ts';
+import { quotePath, quotesHigh } from './_git-quote.ts';
 import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, readAllStdin, strerror } from './_shared.ts';
 
@@ -220,14 +220,13 @@ function statLines(stats: readonly FileStat[], name: (path: string) => string): 
 
 const who = ({ name, email }: GitIdentity): string => `${name} <${email}>`;
 
-async function summary(g: Git, oid: string, amend: boolean): Promise<string> {
+async function summary(g: Git, oid: string, amend: boolean, high: boolean): Promise<string> {
   const [commit] = await g.log({ ref: oid, depth: 1 });
   if (commit === undefined) throw new Error(`git commit: ${oid} is not there`);
   const { message, author, committer, parents } = commit;
   const branch = (await g.currentBranch()) ?? 'detached HEAD';
   const root = parents.length === 0 && !amend ? ' (root-commit)' : '';
   const subject = message.split('\n\n', 1)[0]?.trimEnd().replaceAll('\n', ' ');
-  const high = (await g.getConfig('core.quotePath')) !== 'false';
   return [
     `[${branch}${root} ${oid.slice(0, 7)}] ${subject}\n`,
     ...(who(author) === who(committer) ? [] : [` Author: ${who(author)}\n`]),
@@ -280,6 +279,7 @@ async function commit(
       ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
     return on.include ? 128 : 1;
   }
+  const high = await quotesHigh(g);
   const cleanup = await g.getConfig('commit.cleanup');
   // Without an editor `scissors` does as much as the default.
   if (cleanup !== undefined && !['default', 'whitespace', 'scissors'].includes(cleanup))
@@ -326,7 +326,7 @@ async function commit(
   // Hook: `post-commit`.
   try {
     await warnSkippedHooks(amend ? 'amend' : 'commit', g, root, ctx, on.verify);
-    if (!on.quiet) ctx.stdout.write(await summary(g, oid, amend));
+    if (!on.quiet) ctx.stdout.write(await summary(g, oid, amend, high));
   } catch (error) {
     throw madeBut(oid, error);
   }

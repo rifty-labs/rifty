@@ -1,3 +1,6 @@
+import type { makeGit } from '@riftydev/git';
+import { GitUsageError } from './_git-options.ts';
+
 const ESCAPES: Record<string, string> = {
   '\x07': '\\a',
   '\b': '\\b',
@@ -22,4 +25,21 @@ export function quotePath(path: string, high: boolean): string {
     out += ESCAPES[char] ?? (plain ? char : octal(char));
   }
   return out === path ? path : `"${out}"`;
+}
+
+/** git's reading of a yes or no in `.git/config`, undefined for another word. */
+export function yes(value: string): boolean | undefined {
+  if (/^[-+]?\d+$/.test(value)) return Number(value) !== 0;
+  if (/^(true|yes|on)$/i.test(value)) return true;
+  return /^(false|no|off|)$/i.test(value) ? false : undefined;
+}
+
+/** `core.quotePath`, for {@link quotePath}. */
+export async function quotesHigh(
+  g: Pick<ReturnType<typeof makeGit>, 'getConfig'>,
+): Promise<boolean> {
+  const value = (await g.getConfig('core.quotePath', 'true')) ?? 'true';
+  const high = yes(value);
+  if (high !== undefined) return high;
+  throw new GitUsageError(`bad boolean config value '${value}' for 'core.quotepath'`, 128);
 }

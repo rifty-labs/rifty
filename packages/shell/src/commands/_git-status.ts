@@ -9,6 +9,7 @@ import type { CommandContext } from '../types.ts';
 import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
+import { quotePath, quotesHigh, yes } from './_git-quote.ts';
 import { hasGlobMeta } from './_glob.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -44,13 +45,6 @@ interface StatusPlan {
 
 /** What rifty does anyway: it names no renames and looks into no submodule (compat: git.md). */
 const AS_ASKED = ['ahead-behind', 'no-renames', 'ignore-submodules'];
-
-/** git's reading of a yes or no in `.git/config`, undefined for another word. */
-function yes(value: string): boolean | undefined {
-  if (/^[-+]?\d+$/.test(value)) return Number(value) !== 0;
-  if (/^(true|yes|on)$/i.test(value)) return true;
-  return /^(false|no|off|)$/i.test(value) ? false : undefined;
-}
 
 function untrackedMode(value: string): string {
   const listed = yes(value);
@@ -92,32 +86,6 @@ function parseStatus(args: readonly string[], mapPathspec: PathspecMapper): Stat
     ...(untracked === undefined ? {} : { untracked }),
     specs: specs.length > 0 ? specs : ['.'],
   };
-}
-
-const ESCAPES: Record<string, string> = {
-  '\x07': '\\a',
-  '\b': '\\b',
-  '\t': '\\t',
-  '\n': '\\n',
-  '\v': '\\v',
-  '\f': '\\f',
-  '\r': '\\r',
-  '"': '\\"',
-  '\\': '\\\\',
-};
-
-/** git's `quote_c_style`; `high` escapes the bytes past ASCII too (`core.quotePath`). */
-function quotePath(path: string, high: boolean): string {
-  const octal = (char: string): string =>
-    [...new TextEncoder().encode(char)]
-      .map((byte) => `\\${byte.toString(8).padStart(3, '0')}`)
-      .join('');
-  let out = '';
-  for (const char of path) {
-    const plain = (char >= ' ' && char < '\x7f') || (char > '\x7f' && !high);
-    out += ESCAPES[char] ?? (plain ? char : octal(char));
-  }
-  return out === path ? path : `"${out}"`;
 }
 
 /** `path` as seen from the directory `from`, both from the root of the repository. */
@@ -307,12 +275,7 @@ export async function doStatus(
     const untracked = plan.untracked ?? configured;
     const rows = await statusRows(g, specs, untracked === 'all');
     if (untracked === 'no') rows.untracked.length = 0;
-    const quoting = (await g.getConfig('core.quotePath', 'true')) ?? 'true';
-    const high = yes(quoting);
-    if (high === undefined) {
-      const why = `bad boolean config value '${quoting}' for 'core.quotepath'`;
-      throw new GitUsageError(why, 128);
-    }
+    const high = await quotesHigh(g);
     const from = format === 'porcelain' ? '.' : mapPathspec('.');
     const name = (path: string): string => quotePath(relative(from, path), high);
     if (format === 'long') {

@@ -44,6 +44,14 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     },
     [x()],
   ],
+  'a name past ASCII, core.quotePath off': [
+    (r) => r.git('config', 'core.quotePath', 'off').write('é', '1\n').git('add', '.'),
+    [x()],
+  ],
+  'a core.quotePath git cannot read': [
+    (r) => r.write('é', '1\n').git('add', '.').git('config', 'core.quotePath', 'wat'),
+    [x()],
+  ],
   'a mode alone, staged': [(r) => r.chmod('a', 0o755).git('add', 'a'), [x()]],
   'a mode alone, not staged': [
     (r) => edits(r).chmod('a', 0o755).chmod('t', 0o755),
