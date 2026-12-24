@@ -11,7 +11,7 @@ import {
   installKernelWorkerBoundary,
 } from '../internal/kernel-worker-boundary.test-helper.ts';
 import { activeChildProcessContext } from './child_process-worker.ts';
-import { spawn } from './child_process.ts';
+import { fork, spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
 import { configureNodeEntryWorker, resetNodeEntryWorkerUrl } from './node-entry-url.ts';
@@ -159,6 +159,57 @@ process.stdout.write(JSON.stringify({
         ppid: fixture.process.pid,
       });
     } finally {
+      setActiveNodeProcessBootstrap(
+        previousActive?.process ?? null,
+        previousActive?.federated ?? false,
+      );
+      fixture.close();
+    }
+  });
+
+  it("a child whose Worker could not run gets 'error', then 'close'", async () => {
+    const fixture = seededProcess(41, 7);
+    const restoreWorker = installKernelWorkerBoundary(closeKernelWorkerPeer);
+    setKernelWorkerUrl('https://rifty.test/kernel-worker.js');
+    configureNodeEntryWorker('https://rifty.test/node-entry.js', {
+      RIFTY_KERNEL_WORKER_URL: 'https://rifty.test/kernel-worker.js',
+    });
+    writeFileSync('/child.mjs', '');
+    const previousActive = readActiveNodeProcessBootstrap();
+    setActiveNodeProcessBootstrap(fixture.process, false);
+    (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated = true;
+    try {
+      const seen: string[] = [];
+      const listen = (child: ReturnType<typeof spawn>): void => {
+        for (const event of ['error', 'disconnect', 'exit', 'close'])
+          child.on(event, () => seen.push(event));
+      };
+      listen(spawn('node', ['/child.mjs']));
+      await vi.waitFor(() => expect(seen).toEqual(['error', 'close']));
+      seen.length = 0;
+      // Node 24.16.0, an `execPath` that is not there: the channel ends behind the error.
+      listen(fork('/child.mjs', { silent: true }));
+      await vi.waitFor(() => expect(seen).toEqual(['error', 'disconnect', 'close']));
+      // Node: a throw out of the listener interrupts the child's end.
+      const runner = process.listeners('uncaughtException');
+      process.removeAllListeners('uncaughtException');
+      const uncaught = new Promise((resolve) => process.once('uncaughtException', resolve));
+      try {
+        const thrown = spawn('node', ['/child.mjs']);
+        const closed = vi.fn();
+        const piped = new Promise((resolve) => thrown.stdout?.once('close', resolve));
+        thrown.on('close', closed).on('error', () => {
+          throw new Error('listener');
+        });
+        expect(await uncaught).toMatchObject({ message: 'listener' });
+        await piped;
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(closed).not.toHaveBeenCalled();
+      } finally {
+        for (const listener of runner) process.on('uncaughtException', listener);
+      }
+    } finally {
+      restoreWorker();
       setActiveNodeProcessBootstrap(
         previousActive?.process ?? null,
         previousActive?.federated ?? false,

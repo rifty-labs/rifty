@@ -25,6 +25,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import {
   abandonClaim,
   claimPort,
@@ -652,6 +653,7 @@ export function connect(...args: unknown[]) {
 export const createConnection = connect;
 
 const net = {
+  ...autoSelectFamilyDefaults,
   createServer,
   connect,
   createConnection,
