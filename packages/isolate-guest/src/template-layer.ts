@@ -93,7 +93,7 @@ export function readLayeredState(
   };
   const string = (n: number): string => {
     o += 2 * n;
-    return readUtf16(bytes, o - 2 * n, n);
+    return readUtf16(view, o - 2 * n, n);
   };
   for (let n = 0; n < count; n++) {
     const at = o;

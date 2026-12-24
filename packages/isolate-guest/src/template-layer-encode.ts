@@ -58,6 +58,10 @@ function capturePrimordials() {
   const TypedArrayPrototype = ObjectGetPrototypeOf(NativeUint8Array.prototype) as object;
   const taSlot = <R>(key: PropertyKey) =>
     uncurry(ObjectGetOwnPropertyDescriptor(TypedArrayPrototype, key)?.get as (this: unknown) => R);
+  const dvSlot = <R>(key: PropertyKey) =>
+    uncurry(
+      ObjectGetOwnPropertyDescriptor(NativeDataView.prototype, key)?.get as (this: unknown) => R,
+    );
   class NullArray<T> extends NativeArray<T> {}
   ObjectSetPrototypeOf(NullArray.prototype, null);
   ObjectFreeze(NullArray.prototype);
@@ -88,6 +92,8 @@ function capturePrimordials() {
         cmp: (a: string, b: string) => number,
       ) => string[],
     ),
+    dvBuffer: dvSlot<ArrayBufferLike>('buffer'),
+    dvByteOffset: dvSlot<number>('byteOffset'),
     dvGetFloat64: uncurry(NativeDataView.prototype.getFloat64),
     dvGetUint16: uncurry(NativeDataView.prototype.getUint16),
     dvGetUint32: uncurry(NativeDataView.prototype.getUint32),
@@ -452,14 +458,20 @@ export function packTemplate(given: readonly PackEntry[]): Uint8Array {
 let utf16Scratch = new P.Uint16Array(1024);
 let utf16Room = 1024;
 
-/** UTF-16 code units (little-endian) at byte `o` of `bytes` as a string, in chunks (no spread of a long path). */
-export function readUtf16(bytes: Uint8Array, o: number, units: number): string {
+/** UTF-16 code units (little-endian) at byte `o` of `view` as a string, in chunks (no spread of a long path). */
+export function readUtf16(view: DataView, o: number, units: number): string {
+  if (units === 0) return '';
   if (units > utf16Room) {
     utf16Scratch = new P.Uint16Array(units);
     utf16Room = units;
   }
   const scratch = utf16Scratch;
-  for (let j = 0, at = o; j < units; j++, at += 2)
+  // The view's own bounds checks at both ends, as per-unit reads.
+  P.dvGetUint16(view, o, true);
+  P.dvGetUint16(view, o + 2 * units - 2, true);
+  // Byte reads of a view by the captured constructor: several times faster than `getUint16` per unit.
+  const bytes = new P.Uint8Array(P.dvBuffer(view), P.dvByteOffset(view) + o, 2 * units);
+  for (let j = 0, at = 0; j < units; j++, at += 2)
     scratch[j] = (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
   let s = '';
   // A view by the captured constructor (`subarray` reads the species).
@@ -503,7 +515,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     o += 2;
     const units = P.dvGetUint32(view, o, true);
     o += 4;
-    paths[n] = readUtf16(pack, o, units);
+    paths[n] = readUtf16(view, o, units);
     o += 2 * units;
     const ni = n * 6;
     nums[ni] = P.dvGetFloat64(view, o, true);
@@ -541,7 +553,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
             dir,
             empty,
             0o777,
-            readUtf16(pack, data + a, b),
+            readUtf16(view, data + a, b),
             mtimeMs,
             atimeMs,
             ctimeMs,
