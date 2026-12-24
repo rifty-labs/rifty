@@ -7,7 +7,7 @@
  * with `--source` is a bounded ceiling (loud); a revspec in `--source` reuses the
  * checkout revspec ceiling. No-match → PathspecError (exit 1).
  */
-import { PathspecError, type makeGit, pathspecMatch } from '@riftydev/git';
+import { PathspecError, isGitNotFound, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError, renderCheckoutOrFatal } from './_git-checkout.ts';
@@ -138,18 +138,16 @@ export async function doRestore(
   }
 
   try {
+    if (plan.staged) {
+      // Before the first commit the index has the only copy.
+      await g.resolveRef('HEAD').catch((error: unknown) => {
+        throw isGitNotFound(error) ? new Error("could not resolve 'HEAD'") : error;
+      });
+    }
     if (plan.staged && !plan.worktree) {
-      // Unstage each matched path (index ← HEAD). `g.unstage` is per-path; a
-      // pathspec matching no tracked file would be a no-op, so validate against
-      // the index first (all-or-nothing, like the checkout restore engine).
-      const tracked = await g.listFiles();
-      const selected = new Set<string>();
-      for (const spec of pathspecs) {
-        const matches = tracked.filter((p) => pathspecMatch(p, spec));
-        if (matches.length === 0) throw new PathspecError(spec);
-        for (const p of matches) selected.add(p);
-      }
-      for (const path of selected) await g.unstage(path);
+      await g.unstage(pathspecs, (spec) => {
+        throw new PathspecError(spec);
+      });
     }
     if (plan.worktree) {
       await g.checkout({

@@ -43,6 +43,14 @@
       "changes": "lib/internal/encoding.js (line 37: lazy single-byte require), lib/internal/encoding/{single-byte,util}.js bundled and minified by esbuild, tools/publishing/generate-node-encoding.mjs",
       "sourcesKey": "node"
     },
+    "packages/npm-client/src/internal/arborist/generated": {
+      "files": ["arborist.js", "LICENSE"],
+      "name": "@npmcli/arborist and what it loads, from npm",
+      "version": "11.21.3",
+      "license": "Artistic-2.0 AND BSD-2-Clause AND BlueOak-1.0.0 AND ISC AND MIT",
+      "licenseFiles": ["packages/npm-client/src/internal/arborist/generated/LICENSE"],
+      "changes": "@npmcli/arborist 9.9.4 bundled and minified by esbuild with reify, audit, git, glob, SPDX and script-running modules left out, fs, pacote and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0665)"
+    },
     "packages/runtime-js/src/builtins/fetch/generated": {
       "files": ["algorithm.js", "classes.js", "undici.LICENSE"],
       "package": "undici",
@@ -235,6 +243,7 @@
     }
   },
   "firstParty": [
+    "packages/npm-client/src/internal/arborist/generated/arborist.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/path.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/sources.json",
     "packages/io/src/streams/node/generated/node-streams.d.ts",

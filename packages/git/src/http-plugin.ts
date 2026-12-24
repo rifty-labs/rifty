@@ -8,7 +8,7 @@
  * inside net — see ADR-0017 / D-005). Same observable behaviour as a Node git
  * client driving `http.request`.
  *
- * Contract (isomorphic-git 1.38.5): `{ async request(opts) }` where
+ * Contract (isomorphic-git 1.45.16): `{ async request(opts) }` where
  *   opts = { url, method, headers, body, signal }
  *     - body: AsyncIterableIterator<Uint8Array> | undefined
  *     - headers: Record<string,string>

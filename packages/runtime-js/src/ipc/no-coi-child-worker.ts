@@ -60,25 +60,21 @@ export interface NoCoiChildInit {
 }
 
 /**
- * Each entry states its parts (ADR-0622): `net`, or `undefined` (an entry without it); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
+ * Each entry states its parts (ADR-0622): `installRegistry`, net's or `undefined` (an entry without
+ * net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export function installNoCoiChildWorker(
-  net:
-    | {
-        readonly installHttpRegistry: (config: string) => void;
-        readonly portsHoldLoop: () => boolean;
-      }
-    | undefined,
+  installRegistry: ((config: string) => void) | undefined,
   fetch: NodeFetch,
   prepareTwins?: (
     call: KernelSyncApi['call'],
     cwd: string,
     entry?: string,
   ) => Promise<TwinSubstitution>,
+  /** An entry the host answers itself: its exit code; `undefined`: node runs it. */
+  enterProgram?: (entry: string, call: KernelSyncApi['call']) => Promise<number | undefined>,
 ): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
-  // A listening server holds its process.
-  const drain = { capMs: 600_000, hasRef: net?.portsHoldLoop };
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
     scope.removeEventListener('message', listener as EventListener);
@@ -90,14 +86,13 @@ export function installNoCoiChildWorker(
       control.postMessage({ kind: stream, bytes });
     void (async () => {
       // An entry without net has nothing that routes to it (ADR-0622).
-      if (init.transport.httpRegistry !== undefined)
-        net?.installHttpRegistry(init.transport.httpRegistry);
-      setNoCoiChildTransport(init.transport);
+      if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
+      const api = createNoCoiChildSyncApi(init.transport.endpoint);
+      setNoCoiChildTransport(init.transport, api.call);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
         value: true,
       });
       setVmEngineOverride(init.vmEngine);
-      const api = createNoCoiChildSyncApi(init.transport.endpoint);
       publishKernelSyncApi(api);
       const vfs = installRemoteSyncFs(api.call, api.callBinary);
       const entry = buildNodeEntryWorkerEntry(
@@ -168,12 +163,16 @@ export function installNoCoiChildWorker(
           vfs,
           cwd: init.cwd,
         });
-        await awaitDrain(drain);
+        await awaitDrain({ capMs: 600_000 });
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
+        const code = await enterProgram?.(entryPath, api.call);
+        if (code !== undefined) proc.exit(code);
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), drain);
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
+          capMs: 600_000,
+        });
       }
       exitNodeProcessNaturally(proc);
     })().catch((error: unknown) => {

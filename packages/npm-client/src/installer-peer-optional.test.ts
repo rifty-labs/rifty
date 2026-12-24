@@ -28,7 +28,7 @@ class FakeRegistry extends RegistryClient {
     return { name, 'dist-tags': { latest }, versions: versionsMap };
   }
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
-    const match = /^fake:\/\/([^/]+)\/(.+)$/.exec(tarballUrl);
+    const match = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match) throw new Error(`fake registry: bad tarball url ${tarballUrl}`);
     const [, name, version] = match;
     if (this.missing.has(name ?? '')) throw new Error(`registry: 404 ${name}`);
@@ -48,7 +48,7 @@ async function makeEntry(
       name,
       version,
       dependencies: {},
-      dist: { tarball: `fake://${name}/${version}` },
+      dist: { tarball: `https://fake.test/${name}/${version}` },
       ...extra,
     },
     tarball: await makePackageTarball(name, version),
@@ -62,31 +62,29 @@ describe('install — peerDependencies', () => {
   });
   afterEach(() => warn.mockRestore());
 
-  it('warns once when a peer dep is required by a package but not installed', async () => {
+  it('installs a peer nobody else asks for, and fails when the registry has none, as npm does', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set(
-      'plugin',
-      new Map([
-        [
-          '1.0.0',
-          await makeEntry('plugin', '1.0.0', {
-            peerDependencies: { host: '^2.0.0' },
-          }),
-        ],
-      ]),
-    );
-    const registry = new FakeRegistry(db);
+    const plugin = await makeEntry('plugin', '1.0.0', { peerDependencies: { host: '^2.0.0' } });
+    db.set('plugin', new Map([['1.0.0', plugin]]));
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
+    const run = () =>
+      install(
+        'root',
+        '1.0.0',
+        { plugin: '1.0.0' },
+        {
+          ...{ vfs, cwd: '/proj', registry: new FakeRegistry(db) },
+        },
+      );
 
-    await install('root', '1.0.0', { plugin: '1.0.0' }, { vfs, cwd: '/proj', registry });
+    await expect(run()).rejects.toThrow('no packument for host');
+    expect(await vfs.exists('/proj/node_modules')).toBe(false);
 
-    expect(warn).toHaveBeenCalledTimes(1);
-    const msg = warn.mock.calls[0]?.[0] as string;
-    expect(msg).toContain('peer dependency');
-    expect(msg).toContain('host');
-    expect(msg).toContain('^2.0.0');
-    expect(msg).toContain('plugin');
+    db.set('host', new Map([['2.5.0', await makeEntry('host', '2.5.0')]]));
+    const { lockfile } = await run();
+    expect(lockfile.packages['node_modules/host']).toMatchObject({ version: '2.5.0', peer: true });
+    expect(await vfs.exists('/proj/node_modules/host/package.json')).toBe(true);
   });
 
   it('does not warn when a peer dep is satisfied by another installed package', async () => {
@@ -250,7 +248,7 @@ describe('install — optionalDependencies', () => {
     expect(await vfs.exists('/proj/package-lock.json')).toBe(false);
   });
 
-  it('warns and skips when a required child of an optional subtree has an invalid archive', async () => {
+  it('leaves out the optional subtree whose required child has an invalid archive, with a warning', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set(
       'pkg',
@@ -280,7 +278,7 @@ describe('install — optionalDependencies', () => {
       { vfs, cwd: '/proj', registry: new FakeRegistry(db) },
     );
 
-    expect(result.packages.map((pkg) => pkg.name).sort()).toEqual(['opt', 'pkg']);
+    expect(result.packages.map((pkg) => pkg.name).sort()).toEqual(['pkg']);
     expect(warn.mock.calls.map(([message]) => String(message))).toContainEqual(
       expect.stringContaining('optional dependency opt@1.0.0 of pkg could not be installed'),
     );

@@ -17,6 +17,8 @@ code: [packages/git/src/git-push.ts, packages/shell/src/commands/git.ts]
   the other address).
 - The server has a branch and a tag `x`: `git push origin :x` deletes the tag, git refuses. The `-f`
   form of `topic:x` moves the tag. isomorphic-git's `onPrePush` does not say that both are there.
+- `git push <url>` and `git fetch <url>` write `refs/remotes/origin/*`, or those of the branch's remote,
+  whatever the address; git writes them only for the remote that has it.
 - One remote only, not named `origin`: git takes it, rifty looks for `origin`.
 - Refused where git works: `push origin v1:x` (git makes the tag `x`), `+topic`, `@`,
   `push.default=matching`, `push.autoSetupRemote`, `remote.<name>.push`, `remote.<name>.mirror`, a URL

@@ -26,7 +26,7 @@ row('callback pipeline(rs, ws): cb, destroyed/closed, bytes', async (L) => {
       res();
     }),
   );
-  await settle(20);
+  // Read at the callback: pipeline calls back after ws's 'close'.
   L.push(`destroyed=${ws.destroyed}`, `closed=${ws.closed}`, `bytes=${fs.readFileSync(f).length}`);
 });
 row('callback pipeline(rs, PassThrough, ws): cb, bytes', async (L) => {
@@ -42,7 +42,6 @@ row('callback pipeline(rs, PassThrough, ws): cb, bytes', async (L) => {
       },
     ),
   );
-  await settle(20);
   L.push(`bytes=${fs.readFileSync(f).length}`);
 });
 row('promises.pipeline(rs, async gen, ws)', async (L) => {
@@ -78,14 +77,17 @@ row('late finished(ws) after close', async (L) => {
   const ws = fs.createWriteStream(out());
   ws.end('x');
   await new Promise((r) => ws.on('close', r));
+  let called = false;
   await Promise.race([
     new Promise((res) =>
       stream.finished(ws, (e) => {
+        called = true;
         L.push(`cb ${e2s(e)}`);
         res();
       }),
     ),
-    settle(300).then(() => L.push('no cb')),
+    // Names a missing callback; once it came, a stalled loop must not append this.
+    settle(300).then(() => called || L.push('no cb')),
   ]);
 });
 (async () => {

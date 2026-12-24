@@ -1,6 +1,6 @@
 /** The child of `no-coi-without-net-worker.ts`: `no-coi-child-entry.ts` with `netAbsent` for `netBuiltins`. */
 import { netAbsent, registerBuiltins } from '../../../packages/io/src/index.ts';
-import { installHttpRegistry, portsHoldLoop } from '../../../packages/net/src/index.ts';
+import { installHttpRegistry } from '../../../packages/net/src/index.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
 import { readlineBuiltins } from '../../../packages/runtime-js/src/builtins/groups/readline.ts';
@@ -22,7 +22,7 @@ registerBuiltins([
   netAbsent,
 ]);
 installProjectShell();
-installNoCoiChildWorker({ installHttpRegistry, portsHoldLoop }, nodeFetch, async (call, cwd, entry) => {
+installNoCoiChildWorker(installHttpRegistry, nodeFetch, async (call, cwd, entry) => {
   const { invocationTwins } = await import(
     '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
   );

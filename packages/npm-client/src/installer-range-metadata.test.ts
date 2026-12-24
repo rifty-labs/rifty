@@ -12,8 +12,9 @@ import {
   gzip,
   padToBlock,
 } from './_test-fixtures/tar-builder.ts';
+import { triggerPackument, twinOf } from './_test-fixtures/trigger-packument.mjs';
 import { install } from './installer.ts';
-import { RegistryClient } from './registry.ts';
+import { type Packument, RegistryClient } from './registry.ts';
 import { extractTarGz } from './unpacker.ts';
 const enc = new TextEncoder();
 async function pack(files: Record<string, Uint8Array>) {
@@ -75,9 +76,9 @@ async function setup(bundled = false) {
       const name = new URL(input).pathname.slice(1);
       calls.push(name);
       if (name.endsWith('.tgz')) return new Response(new Uint8Array(tarball(name.slice(0, -4))));
-      const m = manifests[name];
+      const m = manifests[twinOf(name) ?? name];
       if (!m) throw Error(`Unexpected ${name}`);
-      return Response.json({
+      const packument = {
         name,
         'dist-tags': { latest: m.version },
         versions: {
@@ -85,11 +86,16 @@ async function setup(bundled = false) {
             ...m,
             dist: {
               tarball: `https://review.test/${name}.tgz`,
-              integrity: `sha512-${createHash('sha512').update(tarball(name)).digest('base64')}`,
+              integrity: `sha512-${createHash('sha512')
+                .update(tarball(twinOf(name) ?? name))
+                .digest('base64')}`,
             },
           },
         },
-      });
+      };
+      return Response.json(
+        twinOf(name) ? triggerPackument(name, packument as unknown as Packument) : packument,
+      );
     },
   });
   const vfs = new MemoryVfs();
@@ -128,7 +134,7 @@ describe('range recipe metadata and replay', () => {
       for (const name of ['ordinary', 'optional'])
         expect(await f.vfs.exists(`${prefix}/${name}/index.js`)).toBe(true);
     }, 30000);
-  it('rejects metadata corruption before mutation', async () => {
+  it('asks the registry again for a twin whose recorded dependencies are not in the tree, and writes nothing without one', async () => {
     const f = await setup();
     const options = { vfs: f.vfs, cwd: '/p', registry: f.registry, runtimeTier: 'coi' as const };
     await install(options);
@@ -137,7 +143,7 @@ describe('range recipe metadata and replay', () => {
     const bad = JSON.stringify(lock);
     await f.vfs.writeFile('/p/package-lock.json', bad);
     await expect(install({ ...options, registry: undefined })).rejects.toMatchObject({
-      code: 'EBROKENLOCK',
+      feature: 'npm-client.registry.packument',
     });
     expect(await f.vfs.readFileText('/p/package-lock.json')).toBe(bad);
   }, 30000);

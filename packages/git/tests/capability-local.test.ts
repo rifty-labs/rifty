@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { makeGit } from '../src/git.ts';
+import type { GitHttp } from '../src/http-plugin.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const AUTHOR = {
@@ -46,4 +47,23 @@ it('clone over a non-smart-HTTP transport loud-throws NotImplementedError', asyn
   await expect(g.clone({ url: 'ssh://github.com/x/y.git' })).rejects.toThrow(
     /Not implemented: git\.transport\.ssh/,
   );
+});
+
+it('stays bound to the options makeGit got', async () => {
+  const vfs = memoryVfs();
+  const asked: string[] = [];
+  const http = (name: string): GitHttp => ({
+    request: async () => {
+      asked.push(name);
+      throw new Error('offline');
+    },
+  });
+  const options = { fs: gitFsOf(vfs), dir: '/r', corsProxy: '', http: http('first') };
+  const g = makeGit(options);
+  options.dir = '/s';
+  options.http = http('second');
+  await g.init();
+  expect([await vfs.exists('/r/.git'), await vfs.exists('/s')]).toEqual([true, false]);
+  await expect(g.lsRemote({ url: 'http://localhost/r.git' })).rejects.toThrow('offline');
+  expect(asked).toEqual(['first']);
 });

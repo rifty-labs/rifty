@@ -1,5 +1,5 @@
 export { isLoopbackHost } from '@riftydev/io';
-export { registryOrigin, installHttpRegistry } from './http/registry-route.ts';
+export { connectedRegistry, installHttpRegistry, registryOrigin } from './http/registry-route.ts';
 export {
   default as net,
   createServer as createNetServer,
