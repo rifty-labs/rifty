@@ -16,3 +16,6 @@ its line and aborts what still runs. Outliving needs an owner for the process af
 gone (`kernel/server-shaped-worker-process-lifecycle`). Its own ADR when taken up.
 
 A process group (`kill -- -<pid>`, Ctrl+C to a whole job) is the kernel's: none yet.
+
+`sh -c 'sleep 9 & kill $!; sleep 1; wait $!'` prints `Terminated`; dash prints it only when no command
+between the two saw the job end.

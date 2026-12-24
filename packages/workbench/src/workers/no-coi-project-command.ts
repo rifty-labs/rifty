@@ -5,6 +5,7 @@ import {
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  RIFTY_ACCOUNT,
   type RunNodeEntryOptions,
   type SerializedRuntimeError,
   type ToolchainCommandInput,
@@ -264,6 +265,7 @@ export async function runNoCoiProjectCommand(
       shName,
       cwd,
       env,
+      uid: RIFTY_ACCOUNT.uid,
       fileSystem: hooks.fs,
       allowBackground: false,
       processes: shellProcesses,

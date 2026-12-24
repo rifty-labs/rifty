@@ -5,11 +5,12 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
+import { refuseKept } from './bash-variables.ts';
 import type { Fds } from './fds.ts';
 import { type Field, expandGlob } from './glob-expand.ts';
 import { matches, replace, trim } from './pattern.ts';
 import type { Dialect, ParameterOp, Part, Program, Word } from './script-tree.ts';
-import type { State } from './shell-state.ts';
+import { type State, Unassignable } from './shell-state.ts';
 
 /** Where a word stands. */
 export interface Reading {
@@ -43,12 +44,6 @@ type Piece =
     }
   /** `$@`, `$*`. */
   | { readonly quoted: boolean; readonly list: readonly string[]; readonly star: boolean };
-
-/** Numbers bash keeps itself, a value given to them or not. */
-const KEPT =
-  /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|EPOCHSECONDS|E?UID|LINENO|PIPESTATUS|PPID|S?RANDOM|SECONDS)$/u;
-/** Those it starts with, a line's own from then on. */
-const GIVEN = /^(?:COLUMNS|LINES|OPTIND|SHLVL)$/u;
 
 /** Reads parts, and waits where a substitution runs. */
 type Reader<T> = Generator<Promise<string>, T, string>;
@@ -115,7 +110,7 @@ export class Expansion {
     return evaluate(this.join(expression, pieces, from.state), this.bash, {
       get: (name) => {
         const value = this.value(name, from.state);
-        this.lacks(name, value);
+        if (this.bash) refuseKept(name, value);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
@@ -128,6 +123,7 @@ export class Expansion {
     try {
       return this.evaluate(expression, pieces, from);
     } catch (error) {
+      if (error instanceof Unassignable) return this.host.fail(error.message, 1, from);
       if (!(error instanceof ArithmeticError)) throw error;
       return this.host.fail(of + error.message, this.bash ? 1 : 2, from);
     }
@@ -169,7 +165,7 @@ export class Expansion {
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     // `${COLUMNS:-80}` has its answer.
     const asks = op?.kind === 'default' && /^(?:COLUMNS|LINES)$/u.test(name);
-    if (from.sum && !list && !asks) this.lacks(name, value);
+    if (this.bash && from.sum && !list && !asks) refuseKept(name, value);
     if (op?.kind === 'default') {
       const text = list ? list.join(joint(name === '*')) : value;
       const set = list ? list.length > 0 : value !== undefined;
@@ -241,7 +237,7 @@ export class Expansion {
     if (fixed) this.host.fail(`${name}: bad variable name`, 2, from);
     const text = this.join(word, pieces, from.state);
     if (test === '=') {
-      from.state.assign(name, text);
+      this.assign(name, text, from);
       return text;
     }
     const why = empty
@@ -254,6 +250,15 @@ export class Expansion {
       this.unsetStatus(from.state),
       from,
     );
+  }
+
+  private assign(name: string, value: string, from: Reading): void {
+    try {
+      from.state.assign(name, value);
+    } catch (error) {
+      if (!(error instanceof Unassignable)) throw error;
+      this.host.fail(error.message, 1, from);
+    }
   }
 
   /** `${x:offset:length}`, over characters or, for `$@`, `$0` and the parameters. */
@@ -310,15 +315,6 @@ export class Expansion {
     return (text) => replace(text, body!, anchor as '' | '#' | '%', replacement);
   }
 
-  /** Asked for in an expression: they would count as 0, or stand still. */
-  private lacks(name: string, value: string | undefined): void {
-    if (this.bash && (KEPT.test(name) || (value === undefined && GIVEN.test(name))))
-      throw new NotImplementedError(
-        'shell.special-parameter',
-        `\`${name}\`: bash's own variables have no value here — use a name of your own, or a node script`,
-      );
-  }
-
   /** `undefined`: unset. */
   private value(name: string, state: State): string | undefined {
     if (name === '?') return String(state.status);
@@ -327,7 +323,7 @@ export class Expansion {
     if (/^0+$/u.test(name)) return this.host.name;
     if (/^\d+$/u.test(name)) return state.params[Number(name) - 1];
     // A shell always has its cwd in PWD.
-    return state.vars.get(name) ?? (name === 'PWD' ? state.cwd : undefined);
+    return state.get(name) ?? (name === 'PWD' ? state.cwd : undefined);
   }
 
   /** `set -u`: the line ends; an interactive shell goes on. */

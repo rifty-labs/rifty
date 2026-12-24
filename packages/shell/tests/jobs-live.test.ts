@@ -125,6 +125,15 @@ describe.runIf(has('/usr/bin/bash'))('a line without a terminal, against live ba
   });
 });
 
+/**
+ * dash's `wait` names the signal that ended a job, unless dash had noted the end before: a race of
+ * its own (live, silent in 1 of 300 runs of `kill $!; wait $!`). Its text is recorded below.
+ */
+const untold = (answer: Answer): Answer => ({
+  ...answer,
+  stderr: answer.stderr.replace(/^(?:Terminated|Killed|Hangup|User defined signal 1)\n/gmu, ''),
+});
+
 describe.runIf(has('/usr/bin/dash'))('sh -c, against live dash', () => {
   it.concurrent.each([...LINES, 'sleep 0.05 & kill %1; echo $?; wait %1; echo $?'])(
     '%s',
@@ -133,9 +142,17 @@ describe.runIf(has('/usr/bin/dash'))('sh -c, against live dash', () => {
         rifty(line, 'sh'),
         live('/usr/bin/dash', 'sh', line),
       ]);
-      expect(ours).toEqual(theirs);
+      expect(untold(ours)).toEqual(untold(theirs));
     },
   );
+});
+
+it.each([
+  ['sleep 50 & kill $!; wait $!; echo $?', 'Terminated\n', '143\n'],
+  ['sleep 50 & kill -9 $!; wait $!; echo $?', 'Killed\n', '137\n'],
+  ['sleep 50 & kill $!; wait; echo $?', '', '0\n'],
+])('sh -c, recorded from dash 0.5.12: %s', async (line, stderr, stdout) => {
+  expect(await rifty(line, 'sh')).toEqual({ status: 0, stderr, stdout });
 });
 
 /** Until the shell has seen the end of job `$p` (`$!`): then the next prompt tells of it. */

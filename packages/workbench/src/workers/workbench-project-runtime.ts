@@ -3,6 +3,7 @@ import { readRootProcessSnapshot } from '@riftydev/kernel';
 import {
   NODE_PROCESS_IDENTITY,
   NODE_REPL_GAP,
+  RIFTY_ACCOUNT,
   RIFTY_LOGIN_ENV,
   RIFTY_TERMINAL_ENV,
   classifyNodeInvocation,
@@ -324,6 +325,7 @@ export function createWorkbenchProjectRuntime(
       cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
       externalNpx: !!options.npm,
       env,
+      uid: RIFTY_ACCOUNT.uid,
       execBin: executeInstalledBin,
       execSh: async (zero, args, ctx) => {
         await options.packageState.reassertTemplateNodeModules(options.packageConfig);

@@ -515,9 +515,9 @@ const matrices = [
       ],
       ['`branch` / `listBranches` / `currentBranch` / `resolveRef`', '✅', 'Local refs'],
       [
-        '`checkout <branch>` / `-b [<start>]` / `<commit>` (detached)',
-        '✅',
-        "Branch switch, create+switch, detached HEAD; byte-exact stderr vs git 2.50.1 (frozen fixtures); dirty-tree conflict refused with git's exact `error:…Aborting` message (exit 1)",
+        '`checkout <branch>` / `-b`·`-B <name> [<start>]` / `<commit>` / `--detach [<commit>]` / `-f`',
+        '⚠️',
+        "Files, index and refs move as in git, or the command is refused with git's text and nothing changes (compared with the host git by table and over generated states). ⚠️ An ignored file in the way is refused; git overwrites it (backlog `shell/git-ignore-matching`). Example: a commit that tracks `dist/` or `node_modules/`, which you ignore now. Move or remove the file, or use `-f`, which also drops your other uncommitted edits. Stricter than git: staged changes in a directory that becomes a file are refused with git's words for local changes (commit or stash them); git 2.53.0 drops them: where branch `t` has a file `tool`, `mkdir tool; echo x > tool/x; git add tool; git checkout t` exits 0 and `tool/x` is gone; a switch that puts a file in place of the caller's directory or one above it is refused, git refuses only for the directory itself; `-f` is refused (exit 128) where the caller's directory is a file in the index or the target: with `e` a file in both, `rm e; mkdir e; cd e; git checkout -f t` exits 0 in git 2.53.0 and puts the file back; a file standing where the index has a submodule is refused without `-f`; a tracked directory replaced by a link to its files is refused without `-f`, and with `-f` the link stays while it gives those files after the switch (git goes by the timestamps in its index); a missing object stops the switch before any write; a name that another branch blocks (`a/x` beside `a`) is refused before files move. A write that fails midway leaves the files written so far, with HEAD and the index as they were. In the list of carried-over changes a change of type shows as `M`, a change of mode alone is left out and names are not quoted. Leaving a detached HEAD prints no `Previous HEAD position…` and no warning about commits left behind (backlog `shell/git-switch-says-less`).",
       ],
       [
         '`checkout [--] <pathspec>` / `<tree-ish> -- <pathspec>` (restore)',
@@ -525,14 +525,14 @@ const matrices = [
         'Restore the worktree from the index or restore both from a tree-ish. HEAD stays unchanged. Restoring a regular file over an existing directory fails with `EISDIR` (backlog `shell/git-checkout-replacement-directory`).',
       ],
       [
-        'checkout `--orphan` / `-B` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',
+        'checkout `--orphan` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',
         '❌',
         "`NotImplementedError('git.checkout.<x>')` (exit 128) — out of the v1 checkout subset, never a leaked plumbing error, never mislabeled as a typo",
       ],
       [
-        '`switch <branch>` / `-c [<start>]` / `--detach <commit>`',
-        '✅',
-        "Branch-only switch / create+switch / detach; byte-exact stderr vs git 2.50.1 (frozen fixtures). `switch --detach` prints the HEAD-line ONLY (no advisory). A non-`--detach` commit → git's `fatal: a branch is expected, got commit` (exit 128); a name that is neither a branch nor any ref → `fatal: invalid reference: <name>` (exit 128); `switch -` (previous branch) → `NotImplementedError('git.switch.previous')` (no reflog)",
+        '`switch <branch>` / `-c`·`-C <name> [<start>]` / `--detach [<commit>]`',
+        '⚠️',
+        "The same move as `checkout`, with its limits. `switch --detach` prints the HEAD-line ONLY (no advisory). A non-`--detach` commit → git's `fatal: a branch is expected, got commit` (exit 128); a name that is neither a branch nor any ref → `fatal: invalid reference: <name>` (exit 128); `switch -` (previous branch) → `NotImplementedError('git.switch.previous')` (no reflog)",
       ],
       [
         '`restore [--staged] [--source=<tree>] <pathspec>`',
