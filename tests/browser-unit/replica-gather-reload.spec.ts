@@ -151,8 +151,9 @@ test('reloads mid burst, after flush and mid npm ci reopen to what each barrier 
     await test.step('mid write stream, right after a flush acknowledgement', async () => {
       await startUntil(page, 'node stream.cjs', 'STREAMING');
       // Files the owner holds when the flush is asked: the last ~100 ms of them are still gathering.
+      // A string: a TTY colours a logged number.
       const seen = Number(
-        await run(`node -e "console.log(require('node:fs').readdirSync('stream').length)"`),
+        await run(`node -e "console.log(String(require('node:fs').readdirSync('stream').length))"`),
       );
       await page.evaluate(async (fixtureUrl) => {
         const f = await import(/* @vite-ignore */ fixtureUrl);

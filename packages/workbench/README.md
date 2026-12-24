@@ -170,9 +170,11 @@ reload. `required`/`preferred` are for projects whose edits must survive
 reload. Both use a checksum-validated segmented OPFS replica; every writer shares
 its persistence barrier, and reopen validates the full image before readiness.
 Durability is promised at barriers (a durability acknowledgment, project close,
-owner shutdown, a guest `fsync`). Without one, a write is admitted into an OPFS
-commit at most 100 ms after it is made (while the owner's event loop is free),
-or when the commit then running lands if that is later, and is on OPFS when its own commit lands (ADR-0643): a tab closed,
+owner shutdown, a guest `fsync`). Without one, OPFS commits are spaced 100 ms
+apart (ADR-0643): a write after a quiet 100 ms is admitted into a commit as
+before, one sooner after the last admission at most 100 ms after it is made
+(while the owner's event loop is free), or when the commit then running lands
+if that is later; it is on OPFS when its own commit lands. A tab closed,
 reloaded or crashed before that reopens without those writes, at the last
 committed state, never a torn file. A finished command is not a barrier
 (ADR-0261), but it admits what it wrote at once: back at the prompt, its writes

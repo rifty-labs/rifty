@@ -38,9 +38,10 @@
  *   SUCCESSFULLY — failure-settles and timed-out (watchdog-released) ops never
  *   advance it, so an unclean drain never mints `persisted === total`. One
  *   snapshot per settle: an op, or a whole replica batch.
- * - Replica batches gather (ADR-0643): an idle drain admits the ready ops
- *   {@link REPLICA_GATHER_MS} after the first of them was enqueued, at once
- *   when the gather reaches {@link REPLICA_GATHER_MAX_OPS} ops or
+ * - Replica batches are spaced (ADR-0643): an idle drain admits the ready ops
+ *   on main's microtask, unless a batch was admitted less than
+ *   {@link REPLICA_GATHER_MS} ago — then when that much has passed since it;
+ *   at once when they reach {@link REPLICA_GATHER_MAX_OPS} ops or
  *   {@link REPLICA_GATHER_MAX_BYTES} capture bytes, and at once on every
  *   barrier (reporting, settled, `afterMutations`) for the ops before it. A
  *   commit in flight still holds the next batch until it settles.
@@ -86,7 +87,7 @@ export interface DrainSchedulerHooks {
  * of hanging; the operation itself keeps its lane and fences. */
 export const PERSIST_OPERATION_REPORT_TIMEOUT_MS = 30_000;
 
-/** Replica: the longest an idle drain lets a ready op wait for company (ADR-0643). */
+/** Replica: the least time between two batch admissions, barriers and caps aside (ADR-0643). */
 const REPLICA_GATHER_MS = 100;
 /** Replica: a gather of this many ops is admitted at once (ADR-0643). */
 const REPLICA_GATHER_MAX_OPS = 4096;
@@ -274,10 +275,11 @@ export class OpfsDrainScheduler {
   /** Live flush-progress observers (ADR-0359); each dies with its watermark. */
   private readonly progressObservers = new Set<WatermarkProgressObserver>();
   private readonly hooks: DrainSchedulerHooks;
-  /** Replica gather: armed while the drain is idle with ready ops; fires when they are due. */
+  private batchScheduled = false;
+  /** Replica: armed while the drain is idle with ready ops not yet due; fires when they are. */
   private gatherTimer: { clear(): void; readonly at: number } | null = null;
-  /** Replica gather: when the oldest ready op was enqueued. */
-  private gatherSince = 0;
+  /** Replica: when the latest batch was admitted. */
+  private lastAdmission = Number.NEGATIVE_INFINITY;
   /** Replica gather: capture bytes per ready path, and their sum. */
   private readonly gatherBytes = new Map<string, number>();
   private gatherTotal = 0;
@@ -336,7 +338,6 @@ export class OpfsDrainScheduler {
     this.pending.set(operation.sequence, op);
     if (this.batch) {
       for (const path of operation.paths) this.registry.set(path, op);
-      if (this.ready.length === 0) this.gatherSince = this.timers.now();
       this.ready.push(op);
       for (const path of operation.paths) {
         const bytes = this.hooks.bytesOf?.(path) ?? 0;
@@ -344,8 +345,16 @@ export class OpfsDrainScheduler {
         this.gatherBytes.set(path, bytes);
       }
       this.reportCapacityStarved();
-      // Never admitted inside the caller's mutation: the capture waits for a timer turn.
-      if (this.activeCount === 0) this.armGather();
+      if (this.activeCount > 0) return;
+      // Never admitted inside the caller's mutation: due ops wait for main's microtask.
+      if (this.gatherWait() > 0) this.armGather();
+      else if (!this.batchScheduled) {
+        this.batchScheduled = true;
+        queueMicrotask(() => {
+          this.batchScheduled = false;
+          this.admit();
+        });
+      }
       return;
     }
     const deps = this.collectDependencies(op);
@@ -468,7 +477,7 @@ export class OpfsDrainScheduler {
     if (first.operation.sequence <= this.dueThrough) return 0;
     if (this.ready.length >= REPLICA_GATHER_MAX_OPS) return 0;
     if (this.gatherTotal >= REPLICA_GATHER_MAX_BYTES) return 0;
-    return this.gatherSince + REPLICA_GATHER_MS - this.timers.now();
+    return this.lastAdmission + REPLICA_GATHER_MS - this.timers.now();
   }
 
   /** Arms the gather timer for when the ready ops are due, unless one armed fires no later. */
@@ -491,7 +500,7 @@ export class OpfsDrainScheduler {
 
   private admit(): void {
     if (this.batch) {
-      // A settle: due ops go now (main's behavior), the rest wait out their gather.
+      // A settle: due ops go now (main's behavior), the rest wait out the spacing.
       if (this.ready.length === 0) return;
       if (this.gatherWait() <= 0) this.admitBatch();
       else this.armGather();
@@ -516,6 +525,7 @@ export class OpfsDrainScheduler {
     this.gatherTimer = null;
     this.gatherBytes.clear();
     this.gatherTotal = 0;
+    this.lastAdmission = this.timers.now();
     const ops = this.ready.splice(0);
     this.activeCount = ops.length;
     for (const op of ops) {

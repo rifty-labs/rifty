@@ -1,15 +1,16 @@
 /**
- * Replica batches gather (ADR-0643): an idle drain admits ready ops 100 ms after the first was
- * enqueued, at once at 4096 ops or 16 MiB of capture, and at once on every barrier for the ops
- * before it. The OPFS native side is the absent browser API: commits encode real segments with the
- * replica codec, a gate stands for the native write, and HEAD (the committed segment list) moves
- * only when the gate opens — what a reopen replays with the codec's own `applyReplicaRecords`.
+ * Replica batches are spaced (ADR-0643): an idle drain admits ready ops on main's microtask unless a
+ * batch was admitted less than 100 ms ago — then 100 ms after that admission; at once at 4096 ops or
+ * 16 MiB of capture, and at once on every barrier for the ops before it. The OPFS native side is the
+ * absent browser API: commits encode real segments with the replica codec, a gate stands for the
+ * native write, and HEAD (the committed segment list) moves only when the gate opens — what a reopen
+ * replays with the codec's own `applyReplicaRecords`.
  * Supplied clock (the OS boundary: fake `setTimeout`/`performance`) for the three documented
  * numbers (ADR-0643, Workbench and SDK READMEs), tested at exactly those values; each property they
- * guard keeps a real-clock row below (a stream across windows with real-length commits, admission
- * behind a commit, both caps, the byte de-duplication at a path's last size, a barrier's watermark,
- * the batch behind a commit whole, every barrier, the realm's clock in either install order and
- * under a guest `performance`). Supplied-clock drains get the faked clock through the `timers` seam.
+ * guard keeps a real-clock row below (a stream with real-length commits, admission behind a commit,
+ * both caps, the byte de-duplication at a path's last size, a barrier's watermark, the batch behind a
+ * commit whole, every barrier, the realm's clock in either install order and under a guest
+ * `performance`). Supplied-clock drains get the faked clock through the `timers` seam.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersistOperation } from './opfs-drain-scheduler.ts';
@@ -176,6 +177,17 @@ const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 
+/** A batch was just admitted and has landed: the next ready ops wait out the spacing. */
+async function spaced(fs: OpfsFsSync, disk: ReturnType<typeof replicaDisk>): Promise<number> {
+  const started = disk.nextCommit();
+  fs.writeFileSync('/seed', bytes(0));
+  await started;
+  const seed = disk.commits.at(-1);
+  seed?.open();
+  await seed?.landed;
+  return seed?.at ?? 0;
+}
+
 /** A drain on the supplied clock: the timers faked when it opens. */
 const supplied = (disk: ReturnType<typeof replicaDisk>) =>
   new OpfsFsSync(root(), surface, {
@@ -197,37 +209,52 @@ describe('replica batch gathering (ADR-0643)', () => {
     vi.restoreAllMocks();
   });
 
-  it(`an op waits exactly ${REPLICA_GATHER_MS} ms on an idle drain; ops of the window ride along`, async () => {
+  it(`a write after ${REPLICA_GATHER_MS} quiet ms goes on main's microtask; one sooner after an admission waits exactly until ${REPLICA_GATHER_MS} ms after it`, async () => {
+    const disk = replicaDisk({ autoOpen: true });
+    const fs = supplied(disk);
+    const t0 = performance.now();
+    fs.writeFileSync('/a', bytes(1));
+    expect(disk.commits).toHaveLength(0); // never inside the mutation
+    await vi.advanceTimersByTimeAsync(0);
+    expect(disk.commits.map((c) => [c.paths, c.at - t0])).toEqual([[['/a'], 0]]);
+    await disk.commits[0]?.landed;
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS / 2);
+    fs.writeFileSync('/b', bytes(2));
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS / 2 - 1);
+    fs.writeFileSync('/c', bytes(3)); // rides along
+    expect(disk.commits).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(disk.commits.map((c) => [c.paths, c.at - t0])).toEqual([
+      [['/a'], 0],
+      [['/b', '/c'], REPLICA_GATHER_MS],
+    ]);
+    await disk.commits[1]?.landed;
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS); // quiet since that admission
+    fs.writeFileSync('/d', bytes(4));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(disk.commits.map((c) => [c.paths, c.at - t0]).at(-1)).toEqual([
+      ['/d'],
+      2 * REPLICA_GATHER_MS,
+    ]);
+  });
+
+  it('behind a commit in flight an op is admitted 100 ms after that commit was, or when it settles if later', async () => {
     const disk = replicaDisk();
     const fs = supplied(disk);
     const t0 = performance.now();
     fs.writeFileSync('/a', bytes(1));
-    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS / 2);
+    await vi.advanceTimersByTimeAsync(0); // /a admitted at t0, its commit held
+    await vi.advanceTimersByTimeAsync(10);
     fs.writeFileSync('/b', bytes(2));
-    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS / 2 - 1);
-    expect(disk.commits).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(disk.commits.map((c) => [c.paths, c.at - t0])).toEqual([
-      [['/a', '/b'], REPLICA_GATHER_MS],
-    ]);
-  });
-
-  it('behind a commit in flight an op is admitted at its own deadline, or when that commit settles if later', async () => {
-    const disk = replicaDisk();
-    const fs = supplied(disk);
-    fs.writeFileSync('/a', bytes(1));
-    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS);
-    const t1 = performance.now();
-    fs.writeFileSync('/b', bytes(2)); // due at t1 + W
     await vi.advanceTimersByTimeAsync(10);
     disk.commits[0]?.open();
     await disk.commits[0]?.landed;
-    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS - 11);
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS - 21);
     expect(disk.commits).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(disk.commits.map((c) => c.paths)).toEqual([['/a'], ['/b']]);
-    expect((disk.commits[1]?.at ?? 0) - t1).toBe(REPLICA_GATHER_MS);
-    // Past its deadline while the commit runs: admitted the moment it settles.
+    expect((disk.commits[1]?.at ?? 0) - t0).toBe(REPLICA_GATHER_MS);
+    // Past its spacing while the commit runs: admitted the moment it settles.
     fs.writeFileSync('/c', bytes(3));
     await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS * 3);
     expect(disk.commits).toHaveLength(2);
@@ -261,33 +288,38 @@ describe('replica batch gathering (ADR-0643)', () => {
     expect(await settle(flushed)).toBe('resolved');
   });
 
-  it(`a gather of ${REPLICA_GATHER_MAX_OPS} ops is admitted at the next turn, never inside the mutation`, async () => {
+  it(`inside the spacing, ${REPLICA_GATHER_MAX_OPS} ready ops are admitted at the next turn, never inside the mutation`, async () => {
     const disk = replicaDisk();
     const fs = supplied(disk);
+    await spaced(fs, disk);
     for (let i = 0; i < REPLICA_GATHER_MAX_OPS - 1; i++) fs.writeFileSync(`/f${i}`, bytes(1));
     await vi.advanceTimersByTimeAsync(1);
-    expect(disk.commits).toHaveLength(0);
+    expect(disk.commits).toHaveLength(1);
     fs.writeFileSync('/last', bytes(1));
-    expect(disk.commits).toHaveLength(0);
+    expect(disk.commits).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(0);
-    expect(disk.commits.map((c) => c.ops)).toEqual([REPLICA_GATHER_MAX_OPS]);
+    expect(disk.commits.map((c) => c.ops)).toEqual([1, REPLICA_GATHER_MAX_OPS]);
   });
 
-  it(`a gather whose capture reaches ${REPLICA_GATHER_MAX_BYTES} bytes is admitted at the next turn; a path counts once, at its last size`, async () => {
+  it(`inside the spacing, ready ops whose capture reaches ${REPLICA_GATHER_MAX_BYTES} bytes are admitted at the next turn; a path counts once, at its last size`, async () => {
     const disk = replicaDisk();
     const fs = supplied(disk);
+    await spaced(fs, disk);
     const big = new Uint8Array(REPLICA_GATHER_MAX_BYTES - 1);
     fs.writeFileSync('/big', big);
     fs.writeFileSync('/big', big);
     fs.writeFileSync('/big', big);
     await vi.advanceTimersByTimeAsync(1);
-    expect(disk.commits).toHaveLength(0);
+    expect(disk.commits).toHaveLength(1);
     fs.writeFileSync('/one', bytes(1));
     await vi.advanceTimersByTimeAsync(0);
-    expect(disk.commits.map((c) => [c.ops, c.bytes])).toEqual([[4, REPLICA_GATHER_MAX_BYTES]]);
+    expect(disk.commits.map((c) => [c.ops, c.bytes])).toEqual([
+      [1, 1],
+      [4, REPLICA_GATHER_MAX_BYTES],
+    ]);
   });
 
-  it('a write burst on an idle drain (tarball extraction, 48 MiB in 256 KiB pieces within one window) is cut at the byte bound', async () => {
+  it('a write burst (tarball extraction, 48 MiB in 256 KiB pieces within one spacing) is cut at the byte bound', async () => {
     const disk = replicaDisk({ autoOpen: true });
     const fs = supplied(disk);
     const file = 1024 * 1024;
@@ -297,7 +329,7 @@ describe('replica batch gathering (ADR-0643)', () => {
       for (let offset = 0; offset < file; offset += piece.byteLength) {
         if (offset === 0) fs.writeFileSync(`/pkg/f${f}`, piece);
         else fs.writeFileRangeSync(`/pkg/f${f}`, piece, offset);
-        // One guest write per owner task, 20 µs apart: the whole burst fits in one window.
+        // One guest write per owner task, 20 µs apart: the whole burst fits in one spacing.
         await vi.advanceTimersByTimeAsync(0.02);
         await Promise.all(disk.commits.map((c) => c.landed));
       }
@@ -393,7 +425,7 @@ describe('replica batch gathering (ADR-0643)', () => {
     await land();
     await fenced;
     expect(committed()).toBe(steps.length);
-    expect(landed).toBe(3);
+    expect(landed).toBe(4);
     check();
   });
 });
@@ -406,7 +438,29 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     vi.restoreAllMocks();
   });
 
-  it('a 1 s stream of writes 10 ms apart, each commit taking 20 ms: one commit per window, every write admitted within its window', async () => {
+  it("a write after a quiet spacing is admitted on main's microtask, before a timer armed just before it", async () => {
+    const disk = replicaDisk({ autoOpen: true });
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    await spaced(fs, disk);
+    // The spacing passes: as long as another drain's whole spacing, admitted after it.
+    const other = replicaDisk({ autoOpen: true });
+    const ofs = new OpfsFsSync(root(), surface, { replica: other.sink });
+    const otherFirst = other.nextCommit();
+    ofs.writeFileSync('/x', bytes(1));
+    await otherFirst;
+    const otherSecond = other.nextCommit();
+    ofs.writeFileSync('/y', bytes(1));
+    await otherSecond;
+    const atTimerTurn = new Promise<number>((resolve) =>
+      setTimeout(() => resolve(disk.commits.length), 0),
+    );
+    fs.writeFileSync('/a', bytes(1));
+    expect(disk.commits).toHaveLength(1); // never inside the mutation
+    // Not a timer of its own, not a spacing counted from the write.
+    expect(await atTimerTurn).toBe(2);
+  });
+
+  it('a 1 s stream of writes 10 ms apart, each commit taking 20 ms: one commit per spacing, every write admitted within it', async () => {
     const disk = replicaDisk({ commitMs: 20 });
     const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
     const made = new Map<string, number>();
@@ -425,34 +479,52 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
       const commit = disk.commits.find((c) => c.paths.includes(path));
       lag = Math.max(lag, (commit?.at ?? Number.POSITIVE_INFINITY) - at);
     }
-    // About one commit per window the stream spanned, however slow the timer turns ran: not one
-    // per write or per settle (no window), not one for the stream (a sliding one).
+    // About one commit per 100 ms the stream spanned, however slow the timer turns ran: not one
+    // per write or per settle (no spacing), not one for the stream (spaced from the last write).
     const windows = Math.ceil(((disk.commits.at(-1)?.at ?? 0) - t0) / REPLICA_GATHER_MS);
-    // physical: observed 0.91 commits per window, margin 2.3× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
+    // physical: observed 1.00 commits per window min, margin 2.5× (linux-x64 WSL2, 30 runs at load average 3–13, 2026-12-24)
     expect(disk.commits.length).toBeGreaterThanOrEqual(windows * 0.4);
-    // physical: observed 0.91 commits per window, margin 2.2× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
-    expect(disk.commits.length).toBeLessThanOrEqual(windows * 2);
-    // physical: observed 109.5 ms, margin 2.3× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
+    // physical: observed 1.09 commits per window max, margin 2.3× (linux-x64 WSL2, 30 runs at load average 3–13, 2026-12-24)
+    expect(disk.commits.length).toBeLessThanOrEqual(windows * 2.5);
+    // physical: observed 100.1 ms max, margin 2.5× (linux-x64 WSL2, 30 runs at load average 3–13, 2026-12-24)
     expect(lag).toBeLessThan(250);
     expect(tree(disk.reopen())[last]).toBe(String((WRITES - 1) % 251));
   });
 
-  it(`a gather of ${REPLICA_GATHER_MAX_OPS} ops, or of ${REPLICA_GATHER_MAX_BYTES} capture bytes, is admitted at the next timer turn`, async () => {
-    const disk = replicaDisk({ autoOpen: true });
-    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
-    for (let i = 0; i < REPLICA_GATHER_MAX_OPS; i++) fs.writeFileSync(`/f${i}`, bytes(1));
-    expect(disk.commits).toHaveLength(0);
-    await turn();
-    expect(disk.commits.map((c) => c.ops)).toEqual([REPLICA_GATHER_MAX_OPS]);
-    await disk.commits[0]?.landed;
-    await turn();
-    fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES));
-    await turn();
-    expect(disk.commits.map((c) => c.bytes)).toEqual([
-      REPLICA_GATHER_MAX_OPS,
-      REPLICA_GATHER_MAX_BYTES,
-    ]);
-  });
+  for (const [name, fill] of [
+    [
+      `${REPLICA_GATHER_MAX_OPS} ops`,
+      (fs: OpfsFsSync) => {
+        for (let i = 0; i < REPLICA_GATHER_MAX_OPS; i++) fs.writeFileSync(`/f${i}`, bytes(1));
+      },
+    ],
+    [
+      `${REPLICA_GATHER_MAX_BYTES} capture bytes`,
+      (fs: OpfsFsSync) => {
+        fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES));
+      },
+    ],
+  ] as const) {
+    it(`inside the spacing, ready ops reaching ${name} are admitted at the next timer turn`, async () => {
+      const disk = replicaDisk({ autoOpen: true });
+      const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+      const warm = new OpfsFsSync(root(), surface, {
+        replica: replicaDisk({ autoOpen: true }).sink,
+      });
+      fill(warm);
+      await warm.flush();
+      const admitted = await spaced(fs, disk);
+      fill(fs);
+      expect(disk.commits).toHaveLength(1);
+      await turn();
+      expect(disk.commits).toHaveLength(2);
+      // Admitted inside the spacing, so only the cap could have admitted them.
+      // physical: observed 29.9 ms max (ops; bytes 22.3 ms max), margin 3.3× (linux-x64 WSL2, 30 runs at load average 3–13, 2026-12-24)
+      expect((disk.commits[1]?.at ?? Number.POSITIVE_INFINITY) - admitted).toBeLessThan(
+        REPLICA_GATHER_MS,
+      );
+    });
+  }
 
   it('a path counts once toward the byte cap, at its last size', async () => {
     const disk = replicaDisk({ autoOpen: true });
@@ -461,21 +533,24 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     const warm = new OpfsFsSync(root(), surface, { replica: replicaDisk({ autoOpen: true }).sink });
     warm.writeFileSync('/warm', half);
     await warm.flush();
-    const t0 = performance.now();
+    const admitted = await spaced(fs, disk);
     fs.writeFileSync('/a', bytes(1));
     fs.writeFileSync('/a', half); // counted at its first size, /b below would not reach the cap
-    fs.writeFileSync('/a', half); // counted twice, the gather would be due now
+    fs.writeFileSync('/a', half); // counted twice, the batch would be due now
     await turn();
-    // Inside the 100 ms window, so only the cap could have admitted it.
-    // physical: observed 41.3 ms, margin 2.4× (linux-x64 WSL2, 60 runs at load average 5, 2026-12-23)
-    expect(performance.now() - t0).toBeLessThan(REPLICA_GATHER_MS);
-    expect(disk.commits).toHaveLength(0);
+    // Inside the spacing, so only the cap could have admitted it.
+    // physical: observed 4.5 ms max, margin 22× (linux-x64 WSL2, 30 runs at load average 3–13, 2026-12-24)
+    expect(performance.now() - admitted).toBeLessThan(REPLICA_GATHER_MS);
+    expect(disk.commits).toHaveLength(1);
     fs.writeFileSync('/b', half);
     await turn();
-    expect(disk.commits.map((c) => [c.ops, c.bytes])).toEqual([[4, REPLICA_GATHER_MAX_BYTES]]);
+    expect(disk.commits.map((c) => [c.ops, c.bytes])).toEqual([
+      [1, 1],
+      [4, REPLICA_GATHER_MAX_BYTES],
+    ]);
   });
 
-  it('a barrier covers only the ops before it; the next batch is admitted on its own deadline and goes whole', async () => {
+  it('a barrier covers only the ops before it; the next batch is admitted on the spacing and goes whole', async () => {
     const disk = replicaDisk();
     const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
     fs.writeFileSync('/a', bytes(1));
@@ -485,11 +560,11 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     disk.commits[0]?.open();
     await flushed;
     await turn();
-    // Inside /b's window, so only a barrier could have admitted it.
-    // physical: observed 22.5 ms, margin 4.4× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
+    // Inside the spacing from /a's admission, so only a barrier could have admitted /b.
+    // physical: observed 19.1 ms max, margin 5.2× (linux-x64 WSL2, 30 runs at load average 3–13, 2026-12-24)
     expect(performance.now() - tB).toBeLessThan(REPLICA_GATHER_MS);
     expect(disk.commits).toHaveLength(1);
-    // No later write re-arms it: the settle armed its deadline.
+    // No later write re-arms it: the settle armed the spacing.
     await disk.nextCommit();
     expect(disk.commits.map((c) => c.paths)).toEqual([['/a'], ['/b']]);
     // Behind that commit, past the ops cap: one batch at its settle, never split.
@@ -504,17 +579,21 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     expect(disk.commits).toHaveLength(3);
   });
 
-  it('behind a commit in flight an op past its deadline is admitted the moment that commit settles', async () => {
+  it('behind a commit in flight an op past its spacing is admitted the moment that commit settles', async () => {
     const disk = replicaDisk();
     const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
     fs.writeFileSync('/a', bytes(1));
-    void fs.flush(); // /a in flight
+    void fs.flush(); // /a admitted now, in flight
     fs.writeFileSync('/b', bytes(2));
-    // The commit runs (about) past /b's deadline: as long as another drain's whole gather window.
+    // The commit runs past /b's spacing: as long as another drain's whole spacing after its admission.
     const other = replicaDisk({ autoOpen: true });
-    const otherStarted = other.nextCommit();
-    new OpfsFsSync(root(), surface, { replica: other.sink }).writeFileSync('/x', bytes(1));
-    await otherStarted;
+    const ofs = new OpfsFsSync(root(), surface, { replica: other.sink });
+    const otherFirst = other.nextCommit();
+    ofs.writeFileSync('/x', bytes(1));
+    await otherFirst;
+    const otherSecond = other.nextCommit();
+    ofs.writeFileSync('/y', bytes(1));
+    await otherSecond;
     const started = disk.nextCommit();
     disk.commits[0]?.open();
     await disk.commits[0]?.landed;
@@ -522,8 +601,8 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     await started;
     const late = (disk.commits[1]?.at ?? 0) - settled;
     expect(disk.commits.map((c) => c.paths)).toEqual([['/a'], ['/b']]);
-    // Not a fresh window from the settle.
-    // physical: observed 1.6 ms, margin 31× (linux-x64 WSL2, 30 runs at load average 3, 2026-12-23)
+    // Not a fresh spacing from the settle.
+    // physical: observed 1.3 ms max, margin 37× (linux-x64 WSL2, 30 runs at load average 3–13, 2026-12-24)
     expect(late).toBeLessThan(REPLICA_GATHER_MS / 2);
     disk.commits[1]?.open();
   });
@@ -539,7 +618,6 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
         throw new Error('a guest timer');
       });
       const installsFirst = order.startsWith('a guest');
-      const started = disk.nextCommit();
       let fs: OpfsFsSync | null = null;
       if (!installsFirst)
         fs = new OpfsFsSync(root(), surface, { replica: disk.sink, ioReportTimeoutMs: 20 });
@@ -547,31 +625,37 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
       Object.assign(globalThis, { setTimeout: guest, clearTimeout: guest });
       try {
         fs ??= new OpfsFsSync(root(), surface, { replica: disk.sink, ioReportTimeoutMs: 20 });
-        fs.writeFileSync('/a', bytes(1)); // arms the deadline
-        fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES)); // re-arms: clears it
-        await started; // admitted by the realm's timer: arms the report watchdog
-        expect(disk.commits.map((c) => c.paths)).toEqual([['/a', '/big']]);
+        const seed = disk.nextCommit();
+        fs.writeFileSync('/s', bytes(1));
+        await seed; // its watchdog armed
+        disk.commits[0]?.open();
+        await disk.commits[0]?.landed;
+        const started = disk.nextCommit();
+        fs.writeFileSync('/a', bytes(1)); // inside the spacing: arms its timer
+        fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES)); // the cap: clears it
+        await started; // arms the report watchdog
+        expect(disk.commits.map((c) => c.paths)).toEqual([['/s'], ['/a', '/big']]);
         // The native commit is wedged; the watchdog still bounds flush().
         expect((await fs.flush()).total).toBe(2);
         expect(guest).not.toHaveBeenCalled();
       } finally {
         Object.assign(globalThis, realm);
-        disk.commits[0]?.open();
+        disk.commits[1]?.open();
       }
     });
   }
 
-  it("a guest that replaces the realm's `performance` mid-gather (fake timers from 0) moves no deadline", async () => {
+  it("a guest that replaces the realm's `performance` (fake timers) mid-spacing moves no admission", async () => {
     const disk = replicaDisk();
     const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
     fs.writeFileSync('/a', bytes(1));
     void fs.flush(); // /a in flight
-    fs.writeFileSync('/b', bytes(2)); // its window starts on the realm's clock
+    fs.writeFileSync('/b', bytes(2)); // its spacing counts from /a's admission, on the realm's clock
     // The guest's fake clock started a minute after the realm's (a tab open a minute).
     vi.spyOn(performance, 'now').mockReturnValue(performance.now() - 60_000);
     const second = disk.nextCommit();
     disk.commits[0]?.open();
-    await second; // a deadline read on the guest's clock would lie a minute ahead
+    await second; // a spacing read on the guest's clock would end a minute later
     expect(disk.commits.map((c) => c.paths)).toEqual([['/a'], ['/b']]);
     disk.commits[1]?.open();
   });
