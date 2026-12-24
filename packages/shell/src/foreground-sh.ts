@@ -1,5 +1,5 @@
 /** A `sh -c` line the terminal's shell runs itself, with no process of its own. */
-import { SIGNALS, type SignalName } from '@riftydev/io/internal/primitives';
+import { SIGNALS, type SignalName } from '@riftydev/io';
 import type { CommandContext, ForegroundSignals, ProcessExit } from './types.ts';
 
 /**

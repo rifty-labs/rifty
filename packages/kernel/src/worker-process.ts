@@ -340,8 +340,8 @@ export function startWorkerProcess(
     controlSignal(targetPid: number, signal: SignalName, dying?: true): boolean {
       if (this.#gone()) return false;
       if (dying && targetPid === pid) markWorkerGuestDead(spawnResult.spec.outputState);
-      const frame = { kind: 'control:signal', signal, pid: targetPid, ...(dying && { dying }) };
-      ports.ipc.postMessage(frame satisfies IpcFrame);
+      const frame: IpcFrame = { kind: 'control:signal', signal, pid: targetPid };
+      ports.ipc.postMessage(dying ? { ...frame, dying } : frame);
       return true;
     }
     _catchSignal(signal: SignalName): boolean {
@@ -455,14 +455,8 @@ export function startWorkerProcess(
         this._abandonTerminal(true);
         return;
       }
-      const failure: WorkerTerminalOutcome = {
-        kind: 'exit',
-        code: 1,
-        cause: 'failure',
-        error,
-      };
       fenceWorker(record);
-      this.#terminalOutcome = failure;
+      this.#terminalOutcome = { kind: 'exit', code: 1, cause: 'failure', error };
       this._abandonTerminal(true);
     }
     _transition(outcome: WorkerTerminalOutcome): boolean {
@@ -475,7 +469,7 @@ export function startWorkerProcess(
       if (this.#terminalOutcome !== null) return false;
       fenceWorker(record);
       // Dead of that signal already, whatever its program does while its descendants end.
-      const signal = outcome.kind === 'peererror' ? undefined : record.dyingOf;
+      const signal = outcome.kind !== 'peererror' && record.dyingOf;
       this.#terminalOutcome = signal ? { kind: 'signal', signal } : outcome;
       return true;
     }

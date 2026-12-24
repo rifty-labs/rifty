@@ -8,8 +8,7 @@
  * always wins over `Promise.then`), `patchPromiseForNextTick` patches
  * `Promise.prototype.then` in the realm so every then-callback drains pending
  * nextTicks before firing — gated to Node workers at the pre-entry seam (WASI
- * realms leave `then` native).
- * Code that captured the original `.then` before our patch bypasses the drain.
+ * realms leave `then` native). Code that captured `.then` before our patch bypasses the drain.
  */
 import { NotImplementedError, type SignalName } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';

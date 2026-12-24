@@ -192,7 +192,6 @@ export class NodeProcessExit {
     }
   }
   reallyExit(code: number): never {
-    assertGuestAlive();
     this.#reallyExits++;
     return this.#terminate(toUint8ExitCode(code), undefined, true, true);
   }
@@ -361,6 +360,7 @@ export class NodeProcessExit {
     joinPool = true,
     explicit = false,
   ): never {
+    assertGuestAlive();
     if (joinPool) completeSubmittedIo(this.#host.process);
     const signal = this.#exitSignal(status, died);
     if (
