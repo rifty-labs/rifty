@@ -161,6 +161,7 @@ const bytes = (data: Uint8Array): string => {
 const encoder = new TextEncoder();
 const lowered = (text: string): string => text.replace(/[A-Z]+/g, (part) => part.toLowerCase());
 
+/** The last line first: it is the one that decides. */
 function parse(data: Uint8Array, fold: boolean): Rule[] {
   const rules: Rule[] = [];
   for (const line of bytes(data)
@@ -181,7 +182,7 @@ function parse(data: Uint8Array, fold: boolean): Rule[] {
     const steps = pattern === '' ? undefined : compile(pattern, fold);
     if (steps) rules.push({ steps, negated, directoryOnly, nameOnly });
   }
-  return rules;
+  return rules.reverse();
 }
 
 /** One answer per key, asked for once. */
@@ -222,7 +223,7 @@ export class IgnoreRules {
     const names = ((await this.folds()) ? lowered(text) : text).split('/');
     const verdict = (rules: readonly Rule[], depth: number): boolean | undefined => {
       const [name, rest] = [names.at(-1) as string, names.slice(depth).join('/')];
-      const rule = rules.findLast(
+      const rule = rules.find(
         ({ steps, nameOnly, directoryOnly }) =>
           (directory || !directoryOnly) && matches(steps, nameOnly ? name : rest),
       );
