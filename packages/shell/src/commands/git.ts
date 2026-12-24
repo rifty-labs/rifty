@@ -2138,8 +2138,8 @@ function fetchRefspec(refspec: string): {
 
 function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delete?: boolean } {
   if (!refspec.includes(':')) return { ref: refspec };
-  const [ref, remoteRef] = refspec.split(':', 2) as [string, string];
-  if (remoteRef === '') throw new NotImplementedError('git.push.refspec');
+  const [ref, remoteRef, more] = refspec.split(':') as [string, string, string?];
+  if (remoteRef === '' || more !== undefined) throw new NotImplementedError('git.push.refspec');
   if (ref === '') return { remoteRef, delete: true };
   return { ref, remoteRef };
 }
@@ -2258,26 +2258,26 @@ async function doNetwork(
         await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
         break;
       case 'push': {
+        const forced = force ? { force: true } : {};
+        // `--tags` adds the tags to the ref named; alone it is all there is to send.
+        let sent: string[] = [];
+        if (!pushTags || rawRefspec !== undefined) {
+          sent = await g.push({
+            ...target,
+            ...(refspec.delete ? { delete: true } : {}),
+            ...forced,
+          });
+        }
         if (pushTags) {
           const tagNames = await g.listTags();
-          if (tagNames.length === 0) {
+          if (tagNames.length === 0 && rawRefspec === undefined) {
             await assertPushTagsRemoteReachable(g, target);
-            break;
           }
           for (const tag of tagNames) {
-            await g.push({
-              ...target,
-              ref: `refs/tags/${tag}`,
-              ...(force ? { force: true } : {}),
-            });
+            const ref = `refs/tags/${tag}`;
+            if (!sent.includes(ref)) await g.push({ ...target, ref, remoteRef: ref, ...forced });
           }
-          break;
         }
-        await g.push({
-          ...target,
-          ...(refspec.delete ? { delete: true } : {}),
-          ...(force ? { force: true } : {}),
-        });
         break;
       }
     }

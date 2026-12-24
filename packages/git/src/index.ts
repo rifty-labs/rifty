@@ -13,6 +13,7 @@ export {
   MergeRefusedError,
   NotCommitError,
   PathspecError,
+  PushRefusal,
   RemoteBranchAmbiguityError,
   StartPointError,
   StashRefusal,
