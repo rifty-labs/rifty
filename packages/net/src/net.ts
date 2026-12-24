@@ -652,7 +652,8 @@ export function connect(...args: unknown[]) {
 
 export const createConnection = connect;
 
-const net = {
+// A bundler takes a spread for a side effect and would keep all of net and io in the SDK's page entry.
+const net = /* @__PURE__ */ (() => ({
   ...autoSelectFamilyDefaults,
   createServer,
   connect,
@@ -663,5 +664,5 @@ const net = {
   Server,
   Socket,
   HttpFramedSocket,
-};
+}))();
 export default net;
