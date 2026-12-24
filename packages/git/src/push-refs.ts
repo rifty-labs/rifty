@@ -135,7 +135,11 @@ async function verdict(
     if (dst.startsWith('refs/tags/')) return 'already exists';
     const here = await git.readObject({ ...repo, oid: old, format: 'deflated' }).catch(missing);
     if (here === undefined) return 'fetch first';
-    const ahead = await git.isDescendent({ ...repo, oid, ancestor: old, depth: -1 });
+    // Of a tag, its commit: the server says whether a branch takes the tag.
+    const commit = async (id: string) => (await git.readCommit({ ...repo, oid: id })).oid;
+    const [ours, ancestor] = [await commit(oid), await commit(old)];
+    const ahead =
+      ours === ancestor || (await git.isDescendent({ ...repo, oid: ours, ancestor, depth: -1 }));
     return ahead ? undefined : 'non-fast-forward';
   };
   const reason = await why();

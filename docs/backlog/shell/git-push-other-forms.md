@@ -19,6 +19,5 @@ code: [packages/shell/src/commands/_git-push.ts, packages/git/src/git-push.ts, p
   stale `origin/a` in the way of `origin/a/b`: the ref arrives, the command ends with 128, git's with 0.
 - isomorphic-git's `push` takes one ref, so three refs are three requests. `--atomic` needs one;
   a server hook that counts refs sees one at a time.
-- Settings are read by isomorphic-git's rules: with `main.merge` beside `main`, both with an upstream, a bare
-  `git push` on `main` ends with 128 (`multiple upstream branches`), git's with 0; a branch with a quote
-  in its name takes no `-u`. `config-text.ts` reads both.
+- A branch with a quote in its name takes no `-u`: isomorphic-git's `pull` would not find the setting.
+- `<id of a tag object>:t2` gets the advice for a commit. `@~1:refs/heads/b` matches nothing here.

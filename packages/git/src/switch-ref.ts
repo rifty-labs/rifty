@@ -283,7 +283,7 @@ async function remoteBranch(
 
 /**
  * isomorphic-git takes the section of a branch `main.remote` and the key `remote` of a branch `main`
- * for one thing, and would write one over the other.
+ * for one thing, and would read one for the other.
  */
 async function assertOwnKeys({ fs, dir }: Repo, name: string): Promise<void> {
   const at = async (path: string): Promise<unknown[]> => git.getConfigAll({ fs, dir, path });
@@ -300,7 +300,7 @@ export async function upstreamFor(repo: Repo, name: string, start: string) {
   const refs = await readRefs(repo);
   if (refsNamed(refs, start).length > 1) throw new Error(`ambiguous object name: '${start}'`);
   const upstream = await remoteBranch(repo, refs, name, start);
-  // Written as it is by isomorphic-git, a quote makes the config unreadable to git.
+  // isomorphic-git does not find an escaped name again.
   if (upstream && `${name}${upstream.branch}`.includes('"')) {
     throw new NotImplementedError('git.config.quote', `upstream of a branch named ${name}`);
   }

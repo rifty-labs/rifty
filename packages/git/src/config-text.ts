@@ -99,6 +99,15 @@ function itemsOf(config: string, key: string) {
   return { setting, header, last: inSection.at(-1) };
 }
 
+/** What `git config --get-all` prints. */
+export function configValues(config: string, key: string): string[] {
+  const { section, subsection, name } = keyParts(key);
+  const at = sectionOf({ section, subsection });
+  return configEntries(config)
+    .filter((entry) => sectionOf(entry) === at && entry.name === name.toLowerCase())
+    .map(({ value }) => value ?? '');
+}
+
 /** What `git config --get` prints: the last value of `key`. */
 export function configValue(config: string, key: string): string | undefined {
   const { setting } = itemsOf(config, key);
