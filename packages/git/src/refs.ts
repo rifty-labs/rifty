@@ -119,12 +119,3 @@ export async function refDeleter(
     if (refs.get(ref)?.loose) await io.unlink(`${gitdir}/${ref}`);
   };
 }
-
-/** Deletes the tags that are not among `kept`, full names. */
-export async function dropTagsBut(repo: Repo, kept: ReadonlySet<string>): Promise<void> {
-  const refs = await readRefs(repo);
-  const drop = await refDeleter(repo, refs);
-  for (const ref of refs.keys()) {
-    if (ref.startsWith('refs/tags/') && !kept.has(ref)) await drop(ref);
-  }
-}

@@ -32,7 +32,8 @@ import {
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
 import { readFetchHead, writeFetchHead } from './fetch-head.ts';
-import { addressKeepsNoRefs, isMissingThere, planFetch } from './fetch-plan.ts';
+import { isMissingThere, planFetch } from './fetch-plan.ts';
+import { dropTagsBut, fetchWhole } from './fetch-store.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
@@ -45,7 +46,6 @@ import { moveEntry, unmergedFiles } from './move-entry.ts';
 import { followOneBranch, narrow } from './one-branch.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { pushRefs } from './push-refs.ts';
-import { dropTagsBut } from './refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, orAbsent, switchRef } from './switch-ref.ts';
@@ -205,15 +205,11 @@ export function makeGit(opts: MakeGitOptions): Git {
     const repo = { fs: carrier.fs, dir };
     const { main, also, otherwise, tags, dropTags, ...plan } = await planFetch(repo, args);
     const { url, depth } = args;
-    const to = addressKeepsNoRefs(carrier.fs) as unknown as FsClient;
+    // What was brought last may be held by no ref.
+    const last = await readFetchHead(repo).catch(orAbsent);
     const net = {
-      fs: to,
-      http: tellsWhatIsHere(http, carrier.fs, dir),
-      dir,
-      corsProxy,
-      onAuth,
-      url,
-      depth,
+      http: tellsWhatIsHere(http, carrier.fs, dir, last?.oid),
+      ...{ corsProxy, onAuth, url, depth },
     };
     // A fetch that fails leaves nothing of the one before.
     await writeFetchHead(repo, '');
@@ -222,16 +218,17 @@ export function makeGit(opts: MakeGitOptions): Git {
       const there = await serverRefs({ url: from, prefix: 'refs/tags/' });
       await dropTagsBut(repo, new Set(there.map(({ ref }) => ref)));
     }
-    if (also) await git.fetch({ ...net, ...also });
+    if (also) await fetchWhole(repo, { ...net, ...also });
     let gone: string | undefined;
-    const last = { ...net, tags };
-    const { fetchHead, fetchHeadDescription } = await git
-      .fetch({ ...last, ...main })
-      .catch((error: unknown) => {
-        if (!otherwise || !isMissingThere(error, main.remoteRef)) throw error;
-        gone = main.remoteRef;
-        return git.fetch({ ...last, ...otherwise });
-      });
+    const { fetchHead, fetchHeadDescription } = await fetchWhole(repo, {
+      ...net,
+      tags,
+      ...main,
+    }).catch((error: unknown) => {
+      if (!otherwise || !isMissingThere(error, main.remoteRef)) throw error;
+      gone = main.remoteRef;
+      return fetchWhole(repo, { ...net, tags, ...otherwise });
+    });
     const forMerge = plan.forMerge && gone === undefined;
     // The address as git writes it: history is shared, a password in it would be too.
     const description = withoutLogins(String(fetchHeadDescription), await addresses(url))

@@ -746,6 +746,7 @@ const TAKEN: Record<string, string[]> = {
     'tag local',
     'fetch -q -p --prune-tags origin side',
   ],
+  'tags: a directory of them gone, --prune-tags': ['tag deep/1', 'fetch -q -p --prune-tags'],
   'tags: --prune-tags alone': ['tag local', 'fetch -q --prune-tags'],
   'into a new repository, its only remote not origin': ['fetch -q'],
   'into a branch without a commit': [
@@ -791,7 +792,7 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
         .git('commit', '-qm', 'side')
         .git('branch', '-D', 'gone');
       up.git('checkout', '-q', 'main').write('a', '2\n').git('commit', '-qam', 'two');
-      if (tags) up.git('tag', '-d', 'dropped').git('tag', 'new');
+      if (tags) up.git('tag', '-d', 'dropped').git('tag', 'new').git('tag', 'deep');
       for (const line of lines) {
         const git = native(host, line.replace('UP', file).split(' '));
         const run = await shell.run(`git ${line.replace(' -q', '').replace('UP', http)}`);
@@ -856,6 +857,10 @@ const BROUGHT: Record<string, { here: string[]; there?: string[]; asks: string }
     there: ['checkout -q -b stack', 'commit -q --allow-empty -m new'],
     asks: 'git fetch origin stack',
   },
+  'asked before, held by no ref': {
+    here: ['git clone --single-branch UP .', 'git fetch UP side'],
+    asks: 'git fetch UP side',
+  },
   'a fork that is behind': { here: ['git clone UP .'], asks: 'git fetch FORK main' },
 };
 it.runIf(gitHttpBackendAvailable()).each(Object.entries(BROUGHT))(
@@ -870,28 +875,70 @@ it.runIf(gitHttpBackendAvailable()).each(Object.entries(BROUGHT))(
     up.git('commit', '-qm', 'side').git('checkout', '-q', 'main');
     up.git('clone', '-q', '--bare', '.', `../${at}-fork`);
     up.git('commit', '-q', '--allow-empty', '-m', 'after the fork');
-    const { server, port } = await startGitServer(root);
+    let sent = 0;
+    const { server, port } = await startGitServer(root, (env) => {
+      const launched = gitHttpBackend(env);
+      launched.cgi.stdout?.on('data', (chunk: Uint8Array) => {
+        sent += chunk.byteLength;
+      });
+      return launched;
+    });
     try {
       installMemoryFs();
       syncMirror().mkdirSync('/r', { recursive: true });
       const shell = new Shell({ cwd: '/r', env: ENV });
       const run = async (line: string) => {
         const url = `http://localhost:${port}/${at}`;
-        const { exitCode, stderr } = await shell.run(
-          line.replace('UP', `${url}/.git`).replace('FORK', `${url}-fork`),
-        );
+        const asked = line.replace('UP', `${url}/.git`).replace('FORK', `${url}-fork`);
+        const { exitCode, stderr } = await shell.run(asked);
         expect(exitCode, `${line}: ${stderr}`).toBe(0);
-        const packs = syncMirror().existsSync('/r/.git/objects/pack')
-          ? syncMirror().readdirSync('/r/.git/objects/pack')
-          : [];
-        return packs
-          .map((pack) => syncMirror().statSync(`/r/.git/objects/pack/${pack.name}`).size ?? 0)
-          .reduce((all, size) => all + size, 0);
       };
-      let had = 0;
-      for (const line of here) had = await run(line);
+      for (const line of here) await run(line);
       for (const line of there) up.git(...line.split(' '));
-      expect((await run(asks)) - had).toBeLessThan(100_000);
+      sent = 0;
+      await run(asks);
+      expect(sent).toBeLessThan(100_000);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+);
+
+// Before the pack's first object, and in the middle of it.
+it.runIf(gitHttpBackendAvailable()).each([600, 2000])(
+  'a fetch that breaks off after %i bytes leaves the history whole',
+  async (bytes) => {
+    const up = new Repo(join(root, `deep${bytes}`));
+    up.mkdir('.').git('init', '-q', '-b', 'main');
+    const commit = (name: string) =>
+      up.write('a', randomBytes(3000).toString('hex')).git('add', '.').git('commit', '-qm', name);
+    for (const name of ['1', '2', '3', '4', '5', '6']) commit(name);
+    let whole = true;
+    const { server, port } = await startGitServer(root, (env) =>
+      whole || env.REQUEST_METHOD === 'GET'
+        ? gitHttpBackend(env)
+        : { cgi: spawn('sh', ['-c', `git http-backend | head -c ${bytes}`], { env }) },
+    );
+    try {
+      const [host, back] = [join(root, `host${bytes}`), join(root, `back${bytes}`)];
+      installMemoryFs();
+      const shell = new Shell({ cwd: '/', env: ENV });
+      expect(
+        (await shell.run(`git clone --depth 1 http://localhost:${port}/deep${bytes}/.git r`))
+          .exitCode,
+      ).toBe(0);
+      up.git('clone', '-q', '--depth', '1', `file://${root}/deep${bytes}/.git`, host);
+      commit('7');
+      whole = false;
+      expect((await shell.run('cd r; git fetch')).exitCode).toBe(128);
+      expect((await shell.run('git fetch --depth 4')).exitCode).toBe(128);
+      whole = true;
+      expect((await shell.run('git fetch --depth 4')).exitCode).toBe(0);
+      new Repo(host).git('fetch', '-q', '--depth', '4');
+      save('/r', back);
+      expect(native(back, ['fsck', '--connectivity-only'])).toMatchObject({ code: 0 });
+      const shallow = (dir: string) => readFileSync(join(dir, '.git/shallow'), 'utf8');
+      expect(shallow(back)).toBe(shallow(host));
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

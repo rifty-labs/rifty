@@ -19,6 +19,7 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git fetch <fork>`, over 256 commits behind and none of its refs here | brings what is new | the history again |
 | `git fetch -p`, `dir/x` deleted on the server and `dir` made | 0 | 128, `EISDIR`, and again the next time |
 | `git fetch --prune-tags`, a tag of the server moved here | 1, `would clobber existing tag` | 0, the tag stays as here |
+| `git fetch` that breaks off | `origin/*` stays | `origin/main` names a commit that is not here, until the next fetch |
 | `git remote remove origin` | deletes `origin/*` | leaves them |
 | `git fetch origin +side:refs/remotes/origin/side` | writes that ref | 128, `Could not find +side.` |
 | the first `git fetch` of a remote added by hand with one branch | makes `<remote>/HEAD` | does not |

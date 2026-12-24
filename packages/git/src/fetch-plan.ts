@@ -1,6 +1,7 @@
 /** What `fetch` and `pull` ask a server for, decided in one place: isomorphic-git is told all of it. */
 import git from 'isomorphic-git';
 import { isGitNotFound } from './errors.ts';
+import { ADDRESS } from './fetch-store.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { onlyBranch } from './one-branch.ts';
 import { getSetting } from './repo-config.ts';
@@ -88,27 +89,6 @@ export async function planFetch(repo: Repo, asked: Asked): Promise<FetchPlan> {
 /** isomorphic-git's answer where the server has no such ref. */
 export function isMissingThere(error: unknown, remoteRef: string): boolean {
   return isGitNotFound(error) && (error as { data?: { what?: string } }).data?.what === remoteRef;
-}
-
-const ADDRESS = '.address';
-
-/**
- * An address is no remote: git moves no `refs/remotes/` for it. isomorphic-git asks for a remote's
- * `fetch` setting and writes by it, so it is told of one here whose refs go nowhere.
- */
-export function addressKeepsNoRefs(fs: GitFs): GitFs {
-  const inner = fs.promises;
-  const own: Pick<GitFs['promises'], 'readFile' | 'writeFile'> = {
-    async readFile(path, opts) {
-      const data = await inner.readFile(path, opts);
-      if (typeof data !== 'string' || !path.endsWith('/config')) return data;
-      return `${data}\n[remote "${ADDRESS}"]\n\tfetch = +refs/heads/*:refs/remotes/${ADDRESS}/*\n`;
-    },
-    async writeFile(path, data, opts) {
-      if (!path.includes(`/refs/remotes/${ADDRESS}/`)) await inner.writeFile(path, data, opts);
-    },
-  };
-  return { promises: Object.assign(Object.create(inner), own) };
 }
 
 /** The only remote, whatever its name. */
