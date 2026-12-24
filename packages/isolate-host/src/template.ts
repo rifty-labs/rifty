@@ -40,7 +40,7 @@ export function decodeCount(): number {
 
 /**
  * `artifact` (its buffer handed over) decoded on a thread of its own: the event loop runs
- * meanwhile. The thread holds the process as pending I/O would, then ends; a refusal comes back
+ * meanwhile. The thread holds the process as pending I/O would, ended at its answer; a refusal comes back
  * as thrown there; the thread lost (out of heap: `ERR_WORKER_OUT_OF_MEMORY`) rejects with its error.
  */
 function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
@@ -53,6 +53,8 @@ function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
       execArgv: [],
     });
     thread.on('message', (m: Decoded | { error: Error; code?: unknown }) => {
+      // Its one answer: whatever else holds the thread (a preload's handle) does not hold the process.
+      void thread.terminate();
       if (!('error' in m)) resolve(m);
       else reject(m.code === undefined ? m.error : coded(m.error, String(m.code)));
     });

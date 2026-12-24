@@ -278,6 +278,27 @@ console.log(JSON.stringify([await settle(registerTemplate(bytes)), await settle(
     expect(JSON.parse(r.stdout)).toEqual([expected, expected]);
   });
 
+  it('a decode thread something else keeps alive is ended once it posted: the process ends', async () => {
+    // A `NODE_OPTIONS` preload runs in the decode thread too: there it arms an interval.
+    const file = join(work, 'thread-kept.mjs');
+    writeFileSync(
+      file,
+      `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+console.log(JSON.stringify(await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])}))));`,
+    );
+    const r = await nodeRun([file], {
+      env: {
+        PATH: process.env.PATH ?? '',
+        NODE_OPTIONS:
+          "--import=data:text/javascript,import{isMainThread}from'node:worker_threads';if(!isMainThread)setInterval(()=>{},1e3)",
+      },
+      stdin: 'ignore',
+      timeout: 30_000,
+    });
+    expect(r).toMatchObject({ status: 0, signal: null });
+    expect(JSON.parse(r.stdout)).toMatchObject({ id: 'one' });
+  });
+
   it('the process ending with a decode in flight ends at once', LONG, async () => {
     const file = join(work, 'libraries-exit.tgz');
     writeFileSync(file, await freshLibraries());
