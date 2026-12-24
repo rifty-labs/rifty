@@ -70,22 +70,6 @@ function assertEntryName(name: unknown): asserts name is string {
   }
 }
 
-/** `node` left the tree: a file open in it keeps the directories above it (`parent`), not what else they held. */
-function letGo(node: Node): void {
-  const dirs = new VFS_P.NullArray<DirNode>();
-  let len = 0;
-  if (node.kind === 'dir') dirs[len++] = node;
-  // Grows as it is walked.
-  for (let i = 0; i < len; i++) {
-    const dir = dirs[i] as DirNode;
-    VFS_P.mapForEach(dir.children, (child) => {
-      if (child.kind === 'dir') dirs[len++] = child;
-    });
-    VFS_P.mapClear(dir.children);
-    dir.sortedDirents = null;
-  }
-}
-
 function makeDir(mode = DEFAULT_DIR_MODE): DirNode {
   const now = safeNow();
   return new DirNode(now, now, createStatMetadata(now), mode & PERMISSION_BITS);
@@ -166,6 +150,8 @@ export function statOf(node: Node): MemoryStat {
 
 export class MemoryBackend {
   readonly root: DirNode = makeDir();
+  /** Each open node, and how many times it is open. */
+  readonly #open = new VFS_P.Map<Node, number>();
 
   /** The path `node` has now; `null`: none (removed, or a directory above it was). */
   pathOf(node: Node): string | null {
@@ -179,11 +165,42 @@ export class MemoryBackend {
     return path || '/';
   }
 
-  /** The entry a following call at `path` acts on. */
+  /** The entry a following call at `path` acts on, open until its {@link close}. */
   open(path: string): FileNode | DirNode {
     const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
+    VFS_P.mapSet(this.#open, node, (VFS_P.mapGet(this.#open, node) ?? 0) + 1);
     return node;
+  }
+
+  close(node: FileNode | DirNode): void {
+    const times = VFS_P.mapGet(this.#open, node) ?? 0;
+    if (times > 1) VFS_P.mapSet(this.#open, node, times - 1);
+    else VFS_P.mapDelete(this.#open, node);
+  }
+
+  /**
+   * `top` left the tree: a node open in it keeps nothing else of it (`parent`). The open nodes are
+   * looked at, never the tree: a removal costs one call, whatever it removes.
+   */
+  #letGo(top: DirNode): void {
+    const inside = new VFS_P.NullArray<Node>();
+    let len = 0;
+    VFS_P.mapForEach(this.#open, (_times, node) => {
+      for (let at: Node | undefined = node; at !== undefined; at = at.parent)
+        if (at === top) {
+          inside[len++] = node;
+          break;
+        }
+    });
+    // Cut after all were looked at: one is found through another.
+    for (let i = 0; i < len; i++) {
+      const node = inside[i] as Node;
+      node.parent = undefined;
+      if (node.kind !== 'dir') continue;
+      VFS_P.mapClear(node.children);
+      node.sortedDirents = null;
+    }
   }
 
   /** Lenient walk: `null` for a miss or a walk through a file; a link mid-path is `ELINK`. */
@@ -378,7 +395,9 @@ export class MemoryBackend {
     const normalized = normalizeAbsolute(path);
     if (normalized === '/') {
       if (recursive) {
-        letGo(this.root);
+        this.#letGo(this.root);
+        VFS_P.mapClear(this.root.children);
+        this.root.sortedDirents = null; // children cleared — invalidate
         return;
       }
       throw new VfsError('EPERM', '/');
@@ -409,7 +428,7 @@ export class MemoryBackend {
     }
     // A link is removed itself, never what it names; a removed directory's links go with it.
     VFS_P.mapDelete(parentNode.children, name);
-    letGo(target);
+    if (target.kind === 'dir' && VFS_P.mapSize(target.children) > 0) this.#letGo(target);
     parentNode.sortedDirents = null; // child removed — invalidate dirent cache
     parentNode.mtime = safeNow();
   }

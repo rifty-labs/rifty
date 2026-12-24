@@ -7,7 +7,7 @@ import type { VfsError } from './errors.ts';
 import type { FsSync, OpenFile } from './fs-sync.ts';
 import { LayeredFsSync, type TemplateEntry } from './layered-fs-sync.ts';
 import { LinkResolvingFsSync } from './links.ts';
-import { MemoryBackend } from './memory-backend.ts';
+import { type DirNode, MemoryBackend } from './memory-backend.ts';
 import type { IndexEntry } from './opfs-preload.ts';
 import type { ReplicaPersistence } from './opfs-replica-types.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
@@ -291,6 +291,40 @@ describe('memory: a removed tree', () => {
     for (const file of open)
       for (let dir = file.parent; dir !== undefined; dir = dir.parent)
         expect([...dir.children.keys()]).toEqual([]);
+  });
+
+  it('so do a directory open in it and a file open below that directory', () => {
+    const store = new MemoryBackend();
+    store.mkdir('/t/open/mid', { recursive: true });
+    for (const path of ['/t/big', '/t/open/big', '/t/open/mid/a', '/t/open/mid/big'])
+      store.writeFile(path, bytes(path));
+    const dir = store.open('/t/open') as DirNode;
+    const file = store.open('/t/open/mid/a');
+    store.rm('/t', { recursive: true });
+    expect([dir.parent, [...dir.children.keys()], file.parent]).toEqual([undefined, [], undefined]);
+    expect([store.pathOf(dir), store.pathOf(file)]).toEqual([null, null]);
+  });
+
+  it('a file is open until its last close, each handle closing once', () => {
+    const removed = (closes: (one: OpenFile, two: OpenFile) => void) => {
+      const store = new MemoryBackend();
+      const fs = new MemoryFsSync(store);
+      fs.mkdirSync('/t', {});
+      fs.writeFileSync('/t/a', bytes('AAAA'));
+      const node = store.resolve('/t/a');
+      closes(fs.openFileSync('/t/a'), fs.openFileSync('/t/a'));
+      fs.rmSync('/t', { recursive: true });
+      return node?.parent === undefined ? 'cut' : 'not open';
+    };
+    const once = removed((one) => {
+      one.closeSync();
+      one.closeSync();
+    });
+    const both = removed((one, two) => {
+      one.closeSync();
+      two.closeSync();
+    });
+    expect([once, both]).toEqual(['cut', 'not open']);
   });
 });
 

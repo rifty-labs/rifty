@@ -203,7 +203,12 @@ export class LayeredFsSync implements FsSync {
       for (let at: Node | undefined = node; at !== undefined; at = at.parent)
         if (at.kind === 'dir') VFS_P.weakSetAdd(this.#dirty, at);
     };
-    return new OpenNode(node, () => this.#backend.pathOf(node), mark);
+    return new OpenNode(
+      node,
+      () => this.#backend.pathOf(node),
+      () => this.#backend.close(node),
+      mark,
+    );
   }
   existsSync(path: string): boolean {
     return this.#upper.existsSync(this.#at(path));

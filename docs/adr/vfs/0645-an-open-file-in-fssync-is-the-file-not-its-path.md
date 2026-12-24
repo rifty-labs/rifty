@@ -23,7 +23,7 @@ check). Node's descriptor is the file it opened: temp files unlinked once opened
 
    | store | the open file |
    |---|---|
-   | `MemoryFsSync`, `LayeredFsSync` | the tree's node; `writeFileSync` now changes the node in place (bytes handed out before are never written) instead of putting a new one. A node knows its last place, `pathOf` checks it at each step; a layer marks the directories above it changed |
+   | `MemoryFsSync`, `LayeredFsSync` | the tree's node; `writeFileSync` now changes the node in place (bytes handed out before are never written) instead of putting a new one. A node knows its last place, `pathOf` checks it at each step; the store counts its open nodes, and a removal cuts those inside from the removed tree (they hold nothing else of it) without walking it; a layer marks the directories above it changed |
    | `OpfsFsSync` | its index entry, one object through overwrites and renames; calls go by the entry's current path, persistence included. When an opened entry loses its name its bytes become a node in memory, **never persisted** |
    | `SyncRpcFsSync` | an id in the owner's table for this guest |
    | wrappers (`layeredFile`) | the inner one; path policy and journal judge the path of the moment of the change, the mutation guard the one it has when asked (a rename queued before it named both); a file with no name has no policy, journal entry or publication |

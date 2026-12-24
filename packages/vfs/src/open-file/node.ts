@@ -17,15 +17,21 @@ export class OpenNode implements OpenFile {
   readonly ino: number;
   readonly #node: FileNode | DirNode;
   readonly #changing: () => void;
+  #closed: (() => void) | undefined;
 
-  /** `pathSync`: the node's path in its store. `changing`: called before each change of the node. */
+  /**
+   * `pathSync`: the node's path in its store. `closed`: called once, at the close. `changing`: before
+   * each change of the node.
+   */
   constructor(
     node: FileNode | DirNode,
     readonly pathSync: () => string | null,
+    closed?: () => void,
     changing: () => void = () => {},
   ) {
     this.#node = node;
     this.#changing = changing;
+    this.#closed = closed;
     this.ino = node.metadata.ino;
   }
 
@@ -74,5 +80,8 @@ export class OpenNode implements OpenFile {
     return undefined;
   }
 
-  closeSync(): void {}
+  closeSync(): void {
+    this.#closed?.();
+    this.#closed = undefined;
+  }
 }
