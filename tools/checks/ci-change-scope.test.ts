@@ -680,6 +680,40 @@ describe('CI Node CLI eval oracle', () => {
   });
 });
 
+describe('artifact downloads (issue #1432)', () => {
+  it('the gate and the deploy lane retry through the repo action, whose last attempt is the verdict', () => {
+    const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+    for (const [job, what] of [
+      ['ci-gate', 'pattern: test-ids-*'],
+      ['e2e-deploy', 'name: playground-dist'],
+    ] as const) {
+      const steps = jobBlock(workflow, job).split(/\n {6}- /u);
+      const downloads = steps.filter((step) => step.includes('/download-artifact'));
+      expect(downloads, job).toHaveLength(1);
+      expect(downloads[0], job).toContain('uses: ./.github/actions/download-artifact');
+      expect(downloads[0], job).toContain(what);
+      expect(downloads[0], job).not.toContain('continue-on-error');
+    }
+    expect(jobBlock(workflow, 'ci-gate')).not.toContain('continue-on-error');
+    const action = readFileSync('.github/actions/download-artifact/action.yml', 'utf8');
+    const steps = action.split(/\n {4}- /u).slice(2);
+    const shape = steps.map((step) => [
+      /^id: (\w+)$/mu.exec(step.replace(/^ +/gmu, ''))?.[1],
+      /if: steps\.(\w+)\.outcome == 'failure'/u.exec(step)?.[1],
+      /(?:uses|run): (.+)/u.exec(step)?.[1],
+      step.includes('continue-on-error: true') ? 'forgiven' : 'verdict',
+    ]);
+    const download = 'actions/download-artifact@v4';
+    expect(shape).toEqual([
+      ['first', undefined, download, 'forgiven'],
+      [undefined, 'first', 'rm -rf -- "$DEST" && sleep 10', 'verdict'],
+      ['second', 'first', download, 'forgiven'],
+      [undefined, 'second', 'rm -rf -- "$DEST" && sleep 30', 'verdict'],
+      [undefined, 'second', download, 'verdict'],
+    ]);
+  });
+});
+
 describe('Netlify previews', () => {
   it('build only for a ready, code-affecting PR; push deploys always', () => {
     const netlify = readFileSync('.github/workflows/netlify.yml', 'utf8');
