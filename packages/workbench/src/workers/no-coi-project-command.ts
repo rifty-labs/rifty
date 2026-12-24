@@ -265,6 +265,7 @@ export async function runNoCoiProjectCommand(
       env,
       fileSystem: hooks.fs,
       allowBackground: false,
+      oneProcess: true,
       externalNpx: hooks.externalNpm,
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.
