@@ -380,6 +380,11 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
         .git('config', '--add', 'branch.main.merge', 'refs/heads/y'),
     [p('origin', 'main'), p()],
   ],
+  '--follow-tags leaves a tag the remote has': [
+    (r) => r.git('push', '-q', 'origin', 'va').git('tag', '-fam', 'other', 'va', 'main'),
+    [p('-v', '--follow-tags', 'origin', 'main')],
+  ],
+  'the last colon parts a refspec': [(r) => r, [p('origin', 'nope:a:x')]],
   'remote.<name>.push has no say for a name of two refs': [
     (r) => r.git('tag', 'main').git('config', 'remote.origin.push', 'refs/heads/main:x'),
     [p('origin', 'main'), p('origin', 'heads/main'), p('origin', 'refs/heads/main')],
