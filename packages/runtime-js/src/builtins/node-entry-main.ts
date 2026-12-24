@@ -34,9 +34,9 @@ export function refuseInputType(): void {
 /** Node `runEntryPointWithESMLoader`: an ES module main guest code started; its failure is the process's. */
 export async function runEsmMain(importMain: () => Promise<unknown>): Promise<void> {
   try {
-    if (nodeStartupOptions().inputType !== undefined) await null; // Refused after `runMain` returned.
-    refuseInputType();
-    await importMain();
+    // Refused as a rejection: Node reports it after `runMain` returned.
+    const refused = nodeStartupOptions().inputType !== undefined;
+    await (refused ? (async () => refuseInputType())() : importMain());
   } catch (error) {
     const outcome = dispatchUncaughtException(error, 'unhandledRejection');
     if (outcome.kind === 'handled') return;
