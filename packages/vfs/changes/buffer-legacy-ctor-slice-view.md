@@ -1,1 +1,0 @@
-- Copies of file bytes (the write cache, `copyFileSync`, `cpSync`, snapshots) are explicit copies: a Buffer passed in (its `slice` a view, as Node's) no longer shares memory with the cache or another file.

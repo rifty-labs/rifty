@@ -324,10 +324,15 @@ const SORT = 'const a = Array.from({ length: 5e6 }, () => Math.random()); a.sort
 /** The consumer spins this much of its own CPU to see whether a worker still computes (ms). */
 const SPIN = 300;
 /**
- * The same, to see that it still computes after its timeout result: short, since its worker ends
- * `STUCK_GRACE_MS` (1 s) after that result — on a consumer given ≥ 10 % of a CPU, inside it.
+ * CPU seconds a worker still computing after its timeout result burns, waited for as an event:
+ * its reading is this much whatever CPU share it gets beside the consumer — a fixed window of the
+ * consumer's CPU read that share instead (#996: 5 ticks on a contended runner, on the threshold).
+ * The stuck grace cannot end the worker meanwhile: the consumer's spin blocks the pool's event
+ * loop. Short: the run computes on only until its first sort ends.
  */
-const SPIN_STILL = 100;
+const STILL = 0.1;
+/** Bound of that wait, consumer CPU (ms): it ends the wait first only for a worker given < 1/30 of it. */
+const STILL_SPIN = 3000;
 
 describe('the isolate of a run ends with it', () => {
   carrier(
@@ -700,7 +705,8 @@ describe('every early end of a sandbox run carries its state fate (audit, manage
   // `import()` ends a run from inside the isolate (ADR-0557 gap): before, a sandbox run ended so
   // was read as a protocol violation and took its worker's neighbours with it.
   // rifty's loader serves `import()` written in a file (corpus rows); source compiled by
-  // `vm` reaches the isolate's native hook, the declared gap that ends the run.
+  // `vm` or through a passed `Function` reaches the isolate's native hook, the declared gap that
+  // ends the run.
   const FORMS: Record<string, Record<string, string>> = {
     'vm.runInThisContext': {
       'i.js':
@@ -710,6 +716,11 @@ describe('every early end of a sandbox run carries its state fate (audit, manage
     'vm in a timer': {
       'i.js':
         "require('fs').writeFileSync('w', '1'); setTimeout(() => require('vm').runInThisContext(\"import('./x.js')\"), 5)",
+      'x.js': 'module.exports = 7',
+    },
+    'a passed Function (ADR-0641)': {
+      'i.js':
+        "require('fs').writeFileSync('w', '1'); const F = Function; new F(\"return import('./x.js')\")()",
       'x.js': 'module.exports = 7',
     },
   };
@@ -962,14 +973,14 @@ describe('external review round 1 (manager 2026-11-23)', () => {
       const r = await sb.exec('s.js', { timeoutMs: 4000 });
       const pid = children()[0];
       // Its worker burns on after the result (the isolate still sorts), and nothing once destroy() resolves.
-      const after = burnedBeside(pid, ${SPIN_STILL});
+      const after = burnedBeside(pid, ${STILL_SPIN}, ${STILL});
       await sb.destroy();
       out({ termination: r.termination, after, destroyed: burnedBeside(pid, ${SPIN}) });`,
         { timeoutMs: 110_000 },
       );
       const { after, destroyed, ...rest } = value as { after: number; destroyed: number };
       expect(rest).toEqual({ termination: 'timeout' });
-      expect(after).toBeGreaterThan(SPIN_STILL / 1000 / 2);
+      expect(after).toBeGreaterThan(STILL / 2);
       expect(destroyed).toBeLessThan(SPIN / 1000 / 4);
     },
     120_000,

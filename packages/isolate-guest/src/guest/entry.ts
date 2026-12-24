@@ -53,9 +53,11 @@ import {
   maskSource,
   proxyIdentity,
   readNodeProcessTerminal,
+  ref,
   setDefaultProcessOutputSink,
   setFileBackedBlobScope,
   terminateNodeProcess,
+  unref,
 } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { type Vfs, syncMirror } from '@riftydev/vfs';
@@ -92,12 +94,15 @@ import { installStdioStreams, writeToHost } from './stdio-streams.ts';
 import { defineStreamMembers } from './stream-members.ts';
 import { installStructuredClone } from './structured-clone/install.ts';
 import {
+  InternalCryptoKey,
   bindEventClasses,
+  bindSubtleRuntime,
   fireTimer,
   installCeilingGlobals,
   isWasmMemoryBuffer,
   onSettled,
   setUncaughtHandler,
+  settleSubtleCall,
   writeHost,
 } from './web-shim.ts';
 
@@ -186,15 +191,6 @@ const EVAL_BUILTIN_GLOBALS = [
 
 function installEvalBuiltinGlobals(): void {
   const loader = createModuleLoader(syncMirror(), { cwd: CWD });
-  // node:crypto captured `subtle` at load from a webcrypto without it: name the gap.
-  const cryptoModule = loader.require('crypto', `${CWD}/[eval]`) as Record<string, unknown>;
-  if (cryptoModule.subtle === undefined) {
-    Object.defineProperty(cryptoModule, 'subtle', {
-      get: () => (cryptoModule.webcrypto as { subtle: unknown }).subtle,
-      configurable: true,
-      enumerable: true,
-    });
-  }
   for (const name of EVAL_BUILTIN_GLOBALS) {
     const replace = (value: unknown): void => {
       Object.defineProperty(globalThis, name, {
@@ -466,6 +462,7 @@ function run(source: string): Promise<number | typeof NATURAL_EXIT> {
   return runToExit(() => {
     // `node -e` only: a file's realm has no builtin-module globals.
     installEvalBuiltinGlobals();
+    riftyProcess.argv = [riftyProcess.execPath];
     return runNodeEntry({
       kind: 'eval',
       vfs: syncMirror(),
@@ -506,6 +503,11 @@ function setUp(): void {
   installTimerGlobals();
   installProxyIdentity();
   installHostModule(bridge.functions ?? [], callsOpen);
+  bindSubtleRuntime({
+    ref,
+    unref,
+    open: () => phase === 'running' && !isNodeProcessExiting(riftyProcess),
+  });
   // The Buffer pool slab is untransferable, as Node's (`b.buffer.transfer()` throws).
   installTransferGuard();
   (globalThis as { Buffer?: unknown }).Buffer = Buffer;
@@ -559,6 +561,7 @@ function setUp(): void {
       fileHandleProto: FileHandle.prototype,
       encoding: { TextDecoder, TextEncoder },
       validators: nodeValidators,
+      cryptoKeys: { InternalCryptoKey },
       streamsReadable: () => Readable,
     },
     riftyProcess.env,
@@ -695,6 +698,9 @@ const deliveries = {
   settle: (id: number, ok: boolean, value: unknown): void => {
     if (phase === 'running') settleHostCall(id, ok, value);
   },
+  subtleSettle: (id: number, ok: boolean, bytes: Uint8Array): void => {
+    if (phase === 'running') settleSubtleCall(id, ok, bytes);
+  },
 };
 
 /** The realm's whole FS; whenever no guest code runs. After guest code ran, the result is guest-authored. */
@@ -757,6 +763,7 @@ Object.defineProperty(globalThis, '__riftyGuest', {
     fire: deliveries.fire,
     rejection: deliveries.rejection,
     settle: deliveries.settle,
+    subtleSettle: deliveries.subtleSettle,
   }),
   configurable: true,
 });

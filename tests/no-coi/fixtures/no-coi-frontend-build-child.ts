@@ -6,7 +6,9 @@
  */
 import {
   type BuiltinGroup,
+  fetchAbsent,
   netAbsent,
+  readlineAbsent,
   registerBuiltins,
   vmAbsent,
   wasiAbsent,
@@ -27,6 +29,7 @@ export function startFrontendBuildChild(zlib: BuiltinGroup): void {
     baseBuiltins,
     childProcessBuiltins,
     workerThreadsBuiltins,
+    readlineAbsent,
     vmAbsent,
     wasiAbsent,
     zlib,
@@ -36,8 +39,8 @@ export function startFrontendBuildChild(zlib: BuiltinGroup): void {
   installChildCommandExecutor(
     createExecChildCommands({ externalNpx: () => noCoiNpmImageUrl() !== undefined }),
   );
-  // No net: no registry route to install.
-  installNoCoiChildWorker(undefined, async (call, cwd, entry) => {
+  // No net: no registry route to install. No Node fetch: its globals' stand-ins.
+  installNoCoiChildWorker(undefined, fetchAbsent, async (call, cwd, entry) => {
     const { invocationTwins } = await import(
       '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
     );

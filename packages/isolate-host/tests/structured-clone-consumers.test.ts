@@ -3,9 +3,8 @@
  * (document-generator probe, stop C; ADR-0598): each
  * installed closure laid out as `/workspace/node_modules` in the state and in the oracle's temp dir,
  * the same files, each route `node <file> <out>` on both sides. `jsdom.cjs`, `html-to-docx.cjs`,
- * `html-to-docx-esm.mjs`, `jose-esm.mjs`: the probe's routes, byte for byte. jose signs through `crypto.subtle` (its next
- * stop, unit `distribution/isolate-guest-crypto-subtle`): its claims builder runs to the end without a
- * key (`jose-unsecured.cjs`), its signing route reaches that stop and no other.
+ * `html-to-docx-esm.mjs`, `jose-esm.mjs`: the probe's routes, byte for byte (jose signing runs to
+ * completion over real WebCrypto since ADR-0625).
  */
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -100,17 +99,11 @@ describe('stop C packages run as in Node', () => {
   );
 
   it(
-    'jose 6.3.1: signing passes new SignJWT and stops at crypto.subtle',
+    'jose 6.3.1: HS256 SignJWT + jwtVerify as ESM matches Node byte for byte (ADR-0625)',
     { timeout: 180_000 },
     async () => {
-      const files = filesFor('jose', 'jose-esm.mjs');
-      const oracle = inNode(files, 'jose-esm.mjs', 'out/jwt.txt');
-      expect(oracle).toMatchObject({ exitCode: 0, stderr: '' });
-      const guest = await inSandbox(files, 'jose-esm.mjs', 'out/jwt.txt');
-      expect(guest.exitCode).toBe(1);
-      expect(guest.stdout).toBe('');
-      expect(guest.stderr).toContain('Not implemented: isolate-host.crypto.subtle');
-      expect(guest.stderr).not.toContain('structuredClone');
+      const { oracle, guest } = await sameAsNode('jose', 'jose-esm.mjs', 'out/jwt.txt');
+      expect(new TextDecoder().decode(guest.file)).toBe(new TextDecoder().decode(oracle.file));
     },
   );
 });

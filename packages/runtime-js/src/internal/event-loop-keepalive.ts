@@ -381,6 +381,8 @@ export interface DrainOptions {
   now?: () => number;
   /** The program's entry still evaluates: the cap counts from its end (`drainProgramEntry`). */
   entryPending?: () => boolean;
+  /** The caller stopped waiting (a resident listens): resolve, whatever the loop still holds. */
+  released?: () => boolean;
 }
 
 /**
@@ -468,6 +470,11 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     const tick = (): void => {
       const state = keepaliveState();
       if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
+        terminal = true;
+        resolve();
+        return;
+      }
+      if (opts.released?.()) {
         terminal = true;
         resolve();
         return;

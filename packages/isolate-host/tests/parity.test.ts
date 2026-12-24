@@ -20,19 +20,21 @@ describe('package surface (ADR-0557 §1)', () => {
   });
 });
 
-describe.each([undefined, true])(
+// `false` is Node without the global (README): `true`, the default, is plain `node -e`.
+describe.each([
+  [true, []],
+  [false, ['--enable-sharedarraybuffer-per-context']],
+])(
   'runCode parity with node -e (allowSharedArrayBuffer=%s)',
-  (allowSharedArrayBuffer) => {
+  (allowSharedArrayBuffer, nodeFlags) => {
     for (const row of CORPUS) {
       const test = row.ceiling === undefined ? it : it.fails;
       test(row.ceiling === undefined
         ? row.label
         : `${row.label} — ceiling: ${row.ceiling}`, async () => {
-        const raw = await nodeEval(row.code);
+        const raw = await nodeEval(row.code, nodeFlags);
         expect(raw.signal, 'oracle must exit on its own').toBeNull();
-        const options =
-          allowSharedArrayBuffer === undefined ? undefined : { allowSharedArrayBuffer };
-        const result = await runCode(row.code, options);
+        const result = await runCode(row.code, { allowSharedArrayBuffer });
         expect(result.termination).toBeUndefined();
         expect(result.truncated).toBeUndefined();
         expect(parityView(row, result)).toEqual(
@@ -104,12 +106,8 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
       'CloseEvent',
       'MessageEvent',
       'URLPattern',
-      'Crypto',
-      'CryptoKey',
-      'SubtleCrypto',
     ];
     const members = [
-      'crypto.subtle',
       'performance.eventLoopUtilization',
       'performance.timerify',
       'performance.nodeTiming',

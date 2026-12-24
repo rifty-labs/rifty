@@ -1,15 +1,17 @@
 /**
  * What runs a Node program in the stock no-COI owner: every builtin group, in
- * `module.builtinModules`' order (ADR-0616 §6), the shell and net, over `no-coi-program-core.ts`. The
+ * `module.builtinModules`' order (ADR-0616 §6), the shell, net and Node's fetch, over `no-coi-program-core.ts`. The
  * owner fetches it from its start, beside opening; ready never waits for it (ADR-0620, ADR-0622).
  */
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
+import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { noCoiNet } from './no-coi-net.ts';
 import { install as installProgram } from './no-coi-program-core.ts';
 import { installProjectShell } from './no-coi-project-shell.ts';
@@ -20,6 +22,7 @@ export function install() {
       baseBuiltins,
       childProcessBuiltins,
       workerThreadsBuiltins,
+      readlineBuiltins,
       vmBuiltins,
       wasiBuiltins,
       zlibBuiltins,
@@ -27,5 +30,6 @@ export function install() {
     ],
     installShell: installProjectShell,
     net: noCoiNet,
+    fetch: nodeFetch,
   });
 }

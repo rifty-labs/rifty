@@ -52,7 +52,9 @@ Minimal calls (Node v24.16.0 verified 2026-11-25; rifty from `gen.out.txt` and t
   `ERR_FS_EISDIR`); the guest's `fs.rmSync` maps it (absent from the guest sample) — interface,
   not observable.
 - Directory times: rifty bumps a directory's mtime when a file in it is overwritten
-  (`MemoryBackend.writeFile`, `parentNode.mtime = Date.now()`); Node does not.
+  (`MemoryBackend.writeFile`, `parentNode.mtime = Date.now()`); Node does not. Linux too (2026-12-23,
+  Node v24.16.0, WSL2 ext4): `writeFileSync` over an existing file leaves the parent's `mtimeMs`, a new
+  file changes it; `new MemoryFsSync()`, same sequence: both change `statSync(dir).mtime`.
 - Directory `nlink`: rifty counts subdirectories (as Linux); Node on macOS APFS counts every entry
   — platform-dependent, not a rifty defect on Linux.
 

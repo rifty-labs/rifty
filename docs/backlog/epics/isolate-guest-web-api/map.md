@@ -74,9 +74,9 @@ pdfkit's font load.
   `distribution/isolate-guest-web-streams`), `structuredClone` (own unit since 2026-12-10, done
   outside this goal: ADR-0598), `MessageChannel` (the abort/event
   unit stubs `internalBinding('messaging')`; transferring a signal is a named gap), `fetch`,
-  `crypto.subtle`, `CompressionStream`, `URLPattern`, `Performance*`.
+  `crypto.subtle` (done outside this goal: ADR-0625), `CompressionStream`, `URLPattern`, `Performance*`.
 - Ceiling module exports that are a silent `undefined` or throw under another name
-  (`require('crypto').subtle`, `stream/web.*`): `distribution/isolate-guest-ceiling-module-exports-silent`.
+  (`stream/web.*`; `require('crypto').subtle` is real since ADR-0625): `distribution/isolate-guest-ceiling-module-exports-silent`.
 - `fs.createReadStream` reads: `node-streams-as-in-node` unit 9-i (PR #516, done).
 - Every-host gaps found by `reference/today`: `events.addAbortListener` (`node-streams-as-in-node`
   unit 3), `util.aborted` (PR #730, done), `stream.addAbortSignal` argument

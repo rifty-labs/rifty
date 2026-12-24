@@ -72,6 +72,9 @@ export async function run(code, { allowSharedArrayBuffer = true } = {}) {
     write: (fd, bytes) => ended || out[fd].push(Buffer.from(bytes)),
     // Settles when the guest ran the callback: an interval re-arms only then.
     fire: (id) => guest.fire.apply(undefined, [id]),
+    // Deliver host `crypto.subtle` completions back to the guest (ADR-0625).
+    subtleSettle: (id, ok, bytes) =>
+      guest.subtleSettle.apply(undefined, [id, ok, bytes], { arguments: { copy: true } }),
     // Out of memory outside the isolate heap (the URL engine's wasm): a memory limit, as below.
     exhausted: () => {
       if (!ended) fail(new Error('guest memory exhausted'));
@@ -109,6 +112,7 @@ export async function run(code, { allowSharedArrayBuffer = true } = {}) {
     const entry = await context.global.get('__riftyGuest', { reference: true });
     guest = {
       fire: await entry.get('fire', { reference: true }),
+      subtleSettle: await entry.get('subtleSettle', { reference: true }),
       rejection: await entry.get('rejection', { reference: true }),
       status: await entry.get('status', { reference: true }),
     };
@@ -169,6 +173,9 @@ your own, you must perform them yourself.
 | `timerClear(id)` | `id`: guest | `id` as above; an unknown `id` is a no-op |
 | `now()` | none | returns ms since `timeOrigin`, the start of this call |
 | `random(byteLength)` | `byteLength`: guest | an integer in 0..65536; returns that many random bytes |
+| `subtleStart(op, argsBytes)` | all: guest | `op` in the 17-method `SubtleCrypto` allowlist, `argsBytes` a `Uint8Array` ≤ 32 MiB binary payload (+ 64 KiB wire framing); runs Node's real `webcrypto.subtle` with per-call opaque `CryptoKey` handles (1 active op per call — excess ops queue in the guest FIFO — ≤ 32 MiB binary payload / `deriveBits` / `cSHAKE` / `KMAC` output / estimated retained key bytes / Argon2 `memory`, Argon2 `parallelism` ≤ 4, ≤ 65 536 nodes, ≤ 4096 keys, depth 32), settles via `subtleSettle` (ADR-0625) |
+| `subtleRelease(keyId)` | `keyId`: guest | an integer in 1..2^31-1; releases that handle from this bridge's key map |
+| `subtleSupports(argsBytes)` | `argsBytes`: guest | a `Uint8Array` ≤ 64 KiB; runs synchronous `SubtleCrypto.supports` on the host |
 | `exhausted()` | none | then your `exhausted` hook: the run ran out of memory outside its isolate heap (the URL engine's wasm memory, or its module could not be built, ADR-0590). End the call as out of memory; the guest throws next and may run on until you dispose the isolate |
 | `allowSharedArrayBuffer?` | you | boolean, default true. False removes the global (`typeof SharedArrayBuffer === 'undefined'`), as in Node with `--enable-sharedarraybuffer-per-context`. Requesting a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')`. Use a fresh pristine context and supply only the specified bridge values with ordinary backing stores. |
 | `timeOrigin` | you | a number: the call's start in epoch ms (`createHostBridge` returns it). Never your process's `performance.timeOrigin`: the guest would read your uptime and could link calls |
@@ -208,6 +215,7 @@ The bundle defines this global. You take its functions before you call
 | `run(code)` | you, once | `code`: you | the promise's value is guest-controlled: `NATURAL_EXIT` → ask `status`; anything else through `exitStatus(value)` (an integer 0..255, else 1). A rejection while the isolate is alive is exit 1 |
 | `status()` | you, after `NATURAL_EXIT`, until it returns another value | — | call it as its own task whose result follows the task's rejection reports (isolated-vm: `Reference.apply`; a promise result does not). Its value is guest-controlled as `run`'s: loop on `NATURAL_EXIT` (an endless loop is your deadline's), else `exitStatus(value)` |
 | `fire(id)` | your `fire` hook | `id`: armed by the guest | none (`createHostBridge` fires only ids it armed) |
+| `subtleSettle(id, ok, bytes)` | your `subtleSettle` hook | `id`, `ok`, `bytes`: host | copy `bytes` in; delivered only while the run runs (ADR-0625) |
 | `rejection(reason)` | your unhandled-rejection hook | `reason`: guest | send a copy. If it cannot be copied (a function-bearing object, a symbol), send `UNCOPYABLE_REJECTION` |
 | `restore(bytes, options)` | you, before `run` | `bytes`: a snapshot, once written by a guest | copy exactly the bytes' range in (isolated-vm copies a view's whole backing store). Throws `ERR_FS_SNAPSHOT_*` (§Snapshot); `ERR_FS_SNAPSHOT_NOT_FRESH` once `run` was called |
 | `snapshot(options)` | you, whenever no guest code runs (after `run` settled included) | — | after `run` the result is guest-authored: bound it by `memoryLimit`, accept it only through `restoreFs` |
@@ -362,7 +370,15 @@ with an empty stderr where Node exits 1
 (https://github.com/laverdet/isolated-vm/issues/589). Your embedder cannot see
 it happen; rifty's own host sets `v8.setFlagsFromString('--no-minor-gc-task')` before
 its first isolate, which removes the GC V8 posts itself (a rejection made in V8's async
-WebAssembly task was lost in up to 29 % of runs without it; an allocation's GC still may); guest code avoids it by handling every promise
+WebAssembly task was lost in up to 29 % of runs without it), and before each isolate of a `memoryLimit` of 128 or more gives it
+Node's own young generation inside the same heap size: `--min-semi-space-size` and
+`--max-semi-space-size` 16 with `--max-heap-size` set to
+the heap size isolated-vm makes for that `memoryLimit` without them (read once from a probe
+isolate; isolate-host's `src/child/main.ts`; whether a program over its limit completes then moves by shape, both ways: its README §API `memoryLimitMb`). An embedder without them loses a report whenever
+a young GC (about every 2 MiB at a 256 MiB limit) falls between the rejection and the end of its
+task: measured 2026-12-09 through rifty's host without its young generation, a crash followed by
+512 KB of allocation in the same turn lost it in about 45 % of runs, every time past about 1 MiB;
+with it, every time past about 8 MiB. Guest code avoids it by handling every promise
 (`docs/public/compat/isolate-host.md`).
 
 A V8 background thread that posts a task to an isolate you dispose at that moment can

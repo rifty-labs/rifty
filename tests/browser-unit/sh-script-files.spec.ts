@@ -1,8 +1,8 @@
-import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
+import { terminalLineSync } from '../fixtures/terminal-oracle.ts';
 import {
   bootOwner,
   closeOwner,
@@ -262,6 +262,11 @@ const REFUSALS: readonly (readonly [string, string, string])[] = [
   ['./canonical.sh', 'shell.script.exec', 'early\n'],
 ];
 
+// npm 11.21.3's progress spinner (`lib/utils/display.js` Progress.dots, after 200 ms): each frame
+// written, then erased by `cursorTo(0)` + `clearLine(1)`.
+const dropSpinner = (stderr: string): string =>
+  [...'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'].reduce((s, frame) => s.replaceAll(`${frame}\x1b[1G\x1b[0K`, ''), stderr);
+
 interface Run {
   readonly stdout: string;
   readonly stderr: string;
@@ -328,10 +333,9 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     for (const [link, target] of Object.entries(LINKS)) symlinkSync(target, join(root, link));
     const nodeDir = dirname(process.execPath);
     const env = { PATH: `${nodeDir}:${root}/node_modules/.bin:/usr/bin:/bin` };
-    const oracle = (line: string, input = '') => {
-      const run = spawnSync('/bin/sh', ['-c', line], { cwd: root, env, encoding: 'utf8', input });
-      return observed(line, { stdout: run.stdout, stderr: run.stderr, status: run.status }, root);
-    };
+    // As the Workbench runs each: a terminal line (`input` typed on its terminal).
+    const oracle = (line: string, input?: string) =>
+      observed(line, terminalLineSync(line, { cwd: root, env, input }), root);
     for (const line of LINES) {
       const row = oracle(line);
       if (line === 'npm run probe') {
@@ -340,6 +344,9 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
         const [blank, event, command, after, ...rest] = row.stdout;
         expect([blank, event, after]).toEqual(['', '> probe', '']);
         row.stdout = [command!, ...rest];
+        // On a terminal npm also draws its progress spinner on stderr, each frame erased
+        // (`\x1b[1G\x1b[0K`); rifty's draws none (same item). Its frames excluded, nothing else.
+        row.stderr = dropSpinner(row.stderr);
       }
       expected.push(row);
     }

@@ -1,1 +1,0 @@
-- Checks: the packed toolchain proof refuses SharedArrayBuffer-only sources in the no-COI and generic workers, with esbuild and Rollup and in `dist/assets`.

@@ -18,6 +18,9 @@ import { expect, test } from './fixtures/test.ts';
  * (ADR-0622). The set without zlib (that worker's `?zlib=none`): both realms take `node:zlib` and
  * throw by name on a call and on a constants read. And without the shell: both realms exec a file
  * as stock and Node, and refuse `sh` by every way in and sh's commands by name (ADR-0622 row 5).
+ * Without Node's fetch: both realms read its globals in Node's shape, each use fails by name, a
+ * program that only feature-tests them runs. Without readline: both realms import `node:readline`
+ * and `node:readline/promises` by every way, each use throws by name, `FileHandle.readLines` too.
  */
 const root = process.cwd().replaceAll('\\', '/');
 
@@ -139,6 +142,13 @@ for (const use of [
     lines.push(\`\${error.name} \${error.message}\`);
   }
 }
+// Node's gives a promise: the refusal is its rejection, never a throw at the call (goal I5).
+try {
+  const said = (error) => \`\${error.name} \${error.message}\`;
+  lines.push(await vm.measureMemory().then(() => 'resolved', (error) => \`rejects \${said(error)}\`));
+} catch (error) {
+  lines.push(\`throws \${error.name} \${error.message}\`);
+}
 writeFileSync(\`/absent/\${realm}.txt\`, lines.join('\\n'));
 `;
 const owner = `
@@ -159,6 +169,7 @@ const realmLines = [
   absent('https.request'),
   // Base's module, net's route: it names net too.
   "NotImplementedError Not implemented: tls.connect (node:net is not in this sandbox: add the 'net' capability)",
+  "rejects NotImplementedError Not implemented: vm.measureMemory (node:vm is not in this sandbox: add the 'vm' capability)",
 ];
 const SET_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 /** vm's code bar the two base files every realm keeps (ADR-0616), QuickJS, WASI's code. */
@@ -484,6 +495,217 @@ test('the frontend-build set without zlib: owner and child throw by name on use'
 });
 
 /**
+ * Node's fetch globals in both realms of the set, which leaves Node's fetch out (cut U1): each read
+ * as Node's shape (`typeof`, `name`, `length`, `in`, own attributes), called, constructed and its
+ * `prototype` read, one line each; `fetch` fails in its promise, as Node's never throws at the call;
+ * then the ways in that are not the globals. As `probe` above, a file per realm.
+ */
+const fetchProbe = `
+import { writeFileSync } from 'node:fs';
+const realm = process.argv[2];
+const said = (error) => \`\${error.name} \${error.message}\`;
+// At the call: a throw, or the promise it returns and what that settles to.
+const use = async (run) => {
+  let made;
+  try {
+    made = run();
+  } catch (error) {
+    return said(error);
+  }
+  return made instanceof Promise ? made.then(() => 'resolved', (error) => \`rejects \${said(error)}\`) : 'no throw';
+};
+const lines = [];
+// Named, not \`globalThis[name]\`: rifty's loader refuses a call of a computed global read (Function ceiling).
+for (const [name, g] of Object.entries({ Request, Response, Headers, FormData, fetch })) {
+  const d = Object.getOwnPropertyDescriptor(globalThis, name);
+  lines.push(\`\${name} \${typeof g} \${g.name} \${g.length} \${name in globalThis} \${d?.value === g} \${d?.writable} \${d?.enumerable} \${d?.configurable}\`);
+  lines.push(\`  call: \${await use(() => g('https://example.invalid/'))}\`);
+  lines.push(\`  new: \${await use(() => new g('https://example.invalid/'))}\`);
+  lines.push(\`  prototype: \${await use(() => g.prototype)}\`);
+}
+lines.push(\`Response.json: \${await use(() => Response.json({}))}\`);
+lines.push(\`detect: \${typeof Response} \${globalThis.fetch?.name} \${'Headers' in globalThis}\`);
+let fellBack;
+lines.push(\`fetch().catch: \${await use(() => { fellBack = fetch('https://example.invalid/').catch((error) => \`fallback \${said(error)}\`); })}\`);
+lines.push(\`  \${await fellBack}\`);
+try {
+  await fetch('https://example.invalid/');
+  lines.push('try await fetch(): resolved');
+} catch (error) {
+  lines.push(\`try await fetch(): caught \${said(error)}\`);
+}
+// A fallback that never uses fetch runs, as on Node: the source's rejection is the call's.
+for (const [api, call] of Object.entries({
+  compileStreaming: (source) => WebAssembly.compileStreaming(source),
+  instantiateStreaming: (source) => WebAssembly.instantiateStreaming(source, {}),
+})) {
+  let fallback;
+  try {
+    await call(fetch('/m.wasm'));
+    fallback = 'no fallback';
+  } catch (error) {
+    fallback = \`fallback after \${said(error)}\`;
+  }
+  lines.push(\`try \${api}(fetch()): \${fallback}\`);
+}
+lines.push(\`instantiateStreaming: \${await use(() => WebAssembly.instantiateStreaming(new Uint8Array()))}\`);
+writeFileSync(\`/absent/fetch-\${realm}.txt\`, lines.join('\\n'));
+`;
+const fetchOwner = `
+import('./fetch.mjs').then(() => {
+  const child = require('node:child_process').fork('./fetch.mjs', ['child'], { silent: true });
+  child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+  child.on('close', (code) => { process.exitCode = code; });
+});
+`;
+/** A promise of `fetch` nobody handles: the process ends by its unhandled rejection, loudly. */
+const fetchDropped = "fetch('https://example.invalid/');\n";
+const fetchDroppedChild = `
+const child = require('node:child_process').fork('./dropped.mjs', [], { silent: true });
+child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+child.on('close', (code) => { process.exitCode = code; });
+`;
+const noFetchWhy =
+  "Not implemented: fetch (Node's fetch is not in this sandbox: add the 'fetch' capability)";
+const noFetch = (feature: string) =>
+  `NotImplementedError Not implemented: ${feature} (Node's fetch is not in this sandbox: add the 'fetch' capability)`;
+/** Each realm's lines on the set: Node's `typeof`, `name`, `length`, attributes; every use by name. */
+const fetchLines = [
+  ...(
+    [
+      ['Request', 1, false],
+      ['Response', 0, false],
+      ['Headers', 0, false],
+      ['FormData', 0, false],
+      ['fetch', 1, true],
+    ] as const
+  ).flatMap(([name, length, isFetch]) => [
+    // Node 24.16's attributes: its classes not enumerable, `fetch` enumerable.
+    `${name} function ${name} ${length} true true true ${isFetch} true`,
+    `  call: ${isFetch ? 'rejects ' : ''}${noFetch(name)}`,
+    `  new: ${isFetch ? 'rejects ' : ''}${noFetch(name)}`,
+    `  prototype: ${noFetch(`${name}.prototype`)}`,
+  ]),
+  `Response.json: ${noFetch('Response.json')}`,
+  'detect: function fetch true',
+  'fetch().catch: no throw',
+  `  fallback ${noFetch('fetch')}`,
+  `try await fetch(): caught ${noFetch('fetch')}`,
+  `try compileStreaming(fetch()): fallback after ${noFetch('fetch')}`,
+  `try instantiateStreaming(fetch()): fallback after ${noFetch('fetch')}`,
+  // The ceiling stays the base's for a source that resolves (ADR-0541).
+  'instantiateStreaming: rejects NotImplementedError Not implemented: WebAssembly.instantiateStreaming',
+];
+/** Node's fetch's sources (`no-coi-frontend-build-set.spec.ts`'s pattern). */
+const FETCH_SOURCE = /^packages\/runtime-js\/src\/builtins\/(?:fetch\/|fetch-keepalive\.ts$)/u;
+
+test("the frontend-build set without Node's fetch: owner and child see its globals in Node's shape and throw by name on use", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', "chromium lane: the owner's requests read through CDP");
+  test.setTimeout(120_000);
+  const workers: Worker[] = [];
+  page.on('worker', (worker) => {
+    if (worker.url().endsWith(SET_WORKER)) workers.push(worker);
+  });
+  await page.goto('/no-coi-harness.html');
+  const sandbox = await page.evaluateHandle(
+    async ({ root, worker }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      return createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: { workerUrl: `/@fs${root}/${worker}` },
+      });
+    },
+    { root, worker: SET_WORKER },
+  );
+  const run = async () => {
+    const result = await sandbox.evaluate(
+      async (sandbox, { probe, owner, dropped, droppedChild }) => {
+        const text = (path: string) =>
+          sandbox.fs
+            .readFile(path)
+            .then((bytes: Uint8Array) => new TextDecoder().decode(bytes), String);
+        const files = {
+          'fetch.mjs': probe,
+          'fetch-owner.cjs': owner,
+          // Feature detection only: no use, so it runs.
+          'detect.cjs':
+            "require('node:fs').writeFileSync('/absent/detect.txt', `${typeof fetch} ${typeof Request}`);",
+          'node_modules/.bin/fetch-probe': "import('../../fetch-owner.cjs');\n",
+          'node_modules/.bin/detect': "import('../../detect.cjs');\n",
+          'dropped.mjs': dropped,
+          'dropped-child.cjs': droppedChild,
+          'node_modules/.bin/dropped': "import('../../dropped.mjs');\n",
+          'node_modules/.bin/dropped-child': "import('../../dropped-child.cjs');\n",
+        };
+        for (const [path, source] of Object.entries(files))
+          await sandbox.fs.writeFile(`/absent/${path}`, source);
+        const runBin = (name: string, args: string[]) =>
+          sandbox.toolchain.runBin({
+            cwd: '/absent',
+            binPath: `/absent/node_modules/.bin/${name}`,
+            args,
+          });
+        const detect = await runBin('detect', []);
+        const probed = await runBin('fetch-probe', ['owner']);
+        // A dropped promise of `fetch`. In the owner, a fatal error rejects `runBin` (ADR-0445); in
+        // the child, its exit code and stderr, which the owner passes on.
+        const droppedOwner = await runBin('dropped', []).then(
+          ({ exitCode }: { exitCode: number }) => ({ exitCode }),
+          (error: Error) => ({ rejected: `${error.name}: ${error.message}` }),
+        );
+        const stderr: string[] = [];
+        sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+          if (event.type === 'stderr') stderr.push(String(event.chunk));
+        });
+        const { exitCode } = await runBin('dropped-child', []);
+        const droppedFork = { exitCode, stderr: stderr.join('') };
+        return {
+          coi: crossOriginIsolated,
+          detect: { ...detect, wrote: await text('/absent/detect.txt') },
+          probed,
+          dropped: { owner: droppedOwner, child: droppedFork },
+          owner: (await text('/absent/fetch-owner.txt')).split('\n'),
+          child: (await text('/absent/fetch-child.txt')).split('\n'),
+        };
+      },
+      {
+        probe: fetchProbe,
+        owner: fetchOwner,
+        dropped: fetchDropped,
+        droppedChild: fetchDroppedChild,
+      },
+    );
+    const ownerRequests = await workers[0]?.evaluate(() => {
+      const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
+      const timeline = native?.get?.call(self) as Performance;
+      return timeline.getEntriesByType('resource').map((entry) => entry.name);
+    });
+    return { result, ownerRequests: ownerRequests ?? [] };
+  };
+  const { result, ownerRequests } = await run().finally(() =>
+    sandbox.evaluate((sandbox) => sandbox.dispose()),
+  );
+  expect(result.coi).toBe(false);
+  expect(result, JSON.stringify(result)).toMatchObject({
+    detect: { exitCode: 0, wrote: 'function function' },
+    probed: { exitCode: 0 },
+  });
+  expect(result.owner).toEqual(fetchLines);
+  expect(result.child).toEqual(fetchLines);
+  // A dropped promise of `fetch` ends the program loudly, named: as any fatal error there.
+  expect(result.dropped.owner).toEqual({ rejected: `NotImplementedError: ${noFetchWhy}` });
+  expect(result.dropped.child.exitCode, JSON.stringify(result.dropped)).toBe(1);
+  expect(result.dropped.child.stderr).toContain(noFetchWhy);
+  expect(workers.length).toBeGreaterThan(1);
+  expect(ownerRequests.filter((url) => FETCH_SOURCE.test(repoPath(url)))).toEqual([]);
+});
+
+/**
  * Every way into the shell from a program, and exec of a file, one line each: `throw` (at the
  * call), `error <code>` (the child's `error`), `exit <code> <stdout>`. Both realms of the set, as
  * `probe` above. PATH holds the project's `.bin`, as a script runner's does.
@@ -491,6 +713,7 @@ test('the frontend-build set without zlib: owner and child throw by name on use'
 const shellProbe = `
 import cp from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 const realm = process.argv[2];
 const cwd = process.cwd();
 const env = { ...process.env, PATH: \`\${cwd}/node_modules/.bin:\${process.env.PATH ?? '/usr/bin:/bin'}\` };
@@ -542,6 +765,28 @@ lines.push(\`execSync: \${sync(() => ({ status: (cp.execSync('echo hi', opts), 0
 lines.push(\`spawnSync sh: \${sync(() => cp.spawnSync('sh', ['-c', 'echo hi'], opts))}\`);
 lines.push(\`execFileSync sh: \${sync(() => ({ status: (cp.execFileSync('sh', ['-c', 'echo hi'], opts), 0) }))}\`);
 lines.push(\`spawnSync node file: \${sync(() => cp.spawnSync('./hello', [], opts))}\`);
+// Node's promisified forms give a promise: the refusal is its rejection (goal I5); \`child\`, which
+// Node's forms always set, throws it on read.
+for (const [way, run] of Object.entries({
+  'promisify(execFile) sh': () => promisify(cp.execFile)('sh', ['-c', 'echo hi'], opts),
+  'promisify(exec)': () => promisify(cp.exec)('echo hi', opts),
+})) {
+  let made;
+  try {
+    made = run();
+  } catch (error) {
+    lines.push(\`\${way}: throw \${error.name} \${error.message}\`);
+    continue;
+  }
+  let child;
+  try {
+    child = typeof made.child;
+  } catch (error) {
+    child = \`throw \${error.name}\`;
+  }
+  const settled = await made.then(() => 'resolves', (error) => \`rejects \${error.name} \${error.message}\`);
+  lines.push(\`\${way}: \${settled}; child \${child}\`);
+}
 writeFileSync(\`\${cwd}/shell-\${realm}.txt\`, lines.join('\\n'));
 `;
 const shellOwner = `
@@ -600,6 +845,8 @@ const shellLines = [
   `spawnSync sh: ${noSh}`,
   `execFileSync sh: ${noSh}`,
   'spawnSync node file: throw NotImplementedError Not implemented: child_process.spawnSync (supports COI Node programs with inherited stdio; use async spawn for other forms)',
+  `promisify(execFile) sh: rejects ${noSh.slice('throw '.length)}; child throw NotImplementedError`,
+  `promisify(exec): rejects ${noSh.slice('throw '.length)}; child throw NotImplementedError`,
 ];
 /** The shell's sources bar exec lookup (`no-coi-frontend-build-set.spec.ts`'s pattern). */
 const SHELL_SOURCE =
@@ -678,4 +925,160 @@ test('the frontend-build set without the shell: owner and child exec a file as s
     true,
   );
   expect(ownerRequests.filter((url) => SHELL_SOURCE.test(repoPath(url)))).toEqual([]);
+});
+
+/**
+ * `node:readline` and `node:readline/promises` in both realms of the set, which leaves readline out
+ * (cut U3): every way in links Node's names, a function reads in Node's shape, each use throws by
+ * name, and base's `FileHandle.readLines` (readline's route) refuses naming the capability. As
+ * `probe` above, a file per realm.
+ */
+const readlineProbe = `
+import readline, { createInterface, clearLine, cursorTo } from 'node:readline';
+import * as promises from 'node:readline/promises';
+import { promises as fsp, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const realm = process.argv[2];
+const said = (error) => \`\${error.name} \${error.message}\`;
+const dynamic = await import('node:readline');
+const lines = [
+  \`linked \${typeof readline} \${readline === require('node:readline')} \${dynamic.default === readline} \${createInterface === require('readline').createInterface} \${promises.createInterface === require('node:readline/promises').createInterface}\`,
+  \`shape \${[clearLine, cursorTo, promises.createInterface].map((f) => \`\${typeof f} \${f.name} \${f.length}\`).join(', ')}\`,
+];
+for (const [way, use] of Object.entries({
+  createInterface: () => createInterface({ input: process.stdin }),
+  'readline.createInterface': () => readline.createInterface({ input: process.stdin }),
+  'new Interface': () => new readline.Interface(process.stdin),
+  'promises.createInterface': () => promises.createInterface({ input: process.stdin }),
+  clearLine: () => clearLine(process.stdout, 0),
+  cursorTo: () => cursorTo(process.stdout, 0, 0),
+  'readline.promises': () => readline.promises,
+})) {
+  try {
+    use();
+    lines.push(\`\${way}: no throw\`);
+  } catch (error) {
+    lines.push(\`\${way}: \${said(error)}\`);
+  }
+}
+const handle = await fsp.open('/absent/readline.mjs');
+try {
+  handle.readLines();
+  lines.push('readLines: no throw');
+} catch (error) {
+  lines.push(\`readLines: \${said(error)}\`);
+}
+// The handle stays usable: open, read from 0.
+lines.push(\`handle \${handle.fd >= 0} \${(await handle.read(Buffer.alloc(6), 0, 6, null)).bytesRead}\`);
+await handle.close();
+writeFileSync(\`/absent/readline-\${realm}.txt\`, lines.join('\\n'));
+`;
+const readlineOwner = `
+import('./readline.mjs').then(() => {
+  const child = require('node:child_process').fork('./readline.mjs', ['child'], { silent: true });
+  child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+  child.on('close', (code) => { process.exitCode = code; });
+});
+`;
+const noReadline = (member: string) => {
+  const module = member.startsWith('readline/promises.') ? 'readline/promises' : 'readline';
+  return `NotImplementedError Not implemented: ${member} (node:${module} is not in this sandbox: add the 'readline' capability)`;
+};
+/** Each realm's lines on the set; the shapes as Node 24.16.0's. */
+const readlineLines = [
+  'linked object true true true true',
+  'shape function clearLine 3, function cursorTo 4, function createInterface 4',
+  `createInterface: ${noReadline('readline.createInterface')}`,
+  `readline.createInterface: ${noReadline('readline.createInterface')}`,
+  `new Interface: ${noReadline('readline.Interface')}`,
+  `promises.createInterface: ${noReadline('readline/promises.createInterface')}`,
+  `clearLine: ${noReadline('readline.clearLine')}`,
+  `cursorTo: ${noReadline('readline.cursorTo')}`,
+  `readline.promises: ${noReadline('readline.promises')}`,
+  `readLines: ${noReadline('FileHandle.readLines')}`,
+  'handle true 6',
+];
+/** Node's readline (`no-coi-frontend-build-set.spec.ts`'s pattern). */
+const READLINE_SOURCE =
+  /^packages\/runtime-js\/src\/builtins\/(?:readline(?:\.ts$|\/)|groups\/readline\.ts$)/u;
+
+test('the frontend-build set without readline: owner and child import it by every way, throw by name on use, refuse FileHandle.readLines by name', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', "chromium lane: the owner's requests read through CDP");
+  test.setTimeout(120_000);
+  const workers: Worker[] = [];
+  page.on('worker', (worker) => {
+    if (worker.url().endsWith(SET_WORKER)) workers.push(worker);
+  });
+  await page.goto('/no-coi-harness.html');
+  const sandbox = await page.evaluateHandle(
+    async ({ root, worker }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      return createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: { workerUrl: `/@fs${root}/${worker}` },
+      });
+    },
+    { root, worker: SET_WORKER },
+  );
+  const run = async () => {
+    const result = await sandbox.evaluate(
+      async (sandbox, { probe, owner }) => {
+        const text = (path: string) =>
+          sandbox.fs
+            .readFile(path)
+            .then((bytes: Uint8Array) => new TextDecoder().decode(bytes), String);
+        const files = {
+          'readline.mjs': probe,
+          'readline-owner.cjs': owner,
+          // Imports only, as Vite's load: no use, so it runs.
+          'plain.mjs':
+            "import readline, { createInterface } from 'node:readline';\nimport * as promises from 'node:readline/promises';\nimport { writeFileSync } from 'node:fs';\nwriteFileSync('/absent/plain.txt', `${typeof readline} ${typeof createInterface} ${typeof promises.Interface}`);\n",
+          'node_modules/.bin/readline-probe': "import('../../readline-owner.cjs');\n",
+          'node_modules/.bin/plain': "import('../../plain.mjs');\n",
+        };
+        for (const [path, source] of Object.entries(files))
+          await sandbox.fs.writeFile(`/absent/${path}`, source);
+        const runBin = (name: string, args: string[]) =>
+          sandbox.toolchain.runBin({
+            cwd: '/absent',
+            binPath: `/absent/node_modules/.bin/${name}`,
+            args,
+          });
+        const plain = await runBin('plain', []);
+        const probed = await runBin('readline-probe', ['owner']);
+        return {
+          coi: crossOriginIsolated,
+          plain: { ...plain, wrote: await text('/absent/plain.txt') },
+          probed,
+          owner: (await text('/absent/readline-owner.txt')).split('\n'),
+          child: (await text('/absent/readline-child.txt')).split('\n'),
+        };
+      },
+      { probe: readlineProbe, owner: readlineOwner },
+    );
+    const ownerRequests = await workers[0]?.evaluate(() => {
+      const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
+      const timeline = native?.get?.call(self) as Performance;
+      return timeline.getEntriesByType('resource').map((entry) => entry.name);
+    });
+    return { result, ownerRequests: ownerRequests ?? [] };
+  };
+  const { result, ownerRequests } = await run().finally(() =>
+    sandbox.evaluate((sandbox) => sandbox.dispose()),
+  );
+  expect(result.coi).toBe(false);
+  expect(result, JSON.stringify(result)).toMatchObject({
+    plain: { exitCode: 0, wrote: 'object function function' },
+    probed: { exitCode: 0 },
+  });
+  expect(result.owner).toEqual(readlineLines);
+  expect(result.child).toEqual(readlineLines);
+  expect(workers.length).toBeGreaterThan(1);
+  expect(ownerRequests.filter((url) => READLINE_SOURCE.test(repoPath(url)))).toEqual([]);
 });

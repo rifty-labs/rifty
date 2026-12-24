@@ -7,7 +7,7 @@ import { NODE_NETWORK_FETCH, connectHttpTls } from '../../packages/io/src/index.
 import { installHttpRegistry } from '../../packages/net/src/index.ts';
 import '../../packages/net/src/register-builtins.ts';
 import { createNodeNetworkTransport } from '../../packages/runtime-js/src/builtins/fetch/install.ts';
-import { openCommandHttp } from '../../packages/runtime-js/src/builtins/fetch/network.ts';
+import { openCommandHttp } from '../../packages/runtime-js/src/internal/command-http.ts';
 import { activeRefs } from '../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 
 const host = 'registry.test';

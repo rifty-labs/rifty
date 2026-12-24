@@ -1,1 +1,0 @@
-- `import { createSandbox } from '@riftydev/sdk'` adds 50.5 KB min (17.1 KB gzip) to the page's eager bundle under esbuild, was 114.3 KB (35.7 KB). Generic mode still loads the VFS on demand.

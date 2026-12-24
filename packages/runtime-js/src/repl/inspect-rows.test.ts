@@ -6,8 +6,9 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Buffer, EventEmitter } from '@riftydev/io';
+import { format } from '@riftydev/io/internal';
 import { describe, expect, it } from 'vitest';
-import { formatArgs, inspect } from './inspect.ts';
+import { inspect } from './inspect.ts';
 
 const PINS = new URL('./inspect-rows.json', import.meta.url);
 
@@ -157,19 +158,18 @@ const PROGRAMS: Readonly<Record<string, () => string>> = {
   // (Within depth an emitter prints its own store: Node's fields, not main's.)
   'EventEmitter.prototype, depth 0': () =>
     inspect({ p: EventEmitter.prototype, e: new EventEmitter() }, { depth: 0 }),
-  'Proxy with bound methods over a Map': () => formatArgs([bound(new Map([['a', 1]]))]),
-  'Proxy with bound methods over a Set, nested': () => formatArgs([{ s: bound(new Set([1])) }]),
-  'Map subclass with its own size and iterator': () => formatArgs([new OwnIteration([[9, 9]])]),
+  'Proxy with bound methods over a Map': () => format(bound(new Map([['a', 1]]))),
+  'Proxy with bound methods over a Set, nested': () => format({ s: bound(new Set([1])) }),
+  'Map subclass with its own size and iterator': () => format(new OwnIteration([[9, 9]])),
   'a 16 MiB typed array past depth': () =>
-    formatArgs([{ a: { b: { c: { HEAPU8: new Uint8Array(16777216) } } } }]),
+    format({ a: { b: { c: { HEAPU8: new Uint8Array(16777216) } } } }),
   'a 16 MiB typed array, depth 0': () =>
     inspect({ HEAPU8: new Uint8Array(16777216) }, { depth: 0 }),
   'a coded error at the default depth': () =>
-    formatArgs([
-      { req: { ctx: { meta: { err: Object.assign(stacked(new Error('m')), { code: 'E' }) } } } },
-    ]),
-  'an instance past the default depth': () =>
-    formatArgs([{ a: { b: { c: { u: keyed(new Foo()) } } } }]),
+    format({
+      req: { ctx: { meta: { err: Object.assign(stacked(new Error('m')), { code: 'E' }) } } },
+    }),
+  'an instance past the default depth': () => format({ a: { b: { c: { u: keyed(new Foo()) } } } }),
   'Proxy whose ownKeys throws on the third call': () => {
     let calls = 0;
     const p = new Proxy(

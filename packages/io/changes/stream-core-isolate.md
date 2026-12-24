@@ -1,1 +1,0 @@
-- Workspace subpath `@riftydev/io/streams/node` (the generated stream core and its bindings, for the isolate guest's build), not in the published exports. No other host imports it.

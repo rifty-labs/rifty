@@ -11,6 +11,7 @@ import {
   markTransferMode,
   normalizeEncoding,
   primordials,
+  readLinesInterface,
   unknownEncodingError,
   unpooledConcat,
   unpooledCopy,
@@ -45,7 +46,6 @@ import { abortErrorOf } from './fs-signal.ts';
 import type { Stats } from './fs-stats.ts';
 import { utimesArgs } from './fs-times.ts';
 import { parseFileMode } from './process-umask.ts';
-import { nodeReadline } from './readline.ts';
 import { isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 const gopd = Object.getOwnPropertyDescriptor;
@@ -208,10 +208,10 @@ export class FileHandle extends EventEmitter {
     return fsCall(readFile, this, options);
   }
   readLines(options?: unknown): unknown {
-    // Node's: `internal/readline/interface`'s Interface, not the public readline one.
-    const { Interface } = nodeReadline('internal/readline/interface') as unknown as {
-      Interface: new (o: object) => unknown;
-    };
+    // Node's: `internal/readline/interface`'s Interface, not the public readline one. The readline
+    // group's, or its absence's refusal; a realm with neither: by name.
+    if (readLinesInterface === undefined) throw new NotImplementedError('FileHandle.readLines');
+    const Interface = readLinesInterface();
     return new Interface({
       input: this.createReadStream(options as object | undefined),
       crlfDelay: Number.POSITIVE_INFINITY,

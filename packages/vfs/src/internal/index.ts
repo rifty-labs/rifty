@@ -44,6 +44,7 @@ export {
   linkView,
   mountedLinkRealm,
 } from '../links.ts';
+export { hardLink } from '../hard-link.ts';
 export { MemoryBackend } from '../memory-backend.ts';
 export {
   LayeredFsSync,
@@ -68,5 +69,8 @@ export { assertReadWindow, NotImplementedError, VfsError } from '../errors.ts';
 export { isNodeInterpreter, parseInterpreterLine, splitEnvArguments } from '../interpreter-line.ts';
 export { guardVfsMutations } from '../mutation-intent.ts';
 
+export { mirrorReads } from '../mirror/client.ts';
+export { mirrorBuffer, mirrorSupported } from '../mirror/layout.ts';
+export { ShmMirrorPublisher } from '../mirror/publisher.ts';
 export { initializeBackend } from '../boot.ts';
 export type { OpfsLayoutIssue } from '../opfs-replica-types.ts';

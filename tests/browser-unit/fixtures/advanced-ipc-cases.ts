@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -8,6 +7,7 @@ import advancedOptions from '../../../tools/node-parity-runner/cases/child_proce
 import advancedSameRealm from '../../../tools/node-parity-runner/cases/child_process/public-ipc-advanced-same-realm.case.ts';
 import advancedValues from '../../../tools/node-parity-runner/cases/child_process/public-ipc-advanced.case.ts';
 import type { ParityCase } from '../../../tools/node-parity-runner/src/types.ts';
+import { shellLine, terminalLine } from '../../fixtures/terminal-oracle.ts';
 
 /**
  * ADR-0448 programs for a real Chromium child realm. The four parity programs
@@ -251,7 +251,7 @@ export function programRows(output: string, keep: (line: string) => boolean): st
     .filter((line) => line !== '' && keep(line));
 }
 
-/** Runs one program verbatim in real Node (the Playwright host's `process.execPath`). */
+/** Runs one program verbatim in real Node (the Playwright host's `process.execPath`) as `node main.cjs` on a terminal. */
 export async function runNodeProgram(program: AdvancedIpcProgram): Promise<{
   readonly version: string;
   readonly code: number | null;
@@ -264,37 +264,14 @@ export async function runNodeProgram(program: AdvancedIpcProgram): Promise<{
       await writeFile(join(directory, name), content);
     }
     await writeFile(join(directory, 'main.cjs'), program.main);
-    return await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ['main.cjs'], {
-        cwd: directory,
-        // Playwright's FORCE_COLOR would color a piped child's console numbers;
-        // the rifty terminal (and a user's) has none.
-        env: Object.fromEntries(
-          Object.entries(process.env).filter(([name]) => name !== 'FORCE_COLOR'),
-        ),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      let stdout = '';
-      let stderr = '';
-      const deadline = setTimeout(() => {
-        child.kill('SIGKILL');
-        reject(new Error(`Node oracle timed out:\n${stdout}\n${stderr}`));
-      }, 30_000);
-      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-        stdout += chunk;
-      });
-      child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-        stderr += chunk;
-      });
-      child.once('error', (error) => {
-        clearTimeout(deadline);
-        reject(error);
-      });
-      child.once('close', (code) => {
-        clearTimeout(deadline);
-        resolve({ version: process.version, code, stdout, stderr });
-      });
+    // As the rifty side runs it: a terminal line over a login env (none of the host's CI or
+    // colour switches, which the Workbench terminal has none of).
+    const run = await terminalLine(shellLine([process.execPath, 'main.cjs']), {
+      cwd: directory,
+      env: { PATH: process.env.PATH, HOME: directory },
+      timeout: 30_000,
     });
+    return { version: process.version, code: run.status, stdout: run.stdout, stderr: run.stderr };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

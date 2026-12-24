@@ -4,12 +4,11 @@ import {
   nodeScriptRunnerOutput,
 } from '../fixtures/script-runner-acceptance.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
-import { PTY_SESSION_ENV } from './fixtures/pty-session-env.ts';
 
 // COI Workbench terminal: a guest runs `sh -c '<script>'` with `.bin` on PATH (ADR-0595).
 test('a script runner guest runs sh -c with PATH bins as Node does', async ({ page }) => {
   test.setTimeout(120_000);
-  const expected = nodeScriptRunnerOutput(PTY_SESSION_ENV);
+  const expected = nodeScriptRunnerOutput({ terminal: true });
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'child-process-commands',

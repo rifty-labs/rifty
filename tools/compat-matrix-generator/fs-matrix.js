@@ -44,7 +44,7 @@ export const fsMatrix = {
     [
       '`existsSync` / `statSync`',
       '⚠️',
-      'Numeric `Stats` shape/entry identity and `throwIfNoEntry: false` parity; `{ bigint: true }` is a `BigIntStats` as Node on every stat form (see its row); rename ctime transitions remain incomplete (`runtime-js/fs-stats-node-fields`), atime-value fidelity separately tracked.',
+      'The `mtime` of a directory follows its entries, as Linux (`fs/directory-mtime`), kept over a reload; where the store has no time for it (a project stored by an older version, the per-file OPFS layout) it is the time the store was opened. Numeric `Stats` shape/entry identity and `throwIfNoEntry: false` parity; `{ bigint: true }` is a `BigIntStats` as Node on every stat form (see its row); rename ctime transitions remain incomplete (`runtime-js/fs-stats-node-fields`), atime-value fidelity separately tracked.',
     ],
     ['`rmSync({ recursive })`', '✅', 'Tree removal'],
     [
@@ -103,7 +103,7 @@ export const fsMatrix = {
     [
       'fd table',
       '✅',
-      "`open`/`close`/`read`/`write`/`readv`/`writev`/`fstat`/`ftruncate`/`fsync`/`fdatasync`, callback and sync; sequential and positional IO; `read`/`readSync` move only their range, `write`/`writeSync`/`writev` only their bytes on every host but OPFS persistence (row «fd write cost per host»), `bigint` positions (ADR-0576, `fs/read-positional`); `util.promisify` of `read`/`write`/`readv`/`writev` resolves Node's named objects (`fs/promisify-fd-shapes`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
+      "`open`/`close`/`read`/`write`/`readv`/`writev`/`fstat`/`ftruncate`/`fsync`/`fdatasync`, callback and sync; `read`/`readSync` fill any view (`fs/read-into-any-view`); sequential and positional IO; `read`/`readSync` move only their range, `write`/`writeSync`/`writev` only their bytes on every host but OPFS persistence (row «fd write cost per host»), `bigint` positions (ADR-0576, `fs/read-positional`); `util.promisify` of `read`/`write`/`readv`/`writev` resolves Node's named objects (`fs/promisify-fd-shapes`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
     ],
     [
       'fd and `WriteStream` reads and writes after `unlink` / rename',
@@ -145,7 +145,7 @@ export const fsMatrix = {
     [
       '`fs.watch`',
       '⚠️',
-      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; `null` options accepted, invalid encoding value rejected before target existence (Node order)',
+      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; polled every 250 ms by default (a watched file also halfway), one write reported in one turn to all watchers of a process with one interval; on a host without `scheduler.postTask` (isolate host, older Chromium) a zero-delay timer set by one listener can run before the next watcher hears the write; `null` options accepted, invalid encoding value rejected before target existence (Node order)',
     ],
     [
       '`fs.watchFile` / `fs.unwatchFile`',
@@ -180,12 +180,12 @@ export const fsMatrix = {
     [
       'symbolic links: `symlink`, `readlink`, `lstat`, `realpath` (+ `.native`), `Dirent.isSymbolicLink`, `opendir`, `rm`/`unlink`/`rename` of a link',
       '✅',
-      'As Linux (ADR-0596): file/dir, relative/absolute and dangling links; a walk follows at most 40 (`ELOOP`), counted across its components; `..` after a link is physical; what a path asks for (a trailing `/` or final `.`: a directory, its link followed; the root `/`, `/.`, `/..`: `rmdir` `EBUSY`/`EINVAL`/`ENOTEMPTY`, `writeFile` `EISDIR`; the empty path `ENOENT`, every call) read once by vfs `askedPath` — not Node where a member checks its other arguments only after the path (374 of 1884 cells of `fs/path-argument-forms`, declared; `backlog/runtime-js/fs-argument-checks-before-path`); `rm -r` never follows; the module loader keys a module by its real path (CJS and ESM, no `--preserve-symlinks`). Parity `fs/link-walk-matrix` (+ async shards), `fs/link-hops-across`, `fs/walk-root`, `fs/string-trapped-read`, `fs/path-argument-forms`, `fs/path-argument-checks`, `fs/symlink-basic`, `fs/symlink-walks`, `fs/realpath-links`, `fs/readdir-opendir-links`, `fs/dotdot-physical`, `modules/symlinked-packages-*`, `modules/pnpm-layout`, `modules/pnpm-express-real`',
+      'As Linux (ADR-0596): file/dir, relative/absolute and dangling links; a walk follows at most 40 (`ELOOP`), counted across its components; `..` after a link is physical; what a path asks for (a trailing `/` or final `.`: a directory, its link followed; the root `/`, `/.`, `/..`: `rmdir` `EBUSY`/`EINVAL`/`ENOTEMPTY`, `writeFile` `EISDIR`; the empty path `ENOENT`, every call) read once by vfs `askedPath` — not Node where a member checks its other arguments only after the path (314 of 1884 cells of `fs/path-argument-forms`, declared; `backlog/runtime-js/fs-argument-checks-before-path`); `rm -r` never follows; the module loader keys a module by its real path (CJS and ESM, no `--preserve-symlinks`). Parity `fs/link-walk-matrix` (+ async shards), `fs/link-hops-across`, `fs/walk-root`, `fs/string-trapped-read`, `fs/path-argument-forms`, `fs/path-argument-checks`, `fs/symlink-basic`, `fs/symlink-walks`, `fs/realpath-links`, `fs/readdir-opendir-links`, `fs/dotdot-physical`, `modules/symlinked-packages-*`, `modules/pnpm-layout`, `modules/pnpm-express-real`',
     ],
     [
       '`link`/`linkSync`, `promises.link` (hard links)',
-      '❌',
-      "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no hard links (ADR-0596) — `backlog/runtime-js/fs-hard-links`",
+      '⚠️',
+      "The VFS has no hard links (ADR-0596): `EPERM: operation not permitted, link 'a' -> 'b'`, as Linux on such a filesystem (read live on `mqueue`), and nothing is made. pnpm copies then; a program with no copy path does as on such a filesystem: `fs-extra` 11 `ensureLink` fails, `tar` 7 leaves the linked file out with a warning only (`strict`: an error). The argument checks, `ENOENT`/`ENOTDIR`/`ELOOP` of either path and `EEXIST` come first, as Node, except that here an empty new path is `ENOENT` even when the old path has an error of its own. `nlink` of a file is 1. Parity `fs/hard-link-refusals`, `hard-link-unsupported.test.ts`; `backlog/runtime-js/fs-hard-links`",
     ],
     [
       '`fsync` / `fdatasync` (callback, sync, promise, `FileHandle.sync`/`datasync`)',
@@ -200,7 +200,7 @@ export const fsMatrix = {
     [
       'fd write cost per host',
       '⚠️',
-      "A write by descriptor (`write`/`writeSync`/`writev`, `FileHandle.write`, a `WriteStream`'s burst, `writeFile`/`appendFile` on an fd) moves its bytes, not the file's (ADR-0576 correction 2026-12-09; counted at the store seam, `fs-write-cost.test.ts`): in-process and isolate memory write in place into a buffer that doubles; a COI or no-COI child sends pieces of at most 256 KiB, each its bytes + 14 + the path, the owner reads nothing (`sync-rpc-fs-write-range.test.ts`); a whole-file write's later 256 KiB chunks append on the owner without reading the file (base64 stays: `backlog/perf/fs-rpc-chunk-perf`). Not by range: an OPFS store copies the whole file per write in the `files` layout and once per commit in `replica` (`backlog/vfs/opfs-persist-by-range`); Workbench's publication of a child's write the Files view reads scans the project, O(project files) — a write to `/tmp`, `$HOME` or under `node_modules`/`.git`/`dist` publishes nothing (ADR-0599) (`backlog/perf/workbench-guest-write-cost-grows-with-project`); WASI `fd_write` rewrites the whole file (`backlog/runtime-wasi/wasi-fd-write-by-range`)",
+      "A write by descriptor (`write`/`writeSync`/`writev`, `FileHandle.write`, a `WriteStream`'s burst, `writeFile`/`appendFile` on an fd) moves its bytes, not the file's (ADR-0576 correction 2026-12-09; counted at the store seam, `fs-write-cost.test.ts`): in-process and isolate memory write in place into a buffer that doubles; a COI or no-COI child sends pieces of at most 256 KiB, each its bytes + 14 + the path, the owner reads nothing (`sync-rpc-fs-write-range.test.ts`); a whole-file write crosses as binary `fs.writeChunk` pieces of at most 256 KiB, the later ones appended on the owner without reading the file (relayed through a parent: `fs.writeRange`; `sync-rpc-fs-write-chunk.test.ts`). Not by range: an OPFS store copies the whole file per write in the `files` layout and once per commit in `replica` (`backlog/vfs/opfs-persist-by-range`); Workbench's publication of a child's write the Files view reads scans the project, O(project files) — a write to `/tmp`, `$HOME` or under `node_modules`/`.git`/`dist` publishes nothing (ADR-0599) (`backlog/perf/workbench-guest-write-cost-grows-with-project`); WASI `fd_write` rewrites the whole file (`backlog/runtime-wasi/wasi-fd-write-by-range`)",
     ],
     [
       'A write longer than 256 KiB from a child, seen by another realm mid-write',

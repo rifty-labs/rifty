@@ -4,6 +4,7 @@ export { AsyncResource } from './async-resource.ts';
 export * from './debuglog.ts';
 export { format, formatWithOptions, invalidArgType as utilInvalidArgType } from './format.ts';
 export * from '../repl/inspect.ts';
+export { setInspectFileHref } from '../repl/inspect-colors.ts';
 export * from './node-received.ts';
 export * from './primordial-error.ts';
 export * from './proxy-identity.ts';

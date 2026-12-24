@@ -46,6 +46,7 @@ import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts
 import { type PackageBin, normalizePackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
 import { assertShimSupported, companionRequestsFor } from './shadow-shims.ts';
+import { twinBin } from './twin-bin.ts';
 import { extractPackageTarGz, syntheticTree } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 import { Semaphore } from './utils/semaphore.ts';
@@ -131,8 +132,10 @@ export interface ResolveContext {
   readonly parentLockfilePath: string;
   readonly parentOrigin: 'root' | 'lockfile' | 'metadata';
   /** Only a request issued by the registry's same-version companion declaration. */
-  readonly companionTriggerVersion?: string;
+  readonly companionTrigger?: { readonly name: string; readonly version: string };
   readonly lockfilePathTranslations: readonly LockfilePathTranslation[];
+  /** The version `node_modules/<name>` holds so far. TODO(backlog: npm-client/compatible-root-transitive-reuse) */
+  readonly versionAtRoot?: (name: string) => string | undefined;
 }
 
 /**
@@ -192,10 +195,9 @@ export function lockfileReuseDecision(
     runtimeTier,
   );
   const companion =
-    ctx.companionTriggerVersion !== undefined &&
-    ctx.parentName !== undefined &&
-    companionRequestsFor(ctx.parentName, ctx.companionTriggerVersion)[name] === range;
-  if (ctx.companionTriggerVersion !== undefined && !companion) {
+    ctx.companionTrigger !== undefined &&
+    companionRequestsFor(ctx.companionTrigger.name, ctx.companionTrigger.version)[name] === range;
+  if (ctx.companionTrigger !== undefined && !companion) {
     throw new TypeError('Companion request does not match its registry-owned declaration');
   }
   const policyFrontier = override !== null || recipe !== null || companion;
@@ -248,9 +250,8 @@ export function registryOwnsIncrementalMiss(
 }
 
 /**
- * "No-constraint" ranges that match every version. Mirrors `matchesRange`'s
- * special-cases so the `dist-tags.latest` fallback in `createRegistrySource`
- * stays symmetric with the matcher.
+ * "No-constraint" ranges, which any installed version satisfies, as in `matchesRange`.
+ * A fresh pick is narrower (`pickPackumentVersion`).
  */
 export function rangeIsUnconstrained(range: string | null | undefined): boolean {
   return !range || range === '*' || range === 'latest' || range === '';
@@ -411,7 +412,7 @@ export async function walkAndPin(
       const pin = preparedPin ?? (await source.resolve(name, range, ctx));
       // ADR-0188: a shimmed package outside its shim's proven range must fail
       // loudly BEFORE anything installs — never a stale shim silently applied.
-      assertShimSupported(pin.name, pin.version);
+      assertShimSupported(pin);
 
       // Did THIS visit newly claim the flat slot? An optional-boundary failure
       // rolls back ONLY a claim it owns. Pre-placement: `choosePlacement` mutates `flatByName`.
@@ -517,6 +518,7 @@ export async function walkAndPin(
                 { recordedPrefix: pin.installPath, actualPrefix: installPath },
               ]
             : ctx.lockfilePathTranslations,
+        versionAtRoot: (installed) => flatByName.get(installed)?.version,
       };
       const requiredDependencies = traversedDependencyEntries(pin, pin.dependencies);
       prefetchDependencyEntries(requiredDependencies, childContext);
@@ -548,8 +550,9 @@ export async function walkAndPin(
       }
       // ADR-0399: the injected policy edge can acquire a missing companion;
       // its retained parent and ordinary children keep their real source origin.
-      const companions = companionRequestsFor(pin.name, pin.version);
-      const companionContext = { ...childContext, companionTriggerVersion: pin.version };
+      const companionTrigger = { name: pin.registryName ?? pin.name, version: pin.version };
+      const companions = companionRequestsFor(companionTrigger.name, companionTrigger.version);
+      const companionContext = { ...childContext, companionTrigger };
       prefetchPackuments(companions, companionContext);
       for (const [depName, depRange] of Object.entries(companions)) {
         await visit(depName, depRange, companionContext, optional, false);
@@ -578,7 +581,7 @@ export async function walkAndPin(
     const requiredRoots: PreparedRoot[] = [];
     for (const [name, range] of Object.entries(topLevelDependencies)) {
       const pin = await source.resolve(name, range, rootContext);
-      assertShimSupported(pin.name, pin.version);
+      assertShimSupported(pin);
       requiredRoots.push({ name, range, pin, optional: null });
     }
     const optionalRoots: PreparedRoot[] = [];
@@ -590,7 +593,7 @@ export async function walkAndPin(
           selected = identity;
         });
         selected = pin;
-        assertShimSupported(pin.name, pin.version);
+        assertShimSupported(pin);
         const result = await acquirePin(pin);
         const installPath = `node_modules/${pin.name}`;
         preparedOptionalPackages.set(
@@ -721,7 +724,7 @@ async function pinToPackage(
       ? pin.shadow.acquisition.kind === 'registry'
         ? undefined
         : { ...pin.shadow.recipe.materialization.bin }
-      : pin.bin,
+      : (pin.bin ?? twinBin(pin.registryName ?? pin.name, files)),
   );
   const pkg: PinnedPackage = {
     name: pin.name,

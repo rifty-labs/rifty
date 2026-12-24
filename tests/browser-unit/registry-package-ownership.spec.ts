@@ -3,6 +3,10 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 import { gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import type * as SealedFixture from './fixtures/sealed-playground-workbench.ts';
 
+// `console.log(response.statusCode, body)` from Node 24.16.0 on a terminal
+// (tests/fixtures/pty.py, PTY_SESSION_ENV): the status coloured.
+const PROOF = '\x1b[33m200\x1b[39m EXPRESS_REGISTRY_OK\n';
+
 test('ordinary Express execution, diagnostics and .vite files survive archive and owner reopen', async ({
   page,
 }) => {
@@ -87,10 +91,10 @@ const server = app.listen(4381, '127.0.0.1', () => {
   }, input);
   expect(result.firstInstall.exit).toBe(0);
   expect(result.first.exit).toBe(0);
-  expect(result.first.out).toContain('200 EXPRESS_REGISTRY_OK');
+  expect(result.first.out).toContain(PROOF);
 
   expect(result.second.exit).toBe(0);
-  expect(result.second.out).toContain('200 EXPRESS_REGISTRY_OK');
+  expect(result.second.out).toContain(PROOF);
   expect(result.install.exit).toBe(0);
   expect([result.first.out, result.second.out, result.install.out].join('\n')).not.toContain(
     '[real-vite/worker]',

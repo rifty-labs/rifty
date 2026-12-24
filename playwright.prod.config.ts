@@ -9,6 +9,11 @@ import {
 // (`openPresetForLane`); any other registry request is red.
 registryLaneEnv('lock', { tier: 'coi' });
 
+// Chromium crashes when the trace recorder reads a stopped SW's body (crbug 573662744).
+// Keep native SWs and page/DOM tracing; omit only SW network instrumentation.
+// TODO(backlog: toolchain-build/restore-service-worker-network-traces)
+process.env.PLAYWRIGHT_DISABLE_SERVICE_WORKER_NETWORK = '1';
+
 /**
  * PRODUCTION-build acceptance config. The default `playwright.config.ts` runs every
  * spec against `pnpm dev` (the Vite DEV server) — so a regression that only

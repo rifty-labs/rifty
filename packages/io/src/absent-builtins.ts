@@ -3,19 +3,32 @@
  * of the group it does not carry: the modules import and link Node's export names; a member that
  * is a function in Node reads as a stand-in whose call and `new` throw `NotImplementedError`
  * naming the module, the member and the capability to add; any other member throws on read. None
- * of the left-out group's code is imported here. Names: `generated/node-builtin-exports.ts`.
+ * of the left-out group's code is imported here. Names: `generated/node-builtin-exports.ts`. Node's
+ * fetch globals by the same rule: `fetchAbsent`.
  */
-import { type BuiltinGroup, connectHttpTls, registerHttpTls } from './builtin-registry.ts';
+import {
+  type BuiltinGroup,
+  connectHttpTls,
+  readLinesInterface,
+  registerHttpTls,
+  registerReadLines,
+} from './builtin-registry.ts';
 import { NotImplementedError } from './errors.ts';
 import {
   childProcessExports,
   childProcessFunctions,
+  fetchGlobals,
+  fetchGlobalsFunctions,
   httpExports,
   httpFunctions,
   httpsExports,
   httpsFunctions,
   netExports,
   netFunctions,
+  readlineExports,
+  readlineFunctions,
+  readlinePromisesExports,
+  readlinePromisesFunctions,
   sqliteExports,
   sqliteFunctions,
   vmExports,
@@ -37,7 +50,8 @@ const apply = Reflect.apply;
 let bind: typeof Function.prototype.bind;
 
 /** Generated: `[length, flags, name (null: the key), statics]`; flags 1 constructor, 2 accessor
- * member, 4 read-only `prototype`, 8 async; a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
+ * member, 4 read-only `prototype`, 8 async, 16 returns a promise, 32 the promise carries Node's
+ * `child`; a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
 type Shape = readonly [number, number, (string | null)?, (readonly [string, number, 0 | Shape])[]?];
 
 /** A member's or a static's plan, made at load: the factory reads only own fields and indexes. */
@@ -59,6 +73,10 @@ interface Fn {
   readonly name: string;
   readonly construct: boolean;
   readonly async: boolean;
+  /** Node's call gives a promise, a failure as its rejection (`fetch`, `vm.measureMemory`). */
+  readonly promise: boolean;
+  /** Its promise has an own `child` in Node (`exec`'s, `execFile`'s custom promisified form). */
+  readonly child: boolean;
   readonly statics: readonly Member[];
 }
 
@@ -79,6 +97,8 @@ function plan(shape: Shape, key: string, feature: string): Fn {
     name: shape[2] ?? key,
     construct: !!(flags & 1),
     async: !!(flags & 8),
+    promise: !!(flags & 16),
+    child: !!(flags & 32),
     statics,
   };
 }
@@ -139,20 +159,38 @@ function thrower(feature: string, why: string): () => never {
  * Node's function as a stand-in: its `length`, `name`, `[[Construct]]` and own keys in Node's
  * order; call and `new` throw. Bound, so no own `prototype` comes with it: Node's is an object,
  * and its read throws as any non-function member's. Node's async function: an async arrow (no
- * `prototype` either), its call a promise rejected by name, as an async function throws.
+ * `prototype` either), its call a promise rejected by name, as an async function throws. Node's
+ * plain function whose call gives a promise (`fetch`, `vm.measureMemory`): its call and `new` a
+ * promise rejected by name, never a throw (goal I5); the realm's own, an async arrow's, whatever a
+ * guest makes `Promise`; where Node's promise has `child`, its read throws by name.
  */
 function standIn(fn: Fn, feature: string, why: string): object {
   const use = thrower(feature, why);
+  // Only Node's async or promise-giving function needs it.
+  const rejects = fn.async || fn.promise ? async () => use() : use;
+  // Node's promise carries `child` (`exec`'s): its read throws by name, as any member's.
+  const refuses = fn.child
+    ? () =>
+        defineProperty(rejects(), 'child', {
+          __proto__: null,
+          get: use,
+          enumerable: true,
+          configurable: true,
+        } as PropertyDescriptor)
+    : rejects;
   const made = fn.async
-    ? async () => use()
+    ? rejects
     : (apply(
         bind,
         fn.construct
           ? // biome-ignore lint/complexity/useArrowFunction: an arrow has no [[Construct]].
             function () {
-              use();
+              // An object: `new` gives it, as `new fetch()` gives Node's promise.
+              return fn.promise ? refuses() : use();
             }
-          : () => use(),
+          : fn.promise
+            ? () => refuses()
+            : use,
         [undefined],
       ) as object);
   defineProperty(made, 'length', { __proto__: null, value: fn.length } as PropertyDescriptor);
@@ -279,3 +317,41 @@ export const zlibAbsent = /* @__PURE__ */ absentBuiltins(
   { zlib: zlibHidden },
   { zlib: zlibReadOnly },
 );
+export const readlineAbsent = /* @__PURE__ */ absentBuiltins(
+  'readline',
+  {
+    readline: [readlineExports, readlineFunctions],
+    'readline/promises': [readlinePromisesExports, readlinePromisesFunctions],
+  },
+  {},
+  {},
+  installReadlineAbsent,
+);
+/** Base's `FileHandle.readLines` is readline's (`registerReadLines`): without it, it names readline. */
+function installReadlineAbsent(): void {
+  if (readLinesInterface === undefined)
+    registerReadLines(
+      thrower(
+        'FileHandle.readLines',
+        "node:readline is not in this sandbox: add the 'readline' capability",
+      ),
+    );
+}
+
+/**
+ * Node's fetch globals in a realm whose entry leaves the `fetch` capability out (ADR-0621 §2 applied
+ * to globals): each a stand-in with Node's shape, its call and `new` failing by name (`fetch`'s in
+ * its promise, as Node's). Handed in place of runtime-js `nodeFetch`, assigned as it assigns Node's,
+ * over the host's: none of the host's shows through.
+ */
+export function fetchAbsent(target: object): void {
+  bind ??= Function.prototype.bind;
+  const names = fetchGlobals.split(' ');
+  const shapes = JSON.parse(fetchGlobalsFunctions) as readonly Shape[];
+  const why = "Node's fetch is not in this sandbox: add the 'fetch' capability";
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i] as string;
+    const made = standIn(plan(shapes[i] as Shape, name, name), name, why);
+    (target as Record<string, unknown>)[name] = made;
+  }
+}

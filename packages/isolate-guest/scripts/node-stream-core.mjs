@@ -1,8 +1,8 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
- * One realm, one core. Eight modules, by exact path; a path the build did not reach or an anchor it did
- * not find exactly once fails the build.
+ * One realm, one core. Eight modules, and `node:crypto`'s asset loader (ADR-0630), by exact path; a
+ * path the build did not reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ const CORE = `${ROOT}packages/io/src/streams/node/generated/node-streams.js`;
 const CORE_ZLIB = `${ROOT}packages/io/src/streams/node/generated/node-zlib.js`;
 const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
+const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_FD = `${ROOT}packages/runtime-js/src/builtins/fs-fd.ts`;
 const FS_FD_SYNC = `${ROOT}packages/runtime-js/src/builtins/fs-fd-sync.ts`;
@@ -61,6 +62,11 @@ const LOADS = {
   // Its `class Gzip extends Transform` evaluates at load. The guest's `zlib` is Node's lib/zlib.js
   // on the core (`node-streams.ts` `loadZlib`), and this module's importers register it.
   [ZLIB]: () => ({ contents: 'export default undefined;\n', loader: 'ts' }),
+  // No file or network to read `node-crypto.wasm` from: keys and signatures are absent here.
+  [NODE_CRYPTO]: () => ({
+    contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
+    loader: 'ts',
+  }),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
   [CORE]: () => ({
     contents: `${IMPORT}const core = ${MARK}(setPrimordials);\nexport default core.createNodeStreamCore;\nexport const evaluateNodeZlib = core.evaluateNodeZlib;\n`,

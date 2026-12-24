@@ -34,6 +34,7 @@ import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/work
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
@@ -43,8 +44,10 @@ import {
   installFetchKeepalive,
   installHostAsyncKeepalive,
   installNodeRuntime,
+  nodeFetch,
 } from '@riftydev/runtime-js/internal/worker-realm';
 import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
+import { adoptGuestVfsMirrors } from './guest-vfs-mirror.ts';
 import { OWNER_BOOTSTRAP, bindOwnerPagePort } from './owner-page-ipc.ts';
 
 // Every child realm starts here. The owner, node and dev-server entries it then loads add net and sqlite.
@@ -52,6 +55,7 @@ registerBuiltins([
   baseBuiltins,
   childProcessBuiltins,
   workerThreadsBuiltins,
+  readlineBuiltins,
   vmBuiltins,
   wasiBuiltins,
   zlibBuiltins,
@@ -60,8 +64,9 @@ registerBuiltins([
 setKernelPreEntryHook((spec) => {
   const protocol = spec.entry.kind === 'url' ? spec.entry.bootstrap?.protocol : undefined;
   if (protocol === OWNER_BOOTSTRAP) bindOwnerPagePort(spec.stdio.ipc);
+  else adoptGuestVfsMirrors(spec);
   const devServer = protocol === DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL;
-  return installNodeRuntime(spec, devServer ? 'node' : undefined);
+  return installNodeRuntime(spec, nodeFetch, devServer ? 'node' : undefined);
 });
 
 installTimerGlobals();

@@ -5,6 +5,8 @@ import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
  * takes what runs a program at start (Node's globals before storage, as an entry with its own
  * builtin list wants); `bootRuntimeWorker` with a `load` source leaves it for later.
  */
+import type { NodeFetch } from './builtins/fetch-globals.ts';
+import { installGuestHardwareConcurrency } from './builtins/guest-cpus.ts';
 import { writeProcessStdin } from './builtins/process.ts';
 import { createRuntimeProgram, installRuntimeGlobals } from './runtime-program.ts';
 import { bootRuntimeWorker } from './runtime-worker-boot.ts';
@@ -20,20 +22,31 @@ export {
 
 /**
  * Boots the runtime in this realm, once; the entry has registered its builtins and hands its OPFS
- * storage (`undefined`: left out). No argument throws: a host written for the zero-argument boot
- * would otherwise run in memory unannounced.
+ * storage (`undefined`: left out) and its `fetch` (Node's `nodeFetch` or io's `fetchAbsent`). No
+ * argument throws: a host written for the zero-argument boot would otherwise run in memory
+ * unannounced; no `fetch` throws too, before anything installs: a host written for
+ * `startRuntimeWorker(opfs)` is told what to hand.
  */
 export function startRuntimeWorker(
-  ...handed: [opfs: OpfsStorage | undefined]
+  ...handed: [opfs: OpfsStorage | undefined, fetch: NodeFetch]
 ): ReturnType<typeof bootRuntimeWorker> {
-  // Typed callers cannot omit it; an untyped one can.
+  // Typed callers cannot omit them; an untyped one can.
   if ((handed.length as number) === 0)
     throw new TypeError(
       "startRuntimeWorker(opfs): hand `opfsStorage` from '@riftydev/vfs/internal/opfs', or undefined to leave OPFS out",
     );
+  const fetch = handed[1];
+  if (typeof fetch !== 'function')
+    throw new TypeError(
+      "startRuntimeWorker(opfs, fetch): hand `nodeFetch` from '@riftydev/runtime-js/internal/worker-realm', or `fetchAbsent` from '@riftydev/io' to leave Node's fetch out",
+    );
   return bootRuntimeWorker(
     {
-      installGlobals: installRuntimeGlobals,
+      installGlobals: () => {
+        installRuntimeGlobals(fetch);
+        // The generic Worker's realm is the guest's (ADR-0629); the no-COI toolchain's is shared.
+        installGuestHardwareConcurrency();
+      },
       writeStdin: writeProcessStdin,
       create: createRuntimeProgram,
     },

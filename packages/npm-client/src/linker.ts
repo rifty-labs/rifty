@@ -8,7 +8,7 @@
  * there. Placement is decided in `installer-walk.ts` (`walkAndPin`), not here.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
@@ -65,33 +65,6 @@ export interface PackageBinClaim {
   readonly target: string;
 }
 
-type PackageBinClaimSet = 'current' | 'prior';
-
-type PackageBinCollision =
-  | {
-      readonly invariant: 'claim-uniqueness';
-      readonly claimSet: PackageBinClaimSet;
-      readonly nodeModulesDir: string;
-      readonly command: string;
-      readonly firstOwner: string;
-      readonly secondOwner: string;
-    }
-  | {
-      readonly invariant: 'prior-owner-continuity';
-      readonly nodeModulesDir: string;
-      readonly command: string;
-      readonly priorOwner: string;
-      readonly currentOwner: string | null;
-    };
-
-function packageBinCollisionError(input: PackageBinCollision): NotImplementedError {
-  const detail =
-    input.invariant === 'claim-uniqueness'
-      ? `invariant=${input.invariant} claimSet=${input.claimSet} nodeModulesDir=${input.nodeModulesDir} command=${input.command} firstOwner=${input.firstOwner} secondOwner=${input.secondOwner}`
-      : `invariant=${input.invariant} nodeModulesDir=${input.nodeModulesDir} command=${input.command} priorOwner=${input.priorOwner} currentOwner=${input.currentOwner ?? '<none>'}`;
-  return new NotImplementedError('npm-client.bin-collision-reify', detail);
-}
-
 export function normalizePackageBinSource(source: PackageBinSource): readonly PackageBinClaim[] {
   const pkg = source.package;
   const claims: PackageBinClaim[] = [];
@@ -116,58 +89,29 @@ export function normalizePackageBinSources(
   return claims;
 }
 
-export function preflightPackageBins(
-  currentSources: readonly PackageBinSource[],
-  priorSources: readonly PackageBinSource[] = [],
-): readonly PackageBinClaim[] {
-  const current = normalizePackageBinSources(currentSources);
-  const prior = normalizePackageBinSources(priorSources);
-  const currentByScope = indexPackageBinClaims(current, 'current');
-  const priorByScope = indexPackageBinClaims(prior, 'prior');
-
-  for (const [nodeModulesDir, priorCommands] of priorByScope) {
-    const currentCommands = currentByScope.get(nodeModulesDir);
-    for (const [command, priorClaim] of priorCommands) {
-      const currentClaim = currentCommands?.get(command);
-      if (!currentClaim || currentClaim.owner !== priorClaim.owner) {
-        throw packageBinCollisionError({
-          invariant: 'prior-owner-continuity',
-          nodeModulesDir,
-          command,
-          priorOwner: priorClaim.owner,
-          currentOwner: currentClaim?.owner ?? null,
-        });
-      }
-    }
+/**
+ * One group per launcher: every claim on a command in one `node_modules`, in the order npm's fresh
+ * install and `npm ci` link them (Arborist `rebuild`: paths by `localeCompare(…, 'en')`). First wins.
+ */
+export function groupPackageBinClaims(
+  sources: readonly PackageBinSource[],
+): readonly (readonly [PackageBinClaim, ...PackageBinClaim[]])[] {
+  const groups = new Map<string, [PackageBinClaim, ...PackageBinClaim[]]>();
+  for (const claim of normalizePackageBinSources(sources)) {
+    const key = packageBinPath(claim);
+    const group = groups.get(key);
+    if (group) group.push(claim);
+    else groups.set(key, [claim]);
   }
-  return current;
+  for (const group of groups.values()) {
+    group.sort((a, b) => a.owner.localeCompare(b.owner, 'en'));
+  }
+  return [...groups.values()];
 }
 
-function indexPackageBinClaims(
-  claims: readonly PackageBinClaim[],
-  claimSet: PackageBinClaimSet,
-): Map<string, Map<string, PackageBinClaim>> {
-  const byScope = new Map<string, Map<string, PackageBinClaim>>();
-  for (const claim of claims) {
-    let byCommand = byScope.get(claim.nodeModulesDir);
-    if (!byCommand) {
-      byCommand = new Map();
-      byScope.set(claim.nodeModulesDir, byCommand);
-    }
-    const firstClaim = byCommand.get(claim.command);
-    if (firstClaim !== undefined) {
-      throw packageBinCollisionError({
-        invariant: 'claim-uniqueness',
-        claimSet,
-        nodeModulesDir: claim.nodeModulesDir,
-        command: claim.command,
-        firstOwner: firstClaim.owner,
-        secondOwner: claim.owner,
-      });
-    }
-    byCommand.set(claim.command, claim);
-  }
-  return byScope;
+/** Project-relative path of the claim's launcher. */
+export function packageBinPath(claim: PackageBinClaim): string {
+  return `${claim.nodeModulesDir}/.bin/${claim.command}`;
 }
 
 export function preflightPackageInstallPaths<TPackage extends ResolvedPackage>(
@@ -235,10 +179,9 @@ export async function linkPreparedInstallTree(
   root: string,
   packages: readonly PreparedInstallPackage[],
   checkpoint: () => void,
-  priorSources: readonly PackageBinSource[] = [],
 ): Promise<void> {
   checkpoint();
-  const claims = preflightPackageBins(packages, priorSources);
+  const claims = groupPackageBinClaims(packages).map(([first]) => first);
   await linkInstallPackageFiles(vfs, root, packages, checkpoint);
   await linkInstallPackageBins(vfs, root, claims, checkpoint);
 }
@@ -298,6 +241,10 @@ const EXEC_MODE = 0o755;
 
 const shimEncoder = new TextEncoder();
 
+export function packageBinShim(claim: PackageBinClaim): string {
+  return `#!/usr/bin/env node\nimport('../${claim.owner}/${claim.target}');\n`;
+}
+
 export async function linkInstallPackageBins(
   vfs: Vfs,
   root: string,
@@ -319,9 +266,10 @@ export async function linkInstallPackageBins(
     // Launcher shim, NOT a byte copy: a copy breaks the moment the bin does a relative
     // require/import (vite's bin/vite.js loads '../dist/...'). npm writes a link here; what
     // npm-client places stays as it was (ADR-0596). Dynamic import() loads CJS and ESM targets.
-    const shim = `#!/usr/bin/env node\nimport('../${claim.owner}/${claim.target}');\n`;
     const shimPath = joinPath(binDir, claim.command);
-    await vfs.writeFile(shimPath, shimEncoder.encode(shim));
+    // Real npm leaves a link here: a write would go through it, into a package's own file.
+    await vfs.rm(shimPath, { force: true });
+    await vfs.writeFile(shimPath, shimEncoder.encode(packageBinShim(claim)));
     await vfs.chmod(shimPath, EXEC_MODE);
     checkpoint();
   }
@@ -345,6 +293,8 @@ export interface LockfileEntry {
   version: string;
   resolved?: string;
   integrity?: string;
+  /** Only in the root of an Eddy bundle's lock (`bundleLockfile`). */
+  overrides?: Record<string, string>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;

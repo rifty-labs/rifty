@@ -21,6 +21,10 @@ Finding. Node v24.16.0 (the `stream` option — any Node or web stream, `null` �
   same-realm child of a TTY parent it is the parent's TTY stdout (reviewer-traced, not yet a
   parity row). Since PR #982 the env side of the rule reads the child's process
   (`tty-colors.ts` `publicNodeProcess()`); the stream choice is main's.
+- table: Node builds its style cache from `util.inspect.colors` at first use and lists
+  `ObjectGetOwnPropertyNames(inspect.colors)` in the format error; rifty's `STYLE_CODES` is its
+  own copy, so a guest's edit of `inspect.colors` (since the inspect `colors` PR, Node's table) is
+  not seen by `styleText` (code reading, no parity row yet).
 
 compat: package-tooling.md «TTY/color formatter surface» ⚠️ links here.
 

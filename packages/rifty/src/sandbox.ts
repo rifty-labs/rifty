@@ -21,6 +21,7 @@ import type { CapabilityCheck } from './capabilities.ts';
 import { freezeDeep } from './freeze-deep.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
 import { delegateSandboxFs } from './sandbox-fs.ts';
+import { admitModeOptions } from './sandbox-mode-options.ts';
 import {
   type SandboxProject,
   type SandboxProjectOptions,
@@ -62,6 +63,8 @@ export interface GenericCreateSandboxOptions extends CreateSandboxCommonOptions 
   readonly requireCrossOriginIsolation?: boolean;
   /** Bundler-resolved generic `@riftydev/runtime-js/worker` URL. */
   readonly workerUrl: string | URL;
+  /** Guests see min(host logical cores, this); default 4 (ADR-0629). Toolchain mode refuses it. */
+  readonly maxCpus?: number;
   readonly toolchain?: undefined;
 }
 
@@ -121,10 +124,7 @@ export interface SandboxResidentBin {
   readonly previewUrl: string;
 }
 
-export interface SandboxStartBinInput {
-  readonly cwd: string;
-  readonly binPath: string;
-  readonly args: readonly string[];
+export interface SandboxStartBinInput extends ToolchainRunBinRequest {
   readonly port: number;
 }
 
@@ -140,6 +140,7 @@ export interface SandboxToolchain {
   /** Explicitly validate/apply the published producer archive; default conflicts reject. */
   applySnapshot(input: SandboxApplySnapshotInput): Promise<void>;
   runBin(input: ToolchainRunBinRequest): Promise<{ readonly exitCode: number }>;
+  /** Rejects with `SandboxResidentExitError` if the bin ends before it listens (README). */
   startBin(input: SandboxStartBinInput): Promise<SandboxResidentBin>;
 }
 
@@ -319,9 +320,7 @@ async function bootSandbox(
   const detect = deps.detect ?? detectCapabilities;
   const capabilities = detect();
 
-  if (options.toolchain === undefined && 'serviceWorkerScope' in options) {
-    throw new TypeError('sandbox serviceWorkerScope requires toolchain mode');
-  }
+  const { maxCpus } = admitModeOptions(options);
   if (options.toolchain !== undefined && requireCrossOriginIsolation !== false) {
     throw new TypeError('sandbox toolchain mode requires requireCrossOriginIsolation: false');
   }
@@ -362,7 +361,7 @@ async function bootSandbox(
   const { swError } = await bootServiceWorker(options, deps.registerSw, logger);
 
   const spawn = deps.spawn ?? spawnRuntime;
-  const native = spawn({ workerUrl: String(options.workerUrl) });
+  const native = spawn({ workerUrl: String(options.workerUrl), ...(maxCpus && { maxCpus }) });
   const detach = native.on(events.emit);
   const dispose = () => {
     detach();

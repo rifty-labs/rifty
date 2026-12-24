@@ -79,8 +79,12 @@ console.log(db.prepare('select x from t').get().x, require('node:fs').statSync('
 db.close();`,
       );
     }, sealedWorkbenchFixtureUrl);
+    // Node 24.16.0 on a terminal (tests/fixtures/pty.py, PTY_SESSION_ENV) colours numbers.
     for (const line of ['node db.cjs create', 'node db.cjs'])
-      expect(await execLine(page, line)).toEqual({ exit: 0, out: '42 8192\n' });
+      expect(await execLine(page, line)).toEqual({
+        exit: 0,
+        out: '\x1b[33m42\x1b[39m \x1b[33m8192\x1b[39m\n',
+      });
   } finally {
     await closeOwner(page);
   }
@@ -281,66 +285,73 @@ test('npm ci after persistent reopen matches Node and serves Express', async ({ 
 });
 
 async function checkExpress(page: Page, host: 'workbench' | 'workbench-ci') {
-  await expressTable(page, host, async ({ origin, project, lockfile }) => {
-    await gotoHarness(page);
-    await page
-      .context()
-      .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
-    const options = {
-      workspaceId: host,
-      persistence: host === 'workbench-ci' ? ('required' as const) : ('ephemeral' as const),
-      namespace: host,
-      registryOrigin: origin,
-      npmImageUrl,
-    };
-    await bootOwner(page, options);
-    try {
-      return await page.evaluate(
-        async ({ url, project, options, lockfile }) => {
-          const f = await import(/* @vite-ignore */ url);
-          await f.writeProjectText('/scratch/app/package.json', project.manifest);
-          await f.writeProjectText('/scratch/app/serve.cjs', project.serve);
-          await f.writeProjectText('/scratch/inspect.cjs', project.inspect);
-          if (options.workspaceId === 'workbench-ci') {
-            if (!lockfile) throw Error('missing Node lockfile');
-            await f.writeProjectText('/scratch/app/package-lock.json', lockfile);
-            await f.writeProjectText('/scratch/app/node_modules/stale', 'stale');
-            await f.closeSealedWorkbenchFixture();
-            await f.openSealedWorkbenchFixture(options);
-            const marker = await f.readProjectText('/scratch/app/node_modules/stale');
-            if (marker.text !== 'stale') throw Error('missing saved tree before npm ci');
-          }
-          const terminal = f.currentProject().terminals.open();
-          const run = async (line: string) => {
-            const output = { stdout: '', stderr: '' };
-            const detach = terminal.attach((s: string, stream: 'stdout' | 'stderr') => {
-              output[stream] += s;
-            });
-            try {
-              const command = terminal.run(line);
-              const status = await command.exited;
-              await command.close();
-              if (status.code !== 0)
-                throw Error(`${line} failed: ${JSON.stringify({ status, output }).slice(0, 1200)}`);
-              return { ...output, exitCode: status.code };
-            } finally {
-              detach();
+  await expressTable(
+    page,
+    host,
+    async ({ origin, project, lockfile }) => {
+      await gotoHarness(page);
+      await page
+        .context()
+        .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+      const options = {
+        workspaceId: host,
+        persistence: host === 'workbench-ci' ? ('required' as const) : ('ephemeral' as const),
+        namespace: host,
+        registryOrigin: origin,
+        npmImageUrl,
+      };
+      await bootOwner(page, options);
+      try {
+        return await page.evaluate(
+          async ({ url, project, options, lockfile }) => {
+            const f = await import(/* @vite-ignore */ url);
+            await f.writeProjectText('/scratch/app/package.json', project.manifest);
+            await f.writeProjectText('/scratch/app/serve.cjs', project.serve);
+            await f.writeProjectText('/scratch/inspect.cjs', project.inspect);
+            if (options.workspaceId === 'workbench-ci') {
+              if (!lockfile) throw Error('missing Node lockfile');
+              await f.writeProjectText('/scratch/app/package-lock.json', lockfile);
+              await f.writeProjectText('/scratch/app/node_modules/stale', 'stale');
+              await f.closeSealedWorkbenchFixture();
+              await f.openSealedWorkbenchFixture(options);
+              const marker = await f.readProjectText('/scratch/app/node_modules/stale');
+              if (marker.text !== 'stale') throw Error('missing saved tree before npm ci');
             }
-          };
-          // The reference captures pipes. Ask the interactive npm to use the same plain output.
-          await run('echo color=false > /home/rifty/.npmrc');
-          await run('echo progress=false >> /home/rifty/.npmrc');
-          await run('cd app');
-          const command = await run(lockfile ? 'npm ci' : 'npm install express');
-          const inspect = await run('node ../inspect.cjs');
-          return { install: { command, inspect }, serve: await run('node serve.cjs') };
-        },
-        { url: sealedWorkbenchFixtureUrl, project, options, lockfile },
-      );
-    } finally {
-      await closeOwner(page);
-    }
-  });
+            const terminal = f.currentProject().terminals.open();
+            const run = async (line: string) => {
+              const output = { stdout: '', stderr: '' };
+              const detach = terminal.attach((s: string, stream: 'stdout' | 'stderr') => {
+                output[stream] += s;
+              });
+              try {
+                const command = terminal.run(line);
+                const status = await command.exited;
+                await command.close();
+                if (status.code !== 0)
+                  throw Error(
+                    `${line} failed: ${JSON.stringify({ status, output }).slice(0, 1200)}`,
+                  );
+                return { ...output, exitCode: status.code };
+              } finally {
+                detach();
+              }
+            };
+            // The reference captures pipes. Ask the interactive npm to use the same plain output.
+            await run('echo color=false > /home/rifty/.npmrc');
+            await run('echo progress=false >> /home/rifty/.npmrc');
+            await run('cd app');
+            const command = await run(lockfile ? 'npm ci' : 'npm install express');
+            const inspect = await run('node ../inspect.cjs');
+            return { install: { command, inspect }, serve: await run('node serve.cjs') };
+          },
+          { url: sealedWorkbenchFixtureUrl, project, options, lockfile },
+        );
+      } finally {
+        await closeOwner(page);
+      }
+    },
+    'terminal',
+  );
 }
 
 test('npm run starts, stops and restarts Express on the same port', async ({ page }) => {
@@ -530,7 +541,11 @@ test('an installed global sibling runs beside the protected npm image', async ({
       page,
       `node -e "const fs=require('fs'),p='/usr/local/bin/npm',s=fs.statSync(p);try{fs.chownSync(p,s.uid,s.gid)}catch(e){console.log(e.code,e.errno,e.syscall,e.path)}"`,
     );
-    expect(chown).toEqual({ exit: 0, out: 'EROFS -30 chown /usr/local/bin/npm\n' });
+    // Node 24.16.0 on a terminal (tests/fixtures/pty.py, PTY_SESSION_ENV) colours the errno.
+    expect(chown).toEqual({
+      exit: 0,
+      out: 'EROFS \x1b[33m-30\x1b[39m chown /usr/local/bin/npm\n',
+    });
     expect(await execLine(page, 'npm --version')).toEqual({ exit: 0, out: '11.21.3\n' });
   } finally {
     await closeOwner(page);

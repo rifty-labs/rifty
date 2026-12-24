@@ -1,1 +1,0 @@
-- Byte copies are explicit (`new Uint8Array`), never a receiver's `slice` (a Buffer's is a view, as Node's).

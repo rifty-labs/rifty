@@ -1,14 +1,15 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import type { KernelSyncApi } from '@riftydev/kernel';
+// Not the root or `./internal`: ProcessManager and Worker stdio would join the owner's start graph.
 import {
-  type KernelSyncApi,
   decodeReply,
   decodeRequest,
   encodeBinaryReply,
   encodeBinaryRequest,
   encodeReply,
   encodeRequest,
-} from '@riftydev/kernel';
-import { getKernelHandlers } from '@riftydev/kernel/internal';
+  getKernelHandlers,
+} from '@riftydev/kernel/internal/rpc';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';

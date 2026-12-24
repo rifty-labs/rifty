@@ -101,7 +101,7 @@ function replacementFor(
   switch (key) {
     case 'inline-worker-startup/envelope-open':
       return lines(
-        "import { NotImplementedError } from '@riftydev/io';",
+        "import { NotImplementedError } from '@riftydev/io/internal/primitives';",
         'import { createEsbuildCallbackFs } from "../esbuild-runtime-fs.ts";',
         'const module = { exports: {} };',
         'let startEsbuildRuntime;',

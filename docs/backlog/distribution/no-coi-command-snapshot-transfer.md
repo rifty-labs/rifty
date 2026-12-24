@@ -40,8 +40,8 @@ date and harness; 3.5× the bytes cost ~80× the time, so how the cost scales
   `applyRecoveryFsOperation` for an OPFS state; dispose releases
   `activation`/`residentRequest`. Smallest honest change; prototype shape in
   PR 384 (minus its Symbol switch and optional wrapper methods).
-- Order (agent recommendation, settled at pickup): own unit, before
-  `perf/fs-rpc-chunk-perf` — the larger gain (`echo` isolates ~1 s/command)
+- Order (agent recommendation, settled at pickup): own unit (`perf/fs-rpc-chunk-perf`
+  done: ADR-0576, binary `fs.writeChunk` PR #1002) — the larger gain (`echo` isolates ~1 s/command)
   and independent of the range-read API choice; PR 384 numbers are the
   baseline reference, re-measured at pickup.
 - Incremental image from the paths the command's policy view touched: a second

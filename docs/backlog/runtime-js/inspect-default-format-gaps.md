@@ -27,6 +27,11 @@ fixed in PR #421 (`repl/inspect.ts`); the class form remains.
 Node inspects it whole and `internal/errors` cuts at 128 + `...` (message 214 chars), rifty's
 inspector cuts the string itself (`…'`, 206 chars). `Object.create(null)`
 (`describeReceived`, ERR_INVALID_ARG_TYPE): Node `[Object: null prototype] {}`, rifty `[Object]`.
+The same cut reaches `console.table` cells since PR #995 (cells through inspect, as Node's
+`_inspect`): `table(['a'.repeat(120) + 'Z'])` Node shows the whole string, rifty ends it `…`.
+
+2026-12-23 (PR #1042 review): `console.log(Object.assign(Object.create(null), { a: 1 }))`: Node
+`[Object: null prototype] { a: 1 }`, rifty `{ a: 1 }`. Every `node:sqlite` row prints so.
 
 2026-11-24 (probe of the `%s` dispatch unit, PR #449, `util.format('%s', v)` = inspect at
 depth 0, parity-runner and isolate `runCode` vs `node -e` v24.16.0): `class T { get
@@ -96,3 +101,12 @@ guest's; `{}` after `delete Object.prototype.constructor` `[Object]` / `[Object 
 2026-12-09 (PR #733, `fs/invalid-arg-value-received`, v24.16.0): an anonymous function — Node
 `[Function (anonymous)]`, rifty `[Function: (anonymous)]` (`util.inspect(() => 1)`, and every
 `ERR_INVALID_ARG_VALUE` "Received" now that it inspects the value).
+
+2026-12-21 (PR #985 cross-review, v24.16.0): an object's or a Buffer's non-identifier key prints
+unquoted — `util.inspect({ 'a-b': 1, '': 2 })` Node `{ 'a-b': 1, '': 2 }`, rifty `{ a-b: 1, : 2 }`
+(`formatObject`/`formatBuffer` skip `propertyKeyText`; arrays and Dates already quote). With
+`colors` the key then takes style `name`, not Node's `string` (`inspect-colors-ceilings`).
+
+2026-12-21 (PR #985 final review, v24.16.0): a getter run by `getters: true` that throws — Node
+inspects the thrown value (`[Getter: <Inspection threw ('str')>]`, `(5)`, `({ a: 1 })`, an Error's
+stack), rifty prints its `.message` (`(undefined)` for all three; `(boom)` for an Error).

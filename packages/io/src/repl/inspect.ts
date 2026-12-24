@@ -7,9 +7,10 @@
 import { Buffer, getInspectMaxBytes } from '../buffer.ts';
 import { primordials } from '../primordials/node-primordials.ts';
 import { isDate } from '../util/util-types.ts';
+import { type Stylize, colorTables, markStackFrames } from './inspect-colors.ts';
 
 // rifty's historical default nesting cap. Node's own default is 2; matching that
-// (plus colors/getters/sorted/breakLength) is the broader inspect-options work
+// (plus getters/sorted/breakLength) is the broader inspect-options work
 // owned by `util-surface-completions` — this module honours an explicit
 // `options.depth` (the active divergence fixed here) and keeps the prior default.
 const DEFAULT_DEPTH = 3;
@@ -25,6 +26,7 @@ const reflectApplyPrimordial = Reflect.apply;
 const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
 const getPrototypeOfPrimordial = Object.getPrototypeOf;
 
+const SafeMap = primordials.SafeMap as MapConstructor;
 const datePrototype = Date.prototype;
 const objectPrototype = Object.prototype;
 const datePrimordialGetTime = Date.prototype.getTime;
@@ -42,6 +44,7 @@ const appendSymbols = primordials.ArrayPrototypePushApply as (
   symbols: ArrayLike<symbol>,
 ) => number;
 const regExpPrimordialToString = RegExp.prototype.toString;
+const { colors: inspectColors, styles: inspectStyles } = colorTables();
 
 /**
  * An accessor as Node's `formatProperty`: `[Getter]`/`[Setter]`/`[Getter/Setter]`,
@@ -63,11 +66,13 @@ function accessorText(
     (context.getters === true ||
       (context.getters === 'get' && set === undefined) ||
       (context.getters === 'set' && set !== undefined));
-  if (!run) return `[${label}]`;
+  const s = context.stylize;
+  if (!run) return s(`[${label}]`, 'special');
+  // main's shape (the value's text joined inside the `try`); the label is styled first.
   try {
-    return `[${label}: ${inspectValue(reflectApplyPrimordial(get, holder, []), depth, context, maxDepth)}]`;
+    return `${s(`[${label}:`, 'special')} ${inspectValue(reflectApplyPrimordial(get, holder, []), depth, context, maxDepth)}${s(']', 'special')}`;
   } catch (error) {
-    return `[${label}: <Inspection threw (${(error as Error)?.message})>]`;
+    return `${s(`[${label}:`, 'special')} <Inspection threw (${(error as Error)?.message})>${s(']', 'special')}`;
   }
 }
 
@@ -111,6 +116,9 @@ interface InspectContext {
   readonly getters?: boolean | 'get' | 'set' | undefined;
   readonly customInspect: boolean;
   readonly customDepth: number;
+  /** Node's `ctx.colors` as given (truthy = colour); gates the stack-frame marks. */
+  readonly colors: unknown;
+  stylize: Stylize;
 }
 
 export interface InspectOptions {
@@ -120,16 +128,36 @@ export interface InspectOptions {
   getters?: boolean | 'get' | 'set';
   /** Node `customInspect`; false (the fatal report's) skips Buffer's custom property reads. */
   customInspect?: boolean;
+  /** Node `colors`: style each part through `inspect.styles` → `inspect.colors` (read live). */
+  colors?: unknown;
+}
+
+const stylizeNoColor: Stylize = (text) => text;
+
+/** Node's `stylizeWithColor`: `inspect.styles` and `inspect.colors` read per call. */
+function stylizeWithColor(text: string, styleType: string): string {
+  const style = inspect.styles[styleType];
+  if (style !== undefined) {
+    const color = inspect.colors[style as string] as [unknown, unknown] | undefined;
+    if (color !== undefined) return `\u001b[${color[0]}m${text}\u001b[${color[1]}m`;
+  }
+  return text;
 }
 
 /**
  * `util.inspect(value[, options])`. The 2nd argument is an OPTIONS object, NOT
  * the internal recursion counter — `util.inspect(obj, { depth: null })` no
  * longer misreads `{ depth: null }` as `depth = NaN`. `depth: null` = unlimited.
- * Other options (colors/getters/sorted/breakLength/…) are tracked separately in
- * `util-surface-completions`.
+ * Options read as main (`depth`, `getters`, `customInspect`), then `colors`: the option, else Node's
+ * legacy 4th argument `inspect(value, showHidden, depth, colors)` (read by index; `inspect.length`
+ * stays 2). The legacy `depth`, an own `stylize` and the other options (sorted/breakLength/…) are
+ * declared (`inspect-colors-ceilings`, `util-surface-completions`).
  */
-export function inspect(value: unknown, options?: InspectOptions): string {
+export function inspect(
+  value: unknown,
+  options?: InspectOptions,
+  ...legacy: [depth?: unknown, colors?: unknown]
+): string {
   const depthOpt = options?.depth;
   const maxDepth =
     depthOpt === null
@@ -137,19 +165,26 @@ export function inspect(value: unknown, options?: InspectOptions): string {
       : typeof depthOpt === 'number'
         ? depthOpt
         : DEFAULT_DEPTH;
-  return inspectValue(
-    value,
-    0,
-    {
-      ancestors: new WeakSet(),
-      referenceIds: new WeakMap(),
-      nextReferenceId: 1,
-      getters: options?.getters,
-      customInspect: options?.customInspect !== false,
-      customDepth: depthOpt === undefined ? 2 : maxDepth,
-    },
-    maxDepth,
-  );
+  // main's evaluation order; `colors` is read last.
+  const context: InspectContext = {
+    ancestors: new WeakSet(),
+    referenceIds: new WeakMap(),
+    nextReferenceId: 1,
+    getters: options?.getters,
+    customInspect: options?.customInspect !== false,
+    customDepth: depthOpt === undefined ? 2 : maxDepth,
+    colors: optionsColors(options, legacy),
+    stylize: stylizeNoColor,
+  };
+  if (context.colors) context.stylize = stylizeWithColor;
+  return inspectValue(value, 0, context, maxDepth);
+}
+
+/** The `colors` option, else Node's legacy 4th argument (read by index). */
+function optionsColors(options: InspectOptions | undefined, legacy: unknown[]): unknown {
+  const colors = options?.colors;
+  if (colors !== undefined) return colors;
+  return legacy.length > 1 && legacy[1] !== undefined ? legacy[1] : false;
 }
 
 function inspectValue(
@@ -158,18 +193,20 @@ function inspectValue(
   context: InspectContext,
   maxDepth: number,
 ): string {
-  if (value === undefined) return 'undefined';
-  if (value === null) return 'null';
+  const s = context.stylize;
+  if (value === undefined) return s('undefined', 'undefined');
+  if (value === null) return s('null', 'null');
   const type = typeof value;
-  if (type === 'string') return quoteString(value as string);
+  if (type === 'string') return s(quoteString(value as string), 'string');
   // Node prints negative zero as `-0` (`String(-0)` is `'0'`).
-  if (type === 'number') return Object.is(value, -0) ? '-0' : String(value);
-  if (type === 'boolean') return String(value);
+  if (type === 'number') return s(Object.is(value, -0) ? '-0' : String(value), 'number');
+  if (type === 'boolean') return s(String(value), 'boolean');
   // Node renders bigints with a trailing `n` at every depth (`3n`, `{ a: 3n }`).
-  if (type === 'bigint') return `${String(value)}n`;
-  if (type === 'symbol') return (value as symbol).toString();
-  if (type === 'function') return formatFunction(value as (...args: unknown[]) => unknown);
-  if (value instanceof Error) return formatError(value);
+  if (type === 'bigint') return s(`${String(value)}n`, 'bigint');
+  if (type === 'symbol') return s((value as symbol).toString(), 'symbol');
+  if (type === 'function')
+    return s(formatFunction(value as (...args: unknown[]) => unknown), 'special');
+  if (value instanceof Error) return formatError(value, context);
   const date = isDate(value);
   if (
     date ||
@@ -178,13 +215,16 @@ function inspectValue(
   ) {
     return formatDate(value as object, date, depth, context, maxDepth);
   }
-  if (value instanceof RegExp) return reflectApplyPrimordial(regExpPrimordialToString, value, []);
-  if (value instanceof Promise) return 'Promise { <pending> }';
+  if (value instanceof RegExp)
+    return s(reflectApplyPrimordial(regExpPrimordialToString, value, []), 'regexp');
+  if (value instanceof Promise) return `Promise { ${s('<pending>', 'special')} }`;
   // Buffer renders as Node's `<Buffer 01 02 …>` hex, truncated at the live
   // `buffer.INSPECT_MAX_BYTES`. Checked before the generic Uint8Array/object
   // paths so a Buffer never falls through to a key dump.
   if (Buffer.isBuffer(value)) return formatBuffer(value as Uint8Array, depth, context, maxDepth);
-  if (value instanceof Map) return formatMap(value, depth, context, maxDepth);
+  // Node's `SafeMap` (a monitor's `percentiles`) is no `instanceof Map`.
+  if (value instanceof Map || value instanceof SafeMap)
+    return formatMap(value, depth, context, maxDepth);
   if (value instanceof Set) return formatSet(value, depth, context, maxDepth);
   if (Array.isArray(value)) return formatArray(value, depth, context, maxDepth);
   if (type === 'object') return formatObject(value as object, depth, context, maxDepth);
@@ -198,12 +238,12 @@ function circularReference(value: object, context: InspectContext): string | nul
     id = context.nextReferenceId++;
     context.referenceIds.set(value, id);
   }
-  return `[Circular *${id}]`;
+  return context.stylize(`[Circular *${id}]`, 'special');
 }
 
 function referencePrefix(value: object, context: InspectContext): string {
   const id = context.referenceIds.get(value);
-  return id === undefined ? '' : `<ref *${id}> `;
+  return id === undefined ? '' : `${context.stylize(`<ref *${id}>`, 'special')} `;
 }
 
 // Per-codepoint control-character escapes, matching Node's `strEscape` meta map.
@@ -265,15 +305,16 @@ function formatBuffer(
     .filter((k) => !/^\d+$/.test(k))
     .map((k) => {
       // Node's Buffer custom inspect reads each by value (a getter runs).
+      const key = context.stylize(k, 'name');
       if (context.customInspect)
-        return `${k}: ${inspectValue((buf as unknown as Record<string, unknown>)[k], depth + 1, context, maxDepth)}`;
+        return `${key}: ${inspectValue((buf as unknown as Record<string, unknown>)[k], depth + 1, context, maxDepth)}`;
       const d = getOwnPropertyDescriptorPrimordial(buf, k);
       const text =
         d === undefined
-          ? 'undefined'
+          ? context.stylize('undefined', 'undefined')
           : (accessorText(d, buf, depth + 1, context, maxDepth) ??
             inspectValue(d.value, depth + 1, context, maxDepth));
-      return `${k}: ${text}`;
+      return `${key}: ${text}`;
     });
   const props = extra.length > 0 ? `, ${extra.join(', ')}` : '';
   return `<Buffer ${hex}${more}${props}>`;
@@ -284,8 +325,14 @@ function formatFunction(fn: (...args: unknown[]) => unknown): string {
   return `[Function: ${name}]`;
 }
 
-function formatError(err: Error): string {
-  return err.stack ?? `${err.name}: ${err.message}`;
+function formatError(err: Error, context: InspectContext): string {
+  const stack = err.stack ?? `${err.name}: ${err.message}`;
+  if (!context.colors || typeof stack !== 'string') return stack;
+  let message: unknown;
+  try {
+    message = err.message;
+  } catch {}
+  return markStackFrames(stack, message, context.stylize);
 }
 
 function formatArray(
@@ -296,11 +343,12 @@ function formatArray(
 ): string {
   const circular = circularReference(arr, context);
   if (circular !== null) return circular;
-  if (depth > maxDepth) return '[Array]';
+  const s = context.stylize;
+  if (depth > maxDepth) return s('[Array]', 'special');
   context.ancestors.add(arr);
   const element = (key: number | string | symbol): string => {
     const d = getOwnPropertyDescriptorPrimordial(arr, key);
-    if (d === undefined) return 'undefined';
+    if (d === undefined) return s('undefined', 'undefined');
     return (
       accessorText(d, arr, depth + 1, context, maxDepth) ??
       inspectValue(d.value, depth + 1, context, maxDepth)
@@ -315,7 +363,7 @@ function formatArray(
     index += 1;
   }
   const more = (n: number) => `... ${n} more item${n > 1 ? 's' : ''}`;
-  const holes = (n: number) => `<${n} empty item${n > 1 ? 's' : ''}>`;
+  const holes = (n: number) => s(`<${n} empty item${n > 1 ? 's' : ''}>`, 'undefined');
   // Own keys are enumerated only where Node's output needs them: a hole, or an
   // array short enough to list its non-index keys (a longer dense one hides them).
   const sparse = index < length && items.length < MAX_ARRAY_ITEMS;
@@ -341,11 +389,11 @@ function formatArray(
   } else if (index < length) items.push(more(length - index));
   // Node then lists the non-index own enumerable keys and symbols.
   for (const key of keys ?? []) {
-    if (!isArrayIndex(key)) items.push(`${propertyKeyText(key)}: ${element(key)}`);
+    if (!isArrayIndex(key)) items.push(`${propertyKeyText(key, s)}: ${element(key)}`);
   }
   for (const symbol of Object.getOwnPropertySymbols(arr)) {
     if (getOwnPropertyDescriptorPrimordial(arr, symbol)?.enumerable)
-      items.push(`${symbol.toString()}: ${element(symbol)}`);
+      items.push(`${s(symbol.toString(), 'symbol')}: ${element(symbol)}`);
   }
   context.ancestors.delete(arr);
   if (items.length === 0) return `${referencePrefix(arr, context)}[]`;
@@ -357,9 +405,9 @@ function isArrayIndex(key: string): boolean {
   return /^(?:0|[1-9]\d*)$/u.test(key) && Number(key) <= 2 ** 32 - 2;
 }
 
-/** Node `formatProperty` key text: an identifier as is, else quoted. */
-function propertyKeyText(key: string): string {
-  return /^[a-zA-Z_][a-zA-Z_0-9]*$/u.test(key) ? key : quoteString(key);
+/** Node `formatProperty` key text: an identifier as is (style `name`), else quoted (`string`). */
+function propertyKeyText(key: string, s: Stylize): string {
+  return /^[a-zA-Z_][a-zA-Z_0-9]*$/u.test(key) ? s(key, 'name') : s(quoteString(key), 'string');
 }
 
 /** Node trusts inherited built-in prototypes, but tests other constructor candidates. */
@@ -421,13 +469,15 @@ function dateKeys(value: object): (string | symbol)[] {
   return keys;
 }
 
-function dateKeyText(key: string | symbol): string {
-  if (typeof key === 'string') return key === '__proto__' ? "['__proto__']" : propertyKeyText(key);
+function dateKeyText(key: string | symbol, s: Stylize): string {
+  if (typeof key === 'string')
+    return key === '__proto__' ? "['__proto__']" : propertyKeyText(key, s);
   const text = reflectApplyPrimordial(symbolToStringPrimordial, key, []);
-  return escapeText(text, "'").replace(
+  const escaped = escapeText(text, "'").replace(
     /[\ud800-\udfff]/gu,
     (ch) => `\\u${ch.charCodeAt(0).toString(16)}`,
   );
+  return s(escaped, 'symbol');
 }
 
 /** Date.prototype in the chain gives a name, but only a Date slot gives a timestamp. */
@@ -446,7 +496,8 @@ function formatDate(
   const collapsed = keys.length > 0 && depth > maxDepth;
   const fallback = hasSlot && !(collapsed && tag === 'Date') ? 'Date' : 'Object';
   const name = datePrefix(constructor, tag, fallback);
-  if (collapsed) return constructor === null ? name : `[${name}]`;
+  const s = context.stylize;
+  if (collapsed) return s(constructor === null ? name : `[${name}]`, 'special');
   let base = name === 'Object' ? '' : name;
   if (hasSlot && constructor !== 'Object') {
     const time = reflectApplyPrimordial(datePrimordialGetTime, value, []);
@@ -454,7 +505,7 @@ function formatDate(
       ? 'Invalid Date'
       : reflectApplyPrimordial(datePrimordialToISOString, value, []);
     base = name === 'Date' ? stamp : `${name} ${stamp}`;
-    if (keys.length === 0) return base;
+    if (keys.length === 0) return s(base, 'date');
   }
   const prefix = base ? `${base} ` : '';
   if (keys.length === 0) return `${prefix}{}`;
@@ -463,7 +514,7 @@ function formatDate(
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i] as string | symbol;
     if (i) items += ', ';
-    items += `${dateKeyText(key)}: ${propertyValue(value, key, depth, context, maxDepth)}`;
+    items += `${dateKeyText(key, s)}: ${propertyValue(value, key, depth, context, maxDepth)}`;
   }
   context.ancestors.delete(value);
   return `${referencePrefix(value, context)}${prefix}{ ${items} }`;
@@ -477,7 +528,7 @@ function propertyValue(
   maxDepth: number,
 ): string {
   const descriptor = getOwnPropertyDescriptorPrimordial(obj, key);
-  if (descriptor === undefined) return 'undefined';
+  if (descriptor === undefined) return context.stylize('undefined', 'undefined');
   return (
     accessorText(descriptor, obj, depth + 1, context, maxDepth) ??
     inspectValue(descriptor.value, depth + 1, context, maxDepth)
@@ -490,6 +541,18 @@ export function timeoutInspect(this: object, _: number, options: InspectOptions)
   return inspect(this, { ...options, depth: 0, customInspect: false });
 }
 
+const histogramHooks = new (primordials.SafeWeakSet as WeakSetConstructor)<object>();
+/** Node's own `Histogram.prototype[inspect.custom]`, called by the formatter; a guest's hook is not. */
+export function readHistogramHook(hook: object): void {
+  histogramHooks.add(hook);
+}
+/** The hook, two prototypes up from a histogram of either kind. */
+function isHistogram(proto: object): boolean {
+  const base = getPrototypeOfPrimordial(proto);
+  const hook = base && getOwnPropertyDescriptorPrimordial(base, customInspect)?.value;
+  return typeof hook === 'function' && histogramHooks.has(hook);
+}
+
 function formatObject(
   obj: object,
   depth: number,
@@ -499,32 +562,56 @@ function formatObject(
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
   const proto = getPrototypeOfPrimordial(obj);
-  if (proto && getOwnPropertyDescriptorPrimordial(proto, customInspect)?.value === timeoutInspect) {
+  const timeout =
+    proto !== null &&
+    getOwnPropertyDescriptorPrimordial(proto, customInspect)?.value === timeoutInspect;
+  if (timeout || (proto !== null && isHistogram(proto))) {
     const hook = context.customInspect && primordials.ReflectGet(obj, customInspect);
     if (typeof hook === 'function') {
-      const options = { depth: context.customDepth, getters: context.getters, customInspect: true };
+      // With colours, Node's `getUserOptions` (`stylize` and `colors` too); without, main's object,
+      // plus the resolved `colors` for rifty's own hook (its re-inspection must not read it anew).
+      const options = context.colors
+        ? {
+            stylize: context.stylize,
+            depth: context.customDepth,
+            colors: context.colors,
+            customInspect: true,
+            getters: context.getters,
+          }
+        : hook === timeoutInspect
+          ? {
+              depth: context.customDepth,
+              getters: context.getters,
+              customInspect: true,
+              colors: context.colors,
+            }
+          : { depth: context.customDepth, getters: context.getters, customInspect: true };
       const result = reflectApplyPrimordial(hook, obj, [options.depth - depth, options, inspect]);
       if (typeof result === 'string') return result;
       if (result !== obj) return inspectValue(result, depth, context, options.depth);
     }
-    if (depth === 0 && maxDepth === 0) {
+    if (timeout && depth === 0 && maxDepth === 0) {
+      const s = context.stylize;
       const keys = dateKeys(obj);
       let body = '';
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i]!;
         const value = getOwnPropertyDescriptorPrimordial(obj, key)?.value;
+        // main's sequence (a function's `name` read three times, as Node).
         let text = propertyValue(obj, key, depth, context, maxDepth);
-        if (text === '[Object]') text = `[${constructorNameOf(value) || 'Object'}]`;
+        // Node's depth marker names the constructor (`[TimersList]`).
+        if (text === s('[Object]', 'special'))
+          text = s(`[${constructorNameOf(value) || 'Object'}]`, 'special');
         if (typeof value === 'function') {
           const kind = constructorNameOf(value) || 'Function';
-          text = value.name ? `[${kind}: ${value.name}]` : `[${kind} (anonymous)]`;
+          text = s(value.name ? `[${kind}: ${value.name}]` : `[${kind} (anonymous)]`, 'special');
         }
-        body += `${i ? ',\n  ' : ''}${dateKeyText(key)}: ${text}`;
+        body += `${i ? ',\n  ' : ''}${dateKeyText(key, s)}: ${text}`;
       }
       return `Timeout {\n  ${body}\n}`;
     }
   }
-  if (depth > maxDepth) return '[Object]';
+  if (depth > maxDepth) return context.stylize('[Object]', 'special');
   context.ancestors.add(obj);
   const long = longTypedArray(obj);
   const keys = long === null ? Object.keys(obj) : long.firstKeys;
@@ -533,7 +620,9 @@ function formatObject(
   const ctor = name !== 'Object' ? name : '';
   const items = keys
     .slice(0, MAX_OBJECT_KEYS)
-    .map((k) => `${k}: ${propertyValue(obj, k, depth, context, maxDepth)}`);
+    .map(
+      (k) => `${context.stylize(k, 'name')}: ${propertyValue(obj, k, depth, context, maxDepth)}`,
+    );
   if (count > MAX_OBJECT_KEYS) items.push(`... ${count - MAX_OBJECT_KEYS} more keys`);
   context.ancestors.delete(obj);
   const prefix = ctor ? `${ctor} ` : '';
@@ -553,7 +642,7 @@ function formatMap(
 ): string {
   const circular = circularReference(map, context);
   if (circular !== null) return circular;
-  if (depth > maxDepth) return '[Map]';
+  if (depth > maxDepth) return context.stylize('[Map]', 'special');
   context.ancestors.add(map);
   const items: string[] = [];
   let i = 0;
@@ -573,7 +662,8 @@ function formatMap(
     i += 1;
   }
   context.ancestors.delete(map);
-  return `${referencePrefix(map, context)}Map(${map.size}) { ${items.join(', ')} }`;
+  const name = map instanceof Map ? 'Map' : constructorNameOf(map);
+  return `${referencePrefix(map, context)}${name}(${map.size}) { ${items.join(', ')} }`;
 }
 
 function formatSet(
@@ -584,7 +674,7 @@ function formatSet(
 ): string {
   const circular = circularReference(set, context);
   if (circular !== null) return circular;
-  if (depth > maxDepth) return '[Set]';
+  if (depth > maxDepth) return context.stylize('[Set]', 'special');
   context.ancestors.add(set);
   const items: string[] = [];
   let i = 0;
@@ -598,10 +688,6 @@ function formatSet(
   }
   context.ancestors.delete(set);
   return `${referencePrefix(set, context)}Set(${set.size}) { ${items.join(', ')} }`;
-}
-
-export function formatArgs(args: readonly unknown[]): string {
-  return args.map((a) => (typeof a === 'string' ? a : inspect(a))).join(' ');
 }
 
 type PromiseSnapshot =
@@ -623,29 +709,30 @@ async function snapshotPromise(promise: Promise<unknown>): Promise<PromiseSnapsh
   return snapshot;
 }
 
-function formatNodeEvalRejectedReason(reason: unknown): string {
-  if (!(reason instanceof Error)) return inspect(reason);
+function formatNodeEvalRejectedReason(reason: unknown, options: InspectOptions): string {
+  if (!(reason instanceof Error)) return inspect(reason, options);
   const stack = reason.stack ?? `${reason.name}: ${reason.message}`;
   const title = stack.split('\n', 1)[0] ?? `${reason.name}: ${reason.message}`;
-  const frame = /(?:^|\n)\s+at (?:eval \()?\[eval\]:(\d+):(\d+)\)?(?:\n|$)/u.exec(stack);
-  if (frame === null) return inspect(reason);
-  return `${title}\n    at [eval]:${frame[1]}:${frame[2]}`;
+  const frame = /(?:^|\n)\s+at (?:eval \()?(\[(?:eval|stdin)\]:\d+:\d+)\)?(?:\n|$)/u.exec(stack);
+  if (frame === null) return inspect(reason, options);
+  return `${title}\n    at ${frame[1]}`;
 }
 
-const formatPrintPlain = (value: unknown): string =>
-  typeof value === 'string' ? value : inspect(value);
-
-/** `-p`'s line for a value read at once; null for a promise (its state needs a snapshot turn). */
-export function formatNodeEvalPrintValueNow(value: unknown): string | null {
-  return value instanceof PromiseConstructorPrimordial ? null : formatPrintPlain(value);
-}
-
-/** Node CLI `-p`'s deferred one-argument console formatting. */
-export async function formatNodeEvalPrintValue(value: unknown): Promise<string> {
-  if (!(value instanceof PromiseConstructorPrimordial)) return formatPrintPlain(value);
+/**
+ * Node CLI `-p`'s line for a promise, `options` the console's for stdout: Node's `log` reads its
+ * state at once, rifty in a snapshot turn. Any other value goes to the console's `log` itself.
+ */
+export async function formatNodeEvalPrintValue(
+  value: Promise<unknown>,
+  options: InspectOptions,
+): Promise<string> {
   const snapshot = await snapshotPromise(value);
-  if (snapshot.kind === 'pending') return 'Promise { <pending> }';
-  if (snapshot.kind === 'fulfilled') return `Promise { ${inspect(snapshot.value)} }`;
-  const reason = formatNodeEvalRejectedReason(snapshot.reason).replaceAll('\n', '\n  ');
-  return `Promise {\n  <rejected> ${reason}\n}`;
+  const s = options.colors ? stylizeWithColor : stylizeNoColor;
+  if (snapshot.kind === 'pending') return `Promise { ${s('<pending>', 'special')} }`;
+  if (snapshot.kind === 'fulfilled') return `Promise { ${inspect(snapshot.value, options)} }`;
+  const reason = formatNodeEvalRejectedReason(snapshot.reason, options).replaceAll('\n', '\n  ');
+  return `Promise {\n  ${s('<rejected>', 'special')} ${reason}\n}`;
 }
+
+inspect.colors = inspectColors;
+inspect.styles = inspectStyles;

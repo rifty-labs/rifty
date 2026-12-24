@@ -38,6 +38,11 @@ percent" asserts rifty's `util.format('100%%')` → `100%`; Node `100%%` (a lone
 returned as is; `format('100%%', 1)` → `100% 1`), confirmed by the PR #449 review: a fix
 rewrites that row.
 
+2026-12-21 (PR console-auto-colour): the Workbench global console (`node`, `npm start`, `.bin`)
+now formats printf through the same `formatWithOptions`; on main it left directives unexpanded, so
+`console.log('id=%d', 9007199254740993n)` there printed the integer whole and `('%d', Symbol())`
+did not throw.
+
 ## Challenge
 
 challenge: 2026-11-24 — finding capture; no premise critic (README §Challenge)

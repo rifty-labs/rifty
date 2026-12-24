@@ -22,6 +22,12 @@ type ExpectedHealthIssue =
     }
   | {
       readonly kind: 'degraded';
+      readonly scope: 'packages';
+      readonly summary: string;
+      readonly recovery: 'none';
+    }
+  | {
+      readonly kind: 'degraded';
       readonly scope: 'scm' | 'preview' | 'persistence';
       readonly summary: string;
       readonly recovery: 'scm' | 'preview' | 'persistence';
@@ -198,5 +204,24 @@ describe('Workbench health authority contract', () => {
       recovery: 'preview',
     });
     expect(current.health.snapshot()).toEqual(authority.health.snapshot());
+  });
+
+  it('ADR-0635: a package restore failure degrades the open project until it clears or closes', () => {
+    const authority = createWorkbenchHealthAuthority({ recover: () => Promise.resolve() });
+    const generation = authority.openGeneration('project-generation-a');
+    const expected = {
+      kind: 'degraded',
+      scope: 'packages',
+      summary: 'lock is stale',
+      recovery: 'none',
+    };
+    authority.packages('lock is stale');
+    expect(generation.health.snapshot()).toEqual({ disposition: 'degraded', issues: [expected] });
+    authority.packages(undefined);
+    expect(generation.health.snapshot()).toEqual({ disposition: 'healthy', issues: [] });
+
+    authority.packages('lock is stale');
+    generation.close();
+    expect(authority.health.snapshot()).toEqual({ disposition: 'healthy', issues: [] });
   });
 });

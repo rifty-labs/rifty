@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import valid from 'semver/functions/valid.js';
 import subset from 'semver/ranges/subset.js';
@@ -11,7 +11,8 @@ export function installedSaveRange(
   exact = false,
 ): string {
   const candidate = version === undefined ? '*' : exact ? version : `^${version}`;
-  return valid(requested, true) ||
+  return requested === '*' ||
+    valid(requested, true) ||
     !validRange(requested, true) ||
     subset(candidate, requested, { loose: true })
     ? candidate
@@ -33,25 +34,26 @@ const DEFAULT_PROJECT_VERSION = '0.0.0';
 
 /**
  * Parse `name`, `name@range`, `@scope/name`, or `@scope/name@range`. A scope's
- * leading `@` isn't a version separator, so look for the *second* `@`.
+ * leading `@` isn't a version separator, so look for the *second* `@`. No range
+ * is `*`, as in npm: unlike the `latest` tag it leaves a deprecated release.
  */
-export function parseSpec(spec: string): { name: string; range: string; explicit: boolean } {
+export function parseSpec(spec: string): { name: string; range: string } {
   const directUnsupported = unsupportedDependencySpec(spec);
   if (directUnsupported) throwUnsupportedDependencySpec(spec, directUnsupported);
   if (spec.startsWith('@')) {
     const at = spec.indexOf('@', 1);
-    if (at < 0) return { name: spec, range: 'latest', explicit: false };
-    const range = spec.slice(at + 1) || 'latest';
+    if (at < 0) return { name: spec, range: '*' };
+    const range = spec.slice(at + 1) || '*';
     const unsupported = unsupportedDependencySpec(range);
     if (unsupported) throwUnsupportedDependencySpec(spec, unsupported);
-    return { name: spec.slice(0, at), range, explicit: spec.slice(at + 1).length > 0 };
+    return { name: spec.slice(0, at), range };
   }
   const at = spec.indexOf('@');
-  if (at < 0) return { name: spec, range: 'latest', explicit: false };
-  const range = spec.slice(at + 1) || 'latest';
+  if (at < 0) return { name: spec, range: '*' };
+  const range = spec.slice(at + 1) || '*';
   const unsupported = unsupportedDependencySpec(range);
   if (unsupported) throwUnsupportedDependencySpec(spec, unsupported);
-  return { name: spec.slice(0, at), range, explicit: spec.slice(at + 1).length > 0 };
+  return { name: spec.slice(0, at), range };
 }
 
 function unsupportedDependencySpec(range: string): string | null {

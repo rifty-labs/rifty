@@ -137,7 +137,8 @@ export function classifyKey(data: string): KeyEvent {
  * appended to a line buffer.
  *
  * Keeps `\n` (LF) and `\t` (HT) — useful inside pastes (newlines between
- * lines, indented code). Drops any other byte `< 32`, plus DEL (`\x7f`).
+ * lines, indented code); a line end xterm rewrote to CR is LF again. Drops
+ * any other byte `< 32`, plus DEL (`\x7f`).
  *
  * On ESC (`\x1b`) also consumes the rest of the CSI sequence; otherwise
  * pasting `safe\x1b[Aevil` would leave `safe[Aevil` in the buffer.
@@ -162,6 +163,10 @@ function stripUnsafeControls(data: string): string {
     }
     if (code === 0x09 || code === 0x0a) {
       out += data[i];
+      continue;
+    }
+    if (code === 0x0d) {
+      if (data.charCodeAt(i + 1) !== 0x0a) out += '\n';
       continue;
     }
     if (code < 32) continue;

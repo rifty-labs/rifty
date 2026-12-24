@@ -164,4 +164,101 @@ const timer = setInterval(() => {}, 1000);
 process.on('SIGUSR2', () => { clearInterval(timer); console.log('handled'); });
 console.log('ready');
 `,
+  'process-kill.cjs': `
+const { spawn } = require('node:child_process');
+const reading = (run) => { try { return run(); } catch (error) { return error.code; } };
+const start = (mode) => {
+  const child = spawn(process.execPath, ['node_modules/helper/signalled.cjs', mode]);
+  child.stderr.on('data', chunk => process.stderr.write(chunk));
+  return child;
+};
+const caught = start('caught');
+caught.stdout.on('data', chunk => {
+  process.stdout.write(chunk);
+  if (!String(chunk).includes('ready')) return;
+  console.log('alive', reading(() => process.kill(caught.pid, 0)));
+  console.log('unknown', reading(() => process.kill(caught.pid, 'SIGNOPE')));
+  console.log('ignored', reading(() => process.kill(caught.pid, 'SIGWINCH')));
+  console.log('sent', reading(() => process.kill(caught.pid, 'SIGTERM')));
+});
+caught.on('close', (code, signal) => {
+  console.log('caught closed', code, signal);
+  console.log('gone', reading(() => process.kill(caught.pid, 0)));
+  const plain = start('plain');
+  plain.stdout.on('data', () => process.kill(plain.pid, 'SIGINT'));
+  plain.on('close', (code, signal) => console.log('plain closed', code, signal));
+});
+`,
+  'node_modules/helper/signalled.cjs': `
+if (process.argv[2] === 'caught') {
+  process.on('SIGTERM', (name, number) => { console.log('handler', name, number); process.exit(7); });
+}
+setInterval(() => {}, 1000);
+console.log('ready');
+`,
+  // Three processes deep: the root knows only the realm nearest to it.
+  'deep-signal.cjs': `
+const { spawn } = require('node:child_process');
+const run = signal => {
+  const child = spawn(process.execPath, ['node_modules/helper/deep.cjs', '1']);
+  let output = '';
+  child.stderr.on('data', chunk => process.stderr.write(chunk));
+  child.stdout.on('data', chunk => {
+    const sent = output.includes('\\n');
+    output += chunk;
+    if (!sent && output.includes('\\n')) console.log(signal, process.kill(Number.parseInt(output), signal));
+  });
+  child.on('close', (code, end) => {
+    console.log(output.replace(/^[0-9]+/, 'pid').trim(), '| closed', code, end);
+    if (signal !== 'SIGKILL') run(signal === 'SIGTERM' ? 'SIGHUP' : 'SIGKILL');
+  });
+};
+run('SIGTERM');
+`,
+  // A process ends before its child: Node leaves an orphan to kill, rifty ends it too. The
+  // program doing it is a child itself: the root hears of all three by one route.
+  'ended-parent.cjs': `
+const { spawn } = require('node:child_process');
+const probe = (pid, signal) => { try { return process.kill(pid, signal); } catch (error) { return error.code; } };
+const run = how => {
+  const child = spawn(process.execPath, ['node_modules/helper/mid.cjs', how]);
+  let output = '';
+  child.stderr.on('data', chunk => process.stderr.write(chunk));
+  child.stdout.on('data', chunk => {
+    output += chunk;
+    if (how !== 'exit' && output.includes('\\n')) child.kill(how);
+  });
+  child.on('close', (code, signal) => {
+    const orphan = Number.parseInt(output);
+    probe(orphan, 'SIGKILL');
+    setTimeout(() => {
+      console.log(how, code, signal, probe(orphan, 0));
+      if (how !== 'exit') run(how === 'SIGTERM' ? 'SIGKILL' : 'exit');
+    }, 500);
+  });
+};
+if (process.argv[2]) run('SIGTERM');
+else spawn(process.execPath, [__filename, 'nested']).stdout.pipe(process.stdout);
+`,
+  'node_modules/helper/mid.cjs': `
+const { spawn } = require('node:child_process');
+const child = spawn(process.execPath, [require('node:path').join(__dirname, 'deep.cjs'), '3']);
+child.stdout.once('data', chunk => {
+  process.stdout.write(chunk);
+  if (process.argv[2] === 'exit') process.exit(0);
+});
+`,
+  'node_modules/helper/deep.cjs': `
+const { spawn } = require('node:child_process');
+const level = Number(process.argv[2]);
+if (level === 3) {
+  process.on('SIGTERM', () => { console.log('caught'); process.exit(8); });
+  setInterval(() => {}, 1000);
+  console.log(process.pid);
+} else {
+  const child = spawn(process.execPath, [__filename, String(level + 1)]);
+  child.stdout.on('data', chunk => process.stdout.write(chunk));
+  child.on('close', (code, signal) => console.log('level', level, 'saw', code, signal));
+}
+`,
 };

@@ -16,7 +16,7 @@ import type { ParityCase } from '../../src/types.ts';
  * Node ≥22 ships a real `node:sqlite`, so the Node side runs the genuine
  * `StatementSync` and the rifty side runs the sql.js-backed shim; the two
  * stdouts must agree byte-for-byte. The `kind: 'sqlite'` mode registers
- * `node:sqlite` on the rifty side and awaits `initSqliteEngine()` so the
+ * `node:sqlite` on the rifty side and runs `initSqliteEngineSync()` so the
  * synchronous `prepare`/`get` calls have their WASM handle ready.
  *
  * What the case pins (the boundary verified head-to-head against Node v24):
@@ -41,7 +41,7 @@ import type { ParityCase } from '../../src/types.ts';
  * Output discipline (same as the sibling cases): every assertion prints a STRING
  * argument — either `'tag:' + String(value)` for the no-throw reads or
  * `'tag:' + err.constructor.name + ':' + err.code` for the throws — so the rifty
- * console-capture (`formatArgs`) and Node's `console.log` emit the SAME bytes.
+ * console-capture (`installConsole`) and Node's `console.log` emit the SAME bytes.
  * A throw is caught and serialised (name + code), never allowed to crash the
  * process (which would make the Node child exit non-zero and the case error out
  * instead of comparing).

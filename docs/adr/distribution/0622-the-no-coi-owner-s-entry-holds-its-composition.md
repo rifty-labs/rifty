@@ -123,3 +123,60 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   preview and `capabilityReport` are item 7's (map), the shipped child entry item 6's.
   `channelNameFor` moved to `@riftydev/io` (net re-exports it): the snapshot port no longer reaches
   net.
+- 2026-12-20 — cut U1: Node's fetch (capability `fetch`, apart from net: cut plan F3, taken by the
+  manager, reversible) is a value in the program module's list (`fetch`) and the second argument of
+  `installNoCoiChildWorker(installRegistry, fetch, …)`, not a loader: stock's program and child
+  modules import runtime-js `nodeFetch` (`./internal/worker-realm`) statically and hand it where
+  `installRuntimeGlobals` and the child's install ran it, so no request, `import()` or await is added,
+  install order unchanged. Required, not `fn | undefined`: the absence is io's `fetchAbsent` (ADR-0621
+  amendment), listed as `netAbsent` is; base holding the stand-ins would ship them in stock (#969).
+  Every realm keeps (`builtins/fetch-globals.ts`): the host's fetch at `HOST_FETCH` (io `fetchHost`:
+  snapshot asset, twin registry, QuickJS; twin delivery uses the boot's captured `host.fetch`), Node's
+  web stream globals, the Blob keepalive, the streaming-Wasm ceilings (independent of the classes:
+  they reject by name whatever `fetch` is, a rejecting source's reason first: ADR-0541 2026-12-21). io's `host-fetch.ts` is rifty's resource I/O, not a guest
+  value. Net is built on Node's fetch classes, client and server: its `node:http` egress
+  (`NODE_NETWORK_FETCH`, unset without fetch, falls back to `globalThis.fetch`), the registry route,
+  `IncomingMessage`/`ServerResponse` and the preview port construct `Request`/`Headers`/`Response`.
+  Run once (2026-12-21, stock composition with `fetchAbsent` swapped in, owner and child alike):
+  `http.get` egress, the registry route and a local `http.get` each emit `'error'`, a
+  `NotImplementedError` naming `fetch` / `Headers` / `Request` and 'fetch'; no hang, nothing
+  unhandled, no browser fetch behind it; `startBin`'s preview answers 502 naming `Request`; the
+  owner's `install` (npm-client, the host's fetch) as stock. No set has net, so no row: F3 is
+  one-way, a composition with net needs fetch (map item 7). The generic `startRuntimeWorker(opfs, fetch)` takes it too; a missing one
+  throws a `TypeError` naming `nodeFetch` and `fetchAbsent` before anything installs (manager,
+  2026-12-21: a host written for #963's `startRuntimeWorker(opfs)` is told what to hand). Stock, bench `--runs 0` at 231ff5a9f against base a68b13edd, both
+  routes, memory and OPFS: same files at every stage (16 / 39–44 / child 18), the owner's static
+  imports in the same order; start set +4 B min / +3 gzip (in io's generated-exports code, not fetch's rows); until built −0.84 KB
+  min / +0.23 gzip: code moves between runner chunks (undici's classes, 0.11 MB min, owner and
+  child both fetch until built). Generic packed consumer (`generic`): +0.39 KB min / −0.25 gzip (the
+  `startRuntimeWorker` message 0.21 KB); COI prebuilt assets 109 files, −1.3 KB; isolate guest
+  bundle byte-identical; SharedArrayBuffer-only code unchanged; no refusal text, no `fetchGlobals`
+  rows in a stock bundle (grep of the built no-COI sandbox and prebuilt assets). Set (stand report's method, snapshot · memory, base a68b13edd): before
+  ready +0.41 KB min / +0.14 gzip (`fetchAbsent` 0.31 and its shape rows 0.15 come with io's root,
+  as every absence group's), until built −113.7 / −34.1 (forecast −114.1 / −36.5), none of Node's
+  fetch source fetched; `dist` equal to Node's. Kept: `fetch-globals.ts`
+  0.9 KB min. The scenario reads one global, once: esbuild-wasm's Go runtime reads `fetch` in the
+  child at load, never calls it; Vite reads none.
+- 2026-12-21 — cut U3: readline (capability `readline` of its own: the manager's default,
+  reversible) is a group (ADR-0616 correction 2026-12-21); stock lists it in owner program, child
+  module, kernel worker and runtime worker, the set fixtures list io's `readlineAbsent` in owner
+  and child. No new loader in either: `FileHandle.readLines` reaches the group synchronously, at call time,
+  through io's `readLinesInterface` slot. Seam (main 3860b55ca): `builtins/readline.ts` had two importers,
+  `groups/base.ts` (the registry's factories) and `fs-filehandle.ts` (`readLines`); no other package
+  imports it. The scenario touches it once: Vite's owner imports it at load and calls none of it (stand
+  report's trace); on the set, with the absence, the build is green and `dist` equal to Node's.
+  Stock, bench `--runs 0` at f314c41fc (code as 802c45eeb) against base 3860b55ca, both routes,
+  memory and OPFS: same files at every stage (16 / 39–44 / child 18), same order; start set +53 B
+  min / +16 gzip (io's slot 27; 26 in io code whose stock part is unchanged: minifier names); until
+  built +0.70 KB min / −0.46 gzip: lib/readline moves from one runner chunk to another (741.9 KB →
+  391.5 KB file, both fetched until built, by owner and child), the group object 0.16 KB, the rest
+  minifier names. Boot not slower (5 runs per side per pair, verdict at 10 quiet pairs): memory
+  head/base 0.951 / 0.979 / 1.003, OPFS 0.979 / 1.006 / 1.015. Packed consumers: toolchain start set +53 /
+  +18 gzip, runner +0.79 KB / −0.44; generic +0.28 KB / −0.63; isolate guest +451 B unminified /
+  −258 gzip; COI prebuilt assets 112 files, −4.1 KB. Stock's only new string is the slot's
+  bare-name throw (`FileHandle.readLines`, a realm with neither group nor absence); no refusal
+  text, no readline rows in a stock bundle (grep of the built no-COI sandbox and prebuilt assets).
+  Set (stand report's method, snapshot · memory, base 3860b55ca): before ready +0.25 KB min / +0.08
+  gzip (`readlineAbsent` 0.21 and its shape rows 0.07 come with io's root, as every absence
+  group's), until built −64.3 / −22.2 (forecast −64.1 / −20.5), none of readline's source
+  fetched; `dist` equal to Node's; the group restored: +4 B against base.

@@ -4,10 +4,12 @@ import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
+import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { installProjectShell } from './no-coi-project-shell.ts';
 import type { PreparedTwins } from './no-coi-twin-rules.ts';
 
@@ -17,13 +19,14 @@ export function startNoCoiChild(): void {
     baseBuiltins,
     childProcessBuiltins,
     workerThreadsBuiltins,
+    readlineBuiltins,
     vmBuiltins,
     wasiBuiltins,
     zlibBuiltins,
     netBuiltins,
   ]);
   installProjectShell();
-  installNoCoiChildWorker(installHttpRegistry, async (call, cwd, entry) => {
+  installNoCoiChildWorker(installHttpRegistry, nodeFetch, async (call, cwd, entry) => {
     const { invocationTwins } = await import('./no-coi-twin-rules.ts');
     return invocationTwins((name, version) => {
       let request: unknown = { cwd, entry, name, version };

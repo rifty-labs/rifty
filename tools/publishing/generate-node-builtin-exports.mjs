@@ -19,6 +19,40 @@ export const MODULES = [
   'https',
   'sqlite',
   'zlib',
+  'readline',
+  'readline/promises',
+];
+/**
+ * Globals a composition may leave out, by capability: the ones its part installs, in its order
+ * (`fetch`: runtime-js `fetch/install.ts` `nodeFetch`; `fetch-globals.test.ts` holds them equal).
+ * Every one a function in Node, so a stand-in (`fetchAbsent`, ADR-0621 §2 applied to globals).
+ */
+export const GLOBALS = { fetch: ['Request', 'Response', 'Headers', 'FormData', 'fetch'] };
+/**
+ * Functions of those modules and globals whose call gives a promise in Node, a failure past its
+ * argument checks as its rejection, not being async, so their shape cannot tell: flag 16, the
+ * stand-in rejects (goal I5, ADR-0621). Read from Node's docs and `lib/` (natives: docs).
+ */
+export const PROMISE_FUNCTIONS = [
+  'node:child_process.exec[Symbol(nodejs.util.promisify.custom)]',
+  'node:child_process.execFile[Symbol(nodejs.util.promisify.custom)]',
+  'node:vm.measureMemory',
+  'node:sqlite.backup',
+  // WebIDL promise-returning; Node's delegates, its text names no promise.
+  'globalThis.fetch',
+];
+/**
+ * Read and found to give none: natives (no source to read), each a constructor whose call throws
+ * or returning a port. A function that is native or whose source names a promise, listed in
+ * neither, fails the generator; so does a listed one it no longer meets: Node changed, read it.
+ */
+const NO_PROMISE_FUNCTIONS = [
+  'node:worker_threads.MessagePort',
+  'node:worker_threads.MessageChannel',
+  'node:worker_threads.moveMessagePortToContext',
+  'node:sqlite.DatabaseSync',
+  'node:sqlite.StatementSync',
+  'node:sqlite.Session',
 ];
 /** A module's keys, each in a fresh child: loading one builtin adds keys to another (`node:crypto`
  * adds `defaultCipherList` to `node:constants`), so this process' own reads follow import order.
@@ -52,10 +86,30 @@ function isConstructor(fn) {
   }
 }
 
+/** Listed paths met by this run: each must be. */
+const listed = new Set();
+/** 16 (32 too: its promise has `child`) if the call gives a promise, not async (`PROMISE_FUNCTIONS`), else 0. */
+function promiseFlag(fn, path) {
+  const promise = PROMISE_FUNCTIONS.includes(path);
+  if (promise || NO_PROMISE_FUNCTIONS.includes(path)) {
+    listed.add(path);
+    if (promise && types.isAsyncFunction(fn)) throw new Error(`${path}: async, not listed`);
+    // 32: Node's promise carries `child` (`lib/child_process.js` `customPromiseExecFunction`).
+    const child = /\bpromise\.child\s*=/u.test(Function.prototype.toString.call(fn));
+    return promise ? 16 | (child ? 32 : 0) : 0;
+  }
+  const text = Function.prototype.toString.call(fn);
+  if (types.isAsyncFunction(fn) || /^class\b/u.test(text)) return 0;
+  if (/\{\s*\[native code\]\s*\}$/u.test(text) || /promise/iu.test(text))
+    throw new Error(`${path}: does its call give a promise? List it, PROMISE_FUNCTIONS or not`);
+  return 0;
+}
+
 /**
  * A function's shape for its stand-in (ADR-0621 §2): `[length, flags, name, statics]`, flags 1 =
  * constructor, 2 = the module's member is an accessor (set by the caller), 4 = read-only
- * `prototype`, 8 = async; name `null` = the key;
+ * `prototype`, 8 = async, 16 = returns a promise (`PROMISE_FUNCTIONS`), 32 = the promise carries
+ * Node's `child`; name `null` = the key;
  * statics = its own keys after `length`/`name` in order, each `[key, attrs, value]`, attrs 1
  * writable, 2 enumerable, 4 configurable, value 0 (not a function) or a shape. `seen`: functions
  * met so far; a second meeting other than a module-level alias needs another shape.
@@ -94,7 +148,7 @@ function shapeOf(fn, path, key, seen) {
   });
   // Short form: a `prototype` right after `name` (Node's own, not enumerable or configurable) is
   // flag 1 alone, 1 | 4 if read-only (a class); natives list it after `arguments`, `caller`.
-  let flags = (ctor ? 1 : 0) | (types.isAsyncFunction(fn) ? 8 : 0);
+  let flags = (ctor ? 1 : 0) | (types.isAsyncFunction(fn) ? 8 : 0) | promiseFlag(fn, path);
   if (keys[2] === 'prototype') {
     const [, attrs] = statics.shift();
     if (attrs & 6) throw new Error(`${path}.prototype: enumerable or configurable: another shape`);
@@ -183,6 +237,25 @@ export async function readExports() {
     if (/['\\]/u.test(json)) throw new Error(`node:${name}: a quote in a shape`);
     if (functions.length > 0) rows.push(row('Functions', [json]));
   }
+  for (const [capability, names] of Object.entries(GLOBALS)) {
+    const shapes = names.map((key) => {
+      const d = Object.getOwnPropertyDescriptor(globalThis, key);
+      if (!d || !('value' in d) || typeof d.value !== 'function')
+        throw new Error(`globalThis.${key}: not a function by data: absence needs another shape`);
+      return shapeOf(d.value, `globalThis.${key}`, key, seen);
+    });
+    const json = JSON.stringify(shapes);
+    if (/['\\]/u.test(json)) throw new Error(`${capability} globals: a quote in a shape`);
+    for (const [suffix, text] of [
+      ['Globals', names.join(' ')],
+      ['GlobalsFunctions', json],
+    ]) {
+      const line = `export const ${capability}${suffix} = '${text}';`;
+      rows.push(line.length <= 100 ? line : `export const ${capability}${suffix} =\n  '${text}';`);
+    }
+  }
+  const unmet = [...PROMISE_FUNCTIONS, ...NO_PROMISE_FUNCTIONS].filter((path) => !listed.has(path));
+  if (unmet.length > 0) throw new Error(`not met, Node changed: ${unmet.join(', ')}`);
   // One export per module: a bundle keeps only the names its modules import (the loader: every
   // module's `Exports`, through `nodeBuiltinExports`).
   return `// Generated by tools/publishing/generate-node-builtin-exports.mjs; do not edit. Node ${NODE}.
@@ -193,6 +266,8 @@ export async function readExports() {
 // \`<name>ReadOnly\`: per name, \`w\` writable, \`r\` read-only, \`f\` read-only and non-configurable;
 // \`<name>Functions\`: JSON, per name up to the last function, 0 (not a function), an earlier name
 // (the same function) or \`[length, flags, name, statics]\` (\`absent-builtins.ts\`).
+// Globals a composition may leave out: \`<capability>Globals\`, their names;
+// \`<capability>GlobalsFunctions\`, each one's shape, as above.
 ${rows.join('\n')}
 
 /** Per builtin, \`node:\` dropped: its \`<name>Exports\` (ADR-0623: each links). */

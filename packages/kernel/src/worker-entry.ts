@@ -35,7 +35,7 @@
  *     follow-ups.
  */
 
-import { inheritPageHeapSizeLimit } from '@riftydev/io';
+import { inheritGuestMaxCpus, inheritPageHeapSizeLimit } from '@riftydev/io';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from './ipc/sab-ring.ts';
 import { SyncRpcClient } from './ipc/sync-client.ts';
 import {
@@ -146,10 +146,17 @@ export interface WorkerSpawnSpec {
    * so a desynced capacity fails loudly instead of reading the wrong slot.
    */
   readonly payloadCapacity?: number;
+  /** Owner-published VFS metadata mirrors, disjoint roots (ADR-0628); absent without any. */
+  readonly vfsMirrors?: readonly SharedArrayBuffer[];
   readonly pid: number;
   readonly ppid: number;
   /** This process's guest caller also owns its physical Worker (ADR-0548). */
   readonly directGuestChild?: boolean;
+  /**
+   * `syncRing` is served by a realm not marked as a sync-request root (`markSyncRequestRoot`): a
+   * guest realm whose loop relays every request (ADR-0631). Stamped where the ring is attached.
+   */
+  readonly relayed: boolean;
   /**
    * Server-process flag (ADR-0144). When `true`, a worker whose entry finishes
    * setup WITHOUT throwing is NOT reaped: the kernel skips the exit message,
@@ -232,6 +239,7 @@ function publishProcessSpec(spec: WorkerSpawnSpec): void {
     },
     pid: spec.pid,
     ppid: spec.ppid,
+    relayed: spec.relayed,
     argv: spec.argv,
     env: spec.env,
     cwd: spec.cwd,
@@ -496,7 +504,7 @@ export function installWorkerEntry(
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
     const msg = ev.data as
-      | (WorkerInitMessage & { readonly pageHeapSizeLimit?: unknown })
+      | (WorkerInitMessage & { readonly pageHeapSizeLimit?: unknown; readonly maxCpus?: unknown })
       | undefined;
     if (!msg || msg.type !== 'init') return;
     // Init is one-shot: detach so a stray second message doesn't double-execute.
@@ -528,6 +536,7 @@ export function installWorkerEntry(
         );
         publishSyncCallShim(ring);
         inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
+        inheritGuestMaxCpus(msg.maxCpus);
         publishProcessSpec(workerSpec);
       },
       preEntryHook: getKernelPreEntryHook(),

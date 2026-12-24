@@ -10,6 +10,7 @@
  */
 import { registerBuiltins } from '@riftydev/io';
 import { setKernelPreEntryHook } from '@riftydev/kernel';
+import { nodeFetch } from '../builtins/fetch/install.ts';
 import { vmBuiltins } from '../builtins/groups/vm.ts';
 import { ensureRuntimeJsBuiltinsRegistered } from '../builtins/index.ts';
 import {
@@ -28,13 +29,14 @@ export function installNodeProcessShim(
   return installShim(...args);
 }
 
-/** The pre-entry hook, for hosts that register it themselves (`setKernelPreEntryHook`). */
+/** The pre-entry hook, for hosts that register it themselves (`setKernelPreEntryHook`); Node's fetch. */
 export function installNodeRuntime(
-  ...args: Parameters<typeof install>
+  spec: Parameters<typeof install>[0],
+  hostRuntime?: 'node',
 ): ReturnType<typeof install> {
   ensureRuntimeJsBuiltinsRegistered();
   registerBuiltins([vmBuiltins]);
-  return install(...args);
+  return install(spec, nodeFetch, hostRuntime);
 }
 
 setKernelPreEntryHook(installNodeRuntime);

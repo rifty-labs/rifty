@@ -18,6 +18,7 @@ import { resetSyncMirror } from '../fs-sync-mirror.ts';
 import { writeFileSync } from '../fs.ts';
 import { baseBuiltins } from './base.ts';
 import { childProcessBuiltins } from './child-process.ts';
+import { readlineBuiltins } from './readline.ts';
 import { vmBuiltins } from './vm.ts';
 import { wasiBuiltins } from './wasi.ts';
 import { workerThreadsBuiltins } from './worker-threads.ts';
@@ -26,6 +27,7 @@ registerBuiltins([
   baseBuiltins,
   childProcessBuiltins,
   workerThreadsBuiltins,
+  readlineBuiltins,
   vmBuiltins,
   wasiBuiltins,
   zlibAbsent,

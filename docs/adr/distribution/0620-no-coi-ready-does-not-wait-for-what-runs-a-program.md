@@ -81,3 +81,63 @@ Hazards found on the way:
   of the child's former shared chunk. Any cut that takes the loader out of the start graph does.
 - Budget: the toolchain cap measures the start set; start set + runner keep main's cap on all the
   owner loads at boot (1830000/569000 B).
+- 2026-12-21 (cut K1, PR #997): of the kernel the start graph imports only
+  `@riftydev/kernel/internal/rpc` (handler table, six sync-RPC codecs). The root holds
+  `ProcessManager`, `./internal` re-exports Worker stdio; bundlers place code by file, so either put
+  them in the start chunk though no process exists before a program. They evaluate with the runner,
+  before Node's globals install (above), and install there what nothing reaches between `ready` and
+  the runner: `globalProcessManager` and the `process.*` sync handlers (callers: children, which
+  only a program spawns); `kernel-hooks.ts`'s `message` guard for a kernel `init` (posted only by
+  `spawnKernelWorker`, to its own Worker). Captures still precede Node's globals and guest code:
+  `worker-process.ts` the host's `setTimeout`, `worker-stdin.ts` `Uint8Array.prototype.slice` and
+  `Reflect.apply`. Stock start set −29.6 KB
+  min / −8.4 gzip, same files per stage (bench, packed consumer, workbench `dist/assets`). A host
+  loading kernel's `dist` unbundled gets 1–3 files more per entry closure (the new entry splits
+  chunks; kernel changelog): accepted, the shipped sandbox is bundled.
+- Hazard (same PR): what moves into the runner must not make an error while it evaluates. V8 keeps no
+  source positions for lazily compiled code; an error made under a module's top-level frame has it
+  re-parse that whole file (`V8.CollectSourcePositions`). `process-manager.ts`'s module-level abort
+  reason cost 1.3 ms in the 55 KB start chunk, 22 ms in the 885 KB runner chunk (owner and each
+  child), which localhost OPFS `ready` waits for (boot 1.060 of base). The reason is now made at the
+  first same-realm end, from io's load-time `primordials` (that end may follow guest code), stack
+  fixed text. Traced, owner/child medians: none in kernel code while it evaluates (base 1.30/1.26
+  ms); after module evaluation, first end included, 3.19/2.73 ms, base 3.11/2.67. A first end under
+  a large guest CommonJS top-level frame re-parses that guest function once (base made its reason
+  before guest code). Rows `rpc-handlers-rest.test.ts`,
+  `tests/process-ended-reason.test.ts`. Boot head/base, 10 quiet pairs: OPFS 0.992, memory 0.997.
+- 2026-12-23 (cut S1, PR #1034): of io the start graph imports `@riftydev/io/internal/primitives`:
+  the root's exports less Node's stream stack (`streams/host.ts` and the generated stream core);
+  the root re-exports it, same values. The stream stack is fetched with what runs a program, beside
+  opening; nothing before a program reads a Node stream. Stock start set −230.3 KB min / −68.0
+  gzip, same files per stage; until built −1.6 KB min / +0.9 gzip. Held in the static stage
+  (`check:no-coi-start-streams`: also no root import where a closure takes no stream value, else
+  io splits into one more file per stage) and on the served graph (set spec, packed proof). The
+  generated esbuild runtime keeps the root import (its bytes are install-artifact identity; moving it is a
+  ~49.8 MB re-bake): the workbench worker build resolves that one import to primitives, same binding,
+  so no realm splits io. Moved with the next identity regeneration (rollup 5, 2026-12-23): the
+  runtime imports primitives itself, the resolve is gone.
+- 2026-12-23 (cut S2, PR #1039): `internal/primitives` no longer re-exports `nodeBuiltinExports` and the
+  `*Absent` groups; the root exports them, same values. Their readers, the module loader and a host's
+  builtin list, run with a program. The re-export tied them to the start: in io's `dist` tsup put both
+  into the chunk the start set takes (`deferral`, preview protocol, …); from sources it gave them the
+  owner's entry. Stock start set −16.7 KB min / −6.4 gzip (the names table), the frontend-build set
+  −20.5 / −7.9 (names, absences), `?zlib=none` −23.6 / −8.7; same files per stage; until built
+  +4 B min (minifier names) / −66 gzip (install route −60). They make no error while they evaluate (now in the runner's larger chunk: K1's hazard).
+  Rows: `check:no-coi-start-streams`, the set spec's owner start graph, the packed proof.
+
+## Corrections
+
+- 2026-12-23 (cut E1) — §Consequences Hazard (K1): its 22 ms, traced end cost and guest-function
+  re-parse were measured under Playwright, which enables the inspector's `Runtime` domain on every
+  worker. Only then does V8 take a detailed stack for an error constructed (default 200 frames,
+  source positions of each, so the top-level frame's whole file): `isolate.cc`
+  `CaptureAndSetErrorStack`, flag set at `Runtime.enable` by `v8-debugger.cc`
+  `setMaxCallStackSizeToCapture`; Blink's `v8_initializer.cc` does not set it; Chrome 108 has the
+  same gate (its detailed stack is built later, on use; not measured there). Chrome 148, 8 loads
+  each, no inspector / Playwright: in a 1.18 MB module an `Error` constructed at the top-level frame
+  (base's form) or inside a function it calls re-parses 0 / 8; the COI kernel worker bundled from
+  `d09ec74de` 0 / 8. Without an inspector the top-level frame still re-parses for an uncaught throw
+  there, formatting `.stack` of an error constructed there and `try { null.x } catch {}` there (8 /
+  8), not for a caught `throw new Error()` there (0 / 8). DevTools not measured. The reason stays
+  made at the first end: correct, tested, and it keeps its load-time re-parse out of
+  Playwright-measured rows; that, not user cost, is its reason. traps `inspector-only-reparse`.

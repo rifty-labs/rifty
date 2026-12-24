@@ -6,7 +6,9 @@ import { types } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
   childProcessAbsent,
+  fetchAbsent,
   netAbsent,
+  readlineAbsent,
   sqliteAbsent,
   vmAbsent,
   wasiAbsent,
@@ -26,6 +28,7 @@ const GROUPS: Record<string, BuiltinGroup> = {
   net: netAbsent,
   sqlite: sqliteAbsent,
   zlib: zlibAbsent,
+  readline: readlineAbsent,
 };
 
 function outcome(run: () => unknown): string {
@@ -45,17 +48,58 @@ const isConstructor = (fn: unknown) =>
   ) === 'value [object Object]';
 const sub = (feature: string, key: PropertyKey) =>
   typeof key === 'symbol' ? `${feature}[${String(key)}]` : `${feature}.${key}`;
+/**
+ * Node's functions whose call gives a promise, not being async (generator's `PROMISE_FUNCTIONS`),
+ * each with a call of Node's that does nothing (a missing cwd or directory: no program starts, no
+ * file is written): its stand-in's call and `new` reject by name (goal I5).
+ */
+const MISSING = '/rifty-absent-dir';
+const PROMISE_CALLS: Record<string, (node: Fn) => unknown> = {
+  'vm.measureMemory': (f) => f(),
+  'sqlite.backup': (f) => {
+    const { DatabaseSync } = getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
+    return f(new DatabaseSync(':memory:'), `${MISSING}/backup.db`);
+  },
+  'child_process.exec[Symbol(nodejs.util.promisify.custom)]': (f) => f('true', { cwd: MISSING }),
+  'child_process.execFile[Symbol(nodejs.util.promisify.custom)]': (f) =>
+    f('true', [], { cwd: MISSING }),
+};
+/** Listed features whose promise in Node has an own `child` (`exec`'s): its stand-in's throws on read. */
+const withChild = new Set<string>();
+/** Node's call gives a promise: async, or listed and its call checked against Node here. */
+function givesPromise(node: Fn, feature: string): boolean {
+  const call = PROMISE_CALLS[feature];
+  if (call === undefined) return types.isAsyncFunction(node);
+  const made = call(node);
+  expect(made, feature).toBeInstanceOf(Promise);
+  if (Object.hasOwn(made as object, 'child')) withChild.add(feature);
+  // Settles on its own (`measureMemory` at a later GC): nothing waits on it.
+  (made as Promise<unknown>).catch(() => {});
+  return true;
+}
 const shape = ({ writable, enumerable, configurable }: PropertyDescriptor) => ({
   writable,
   enumerable,
   configurable,
 });
 
-/** A call's outcome; Node's async function's by what its promise settles to. */
-async function called(run: () => unknown, node: Fn): Promise<string> {
-  if (!types.isAsyncFunction(node)) return outcome(run);
+/**
+ * A call's outcome; Node's async or promise-returning function's by what its promise settles to,
+ * a throw at the call being none of Node's.
+ */
+async function called(run: () => unknown, promise: boolean): Promise<string> {
+  if (!promise) return outcome(run);
+  let made: unknown;
   try {
-    return `value ${String(await run())}`;
+    made = run();
+  } catch (error) {
+    return `throws at the call: ${outcome(() => {
+      throw error;
+    })}`;
+  }
+  if (!(made instanceof Promise)) return `no promise: ${String(made)}`;
+  try {
+    return `value ${String(await made)}`;
   } catch (error) {
     return outcome(() => {
       throw error;
@@ -63,8 +107,16 @@ async function called(run: () => unknown, node: Fn): Promise<string> {
   }
 }
 
-/** Node's function `node` against its stand-in `absent`, own keys recursively. */
-async function expectStandIn(node: Fn, absent: Fn, feature: string): Promise<void> {
+/**
+ * Node's function `node` against its stand-in `absent`, own keys recursively. `promise`: Node's
+ * returns a promise from its call and `new` (`fetch`, `PROMISE_CALLS`), so its stand-in rejects.
+ */
+async function expectStandIn(
+  node: Fn,
+  absent: Fn,
+  feature: string,
+  promise = givesPromise(node, feature),
+): Promise<void> {
   expect(typeof absent, feature).toBe('function');
   expect([absent.name, absent.length], feature).toEqual([node.name, node.length]);
   expect(Reflect.ownKeys(absent), feature).toEqual(Reflect.ownKeys(node));
@@ -75,12 +127,21 @@ async function expectStandIn(node: Fn, absent: Fn, feature: string): Promise<voi
       value: absent[key],
     });
   // Call and `new`: by name. Node's class throws TypeError on a call: here the gap comes first.
-  // Node's async function rejects: its stand-in's promise, by name.
-  expect(await called(() => absent(), node), feature).toBe(`gap ${feature}`);
+  // Node's async or promise-returning function rejects: its stand-in's promise, by name.
+  expect(await called(() => absent(), promise), feature).toBe(`gap ${feature}`);
+  if (promise) {
+    // Node's promise's own `child` (`exec`'s): a read of the stand-in's throws by name.
+    const made = absent() as Promise<unknown> & { child?: unknown };
+    made.catch(() => {});
+    expect(
+      outcome(() => made.child),
+      feature,
+    ).toBe(withChild.has(feature) ? `gap ${feature}` : 'value undefined');
+  }
   expect(types.isAsyncFunction(absent), feature).toBe(types.isAsyncFunction(node));
   if (isConstructor(node)) {
     expect(
-      outcome(() => new (absent as unknown as new () => unknown)()),
+      await called(() => new (absent as unknown as new () => unknown)(), promise),
       feature,
     ).toBe(`gap ${feature}`);
     // `extends` reads `prototype`: an object in Node, so its read throws.
@@ -189,7 +250,7 @@ describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
       ).toBe(outcome(() => Reflect.set(Object.create(node), name, 1)));
       expect(Reflect.deleteProperty(load(), name), feature).toBe(n.configurable);
       // An alias's stand-in names the first of Node's names for it (`net.Socket` for `Stream`).
-      expect(await called(() => standIn(), value as Fn), feature).toBe(
+      expect(await called(() => standIn(), givesPromise(value as Fn, feature)), feature).toBe(
         `gap ${module}.${firstName.get(value)}`,
       );
     }
@@ -204,6 +265,43 @@ describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
         worker_threads: ['MessagePort', 'MessageChannel', 'BroadcastChannel'],
         http: ['WebSocket', 'CloseEvent', 'MessageEvent'],
       }[module] ?? [],
+    );
+  });
+});
+
+// Node's fetch globals (ADR-0621 §2 applied to globals): each against this process's own global.
+describe('fetch absent', () => {
+  it('each global as Node’s, assigned over the host’s; its use names the capability', async () => {
+    const names = ['Request', 'Response', 'Headers', 'FormData', 'fetch'];
+    // The host's globals with Node's attributes (a browser's IDL ones are the same).
+    const target: Record<string, unknown> = Object.defineProperties(
+      {},
+      Object.fromEntries(
+        names.map((name) => [
+          name,
+          { ...Object.getOwnPropertyDescriptor(globalThis, name), value: () => 'host' },
+        ]),
+      ),
+    );
+    fetchAbsent(target);
+    expect(Reflect.ownKeys(target)).toEqual(names);
+    for (const name of names) {
+      const node = (globalThis as unknown as Record<string, Fn>)[name] as Fn;
+      // Node's returns a promise from a call that fails (`fetch`), or throws (the classes).
+      const promise =
+        outcome(() => (node() as Promise<unknown>).catch(() => {})) === 'value [object Promise]';
+      await expectStandIn(node, target[name] as Fn, name, promise);
+      // Assigned: the host's own attributes stay, as Node's fetch assigns its classes: Node's.
+      expect(
+        shape(Object.getOwnPropertyDescriptor(target, name) as PropertyDescriptor),
+        name,
+      ).toEqual(shape(Object.getOwnPropertyDescriptor(globalThis, name) as PropertyDescriptor));
+    }
+    // Node's never throws at the call: `fetch(u).catch(fallback)` runs its fallback.
+    await expect(
+      (target.fetch as Fn)('https://example.invalid/') as Promise<unknown>,
+    ).rejects.toThrow(
+      "Not implemented: fetch (Node's fetch is not in this sandbox: add the 'fetch' capability)",
     );
   });
 });

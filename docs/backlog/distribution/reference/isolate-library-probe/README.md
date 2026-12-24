@@ -189,11 +189,9 @@ not found in JPEG` both sides, PDF equal.
   Node `function`, guest `TypeError: process.getBuiltinModule is not a function`. Compat
   `isolate-host.md` row "`process.getBuiltinModule`" ❌; owner `runtime-js/process-get-builtin-module`,
   then `@napi-rs/canvas` itself (native, not a goal; `distribution/isolate-host-pdf-text-extraction`).
-- **D5** `xlsx-browser` — `NotImplementedError: isolate-host.crypto.subtle` at `require`
-  (`exceljs.min.js:22`, bundled crypto-browserify pbkdf2). Repro: `typeof crypto.subtle.digest` —
-  Node `function`, guest the same `NotImplementedError`. Compat `isolate-host.md` ceiling row
-  (`crypto.subtle` ❌); owner `distribution/isolate-guest-crypto-subtle` (filed 2026-12-09: no item
-  owned it). Weight low: Node users take exceljs's main entry (`= Node`).
+- **D5** `xlsx-browser` — was `NotImplementedError: isolate-host.crypto.subtle` at `require`
+  (`exceljs.min.js:22`, bundled crypto-browserify pbkdf2). Fixed by ADR-0625 (`crypto-subtle.test.ts`
+  proves `xlsx-browser.cjs` writes the xlsx as in Node).
 
 ### Costs (2026-12-09, under load 11–20)
 
@@ -346,9 +344,8 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   `7b59d368b` (`results-routes.json`, states 16–17, `results[].note`): `pdf-forms`, `pdf-forms-save`
   `= Node`; `diag-function-identity` differs from Node only in `read globalThis.Function`
   (`NotImplementedError('module-loader.cjs-global-function-assignment')`, Node `true`) — the declared
-  ceiling, owner `runtime-js/function-host-constructor-identity` (with
-  `runtime-js/function-constructor-passed-import-base` and `runtime-js/function-routed-construct-new-target`
-  for #619's other declared ceilings; compat `modules.md` §Known limitations).
+  ceiling then (gone with ADR-0641; `runtime-js/function-constructor-passed-import-base` stays
+  of #619's other declared ceilings; compat `modules.md` §Known limitations).
 
 **Declared loud**
 
@@ -372,8 +369,8 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   (0.1.80 ships no wasm32-wasi build: native modules are not a goal, `distribution/isolate-host-pdf-text-extraction`).
 - **D4** `xlsx-protect` — `crypto.createHash('sha512')` absent (`diag-repro`): `Hash algorithm
   'sha512' not supported!`. Owner `runtime-js/crypto-sync-subset-expansion`; fixed by PR #612 (row above).
-- **D5** `xlsx-browser` — exceljs's browser bundle needs `crypto.subtle` at `require`. Compat
-  ceiling row; unchanged since 2026-11-24.
+- **D5** `xlsx-browser` — exceljs's browser bundle needed `crypto.subtle` at `require`; fixed
+  by ADR-0625 (`crypto-subtle.test.ts`: writes the xlsx Node writes part-for-part via `ooxmlParts`).
 
 ### Costs
 
@@ -481,7 +478,7 @@ master + notes + hyperlink: equal to node.
 Same probe, that branch (guest `zlib`/`child_process`/`worker_threads` load with Node's shape;
 compression, process and worker use a named gap), `xlsx` only: `require('exceljs')` passes row 1;
 its next stop is `module-loader.cjs-global-function-assignment` at
-`es-abstract/2025/IsDetachedBuffer.js:22` (`new global[k](…)`, `runtime-js/cjs-global-function-assignment`).
+`es-abstract/2025/IsDetachedBuffer.js:22` (`new global[k](…)`; loads since ADR-0641).
 Past it (diagnostic patches of a copied `node_modules`, not a route): `require` of a `module-sync`
 ESM entry, `generator-function`/`async-function` → `URLConstructor` (since 2026-11-24 their CommonJS entry, `isolate-host/tests/require-esm.test.ts`),
 then row 8 (`process.umask`). With `origin/t3/process-umask` merged locally and both patched,

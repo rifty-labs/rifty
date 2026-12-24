@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bakedOverrides, internalsShims } from './index.ts';
 import { builtinShadowSubstitutionCatalog } from './internal/index.ts';
@@ -37,7 +41,7 @@ describe('shadow-registry', () => {
     expect(bakedOverrides).toEqual({ bcrypt: 'bcryptjs@3.0.3', ...registryRedirects });
   });
 
-  it('internalsShims are keyed by installed trigger with package-relative file paths', () => {
+  it('internalsShims are keyed by registry name with package-relative file paths', () => {
     expect(Object.keys(internalsShims).sort()).toEqual(['lightningcss-wasm', 'rollup']);
     for (const shim of Object.values(internalsShims)) {
       expect(shim.range.length).toBeGreaterThan(0);
@@ -56,16 +60,30 @@ describe('shadow-registry', () => {
     expect(internalsShims['sass-embedded']).toBeUndefined();
   });
 
+  // @rollup/wasm-node 4.0.0-4.1.1 has no hash, and rollup's ESM entry imports it by name.
+  it('rollup shim links the ESM entry of a rollup whose wasm build has no xxhashBase64Url', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rollup-shim-'));
+    const wasm = join(dir, 'node_modules/@rollup/wasm-node/dist');
+    mkdirSync(wasm, { recursive: true });
+    writeFileSync(join(dir, 'package.json'), '{}');
+    writeFileSync(join(wasm, 'native.js'), 'exports.parse = () => 1;');
+    writeFileSync(join(dir, 'native.js'), internalsShims.rollup!.files['dist/native.js']!);
+    writeFileSync(
+      join(dir, 'entry.mjs'),
+      "import { parse, xxhashBase64Url } from './native.js';\nconsole.log(parse(), xxhashBase64Url);",
+    );
+    expect(execFileSync(process.execPath, [join(dir, 'entry.mjs')], { encoding: 'utf8' })).toBe(
+      '1 undefined\n',
+    );
+    rmSync(dir, { recursive: true });
+  });
+
   it('rollup shim is ONE mode-independent file delegating to the real WASM parser', () => {
     const rollup = internalsShims.rollup;
-    expect(rollup?.range).toBe('^4.0.0');
+    expect(rollup?.range).toBe('^4.0.0 || ^5.0.0');
     const native = rollup?.files['dist/native.js'] ?? '';
-    expect(native).toContain("require('@rollup/wasm-node/dist/native.js')");
-    expect(native).toContain('exports.parse = native.parse');
-    expect(native).toContain('exports.parseAsync = native.parseAsync');
-    expect(native).toContain('exports.xxhashBase64Url = native.xxhashBase64Url');
-    expect(native).toContain('exports.xxhashBase36 = native.xxhashBase36');
-    expect(native).toContain('exports.xxhashBase16 = native.xxhashBase16');
+    // Whole: rollup 5 imports a binding rollup 4 does not have (`parseAndWalk`).
+    expect(native).toContain("module.exports = require('@rollup/wasm-node/dist/native.js');");
     // The dev empty-Program stub is gone (ADR-0188) — no fallback, no mode split.
     expect(native).not.toContain('emptyProgram');
   });

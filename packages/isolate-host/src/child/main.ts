@@ -51,6 +51,38 @@ setFlagsFromString('--no-concurrent-sparkplug');
 // 0: an async wasm compile decodes on its isolate's own thread (function validation still joins worker jobs).
 setFlagsFromString('--wasm-num-compilation-tasks=0');
 
+/** isolated-vm's heap size (MiB) for a `memoryLimitMb`, with V8's own young generation: read once per limit. */
+const heapSizes = new Map<number, number>();
+const young = (semiMb: number, heapMb: number): void => {
+  setFlagsFromString(`--min-semi-space-size=${semiMb}`);
+  setFlagsFromString(`--max-semi-space-size=${semiMb}`);
+  setFlagsFromString(`--max-heap-size=${heapMb}`);
+};
+/**
+ * Before each isolate of a limit ≥ 128 MiB: Node's own young generation (16 MiB semi-spaces), carved
+ * from the old generation so the heap size stays isolated-vm's. Fewer scavenges between a rejection
+ * and isolated-vm's epilogue, which may take its weak record
+ * (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`): fewer lost, not none. V8 then
+ * reaches its old-generation limit before isolated-vm's check, so whether a program over its limit
+ * completes moves by shape (README §API); below 128 the carve, up to half the heap, also ended programs under their
+ * limit — there isolated-vm's own sizing. Flags are read as an isolate is made; only this thread makes them.
+ */
+const youngRoom = (limitMb: number): void => {
+  if (limitMb < 128) {
+    young(0, 0);
+    return;
+  }
+  let heapMb = heapSizes.get(limitMb);
+  if (heapMb === undefined) {
+    young(0, 0);
+    const probe = new ivm.Isolate({ memoryLimit: limitMb });
+    heapMb = Math.floor(probe.getHeapStatisticsSync().heap_size_limit / 2 ** 20);
+    probe.dispose();
+    heapSizes.set(limitMb, heapMb);
+  }
+  young(16, heapMb);
+};
+
 const channel = new Socket({ fd: FRAME_CHANNEL_FD, readable: false, writable: true });
 const die = (): never => process.kill(process.pid, 'SIGKILL') as never;
 channel.on('error', die);
@@ -100,6 +132,8 @@ interface Live {
   stateSent: boolean;
   /** The consumer settled one of its host calls (ADR-0591 §7). */
   result(request: ResultRequest, bytes: Uint8Array | undefined): void;
+  /** Unsettled host OpenSSL/WebCrypto ops for this call (ADR-0625). */
+  pendingSubtle(): number;
 }
 const live = new Map<number, Live>();
 /** Largest sum of live calls' `memoryLimitMb` since the worker was last idle. */
@@ -210,6 +244,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
   let flushScheduled = false;
   let sentTruncated = false;
   let closeBridge = (): void => {};
+  let pendingSubtle = (): number => 0;
   const flush = (): void => {
     flushScheduled = false;
     if (state.reported) return;
@@ -237,6 +272,10 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
   let nextHostCall = 1;
   const guestSettle: { ref?: ivm.Reference<(id: number, ok: boolean, value: unknown) => void> } =
     {};
+  const guestSubtleSettle: {
+    ref?: ivm.Reference<(id: number, ok: boolean, bytes: Uint8Array) => void>;
+  } = {};
+  youngRoom(request.memoryLimitMb);
   const isolate = new ivm.Isolate({
     memoryLimit: request.memoryLimitMb,
     // V8 cannot recover this process: report the culprit, then the consumer reruns the rest.
@@ -296,6 +335,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     holdsState: request.sandbox !== undefined,
     status: 1,
     stateSent: false,
+    pendingSubtle: () => pendingSubtle(),
     result(request, bytes) {
       const size = hostCalls.get(request.id);
       if (size === undefined || state.reported) return;
@@ -326,6 +366,9 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       }
       state.reported = true;
       closeBridge();
+      // An abandoned host OpenSSL job (PBKDF2, RSA keygen) still holds a libuv thread:
+      // retire synchronously BEFORE sending `KIND.gone` so no new call lands on this worker.
+      if (pendingSubtle() > 0) retire();
       // Retire first (call 0, order-free): no call is placed here once this slot frees, however the
       // bytes are split — except on the settle path below, where `retire` may follow `gone`.
       // A run that unwound is in no isolate callback: its isolate goes now, so the judgement
@@ -393,6 +436,8 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       },
       // Settles once the guest ran the callback: an interval re-arms only then (ADR-0558).
       fire: (timer) => guestFire.ref?.apply(undefined, [timer]),
+      subtleSettle: (opId, ok, bytes) =>
+        guestSubtleSettle.ref?.apply(undefined, [opId, ok, bytes], { arguments: { copy: true } }),
       // Its own memory outside the heap (ADR-0590): a certain culprit, as its heap limit is.
       exhausted: () => {
         if (state.stateWork === undefined) state.report(KIND.memory, new Uint8Array(0));
@@ -420,6 +465,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       },
     });
     closeBridge = bridge.close;
+    pendingSubtle = bridge.pendingSubtle;
     if (state.reported) closeBridge();
     const names = Object.keys(bridge.functions);
     for (const [name, fn] of Object.entries(bridge.functions)) {
@@ -447,6 +493,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     await script.run(context);
     const guest = await jail.get('__riftyGuest', { reference: true });
     guestFire.ref = await guest.get('fire', { reference: true });
+    guestSubtleSettle.ref = await guest.get('subtleSettle', { reference: true });
     if (functions.length > 0) guestSettle.ref = await guest.get('settle', { reference: true });
     rejection = await guest.get('rejection', { reference: true });
     const sandbox = request.sandbox;
@@ -557,6 +604,8 @@ function cancel(id: number): void {
   if (state === undefined || state.reported) return;
   state.cancelled = true;
   state.disposedHere = true;
+  // Retire immediately if this call leaves an unsettled host OpenSSL job on libuv.
+  if (state.pendingSubtle() > 0) retire();
   // Its heap limit may have disposed it already (inside the 25 ms poll window).
   if (!state.isolate.isDisposed) state.isolate.dispose();
   // The run unwinds into `run`'s catch, which sends its terminal frame; a builtin that
