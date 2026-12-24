@@ -1,6 +1,19 @@
 import { appendFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { Plugin } from 'vite';
+import { join, posix } from 'node:path';
+import type { Plugin, Rollup } from 'vite';
+
+/**
+ * Whether Rollup's `[name]-[hash]` named the file. The bundle does not tell: an asset emitted with a
+ * `name` and a fixed `fileName` lists both, and a configured pattern may have no hash.
+ */
+function namedByHash(file: Rollup.OutputAsset | Rollup.OutputChunk): boolean {
+  const { name } = posix.parse(file.fileName);
+  const stems =
+    file.type === 'chunk' ? [file.name] : file.names.map((given) => posix.parse(given).name);
+  return stems.some(
+    (stem) => name.startsWith(`${stem}-`) && /^[\w-]{8}$/u.test(name.slice(stem.length + 1)),
+  );
+}
 
 /**
  * Adds to `dist/_headers` (Netlify): `immutable` for each file of `assets/` that carries its content's
@@ -23,7 +36,7 @@ export function immutableAssetsPlugin(
             name: 'rifty:immutable-worker-assets',
             generateBundle(_options, bundle) {
               for (const file of Object.values(bundle))
-                if (file.type === 'chunk') hashed.add(file.fileName);
+                if (file.type === 'chunk' && namedByHash(file)) hashed.add(file.fileName);
             },
           },
         ],
@@ -36,7 +49,7 @@ export function immutableAssetsPlugin(
     async writeBundle({ dir }, bundle) {
       if (dir === undefined) throw new Error('rifty:immutable-assets: no output directory');
       const files = Object.values(bundle)
-        .filter((file) => file.type === 'chunk' || file.names.length > 0 || hashed.has(file.fileName))
+        .filter((file) => namedByHash(file) || hashed.has(file.fileName))
         .map(({ fileName }) => fileName)
         .filter((name) => name.startsWith(assets));
       if (files.length === 0) return;
