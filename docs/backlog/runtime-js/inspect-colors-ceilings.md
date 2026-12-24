@@ -64,10 +64,9 @@ Stack frames (`formatError` with colours, `io/src/repl/inspect-colors.ts`):
   guest-made stack does. Parity `util/inspect-colors-declared` `internal-frame`.
 - A frame holding the cwd only as a file URL (`file:///my%20project/m.mjs`) needs the cwd's
   `pathToFileURL(cwd).href`; rifty takes it from its `node:url` module function (installed before
-  guest code, so a replaced `url.pathToFileURL` export does not reach it), which reads
-  `String.prototype.split`/`endsWith`/`startsWith`, `Array.prototype.join`/`push` and URL's `href`
-  live (main has the same gap on the direct call). A guest replacing them makes the coloured inspect throw where
-  Node prints. Parity `util/inspect-colors-declared` `replaced-file-frame`.
+  guest code, so a replaced `url.pathToFileURL` export does not reach it). `String.prototype.split`/`endsWith`/`startsWith`
+  were hardened via `vfs/path.ts` primordials (ADR-0626), moving `replaced-file-frame` to `util/inspect-colors`;
+  `Array.prototype.join`/`push` and URL's `href` remain live on `pathToFileURL` (main has the same gap on the direct call).
 - A frame with `node_modules/<pkg>` or `node_modules/@scope[/pkg]` and no separator after it
   (`at f (x/node_modules/pkg`): Node 24.16.0's `markNodeModules` restarts its search at -1 and
   loops until out of heap; rifty ends the marks there. Not runnable as parity; pinned in

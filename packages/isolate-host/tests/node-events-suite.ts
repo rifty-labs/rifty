@@ -28,8 +28,8 @@ export const NOT_RUN: Readonly<Record<string, string>> = {
 };
 
 /**
- * `// Flags: --no-warnings` files: Node runs them without its warning printer; rifty's `node` takes
- * no `--no-warnings` (`runtime-js/spawn-node-eval-arg`), so a host runs them without it and their
+ * `// Flags: --no-warnings` files: Node runs them without its warning printer; a host runs
+ * them without it (the isolate has no command line), and their
  * stderr holds the warnings Node would print. Exit code and stdout are compared; stderr is not.
  */
 export const STDERR_DECLARED: Readonly<Record<string, string>> = {

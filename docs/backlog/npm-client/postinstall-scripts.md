@@ -9,6 +9,10 @@ sources: [TASKS Follow-ups, docs/backlog/npm-client/reference/install-script-cas
 ---
 ## Context
 npm-client does not run package lifecycle scripts. Root `preinstall`/`install`/`postinstall`/`prepare` and registry tarball `preinstall`/`install`/`postinstall` throw named `NotImplementedError`s; registry tarball `prepare` metadata is ignored because published tarballs are already prepared, matching npm's install path. Named as a follow-up; deferred because most packages in scope don't require hooks, and running arbitrary install scripts in-browser is itself constrained by the no-process-spawn ceiling (a postinstall that shells out to a native build would hit the same wall as the opencode tool-ceiling).
+The `--ignore-scripts` flag installs without them since 2026-12-23. Real projects that stop here: core-js, @nestjs/swagger, prisma, protobufjs, a root `prepare: husky`.
+`npm install -D jest` (30.5.2) stops here too: `jest-haste-map` requires `@parcel/watcher@2.6.0`, whose `install`
+(`node scripts/build-from-source.js`) does nothing unless `npm_config_build_from_source=true`. With
+`--ignore-scripts` the tree is the same as npm's run of that script leaves.
 
 Measured 2026-12-23: `reference/install-script-cases.md`, 55 script cases, Node vs
 the Workbench terminal. 37 answer as Node when run by hand. Most scripts need no
