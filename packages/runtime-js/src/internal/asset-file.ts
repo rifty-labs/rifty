@@ -79,12 +79,13 @@ export function loadAsset<T>(file: AssetFile, open: (bytes: BufferSource) => T):
   }
 }
 
-/** The value of a script file: the text is the body of a function over `host`. */
+/** What a script file puts in `module.exports`, over `host`. */
 export function loadScript<T>(file: AssetFile, host: object): T {
   return loadAsset(file, (bytes) => {
-    const run = new HostFunction('host', new HostTextDecoder().decode(bytes));
-    const value = (run as (host: object) => T | undefined)(host);
-    if (value === undefined) throw new Error('not the file');
-    return value;
+    const run = new HostFunction('host', 'module', new HostTextDecoder().decode(bytes));
+    const module: { exports?: T } = {};
+    run(host, module);
+    if (module.exports === undefined) throw new Error('not the file');
+    return module.exports;
   });
 }

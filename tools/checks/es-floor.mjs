@@ -64,12 +64,7 @@ export function bundleViolations(
 ) {
   let tree;
   try {
-    tree = parse(source, {
-      ecmaVersion: 2022,
-      sourceType: 'module',
-      // A script a program's first use reads is a function's body (ADR-0640).
-      allowReturnOutsideFunction: true,
-    });
+    tree = parse(source, { ecmaVersion: 2022, sourceType: 'module' });
   } catch (error) {
     return [
       `${file}:${error.loc?.line ?? 1}:${(error.loc?.column ?? 0) + 1}: ES2022 syntax: ${error.message}`,

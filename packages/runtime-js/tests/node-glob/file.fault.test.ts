@@ -49,6 +49,7 @@ describe('node-glob.js', () => {
   it.each([
     ['an HTML fallback page', Buffer.from('<!doctype html>'), "Unexpected token '<'"],
     ['a cut file', FILE.subarray(0, 30_000), ''],
+    ['a file cut before its last brace', FILE.subarray(0, FILE.lastIndexOf('}')), ''],
     ['an empty file', Buffer.alloc(0), 'not the file'],
   ])('%s: every call says which file and what to do', async (_name, bytes, reason) => {
     put(bytes);

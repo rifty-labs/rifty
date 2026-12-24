@@ -70,9 +70,9 @@ const LOADS = {
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
     loader: 'ts',
   }),
-  // The file's text is a function's body over `host`: here the bundle holds that function.
+  // The file is a script over `host` and `module` (`loadScript`): here the bundle holds it.
   [GLOB]: () => ({
-    contents: `export function nodeGlobOver(host) {\n${readFileSync(GLOB_TEXT, 'utf8')}\n}\n`,
+    contents: `export function nodeGlobOver(host) {\nconst module = {};\n${readFileSync(GLOB_TEXT, 'utf8')}\nreturn module.exports;\n}\n`,
     loader: 'js',
   }),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.

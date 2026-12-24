@@ -1,7 +1,8 @@
 // Node v24.16.0's `lib/internal/fs/glob.js` and its minimatch (vendored, pinned) → runtime-js
 // `builtins/node-glob/generated/node-glob.js` (ADR-0574 pipeline), a file the first glob of a program
-// reads (ADR-0640): the body of a function over `host`. Upstream text is not edited: each module runs
-// in its CJS wrapper; its `require` ids are checked against `builtins/node-glob/index.ts`.
+// reads (ADR-0640): a script over `host` and `module`, no `return` (webpack minifies every emitted
+// `.js`), in one block (a cut file does not parse). Upstream text is not edited: each module runs in
+// its CJS wrapper; its `require` ids are checked against `builtins/node-glob/index.ts`.
 import { fileURLToPath } from 'node:url';
 import { transform } from 'esbuild';
 import {
@@ -59,7 +60,8 @@ async function wrapped(id, path) {
 
 // As Node: the matcher is evaluated by the first pattern, not with the walker.
 const { code } = await transform(
-  `const { primordials, bind, process } = host;
+  `{
+const { primordials, bind, process } = host;
 const modules = { __proto__: null };
 ${await wrapped('internal/deps/minimatch/index', 'deps/minimatch/index.js')}
 ${await wrapped('internal/fs/glob', 'lib/internal/fs/glob.js')}
@@ -73,7 +75,8 @@ const load = (id) => {
   }
   return loaded[id];
 };
-return load('internal/fs/glob');`,
+module.exports = load('internal/fs/glob');
+}`,
   {
     target: 'es2022',
     // Names stay (stack traces, `constructor.name`), without a helper the program could have replaced.
