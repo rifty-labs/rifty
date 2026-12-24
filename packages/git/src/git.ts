@@ -43,7 +43,7 @@ import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isRefName } from './ref-name.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
-import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
+import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
   BranchEntry,
@@ -123,6 +123,8 @@ export interface Git {
   listFiles(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
+  /** Those of the repo-relative `paths` that a rule covers as they stand on the disk, tracked or not. */
+  ignored(paths: readonly string[]): Promise<string[]>;
   /**
    * The start point `checkout <name>` takes from the one remote that has the branch, by
    * `checkout.guess` and `checkout.defaultRemote`; `file` is a repo path that may mean instead.
@@ -752,6 +754,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     },
     listFiles: () => git.listFiles({ fs, dir }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
+    ignored: (paths) => ignoredPaths(carrier.fs, dir, paths),
     branches: (which) => listBranchEntries({ fs: carrier.fs, dir }, which),
     branch: (input) => changeBranch({ fs: carrier.fs, dir, resolveRevision }, input),
     guessRemoteBranch: (name, file) => guessRemoteBranch({ fs: carrier.fs, dir }, name, file),

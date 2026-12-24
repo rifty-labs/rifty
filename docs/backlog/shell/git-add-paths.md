@@ -21,6 +21,7 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
   Git rejects `git add src/a` with exit 128, beyond a symbolic link.
   The builtin exits 0 and drops the indexed leaf on both revisions.
   Direct facade add stages the target bytes on main and rejects the path in #867.
+  With `src` in `.gitignore` the builtin exits 1, calls `src/a` ignored and adds the other operands.
 - With `src/` in `.gitignore`, edit `src/a`. Git stages it for both
   `git add src` and `git add src/a`, warns about `src` and exits 1.
   The builtin exits 0 silently on both revisions. Only #867 stages the edit.
@@ -28,3 +29,21 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
   present but untracked, `git add -uf ignored.log` is a silent no-op in Git.
   The builtin exits 128 with a pathspec error. [Git 2.56.1 in CI](https://github.com/rifty-labs/rifty/actions/runs/50038204588/job/154254614568)
   also exited 128 for both `-u` and `-uf` and gave different advice for ignored operands.
+- Commit a submodule at `d` and run `git add -f d/g`. Git exits 128 (`Pathspec 'd/g' is in submodule 'd'`).
+  The builtin exits 0 and puts `d/g` in the index in place of the submodule.
+- Stage an edit of `a`, replace `a` by a directory with `f`, make `d` a symlink to `a` and run
+  `git add -f a/f d/f`. Git exits 128 and the index keeps the staged `a`. The builtin fails too, after `a/f`
+  has replaced it. So does a facade `add('a/f')` whose read of `a/f` fails.
+- With `core.ignorecase = maybe` git exits 128 on everything. The builtin refuses only where it asks the
+  rules: `git add -Af`, and `add` and `status` without an untracked path, go on.
+- `git add build/x build/y` with `build/` ignored: git names `build` once and adds how to turn the hint
+  off. The builtin names both files. From a subdirectory git names an unknown pathspec as typed, the
+  builtin from the root (`src/missing`).
+- An index with an add/add conflict (a repository from outside), our version on the disk: `git add a` leaves
+  stages 2 and 3, so `commit` says there is nothing and `checkout` that `a` needs a merge.
+- A submodule in the index, its directory gone or a file: `git add .` leaves the entry, git stages the change.
+- A refused `git commit -a` (nothing to commit) leaves what it staged in the index. Git restores it.
+- `chmod +x a && git add -A`. Git stages the mode, the builtin does not: status has no mode change.
+- A repository inside: git stages it as one entry, or exits 128 if it has no commit. The builtin stages its files.
+- Two adds at once in a repository without an index yet: the entries of one are lost.
+- `d` is a file in the index and an ignored directory on the disk (rule `d/`): `git add d/a` exits 0 and adds nothing. The builtin exits 1 and calls `d/a` ignored.

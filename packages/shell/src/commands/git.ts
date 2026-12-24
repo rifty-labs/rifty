@@ -131,11 +131,12 @@ function short(oid: string): string {
 
 /** Porcelain v1 per-file rows. TODO(backlog: shell/git-status-porcelain-untracked-dir-collapse) — native -unormal collapses untracked dirs. */
 function renderPorcelain(entries: readonly SupportedStatusEntry[]): string {
-  let out = '';
-  for (const e of entries) {
-    for (const xy of porcelainStatusLines(e.status)) out += `${xy} ${e.filepath}\n`;
-  }
-  return out;
+  const rows = entries.flatMap((e) =>
+    porcelainStatusLines(e.status).map((xy) => `${xy} ${e.filepath}\n`),
+  );
+  const untracked = (row: string): boolean => row.startsWith('??');
+  // git lists untracked files last.
+  return [...rows.filter((row) => !untracked(row)), ...rows.filter(untracked)].join('');
 }
 
 /** Human-readable default `git status` summary (not byte-exact git). */
@@ -202,11 +203,10 @@ async function stageStatusEntries(
   entries: readonly SupportedStatusEntry[],
   opts: { force?: boolean } = {},
 ): Promise<void> {
-  for (const e of entries) {
-    if (e.status === '111') continue;
-    if (e.status[1] === '0') await g.remove(e.filepath);
-    else await g.add(e.filepath, opts);
-  }
+  // `100` is out of the index already: `remove` would take the files staged under that name.
+  const changed = entries.filter((e) => e.status !== '111' && e.status !== '100');
+  for (const e of changed) if (e.status[1] === '0') await g.remove(e.filepath);
+  for (const e of changed) if (e.status[1] !== '0') await g.add(e.filepath, opts);
 }
 
 /** Parsed `git commit`. `messages` is one entry per `-m` (git joins them as paragraphs). */
@@ -440,11 +440,12 @@ async function doAdd(
     return renderCheckoutError(e, ctx);
   }
 
-  // `-A`/`--all` with no pathspec → stage every change (incl. untracked,
-  // excl. .gitignore'd). With a pathspec, fall through to pathspec-scoped
-  // status staging below.
+  // `-A`/`--all` with no pathspec → stage every change (incl. untracked, and with
+  // `-f` ignored files, which status does not list). With a pathspec, fall through
+  // to pathspec-scoped status staging below.
   if (plan.all && pathspecs.length === 0) {
-    await stageStatusEntries(g, await strictStatus(g));
+    if (plan.force) await g.add('.', { force: true });
+    else await stageStatusEntries(g, await strictStatus(g));
     return 0;
   }
   // `git add -u` (no pathspec) → stage tracked modifications + deletions only.
@@ -459,15 +460,13 @@ async function doAdd(
     return 0;
   }
 
-  // Explicit pathspecs: ALL-OR-NOTHING (real git validates every pathspec before
-  // touching the index — a single miss stages nothing). A path absent from both
-  // the worktree and the index → `fatal: pathspec … did not match`. An untracked
-  // path matched only by .gitignore → refuse unless `-f` (real git). Ignored
-  // detection is via statusMatrix, which excludes .gitignore'd paths: a worktree
-  // path that is neither tracked NOR surfaced as a status change IS ignored.
+  // As git: a pathspec neither on the disk nor in the index is fatal before anything is staged;
+  // an ignored one is left out unless `-f`, and the exit code is 1. Ignored is a path on the disk
+  // that is not tracked and that the rules cover.
   const [tracked, changed] = await Promise.all([g.listFiles(), strictStatus(g)]);
-  const surfaced = (spec: string): boolean => changed.some((e) => pathspecMatch(e.filepath, spec));
   const resolved: { spec: string; exists: boolean }[] = [];
+  const covered = new Set(plan.force ? [] : await g.ignored(pathspecs));
+  const ignored: string[] = [];
   const namespace = commandFileSystem(ctx);
   for (const spec of pathspecs) {
     // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
@@ -481,11 +480,9 @@ async function doAdd(
       ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
       return 128;
     }
-    if (exists && !isTracked && !plan.force && !surfaced(spec)) {
-      ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
-      ctx.stderr.write(`${spec}\n`);
-      ctx.stderr.write('hint: Use -f if you really want to add them.\n');
-      return 1;
+    if (exists && !isTracked && covered.has(spec)) {
+      ignored.push(spec);
+      continue;
     }
     resolved.push({ spec, exists });
   }
@@ -495,15 +492,18 @@ async function doAdd(
   });
   await stageStatusEntries(g, toStage, { force: plan.force });
 
-  const stagedPaths = new Set(toStage.map((e) => e.filepath));
-  for (const { spec, exists } of resolved) {
-    if (!exists || plan.update) continue;
-    if (stagedPaths.has(spec) && !plan.force) continue;
-    if (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))) {
-      await g.add(spec, { force: plan.force });
-    }
-  }
-  return 0;
+  const others = resolved.filter(
+    ({ spec, exists }) =>
+      exists &&
+      !plan.update &&
+      (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))),
+  );
+  for (const { spec } of others) await g.add(spec, { force: plan.force });
+  if (ignored.length === 0) return 0;
+  ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
+  ctx.stderr.write(`${[...new Set(ignored)].sort().join('\n')}\n`);
+  ctx.stderr.write('hint: Use -f if you really want to add them.\n');
+  return 1;
 }
 
 async function doCommit(

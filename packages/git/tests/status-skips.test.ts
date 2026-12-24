@@ -76,7 +76,7 @@ describe('statusSkips mirrors statusMatrix pruning', () => {
     expect(await statusOf(g)).not.toBe(before);
   });
 
-  it('a path tracked in the index or in HEAD is not skipped though ignored', async () => {
+  it('a path tracked in the index is not skipped though ignored; one only HEAD has is', async () => {
     const { vfs, g } = await repo('vendor\n');
     await vfs.mkdir('/r/vendor', { recursive: true });
     await vfs.writeFile('/r/vendor/lib.js', 'v1');
@@ -85,10 +85,11 @@ describe('statusSkips mirrors statusMatrix pruning', () => {
     await g.commit({ message: 'vendor', author: ID, committer: ID });
     expect(await g.statusSkips('vendor/')).toBe(false);
     await g.remove('vendor/lib.js');
-    expect(await g.statusSkips('vendor')).toBe(false);
+    // As in git: a staged deletion, whatever stands there untracked and ignored.
+    expect(await g.statusSkips('vendor')).toBe(true);
     const before = await statusOf(g);
     await vfs.writeFile('/r/vendor/lib.js', 'v2');
-    expect(await statusOf(g)).not.toBe(before);
+    expect(await statusOf(g)).toBe(before);
   });
 
   it('works in a repository without commits and treats .git as skipped', async () => {

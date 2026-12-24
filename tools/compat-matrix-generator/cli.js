@@ -382,7 +382,7 @@ const matrices = [
       [
         '`.gitignore` honored',
         '⚠️',
-        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. Nested negation can still expose an ignored file in status or skip a re-included file in add (backlog `shell/git-ignore-pruning`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
+        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. `.gitignore` files and `.git/info/exclude` are matched as git 2.53 matches them (compared over random rules and trees); `core.excludesFile` and `~/.config/git/ignore` are not read. `core.ignorecase` is read from `.git/config` alone, without its `[include]`s (backlog `shell/git-ignore-matching`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
       ],
       [
         'Repository guard',
@@ -402,7 +402,7 @@ const matrices = [
       [
         '`status --porcelain`',
         '⚠️',
-        'Matches frozen Git 2.50.1 fixtures. Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
+        'Matches the host git over random states of HEAD, index, worktree and ignore rules, compared with its `-uall --no-renames` (a rename is a deletion and an addition): untracked files are listed one by one, where git without `-uall` names their directory (backlog `shell/git-status-porcelain-untracked-dir-collapse`); files of a repository inside are listed too, where git names the repository. Not compared, and different: a file that became a link is `M`, not `T`; a conflict is `MM`, not `UU`; a mode-only change and a submodule are not listed.',
       ],
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',

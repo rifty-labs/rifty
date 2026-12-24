@@ -53,7 +53,7 @@ type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
 const GITLINK = 0o160000;
 const same = (a: Entry | undefined, b: Entry | undefined): boolean =>
   a !== undefined && b !== undefined && a.oid === b.oid && a.mode === b.mode;
-const parentsOf = (path: string): string[] =>
+export const parentsOf = (path: string): string[] =>
   path
     .split('/')
     .slice(0, -1)
@@ -195,7 +195,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   };
   /**
    * Nothing the index does not know stands where `path` goes. git overwrites a file its ignore
-   * rules cover; here it is refused too, until those rules are read exactly as git reads them
+   * rules cover; here it is refused too, until every command leaves the index as git does
    * (backlog `shell/git-ignore-matching`).
    */
   const absent = async (path: string, why: CheckoutRefusal): Promise<void> => {
