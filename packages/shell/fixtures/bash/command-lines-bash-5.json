@@ -4757,11 +4757,22 @@
       }
     },
     {
-      "id": "differs-shell-variables",
+      "id": "shell-line-number",
       "command": "echo \"[$LINENO]\"",
       "setup": {},
       "bash": {
         "stdout": "[1]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-shell-variables",
+      "command": "echo \"[${BASH_VERSION%%.*}]\"",
+      "setup": {},
+      "bash": {
+        "stdout": "[5]\n",
         "stderr": "",
         "exit": 0,
         "files": {}
