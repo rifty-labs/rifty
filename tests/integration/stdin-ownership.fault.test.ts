@@ -105,14 +105,17 @@ describe('stopping stdin between readiness and the delivery turn', () => {
   it("hands a paused parent's next bytes to a reading child without copying them to the parent", async () => {
     const { input, pipe, close } = fixture(true);
     try {
+      // Written before that read, they would be the parent's too: `Pabc`, as in Node.
+      const paused = Promise.withResolvers<void>();
       const child = new Promise<string>((resolve) => {
         input.on('data', () => {
           input.pause();
+          paused.resolve();
           riftyProcess.nextTick(() => resolve(childRead(input)));
         });
       });
       pipe.write(new Uint8Array([80]), () => {});
-      await turn();
+      await paused.promise;
       pipe.write(abc, () => {});
       expect(await child).toBe('abc');
       await turn();
