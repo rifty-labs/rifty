@@ -186,8 +186,12 @@ export function makeGit(opts: MakeGitOptions): Git {
   const fetchFrom = async (
     from: Omit<Parameters<typeof git.fetch>[0], 'fs' | 'http' | 'dir' | 'corsProxy' | 'onAuth'>,
   ): Promise<FetchResult> => {
+    const repo = { fs: carrier.fs, dir };
+    // A fetch that fails leaves nothing of the one before.
+    await writeFetchHead(repo, '');
     const fetched = await git.fetch({ ...from, fs, http, dir, corsProxy, onAuth });
-    await writeFetchHead({ fs: carrier.fs, dir }, fetched);
+    if (fetched.fetchHead !== null)
+      await writeFetchHead(repo, `${fetched.fetchHead}\t\t${fetched.fetchHeadDescription}\n`);
     return fetched;
   };
 
@@ -234,7 +238,7 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    if (ref === 'FETCH_HEAD') return readFetchHead({ fs: carrier.fs, dir });
+    if (ref === 'FETCH_HEAD') return (await readFetchHead({ fs: carrier.fs, dir })).oid;
     return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
       // A branch `1234` comes before the commit whose id starts so.
       if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
@@ -853,13 +857,16 @@ export function makeGit(opts: MakeGitOptions): Git {
       if (opts.assertPortablePaths !== undefined) {
         await preflightTreeUnion(['HEAD', await resolveRevision(input.theirs)]);
       }
+      const fetched =
+        input.theirs === 'FETCH_HEAD' ? await readFetchHead({ fs: carrier.fs, dir }) : undefined;
+      const message = input.message ?? (fetched && `Merge ${fetched.description}`);
       const res: MergeResult = await git.merge({
         fs,
         dir,
-        theirs: input.theirs,
+        theirs: fetched?.oid ?? input.theirs,
         author: input.author,
         committer: input.committer ?? input.author,
-        ...(input.message ? { message: input.message } : {}),
+        ...(message ? { message } : {}),
         ...(input.fastForwardOnly ? { fastForwardOnly: true } : {}),
       });
       if (res.oid !== undefined) {
@@ -1020,6 +1027,8 @@ export function makeGit(opts: MakeGitOptions): Git {
         if (fetched.fetchHead === null) throw new Error('git pull fetched no head');
         if (unborn !== undefined) {
           const to = fetched.fetchHead;
+          const { type } = await git.readObject({ fs, dir, oid: to, format: 'content' });
+          if (type !== 'commit') throw new NotCommitError(to, type);
           await preflightTreeUnion([to]);
           await switchTree({
             fs: carrier.fs,

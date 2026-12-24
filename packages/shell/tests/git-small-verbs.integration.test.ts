@@ -420,6 +420,12 @@ it.runIf(gitHttpBackendAvailable())('a clone of an empty repository is on main',
       expect(native(host, ['pull', '-q']).code).not.toBe(0);
       await shell.run('rm /r/a');
       new Repo(host).rm('a');
+      // The object of a tag is no commit for a branch.
+      up.git('tag', '-m', 'x', 'noted');
+      expect(native(host, ['pull', '-q', 'origin', 'noted']).code).toBe(128);
+      expect((await shell.run('git -C r pull origin noted')).exitCode).toBe(128);
+      expect((await shell.run('ls r; git -C r log')).stdout).toBe('');
+      up.git('tag', '-d', 'noted');
       const pull = n === 0 ? 'pull' : 'pull origin main';
       expect(await shell.run(`git -C r ${pull}`)).toMatchObject({ exitCode: 0, stderr: '' });
       expect(native(host, ['pull', '-q']).code).toBe(0);
@@ -543,13 +549,33 @@ it.runIf(gitHttpBackendAvailable())('a clone of one branch stays with it', async
       );
     }
     // No ref names that branch: `FETCH_HEAD` does.
-    for (const line of ['tag picked FETCH_HEAD', 'checkout -q -b side FETCH_HEAD']) {
+    for (const line of [
+      'tag picked FETCH_HEAD',
+      'checkout -q -b side FETCH_HEAD',
+      'checkout -q -b more',
+    ]) {
       expect(native(host, line.split(' ')).code, line).toBe(0);
       expect((await run(`-C r ${line.replace(' -q', '')}`)).exitCode, line).toBe(0);
     }
     const [back, refs] = [join(root, 'one-side'), ['rev-parse', 'HEAD', 'picked', 'FETCH_HEAD']];
     save('/r', back);
     expect(native(back, refs)).toEqual(native(host, refs));
+    up.git('checkout', '-q', 'side').git('commit', '-q', '--allow-empty', '-m', 'next');
+    for (const [line, code] of [
+      ['fetch origin side', 0],
+      ['merge FETCH_HEAD', 0],
+      ['fetch origin nope', 128],
+      ['tag stale FETCH_HEAD', 128],
+    ] as const) {
+      expect(native(host, line.split(' ')).code, line).toBe(code);
+      expect((await run(`-C r ${line}`)).exitCode, line).toBe(code);
+    }
+    const merged = join(root, 'one-merged');
+    save('/r', merged);
+    expect(native(merged, ['log', '--format=%H %s'])).toEqual(
+      native(host, ['log', '--format=%H %s']),
+    );
+    expect(native(merged, ['tag']).out).toBe(native(host, ['tag']).out);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
