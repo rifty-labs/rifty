@@ -31,7 +31,3 @@ The record is the last thing written into `node_modules`, or the stamp lives out
   the install with a `TypeError`; npm 11.21.3 installs. Other damage makes it no record.
 - Another project's tree at this root, an open that fails, then a reload of the page: whose the tree is
   was only in memory, so the next open without a lock keeps its versions that are in range.
-- The same after `npm install <name>`, `npm uninstall` or `npm ci` that fails over another project's tree
-  in the page that opened this one without its packages: only a bare `npm install` remembers whose the
-  tree is. Seen on #1410's own head too; a row: `owner-package-restore-failure.fault.test.ts`, "a failed
-  open does not take another project's tree", with such a command in place of the open.

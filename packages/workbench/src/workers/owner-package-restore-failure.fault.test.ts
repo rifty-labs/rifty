@@ -750,6 +750,79 @@ describe('an open writes no file of the user', () => {
     expect(files['/node_modules/.own']).toBeUndefined();
   });
 
+  it.each(
+    ['npm install kleur', 'npm uninstall kleur', 'npm ci'].flatMap((failed) =>
+      [false, true].flatMap((runsScripts) =>
+        ['an open', 'npm install'].map((next) => ({ failed, runsScripts, next })),
+      ),
+    ),
+  )(
+    "$failed fails over another project's tree (its record: $runsScripts), $next replaces it",
+    async ({ failed, runsScripts, next }) => {
+      const project = await savedProject({ runsScripts });
+      const { authority, faults, shell, state, links, write } = project;
+      const config = () => ({
+        ...currentWorkbenchPackageConfig(SAVED, ROOT, links),
+        slug: 'another',
+      });
+      write('/package.json', manifest({ ms: '2.0.0' }));
+      expect((await shell.run('npm install')).exitCode).toBe(0);
+      await state.quiesce();
+      write('/node_modules/.own', 'mine');
+      authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
+      const wanted = manifest({ ms: '^2.0.0' });
+      write(
+        '/package.json',
+        failed.includes('un') ? manifest({ ms: '^2.0.0', kleur: '4.1.5', debug: '1' }) : wanted,
+      );
+      const deferred = { kind: 'install' } as const;
+      await state.activateAndEnsure({
+        ...config(),
+        fromScratch: true,
+        firstMaterialization: deferred,
+      });
+      faults.offline = true;
+      for (let time = 0; time < 2; time++) {
+        expect((await shell.run(failed)).exitCode).not.toBe(0);
+        await state.quiesce();
+      }
+      expect(project.tree()).toHaveProperty(['/node_modules/.own'], 'mine');
+      faults.offline = false;
+
+      write('/package.json', wanted);
+      if (next === 'an open')
+        expect(await state.activateAndEnsure(config())).toMatchObject({ outcome: 'installed' });
+      else expect((await shell.run(next)).exitCode).toBe(0);
+      const files = project.tree();
+      const { packages } = JSON.parse(files['/package-lock.json']!);
+      expect(packages['node_modules/ms'].version).toBe('2.1.3');
+      expect(files['/node_modules/.own']).toBeUndefined();
+    },
+  );
+
+  it.each([false, true])(
+    'npm install <name> fails over its own tree (with a record: %s): nothing changes, the next install keeps it',
+    async (runsScripts) => {
+      const project = await savedProject({ runsScripts });
+      const { faults, shell, state, write } = project;
+      write('/package.json', manifest({ ms: '2.0.0' }));
+      expect((await shell.run('npm install')).exitCode).toBe(0);
+      await state.quiesce();
+      write('/node_modules/ms/index.js', 'patched');
+      project.authority.mkdirSync(`${ROOT}/node_modules/own`, { recursive: true });
+      write('/node_modules/own/index.js', 'mine');
+      const before = project.tree();
+      faults.offline = true;
+      expect((await shell.run('npm install debug')).exitCode).not.toBe(0);
+      await state.quiesce();
+      expect(project.tree()).toEqual(before);
+      faults.offline = false;
+      expect((await shell.run('npm install')).exitCode).toBe(0);
+      const { '/node_modules/ms/index.js': patched, ...rest } = before;
+      expect(project.tree()).toMatchObject(runsScripts ? before : rest);
+    },
+  );
+
   it.each([
     ['another', '2.0.0', 'mine'],
     ['saved', '2.1.3', undefined],

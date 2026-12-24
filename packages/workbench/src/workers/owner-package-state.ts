@@ -122,6 +122,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   /** Trees the next install replaces at its `beforeLink`, not merges into: root → whose project's.
    * An install that fails before has used up the claim that says so. */
   const staleTrees = new Map<string, string>();
+  /** Whose tree a failed install was over: root → project. It too has used up the claim. */
+  const failedOver = new Map<string, string>();
   const firstMaterializationPhases = new Map<string, 'preparing' | 'deferred' | 'consuming'>();
   if (options.initial) {
     configs.set(configKey(options.initial.cfg.root, options.initial.slug), options.initial);
@@ -296,7 +298,10 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         if (command.fallback === 'install') {
           // An open: the project's files are the user's (ADR-0635); only the tree is replaced, later.
           assertInputsNotLinks(options.fsSync, root);
-          staleTrees.set(root, execution.claim.priorSlug ?? staleTrees.get(root) ?? slug);
+          staleTrees.set(
+            root,
+            execution.claim.priorSlug ?? staleTrees.get(root) ?? failedOver.get(root) ?? slug,
+          );
           assertRestorableInputs(options.fsSync, root);
           return;
         }
@@ -382,9 +387,15 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 if (request.type === 'ensure' || !config.fromScratch || !info.fullInstall) return;
                 if (normalizePath(ctx.cwd) !== normalizePath(request.project.root)) return;
                 const session = info.priorSessionSlug;
-                if (info.priorTrustedTree || session === slug) return;
+                if (info.priorTrustedTree) return;
+                const remembered = staleTrees.get(root) ?? failedOver.get(root);
+                if (session === slug) {
+                  if (remembered !== undefined && remembered !== slug)
+                    staleTrees.set(root, remembered);
+                  return;
+                }
                 const manifestIsForeign = (session ?? info.priorSlug ?? slug) !== slug;
-                const treeOf = info.priorSlug ?? staleTrees.get(root) ?? session ?? slug;
+                const treeOf = info.priorSlug ?? remembered ?? session ?? slug;
                 // npm's record of this project's tree still holds (ADR-0649).
                 const record = `${root}/node_modules/.package-lock.json`;
                 const isOwn = !manifestIsForeign && treeOf === slug;
@@ -468,6 +479,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             operationDeps,
             execution,
           );
+          failedOver.delete(root);
           if (request.type === 'terminal-install' && unrestored.has(root)) {
             // Storage may have refused this very lock; the installer does not rewrite an equal one.
             const lockPath = `${root}/package-lock.json`;
@@ -510,6 +522,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             shadowPlan: shadowSubstitutionPlanForInstallResult(installed.result),
           };
         } catch (error) {
+          if (execution.priorSlug !== undefined) failedOver.set(root, execution.priorSlug);
           if (consumesFirstMaterialization) {
             firstMaterializationPhases.set(firstMaterializationKey, 'deferred');
           }
