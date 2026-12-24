@@ -10,6 +10,7 @@
  * whose request immediately rejects with a sentinel: observing that sentinel
  * proves the guard was cleared and the real isomorphic-git path was entered.
  */
+import { inspect } from 'node:util';
 import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mapGitNetworkError } from '../src/errors.ts';
@@ -141,5 +142,53 @@ describe('mapGitNetworkError', () => {
   it('never returns — always throws (never swallows)', () => {
     expect(() => mapGitNetworkError(new Error('anything'))).toThrow();
     expect(() => mapGitNetworkError('plain string')).toThrow();
+  });
+});
+
+describe('mapGitNetworkError: the login in an address', () => {
+  const ADDRESS = 'http://me:s3cret@host/x.git';
+  const thrown = (error: unknown): unknown => {
+    try {
+      return mapGitNetworkError(error);
+    } catch (e) {
+      return e;
+    }
+  };
+
+  // Their `message` is a getter: an assignment throws.
+  it.each(['AbortError', 'NetworkError'])('a %s of the host stays itself', (name) => {
+    const plain = new DOMException('The operation was aborted.', name);
+    expect(thrown(plain)).toBe(plain);
+    expect(plain.message).toBe('The operation was aborted.');
+
+    const naming = new DOMException(`no answer from ${ADDRESS}`, name);
+    expect(thrown(naming)).toBe(naming);
+    expect(naming).toMatchObject({ name, message: 'no answer from http://host/x.git' });
+    expect(naming.stack).not.toContain('s3cret');
+  });
+
+  it('leaves a frozen error as it is', () => {
+    const frozen = Object.freeze(new Error(`no answer from ${ADDRESS}`));
+    expect(thrown(frozen)).toBe(frozen);
+  });
+
+  it('is gone from the causes too, and from what isomorphic-git adds', () => {
+    const inner = Object.assign(new Error(ADDRESS), { data: { url: ADDRESS, count: 1 } });
+    const outer = new Error('fetch failed', { cause: new Error('deeper', { cause: inner }) });
+    (inner as Error).cause = outer;
+    expect(thrown(outer)).toBe(outer);
+    expect(inner.message).toBe('http://host/x.git');
+    expect(inner.data).toEqual({ url: 'http://host/x.git', count: 1 });
+    expect(inspect(outer, { depth: 9 })).not.toContain('s3cret');
+    const text = new Error('fetch failed', { cause: ADDRESS });
+    expect(thrown(text)).toMatchObject({ cause: 'http://host/x.git' });
+  });
+
+  it('an interrupted request comes out of a fetch as the same object', async () => {
+    const interrupted = new DOMException('The operation was aborted.', 'AbortError');
+    const git = await freshGit({ http: { request: () => Promise.reject(interrupted) } });
+    await git.init();
+    const failed = await git.fetch({ url: ADDRESS }).catch((e: unknown) => e);
+    expect(failed).toBe(interrupted);
   });
 });

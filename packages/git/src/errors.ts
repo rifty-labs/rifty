@@ -244,6 +244,28 @@ export function withoutLogin(text: string): string {
 }
 
 /**
+ * {@link withoutLogin} for an error in place, its causes and isomorphic-git's `data`. Never throws: a
+ * host's own error (`AbortError`) has texts that cannot be assigned, and must come out itself.
+ */
+function dropLogins(err: unknown): void {
+  const seen = new Set<unknown>();
+  for (let at = err; at instanceof Error && !seen.has(at); at = at.cause) {
+    seen.add(at);
+    const { data } = at as { data?: unknown };
+    for (const [holder, keys] of [
+      [at, ['message', 'stack', 'cause']],
+      [data, typeof data === 'object' && data ? Object.keys(data) : []],
+    ] as [object, string[]][]) {
+      for (const key of keys) {
+        const text: unknown = Reflect.get(holder, key);
+        const value = typeof text === 'string' ? withoutLogin(text) : text;
+        if (value !== text) Reflect.defineProperty(holder, key, { value });
+      }
+    }
+  }
+}
+
+/**
  * Map an isomorphic-git network error to a directed message, then RETHROW —
  * never swallow. Known case: pushing from a shallow clone (unsupported) gets an
  * enriched message; everything else rethrows the original instance, so the
@@ -251,14 +273,7 @@ export function withoutLogin(text: string): string {
  * login in an address it names.
  */
 export function mapGitNetworkError(err: unknown): never {
-  if (err instanceof Error) {
-    err.message = withoutLogin(err.message);
-    if (err.stack) err.stack = withoutLogin(err.stack);
-    // isomorphic-git's own: the address once more.
-    const { data } = err as { data?: Record<string, unknown> };
-    for (const [key, value] of Object.entries(data ?? {}))
-      if (data && typeof value === 'string') data[key] = withoutLogin(value);
-  }
+  dropLogins(err);
   if (isShallowPushError(err)) {
     throw new Error(
       'git push from a shallow clone is not supported — re-clone without `depth` (a full clone) before pushing',
