@@ -129,16 +129,17 @@ it.each([
 
 it.each([
   // git merges what was fetched: more than one commit maybe, and not all it lists.
-  ['FETCH_HEAD', 'FETCH_HEAD', 'fatal: Not implemented: git.merge.fetch-head\n'],
-  ['a remote whose HEAD leads nowhere', 'origin', 'fatal: Could not find origin.\n'],
-])('merge of %s: refused', async (_, name, stderr) => {
+  ['FETCH_HEAD', 'FETCH_HEAD', 'fatal: Not implemented: git.merge.fetch-head\n', true],
+  ['an empty FETCH_HEAD', 'FETCH_HEAD', 'fatal: Not implemented: git.merge.fetch-head\n', false],
+  ['a remote whose HEAD leads nowhere', 'origin', 'fatal: Could not find origin.\n', true],
+])('merge of %s: refused', async (_, name, stderr, fetched) => {
   const { write, both, rifty, state } = await diverged();
   // A branch of the name must not go for it.
   await both('branch', 'FETCH_HEAD', 'side');
   await both('branch', 'refs/remotes/origin/gone', 'side');
   write('.git/refs/remotes/origin/HEAD', 'ref: refs/remotes/origin/gone\n');
   const id = (await rifty('log', '-n', '1', '--format=%H', 'side')).stdout.trim();
-  write('.git/FETCH_HEAD', `${id}\tnot-for-merge\tbranch 'x' of y\n`);
+  write('.git/FETCH_HEAD', fetched ? `${id}\tnot-for-merge\tbranch 'x' of y\n` : '');
   const before = state();
   expect(await rifty('merge', name)).toMatchObject({ stderr });
   expect(state()).toEqual(before);

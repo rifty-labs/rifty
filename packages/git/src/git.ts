@@ -34,7 +34,7 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
-import { refNamed } from './refs.ts';
+import { refsMeant } from './refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { shallowCommits } from './shallow.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
@@ -215,7 +215,7 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    const named = await refNamed({ fs: carrier.fs, dir }, ref);
+    const [named] = await refsMeant({ fs: carrier.fs, dir }, ref);
     if (named) return named.oid;
     // A branch `1234` comes before the commit whose id starts so.
     if (!/^[0-9a-f]{4,39}$/i.test(ref)) throw new Errors.NotFoundError(ref);

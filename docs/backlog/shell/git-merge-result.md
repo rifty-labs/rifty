@@ -39,5 +39,5 @@ Renames: `shell/git-merge-renames`. Conflict state itself (markers, `MERGE_HEAD`
 `shell/git-state-workflows-reflog-conflicts-patches`.
 
 `merge FETCH_HEAD` is refused by name: git takes from the file what `fetch` marked for a merge. `@` for `HEAD` is unknown in
-any revision. `git-push.ts` and `switch-ref.ts` still ask `git.resolveRef` for a full name, which never ends on a ref that
-leads to itself (`refNamed` in `refs.ts` does).
+any revision. `git-push.ts`, `switch-ref.ts` and for `HEAD` `merge.ts` still ask `git.resolveRef`, which never ends on a
+ref that leads to itself (`refsMeant` in `refs.ts` does).

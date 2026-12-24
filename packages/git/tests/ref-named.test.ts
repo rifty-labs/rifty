@@ -135,6 +135,15 @@ it.for<[string, string, (repo: ReturnType<typeof repository>) => void]>([
     'main',
     ({ file, one }) => file('refs/tags/main', `${one.toUpperCase()}\n`),
   ],
+  [
+    'a symbolic ref to a name with a line separator',
+    'alias',
+    ({ git, one }) => {
+      git('branch', 'u\u2028v\u2029', one);
+      git('symbolic-ref', 'refs/tags/alias', 'refs/heads/u\u2028v\u2029');
+      git('branch', 'alias', 'main');
+    },
+  ],
   ['nothing', 'nothing', () => {}],
 ])('%s', async ([, name, setup]) => {
   const repo = repository();

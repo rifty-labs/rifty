@@ -93,6 +93,8 @@ async function create(
   const start = named ?? (await currentOf(repo)) ?? 'HEAD';
   const oid = await repo.resolveRevision(start).catch((cause: unknown) => {
     if (cause instanceof NotImplementedError) throw cause;
+    // `EIO`: a disk that fails says nothing of the name.
+    if (/^E[A-Z]+$/.test(String((cause as { code?: unknown }).code))) throw cause;
     if (cause instanceof NotCommitError) {
       throw new Error(`not a valid branch point: '${start}'`, { cause });
     }

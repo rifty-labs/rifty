@@ -48,13 +48,13 @@ const byKey = <T extends { config: string }>(at: T): T => ({
 });
 type Side = { code: number | null; out: string; err: string };
 /**
- * rifty does not warn of an ambiguous name, the advice is reworded between versions of git, the directory is each side's own, and git says
+ * rifty does not warn of an ambiguous name or a broken ref, the advice is reworded between versions of git, the directory is each side's own, and git says
  * `cannot lock ref` over a loose branch in the way, not over a packed one.
  */
 const plain = <T extends Side>(side: T): T => ({
   ...side,
   err: side.err
-    .replace(/^hint:.*\n|^warning: refname '.*' is ambiguous\.\n/gm, '')
+    .replace(/^hint:.*\n|^warning: (refname '.*' is ambiguous\.|ignoring broken ref .*)\n/gm, '')
     .replace(/worktree at '.*'/, "worktree at '<dir>'")
     .replace(/cannot lock ref '.*?': /, ''),
 });
@@ -657,3 +657,15 @@ it.each(Array.from({ length: RUNS }, (_, i) => SEED * 1000 + i))(
     await played(() => {}, lines);
   },
 );
+
+it.each<[string, string, (r: Repo) => void]>([
+  ['HEAD and a tag', 'HEAD', (r) => r.git('update-ref', 'refs/tags/HEAD', 'side')],
+  [
+    'FETCH_HEAD and a branch',
+    'FETCH_HEAD',
+    (r) => r.git('update-ref', 'refs/heads/FETCH_HEAD', 'main').git('fetch', '-q', '.', 'side'),
+  ],
+  ['a branch and a broken tag', 'side', (r) => r.write('.git/refs/tags/side', 'main~0\n')],
+])('the start is %s of one name', async (_, start, setup) => {
+  await same(`branch -f old ${start}`, setup);
+});

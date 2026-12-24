@@ -67,16 +67,17 @@ const MOST_READ = 5;
  * symbolic ref for a short name, and never ends on one that leads to itself.
  */
 async function follow(
-  { fs, dir }: Repo,
+  fs: GitFs,
+  gitdir: string,
   packed: ReadonlyMap<string, string>,
   ref: string,
 ): Promise<string | undefined> {
-  const gitdir = await gitdirOf(fs, dir);
   let at = ref;
   for (let read = 0; read < MOST_READ; read++) {
     const file = await fs.promises.readFile(`${gitdir}/${at}`, 'utf8').catch(absentOnProbe);
     const value = file === false ? (packed.get(at) ?? '') : withoutEnd(String(file));
-    const [, target] = /^ref:\s*(.*)$/.exec(value) ?? [];
+    // Not `\s` and `.`: a name may have U+2028 in it.
+    const [, target] = /^ref:[ \t\r\n]*([^\r\n]*)$/.exec(value) ?? [];
     if (target === undefined) return /^[0-9a-f]{40}(?=\s|$)/i.exec(value)?.[0].toLowerCase();
     at = target;
   }
@@ -89,18 +90,17 @@ const meant = (name: string): string[] => [
   `refs/remotes/${name}/HEAD`,
 ];
 
-/** The ref git takes for a name: the first that is not broken. A `HEAD` of `.git` comes first. */
-export async function refNamed(
-  repo: Repo,
-  name: string,
-): Promise<{ ref: string; oid: string } | undefined> {
-  if (!isRef(`refs/${name}`)) return undefined;
+/** The refs of a name that are not broken. git takes the first; `HEAD` of `.git` is one too. */
+export async function refsMeant(repo: Repo, name: string): Promise<{ ref: string; oid: string }[]> {
+  if (!isRef(`refs/${name}`)) return [];
+  const gitdir = await gitdirOf(repo.fs, repo.dir);
   const packed = await packedRefs(repo);
+  const found: { ref: string; oid: string }[] = [];
   for (const ref of meant(name)) {
-    const oid = await follow(repo, packed, ref);
-    if (oid !== undefined) return { ref, oid };
+    const oid = await follow(repo.fs, gitdir, packed, ref);
+    if (oid !== undefined) found.push({ ref, oid });
   }
-  return undefined;
+  return found;
 }
 
 /**
@@ -122,7 +122,7 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
       continue;
     }
     // Nothing for `origin/HEAD` of a branch the remote no longer has.
-    const oid = await follow(repo, packed, ref);
+    const oid = await follow(repo.fs, gitdir, packed, ref);
     if (oid) refs.set(ref, { oid, loose, target: value.slice('ref: '.length) });
   }
   return refs;

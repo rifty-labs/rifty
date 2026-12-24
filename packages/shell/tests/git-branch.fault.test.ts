@@ -73,7 +73,7 @@ async function failing(line: string, op: (typeof OPS)[number], n: number, every:
   let calls = 0;
   const real = fs[op].bind(fs) as (...args: unknown[]) => unknown;
   vi.spyOn(fs, op).mockImplementation(((path: string, ...rest: unknown[]) => {
-    if (/^\/r\/\.git\/(?!objects)/.test(path)) {
+    if (/^\/r\/\.git($|\/(?!objects))/.test(path)) {
       calls += 1;
       if (every ? calls >= n : calls === n) throw new VfsError('EDQUOT', path, `injected ${op}`);
     }
@@ -131,6 +131,8 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
   if (/branch is renamed/.test(run.stderr) && kept) wrong.push('the old name is there');
   if (run.exitCode !== 0) {
     if (run.stderr === '') wrong.push('failed in silence');
+    if (/not a valid object/.test(run.stderr))
+      wrong.push('a failed read is said to be a lost name');
     const done = [...after].some(([ref, oid]) => before.get(ref) !== oid);
     if (done && !/ is (made|written|renamed)/.test(run.stderr))
       wrong.push('what is done is unsaid');

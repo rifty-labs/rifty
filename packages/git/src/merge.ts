@@ -9,7 +9,7 @@ import { CheckoutConflictError, MergeRefusedError, isGitNotFound } from './error
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
-import { refNamed } from './refs.ts';
+import { refsMeant } from './refs.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
@@ -39,9 +39,9 @@ export async function mergeRef(
 ): Promise<MergeSummary> {
   const { fs, dir } = repo;
   const { author, committer = author, fastForwardOnly, cwd } = input;
+  if (input.theirs === 'FETCH_HEAD') throw new NotImplementedError(`git.${feature}.fetch-head`);
   // Of an id a branch is called by it gives the name only: the id stands for itself.
-  const named = await refNamed(repo, input.theirs);
-  if (named?.ref === 'FETCH_HEAD') throw new NotImplementedError(`git.${feature}.fetch-head`);
+  const [named] = await refsMeant(repo, input.theirs);
   const theirs = await repo.resolveRevision(input.theirs);
   const summary = { oid: theirs, alreadyMerged: false, fastForward: false, mergeCommit: false };
   const ours = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
