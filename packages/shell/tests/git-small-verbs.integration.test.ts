@@ -1,11 +1,11 @@
 /** `git tag`, `git mv`, `git clone`'s line and what stands before the verb, beside the host's git. */
-import type { ServerResponse } from 'node:http';
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
-import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
+import { gitHttpBackend, gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
 import { ENV, Repo, base, load, native, root, save, session, state } from './_host-git.ts';
 
 beforeAll(() => {
@@ -114,7 +114,7 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     (r) => r.write('a', '3\n').git('add', 'a').write('a', '4\n').chmod('b', 0o755),
     [mv('a', 'z'), mv('b', 'y')],
   ],
-  'mv from a directory': [same, [mv('-v', 'c', '../z'), mv('-v', '../z', 'e')], 'd'],
+  'mv from a directory': [same, [mv('c', ''), mv('-v', 'c', '../z'), mv('-v', '../z', 'e')], 'd'],
   'mv -n': [same, [mv('-n', 'a', 'z'), mv('-nvf', 'a', 'b'), mv('--dry-run', 'nope', 'z')]],
   'mv -f': [
     same,
@@ -480,13 +480,12 @@ it.runIf(gitHttpBackendAvailable())('a clone that breaks off leaves nothing', as
   const up = new Repo(join(root, 'breaks'));
   up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
   up.git('commit', '-qm', 'one').git('tag', 'v1');
-  const { server, port } = await startGitServer(root);
-  const [serve] = server.listeners('request') as ((...args: unknown[]) => void)[];
   let left = 0;
-  server.removeAllListeners('request').on('request', (...exchange: unknown[]) => {
-    if (left-- > 0) serve?.(...exchange);
-    else (exchange[1] as ServerResponse).writeHead(404).end();
-  });
+  const { server, port } = await startGitServer(root, (env) =>
+    left-- > 0
+      ? gitHttpBackend(env)
+      : { cgi: spawn('printf', ['Status: 404 Not Found\\r\\n\\r\\n']) },
+  );
   try {
     for (left of [1, 2]) {
       installMemoryFs();
@@ -534,6 +533,14 @@ it.runIf(gitHttpBackendAvailable())('a clone of one branch stays with it', async
         line === 'fetch origin side' ? [128, 0] : [0, 128],
       );
     }
+    // No ref names that branch: `FETCH_HEAD` does.
+    for (const line of ['tag picked FETCH_HEAD', 'checkout -q -b side FETCH_HEAD']) {
+      expect(native(host, line.split(' ')).code, line).toBe(0);
+      expect((await run(`-C r ${line.replace(' -q', '')}`)).exitCode, line).toBe(0);
+    }
+    const [back, refs] = [join(root, 'one-side'), ['rev-parse', 'HEAD', 'picked', 'FETCH_HEAD']];
+    save('/r', back);
+    expect(native(back, refs)).toEqual(native(host, refs));
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

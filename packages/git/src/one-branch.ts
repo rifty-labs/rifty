@@ -8,15 +8,19 @@ interface Repo {
   readonly dir: string;
 }
 
-/** The branch, if `remote.<remote>.fetch` names one and no pattern. */
-export async function onlyBranch(repo: Repo, remote?: string): Promise<string | undefined> {
+/** The branch and its tracking ref, if `remote.<remote>.fetch` names one and no pattern. */
+export async function onlyBranch(
+  repo: Repo,
+  remote?: string,
+): Promise<{ branch: string; tracking: string } | undefined> {
   const current = (await git.currentBranch(repo)) || undefined;
   const follows =
     remote ?? (current && (await git.getConfig({ ...repo, path: `branch.${current}.remote` })));
   const path = `remote.${follows ?? 'origin'}.fetch`;
   const [line, more] = await git.getConfigAll({ ...repo, path });
   if (line === undefined || more !== undefined) return undefined;
-  return /^\+?refs\/heads\/([^*:]+):refs\/remotes\/[^*]+$/.exec(line)?.[1];
+  const [, branch, tracking] = /^\+?refs\/heads\/([^*:]+):(refs\/remotes\/[^*]+)$/.exec(line) ?? [];
+  return branch && tracking ? { branch, tracking } : undefined;
 }
 
 export async function narrow(repo: Repo, branch: string): Promise<void> {
@@ -36,12 +40,14 @@ export async function followOneBranch(
   if (!branch) return;
   await narrow(repo, branch);
   if (noTags) return;
+  // One parse of the pack's index for all the tags.
+  const cache = {};
   for (const { ref, oid, peeled } of await git.listServerRefs({
     ...net,
     prefix: 'refs/tags/',
     peelTags: true,
   })) {
-    if (!(await has(repo, peeled ?? oid))) continue;
+    if (!(await has({ ...repo, cache }, peeled ?? oid))) continue;
     if (peeled === undefined) await git.writeRef({ ...repo, ref, value: oid });
     // The tag's own object. `ref` says what is here already.
     else
@@ -57,7 +63,7 @@ export async function followOneBranch(
   }
 }
 
-const has = (repo: Repo, oid: string): Promise<boolean> =>
+const has = (repo: Repo & { cache: object }, oid: string): Promise<boolean> =>
   git.readObject({ ...repo, oid, format: 'deflated' }).then(
     () => true,
     (error: unknown) => {

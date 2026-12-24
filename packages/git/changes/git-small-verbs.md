@@ -10,3 +10,5 @@
 ### Fixed
 
 - `clone({ singleBranch: true })` brings the tags of the commits it has, and the clone follows that branch alone: `fetch()` and `pull()` stay with it.
+- `fetch()` and `pull()` write `FETCH_HEAD`, and revisions resolve it. `pull()` works on a branch without a commit.
+- A `clone()` that fails leaves no `.git` it made, and with one branch it writes the files last.

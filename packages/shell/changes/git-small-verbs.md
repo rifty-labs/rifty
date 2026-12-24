@@ -12,6 +12,7 @@
 - `git mv` leaves the unstaged edits of the file it moves unstaged. Before, it staged them.
 - `git tag <name> <object>` takes `HEAD~1` and other revisions, and refuses names git refuses.
 - `git clone --depth <n>` takes one branch and the tags of its commits. Before, it took the tip of every branch and every tag.
+- `git fetch` and `git pull` leave `FETCH_HEAD`: `git checkout -b side FETCH_HEAD` after `git fetch origin side`.
 - `git clone --single-branch` brings the tags of its history.
 - `git clone` of an empty repository is on `main` and follows it; before, on `master`. Its first `git pull` brings the files; before, `Could not find …`. A failed clone leaves no directory behind.
 - `git mv` replaces a link to a directory, not a file behind it, and refuses a conflicted file.

@@ -9,6 +9,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git, {
+  type FetchResult,
   type FsClient,
   type HttpClient,
   type MergeResult,
@@ -29,6 +30,7 @@ import {
   mapGitNetworkError,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
+import { readFetchHead, writeFetchHead } from './fetch-head.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
@@ -181,6 +183,14 @@ export function makeGit(opts: MakeGitOptions): Git {
   const curBranch = (): Promise<string | undefined> =>
     git.currentBranch({ fs, dir }).then((b) => b || undefined);
 
+  const fetchFrom = async (
+    from: Omit<Parameters<typeof git.fetch>[0], 'fs' | 'http' | 'dir' | 'corsProxy' | 'onAuth'>,
+  ): Promise<FetchResult> => {
+    const fetched = await git.fetch({ ...from, fs, http, dir, corsProxy, onAuth });
+    await writeFetchHead({ fs: carrier.fs, dir }, fetched);
+    return fetched;
+  };
+
   const unbornBranch = async (): Promise<string | undefined> =>
     (await git.currentBranch({ fs, dir, test: true })) ? undefined : curBranch();
 
@@ -224,6 +234,7 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
+    if (ref === 'FETCH_HEAD') return readFetchHead({ fs: carrier.fs, dir });
     return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
       // A branch `1234` comes before the commit whose id starts so.
       if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
@@ -971,21 +982,17 @@ export function makeGit(opts: MakeGitOptions): Git {
       try {
         const only = args.tags ? undefined : await followed(args);
         const own = args.ref === undefined && args.remoteRef === undefined ? only : undefined;
-        await git.fetch({
-          fs,
-          http,
-          dir,
+        await fetchFrom({
           url: args.url,
           remote: args.remote,
-          corsProxy,
-          ref: args.ref,
-          remoteRef: own === undefined ? args.remoteRef : `refs/heads/${own}`,
+          // What this branch has here already, wherever HEAD is.
+          ref: own?.tracking ?? args.ref,
+          remoteRef: own === undefined ? args.remoteRef : `refs/heads/${own.branch}`,
           singleBranch: args.singleBranch ?? only !== undefined,
           depth: args.depth,
           tags: args.tags,
           prune: args.prune,
           pruneTags: args.pruneTags,
-          onAuth,
         });
       } catch (e) {
         mapGitNetworkError(e);
@@ -997,53 +1004,44 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        const from = {
-          fs,
-          http,
-          dir,
+        const unborn = await unbornBranch();
+        const ref = args.ref ?? (await curBranch());
+        if (ref === undefined)
+          throw new Error('git pull requires a current branch or explicit ref');
+        const fetched = await fetchFrom({
           url: args.url,
           remote: args.remote,
-          corsProxy,
+          ref,
           remoteRef: args.remoteRef,
           singleBranch: args.singleBranch ?? (await followed(args)) !== undefined,
           prune: args.prune,
           pruneTags: args.pruneTags,
-          onAuth,
-        };
-        const unborn = await unbornBranch();
-        if (opts.assertPortablePaths === undefined && unborn === undefined) {
-          await git.pull({ ...from, ref: args.ref, author: args.author });
-        } else {
-          const ref = args.ref ?? (await curBranch());
-          if (ref === undefined)
-            throw new Error('git pull requires a current branch or explicit ref');
-          const fetched = await git.fetch({ ...from, ref });
-          if (fetched.fetchHead === null) throw new Error('git pull fetched no head');
-          if (unborn !== undefined) {
-            const to = fetched.fetchHead;
-            await preflightTreeUnion([to]);
-            await switchTree({
-              fs: carrier.fs,
-              dir,
-              from: undefined,
-              to,
-              force: false,
-              cwd: undefined,
-            });
-            await git.writeRef({ fs, dir, ref: `refs/heads/${unborn}`, value: to });
-            return;
-          }
-          await preflightTreeUnion([await resolveRevision(ref), fetched.fetchHead]);
-          await git.merge({
-            fs,
+        });
+        if (fetched.fetchHead === null) throw new Error('git pull fetched no head');
+        if (unborn !== undefined) {
+          const to = fetched.fetchHead;
+          await preflightTreeUnion([to]);
+          await switchTree({
+            fs: carrier.fs,
             dir,
-            ours: ref,
-            theirs: fetched.fetchHead,
-            message: `Merge ${fetched.fetchHeadDescription}`,
-            author: args.author,
+            from: undefined,
+            to,
+            force: false,
+            cwd: undefined,
           });
-          await git.checkout({ fs, dir, ref, remote: args.remote });
+          await git.writeRef({ fs, dir, ref: `refs/heads/${unborn}`, value: to });
+          return;
         }
+        await preflightTreeUnion([await resolveRevision(ref), fetched.fetchHead]);
+        await git.merge({
+          fs,
+          dir,
+          ours: ref,
+          theirs: fetched.fetchHead,
+          message: `Merge ${fetched.fetchHeadDescription}`,
+          author: args.author,
+        });
+        await git.checkout({ fs, dir, ref, remote: args.remote });
       } catch (e) {
         mapGitNetworkError(e);
       }

@@ -60,7 +60,7 @@ export async function doMv(
       }
     };
     const source = from === '' ? '' : mapPathspec(from);
-    const typed = to === '' ? '.' : mapPathspec(to);
+    const typed = mapPathspec(to === '' ? '.' : to);
     const linked = !to.endsWith('/') && lstat(fs, at(typed))?.isSymbolicLink === true;
     const into = !linked && isDirectory(typed);
     const target =
