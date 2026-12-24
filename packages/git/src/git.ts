@@ -195,10 +195,13 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    if (/^[0-9a-f]{4,39}$/i.test(ref)) {
-      return git.expandOid({ fs, dir, oid: ref });
+    try {
+      return await git.resolveRef({ fs, dir, ref });
+    } catch (error) {
+      // A ref's name first: a tag `2026` is no short id.
+      if (!/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
+      return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
     }
-    return git.resolveRef({ fs, dir, ref });
   };
 
   const peelTag = async (oid: string): Promise<{ oid: string; type: string }> => {

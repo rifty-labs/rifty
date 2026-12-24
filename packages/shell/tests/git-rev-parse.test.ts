@@ -100,11 +100,26 @@ it('rev-parse answers as git does', async () => {
     await same(args);
     await same(args, 'sub/d');
   }
+  // A name before a short id: digits are a tag's name, though they could start an object's.
+  const older = String(ids.git[0]).slice(0, 6);
+  const olderHere = String(ids.ours[0]).slice(0, 6);
+  await both('git tag 2026');
+  await same('2026 2026~0 2026~1');
+  await both('git checkout -b cafe && git checkout main && git checkout cafe');
+  await same('--abbrev-ref HEAD cafe');
+  await both('git checkout main');
+  spawnSync('git', ['tag', older], { cwd: dir });
+  await shell.run(`git tag ${olderHere}`);
+  expect((await shell.run(`git rev-parse ${olderHere}`)).stdout).toBe(`${ids.ours[1]}\n`);
+  expect(String(spawnSync('git', ['rev-parse', older], { cwd: dir }).stdout)).toBe(
+    `${ids.git[1]}\n`,
+  );
   // An annotated tag is its own object.
   const tag = await both('git rev-parse v1');
   expect(tag.ours[1]).toMatch(/^[0-9a-f]{40}\n$/);
   const id = String(tag.ours[1]);
-  expect((await shell.run(`git rev-parse --verify ${id.slice(0, 8)}`)).stdout).toBe(id);
+  for (const short of [id.slice(0, 8), id.slice(0, 8).toUpperCase()])
+    expect((await shell.run(`git rev-parse --verify ${short}`)).stdout).toBe(id);
   await both('git checkout HEAD~1');
   await same('--abbrev-ref HEAD');
 

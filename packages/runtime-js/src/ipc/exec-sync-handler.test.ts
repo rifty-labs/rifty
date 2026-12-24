@@ -1,6 +1,5 @@
 import { setKernelWorkerUrl } from '@riftydev/kernel';
 import { afterEach, expect, it } from 'vitest';
-import { installKernelWorkers } from '../builtins/kernel-workers.ts';
 import { configureNodeEntryWorker, resetNodeEntryWorkerUrl } from '../builtins/node-entry-url.ts';
 import {
   closeKernelWorkerPeer,
@@ -15,7 +14,6 @@ afterEach(resetNodeEntryWorkerUrl);
 it('a child whose Worker dies fails the call instead of leaving its caller blocked', async () => {
   const restore = installKernelWorkerBoundary(closeKernelWorkerPeer);
   try {
-    installKernelWorkers();
     setKernelWorkerUrl('https://host.test/kernel-worker.js');
     configureNodeEntryWorker('https://host.test/node.js', {
       RIFTY_KERNEL_WORKER_URL: 'https://host.test/kernel-worker.js',

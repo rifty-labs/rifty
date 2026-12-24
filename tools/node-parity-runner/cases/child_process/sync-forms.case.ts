@@ -85,7 +85,7 @@ console.log('big', big.status, big.stdout.length, big.stdout.equals(Buffer.alloc
 
 // Many small writes, one write past \`maxBuffer\`: it ends at the read that passed it.
 row('small-writes', () => { const r = cp.spawnSync('node', ['small.cjs'], { maxBuffer: Infinity }); return [r.status, r.stdout.length, r.stderr.length]; });
-row('max-buffer-cut', () => { const r = cp.spawnSync('node', ['-e', 'process.stdout.write("x".repeat(1500000));' + wait], { maxBuffer: 10 }); return [r.error.code, r.stdout.length <= 65536]; });
+row('max-buffer-cut', () => { const r = cp.spawnSync('node', ['-e', 'process.stdout.write("x".repeat(1500000));' + wait], { maxBuffer: 10 }); return [r.error.code, r.stdout.length > 10 && r.stdout.length <= 65536]; });
 // A call too large to start keeps its input to itself.
 try { cp.spawnSync('cat', ['z'.repeat(3e6)], { input: 'old' }); } catch {}
 row('input-after-refused', () => cp.spawnSync('cat', { input: 'new' }));
