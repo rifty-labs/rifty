@@ -28,12 +28,16 @@ export default {
       'project/check/using.cjs': 'const ok = 1;\nusing a;',
       'project/check/lines.js': 'const {\n  a,\n  b\n};',
       'project/check/crlf.js': 'foo();\r\nconst a = ;\r\n',
-      'project/check/tab.js': '\tconst a = ;',
+      'project/check/tab.js': '\t"\u{1F600}"; const a = ;',
       'project/check/bom.js': '\uFEFFlet a = ;',
       'project/check/bom-hashbang.ts': '\uFEFF#!/usr/bin/env node\nexport const a = 1;',
       'project/check/broken/package.json': '{',
       'project/check/broken/export.ts': 'export const a = 1',
       'project/check/broken/export.mts': 'export const a = 1',
+      'project/check/shape/package.json': '{"type":5}',
+      'project/check/shape/export.ts': 'export const a = 1',
+      'project/check/nested/package.json': '{"scripts":{"a":"b",},"type":"module"}',
+      'project/check/nested/with.js': 'with ({}) {}',
       'project/check/type.txt': 'x',
       'project/check/esm/package.json': '{"type":"module"}',
       'project/check/esm/bad.js': '#!/usr/bin/env node\nexport const a = 1; export const a = 2;',
@@ -70,7 +74,7 @@ export default {
   await run(['--check', 'check/cjs/import.js'],
     { show: (err) => report(err).filter((l) => !/^\\(node:|^\\(Use/.test(l)) });
   await run(['--check', 'check/type.txt'], { show: (err) => clean(err).match(/Unknown file.*$/m) });
-  for (const file of ['broken/export.ts', 'bom-hashbang.ts'])
+  for (const file of ['broken/export.ts', 'shape/export.ts', 'nested/with.js', 'bom-hashbang.ts'])
     await run(['--check', 'check/' + file], { show: (err) => clean(err).match(/^(Syntax)?Error.*$/m) });
   await run(['--check', 'nope.js'], { show: (err) => clean(err).match(/^Error.*$/m) });
   await run(['-c', '-r', './pre.js', 'check/ok.js']);
@@ -87,5 +91,5 @@ export default {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 54,
+  expectedPhysicalWorkers: 56,
 } satisfies ParityCase;

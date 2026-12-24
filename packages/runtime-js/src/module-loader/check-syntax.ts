@@ -26,20 +26,35 @@ const MODULE_SYNTAX = [
 ];
 const COMMONJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 
-/** The nearest package.json's `type`; Node reads no format past one that is not JSON. */
-function scopeType(vfs: FsSync, path: string): unknown {
+/** A package.json's `type` as Node reads it: what its members nest is skipped, not parsed. */
+function packageType(manifest: string): string {
+  let depth = 0;
+  const outer = manifest.replace(/"(?:[^"\\\n]|\\.)*"|[{}[\]]|[^"{}[\]]+/g, (token) => {
+    if (token === '{' || token === '[') return ++depth === 1 ? token : depth === 2 ? 'null' : '';
+    if (token === '}' || token === ']') return --depth === 0 ? token : '';
+    return depth > 1 ? '' : token;
+  });
+  const members: unknown = JSON.parse(outer);
+  const { name = '', type = '' } = members as { name?: unknown; type?: unknown };
+  if (typeof members !== 'object' || Array.isArray(members)) throw new TypeError('not an object');
+  if (typeof name !== 'string' || typeof type !== 'string') throw new TypeError('not a string');
+  return type;
+}
+
+/** The nearest package.json's `type`; Node reads no format past one it cannot read. */
+function scopeType(vfs: FsSync, path: string): string {
   const scope = findPackageScope(vfs, new Map(), path);
-  if (scope === null) return undefined;
+  if (scope === null) return '';
   const file = `${scope.dir === '/' ? '' : scope.dir}/package.json`;
+  const manifest = new TextDecoder().decode(vfs.readFileBytesSync(file));
   try {
-    JSON.parse(new TextDecoder().decode(vfs.readFileBytesSync(file)));
+    return packageType(manifest);
   } catch {
     // TODO(backlog: runtime-js/invalid-package-config): the module loader reads on.
     throw Object.assign(new Error(`Invalid package config ${file}.`), {
       code: 'ERR_INVALID_PACKAGE_CONFIG',
     });
   }
-  return scope.pkg.type;
 }
 
 /**
@@ -127,7 +142,7 @@ function placeOf(name: string, source: string, module: boolean, words = ''): Pla
       marked = before;
     const { line: number, column } = getLineInfo(source, marked.start);
     const line = source.split(/\r?\n/u)[number - 1] ?? '';
-    const indent = line.slice(0, column).replace(/[^\t]/gu, ' ');
+    const indent = line.slice(0, column).replace(/[^\t]/g, ' ');
     // Node draws none under what ends on a later line.
     const underline = source.slice(marked.start, marked.end).includes('\n')
       ? ''

@@ -14,5 +14,7 @@ Found by the review of PR #1040 (2026-12-24), outside its boundary (the shared r
 refuses there). Node v24.16.0 beside a `package.json` holding `{`: `node x.js` and `node x.ts` →
 `Error: Invalid package config <dir>/package.json.`, exit 1; `x.cjs` and `x.mjs` run. rifty: `cachedParse`
 returns null on a parse error and `findPackageScope` answers `{}` (code read, 2026-12-24; the program runs
-as a typeless `.js`). Owner: runtime-js module loader; trigger: a user request or the next change of the
-package scope lookup.
+as a typeless `.js`). Node reads the outermost members only: it refuses `[]`, `{"type":5}` and `{"name":5}`
+too, and takes `{"scripts":{"a":"b",},"type":"module"}` as a module package; `check-syntax.ts` (`packageType`)
+does, but refuses a malformed scalar member (`{"a":tru}`) and misses `{"exports":{,}}`. Owner: runtime-js
+module loader; trigger: a user request or the next change of the package scope lookup.
