@@ -159,6 +159,26 @@ it('two best ancestors, then one file renamed to two names: refused by name', as
   expect(state()).toEqual(before);
 });
 
+it('two best ancestors, then a new file in a directory the other side renamed: refused by name', async () => {
+  const repo = await diverged();
+  const { both, write, rifty, state } = repo;
+  await crossed(repo);
+  await both('mv', 'd/e', 'e');
+  await both('commit', '-m', 'e');
+  await both('checkout', 'two');
+  write('d/new', 'new\n');
+  await both('add', '-A');
+  await both('commit', '-m', 'new');
+  await both('checkout', 'one');
+  const before = state();
+  expect(await rifty('merge', 'two')).toMatchObject({
+    status: 128,
+    stderr: expect.stringMatching(/Conflicts: d\/new\)\n$/),
+  });
+  expect(state()).toEqual(before);
+  expect(repo.oracle('merge', 'two').status).toBe(1);
+});
+
 it('two best ancestors that conflict: refused by name', async () => {
   const { both, write, rifty, state } = await pair();
   const set = async (branch: string, content: string, ...from: string[]) => {

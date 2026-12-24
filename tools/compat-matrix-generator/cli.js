@@ -564,7 +564,7 @@ const matrices = [
       [
         'Renamed files in `merge`, `cherry-pick`, `pull`',
         '⚠️',
-        'git follows a renamed file, rifty does not (backlog `shell/git-merge-renames`). To rifty it is one file gone and one new. A file renamed on one side and changed on the other is refused before anything is written, where git merges the change into the new name. With exit code 0, where git stops: a file renamed to two names, or renamed on one side and deleted on the other. A new file in a directory the other side renamed stays where it was, where git stops or moves it. With two best common ancestors all of these are refused.',
+        'git follows a renamed file, rifty does not (backlog `shell/git-merge-renames`). To rifty it is one file gone and one new. A file renamed on one side and changed on the other is refused before anything is written, where git merges the change into the new name. With exit code 0, where git stops: a file renamed to two names, or renamed on one side and deleted on the other. A new file in a directory the other side renamed stays where it was, where git stops or moves it. With two best common ancestors all of these are refused, and also a file deleted on both sides beside any new one, unless the same files are gone and new on both.',
       ],
       [
         'Two writers at once',

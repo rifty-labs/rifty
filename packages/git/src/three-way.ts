@@ -9,6 +9,8 @@ import git, { type WalkerEntry } from 'isomorphic-git';
 import type { GitFs } from './fs-adapter.ts';
 import { type MergeLabels, isBinary, mergeLines } from './line-merge.ts';
 
+export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
 export interface TreeFile {
   readonly oid: string;
   readonly mode: number;
@@ -50,6 +52,10 @@ export async function threeWay(
   const sides: Sides = [new Map(), new Map(), new Map()];
   const [base, ours, theirs] = sides;
   const alike: string[] = [];
+  const entries = new Map<string, TreeFile | null>();
+  const blobs = new Map<string, Uint8Array>();
+  const conflicts: MergeConflict[] = [];
+  const unsupported = new Set<string>();
   await git.walk({
     fs,
     dir,
@@ -58,9 +64,14 @@ export async function threeWay(
     map: async (path, found: (WalkerEntry | null)[]) => {
       const oids = await Promise.all(found.map((entry) => entry?.oid()));
       const equal = oids.every((oid) => oid === oids[0]);
+      const [from, one, two] = await Promise.all(found.map((entry) => entry?.type()));
+      // A file and a directory changed places here, and the other side has neither: a rename, maybe.
+      if (from && !(one && two) && (one ?? two ?? from) !== from) unsupported.add(path);
+      // git keeps an empty directory of a tree only where all three have it.
+      if (!equal && oids[1] === EMPTY_TREE) entries.set(path, null);
       for (const [i, entry] of found.entries()) {
         if (!entry) continue;
-        if ((await entry.type()) !== 'tree') {
+        if ([from, one, two][i] !== 'tree') {
           sides[i]?.set(path, { oid: oids[i] as string, mode: await entry.mode() });
         } else if (equal) {
           alike.push(`${path}/`);
@@ -73,10 +84,6 @@ export async function threeWay(
 
   const read = async (file: TreeFile): Promise<Uint8Array> =>
     (await git.readBlob({ fs, dir, cache, oid: file.oid })).blob;
-  const entries = new Map<string, TreeFile | null>();
-  const blobs = new Map<string, Uint8Array>();
-  const conflicts: MergeConflict[] = [];
-  const unsupported = new Set<string>();
   const none = new Uint8Array();
 
   for (const path of new Set([...ours.keys(), ...theirs.keys(), ...base.keys()])) {
@@ -92,15 +99,17 @@ export async function threeWay(
       conflicts.push({ ...stages, mode, kind: one ? 'modify/delete' : 'delete/modify' });
       continue;
     }
-    if (![from ?? one, one, two].every(isFile)) {
-      unsupported.add(path);
-      continue;
-    }
     const mode = from?.mode === one.mode ? two.mode : one.mode;
+    const settled = one.mode === two.mode || from?.mode === one.mode || from?.mode === two.mode;
     // One side alone changed the content, or both alike.
     const changed = one.oid === from?.oid ? two : one;
-    if (from && [from.oid, one.oid].includes(changed === one ? two.oid : one.oid)) {
+    const alone = from && [from.oid, one.oid].includes(changed === one ? two.oid : one.oid);
+    if (alone && settled && kindOf(one) === kindOf(two)) {
       entries.set(path, { oid: changed.oid, mode });
+      continue;
+    }
+    if (![from ?? one, one, two].every(isFile)) {
+      unsupported.add(path);
       continue;
     }
     // Nothing to merge but a mode no base decides.
@@ -136,6 +145,7 @@ export async function threeWay(
 const same = (a: TreeFile | undefined, b: TreeFile | undefined): boolean =>
   a?.oid === b?.oid && a?.mode === b?.mode;
 const isFile = ({ mode }: TreeFile): boolean => mode === 0o100644 || mode === 0o100755;
+const kindOf = ({ mode }: TreeFile): number => mode & 0o170000;
 const directoriesOf = (path: string): string[] =>
   [...path.matchAll(/\//g)].map(({ index }) => path.slice(0, index));
 
@@ -144,6 +154,11 @@ const directoriesOf = (path: string): string[] =>
  * Without them renames make no conflict that the paths do not show.
  */
 function perhapsRenamed([base, ours, theirs]: Sides, alike: string[]): string[] {
+  // The same files gone and the same ones new: whatever git takes for a rename, it does so on both.
+  const twins = [...new Set([...base.keys(), ...ours.keys(), ...theirs.keys()])].every((path) =>
+    base.has(path) ? ours.has(path) === theirs.has(path) : same(ours.get(path), theirs.get(path)),
+  );
+  if (twins) return [];
   const inside = (files: TreeFiles) => new Set([...alike, ...files.keys()].flatMap(directoriesOf));
   const added = (files: TreeFiles) => [...files.keys()].filter((path) => !base.has(path));
   const had = inside(base);

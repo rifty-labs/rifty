@@ -11,7 +11,7 @@ import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
-import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
+import { EMPTY_TREE, type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
 import type { CherryPickInput, MergeInput, MergeSummary } from './types.ts';
 
 export interface MergeRepo {
@@ -23,8 +23,6 @@ export interface MergeRepo {
   preflight(refs: string[]): Promise<void>;
 }
 type Verb = 'merge' | 'cherry-pick';
-
-const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 const orAbsent = (error: unknown): undefined => {
   if (isGitNotFound(error)) return undefined;
@@ -60,7 +58,7 @@ export async function mergeRef(
     );
   }
   const labels = { ours: 'HEAD', theirs: input.theirs };
-  // isomorphic-git refused two best ancestors: renames that go unseen must not merge them now.
+  // isomorphic-git refused most merges with two best ancestors: unseen renames must not let them through.
   const refs = { base, ours, theirs, wary: bases.length > 1 };
   const tree = await mergedTree(repo, refs, labels, feature, 'merge');
   const branch = await git.currentBranch({ fs, dir });

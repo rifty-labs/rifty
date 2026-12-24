@@ -56,7 +56,8 @@ async function walk(
     if ((commit.from | from) === commit.from) return;
     commits.set(id, commit);
     if (!ahead.includes(commit)) {
-      ahead.splice(ahead.findLastIndex(({ time }) => time < commit.time) + 1, 0, commit);
+      const at = ahead.findIndex(({ time }) => time >= commit.time);
+      ahead.splice(at < 0 ? ahead.length : at, 0, commit);
     }
     const told = [commit];
     for (let next = told.pop(); next; next = told.pop()) {

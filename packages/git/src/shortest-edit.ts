@@ -108,7 +108,7 @@ function worthSearching(
 function search(x: Int32Array, y: Int32Array, keep: (i: number, j: number) => void): void {
   const limit = Math.max(DEAR, root(x.length + y.length + 3));
   const down = new Front(x, y, 1);
-  const up = new Front(x.toReversed(), y.toReversed(), -1);
+  const up = new Front(x.slice().reverse(), y.slice().reverse(), -1);
   const boxes: Box[] = [{ x0: 0, x1: x.length, y0: 0, y1: y.length, exact: false }];
   for (let box = boxes.pop(); box; box = boxes.pop()) {
     let { x0, x1, y0, y1 } = box;

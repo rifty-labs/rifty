@@ -18,6 +18,7 @@ As before #1464. In a base with `f`, `d/e` and more:
 | `f` becomes `s` | `f` deleted | 1, rename/delete | 0, `s` |
 | `d` becomes `dd` | new `d/n` | 1, file location | 0, `d/n` |
 | `f` becomes `s` | `f` changed | 0, the change is in `s` | 128, refused |
+| `f` becomes `s` | the same, `s` executable | 0, `s` executable | 128, refused; before #1464 0 with our mode |
 
 Which files git pairs is a matter of its rules. A first version, taken out of #1464, followed some of them. These
 trees merged with 0 where git stops:
@@ -33,6 +34,7 @@ trees merged with 0 where git stops:
 `P`: the lines 1 to 5. That version also refused trees git merges: `a/b/c` and `a/b/d` moved apart beside a new `a/new`;
 `a` moved into `b` beside `b` into `a`; 7,001 renames on one side.
 
-With two best common ancestors rifty refuses what a rename could change (`git.<verb>.conflict`, `git.<verb>.criss-cross`).
+With two best common ancestors rifty refuses what a rename could change (`git.<verb>.conflict`, `git.<verb>.criss-cross`),
+and also a file deleted on both sides beside any new one, unless the same files are gone and new on both.
 
 isomorphic-git's merge took several ancestors where git has one, and refused; now such a merge is made, without its renames seen.

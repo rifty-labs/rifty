@@ -41,8 +41,13 @@ function numbers(seed: number): (n: number) => number {
   };
 }
 
-it.each([500, 1000, 5000])('blocks that moved, %i lines each', (size) => {
-  const int = numbers(42);
+it.each([
+  [500, 42],
+  [1000, 42],
+  [5000, 42],
+  [5000, 4],
+])('blocks that moved, %i lines each, seed %i', (size, seed) => {
+  const int = numbers(seed);
   const noise = (n: number): string[] => Array.from({ length: n }, () => `${int(2)}\n`);
   const blocks = [noise(size), noise(size), noise(size)];
   const file = (): string[] =>
@@ -69,5 +74,12 @@ it('a group that reaches both the one above and the one below', () => {
   const file = (end: string): string[] =>
     [...[...'0123'].map((kind) => kind.repeat(66)).join(''), ...end].map((kind) => `${kind}\n`);
   const [before, after] = [file('10132303230211'), file('2310121')];
+  expect(diffLines(before, after)).toEqual(gitDiff(before, after));
+});
+
+it('a line met 64 times is still an anchor', () => {
+  const file = (text: string): string[] => [...text].map((line) => `${line}\n`);
+  const many = '='.repeat(64);
+  const [before, after] = [file(`aa${many}`), file(`=b${many}b`)];
   expect(diffLines(before, after)).toEqual(gitDiff(before, after));
 });

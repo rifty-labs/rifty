@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import isomorphicGit, { type TreeEntry } from 'isomorphic-git';
 import { expect, it, onTestFinished } from 'vitest';
 import type { GitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
@@ -65,12 +66,6 @@ type Repo = ReturnType<typeof repository>;
 const TEXT = Array.from({ length: 12 }, (_, i) => `line ${i}`);
 const text = (changes: Record<number, string> = {}, end = '\n'): string =>
   TEXT.map((line, i) => `${changes[i] ?? line}${end}`).join('');
-/** `f` with other text of the same length in these lines. */
-const blurred = (...at: number[]): string =>
-  text(Object.fromEntries(at.map((i) => [i, 'x'.repeat(`line ${i}`.length)])));
-/** As like `f` as each other. */
-const [FIRST, SECOND] = [blurred(7, 8, 9, 10, 11), blurred(0, 1, 2, 10, 11)];
-const HALF = text(Object.fromEntries(TEXT.slice(7).map((_, i) => [i + 7, `half ${i}`])));
 const move = ({ dir }: Repo, from: string, to: string) => {
   mkdirSync(dirname(join(dir, to)), { recursive: true });
   renameSync(join(dir, from), join(dir, to));
@@ -170,6 +165,16 @@ const DECIDED: Record<string, [theirs: Step, ours: Step]> = {
     },
     (r) => r.write('f', text({ 1: 'ours' })),
   ],
+  'a file becomes a link on both sides, here to its old text': [
+    (r) => {
+      remove(r, 'g');
+      symlinkSync('f', join(r.dir, 'g'));
+    },
+    (r) => {
+      remove(r, 'g');
+      symlinkSync('g\n', join(r.dir, 'g'));
+    },
+  ],
   'one rename on both sides': [(r) => move(r, 'f', 's'), (r) => move(r, 'f', 's')],
   'a rename beside other changes': [(r) => move(r, 'f', 's'), (r) => r.write('g', 'ours\n')],
 };
@@ -241,12 +246,94 @@ const UNSUPPORTED: Record<string, [theirs: Step, ours: Step, paths: string[]]> =
     (r) => symlinkSync('g', join(r.dir, 'l')),
     ['l'],
   ],
+  'a file moved into a directory of its name, and deleted': [
+    (r) => remove(r, 'g'),
+    (r) => {
+      remove(r, 'g');
+      r.write('g/x', 'g\n');
+    },
+    ['g', 'g/x'],
+  ],
+  'a file moved to the name of its directory, and deleted': [
+    (r) => remove(r, 'd/e'),
+    (r) => {
+      rmSync(join(r.dir, 'd'), { recursive: true });
+      r.write('d', text({ 0: 'another' }));
+    },
+    ['d'],
+  ],
 };
 it.each(Object.entries(UNSUPPORTED))('%s: no result', async (_, [theirs, ours, paths]) => {
   const { repo, refs } = diverged([theirs, ours]);
   const { unsupported } = await threeWay({ fs, dir: repo.dir }, refs, LABELS);
   expect(unsupported).toEqual(paths);
   expect(repo.run('merge', 'side').status).toBe(1);
+});
+
+/** The next change of these: renames (backlog `shell/git-merge-renames`). */
+const UNSEEN: Record<string, [theirs: Step, ours: Step, refused: string[], git: number]> = {
+  'one rename on both sides, executable there': [
+    (r) => {
+      move(r, 'f', 's');
+      chmodSync(join(r.dir, 's'), 0o755);
+    },
+    (r) => move(r, 'f', 's'),
+    ['s'],
+    0,
+  ],
+  'renamed and deleted': [(r) => remove(r, 'f'), (r) => move(r, 'f', 's'), [], 1],
+};
+it.each(Object.entries(UNSEEN))('%s: otherwise than git', async (_, steps) => {
+  const [theirs, ours, refused, status] = steps;
+  const { repo, refs } = diverged([theirs, ours]);
+  const { conflicts, unsupported } = await threeWay({ fs, dir: repo.dir }, refs, LABELS);
+  expect([...conflicts.map(({ path }) => path), ...unsupported]).toEqual(refused);
+  expect(repo.run('merge', 'side').status).toBe(status);
+});
+
+it('one rename on both sides, with two common ancestors: nothing to refuse', async () => {
+  const step: Step = (r) => move(r, 'f', 's');
+  const more: Step = (r) => {
+    step(r);
+    r.write('g', 'theirs\n');
+  };
+  const { repo, refs } = diverged([more, step]);
+  expect(await threeWay({ fs, dir: repo.dir }, refs, LABELS, true)).toMatchObject({
+    conflicts: [],
+    unsupported: [],
+  });
+});
+
+it('an empty directory of a tree, gone on one side', async () => {
+  const { dir, git } = repository();
+  const empty = await isomorphicGit.writeTree({ fs, dir, tree: [] });
+  const file = await isomorphicGit.writeBlob({ fs, dir, blob: new Uint8Array() });
+  const commit = async (files: string, d: boolean, ...parents: string[]): Promise<string> => {
+    const tree: TreeEntry[] = [...files].map((path) => ({
+      mode: '100644',
+      path,
+      oid: file,
+      type: 'blob',
+    }));
+    if (d) tree.push({ mode: '040000', path: 'd', oid: empty, type: 'tree' });
+    const oid = await isomorphicGit.writeTree({ fs, dir, tree });
+    return git('commit-tree', oid, '-m', files, ...parents.flatMap((id) => ['-p', id]));
+  };
+  const base = await commit('a', true);
+  const refs = {
+    base,
+    ours: await commit('ay', true, base),
+    theirs: await commit('ax', false, base),
+  };
+  const merged = git('merge-tree', '--write-tree', refs.ours, refs.theirs);
+  expect(git('ls-tree', '--name-only', merged)).toBe('a\nx\ny');
+  const { entries } = await threeWay({ fs, dir }, refs, LABELS);
+  expect(entries).toEqual(
+    new Map([
+      ['d', null],
+      ['x', { mode: 0o100644, oid: file }],
+    ]),
+  );
 });
 
 it('a shallow clone: the common ancestor is the one git sees', async () => {
@@ -317,3 +404,21 @@ it('the common ancestors are those of git merge-base --all', async () => {
     }
   }
 }, 60_000);
+
+it('an ancestor behind another by a commit with a wrong clock', async () => {
+  const { dir, git } = repository();
+  const tree = git('write-tree');
+  const at = (time: number, ...parents: string[]): string => {
+    const lines = ['author', 'committer'].map((who) => `${who} T <t@example.com> ${time} +0000`);
+    const text = [`tree ${tree}`, ...parents.map((id) => `parent ${id}`), ...lines, '', `${time}`];
+    writeFileSync(join(dir, 'commit'), `${text.join('\n')}\n`);
+    return git('hash-object', '-t', 'commit', '-w', 'commit');
+  };
+  const root = at(1000);
+  const older = at(1007, root);
+  const best = at(1002, older);
+  const one = at(1009, at(1008, best, older));
+  const two = at(1009, best, root);
+  expect(git('merge-base', '--all', one, two)).toBe(best);
+  expect(await mergeBases({ fs, dir }, one, two)).toEqual([best]);
+});
