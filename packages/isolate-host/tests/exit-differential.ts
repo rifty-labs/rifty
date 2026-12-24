@@ -30,9 +30,6 @@ const QUEUED_AT_FATAL =
   'work queued at a fatal still runs; its status is the fatal’s (backlog/runtime-js/node-eval-queued-exit-overrides-pending-fatal)';
 const FS_IN_LISTENER =
   'an fs call started inside an \'exit\' listener completes (the pool is joined after the listeners); Node leaves it undone (compat isolate-host.md "An fs operation in flight at the process end")';
-const CLASS_NAME =
-  "the TypeError of a read-only process._exiting names '#<NodeProcess>', Node '#<process>' (rifty's process class name); status and output are Node's";
-
 const POISONED_REPORT =
   "a fatal whose report meets a replaced intrinsic: the status is Node's, the text names the replacement's throw (or the run times out, as on main) (backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics)";
 
@@ -66,7 +63,6 @@ function owner(key: string): string | undefined {
   if (place.startsWith('late:')) return QUEUED_AT_FATAL;
   if (place.startsWith('poison:')) return POISONED_REPORT;
   if (place === 'beforeExit') return BEFORE_EXIT;
-  if (place === 'readOnlyExit' || action === 'exit') return CLASS_NAME;
   if (action === 'fsDirect' && lane === '[file]') return FS_IN_LISTENER;
   if (place === 'fatal' && lane === '[e]') return QUEUED_AT_FATAL;
   return undefined;

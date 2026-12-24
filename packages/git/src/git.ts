@@ -43,8 +43,10 @@ import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isRefName } from './ref-name.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
+import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
+import { gitdirOf } from './switch-tree.ts';
 import type {
   BranchEntry,
   BranchInput,
@@ -119,6 +121,8 @@ export interface Git {
   branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
   resolveRevision(rev: string): Promise<string>;
+  /** As {@link resolveRevision}, a tag's own object left unpeeled. */
+  resolveObjectRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
@@ -749,6 +753,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return git.resolveRef({ fs, dir, ref });
     },
     resolveRevision,
+    resolveObjectRevision,
     async hashBlob(object) {
       const blob = typeof object === 'string' ? new TextEncoder().encode(object) : object;
       const { oid } = await git.hashBlob({ object: blob });
@@ -936,23 +941,9 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           ensureParentDirs,
         );
       }
-      const result: unknown = await git.stash({ fs, dir, op });
-      if (op === 'list') {
-        const lines =
-          typeof result === 'string'
-            ? result.split('\n').filter((line) => line.length > 0)
-            : Array.isArray(result)
-              ? result.filter((line): line is string => typeof line === 'string')
-              : [];
-        return lines.map((line, fallbackIndex) => {
-          const match = /^stash@\{(\d+)\}:\s*(.*)$/.exec(line);
-          return {
-            index: match?.[1] === undefined ? fallbackIndex : Number(match[1]),
-            message: match?.[2] ?? line,
-          };
-        });
-      }
-      return typeof result === 'string' ? result : undefined;
+      const repo = { fs: carrier.fs, dir, gitdir: await gitdirOf(carrier.fs, dir) };
+      if (op === 'list') return listStashes(repo);
+      await clearStashes(repo);
     },
     async clone(args) {
       assertSupportedTransport(args.url);

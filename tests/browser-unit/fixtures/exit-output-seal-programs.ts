@@ -15,8 +15,7 @@ setInterval(() => {}, 1000);
 `;
 
 // An async child is a nested Worker too (ADR-0548); the `-e` rows use one or pass execArgv: [] (rifty refuses a
-// Worker inheriting `-e` execArgv, a loud NotImplementedError). `send` has no
-// callback (rifty: NotImplementedError, backlog `runtime-js/process-send-callback-argument`); `'error'` takes
+// Worker inheriting `-e` execArgv, a loud NotImplementedError). `'error'` takes
 // Node's EPIPE once the parent is gone.
 const CHILD = `process.on('error', () => {});
 process.on('disconnect', () => process.exit());
