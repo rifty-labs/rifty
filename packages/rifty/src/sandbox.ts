@@ -1,4 +1,3 @@
-import { bridgeCrossRealmPreview, registerPort, unregisterPort } from '@riftydev/net';
 import {
   type RuntimeController,
   type RuntimeFs,
@@ -17,12 +16,7 @@ import {
   captureRuntimeStartupOptions,
   spawnToolchainRuntime,
 } from '@riftydev/runtime-js/internal';
-import {
-  type SerializedRequest,
-  type SerializedResponse,
-  type SyncFsBridge,
-  setupPreviewBridge,
-} from '@riftydev/service-worker';
+import type { SyncFsBridge } from '@riftydev/service-worker';
 import type { CapabilityCheck } from './capabilities.ts';
 import { freezeDeep } from './freeze-deep.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
@@ -34,10 +28,12 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { sandboxRegistry } from './sandbox-registry.ts';
+import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
 import {
   PREVIEW_BASE,
   bootServiceWorker,
   connectChildBridge,
+  mountToolchainPreview,
   previewCapability,
   previewRefusal,
 } from './sandbox-service-worker.ts';
@@ -129,10 +125,7 @@ export interface SandboxResidentBin {
   readonly previewUrl: string;
 }
 
-export interface SandboxStartBinInput {
-  readonly cwd: string;
-  readonly binPath: string;
-  readonly args: readonly string[];
+export interface SandboxStartBinInput extends ToolchainRunBinRequest {
   readonly port: number;
 }
 
@@ -148,6 +141,7 @@ export interface SandboxToolchain {
   /** Explicitly validate/apply the published producer archive; default conflicts reject. */
   applySnapshot(input: SandboxApplySnapshotInput): Promise<void>;
   runBin(input: ToolchainRunBinRequest): Promise<{ readonly exitCode: number }>;
+  /** Rejects with `SandboxResidentExitError` if the bin ends before it listens (README). */
   startBin(input: SandboxStartBinInput): Promise<SandboxResidentBin>;
 }
 
@@ -393,33 +387,6 @@ function previewUrl(port: number): string {
   return `${PREVIEW_BASE}${port}/`;
 }
 
-function mountToolchainPreview(port: number, ownerToken: string): () => void {
-  const bridge = bridgeCrossRealmPreview(port);
-  registerPort(port, bridge);
-  const tearSw = setupPreviewBridge(
-    async (request: SerializedRequest): Promise<SerializedResponse> => {
-      const response = await bridge.dispatchStruct({
-        url: request.url,
-        method: request.method,
-        headers: request.headers,
-        body: request.body ?? null,
-      });
-      return {
-        status: response.status,
-        statusText: response.statusText,
-        headers: Object.fromEntries(response.headers),
-        body: response.body,
-      };
-    },
-    { ownerToken, ports: [port] },
-  );
-  return (): void => {
-    tearSw();
-    unregisterPort(port);
-    bridge.dispose();
-  };
-}
-
 function logToolchainStartup(
   runtime: ToolchainRuntimeController,
   logger: Pick<Console, 'warn' | 'error'>,
@@ -502,6 +469,7 @@ async function bootToolchainSandbox(
     detachCurrent();
     detachCurrent = current.on((event) => {
       if (event.type === 'exit' && event.reason === 'error') {
+        markCrashed(current);
         if (pendingWrites > 0) unflushedMarker = true;
         tearPreview?.();
         tearPreview = null;
@@ -513,12 +481,6 @@ async function bootToolchainSandbox(
 
   function assertLive(): void {
     if (disposed) throw new Error('Sandbox is disposed');
-  }
-
-  function restartBusyError(): Error {
-    const error = new Error('sandbox restart is already active');
-    error.name = 'SandboxRestartBusyError';
-    return error;
   }
 
   function assertOperable(): void {
@@ -635,10 +597,10 @@ async function bootToolchainSandbox(
     events.clear();
   }
 
-  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart });
+  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
 
   async function replaceWorker(
-    operation: { readonly restart: SandboxRestartOptions } | { readonly stop: true },
+    operation: { restart: SandboxRestartOptions; flush?: true } | { readonly stop: true },
   ): Promise<SandboxRestartReport> {
     assertLive();
     if (restarting) throw restartBusyError();
@@ -659,6 +621,8 @@ async function bootToolchainSandbox(
           throw new TypeError('sandbox restart beforeStart must be a function');
         }
         relaunch = { preview, beforeStart };
+        const flushed = operation.flush ? flushBeforeRestart(current) : true;
+        if (flushed !== true && !(await flushed)) unflushedMarker = true;
       } else {
         residentRequest = null;
       }
@@ -736,7 +700,7 @@ async function bootToolchainSandbox(
           }
           if (target !== current) return 'replaced';
           unflushedMarker = true;
-          await restart({ preview: { src: '' } });
+          await replaceWorker({ restart: { preview: { src: '' } } });
           return 'replaced';
         },
       });

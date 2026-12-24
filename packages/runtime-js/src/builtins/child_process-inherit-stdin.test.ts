@@ -78,7 +78,10 @@ function workerChild(): {
   return { handle, input };
 }
 
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
+/** Each posted message takes at most one loop turn, on a loaded machine too; no row chains more than two. */
+async function tick(): Promise<void> {
+  for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve));
+}
 
 describe('fork child inheriting stdin', () => {
   it.each(['exit', 'close'])(

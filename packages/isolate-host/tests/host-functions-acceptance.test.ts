@@ -239,14 +239,12 @@ describe('scenario: the service gives two functions to a run over a pptxgenjs te
 
 /**
  * Node's report of an uncaught rejection as the isolate host prints it, by its declared ⚠️ rows:
- * no header (compat process.md «Fatal error stderr bytes»), rifty's `process.version`, and the
- * reason's own props lost to isolated-vm's copy (compat isolate-host).
+ * no header (compat process.md «Fatal error stderr bytes»), and the reason's own props lost to isolated-vm's copy (compat isolate-host).
  */
 function declaredReport(nodeStderr: string): string {
   return nodeStderr
     .replace(/^\n?[^\n]*:\d+\n[^\n]*\n *\^+\n\n?/, '')
-    .replace(/ \{\s*code: 'E_DENIED'\s*\}/, '')
-    .replace(/Node\.js v[\d.]+/, 'Node.js v24.0.0');
+    .replace(/ \{\s*code: 'E_DENIED'\s*\}/, '');
 }
 
 // ── I4: order around a call, against live Node ────────────────────────────────────────────────

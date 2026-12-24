@@ -24,7 +24,11 @@ import {
 import type { ChildLoaderOwner } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { spawnNoCoiChild } from '../ipc/no-coi-child-process.ts';
-import { type NodeInvocation, classifyNodeInvocation } from '../node-cli-invocation.ts';
+import {
+  NODE_REPL_GAP,
+  type NodeInvocation,
+  classifyNodeInvocation,
+} from '../node-cli-invocation.ts';
 import { inspect } from '../repl/inspect.ts';
 import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts';
 import {
@@ -132,17 +136,18 @@ function spawnProcess(
     if (rejected !== null) return rejected;
   }
   if (!node) return spawnCommand(launch, executable, args, opts, stdio, ipc);
-  if (opts.__fork === true) {
-    return spawnNodeEntry(
-      launch,
-      args,
-      { ...opts, serialization },
-      stdio,
-      ipc,
-      opts.__execArgv ?? [],
+  const fork = opts.__fork === true;
+  const execArgv = opts.__execArgv ?? [];
+  const invocation = classifyNodeInvocation(fork ? [...execArgv, ...args] : args);
+  if (fork && invocation.kind !== 'entry') {
+    // A line Node refuses: its child says so over fork's own stdio and channel, and exits 9.
+    if (invocation.kind === 'usageError')
+      return spawnNodeEntry(launch, args, { ...opts, serialization }, stdio, ipc, execArgv);
+    throw new NotImplementedError(
+      'child_process.fork.execArgv',
+      `node ${execArgv.map((token) => `'${token}'`).join(' ')}: no program file for the fork to run`,
     );
   }
-  const invocation = classifyNodeInvocation(args);
   switch (invocation.kind) {
     case 'entry':
       return spawnNodeEntry(
@@ -153,16 +158,7 @@ function spawnProcess(
         ipc,
         invocation.execArgv ?? [],
       );
-    case 'missing':
-      return spawnNodeEntry(launch, args, { ...opts, serialization }, stdio, ipc, []);
     case 'eval':
-      // Node 24: `-p` with no (or an empty) source reads the program from stdin.
-      if (invocation.fromStdin === true) {
-        throw new NotImplementedError(
-          'child_process.spawn.node-print-stdin',
-          `node ${args.join(' ')}: rifty's launcher does not read a --print program from stdin`,
-        );
-      }
       return spawnNodeEval(invocation, opts, stdio, ipc);
     case 'version':
       return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
@@ -174,23 +170,6 @@ function spawnProcess(
         io.stderr.write(invocation.message);
         return { code: 9, signal: null };
       });
-    case 'evalModulePrintError':
-      return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
-        io.stderr.write(
-          'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
-        );
-        return { code: 1, signal: null };
-      });
-    case 'badOption':
-      throw new NotImplementedError(
-        'child_process.spawn.node-option',
-        `node option ${invocation.flag} is not implemented by rifty's launcher`,
-      );
-    default:
-      throw new NotImplementedError(
-        `child_process.spawn.node-${invocation.kind}`,
-        `node ${args.join(' ')}: this launch form is not implemented by rifty's launcher`,
-      );
   }
 }
 
@@ -294,7 +273,7 @@ function spawnHostProgram(
 /** A host program's child as it found it, by the options spawnUnder makes: out of a caller's reach. */
 const handed = new WeakMap<SpawnOptions, ChildCommandFound>();
 
-/** `node -e/-p <source>`: an eval launch on the routes that carry one. */
+/** `node -e/-p <source>`, or the program on stdin: an eval launch on the routes that carry one. */
 function spawnNodeEval(
   invocation: Extract<NodeInvocation, { readonly kind: 'eval' }>,
   opts: SpawnOptions,
@@ -304,8 +283,13 @@ function spawnNodeEval(
   if (ipc !== null) {
     throw new NotImplementedError('child_process.spawn.eval-ipc', 'an eval child has no IPC lane');
   }
+  const terminal = childTerminalOf(stdio);
+  if (invocation.fromStdin && terminal?.bootstrap.stdinIsTTY) {
+    throw new NotImplementedError('child_process.spawn.node-repl', NODE_REPL_GAP);
+  }
   const evaluation = {
     source: invocation.source,
+    ...(invocation.fromStdin === undefined ? {} : { fromStdin: invocation.fromStdin }),
     print: invocation.print,
     execArgv: invocation.execArgv,
   };
@@ -325,10 +309,9 @@ function spawnNodeEval(
   if (!nodeWorkerRouteAvailable()) {
     throw new NotImplementedError(
       'child_process.spawn.eval.same-realm',
-      'a same-realm child runs scripts from files only; node -e/-p needs a Worker route',
+      'a same-realm child runs scripts from files only; node -e/-p or a program on stdin needs a Worker route',
     );
   }
-  const terminal = childTerminalOf(stdio);
   const handle = kernelWorkers().spawnChild('node', [...invocation.scriptArgs], {
     cwd: opts.cwd,
     env: opts.env,
@@ -352,7 +335,6 @@ function wrapNoCoiChild(
   child.inboundIpc.on('childMessage', (payload) =>
     remote.inbound.emit('send', encodeNodeIpcMessage(payload, ipc ?? 'json')),
   );
-  child.inboundIpc.on('signal', (signal) => remote.inbound.emit('signal', signal));
   if (ipc !== null) {
     // Match the send() microtask boundary so accepted messages precede disconnect.
     child.once('disconnect', () => queueMicrotask(() => remote.inbound.emit('disconnect-request')));
@@ -518,10 +500,10 @@ function runKill(args: readonly string[]): void {
       `unsupported kill form: kill ${args.join(' ')}`,
     );
   }
-  if (!globalProcessManager.kill(Number(args[1]), 'SIGUSR2')) {
-    throw Object.assign(new Error(`kill: (${String(args[1])}) - No such process`), {
-      code: 'ESRCH',
-    });
+  const code = globalProcessManager.signal(Number(args[1]), 'SIGUSR2');
+  if (code !== 'ok') {
+    const reason = code === 'ESRCH' ? 'No such process' : 'Operation not permitted';
+    throw Object.assign(new Error(`kill: (${String(args[1])}) - ${reason}`), { code });
   }
 }
 
@@ -559,8 +541,8 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     return child;
   }
 
-  // TODO(backlog: runtime-js/child-process-exec-promisify-custom): no `[util.promisify.custom]`;
-  // `promisify(exec)` resolves stdout alone, Node's `{ stdout, stderr }`.
+  // TODO(backlog: runtime-js/child-process-exec-options-not-node): the command unchecked; `uid`, `gid`,
+  // `argv0` ignored; a `URL` cwd throws.
   function exec(
     cmd: string,
     optsOrCb?: ExecOptions | BufferedExecutionCallback,
@@ -619,54 +601,59 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
   }
 
   const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
-  type ExecFilePromiseResult = {
+  type ExecPromiseResult = {
     readonly stdout: BufferedExecutionOutput;
     readonly stderr: BufferedExecutionOutput;
   };
-  type ExecFilePromise = Promise<ExecFilePromiseResult> & { child: ChildProcess };
+  type ExecPromise = Promise<ExecPromiseResult> & { child: ChildProcess };
 
-  const promisifiedExecFile = (...args: unknown[]): ExecFilePromise => {
-    let resolvePromise!: (value: ExecFilePromiseResult) => void;
-    let rejectPromise!: (reason: unknown) => void;
-    const promise = new Promise<ExecFilePromiseResult>((resolve, reject) => {
-      resolvePromise = resolve;
-      rejectPromise = reject;
-    }) as ExecFilePromise;
-    const invoke = execFile as unknown as (...invokeArgs: unknown[]) => ChildProcess;
-    try {
-      promise.child = invoke(
-        ...args,
-        (error: Error | null, stdout: BufferedExecutionOutput, stderr: BufferedExecutionOutput) => {
-          if (error !== null) {
-            Object.assign(error, { stdout, stderr });
-            rejectPromise(error);
-            return;
-          }
-          resolvePromise({ stdout, stderr });
-        },
-      );
-    } catch (error) {
-      // Node's gives a promise past its argument checks: a launch's refusal (an uncomposed shell,
-      // goal I5) is its rejection; argument errors still throw.
-      if (!(error instanceof NotImplementedError)) throw error;
-      rejectPromise(error);
-      // Node's always sets `child`: here its read throws the refusal, by name.
-      Object.defineProperty(promise, 'child', {
-        get() {
-          throw error;
-        },
-        enumerable: true,
-        configurable: true,
-      });
-    }
-    return promise;
-  };
-
-  Object.defineProperty(promisifiedExecFile, 'name', { value: 'execFile' });
-  Object.defineProperty(execFile, PROMISIFY_CUSTOM, {
-    enumerable: false,
-    value: promisifiedExecFile,
-  });
+  /** Node's `customPromiseExecFunction`: what `util.promisify(exec)` and `(execFile)` return. */
+  function definePromisified(name: string, original: unknown): void {
+    const invoke = original as (...args: unknown[]) => ChildProcess;
+    const promisified = (...args: unknown[]): ExecPromise => {
+      let resolvePromise!: (value: ExecPromiseResult) => void;
+      let rejectPromise!: (reason: unknown) => void;
+      const promise = new Promise<ExecPromiseResult>((resolve, reject) => {
+        resolvePromise = resolve;
+        rejectPromise = reject;
+      }) as ExecPromise;
+      try {
+        promise.child = invoke(
+          ...args,
+          (
+            error: Error | null,
+            stdout: BufferedExecutionOutput,
+            stderr: BufferedExecutionOutput,
+          ) => {
+            if (error !== null) {
+              Object.assign(error, { stdout, stderr });
+              rejectPromise(error);
+              return;
+            }
+            resolvePromise({ stdout, stderr });
+          },
+        );
+      } catch (error) {
+        // Node's gives a promise past its argument checks: a launch's refusal (an uncomposed shell,
+        // goal I5) is its rejection; argument errors still throw.
+        if (!(error instanceof NotImplementedError)) throw error;
+        rejectPromise(error);
+        // Node's always sets `child`: here its read throws the refusal, by name.
+        Object.defineProperty(promise, 'child', {
+          get() {
+            throw error;
+          },
+          enumerable: true,
+          configurable: true,
+        });
+      }
+      return promise;
+    };
+    Object.defineProperty(promisified, 'name', { value: name });
+    Object.defineProperty(invoke, PROMISIFY_CUSTOM, { enumerable: false, value: promisified });
+  }
+  definePromisified('exec', exec);
+  definePromisified('execFile', execFile);
 
   // TODO(backlog: runtime-js/child-process-fork-options-without-args): an options object or `null`
   // as the 2nd argument throws; Node reads `fork(modulePath[, args][, options])`.

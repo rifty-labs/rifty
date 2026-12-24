@@ -369,8 +369,8 @@ describe('ProjectDefinition', () => {
   });
 
   // ADR-0592: a durable project defined with no Vite before 2026-12-09 had these files (the default
-  // 8.0.16 + override, and the generated config). Naming 8.0.16 alone drops the config (the explicit
-  // version owns no default config), so the recovery also passes the config: same files, same identity.
+  // 8.0.16 + override, and a config rifty generated then). The recovery passes both: same files,
+  // same identity.
   it('restores a pre-move implicit-default definition from 8.0.16 plus its generated config', () => {
     const preMoveConfig =
       'export default {\n  server: { hmr: false },\n  optimizeDeps: { noDiscovery: true, include: [] },\n};\n';
@@ -384,8 +384,6 @@ describe('ProjectDefinition', () => {
       '{"devDependencies":{"vite":"8.0.16"},"overrides":{"@napi-rs/wasm-runtime":"npm:@napi-rs/wasm-runtime@1.1.6"}}\n',
     );
     expect(fileText(recovered, '/vite.config.js')).toBe(preMoveConfig);
-    const implicit = snapshot({ id: 'pre-move', files: {} });
-    expect(fileText(implicit, '/vite.config.js')).toBe(preMoveConfig);
     expect(snapshot({ id: 'pre-move', files: {}, viteVersion: '8.0.16' }).identity).not.toBe(
       recovered.identity,
     );
@@ -461,27 +459,12 @@ describe('ProjectDefinition', () => {
     );
   });
 
-  // Fault class: sibling-drift. The implicit package version and its visible
-  // runtime policy are one default and must be normalized at one boundary.
-  it('adds the visible Vite 8 policy with the implicit default before identity', () => {
-    const policy = `export default {
-  server: { hmr: false },
-  optimizeDeps: { noDiscovery: true, include: [] },
-};
-`;
+  // A config rifty adds is one the user never wrote: with the optimizer's discovery off, a React
+  // project rendered nothing (`react` is CommonJS). Proof: `vite-without-config.spec.ts`.
+  it('adds no Vite config to a project without one', () => {
     const definition = snapshot({ id: 'default-vite-policy', files: {} });
-    const explicitSameBytes = snapshot({
-      id: 'default-vite-policy',
-      files: { '/vite.config.js': policy },
-    });
-    const editedPolicy = snapshot({
-      id: 'default-vite-policy',
-      files: { '/vite.config.js': `${policy}// user edit\n` },
-    });
 
-    expect(fileText(definition, '/vite.config.js')).toBe(policy);
-    expect(definition.identity).toBe(explicitSameBytes.identity);
-    expect(definition.identity).not.toBe(editedPolicy.identity);
+    expect(Object.keys(definition.files)).toEqual(['/package.json']);
     expect(
       inspectProjectDefinitionWire(structuredClone(projectDefinitionWire(definition))),
     ).toEqual(definition);

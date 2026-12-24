@@ -10,6 +10,7 @@ import assertModule, { strict as assertStrict } from '../assert.ts';
 import bufferModule from '../buffer.ts';
 import consoleModule from '../console.ts';
 import nodeConstants from '../constants.ts';
+import { bindHashStreams } from '../crypto-hash.ts';
 import cryptoModule from '../crypto.ts';
 import diagnosticsChannelModule from '../diagnostics_channel.ts';
 import { EventEmitter } from '../events.ts';
@@ -22,7 +23,7 @@ import {
   async_hooks,
   inspector,
   inspectorPromises,
-  v8,
+  v8Module,
 } from '../misc-stubs.ts';
 import { ambientModule } from '../module.ts';
 import { dgram, dns, tls, http2 } from '../null-net-stubs.ts';
@@ -92,7 +93,10 @@ export const baseBuiltins: BuiltinGroup = {
     child_process: undefined,
     worker_threads: undefined,
     os: () => osModule,
-    crypto: () => cryptoModule,
+    crypto: () => {
+      bindHashStreams();
+      return cryptoModule;
+    },
     console: () => consoleModule,
     diagnostics_channel: () => diagnosticsChannelModule,
     module: ambientModule,
@@ -106,7 +110,7 @@ export const baseBuiltins: BuiltinGroup = {
     http2: () => http2,
     readline: undefined,
     'readline/promises': undefined,
-    v8: () => v8,
+    v8: v8Module,
     vm: undefined,
     wasi: undefined,
     async_hooks: () => async_hooks,

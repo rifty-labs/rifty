@@ -1,1 +1,0 @@
-- Check `node:` and bare builtin specifiers before calling `vfs.statSyncOrNull(opts.fromFile)` in `createResolver.resolve`, eliminating all VFS calls when resolving builtins in ESM and CJS.

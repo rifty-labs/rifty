@@ -7,6 +7,7 @@ import { getHeapStatistics } from 'node:v8';
 import {
   installChildCommandExecutor,
   installEngineHeapStatistics,
+  installEngineMemoryUsage,
   installRuntimeJsFsHandlers,
 } from '@riftydev/runtime-js';
 import { syncMirror } from '@riftydev/vfs';
@@ -16,8 +17,11 @@ import { createShellChildCommands } from '../../../packages/shell/src/child-comm
 export function installHarnessHostMachine(): () => void {
   installChildCommandExecutor(createShellChildCommands());
   installEngineHeapStatistics(() => ({ ...getHeapStatistics() }));
+  const { memoryUsage } = process;
+  installEngineMemoryUsage(() => memoryUsage());
   return () => {
     installEngineHeapStatistics(null);
+    installEngineMemoryUsage(null);
     installChildCommandExecutor(null);
   };
 }

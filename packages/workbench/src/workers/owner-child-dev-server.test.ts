@@ -246,6 +246,9 @@ class FakeHandle extends EventEmitter implements DevServerChildHandle {
   emitStdout(s: string) {
     this.#out.emit('data', s);
   }
+  emitStderr(s: string) {
+    this.#err.emit('data', s);
+  }
   emitMessage(m: unknown) {
     this.emit('message', m);
   }
@@ -693,17 +696,18 @@ describe('createOwnerChildDevServer', () => {
     const signal = new AbortController().signal;
     const bootPromise = driver.boot({
       signal,
-      log: (c) => logs.push(c),
+      log: (c, stream) => logs.push(`${stream}: ${c}`),
       params,
       onSnapshotDirty: () => snapshots.push(1),
     });
     await waitForChildAdmission();
     fake.emitStdout('installing…\n');
+    fake.emitStderr('careful\n');
     fake.emitMessage({ type: 'rifty:dev-snapshot' });
     fake.emitMessage({ type: 'rifty:dev-ready', port: 5174 });
     const handle = await bootPromise;
     expect(handle.port).toBe(5174);
-    expect(logs.join('')).toContain('installing');
+    expect(logs).toEqual(['stdout: installing…\n', 'stderr: careful\n']);
     expect(snapshots.length).toBe(1);
     const firstStop = handle.stop();
     const secondStop = handle.stop();
@@ -871,7 +875,7 @@ describe('createOwnerChildDevServer', () => {
   it.each([
     [0, 'SIGTERM'],
     [null, null],
-    [null, 'SIGKILL'],
+    [null, 'SIGNOPE'],
   ] as const)('rejects an invalid physical exit pair (%s, %s)', async (code, signal) => {
     const fake = new FakeHandle();
     const driver = createOwnerChildDevServer('blob:dev-url', NODE_WORKER_RUNTIME_ENV, () => fake);

@@ -44,6 +44,7 @@ export type {
   WorkerPortOwnerResolution,
 } from './preview-bridge.ts';
 export {
+  SW_CLAIM,
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
   SW_FRAME_VERSION,
   SW_PING,
@@ -52,7 +53,15 @@ export {
   SW_PREVIEW_READY,
   SW_PREVIEW_REQUEST,
   SW_ROUTING_VERSION,
+  getSwTransportErrorToken,
+  recordSwTransportErrorToken,
 } from './protocol.ts';
+export {
+  verifyPreviewUpstreamResponse,
+  type SwTokenContainer,
+  type SwTokenController,
+  type VerifyPreviewUpstreamOptions,
+} from './transport-provenance.ts';
 export type {
   SwPingFrame,
   SwPongFrame,

@@ -82,12 +82,13 @@ describe('runPreviewWarmup', () => {
     expect(hooks.sleep).not.toHaveBeenCalled();
   });
 
-  it('probes that never see res.ok end in unreachable — NO navigation, no false live', async () => {
+  it('probes that never see an upstream response end in unreachable — NO navigation, no false live', async () => {
     // Regression: the old "commit phase is the arbiter" path navigated after the
     // probe deadline and counted a committed SW 503 error page as live — a dead
     // dev server showed a LIVE preview (and the bench measured it as a real boot).
-    // `unreachable` (never an ok probe) is distinct from `error` (route ok, frame
-    // didn't commit) so the UI can't claim "the route responds" without proof.
+    // `unreachable` (never an upstream response) is distinct from `error` (route
+    // responded, frame didn't commit) so the UI can't claim "the route responds"
+    // without proof.
     const { hooks } = makeWorld({
       probe: vi.fn(async () => false),
       committed: vi.fn(() => true), // the 503 error page DOES commit — must not count
@@ -97,7 +98,7 @@ describe('runPreviewWarmup', () => {
     expect(hooks.committed).not.toHaveBeenCalled();
   });
 
-  it('an ok probe whose navigation never commits ends in error (not unreachable)', async () => {
+  it('an upstream probe whose navigation never commits ends in error (not unreachable)', async () => {
     const { hooks } = makeWorld({
       committed: vi.fn(() => false),
     });

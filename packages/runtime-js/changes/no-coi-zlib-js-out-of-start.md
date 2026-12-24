@@ -1,1 +1,0 @@
-- The zlib group takes `createNodeZlib` from `@riftydev/io/internal/zlib`: Node's `lib/zlib.js` and its constants table come with the group, no longer with the stream core (ADR-0616). `node:zlib` unchanged.

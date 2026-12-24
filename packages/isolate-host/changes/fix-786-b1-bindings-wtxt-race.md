@@ -1,1 +1,0 @@
-- Tests only. Both browser streams guards check the `b1-bindings` write/close result against the `w.txt` digest before comparing with live Node. Rifty's exact output stays pinned (#786).

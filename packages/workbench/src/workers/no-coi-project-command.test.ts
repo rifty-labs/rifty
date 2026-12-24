@@ -57,6 +57,19 @@ function fixture(files: Record<string, string> = {}) {
 }
 
 describe('no-COI invocation command', () => {
+  it('`xargs -P` runs one process at a time: each has its own argv, env and output', async () => {
+    const { run } = fixture({
+      '/project/late.cjs':
+        "const { setTimeout } = require('node:timers'); const ms = { a: 30, b: 20, c: 10 }; setTimeout(() => { console.log(process.argv[2]); process.exitCode = process.argv[2] === 'b' ? 1 : 0; }, ms[process.argv[2]]);",
+    });
+    expect(await run('echo a b c | xargs -P3 -n1 node late.cjs')).toMatchObject({
+      status: 'exited',
+      exitCode: 123,
+      stdout: 'a\nb\nc\n',
+      stderr: '',
+    });
+  });
+
   it('shares command stdin and EOF between fd 0 and the public stream', async () => {
     const { run } = fixture({
       '/project/input.cjs': `

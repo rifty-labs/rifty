@@ -766,7 +766,7 @@ lines.push(\`spawnSync sh: \${sync(() => cp.spawnSync('sh', ['-c', 'echo hi'], o
 lines.push(\`execFileSync sh: \${sync(() => ({ status: (cp.execFileSync('sh', ['-c', 'echo hi'], opts), 0) }))}\`);
 lines.push(\`spawnSync node file: \${sync(() => cp.spawnSync('./hello', [], opts))}\`);
 // Node's promisified forms give a promise: the refusal is its rejection (goal I5); \`child\`, which
-// Node's \`execFile\` form always sets, throws it on read.
+// Node's forms always set, throws it on read.
 for (const [way, run] of Object.entries({
   'promisify(execFile) sh': () => promisify(cp.execFile)('sh', ['-c', 'echo hi'], opts),
   'promisify(exec)': () => promisify(cp.exec)('echo hi', opts),
@@ -814,9 +814,9 @@ const shellFiles = {
 const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
 /** sh by any way in; that stock's own refusals (some invocations, a sh file off a COI Worker) stay, said too. */
 const noSh = `throw NotImplementedError Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker))`;
-/** A command of sh: stock's refusal (run it through sh -c), with the shell it needs. */
+/** A command of sh: it runs with the shell. */
 const noCommand = (name: string) =>
-  `throw NotImplementedError Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true))`;
+  `throw NotImplementedError Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, and ${ABSENT})`;
 /** Each realm's lines on the set; the exec of a file as Node 24.16.0 gives it (probe run on Linux). */
 const shellLines = [
   `exec: ${noSh}`,
@@ -846,9 +846,7 @@ const shellLines = [
   `execFileSync sh: ${noSh}`,
   'spawnSync node file: throw NotImplementedError Not implemented: child_process.spawnSync (supports COI Node programs with inherited stdio; use async spawn for other forms)',
   `promisify(execFile) sh: rejects ${noSh.slice('throw '.length)}; child throw NotImplementedError`,
-  // rifty's \`exec\` has no custom form: the generic wrapper's promise, no \`child\`
-  // (backlog runtime-js/child-process-exec-promisify-custom).
-  `promisify(exec): rejects ${noSh.slice('throw '.length)}; child undefined`,
+  `promisify(exec): rejects ${noSh.slice('throw '.length)}; child throw NotImplementedError`,
 ];
 /** The shell's sources bar exec lookup (`no-coi-frontend-build-set.spec.ts`'s pattern). */
 const SHELL_SOURCE =

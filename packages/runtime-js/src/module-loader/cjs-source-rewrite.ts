@@ -121,6 +121,17 @@ export function createSourceHelperNames(sourceText: string): SourceHelperNames {
   };
 }
 
+/** What `compileCjsSource` compiles: its helper names and the source's edits (absent: none). */
+export interface CjsAnalysis {
+  readonly helpers: readonly [string, string];
+  readonly edits?: readonly Edit[] | undefined;
+}
+
+/** The text an analysis compiles. */
+export function analyzedCjsSource(sourceText: string, analysis: CjsAnalysis): string {
+  return analysis.edits ? applyEdits(sourceText, analysis.edits) : sourceText;
+}
+
 export function applyEdits(source: string, edits: readonly Edit[]): string {
   let out = '';
   let pos = 0;
@@ -136,12 +147,8 @@ export function applyEdits(source: string, edits: readonly Edit[]): string {
 export const CHILD_GLOBALS =
   '{process,globalThis,global,performance,Performance,PerformanceEntry,PerformanceMark,PerformanceMeasure,PerformanceObserver,PerformanceObserverEntryList,PerformanceResourceTiming,CompressionStream,DecompressionStream,structuredClone,MessageChannel}';
 
-export function cjsHelperNames(source: string, child: boolean): [string, string, string, string] {
+/** The factory's helper parameters: dynamic import, the module's routed `Function`. */
+export function cjsHelperNames(source: string): [string, string] {
   const names = createSourceHelperNames(source);
-  const dynamic = names.unique('__riftyDynamicImport');
-  let key = names.unique('__riftyGlobalKey');
-  // The child factory's "this.eval=" is three columns wider than "return ".
-  if (child) key = names.sameLength(key.length - 3);
-  const routed = names.sameLength('Function'.length);
-  return [dynamic, routed, key, 'Function'];
+  return [names.unique('__riftyDynamicImport'), names.sameLength('Function'.length)];
 }

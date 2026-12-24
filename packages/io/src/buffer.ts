@@ -19,13 +19,22 @@ import {
   byteLengthOf,
   compareSlices,
   encode,
+  exactOwnBuffer,
   invalidArgType,
   normalizeEncoding,
   outOfRange,
   resolveEncoding,
+  viewLength,
 } from './buffer-codec.ts';
-import { allocationFailed, kMaxLength, memoryAllocationFailed } from './buffer-limits.ts';
+import {
+  allocationFailed,
+  bufferOutOfBounds,
+  kMaxLength,
+  memoryAllocationFailed,
+} from './buffer-limits.ts';
+import { nameAsNode } from './buffer-names.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
+import { installRawCodecs } from './buffer-raw-codecs.ts';
 import { markAsUntransferable } from './untransferable.ts';
 
 export type { Encoding };
@@ -209,39 +218,37 @@ function ownStore(size: number, refusal: () => RangeError): FastBuffer {
   }
 }
 
-/** io-internal: an own-store copy, as Node's native-made Buffers (`readFile`, sockets, hashes): never the pool. */
+/** io-internal: an own-store copy (`readFile`, sockets, hashes), never the pool. */
 export function unpooledCopy(bytes: ArrayLike<number>): Buffer {
-  const out = new FastBuffer(bytes.length);
+  const out = new FastBuffer(viewLength(bytes));
   reflectApply(typedArraySet, out, [bytes]);
   return out;
 }
-
-/** io-internal: the parts' bytes in one own store, never the pool (Node's native joins: blobs, socket frames). */
+/** io-internal: wrap an already-owned exact-ArrayBuffer Uint8Array as a Buffer with zero copy. */
+export function unpooledWrap(bytes: Uint8Array): Buffer {
+  const own = exactOwnBuffer(bytes);
+  return own !== null ? new FastBuffer(own[0], own[1], own[2]) : unpooledCopy(bytes);
+}
+/** io-internal: the parts' bytes in one own store, never the pool. */
 export function unpooledConcat(list: readonly Uint8Array[]): Buffer {
   let length = 0;
   for (const part of list) length += part.byteLength;
   const out = new FastBuffer(length);
-  let at = 0;
-  for (const part of list) {
+  for (let i = 0, at = 0; i < list.length; i++) {
+    const part = list[i] as Uint8Array;
     reflectApply(typedArraySet, out, [part, at]);
     at += part.byteLength;
   }
   return out;
 }
-
-/** io-internal: a string's bytes in their own store, as Node's native string writes (`writeSync`, sockets): never the pool. */
-export function unpooledFromString(value: string, encoding: string): Buffer {
-  const bytes = encode(value, resolveEncoding(encoding));
-  return bytes.byteLength === bytes.buffer.byteLength
-    ? new FastBuffer(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength)
-    : unpooledCopy(bytes);
-}
+/** io-internal: a string's bytes in their own store, never the pool. */
+export const unpooledFromString = (value: string, encoding: string): Buffer =>
+  unpooledWrap(encode(value, resolveEncoding(encoding)));
 
 function validateSize(size: unknown): asserts size is number {
   if (typeof size !== 'number') throw invalidArgType('size', 'of type number', size);
-  if (!(size >= 0 && size <= kMaxLength)) {
+  if (!(size >= 0 && size <= kMaxLength))
     throw outOfRange('size', `>= 0 && <= ${kMaxLength}`, size);
-  }
 }
 
 function alloc(size: number, fill?: number | string | Uint8Array, encoding?: Encoding): Buffer {
@@ -567,12 +574,6 @@ function fromArrayBuffer(
   return new FastBuffer(backingStore as ArrayBuffer, byteOffset, length);
 }
 
-function bufferOutOfBounds(name: 'offset' | 'length'): RangeError {
-  const error = new RangeError(`"${name}" is outside of buffer bounds`);
-  (error as RangeError & { code?: string }).code = 'ERR_BUFFER_OUT_OF_BOUNDS';
-  return error;
-}
-
 /** The `Buffer` value: Node's function and statics (`Buffer` the type is a FastBuffer instance). */
 export interface BufferConstructor {
   (arg: unknown, encodingOrOffset?: unknown, length?: unknown): Buffer;
@@ -591,52 +592,6 @@ export interface BufferConstructor {
   isEncoding: typeof isEncoding;
   concat: typeof concat;
   byteLength: typeof byteLength;
-}
-
-/** Node's `name` of a prototype method that is not its key (`lib/internal/buffer.js`); the rest are their key. */
-const NODE_METHOD_NAMES: Readonly<Record<string, string>> = {
-  readUInt8: '',
-  readUInt16LE: '',
-  readUInt16BE: '',
-  readUInt32LE: '',
-  readUInt32BE: '',
-  readInt8: '',
-  readInt16LE: '',
-  readInt16BE: '',
-  readInt32LE: '',
-  readInt32BE: '',
-  readFloatLE: 'readFloatForwards',
-  readFloatBE: 'readFloatBackwards',
-  readDoubleLE: 'readDoubleForwards',
-  readDoubleBE: 'readDoubleBackwards',
-  writeFloatLE: 'writeFloatForwards',
-  writeFloatBE: 'writeFloatBackwards',
-  writeDoubleLE: 'writeDoubleForwards',
-  writeDoubleBE: 'writeDoubleBackwards',
-};
-
-/**
- * Every name of `Buffer`, its class, statics and prototype methods, set here once as Node's: a bundler
- * renames or drops identifiers (`Buffer3` beside `export const Buffer`, minified `n`, `compare2`).
- * Proven bundled three ways against live Node: `tests/buffer-names-bundled.test.ts`.
- */
-function nameAsNode(
-  buffer: object,
-  fastBuffer: object,
-  statics: Readonly<Record<string, object>>,
-): void {
-  const name = (fn: object, value: string): void => {
-    Object.defineProperty(fn, 'name', { value, configurable: true });
-  };
-  name(buffer, 'Buffer');
-  name(fastBuffer, 'FastBuffer');
-  for (const [key, fn] of Object.entries(statics)) name(fn, key);
-  const proto = (fastBuffer as { prototype: object }).prototype;
-  for (const key of Object.getOwnPropertyNames(proto)) {
-    const fn: unknown = Object.getOwnPropertyDescriptor(proto, key)?.value;
-    if (key === 'constructor' || typeof fn !== 'function') continue;
-    name(fn, Object.hasOwn(NODE_METHOD_NAMES, key) ? (NODE_METHOD_NAMES[key] as string) : key);
-  }
 }
 
 export type Buffer = FastBuffer;
@@ -719,6 +674,8 @@ export const Buffer = /* @__PURE__ */ (() => {
     concat,
     byteLength,
   });
+  // After the names: Node's own are anonymous.
+  installRawCodecs(FastBuffer);
   return Buffer;
 })();
 

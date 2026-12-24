@@ -1,0 +1,1 @@
+- The loader in Node whose test environment brings an `XMLHttpRequest` (Vitest 3's jsdom) reads `zlib.wasm` and `node-crypto.wasm` from disk; with jsdom 26 the first compression failed. A package that Vite transforms there needs `__RIFTY_ASSETS_URL` (README).

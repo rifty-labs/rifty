@@ -1,0 +1,7 @@
+{
+  "name": "bu-winston",
+  "private": true,
+  "dependencies": {
+    "winston": "3.19.0"
+  }
+}

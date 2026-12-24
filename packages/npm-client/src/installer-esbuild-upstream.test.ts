@@ -44,6 +44,30 @@ for (const from of ['coi', 'no-coi'] as const) {
   }, 30_000);
 }
 
+// npm 11.21.3: the registry's manifest says `bin: { esbuild: 'bin/esbuild' }`; the archive only `directories.bin`.
+for (const runtimeTier of ['coi', 'no-coi'] as const) {
+  it(`[fault: provenance-lie] esbuild-wasm asked for by its own name brings its command: ${runtimeTier}`, async () => {
+    const f = await fixture('0.28.0');
+    const run = async (dependencies: Record<string, string>) => {
+      await f.vfs.writeFile(
+        `${root}/package.json`,
+        JSON.stringify({ name: 'upstream-twin', private: true, dependencies }),
+      );
+      return await install({ vfs: f.vfs, cwd: root, registry: f.registry, runtimeTier });
+    };
+    await run({ esbuild: '0.28.0' });
+    for (const _ of ['replaced', 'again']) {
+      const { lockfile } = await run({ 'esbuild-wasm': '0.28.0' });
+      expect(await f.vfs.readFileText(`${root}/node_modules/.bin/esbuild`)).toContain(
+        '../esbuild-wasm/bin/esbuild',
+      );
+      expect(lockfile.packages['node_modules/esbuild-wasm']?.bin).toEqual({
+        esbuild: 'bin/esbuild',
+      });
+    }
+  }, 30_000);
+}
+
 async function fixture(requested: string) {
   const entries = await Promise.all(
     [...new Set([requested, '0.28.0'])].map(async (version) => {

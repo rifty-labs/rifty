@@ -1,5 +1,14 @@
 import { DEFAULT_PREVIEW_PREFIX } from '@riftydev/io';
-import { SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from '@riftydev/service-worker';
+import {
+  SW_CLAIM,
+  SW_FRAME_VERSION,
+  SW_PING,
+  SW_PONG,
+  SW_ROUTING_VERSION,
+  getSwTransportErrorToken,
+  recordSwTransportErrorToken,
+  verifyPreviewUpstreamResponse,
+} from '@riftydev/service-worker';
 
 export interface ServiceWorkerControlWorker {
   postMessage(message: unknown, transfer: Transferable[]): void;
@@ -30,6 +39,76 @@ export interface ServiceWorkerControlProofOptions {
   readonly previewPrefix?: string;
   readonly signal?: AbortSignal;
   readonly timers: ServiceWorkerControlTimers;
+}
+
+const REPLACEMENT_TIMEOUT_MS = 5_000;
+
+/** Asked once per page: a silent server's unanswered check blocks the page's next `register()`. */
+const checkedRegistrations = new WeakSet<object>();
+
+export interface ReplaceableServiceWorker extends ServiceWorkerControlWorker, EventTarget {
+  readonly state: string;
+}
+
+/**
+ * Lets a deploy's service worker take the page over before any Worker is asked for. Chromium may
+ * lose a module Worker's script request made meanwhile: no response, no error. Chromium's own check
+ * for a deploy at the same URL runs after the page has loaded, so it is asked for here.
+ * Offline, or with a replacement that requests still under way hold up, the open goes on under the
+ * earlier one.
+ *
+ * A page without a controller beside an active service worker (hard reload; unregister then register
+ * while another client lives) gets none by itself: that one claimed its pages when it activated. It
+ * is asked to claim again.
+ */
+export async function awaitServiceWorkerReplacement(
+  container: ServiceWorkerControlContainer,
+  registration: {
+    readonly installing: ReplaceableServiceWorker | null;
+    readonly waiting: ReplaceableServiceWorker | null;
+    readonly active: ReplaceableServiceWorker | null;
+    update(): Promise<unknown>;
+  },
+  timers: ServiceWorkerControlTimers,
+): Promise<void> {
+  const isChecked = checkedRegistrations.has(registration);
+  checkedRegistrations.add(registration);
+  if (container.controller === null) {
+    // First install: it claims the page when it activates.
+    if (registration.active === null) return;
+    registration.active.postMessage(
+      { type: SW_CLAIM, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION },
+      [],
+    );
+  }
+  let timerId: number | undefined;
+  const ended = new AbortController();
+  let check = (): void => {};
+  const onChange = (): void => check();
+  const bound = new Promise<void>((resolve) => {
+    timerId = timers.setTimeout(resolve, REPLACEMENT_TIMEOUT_MS);
+  });
+  const replaced = async (): Promise<void> => {
+    if (!isChecked) await registration.update().catch(() => {});
+    // `active` while it activates: it claims the page then.
+    const next = registration.installing ?? registration.waiting ?? registration.active;
+    if (next === null) return;
+    await new Promise<void>((resolve) => {
+      check = () => {
+        // Chromium reports `activated` 1 s after the claim. That state counts for a page another
+        // registration controls: this one never will.
+        if (container.controller === next || ['activated', 'redundant'].includes(next.state))
+          resolve();
+      };
+      next.addEventListener('statechange', onChange, { signal: ended.signal });
+      check();
+    });
+  };
+  container.addEventListener('controllerchange', onChange);
+  await Promise.race([replaced(), bound]);
+  container.removeEventListener('controllerchange', onChange);
+  ended.abort();
+  if (timerId !== undefined) timers.clearTimeout(timerId);
 }
 
 export function proveRiftyServiceWorkerControl(
@@ -109,7 +188,9 @@ export function proveRiftyServiceWorkerControl(
           finish(toError(error));
           return;
         }
-        if (currentController !== controller || !isMatchingPong(event.data, previewPrefix)) return;
+        const transportErrorToken = matchPongToken(event.data, previewPrefix);
+        if (currentController !== controller || transportErrorToken === null) return;
+        recordSwTransportErrorToken(controller, transportErrorToken, previewPrefix);
         finish();
       };
       activeAttempt = { controller, port: channel.port1, onMessage };
@@ -152,17 +233,45 @@ export function proveRiftyServiceWorkerControl(
   });
 }
 
-function isMatchingPong(value: unknown, previewPrefix: string): boolean {
-  if (value === null || typeof value !== 'object') return false;
+function matchPongToken(value: unknown, previewPrefix: string): string | null {
+  if (value === null || typeof value !== 'object') return null;
   const frame = value as Readonly<Record<string, unknown>>;
-  return (
-    frame.type === SW_PONG &&
-    frame.from === 'service-worker' &&
-    frame.frameVersion === SW_FRAME_VERSION &&
-    frame.routingVersion === SW_ROUTING_VERSION &&
-    (frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix) ===
+  if (
+    frame.type !== SW_PONG ||
+    frame.from !== 'service-worker' ||
+    frame.frameVersion !== SW_FRAME_VERSION ||
+    frame.routingVersion !== SW_ROUTING_VERSION ||
+    (frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix) !==
       previewPrefix
-  );
+  ) {
+    return null;
+  }
+  return typeof frame.transportErrorToken === 'string' && frame.transportErrorToken.length > 0
+    ? frame.transportErrorToken
+    : null;
+}
+
+export async function probeControlledPreview(
+  deps: {
+    readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
+    readonly serviceWorker: ServiceWorkerControlContainer;
+  },
+  previewPrefix: string | undefined,
+  url: string,
+  signal: AbortSignal,
+): Promise<{ readonly ok: boolean; readonly status: number }> {
+  const controllerBefore = deps.serviceWorker.controller;
+  const cachedTokenBefore = getSwTransportErrorToken(controllerBefore);
+  const res = await deps.fetch(url, { cache: 'no-store', signal });
+  await res.body?.cancel().catch(() => {});
+  const ok = await verifyPreviewUpstreamResponse(res, {
+    container: deps.serviceWorker,
+    controllerBefore,
+    cachedTokenBefore,
+    previewPrefix: previewPrefix ?? DEFAULT_PREVIEW_PREFIX,
+    signal,
+  });
+  return { ok, status: res.status };
 }
 
 function toError(value: unknown): Error {
