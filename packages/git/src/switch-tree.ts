@@ -11,6 +11,7 @@ import { FileSystem } from 'isomorphic-git/models';
 import { CheckoutConflictError, type CheckoutRefusal, UnmergedIndexError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { ignoredCollision } from './ignored-collision.ts';
 import { writeWorktreeEntry } from './worktree-entry.ts';
 
 interface Entry {
@@ -89,10 +90,12 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   const indexed = { fs: new FileSystem(fs), gitdir, cache };
 
   const staged = new Map<string, Entry>();
+  let unmerged: string[] = [];
   await GitIndexManager.acquire(indexed, async (index) => {
-    if (index.unmergedPaths.length > 0) throw new UnmergedIndexError([...index.unmergedPaths]);
+    unmerged = index.unmergedPaths;
     for (const { path, oid, mode } of index.entries) staged.set(path, { oid, mode });
   });
+  if (unmerged.length > 0 && !force) throw new UnmergedIndexError(unmerged);
   const fileMode = String(await git.getConfig({ fs, dir, path: 'core.filemode' })) !== 'false';
 
   /** The nearest thing above `path` that is not a real directory. */
@@ -104,8 +107,21 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     }
     return undefined;
   };
+  /** Something is there, links followed. A link to itself counts. */
+  const stands = async (path: string): Promise<boolean> => {
+    try {
+      await io.stat(abs(path));
+      return true;
+    } catch (error) {
+      return (error as { code?: unknown }).code === 'ELOOP' || absentOnProbe(error);
+    }
+  };
   /** The file on disk is `entry`; `missing` answers for an absent one. */
   const holds = async (path: string, entry: Entry, missing: boolean): Promise<boolean> => {
+    // A file or a link now stands where the directory was: not absence, but the user's change.
+    // Only a link to nowhere leaves the path absent, as in git.
+    const above = await obstacle(path);
+    if (above !== undefined) return missing && !(await stands(above));
     const stat = await lstat(path);
     if (!stat) return missing;
     if (entry.mode === GITLINK) return stat.isDirectory();
@@ -118,7 +134,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     const object = (await io.readFile(abs(path))) as Uint8Array;
     return (await git.hashBlob({ object })).oid === entry.oid;
   };
-  const ignored = (path: string): Promise<boolean> => git.isIgnored({ fs, dir, filepath: path });
+  const ignored = (path: string): Promise<boolean> => ignoredCollision({ fs, dir, gitdir }, path);
 
   const refused = new Map<CheckoutRefusal, string[]>();
   // A path in the way of two new files is listed twice, a changed file once: git's lists.
@@ -129,12 +145,11 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   const write = new Map<string, Entry>();
   const remove = new Set<string>();
 
-  /** `path` becomes a file where a directory stands. */
-  const clearDirectory = async (path: string): Promise<void> => {
-    const within = [...staged].filter(([name]) => name.startsWith(`${path}/`));
-    for (const [name, entry] of within) {
+  /** The directory at `path` holds nothing but what the index has. */
+  const checkDirectory = async (path: string): Promise<void> => {
+    for (const [name, entry] of staged) {
+      if (!name.startsWith(`${path}/`)) continue;
       if (!(await holds(name, entry, true))) return refuse('changed', name);
-      remove.add(name);
     }
     const untracked = async (at: string): Promise<boolean> => {
       for (const name of await io.readdir(abs(at))) {
@@ -157,20 +172,26 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     const standing = above ?? path;
     const stat = await lstat(standing);
     if (!stat || (await ignored(standing))) return;
-    if (stat.isDirectory()) await clearDirectory(standing);
+    if (stat.isDirectory()) await checkDirectory(standing);
     else if (above === undefined || !remove.has(above)) refuse(why, standing);
   };
 
   if (force) {
     const target = await changedPaths(input, cache, undefined, input.to);
     for (const path of staged.keys()) if (!target.has(path)) remove.add(path);
+    for (const path of unmerged) {
+      remove.add(path);
+      staged.delete(path);
+    }
     for (const [path, { to }] of target) {
       if (!to || (same(staged.get(path), to) && (await holds(path, to, false)))) continue;
       write.set(path, to);
+      if (path === cwd && (await lstat(path))) refuse('cwd', path);
     }
   } else {
     const free: [path: string, why: CheckoutRefusal][] = [];
-    for (const [path, { from, to }] of await changedPaths(input, cache, input.from, input.to)) {
+    const changes = await changedPaths(input, cache, input.from, input.to);
+    for (const [path, { from, to }] of changes) {
       const current = staged.get(path);
       if (same(current, to)) continue;
       if (current ? !same(current, from) : from && to) {
@@ -182,8 +203,28 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       if (to) write.set(path, to);
       else if (current) remove.add(path);
     }
+    // New files staged in a directory that becomes a file: git drops them or not, depending on
+    // the names beside it. Here they are never dropped.
+    for (const name of staged.keys()) {
+      if (!changes.has(name) && parentsOf(name).some((above) => changes.get(above)?.to)) {
+        refuse('changed', name);
+      }
+    }
     for (const [path, why] of free) await absent(path, why);
-    if (refused.size > 0) throw new CheckoutConflictError(refused);
+    // git does not look into a directory whose place is already refused to a file.
+    const taken = (refused.get('untracked-overwritten') ?? []).filter((at) => changes.get(at)?.to);
+    const seen = refused
+      .get('changed')
+      ?.filter((p) => !parentsOf(p).some((at) => taken.includes(at)));
+    if (seen) refused.set('changed', seen);
+  }
+  if (refused.size > 0) throw new CheckoutConflictError(refused);
+
+  // A missing object stops the switch here, not halfway.
+  const blobs = new Map<string, Uint8Array>();
+  for (const { oid, mode } of write.values()) {
+    if (mode === GITLINK || blobs.has(oid)) continue;
+    blobs.set(oid, (await git.readBlob({ fs, dir, cache, oid })).blob);
   }
 
   const emptied = new Set<string>();
@@ -214,13 +255,16 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       if (!stat) await io.mkdir(abs(path));
       continue;
     }
-    const { blob } = await git.readBlob({ fs, dir, cache, oid });
     if (stat !== false && stat.isDirectory()) await removeTree(path);
-    await writeWorktreeEntry(io, abs(path), mode, blob);
+    await writeWorktreeEntry(io, abs(path), mode, blobs.get(oid) as Uint8Array);
   }
   await GitIndexManager.acquire(indexed, async (index) => {
     for (const path of remove) if (index.has({ filepath: path })) index.delete({ filepath: path });
     for (const [path, { oid, mode }] of write) {
+      // A new file staged where a directory comes, and gone from the disk.
+      for (const above of parentsOf(path)) {
+        if (index.has({ filepath: above })) index.delete({ filepath: above });
+      }
       index.insert({ filepath: path, oid, stats: { ...(await io.lstat(abs(path))), mode } });
     }
   });

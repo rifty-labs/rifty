@@ -297,7 +297,7 @@ export function renderRevisionAndPathAmbiguity(arg: string, ctx: CommandContext)
 type CheckoutPlan =
   | { kind: 'create'; name: string; reset: boolean; startPoint?: string; force: boolean }
   | { kind: 'detach'; commit: string; force: boolean }
-  | { kind: 'restore-explicit'; pathspecs: string[]; source?: string }
+  | { kind: 'restore-explicit'; pathspecs: string[]; source?: string; force: boolean }
   | { kind: 'positional'; positionals: string[]; force: boolean };
 
 /** Read-only checkout resolution shared by mutation planning and execution. */
@@ -388,6 +388,9 @@ export function parseCheckout(args: string[]): CheckoutPlan {
   for (let i = 0; i < flagTokens.length; i++) {
     const t = flagTokens[i] as string;
     if (t === '-b' || t === '-B') {
+      if (createName !== undefined && reset !== (t === '-B')) {
+        throw new Error("options '-b', '-B', and '--orphan' cannot be used together");
+      }
       createName = flagTokens[++i];
       reset = t === '-B';
       if (createName === undefined) {
@@ -422,9 +425,14 @@ export function parseCheckout(args: string[]): CheckoutPlan {
     }
   }
 
+  // Neither form takes paths.
+  const path = afterDashDash[0] ?? positionals[1];
   if (detach) {
-    if (createName !== undefined || dashDash !== -1 || positionals.length > 1) {
-      throw new NotImplementedError('git.checkout.detach-args');
+    if (createName !== undefined) {
+      throw new Error("'--detach' cannot be used with '-b/-B/--orphan'");
+    }
+    if (path !== undefined) {
+      throw new Error(`git checkout: --detach does not take a path argument '${path}'`);
     }
     return { kind: 'detach', commit: positionals[0] ?? 'HEAD', force };
   }
@@ -432,6 +440,10 @@ export function parseCheckout(args: string[]): CheckoutPlan {
     if (afterDashDash.includes('') || positionals[0] === '') throw new EmptyPathspecError();
     if (positionals.length > 1) throw new NotImplementedError('git.checkout.args');
     startPoint = positionals[0];
+    if (path !== undefined) {
+      if (startPoint === undefined) throw new StartPointError(path, createName);
+      throw new Error(`Cannot update paths and switch to branch '${createName}' at the same time.`);
+    }
     return { kind: 'create', name: createName, reset, startPoint, force };
   }
   if (dashDash !== -1) {
@@ -443,6 +455,7 @@ export function parseCheckout(args: string[]): CheckoutPlan {
       kind: 'restore-explicit',
       pathspecs: afterDashDash,
       source: positionals[0],
+      force,
     };
   }
   return { kind: 'positional', positionals, force };
@@ -474,15 +487,18 @@ export async function prepareCheckout(
     return { kind: 'switch', ref: plan.commit, force: plan.force, create: false, detach: true };
   }
   if (plan.kind === 'restore-explicit') {
-    return plan.pathspecs.length === 0
-      ? {
-          kind: 'noop',
-          ...(plan.source !== undefined ? { source: plan.source } : {}),
-        }
+    const { pathspecs, source, force } = plan;
+    // `git checkout <branch> --` switches. A name that does not resolve is reported by the noop.
+    if (pathspecs.length === 0 && source !== undefined) {
+      const resolved = await g.resolveRevision(source).catch(() => undefined);
+      if (resolved !== undefined) return { kind: 'switch', ref: source, force, create: false };
+    }
+    return pathspecs.length === 0
+      ? { kind: 'noop', ...(source !== undefined ? { source } : {}) }
       : {
           kind: 'restore',
-          pathspecs: plan.pathspecs.map(mapPathspec),
-          ...(plan.source !== undefined ? { source: plan.source } : {}),
+          pathspecs: pathspecs.map(mapPathspec),
+          ...(source !== undefined ? { source } : {}),
         };
   }
 
