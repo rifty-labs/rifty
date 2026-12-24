@@ -63,6 +63,7 @@ import {
 } from '@riftydev/runtime-js/internal/twin-substitution';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
+import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmNodePrograms } from '../glue/npm-entry.ts';
 import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
@@ -79,8 +80,8 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
-import { NPM_INSTALL, relayNpmInstall } from './npm-install-route.ts';
-import { NPM_MOUNT, enterNpm, npmNodePrograms } from './npm-process.ts';
+import { relayNpmInstall } from './npm-install-route.ts';
+import { enterNpm } from './npm-process.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
@@ -190,7 +191,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     startTtyMode(proc);
   }
 
-  if (launch.kind === 'program' && !originalNpm) {
+  if (launch.kind === 'program' && !originalNpm && isNpmEntry(requiredEntryPath(entryPath))) {
     const code = await enterNpm(requiredEntryPath(entryPath), proc, {
       install: (message) => readKernelSyncApi()!.call(NPM_INSTALL, message),
       ...(npmFallback ? { mount: () => void readKernelSyncApi()!.call(NPM_MOUNT, {}) } : {}),

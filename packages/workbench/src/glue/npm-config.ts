@@ -78,8 +78,8 @@ export async function npmRegistry(
   at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
 ): Promise<string | undefined> {
   if (npmEnvValue(at.env, 'registry') !== undefined) return undefined;
-  // Not imported above: this module is in the no-COI owner's start graph (ADR-0620).
-  const { connectedRegistry } = await import('@riftydev/net');
+  // On demand: a sandbox may be composed without net.
+  const { connectedRegistry } = await import('./connected-registry.ts');
   const value = (await npmConfigValue(vfs, at, 'registry'))?.value || connectedRegistry();
   const url = value && URL.canParse(value) ? new URL(value).href : value;
   return url === NPM_REGISTRY ? undefined : url;

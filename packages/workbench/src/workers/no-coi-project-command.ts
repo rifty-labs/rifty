@@ -32,8 +32,9 @@ import {
   ShellCommandLifecycleError,
 } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
+import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
-import { NPM_CLI, NPX_CLI, routeNpm } from '../glue/npm-route.ts';
+import { routeNpm } from '../glue/npm-route.ts';
 import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
 import {
   runCapturedShellCommand,
@@ -44,6 +45,8 @@ import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { npmRefusal } from './npm-process.ts';
+
+export { createNoCoiCommandInstalls } from './no-coi-command-installs.ts';
 
 interface CommandHooks {
   readonly externalNpm?: boolean;

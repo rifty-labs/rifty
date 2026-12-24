@@ -5,7 +5,7 @@
  */
 import { NODE_PROCESS_IDENTITY, RIFTY_ACCOUNT } from '@riftydev/runtime-js/internal';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { NPM_CLI, NPM_ROOT } from './npm-route.ts';
+import { NPM_CLI, NPM_ROOT } from './npm-entry.ts';
 
 type Env = Readonly<Record<string, string>>;
 

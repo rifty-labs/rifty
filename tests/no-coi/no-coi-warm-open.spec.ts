@@ -266,12 +266,15 @@ test('public fs and guest copy cannot manufacture reserved installation authorit
   expect(
     await invoke(page, 'evaluate', [
       `
-    try { require('node:fs').renameSync(${JSON.stringify(`${root}/node_modules`)}, ${JSON.stringify(`${root}/moved-tree`)}); console.log('unexpected-success'); }
-    catch (error) { console.log('claim-rejected:' + error.code); }
+    const fs = require('node:fs');
+    fs.renameSync(${JSON.stringify(`${root}/node_modules`)}, ${JSON.stringify(`${root}/moved-tree`)});
+    fs.renameSync(${JSON.stringify(`${root}/moved-tree`)}, ${JSON.stringify(`${root}/node_modules`)});
+    console.log('moved');
   `,
     ]),
-  ).toContain('claim-rejected:');
-  expect(await durableTree(page)).toEqual(before);
+  ).toContain('moved');
+  // The tree moves as in Node and loses its claim: moved back, it is not trusted.
+  expect(await durableTree(page)).toEqual(before.filter(({ path }) => path !== stamp));
   await invoke(page, 'dispose');
 });
 

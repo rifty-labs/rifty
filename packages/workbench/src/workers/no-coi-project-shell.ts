@@ -5,7 +5,7 @@ import {
   noCoiNpmImageUrl,
 } from '@riftydev/runtime-js/internal';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
-import { npmNodePrograms } from './npm-process.ts';
+import { npmNodePrograms } from '../glue/npm-entry.ts';
 
 /** The npm image is the only npm (`npmImageMode: 'replace'`). */
 export function originalNpm(): boolean {

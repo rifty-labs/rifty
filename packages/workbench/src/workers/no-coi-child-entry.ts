@@ -10,10 +10,9 @@ import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
+import { NPM_INSTALL, NPM_MOUNT, isNpmEntry } from '../glue/npm-entry.ts';
 import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
 import type { PreparedTwins } from './no-coi-twin-rules.ts';
-import { NPM_INSTALL } from './npm-install-route.ts';
-import { NPM_MOUNT, enterNpm } from './npm-process.ts';
 
 /** A call, not module code: the owner's realm loads this module too, only to have it cached. */
 export function startNoCoiChild(): void {
@@ -42,8 +41,9 @@ export function startNoCoiChild(): void {
         }
       });
     },
-    (entry, call) => {
-      if (originalNpm()) return Promise.resolve(undefined);
+    async (entry, call) => {
+      if (originalNpm() || !isNpmEntry(entry)) return undefined;
+      const { enterNpm } = await import('./npm-process.ts');
       const mount = () => void call(NPM_MOUNT, {});
       return enterNpm(entry, globalThis.process, {
         install: (message) => call(NPM_INSTALL, message),

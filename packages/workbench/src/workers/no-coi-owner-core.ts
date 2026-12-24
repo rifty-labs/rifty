@@ -1,13 +1,9 @@
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
-import type { CommandContext } from '@riftydev/shell';
 import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
+import { NPM_INSTALL, NPM_MOUNT } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
-import type { NpmInstallCommand } from '../glue/npm-scripts.ts';
-import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
-import { type NoCoiInstallTurns, createNoCoiInstallTurns } from './no-coi-install-turns.ts';
+import type { NoCoiCommandInstall, NoCoiCommandInstalls } from './no-coi-command-installs.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
-import { NPM_INSTALL, createNpmInstalls } from './npm-install-route.ts';
-import { NPM_MOUNT } from './npm-process.ts';
 /// <reference lib="webworker" />
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
@@ -166,7 +162,8 @@ const retirement = { afterFlush: false };
 let activeCommand: {
   id: number;
   controller: AbortController;
-  installs: ReturnType<typeof createNpmInstalls>;
+  /** With the command's chunk, before anything runs. */
+  installs?: NoCoiCommandInstalls;
   allowedCommands?: readonly string[];
 } | null = null;
 
@@ -222,12 +219,7 @@ function activationSnapshot(
 
 async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
-  npm?: {
-    readonly request: ParsedNpmInstallRequest;
-    readonly context: CommandContext;
-    readonly turns: NoCoiInstallTurns;
-    readonly runPackageScript: PackageScriptStarter['run'];
-  },
+  npm?: NoCoiCommandInstall,
 ) {
   const loaders = composition.install;
   if (loaders === undefined) throw refusal('install');
@@ -491,67 +483,14 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     const controller = new AbortController();
     const imageUrl = noCoiNpmImageUrl();
     const fallback = noCoiNpmFallback();
-    // Programs start them side by side.
-    const turns = createNoCoiInstallTurns();
-    const install = async (
-      args: readonly string[],
-      context: CommandContext,
-      command: NpmInstallCommand,
-      runPackageScript: PackageScriptStarter['run'],
-    ): Promise<number> => {
-      if (composition.install === undefined) throw refusal('install');
-      const [{ parseNpmInstallRequest }, { reportFailedScript }] = await Promise.all([
-        import('../glue/npm-shell-command.ts'),
-        import('../glue/npm-install-scripts.ts'),
-      ]);
-      const parsed = parseNpmInstallRequest(args, command);
-      if (parsed.status === 'rejected') {
-        context.stderr.write(parsed.message);
-        return 1;
-      }
-      if (input.registryUrl === undefined)
-        throw Object.assign(
-          new Error(
-            'No registry is connected to this sandbox; configure toolchain.registryUrl to run npm install',
-          ),
-          { name: 'SandboxRegistryMissingError' },
-        );
-      const { registryUrl } = input;
-      // A stopped one holds its turn until it has unwound.
-      try {
-        await turns.take(context, () => {
-          context.signal?.throwIfAborted();
-          return installManifest(
-            { cwd: context.cwd, registryUrl },
-            { request: parsed.request, context, turns, runPackageScript },
-          );
-        });
-        return 0;
-      } catch (error) {
-        const exit = reportFailedScript(error, context);
-        if (exit === undefined) throw error;
-        return exit;
-      }
-    };
-    // `npm install` a program started (npm-install-route.ts).
-    const installs = createNpmInstalls(({ args, cwd, env }, write, signal) => {
-      const [command, ...specs] = args as [NpmInstallCommand, ...string[]];
-      const stdout = { write: (text: string) => write(1, text) };
-      const stderr = { write: (text: string) => write(2, text) };
-      const context = { cwd, env: { ...env }, stdout, stderr, signal };
-      return install(specs, context, command, async (line, at) => {
-        const { runScriptChild } = await import('./npm-script-child.ts');
-        return runScriptChild(line, at);
-      });
-    });
     activeCommand = {
       id: request.id,
       controller,
-      installs,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
     self.postMessage({ type: 'toolchain-command-started', id: request.id });
     let command: ToolchainCommandResult;
+    let installs: NoCoiCommandInstalls | undefined;
     let unsettled = false;
     let release: (() => void) | undefined;
     try {
@@ -566,7 +505,15 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       }
       if (imageUrl !== undefined && fallback === undefined)
         await mountNpm(imageUrl, controller.signal);
-      const { runNoCoiProjectCommand } = await commandChunk;
+      const { runNoCoiProjectCommand, createNoCoiCommandInstalls } = await commandChunk;
+      installs = createNoCoiCommandInstalls(
+        () => {
+          if (composition.install === undefined) throw refusal('install');
+        },
+        input.registryUrl,
+        installManifest,
+      );
+      activeCommand.installs = installs;
       command = await runNoCoiProjectCommand(input, controller.signal, {
         fs: projectFs(),
         externalNpm: imageUrl !== undefined && fallback === undefined,
@@ -587,7 +534,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         flush: () => checkedRuntimeFsFlush(flushProject),
         effects: projectContext.effects,
         listPorts: net?.listPorts,
-        install,
+        install: installs.install,
       });
       if (command.requiresTermination) {
         unsettled = true;
@@ -601,7 +548,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
           : activationSnapshot(activationCwd ?? input.project.root, activationBindings);
       return { command, ...(state === undefined ? {} : { activationState: state }) };
     } finally {
-      await installs.close();
+      await installs?.programs.close();
       if (!unsettled) {
         activeCommand = null;
         if (release !== undefined) {
@@ -709,8 +656,8 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     return null;
   });
   getKernelHandlers().register(NPM_INSTALL, (call, caller) => {
-    if (activeCommand === null) throw new Error('npm: no command is running');
-    return activeCommand.installs.handle(call, caller);
+    if (!activeCommand?.installs) throw new Error('npm: no command is running');
+    return activeCommand.installs.programs.handle(call, caller);
   });
   closeToolchainWorker = installToolchainCloseSignal();
   setRuntimeWorkerFsComposition(() => {

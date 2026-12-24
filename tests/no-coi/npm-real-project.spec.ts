@@ -34,19 +34,20 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
           const { exitCode, stdout, stderr } = await project.run(line).completion;
           return { exitCode, stdout, stderr };
         };
-        const refused = await run('npm install');
+        const failed = await run('npm install');
+        const written = await project.fs.readFile('package-lock.json', 'utf8');
         const install = await run('npm install --ignore-scripts');
         const lock = await project.fs.readFile('package-lock.json', 'utf8');
         const first = await run('node main.js');
         await project.fs.writeFile('.npmrc', 'ignore-scripts=true\n');
         const again = await run('npm install');
         return {
-          refused,
+          failed,
           install,
           first,
           again,
           second: await run('node main.js'),
-          sameLock: (await project.fs.readFile('package-lock.json', 'utf8')) === lock,
+          locks: [written, lock, await project.fs.readFile('package-lock.json', 'utf8')],
         };
       } finally {
         sandbox.dispose();
@@ -54,11 +55,12 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
     },
     { root, packageJson, program },
   );
-  expect(result.refused.exitCode).toBe(1);
-  expect(result.refused.stderr).toContain('npm-client.lifecycle.prepare');
+  // The project asks for husky and does not depend on it: as in npm, packages and lock are there.
+  expect(result.failed.exitCode, result.failed.stderr).toBe(127);
+  expect(result.failed.stderr).toContain('npm error command sh -c husky');
   expect(result.install.exitCode, result.install.stderr).toBe(0);
   expect(result.first).toMatchObject({ exitCode: 0, stdout: printed });
   expect(result.again.exitCode, result.again.stderr).toBe(0);
   expect(result.second).toMatchObject({ exitCode: 0, stdout: printed });
-  expect(result.sameLock).toBe(true);
+  expect(new Set(result.locks).size).toBe(1);
 });

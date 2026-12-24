@@ -3,11 +3,11 @@
 // metadata published for guest Workers at its owned root (ADR-0628).
 import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import { ShmMirrorPublisher } from '@riftydev/vfs/internal';
+import { NPM_MOUNT } from '../glue/npm-entry.ts';
 import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import { NPM_IMAGE_ROOT, guestPrivateRoot } from './guest-layout.ts';
 import { type NoCoiProjectFsInner, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 import { emptyNpmImage, fetchNpmImage, npmMount } from './npm-image.ts';
-import { NPM_MOUNT } from './npm-process.ts';
 
 /** Under it the overlay answers from the image alone, and refuses every write (`npmMount`). */
 export const NPM_IMAGE_MIRROR_ROOT = NPM_IMAGE_ROOT;

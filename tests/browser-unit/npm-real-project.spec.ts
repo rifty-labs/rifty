@@ -41,17 +41,17 @@ test('a cloned project with bcrypt, an install script, TypeScript 7 and prepare 
   test.setTimeout(240_000);
   await open(page, 'npm-real-project', { 'package.json': packageJson, 'main.js': program });
   try {
-    // rifty runs no install script: the refusal names the owner and the way out, nothing is written.
-    const refused = await execLine(page, 'npm install');
-    expect(refused.exit, refused.out).toBe(1);
-    expect(refused.out).toContain('npm-client.lifecycle.prepare');
-    expect(refused.out).toContain('--ignore-scripts');
-    expect((await readOwnerFile(page, '/scratch/package-lock.json')).ok).toBe(false);
+    // The project asks for husky and does not depend on it: as in npm, packages and lock are there.
+    const failed = await execLine(page, 'npm install');
+    expect(failed.exit, failed.out).toBe(127);
+    expect(failed.out).toContain('npm error command sh -c husky');
+    const written = await readOwnerFile(page, '/scratch/package-lock.json');
 
     const install = await execLine(page, 'npm install --ignore-scripts');
     expect(install.exit, install.out).toBe(0);
     expect(await run(page)).toEqual({ exit: 0, out: printed });
     const lock = await readOwnerFile(page, '/scratch/package-lock.json');
+    expect(lock.text).toBe(written.text);
     const { packages } = JSON.parse(lock.text);
     expect(Object.keys(packages).sort()).toEqual([
       '',
