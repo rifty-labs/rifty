@@ -36,7 +36,7 @@ const PUBLISHED: readonly Published[] = [
   { name: 'exact', version: '1.0.0', dependencies: { leaf: '1.1.0' } },
   { name: '@scope/tool', version: '1.0.0', dependencies: { branch: '1.0.0' } },
   { name: 'platformed', version: '1.0.0', optionalDependencies: { 'platformed-aix': '1.0.0' } },
-  { name: 'platformed-aix', version: '1.0.0', os: ['aix'] },
+  { name: 'platformed-aix', version: '1.0.0', os: ['aix'], cpu: ['ppc64'] },
   {
     name: 'plugin',
     version: '1.0.0',
@@ -333,7 +333,7 @@ const ROWS: readonly {
     left: { 'node_modules/exact': '1.0.0', 'node_modules/exact/node_modules/leaf': '1.1.0' },
   },
   {
-    name: 'platform entries of the packages that stay are kept',
+    name: 'a package whose platform package is skipped stays without it',
     line: 'npm uninstall leaf',
     manifest: { ...app, dependencies: { leaf: '^1.0.0', platformed: '^1.0.0' } },
     left: { 'node_modules/platformed': '1.0.0' },

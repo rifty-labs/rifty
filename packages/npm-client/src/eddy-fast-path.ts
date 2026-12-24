@@ -604,7 +604,7 @@ function analyzeLockfileRequest(
       return;
     }
     const registryName = hit.entry.name ?? installName;
-    assertShimSupported({ ...hit.entry, name: registryName });
+    assertShimSupported({ ...hit.entry, name: installName, registryName });
     if (reachablePaths.has(hit.installPath)) return;
     reachablePaths.add(hit.installPath);
     const childContext: ResolveContext = {
@@ -625,7 +625,7 @@ function analyzeLockfileRequest(
     )) {
       visit(companionName, companionRange, {
         ...childContext,
-        companionTriggerVersion: hit.entry.version,
+        companionTrigger: { name: registryName, version: hit.entry.version },
       });
     }
   };

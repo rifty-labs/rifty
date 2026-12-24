@@ -4,7 +4,6 @@ import {
   readKernelEntryBootstrap,
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
-import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
 
@@ -72,6 +71,8 @@ export interface NodeEntryWorkerThreadLaunch {
   /** Inherited guest mount point of that project (ADR-0531). */
   readonly publicRoot?: string;
   readonly threadId: number;
+  /** The program of a `{ eval: true }` Worker, instead of a file. */
+  readonly source?: string;
   /** `structuredClone` of the parent's `workerData`; opaque here, never copied or frozen (Node). */
   readonly workerData?: unknown;
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
@@ -186,17 +187,6 @@ function stringArrayOwnField(
     }
   }
   return Object.freeze([...value]);
-}
-
-/** A launch's startup tokens: re-compiled, so a token no child can honour is a protocol error. */
-function startupExecArgvValue(value: unknown): readonly string[] | undefined {
-  if (value === undefined) return undefined;
-  try {
-    return compileNodeStartupOptions(value, 'child_process.fork').execArgv;
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new TypeError(`node-entry bootstrap launch.execArgv is not carriable: ${reason}`);
-  }
 }
 
 export function snapshotNodeEntryRuntimeBindings(
@@ -375,7 +365,9 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const previewScope = previewScopeValue(optionalOwnField(record, 'previewScope'));
     const terminal = optionalOwnField(record, 'terminal');
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
-    const execArgv = startupExecArgvValue(optionalOwnField(record, 'execArgv'));
+    const execArgv = Object.hasOwn(record, 'execArgv')
+      ? stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch')
+      : undefined;
     const sh = optionalOwnField(record, 'sh');
     if (sh !== undefined && (typeof sh !== 'string' || sh === '')) {
       throw new TypeError('node-entry bootstrap launch.sh must be a non-empty string');
@@ -453,6 +445,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'remoteFsRoot',
         'publicRoot',
         'threadId',
+        'source',
         'workerData',
         'runtimeBindings',
         'execArgv',
@@ -466,15 +459,21 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       requiredOwnField(record, 'threadId', 'node-entry bootstrap launch'),
       'node-entry bootstrap launch.threadId',
     );
+    const source = optionalOwnField(record, 'source');
+    if (source !== undefined && typeof source !== 'string')
+      throw new TypeError('node-entry bootstrap launch.source must be a string');
     const workerData = optionalOwnField(record, 'workerData');
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
-    const execArgv = startupExecArgvValue(optionalOwnField(record, 'execArgv'));
+    const execArgv = Object.hasOwn(record, 'execArgv')
+      ? stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch')
+      : undefined;
     return Object.freeze({
       kind: 'worker-thread',
       remoteFs,
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),
       ...(publicRoot === undefined ? {} : { publicRoot }),
       threadId,
+      ...(source === undefined ? {} : { source }),
       ...(workerData === undefined ? {} : { workerData }),
       ...(runtimeBindings === undefined
         ? {}

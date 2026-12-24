@@ -170,10 +170,6 @@ interface Row {
 
 const TREE = 'd/ d/g="g" f="f" l@f';
 const failed = (stderr: string, exit = 1, tree = TREE): Row => ({ exit, stdout: '', stderr, tree });
-const REDIRECT =
-  "the shell's redirect diagnostic, same for every operand (backlog shell/redirect-opens-after-command)";
-const COMMANDLESS_REDIRECT =
-  'commandless redirects have no command in shell.ts, same for every operand (backlog shell/redirect-opens-after-command)';
 const TARGET =
   'cp/mv multi-source wording predates coreutils 9.4, same for every operand (backlog shell/cp-mv-diagnostics-name-operand)';
 const CP_DIAG =
@@ -194,19 +190,6 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   'cp -rnv l ""': { why: CP_DIAG, row: { exit: 0, stdout: '', stderr: '', tree: TREE } },
   'cp f d ""': { why: TARGET, row: failed("cp: target '' is not a directory\n") },
   'mv f d ""': { why: TARGET, row: failed("mv: target '' is not a directory\n") },
-  'echo x > ""': {
-    why: REDIRECT,
-    row: failed('echo: redirect write failed: : ENOENT:  [EREDIRECT]\n'),
-  },
-  'echo x >> ""': {
-    why: REDIRECT,
-    row: failed('echo: redirect write failed: : ENOENT:  [EREDIRECT]\n'),
-  },
-  'cat < ""': { why: REDIRECT, row: failed('cat: : No such file or directory\n') },
-  '> ""': { why: COMMANDLESS_REDIRECT, row: failed(': command not found\n', 127) },
-  '>> ""': { why: COMMANDLESS_REDIRECT, row: failed(': command not found\n', 127) },
-  '< ""': { why: REDIRECT, row: failed(': : No such file or directory\n') },
-  'X=1 > ""': { why: COMMANDLESS_REDIRECT, row: failed(': command not found\n', 127) },
 };
 
 /**
@@ -374,7 +357,7 @@ function linux(command: string, initGit = false): Row {
     return {
       exit: got.status,
       stdout: got.stdout.replaceAll(dir, '/t'),
-      // The shell's own diagnostics name no `bash: line N:` (rifty runs no script file).
+      // Compared without the shell's own name and line, in `rifty` too.
       stderr: got.stderr.replaceAll('bash: line 1: ', ''),
       tree,
     };
@@ -443,7 +426,12 @@ async function rifty(
         initGit,
       )
     : 'GONE';
-  return { exit: got.exitCode, stdout: got.stdout, stderr: got.stderr, tree };
+  return {
+    exit: got.exitCode,
+    stdout: got.stdout,
+    stderr: got.stderr.replace(/^bash: /gmu, ''),
+    tree,
+  };
 }
 
 describe('the empty operand names nothing: rifty sh as GNU bash/coreutils, or declared', () => {

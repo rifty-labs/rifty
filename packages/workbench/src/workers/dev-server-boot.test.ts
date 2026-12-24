@@ -2,21 +2,24 @@ import { listPorts } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
-import { bootDevServer } from './dev-server-boot.ts';
+import { type DevServerLog, bootDevServer } from './dev-server-boot.ts';
 
 interface BootAttempt {
   readonly logs: string[];
-  readonly log: (chunk: string) => void;
+  readonly errors: string[];
+  readonly log: DevServerLog;
   readonly publishSnapshot: () => void;
   readonly publishes: () => number;
 }
 
 function makeSinks(): BootAttempt {
   const logs: string[] = [];
+  const errors: string[] = [];
   let published = 0;
   return {
     logs,
-    log: (chunk) => logs.push(chunk),
+    errors,
+    log: (chunk, stream) => (stream === 'stdout' ? logs : errors).push(chunk),
     publishSnapshot: () => {
       published += 1;
     },
@@ -27,6 +30,7 @@ function makeSinks(): BootAttempt {
 const NODE_SERVER_ENTRY = [
   "import { createServer } from 'node:http';",
   "console.log('bu-entry-console-routed');",
+  "console.error('bu-entry-error-routed');",
   "const server = createServer((req, res) => { res.end('ok'); });",
   'server.listen(Number(process.env.PORT));',
   '',
@@ -80,6 +84,7 @@ describe('node-server boot', () => {
         `[workbench/worker] starting server /home/project/src/server.js on port ${String(cfg.port)}`,
       );
       expect(logText).toContain('bu-entry-console-routed');
+      expect(sinks.errors).toEqual(['bu-entry-error-routed\n']);
       expect(logText).toContain(`server is listening on internal port ${cfg.port}`);
       expect(logText).toContain('preview bridge ready');
       expect(listPorts()).toContain(cfg.port);

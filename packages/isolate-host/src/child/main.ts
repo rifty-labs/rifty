@@ -443,6 +443,17 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         if (state.stateWork === undefined) state.report(KIND.memory, new Uint8Array(0));
         else state.refuse(state.stateWork);
       },
+      memoryUsage: () => {
+        const heap = isolate.getHeapStatisticsSync();
+        const buffers = heap.externally_allocated_size;
+        return {
+          rss: heap.total_physical_size + heap.malloced_memory + buffers,
+          heapTotal: heap.total_heap_size,
+          heapUsed: heap.used_heap_size,
+          external: buffers,
+          arrayBuffers: buffers,
+        };
+      },
       // The guest bundle checked all this; checked again: an escaped guest is not trusted here.
       call: (index, bytes) => {
         if (state.reported || state.cancelled || state.stateWork !== undefined) return 0;
@@ -552,10 +563,11 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       code = await status.apply(undefined, [], { result: { copy: true } });
     state.status = exitStatus(code);
     if (sandbox && snapshot && !state.reported) {
-      // The end state, taken in the guest's realm: its bytes and its errors are the
-      // guest's. The reason is what this worker measured, never the guest's text: bytes
-      // over the cap are TOO_LARGE, anything else (a throw, not bytes) is CAPTURE
-      // (ADR-0568 §3). The copy out is bounded by the isolate's memory, the frame by the cap.
+      // End-state capture runs over private closure FS state through load-time primordials; the
+      // consumer still validates the bytes (ADR-0568 I7). The reason is what this worker measured,
+      // never the guest's text: bytes over the cap are TOO_LARGE, anything else (a throw, not
+      // bytes) is CAPTURE (ADR-0568 §3). The copy out is bounded by the isolate's memory, the
+      // frame by the cap.
       state.stateWork = 1;
       let bytes: unknown;
       try {

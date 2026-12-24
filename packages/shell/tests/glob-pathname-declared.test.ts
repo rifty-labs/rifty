@@ -6,8 +6,8 @@
  * Locale contract (declared): matching and collation by Unicode code point as `LC_ALL=C.UTF-8`
  * (used for cells with non-ASCII names); message quoting as `LC_ALL=C` (used for ASCII cells).
  *
- * Cells outside this single-segment directory/spelling class (multi-segment globs, redirect target
- * globs, pre-existing consumer trailing-slash `mv`/`cp` gaps) are declared with rifty's row and
+ * Cells outside this directory/spelling class (pre-existing consumer trailing-slash
+ * `mv`/`cp` gaps) are declared with rifty's row and
  * their backlog owner: pinned both ways so a fix reds its row. Escaped and partially quoted words
  * assert GNU bash's answer directly (per-character quote provenance is part of this PR).
  *
@@ -129,19 +129,10 @@ function dumpTree(fs: MemoryFsSync): string {
 const TREE = dumpTree(seedTree());
 const ok = (stdout: string, tree = TREE): Row => ({ exit: 0, stdout, stderr: '', tree });
 
-const MULTI_SEGMENT =
-  'multi-segment globs (metacharacters in a non-final path segment) pass through literally (backlog shell/glob-expansion)';
-const MULTI_SEGMENT_LITERAL_STAR =
-  "multi-segment glob with a directory literally named '*' passes through literally (backlog shell/glob-expansion; bash-equal on main by accident; head keeps what bash removes)";
-const REDIRECT_GLOB =
-  'redirect targets bypass glob expansion and bash ambiguous-redirect checks (backlog shell/redirect-target-glob-and-quote-handling)';
-const DATA_LOSS_REDIRECT =
-  'DATA-LOSS: redirect target bypasses glob expansion and ambiguous-redirect check, overwriting a literal file bash keeps (backlog shell/redirect-target-glob-and-quote-handling)';
 const DATA_LOSS_TRAILING_SLASH =
   'DATA-LOSS: consumer drops trailing-slash directory demand on a regular file, moving/overwriting where bash errors Not a directory (backlog vfs/one-path-walk-for-consumers)';
 
 const DATA_LOSS_EXCLUDED: Record<string, readonly string[]> = {
-  'data-loss-redirect: echo hi > *': ['t/*'],
   'data-loss-mv-slashed: mv \\*/ dest/': ['t/*', 't/dest/*'],
   'data-loss-cp-slashed: cp -r \\*/ dest/': ['t/dest/*'],
 };
@@ -151,63 +142,7 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
     why: 'rm keeps the directory link and its contents (backlog vfs/one-path-walk-for-consumers)',
     row: ok(''),
   },
-  // Multi-segment globs (backlog shell/glob-expansion)
-  "printf '[%s]\\n' */*": { why: MULTI_SEGMENT, row: ok('[*/*]\n') },
-  "printf '[%s]\\n' /*/*": { why: MULTI_SEGMENT, row: ok('[/*/*]\n') },
-  "printf '[%s]\\n' /t/*/*": { why: MULTI_SEGMENT, row: ok('[/t/*/*]\n') },
-  "printf '[%s]\\n' */g": { why: MULTI_SEGMENT, row: ok('[*/g]\n') },
-  "literal-star-dir: printf '[%s]\\n' */*": {
-    why: MULTI_SEGMENT_LITERAL_STAR,
-    row: ok('[*/*]\n', 't/ t/*/ t/*/one="KEEP"'),
-  },
-  'literal-star-dir: rm -rf */*': {
-    why: MULTI_SEGMENT_LITERAL_STAR,
-    row: ok('', 't/ t/*/ t/*/one="KEEP"'),
-  },
-
-  // Redirect target globs (backlog shell/redirect-target-glob-and-quote-handling)
-  'echo hi > /t/f*o': {
-    why: REDIRECT_GLOB,
-    row: ok(
-      '',
-      '.dot="dot" 1="1" a="a" ab="ab" rd/ rd/r="r" rld@/rd rlf@/a t/ t/.h="h" t/d/ t/d/.dh="dh" t/d/g="g" t/d/sub/ t/d/sub/s="s" t/dangling@nope t/f="f" t/f*o="hi\\n" t/foo="foo" t/l@f t/ld@d t/loop@loop',
-    ),
-  },
-  'echo hi > /t/f*': {
-    why: REDIRECT_GLOB,
-    row: ok(
-      '',
-      '.dot="dot" 1="1" a="a" ab="ab" rd/ rd/r="r" rld@/rd rlf@/a t/ t/.h="h" t/d/ t/d/.dh="dh" t/d/g="g" t/d/sub/ t/d/sub/s="s" t/dangling@nope t/f="f" t/f*="hi\\n" t/foo="foo" t/l@f t/ld@d t/loop@loop',
-    ),
-  },
-  'echo hi > /*': {
-    why: REDIRECT_GLOB,
-    row: ok(
-      '',
-      '*="hi\\n" .dot="dot" 1="1" a="a" ab="ab" rd/ rd/r="r" rld@/rd rlf@/a t/ t/.h="h" t/d/ t/d/.dh="dh" t/d/g="g" t/d/sub/ t/d/sub/s="s" t/dangling@nope t/f="f" t/foo="foo" t/l@f t/ld@d t/loop@loop',
-    ),
-  },
-  'echo hi > /a?': {
-    why: REDIRECT_GLOB,
-    row: ok(
-      '',
-      '.dot="dot" 1="1" a="a" a?="hi\\n" ab="ab" rd/ rd/r="r" rld@/rd rlf@/a t/ t/.h="h" t/d/ t/d/.dh="dh" t/d/g="g" t/d/sub/ t/d/sub/s="s" t/dangling@nope t/f="f" t/foo="foo" t/l@f t/ld@d t/loop@loop',
-    ),
-  },
-  'cat < /t/f*o': {
-    why: REDIRECT_GLOB,
-    row: { exit: 1, stdout: '', stderr: 'cat: /t/f*o: No such file or directory\n', tree: TREE },
-  },
-  'cat < /t/f*': {
-    why: REDIRECT_GLOB,
-    row: { exit: 1, stdout: '', stderr: 'cat: /t/f*: No such file or directory\n', tree: TREE },
-  },
-
   // Pre-existing DATA-LOSS rows outside this PR (also listed in DATA_LOSS_EXCLUDED)
-  'data-loss-redirect: echo hi > *': {
-    why: DATA_LOSS_REDIRECT,
-    row: ok('', 't/ t/*="hi\\n" t/a="A" t/dest/ t/dest/*="OLD" t/dest/keep="D"'),
-  },
   'data-loss-mv-slashed: mv \\*/ dest/': {
     why: DATA_LOSS_TRAILING_SLASH,
     row: ok('', 't/ t/a="A" t/dest/ t/dest/*="KEEP" t/dest/keep="D"'),
@@ -227,7 +162,8 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
       const row: Row = {
         exit: got.exitCode,
         stdout: got.stdout,
-        stderr: got.stderr,
+        // The capture drops bash's own `bash: line 1: `.
+        stderr: got.stderr.replace(/^bash: /gmu, ''),
         tree: dumpTree(fs),
       };
       const gnu: Row = {
@@ -282,89 +218,55 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
   });
 });
 
-describe('globs requiring field splitting', () => {
-  const error = 'Not implemented: shell.word-splitting ("pa b*": quote the variable)';
+describe('globs around field splitting: rifty as live bash', () => {
+  const X = "X='a b'; ";
   for (const command of [
-    'rm -f "p"$X*',
-    'mv "p"$X* dest',
-    'echo hi > "p"$X*',
-    'rm pa < "p"$X*',
-    'echo "p"$X* > pa',
-    'rm pa | echo "p"$X*',
-    'echo hi > pa | cat | echo "p"$X*',
-    'rm -f "p"$X* &',
+    `${X}printf '[%s]' "p"$X*`,
+    `${X}printf '[%s]' "p$X"*`,
+    `${X}printf '[%s]' $X $X"*"`,
+    `${X}printf '[%s]' [a/$X]`,
+    "X='a [b'; printf '[%s]' $X/c]",
+    "X='b* p?'; printf '[%s]' $X \"$X\"",
+    `${X}echo hi > "p"$X*; cat pa b1`,
+    `${X}echo hi > "p$X"1; cat "pa b1"`,
+    `${X}cat < "p"$X*`,
+    `${X}Y=$X*; printf '[%s]' "$Y"`,
+    `${X}printf '[%s]' Y=$X*`,
+    `${X}echo ok | Y=$X* cat`,
   ]) {
-    it(`refuses before dispatch or writes: ${command}`, async () => {
-      const fs = new MemoryFsSync();
-      fs.loadFixture({ '/t/pa': 'a', '/t/b1': 'b', '/t/pa b1': 'KEEP', '/t/pa b*': 'KEEP' });
-      const before = entries(fs);
-      const sh = new Shell({ cwd: '/t', fileSystem: fs });
-      const result = sh.run(`X='a b'; ${command}`);
-      await expect(result).rejects.toThrow(NotImplementedError);
-      await expect(result).rejects.toThrow(error);
-      expect(entries(fs)).toEqual(before);
+    it(command, async () => {
+      const files = { pa: 'a', b1: 'b', 'pa b1': 'KEEP', 'pa b*': 'KEEP' };
+      const dir = mkdtempSync(join(tmpdir(), 'glob-split-'));
+      try {
+        const fs = new MemoryFsSync();
+        fs.mkdirSync('/t', { recursive: true });
+        for (const [name, text] of Object.entries(files)) {
+          writeFileSync(join(dir, name), text);
+          fs.writeFileSync(`/t/${name}`, enc.encode(text));
+        }
+        const bash = spawnSync('bash', ['-c', command], {
+          argv0: 'bash',
+          cwd: dir,
+          env: { PATH: '/usr/bin:/bin', LC_ALL: 'C.UTF-8' },
+          encoding: 'utf8',
+        });
+        const got = await new Shell({ cwd: '/t', fileSystem: fs }).run(command);
+        expect([got.exitCode, got.stdout, got.stderr]).toEqual([
+          bash.status,
+          bash.stdout,
+          bash.stderr.replace(/^bash: line \d+: /gmu, 'bash: '),
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
   }
-
-  for (const [line, code] of [
-    ['true || echo "p"$X*', 0],
-    ['false && rm "p"$X*', 1],
-    ['true || echo "p"$X* &', 0],
-  ] as const) {
-    it(`leaves skipped pipelines unchecked: ${line}`, async () => {
-      const sh = new Shell({ fileSystem: new MemoryFsSync(), env: { X: 'a b' } });
-      expect(await sh.run(line)).toMatchObject({ exitCode: code, stdout: '', stderr: '' });
-    });
-  }
-
-  it('keeps earlier effects and rejects a job before announcing it', async () => {
-    const fs = new MemoryFsSync();
-    fs.loadFixture({ '/t/pa': 'KEEP' });
-    const sh = new Shell({ cwd: '/t', fileSystem: fs });
-    const chunks: string[] = [];
-    await expect(
-      sh.run(`X='a b'; echo done > out && rm pa "p"$X* &`, {
-        onChunk: (c) => chunks.push(c),
-      }),
-    ).rejects.toThrow(error);
-    expect(chunks).toEqual([]);
-    expect(dec.decode(fs.readFileBytesSync('/t/out'))).toBe('done\n');
-    expect(dec.decode(fs.readFileBytesSync('/t/pa'))).toBe('KEEP');
-  });
-
-  it('checks the current expansion, excluding assignment prefixes and completed commands', async () => {
-    const sh = new Shell({ fileSystem: new MemoryFsSync(), env: { X: 'a b' } });
-    expect((await sh.run(`X=a; echo $X*; X='a b'; echo ok | Y=$X* cat`)).stdout).toBe('a*\nok\n');
-    await expect(sh.run('echo Y=$X*')).rejects.toThrow('shell.word-splitting');
-  });
-
-  it('treats brackets on different sides of a slash as ordinary text', async () => {
-    const sh = new Shell({ fileSystem: new MemoryFsSync(), env: { X: 'a b' } });
-    expect((await sh.run(`printf '[%s]' [a/$X]`)).stdout).toBe('[[a/a b]]');
-    expect((await sh.run(`X='a [b'; printf '[%s]' $X/c]`)).stdout).toBe('[a [b/c]]');
-  });
-
-  it('keeps ordinary arguments and quoted wildcards without splitting', async () => {
-    const fs = new MemoryFsSync();
-    fs.loadFixture({ '/t/a b1': 'KEEP' });
-    const sh = new Shell({ cwd: '/t', fileSystem: fs });
-    expect((await sh.run(`X='a b'; printf '[%s]' $X $X"*"`)).stdout).toBe('[a b][a b*]');
-  });
 });
 
-describe('other token consumers: find -name, grep patterns, and language-service unchanged', () => {
+describe('other word consumers: find -name, grep patterns, and language-service unchanged', () => {
   for (const [line, code, text] of [
     ['echo "$UNSET"/* /\\* l*/', 0, '/1 /a /ab /rd /rld /rlf /t /* ld/\n'],
-    [
-      `X='a b'; echo $X*`,
-      1,
-      'sh: Not implemented: shell.word-splitting ("a b*": quote the variable)\n',
-    ],
-    [
-      `X='a b'; rm f | echo $X*`,
-      1,
-      'sh: Not implemented: shell.word-splitting ("a b*": quote the variable)\n',
-    ],
+    ["X='l* f'; echo $X", 0, 'l ld loop f\n'],
   ] as const) {
     it(`child_process sh -c: ${line}`, async () => {
       const fs = seedTree();
@@ -388,7 +290,7 @@ describe('other token consumers: find -name, grep patterns, and language-service
       });
       expect(exit).toEqual({ code, signal: null });
       expect(dumpTree(fs)).toBe(TREE);
-      expect(output).toEqual({ stdout: code === 0 ? text : '', stderr: code === 0 ? '' : text });
+      expect(output).toEqual({ stdout: text, stderr: '' });
     });
   }
 

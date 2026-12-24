@@ -1,4 +1,4 @@
-import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
 import { atLogLevel, isNpmFailure, npmLog, takeLogLevel } from './npm-log.ts';
 import {
   type ProjectPackageJson,
@@ -9,6 +9,7 @@ import {
   serializeProjectPackageJson,
   writePackageJson,
 } from './npm-package-json.ts';
+import { appendScriptArguments, scriptWords } from './npm-script-arguments.ts';
 import {
   UNINSTALL_ALIASES,
   UNINSTALL_SAVE_FLAG,
@@ -458,8 +459,8 @@ async function runPackageScript(
     ctx.stderr.write('npm: script execution is not available in this shell\n');
     return 1;
   }
-  // npm: `ignore-scripts` still runs the named script, without its pre and post.
-  const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
+  // npm: `--ignore-scripts` still runs the named script, without its pre and post.
+  const hooks = ignoreScripts ? {} : packageScripts;
   const scriptSteps = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
     [scriptName, appendScriptArguments(command, operands)],
@@ -474,32 +475,11 @@ async function runPackageScript(
   return result;
 }
 
-/** npm keeps the flags before `--`; the script gets the other words, and all after it. */
-function scriptWords(words: readonly string[]): { flags: string[]; operands: string[] } {
-  const end = words.includes('--') ? words.indexOf('--') : words.length;
-  const isFlag = (word: string) => word.startsWith('-') && word !== '-';
-  const own = words.slice(0, end);
-  return {
-    flags: own.filter(isFlag),
-    operands: [...own.filter((word) => !isFlag(word)), ...words.slice(end + 1)],
-  };
-}
-
-function appendScriptArguments(command: string, args: readonly string[]): string {
-  if (args.length === 0) return command;
-  return `${command} ${args.map(quoteShellWord).join(' ')}`;
-}
-
-function quoteShellWord(value: string): string {
-  if (/^[\w@%+=:,./-]+$/.test(value)) return value;
-  return `'${value.replace(/'/g, "'\\''")}'`;
-}
-
 /** Classify a leading-`-` install flag: which dep map it targets (or global),
  *  or the freshness escape hatch. */
 function installFlagKind(
   flag: string,
-): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
+): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'unknown' {
   if (flag === '-D' || flag === '--save-dev') return 'dev';
   if (flag === '-S' || flag === '--save') return 'prod';
   if (flag === '-E' || flag === '--save-exact') return 'exact';
@@ -507,8 +487,6 @@ function installFlagKind(
   // The stale-window escape hatch (ADR-0216): forces a fresh server-side
   // recompute AND bypasses pins/prefetch client-side (installer semantics).
   if (flag === '--prefer-online') return 'prefer-online';
-  // They turn off reports this npm never prints.
-  if (/^--(?:no-(?:audit|fund)|(?:audit|fund)=false)$/.test(flag)) return 'no-op';
   return 'unknown';
 }
 
@@ -567,7 +545,7 @@ export function parseNpmInstallRequest(
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       packageSpecs: pkgSpecs,
     },
@@ -708,7 +686,7 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.ignoreScripts);
+  const { ignoreScripts } = request;
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&

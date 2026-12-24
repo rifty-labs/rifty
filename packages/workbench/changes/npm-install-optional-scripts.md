@@ -1,1 +1,1 @@
-- Terminal npm: `--ignore-scripts` (also `npm_config_ignore_scripts` and the project's `.npmrc`), `--no-audit`/`--no-fund`; `npm install bcrypt` works and saves `bcrypt`'s own range.
+- Terminal npm: `npm install --ignore-scripts` and `npm run <script> --ignore-scripts`; `npm install bcrypt` works and saves `bcrypt`'s own range.

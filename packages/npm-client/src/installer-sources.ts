@@ -37,7 +37,7 @@ import {
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
 import { parseNpmAlias } from './npm-alias.ts';
-import { isPlainBakedRedirect, resolveEffectivePackageRequest } from './overrides.ts';
+import { isSubstituteInPlace, resolveEffectivePackageRequest } from './overrides.ts';
 import { type Packument, pickPackumentVersion } from './registry.ts';
 import { matchesRange } from './semver.ts';
 import { manifestIntegrity } from './tarball-integrity.ts';
@@ -596,9 +596,7 @@ function createRegistrySource(
           shadowProjection === undefined
             ? requiredDependencyEdges(manifest.dependencies, manifest.optionalDependencies)
             : { ...shadowProjection.dependencies },
-        // At another package's name a substitute brings no launchers: bcrypt has none, bcryptjs does.
-        bin:
-          override?.source === 'baked' && installName !== effectiveName ? undefined : manifest.bin,
+        bin: manifest.bin,
         peerDependencies:
           shadowProjection === undefined
             ? manifest.peerDependencies
@@ -636,7 +634,7 @@ function createRegistrySource(
   };
 }
 
-/** The version npm would have saved for each named request that a plain baked redirect replaced. */
+/** The version npm would have saved for each named request a substitute stands in for. */
 export async function resolveSubstitutedVersions(
   requests: Record<string, string>,
   rootName: string,
@@ -645,7 +643,13 @@ export async function resolveSubstitutedVersions(
   const versions: Record<string, string> = {};
   for (const name of opts.updateNames ?? []) {
     const range = requests[name];
-    if (range === undefined || !isPlainBakedRedirect(name, range, rootName, opts)) continue;
+    if (range === undefined) continue;
+    if (
+      !isSubstituteInPlace(
+        resolveEffectivePackageRequest(name, range, rootName, opts.overrides, opts.runtimeTier),
+      )
+    )
+      continue;
     const signal = opts.signal === undefined ? {} : { signal: opts.signal };
     const packument =
       opts.packumentCache?.get(name) ?? (await opts.registry?.getPackument(name, signal));

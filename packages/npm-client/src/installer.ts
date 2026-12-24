@@ -24,7 +24,7 @@
  *
  * Covered edges replay exact pins; a missing root/policy frontier resolves from
  * metadata without discarding compatible retained subgraphs. `pinToPackage`
- * (installer-walk.ts) is the shared materialization seam. This module keeps
+ * (installer-pin-package.ts) is the shared materialization seam. This module keeps
  * only the `install` overloads and their orchestration.
  */
 
@@ -441,7 +441,7 @@ export async function install(
           eddyFallbackCause ?? new Error(`Eddy acquisition failed: ${eddyFallbackReason}`),
           registryError,
         ],
-        'npm install failed after Eddy fallback',
+        `npm install failed after Eddy fallback: ${registryError.message}`,
       );
     }
     throw error;
@@ -514,9 +514,8 @@ export async function install(
     resolved.companionOnlyBinInstallPaths,
   );
   // Refuses BEFORE any mutation/linking/lock rewrite.
-  if (existingLockfile !== null)
-    expandReplaySkipClosure(existingLockfile, resolved.replayAccounting);
   if (fullLockfileReplay) {
+    expandReplaySkipClosure(existingLockfile!, resolved.replayAccounting);
     assertLockfileReplayCoverage(
       existingLockfile!,
       resolved.replayAccounting.reachedLockfilePaths,
@@ -532,10 +531,10 @@ export async function install(
     embeddedSources,
     rootLockfileDependencyMaps,
   );
-  if (existingLockfile !== null) {
+  if (fullLockfileReplay) {
     preserveSkippedLockfileEntries(
       lockfile,
-      existingLockfile,
+      existingLockfile!,
       resolved.replayAccounting.skippedLockfilePaths,
     );
   }

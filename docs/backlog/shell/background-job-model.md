@@ -1,22 +1,16 @@
 ---
 area: shell
 status: draft
-title: Background & / job control deferred (distinct from ADR-0089 cancellation)
+title: Job control beyond `cmd &` and `jobs`
 created: 2026-06-08
-why: Shell.run rejects bare & with NotImplementedError('shell.background'); true backgrounding needs a job model, not subsumed by ADR-0089's Ctrl-C cancellation contract
-user_story: As a developer at the rifty shell prompt, I want to launch `vite &` in the background and keep typing, but today a bare `&` throws `NotImplementedError('shell.background')` — no job table exists.
-sources: [Q-2026-06-06-405, kernel/server-shaped-worker-process-lifecycle, adr/shell/0089-commandcontext-stdin-istty-cancellation.md]
-code: [packages/shell/src/shell.ts]
+why: "`cmd &` runs the whole list as a job in the terminal, but `fg`, `bg`, `wait`, `kill %1`, `$!` are missing, a job of a `sh -c` or npm line ends with the line, and no-COI project commands refuse `&`"
+user_story: As a developer at the rifty shell prompt, I want `node server.js & sleep 1; curl localhost:3000; kill %1` to work, but today only `&` does.
+sources: [ADR-0089, ADR-0418, docs/public/compat/shell.md]
+code: [packages/shell/src/shell.ts, packages/workbench/src/glue/run-nested-shell-command.ts]
 ---
 
 ## Context
 
-The non-terminating-foreground-server problem (vite/node http) is solved by ADR-0089 cancellation (Ctrl-C resolves `run`), NOT by `&`. The bare-`&` throw already exists in `shell.ts`.
-
-## Options or Next
-
-Defer `&`/job control as a separate decision; it ties to `kernel/server-shaped-worker-process-lifecycle` (kernel native server-process support). Its own ADR when taken up.
-
-## Reversibility
-
-IRREVERSIBLE when implemented — kernel public behaviour (job table / process lifecycle). Recorded here as a deferral.
+On Linux a job outlives the `sh -c` that started it; here a nested `Shell` is disposed at the end of
+its line and aborts what still runs. Outliving needs an owner for the process after its shell is
+gone (`kernel/server-shaped-worker-process-lifecycle`). Its own ADR when taken up.
