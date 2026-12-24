@@ -522,6 +522,13 @@ export async function install(
       resolved.replayAccounting.skippedLockfilePaths,
       existingShadowPlan!,
     );
+  } else if (existingLockfile !== null) {
+    // npm keeps an optional package that is installed and cannot be fetched now. One for another
+    // platform was never installed, and what only it needs may go.
+    const { skippedLockfilePaths } = resolved.replayAccounting;
+    for (const path of skippedLockfilePaths)
+      if (!(await opts.vfs.exists(joinPath(opts.cwd, path)))) skippedLockfilePaths.delete(path);
+    expandReplaySkipClosure(existingLockfile, resolved.replayAccounting);
   }
   const lockfile = buildPreparedInstallLockfile(
     rootName,
@@ -531,13 +538,11 @@ export async function install(
     embeddedSources,
     rootLockfileDependencyMaps,
   );
-  if (fullLockfileReplay) {
-    preserveSkippedLockfileEntries(
-      lockfile,
-      existingLockfile!,
-      resolved.replayAccounting.skippedLockfilePaths,
-    );
-  }
+  preserveSkippedLockfileEntries(
+    lockfile,
+    existingLockfile,
+    resolved.replayAccounting.skippedLockfilePaths,
+  );
   const bins = await settlePackageBins(
     opts.replacesTree ? null : opts.vfs,
     opts.cwd,

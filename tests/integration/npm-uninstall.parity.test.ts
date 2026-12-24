@@ -9,7 +9,12 @@ import { type Server, createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RegistryClient, type VersionManifest, computeIntegrity } from '@riftydev/npm-client';
+import {
+  RegistryClient,
+  TARBALL_CACHE_ROOT,
+  type VersionManifest,
+  computeIntegrity,
+} from '@riftydev/npm-client';
 import { Shell } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -60,6 +65,17 @@ const PUBLISHED: readonly Published[] = [
     peerDependencies: { leaf: 'npm:exact@1.0.0' },
     peerDependenciesMeta: { leaf: { optional: true } },
   },
+  // Optional: for another platform with a dependency of its own, and one that is in order.
+  {
+    name: 'aix-dep',
+    version: '1.0.0',
+    os: ['aix'],
+    cpu: ['ppc64'],
+    dependencies: { branch: '1.0.0' },
+  },
+  { name: 'extra', version: '1.0.0', optionalDependencies: { branch: '1.0.0' } },
+  { name: 'maybe-needy', version: '1.0.0', optionalDependencies: { needy: '1.0.0' } },
+  { name: 'needs-needy', version: '1.0.0', dependencies: { needy: '1.0.0' } },
   // Commands: of the package itself (typescript) and of a dependency (mime of express 4).
   { name: 'tool', version: '1.0.0', bin: { tool: 'package.json', 'tool-server': 'package.json' } },
   { name: 'mime', version: '1.0.0', bin: 'package.json' },
@@ -67,6 +83,8 @@ const PUBLISHED: readonly Published[] = [
 ];
 
 let server: Server;
+/** The path of a tarball the registry does not give now. */
+let withheld: string | undefined;
 let origin = '';
 let scratch = '';
 
@@ -91,6 +109,7 @@ beforeAll(async () => {
   server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? '/');
     const tarball = tarballs.get(path);
+    if (tarball && path === withheld) return response.writeHead(404).end();
     if (tarball) return response.end(tarball);
     const name = path.slice(1);
     const versions = packuments.get(name);
@@ -217,11 +236,14 @@ async function both(
     resolverUrl,
     edited,
     lockDeleted,
+    withheld: missing,
     ownLock,
   }: {
     readonly resolverUrl?: string;
     readonly edited?: object | string;
     readonly lockDeleted?: boolean;
+    /** A tarball that cannot be fetched while the line runs, nor is it in the cache. */
+    readonly withheld?: string;
     /** rifty starts from the lock it writes itself, not from npm's. */
     readonly ownLock?: boolean;
   } = {},
@@ -233,7 +255,9 @@ async function both(
   if (left) await writeFile(join(native, files[0]), left);
   if (lockDeleted)
     for (const lock of [files[1], 'node_modules/.package-lock.json']) await rm(join(native, lock));
+  withheld = missing;
   const node = await npm(native, line);
+  withheld = undefined;
 
   const vfs = new MemoryVfs();
   await vfs.mkdir('/project', { recursive: true });
@@ -260,7 +284,10 @@ async function both(
     expect(installed.exitCode, installed.stderr).toBe(0);
     if (left) await vfs.writeFile(`/project/${files[0]}`, left);
     if (lockDeleted) await vfs.rm(`/project/${files[1]}`);
+    if (missing) await vfs.rm(TARBALL_CACHE_ROOT, { recursive: true });
+    withheld = missing;
     const ours = await shell.run(line);
+    withheld = undefined;
     const riftyTree = () => tree(list, (path) => vfs.readFileText(`/project/${path}`));
     const rifty = {
       ok: ours.exitCode === 0,
@@ -331,6 +358,16 @@ const ROWS: readonly {
     line: 'npm r leaf',
     manifest: { ...app, dependencies: { exact: '1.0.0', leaf: '1.0.0' } },
     left: { 'node_modules/exact': '1.0.0', 'node_modules/exact/node_modules/leaf': '1.1.0' },
+  },
+  {
+    name: 'what only a skipped platform package needs goes',
+    line: 'npm uninstall branch',
+    manifest: {
+      ...app,
+      dependencies: { branch: '1.0.0' },
+      optionalDependencies: { 'aix-dep': '1.0.0' },
+    },
+    left: {},
   },
   {
     name: 'a package whose platform package is skipped stays without it',
@@ -501,6 +538,24 @@ it.each(ROWS)('$name', async ({ line, manifest, installed, left, commands = [] }
   expect(rifty.manifest).toBe(node.manifest);
   expect(rifty.tree).toEqual(node.tree);
   expect(rifty.commands).toEqual(node.commands);
+  expect(described(rifty.lock, rifty.tree)).toEqual(rifty.tree);
+  expect(rifty.reinstalled).toEqual(rifty.tree);
+});
+
+it.each([
+  ['an optional package', { extra: '1.0.0', mime: '1.0.0' }, 'npm uninstall mime'],
+  ['at npm install, an optional package', { extra: '1.0.0' }, 'npm install mime --ignore-scripts'],
+  [
+    'the peer of a package that is also needed as optional',
+    { 'maybe-needy': '1.0.0', 'needs-needy': '1.0.0', branch: '1.0.0' },
+    'npm uninstall branch',
+  ],
+])('%s that cannot be fetched now stays where it is', async (_name, dependencies, line) => {
+  const cwd = await project({ ...app, dependencies });
+  const { npm: node, rifty } = await both(cwd, line, { withheld: '/branch/-/1.0.0.tgz' });
+  expect(node.tree).toMatchObject({ 'node_modules/branch': '1.0.0', 'node_modules/leaf': '1.1.0' });
+  expect(rifty.ok, rifty.output).toBe(true);
+  expect(rifty.tree).toEqual(node.tree);
   expect(described(rifty.lock, rifty.tree)).toEqual(rifty.tree);
   expect(rifty.reinstalled).toEqual(rifty.tree);
 });

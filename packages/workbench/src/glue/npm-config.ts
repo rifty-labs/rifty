@@ -23,9 +23,11 @@ export function npmEnvValue(
   key: string,
 ): string | undefined {
   const name = `npm_config_${key}`.replaceAll('-', '_');
-  return Object.entries(env ?? {}).findLast(
-    ([variable, value]) => variable.toLowerCase().replaceAll('-', '_') === name && value !== '',
-  )?.[1];
+  return Object.entries(env ?? {})
+    .filter(
+      ([variable, value]) => variable.toLowerCase().replaceAll('-', '_') === name && value !== '',
+    )
+    .at(-1)?.[1];
 }
 
 /** One top-level key of an ini file, last one wins; a bare key is an empty value. */
