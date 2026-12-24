@@ -148,7 +148,7 @@ const roles = {
   // A runner that ends with its child: the signal it is sent is its end all the same.
   async wrapped() {
     for (const [signal, how] of [['SIGTERM', 'exits'], ['SIGKILL', 'exits'], ['SIGTERM', 'throws']]) {
-      const c = child('wrapper', { stdio: ['pipe', 'pipe', 'ignore'] }, how);
+      const c = child('wrapper', piped, how);
       await new Promise((resolve) => c.stdout.once('data', resolve));
       c.kill(signal);
       say(await new Promise((resolve) => c.once('exit', (...end) => resolve(String(end)))));

@@ -453,13 +453,19 @@ describe('a hosted child process', () => {
 
   it("a signal it took stays its end, though it fails with its own child's end meanwhile", async () => {
     const { handle, realm } = spawn();
+    let text = '';
+    handle.stderr().on('data', (chunk) => {
+      text += new TextDecoder().decode(chunk as Uint8Array);
+    });
     const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
     const reserve = { ppid: handle.pid, command: 'node', cwd: '/workspace' };
     await ask(realm, 'process.commit', { pid: await ask(realm, 'process.reserve', reserve) });
     expect(root.signal(handle.pid, 'SIGTERM')).toBe('ok');
+    announceWorkerReport(realm.spec.outputState);
     fail(realm, 'from an exit listener');
     expect(realm.terminated).toBe(1);
     expect(await closed).toEqual([null, 'SIGTERM']);
+    expect(text).toBe('');
   });
 
   it('its signal is noted before anything it started is ended', () => {

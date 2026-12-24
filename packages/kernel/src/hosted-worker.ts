@@ -282,6 +282,8 @@ export function hostWorker(
     });
     worker.addEventListener('error', (ev) => {
       ev.preventDefault();
+      // It took a signal, which ends it in Node before it could fail.
+      if (child && process?.killPendingCut?.()) return;
       const { message, filename, lineno } = ev as unknown as ErrorEvent;
       tell({ type: 'error', message, filename, lineno });
       // Uncaught, so its end; the thread may be stopped inside a write, which the parent then releases.
