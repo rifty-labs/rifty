@@ -34,6 +34,8 @@ cases.push(
   ['', '-eq', '0'],
   ['1.5', '-gt', '1'],
   ['é', '<', 'z'],
+  // `!` is of one operand.
+  ['!', '', '-a', 'b', '-a', 'c'],
   // A group left open: `[` names its `]`.
   ['(', 'a', '-a', 'b'],
   ['(', '1', '=', 'b'],
