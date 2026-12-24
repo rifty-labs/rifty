@@ -69,3 +69,11 @@ surveillance has no reason to exist.
 ## Corrections (active)
 
 2026-12-11 — ADR-0602 amends the readiness-publication clause for child admission: `reserveChildAdmission` never refuses a launch for an absent/untrusted install stamp or unknown root (`/tmp`), while retaining package FIFO serialization and requiring a trusted install claim + validated traced lockfile to attach shadow `runtimeBindings`.
+
+2026-12-24 — a terminal or program `npm install`/`uninstall` no longer holds the package FIFO from start to end (a synchronous write behind it froze the program: timers, HTTP answers). As beside npm, others go on through windows (`workers/install-window.ts`):
+- **download** (resolve, fetch, unpack; the tree is untouched): every guest write, `package.json` edit and process start passes. Another install, reset, Save and project switch wait: they need a finished tree or replace the project.
+- **placing**: passes only what stays out of the root's `package.json`, `package-lock.json` and `node_modules`, where the bytes live (links followed on both sides), and a process start, over the plan of the tree before. The installer gives the thread up about every 10 ms, or 100 ms while the owner runs no process (each turn costs: the page is told of the files so far); until the packages' scripts OPFS gets what it wrote in one batch, as when it held the thread (`holdSaving`): a closed tab rarely leaves half a tree. A flush or fence meanwhile saves what is there first. That batch is copied in one go (one moment of the tree), encoded in turns.
+- **scripts**: as before (what a script asks for must pass).
+- **saving** (the tree stands, its claim is promoted once on the disk): writes as in placing; a process start waits for the mark, as before.
+
+Between the first two the install waits for what passed, then checks its directory and `node_modules` are still there, else `ENOENT`, code 1, nothing written. The claim protocol is as it was: demoted before the download, promoted after; an edit or removal meanwhile leaves it untrusted. An open (`ensure`) has no window: what starts with a project waits for its packages.

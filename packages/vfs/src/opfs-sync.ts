@@ -653,10 +653,11 @@ export class OpfsFsSync implements FsSync {
     if (!replica || !last) throw new Error('Invalid replica batch');
     try {
       const records = this.captureReplicaRecords(operations);
-      const result = await replica.commit(operations, records, this.ledger.failures.size > 0, () =>
+      const unsaved = this.ledger.failures.size > 0;
+      const result = await replica.commit(operations, records, unsaved, (held) =>
         [...this.index.keys()]
           .sort((a, b) => a.length - b.length || a.localeCompare(b))
-          .map((path) => this.replicaImage(path)),
+          .map((path) => held.get(path) ?? this.replicaImage(path)),
       );
       if (result.base) {
         // A complete image also proves absent paths and earlier failed state.
@@ -681,6 +682,8 @@ export class OpfsFsSync implements FsSync {
     return this.scheduler.afterMutations(apply);
   }
 
+  /** Until the returned call nothing is saved but for a {@link flush} or {@link fence}. */
+  readonly holdSaving = () => this.scheduler.hold();
   /** Bounded reporting, never real-settle release; full ledger, sampled report. */
   async flush(options?: FlushOptions): Promise<PersistFailureReport> {
     const onProgress = options?.onProgress;

@@ -109,6 +109,8 @@ export function createPackageMutationExecutor(
         return options.packages.dispatch({
           type: 'guarded-mutation',
           ...(check ? { preflight: () => preflight(check, settle) } : {}),
+          staysOutOf: (root) =>
+            typeof intents !== 'function' && staysOutOfInstall(options.fs, intents, root),
           resolveTransitions: () => {
             const batch = typeof intents === 'function' ? intents() : intents;
             const scopes = batch.filter((i) => i.kind === 'replace-contents');
@@ -391,6 +393,36 @@ function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationInten
   const sourcePath = physicalPath(fs, intent.sourcePath, follow);
   const targetPath = physicalPath(fs, intent.targetPath, follow);
   return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
+}
+
+/**
+ * Whether none of `intents` reaches what an install in `root` writes, where the bytes live: either
+ * side may be a link. One whose walk fails now may reach it once the install has written.
+ */
+export function staysOutOfInstall(
+  fs: FsSync,
+  intents: readonly VfsMutationIntent[],
+  root: string,
+): boolean {
+  const written = ['package.json', 'package-lock.json', 'node_modules'].flatMap((name) => {
+    const own = joinPath(root, name);
+    return [own, physicalPath(fs, own, false), physicalPath(fs, own, true)];
+  });
+  return intents.every((intent) => {
+    // Its paths are known only when it runs.
+    if (intent.kind === 'replace-contents') return false;
+    const actual = physicalIntent(fs, intent);
+    return (
+      actual !== null &&
+      [intent, actual]
+        .flatMap(vfsMutationIntentPaths)
+        .every((path) =>
+          written.every(
+            (own) => own === null || !(containsPath(path, own) || containsPath(own, path)),
+          ),
+        )
+    );
+  });
 }
 
 // A canonical path unchanged by the walk has no linked parent. mkdir and rm

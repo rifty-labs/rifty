@@ -2632,6 +2632,64 @@ describe('package-acquisition authority', () => {
     });
   });
 
+  it.each([
+    ['terminal-install', true],
+    ['ensure', false],
+  ] as const)(
+    'a process started while %s downloads: at once=%s, over the substitutes of the tree there',
+    async (type, atOnce) => {
+      const vfs = await seededVfs();
+      await writeInstalledTree(vfs);
+      const plans = [esbuildShadowPlan(), EMPTY_SHADOW_PLAN];
+      let beside = async () => {};
+      const authority = createPackageAcquisitionAuthority({
+        stamps: createInstallStampAuthority({ vfs }),
+        adapter: adapterWith({
+          install: (_request, execution) =>
+            execution.duringInstall(async (beforePlacing) => {
+              await beside();
+              await beforePlacing();
+              await beside();
+              return {
+                ...packageInstall(installResult('registry'), PACKAGE_JSON),
+                shadowPlan: plans.shift()!,
+              };
+            }),
+        }),
+      });
+      await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
+      await authority.quiesce();
+      const bound: (string[] | 'waits')[] = [];
+      const later: Promise<unknown>[] = [];
+      beside = async () => {
+        const child = authority.reserveChildAdmission(ROOT);
+        const found = child.then((lease) => {
+          const paths = lease.snapshot.runtimeBindings.map(({ packagePath }) => packagePath);
+          lease.commit();
+          return paths;
+        });
+        later.push(found);
+        bound.push(
+          await Promise.race([
+            found,
+            new Promise<'waits'>((resolve) => setTimeout(resolve, 10, 'waits')),
+          ]),
+        );
+      };
+      // For an open to install: its package.json changed.
+      const packageJsonText = PACKAGE_JSON.replace('5.4.0', '5.4.1');
+      if (type === 'ensure') await vfs.writeFile(`${ROOT}/package.json`, packageJsonText);
+      await authority.dispatch(
+        type === 'ensure'
+          ? { type, project: PROJECT, packageJsonText }
+          : { type, project: PROJECT, argv: [] },
+      );
+      await Promise.all(later);
+      const before = [`${ROOT}/node_modules/esbuild-wasm`];
+      expect(bound).toEqual(atOnce ? [before, before] : ['waits', 'waits']);
+    },
+  );
+
   it('captures a warm trusted same-project tree before terminal demotion', async () => {
     const vfs = await seededVfs();
     await writeInstalledTree(vfs);

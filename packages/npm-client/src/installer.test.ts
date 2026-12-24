@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NotImplementedError } from '@riftydev/io';
 import { MemoryVfs, type Vfs } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
@@ -1804,5 +1805,80 @@ describe('install — file modes (ADR-0596)', () => {
     expect(mode('modes/cli.js')).toBe(0o755);
     expect(mode('.bin/modes')).toBe(0o755);
     expect(mode('modes/lib.js')).toBe(0o644);
+  });
+});
+
+describe('install — beside the thread’s other work (ADR-0309)', () => {
+  /** `count` files, each write of which holds the thread: about a millisecond, never much less. */
+  async function slowInstall(count: number, onWrite: () => void) {
+    const work = new Uint8Array(2 << 20);
+    const files = Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`f${i}.js`, String(i)]),
+    );
+    const entry = await makeEntry('many', '1.0.0', {}, {}, files);
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const writeFile = vfs.writeFile.bind(vfs);
+    vi.spyOn(vfs, 'writeFile').mockImplementation((path, data) => {
+      createHash('sha256').update(work).digest();
+      onWrite();
+      return writeFile(path, data);
+    });
+    const registry = new FakeRegistry(new Map([['many', new Map([['1.0.0', entry]])]]));
+    return { vfs, registry };
+  }
+
+  it.each([
+    ['beside a program', false, 100],
+    ['alone', true, 400],
+  ])('gives the thread up while it writes: %s', async (_name, alone, atMost) => {
+    let written = 0;
+    let longest = 0;
+    const run = await slowInstall(400, () => {
+      written += 1;
+      longest = Math.max(longest, written);
+    });
+    const tick = () => {
+      written = 0;
+      timer = setImmediate(tick);
+    };
+    let timer = setImmediate(tick);
+    await install(
+      'root',
+      '1.0.0',
+      { many: '1.0.0' },
+      { vfs: run.vfs, cwd: '/proj', registry: run.registry, isAlone: () => alone },
+    );
+    clearImmediate(timer);
+    // Files between two turns of the event loop; a slower machine writes fewer.
+    expect(longest).toBeGreaterThan(0);
+    expect(longest).toBeLessThan(atMost);
+  });
+
+  it('asks to be let in once everything is here and nothing is written', async () => {
+    const run = await slowInstall(1, () => {});
+    let downloaded = false;
+    const getTarball = run.registry.getTarball.bind(run.registry);
+    vi.spyOn(run.registry, 'getTarball').mockImplementation(async (url) => {
+      const bytes = await getTarball(url);
+      downloaded = true;
+      return bytes;
+    });
+    const refused = new Error('not now');
+    await expect(
+      install(
+        'root',
+        '1.0.0',
+        { many: '1.0.0' },
+        {
+          ...{ vfs: run.vfs, cwd: '/proj', registry: run.registry },
+          beforePlacing: async () => {
+            expect(downloaded).toBe(true);
+            throw refused;
+          },
+        },
+      ),
+    ).rejects.toBe(refused);
+    expect(await run.vfs.readdir('/proj')).toEqual([]);
   });
 });

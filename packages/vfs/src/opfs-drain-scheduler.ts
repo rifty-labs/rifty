@@ -241,6 +241,9 @@ export class OpfsDrainScheduler {
   private readonly progressObservers = new Set<WatermarkProgressObserver>();
   private readonly hooks: DrainSchedulerHooks;
   private batchScheduled = false;
+  private holds = 0;
+  /** A barrier waits for ops up to here: they are not held. */
+  private askedUpTo = 0;
   readonly dirHandles = new DrainDirHandleCache();
 
   constructor(
@@ -338,9 +341,29 @@ export class OpfsDrainScheduler {
     return false;
   }
 
+  /** Until the returned call no batch starts by itself, so what is written in pieces, the thread
+   * given up in between, is saved as one. A barrier does not wait for it. */
+  hold(): () => void {
+    let held = true;
+    this.holds += 1;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.holds -= 1;
+      this.admit();
+    };
+  }
+
+  private ask(): void {
+    if (this.holds === 0) return;
+    this.askedUpTo = this.sequence;
+    this.admit();
+  }
+
   /** Bounded reporting barrier over every op enqueued so far — the flush()
    * contract (never rejects; timed-out lanes release reporting only). */
   reportingBarrier(): Promise<void> {
+    this.ask();
     const barriers: Promise<void>[] = [];
     for (const op of this.pending.values()) barriers.push(op.reporting);
     return Promise.allSettled(barriers).then(() => undefined);
@@ -364,6 +387,7 @@ export class OpfsDrainScheduler {
    * fence): resolves only when each has settled at the OPFS surface —
    * cap-queued and past-report-timeout ops included. Never rejects. */
   settledBarrier(): Promise<void> {
+    this.ask();
     const barriers: ScheduledOp['settled'][] = [];
     for (const op of this.pending.values()) barriers.push(op.settled);
     return Promise.all(barriers).then(() => undefined);
@@ -373,6 +397,7 @@ export class OpfsDrainScheduler {
   async afterMutations(apply: () => void): Promise<void> {
     const before = this.sequence;
     apply();
+    this.ask();
     const admitted = [...this.pending.values()].filter((op) => op.operation.sequence > before);
     const results = await Promise.all(admitted.map((op) => op.settled));
     for (const result of results) if (!result.ok) throw result.error;
@@ -423,7 +448,9 @@ export class OpfsDrainScheduler {
 
   /** One immutable capture/commit; logical operation identities retain the old barriers. */
   private admitBatch(): void {
-    if (this.activeCount > 0 || this.ready.length === 0) return;
+    const [next] = this.ready;
+    if (this.activeCount > 0 || next === undefined) return;
+    if (this.holds > 0 && next.operation.sequence > this.askedUpTo) return;
     const batch = this.batch;
     if (!batch) throw new Error('Missing OPFS batch executor');
     const ops = this.ready.splice(0);

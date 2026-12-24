@@ -1,3 +1,4 @@
+import { globalProcessManager } from '@riftydev/kernel';
 import {
   planShadowSubstitutionsFromLockfile,
   shadowSubstitutionPlanForInstallResult,
@@ -204,6 +205,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     ...(options.install ? { install: options.install } : {}),
     assertPortablePaths: (paths) => options.fsSync.assertPortablePaths(paths),
     flush: options.flush,
+    holdSaving: () => options.fsSync.holdSaving(),
+    // The owner itself is the first.
+    isAlone: () => globalProcessManager.snapshot().length === 1,
     projectSlug: (root) => {
       const normalized = normalizePath(root);
       return activeProject && normalized === normalizePath(activeProject.root)

@@ -187,6 +187,7 @@ it('rejects a mixed good/forged tar plan through real OwnerVfs before link write
       {
         sessionInstallActivity: false,
         priorTrustedTree: false,
+        duringInstall: (work) => work(async () => {}),
         duringScripts: (_plan, work) => work(),
         revokeClaims: async () => {},
       },

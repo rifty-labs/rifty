@@ -171,6 +171,8 @@ export interface GuardedPackageMutationCommand {
   readonly preflight?: () => Promise<boolean>;
   /** Discovers every touched claim from current owner/disk state at the FIFO head. */
   readonly resolveTransitions: () => readonly PackageMutationTransition[];
+  /** Whether it touches nothing an install in `root` writes. */
+  readonly staysOutOf?: (root: string) => boolean;
   /** Late worktree targets use the same FIFO slot and durable transition boundary. */
   readonly mutate: (
     admit: (transitions: readonly PackageMutationTransition[]) => Promise<void>,
@@ -223,6 +225,10 @@ export interface PackageInstallExecution {
   readonly keptTree?: boolean;
   /** Prior on-disk claim owner; a different slug makes the lock/tree foreign. */
   readonly priorSlug?: string;
+  /** Around the installer: meanwhile writes, `package.json` edits and new processes pass it in the
+   * queue; after `beforePlacing`, processes and what stays out of its `package.json`, lock and
+   * `node_modules`. */
+  duringInstall<T>(work: (beforePlacing: () => Promise<void>) => Promise<T>): Promise<T>;
   /** Runs the packages' install scripts: meanwhile the processes they start, what those write and
    * the installs they start in other directories pass this install in the queue. */
   duringScripts<T>(plan: ShadowSubstitutionPlan, work: () => Promise<T>): Promise<T>;

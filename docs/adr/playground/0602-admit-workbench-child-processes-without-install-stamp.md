@@ -32,3 +32,7 @@ Audit of the readiness gate showed it guarded only two user-visible invariants (
 - (+) Removes ~70 lines of duplicate readiness/empty-tree attestation state from `package-acquisition-authority.ts` (one rule, smaller authority).
 - (−) Invalid or missing dependencies in an unstamped/drifted tree surface at guest `require()`/execution time (as in Node) rather than at Workbench child-admission time.
 - Scope: COI Workbench admission only; no-COI SDK admission is unchanged.
+
+## Corrections (active)
+
+2026-12-24 — clause 2: behind a terminal or program `npm install` a process start no longer waits, as in Node: it finds the tree as it is (ADR-0309, Corrections). Behind an open’s install it still does.
