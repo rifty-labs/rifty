@@ -448,22 +448,27 @@ export class ServerResponse extends EventEmitter {
     this.#scheduled = true;
     deferTick(() => {
       this.#scheduled = false;
-      if ((this.destroyed || this.#cut) && !this.#flushed) return;
-      if (this.#needDrain && this.writableLength !== 0) return;
-      const callbacks = this.#callbacks;
-      this.#callbacks = [];
-      const drain = this.writableNeedDrain;
-      this.#needDrain = false;
-      if (this.#exchange) ServerSocket.blocked(this.#exchange.socket);
-      const finish = this.finished;
-      if (finish && !this.#flushed) this.#finishBody();
-      else if (this.#given >= this.#length) this.#endBody();
-      // A drain listener may write the next batch or end the response.
-      if (drain) this.emit('drain');
-      for (const callback of callbacks) callback(null);
-      // An earlier write may have asked for this flush.
-      if (finish) runInFrame(this.#endFrame, this.emit, this, ['finish']);
+      // What an earlier write gave leaves with the end: its callback runs there too.
+      if (this.finished) runInFrame(this.#endFrame, this.#flush, this, []);
+      else this.#flush();
     });
+  }
+
+  #flush(): void {
+    if ((this.destroyed || this.#cut) && !this.#flushed) return;
+    if (this.#needDrain && this.writableLength !== 0) return;
+    const callbacks = this.#callbacks;
+    this.#callbacks = [];
+    const drain = this.writableNeedDrain;
+    this.#needDrain = false;
+    if (this.#exchange) ServerSocket.blocked(this.#exchange.socket);
+    const finish = this.finished;
+    if (finish && !this.#flushed) this.#finishBody();
+    else if (this.#given >= this.#length) this.#endBody();
+    // A drain listener may write the next batch or end the response.
+    if (drain) this.emit('drain');
+    for (const callback of callbacks) callback(null);
+    if (finish) this.emit('finish');
   }
 
   #finishBody(): void {

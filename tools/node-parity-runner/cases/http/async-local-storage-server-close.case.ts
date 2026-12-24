@@ -41,7 +41,7 @@ export default {
       const stalled = http.createServer((q, s) => S.run('serve', () => {
         q.on('error', () => {});
         s.on('finish', () => console.log('finish', g())).on('close', () => console.log('response', g()));
-        S.run('admin', () => { stalled.close(() => console.log('stalled', g())); s.write('x', () => {}); });
+        S.run('admin', () => { stalled.close(() => console.log('stalled', g())); s.write('x', () => console.log('write', g())); });
         S.run('last', () => s.end());
       }));
       stalled.listen(0, '127.0.0.1', () => {
@@ -49,6 +49,16 @@ export default {
         post.on('error', () => {}).write('half');
       });
       await require('node:events').once(stalled, 'close');
+      // One turn's writes and its end leave together: the callbacks and 'finish' share the store.
+      const together = http.createServer((q, s) => S.run('serve', () => {
+        s.on('finish', () => console.log('finish', g())).on('close', () => console.log('response', g()));
+        S.run('admin', () => s.write('x', () => { console.log('write', g()); if (q.url === '/enter') S.enterWith('entered'); }));
+        S.run('last', () => s.end('y', () => console.log('end', g())));
+      }));
+      together.listen(0, '127.0.0.1');
+      await require('node:events').once(together, 'listening');
+      for (const path of ['/', '/enter']) await get(together.address().port, path);
+      together.close();
       const raw = require('node:net').createServer((k) => k.on('data', () => {
         S.run('/b', () => raw.close(() => { console.log('net, the closer', g() === '/b'); }));
         setTimeout(() => k.end('HTTP/1.1 200 OK\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n'), 5);
