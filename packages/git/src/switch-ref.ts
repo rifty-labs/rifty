@@ -238,15 +238,17 @@ export async function guessRemoteBranch(
   return only;
 }
 
-/**
- * Before a branch is written: a deleted branch `x/y` leaves an empty directory where a branch `x`
- * goes, and through a link the write would go to the file it leads to.
- */
+/** A write through a link goes to the file it leads to, which may be the user's. */
+export async function assertNoLink(fs: GitFs, path: string): Promise<void> {
+  const stat = (await fs.promises.lstat(path).catch(absentOnProbe)) || undefined;
+  if (stat?.isSymbolicLink()) throw new NotImplementedError('git.refs.link', path);
+}
+
+/** A deleted branch `x/y` leaves an empty directory where a branch `x` goes. */
 export async function clearRefDirectory({ fs, dir }: Repo, name: string): Promise<void> {
   const path = joinPath(await gitdirOf(fs, dir), 'refs/heads', name);
-  const stat = (await fs.promises.lstat(path).catch(absentOnProbe)) || undefined;
-  if (stat?.isSymbolicLink()) await fs.promises.unlink(path);
-  else await clearDirectory(fs, path);
+  await assertNoLink(fs, path);
+  await clearDirectory(fs, path);
 }
 
 /** Takes out a directory that holds only empty ones. */

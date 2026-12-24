@@ -58,7 +58,8 @@ Smaller differences, same table:
 | `-m l m` where the commit of `l` is lost | exit 128, both names are gone | renamed, exit 0 |
 | in a linked worktree (`.git` is a file) inside the main one | works on the worktree | every git command works on the outer repository: `--show-current` and `-m` take its branch. `docs/public/compat/git.md` says worktrees are refused |
 | `git switch side` with a link to nothing or to a directory under `.git/refs/heads` | switches | `a branch is expected, got commit 'side'`, exit 128: `listBranches` of the facade |
-| a new commit for a branch `sym` where `.git/refs/heads/sym` is a link to a file that is no ref | `reference broken`, exit 128 | the link gives way to the branch, the file stays |
+| `-f`, `-M`, `checkout -B` to a branch whose file under `.git/refs/heads` is a link, `-M` to one whose reflog is | the link gives way to the branch; `reference broken`, exit 128, where it leads to no ref | `Not implemented: git.refs.link`, nothing changes |
+| `git commit`, `git reset` on such a branch | the same | written through the link into the file it leads to |
 | `branch a b c` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
 | `-dr origin/HEAD`, the branch it names is gone | deleted | `remote-tracking branch 'origin/HEAD' not found` |
 | `-D a b`, the storage fails at `b` | neither goes, exit 1 | `a` goes and is said to, an error on `b`, exit 1 |

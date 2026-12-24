@@ -124,6 +124,7 @@ function judge(
     if (ref === `refs/heads/${from}`) {
       if (![...after.values()].includes(oid)) wrong.push(`${ref} is lost`);
     } else if (!gone.includes(ref.slice('refs/'.length))) wrong.push(`${ref} has moved`);
+    else if (/ -[fM] /.test(line) && !after.has(ref)) wrong.push(`${ref} is gone`);
     else if (after.has(ref) && !/ -[fM] /.test(line)) wrong.push(`${ref} is at another commit`);
     else if (/ -[dD]r? /.test(line)) {
       const name = ref.replace(/^refs\/(heads|remotes)\//, '');

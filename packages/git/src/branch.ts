@@ -21,6 +21,7 @@ import {
   type SwitchRepo,
   assertFree,
   assertNewName,
+  assertNoLink,
   blockedBy,
   clearDirectory,
   clearRefDirectory,
@@ -431,10 +432,11 @@ async function carried({ fs, dir }: Repo, config: { text: string }, ref: string,
   const path = joinPath(gitdir, 'logs', ref);
   const log = (await io.lstat(path).catch(absentOnProbe)) || undefined;
   const entries = log?.isFile() ? await io.readFile(path) : undefined;
+  const next = to === undefined ? undefined : joinPath(gitdir, 'logs', HEADS, to);
+  if (entries && next) await assertNoLink(fs, next);
   const moveLog = async () => {
     if (entries === undefined) return;
-    if (to !== undefined) {
-      const next = joinPath(gitdir, 'logs', HEADS, to);
+    if (next !== undefined) {
       await clearDirectory(fs, next);
       await new FileSystem(fs).write(next, entries);
     }

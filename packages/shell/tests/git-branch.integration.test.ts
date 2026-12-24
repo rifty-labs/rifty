@@ -379,18 +379,6 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
     'branch loose',
     (r) => r.link('missing', '.git/refs/heads/stale'),
   ],
-  'a branch where a link to nothing is': [
-    'branch stale',
-    (r) => r.link('missing', '.git/refs/heads/stale'),
-  ],
-  'a branch moved, a link to another one': [
-    'branch -f twin main',
-    (r) => r.git('branch', 'one', 'old').link('one', '.git/refs/heads/twin'),
-  ],
-  'a rename over a link to a file': [
-    'branch -M side sym',
-    (r) => r.link('../../../f', '.git/refs/heads/sym'),
-  ],
   'follow a ref two remotes fetch, one from outside refs/heads': [
     'branch -u origin/far side',
     (r) => r.git('config', 'remote.two.url', 'x').git('config', 'remote.two.fetch', PULLS),
@@ -518,14 +506,27 @@ it.each([
     } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
   }
 });
-it('a branch in the place of a link into the tree leaves the file it leads to', async () => {
-  const setup = (r: Repo) => r.link('../../../f', '.git/refs/heads/sym');
-  for (const line of ['branch -f sym side', 'branch --track -f sym side', 'checkout -B sym side']) {
-    const { git, rifty } = await both(setup, line);
-    // git takes the link for a broken ref.
-    expect([line, git.code, rifty.code, rifty.files]).toEqual([line, 128, 0, git.files]);
-  }
-});
+it.each(['refs', 'logs/refs'])(
+  'a branch whose file under .git/%s is a link: refused before a write',
+  async (under) => {
+    const setup = (r: Repo) => {
+      r.git('config', 'core.logAllRefUpdates', 'true').git('checkout', '-q', '-b', 'mine', 'side');
+      r.git('checkout', '-q', 'main').write('f', 'mine\n');
+      r.git('update-ref', 'refs/heads/sym', 'old').write('.git/saved', 'mine\n');
+      r.rm(`.git/${under}/heads/sym`).link(
+        `${'../'.repeat(under.split('/').length + 2)}f`,
+        `.git/${under}/heads/sym`,
+      );
+    };
+    const { git: before } = await both(setup, 'rev-parse HEAD');
+    const over = ['branch -f sym side', 'branch --track -f sym side', 'checkout -B sym'];
+    for (const line of ['branch -M mine sym', ...(under === 'refs' ? over : [])]) {
+      const { rifty } = await both(setup, line);
+      const err = expect.stringContaining('Not implemented: git.refs.link ');
+      expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err }]);
+    }
+  },
+);
 it.each(['-u origin/far side', '--track new origin/far'])(
   'branch %s, the remote in another file: refused as a config that is not read',
   async (line) => {
