@@ -30,6 +30,8 @@ export interface ReplicaPersistence {
   commit(
     mutations: readonly PersistOperation[],
     records: readonly ReplicaRecord[],
+    /** Paths of earlier commits may still not be on the disk. */
+    unsaved: boolean,
     capture: () => readonly ReplicaImage[],
   ): Promise<{ readonly base: boolean }>;
   closeAfter(settled: Promise<void>): void;

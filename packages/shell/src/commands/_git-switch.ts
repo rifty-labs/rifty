@@ -9,7 +9,7 @@
 import { StartPointError, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
-import { renderCheckoutOrFatal, renderSwitch, revisionExists } from './_git-checkout.ts';
+import { commitExists, renderCheckoutOrFatal, renderSwitch } from './_git-checkout.ts';
 
 /**
  * The facade returned by {@link makeGit}. Its named interface (`Git`) is not on
@@ -115,7 +115,7 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
 
     if (plan.kind === 'detach') {
       const commit = plan.commit ?? 'HEAD';
-      if (!(await revisionExists(g, commit))) return renderInvalidReference(commit, ctx);
+      if (!(await commitExists(g, commit))) return renderInvalidReference(commit, ctx);
       const res = await g.checkout({
         op: 'switch',
         ref: commit,
@@ -134,10 +134,22 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
     // name that is neither a branch nor any ref is `fatal: invalid reference`.
     const branches = await g.listBranches();
     if (!branches.includes(plan.ref)) {
-      const isRef = await revisionExists(g, plan.ref);
+      const isRef = await commitExists(g, plan.ref);
       if (isRef) {
         ctx.stderr.write(`fatal: a branch is expected, got commit '${plan.ref}'\n`);
         return 128;
+      }
+      const startPoint = await g.guessRemoteBranch(plan.ref);
+      if (startPoint !== undefined) {
+        const res = await g.checkout({
+          op: 'switch',
+          ref: plan.ref,
+          create: true,
+          startPoint,
+          cwd: ctx.cwd,
+        });
+        if (res.op === 'switch') renderSwitch(res, plan.ref, ctx, 'switch');
+        return 0;
       }
       // Neither a branch nor a ref → git's `fatal: invalid reference: <arg>`
       // (exit 128), never a leaked iso-git plumbing error.

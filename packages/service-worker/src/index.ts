@@ -1,4 +1,5 @@
 export { registerServiceWorker } from './register.ts';
+export { awaitServiceWorkerReplacement } from './replacement.ts';
 export {
   connectSyncFsBridge,
   installSyncFsInterceptor,

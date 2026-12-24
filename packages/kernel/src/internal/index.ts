@@ -2,6 +2,7 @@
 export { createChildOutput } from '../child-output.ts';
 export { bindPortAsWritable } from '../worker-stdin-writer.ts';
 export { WorkerInput } from '../worker-stdin.ts';
+export { END_HOSTED_THREAD_RPC } from '../hosted-worker.ts';
 export { getKernelHandlers } from '../ipc/kernel-dispatcher.ts';
 export type { SyncRpcHandlers } from '../ipc/sync-handlers.ts';
 export { isIgnoredByDefault, signalBit } from '../process-signals.ts';

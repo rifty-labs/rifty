@@ -1,0 +1,128 @@
+# ADR 0636: AsyncLocalStorage keeps its store across await by a source rewrite
+
+Status: Accepted
+Date: 2026-12-23
+
+> TL;DR: The module loader saves and restores one realm-wide context frame around every suspension of guest code; `AsyncLocalStorage` and `AsyncResource` are Node's own source over that frame.
+
+## Context
+
+Node 24 keeps the store in V8's continuation-preserved embedder data: V8 captures it with each
+promise reaction and each suspended function. Chromium exposes neither that nor `AsyncContext`
+(148, also with `--js-async-context`). rifty's hand-written class kept the store for synchronous code
+only: after the first real suspension a program read `undefined` or another request's store, with no
+error. Inquirer did not run at all; OpenTelemetry, request-scoped loggers and framework servers gave
+wrong answers.
+
+A patched `Promise.prototype.then` cannot fix it: `await` of a native promise calls no JavaScript.
+
+## Decision
+
+1. **The frame.** `@riftydev/io` `util/async-context.ts` holds the realm's one cell; `cell.c` is the
+   current frame (`null`: none).
+2. **The rewrite.** The loader wraps each `await`, `for await`, `await using`, async generator
+   `yield`, async `return` and the `catch`/`finally` after a suspension (forms:
+   `module-loader/async-context-rewrite.ts`). Insertions only: no line moves, no promise job is added.
+   It runs for every module, whether or not anything uses `node:async_hooks`: a module loaded before
+   the first `AsyncLocalStorage` must keep its caller's store too.
+   Between jobs the cell is empty: a function that has resumed runs in a job of its own and clears
+   the frame at its next suspension, on return and on throw; `run`/`enterWith` in a run nothing
+   carries end with that run. So code rifty does not carry reads `undefined`, never the store of the
+   request before it (parity `async_hooks/isolation`).
+   A frame kept for later is given by a call rifty sees, never "the last one known": table below.
+   Node's stream, events and readline sources get the same rewrite when they are generated
+   (`tools/publishing/async-context.mjs`): they await too, and call the program after it.
+3. **Text compiled at run time** is rewritten when it runs: `Function` constructors, `eval(…)` and
+   `(0, eval)(…)` written in a module, `node -e`, `node:vm` in this context. That text has no loader
+   scope, so the cell is one hidden global, `ª` (longer when the source holds that letter), there
+   before any program runs: no-COI replaces a Worker whose program leaves a slot that cannot go.
+4. **Everything else that schedules** (timers, immediates, `nextTick`, I/O completions, `deferral.ts`)
+   keeps the frame of the call that scheduled it; an HTTP client request, a child process and a `Worker`
+   keep their creator's, and a request queued by an agent gets its socket there (Node's
+   `QueuedRequest`).
+5. **Paid for by its users.** `Promise.prototype.then`, `Promise.resolve`, `queueMicrotask` and the
+   async generator methods are wrapped at the first read of `async_hooks.AsyncLocalStorage`, a getter
+   as in Node.
+6. **Node's own classes.** `AsyncLocalStorage`, `AsyncContextFrame` and `AsyncResource` are Node's
+   text in the generated `node:events` set (ADR-0580), over an `async_context_frame` binding that
+   reads and writes the cell.
+7. **What a program sees stays the source's.** `Function.prototype.toString` strips the insertions.
+   They are `new …(X).ª` and getters, not calls and assignments: V8 names an anonymous function after
+   the text around it, and those would take the name away or join it. An awaited value stays V8's
+   `(intermediate value)` in its messages (`?.ª`); where V8 names the member all the same (`for…of`, a
+   spread, an array pattern, a call or a tag of the value itself) the stack hook puts the message back before anything
+   formats the error.
+   `applyEdits` records where columns moved; the realm's stack hook (ADR-0581) hands out call sites
+   with the source's columns, to the default format and to a guest `prepareStackTrace`. This also
+   ends the moved columns of ADR-0594's site marker.
+   A template module's analysis, computed with the template (ADR-0572 Corrections), carries both: the
+   insertions and, through `applyEdits` over them, the columns (`template-async-context.test.ts`).
+
+## Who gives the frame
+
+| Kept in | Given by | Resumed or called in a way rifty does not see |
+|---|---|---|
+| a function suspended at an `await`, `for await`, `await using` | itself, at the suspension | none: only the engine resumes it |
+| an async generator suspended at a `yield` (requests may share it) | who resumes it: the caller of `next`/`throw`/`return`; the generator itself for a call queued behind another, as in V8, and when the yielded promise rejects | no store: a method taken off the prototype before the first read of `AsyncLocalStorage` (its caller has none after the call either); the `then` of a lazy value in a queued `return()` |
+| a promise callback, `queueMicrotask`, `nextTick`, `setImmediate`, an I/O completion | the call that registered it, in that call's own record | no store. A `then` before the first read of `AsyncLocalStorage` |
+| a timer | `setTimeout`/`setInterval`; `refresh()` of one that has fired, as in Node | none: rifty runs it |
+| an HTTP client request and its socket | the creator of the request the socket carries now, whoever ends it; a `destroy(error)`'s `'error'`: its caller, as in Node | none |
+| an HTTP server's request | `listen()`, as in Node; the connection's end: nobody, as in Node | an upgraded socket's data, `'drain'` and a write callback after a full buffer: no store |
+| a server's `'close'` | the caller of `close()`; with an exchange open, nobody (Node waits for the last one and tells it in that one's store) | none |
+| a child process, a `Worker`, a zlib stream, an `fs.watch` watcher | the call that made it, whoever writes to it; watchers share one poll, not a frame | none |
+| a signal's listeners | the call that added the first one under its name, whoever sends it, as in Node | none |
+| `process.stdin` | nobody: made before the program (Node: the first access) | no store |
+| `MessagePort`, `AbortSignal.timeout`, web stream callbacks | nobody | no store |
+| `run`/`enterWith` in a run nothing carries | the run itself; a microtask of its own ends it | microtasks queued there before it read that run's own store |
+
+A form of the source where no insertion fits (`await using a = x, b = y`: `y` may throw; a body no block
+can hold) leaves the whole function unrewritten: no store after its `await`, as before this ADR.
+
+## Alternatives
+
+- Rewrite only after `node:async_hooks` loads: modules loaded earlier lose the store in silence, and
+  a server's framework loads before its tracer as often as after.
+- Hook promises without a rewrite through a `constructor` getter that `await` reads: it misses
+  `await 5` and changes the order of promise jobs.
+- Restore in a second reaction on the awaited promise: no insertion after the `await`, but V8 follows
+  only a promise with one reaction, so the `at async` frames go.
+- Compile async functions to generators: moves lines, changes `toString`, stacks and job order.
+- Wait for native `AsyncContext`: no date, and a silent wrong answer until then.
+
+## Consequences
+
+- (+) Inquirer, OpenTelemetry and a request store in Express run as in Node (COI and no-COI).
+- (+) 600 seeded random programs read the store Node reads at every step (parity
+  `async_hooks/random-programs`).
+- (-) Every program pays for the rewrite, with or without `node:async_hooks`. Without it, main and this
+  side by side, CPU of a warm process, median of the pairs (95 %): `pipeline` of a 16 MB file +1.8 %
+  (−0.5…+4.6), of 4 MB in 1 KB chunks −1.6 % (−2.8…0); an empty `for await` over a `Readable` +14 % (+6…+21), 22 ns an object. In
+  batches of tens of milliseconds, both versions in turn on one core, client and server in one process:
+  a Fastify reply +4.6 % (+3.5…+6.2), an Express one +2.4 % (+0.5…+4.3), a bare call and `await` +36 %
+  (+34…+39; 55 → about 75 ns). No one part holds it: Fastify without
+  the wrappers of callbacks while no store exists −1.1 % (−2.6…+0.9), without the rewrite −1.3 %
+  (−4.1…+0.8). With a store, alternating runs: `pipeline` +4 %, Express +0.5 %, the empty
+  `for await` +53 %. Loading a package again in a warm process, CPU: typescript 920 → 934 ms,
+  undici 86 → 91, fastify 29 → 36, express and Inquirer no difference. Gzip, over `main` with #1040:
+  generic client 481 384 → 491 804 B, start set and runner 548 708 → 558 681 B.
+- (-) Async recursion overflows a third earlier (Chromium Worker: 4 550 → 3 010 calls of a bare
+  `return await f()`). It must reject only where the program awaits it, so the operand overflows before
+  its helper can (`room`: V8 checks the stack for a function's whole frame at its entry), and the
+  helpers are compiled at load: a first call takes 40 KB of stack (parity `async_hooks/stack-overflow`).
+- (-) A synchronous recursion that overflows, with an async function called and not awaited at each
+  level, can leave a rejection nobody handles though that function catches its own errors: the overflow
+  hits an insertion outside its `try`. Chromium, overflows of 40 with one: 1–10, unrewritten 0; for a
+  callback without a `try` 40, unrewritten 9 (`await save(n)`) or 0 (`await null`).
+- (-) `Object.getOwnPropertyNames(globalThis)` shows `ª`.
+- (-) `Error.prepareStackTrace` is ADR-0450's accessor in every program with an `await`: a hook reads
+  back as a wrapper. V8's `CallSite.prototype` is frozen, so columns cannot be corrected without one.
+- (-) `error.message` of the forms named in 7, read before `error.stack`, is not Node's.
+- (-) Frames in `eval`/`Function` text with a suspension have the rewritten text's column: V8 gives
+  such a script no name to find its column table by.
+- (-) A promise callback registered before the first read of `AsyncLocalStorage` keeps no frame.
+- (-) The remainder is silent, not loud: rifty cannot tell a lost frame from an empty one. Compat
+  `modules.md` `AsyncLocalStorage` lists it; `backlog/runtime-js/async-local-storage-await-context`
+  owns it.
+- Guard: parity `async_hooks/*`, `http/async-local-storage*`; unit `async-context-rewrite.test.ts`; opt-in
+  `integration/async-context-rewrite` (random programs and test262, with and without the rewrite);
+  Chromium `e2e/async-local-storage`, `no-coi/no-coi-async-local-storage`.

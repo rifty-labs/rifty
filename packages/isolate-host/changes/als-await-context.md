@@ -1,0 +1,1 @@
+- **Registering a template defines nothing on the consumer's `globalThis`.** The codec bundle kept or dropped io's `errors.ts` by a race in the build, so some builds left `Symbol(rifty.io.kIsNodeError.v1)` there.

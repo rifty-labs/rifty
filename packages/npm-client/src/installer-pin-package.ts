@@ -58,6 +58,7 @@ export async function pinToPackage(
   if (pin.peerDependencies && Object.keys(pin.peerDependencies).length > 0) {
     pkg.peerDependencies = pin.peerDependencies;
   }
+  if (pin.peerDependenciesMeta) pkg.peerDependenciesMeta = pin.peerDependenciesMeta;
   if (pin.shadow) {
     const materializationInstallPath = shadowMaterializationInstallPath(
       installPath,
