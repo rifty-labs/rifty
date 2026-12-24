@@ -62,26 +62,33 @@ export async function branchNames(repo: Repo): Promise<string[]> {
 /** git follows no longer row of symbolic refs. */
 const MOST_READ = 5;
 
-/**
- * The commit or tag a ref leads to; nothing for a broken one. `git.resolveRef` takes the target of a
- * symbolic ref for a short name, and never ends on one that leads to itself.
- */
+interface Followed {
+  /** The last ref of the row: the one a write goes to. */
+  readonly ref: string;
+  /** The commit or tag there; none for a broken or an absent one. */
+  readonly oid?: string;
+  readonly absent?: true;
+}
+
+/** Where a ref leads. `git.resolveRef` takes the target of a symbolic ref for a short name. */
 async function follow(
   fs: GitFs,
   gitdir: string,
   packed: ReadonlyMap<string, string>,
-  ref: string,
-): Promise<string | undefined> {
-  let at = ref;
+  from: string,
+): Promise<Followed> {
+  let ref = from;
   for (let read = 0; read < MOST_READ; read++) {
-    const file = await fs.promises.readFile(`${gitdir}/${at}`, 'utf8').catch(absentOnProbe);
-    const value = file === false ? (packed.get(at) ?? '') : withoutEnd(String(file));
+    const file = await fs.promises.readFile(`${gitdir}/${ref}`, 'utf8').catch(absentOnProbe);
+    const value = file === false ? packed.get(ref) : withoutEnd(String(file));
+    if (value === undefined) return { ref, absent: true };
     // Not `\s` and `.`: a name may have U+2028 in it.
     const [, target] = /^ref:[ \t\r\n]*([^\r\n]*)$/.exec(value) ?? [];
-    if (target === undefined) return /^[0-9a-f]{40}(?=\s|$)/i.exec(value)?.[0].toLowerCase();
-    at = target;
+    if (target === undefined)
+      return { ref, oid: /^[0-9a-f]{40}(?=\s|$)/i.exec(value)?.[0].toLowerCase() };
+    ref = target;
   }
-  return undefined;
+  return { ref };
 }
 
 /** The refs a short name may mean, git's choice first. */
@@ -90,10 +97,17 @@ const meant = (name: string): string[] => [
   `refs/remotes/${name}/HEAD`,
 ];
 
-/** The commit of `HEAD`; none on an unborn branch. */
-export async function headOf(repo: Repo): Promise<string | undefined> {
+/**
+ * The ref `HEAD` leads to (`HEAD` itself when detached) and its commit; `absent` on an unborn branch.
+ * What moves `HEAD` asks here: `git.currentBranch` gives a name without its last blank, another branch's.
+ */
+export async function readHead(repo: Repo): Promise<Followed> {
   return follow(repo.fs, await gitdirOf(repo.fs, repo.dir), await packedRefs(repo), 'HEAD');
 }
+
+/** The short name of a branch; nothing for another ref. */
+export const branchOf = (ref: string): string | undefined =>
+  ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : undefined;
 
 /** The refs of a name that are not broken. git takes the first; `HEAD` of `.git` is one too. */
 export async function refsMeant(repo: Repo, name: string): Promise<{ ref: string; oid: string }[]> {
@@ -102,7 +116,7 @@ export async function refsMeant(repo: Repo, name: string): Promise<{ ref: string
   const packed = await packedRefs(repo);
   const found: { ref: string; oid: string }[] = [];
   for (const ref of meant(name)) {
-    const oid = await follow(repo.fs, gitdir, packed, ref);
+    const { oid } = await follow(repo.fs, gitdir, packed, ref);
     if (oid !== undefined) found.push({ ref, oid });
   }
   return found;
@@ -127,7 +141,7 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
       continue;
     }
     // Nothing for `origin/HEAD` of a branch the remote no longer has.
-    const oid = await follow(repo.fs, gitdir, packed, ref);
+    const { oid } = await follow(repo.fs, gitdir, packed, ref);
     if (oid) refs.set(ref, { oid, loose, target: value.slice('ref: '.length) });
   }
   return refs;

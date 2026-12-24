@@ -9,7 +9,7 @@ import { CheckoutConflictError, MergeRefusedError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
-import { headOf, refsMeant } from './refs.ts';
+import { branchOf, readHead, refsMeant } from './refs.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
@@ -27,6 +27,13 @@ type Verb = 'merge' | 'cherry-pick';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
+/** Its ref and commit; no commit on an unborn branch. */
+async function headOf(repo: MergeRepo): Promise<{ ref: string; ours?: string }> {
+  const { ref, oid, absent } = await readHead(repo);
+  if (oid === undefined && !absent) throw new Error('your current branch appears to be broken');
+  return { ref, ours: oid };
+}
+
 export async function mergeRef(
   repo: MergeRepo,
   input: MergeInput,
@@ -39,7 +46,7 @@ export async function mergeRef(
   const [named] = await refsMeant(repo, input.theirs);
   const theirs = await repo.resolveRevision(input.theirs);
   const summary = { oid: theirs, alreadyMerged: false, fastForward: false, mergeCommit: false };
-  const ours = await headOf(repo);
+  const { ref, ours } = await headOf(repo);
   await repo.preflight([ours, theirs].filter((oid) => oid !== undefined));
   const bases = ours === undefined ? [] : await mergeBases(repo, ours, theirs);
   if (bases.includes(theirs)) return { ...summary, oid: ours, alreadyMerged: true };
@@ -49,7 +56,7 @@ export async function mergeRef(
   }
   if (fastForwardOnly) throw new Error('Not possible to fast-forward, aborting.');
   if (bases.length === 0) throw new Error('refusing to merge unrelated histories');
-  await refuseStaged(repo, 'merge');
+  await refuseStaged(repo, 'merge', ours);
   const base = await oneBase(repo, bases);
   if (base === undefined) {
     throw new NotImplementedError(
@@ -61,9 +68,9 @@ export async function mergeRef(
   // isomorphic-git refused most merges with two best ancestors: unseen renames must not let them through.
   const refs = { base, ours, theirs, wary: bases.length > 1 };
   const tree = await mergedTree(repo, refs, labels, feature, 'merge');
-  const branch = await git.currentBranch({ fs, dir });
+  const branch = branchOf(ref) ?? ref;
   // git leaves the name out for these two.
-  const into = branch === 'main' || branch === 'master' ? '' : ` into ${branch || 'HEAD'}`;
+  const into = branch === 'main' || branch === 'master' ? '' : ` into ${branch}`;
   const subject = `${input.message ?? `Merge ${described(input.theirs, named?.ref)}`}${into}`;
   // An annotated tag brings its own message.
   const read = named && (await git.readObject({ fs, dir, oid: named.oid, format: 'parsed' }));
@@ -86,11 +93,11 @@ export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promi
   if (second !== undefined) {
     throw new NotImplementedError('git.cherry-pick.mainline', `${input.oid} is a merge`);
   }
-  const ours = await headOf(repo);
+  const { ours } = await headOf(repo);
   // git takes the commit's files as they are.
   if (ours === undefined) throw new NotImplementedError('git.cherry-pick.unborn');
   await repo.preflight([ours, input.oid, ...parents]);
-  await refuseStaged(repo, 'cherry-pick');
+  await refuseStaged(repo, 'cherry-pick', ours);
   const subject = commit.message.split('\n', 1)[0];
   const labels = { ours: 'HEAD', theirs: `${input.oid.slice(0, 7)} (${subject})` };
   const refs = { base, ours, theirs: input.oid };
@@ -216,11 +223,11 @@ async function advance(
 }
 
 /** With any path the index has otherwise than HEAD git makes no commit of its own. */
-async function refuseStaged({ fs, dir }: MergeRepo, verb: Verb): Promise<void> {
+async function refuseStaged({ fs, dir }: MergeRepo, verb: Verb, ours: string): Promise<void> {
   const staged: string[] = await git.walk({
     fs,
     dir,
-    trees: [git.TREE({ ref: 'HEAD' }), git.STAGE()],
+    trees: [git.TREE({ ref: ours }), git.STAGE()],
     map: async (path, entries) => {
       const [head, index] = await Promise.all(
         entries.map(async (entry) =>

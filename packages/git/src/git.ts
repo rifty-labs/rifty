@@ -42,7 +42,7 @@ import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isRefName } from './ref-name.ts';
-import { refsMeant } from './refs.ts';
+import { branchOf, readHead, refsMeant } from './refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { type Written, resetIndex, unmergedPaths } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
@@ -595,14 +595,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   };
 
   const moveHeadTo = async (oid: string): Promise<void> => {
-    const branch = await curBranch();
-    await git.writeRef({
-      fs,
-      dir,
-      ref: branch ? `refs/heads/${branch}` : 'HEAD',
-      value: await peelTagToCommit(oid),
-      force: true,
-    });
+    const { ref } = await readHead(repo);
+    await git.writeRef({ fs, dir, ref, value: await peelTagToCommit(oid), force: true });
   };
 
   const mergeRepo = {
@@ -1036,7 +1030,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       }
       try {
         const { url, remote, singleBranch, prune, pruneTags, author, cwd } = args;
-        const ref = await curBranch();
+        const ref = branchOf((await readHead(repo)).ref);
         // Only without both does the current branch say what to merge (`branch.<name>.merge`).
         const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
         if (ref === undefined && remoteRef === undefined)

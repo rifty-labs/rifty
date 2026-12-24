@@ -1,5 +1,5 @@
 /** The commit `git merge` and `git cherry-pick` make, beside the host's git. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, expect, it } from 'vitest';
 import { pair } from './_git-pair.ts';
@@ -121,6 +121,72 @@ it.each([
   repo.write('.git/HEAD', 'ref: refs/heads/fresh\n');
   if (beside.length > 0) await repo.both(...beside);
   await expectSame(repo, 'merge', 'side~1');
+});
+
+/** `HEAD` on `ref`, written past the commands: rifty makes no such branch, git does. `at` is where it starts. */
+async function onRef({ write, cwd, disk }: Repo, ref: string, at?: string) {
+  write('.git/HEAD', `ref: ${ref}\n`);
+  if (at === undefined) return;
+  // The ids differ.
+  writeFileSync(`${cwd}/.git/${ref}`, readFileSync(`${cwd}/.git/refs/heads/${at}`));
+  disk.writeFileSync(`/r/.git/${ref}`, disk.readFileBytesSync(`/r/.git/refs/heads/${at}`));
+}
+
+// git's names may end in a blank that isomorphic-git reads the name without.
+it.each([
+  [['merge', 'side'], 'topic'],
+  [['cherry-pick', 'side'], 'topic'],
+  [['reset', '--hard', 'side'], 'topic'],
+  [['merge', 'side'], undefined],
+])('%j on a branch whose name ends in U+00A0, begun at %s', async (args, at) => {
+  const repo = await diverged();
+  await repo.both('checkout', '-b', 'topic');
+  repo.write('c', 'topic\n');
+  await repo.both('commit', '-a', '-m', 'topic');
+  if (at === undefined) await repo.both('rm', '-r', '.');
+  await onRef(repo, 'refs/heads/main\u00a0', at);
+  const [mine, real] = [await repo.rifty(...args), repo.oracle(...args)];
+  expect(mine).toMatchObject({ status: 0, stderr: real.stderr });
+  expect(real.status).toBe(0);
+  expect(repo.files()).toEqual(repo.hostFiles());
+  for (const ask of [
+    ['log', '-n', '1', '--format=%T%n%B', 'HEAD'],
+    ['log', '-n', '1', '--format=%T%n%B', 'refs/heads/main'],
+    ['diff-index', '--cached', 'HEAD'],
+  ])
+    expect(repo.reread(...ask), ask.join(' ')).toEqual(repo.oracle(...ask));
+});
+
+it.each([['merge'], ['cherry-pick']])('%s on a branch that names another', async (verb) => {
+  const repo = await diverged();
+  await repo.both('branch', 'topic');
+  repo.write('.git/refs/heads/alias', 'ref: refs/heads/topic\n');
+  await onRef(repo, 'refs/heads/alias');
+  await expectSame(repo, verb, 'side');
+  const alias = repo.disk.readFileBytesSync('/r/.git/refs/heads/alias');
+  expect(new TextDecoder().decode(alias)).toBe('ref: refs/heads/topic\n');
+});
+
+it.each([
+  ['names itself', 'ref: refs/heads/broken\n'],
+  ['is an empty file', ''],
+  ['holds no id', 'garbage\n'],
+])('merge and cherry-pick on a branch that %s: refused', async (_, content) => {
+  const repo = await diverged();
+  await repo.both('rm', '-r', '.');
+  repo.write('.git/refs/heads/broken', content);
+  await onRef(repo, 'refs/heads/broken');
+  const before = repo.state();
+  expect(repo.oracle('merge', 'side').status).toBe(128);
+  for (const verb of ['merge', 'cherry-pick'])
+    expect(await repo.rifty(verb, 'side')).toEqual({
+      status: 128,
+      stdout: '',
+      stderr: 'fatal: your current branch appears to be broken\n',
+    });
+  expect(repo.state()).toEqual(before);
+  const broken = repo.disk.readFileBytesSync('/r/.git/refs/heads/broken');
+  expect(new TextDecoder().decode(broken)).toBe(content);
 });
 
 it('merge of a short commit id', async () => {
