@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { MemoryVfs } from '@riftydev/vfs';
 import isoGit from 'isomorphic-git';
 import { expect, it, vi } from 'vitest';
-import { makeGit } from '../src/git.ts';
+import { type Git, makeGit } from '../src/git.ts';
 import {
   type GitStatusMatrixCode,
   porcelainStatusLines,
@@ -268,4 +268,88 @@ it('files HEAD has in the place of a staged submodule are deletions', async () =
   await g.add('.');
   expect(await g.listFiles()).toEqual(['d']);
   expect(await g.status()).toEqual(deleted);
+});
+
+it('reset and unstage keep a submodule in the index', async () => {
+  const { g, vfs } = await fresh();
+  await vfs.writeFile('/repo/a', 'x');
+  await g.add('a');
+  const oid = await g.commit({ message: 'a', author: AUTHOR, committer: AUTHOR });
+  const repo = { fs: gitFsOf(vfs), dir: '/repo' };
+  await isoGit.updateIndex({ ...repo, filepath: 'sub', oid, mode: 0o160000, add: true });
+  await g.commit({ message: 'sub', author: AUTHOR, committer: AUTHOR });
+  await g.reset({ target: 'HEAD', mode: 'mixed' });
+  expect(await g.listFiles()).toEqual(['a', 'sub']);
+  await g.unstage(['a', 'sub']);
+  expect(await g.listFiles()).toEqual(['a', 'sub']);
+});
+
+it.each([
+  ['reset --hard', (g: Git) => g.reset({ target: 'HEAD', mode: 'hard' })],
+  [
+    'restore --staged --worktree',
+    (g: Git) =>
+      g.checkout({ op: 'restore', source: 'HEAD', pathspecs: ['.'], removeMissing: true }),
+  ],
+])('status reads no file that %s wrote', async (_, back) => {
+  const { vfs } = await fresh();
+  const fs = gitFsOf(vfs);
+  const read = vi.spyOn(fs.promises, 'readFile');
+  const g = makeGit({ fs, dir: '/repo' });
+  for (const name of ['a', 'b', 'c']) {
+    await vfs.writeFile(`/repo/${name}`, 'one');
+    await g.add(name);
+  }
+  await g.commit({ message: 'a', author: AUTHOR, committer: AUTHOR });
+  await vfs.writeFile('/repo/a', 'two!');
+  await vfs.writeFile('/repo/b', 'two!');
+  await g.add('b');
+  await back(g);
+  read.mockClear();
+  for (const name of ['a', 'b', 'c']) expect(await linesFor(g, name)).toEqual([]);
+  const files = read.mock.calls
+    .map(([path]) => path)
+    .filter((path) => path?.startsWith('/repo/') && !path.includes('/.git'));
+  expect(files).toEqual([]);
+
+  // Somebody writes `a` while the command writes `b`.
+  await vfs.writeFile('/repo/b', 'two!');
+  const write = fs.promises.writeFile;
+  vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (path, ...rest) => {
+    await write(path, ...rest);
+    if (path === '/repo/b') await vfs.writeFile('/repo/a', 'theirs');
+  });
+  await back(g);
+  expect(await linesFor(g, 'a')).toEqual([' M']);
+
+  // Another worker's write gets in between any two calls: after `b` is written, before its stat.
+  await vfs.writeFile('/repo/b', 'two!');
+  vi.mocked(fs.promises.writeFile).mockImplementation(async (path, ...rest) => {
+    await write(path, ...rest);
+    if (path === '/repo/b') await vfs.writeFile('/repo/b', 'theirs');
+  });
+  await back(g);
+  expect(await linesFor(g, 'b')).toEqual([' M']);
+});
+
+it('a restore takes files and index from one commit, whoever moves HEAD meanwhile', async () => {
+  const { vfs } = await fresh();
+  const fs = gitFsOf(vfs);
+  const g = makeGit({ fs, dir: '/repo' });
+  for (const content of ['old', 'new']) {
+    await vfs.writeFile('/repo/a', content);
+    await g.add('a');
+    await g.commit({ message: content, author: AUTHOR, committer: AUTHOR });
+  }
+  const target = await g.resolveRevision('HEAD~1');
+  await vfs.writeFile('/repo/a', 'mine!');
+  await g.add('a');
+  const write = fs.promises.writeFile;
+  vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (path, ...rest) => {
+    await write(path, ...rest);
+    if (path === '/repo/a') await vfs.writeFile('/repo/.git/refs/heads/main', `${target}\n`);
+  });
+  await g.checkout({ op: 'restore', source: 'HEAD', pathspecs: ['a'], removeMissing: true });
+  expect(await vfs.readFileText('/repo/a')).toBe('new');
+  expect(await linesFor(g, 'a')).toEqual(['M ']);
 });

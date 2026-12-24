@@ -43,6 +43,7 @@ import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isRefName } from './ref-name.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
+import { type Written, resetIndex, unmergedPaths } from './reset-index.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
@@ -74,7 +75,12 @@ import type {
   StatusEntry,
   TagInput,
 } from './types.ts';
-import { type BlobRef, planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
+import {
+  type BlobRef,
+  planWorktreeChanges,
+  statOfWritten,
+  writeWorktreeEntry,
+} from './worktree-entry.ts';
 
 /** Args for {@link Git.commit} — committer defaults to author; `amend` replaces HEAD. */
 export interface CommitArgs {
@@ -111,8 +117,14 @@ export interface Git {
   getConfig(path: string): Promise<string | undefined>;
   /** Write a local git config value into `.git/config`. */
   setConfig(path: string, value: string): Promise<void>;
-  /** Unstage one file (index stage 2→0), HEAD untouched. For `restore --staged`/`reset <file>`. */
-  unstage(filepath: string): Promise<void>;
+  /**
+   * The index takes HEAD's entries for what `pathspecs` name in either: `restore --staged`,
+   * `reset <path>`. `noMatch` hears of one that names nothing before a write; a throw stops it.
+   */
+  unstage(
+    pathspecs: string | readonly string[],
+    noMatch?: (pathspec: string) => void,
+  ): Promise<void>;
   currentBranch(): Promise<string | undefined>;
   listBranches(): Promise<string[]>;
   /** Branches as `git branch` lists them; `verbose` compares each with its upstream. */
@@ -126,6 +138,8 @@ export interface Git {
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
+  /** Paths a conflict left unmerged in the index. */
+  unmergedPaths(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
   /** Those of the repo-relative `paths` that a rule covers as they stand on the disk, tracked or not. */
@@ -188,6 +202,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   // The network transport: http plugin, CORS proxy (D-004), and an onAuth bridge
   // from our narrowed GitAuthProvider to isomorphic-git's callback.
   const { dir, http, corsProxy } = bound;
+  const repo = { fs: carrier.fs, dir };
   const onAuth = opts.onAuth
     ? (url: string): { username: string; password?: string } | undefined => opts.onAuth?.(url)
     : undefined;
@@ -503,24 +518,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     return entries as DiffEntry[];
   };
 
-  const resetIndexTo = async (ref: string): Promise<void> => {
-    const { current, target } = await planWorkdirTo(ref);
-    const targetPaths = new Set(target.map((b) => b.filepath));
-    for (const filepath of current) {
-      if (!targetPaths.has(filepath))
-        await git.remove({ fs, dir, filepath }).catch(() => undefined);
-    }
-    for (const { filepath } of target) {
-      await git.resetIndex({ fs, dir, filepath, ref });
-    }
-  };
-
   const planWorkdirTo = async (ref: string): Promise<WorktreePlan> => {
     const [current, target] = await Promise.all([git.listFiles({ fs, dir }), allTreeBlobs(ref)]);
     return { current, target };
   };
 
-  const applyWorkdirPlan = async ({ current, target }: WorktreePlan): Promise<void> => {
+  const applyWorkdirPlan = async ({ current, target }: WorktreePlan): Promise<Written> => {
+    const written: Written = new Map();
     const targetPaths = new Set(target.map((b) => b.filepath));
     const removed = current.filter((path) => !targetPaths.has(path));
     const { unlink } = await planWorktreeChanges(gatedFs, abs, new Set(), removed);
@@ -529,10 +533,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       const { blob } = await git.readBlob({ fs, dir, oid });
       await ensureParentDirs(filepath);
       await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
+      const stat = await statOfWritten(gatedFs, abs(filepath), blob);
+      if (stat) written.set(filepath, stat);
     }
+    return written;
   };
 
-  const resetWorkdirTo = async (ref: string, preflight = true): Promise<void> => {
+  const resetWorkdirTo = async (ref: string, preflight = true): Promise<Written> => {
     const plan = await planWorkdirTo(ref);
     if (preflight) {
       await assertPortableWorktreePaths([
@@ -540,7 +547,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         ...plan.target.map(({ filepath }) => filepath),
       ]);
     }
-    await applyWorkdirPlan(plan);
+    return applyWorkdirPlan(plan);
   };
 
   /** Conservative path-name closure for tree-merging porcelain. */
@@ -603,10 +610,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     input: Extract<CheckoutInput, { op: 'restore' }>,
   ): Promise<CheckoutResult> {
     const { pathspecs, source } = input;
-    const entries =
-      source === undefined
-        ? await allStageBlobs()
-        : await allTreeBlobs(await resolveRevision(source));
+    const ref = source === undefined ? undefined : await resolveRevision(source);
+    const entries = ref === undefined ? await allStageBlobs() : await allTreeBlobs(ref);
     const matched = entries.filter((b) => specMatches(b.filepath, pathspecs));
     const restored = matched.map((b) => b.filepath);
     const target = new Set(restored);
@@ -636,16 +641,19 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     if (plan) {
       for (const path of plan.unlink) if (!blockers.has(path)) await gatedFs.unlink(abs(path));
       for (const path of plan.directories) await gatedFs.rmdir(abs(path));
-      for (const filepath of remove) await git.remove({ fs, dir, filepath });
     }
     const blockedPaths = new Set([...blockers].map(abs));
+    const written: Written = new Map();
     for (const { filepath, oid, mode } of matched) {
       const blob = blobs.get(oid) ?? (await git.readBlob({ fs, dir, oid })).blob;
       await ensureParentDirs(filepath, blockedPaths);
       await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
-      if (input.removeMissing) await git.resetIndex({ fs, dir, filepath });
-      else if (source !== undefined) await git.add({ fs, dir, filepath, force: true });
+      if (input.removeMissing) {
+        const stat = await statOfWritten(gatedFs, abs(filepath), blob);
+        if (stat) written.set(filepath, stat);
+      } else if (source !== undefined) await git.add({ fs, dir, filepath, force: true });
     }
+    if (input.removeMissing) await resetIndex(repo, ref, { pathspecs, written });
     return { op: 'restore', restored };
   }
 
@@ -728,8 +736,12 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     setConfig(path, value) {
       return setSetting(carrier.fs, dir, path, value);
     },
-    async unstage(filepath) {
-      await git.resetIndex({ fs, dir, filepath });
+    async unstage(pathspecs, noMatch) {
+      const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch((error: unknown) => {
+        if (isGitNotFound(error)) return undefined;
+        throw error;
+      });
+      await resetIndex(repo, head, { pathspecs: [pathspecs].flat(), noMatch });
     },
     async log(args = {}) {
       if (args.depth === 0) return [];
@@ -760,6 +772,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
+    unmergedPaths: () => unmergedPaths(carrier.fs, dir),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     ignored: (paths) => ignoredPaths(carrier.fs, dir, paths),
     branches: (which) => listBranchEntries({ fs: carrier.fs, dir }, which),
@@ -799,8 +812,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     },
     async reset(input) {
       const oid = await resolveRevision(input.target);
-      if (input.mode === 'hard') await resetWorkdirTo(oid);
-      if (input.mode !== 'soft') await resetIndexTo(oid);
+      const written = input.mode === 'hard' ? await resetWorkdirTo(oid) : undefined;
+      if (input.mode !== 'soft') await resetIndex(repo, oid, { written });
       await moveHeadTo(oid);
     },
     async show(rev) {
@@ -918,7 +931,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       if (opts.assertPortablePaths !== undefined) {
         await preflightTreeUnion(['HEAD', await resolveRevision(input.theirs)]);
       }
-      return mergeRef({ fs: carrier.fs, dir, moveHeadTo }, input);
+      return mergeRef({ ...repo, moveHeadTo }, input);
     },
     async cherryPick(input) {
       if (opts.assertPortablePaths !== undefined) {
@@ -926,7 +939,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         const commit = await readCommit(oid);
         await preflightTreeUnion(['HEAD', oid, ...commit.parents]);
       }
-      return cherryPick({ fs: carrier.fs, dir, moveHeadTo }, input);
+      return cherryPick({ ...repo, moveHeadTo }, input);
     },
     async stash(op, message, refIdx) {
       if (op !== 'list' && op !== 'clear') {
@@ -1040,8 +1053,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           .replace(/^branch 'HEAD' of /, '')
           .replace(/\/*$/, '');
         const message = `Merge ${described.replace(/\.git$/, '')}`;
-        const repo = { fs: carrier.fs, dir, moveHeadTo };
-        await mergeRef(repo, { theirs: fetchHead, author, message, cwd }, 'pull');
+        const into = { ...repo, moveHeadTo };
+        await mergeRef(into, { theirs: fetchHead, author, message, cwd }, 'pull');
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }

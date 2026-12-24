@@ -762,7 +762,7 @@ it('git rm/mv from a repo subdirectory mutate the cwd-relative tracked file', as
   expect(await vfs.exists('/repo/pkg/a.txt')).toBe(false);
   expect(await vfs.readFileText('/repo/pkg/b.txt')).toBe('one\n');
 
-  expect(await git(['rm', 'b.txt'], makeCtx({ cwd: '/repo/pkg', env: ENV }).ctx)).toBe(0);
+  expect(await git(['rm', '-f', 'b.txt'], makeCtx({ cwd: '/repo/pkg', env: ENV }).ctx)).toBe(0);
   expect(await vfs.exists('/repo/pkg/b.txt')).toBe(false);
   const status = makeCtx({ cwd: '/repo/pkg', env: ENV });
   await git(['status', '--porcelain'], status.ctx);
@@ -1498,8 +1498,10 @@ it('git rm and git mv update both worktree and index', async () => {
   expect(moved.out()).toContain('D  a.txt');
   expect(moved.out()).toContain('A  b.txt');
 
+  // b.txt is staged and in no commit: git asks for -f.
+  expect(await git(['rm', 'b.txt'], makeCtx({ cwd: '/repo', env: ENV }).ctx)).toBe(1);
   const rm = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['rm', 'b.txt'], rm.ctx)).toBe(0);
+  expect(await git(['rm', '-f', 'b.txt'], rm.ctx)).toBe(0);
   expect(rm.out()).toBe("rm 'b.txt'\n");
   const removed = makeCtx({ cwd: '/repo', env: ENV });
   await git(['status', '--porcelain'], removed.ctx);

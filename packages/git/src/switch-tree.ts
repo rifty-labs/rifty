@@ -28,11 +28,11 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { writeWorktreeEntry } from './worktree-entry.ts';
 
-interface Entry {
+export interface Entry {
   readonly oid: string;
   readonly mode: number;
 }
-interface Change {
+export interface Change {
   from?: Entry;
   to?: Entry;
 }
@@ -49,9 +49,9 @@ export interface SwitchTreeInput {
   readonly cwd: string | undefined;
 }
 
-type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
+export type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
 const GITLINK = 0o160000;
-const same = (a: Entry | undefined, b: Entry | undefined): boolean =>
+export const same = (a: Entry | undefined, b: Entry | undefined): boolean =>
   a !== undefined && b !== undefined && a.oid === b.oid && a.mode === b.mode;
 export const parentsOf = (path: string): string[] =>
   path
@@ -60,8 +60,8 @@ export const parentsOf = (path: string): string[] =>
     .map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 
 /** Paths whose entry differs between the two commits. */
-async function changedPaths(
-  { fs, dir }: SwitchTreeInput,
+export async function changedPaths(
+  { fs, dir }: Pick<SwitchTreeInput, 'fs' | 'dir'>,
   cache: object,
   from: string | undefined,
   to: string,
