@@ -69,6 +69,47 @@ describe('vfs/path', () => {
     expect(basenameNormalized('/')).toBe('');
   });
 
+  it('ignores String.prototype[Symbol.split] and Array.prototype["0"] setters (ADR-0626)', () => {
+    const origSymSplit = (String.prototype as unknown as Record<symbol, unknown>)[Symbol.split];
+    let arr0Hits = 0;
+    let norm = '';
+    let walked = '';
+    let joined = '';
+    let segs: string[] = [];
+    try {
+      (String.prototype as unknown as Record<symbol, unknown>)[Symbol.split] = () => [
+        'workspace',
+        'a/b',
+      ];
+      Object.defineProperty(Array.prototype, '0', {
+        get() {
+          arr0Hits++;
+          return 'HIJACK';
+        },
+        set() {
+          arr0Hits++;
+        },
+        configurable: true,
+      });
+      norm = normalizePath('/a/./b/../c');
+      walked = walkPath('/a/b/../c');
+      joined = joinPath('/a', 'b', 'c');
+      segs = segments('/a/b/c');
+    } finally {
+      Reflect.deleteProperty(Array.prototype, '0');
+      if (origSymSplit === undefined) {
+        Reflect.deleteProperty(String.prototype, Symbol.split);
+      } else {
+        (String.prototype as unknown as Record<symbol, unknown>)[Symbol.split] = origSymSplit;
+      }
+    }
+    expect(norm).toBe('/a/c');
+    expect(walked).toBe('/a/b/../c');
+    expect(joined).toBe('/a/b/c');
+    expect(segs).toEqual(['a', 'b', 'c']);
+    expect(arr0Hits).toBe(0);
+  });
+
   it('joinPath joins absolute and relative parts', () => {
     expect(joinPath('/a', 'b', 'c')).toBe('/a/b/c');
     expect(joinPath('/a', '..', 'b')).toBe('/b');

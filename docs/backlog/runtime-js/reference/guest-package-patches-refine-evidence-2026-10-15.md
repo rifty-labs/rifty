@@ -350,7 +350,7 @@ next pick; trigger as listed):
   lock request.
 - `runtime-js/broadcast-channel-guest-scope` — first parity row (two processes,
   one channel name).
-- `npm-client/bcrypt-substitution-install` — `rifty-fix` (observed, compat ❌).
+- `npm-client/bcrypt-substitution-install` — `rifty-fix` (observed, compat ❌); fixed 2026-12-23, item deleted.
 - `npm-client/napi-rs-force-wasi-launch-env` — the ADR-0534 kill probe.
 - `distribution/build-module-count-pins-over-live-transitives` (closed 2026-11-29:
   child-fs scenario now replays a committed npm lock),

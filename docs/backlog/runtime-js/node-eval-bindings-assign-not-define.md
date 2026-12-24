@@ -29,10 +29,8 @@ Rifty: reachable today only as no-COI shared-realm residue — a read-only
 non-configurable `__dirname` left by an earlier command makes a later `-e`
 exit 1 `TypeError: Cannot redefine property: __dirname` (declared in compat
 process.md; `no-coi-shared-realm.spec.ts` row "a non-configurable guest
-global…"). Other names/modes are code reading. `runNodeEntry` applies
-`--require`/`--import` preloads to file entries only (`node-entry.ts`), so a
-same-process preload cannot reach `-e` yet; it will with
-`runtime-js/node-cli-preload-import-flags`.
+global…"), and since 2026-12-23 through a `-r` preload before `-e` (ADR-0632;
+unprobed). Other names/modes are code reading.
 
 ## Next
 
