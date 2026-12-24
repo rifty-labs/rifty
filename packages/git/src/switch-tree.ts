@@ -309,13 +309,17 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   };
   for (const [path, entry] of write) await place(path, entry);
   // The switch may have replaced a link, or changed what it points to: a link that no longer gives
-  // every file goes, and all of them are written.
-  for (const [path, { to, link }] of linked) {
-    if (write.has(path) || (await holds(path, to))) continue;
-    for (const [name, other] of linked) {
-      if (other.link !== link) continue;
-      await place(name, other.to);
-      write.set(name, other.to);
+  // every file goes, and all of them are written. That can change what another link gives.
+  for (let settled = false; !settled; ) {
+    settled = true;
+    for (const [path, { to, link }] of linked) {
+      if (write.has(path) || (await holds(path, to))) continue;
+      settled = false;
+      for (const [name, other] of linked) {
+        if (other.link !== link) continue;
+        await place(name, other.to);
+        write.set(name, other.to);
+      }
     }
   }
   await GitIndexManager.acquire(indexed, async (index) => {

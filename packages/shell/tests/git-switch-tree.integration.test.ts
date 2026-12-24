@@ -461,6 +461,25 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
     (r) => linkToTracked(r, (at) => at.write('m/lib', 'other\n')),
     'checkout -f t',
   ],
+  'link through a link to files the branch deletes, forced': [
+    (r) =>
+      r
+        .write('b/keep', 'keep\n')
+        .write('c/lib', 'lib\n')
+        .write('m/keep', 'keep\n')
+        .write('m/lib', 'lib\n')
+        .git('add', 'b', 'c', 'm')
+        .git('commit', '-qm', 'all')
+        .git('checkout', '-q', '-b', 't')
+        .git('rm', '-q', 'm/lib')
+        .git('commit', '-qm', 't')
+        .git('checkout', '-q', 'main')
+        .rm('b')
+        .rm('c')
+        .link('m', 'c')
+        .link('c', 'b'),
+    'checkout -f t',
+  ],
   'files of the start staged where a file was': [
     (r) => r.git('rm', '-q', 'df').git('checkout', 'other', '--', 'df'),
   ],

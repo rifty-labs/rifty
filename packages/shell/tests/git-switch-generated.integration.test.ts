@@ -454,7 +454,13 @@ function linkKept(state: State, before: Seen, guest: Seen, real: Seen): boolean 
     (entry) => !stale || guest.files.includes(entry) || entry !== link,
   );
   const files = [...left, ...more].sort();
-  const written = more.every((entry) => under(entry, links.place) && due.includes(entry));
+  const written =
+    more.every((entry) => under(entry, links.place) && due.includes(entry)) &&
+    (guest.files.includes(link) ||
+      [...target].every(
+        ([path, leaf], i) =>
+          !under(path, links.place) || leaf === LINK || guest.files.includes(due[i] as string),
+      ));
   if (written && JSON.stringify({ ...real, files }) === JSON.stringify(guest)) return true;
   if (!before.files.includes(link) || !guest.files.includes(link)) return false;
   const rest = ({ files }: Seen) =>
