@@ -66,6 +66,7 @@ const afterOpening = new Promise<void>((resolve) => {
 let armDeadline!: (withinMs: number) => void;
 // The host's: Node's globals replace this realm's timers when it installs.
 const hostSetTimeout = globalThis.setTimeout;
+const hostClearTimeout = globalThis.clearTimeout;
 /** The startup deadline binds it still, as on main where ready waited for all of it. */
 const deadline = new Promise<number>((resolve) => {
   armDeadline = resolve;
@@ -647,11 +648,18 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   getKernelHandlers().register('twin.prepare', async (request, caller) =>
     (twins ?? (await ownerTwins())).child(request, caller),
   );
-  getKernelHandlers().register(NPM_MOUNT, async (): Promise<NpmMountReply> => {
+  getKernelHandlers().register(NPM_MOUNT, async (): Promise<NpmMountReply | 'pending'> => {
     const url = noCoiNpmImageUrl();
     if (url === undefined || activeCommand === null) throw new Error('no npm image to mount');
-    await mountNpm(url, activeCommand.controller.signal);
-    return { registry: noCoiNpmFallback()?.registry ?? null };
+    // The Service Worker ends a call at 30 s (sync-fs-bridge.ts); the child asks again.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pending = new Promise<'pending'>((resolve) => {
+      timer = hostSetTimeout(() => resolve('pending'), 20_000);
+    });
+    const mounted = mountNpm(url, activeCommand.controller.signal).then(() => ({
+      registry: noCoiNpmFallback()?.registry ?? null,
+    }));
+    return Promise.race([mounted, pending]).finally(() => hostClearTimeout(timer));
   });
   closeToolchainWorker = installToolchainCloseSignal();
   setRuntimeWorkerFsComposition(() => {

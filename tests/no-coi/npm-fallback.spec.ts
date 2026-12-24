@@ -25,12 +25,12 @@ interface Result {
 async function runLines(
   page: Page,
   lines: readonly string[],
-  image: (request: number) => Buffer | undefined,
+  image: (request: number) => Buffer | undefined | Promise<Buffer>,
 ): Promise<{ results: (Result & { readonly fetched: number })[]; requests: number }> {
   let requests = 0;
   await page.goto('/no-coi-harness.html');
-  await page.context().route('**/npm.bin', (route) => {
-    const body = image(++requests);
+  await page.context().route('**/npm.bin', async (route) => {
+    const body = await image(++requests);
     return body ? route.fulfill({ body }) : route.fulfill({ status: 503 });
   });
   await page.exposeFunction('imageRequests', () => requests);
@@ -109,6 +109,8 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     'npm pkg get name',
     'npx --version',
     'npx -c "node call.cjs execpath install ms"',
+    'npm init -w packages/a -y',
+    'ls node_modules',
   ];
   const { results } = await runLines(page, [...own, ...original], () => image);
   const [
@@ -148,10 +150,13 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
 
   const answers = results.slice(own.length);
   expect([projectBin!, ...answers.slice(0, ORIGINAL.length)].map(said)).toEqual(await node);
-  const [pkg, npx, execpath] = answers.slice(ORIGINAL.length);
+  const [pkg, npx, execpath, init, tree] = answers.slice(ORIGINAL.length);
   expect(pkg).toMatchObject({ exitCode: 0, stdout: '"app"\n', stderr: '' });
   expect(npx).toMatchObject({ exitCode: 0, stdout: '11.21.3\n', stderr: '' });
   expect(execpath!.stdout).toContain('npm.install.from-program');
+  // npm would link the workspace in and remove what package.json does not name.
+  expect(init).toMatchObject({ exitCode: 0 });
+  expect(tree!.stdout).toMatch(/\btool\b/);
 });
 
 test('an image that does not come fails only the command that needs it', async ({ page }) => {
@@ -174,4 +179,16 @@ test('an image that does not come fails only the command that needs it', async (
   expect(said(script!).stdout).toMatch(/\na\n$/);
   expect(said(retried!)).toEqual({ code: 0, stdout: '"app"\n', stderr: '' });
   expect(requests).toBe(3);
+});
+
+test('a download longer than one Service Worker call is waited for', async ({ page }) => {
+  const image = buildNpmImage();
+  const { results, requests } = await runLines(
+    page,
+    ['node call.cjs exec pkg get name'],
+    // sync-fs-bridge.ts answers 504 at 30 s.
+    () => new Promise((resolve) => setTimeout(() => resolve(image), 32_000)),
+  );
+  expect(said(results[0]!)).toEqual({ code: 0, stdout: '"app"\n', stderr: '' });
+  expect(requests).toBe(1);
 });

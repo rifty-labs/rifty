@@ -89,6 +89,9 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     // A tool npm started finds it by `npm_execpath` too: the same table.
     const { out } = await line('npx -c "node call.cjs execpath install ms"');
     expect(out).toContain('npm.install.from-program');
+    // npm would link the workspace in and remove what package.json does not name.
+    expect((await line('npm init -w packages/a -y')).exit).toBe(0);
+    expect((await line('ls node_modules')).out).toMatch(/\btool\b/);
     expect(requests()).toBe(1);
   } finally {
     await closeOwner(page);

@@ -43,7 +43,12 @@ export function startNoCoiChild(): void {
     },
     (entry, call) => {
       if (originalNpm()) return Promise.resolve(undefined);
-      const mount = () => call(NPM_MOUNT, {}) as NpmMountReply;
+      const mount = () => {
+        for (;;) {
+          const reply = call(NPM_MOUNT, {}) as NpmMountReply | 'pending';
+          if (reply !== 'pending') return reply;
+        }
+      };
       return enterNpm(entry, globalThis.process, noCoiNpmImageUrl() === undefined ? {} : { mount });
     },
   );

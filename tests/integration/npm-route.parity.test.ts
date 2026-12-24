@@ -186,9 +186,7 @@ describe('who answers', () => {
     ['create vite@latest'],
     ['audit'],
     ['ls -w packages/a'],
-    ['create vite -w packages/a'],
-    ['version patch --no-workspaces'],
-    ['version --workspaces'],
+    ['init -w packages/a -y'],
     ['nope'],
     [''],
   ])('the original npm: npm %s', (line) => {
@@ -206,9 +204,6 @@ describe('who answers', () => {
     ['it', 'install-test'],
     ['ci', 'ci'],
     ['clean-install --ignore-scripts', 'ci'],
-    // npm links the workspaces in after both: a reify of the tree.
-    ['init -w packages/a -y', 'init --workspace'],
-    ['version patch --workspaces', 'version --workspace'],
   ])('a named refusal: npm %s', (line, command) => {
     expect(routeNpm(line.split(' '))).toMatchObject({ by: 'refusal', command });
   });

@@ -52,9 +52,11 @@ export async function enterNpm(
 
 /** What the original npm is started with beside the caller's env, which wins. */
 export function npmImageEnv(registry: string | null): Readonly<Record<string, string>> {
-  if (registry === null) return { npm_config_offline: 'true' };
+  // `npm init` and `npm version` in a workspace rebuild node_modules, dropping what rifty put there.
+  const tree = { npm_config_workspaces_update: 'false' };
+  if (registry === null) return { ...tree, npm_config_offline: 'true' };
   // As npm's own default is written: `npm config get registry` prints it.
-  return { npm_config_registry: registry.endsWith('/') ? registry : `${registry}/` };
+  return { ...tree, npm_config_registry: registry.endsWith('/') ? registry : `${registry}/` };
 }
 
 export function npmRefusal(command: string, instead: string): NotImplementedError {
