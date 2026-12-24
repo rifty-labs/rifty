@@ -149,17 +149,21 @@ export function hostInput(
   const queue: (Uint8Array | null)[] = [];
   let writing = false;
   const fill = (): void => {
-    if (writing || closed) return;
-    const bytes = queue.shift();
-    if (bytes === null) input.end();
-    if (!bytes) return;
-    writing = true;
-    input.write(bytes, (error) => {
-      writing = false;
-      if (error) return;
-      tell({ type: 'room', bytes: bytes.length });
-      fill();
-    });
+    while (!writing && !closed) {
+      const bytes = queue.shift();
+      if (bytes === null) input.end();
+      if (!bytes) return;
+      writing = true;
+      // The loop goes on where the pipe takes it at once: a call each would run out of stack.
+      let waited = false;
+      input.write(bytes, (error) => {
+        writing = false;
+        if (error) return;
+        tell({ type: 'room', bytes: bytes.length });
+        if (waited) fill();
+      });
+      waited = true;
+    }
   };
   let sourced: ((bytes: Uint8Array | null | undefined) => void) | undefined;
   let detach: (() => void) | undefined;

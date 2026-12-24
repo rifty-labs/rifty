@@ -180,12 +180,20 @@ const roles = {
     await new Promise((resolve) => cut.stdin.once('close', resolve));
     say('closed');
     await new Promise((resolve) => cut.once('close', resolve));
+    // Small writes that found the pipe full, all of them there at the first read.
+    const slow = child('late', { stdio: ['pipe', 'inherit', 'inherit'] });
+    slow.stdin.write(Buffer.alloc(65537));
+    for (let i = 0; i < 10000; i++) slow.stdin.write('x');
+    slow.stdin.end();
+    setTimeout(() => fs.writeFileSync('sent', 'yes'), 500);
+    await new Promise((resolve) => slow.once('close', resolve));
     // The end under way holds the loop, though nothing else does.
     process.once('exit', () => say('exit'));
     const last = child('takes', { stdio: ['pipe', 'ignore', 'ignore'] });
     last.unref();
     last.stdin.end('x', () => say('finish'));
   },
+  late() { until(() => read('sent')); say('late ' + fs.readFileSync(0).length); },
   takes() {
     const bytes = Buffer.alloc(65536);
     let taken = 0;

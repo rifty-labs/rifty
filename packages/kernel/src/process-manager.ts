@@ -29,6 +29,7 @@ import {
   PROCESS_SIGNAL_RPC,
   PROCESS_SNAPSHOT_RPC,
   reserveProcessFederation,
+  rpcOwner,
 } from './process-federation.ts';
 import type {
   ProcessHandle,
@@ -94,7 +95,8 @@ export const DEFAULT_CWD = '/workspace';
 const ROUTE_REMOTE_LISTENING = Symbol('ProcessManager.routeRemoteListening');
 const ROUTE_REMOTE_PEER_DEATH = Symbol('ProcessManager.routeRemotePeerDeath');
 const HAS_LOCAL_AUTHORITY = Symbol('ProcessManager.hasLocalAuthority');
-const physicalRoutes = new WeakMap<SyncRpcCallerContext, ProcessRecord>(); // every manager's
+/** Whose process calls: a realm's handlers are one for all its managers. */
+const managers = new WeakMap<SyncRpcCallerContext, ProcessManager>();
 
 function waitForAbort(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
@@ -123,6 +125,7 @@ export class ProcessManager {
       readonly cwd: string;
     } & ProcessRouteOwner
   >();
+  private readonly physicalRoutes = new WeakMap<SyncRpcCallerContext, ProcessRecord>();
   /** What a Worker process asks of this manager (`worker-process.ts`). */
   private readonly workerTable: WorkerProcessTable = {
     admit: (record) => this.admit(record),
@@ -358,7 +361,9 @@ export class ProcessManager {
   private admit(record: ProcessRecord): void {
     if (record.published) this.table.set(record.pid, record);
     else this.hiddenThreads.add(record);
-    if (record.physicalRoute !== undefined) physicalRoutes.set(record.physicalRoute, record);
+    if (record.physicalRoute === undefined) return;
+    this.physicalRoutes.set(record.physicalRoute, record);
+    managers.set(record.physicalRoute, this);
   }
 
   /**
@@ -395,7 +400,7 @@ export class ProcessManager {
         if (ppid === record.pid) this.pendingRemote.delete(pid);
       }
     } else this.hiddenThreads.delete(record);
-    if (record.physicalRoute !== undefined) physicalRoutes.delete(record.physicalRoute);
+    if (record.physicalRoute !== undefined) this.physicalRoutes.delete(record.physicalRoute);
     for (const e of emitters) retireEventEmitterListeners(e);
     throwCollectedErrors(`Worker owner PID ${String(record.pid)} route retirement failed`, errors);
     return true;
@@ -456,7 +461,7 @@ export class ProcessManager {
     caller: SyncRpcCallerContext,
     listener: (cols: number, rows: number) => void,
   ): () => void {
-    const record = physicalRoutes.get(caller);
+    const record = this.physicalRoutes.get(caller);
     if (record) record.onResize = listener;
     if (record?.terminalSize) listener(...record.terminalSize);
     return () => {
@@ -687,7 +692,7 @@ export class ProcessManager {
 
   /** What a process says its listeners take, before it runs on. */
   catchSignals(process: SyncRpcCallerContext, mask: number): void {
-    const record = physicalRoutes.get(process);
+    const record = this.physicalRoutes.get(process);
     if (record?.published) record.caughtSignals = mask;
   }
 
@@ -982,7 +987,7 @@ export class ProcessManager {
     ownerRoute?: SyncRpcCallerContext,
   ): ProcessRoute | undefined {
     const record =
-      ownerRoute === undefined ? this.table.get(ownerPid) : physicalRoutes.get(ownerRoute);
+      ownerRoute === undefined ? this.table.get(ownerPid) : this.physicalRoutes.get(ownerRoute);
     return record?.route ?? record?.handle ?? undefined;
   }
 
@@ -1042,39 +1047,30 @@ export function readRootProcessSnapshot(): ProcessSnapshot[] {
     : decodeProcessSnapshot(upstream.call(PROCESS_SNAPSHOT_RPC, {}));
 }
 
-function rpcOwner(
-  context: SyncRpcCallerContext | undefined,
-  method: string,
-): { readonly pid: number; readonly route: SyncRpcCallerContext } {
-  return {
-    pid: positivePid(context?.callerPid, `${method} caller`),
-    route: context as SyncRpcCallerContext,
-  };
-}
-
-export function installProcessFederation(manager: ProcessManager): void {
+export function installProcessFederation(realm: ProcessManager): void {
   const handlers = getKernelHandlers();
+  const of = (caller?: SyncRpcCallerContext) => (caller && managers.get(caller)) ?? realm;
   handlers.register(PROCESS_RESERVE_RPC, (payload, context) => {
     const record = rpcRecord(payload, ['command', 'ppid', 'cwd'], PROCESS_RESERVE_RPC);
     const ppid = positivePid(record.ppid, 'process.reserve ppid');
     const command = rpcString(record.command, 'process.reserve command');
     const cwd = rpcString(record.cwd, 'process.reserve cwd');
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_RESERVE_RPC);
-    return manager.reserveRemoteProcess(command, ppid, cwd, ownerPid, ownerRoute);
+    return of(context).reserveRemoteProcess(command, ppid, cwd, ownerPid, ownerRoute);
   });
   handlers.register(PROCESS_COMMIT_RPC, (payload, context) => {
     const hosted = (payload as { hosted?: unknown } | null)?.hosted === true;
     const record = rpcRecord(payload, hosted ? ['pid', 'hosted'] : ['pid'], PROCESS_COMMIT_RPC);
     const pid = positivePid(record.pid, 'process.commit pid');
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_COMMIT_RPC);
-    manager.commitRemoteProcess(pid, ownerPid, ownerRoute, hosted);
+    of(context).commitRemoteProcess(pid, ownerPid, ownerRoute, hosted);
     return null;
   });
   handlers.register(PROCESS_ABORT_RPC, (payload, context) => {
     const record = rpcRecord(payload, ['pid'], PROCESS_ABORT_RPC);
     const pid = positivePid(record.pid, 'process.abort pid');
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_ABORT_RPC);
-    manager.abortRemoteProcess(pid, ownerPid, ownerRoute);
+    of(context).abortRemoteProcess(pid, ownerPid, ownerRoute);
     return null;
   });
   handlers.register(PROCESS_SETTLE_RPC, (payload, context) => {
@@ -1094,7 +1090,7 @@ export function installProcessFederation(manager: ProcessManager): void {
       throw new TypeError('process.settle requires exactly one of code or signal');
     }
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_SETTLE_RPC);
-    manager.settleRemoteProcess(pid, ownerPid, code, signal, ownerRoute);
+    of(context).settleRemoteProcess(pid, ownerPid, code, signal, ownerRoute);
     return null;
   });
   handlers.register(PROCESS_LISTENING_RPC, (payload, context) => {
@@ -1125,7 +1121,7 @@ export function installProcessFederation(manager: ProcessManager): void {
       throw new TypeError('process.listening ports must be unique valid TCP ports');
     }
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_LISTENING_RPC);
-    manager[ROUTE_REMOTE_LISTENING](pid, ownerPid, ownerRoute, control);
+    of(context)[ROUTE_REMOTE_LISTENING](pid, ownerPid, ownerRoute, control);
     return null;
   });
   handlers.register(PROCESS_PEER_DEATH_RPC, (payload, context) => {
@@ -1133,26 +1129,26 @@ export function installProcessFederation(manager: ProcessManager): void {
     const pid = positivePid(record.pid, 'process.peer-death pid');
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_PEER_DEATH_RPC);
     const error = new Error(rpcString(record.message, 'process.peer-death message'));
-    manager[ROUTE_REMOTE_PEER_DEATH](pid, ownerPid, ownerRoute, error);
+    of(context)[ROUTE_REMOTE_PEER_DEATH](pid, ownerPid, ownerRoute, error);
     return null;
   });
-  handlers.register(PROCESS_SIGNAL_RPC, (payload) => {
+  handlers.register(PROCESS_SIGNAL_RPC, (payload, context) => {
     const record = rpcRecord(payload, ['pid', 'signal'], PROCESS_SIGNAL_RPC);
-    return manager.signal(
+    return of(context).signal(
       positivePid(record.pid, 'process.signal pid'),
       record.signal === null ? null : decodeSignal(record.signal, 'process.signal signal'),
     );
   });
-  handlers.register(PROCESS_SNAPSHOT_RPC, (payload) => {
+  handlers.register(PROCESS_SNAPSHOT_RPC, (payload, context) => {
     rpcRecord(payload, [], PROCESS_SNAPSHOT_RPC);
-    return manager.snapshot();
+    return of(context).snapshot();
   });
   handlers.register(PROCESS_CAUGHT_SIGNALS_RPC, (payload, context) => {
     const { mask } = rpcRecord(payload, ['mask'], PROCESS_CAUGHT_SIGNALS_RPC);
     if (!Number.isInteger(mask) || (mask as number) < 0 || (mask as number) > 0x7fffffff) {
       throw new RangeError('process.caught-signals must be a 31-bit mask');
     }
-    manager.catchSignals(rpcOwner(context, PROCESS_CAUGHT_SIGNALS_RPC).route, mask as number);
+    of(context).catchSignals(rpcOwner(context, PROCESS_CAUGHT_SIGNALS_RPC).route, mask as number);
     return null;
   });
 }

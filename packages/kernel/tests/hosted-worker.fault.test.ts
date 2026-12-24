@@ -566,6 +566,40 @@ describe('a hosted child process', () => {
     expect(written).toBe(3);
   });
 
+  it('reads any number of small writes that waited for it', async () => {
+    const { handle, realm } = spawn({ stdinMode: 'pull' });
+    const stdin = handle.stdin();
+    stdin.write(new Uint8Array(65_537).fill(1));
+    for (let i = 0; i < 10_000; i += 1) stdin.write(Uint8Array.of(1));
+    stdin.end();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    let got = 0;
+    for (;;) {
+      const read = { op: 'read', length: 65_536, wait: true };
+      const bytes = (await ask(realm, 'kernel.stdin', read)) as Uint8Array;
+      if (!bytes.length) break;
+      got += bytes.length;
+    }
+    expect(got).toBe(75_537);
+  });
+
+  it("acts on its own manager's processes, another in the realm having the same pids", async () => {
+    // The realm answers through `root`, which has a process of this pid too.
+    const other = new ProcessManager();
+    const first = other.spawnWorker('node', spec) as WorkerProcessHandle;
+    const realm = workers.at(-1) as HostRealmWorker;
+    expect(first.pid).toBe(program.pid);
+    const pid = await ask(realm, 'process.reserve', { command: 'node', ppid: first.pid, cwd: '/' });
+    await ask(realm, 'process.commit', { pid });
+    const listed = (of: ProcessManager) => of.snapshot().map((process) => process.pid);
+    expect([listed(other), listed(root)]).toEqual([
+      [1, first.pid, pid],
+      [1, program.pid],
+    ]);
+    expect(await ask(realm, 'process.signal', { pid: first.pid, signal: 'SIGKILL' })).toBe('ok');
+    expect([first.signalCode, program.signalCode]).toEqual(['SIGKILL', null]);
+  });
+
   it('its fd 0 ends in a later turn of its parent, at once when that destroys it', async () => {
     const { handle, realm } = spawn({ stdinMode: 'pull' });
     const other = spawn({ stdinMode: 'pull' });

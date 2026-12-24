@@ -167,6 +167,32 @@ process.stdout.write(JSON.stringify({
     }
   });
 
+  it("a child whose Worker could not run gets 'error', then 'close'", async () => {
+    const fixture = seededProcess(41, 7);
+    const restoreWorker = installKernelWorkerBoundary(closeKernelWorkerPeer);
+    setKernelWorkerUrl('https://rifty.test/kernel-worker.js');
+    configureNodeEntryWorker('https://rifty.test/node-entry.js', {
+      RIFTY_KERNEL_WORKER_URL: 'https://rifty.test/kernel-worker.js',
+    });
+    writeFileSync('/child.mjs', '');
+    const previousActive = readActiveNodeProcessBootstrap();
+    setActiveNodeProcessBootstrap(fixture.process, false);
+    (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated = true;
+    try {
+      const child = spawn('node', ['/child.mjs']);
+      const seen: string[] = [];
+      for (const event of ['error', 'exit', 'close']) child.on(event, () => seen.push(event));
+      await vi.waitFor(() => expect(seen).toEqual(['error', 'close']));
+    } finally {
+      restoreWorker();
+      setActiveNodeProcessBootstrap(
+        previousActive?.process ?? null,
+        previousActive?.federated ?? false,
+      );
+      fixture.close();
+    }
+  });
+
   it('uses the same-realm child identity when it constructs a kernel worker thread', async () => {
     const fixture = seededProcess(41, 7);
     let identity: { readonly pid: number; readonly ppid: number } | undefined;

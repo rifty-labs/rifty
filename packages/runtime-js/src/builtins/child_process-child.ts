@@ -244,9 +244,13 @@ export class ChildProcess extends EventEmitter {
       terminal(() => close(code, signal));
     });
     handle.on('peererror', (error) => {
-      inline(() =>
-        this.emitToOwner('error', error instanceof Error ? error : new Error(String(error))),
-      );
+      inline(() => {
+        try {
+          this.emitToOwner('error', error instanceof Error ? error : new Error(String(error)));
+        } finally {
+          settle(); // No 'exit' comes; 'close' does, as after a failed start.
+        }
+      });
     });
     if (ipc !== null) {
       this.connected = true;
