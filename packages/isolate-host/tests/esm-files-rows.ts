@@ -583,7 +583,7 @@ console.log(a, box.n)
       },
       guest: {
         stdout:
-          "ERR_PACKAGE_PATH_NOT_EXPORTED Package subpath './x' is not defined by 'exports' in /workspace/node_modules/pkg/package.json\n",
+          'ERR_PACKAGE_PATH_NOT_EXPORTED Package subpath \'./x\' is not defined by "exports" in /workspace/node_modules/pkg/package.json\n',
         stderr: '',
         exitCode: 0,
       },

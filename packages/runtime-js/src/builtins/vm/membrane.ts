@@ -1389,11 +1389,14 @@ export class Membrane {
     // and redefine the thunk's own `name`/`length` (both configurable on a fn) so
     // the Proxy surfaces them. Done BEFORE the Proxy so the wrapper is final.
     this.#copyFnNameLength(handle, thunk);
+    const initial = thunk.prototype;
     const wrapper = this.#host.runtimeProxy(thunk, {
       getPrototypeOf: () => this.#wrappedGuestProto(guest),
-      // `value instanceof wrapper` meets the prototype `value`'s chain holds, as Node.
+      // `value instanceof wrapper` meets the prototype `value`'s chain holds, as Node; one the host
+      // assigned is read back.
       get: (t, key, r) =>
-        key === 'prototype' || (key === 'constructor' && !Object.hasOwn(t, key))
+        (key === 'prototype' && t.prototype === initial) ||
+        (key === 'constructor' && !Object.hasOwn(t, key))
           ? this.#guestProp(guest, key)
           : Reflect.get(t, key, r),
       getOwnPropertyDescriptor: (t, key) => this.#ownDescriptor(t, guest, key),

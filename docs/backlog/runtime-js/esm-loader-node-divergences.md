@@ -55,7 +55,7 @@ Loud (throws where Node loads, or Node's error under another text):
   `runtime-js/esm-per-url-module-identity`.
 - self-reference by package name (`import('app')` inside `app` with `exports`): `MODULE_NOT_FOUND`;
   Node loads.
-- texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export
+- texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` of an `import` (no `imported from`), missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of
   Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`) and `ERR_UNSUPPORTED_ESM_URL_SCHEME`

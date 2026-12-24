@@ -46,6 +46,11 @@ const ctx = vm.createContext();
 const K = vm.runInContext('globalThis.K = class K {}; K', ctx);
 const k = vm.runInContext('new K()', ctx);
 console.log(k instanceof K, K.prototype === Object.getPrototypeOf(k), K.name, k.constructor === K);
+const F = vm.runInNewContext('(function F() {})');
+F.prototype.own = () => 'added';
+const added = new F().own();
+F.prototype = { hi: () => 'replaced' };
+console.log(added, new F().hi(), new F() instanceof F, Object.keys(F.prototype).join());
 console.log(Object.keys(vm.runInNewContext('[1]')).join(), Object.keys(vm.runInNewContext('() => 1')).length);
 `,
   nodeDeclared: (stdout) =>

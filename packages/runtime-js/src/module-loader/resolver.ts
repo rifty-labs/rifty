@@ -630,7 +630,9 @@ function resolvePackageExports(
     throw new ModuleLoadError(
       'ERR_PACKAGE_PATH_NOT_EXPORTED',
       parsed.subpath,
-      `Package subpath '${parsed.subpath}' is not defined by 'exports' in ${pkgJsonPath}`,
+      parsed.subpath === '.'
+        ? `No "exports" main defined in ${pkgJsonPath}`
+        : `Package subpath '${parsed.subpath}' is not defined by "exports" in ${pkgJsonPath}`,
     );
   }
 

@@ -35,7 +35,7 @@ export class ModuleLoadError extends Error {
   ) {
     super(message);
     // Codes Node raises too: the guest sees Node's plain `Error`, loader-only fields hidden.
-    const internal = code.startsWith('ERR_REQUIRE_');
+    const internal = code.startsWith('ERR_');
     const nodeShaped = internal || (code === 'MODULE_NOT_FOUND' && requireStack !== undefined);
     const hidden = (key: string, value: unknown) =>
       Object.defineProperty(this, key, {
