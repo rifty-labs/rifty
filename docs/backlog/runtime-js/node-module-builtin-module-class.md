@@ -78,6 +78,8 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
 10. `node -r ./p.cjs main.cjs` (PR #1059): a `Module.runMain` replaced by the preload starts the
    entry, called with 1 argument (rifty: not called); `module.parent` in the preload is Node's
    `internal/preload` module (rifty `undefined`; `Module._preloadModules` already builds that parent).
+   `node -r '#own' e.cjs` in a package with that `imports` entry: Node exits 1 (`Cannot find module '#own'`),
+   rifty loads it.
 
 ## Challenge
 

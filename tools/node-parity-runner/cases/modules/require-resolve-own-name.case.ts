@@ -40,6 +40,11 @@ for (const id of ['x', '<repl>', 'internal/preload'])
   for (const request of id === 'x' ? ['app', 'gone', '#gone'] : ['app', 'gone'])
     try { console.log(id, request, path.relative(root, M._resolveFilename(request, Object.assign(new M(id), { paths: [] })))); }
     catch (e) { console.log(id, request, e.code, e.message.split('\\n')[0], e.requireStack); }
+// An \`exports\` target that is no file is named, for any parent.
+for (const [who, asking] of [['no parent', null], ['a parent', module]])
+  try { M._resolveFilename('hollow/m', asking, false, { paths: [other] }); } catch (e) {
+    console.log('missing target,', who, e.code, e.message.includes(path.join('hollow', 'gone.js')), e.requireStack);
+  }
 get('preload', () => { M._preloadModules(['app']); return String(path.join(app, 'main.cjs') in require.cache); });
 get('require', () => require('app'));
 get('module.require', () => module.require('app/sub'));
@@ -70,6 +75,10 @@ get('plain, paths other', () => plain.resolve('plain', { paths: [other] }));
       'project/other/node_modules/app/sub.js': "module.exports = 'installed copy, sub';",
       'project/other/node_modules/app/shut.js': "module.exports = 'installed copy, shut';",
       'project/other/node_modules/plain/index.js': "module.exports = 'installed plain';",
+      'project/other/node_modules/hollow/package.json': json({
+        name: 'hollow',
+        exports: { './m': './gone.js' },
+      }),
       'project/plain/package.json': json({ name: 'plain', main: './main.cjs' }),
       'project/plain/main.cjs': "module.exports = 'plain';",
     },

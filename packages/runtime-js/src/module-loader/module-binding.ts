@@ -175,9 +175,10 @@ function resolveModuleFilename(
   try {
     return resolvedId(resolver, spelled, from, dirs);
   } catch (error) {
-    if (!(error instanceof ModuleLoadError) || error.code !== 'MODULE_NOT_FOUND') throw error;
+    if (!(error instanceof ModuleLoadError)) throw error;
     const nowhere = from === IN_NO_PACKAGE;
-    if (!error.requireStack && !nowhere) throw error;
+    // Without a filename Node looks a `#` request up as any name; other errors here say what is missing.
+    if (!error.requireStack && !(nowhere && request[0] === '#')) throw error;
     // Node's report of a miss names a parent by its filename, else its id, as they are.
     const stack = parent ? [(parent.filename || parent.id) as string] : [];
     const head = `Cannot find module '${request}'`;
