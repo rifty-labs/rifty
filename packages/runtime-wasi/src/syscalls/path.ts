@@ -27,7 +27,6 @@ import {
   E_ISDIR,
   E_NOBUFS,
   E_NOENT,
-  E_NOSYS,
   E_NOTCAPABLE,
   E_NOTDIR,
   E_PERM,

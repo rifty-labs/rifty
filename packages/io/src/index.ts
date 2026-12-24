@@ -28,6 +28,7 @@ export {
   retireEventEmitterListeners,
 } from './event-emitter.ts';
 export { bindNodeEventTarget, bindNodeEventsUtil, nodeEventsShared } from './events/bindings.ts';
+export { sleepSync } from './sleep-sync.ts';
 export { installAbortSignalPatch, type AbortSignalPatch } from './abort-signal-patch.ts';
 export {
   type Primordials,

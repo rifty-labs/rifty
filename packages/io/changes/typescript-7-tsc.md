@@ -1,1 +1,1 @@
-- `sleepSync(ms)` in `/internal/primitives`.
+- `sleepSync(ms)`: block this thread; it spins where nothing may block (no `SharedArrayBuffer`).

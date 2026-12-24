@@ -8,7 +8,7 @@
  * relative and sleeps for decades), an unknown fd is its own `EBADF` event (uvwasi: an event with
  * no userdata).
  */
-import { sleepSync } from '@riftydev/io/internal/primitives';
+import { sleepSync } from '@riftydev/io';
 import {
   E_BADF,
   E_INVAL,
