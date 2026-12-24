@@ -70,6 +70,10 @@ review, 2026-12-24, the base alike). A parent blocked meanwhile gets `125 messag
 24.16.0: `125 messages, exit, close, disconnect` (12 of 12). A parent that is not blocked gets `disconnect`
 before `exit` in both.
 
+COI, the same review, `child.stdin` (whether before #1441 too: not measured). A child that exits with a
+write under way: Node gives the stream's `error` and `close` before the child's `exit`, here after. `stdin.end(cb)`
+inside the `exit` listener: here `cb` gets `ERR_STREAM_DESTROYED`, Node does not call it.
+
 Other root listener differences on main `650a7269c` and PR #803, in-process.
 
 - Abort a fork with no error listener or a throwing one inside an exit hook.
