@@ -34,19 +34,23 @@ export const OPERATORS: Readonly<Record<Dialect, ReadonlySet<string>>> = {
   sh: names(POSIX_OPERATORS).add('\n'),
   bash: names(BASH_OPERATORS).add('\n'),
 };
+/** Their operands are assignments too. */
+const DECLARES = names('export local declare typeset readonly');
 const endings = names('in then elif else fi do done esac }');
 const unsupported = names('for while until { !');
 /** A line's reserved words this shell refuses. */
 const COMPOUND: Readonly<Record<'sh' | 'bash', ReadonlySet<string>>> = {
   sh: names('time'),
-  bash: names('select function time coproc [['),
+  bash: names('select time coproc [['),
 };
 /** Reserved as a literal first word of a typed command. */
 export const RESERVED_WORDS: ReadonlySet<string> = new Set([
   ...endings,
   ...COMPOUND.bash,
-  ...names('if case for while until { ! ]]'),
+  ...names('if case for while until function { ! ]]'),
 ]);
+/** What a function's body starts with in bash; in dash any command does. */
+const compounds = names('{ ( if case for while until select [[');
 // dash rejects special builtins as function names, including its own local.
 const specialBuiltins = new Set(
   'break continue eval exec exit export local readonly return set shift times trap unset'.split(
@@ -63,6 +67,8 @@ export interface LineOptions {
   readonly dialect: 'sh' | 'bash';
   /** False refuses `&` before anything runs. */
   readonly background?: boolean;
+  /** The file the text is of: a refusal names it. */
+  readonly file?: string;
 }
 
 /** A typed or `sh -c` line; `warnings` are printed before it runs. */
@@ -70,8 +76,14 @@ export function parseLine(
   source: string,
   options: LineOptions,
 ): { readonly program: Program; readonly warnings: readonly string[] } {
-  const parser = new Parser(source, '', 0, options.dialect, options.background);
+  const { dialect, background, file = '' } = options;
+  const parser = new Parser(source, file, 0, dialect, background);
   return { program: parser.parse(), warnings: parser.warnings };
+}
+
+/** `PS4`: text with expansions, read each time it is printed. */
+export function parsePrompt(text: string, { dialect, background }: LineOptions): Word {
+  return new Parser(text, '', 0, dialect, background).expansions(text);
 }
 
 /** What a typed line is so far: `commands` are the offsets of its command names. */
@@ -110,9 +122,11 @@ class Parser extends WordSyntax {
   private unexpected(why: string, t = this.peek()): never {
     if (this.dialect === 'file') this.syntax(why, t.at);
     if (t.raw === '' && this.substituting) this.unterminated(why, ')', t.at);
-    if (t.raw === '') throw new UnfinishedInput('shell: syntax error: unexpected end of file');
+    const line = this.line(t.at);
+    if (t.raw === '')
+      throw new UnfinishedInput('shell: syntax error: unexpected end of file', line);
     const token = t.raw === '\n' ? 'newline' : t.raw;
-    throw new ScriptSyntaxError(`shell: syntax error near unexpected token \`${token}'`);
+    throw new ScriptSyntaxError(`shell: syntax error near unexpected token \`${token}'`, line);
   }
 
   private lex(): Token {
@@ -173,6 +187,7 @@ class Parser extends WordSyntax {
     };
     // Expansions are read once every body is there: Enter in one asks for its rest first.
     const bodies = this.heredocs.splice(0).map(({ at, redirect, delimiter, literal, strip }) => {
+      const start = this.i;
       let body = '';
       let closed = false;
       while (this.i < this.source.length) {
@@ -197,20 +212,22 @@ class Parser extends WordSyntax {
             `warning: here-document at line ${this.line(at)} delimited by end-of-file (wanted \`${delimiter}')`,
           );
       }
-      return { redirect, literal, body };
+      return { redirect, literal, body, start };
     });
-    for (const { redirect, literal, body } of bodies)
+    for (const { redirect, literal, body, start } of bodies)
       redirect.target = literal
         ? { at: 0, raw: body, parts: [{ kind: 'literal', text: body, quoted: true }] }
-        : this.expansions(body);
+        : this.expansions(body, start);
   }
 
   /** A whole here-document body: more input cannot end what it leaves open. */
-  private expansions(body: string): Word {
+  expansions(body: string, at = 0): Word {
     try {
-      return this.nested(body, 0).word({ kind: 'body', quoted: true, stops: '' });
+      return this.nested(body, at).word({ kind: 'body', quoted: true, stops: '' });
     } catch (error) {
-      throw error instanceof UnfinishedInput ? new ScriptSyntaxError(error.message) : error;
+      throw error instanceof UnfinishedInput
+        ? new ScriptSyntaxError(error.message, error.line)
+        : error;
     }
   }
 
@@ -229,8 +246,11 @@ class Parser extends WordSyntax {
   }
 
   private nested(source: string, at: number): Parser {
-    const path = this.dialect === 'file' ? this.location(at) : '';
-    return new Parser(source, path, this.depth, this.dialect, this.background);
+    const { depth, dialect, background } = this;
+    // A sh file's refusal names the line outside, then the one in here.
+    return dialect === 'file'
+      ? new Parser(source, this.location(at), depth, dialect, background)
+      : new Parser(source, this.path, depth, dialect, background, this.line(at));
   }
 
   private peek(): Token {
@@ -352,6 +372,14 @@ class Parser extends WordSyntax {
       const condition = this.list(['do']);
       return { kind: t.raw, condition, body: this.loopBody(), redirects: this.redirects() };
     }
+    if (this.dialect === 'bash' && this.eat('function')) {
+      const name = this.readWord();
+      if (this.peek().raw === '(' && /^[ \t]*\)/u.test(this.source.slice(this.i))) {
+        this.take();
+        this.need(')');
+      }
+      return this.definition(name);
+    }
     if (this.eat('case')) {
       const subject = this.readWord();
       this.lines();
@@ -401,7 +429,7 @@ class Parser extends WordSyntax {
       const token = this.peek();
       if ('parts' in token) {
         this.take();
-        if (bash) this.bashWord(token, !words.length);
+        if (bash) this.bashWord(token, !words.length || DECLARES.has(words[0]!.raw));
         if (!words.length && (bash ? /^[a-zA-Z_]\w*\+?=/u : /^[a-zA-Z_]\w*=/u).test(token.raw))
           assignments.push(token);
         else {
@@ -418,7 +446,13 @@ class Parser extends WordSyntax {
         if (words.length !== 1 || assignments.length || redirects.length) this.unexpected('');
         this.take();
         this.need(')');
-        this.gap('compound', `${first.raw}()`, first.at);
+        const { raw } = first;
+        if (this.dialect === 'sh' && (specialBuiltins.has(raw) || !/^[a-zA-Z_]\w*$/u.test(raw)))
+          throw new ScriptSyntaxError(
+            'shell: syntax error: Bad function name',
+            this.line(first.at),
+          );
+        return this.definition(first);
       }
       if (this.eat('(')) {
         if (
@@ -445,15 +479,26 @@ class Parser extends WordSyntax {
     return { kind: 'simple', words, assignments, redirects };
   }
 
+  /** A function's body, after its name. */
+  private definition(name: Word): Command {
+    this.lines();
+    if (this.dialect === 'bash' && !compounds.has(this.peek().raw)) this.unexpected('');
+    if (++this.depth > 128) this.gap('nesting', 'more than 128 nested functions', name.at);
+    const body = this.command();
+    this.depth--;
+    return { kind: 'function', name, body, redirects: [] };
+  }
+
   private forLoop(): Command {
     if (this.dialect === 'bash' && this.peek().raw === '(' && this.char === '(')
       return this.countedLoop();
-    const { raw: name } = this.readWord();
+    const { raw: name, at } = this.readWord();
     if (!/^[a-zA-Z_]\w*$/u.test(name))
       throw new ScriptSyntaxError(
         this.dialect === 'bash'
           ? `shell: \`${name}': not a valid identifier`
           : 'shell: syntax error: Bad for loop variable',
+        this.line(at),
       );
     let words: Word[] | undefined;
     this.lines();
@@ -464,18 +509,27 @@ class Parser extends WordSyntax {
     } else this.eat(';');
     this.lines();
     const body = this.loopBody();
-    return { kind: 'for', name, ...(words ? { words } : {}), body, redirects: this.redirects() };
+    return {
+      kind: 'for',
+      at,
+      name,
+      ...(words ? { words } : {}),
+      body,
+      redirects: this.redirects(),
+    };
   }
   /** bash's `for ((init; test; step))`. */
   private countedLoop(): Command {
     this.take();
     this.i++;
     const expression = (end: ';' | ')'): Word => {
+      while (/[ \t\n]/u.test(this.char)) this.i++;
       const read = this.word({ kind: 'arithmetic', quoted: true, stops: ';)' });
       if (!this.char) this.unterminated('missing ))', ')', read.at);
       if (this.char !== end)
         throw new ScriptSyntaxError(
           `shell: syntax error: ${end === ';' ? 'arithmetic expression required' : "`;' unexpected"}`,
+          this.line(this.i),
         );
       this.i++;
       return this.noElement(read, read.at);
@@ -518,7 +572,8 @@ class Parser extends WordSyntax {
         if (isMissingBuiltin(name, bash)) this.gap(name === 'disown' ? name : 'builtin', name, at);
         const missing = missingOption(name, texts.slice(index + 1), bash);
         if (missing) this.gap('option', missing, at);
-        if (name !== 'command' || texts[index + 1]?.startsWith('-v')) return;
+        if (name !== 'command' || /^-p*v/u.test(texts[index + 1] ?? '')) return;
+        while (/^-p+$/u.test(texts[index + 1] ?? '')) index++;
         if (texts[index + 1] === '--') index++;
       }
     }
@@ -587,7 +642,7 @@ class Parser extends WordSyntax {
     if ((op === '>&' || op === '<&') && text !== undefined) {
       if (/^\d+-$/u.test(text)) this.gap('fd', op + target.raw, target.at);
       if (this.dialect === 'sh' && !/^(?:\d|-)$/u.test(text))
-        throw new ScriptSyntaxError('shell: syntax error: Bad fd number');
+        throw new ScriptSyntaxError('shell: syntax error: Bad fd number', this.line(target.at));
     }
     out.push({ fd, op: op as Redirect['op'], target });
   }

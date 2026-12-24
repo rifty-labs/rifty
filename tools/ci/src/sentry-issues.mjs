@@ -70,6 +70,27 @@ export function cleaner(denied) {
 
 const sec = (/** @type {string} */ at) => Math.floor(Date.parse(at) / 1000);
 
+/**
+ * The signature an occurrence is filed under: one naming an internal host keeps its identity as a
+ * digest (two such tests stay two issues).
+ * @param {string} sig @param {ReturnType<typeof cleaner>['scan']} scan
+ */
+const filedSig = (sig, scan) =>
+  scan(sig).size ? `withheld:${createHash('sha256').update(sig).digest('hex').slice(0, 16)}` : sig;
+
+/**
+ * Which raw signatures have an open issue: the sentry's "the issue exists" (sentry.mjs `collect`).
+ * @param {Issue[]} issues @param {{ length: number, sha256: string }[]} [denied]
+ * @returns {(sig: string) => boolean}
+ */
+export function openSignatures(issues, denied) {
+  const { scan } = cleaner(denied);
+  const open = new Set(
+    issues.filter((i) => i.state === 'open').map((i) => stateOf(i.body)?.sig ?? null),
+  );
+  return (sig) => open.has(filedSig(sig, scan));
+}
+
 /** @param {string} json */
 const encode = (json) => deflateRawSync(json, { level: 9 }).toString('base64url');
 
@@ -194,11 +215,8 @@ export async function fileOccurrences(occurrences, store, o) {
   /** @type {Map<string, string>} */
   const titles = new Map();
   // cleaned before recording: the state rides base64 in the body, where the final scan is blind
-  // a withheld signature keeps its identity as a digest: two such tests stay two issues
   for (const { sig: rawSig, title, ...raw } of occurrences) {
-    const sig = scan(rawSig).size
-      ? `withheld:${createHash('sha256').update(rawSig).digest('hex').slice(0, 16)}`
-      : rawSig;
+    const sig = filedSig(rawSig, scan);
     titles.set(sig, sig === rawSig ? clean(title) : `${WITHHELD} ${sig}`);
     const occ = {
       ...raw,
