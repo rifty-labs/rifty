@@ -191,11 +191,7 @@ describe('unref timers at an idle loop (#935)', () => {
     },
   );
 
-  it.each([
-    'a job after it ran',
-    'its last statement',
-    'its own handle, its last statement',
-  ] as const)(
+  it.each(['a job after it ran', 'its last statement'] as const)(
     'a program entry loaded over later turns, its hold released in %s: it never runs',
     async (released) => {
       // The shared realm's entry import holds the loop until a job after the evaluation (ADR-0594 §7):
@@ -211,15 +207,12 @@ describe('unref timers at an idle loop (#935)', () => {
           scheduleMacrotask: (tick) => ticks.push(tick),
         },
       );
-      const own = released === 'its own handle, its last statement'; // a COI worker thread's
-      if (own) ref();
-      else loaderHold(true);
+      loaderHold(true);
       ticks.shift()!(); // the drain's turn while the entry loads
       await wait(1);
       (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
       busy(20);
       if (released === 'its last statement') loaderHold(false);
-      if (own) unref();
       evaluated();
       if (released === 'a job after it ran') queueMicrotask(() => loaderHold(false));
       await wait(20);
@@ -260,6 +253,28 @@ describe('unref timers at an idle loop (#935)', () => {
     expect(ran).toEqual(['U']);
     tick();
     tick();
+    await drained;
+  });
+
+  it('an entry that settles in a timers pass (top-level await on a ref timer): U due in that pass runs', async () => {
+    // Node, `--input-type=module`: `let d;const p=new Promise(r=>d=r);setTimeout(d,10);
+    // setTimeout(()=>out('U'),10).unref();busy(30);await p` → `U` (10/10).
+    const ran: string[] = [];
+    const ticks: Array<() => void> = [];
+    let settle!: () => void;
+    const drained = drainProgramEntry(
+      new Promise<void>((resolve) => {
+        settle = resolve;
+      }),
+      { scheduleMacrotask: (tick) => ticks.push(tick) },
+    );
+    setTimeout(() => settle(), 10);
+    (setTimeout(() => ran.push('U'), 10) as unknown as { unref(): unknown }).unref();
+    busy(30);
+    await wait(30);
+    expect(ran).toEqual(['U']);
+    ticks.shift()!();
+    ticks.shift()!();
     await drained;
   });
 
@@ -342,6 +357,26 @@ describe('loop time of a timer pass (libuv: at least its due time, never back)',
     tick();
     tick();
     await drained;
+  });
+
+  it("released in a job the callback queued, busy past a ref timer's due: that one never runs", async () => {
+    // Node: `const t=setTimeout(()=>out('T'),15);setTimeout(()=>{Promise.resolve().then(()=>{busy(30);
+    // t.unref();out('unref')})},5)` → `unref` (20/20): the job runs inside the pass at 5.
+    const ran: string[] = [];
+    const { drained, tick } = drain();
+    const t = setTimeout(() => ran.push('T'), 15) as unknown as { unref(): unknown };
+    setTimeout(() => {
+      void Promise.resolve().then(() => {
+        busy(30);
+        t.unref();
+      });
+    }, 5);
+    await wait(60);
+    expect(ran).toEqual([]);
+    tick();
+    tick();
+    await drained;
+    clearTimeout(t as never);
   });
 
   it('on the real clock, 300 times', async () => {

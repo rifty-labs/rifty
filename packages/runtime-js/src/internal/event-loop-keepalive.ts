@@ -178,7 +178,7 @@ function idle(state: KeepaliveState): void {
 }
 
 /**
- * The entry's main script ended (a drain begun after it, or its promise settled): Node's loop starts
+ * The entry's main script ended (one microtask after the drain begins, inside it or after): Node's loop starts
  * only if the program holds something; else it runs no timers pass at all.
  */
 function entryEnds(state: KeepaliveState): void {
@@ -198,8 +198,12 @@ export function enterTimerPass(due: number): void {
   state.pass = mathMaxPrimordial(mathTruncPrimordial(state.hostNow()), due);
 }
 
+/** After the jobs the callback queued: Node runs them inside its pass (deeper ones read the clock). */
 export function leaveTimerPass(): void {
-  keepaliveState().pass = null;
+  const state = keepaliveState();
+  state.hostQueueMicrotask(() => {
+    state.pass = null;
+  });
 }
 
 /**
@@ -514,8 +518,8 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   }
   const holds = (): boolean => opts.hasRef?.() === true;
   initialState.holds = holds;
-  // Begun inside the entry, as after it: its jobs queued so far run first. A program entry decides
-  // again when it settles (`drainProgramEntry`).
+  // Begun inside the entry, as after it: its jobs queued so far run first. Not again when a program
+  // entry settles: a top-level await settles inside the loop's work, where Node's loop already runs.
   initialState.hostQueueMicrotask(() => entryEnds(keepaliveState()));
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
   if (nodeEvalDrainLease !== null) initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
@@ -668,11 +672,9 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
     void reflectApplyPrimordial(promiseThenPrimordial, entry, [
       () => {
         pending = false;
-        entryEnds(keepaliveState());
       },
       (error: unknown) => {
         pending = false;
-        entryEnds(keepaliveState());
         reject(error);
       },
     ]);
