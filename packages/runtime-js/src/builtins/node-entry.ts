@@ -51,7 +51,12 @@ import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
 import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
-import { importNodeMain, publishMainModule } from './node-entry-main.ts';
+import {
+  importNodeMain,
+  nodeError,
+  publishMainModule,
+  refuseInputType,
+} from './node-entry-main.ts';
 import { startNodeProcess } from './node-entry-options.ts';
 import { installPerformance } from './perf_hooks.ts';
 import {
@@ -296,10 +301,6 @@ function readStdinProgram(): Promise<string> {
   });
 }
 
-function nodeError(code: string, message: string): Error {
-  return Object.assign(new Error(message), { stack: `Error [${code}]: ${message}`, code });
-}
-
 /**
  * ADR-0445: Node delivers an entry's failure to `uncaughtException`; a handled one leaves the
  * loop running. The fatal report prints the loader's error in Node's shape itself, frames
@@ -461,12 +462,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   let origin: UncaughtOrigin = 'uncaughtException';
   const onEsm = () => {
     origin = 'unhandledRejection';
-    // Node's ES module resolver refuses the main one; a CommonJS file never meets it.
-    if (options.inputType !== undefined)
-      throw nodeError(
-        'ERR_INPUT_TYPE_NOT_ALLOWED',
-        '--input-type can only be used with string input via --eval, --print, or STDIN',
-      );
+    refuseInputType();
   };
   try {
     requirePreloads(loader, opts.cwd);

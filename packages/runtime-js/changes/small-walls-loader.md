@@ -7,3 +7,4 @@
 - `module._compile` takes a CommonJS text with a `#!` line.
 - A hook in `require.extensions` also compiles the ES module files of its suffix: `.mjs`, a `.ts` or `.jsx` under `"type": "module"` (it threw or ran the file itself), `.test.js`.
 - `import()` and a default or namespace `import` of a `.ts` a hook compiles (ts-node) give its exports, also when the hook emits CommonJS.
+- `--input-type` with an ES module main started by `Module.runMain()` or `Module._load(file, null, true)` fails with `ERR_INPUT_TYPE_NOT_ALLOWED`, as Node does (it ran the module).
