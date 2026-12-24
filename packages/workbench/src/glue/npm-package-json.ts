@@ -27,7 +27,17 @@ export interface ProjectPackageJson {
   readonly dependencies: Record<string, string>;
   readonly devDependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
+  /** Of the file read; npm writes it back the same way. */
+  readonly layout?: { readonly indent: string; readonly newline: string };
 }
+
+/** npm sorts these when it saves. */
+export const DEPENDENCY_SECTIONS = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies',
+] as const;
 
 const DEFAULT_PROJECT_NAME = 'rifty-project';
 const DEFAULT_PROJECT_VERSION = '0.0.0';
@@ -106,6 +116,9 @@ export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPac
     throw new Error(`npm: package.json at ${path} must be an object`);
   }
   const raw = parsed as Record<string, unknown>;
+  // npm's rule (json-parse-even-better-errors): a file on one line stays on one line.
+  const [, newline = '\n', indent = '  '] = /^\{\}((?:\r?\n)+)?$/.exec(text) ??
+    /^\s*\{((?:\r?\n)+)(\s*)/.exec(text) ?? ['', '', ''];
   const dependencies = readPackageJsonStringMap(raw, 'dependencies');
   const scripts = readPackageJsonScripts(raw);
   const devDependencies = readPackageJsonStringMap(raw, 'devDependencies');
@@ -118,6 +131,7 @@ export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPac
     dependencies,
     devDependencies,
     optionalDependencies,
+    layout: { indent, newline },
   };
 }
 
@@ -164,5 +178,12 @@ export async function writePackageJson(
 }
 
 export function serializeProjectPackageJson(pkg: ProjectPackageJson): string {
-  return `${JSON.stringify(pkg.raw, null, 2)}\n`;
+  const raw = { ...pkg.raw };
+  for (const field of DEPENDENCY_SECTIONS)
+    if (raw[field])
+      raw[field] = Object.fromEntries(
+        Object.entries(raw[field]).sort(([a], [b]) => a.localeCompare(b, 'en')),
+      );
+  const { indent, newline } = pkg.layout ?? { indent: '  ', newline: '\n' };
+  return `${JSON.stringify(raw, null, indent)}\n`.replaceAll('\n', newline);
 }
