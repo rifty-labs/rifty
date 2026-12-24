@@ -278,10 +278,10 @@ function createModuleLoaderCore(
         return false; // `_load` reports it.
       }
       // By name and package type alone: the ES module loader refuses an extension it does not know.
-      const typed =
-        main.packageType === 'module'
-          ? !stringEndsWith(main.id, '.cjs') && !stringEndsWith(main.id, '.cts')
-          : stringEndsWith(main.id, '.mjs') || stringEndsWith(main.id, '.mts');
+      const named = (extension: '.mjs' | '.cjs', typeScript: '.mts' | '.cts') =>
+        stringEndsWith(main.id, extension) ||
+        (stringEndsWith(main.id, typeScript) && isTypeScriptFile(main.id));
+      const typed = main.packageType === 'module' ? !named('.cjs', '.cts') : named('.mjs', '.mts');
       if (main.kind !== 'wasm' && !typed) return false;
       void runEsmMain(() => importMain(() => main, publishMainModule));
       return true;

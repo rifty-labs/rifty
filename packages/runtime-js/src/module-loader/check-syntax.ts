@@ -27,7 +27,9 @@ function formatOf(vfs: FsSync, path: string): Format {
     const type = findPackageScope(vfs, new Map(), path)?.pkg.type;
     return type === 'module' || type === 'commonjs' ? type : undefined;
   }
-  if (!['.cjs', '.json', '.node', '.wasm'].includes(extension) && !isTypeScriptFile(path))
+  // Neither `module` nor `commonjs` to `wrapSafe`, whatever the name and the package say.
+  if (isTypeScriptFile(path)) return undefined;
+  if (!['.cjs', '.json', '.node', '.wasm'].includes(extension))
     refuseImportFormat({ id: path, kind: 'unknown', source: '', packageRoot: null });
   return 'commonjs';
 }

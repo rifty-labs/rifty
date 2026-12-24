@@ -6,8 +6,8 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { NodeStartupOptions } from '../internal/node-startup-options.ts';
 import { stripModuleTypes } from '../typescript/strip.ts';
-import { isBrokenEsModule, parsesAsJavaScriptScript } from './node-eval-error.ts';
-import { detectJavaScriptKind } from './resolver-profile.ts';
+import { parsesAsJavaScriptScript } from './node-eval-error.ts';
+import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
 
 export interface NodeEvalProgram {
   readonly source: string;

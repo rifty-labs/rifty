@@ -16,6 +16,17 @@ console.log("lowered", E.A, N.v, new P(4).x, process.execArgv.join());`,
       'project/lib.mts': 'export namespace N { export const v: number = 5 }',
       'project/uses.mts': 'import { N } from "./lib.mts"; console.log(N.v);',
       'project/required.cjs': 'console.log(".ts" in require.extensions, require("./plain.ts"));',
+      'project/typed.ts': 'export const n: number = 1;',
+      'project/js/a.ts': 'export const a = 1;',
+      'project/js/a.mts': 'export const a = 1;',
+      'project/js/a.cts': 'export const a = 1;',
+      'project/js/await.ts': 'await 1;',
+      'project/js/typed.mts': 'export const a: number = 1;',
+      'project/js/broken.ts': 'let a = ;',
+      'project/esm/package.json': '{"type":"module"}',
+      'project/esm/a.ts': 'import "fs"; export const a = 1;',
+      'project/esm/ran.cts': 'console.log("ran", typeof require);',
+      'project/main.js': 'require("node:module").runMain(process.argv[2]);',
       'project/imported.mjs': 'import("./plain.ts").catch((e) => console.log(e.code));',
     },
   },
@@ -82,7 +93,15 @@ console.log("lowered", E.A, N.v, new P(4).x, process.execArgv.join());`,
   await run(['--no-strip-types', '--strip-types', 'plain.ts'], { show });
   // --check strips nothing: a stdin program is a module by \`--input-type=module\` alone, a file has no format.
   await run(['--check', '--input-type=module-typescript'], { input: 'return 1' });
-  await run(['--check', '--no-strip-types', 'plain.ts'], { show: (err) => clean(err).match(/Unknown file.*$/m) });
+  const extension = (err) => clean(err).match(/Unknown file.*$/m);
+  await run(['--check', '--no-strip-types', 'plain.ts'], { show: extension });
+  for (const file of ['js/a.ts', 'js/a.mts', 'js/a.cts', 'js/await.ts', 'js/typed.mts', 'js/broken.ts', 'esm/a.ts'])
+    await run(['--check', file], { show: report });
+  // Off, an ES module has no format either, a broken one included; a CommonJS main runs.
+  for (const file of ['typed.ts', 'js/a.mts', 'js/a.cts', 'esm/ran.cts'])
+    await run(['--no-strip-types', file], { show: extension });
+  await run(['main.js', './esm/ran.cts'], { show });
+  await run(['--no-strip-types', 'main.js', './esm/ran.cts'], { show: extension });
   // Transformed.
   await run(['--experimental-transform-types', 'enum.ts'], { show });
   await run(['--experimental-transform-types', 'uses.mts'], { show });
@@ -95,5 +114,5 @@ console.log("lowered", E.A, N.v, new P(4).x, process.execArgv.join());`,
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 49,
+  expectedPhysicalWorkers: 62,
 } satisfies ParityCase;

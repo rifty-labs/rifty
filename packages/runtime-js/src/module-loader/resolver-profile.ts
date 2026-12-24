@@ -90,6 +90,21 @@ export function detectJavaScriptKind(
   return !parsesAsCommonJs(source) && parsesWithAcorn(source, 'module') ? 'esm' : 'cjs';
 }
 
+/**
+ * Whether source that is no script is an ES module broken elsewhere: V8's complaint, which Node
+ * decides by (`containsModuleSyntax`), names the module syntax. The body never runs.
+ */
+export function isBrokenEsModule(source: string): boolean {
+  try {
+    new HostFunction(stripLeadingHashbang(source));
+    return false;
+  } catch (error) {
+    return /^(?:Cannot use (?:import statement|'import\.meta') outside a module|Unexpected token 'export')$/u.test(
+      (error as Error).message,
+    );
+  }
+}
+
 export function stripLeadingHashbang(source: string): string {
   if (source.length < 2 || source[0] !== '#' || source[1] !== '!') return source;
   for (let i = 2; i < source.length; i += 1) {
