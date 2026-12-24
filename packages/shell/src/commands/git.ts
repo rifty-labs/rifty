@@ -58,7 +58,7 @@ import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
-import { entryAt, sameEntry } from './_git-tree-entry.ts';
+import { changesSubmodule, entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, lstatOrNull, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
@@ -1466,6 +1466,12 @@ async function planCleanRevert(
   commit: Extract<Awaited<ReturnType<Git['show']>>, { type: 'commit' }>,
 ): Promise<string[]> {
   if (commit.commit.parents.length > 1) throw new NotImplementedError('git.revert.merge');
+  // The diff below has files only.
+  const [parent] = commit.commit.parents;
+  const before = parent === undefined ? undefined : await g.show(parent);
+  const from = before?.type === 'commit' ? before.commit.tree : undefined;
+  if (await changesSubmodule(g, from, commit.commit.tree))
+    throw new NotImplementedError('git.revert.submodule');
   if (commit.diff.length === 0) throw new NotImplementedError('git.revert.empty');
 
   // A clean worktree (checked first) is HEAD's tree: each entry the commit left must be there as

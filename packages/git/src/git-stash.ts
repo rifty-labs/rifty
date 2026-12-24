@@ -7,7 +7,7 @@ import { StashRefusal, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { dropStash, logStash, mendStashLog } from './stash-log.ts';
-import { placeEntry, removeFile } from './worktree-entry.ts';
+import { placeEntry, removeEntries, removeFile } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
 async function same(a: Entry, b: Entry) {
@@ -244,7 +244,7 @@ export async function stashChanges(
     if (errors.length) throw new StashRefusal(`${errors.join('\n')}\nAborting`, 1, op === 'pop');
   }
 
-  for (const path of emptyDirs) await io.rmdir(abs(path));
+  await removeEntries(io, abs, [], { directories: emptyDirs });
   for (const { path, target, index } of edits) {
     if (target) {
       await placeEntry(io, abs, path, target.mode, target.bytes);

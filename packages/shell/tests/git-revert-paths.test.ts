@@ -133,3 +133,123 @@ it("git revert changes nothing: a later commit's file in the place of its direct
   expect([status, stderr]).toEqual([128, 'Not implemented: git.revert.conflict\n']);
   expect([repo.files(), indexOf(repo)]).toEqual(before);
 });
+
+/** What a commit changes: a file's content, the digit of a submodule's commit, `null`: it goes. */
+type Edit = [name: string, now: string | number | null][];
+
+/** The host makes the commits, rifty gets a copy. */
+const committed = async (edits: Edit[]): Promise<Repo> => {
+  const repo = await pair();
+  for (const edit of edits) {
+    for (const [name, now] of edit) {
+      if (typeof now === 'string') {
+        repo.write(name, now);
+        repo.oracle('add', name);
+      } else if (now === null) {
+        repo.oracle('rm', '-r', '--cached', name);
+        repo.remove(name);
+      } else {
+        repo.mkdir(name);
+        const entry = `160000,${String(now).repeat(40)},${name}`;
+        repo.oracle('update-index', '--add', '--cacheinfo', entry);
+      }
+    }
+    expect(repo.oracle('commit', '-m', 'edit')).toMatchObject({ status: 0 });
+  }
+  repo.takeOver();
+  return repo;
+};
+
+it.each<[string, Edit[]]>([
+  [
+    'added',
+    [
+      [
+        ['s', 1],
+        ['b', 'two\n'],
+      ],
+    ],
+  ],
+  ['added alone', [[['s', 1]]]],
+  [
+    'moved',
+    [
+      [['s', 1]],
+      [
+        ['s', 2],
+        ['b', 'two\n'],
+      ],
+    ],
+  ],
+  [
+    'removed',
+    [
+      [['s', 1]],
+      [
+        ['s', null],
+        ['b', 'two\n'],
+      ],
+    ],
+  ],
+  [
+    'below a directory',
+    [
+      [
+        ['d/deep/s', 1],
+        ['b', 'two\n'],
+      ],
+    ],
+  ],
+  [
+    'in the place of a directory',
+    [
+      [['s/f', 'f\n']],
+      [
+        ['s', null],
+        ['s', 1],
+      ],
+    ],
+  ],
+  [
+    'replaced by a directory',
+    [
+      [['s', 1]],
+      [
+        ['s', null],
+        ['s/f', 'f\n'],
+      ],
+    ],
+  ],
+  [
+    'in the place of a file',
+    [
+      [['s', 'f\n']],
+      [
+        ['s', null],
+        ['s', 1],
+      ],
+    ],
+  ],
+])('git revert changes nothing: a submodule %s', async (_, edits) => {
+  const repo = await committed(edits);
+  const before = [repo.files(), indexOf(repo)];
+  const { status, stderr } = await repo.rifty('revert', 'HEAD');
+  expect([status, stderr]).toEqual([128, 'Not implemented: git.revert.submodule\n']);
+  expect([repo.files(), indexOf(repo)]).toEqual(before);
+});
+
+it.each<[string, Edit[]]>([
+  [
+    'replaced by a file',
+    [
+      [['s', 1]],
+      [
+        ['s', null],
+        ['s', 'f\n'],
+      ],
+    ],
+  ],
+  ['left alone', [[['s', 1]], [['b', 'two\n']]]],
+])('git revert: a submodule %s', async (_, edits) => {
+  await compare(await committed(edits), 'HEAD');
+});

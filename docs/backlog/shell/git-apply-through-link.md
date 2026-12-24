@@ -27,6 +27,9 @@ rm -r d; mkdir o; echo 'd/e base' > o/e; ln -s o d; git apply p
 - git: 128, `error: expected 's' in submodule path 's/m' not to be a symbolic link`. `a` stays. With an empty `o/m` it removes both.
 - rifty: 0. `a` and both index entries are gone; `o/m` stays.
 
+`git rm a d/e`, where another process puts a link in the place of `d` after the checks and before `d/e` goes:
+rifty deletes the file behind the link. Not measured beside git; found by reading `unlinkTracked` in `_git-rm.ts`.
+
 ## Acceptance
 
 - [ ] Rows beside the host's git for both patches and the `rm`: exit code, message, files, index.

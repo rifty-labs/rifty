@@ -14,5 +14,5 @@
 - A restore gives a submodule its directory, also in the place of a file or a link.
 - A restore from a commit that has a submodule in the place of tracked files leaves these files on the disk, edits too, as git does. Before, it deleted them.
 - Every command that writes a commit's files tells `assertPortablePaths` of its submodules before the first write.
-- A file is looked up right before it is deleted: a link another worker puts above it meanwhile is not followed. Where one appears over a file about to be written in the place of a directory, the command stops.
+- A file is looked up right before it is deleted: a link another worker puts above it meanwhile is not followed. The same before each write, also of a stash: where one appears meanwhile, the command stops.
 - A hard reset and a forced checkout tell `assertPortablePaths` of the links and files they delete to make directories: one over a link to `node_modules` is no longer refused.
