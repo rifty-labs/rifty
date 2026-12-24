@@ -76,12 +76,19 @@ async function standing(io: Io, abs: Abs, path: string): Promise<GitStat | false
   return stat;
 }
 
-/** Deletes what stands at `path`, a directory with all in it. */
-async function removeTree(io: Io, abs: Abs, path: string): Promise<void> {
+/**
+ * Deletes what stands at `path`, a directory with all in it. With `keptFor`, the entry it makes room
+ * for, a file or link in the directory is refused.
+ */
+async function removeTree(io: Io, abs: Abs, path: string, keptFor?: string): Promise<void> {
   const stat = await standing(io, abs, path);
   if (!stat) return;
-  if (!stat.isDirectory()) return io.unlink(abs(path));
-  for (const name of await io.readdir(abs(path))) await removeTree(io, abs, `${path}/${name}`);
+  if (!stat.isDirectory()) {
+    if (keptFor !== undefined && keptFor !== path) throw new InTheWayError(keptFor, path);
+    return io.unlink(abs(path));
+  }
+  for (const name of await io.readdir(abs(path)))
+    await removeTree(io, abs, `${path}/${name}`, keptFor);
   const last = await standing(io, abs, path);
   if (last !== false && last.isDirectory()) await io.rmdir(abs(path));
 }
@@ -158,7 +165,7 @@ export async function assertInPlace(io: Io, abs: Abs, entries: readonly BlobRef[
  * {@link statOfWritten}.
  *
  * Every change follows a look at all the path, with no other change between: a link another
- * process puts there is not followed.
+ * process puts there is not followed. `keepUntracked`: {@link assertInPlace}, for what comes later.
  */
 export async function placeEntry(
   io: Io,
@@ -166,6 +173,7 @@ export async function placeEntry(
   path: string,
   mode: number,
   blob: Uint8Array | undefined,
+  keepUntracked = false,
 ): Promise<GitStat | false> {
   if (![GITLINK, LINK, 0o100755, 0o100644].includes(mode))
     throw new NotImplementedError('git.worktree.mode', `${mode.toString(8)} ${path}`);
@@ -181,8 +189,11 @@ export async function placeEntry(
     }
     return statOfWritten(io, abs(path), blob as Uint8Array);
   }
-  if (above !== undefined) await io.unlink(abs(above));
-  if (stat) await removeTree(io, abs, path);
+  if (above !== undefined) {
+    if (keepUntracked) throw new InTheWayError(path, above);
+    await io.unlink(abs(above));
+  }
+  if (stat) await removeTree(io, abs, path, keepUntracked ? path : undefined);
   else
     for (const parent of parentsOf(path))
       if (!(await standing(io, abs, parent))) await io.mkdir(abs(parent));

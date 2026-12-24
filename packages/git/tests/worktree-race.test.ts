@@ -153,6 +153,19 @@ function copyOf(from: FsSync): FsSync {
   return disk;
 }
 
+/** `before` hears of each call of the worktree: the verb and the path. */
+function watched(fs: GitFs, before: (verb: string, path: string) => void): GitFs {
+  const calls = Object.entries(fs.promises).map(([verb, call]) => [
+    verb,
+    async (...args: unknown[]) => {
+      const path = String(args[verb === 'symlink' ? 1 : 0]);
+      if (/^\/repo\/(?!\.git(\/|$))/.test(path)) before(verb, path.slice('/repo/'.length));
+      return (call as (...args: unknown[]) => unknown)(...args);
+    },
+  ]);
+  return { promises: Object.fromEntries(calls) };
+}
+
 /** Runs the command; before call `at` of the worktree `place` becomes a link into `notes`. */
 async function intrude(from: FsSync, command: string, place: string, at: number) {
   const disk = copyOf(from);
@@ -166,9 +179,7 @@ async function intrude(from: FsSync, command: string, place: string, at: number)
   let since: string[] = [];
   const through: string[] = [];
   const unseen: string[] = [];
-  const intercept = (verb: string, path: string): void => {
-    if (!path.startsWith('/repo/') || path.startsWith('/repo/.git')) return;
-    const name = path.slice('/repo/'.length);
+  const intercept = (verb: string, name: string): void => {
     if (calls++ === at && parentsOf(place).every((up) => statOf(disk, up)?.isDirectory)) {
       link(disk, place, target);
       intruded = true;
@@ -189,19 +200,10 @@ async function intrude(from: FsSync, command: string, place: string, at: number)
     reads = [];
     if (!intruded || !followed.includes(place) || !statOf(disk, place)?.isSymbolicLink) return;
     if (disk.readlinkSync(`/repo/${place}`) !== target) return;
-    through.push(`${verb} ${name}`);
+    through.push(name.replace(/^p/, 'notes'));
     if (since.includes(place)) unseen.push(`${verb} ${name} through the link seen at ${place}`);
   };
-  const promises = Object.fromEntries(
-    Object.entries(fs.promises).map(([verb, call]) => [
-      verb,
-      async (...args: unknown[]) => {
-        intercept(verb, String(args[verb === 'symlink' ? 1 : 0]));
-        return (call as (...args: unknown[]) => unknown)(...args);
-      },
-    ]),
-  ) as unknown as GitFs['promises'];
-  const g = makeGit({ fs: { promises }, dir: '/repo' });
+  const g = makeGit({ fs: watched(fs, intercept), dir: '/repo' });
   const run = commands[command]?.(g);
   // Left alone, the command does its work.
   if (at < 0) await run;
@@ -212,7 +214,10 @@ async function intrude(from: FsSync, command: string, place: string, at: number)
     intruded,
     through,
     unseen,
-    changed: JSON.stringify(before) !== JSON.stringify(after),
+    changed: [
+      ...before.filter((line) => !after.includes(line)),
+      ...after.filter((line) => !before.includes(line)),
+    ],
   };
 }
 
@@ -230,19 +235,67 @@ it.each(rows)(
   async (command, state) => {
     const wrong = new Set<string>();
     const from = await repository(state as string, command as string);
-    await intrude(from, command as string, 'p', -1);
+    const { calls } = await intrude(from, command as string, 'p', -1);
     let runs = 0;
     for (const place of ['p', ...(states[state as string]?.[0] ?? [])]) {
-      for (let at = 0, calls = 1; at < calls; at++) {
+      for (let at = 0; at < calls; at++) {
         const run = await intrude(from, command as string, place, at);
-        calls = run.calls;
         if (run.intruded) runs += 1;
         for (const line of run.unseen) wrong.add(line);
         if (run.through.length > 1) wrong.add(`${place}: ${run.through.join(', ')}`);
-        if (run.changed && run.through.length === 0) wrong.add(`${place}: changed at ${at}`);
+        const lost = run.changed.filter((line) => !run.through.some((to) => line.startsWith(to)));
+        if (lost.length > 0) wrong.add(`${place}, call ${at}: ${lost.join(', ')}`);
       }
     }
     expect([...wrong]).toEqual([]);
     expect(runs).toBeGreaterThan(0);
   },
 );
+
+it.each<[string, (disk: FsSync) => void, (disk: FsSync) => boolean, string]>([
+  [
+    'a file in the empty directory',
+    (disk) => {
+      drop(disk, 'p/a');
+      disk.mkdirSync('/repo/p/a/s', { recursive: true });
+    },
+    (disk) => {
+      if (!statOf(disk, 'p/a/s')) return false;
+      write(disk, 'p/a/s/mine', 'mine');
+      return true;
+    },
+    'p/a/s/mine',
+  ],
+  [
+    'a link in the place of the missing directory',
+    (disk) => drop(disk, 'p'),
+    (disk) => {
+      if (statOf(disk, 'p')) return false;
+      link(disk, 'p', 'notes');
+      return true;
+    },
+    'p',
+  ],
+])('a restore that keeps untracked files leaves %s', async (_, edit, put, path) => {
+  const from = await repository('', 'restore');
+  edit(from);
+  let puts = 0;
+  // The first run is left alone and counts the calls.
+  for (let at = -1, all = 0; at < all; at++) {
+    const disk = copyOf(from);
+    let stood = false;
+    let calls = 0;
+    const fs = watched(vfsToGitFs(disk), () => {
+      if (calls++ === at) stood = put(disk);
+    });
+    const restore = { op: 'restore' as const, pathspecs: ['p/a'], keepUntracked: true };
+    await makeGit({ fs, dir: '/repo' })
+      .checkout(restore)
+      .catch(() => undefined);
+    if (at < 0) all = calls;
+    if (stood) puts += 1;
+    if (stood) expect(statOf(disk, path), `put before call ${at}`).toBeDefined();
+    if (stood && path === 'p') expect(disk.lstatSync('/repo/p').isSymbolicLink).toBe(true);
+  }
+  expect(puts).toBeGreaterThan(3);
+});

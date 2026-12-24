@@ -2,7 +2,7 @@
 
 - `listNamed()`: the tracked paths as a pathspec takes them, a submodule with `/` at its end.
 - `checkout({ op: 'restore' })` takes `worktreeOnly`, `removeMissing` with any `source`, and `cwd`; `reset` takes `cwd`. `source` may be `EMPTY_TREE`, now exported: what a commit without a parent began from.
-- `checkout({ op: 'restore', keepUntracked: true })` refuses with `InTheWayError` where it would delete untracked or ignored content to make room.
+- `checkout({ op: 'restore', keepUntracked: true })` refuses with `InTheWayError` where it would delete untracked or ignored content to make room, also what another process puts there meanwhile.
 
 ### Fixed
 

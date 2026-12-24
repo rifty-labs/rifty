@@ -600,7 +600,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     await removeEntries(gatedFs, abs, files, { cwd: insideOf(dir, input.cwd), directories });
     const written: Written = new Map();
     for (const { filepath, oid, mode } of matched) {
-      const stat = await placeEntry(gatedFs, abs, filepath, mode, blobs.get(oid));
+      const blob = blobs.get(oid);
+      const stat = await placeEntry(gatedFs, abs, filepath, mode, blob, input.keepUntracked);
       if (stat) written.set(filepath, stat);
     }
     if (ref !== undefined && !input.worktreeOnly)
