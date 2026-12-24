@@ -278,6 +278,34 @@ describe('guest FS snapshot — scenario', () => {
     },
   );
 
+  carrier(
+    'a layered snapshot that runs out of isolate memory is a named ERR_FS_SNAPSHOT_TOO_LARGE error; the FS is intact (I4)',
+    async () => {
+      const T = { mtimeMs: 0, atimeMs: 0, ctimeMs: 0, birthtimeMs: 0 };
+      const pack = packTemplate([
+        { path: '/', dir: true, times: T },
+        { path: '/workspace', dir: true, times: T },
+        { path: '/workspace/t', dir: false, bytes: new TextEncoder().encode('layer'), times: T },
+      ]);
+      const layered = writeLayeredState(new LayeredFsSync(templateIndex(pack)), OPTIONS);
+      const options = { template: null, maxBytes: 1 << 30 };
+      const [, restored, built, snap, again] = await drive([
+        { op: 'isolate', memoryLimit: 96 },
+        { op: 'restoreLayered', pack: b64(pack), bytes: b64(layered), options },
+        {
+          op: 'run',
+          code: "for (let i = 0; i < 5; i++) require('fs').writeFileSync('/workspace/big' + i, new Uint8Array(10 * 1024 * 1024))",
+        },
+        { op: 'snapshot', options },
+        { op: 'snapshot', options },
+      ]);
+      expect(restored).toMatchObject({ ok: true });
+      expect(built?.exitCode).toBe(0);
+      expect(snap?.error).toMatch(/^ERR_FS_SNAPSHOT_TOO_LARGE: /);
+      expect(again?.error).toMatch(/^ERR_FS_SNAPSHOT_TOO_LARGE: /);
+    },
+  );
+
   carrier('restore over maxBytes is refused before the blob is read (I4)', async () => {
     const file = join(work, 'big.blob');
     writeFileSync(file, Buffer.alloc(60 * MiB, 0x41));
@@ -348,42 +376,81 @@ describe('guest FS snapshot — scenario', () => {
   );
 
   carrier(
-    'a snapshot from a realm the guest altered is only bytes to the consumer (I3, I4)',
+    'a snapshot from a realm the guest altered is identical to the unaltered tree (I3, I4)',
     async () => {
       // Intrinsics a writer may use, replaced by guest code before the snapshot.
       const poisons = [
         'DataView.prototype.setFloat64 = function () {}',
         'DataView.prototype.setUint32 = function () { throw new Error("SECRET") }',
+        'DataView.prototype.setUint16 = function () { for (;;) {} }',
         'Uint8Array.prototype.set = function () {}',
+        "Object.defineProperty(Uint8Array.prototype, 'constructor', { get() { for (;;) {} }, configurable: true })",
+        'Object.defineProperty(Uint8Array, Symbol.species, { get() { for (;;) {} }, configurable: true })',
         'Array.prototype.sort = function () { return this.reverse() }',
+        'Array.prototype[Symbol.iterator] = function () { for (;;) {} }',
+        "Object.defineProperty(Array.prototype, '0', { get() { for (;;) {} }, set() { for (;;) {} }, configurable: true })",
+        'Object.getPrototypeOf(new Map().keys()).next = function () { for (;;) {} }',
         'String.prototype.charCodeAt = function () { return 47 }',
+        'Object.setPrototypeOf(Error.prototype, new Proxy(Object.create(null), { getPrototypeOf() { for (;;) {} } }))',
         'globalThis.Uint8Array = function () { return new Proxy({}, {}) }',
       ];
-      // Control: the unaltered realm's snapshot restores.
-      const [, , control] = await drive([
-        { op: 'isolate' },
-        { op: 'run', code: BUILD_TREE },
-        { op: 'snapshot', options: OPTIONS },
-      ]);
-      restoreFs(createMemoryFs().fsSync, unb64(control?.bytes), OPTIONS);
       for (const poison of poisons) {
+        // List the full tree (contents, link targets, modes, sizes, all 4 timestamps) immediately
+        // before poisoning, then assert the restored snapshot equals it verbatim.
         const [, ran, snap] = await drive([
           { op: 'isolate' },
-          { op: 'run', code: `${BUILD_TREE}; ${poison}` },
+          { op: 'run', code: `${BUILD_TREE}; ${LIST_TREE}; ${poison}` },
           { op: 'snapshot', options: OPTIONS },
         ]);
         expect(ran?.exitCode, poison).toBe(0);
-        if (snap?.bytes === undefined) continue;
+        expect(snap?.error, poison).toBeUndefined();
+        expect(snap?.bytes, poison).toBeDefined();
         const node = createMemoryFs().fsSync;
-        try {
-          restoreFs(node, unb64(snap.bytes), OPTIONS);
-          // Accepted only as a consistent tree: it snapshots again.
-          expect(() => snapshotFs(node, { ...OPTIONS, maxBytes: 1 << 30 }), poison).not.toThrow();
-        } catch (error) {
-          expect(error, poison).toBeInstanceOf(FsSnapshotError);
-          expect(String(error), poison).not.toContain('SECRET');
-        }
+        restoreFs(node, unb64(snap?.bytes), OPTIONS);
+        expect(listFs(node), poison).toEqual(rows(ran?.stdout));
       }
     },
+  );
+
+  carrier(
+    'dense trees fit the documented 2 × maxBytes + 16 MiB isolate memory limit (ADR-0567 §7, ADR-0626)',
+    async () => {
+      // 3-char ASCII names (/xyz = 4 code units, 543 budget units/dir): 64^3 = 262 144 unique names.
+      const A = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-';
+      const nameOf = (i: number) => `/${A[(i >> 12) & 63]}${A[(i >> 6) & 63]}${A[i & 63]}`;
+
+      // 61 001 root entries: 32 MiB budget, 80 MiB isolate (= 2 × 32 + 16).
+      const dense32 = createMemoryFs().fsSync;
+      for (let i = 0; i < 61_000; i++) dense32.mkdirSync(nameOf(i), {});
+      const opts32 = { template: null, maxBytes: 32 * MiB };
+      const blob32 = snapshotFs(dense32, opts32);
+      const [, r32, run32, snap32] = await drive([
+        { op: 'isolate', memoryLimit: 80 },
+        { op: 'restore', bytes: b64(blob32), options: opts32 },
+        { op: 'run', code: '1 + 1' },
+        { op: 'snapshot', options: opts32 },
+      ]);
+      expect(r32).toMatchObject({ ok: true });
+      expect(run32?.exitCode).toBe(0);
+      expect(snap32?.error).toBeUndefined();
+      expect(unb64(snap32?.bytes).byteLength).toBe(blob32.byteLength);
+
+      // 122 001 entries (122 000 empty dirs + /): 64 MiB budget, 144 MiB isolate (= 2 × 64 + 16).
+      const dense64 = createMemoryFs().fsSync;
+      for (let i = 0; i < 122_000; i++) dense64.mkdirSync(nameOf(i), {});
+      const opts64 = { template: null, maxBytes: 64 * MiB };
+      const blob64 = snapshotFs(dense64, opts64);
+      const [, r64, run64, snap64] = await drive([
+        { op: 'isolate', memoryLimit: 144 },
+        { op: 'restore', bytes: b64(blob64), options: opts64 },
+        { op: 'run', code: '1 + 1' },
+        { op: 'snapshot', options: opts64 },
+      ]);
+      expect(r64).toMatchObject({ ok: true });
+      expect(run64?.exitCode).toBe(0);
+      expect(snap64?.error).toBeUndefined();
+      expect(unb64(snap64?.bytes).byteLength).toBe(blob64.byteLength);
+    },
+    60_000,
   );
 });
