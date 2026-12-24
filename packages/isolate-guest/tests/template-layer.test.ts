@@ -647,3 +647,50 @@ describe('modes and links in the pack and the state (ADR-0596)', () => {
     expect(refused(v1, BIG, LINKED)).toBe('ERR_FS_SNAPSHOT_VERSION');
   });
 });
+
+// `readUtf16` decodes through one scratch it reuses: a path or link target past a chunk (4 096
+// units) and past the scratch's first size, read before short ones, leaves them no stale tail;
+// lone surrogates and astral names come back unit for unit.
+describe('templateIndex reads each path and link target as packed', () => {
+  const long = (c: string, n: number) => c.repeat(n);
+  const deep = Array.from({ length: 24 }, (_, i) => `/${long(String.fromCharCode(0x61 + i), 250)}`);
+  const dirs = deep.map((_, i) => deep.slice(0, i + 1).join(''));
+  const odd = ['\ud800', '\udc00x', '\ud83d\ude00', 'é', '\uffff'];
+  const target = long('t', 9_000);
+  const entries = [
+    { path: '/', dir: true, times: TIMES },
+    ...dirs.map((path) => ({ path, dir: true, times: TIMES })),
+    { path: `${dirs.at(-1)}/f.js`, dir: false, bytes: enc.encode('deep'), times: TIMES },
+    { path: '/l', dir: false, link: target, times: TIMES },
+    { path: '/m', dir: false, link: 'm', times: TIMES },
+    ...odd.map((name) => ({ path: `/${name}`, dir: false, bytes: enc.encode(name), times: TIMES })),
+    { path: '/z', dir: false, bytes: enc.encode('z'), times: TIMES },
+  ];
+
+  it('every entry, in any order of lengths, by its exact path', () => {
+    const index = templateIndex(packTemplate(entries));
+    expect(dirs.at(-1)?.length).toBeGreaterThan(4096 + 1024);
+    for (const e of entries) {
+      const got = index.get(e.path);
+      expect(got, JSON.stringify(e.path.slice(0, 40))).toBeDefined();
+      if (e.link !== undefined) expect(got?.link).toBe(e.link);
+      if (e.bytes !== undefined) expect(dec.decode(got?.bytes)).toBe(dec.decode(e.bytes));
+    }
+    const names = [long('a', 250), 'l', 'm', 'z', ...odd];
+    expect([...index.children('/')]).toEqual(names.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)));
+  });
+
+  it('a state row of a long path and a short one after it', () => {
+    const index = templateIndex(packTemplate(entries));
+    const fs = new LayeredFsSync(index);
+    const from = `${dirs.at(-1)}/f.js`;
+    fs.renameSync(dirs[0] as string, '/moved');
+    fs.renameSync('/z', '/y');
+    const back = decodeLayeredState(CLASSES, index, writeLayeredState(fs, BIG), BIG);
+    expect(
+      dec.decode(back.readFileBytesSync(`/moved${from.slice((dirs[0] as string).length)}`)),
+    ).toBe('deep');
+    expect(dec.decode(back.readFileBytesSync('/y'))).toBe('z');
+    expect(back.existsSync('/z')).toBe(false);
+  });
+});

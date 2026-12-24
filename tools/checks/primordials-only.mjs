@@ -52,6 +52,8 @@ export const FILES = {
     'objectAssignPrimordial',
     'TypedArrayPrototype',
     'typedArrayLengthPrimordial',
+    'typedArrayBufferPrimordial',
+    'typedArrayByteOffsetPrimordial',
     'unitsBuffer',
   ],
   'packages/isolate-guest/src/guest/host-bridge.ts': ['bridge'],

@@ -91,12 +91,7 @@ export function normalizePath(p: string): string {
   // path is returned untouched — no split/stack alloc. Absolute-only by
   // design; relative inputs fall through to the slow path unchanged.
   if (p === '/') return '/';
-  if (
-    strStartsWith(p, '/') &&
-    !strEndsWith(p, '/') &&
-    !strIncludes(p, '//') &&
-    !hasDotSegment(p)
-  )
+  if (strStartsWith(p, '/') && !strEndsWith(p, '/') && !strIncludes(p, '//') && !hasDotSegment(p))
     return p;
   const absolute = strStartsWith(p, '/');
   const parts = splitSlash(p);

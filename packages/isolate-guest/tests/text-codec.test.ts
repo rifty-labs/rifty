@@ -195,3 +195,81 @@ describe("the stdio sink's native encodes vs Node's Buffer.from", () => {
     same('\u00e9\u{1F600}a'.repeat(2_500_000));
   });
 });
+
+// Long ASCII runs are read in place (a view over the input, `ASCII_RUN` and up): runs either side of
+// that length and of a flush (32 768 units), cut by a multi-byte or broken sequence, a BOM, an input
+// at an odd offset of a larger or shared buffer — one-shot and fatal, as Node decodes them.
+describe('guest UTF-8 decode of long ASCII runs vs Node', () => {
+  const ascii = (rand: () => number, n: number) =>
+    Array.from({ length: n }, () => 0x20 + Math.floor(rand() * 0x5f));
+  const pieces = [
+    [0xc3, 0xa9],
+    [0xe2, 0x82, 0xac],
+    [0xf0, 0x9f, 0x98, 0x80],
+    [0xc3],
+    [0xed, 0xa0, 0x80],
+    [0xff],
+    [0xef, 0xbb, 0xbf],
+    [0x00, 0x7f],
+  ];
+  const lengths = [1, 62, 63, 64, 65, 200, 4096, 32_766, 32_767, 32_768, 32_769, 70_000];
+
+  function inputs(): Uint8Array[] {
+    const rand = prng(7);
+    const out: Uint8Array[] = [];
+    for (const a of lengths)
+      for (const piece of pieces)
+        for (const b of [0, 63, 64, 40_000]) {
+          const bytes = [...ascii(rand, a), ...piece, ...ascii(rand, b)];
+          out.push(Uint8Array.from(bytes));
+          const big = new Uint8Array(bytes.length + 7);
+          big.set(bytes, 3);
+          out.push(big.subarray(3, 3 + bytes.length));
+          const shared = new Uint8Array(new SharedArrayBuffer(bytes.length + 5));
+          shared.set(bytes, 5 - (bytes.length % 2));
+          out.push(shared.subarray(5 - (bytes.length % 2), 5 - (bytes.length % 2) + bytes.length));
+        }
+    return out;
+  }
+
+  it('decode, fatal and ignoreBOM answer as Node over each input', () => {
+    for (const bytes of inputs()) {
+      expect(new GuestDecoder().decode(bytes)).toBe(new TextDecoder().decode(bytes));
+      expect(new GuestDecoder('utf-8', { ignoreBOM: true }).decode(bytes)).toBe(
+        new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes),
+      );
+      let node: string | Error;
+      try {
+        node = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch (e) {
+        node = e as Error;
+      }
+      if (typeof node === 'string')
+        expect(new GuestDecoder('utf-8', { fatal: true }).decode(bytes)).toBe(node);
+      else
+        expect(() => new GuestDecoder('utf-8', { fatal: true }).decode(bytes)).toThrow(
+          node.message,
+        );
+    }
+  });
+
+  it('reads no typed-array accessor a guest replaced after load', () => {
+    const proto = Object.getPrototypeOf(Uint8Array.prototype) as object;
+    const saved = ['buffer', 'byteOffset', 'length'].map(
+      (k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const,
+    );
+    const text = `${'a'.repeat(100)}é${'b'.repeat(100)}`;
+    const bytes = new TextEncoder().encode(`xyz${text}`).subarray(3);
+    const evil = new Uint8Array(Array.from({ length: 300 }, () => 0x5a));
+    try {
+      for (const [k] of saved)
+        Object.defineProperty(proto, k, {
+          configurable: true,
+          get: () => (k === 'buffer' ? evil.buffer : k === 'byteOffset' ? 0 : 5),
+        });
+      expect(new GuestDecoder().decode(bytes)).toBe(text);
+    } finally {
+      for (const [k, d] of saved) Object.defineProperty(proto, k, d as PropertyDescriptor);
+    }
+  });
+});
