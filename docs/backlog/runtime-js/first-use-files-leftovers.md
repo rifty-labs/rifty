@@ -22,6 +22,13 @@ Review of PR #1089, 2026-12-23, Chromium 148:
   rifty's own service worker runs no guest code.
 - Express with `compression` and no file: the call throws inside the reply (ADR-0640 §3), the terminal
   names the file, the client that asked for gzip waits for ever; `identity` answers.
+- The loader in a document: a first call in `pagehide`, or under `Permissions-Policy: sync-xhr=()`,
+  throws by name (README); it ran while the engine was inline. The reason in the text, "no answer
+  (offline, …)", does not name these two.
+- The text always advises `__RIFTY_ASSETS_URL` "in the worker": wrong for a document, useless in a
+  service worker. No test holds the service worker's refusal.
+- A Vite 5 build needs `build.target: 'es2022'` too (before #1089 as well); README names only the
+  dev server's option.
 
 ## Question
 

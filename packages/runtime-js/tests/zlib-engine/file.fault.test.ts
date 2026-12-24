@@ -87,6 +87,33 @@ describe('zlib.wasm', () => {
     expect(zlib.crc32(input)).toBe(native.crc32(input));
   });
 
+  // unenv 2 (Nitro) in a browser bundle: a `process` whose getBuiltinModule() answers undefined.
+  it("a bundler's process without Node's fs leaves the read to the request", async () => {
+    vi.resetModules();
+    const bytes = readFileSync(FILE);
+    const requested: string[] = [];
+    class BrowserRequest {
+      status = 0;
+      response: unknown;
+      open(_method: string, url: string) {
+        requested.push(url);
+      }
+      send() {
+        this.status = 200;
+        this.response = Uint8Array.from(bytes).buffer;
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', BrowserRequest);
+    vi.stubGlobal('process', { env: {}, getBuiltinModule: () => undefined });
+    const importing = import('../../src/internal/asset-file.ts');
+    const { loadAsset } = await importing.finally(() => vi.unstubAllGlobals());
+    const url = 'https://rifty.test/zlib.wasm';
+    (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = 'https://rifty.test';
+    const file = { name: 'zlib.wasm', neededBy: 'node:zlib', sibling: () => url };
+    expect(loadAsset(file, (read) => Buffer.from(read as ArrayBuffer).equals(bytes))).toBe(true);
+    expect(requested).toEqual([url]);
+  });
+
   // isomorphic-git tries the class, drops the promise of its close() and deflates by itself on a throw.
   it('CompressionStream and DecompressionStream throw where they are made', async () => {
     const web = { CompressionStream, DecompressionStream };
