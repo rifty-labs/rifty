@@ -20,7 +20,7 @@ the child prints `s.constructor.name, typeof s.ref, typeof s.unref` for `s = pro
 
 On a terminal both exist and move the stream's hold (`tty-classes.ts`, parity `process/tty-stdin-ref`), and the reader
 under both keeps that hold already (`process-stdin-reader.ts`). In Node a stdin from a file or `/dev/null` is an
-`fs.ReadStream` without them (3 of 3 with `/dev/null`), so they belong to a pipe only. Not measured: no-COI, the isolate host.
+`fs.ReadStream` without them (3 of 3 with `/dev/null`), so a stdin from a file must not gain them. Not measured: no-COI, the isolate host.
 
 Dedup: `process-stdin-pull-surface`, `process-stdin-no-input-never-ends`, `isolate-stdio-socket-members` (stdout and
 stderr) do not name them. Owner: runtime-js stdin. Trigger: a program that calls one on a piped stdin.
