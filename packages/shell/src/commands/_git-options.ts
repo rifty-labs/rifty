@@ -29,7 +29,7 @@ export interface ParsedOptions {
 export const lacking = ({ verb }: VerbOptions, name: string): Error =>
   new NotImplementedError(`git.${verb}.${name}`);
 
-/** git's `parse_options`: clusters, attached values, `--no-`, unique prefixes. */
+/** A line as git reads one: clusters, attached values, `--no-`, unique prefixes. */
 export function parseOptions(verb: VerbOptions, args: readonly string[]): ParsedOptions {
   const { names, usage } = verb;
   const long = [...new Set(Object.keys(names).flatMap((name) => [name, `no-${name}`]))];
@@ -49,7 +49,7 @@ export function parseOptions(verb: VerbOptions, args: readonly string[]): Parsed
       const fits = long.includes(typed)
         ? [typed]
         : long.filter((option) => option.startsWith(typed));
-      // git names the last two of its table.
+      // The two git names, most often.
       const [name, other] = fits.slice(-2);
       if (name === undefined) throw new GitUsageError(`unknown option \`${typed}'\n${usage}`);
       if (other !== undefined) {
