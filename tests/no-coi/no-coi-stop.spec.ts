@@ -155,10 +155,9 @@ test('no-COI Stop: a thread stuck in a loop loses its own writes, not the projec
     await project.fs.writeFile('src/kept.txt', 'by the host');
     // Its first command: the host has no image of the files from the Worker yet.
     const run = project.run(
-      `node -e "require('fs').writeFileSync('made.txt','x');console.log('up');setTimeout(()=>{for(;;);},100)"`,
+      `node -e "require('fs').writeFileSync('made.txt','x');console.log('up');for(;;);"`,
     );
     await new Promise<void>((done) => run.onOutput(() => done()));
-    await new Promise((done) => setTimeout(done, 300));
     const { status, worker, effects } = await run.stop();
     const kept = await project.fs.readFile('src/kept.txt', 'utf8');
     const made = await project.fs.readFile('made.txt').then(
