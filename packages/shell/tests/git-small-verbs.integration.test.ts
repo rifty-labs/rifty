@@ -226,6 +226,15 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
   ],
 };
 
+/** git 2.53 opens a refused ref with `cannot update ref '<ref>': `, 2.56 does not. */
+const refusedRef = (side: Awaited<ReturnType<typeof session>>['git']) => ({
+  ...side,
+  said: side.said.map((said) => {
+    const { err, ...rest } = said as { err: string };
+    return { ...rest, err: err.replace(/cannot update ref '[^']*': /, '') };
+  }),
+});
+
 describe('beside git', () => {
   for (const [name, [setup, lines, cwd]] of Object.entries(ROWS)) {
     it(name, async () => {
@@ -233,7 +242,7 @@ describe('beside git', () => {
         TZ: 'UTC',
         GIT_COMMITTER_DATE: '1600000000',
       });
-      expect(rifty).toEqual(git);
+      expect(refusedRef(rifty)).toEqual(refusedRef(git));
     });
   }
 });
