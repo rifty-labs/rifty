@@ -56,6 +56,21 @@ process.on('beforeExit', (c) => {
   out('beforeExit', ++n, c);
   if (n === 1) server.listen(0, () => setTimeout(() => server.close(() => out('closed')), 1));
 });`,
+  'store.cjs': `const { AsyncLocalStorage } = require('node:async_hooks');
+const store = new AsyncLocalStorage();
+let n = 0;
+process.on('exit', () => out('exit', store.getStore()));
+process.on('beforeExit', () => {
+  out('beforeExit', ++n, store.getStore());
+  if (n === 1) store.run('run', () => setTimeout(() => out('timer', store.getStore()), 1));
+  if (n === 2) {
+    store.enterWith('entered');
+    Promise.resolve().then(() => out('job', store.getStore()));
+    setTimeout(() => out('timer', store.getStore()), 1);
+  }
+});
+store.enterWith('main');
+setTimeout(() => store.enterWith('timer'), 1);`,
   'code-string.cjs': `${EXIT_ROW}
 process.on('beforeExit', (c) => out('beforeExit', c, typeof c));
 process.exitCode = '7';`,
