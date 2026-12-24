@@ -270,6 +270,7 @@ export async function makeCommit(
   const repo = { fs, dir };
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
+  // `index.rifty` is rifty's own name: whatever is there is overwritten.
   const [file, beside] = [joinPath(gitdir, 'index'), joinPath(gitdir, 'index.rifty')];
   const branch = await git.currentBranch({ ...repo, fullname: true });
   const oid = await git.writeCommit({ ...repo, commit: { ...words, tree, parent: parents } });
