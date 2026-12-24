@@ -292,6 +292,32 @@ describe('restart() without a storage wait', () => {
     sandbox.dispose();
   });
 
+  it('memory storage: a retained beforeStart fs write pending at peer end is unflushed', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await open();
+    let retained:
+      | Parameters<NonNullable<Parameters<ToolchainSandbox['restart']>[0]['beforeStart']>>[0]
+      | undefined;
+    const first = sandbox.restart({
+      preview: { src: '' },
+      beforeStart(fs) {
+        retained = fs;
+      },
+    });
+    await expect(replaced(1, first)).resolves.toEqual({ unflushedWrites: false, resident: null });
+    if (retained === undefined) throw new Error('beforeStart did not run');
+    const write = retained.writeFile('/escaped.txt', 'escaped');
+    write.catch(() => {});
+    await idle();
+    expect(worker(1).fsOps()).toEqual(['writeFile']);
+    await expect(replaced(2, sandbox.restart({ preview: { src: '' } }))).resolves.toEqual({
+      unflushedWrites: true,
+      resident: null,
+    });
+    await expect(write).rejects.toMatchObject({ name: 'WorkerTerminated' });
+    sandbox.dispose();
+  });
+
   it('stopResident() keeps its behaviour: disposed at once, nothing asked', async () => {
     const sandbox = await open();
     const stopping = sandbox.stopResident();

@@ -112,8 +112,10 @@ test('a wedged OPFS write is let go at the storage bound, unflushed and not kept
     'kit-restart-wedged-opfs',
     nativeReplicaProbeSource,
     `
-    // Native OPFS boundary: the segment write carrying this path never settles.
-    const patched = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(records => records.some(r => r.path === '/wedge/a.txt') ? new Promise(() => {}) : undefined);");
+    // Native OPFS boundary: the segment write carrying this path never settles. The realm then
+    // spins (after the probe answered), so the vfs's own 30 s report timer cannot answer the flush:
+    // only the page-side total lets the Worker go.
+    const patched = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(records => { if (!records.some(r => r.path === '/wedge/a.txt')) return; setTimeout(() => { while (true) {} }, ${RESTART_LIVENESS_TIMEOUT_MS * 1.5}); return new Promise(() => {}); });");
     if (!patched.ok) throw new Error('native boundary patch failed');
     sandbox.runtime.writeFile('/wedge/a.txt', 'wedged');
     const { report, disposedAfterMs } = await restart();
@@ -127,6 +129,7 @@ test('a wedged OPFS write is let go at the storage bound, unflushed and not kept
     wedged: 'ENOENT',
     after: 'ok',
   });
+  expect(value.disposedAfterMs).toBeGreaterThanOrEqual(RESTART_FLUSH_TIMEOUT_MS);
   expect(value.disposedAfterMs).toBeLessThan(2 * RESTART_FLUSH_TIMEOUT_MS);
 });
 
