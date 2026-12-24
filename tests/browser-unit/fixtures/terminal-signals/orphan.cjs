@@ -24,5 +24,5 @@ if (role === 'child') {
 else if (role === 'unref') {
   process.on('exit', () => console.log('parent exit'));
   spawn(process.execPath, [__filename, 'slow'], { stdio: 'inherit' }).unref();
-  setTimeout(() => {}, 1500);
+  setInterval(() => {}, 500);
 } else fork(__filename, ['child'], { stdio: ['pipe', 'inherit', 'inherit', 'ipc'] });
