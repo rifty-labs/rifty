@@ -242,12 +242,15 @@ to do so with:
   );
 }
 
-const AMBIGUOUS_REMOTE_HINT = `hint: If you meant to check out a remote tracking branch on, e.g. 'origin',
+/** git 2.56.1's words; 2.53 names neither the remotes nor the branch. */
+const ambiguousRemoteHint = ({ branch, remotes }: RemoteBranchAmbiguityError): string =>
+  `hint: Branch name '${branch}' appears in multiple remotes:
+${remotes.map((remote) => `hint:   ${remote}\n`).join('')}hint: If you meant to check out a remote tracking branch on <remote>,
 hint: you can do so by fully qualifying the name with the --track option:
 hint:
-hint:     git checkout --track origin/<name>
+hint:     git checkout --track <remote>/${branch}
 hint:
-hint: If you'd like to always have checkouts of an ambiguous <name> prefer
+hint: If you'd like to always have checkouts of an ambiguous name prefer
 hint: one remote, e.g. the 'origin' remote, consider setting
 hint: checkout.defaultRemote=origin in your config.
 `;
@@ -272,7 +275,7 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     return 1;
   }
   if (e instanceof RemoteBranchAmbiguityError) {
-    ctx.stderr.write(`${AMBIGUOUS_REMOTE_HINT}fatal: ${e.message}\n`);
+    ctx.stderr.write(`${ambiguousRemoteHint(e)}fatal: ${e.message}\n`);
     return 128;
   }
   if (e instanceof FileOrRemoteBranchError) {

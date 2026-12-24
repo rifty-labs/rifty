@@ -63,8 +63,11 @@ export class StartPointError extends Error {
 
 /** `checkout <name>` where several remotes have the branch. */
 export class RemoteBranchAmbiguityError extends Error {
-  constructor(branch: string, remotes: number) {
-    super(`'${branch}' matched multiple (${remotes}) remote tracking branches`);
+  constructor(
+    readonly branch: string,
+    readonly remotes: readonly string[],
+  ) {
+    super(`'${branch}' matched multiple (${remotes.length}) remote tracking branches`);
     this.name = 'RemoteBranchAmbiguityError';
   }
 }

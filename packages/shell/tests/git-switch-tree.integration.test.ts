@@ -443,8 +443,6 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
   'a file of that name': ['checkout far', (r) => r.write('far', 'mine\n')],
   'a file of that name, with --': ['checkout far --', (r) => r.write('far', 'mine\n')],
   'a file of that name, switch': ['switch far', (r) => r.write('far', 'mine\n')],
-  'two remotes have it': ['checkout far', twoRemotes],
-  'two remotes have it, switch': ['switch far', twoRemotes],
   'two remotes, one preferred': [
     'checkout far',
     (r) => twoRemotes(r).git('config', 'checkout.defaultRemote', 'up'),
@@ -478,4 +476,25 @@ it.each(Object.keys(REMOTE))('%s', async (name) => {
   const [form, setup = () => {}] = REMOTE[name] as (typeof REMOTE)[string];
   const { git, rifty } = await both(setup, form);
   expect(rifty).toEqual(git);
+});
+
+it.each(['checkout far', 'switch far'])('%s, two remotes have it', async (form) => {
+  const { git, rifty } = await both(twoRemotes, form);
+  // The advice was reworded between git 2.53 and 2.56; everything else is the host git's.
+  const plain = (err: string) => err.replace(/^hint:.*\n/gm, '');
+  expect({ ...rifty, err: plain(rifty.err) }).toEqual({ ...git, err: plain(git.err) });
+  // git 2.56.1, CI run 51500733437.
+  expect(rifty.err).toBe(`hint: Branch name 'far' appears in multiple remotes:
+hint:   origin
+hint:   up
+hint: If you meant to check out a remote tracking branch on <remote>,
+hint: you can do so by fully qualifying the name with the --track option:
+hint:
+hint:     git checkout --track <remote>/far
+hint:
+hint: If you'd like to always have checkouts of an ambiguous name prefer
+hint: one remote, e.g. the 'origin' remote, consider setting
+hint: checkout.defaultRemote=origin in your config.
+fatal: 'far' matched multiple (2) remote tracking branches
+`);
 });

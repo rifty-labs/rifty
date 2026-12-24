@@ -150,7 +150,7 @@ export async function guessRemoteBranch(
   const preferred = await config('checkout.defaultRemote');
   const remote = having.length > 1 ? having.find((each) => each === preferred) : having[0];
   if (having.length === 0) return undefined;
-  if (remote === undefined) throw new RemoteBranchAmbiguityError(name, having.length);
+  if (remote === undefined) throw new RemoteBranchAmbiguityError(name, having);
   if (file !== undefined && (await fs.promises.lstat(`${dir}/${file}`).catch(absentOnProbe))) {
     throw new FileOrRemoteBranchError(name);
   }
