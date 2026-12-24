@@ -206,19 +206,31 @@ test.describe('M0 — Foundation', () => {
       'workspace.css',
     ]);
     await expect(editorTab(page, 'main.js')).toHaveAttribute('aria-selected', 'true');
-    await editorTab(page, 'project.json').click();
+    // The tree works on the same tabs: opened there, closed on the strip, another one picked.
+    const row = (name: string) =>
+      page.locator('.rf-row[role="treeitem"]', { hasText: name }).first();
+    if ((await row('src').getAttribute('aria-expanded')) !== 'true') await row('src').click();
+    await row('main.js').click();
+    await expect(row('main.js')).toHaveAttribute('data-active', 'true');
     await page.getByRole('button', { name: 'Close main.js', exact: true }).click();
-    await expect(labels).toHaveText(['project-summary.js', 'project.json', 'workspace.css']);
+    await editorTab(page, 'workspace.css').click();
+    await row('workspace.css').focus();
+    await page.keyboard.press('F2');
+    await page.locator('.rf-row__input').fill('renamed.css');
+    await page.locator('.rf-row__input').press('Enter');
+    await expect(editorTab(page, 'renamed.css')).toHaveAttribute('aria-selected', 'true');
+    await editorTab(page, 'project.json').click();
+    await expect(labels).toHaveText(['project-summary.js', 'project.json', 'renamed.css']);
     expect(await page.locator('[data-testid="editor"]').count()).toBe(0);
 
     release();
     const editorLines = page.locator('[data-testid="editor"] .view-lines').first();
     await expect(editorLines).toContainText('"name"', { timeout: 60_000 });
-    await expect(labels).toHaveText(['project-summary.js', 'project.json', 'workspace.css']);
+    await expect(labels).toHaveText(['project-summary.js', 'project.json', 'renamed.css']);
     await expect(editorTab(page, 'project.json')).toHaveAttribute('aria-selected', 'true');
 
     await page.keyboard.press('ControlOrMeta+w');
-    await expect(labels).toHaveText(['project-summary.js', 'workspace.css']);
+    await expect(labels).toHaveText(['project-summary.js', 'renamed.css']);
   });
 
   test('non-TypeScript starter does not report missing TypeScript in Problems', async ({

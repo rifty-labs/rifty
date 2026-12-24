@@ -49,6 +49,7 @@ function deferred<T>(): {
 interface FakeVfs {
   readonly target: FsOpsTarget;
   seed(path: string, text: string): void;
+  drop(path: string): void;
   publishFrame(): void;
 }
 
@@ -86,6 +87,7 @@ function fakeVfs(files: Record<string, string>, opts: { frames?: boolean } = {})
   return {
     target,
     seed: (path, text) => void bytes.set(path, enc.encode(text)),
+    drop: (path) => void bytes.delete(path),
     publishFrame() {
       for (const listener of [...listeners]) listener();
     },
@@ -187,7 +189,7 @@ function createHarness(opts: HarnessOptions = {}) {
   const [gitStatus, setGitStatus] = createSignal<ReadonlyMap<string, string>>(new Map());
   const errors: string[] = [];
   const written: { path: string; content: string }[] = [];
-  const active: { label: string; language: string; path?: string }[] = [];
+  const active: { label: string; language: string }[] = [];
   const gitReads: EditorGitOriginalTextInput[] = [];
   const readGitOriginalText: NonNullable<EditorHostProps['readGitOriginalText']> = (input) => {
     gitReads.push(input);
@@ -326,6 +328,7 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
   /** The project is open, its tabs are there; the core is what the editor's chunk brings. */
   function beforeEditor() {
     const vfs = fakeVfs(files);
+    const originals = deferred<string>();
     const tabState = createEditorTabState(
       ['/p/a.ts', '/p/late.ts', '/p/b.ts', '/p/c.ts'],
       '/p',
@@ -334,6 +337,7 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
     return {
       vfs,
       tabState,
+      originals,
       ids: () => tabState.tabs().map((tab) => tab.id),
       load() {
         const surface = fakeSurface();
@@ -345,6 +349,7 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
             vfs: vfs.target,
             registerApi: () => {},
             onActive: () => {},
+            readGitOriginalText: () => originals.promise,
           },
           surface.host,
         );
@@ -365,7 +370,7 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
 
   it('a tab picked meanwhile is the one the editor shows', () => {
     const { ids, tabState, load } = beforeEditor();
-    tabState.setActiveId('/p/b.ts');
+    tabState.select('/p/b.ts');
     const { core, surface } = load();
     expect(ids()).toEqual(['/p/a.ts', '/p/b.ts', '/p/c.ts']);
     expect(surface.editorModel()).toBe(mustModel(core, '/p/b.ts'));
@@ -401,6 +406,91 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
     expect(tabState.activeId()).toBe('/p/a.ts');
   });
 
+  it('every tab has its model: each one can be shown after the load', () => {
+    const { ids, tabState, load } = beforeEditor();
+    const { core, surface } = load();
+    for (const id of ids()) {
+      tabState.select(id);
+      core.syncActiveEditor();
+      expect(surface.editorModel()?.getValue()).toBe(files[id as keyof typeof files]);
+    }
+  });
+
+  it('a file opened from the tree, closed, then another tab picked: the last action holds', () => {
+    const { ids, tabState, load } = beforeEditor();
+    tabState.openFile('/p/a.ts');
+    tabState.close('/p/a.ts');
+    tabState.select('/p/c.ts');
+    const { surface } = load();
+    expect(ids()).toEqual(['/p/b.ts', '/p/c.ts']);
+    expect(surface.editorModel()?.getValue()).toBe('ccc');
+  });
+
+  it('a link to a line opens its tab at once; the editor jumps there when it is ready', () => {
+    const { ids, tabState, vfs, load } = beforeEditor();
+    vfs.seed('/p/linked.ts', 'one\ntwo');
+    tabState.openFile('/p/linked.ts', { reveal: { line: 2, column: 3 } });
+    expect(ids().at(-1)).toBe('/p/linked.ts');
+    expect(tabState.activePath()).toBe('/p/linked.ts');
+    const { surface } = load();
+    expect(surface.editorModel()?.getValue()).toBe('one\ntwo');
+    expect(surface.position()).toEqual({ lineNumber: 2, column: 3 });
+  });
+
+  it('a tree path that goes away takes its tabs with it, and only those', () => {
+    const { ids, tabState, vfs, load } = beforeEditor();
+    vfs.seed('/p/src/in.ts', 'in');
+    vfs.seed('/p/src2.ts', 'out');
+    tabState.openFile('/p/src2.ts');
+    tabState.openFile('/p/src/in.ts');
+    tabState.closePathTree('/p/src');
+    tabState.closePathTree('/p/a.ts');
+    expect(ids()).toEqual(['/p/b.ts', '/p/c.ts', '/p/src2.ts']);
+    expect(tabState.activePath()).toBe('/p/src2.ts');
+    load();
+    expect(ids()).toEqual(['/p/b.ts', '/p/c.ts', '/p/src2.ts']);
+  });
+
+  it('a file gone by the load has no tab; when it is back it is shown only in an empty editor', () => {
+    for (const closeRest of [true, false]) {
+      const { ids, tabState, vfs, load } = beforeEditor();
+      vfs.drop('/p/a.ts');
+      const { core, surface } = load();
+      expect(ids()).toEqual(['/p/b.ts', '/p/c.ts']);
+      if (closeRest) for (const id of ids()) tabState.close(id);
+      vfs.seed('/p/a.ts', 'back');
+      vfs.publishFrame();
+      core.syncActiveEditor();
+      expect(ids()).toContain('/p/a.ts');
+      expect(surface.editorModel()?.getValue()).toBe(closeRest ? 'back' : 'bbb');
+    }
+  });
+
+  it('a diff asked for before a later pick opens behind it; asked for last, it is shown', async () => {
+    for (const pickLater of [true, false]) {
+      const { ids, tabState, originals, load } = beforeEditor();
+      const activate = tabState.chooseLater();
+      if (pickLater) tabState.select('/p/b.ts');
+      const { core } = load();
+      core.api.openWorkingDiff({ path: '/p/a.ts', ref: 'HEAD', activate });
+      originals.resolve('old');
+      await settle();
+      expect(ids()).toContain('diff:HEAD:/p/a.ts');
+      expect(tabState.activeId()).toBe(pickLater ? '/p/b.ts' : 'diff:HEAD:/p/a.ts');
+      const text = { path: '/p/b.ts', title: 't', originalTitle: 'l', modifiedTitle: 'r' };
+      const later = tabState.chooseLater();
+      if (pickLater) tabState.openFile('/p/c.ts');
+      core.api.openTextDiff({ ...text, id: 'cmp', original: 'x', modified: 'y', activate: later });
+      expect(tabState.activeId()).toBe(pickLater ? '/p/c.ts' : 'cmp');
+    }
+  });
+
+  it('of two diffs asked for, the later one is to be shown', () => {
+    const { tabState } = beforeEditor();
+    const [first, second] = [tabState.chooseLater(), tabState.chooseLater()];
+    expect([first(), second()]).toEqual([false, true]);
+  });
+
   it('once loaded, a close from the strip publishes the pending edit', async () => {
     const h = createHarness({ files, startFiles: ['/p/a.ts'] });
     h.core.registerHydratedApi(() => {});
@@ -421,8 +511,8 @@ describe('editor-host-core openFile classification', () => {
     expect(h.active.at(-1)).toEqual({
       label: 'main.ts',
       language: 'typescript',
-      path: '/p/src/main.ts',
     });
+    expect(h.tabState.activePath()).toBe('/p/src/main.ts');
   });
 
   it('re-opening an open path re-activates the existing model — never a second model per path', () => {
@@ -535,8 +625,8 @@ describe('editor-host-core working diff (Open Changes)', () => {
     expect(h.active.at(-1)).toEqual({
       label: 'a.ts ↔ HEAD',
       language: 'typescript',
-      path: '/p/src/a.ts',
     });
+    expect(h.tabState.activePath()).toBe('/p/src/a.ts');
   });
 
   it('a deleted file diffs the git original against the supplied snapshot text (rifty-working scheme)', async () => {

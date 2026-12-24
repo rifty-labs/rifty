@@ -24,7 +24,11 @@ import {
   setDirty,
 } from '../glue/editor-tabs.ts';
 import { looksBinary } from '../glue/fs-ops.ts';
-import { NO_ACTIVE_TAB_ID, titleForFilePath as titleUnder } from './editor-tab-state.ts';
+import {
+  NO_ACTIVE_TAB_ID,
+  type PendingReveal,
+  titleForFilePath as titleUnder,
+} from './editor-tab-state.ts';
 
 import type {
   EditorApi,
@@ -90,7 +94,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
   // A reveal queued by `openFile({reveal})` (ADR-0166 P1.9c Problems jump),
   // applied once the target tab is the editor's active model (the activeId effect
   // runs after the signal write). {tabId, line, column} — 1-based Monaco coords.
-  let pendingReveal: { id: string; line: number; column: number } | undefined;
+  let pendingReveal: PendingReveal | undefined;
 
   const models = new Map<string, monaco.editor.ITextModel>();
   // Reverse index `model.uri.toString() → tab id` (ADR-0166 phase 2): an LS
@@ -337,7 +341,6 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     props.onActive({
       label: basename(id),
       language: model.getLanguageId(),
-      path: id,
     });
   }
 
@@ -650,7 +653,9 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
   function openFile(
     path: string,
     options: EditorOpenFileOptions = {},
-    awaitedActivation: 'requested' | 'if-empty' = 'requested',
+    awaitedActivation: 'never' | 'requested' | 'if-empty' = options.activate === false
+      ? 'never'
+      : 'requested',
   ): void {
     const shouldActivate = options.activate !== false;
     // Queue the click-to-jump reveal (ADR-0166 P1.9c): applied in the activeId
@@ -702,11 +707,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
         // Non-node_modules path absent from the snapshot — a project file racing
         // the owner publish (or genuinely owner-only). Wait for the next frame
         // and open editable; never the read-only owner read-port.
-        awaitSnapshotThenOpen(
-          path,
-          readErr ?? new Error(`ENOENT: "${path}"`),
-          shouldActivate ? awaitedActivation : 'never',
-        );
+        awaitSnapshotThenOpen(path, readErr ?? new Error(`ENOENT: "${path}"`), awaitedActivation);
         return;
     }
   }
@@ -769,7 +770,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
             dirty: false,
           }),
         );
-        setActiveId(id);
+        if (input.activate?.() !== false) setActiveId(id);
       },
       (err: unknown) => {
         const pending = pendingDiffOpens.get(id);
@@ -822,7 +823,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
         dirty: false,
       }),
     );
-    setActiveId(input.id);
+    if (input.activate?.() !== false) setActiveId(input.id);
   }
 
   function closeFile(path: string, opts: { readonly flushPending?: boolean } = {}): void {
@@ -991,7 +992,6 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
       props.onActive({
         label: diff.title,
         language: languageForPath(diff.path),
-        path: diff.path,
       });
       return;
     }
@@ -1127,12 +1127,12 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     },
   };
 
-  props.tabState.attachEditor(closeFile);
+  pendingReveal = props.tabState.attachEditor({ ...api, closeFile });
   /** Models for the tabs opened while Monaco was loading; one the user closed meanwhile stays closed. */
   function openTabsInEditor(): void {
     for (const { id } of tabs()) {
-      openFile(id, { activate: false });
-      // Its file is gone: no tab without a model.
+      openFile(id, { activate: false }, 'if-empty');
+      // Its file is gone: no tab without a model; it comes back with the file.
       if (!models.has(id)) closeVisibleTab(id);
     }
     for (const path of props.tabState.awaited)

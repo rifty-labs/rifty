@@ -17,6 +17,8 @@ export interface EditorWorkingDiffInput {
   readonly path: string;
   readonly ref: string;
   readonly modified?: string;
+  /** Asked when the diff is ready; false opens its tab behind the active one. */
+  readonly activate?: () => boolean;
   readonly deleted?: boolean;
   readonly hasOriginal?: boolean;
 }
@@ -29,6 +31,8 @@ export interface EditorTextDiffInput {
   readonly modifiedTitle: string;
   readonly original: string;
   readonly modified: string;
+  /** False opens its tab behind the active one. */
+  readonly activate?: () => boolean;
 }
 
 export interface EditorGitOriginalTextInput {
@@ -110,7 +114,7 @@ export interface EditorHostProps {
   readonly root: Accessor<string>;
   readonly vfs: FsOpsTarget;
   registerApi(api: EditorApi): void;
-  onActive(info: { label: string; language: string; path?: string }): void;
+  onActive(info: { label: string; language: string }): void;
   /** Editor save → the OWNER store (ADR-0148, single-store-owner model): the
    *  workspace owner is the single authoritative store; `content` is the new file
    *  text. */

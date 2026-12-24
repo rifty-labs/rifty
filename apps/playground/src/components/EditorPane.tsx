@@ -13,7 +13,7 @@ export function EditorPane(props: EditorHostProps) {
       <EditorTabs
         tabs={props.tabState.tabs()}
         activeId={props.tabState.activeId()}
-        onSelect={props.tabState.setActiveId}
+        onSelect={props.tabState.select}
         onClose={props.tabState.close}
         previewUrl={props.previewUrl?.()}
         onOpenPreviewTab={props.onOpenPreviewTab}

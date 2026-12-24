@@ -174,7 +174,6 @@ export function App(props: AppProps) {
   const [swBannerDismissed, setSwBannerDismissed] = createSignal(false);
   const [bannerDismissed, setBannerDismissed] = createSignal(false);
   const [activeFile, setActiveFile] = createSignal('');
-  const [activeFilePath, setActiveFilePath] = createSignal<string>();
   const [activeLang, setActiveLang] = createSignal('plaintext');
   const [toast, setToast] = createSignal<{ message: string; tone: 'error' | 'success' } | null>(
     null,
@@ -474,13 +473,8 @@ export function App(props: AppProps) {
   }
 
   function withProjectEditor(project: BoundProject, operation: (api: EditorApi) => void): void {
-    const contextReady = bound() === project;
-    editorOpQueue.runOrQueue(
-      contextReady ? editorApi : undefined,
-      contextReady,
-      project.editorContextKey,
-      operation,
-    );
+    if (bound() !== project) return;
+    editorOpQueue.runOrQueue(editorApi, true, project.editorContextKey, operation);
   }
 
   async function openEditorFile(path: string, options?: EditorOpenFileOptions): Promise<void> {
@@ -492,7 +486,7 @@ export function App(props: AppProps) {
           fresh: !editorApi?.openPathsUnder(path).includes(path),
         }),
       );
-      withProjectEditor(project, (api) => api.openFile(path, options));
+      if (bound() === project) project.editorTabs.openFile(path, options);
     } catch (error) {
       if (bound() === project) flashError(`Open failed: ${errorMessage(error)}`);
     }
@@ -553,9 +547,14 @@ export function App(props: AppProps) {
         );
       });
       healthUi.bindSession(context.tools.health);
+      const editorTabs = createEditorTabState(
+        initialEditorFilesForPreset(presetForId(context.plan.starterId), '/'),
+        '/',
+        mirror,
+      );
       const mutations = createPlaygroundFileMutations(context.session.files, mirror, (paths) =>
         preparePlaygroundOwnerByteOperation({
-          editor: editorApi,
+          editor: editorTabs,
           documents,
           replacePaths: paths,
         }),
@@ -569,11 +568,7 @@ export function App(props: AppProps) {
         context,
         mirror,
         documents,
-        editorTabs: createEditorTabState(
-          initialEditorFilesForPreset(presetForId(context.plan.starterId), '/'),
-          '/',
-          mirror,
-        ),
+        editorTabs,
         terminal,
         typescriptBootReady,
         mutations,
@@ -997,6 +992,7 @@ export function App(props: AppProps) {
   async function openScmDiff(change: PlaygroundScmSupportedChange): Promise<void> {
     const project = bound();
     if (project === undefined) return;
+    const activate = project.editorTabs.chooseLater();
     try {
       await editorApi?.flushPendingWrites();
       const diff = await project.context.tools.scm.diff(change);
@@ -1010,6 +1006,7 @@ export function App(props: AppProps) {
           id: `scm:${change.area}:${change.path}:${change.code}`,
           path: change.path,
           ...presentation,
+          activate,
           original: decodeText(`${diff.original.source}:${change.path}`, diff.original.bytes),
           modified: decodeText(`${diff.modified.source}:${change.path}`, diff.modified.bytes),
         }),
@@ -1022,6 +1019,7 @@ export function App(props: AppProps) {
   async function compareFiles(left: string, right: string): Promise<void> {
     const project = bound();
     if (project === undefined) return;
+    const activate = project.editorTabs.chooseLater();
     try {
       const [leftBytes, rightBytes] = await Promise.all([
         project.mirror.ensureFile(left),
@@ -1034,6 +1032,7 @@ export function App(props: AppProps) {
           title: `${projectFileName(left)} ↔ ${projectFileName(right)}`,
           originalTitle: projectFileName(left),
           modifiedTitle: projectFileName(right),
+          activate,
           original: decodeText(left, leftBytes),
           modified: decodeText(right, rightBytes),
         }),
@@ -1046,11 +1045,12 @@ export function App(props: AppProps) {
   async function compareWorkingFileWithHead(path: string): Promise<void> {
     const project = bound();
     if (project === undefined) return;
+    const activate = project.editorTabs.chooseLater();
     try {
       await editorApi?.flushPendingWrites();
       await project.context.tools.scm.refresh();
       if (bound() !== project) return;
-      withProjectEditor(project, (api) => api.openWorkingDiff({ path, ref: 'HEAD' }));
+      withProjectEditor(project, (api) => api.openWorkingDiff({ path, ref: 'HEAD', activate }));
     } catch (error) {
       if (bound() === project) flashError(`Compare failed: ${errorMessage(error)}`);
     }
@@ -1065,7 +1065,7 @@ export function App(props: AppProps) {
     if (project === undefined) return;
     try {
       await preparePlaygroundOwnerByteOperation({
-        editor: editorApi,
+        editor: project.editorTabs,
         documents: project.documents,
         replacePaths,
       });
@@ -1102,7 +1102,7 @@ export function App(props: AppProps) {
     if (project === undefined || archiveBlocked()) return;
     try {
       await preparePlaygroundOwnerByteOperation({
-        editor: editorApi,
+        editor: project.editorTabs,
         documents: project.documents,
       });
       const json = await project.context.tools.archive.export();
@@ -1129,7 +1129,7 @@ export function App(props: AppProps) {
           const project = bound();
           if (project === undefined) return;
           await preparePlaygroundOwnerByteOperation({
-            editor: editorApi,
+            editor: project.editorTabs,
             documents: project.documents,
             replacePaths: ['/'],
           });
@@ -1556,7 +1556,7 @@ export function App(props: AppProps) {
                       mutations={project.mutations}
                       root="/"
                       visible={!layout.sidebarCollapsed()}
-                      activePath={activeFilePath()}
+                      activePath={project.editorTabs.activePath()}
                       gitStatus={gitStatus()}
                       onOpenFile={(path) => void openEditorFile(path)}
                       onDownloadFile={(path) => void downloadFile(path)}
@@ -1630,7 +1630,6 @@ export function App(props: AppProps) {
                       onActive={(info) => {
                         setActiveFile(info.label);
                         setActiveLang(info.language);
-                        setActiveFilePath(info.path);
                       }}
                       onFileWritten={(path, content) => {
                         // TODO(backlog: playground/editor-conflict-recovery)
