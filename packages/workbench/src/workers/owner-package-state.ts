@@ -419,9 +419,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 if (normalizePath(ctx.cwd) !== normalizePath(request.project.root)) return;
                 if (info.priorTrustedTree) return;
                 if (info.priorSessionSlug === request.project.slug) return;
-                const prior = info.priorSessionSlug ?? info.priorSlug;
-                const manifestIsForeign = (prior ?? slug) !== slug;
-                staleTrees.set(root, prior ?? staleTrees.get(root) ?? slug);
+                const session = info.priorSessionSlug;
+                const manifestIsForeign = (session ?? info.priorSlug ?? slug) !== slug;
+                staleTrees.set(root, info.priorSlug ?? staleTrees.get(root) ?? session ?? slug);
                 prepareProjectInstallTree(options.fsSync, request.project.root, {
                   keepTree: true,
                   ...(manifestIsForeign ? { packageJsonText: config.cfg.packageJson } : {}),

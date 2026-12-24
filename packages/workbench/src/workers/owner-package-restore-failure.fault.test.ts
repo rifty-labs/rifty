@@ -702,6 +702,37 @@ describe('an open writes no file of the user', () => {
     expect(packages['node_modules/ms'].version).toBe(version);
   });
 
+  it.each([
+    ['another', '2.0.0', 'mine'],
+    ['saved', '2.1.3', undefined],
+  ])(
+    'an npm install of another project fails over its own tree, then %s opens',
+    async (slug, version, own) => {
+      const project = await savedProject();
+      const { authority, faults, shell, state, links, write } = project;
+      const open = (as: string) =>
+        state.activateAndEnsure({ ...currentWorkbenchPackageConfig(SAVED, ROOT, links), slug: as });
+      expect((await shell.run('npm install')).exitCode).toBe(0);
+      await state.quiesce();
+      write('/package.json', manifest({ ms: '2.0.0' }));
+      expect(await open('another')).toMatchObject({ outcome: 'installed' });
+      await state.quiesce();
+      write('/node_modules/.own', 'mine');
+      authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
+      faults.offline = true;
+      expect((await shell.run('npm install')).exitCode).not.toBe(0);
+      await state.quiesce();
+      faults.offline = false;
+      write('/package.json', manifest({ ms: '^2.0.0' }));
+
+      expect(await open(slug)).toMatchObject({ outcome: 'installed' });
+      const files = project.tree();
+      const { packages } = JSON.parse(files['/package-lock.json']!);
+      expect(packages['node_modules/ms'].version).toBe(version);
+      expect(files['/node_modules/.own']).toBe(own);
+    },
+  );
+
   it.each(['a file', 'a link'])(
     'reopened after npm install <pkg>, the lock being %s: that install is on record',
     async (lock) => {
