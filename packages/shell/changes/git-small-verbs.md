@@ -18,3 +18,4 @@
 - `git mv` replaces a link to a directory, not a file behind it, and refuses a conflicted file.
 - `git tag` refuses signing that `tag.gpgSign` or `tag.forceSignAnnotated` asks for (before, the tag was unsigned), an object that is not there and a name beside a taken one (`v` and `v/1`).
 - `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` that name another repository are refused by name. Before, `git` wrote to the one it found.
+- `git pull <remote> <tag>` merges the commit of an annotated tag; before, it was refused as a conflict.
