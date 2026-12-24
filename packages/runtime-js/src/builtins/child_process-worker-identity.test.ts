@@ -188,8 +188,26 @@ process.stdout.write(JSON.stringify({
       await vi.waitFor(() => expect(seen).toEqual(['error', 'close']));
       seen.length = 0;
       // Node 24.16.0, an `execPath` that is not there: the channel ends behind the error.
-      listen(fork('/child.mjs', { silent: true }));
+      const forked = fork('/child.mjs', { silent: true });
+      listen(forked);
       await vi.waitFor(() => expect(seen).toEqual(['error', 'disconnect', 'close']));
+      // Put off by the parent's own `nextTick`: none once it is exiting.
+      const late = vi.fn();
+      forked.send?.('x', late);
+      await vi.waitFor(() => expect(late).toHaveBeenCalledOnce());
+      fixture.process._exiting = true;
+      forked.send?.('x', late);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(late).toHaveBeenCalledOnce();
+      fixture.process._exiting = false;
+      // Another program of the realm runs, and is exiting: not its parent.
+      const other = seededProcess(42, 41);
+      other.process._exiting = true;
+      setActiveNodeProcessBootstrap(other.process, false);
+      forked.send?.('x', late);
+      setActiveNodeProcessBootstrap(fixture.process, false);
+      other.close();
+      await vi.waitFor(() => expect(late).toHaveBeenCalledTimes(2));
       // Node: a throw out of the listener interrupts the child's end.
       const runner = process.listeners('uncaughtException');
       process.removeAllListeners('uncaughtException');

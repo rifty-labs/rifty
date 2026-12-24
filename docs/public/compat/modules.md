@@ -206,7 +206,9 @@ happy-dom's `new Window()` in the terminal, `e2e/happy-dom`). Differences:
   symbol-keyed members are no globals, and `this.Array = globalThis.Array` in a context does not reach
   the object, so a happy-dom `Window` has no `window.Array` or `window.eval`. The same holds for objects
   it holds: a class instance has no methods there, so `document.createElement` in the context of a
-  happy-dom window is not a function
+  happy-dom window is not a function. A context's function read by the host lacks its non-enumerable own
+  members: `Symbol.for`, `Date.now`, `Object.keys` and a class's `static` methods are `undefined` there,
+  where jest 29 stops
   (`backlog/runtime-js/vm-context-own-enumerable-keys-only`).
 - A context object reachable from a value it holds (`w.a.up = w`, a closure over `w`) is not collected
   before the process ends.

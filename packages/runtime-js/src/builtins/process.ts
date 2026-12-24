@@ -4,12 +4,9 @@
  * Kernel pre-entry constructs one spec-seeded NodeProcess (argv/env/stdio/IPC);
  * the REPL uses `riftyProcess`. No later global process swap.
  *
- * `nextTick` is queued via `queueMicrotask`. To match Node's ordering (nextTick
- * always wins over `Promise.then`), `patchPromiseForNextTick` patches
- * `Promise.prototype.then` in the realm so every then-callback drains pending
- * nextTicks before firing — gated to Node workers at the pre-entry seam (WASI
- * realms leave `then` native).
- * Code that captured the original `.then` before our patch bypasses the drain.
+ * `nextTick` is queued via `queueMicrotask`. Node runs ticks before `Promise.then` callbacks, so
+ * `patchPromiseForNextTick` makes every then-callback drain them first: in Node workers only, at
+ * the pre-entry seam (WASI realms leave `then` native). A `.then` captured earlier bypasses it.
  */
 import type { SignalName } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
@@ -65,7 +62,6 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
-  isActiveProcessNodeExiting,
   isRiftyProcessExit,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
@@ -140,51 +136,54 @@ function installProcessExitErrorTrap(): void {
 const reflectApply = Reflect.apply;
 
 function drainNextTicks(): void {
-  // `.length` read each time: a tick queued by a tick runs in this drain.
-  while (drainHead < nextTickQueue.length) {
-    const item = nextTickQueue[drainHead++];
-    if (!item) continue;
-    try {
-      // Node calls a tick callback plainly: its frame has no receiver name.
-      runInFrame(item.frame, item.fn, undefined, item.args);
-    } catch (err) {
-      // Guest code can replace globalThis.process, but not the installed lifecycle.
-      const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
-      const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
-      if (outcome.kind === 'handled') continue;
-      // ADR-0445: the process is terminating — later ticks never run. An exit()
-      // already sent its request; a fatal error goes to the realm terminal path
-      // without a second dispatch.
-      nextTickQueue.length = 0;
-      drainHead = 0;
-      if (outcome.kind !== 'exited') rethrowUndispatched(err);
-      return;
+  const { c: frame } = asyncContext;
+  try {
+    // `.length` read each time: a tick queued by a tick runs in this drain.
+    while (drainHead < nextTickQueue.length) {
+      const item = nextTickQueue[drainHead++] as Tick;
+      asyncContext.c = item.frame;
+      try {
+        // Node calls a tick callback plainly: its frame has no receiver name.
+        reflectApply(item.fn, undefined, item.args);
+      } catch (err) {
+        // Guest code can replace globalThis.process, but not the installed lifecycle.
+        const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
+        const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
+        if (outcome.kind === 'handled') continue;
+        // ADR-0445: the process is terminating, later ticks never run. An exit() already sent its
+        // request; a fatal error goes to the realm terminal path without a second dispatch.
+        nextTickQueue.length = 0;
+        if (outcome.kind !== 'exited') rethrowUndispatched(err);
+      }
     }
+    // Fully drained: the next nextTick sees length 0->1 and schedules a drain again.
+    nextTickQueue.length = 0;
+    drainHead = 0;
+  } finally {
+    asyncContext.c = frame;
   }
-  // Fully drained: the next nextTick sees length 0->1 and schedules a drain again.
-  nextTickQueue.length = 0;
-  drainHead = 0;
 }
 
 function ensureDrainScheduled(): void {
-  if (nextTickQueue.length === 1) {
-    queueMicrotask(drainNextTicks);
-  }
+  if (nextTickQueue.length === 1) queueMicrotask(drainNextTicks);
 }
 
-function nextTick(this: unknown, fn: (...args: unknown[]) => void, ...args: unknown[]): void {
-  enqueueTick(fn, args, this instanceof NodeProcess ? this : undefined);
+/** `owner`'s, whatever object it is called on (jest gives a test file a copy of `process`). */
+function nextTickOf(owner: { _exiting?: boolean }) {
+  return function nextTick(fn: Callback, ...args: unknown[]): void {
+    enqueueTick(fn, args, owner);
+  };
 }
 
 export function enqueueTick(
   fn: (...args: unknown[]) => void,
   args: unknown[],
-  owner?: { _exiting?: boolean },
+  owner: { _exiting?: boolean },
   invoke?: (run: () => void) => void,
 ): void {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (owner ? owner._exiting : isActiveProcessNodeExiting()) return;
+  if (owner._exiting) return;
   const frame = asyncContext.c;
   nextTickQueue.push(
     invoke
@@ -363,7 +362,7 @@ export class NodeProcess extends EventEmitter {
   stdout: NodeStdioWriter;
   stderr: NodeStdioWriter;
   stdin: NodeStdin;
-  nextTick = nextTick;
+  nextTick = nextTickOf(this);
   cwd = cwd;
   chdir = chdir;
   hrtime = hrtime;
@@ -408,6 +407,7 @@ export class NodeProcess extends EventEmitter {
 
   constructor(spec?: KernelProcessSpec) {
     super();
+    const { nextTick } = this;
     Object.defineProperty(this, 'exitCode', {
       get: (): number | undefined => this.#exitCode,
       set: (v: unknown): void => {
