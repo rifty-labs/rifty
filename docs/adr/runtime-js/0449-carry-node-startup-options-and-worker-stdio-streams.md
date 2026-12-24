@@ -127,6 +127,12 @@ failing preload in a Worker exited 1 without Node's `'error'`; since 2026-12-07
   preload gap (`workbench.node.preload-context`) unchanged. Independent DEC-2
   decision review, 2026-09-25: justified-with-fixes (§Decision 1 named).
 
+## Corrections
+
+- 2026-12-23 — §Decision 2 and the startup-flag gaps: replaced by one parser over Node's option table that
+  the terminal, `spawn`, `NODE_OPTIONS` and Workers share; other gaps are `node.option.<--name>` (ADR-0632).
+  An eval parent's Worker inherits its `-e <source>`.
+
 ## References
 
 - ADR-0267, ADR-0339, ADR-0416, ADR-0446, ADR-0448, ADR-0458

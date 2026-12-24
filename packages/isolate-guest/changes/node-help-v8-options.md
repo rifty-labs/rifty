@@ -1,0 +1,1 @@
+- `process.allowedNodeEnvironmentFlags`. The one-file guest carries the texts of `node --help` and `--v8-options` (150 KB of 8.8 MB).

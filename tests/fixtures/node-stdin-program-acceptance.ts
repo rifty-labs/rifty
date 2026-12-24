@@ -75,20 +75,27 @@ export function stdinProgramResult(
   code: number | null,
   out: string,
 ): StdinProgramResult {
-  const lines = out.replaceAll('\r\n', '\n').split('\n');
+  const lines = out
+    .replaceAll('\r\n', '\n')
+    .replace(/\/\S+\/(\w+\.js:\d+\n)/, '$1')
+    .split('\n');
   const error = lines.findIndex((text) => /^\w*Error: /.test(text));
   return { line, code, out: (error === -1 ? lines : lines.slice(0, error + 1)).join('\n') };
 }
 
 /** The same files and lines under this machine's Node, on pipes or as terminal lines. */
-export function nodeStdinProgramResults({ terminal = false } = {}): StdinProgramResult[] {
+export function nodeStdinProgramResults({
+  terminal = false,
+  files = STDIN_PROGRAM_FILES,
+  lines = STDIN_PROGRAM_LINES,
+} = {}): StdinProgramResult[] {
   if (process.version !== 'v24.16.0') throw new Error(`oracle needs v24.16.0: ${process.version}`);
   const cwd = mkdtempSync(join(tmpdir(), 'rifty-stdin-program-'));
   const env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: cwd };
   try {
-    for (const [name, text] of Object.entries(STDIN_PROGRAM_FILES))
-      writeFileSync(join(cwd, name), text);
-    return STDIN_PROGRAM_LINES.map((line) => {
+    for (const [name, text] of Object.entries(files))
+      writeFileSync(join(cwd, name), text, { mode: 0o755 });
+    return lines.map((line) => {
       const run = terminal
         ? terminalLineSync(line, { cwd, env })
         : spawnSync('/bin/sh', ['-c', line], { cwd, env, encoding: 'utf8' });

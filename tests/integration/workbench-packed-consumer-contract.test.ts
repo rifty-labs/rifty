@@ -48,6 +48,8 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './ipc/exec-sync-handler',
   './loader',
   './node-crypto.wasm',
+  './zlib.wasm',
+  './node-glob.js',
   './env/capabilities',
   './builtins',
   './builtins/fs-watch',

@@ -8,6 +8,7 @@ import {
   signalName,
   signalNames,
 } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
 import { isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
 import { invalidArgType } from '../internal/node-received.ts';
@@ -97,8 +98,22 @@ export function catches(process: SignalEmitter, signal: SignalName): boolean {
   return signalNames(signal).some((name) => process.listenerCount(name) > 0);
 }
 
-export function emitSignal(process: SignalEmitter, signal: SignalName): void {
-  for (const name of signalNames(signal)) process.emit(name, name, SIGNALS[name]);
+/** `frames`: the async context of each name's listeners. */
+export function emitSignal(
+  process: SignalEmitter,
+  signal: SignalName,
+  frames?: ReadonlyMap<SignalName, object | null>,
+): void {
+  for (const name of signalNames(signal))
+    runInFrame(frames?.get(name) ?? null, process.emit, process, [name, name, SIGNALS[name]]);
+}
+
+/** Node's stopped loop brings an exiting process nothing; a descendant's signal or kill still passes. */
+export function admittedFrame(frame: IpcFrame, exiting: boolean): IpcFrame | null {
+  const forDescendant =
+    frame.kind === 'control:kill-tree' ||
+    (frame.kind === 'control:signal' && frame.pid !== undefined);
+  return exiting && !forDescendant ? null : frame;
 }
 
 export interface ProcessSignalsHost {
@@ -108,8 +123,12 @@ export interface ProcessSignalsHost {
   };
   /** Known once the process is seeded. */
   isThread(): boolean;
+  /** The realm that ends this process answers its sync requests. */
+  hosted(): boolean;
   /** False when no kernel runs this process. */
   post(frame: IpcFrame): boolean;
+  /** The kernel learns what the listeners take before the program runs on. */
+  caught(mask: number): void;
   table(): {
     signal(pid: number, signal: SignalName | null): SignalOutcome;
     signalHosted(pid: number, signal: SignalName): void;
@@ -123,6 +142,8 @@ export interface ProcessSignalsHost {
 /** A NodeProcess's signals: what it sends, what its listeners take, the default action. */
 export class ProcessSignals {
   readonly #host: ProcessSignalsHost;
+  /** Node's signal handle calls back in the store its first listener was added in. */
+  readonly #frames = new Map<SignalName, object | null>();
   readonly kill: ReturnType<typeof createKill>;
 
   constructor(host: ProcessSignalsHost) {
@@ -138,21 +159,22 @@ export class ProcessSignals {
   receive(signal: SignalName, pid?: number): void {
     if (pid !== undefined) this.#host.table().signalHosted(pid, signal);
     // Caught when sent, as in Node: nothing happens if its last listener has gone since.
-    else emitSignal(this.#host.process, signal);
+    else emitSignal(this.#host.process, signal, this.#frames);
   }
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
   watchListeners(): void {
-    const { process, post } = this.#host;
+    const { process } = this.#host;
     let caught = 0;
     const publish = (mask: number): void => {
       if (mask === caught) return;
       caught = mask;
-      post({ kind: 'control:caught-signals', mask });
+      this.#host.caught(mask);
     };
     process.on('newListener', (event) => {
       if (!isSignalName(event)) return;
       if (event === 'SIGKILL' || event === 'SIGSTOP') throw errno('EINVAL', 'uv_signal_start');
+      if (process.listenerCount(event) === 0) this.#frames.set(event, asyncContext.c);
       publish(caught | signalBit(event));
     });
     process.on('removeListener', (event) => {
@@ -171,7 +193,10 @@ export class ProcessSignals {
 
   #defaultAction(signal: SignalName): void {
     if (isIgnoredByDefault(signal)) return;
-    if (this.#host.post({ kind: 'control:self-signal', signal })) this.#host.park();
+    const { process, hosted, post, table } = this.#host;
+    // Its parent may be blocked: the realm that ends it is asked, where one answers.
+    const sent = hosted() && table().signal(process.pid, signal) === 'ok';
+    if (sent || post({ kind: 'control:self-signal', signal })) this.#host.park();
     // The status a shell gives: no-COI `node` runs in its host's realm and ends with it.
     this.#host.end(128 + SIGNALS[signal]);
   }

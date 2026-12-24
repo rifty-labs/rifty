@@ -12,6 +12,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadCodec } from '../src/codec-loader.ts';
 import { type Sandbox, createSandbox, registerTemplate } from '../src/index.ts';
+import { decodeArtifact } from '../src/template-decode.ts';
 import { registeredTemplate } from '../src/template.ts';
 import { smallArtifact } from './small-template.ts';
 import { childPids, rssKb } from './support.ts';
@@ -442,10 +443,12 @@ for (let i = 0; i < 80; i++) fs.copyFileSync('/node_modules/${name}', '/tmp/' + 
   }, 120_000);
 
   // A path-addressed call resolves its path from `/`: one per level made registration quadratic in
-  // depth with a heavy constant (30 s at 12 000 levels, the event loop held throughout). Counted on
-  // the codec's own class, passed through: the same calls for 3 000 and 12 000 levels.
-  it('registering a deeper template makes no more path-addressed calls on its fs', async () => {
-    const { MemoryFsSync: Codec } = await loadCodec();
+  // depth with a heavy constant (30 s at 12 000 levels). Counted on the codec's own class, passed
+  // through: the same calls for 3 000 and 12 000 levels. The decode a registration runs on its
+  // thread (`template-worker.ts`), run here: that thread's codec is out of this one's reach.
+  it('decoding a deeper template makes no more path-addressed calls on its fs', async () => {
+    const c = await loadCodec();
+    const Codec = c.MemoryFsSync;
     const proto = Codec.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
     const methods = Object.getOwnPropertyNames(proto).filter(
       (m) => m !== 'constructor' && m !== 'describe' && typeof proto[m] === 'function',
@@ -461,9 +464,7 @@ for (let i = 0; i < 80; i++) fs.copyFileSync('/node_modules/${name}', '/tmp/' + 
     try {
       for (const levels of [3_000, 12_000]) {
         for (const m of Object.keys(calls)) delete calls[m];
-        await registerTemplate(
-          smallArtifact({ [`${'d/'.repeat(levels)}f`]: 'x' }, `calls-${levels}`),
-        );
+        decodeArtifact(c, smallArtifact({ [`${'d/'.repeat(levels)}f`]: 'x' }, `calls-${levels}`));
         seen[levels] = { ...calls };
       }
     } finally {

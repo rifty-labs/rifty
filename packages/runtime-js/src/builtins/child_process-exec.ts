@@ -25,19 +25,23 @@ import {
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { HostFunction } from '../internal/host-function.ts';
-import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
-  type NodeIpcSerialization,
-  decodeNodeIpcMessage,
-  encodeNodeIpcMessage,
-} from '../internal/node-ipc-serialization.ts';
+  type NodeIpcChannel,
+  childIpcChannel,
+  ipcDisconnected,
+  sendNodeIpc,
+} from '../internal/node-ipc-channel.ts';
+import { NodeIpcInbox, startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
+import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
+import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { sameRealmChild } from './child_process-child.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
-import { cpuUsage, memoryUsage } from './loud-members.ts';
+import { cpuUsage } from './loud-members.ts';
+import { memoryUsage } from './memory-usage.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -83,11 +87,10 @@ export interface ExecScriptArgs {
   io: ProcessIO;
   ownHandle: ProcessHandle;
   inboundIpc: EventEmitter;
+  /** The parent's end of the channel is open. */
+  parentConnected: () => boolean;
   stdoutPush: (chunk: unknown) => void;
   stderrPush: (chunk: unknown) => void;
-  /** Bus shared with the outer ChildProcess wrapper so `__process.send`
-   * can surface `'message'` events on it. */
-  outboundMessages: EventEmitter;
   stdinPipe: SameRealmStdinPipe;
   /** Trusted parent realm authority inherited by this logical child. */
   federated: boolean;
@@ -308,10 +311,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       stdout: { write(c: string): void };
       stderr: { write(c: string): void };
       cwd(): string;
-      send?: (msg: unknown, ...unsupported: unknown[]) => boolean;
+      send?: (msg: unknown, ...rest: unknown[]) => boolean;
       disconnect?: () => void;
       connected?: boolean;
-      channel?: ReturnType<typeof nodeIpcChannel> | null;
+      channel?: NodeIpcChannel | null;
       kill: ReturnType<typeof createKill>;
       exit(code?: number): undefined;
     };
@@ -362,9 +365,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (handle !== undefined) immediates.delete(handle);
       lifecycleWake();
     };
-    const onChildMessage = (message: unknown): void => {
-      invokeGuest(() => childProcess.emit('message', message));
-    };
+    const onChildMessage = (message: unknown): void => inbox?.message(message);
     const holdsLoop = (): boolean =>
       !retired() &&
       (timers.refs > 0 ||
@@ -372,7 +373,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ownedChildren.size > 0 ||
         a.stdinPipe.isActive() ||
         submitted.size > 0 ||
-        (childProcess.connected === true && childProcess.listenerCount('message') > 0));
+        (childProcess.connected === true && ipcHeld));
     const catchSignal = (signal: SignalName): boolean => {
       if (!catches(childProcess, signal)) return false;
       hostSetTimeout(() => {
@@ -384,6 +385,17 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     };
     a.io.onSignal(catchSignal);
     a.inboundIpc.on('childMessage', onChildMessage);
+    let inbox: NodeIpcInbox | undefined;
+    const disconnected = (): void => {
+      if (!childProcess.connected) return;
+      childProcess.connected = false;
+      childProcess.channel = null;
+      inbox?.close();
+      deferStdio(() => childProcess.emit('disconnect'));
+      lifecycleWake();
+    };
+    const onParentDisconnect = (): void => inbox?.peerDisconnected(disconnected);
+    a.inboundIpc.on('childDisconnect', onParentDisconnect);
     let stop!: () => void;
     const stopped = new Promise<void>((resolve) => {
       stop = resolve;
@@ -392,6 +404,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       'abort',
       () => {
         a.inboundIpc.off('childMessage', onChildMessage);
+        a.inboundIpc.off('childDisconnect', onParentDisconnect);
         a.stdinPipe.detach();
         // A signal cancels pending turns. A normal exit already joined them.
         if (submitted.size) completeSubmittedIo(childProcess);
@@ -469,25 +482,47 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     });
     attachNodeProcessExit(childProcess, life);
     defineReallyExit(childProcess, (code) => life.reallyExit(code));
+    let ipcHeld = false;
     if (a.opts.__fork) {
-      childProcess.connected = true;
-      childProcess.channel = nodeIpcChannel('process');
-      childProcess.send = (msg, ...unsupported) => {
-        if (unsupported.length > 0) throw new NotImplementedError('process.send.arguments');
-        const serialization = a.opts.serialization ?? 'json';
-        const payload = encodeNodeIpcMessage(msg, serialization);
-        queueMicrotask(() =>
-          a.parent.deliverQueued(() =>
-            a.outboundMessages.emit('message', decodeNodeIpcMessage(payload, serialization)),
-          ),
-        );
-        return true;
-      };
-      childProcess.disconnect = () => {
-        if (!childProcess.connected) return;
-        childProcess.connected = false;
-        childProcess.channel = null;
+      const holdIpc = (held: boolean) => () => {
+        ipcHeld = held;
         lifecycleWake();
+      };
+      childProcess.connected = true;
+      childProcess.channel = childIpcChannel(childProcess, {
+        ref: holdIpc(true),
+        unref: holdIpc(false),
+      });
+      const serialization = a.opts.serialization ?? 'json';
+      const reads = new NodeIpcInbox(childProcess, deferStdio, (message) =>
+        childProcess.emit('message', message, undefined),
+      );
+      reads.holdForProgram();
+      inbox = reads;
+      childProcess.send = (...args) =>
+        sendNodeIpc(
+          {
+            owner: 'process',
+            connected: childProcess.connected === true,
+            serialization,
+            peerClosed: !a.parentConnected(),
+            post: (payload) => {
+              // Not through the handle: an `exit()` in this turn retires it.
+              queueMicrotask(() => a.inboundIpc.emit('parentMessage', payload));
+            },
+            tick: deferStdio,
+            emitError: (error) => childProcess.emit('error', error),
+          },
+          args,
+        );
+      childProcess.disconnect = () => {
+        if (!childProcess.connected) {
+          childProcess.emit('error', ipcDisconnected());
+          return;
+        }
+        // Read apart from the messages `send` accepted, as `peerDisconnected`.
+        hostSetTimeout(() => a.ownHandle.emit('disconnect'), 0);
+        disconnected();
       };
     }
     defineNodeProcessIdentity(childProcess);
@@ -534,7 +569,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ownedChildren.add(identity);
       const done = () => release(identity);
       const nested = event === 'close' ? sameRealmChild(identity) : undefined;
-      if (nested?.receiver.owner) nested.handle.once('close', done);
+      if (nested?.receiver.owner) nested.reported(done);
       else candidate.once(event, done);
       lifecycleWake();
       return value;
@@ -682,10 +717,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const createChildFunction = new HostFunction(
       'console',
       `{${Object.keys(perf.globals).join(',')}, CompressionStream, DecompressionStream, structuredClone, MessageChannel}`,
-      `return (${Function.prototype.toString.call(validatedFunction)});`,
+      `return (${rewriteScript(Function.prototype.toString.call(validatedFunction)).source});`,
     ) as (console: Console, globals: object) => (...args: unknown[]) => unknown;
     const fn = createChildFunction(childConsole, childGlobal);
     let result: unknown;
+    startNodeProcessIpc(childProcess);
     invokeGuest(() => {
       result = fn(
         writeStdout,

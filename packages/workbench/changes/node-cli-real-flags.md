@@ -1,0 +1,1 @@
+- The terminal's `node` and the no-COI project command take Node's options before a file: `-r`, `-C`, `--env-file`, `--check`, `--no-warnings`, `--max-old-space-size`, `-p -- <file>`, and those of a file's `#!` line; `NODE_OPTIONS` applies (before: `bad option` or `workbench.node.preload-context`).

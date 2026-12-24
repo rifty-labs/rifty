@@ -89,7 +89,6 @@ export interface PtyServerDeps {
 
 export interface PtyServer {
   handleFrame(frame: PageToOwnerFrame): void | Promise<void>;
-  activeAdmission(ptySid: string): OwnerPtyRunAdmission | null;
   /** Fences new frames, then settles every owned session and shell. */
   close(): Promise<void>;
   /** Compatibility alias for callers that still use disposable vocabulary. */
@@ -193,10 +192,6 @@ class PtySessionActor {
     run.done = done;
     this.#deps.send({ type: 'pty:run-ready', sid: this.#sid, rid: frame.rid });
     return done;
-  }
-
-  activeAdmission(): OwnerPtyRunAdmission | null {
-    return this.#state === 'open' ? (this.#active?.admission ?? null) : null;
   }
 
   resizeSession(frame: Extract<PageToOwnerFrame, { type: 'pty:session-resize' }>): void {
@@ -377,6 +372,7 @@ class PtySessionActor {
           stdin: run.stdin,
           ...(frame.isTTY && frame.stdinIsTTY === true ? { terminalInput: run.stdin } : {}),
           terminal: run.terminal,
+          hostRun: run.admission,
           awaitAbortSettlement: true,
         });
         code = result.exitCode;
@@ -745,9 +741,6 @@ export function createPtyServer(deps: PtyServerDeps): PtyServer {
 
   return {
     handleFrame,
-    activeAdmission(ptySid): OwnerPtyRunAdmission | null {
-      return state === 'open' ? (sessions.get(ptySid)?.activeAdmission() ?? null) : null;
-    },
     close,
     dispose(): Promise<void> {
       return close();

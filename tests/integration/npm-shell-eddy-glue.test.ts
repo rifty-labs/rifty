@@ -19,6 +19,7 @@ import {
 import { type CommandContext, Shell } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 import {
   LEARNED_PIN_TTL_MS,
   readLearnedPin,
@@ -141,6 +142,101 @@ describe('npm shell command → REAL install → real eddy (stub-drift tripwire)
       }
     },
   );
+
+  const PKG = { dependencies: { pkg: '^1' } };
+  const PARENT = { dependencies: { parent: '^1' } };
+  const PINNED_PARENT = { ...PARENT, overrides: { pkg: '1.0.0' } };
+  it.each([
+    ['the template itself', PKG, 'npm install', PKG, '1.1.0', ['GET']],
+    ['a named tag', PKG, 'npm install pkg@latest', PKG, '2.0.0', ['GET', 'POST']],
+    [
+      'an edited range',
+      PKG,
+      'npm install',
+      { dependencies: { pkg: 'latest' } },
+      '2.0.0',
+      ['GET', 'POST'],
+    ],
+    [
+      'an added override',
+      PARENT,
+      'npm install',
+      { ...PARENT, overrides: { pkg: 'latest' } },
+      '2.0.0',
+      ['GET', 'POST'],
+    ],
+    ['a removed override', PINNED_PARENT, 'npm install', PARENT, '1.1.0', ['GET', 'POST']],
+    ['a template with an override', PINNED_PARENT, 'npm install', PINNED_PARENT, '1.0.0', ['GET']],
+    [
+      'a template with devDependencies',
+      { devDependencies: { pkg: '^1' } },
+      'npm install',
+      { devDependencies: { pkg: '^1' } },
+      '1.1.0',
+      ['GET'],
+    ],
+  ])("a template's pinned bundle and %s", async (_, template, line, project, version, requests) => {
+    const published = {
+      pkg: { '1.0.0': {}, '1.1.0': {}, '2.0.0': {} },
+      parent: { '1.0.0': { dependencies: { pkg: '^1' } } },
+    };
+    const fetchPkg = async (url: string) => {
+      const [, name, tarball] = /invalid\/(pkg|parent)(?:-(.+)\.tgz)?$/.exec(url) as unknown as [
+        string,
+        keyof typeof published,
+        string?,
+      ];
+      if (tarball) return new Response((await makePackageTarball(name, tarball)) as BodyInit);
+      const versions = Object.entries(published[name]).map(([version, fields]) => [
+        version,
+        {
+          name,
+          version,
+          ...fields,
+          dist: { tarball: `http://registry.invalid/${name}-${version}.tgz` },
+        },
+      ]);
+      return Response.json({
+        name,
+        'dist-tags': { latest: versions.at(-1)?.[0] },
+        versions: Object.fromEntries(versions),
+      });
+    };
+    const source = { registryBaseUrl: 'http://registry.invalid', fetch: fetchPkg };
+    const server = createEddyServer(source);
+    await server.listen(0);
+    const resolverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const bundle = await fetch(resolverUrl, { method: 'POST', body: JSON.stringify(template) });
+    const pin = unpackEddyBundle(new Uint8Array(await bundle.arrayBuffer())).manifest.asOf
+      .closureHash;
+    const seen: (string | undefined)[] = [];
+    server.raw.on('request', (request) => seen.push(request.method));
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/package.json', JSON.stringify({ name: 'demo', ...project }));
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createIntegrationNpmShellCommand({
+        vfs,
+        registry: new RegistryClient({ baseUrl: source.registryBaseUrl, fetch: fetchPkg }),
+        resolverUrl,
+        resolverClosureHash: () => pin,
+      }),
+    );
+    try {
+      const { exitCode, out } = await runShell(shell, line);
+      expect(exitCode).toBe(0);
+      expect(out).toContain('via eddy (fast)');
+      const lock = JSON.parse(await vfs.readFileText('/proj/package-lock.json'));
+      expect(lock.packages['node_modules/pkg'].version).toBe(version);
+      expect(lock.packages[''].overrides).toBeUndefined();
+      expect(seen).toEqual(requests);
+    } finally {
+      await shell.dispose();
+      await server.close();
+    }
+  });
 
   it('prints asynchronous learned-pin write failure without failing the real Eddy install', async () => {
     const vfs = new MemoryVfs();

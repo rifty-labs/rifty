@@ -18,24 +18,19 @@ describe('node:crypto', () => {
     expect((crypto.getFips as () => number)()).toBe(0);
   });
 
-  // openpgp 6.3.3 calls it at load and uses its own JS curves for any curve the list lacks.
-  it('getCurves() lists no curve: rifty has no ECDH', () => {
-    expect((crypto.getCurves as () => string[])()).toEqual([]);
-  });
-
   it("pnpm 11.29.1's static import links and loads nothing; a name rifty lacks is undefined", async () => {
-    for (const name of ['createECDH', 'publicEncrypt'])
+    for (const name of ['X509Certificate', 'checkPrimeSync'])
       expect(Object.hasOwn(crypto, name), name).toBe(false);
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/work/package.json': '{}',
       '/work/pnpr.mjs': `
-        import crypto, { createPrivateKey, createPublicKey, KeyObject, sign, verify, createECDH } from 'node:crypto';
+        import crypto, { createPrivateKey, createPublicKey, KeyObject, sign, verify, checkPrimeSync } from 'node:crypto';
         import * as ns from 'node:crypto';
-        export const linked = [createPrivateKey, createPublicKey, KeyObject, sign, verify, createECDH].map((f) => typeof f);
+        export const linked = [createPrivateKey, createPublicKey, KeyObject, sign, verify, checkPrimeSync].map((f) => typeof f);
         export const same = [createPrivateKey === crypto.createPrivateKey, ns.KeyObject === crypto.KeyObject];
         export const use = () => createPrivateKey('pem');
-        export const lacking = () => createECDH('P-256');
+        export const lacking = () => checkPrimeSync(7n);
       `,
     });
     const loader = createModuleLoader(vfs, { cwd: '/work' });

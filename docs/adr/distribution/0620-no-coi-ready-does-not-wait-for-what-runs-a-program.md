@@ -114,8 +114,8 @@ Hazards found on the way:
   io splits into one more file per stage) and on the served graph (set spec, packed proof). The
   generated esbuild runtime keeps the root import (its bytes are install-artifact identity; moving it is a
   ~49.8 MB re-bake): the workbench worker build resolves that one import to primitives, same binding,
-  so no realm splits io. Both move at the next identity regeneration
-  (`distribution/coi-realms-io-one-file-at-rebake`).
+  so no realm splits io. Moved with the next identity regeneration (rollup 5, 2026-12-23): the
+  runtime imports primitives itself, the resolve is gone.
 - 2026-12-23 (cut S2, PR #1039): `internal/primitives` no longer re-exports `nodeBuiltinExports` and the
   `*Absent` groups; the root exports them, same values. Their readers, the module loader and a host's
   builtin list, run with a program. The re-export tied them to the start: in io's `dist` tsup put both
@@ -124,6 +124,20 @@ Hazards found on the way:
   −20.5 / −7.9 (names, absences), `?zlib=none` −23.6 / −8.7; same files per stage; until built
   +4 B min (minifier names) / −66 gzip (install route −60). They make no error while they evaluate (now in the runner's larger chunk: K1's hazard).
   Rows: `check:no-coi-start-streams`, the set spec's owner start graph, the packed proof.
+- 2026-12-23 (cut S3, PR #1081): `internal/primitives` re-exports only what runs before a program:
+  what the start graph names (`NotImplementedError`, host fetch, guest cpus, page memory), what the
+  chunks fetched before one take (`shellCommandExitCode`, host broadcast channel) and
+  `buffer-limits.ts`; the root exports events, `Buffer`, primordials and the rest itself, same values.
+  Stock start set −81.1 KB min / −26.5 gzip, the frontend-build set −80.4 / −26.2; same files per
+  stage; until built +1.9 KB min (same code: collision renames, minifier names) / −0.4 gzip.
+  Trade-off: a start graph file can no longer take `Buffer`, `EventEmitter` or primordials from io
+  without paying for them before ready (re-export in `primitives.ts`, listed in `NO_COI_START_IO`:
+  min +23 / +41 / +9 KB); `check:no-coi-start-io` tells its author so. `buffer-limits.ts` stays
+  (+0.7 KB): its probe's engine `RangeError`s, two frames under the module's top level, cost users
+  nothing wherever it sits; under an inspector (Playwright rows) the first re-parses that frame's
+  file once per realm, here 4.6 KB (§Corrections 2026-12-23). A host bundling the root
+  unsplit for `EventEmitter` alone now gets the stream stack's io chunk (42 → 202 KB min).
+  Rows: `check:no-coi-start-io`, the set spec's owner start graph, the packed proof.
 
 ## Corrections
 

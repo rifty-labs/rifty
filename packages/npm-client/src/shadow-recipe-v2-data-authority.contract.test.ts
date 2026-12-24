@@ -9,7 +9,7 @@ import {
   padToBlock,
 } from './_test-fixtures/tar-builder.ts';
 import { closureHashOf } from './closure-hash.ts';
-import { EDDY_BUNDLE_FORMAT, packEddyBundle } from './eddy-bundle.ts';
+import { EDDY_BUNDLE_FORMAT, bundleLockfile, packEddyBundle } from './eddy-bundle.ts';
 import * as npmClientRoot from './index.ts';
 import { type InstallOptions, type InstallResult, install } from './installer.ts';
 import * as npmClientInternal from './internal/index.ts';
@@ -308,9 +308,10 @@ function setTransitiveRange(lockfile: Lockfile, recipe: RecipeCase, range: strin
 }
 
 async function bundleFor(
-  lockfile: Lockfile,
+  resolved: Lockfile,
   entries: readonly RegistryEntry[],
 ): Promise<Uint8Array> {
+  const lockfile = bundleLockfile(resolved);
   const byUrl = new Map(entries.map((entry) => [entry.manifest.dist.tarball, entry]));
   const tarballs: Array<{
     entry: { file: string; name: string; version: string; integrity: string };

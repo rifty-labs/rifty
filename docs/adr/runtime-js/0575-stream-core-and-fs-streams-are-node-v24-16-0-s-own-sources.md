@@ -418,3 +418,8 @@ These are entry criteria of the core units (goal `map.md`):
 - abort listeners on a host `EventTarget`: variant choice A–D
   (`runtime-js/stream-core-abort-listeners-host-event-target`), D with the user's globals question;
 - positional fd I/O by range: 4b before 9r, 4c before 9w.
+
+## Corrections
+
+- 2026-12-24 — §Decision 1, 2: `internal/{assert,errors,validators}` are the realm's one copy (ADR-0661): the
+  declared «the core and `events` each select their own `internal/errors`» is closed.

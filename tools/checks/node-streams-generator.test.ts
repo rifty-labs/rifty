@@ -55,7 +55,7 @@ describe('node-streams generator', () => {
   it('whole modules: the vendored file, unedited', async () => {
     const { modules } = await buildNodeStreams();
     const whole = modules.filter((m: { kind: string }) => m.kind === 'whole');
-    expect(whole).toHaveLength(24);
+    expect(whole).toHaveLength(23);
     for (const m of whole) expect(m.text, m.id).toBe(vendored(m.id));
   });
 
@@ -78,12 +78,7 @@ describe('node-streams generator', () => {
         const upstreamNames = [
           ...upstream.matchAll(new RegExp(`const \\{([^}]*)\\} = require\\('${from}'\\)`, 'g')),
         ].flatMap((m) => (m[1] as string).split(',').map((n) => n.trim()));
-        // The one id that is no upstream require: rifty's realm symbol (ADR-0581) in place of the
-        // module's own top-level declaration of the name.
-        if (from === 'rifty-io/errors')
-          for (const n of (names as string).split(', '))
-            expect(upstream, line).toMatch(new RegExp(`^const ${n} = `, 'm'));
-        else if (id !== 'internal/url')
+        if (id !== 'internal/url')
           for (const n of (names as string).split(', ')) expect(upstreamNames, line).toContain(n);
       }
       const exports = /\nmodule\.exports = \{ [\w, ]+ \};\n$/.exec(rest);
@@ -159,6 +154,37 @@ describe('node-streams generator', () => {
         ),
         shadow,
       ).rejects.toThrow(/node-streams anchor drift: hostGlobals .*"queueMicrotask"/);
+  });
+
+  it('a name in brackets that the one copy lacks is refused, off a binding too', async () => {
+    for (const read of [
+      "require('internal/errors')['formatList'];",
+      "const probed = require('internal/errors'); probed ['formatList'];",
+      "let probed; (probed ??= require('internal/errors')).formatList();",
+      "let probed; (probed === undefined ? (probed = require('internal/errors')) : probed).formatList();",
+    ])
+      await expect(
+        buildEdited('lib/internal/streams/legacy.js', (t) => `${t}\n${read}\n`),
+        read,
+      ).rejects.toThrow(/internal\/errors.*formatList/s);
+    for (const [read, refusal] of [
+      [
+        "const { [`formatList`]: probed } = require('internal/errors');",
+        /internal\/errors.*\[computed\]/s,
+      ],
+      [
+        "const cache = {}; cache.errors ??= require('internal/errors');",
+        /internal\/errors.*\[in a property\]/s,
+      ],
+      [
+        "probe(require('internal/errors'));",
+        /unread form: CallExpression over require\('internal\/errors'\)/,
+      ],
+    ] as const)
+      await expect(
+        buildEdited('lib/internal/streams/legacy.js', (t) => `${t}\n${read}\n`),
+        read,
+      ).rejects.toThrow(refusal);
   });
 
   it('a taken binding keeps the statements that finish it: `X.prototype.m = …`, `ObjectSetPrototypeOf(X, …)`', async () => {

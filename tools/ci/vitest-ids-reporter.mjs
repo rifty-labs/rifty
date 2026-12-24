@@ -6,7 +6,10 @@
 // settles past its bound, and a row's own time (beforeEach/afterEach included) does not show them.
 // `loopGap` = the file's longest event-loop gap in its worker, seconds (vitest-loop-gap.ts; absent
 // when the file never reached its afterAll).
+// Prints `start <unit>` when a worker takes a file, before its import; the default reporter prints its
+// end. Started, not ended = what a run cut by the step's `timeout-minutes` was in.
 import { writeFileSync } from 'node:fs';
+import { vitestUnit } from './shard-plan.mjs';
 
 /** Test cases under a task, skipped/todo included (they are listed and reported, not lost). */
 function countTests(task) {
@@ -42,6 +45,10 @@ function suiteHooks(suite, path = []) {
 }
 
 export default class VitestIdsReporter {
+  onTestModuleQueued({ moduleId, project }) {
+    console.log(`start ${vitestUnit(process.cwd(), moduleId, project.name)}`);
+  }
+
   onFinished(files = []) {
     const out = process.env.RIFTY_TEST_IDS_OUT;
     if (!out) throw new Error('vitest-ids-reporter: RIFTY_TEST_IDS_OUT is not set');

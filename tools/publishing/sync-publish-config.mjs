@@ -120,15 +120,23 @@ const SPEC = {
     sideEffects: ['./dist/index.js', './dist/worker.js'],
     removeDeps: ['acorn-walk'], // declared but never imported (ADR-0070 D6)
     // Source-only entry for the isolate bundle. Browser zlib imports the same engine directly.
-    dropExports: ['./zlib-engine', './node-crypto.wasm'],
-    // Beside the module that asks for it, in src and in dist (ADR-0630).
+    dropExports: ['./zlib-engine', './node-crypto.wasm', './zlib.wasm', './node-glob.js'],
+    // Beside the module that asks for it, in src and in dist (ADR-0640).
     assetExports: {
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',
         published: './dist/node-crypto.wasm',
       },
+      './zlib.wasm': {
+        dev: './src/zlib-engine/generated/zlib.wasm',
+        published: './dist/zlib.wasm',
+      },
+      './node-glob.js': {
+        dev: './src/builtins/node-glob/generated/node-glob.js',
+        published: './dist/node-glob.js',
+      },
     },
-    build: 'tsup && node ../../tools/publishing/copy-node-crypto.mjs',
+    build: 'tsup && node ../../tools/publishing/copy-runtime-files.mjs',
     // execSync handler seam (ipc/exec-sync-handler): a host realm that owns the
     // dispatcher (calls spawnWorker) registers the 'execSync' handler here so
     // kernel-spawned guests run execSync end-to-end (e.g. the COI-Worker e2e

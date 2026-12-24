@@ -1,11 +1,11 @@
 ---
 area: shell
 status: draft
-title: After `cd` through a link, file paths resolve `..` physically and `pwd -P` prints the real path, as in bash
+title: After `cd` through a link, file paths resolve `..` physically, as in bash
 created: 2026-12-09
 why: `cd ln; cat ../top` reads the link's sibling in rifty, the target's sibling in bash — a silent wrong file
 sources: [docs/adr/vfs/0596-symbolic-links-and-permission-bits-in-the-vfs.md]
-code: [packages/shell/src/shell.ts, packages/shell/src/commands/cd.ts, packages/shell/src/commands/pwd.ts, packages/runtime-js/src/internal/node-entry-path.ts]
+code: [packages/shell/src/shell.ts, packages/shell/src/commands/cd.ts, packages/runtime-js/src/internal/node-entry-path.ts]
 ---
 
 ## Context
@@ -18,7 +18,6 @@ vs rifty `Shell.run` over `MemoryFsSync` (branch `t3/vfs-modes-links`), 2026-12-
 |---|---|---|
 | `cat ../top` | `R` (kernel `..` of `real/sub`) | `T` |
 | `pwd` | `/w/ln` | `/w/ln` |
-| `pwd -P` | `/w/real/sub` | `/w/ln` |
 | `cd ..; pwd` | `/w` (logical) | `/w` |
 
 The shell joins `cwd + rel` lexically (`joinPath`), so the link view never sees the `..`.

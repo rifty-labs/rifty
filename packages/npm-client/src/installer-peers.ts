@@ -8,7 +8,7 @@ import type { PinnedPackage } from './installer-walk.ts';
 import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts';
 
 /**
- * Warn once per missing peer dependency. Intentionally checks presence only,
+ * Warn once per missing peer dependency that is not optional. Intentionally checks presence only,
  * not whether the installed version satisfies the range — range-level
  * peer-resolution is its own milestone.
  */
@@ -17,7 +17,7 @@ export function warnUnsatisfiedPeers(packages: readonly PinnedPackage[]): void {
   for (const pkg of packages) {
     if (!pkg.peerDependencies) continue;
     for (const [peerName, peerRange] of Object.entries(pkg.peerDependencies)) {
-      if (installed.has(peerName)) continue;
+      if (installed.has(peerName) || pkg.peerDependenciesMeta?.[peerName]?.optional) continue;
       console.warn(
         `peer dependency ${peerName}@${peerRange} required by ${pkg.name} but not installed`,
       );

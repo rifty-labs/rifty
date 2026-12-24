@@ -11,6 +11,7 @@
  */
 
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { basename, joinPath } from '@riftydev/vfs/internal';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -177,7 +178,8 @@ class WatchPoll {
       // What a throw leaves is due before anything the listener queued.
       if (reports.length > 1) this.deliver(watcher, reports);
       for (let report = reports.shift(); report; report = reports.shift()) {
-        if (this.watchers.has(watcher)) watcher.emit('change', ...report);
+        if (this.watchers.has(watcher))
+          runInFrame(watcher._frame, watcher.emit, watcher, ['change', ...report]);
       }
     };
     const { owner } = this;
@@ -209,6 +211,8 @@ export class FSWatcher extends EventEmitter {
   _refed = true;
   /** @internal */
   _watched: Watched | undefined;
+  /** @internal The poll is shared; a handle calls back in the store it was made in. */
+  readonly _frame = asyncContext.c;
 
   /** @internal — used by fs.watch */
   _start(watched: Watched, interval: number, signal?: AbortSignal): void {
@@ -303,9 +307,12 @@ function snapshotChanged(a: FileSnapshot, b: FileSnapshot): boolean {
   );
 }
 
-/** A `change` for Node's `fs.watch`: a write (IN_MODIFY) or a chmod (IN_ATTRIB). */
+/**
+ * A `change` for Node's `fs.watch`: a write (IN_MODIFY) or a chmod (IN_ATTRIB). A directory's times
+ * and size follow its entries: no event of its own.
+ */
 function contentOrModeChanged(a: FileSnapshot, b: FileSnapshot): boolean {
-  return a.mtime !== b.mtime || a.size !== b.size || a.mode !== b.mode;
+  return a.mode !== b.mode || (!b.isDirectory && (a.mtime !== b.mtime || a.size !== b.size));
 }
 
 /** Existence or kind change — Node's `fs.watch` reports these as 'rename'. */

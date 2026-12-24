@@ -27,6 +27,8 @@ export {
   resetSyncMirror,
   installMemoryFs,
   createMemoryFs,
+  copyOnReadFs,
+  consumeOwnedReadBytes,
   MemoryFsSync,
   type MemoryNode,
   syncMirror,
@@ -44,6 +46,7 @@ export {
   linkView,
   mountedLinkRealm,
 } from '../links.ts';
+export { hardLink } from '../hard-link.ts';
 export { MemoryBackend } from '../memory-backend.ts';
 export {
   LayeredFsSync,

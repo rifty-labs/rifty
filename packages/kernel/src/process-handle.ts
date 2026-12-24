@@ -42,10 +42,13 @@ interface ProcessHandleBase extends EventEmitter {
   kill(signal?: string): boolean;
   /** kill(2): the process's listener runs, or the default action does. False once it ended. */
   signal(signal: SignalName): boolean;
-  controlKill?(pid: number, signal: string, cascade: boolean): boolean;
+  controlKill?(pid: number, signal: string): boolean;
   /** {@link signal} for descendant `pid`, whose Worker this process's realm hosts. */
   controlSignal?(pid: number, signal: SignalName): boolean;
 }
+
+/** What the root uses of the realm that hosts a process. */
+export type ProcessRoute = Pick<ProcessHandleBase, 'emit' | 'controlKill' | 'controlSignal'>;
 
 /** Handler process; its control loop may own an external Worker (ADR-0539). */
 export interface SameRealmProcessHandle extends ProcessHandleBase {
@@ -110,7 +113,7 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
    * remains available for process controls such as TTY resize until exit.
    */
   disconnect(): void;
-  controlKill(pid: number, signal: string, cascade: boolean): boolean;
+  controlKill(pid: number, signal: string): boolean;
   controlSignal(pid: number, signal: SignalName): boolean;
   onListeningControl(listener: (control: ProcessListeningControl) => void): () => void;
   /**

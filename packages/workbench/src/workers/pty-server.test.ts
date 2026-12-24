@@ -509,104 +509,38 @@ describe('pty-server', () => {
     await expect(run).resolves.toBe(130);
   });
 
-  it('reports no active admission while a session is idle or after its run exits', async () => {
-    const { server } = harness();
-    server.handleFrame({ type: 'pty:open', sid: 's1' });
-    expect(server.activeAdmission('s1')).toBeNull();
-
-    await server.handleFrame({
-      type: 'pty:exec',
-      sid: 's1',
-      rid: 'r1',
-      line: '',
-      cols: 80,
-      rows: 24,
-      isTTY: true,
-    });
-
-    expect(server.activeAdmission('s1')).toBeNull();
-  });
-
-  it('returns the exact immutable actor-minted admission only while the PTY run is active', async () => {
-    const gate = deferred();
+  it('hands each run of a session its own immutable admission', async () => {
+    const seen: unknown[] = [];
     const server = createPtyServer({
       send: () => {},
-      makeShell: () => heldShell(() => gate.promise),
+      makeShell: () => {
+        const shell = new Shell({ cwd: '/', env: {} });
+        shell.registerCommand('seen', async (_args, ctx) => {
+          seen.push(ctx.hostRun);
+          return 0;
+        });
+        return shell;
+      },
     });
     server.handleFrame({ type: 'pty:open', sid: 's1' });
-    const run = Promise.resolve(
-      server.handleFrame({
+    for (const rid of ['r1', 'r2'])
+      await server.handleFrame({
         type: 'pty:exec',
         sid: 's1',
-        rid: 'r1',
-        line: 'held',
+        rid,
+        line: 'seen',
         cols: 80,
         rows: 24,
         isTTY: true,
-      }),
-    );
-    try {
-      expect(
-        await settledOr(
-          run.then(() => 'settled' as const),
-          'pending',
-        ),
-      ).toBe('pending');
-      const admission = server.activeAdmission('s1');
-      expect(admission).toEqual({ ptySid: 's1', ptyRid: 'r1' });
-      expect(Object.isFrozen(admission)).toBe(true);
-    } finally {
-      gate.resolve();
-      await run;
-    }
+      });
+    expect(seen).toEqual([
+      { ptySid: 's1', ptyRid: 'r1' },
+      { ptySid: 's1', ptyRid: 'r2' },
+    ]);
+    expect(seen.every(Object.isFrozen)).toBe(true);
   });
 
-  it('mints a distinct admission for each sequential run on the same session', async () => {
-    const gates = [deferred(), deferred()];
-    let runIndex = 0;
-    const server = createPtyServer({
-      send: () => {},
-      makeShell: () => heldShell(() => gates[runIndex++]!.promise),
-    });
-    server.handleFrame({ type: 'pty:open', sid: 's1' });
-    const firstRun = Promise.resolve(
-      server.handleFrame({
-        type: 'pty:exec',
-        sid: 's1',
-        rid: 'r1',
-        line: 'held',
-        cols: 80,
-        rows: 24,
-        isTTY: true,
-      }),
-    );
-    const first = server.activeAdmission('s1');
-    gates[0]!.resolve();
-    await firstRun;
-
-    const secondRun = Promise.resolve(
-      server.handleFrame({
-        type: 'pty:exec',
-        sid: 's1',
-        rid: 'r2',
-        line: 'held',
-        cols: 80,
-        rows: 24,
-        isTTY: true,
-      }),
-    );
-    try {
-      const second = server.activeAdmission('s1');
-      expect(first).toEqual({ ptySid: 's1', ptyRid: 'r1' });
-      expect(second).toEqual({ ptySid: 's1', ptyRid: 'r2' });
-      expect(second).not.toBe(first);
-    } finally {
-      gates[1]!.resolve();
-      await secondRun;
-    }
-  });
-
-  it('keeps active run A admission when concurrent run B is rejected', async () => {
+  it('keeps run A active when concurrent run B is rejected', async () => {
     const gate = deferred();
     const out: OwnerToPageFrame[] = [];
     const server = createPtyServer({
@@ -625,7 +559,6 @@ describe('pty-server', () => {
         isTTY: true,
       }),
     );
-    const admissionA = server.activeAdmission('s1');
 
     await server.handleFrame({
       type: 'pty:exec',
@@ -636,15 +569,6 @@ describe('pty-server', () => {
       rows: 24,
       isTTY: true,
     });
-    expect(
-      await settledOr(
-        firstRun.then(() => 'settled' as const),
-        'pending',
-      ),
-    ).toBe('pending');
-
-    expect(server.activeAdmission('s1')).toBe(admissionA);
-    expect(server.activeAdmission('s1')).toEqual({ ptySid: 's1', ptyRid: 'run-a' });
     expect(out).toContainEqual(
       expect.objectContaining({
         type: 'pty:exit',
@@ -654,9 +578,12 @@ describe('pty-server', () => {
       }),
     );
 
+    const exits = () => out.flatMap((frame) => (frame.type === 'pty:exit' ? [frame.rid] : []));
+    expect(exits()).toEqual(['run-b']);
+
     gate.resolve();
     await firstRun;
-    expect(server.activeAdmission('s1')).toBeNull();
+    expect(exits()).toEqual(['run-b', 'run-a']);
   });
 
   it('corrupt-input fault: duplicate active rid cannot emit a false exit for run A', async () => {
@@ -677,7 +604,6 @@ describe('pty-server', () => {
       isTTY: true,
     };
     const firstRun = Promise.resolve(server.handleFrame(frame));
-    const admissionA = server.activeAdmission('s1');
 
     expect(() => server.handleFrame({ ...frame, line: 'echo duplicate' })).toThrow(
       /ProtocolError: duplicate active PTY run id s1\/run-a/,
@@ -688,7 +614,6 @@ describe('pty-server', () => {
         'pending',
       ),
     ).toBe('pending');
-    expect(server.activeAdmission('s1')).toBe(admissionA);
     expect(
       out.filter((candidate) => candidate.type === 'pty:exit' && candidate.rid === 'run-a'),
     ).toEqual([]);
@@ -2046,20 +1971,20 @@ describe('pty-server', () => {
     expect(exit && exit.type === 'pty:exit' && exit.code).toBe(130);
   });
 
-  it('pty:exit carries env mutated by an inline assignment run', async () => {
+  it('pty:exit carries the exported env a line changed', async () => {
     const { server, out } = harness();
     server.handleFrame({ type: 'pty:open', sid: 's1' });
     await server.handleFrame({
       type: 'pty:exec',
       sid: 's1',
       rid: 'r1',
-      line: 'FOO=bar',
+      line: 'BAR=shell-only; export FOO=bar',
       cols: 80,
       rows: 24,
       isTTY: true,
     });
     const exit = out.find((f) => f.type === 'pty:exit' && f.rid === 'r1');
-    expect(exit && exit.type === 'pty:exit' && exit.env.FOO).toBe('bar');
+    expect(exit && exit.type === 'pty:exit' && exit.env).toEqual({ FOO: 'bar' });
   });
 
   it('pty:open seed makes the session shell start at the restored cwd/env (reload restore)', async () => {
@@ -2234,7 +2159,6 @@ describe('pty-server', () => {
       );
       await entered.promise;
 
-      expect(server.activeAdmission('s1')).toEqual({ ptySid: 's1', ptyRid: 'r1' });
       await expect(
         settledOr(
           first.then(() => 'settled'),
@@ -2252,7 +2176,6 @@ describe('pty-server', () => {
         rows: 24,
         isTTY: true,
       });
-      expect(server.activeAdmission('s1')).toEqual({ ptySid: 's1', ptyRid: 'r1' });
       expect(out).toContainEqual(
         expect.objectContaining({
           type: 'pty:exit',
@@ -2266,7 +2189,6 @@ describe('pty-server', () => {
       barrier.resolve();
       await expect(first).resolves.toBeUndefined();
       expect(timeline).toEqual(['barrier-entered', 'exit:r2', 'state-published', 'exit:r1']);
-      expect(server.activeAdmission('s1')).toBeNull();
     });
 
     it('rejects the exec and releases the run without an exit when publication fails', async () => {
@@ -2304,7 +2226,6 @@ describe('pty-server', () => {
       const failure = new Error('project state publication failed');
       rejectBarrier(failure);
       await expect(first).rejects.toBe(failure);
-      expect(server.activeAdmission('s1')).toBeNull();
       expect(out.some((frame) => frame.type === 'pty:exit' && frame.rid === 'r1')).toBe(false);
 
       await expect(

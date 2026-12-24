@@ -15,6 +15,7 @@ import { assertReadWindow } from './errors.ts';
 import { MemoryBackend } from './memory-backend.ts';
 import { normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
+import { VFS_P, viewOf } from './vfs-nodes.ts';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -71,8 +72,9 @@ export class MemoryVfs implements Vfs {
   ): Promise<ReadableStream<Uint8Array>> {
     assertReadWindow(opts);
     const data = this.#backend.readFile(normalizeAbsolute(path));
+    const total = VFS_P.taByteLength(data);
     const start = opts?.start ?? 0;
-    const end = Math.min(opts?.end ?? data.byteLength, data.byteLength);
+    const end = VFS_P.MathMin(opts?.end ?? total, total);
     const chunkSize = opts?.chunkSize ?? 64 * 1024;
     let offset = start;
     return new ReadableStream<Uint8Array>({
@@ -81,8 +83,11 @@ export class MemoryVfs implements Vfs {
           controller.close();
           return;
         }
-        const next = Math.min(offset + chunkSize, end);
-        controller.enqueue(data.subarray(offset, next));
+        const next = VFS_P.MathMin(offset + chunkSize, end);
+        const len = next - offset;
+        const chunk = new VFS_P.Uint8Array(len);
+        if (len > 0) VFS_P.u8Set(chunk, viewOf(data, offset, len));
+        controller.enqueue(chunk);
         offset = next;
       },
     });

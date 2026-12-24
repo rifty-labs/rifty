@@ -1,30 +1,19 @@
 ---
 area: shell
 status: draft
-title: `cmd > /dev/null` discards stdout as a real machine does
+title: Programs open `/dev/null` as a file
 created: 2026-12-09
-why: "`> /dev/null` is in countless npm scripts (`node --version > /dev/null && …`, `> /dev/null 2>&1` forms); rifty fails the command with `redirect write failed: /dev/null: ENOENT`, exit 1, and no named gap or compat row"
-sources: [docs/backlog/shell/fd-redirects.md, docs/public/compat/shell.md]
-code: [packages/shell/src/shell.ts, packages/vfs/src]
+why: "a redirect to or from `/dev/null` works in the shell; a program that opens the path itself (`fs.createWriteStream('/dev/null')`, `cat /dev/null`, `git diff --no-index /dev/null f`) gets `ENOENT`"
+sources: [docs/public/compat/shell.md]
+code: [packages/shell/src/fds.ts, packages/vfs/src]
 ---
 
 ## Context
 
-Found in cross-review of PR #729 (2026-12-09). Oracle, Node 24.16.0 `exec`:
-
-```console
-node --version > /dev/null && echo v   → v   (exit 0)
-```
-
-rifty (parity harness, `exec`, head 385e362df): exit 1, stderr
-`node: redirect write failed: /dev/null: ENOENT: /dev/null [EREDIRECT]` — the
-VFS has no `/dev/null`, so the `>` redirect (fd 1, implemented) writes a missing
-path. Loud, but under an unrelated message instead of a named gap. Neighbour:
-`shell/fd-redirects` owns `2>/dev/null` / `>&` (other fds, refused as
-`shell.fd-redirect`); this item is the device itself, for every redirect form
-and for `< /dev/null`.
+The shell resolves `/dev/null`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` and `/dev/fd/N` in redirects
+only (`fds.ts` `deviceFd`), as bash does for the last four on a system without them. The VFS has no
+`/dev`, so everything that opens the path fails, and `[ -e /dev/null ]` is 1 in a sh file.
 
 ## Question
 
-A `/dev/null` device in the VFS (every reader: shell redirects, `fs`, child
-stdio) or a shell-only redirect target? Settled at pickup against who reads it.
+Which device files does the VFS carry, and how do `stat`, `readdir('/')` and the OPFS store show them?

@@ -54,8 +54,8 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/node-crypto/load.ts',
-    site: 'sign / verify, scrypt / pbkdf2 / hkdf, generateKeyPair / generateKey callbacks',
-    node: 'SignJob, ScryptJob, PBKDF2Job, HKDFJob, *KeyGenJob on the pool',
+    site: 'sign / verify, scrypt / pbkdf2 / hkdf, generateKeyPair / generateKey, diffieHellman callbacks',
+    node: 'SignJob, ScryptJob, PBKDF2Job, HKDFJob, *KeyGenJob, DHBitsJob on the pool',
     gates: 1,
     unreachable: 'no node-crypto.wasm on the isolate host (ADR-0630); browser hosts only',
   },
@@ -193,8 +193,8 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/builtins/child_process-child.ts',
-    site: "a started child's 'spawn'; a kill's 'exit'; a same-realm child's 'close'; failed pipe close, flushStdio and parent disconnect",
-    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); pipe handle close; nextTick(flushStdio); nextTick(finish) admission',
+    site: "a started child's 'spawn'; a kill's 'exit'; a same-realm child's 'close'; failed pipe close, flushStdio; a bare host's IPC tick",
+    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); pipe handle close; nextTick(flushStdio); nextTick(emit) and nextTick(finish) of setupChannel',
     gates: 5,
     unreachable: OTHER_HOSTS,
   },
@@ -206,10 +206,17 @@ export const SITES = [
     unreachable: OTHER_HOSTS,
   },
   {
+    file: 'packages/runtime-js/src/builtins/worker_threads-stdio.ts',
+    site: "a thread's stdout / stderr bytes",
+    node: 'the worker’s stdio message port',
+    gates: 1,
+    unreachable: OTHER_HOSTS,
+  },
+  {
     file: 'packages/runtime-js/src/builtins/worker_threads.ts',
-    site: "Worker start, 'error' (a failed start, a thread's fatal error), 'exit' (the thread's end)",
+    site: "a data: URL's or same-realm Worker's start, 'online', 'message', 'error' (a failed start, a thread's fatal error), 'exit' (the thread's end)",
     node: 'the worker’s message port',
-    gates: 6,
+    gates: 9,
     unreachable: OTHER_HOSTS,
   },
   {

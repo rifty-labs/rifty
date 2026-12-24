@@ -1,16 +1,20 @@
 import { type GitIdentity, makeGit, vfsToGitFs } from '@riftydev/git';
 import { RegistryClient } from '@riftydev/npm-client';
+import { Shell } from '@riftydev/shell';
 import { syncMirror } from '@riftydev/vfs';
 import { LinkResolvingFsSync, MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import type {
   OwnerPlaygroundSessionToolsFrame,
+  PlaygroundSessionToolOperation,
   PlaygroundSessionToolResult,
 } from '../workbench/internal/playground-session-tools-transport.ts';
+import { createGuestLayout } from './guest-layout.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
+import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import { createWorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
 // SCM reacts only to revisions that can change its answer: real owner, real
@@ -120,12 +124,14 @@ async function session(backing: MemoryFsSync = new MemoryFsSync(), onSnapshot?: 
   });
 
   let sequence = 0;
-  const explicitRefresh = async (): Promise<PlaygroundSessionToolResult> => {
+  const call = async (
+    operation: PlaygroundSessionToolOperation,
+  ): Promise<PlaygroundSessionToolResult> => {
     const requestId = `reach-${String(++sequence)}`;
     await service.handle({
       type: 'workbench:playground-session-tools-request',
       requestId,
-      operation: { type: 'scm:refresh' },
+      operation,
     });
     const response = frames.find(
       (frame) =>
@@ -133,10 +139,11 @@ async function session(backing: MemoryFsSync = new MemoryFsSync(), onSnapshot?: 
         frame.requestId === requestId,
     );
     if (response?.type !== 'workbench:playground-session-tools-response' || !response.response.ok) {
-      throw new Error(`refresh ${requestId} failed`);
+      throw new Error(`${operation.type} ${requestId} failed`);
     }
     return response.response.result;
   };
+  const explicitRefresh = () => call({ type: 'scm:refresh' });
   const refreshes = (): number =>
     frames.filter((frame) => frame.type === 'workbench:playground-session-tools-operational-health')
       .length;
@@ -202,6 +209,7 @@ async function session(backing: MemoryFsSync = new MemoryFsSync(), onSnapshot?: 
     sentinel,
     refreshes,
     lastAutomatic,
+    call,
     explicitRefresh,
     quiesce,
     automaticIsTruth,
@@ -334,7 +342,12 @@ describe('owner-resident SCM reaction reach: sequences across the memo', () => {
     await s.git.commit({ message: 'drop', author: IDENTITY, committer: IDENTITY });
     await s.burst(NM, 'b');
     await s.automaticIsTruth();
-    await s.git.checkout({ op: 'switch', ref: 'main' });
+    // Declared gap (backlog `shell/git-ignore-matching`): git overwrites the ignored file.
+    await expect(s.git.checkout({ op: 'switch', ref: 'main' })).rejects.toMatchObject({
+      name: 'CheckoutConflictError',
+    });
+    await s.automaticIsTruth();
+    await s.git.checkout({ op: 'switch', ref: 'main', force: true });
     await s.automaticIsTruth();
     s.write(`${NM}/kept.js`, 'edited on main');
     await s.automaticIsTruth();
@@ -626,3 +639,109 @@ class IndexReadFault extends MemoryFsSync {
     return super.readFileBytesSync(path);
   }
 }
+
+describe("the panel and a program's git, one repository [fault: concurrent-same-key]", () => {
+  /** A program's `git`: no owner queue, the project at its public root. */
+  const program = (s: Session) => {
+    const fileSystem = new ProjectTerminalFsSync(
+      s.owner.authority,
+      createGuestLayout('/home/project', ROOT),
+    );
+    const env = { GIT_AUTHOR_NAME: 'P', GIT_AUTHOR_EMAIL: 'p@rifty.test' };
+    return async (line: string) => {
+      const { exitCode, stderr } = await new Shell({
+        cwd: '/home/project',
+        env,
+        fileSystem,
+      }).run(line);
+      expect(exitCode, `${line}: ${stderr}`).toBe(0);
+    };
+  };
+
+  it('stage and commit in the panel and `git add` in a program lose nothing of each other', async () => {
+    const s = await session();
+    const run = program(s);
+    const panel: string[] = [];
+    const theirs: string[] = [];
+    for (let round = 0; round < 5; round++) {
+      panel.push(`panel${round}`);
+      const added = Array.from({ length: 5 }, (_, i) => `n${round}${i}`);
+      theirs.push(...added, `late${round}`);
+      for (const name of [`panel${round}`, `late${round}`, ...added]) {
+        s.write(`${ROOT}/${name}`, name);
+      }
+      await Promise.all([
+        s.call({ type: 'scm:stage', path: `/panel${round}` }),
+        run(`git add ${added.join(' ')}`),
+      ]);
+      await Promise.all([
+        s.call({ type: 'scm:commit', message: `panel ${round}` }),
+        run(`git add late${round}`),
+      ]);
+      expect(await s.git.listFiles()).toEqual(expect.arrayContaining([...panel, ...theirs]));
+    }
+    await s.close();
+  });
+
+  /** Every operation of the panel: whether it writes the repository. */
+  const OPERATIONS: Record<
+    PlaygroundSessionToolOperation['type'],
+    PlaygroundSessionToolOperation | 'no'
+  > = {
+    'scm:stage': { type: 'scm:stage', path: '/src/main.ts' },
+    'scm:unstage': { type: 'scm:unstage', path: '/src/main.ts' },
+    'scm:discard': { type: 'scm:discard', path: '/src/main.ts' },
+    'scm:commit': { type: 'scm:commit', message: 'panel' },
+    'scm:refresh': 'no',
+    'scm:diff': 'no',
+    'archive:export': 'no',
+    'archive:import': 'no', // the files; `.git` is not in an archive
+    'durability:flush': 'no',
+    close: 'no',
+  };
+  it('a `.git` behind a link is one repository for the panel and a program', async () => {
+    const s = await session();
+    s.links.renameSync(`${ROOT}/.git`, `${ROOT}/store`);
+    s.links.symlinkSync('store', `${ROOT}/.git`);
+    s.write(`${ROOT}/src/main.ts`, 'export const value = 2;\n');
+    const turn = 'rifty:git::/home/project/store';
+    let staged: Promise<unknown> | undefined;
+    await navigator.locks.request(turn, async () => {
+      staged = s.call({ type: 'scm:stage', path: '/src/main.ts' });
+      await vi.waitFor(async () =>
+        expect((await navigator.locks.query()).pending?.map(({ name }) => name)).toContain(turn),
+      );
+    });
+    await staged;
+    await s.close();
+  });
+
+  it.each(Object.values(OPERATIONS).filter((operation) => operation !== 'no'))(
+    '$type waits for the program that writes',
+    async (operation) => {
+      const turn = 'rifty:git::/home/project/.git';
+      const s = await session();
+      s.write(`${ROOT}/src/main.ts`, 'export const value = 2;\n');
+      if (operation.type !== 'scm:discard') await s.git.add('src/main.ts');
+      if (operation.type === 'scm:stage') await s.git.unstage('src/main.ts');
+      let settled = false;
+      let pending: Promise<unknown> | undefined;
+      const { authority } = s.owner;
+      await navigator.locks.request(turn, async () => {
+        const before = authority.treeRevision;
+        pending = s.call(operation).then(() => {
+          settled = true;
+        });
+        await vi.waitFor(async () =>
+          expect((await navigator.locks.query()).pending?.map(({ name }) => name)).toContain(turn),
+        );
+        // The queue is free for the program's own writes.
+        authority.writeFileSync(`${ROOT}/free`, encoder.encode('1'));
+        expect(settled).toBe(false);
+        expect(authority.treeRevision).toBe(before + 1);
+      });
+      await pending;
+      await s.close();
+    },
+  );
+});

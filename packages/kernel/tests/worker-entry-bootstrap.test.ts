@@ -43,7 +43,6 @@ function makeSpec(entry: WorkerEntryDescriptor): WorkerSpawnSpec {
     syncRing: new SharedArrayBuffer(64),
     pid: 2,
     ppid: 1,
-    relayed: false,
   };
 }
 
@@ -109,8 +108,8 @@ describe('entry-scoped bootstrap envelope', () => {
     expect(worker?.posted[0]?.message).toMatchObject({ type: 'init', spec: { entry } });
     expect(worker?.posted[0]?.transfer).toHaveLength(4);
     expect(result.spec.entry).toBe(entry);
-    expect(result.spec).not.toHaveProperty('pageHeapSizeLimit');
-    expectTypeOf<WorkerSpawnSpec>().not.toHaveProperty('pageHeapSizeLimit');
+    expect(result.spec).not.toHaveProperty('pageMemory');
+    expectTypeOf<WorkerSpawnSpec>().not.toHaveProperty('pageMemory');
     result.terminate();
   });
 

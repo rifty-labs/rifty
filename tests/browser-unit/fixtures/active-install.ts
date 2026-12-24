@@ -9,7 +9,7 @@ import { installNodeWorkerRuntimeConfig } from '../../../packages/workbench/src/
 import { createOwnerChildBinExecutor } from '../../../packages/workbench/src/workers/owner-child-bin-executor.ts';
 import {
   createOwnerChildNodeExecutor,
-  createOwnerExecSyncRunner,
+  createOwnerSyncNodeStart,
 } from '../../../packages/workbench/src/workers/owner-child-node-executor.ts';
 import { createOwnerPackageState } from '../../../packages/workbench/src/workers/owner-package-state.ts';
 import { createOwnerVfsAuthorityComposition } from '../../../packages/workbench/src/workers/owner-vfs-authority.ts';
@@ -117,16 +117,18 @@ export async function launchDuringInstall(launcher: 'node' | '.bin' | 'execSync'
   const context = { cwd: root, env: {}, stdout: sink, stderr: sink };
   const launch = async () => {
     if (launcher === 'execSync') {
-      const run = createOwnerExecSyncRunner(
+      const child = await createOwnerSyncNodeStart(
         node,
         env,
         () => ({ remoteFsRoot: root, publicRoot: root }),
         reserve,
+      )('node', [entry], { cwd: root, env: {}, ipc: 'none' }, 1);
+      child.stdin().end();
+      for (const stream of [child.stdout(), child.stderr()])
+        stream.on('data', (chunk) => sink.write(chunk as Uint8Array));
+      return new Promise<number>((resolve) =>
+        child.once('close', (code: unknown) => resolve(code as number)),
       );
-      const result = await run({ entryPath: entry, argv: ['rifty', entry], env: {}, cwd: root });
-      sink.write(result.stdout);
-      if (result.stderr) sink.write(result.stderr);
-      return result.exitCode;
     }
     if (launcher === '.bin')
       return createOwnerChildBinExecutor(node, env, reserve)(
@@ -134,7 +136,8 @@ export async function launchDuringInstall(launcher: 'node' | '.bin' | 'execSync'
         ['--ecma2020', '--compact', 'main.cjs'],
         context,
       );
-    return createOwnerChildNodeExecutor(node, env, reserve)(entry, [], context, {
+    const program = { kind: 'program', entryPath: entry, execArgv: [] } as const;
+    return createOwnerChildNodeExecutor(node, env, reserve)(program, [], context, {
       sid: 'child-test',
       onListening: () => {},
       onExit: () => {},

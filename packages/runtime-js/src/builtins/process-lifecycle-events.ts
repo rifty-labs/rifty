@@ -78,8 +78,6 @@ export interface NodeProcessExitHost {
   explicitExitSent(): boolean;
   /** A worker thread's: posts its fatal error to the parent's `'error'` (Node prints nothing). */
   fatalToParent?(): ((error: unknown) => void) | null;
-  /** `exiting` changed: an end began, or one was called off. */
-  exitingChanged?(exiting: boolean): void;
 }
 
 /**
@@ -123,12 +121,6 @@ export class NodeProcessExit {
     return this.#exiting;
   }
 
-  #setExiting(exiting: boolean): void {
-    if (this.#exiting === exiting) return;
-    this.#exiting = exiting;
-    this.#host.exitingChanged?.(exiting);
-  }
-
   get fatalStatus(): number | null {
     return this.#fatalExitCode === null ? null : (this.#fatalExitCode.value ?? 1);
   }
@@ -165,14 +157,14 @@ export class NodeProcessExit {
   exit(hasCode: boolean, code: unknown): undefined {
     if (hasCode) this.#host.writeExitCode(code);
     const wasExiting = this.#exiting;
-    this.#setExiting(true);
+    this.#exiting = true;
     if (this.#claimNodeExiting()) {
       try {
         this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
       } catch (error) {
         // Unless the listener ended it otherwise (a nested `exit()`, a fatal it reported).
         if (this.#terminal === null && this.#fatalExitCode === null) {
-          this.#setExiting(wasExiting);
+          this.#exiting = wasExiting;
           this.#exitThrew = { error };
         }
         throw error;
@@ -182,7 +174,7 @@ export class NodeProcessExit {
     try {
       return callReallyExit(this.#host.process);
     } finally {
-      if (this.#reallyExits === ended && this.#fatalExitCode === null) this.#setExiting(wasExiting);
+      if (this.#reallyExits === ended && this.#fatalExitCode === null) this.#exiting = wasExiting;
     }
   }
   reallyExit(code: number): never {
@@ -193,7 +185,7 @@ export class NodeProcessExit {
   beginNatural(): void {
     this.#nodeExiting = true;
     if (this.#exiting) return;
-    this.#setExiting(true);
+    this.#exiting = true;
     completeSubmittedIo(this.#host.process);
     if (!sameRealmCallbacks(this.#host.process)) endUnsettledEntry(this.#host);
     this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
@@ -217,7 +209,7 @@ export class NodeProcessExit {
       stands: null,
       deferredExit: null,
     };
-    this.#setExiting(true);
+    this.#exiting = true;
     let claimed = false;
     try {
       claimed = this.#claimNodeExiting();
@@ -226,11 +218,11 @@ export class NodeProcessExit {
         completeSubmittedIo(this.#host.process);
         this.#host.process.emit('exit', 1);
       }
-    } catch {
-      // Node: "Nothing to be done about it at this point."
-    }
+    } catch {} // Node: "Nothing to be done about it at this point."
     if (claimed) completeSubmittedIo(this.#host.process);
-    this.#fatalExitCode = { value: this.#host.readExitCode() };
+    // Node: a fatal behind a thread's own `'exit'` leaves its status, 0 unless set.
+    const unset = claimed || !this.reportsToParent ? undefined : 0;
+    this.#fatalExitCode = { value: this.#host.readExitCode() ?? unset };
     return this.#terminal;
   }
 
@@ -259,7 +251,7 @@ export class NodeProcessExit {
   }
 
   completeFatal(cause: unknown): never {
-    this.#setExiting(true);
+    this.#exiting = true;
     const code = this.fatalStatus ?? 1;
     return this.#terminate(toUint8ExitCode(code), { cause }, true, false);
   }
@@ -295,13 +287,13 @@ export class NodeProcessExit {
       this.#host.requestExit(signal, true);
       return;
     }
-    this.#setExiting(fatal.exiting);
+    this.#exiting = fatal.exiting;
   }
 
   takeExitSignal(value: unknown): void {
     const threw = this.#exitThrew;
     this.#exitThrew = null;
-    if (threw !== null && primordials.ObjectIs(threw.error, value)) this.#setExiting(true);
+    if (threw !== null && primordials.ObjectIs(threw.error, value)) this.#exiting = true;
   }
 
   afterReport(report: () => void): number {
@@ -320,14 +312,14 @@ export class NodeProcessExit {
     const toParent = this.#host.fatalToParent?.() ?? null;
     if (toParent === null) this.#host.writeStderr(this.#report(error));
     else toParent(error);
-    this.#setExiting(true);
+    this.#exiting = true;
     return this.#terminate(toParent === null ? 7 : 1, { cause: error });
   }
 
   /** A fresh in-process invocation on a reused process (no-COI, test harness). */
   reset(): void {
     this.#host.writeExitCode(undefined);
-    this.#setExiting(false);
+    this.#exiting = false;
     this.#nodeExiting = false;
     this.#terminal = null;
     this.#fatalExitCode = null;
@@ -409,7 +401,8 @@ export function attachNodeProcessExit(process: object, exit: NodeProcessExit): v
   });
 }
 
-function exitStateOf(process: unknown): NodeProcessExitLike | null {
+/** Null for a process that is not rifty's own. */
+export function exitStateOf(process: unknown): NodeProcessExitLike | null {
   if ((typeof process !== 'object' && typeof process !== 'function') || process === null) {
     return null;
   }
@@ -464,9 +457,8 @@ export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
 
 /** Natural exit once loop drained (Node `EmitProcessExitInternal`, then `exitCode ?? 0`). */
 export function exitNodeProcessNaturally(process: unknown): never {
-  const exit = naturalExitState(process);
-  exit.beginNatural();
-  return exit.terminateAsIs(0, false);
+  beginNodeProcessNaturalExit(process);
+  return naturalExitState(process).terminateAsIs(0, false);
 }
 
 function naturalExitState(process: unknown): NodeProcessExitLike {
@@ -517,12 +509,6 @@ export function fatalStatusAfterReport(report: () => void): number {
   if (active !== null) return active.exit.afterReport(report);
   report();
   return 1;
-}
-
-/** Node `nextTick`'s check: active process's `_exiting` via the property. */
-export function isActiveProcessNodeExiting(): boolean {
-  const process = readActiveNodeProcess() as { _exiting?: unknown } | null;
-  return process !== null && !!process._exiting;
 }
 
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */
