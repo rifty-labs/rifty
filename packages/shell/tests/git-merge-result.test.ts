@@ -111,6 +111,18 @@ it.each([
   expect(files()).toEqual(hostFiles());
 });
 
+it.each([
+  ['nothing beside it', []],
+  ['a branch called by its full name', ['branch', 'refs/heads/fresh', 'side']],
+  ['a tag called by its full name', ['tag', 'refs/heads/fresh', 'side']],
+])('merge into an unborn branch, %s', async (_, beside) => {
+  const repo = await diverged();
+  await repo.both('rm', '-r', '.');
+  repo.write('.git/HEAD', 'ref: refs/heads/fresh\n');
+  if (beside.length > 0) await repo.both(...beside);
+  await expectSame(repo, 'merge', 'side~1');
+});
+
 it('merge of a short commit id', async () => {
   const { rifty, files } = await diverged();
   const id = (await rifty('log', '-n', '1', '--format=%h', 'side')).stdout.trim();

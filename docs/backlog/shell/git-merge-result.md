@@ -26,6 +26,7 @@ Each row: rifty exits 0. Uncommitted work is not touched by any of them.
 Refused, where git goes on; nothing lost:
 
 - two best common ancestors that conflict: git goes on with the markers in the files; more than two;
+- `cherry-pick` onto an unborn branch;
 - `pull <url>` without a remote `origin`; `pull origin +topic`.
 
 A tree that records a directory with nothing but empty directories in it: git leaves it out of the merge, rifty keeps
@@ -44,5 +45,8 @@ A boolean setting written `0x0` or `0k` (`core.warnAmbiguousRefs`, `checkout.gue
 (`git branch` does; seen with the judge of `git-branch.fault.test.ts`).
 
 `merge FETCH_HEAD` is refused by name: git takes from the file what `fetch` marked for a merge. `@` for `HEAD` is unknown in
-any revision. `git-push.ts`, `switch-ref.ts` and for `HEAD` `merge.ts` still ask `git.resolveRef`, which never ends on a
-ref that leads to itself (`refsMeant` in `refs.ts` does).
+any revision. `git-push.ts` and `switch-ref.ts` still ask `git.resolveRef`, which never ends on a ref that leads to itself
+and takes a target for a short name (`follow` in `refs.ts` does neither).
+
+`merge` before the first commit, refused over a file in the way: git says `fatal: read-tree failed`, 128; rifty as for a
+fast-forward, `Aborting`, 1. `pull origin` on a detached HEAD: git fetches, then stops with 1 and advice; rifty stops first, 128.

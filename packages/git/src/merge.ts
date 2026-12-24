@@ -5,11 +5,11 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git, { type TreeEntry } from 'isomorphic-git';
-import { CheckoutConflictError, MergeRefusedError, isGitNotFound } from './errors.ts';
+import { CheckoutConflictError, MergeRefusedError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
-import { refsMeant } from './refs.ts';
+import { headOf, refsMeant } from './refs.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
@@ -27,11 +27,6 @@ type Verb = 'merge' | 'cherry-pick';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
-const orAbsent = (error: unknown): undefined => {
-  if (isGitNotFound(error)) return undefined;
-  throw error;
-};
-
 export async function mergeRef(
   repo: MergeRepo,
   input: MergeInput,
@@ -44,7 +39,7 @@ export async function mergeRef(
   const [named] = await refsMeant(repo, input.theirs);
   const theirs = await repo.resolveRevision(input.theirs);
   const summary = { oid: theirs, alreadyMerged: false, fastForward: false, mergeCommit: false };
-  const ours = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
+  const ours = await headOf(repo);
   await repo.preflight([ours, theirs].filter((oid) => oid !== undefined));
   const bases = ours === undefined ? [] : await mergeBases(repo, ours, theirs);
   if (bases.includes(theirs)) return { ...summary, oid: ours, alreadyMerged: true };
@@ -91,7 +86,9 @@ export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promi
   if (second !== undefined) {
     throw new NotImplementedError('git.cherry-pick.mainline', `${input.oid} is a merge`);
   }
-  const ours = await git.resolveRef({ fs, dir, ref: 'HEAD' });
+  const ours = await headOf(repo);
+  // git takes the commit's files as they are.
+  if (ours === undefined) throw new NotImplementedError('git.cherry-pick.unborn');
   await repo.preflight([ours, input.oid, ...parents]);
   await refuseStaged(repo, 'cherry-pick');
   const subject = commit.message.split('\n', 1)[0];

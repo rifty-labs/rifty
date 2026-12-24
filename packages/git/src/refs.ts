@@ -90,6 +90,11 @@ const meant = (name: string): string[] => [
   `refs/remotes/${name}/HEAD`,
 ];
 
+/** The commit of `HEAD`; none on an unborn branch. */
+export async function headOf(repo: Repo): Promise<string | undefined> {
+  return follow(repo.fs, await gitdirOf(repo.fs, repo.dir), await packedRefs(repo), 'HEAD');
+}
+
 /** The refs of a name that are not broken. git takes the first; `HEAD` of `.git` is one too. */
 export async function refsMeant(repo: Repo, name: string): Promise<{ ref: string; oid: string }[]> {
   if (!isRef(`refs/${name}`)) return [];
