@@ -1,21 +1,35 @@
 /**
- * `git merge`, `cherry-pick` and the merge of a `pull`. isomorphic-git makes the commit and moves
- * nothing; then the files move as in a switch ({@link switchTree}), then the branch. A refusal
- * leaves files, index and refs as they were.
+ * `git merge`, `cherry-pick` and the merge of a `pull`: the common ancestor ({@link mergeBases}),
+ * the files ({@link threeWay}), the commit, then the files move as in a switch ({@link switchTree}),
+ * then the branch. A refusal leaves files, index and refs as they were.
  */
 import { NotImplementedError } from '@riftydev/io';
-import git, { Errors } from 'isomorphic-git';
-import { CheckoutConflictError, MergeRefusedError } from './errors.ts';
+import git from 'isomorphic-git';
+import { CheckoutConflictError, MergeRefusedError, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
+import type { MergeLabels } from './line-merge.ts';
+import { mergeBases } from './merge-base.ts';
+import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
+import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
 import type { CherryPickInput, MergeInput, MergeSummary } from './types.ts';
 
 export interface MergeRepo {
   readonly fs: GitFs;
   readonly dir: string;
+  resolveRevision(rev: string): Promise<string>;
   moveHeadTo(oid: string): Promise<void>;
+  /** The host's word on every path of the commits, before anything is written. */
+  preflight(refs: string[]): Promise<void>;
 }
 type Verb = 'merge' | 'cherry-pick';
+
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+const orAbsent = (error: unknown): undefined => {
+  if (isGitNotFound(error)) return undefined;
+  throw error;
+};
 
 export async function mergeRef(
   repo: MergeRepo,
@@ -23,35 +37,183 @@ export async function mergeRef(
   feature: 'merge' | 'pull' = 'merge',
 ): Promise<MergeSummary> {
   const { fs, dir } = repo;
-  const { theirs, author, committer = author, message, fastForwardOnly, cwd } = input;
-  const made = await git
-    .merge({ fs, dir, theirs, author, committer, message, fastForwardOnly, noUpdateBranch: true })
-    .catch(refuseConflict(feature, 'merge'));
-  const { oid, alreadyMerged = false, fastForward = false, mergeCommit = false } = made;
-  if (oid && !alreadyMerged) await advance(repo, 'merge', oid, fastForward, cwd);
-  return { oid, alreadyMerged, fastForward, mergeCommit };
+  const { author, committer = author, fastForwardOnly, cwd } = input;
+  const ref = await refOf(repo, input.theirs);
+  const theirs = await repo.resolveRevision(ref?.oid ?? input.theirs);
+  const summary = { oid: theirs, alreadyMerged: false, fastForward: false, mergeCommit: false };
+  const ours = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
+  await repo.preflight([ours, theirs].filter((oid) => oid !== undefined));
+  const bases = ours === undefined ? [] : await mergeBases(repo, ours, theirs);
+  if (bases.includes(theirs)) return { ...summary, oid: ours, alreadyMerged: true };
+  if (ours === undefined || bases.includes(ours)) {
+    await advance(repo, 'merge', ours, theirs, true, cwd);
+    return { ...summary, fastForward: true };
+  }
+  if (fastForwardOnly) throw new Error('Not possible to fast-forward, aborting.');
+  if (bases.length === 0) throw new Error('refusing to merge unrelated histories');
+  await refuseStaged(repo, 'merge');
+  const base = await oneBase(repo, bases);
+  if (base === undefined) {
+    throw new NotImplementedError(
+      `git.${feature}.criss-cross`,
+      `the merge was not started and your files are as they were: the branches have ${bases.length} best common ancestors, and those do not merge`,
+    );
+  }
+  const labels = { ours: 'HEAD', theirs: input.theirs };
+  // isomorphic-git refused two best ancestors: renames that go unseen must not merge them now.
+  const refs = { base, ours, theirs, wary: bases.length > 1 };
+  const tree = await mergedTree(repo, refs, labels, feature, 'merge');
+  const branch = await git.currentBranch({ fs, dir });
+  // git leaves the name out for these two.
+  const into = branch === 'main' || branch === 'master' ? '' : ` into ${branch || 'HEAD'}`;
+  const subject = `${input.message ?? `Merge ${described(input.theirs, ref?.name)}`}${into}`;
+  // An annotated tag brings its own message.
+  const annotated = ref !== undefined && ref.oid !== theirs;
+  const { tag } = annotated ? await git.readTag({ fs, dir, oid: ref.oid }) : { tag: undefined };
+  const message = tag ? `${subject}\n\n${tag.message}` : subject;
+  const parent = [ours, theirs];
+  const oid = await git.commit({
+    ...{ fs, dir, message, tree, parent, author, committer },
+    noUpdateBranch: true,
+  });
+  await advance(repo, 'merge', ours, oid, false, cwd);
+  return { ...summary, oid, mergeCommit: true };
 }
 
 export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promise<string> {
   const { fs, dir } = repo;
-  const { oid, committer, cwd } = input;
-  const made = await git
-    .cherryPick({ fs, dir, oid, committer, noUpdateBranch: true })
-    .catch(refuseConflict('cherry-pick', 'cherry-pick'));
-  await advance(repo, 'cherry-pick', made, false, cwd);
+  const { commit } = await git.readCommit({ fs, dir, oid: input.oid });
+  const parents = (await shallowCommits(repo)).has(input.oid) ? [] : commit.parent;
+  const [base = EMPTY_TREE, second] = parents;
+  if (second !== undefined) {
+    throw new NotImplementedError('git.cherry-pick.mainline', `${input.oid} is a merge`);
+  }
+  const ours = await git.resolveRef({ fs, dir, ref: 'HEAD' });
+  await repo.preflight([ours, input.oid, ...parents]);
+  await refuseStaged(repo, 'cherry-pick');
+  const subject = commit.message.split('\n', 1)[0];
+  const labels = { ours: 'HEAD', theirs: `${input.oid.slice(0, 7)} (${subject})` };
+  const refs = { base, ours, theirs: input.oid };
+  const tree = await mergedTree(repo, refs, labels, 'cherry-pick', 'cherry-pick');
+  const made = await git.commit({
+    fs,
+    dir,
+    message: commit.message,
+    tree,
+    parent: [ours],
+    author: commit.author,
+    committer: input.committer,
+    noUpdateBranch: true,
+  });
+  await advance(repo, 'cherry-pick', ours, made, false, input.cwd);
   return made;
+}
+
+/** The ref a name stands for. Never a file of `.git` itself: a branch may be called `config`. */
+async function refOf({ fs, dir }: MergeRepo, short: string) {
+  const inside = ['', 'tags/', 'heads/', 'remotes/'].map((at) => `refs/${at}${short}`);
+  for (const name of [short, ...inside, `refs/remotes/${short}/HEAD`]) {
+    if (!name.startsWith('refs/')) continue;
+    const oid = await git.resolveRef({ fs, dir, ref: name }).catch(orAbsent);
+    if (oid !== undefined) return { name, oid };
+  }
+  return undefined;
+}
+
+/**
+ * What a merge starts from: the best common ancestor, or two of them merged, as git does it.
+ * None when they conflict: git goes on with the markers in the files.
+ */
+async function oneBase(repo: MergeRepo, bases: string[]): Promise<string | undefined> {
+  const [one, two, third] = bases;
+  if (two === undefined) return one ?? EMPTY_TREE;
+  if (third !== undefined) return undefined;
+  const base = await oneBase(repo, await mergeBases(repo, one as string, two));
+  if (base === undefined) return undefined;
+  const refs = { base, ours: one as string, theirs: two };
+  const merged = await threeWay(repo, refs, { ours: '', theirs: '' }, true);
+  if (merged.conflicts.length + merged.unsupported.length > 0) return undefined;
+  return writeMerged(repo, refs.ours, merged);
+}
+
+/** How a merge commit names what it merged (`git fmt-merge-msg`). */
+function described(theirs: string, name: string | undefined): string {
+  if (name?.startsWith('refs/heads/')) return `branch '${theirs}'`;
+  if (name?.startsWith('refs/tags/')) return `tag '${theirs}'`;
+  if (name?.startsWith('refs/remotes/')) return `remote-tracking branch '${theirs}'`;
+  return `commit '${theirs}'`;
+}
+
+/** The tree of the merge, or a refusal that names every path without a result. */
+async function mergedTree(
+  { fs, dir }: MergeRepo,
+  refs: { base: string; ours: string; theirs: string; wary?: boolean },
+  labels: MergeLabels,
+  feature: Verb | 'pull',
+  what: Verb,
+): Promise<string> {
+  const merged = await threeWay({ fs, dir }, refs, labels, refs.wary);
+  const paths = [...merged.conflicts.map(({ path }) => path), ...merged.unsupported];
+  const files = [...new Set(paths)].sort();
+  if (files.length > 0) {
+    throw new NotImplementedError(
+      `git.${feature}.conflict`,
+      `the ${what} was not started and your files are as they were: rifty cannot stop at a conflict. Conflicts: ${files.join(', ')}`,
+    );
+  }
+  return writeMerged({ fs, dir }, refs.ours, merged);
+}
+
+async function writeMerged(
+  { fs, dir }: Pick<MergeRepo, 'fs' | 'dir'>,
+  ours: string,
+  { entries, blobs }: ThreeWayResult,
+): Promise<string> {
+  for (const blob of blobs.values()) await git.writeBlob({ fs, dir, blob });
+  const { commit } = await git.readCommit({ fs, dir, oid: ours });
+  const tree = await changeTree({ fs, dir }, commit.tree, [...entries]);
+  return tree ?? git.writeTree({ fs, dir, tree: [] });
+}
+
+type Entries = [path: string, file: TreeFile | null][];
+
+/** `tree` with the entries put in; none when it empties. */
+async function changeTree(
+  repo: { fs: GitFs; dir: string },
+  tree: string | undefined,
+  entries: Entries,
+): Promise<string | undefined> {
+  const files = tree === undefined ? [] : (await git.readTree({ ...repo, oid: tree })).tree;
+  const names = new Map(files.map((entry) => [entry.path, entry]));
+  const below = new Map<string, Entries>();
+  for (const [path, file] of entries) {
+    const slash = path.indexOf('/');
+    if (slash !== -1) {
+      const name = path.slice(0, slash);
+      below.set(name, [...(below.get(name) ?? []), [path.slice(slash + 1), file]]);
+    } else if (file === null) names.delete(path);
+    else {
+      const type = file.mode === 0o160000 ? 'commit' : 'blob';
+      names.set(path, { mode: file.mode.toString(8), path, oid: file.oid, type });
+    }
+  }
+  for (const [path, inside] of below) {
+    const was = names.get(path);
+    const oid = await changeTree(repo, was?.type === 'tree' ? was.oid : undefined, inside);
+    if (oid !== undefined) names.set(path, { mode: '040000', path, oid, type: 'tree' });
+    else if (was?.type === 'tree') names.delete(path);
+  }
+  return names.size === 0 ? undefined : git.writeTree({ ...repo, tree: [...names.values()] });
 }
 
 async function advance(
   { fs, dir, moveHeadTo }: MergeRepo,
   verb: Verb,
+  from: string | undefined,
   to: string,
   fastForward: boolean,
   cwd: string | undefined,
 ): Promise<void> {
-  const staged = fastForward ? [] : await stagedChanges(fs, dir);
-  if (staged.length > 0) throw new MergeRefusedError(verb, fastForward, staged);
-  const from = await git.resolveRef({ fs, dir, ref: 'HEAD' });
   await switchTree({ fs, dir, from, to, force: false, cwd: insideOf(dir, cwd) }).catch((cause) => {
     if (!(cause instanceof CheckoutConflictError)) throw cause;
     throw new MergeRefusedError(verb, fastForward, [], cause);
@@ -59,9 +221,9 @@ async function advance(
   await moveHeadTo(to);
 }
 
-/** Paths the index has otherwise than HEAD: with any of them git makes no commit of its own. */
-function stagedChanges(fs: GitFs, dir: string): Promise<string[]> {
-  return git.walk({
+/** With any path the index has otherwise than HEAD git makes no commit of its own. */
+async function refuseStaged({ fs, dir }: MergeRepo, verb: Verb): Promise<void> {
+  const staged: string[] = await git.walk({
     fs,
     dir,
     trees: [git.TREE({ ref: 'HEAD' }), git.STAGE()],
@@ -76,19 +238,5 @@ function stagedChanges(fs: GitFs, dir: string): Promise<string[]> {
       return head === index ? undefined : path;
     },
   });
-}
-
-/**
- * isomorphic-git finds the conflicts before it writes anything, and still says "Fix conflicts then
- * commit the result". That commit would leave out every other change of the branch merged.
- */
-function refuseConflict(feature: Verb | 'pull', what: Verb) {
-  return (error: unknown): never => {
-    if (!(error instanceof Errors.MergeConflictError)) throw error;
-    const files = [...error.data.filepaths].sort().join(', ');
-    throw new NotImplementedError(
-      `git.${feature}.conflict`,
-      `the ${what} was not started and your files are as they were: rifty cannot stop at a conflict. Conflicts: ${files}`,
-    );
-  };
+  if (staged.length > 0) throw new MergeRefusedError(verb, false, staged);
 }

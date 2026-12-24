@@ -242,7 +242,7 @@ export interface MergeSummary {
 
 export interface CherryPickInput {
   oid: string;
-  committer?: GitIdentity;
+  committer: GitIdentity;
   cwd?: string;
 }
 

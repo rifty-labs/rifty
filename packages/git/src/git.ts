@@ -32,6 +32,7 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { shallowCommits } from './shallow.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
@@ -194,8 +195,12 @@ export function makeGit(opts: MakeGitOptions): Git {
     parents: commit.parent,
   });
 
-  const readCommit = async (oid: string): Promise<LogEntry> =>
-    toLogEntry(await git.readCommit({ fs, dir, oid: await peelTagToCommit(oid) }));
+  const readCommit = async (oid: string): Promise<LogEntry> => {
+    const read = await git.readCommit({ fs, dir, oid: await peelTagToCommit(oid) });
+    const entry = toLogEntry(read);
+    const cut = (await shallowCommits({ fs: carrier.fs, dir })).has(read.oid);
+    return cut ? { ...entry, parents: [] } : entry;
+  };
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
@@ -548,6 +553,14 @@ export function makeGit(opts: MakeGitOptions): Git {
     });
   };
 
+  const mergeRepo = {
+    fs: carrier.fs,
+    dir,
+    resolveRevision,
+    moveHeadTo,
+    preflight: preflightTreeUnion,
+  };
+
   const assertAllMatched = (specs: string[], files: string[]): void => {
     if (specs.some((s) => !files.some((p) => pathspecMatch(p, s))))
       throw new PathspecError(firstUnmatched(specs, files));
@@ -831,18 +844,10 @@ export function makeGit(opts: MakeGitOptions): Git {
       }
     },
     async merge(input) {
-      if (opts.assertPortablePaths !== undefined) {
-        await preflightTreeUnion(['HEAD', await resolveRevision(input.theirs)]);
-      }
-      return mergeRef({ fs: carrier.fs, dir, moveHeadTo }, input);
+      return mergeRef(mergeRepo, input);
     },
     async cherryPick(input) {
-      if (opts.assertPortablePaths !== undefined) {
-        const oid = await resolveRevision(input.oid);
-        const commit = await readCommit(oid);
-        await preflightTreeUnion(['HEAD', oid, ...commit.parents]);
-      }
-      return cherryPick({ fs: carrier.fs, dir, moveHeadTo }, input);
+      return cherryPick(mergeRepo, input);
     },
     async stash(op, message, refIdx) {
       if (op !== 'list' && op !== 'clear') {
@@ -944,9 +949,10 @@ export function makeGit(opts: MakeGitOptions): Git {
       try {
         const { url, remote, singleBranch, prune, pruneTags, author, cwd } = args;
         const ref = await curBranch();
-        if (ref === undefined) throw new Error('git pull requires a current branch');
         // Only without both does the current branch say what to merge (`branch.<name>.merge`).
         const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
+        if (ref === undefined && remoteRef === undefined)
+          throw new Error('You are not currently on a branch.');
         const from = { url, remote, ref, remoteRef, singleBranch, prune, pruneTags };
         const { fetchHead, fetchHeadDescription } = await git.fetch({
           fs,
@@ -957,10 +963,8 @@ export function makeGit(opts: MakeGitOptions): Git {
           ...from,
         });
         if (fetchHead === null) throw new Error('git pull fetched no head');
-        if (opts.assertPortablePaths !== undefined) await preflightTreeUnion(['HEAD', fetchHead]);
         const message = `Merge ${fetchHeadDescription}`;
-        const repo = { fs: carrier.fs, dir, moveHeadTo };
-        await mergeRef(repo, { theirs: fetchHead, author, message, cwd }, 'pull');
+        await mergeRef(mergeRepo, { theirs: fetchHead, author, message, cwd }, 'pull');
       } catch (e) {
         mapGitNetworkError(e);
       }

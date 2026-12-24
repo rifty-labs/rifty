@@ -1,0 +1,206 @@
+/** The commit `git merge` and `git cherry-pick` make, beside the host's git. */
+import { readFileSync } from 'node:fs';
+import { resetSyncMirror } from '@riftydev/vfs/internal';
+import { afterEach, expect, it } from 'vitest';
+import { pair } from './_git-pair.ts';
+
+afterEach(() => resetSyncMirror());
+
+type Repo = Awaited<ReturnType<typeof pair>>;
+
+/** `side` changes `a` and adds `s`, `main` changes `b`. */
+async function diverged(): Promise<Repo> {
+  const repo = await pair();
+  const { both, write } = repo;
+  await both('checkout', '-b', 'side');
+  write('a', 'theirs\n');
+  write('s', 'theirs\n');
+  await both('add', '-A');
+  await both('commit', '-m', 'side');
+  await both('checkout', 'main');
+  write('b', 'ours\n');
+  await both('commit', '-a', '-m', 'main');
+  return repo;
+}
+
+async function expectSame(repo: Repo, ...args: string[]) {
+  const { cwd, disk, oracle, rifty, files, hostFiles, reread } = repo;
+  const real = oracle(...args);
+  const mine = await rifty(...args);
+  expect({ status: mine.status, stderr: mine.stderr }).toEqual({
+    status: real.status,
+    stderr: real.stderr,
+  });
+  expect(files()).toEqual(hostFiles());
+  expect((await rifty('status', '--porcelain')).stdout).toBe(
+    oracle('status', '--porcelain').stdout,
+  );
+  const commit = ['log', '-n', '1', '--format=%T%n%an%n%B'];
+  expect(reread(...commit)).toEqual(oracle(...commit));
+  const [mineAt, realAt] = [
+    disk.readFileBytesSync('/r/.git/HEAD'),
+    readFileSync(`${cwd}/.git/HEAD`),
+  ];
+  const at = (head: Uint8Array) =>
+    new TextDecoder().decode(head).replace(/[0-9a-f]{40}/, 'a commit');
+  expect(at(mineAt)).toBe(at(realAt));
+}
+
+it.each([
+  ['a branch', 'side', []],
+  ['a branch, into another than main', 'side', [['checkout', '-b', 'topic']]],
+  ['a tag', 'v1', [['tag', 'v1', 'side']]],
+  ['an annotated tag', 'v1', [['tag', '-a', 'v1', '-m', 'one', 'side']]],
+  ['into a detached HEAD', 'side', [['checkout', '--detach', 'main']]],
+  [
+    'a branch with the name of a file in .git',
+    'config',
+    [
+      ['checkout', '-b', 'config', 'side'],
+      ['checkout', 'main'],
+    ],
+  ],
+  [
+    'a branch with a name like a commit',
+    'beef',
+    [
+      ['checkout', '-b', 'beef', 'side'],
+      ['checkout', 'main'],
+    ],
+  ],
+])('merge of %s', async (_, theirs, before) => {
+  const repo = await diverged();
+  for (const args of before) await repo.both(...args);
+  await expectSame(repo, 'merge', theirs);
+});
+
+it.each([['merge'], ['cherry-pick']])('%s that leaves no file', async (verb) => {
+  const repo = await pair();
+  const { both } = repo;
+  await both('rm', 'c', 'd/e');
+  await both('commit', '-m', 'two files');
+  await both('checkout', '-b', 'side');
+  await both('rm', 'b');
+  await both('commit', '-m', 'side');
+  await both('checkout', 'main');
+  await both('rm', 'a');
+  await both('commit', '-m', 'main');
+  await expectSame(repo, verb, 'side');
+});
+
+it('merge of a short commit id', async () => {
+  const { rifty, files } = await diverged();
+  const id = (await rifty('log', '-n', '1', '--format=%h', 'side')).stdout.trim();
+  expect(await rifty('merge', id)).toMatchObject({ status: 0, stderr: '' });
+  expect(files()).toMatchObject({ a: 'theirs\n', b: 'ours\n', s: 'theirs\n' });
+  const { stdout } = await rifty('log', '-n', '1', '--format=%s');
+  expect(stdout).toBe(`Merge commit '${id}'\n`);
+});
+
+it('an undone change does not come back with an older branch', async () => {
+  const repo = await pair();
+  const { both, write } = repo;
+  const commit = async (name: string, content: string) => {
+    write(name, content);
+    await both('add', '-A');
+    await both('commit', '-m', `${name} ${content}`);
+  };
+  await both('checkout', '-b', 'old');
+  await commit('o', 'old\n');
+  await both('checkout', 'main');
+  await both('checkout', '-b', 'topic');
+  await commit('a', 'topic\n');
+  await both('checkout', 'main');
+  await commit('m', 'one\n');
+  await both('merge', 'topic');
+  await commit('a', 'a base\n');
+  await commit('m', 'two\n');
+  await both('merge', 'old');
+  await expectSame(repo, 'merge', 'topic');
+});
+
+/** `one` and `two` each merged both `side` and `main`. */
+async function crossed(repo: Repo) {
+  const { both, write } = repo;
+  await both('checkout', '-b', 'one');
+  await both('merge', 'side');
+  await both('checkout', 'side');
+  await both('checkout', '-b', 'two');
+  await both('merge', 'main');
+  write('c', 'two\n');
+  await both('commit', '-a', '-m', 'two');
+  await both('checkout', 'one');
+}
+
+it('two best ancestors: merged first', async () => {
+  const repo = await diverged();
+  await crossed(repo);
+  // From `main` alone the merge would bring it back.
+  await repo.both('rm', 's');
+  await repo.both('commit', '-m', 'one');
+  await expectSame(repo, 'merge', 'two');
+});
+
+it('two best ancestors, then one file renamed to two names: refused by name', async () => {
+  const repo = await diverged();
+  const { both, rifty, state } = repo;
+  await crossed(repo);
+  await both('mv', 'd/e', 'here');
+  await both('commit', '-m', 'here');
+  await both('checkout', 'two');
+  await both('mv', 'd/e', 'there');
+  await both('commit', '-m', 'there');
+  await both('checkout', 'one');
+  const before = state();
+  expect(await rifty('merge', 'two')).toMatchObject({
+    status: 128,
+    stderr: expect.stringMatching(/Conflicts: d\/e\)\n$/),
+  });
+  expect(state()).toEqual(before);
+});
+
+it('two best ancestors that conflict: refused by name', async () => {
+  const { both, write, rifty, state } = await pair();
+  const set = async (branch: string, content: string, ...from: string[]) => {
+    await both('checkout', '-b', branch, ...from);
+    write('a', `${content}\n`);
+    await both('commit', '-a', '-m', `${branch} ${content}`);
+  };
+  await set('side', 'theirs');
+  await set('other', 'ours', 'main');
+  // Each takes the other's `a` before it merges it.
+  await set('two', 'ours', 'side');
+  await both('merge', 'other');
+  await set('one', 'theirs', 'other');
+  await both('merge', 'side');
+  const before = state();
+  expect(await rifty('merge', 'two')).toEqual({
+    status: 128,
+    stdout: '',
+    stderr:
+      'fatal: Not implemented: git.merge.criss-cross (the merge was not started and your files are as they were: the branches have 2 best common ancestors, and those do not merge)\n',
+  });
+  expect(state()).toEqual(before);
+});
+
+it.each([
+  ['a NUL', 'a\0\n', 'b\0\n'],
+  ['new on both sides', undefined, undefined],
+])('%s on both sides: refused before anything is written', async (_, theirs, ours) => {
+  const { both, write, rifty, state } = await pair();
+  const name = theirs === undefined ? 'n' : 'a';
+  await both('checkout', '-b', 'side');
+  write(name, theirs ?? 'theirs\n');
+  await both('add', '-A');
+  await both('commit', '-m', 'side');
+  await both('checkout', 'main');
+  write(name, ours ?? 'ours\n');
+  await both('add', '-A');
+  await both('commit', '-m', 'main');
+  const before = state();
+  expect(await rifty('merge', 'side')).toMatchObject({
+    status: 128,
+    stderr: expect.stringMatching(new RegExp(`Conflicts: ${name}\\)\\n$`)),
+  });
+  expect(state()).toEqual(before);
+});

@@ -5,6 +5,7 @@ import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { isRefName } from './ref-name.ts';
+import { shallowCommits } from './shallow.ts';
 import { gitdirOf } from './switch-tree.ts';
 
 interface Seen {
@@ -30,13 +31,10 @@ export async function commitsLeftBehind(
   const args = { ...repo, cache: {} };
   const io = repo.fs.promises;
   const gitdir = await gitdirOf(repo.fs, repo.dir);
-  // Commits whose parents were not fetched: git reads them as having none.
-  const shallow = String(
-    (await io.readFile(`${gitdir}/shallow`, 'utf8').catch(absentOnProbe)) || '',
-  );
+  const shallow = await shallowCommits(repo);
   const seen = new Map<string, Seen>();
   const queue: Seen[] = [];
-  const parentsOf = ({ oid, commit }: Seen) => (shallow.includes(oid) ? [] : commit.parent);
+  const parentsOf = ({ oid, commit }: Seen) => (shallow.has(oid) ? [] : commit.parent);
   /** What a held commit reaches is held, also where the walk has been already. */
   const hold = (first: Seen): void => {
     const stack = [first];
