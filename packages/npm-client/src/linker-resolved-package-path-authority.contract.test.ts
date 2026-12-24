@@ -1,13 +1,8 @@
 import { MemoryVfs, type Vfs } from '@riftydev/vfs';
 import { describe, expect, it } from 'vitest';
 import * as npmClientRoot from './index.ts';
-import {
-  type ShadowSubstitutionPlan,
-  attestBuiltinShadowSubstitution,
-  planTrustedAppliedShadowSubstitutions,
-} from './internal/shadow/planner.ts';
 import * as linker from './linker.ts';
-import type { Lockfile, ResolvedPackage } from './linker.ts';
+import type { ResolvedPackage } from './linker.ts';
 
 const encoder = new TextEncoder();
 
@@ -27,33 +22,9 @@ interface InstallPathContractApi {
     packages: readonly PreparedInstallPackage[],
     checkpoint: () => void,
   ): Promise<void>;
-  buildPreparedInstallLockfile(
-    rootName: string,
-    rootVersion: string,
-    packages: readonly PreparedInstallPackage[],
-    plan: ShadowSubstitutionPlan,
-  ): Lockfile;
 }
 
 const contractApi = linker as unknown as Partial<InstallPathContractApi>;
-const emptyShadowPlan = Object.freeze({
-  substitutions: Object.freeze([]),
-  bindings: Object.freeze([]),
-}) satisfies ShadowSubstitutionPlan;
-const nonEmptyShadowPlan = planTrustedAppliedShadowSubstitutions([
-  attestBuiltinShadowSubstitution({
-    trigger: { name: 'esbuild', requestedRange: '^0.28.0', version: '0.28.0' },
-    installPath: 'node_modules/esbuild',
-    acquisition: {
-      kind: 'registry',
-      name: 'esbuild-wasm',
-      version: '0.28.0',
-      resolved: 'https://registry.test/esbuild-wasm.tgz',
-      integrity: `sha512-${btoa(String.fromCharCode(...new Uint8Array(64)))}`,
-    },
-  }),
-]);
-
 function requirePreflight(): InstallPathContractApi['preflightPackageInstallPaths'] {
   const candidate = contractApi.preflightPackageInstallPaths;
   expect(candidate, 'package-private resolved-package install-path seam').toBeTypeOf('function');
@@ -68,15 +39,6 @@ function requirePreparedLink(): InstallPathContractApi['linkPreparedInstallTree'
   expect(candidate, 'package-private prepared linker seam').toBeTypeOf('function');
   if (typeof candidate !== 'function') {
     throw new Error('Contract RED: linker is missing linkPreparedInstallTree');
-  }
-  return candidate;
-}
-
-function requirePreparedInstallLockfile(): InstallPathContractApi['buildPreparedInstallLockfile'] {
-  const candidate = contractApi.buildPreparedInstallLockfile;
-  expect(candidate, 'package-private prepared install-lock seam').toBeTypeOf('function');
-  if (typeof candidate !== 'function') {
-    throw new Error('Contract RED: linker is missing buildPreparedInstallLockfile');
   }
   return candidate;
 }
@@ -220,33 +182,6 @@ async function expectBinfulLinkBytes(vfs: MemoryVfs): Promise<void> {
   }
 }
 
-function expectedBinfulLockfile(): Lockfile {
-  return {
-    name: 'root',
-    version: '1.0.0',
-    lockfileVersion: 3,
-    requires: true,
-    packages: {
-      '': {
-        version: '1.0.0',
-        dependencies: {
-          'root-cli': '1.0.0',
-        },
-      },
-      'node_modules/root-cli': {
-        version: '1.0.0',
-        dependencies: {},
-        bin: { 'root-cli': 'bin/cli.js' },
-      },
-      'node_modules/host/node_modules/nested-cli': {
-        version: '1.0.0',
-        dependencies: {},
-        bin: { 'nested-cli': 'bin/cli.js' },
-      },
-    },
-  };
-}
-
 describe('resolved-package linker path authority', () => {
   it('prepares exact omitted, flat, nested, and nested-scoped identities with one raw read', () => {
     const { packages, reads } = validReadOncePackages();
@@ -264,14 +199,11 @@ describe('resolved-package linker path authority', () => {
     expect(reads.map((read) => read())).toEqual([1, 1, 1, 1]);
     expect(npmClientRoot).not.toHaveProperty('preflightPackageInstallPaths');
     expect(npmClientRoot).not.toHaveProperty('linkPreparedInstallTree');
-    expect(npmClientRoot).not.toHaveProperty('buildPreparedInstallLockfile');
   });
 
-  it('keeps prepared-only link and install-lock cores package-private', () => {
+  it('keeps the prepared-only link core package-private', () => {
     expect(contractApi.linkPreparedInstallTree).toBeTypeOf('function');
-    expect(contractApi.buildPreparedInstallLockfile).toBeTypeOf('function');
     expect(npmClientRoot).not.toHaveProperty('linkPreparedInstallTree');
-    expect(npmClientRoot).not.toHaveProperty('buildPreparedInstallLockfile');
   });
 
   const invalidPaths = [
@@ -335,7 +267,7 @@ describe('resolved-package linker path authority', () => {
     },
   );
 
-  describe.each(['public link', 'install tree', 'lockfile', 'install lockfile'] as const)(
+  describe.each(['public link', 'install tree'] as const)(
     '%s malformed-path sibling',
     (entrypoint) => {
       it.each(invalidPaths)(
@@ -350,12 +282,8 @@ describe('resolved-package linker path authority', () => {
           try {
             if (entrypoint === 'public link') {
               await linker.link(observedVfs, '/project', [invalid]);
-            } else if (entrypoint === 'install tree') {
-              await linker.linkInstallTree(observedVfs, '/project', [invalid], () => {});
-            } else if (entrypoint === 'lockfile') {
-              linker.buildLockfile('root', '1.0.0', [invalid]);
             } else {
-              linker.buildInstallLockfile('root', '1.0.0', [invalid], emptyShadowPlan);
+              await linker.linkInstallTree(observedVfs, '/project', [invalid], () => {});
             }
           } catch (error) {
             caught = error;
@@ -404,26 +332,7 @@ describe('resolved-package linker path authority', () => {
     },
   );
 
-  it('[fault: observable-order] validates every package before a non-empty shadow overlay error', () => {
-    const conflicting = pkg('esbuild', 'node_modules/esbuild', false);
-    conflicting.version = '0.27.0';
-    const invalid = pkg('bad-cli', 'packages/bad-cli', false);
-    let caught: unknown;
-
-    try {
-      linker.buildInstallLockfile('root', '1.0.0', [conflicting, invalid], nonEmptyShadowPlan);
-    } catch (error) {
-      caught = error;
-    }
-
-    expect.soft(caught).toBeInstanceOf(Error);
-    expect(caught).toMatchObject({
-      code: 'EINVALIDPACKAGETAR',
-      path: 'packages/bad-cli',
-    });
-  });
-
-  it.each(['public link', 'install tree', 'lockfile', 'install lockfile'] as const)(
+  it.each(['public link', 'install tree'] as const)(
     '[fault: sibling-drift] %s rejects after one poisoned raw-path read',
     async (entrypoint) => {
       const invalid = pkg('bad-cli', 'node_modules/xnode_modules/bad-cli', true);
@@ -445,12 +354,8 @@ describe('resolved-package linker path authority', () => {
       try {
         if (entrypoint === 'public link') {
           await linker.link(observedVfs, '/project', [invalid]);
-        } else if (entrypoint === 'install tree') {
-          await linker.linkInstallTree(observedVfs, '/project', [invalid], () => {});
-        } else if (entrypoint === 'lockfile') {
-          linker.buildLockfile('root', '1.0.0', [invalid]);
         } else {
-          linker.buildInstallLockfile('root', '1.0.0', [invalid], nonEmptyShadowPlan);
+          await linker.linkInstallTree(observedVfs, '/project', [invalid], () => {});
         }
       } catch (error) {
         caught = error;
@@ -466,42 +371,31 @@ describe('resolved-package linker path authority', () => {
     },
   );
 
-  it.each(['public link', 'install tree', 'lockfile', 'install lockfile'] as const)(
+  it.each(['public link', 'install tree'] as const)(
     '[fault: sibling-drift] %s carries binful root and nested packages after one raw read',
     async (entrypoint) => {
       const { packages, reads } = binfulReadOncePackages();
       const vfs = await project();
-      let lockfile: Lockfile | undefined;
 
       if (entrypoint === 'public link') {
         await linker.link(vfs, '/project', packages);
-      } else if (entrypoint === 'install tree') {
+      } else {
         await linker.linkInstallTree(vfs, '/project', packages, () => {});
-      } else if (entrypoint === 'lockfile') {
-        lockfile = linker.buildLockfile('root', '1.0.0', packages);
-      } else if (entrypoint === 'install lockfile') {
-        lockfile = linker.buildInstallLockfile('root', '1.0.0', packages, emptyShadowPlan);
       }
 
       expect.soft(reads.map((read) => read())).toEqual([1, 1]);
-      if (entrypoint === 'public link' || entrypoint === 'install tree') {
-        await expectBinfulLinkBytes(vfs);
-      } else if (lockfile) {
-        expect.soft(lockfile).toEqual(expectedBinfulLockfile());
-      }
+      await expectBinfulLinkBytes(vfs);
     },
   );
 
-  it('[fault: sibling-drift] one prepared array drives file, bin, and install-lock cores', async () => {
+  it('[fault: sibling-drift] one prepared array drives file and bin cores', async () => {
     const { packages, reads } = binfulReadOncePackages();
     const prepared = requirePreflight()(packages);
     const vfs = await project();
 
     await requirePreparedLink()(vfs, '/project', prepared, () => {});
-    const lockfile = requirePreparedInstallLockfile()('root', '1.0.0', prepared, emptyShadowPlan);
 
     expect.soft(reads.map((read) => read())).toEqual([1, 1]);
     await expectBinfulLinkBytes(vfs);
-    expect(lockfile).toEqual(expectedBinfulLockfile());
   });
 });

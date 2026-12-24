@@ -215,13 +215,14 @@ const SITES = [
     ]);
     __rp.wrapFs(fs2);`,
     ],
-    [
+    // esbuild names the `options` binding per bundle.
+    ...['options', 'options2'].map((options) => [
       `    const index = templateIndex(new Uint8Array(pack));
-    const fs2 = decodeLayeredState({ LayeredFsSync, MemoryFsSync }, index, bytes, options);`,
+    const fs2 = decodeLayeredState({ LayeredFsSync, MemoryFsSync }, index, bytes, ${options});`,
       `    const index = __rp.span("index", templateIndex, void 0, [new Uint8Array(pack)]);
-    const fs2 = __rp.span("decode", decodeLayeredState, void 0, [{ LayeredFsSync, MemoryFsSync }, index, bytes, options]);
+    const fs2 = __rp.span("decode", decodeLayeredState, void 0, [{ LayeredFsSync, MemoryFsSync }, index, bytes, ${options}]);
     __rp.wrapFs(fs2);`,
-    ],
+    ]),
   ],
 ];
 

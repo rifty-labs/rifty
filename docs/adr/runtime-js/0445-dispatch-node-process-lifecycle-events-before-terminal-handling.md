@@ -277,5 +277,6 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   starts the wait again (its handler may leave another). What the process's loop would bring
   meanwhile stays out where rifty delivers it: timers, I/O, a thread's or child's events, every frame
   of the parent's but a descendant's kill or signal. A task the browser delivers itself is not held (compat ⚠️). The parent is
-  unchanged. No-COI hosts keep the request at the listeners' return
-  (backlog `distribution/no-coi-exit-microtask-dropped`).
+  unchanged. The no-COI project command and runBin end the same way (2026-12-24, #1038: a tick a
+  guest let queue ran after the command, its output lost or not by timing); no-COI children keep
+  the request at the listeners' return (backlog `distribution/no-coi-exit-microtask-dropped`).

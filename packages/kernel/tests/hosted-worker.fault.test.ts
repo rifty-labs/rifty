@@ -471,6 +471,36 @@ describe('a hosted child process', () => {
     expect(text).toBe('');
   });
 
+  it('a signal that ends it leaves it in the call it waits in, its own child still ending', async () => {
+    const { handle, realm } = spawn();
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    const reserve = { ppid: handle.pid, command: 'node', cwd: '/workspace' };
+    await ask(realm, 'process.commit', { pid: await ask(realm, 'process.reserve', reserve) });
+    // `execSync('kill -HUP ' + process.pid)`: the command answers after the signal.
+    let answer: (() => void) | undefined;
+    getKernelDispatcher().register(
+      'test.command',
+      () =>
+        new Promise<null>((resolve) => {
+          answer = () => resolve(null);
+        }),
+    );
+    let resumed = false;
+    void ask(realm, 'test.command', null).then(
+      () => {
+        resumed = true;
+      },
+      () => {},
+    );
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(root.signal(handle.pid, 'SIGHUP')).toBe('ok');
+    expect(realm.terminated).toBe(0);
+    answer?.();
+    expect(await closed).toEqual([null, 'SIGHUP']);
+    expect(realm.terminated).toBe(1);
+    expect(resumed).toBe(false);
+  });
+
   it('its signal is noted before anything it started is ended', () => {
     const { handle, realm } = spawn();
     root.spawnWorker('node', spec, handle.pid);

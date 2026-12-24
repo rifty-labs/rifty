@@ -9,12 +9,14 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Lockfile } from '../../../packages/npm-client/src/index.ts';
+import { readExistingLockfile } from '../../../packages/npm-client/src/installer-lockfile-reader.ts';
+import { reprojectShadowLockfile } from '../../../packages/npm-client/src/internal/index.ts';
 import {
   lockfilePathBareName,
   pinnedEntryForParent,
-} from '../../../packages/npm-client/src/installer-lockfile-reader.ts';
-import { reprojectShadowLockfile } from '../../../packages/npm-client/src/internal/index.ts';
+} from '../../../packages/npm-client/src/lockfile-lookup.ts';
 import { companionRequestsFor } from '../../../packages/npm-client/src/shadow-shims.ts';
+import { MemoryVfs } from '../../../packages/vfs/src/index.ts';
 import { lockTier, registryLock } from '../../../tests/registry-locks/locks.ts';
 import { writeLock } from '../../../tests/registry-locks/write-locks.ts';
 import { internalsShims } from '../../shadow-registry/src/index.ts';
@@ -30,9 +32,7 @@ import {
 /** Installed names whose replay under an npm lock reads a packument: substitution triggers, companion owners. */
 const TRIGGERS = new Set([
   ...builtinShadowSubstitutionCatalog.recipes.map((recipe) => recipe.trigger.name),
-  ...Object.entries(internalsShims)
-    .filter(([, shim]) => (shim.companions?.length ?? 0) > 0)
-    .map(([name]) => name),
+  ...Object.keys(internalsShims),
 ]);
 
 const locks = LANE_LOCK_ROOTS.flatMap(locksUnder).map((file) => ({
@@ -59,7 +59,13 @@ const declaredNpmLocks = new Set(
 
 describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () => {
   it('the trigger set is the catalog’s (no silent empty)', () => {
-    expect([...TRIGGERS].sort()).toEqual(['esbuild', 'lightningcss', 'rollup', 'sass-embedded']);
+    expect([...TRIGGERS].sort()).toEqual([
+      'bcrypt',
+      'esbuild',
+      'lightningcss',
+      'rollup',
+      'sass-embedded',
+    ]);
   });
 
   it('a rollup is a trigger under any directory name, until its own companion is in the lock', () => {
@@ -98,6 +104,18 @@ describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () 
         .map((acquisition) => `${file}: ${acquisition!.name}@${acquisition!.version}`);
     });
     expect(unserved).toEqual([]);
+  });
+
+  it('every lock a test seeds is one the reader takes (an earlier rifty’s it refuses by name)', async () => {
+    const seeded = locks.filter(({ file }) => file.startsWith('tests/registry-locks/'));
+    const refused: string[] = [];
+    for (const { file } of seeded) {
+      const vfs = new MemoryVfs();
+      await vfs.writeFile('/package-lock.json', lockText(join(REPO_ROOT, file)));
+      await readExistingLockfile(vfs, '/').catch((error) => refused.push(`${file}: ${error}`));
+    }
+    expect(seeded.length).toBeGreaterThan(0);
+    expect(refused, 'regenerate, both steps: tests/registry-locks/locks.ts').toEqual([]);
   });
 
   const registryLocks = locks.filter(

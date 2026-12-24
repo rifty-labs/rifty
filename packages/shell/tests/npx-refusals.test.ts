@@ -20,6 +20,32 @@ for (const [command, feature] of [
   });
 }
 
+it("npm's own npx answers those forms where the host has it; a bin of the project does not reach it", async () => {
+  const { fsSync } = createMemoryFs();
+  fsSync.mkdirSync('/node_modules/.bin', { recursive: true });
+  fsSync.writeFileSync(
+    '/node_modules/.bin/hello',
+    new TextEncoder().encode('#!/usr/bin/env node\n'),
+  );
+  const shell = new Shell({
+    fileSystem: fsSync,
+    npxPackages: async (args, ctx) => {
+      ctx.stdout.write(`npm ${args.join(' ')}\n`);
+      return 0;
+    },
+    execBin: async (path, args, ctx) => {
+      ctx.stdout.write(`bin ${path} ${args.join(' ')}\n`);
+      return 0;
+    },
+  });
+  expect((await shell.run('npx missing a')).stdout).toBe('npm missing a\n');
+  expect((await shell.run('npx --package name command')).stdout).toBe(
+    'npm --package name command\n',
+  );
+  expect((await shell.run('npx')).stdout).toBe('npm \n');
+  expect((await shell.run('npx hello a')).stdout).toBe('bin /node_modules/.bin/hello a\n');
+});
+
 it('applies host command policy to the selected local bin', async () => {
   const { fsSync } = createMemoryFs();
   fsSync.mkdirSync('/node_modules/.bin', { recursive: true });

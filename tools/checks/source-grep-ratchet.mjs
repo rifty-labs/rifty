@@ -42,8 +42,8 @@ import { fileURLToPath } from 'node:url';
 export const ALLOWLIST = [
   {
     file: 'apps/playground/src/App.test.ts',
-    count: 38,
-    digest: '7ce6f188d926',
+    count: 36,
+    digest: 'd0233cae766d',
     why: 'browser App imports xterm; residual pins only client JSX/composition bindings, including admitted Workbench handoff and persistence-risk beforeunload wiring; semantic lifecycle and diagnostics behavior lives in adapter contracts + browser e2e',
   },
   {
