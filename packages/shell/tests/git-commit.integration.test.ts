@@ -208,6 +208,7 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     (r) => edits(r).write('m', 'Signed-off-by: A <a@b>\n\nSigned-off-by: B\n'),
     [
       c('-a', '-m', 'Signed-off-by: A <a@b>'),
+      c('-a', '-m', 'Signed-off-by: A\u2028B\rC'),
       c('-aF', 'm'),
       c('--amend', '-m', 'Signed-off-by: A <a@b>'),
       c('--allow-empty', '-m', 'Signed-off-by:'),
@@ -673,7 +674,12 @@ it('a repository rifty made keeps the executable bit', async () => {
 
 it('a commit made whose last steps fail says so', async () => {
   const fs = () => syncMirror() as unknown as Record<string, (...args: unknown[]) => unknown>;
-  for (const verb of ['renameSync', 'readFileBytesSync']) {
+  for (const [verb, line, at] of [
+    ['renameSync', '-qam', ''],
+    ['readFileBytesSync', '-qam', ''],
+    // The hooks are looked up; the summary reads the objects.
+    ['readFileBytesSync', '-am', '/objects/'],
+  ] as const) {
     installMemoryFs();
     load(base, '/r');
     syncMirror().writeFileSync('/r/a', new TextEncoder().encode('3\n'));
@@ -684,13 +690,13 @@ it('a commit made whose last steps fail says so', async () => {
       return write?.call(this, path, ...rest);
     };
     fs()[verb] = function (path, ...rest) {
-      if (moved) throw new VfsError('EIO', String(path));
+      if (moved && String(path).includes(at)) throw new VfsError('EIO', String(path));
       return real?.call(this, path, ...rest);
     };
-    const run = await new Shell({ cwd: '/r', env: ENV }).run('git commit -qam x');
+    const run = await new Shell({ cwd: '/r', env: ENV }).run(`git commit ${line} x`);
     fs()[verb] = real as () => unknown;
     expect(run.exitCode, verb).toBe(1);
-    const to = join(root, `half-${verb}`);
+    const to = join(root, `half-${verb}${line}`);
     save('/r', to);
     const [oid, subject] = native(to, ['log', '-1', '--format=%H %s']).out.trim().split(' ');
     expect(subject, verb).toBe('x');

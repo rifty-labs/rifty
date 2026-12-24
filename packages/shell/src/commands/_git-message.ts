@@ -9,4 +9,4 @@ export function tidy(message: string): string {
 
 /** git counts a tidied message of `Signed-off-by: …` lines alone as none. */
 export const isEmptyMessage = (tidied: string): boolean =>
-  /^(?:Signed-off-by: .+(?:\n+|$))*$/.test(tidied);
+  /^(?:Signed-off-by: [^\n]+(?:\n+|$))*$/.test(tidied);
