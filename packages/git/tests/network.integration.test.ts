@@ -298,6 +298,21 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await g.resolveRef('HEAD')).toBe(hostGit(bare, 'rev-parse', 'main').trim());
   });
 
+  it('a remote named as the fetch lines of another is refused by name, and pull goes on', async () => {
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '' });
+    await g.clone({ url: `http://127.0.0.1:${port}/repo.git` });
+    const refusal = "git.remote.name ('origin.fetch' beside 'origin')";
+    await expect(g.addRemote('origin.fetch', 'http://127.0.0.1:1/')).rejects.toThrow(refusal);
+    await g.pull({ author: AUTHOR });
+    // Written by git.
+    const config = await vfs.readFileText('/c/.git/config');
+    await vfs.writeFile('/c/.git/config', `${config}[remote "origin.fetch"]\n\turl = u\n`);
+    await expect(g.fetch()).rejects.toThrow(refusal);
+    await expect(g.pull({ author: AUTHOR })).rejects.toThrow(refusal);
+    expect(await g.listRemotes()).toHaveLength(2);
+  });
+
   it('a clone into an empty .git fills it, and a failed one leaves it with its settings', async () => {
     const vfs = memoryVfs();
     for (const dir of ['/c', '/f']) await vfs.mkdir(`${dir}/.git`, { recursive: true });

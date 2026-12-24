@@ -1,4 +1,5 @@
 /** `.git/config` of a repository, read and written by git's grammar ({@link configValue}). */
+import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import { GitConfigManager } from 'isomorphic-git/managers';
 import {
@@ -77,6 +78,12 @@ export async function listRemotes(fs: GitFs, dir: string): Promise<RemoteEntry[]
 
 export const fetchOf = (remote: string): string => `+refs/heads/*:refs/remotes/${remote}/*`;
 
+/** isomorphic-git takes the header `[remote "origin.fetch"]` for a fetch line of `origin`. */
+export function assertFetchable(remotes: readonly string[]): void {
+  const name = remotes.find((remote) => remotes.includes(`${remote}.fetch`));
+  if (name) throw new NotImplementedError('git.remote.name', `'${name}.fetch' beside '${name}'`);
+}
+
 export async function addRemote(
   fs: GitFs,
   dir: string,
@@ -84,9 +91,9 @@ export async function addRemote(
   url: string,
 ): Promise<void> {
   if (!isRef(`x/${remote}/x`)) throw new Error(`'${remote}' is not a valid remote name`);
-  if ((await listRemotes(fs, dir)).some((entry) => entry.remote === remote)) {
-    throw new RemoteError(`remote ${remote} already exists.`, 3);
-  }
+  const names = (await listRemotes(fs, dir)).map((entry) => entry.remote);
+  if (names.includes(remote)) throw new RemoteError(`remote ${remote} already exists.`, 3);
+  assertFetchable([...names, remote]);
   const { path, text } = await configFile(fs, dir);
   const added = configWith(text, `remote.${remote}.url`, url);
   await fs.promises.writeFile(path, configWith(added, `remote.${remote}.fetch`, fetchOf(remote)));

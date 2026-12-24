@@ -23,7 +23,7 @@ Rare, found in review, each beside git:
 - `remote remove` takes out a remote whose header is not first on its line, or has a `]` in the name and a comment, where git refuses;
 - `clone` with `singleBranch` or `depth` writes a `fetch` line for all branches, git one for the branch or none; of a
   remote whose HEAD is a commit that a branch names too, with `singleBranch`, it fails;
-- with a remote `origin.fetch` beside `origin`, fetch and pull from `origin` stop (`Cannot read properties of null`):
+- a remote `origin.fetch` beside `origin` is refused (`git.remote.name`), so are fetch and pull where git wrote it:
   isomorphic-git takes the header for a `fetch` line;
 - `clone` of a remote with a tag of its default branch's name stands on the tag, git on the branch;
 - a section added to a file that ends in `\` goes into the value before it.

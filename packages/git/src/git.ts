@@ -37,6 +37,7 @@ import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import {
   addRemote,
+  assertFetchable,
   fetchOf,
   getSetting,
   listRemotes,
@@ -984,6 +985,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       }
     },
     async fetch(args = {}) {
+      assertFetchable((await listRemotes(carrier.fs, dir)).map(({ remote }) => remote));
       if (args.url !== undefined) {
         assertSupportedTransport(args.url);
         assertCorsReachable(args.url, corsProxy);
@@ -1010,6 +1012,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       }
     },
     async pull(args) {
+      assertFetchable((await listRemotes(carrier.fs, dir)).map(({ remote }) => remote));
       if (args.url !== undefined) {
         assertSupportedTransport(args.url);
         assertCorsReachable(args.url, corsProxy);
