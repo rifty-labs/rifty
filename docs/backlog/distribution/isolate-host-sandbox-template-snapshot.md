@@ -36,6 +36,8 @@ Designed (template refine 2026-11-24, ADR-0572 drafts), kept here for the pickup
 
 Owner: distribution (isolate host). Trigger: the consumer persisting sandbox files between turns.
 
+2026-12-24 — held while isotape is built. The user (2026-12-24, verbatim): «Только учти есть еще тред isotape - это собственная более быстрая прослойка между нодой и v8. Так что оптимизируй только то, что касается внутренностей rifty, там где замедляет isolates-vm не трогай пока». The manager's reading: the parts of PR #764 that work around the isolated-vm layer (startup snapshot, standby isolate, host-backed lazy template, worker code cache) wait for isotape — the project's own bridge between Node and V8, meant to replace isolated-vm with rifty's isolate host as its first consumer; #764's rifty-internal parts (bundle trim, loader hot-path fixes) land after PR #993.
+
 ## Challenge
 
 challenge: 2026-11-25 — none yet (user-deferred capture; the premise critic of 2026-11-24 covered its design, the layer draft's `## Challenge`, the backlog's `epics/isolate-host-sandbox-template/goal.md` at commit `3d16cb7b8`)

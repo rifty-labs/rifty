@@ -163,6 +163,17 @@ Product code untouched; nothing of it is patched on disk.
 Upper bounds overlap (B and C both drop `detect`; D drops what C keeps). SharedArrayBuffer for the pack (zero copy)
 is out: the guest could write the shared template.
 
+**Layer** (the user, 2026-12-24, verbatim: «Только учти есть еще тред isotape - это собственная более быстрая прослойка
+между нодой и v8. Так что оптимизируй только то, что касается внутренностей rifty, там где замедляет isolates-vm не трогай
+пока»; the split below is this probe's, by the code each touches):
+
+- rifty-internal: A (now main's one routing pass, ADR-0641), B, C, H — the guest loader's and the pack's own code.
+- isolated-vm layer — held (user, 2026-12-24): D (its `cachedData` compile), E and E′ (`Isolate.createSnapshot`), F (the
+  pack's copy across its boundary, a sync host callback per read), G (an isolate's creation and copy-in per `exec`).
+- Borderline, held: E's half that makes the bundle snapshot-safe (rifty's code, gainless without the snapshot API); F's
+  records-only index (rifty's, gainless while the pack is copied whole); G's lifecycle (ADR-0568 is rifty's policy, its
+  gain is isolated-vm's costs).
+
 **A, paired** (`pair.mjs`, light, one hold, builds alternating): docx require −45…−51 ms (e2e −10…−15 %), other rows unchanged within noise (§A/B).
 
 **D feasibility** (`code-cache-feasibility.mjs`, n 5, load ~15, unlocked — an indication): a module compiled by the
@@ -178,6 +189,9 @@ context from the snapshot 15.7 ms vs fresh + context + cached compile + boot 33.
 5.0 MiB.
 
 ## A/B: the built fix (A)
+
+Superseded on main by its one routing pass (ADR-0641: one acorn parse of a module whose text names `Function`, `import`
+or `eval`, none otherwise), merged into this branch 2026-12-24; kept as measured.
 
 `pair.mjs --level light --rounds 5 --cycles 8 --max-load 20`: A = `a68b13edd` (`guest.js` `c78b82ac…`), B = this
 branch's `cjs.ts` (`4929202e…`), the rest of `dist/` identical. Blocks alternate ABBA, 16 consumer processes in one
