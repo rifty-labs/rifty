@@ -90,6 +90,7 @@ const LOCATION_INERT: Readonly<Record<string, string>> = {
 /** Listed files only one of the bundles has; every other listed file is in both. */
 const ONLY_IN: Readonly<Record<string, BundleName>> = {
   'packages/runtime-js/src/ipc/node-runtime.ts': 'kernel',
+  'packages/runtime-js/src/node-cli-info/generated/option-info.js': 'kernel',
   'packages/runtime-js/src/module-loader/esm-transform-store.ts': 'kernel',
   'tools/node-parity-runner/src/bundle-entries.ts': 'case',
   'tools/node-parity-runner/src/kernel-worker-bundle.ts': 'case',
