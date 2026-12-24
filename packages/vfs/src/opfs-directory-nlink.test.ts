@@ -188,6 +188,29 @@ it('after the root was emptied it counts from there', () => {
   expect(fs.lstatSync('/').nlink).toBe(3);
 });
 
+it('a removal that failed half way leaves the count of what is left', () => {
+  // Too deep for the recursion: `/a` is gone by then, `/b` stays.
+  const deep = Array.from({ length: 8500 }, (_, depth) => '/b'.repeat(depth + 1));
+  const fs = new OpfsFsSync(root, undefined, {
+    initialImage: ['/a', ...deep].map((path) => ({
+      kind: 'dir' as const,
+      path,
+      atime: 1,
+      mtime: 1,
+      mode: 0o755,
+    })),
+  });
+  expect(() => fs.rmSync('/', { recursive: true })).toThrow(RangeError);
+  expect(() => fs.lstatSync('/a')).toThrow();
+  expect(fs.lstatSync('/b').isDirectory).toBe(true);
+  expect(fs.lstatSync('/').nlink).toBe(3);
+  // By name: the root stops listing `/b` before the recursion fails, once.
+  for (let i = 0; i < 2; i++) {
+    expect(() => fs.rmSync('/b', { recursive: true })).toThrow(RangeError);
+    expect(fs.lstatSync('/').nlink).toBe(2);
+  }
+});
+
 it('lstat of a directory does not look at its entries', () => {
   const fs = new OpfsFsSync(root);
   const lookups = (entries: number) => {

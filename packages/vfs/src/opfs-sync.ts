@@ -22,6 +22,7 @@ import {
   imageEntry,
   linkChild,
   linkEntry,
+  uncountChild,
   unlinkChild,
 } from './opfs-index-entry.ts';
 import { PersistLedger } from './opfs-persist-ledger.ts';
@@ -334,6 +335,7 @@ export class OpfsFsSync implements FsSync {
         this.removeSubtree(childPath);
       }
     }
+    uncountChild(this.index, path);
     const handle = this.handles.get(path);
     if (handle) {
       try {
@@ -933,7 +935,6 @@ export class OpfsFsSync implements FsSync {
             this.removeSubtree(`/${name}`);
           }
           rootEntry.sortedDirents = null; // subtree removed — invalidate root cache
-          rootEntry.subdirs = 0;
           this.stampDirectory('/');
           for (const name of names) {
             this.persistRmAsync(`/${name}`, true);

@@ -173,7 +173,7 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
   let room = Number.POSITIVE_INFINITY;
   let hold = 0;
   let left = 0;
-  let readAtRefusal: string | null = null;
+  let reader: Extract<Step, { readAtRefusal: string }> | null = null;
   let heldUntil = 0;
   let refused = 0;
   let written = 0;
@@ -184,11 +184,11 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
     if (large || (performance.now() < heldUntil && writeSize(data) > left)) {
       refused++;
       if (large) heldUntil = performance.now() + hold;
-      if (large && readAtRefusal) await pair.vfs.readFile(readAtRefusal).catch(() => {});
+      if (reader && (name === 'HEAD') === (reader.of === 'HEAD'))
+        await pair.vfs.readFile(reader.readAtRefusal).catch(() => {});
       throw new DOMException('no-room', 'QuotaExceededError');
     }
     if (name !== 'HEAD') written += writeSize(data);
-    sizes.set(name, writeSize(data));
   });
   const clock = { now: performance.now, setTimeout: globalThis.setTimeout };
   const results: StepResult[] = [];
@@ -203,7 +203,14 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
       unsaved = (await fsSync.flush()).total;
       if (unsaved > 0) failed++;
       const now = await listed();
-      const bytes = now.reduce((sum, id) => sum + (sizes.get(`segment-${id}.bin`) ?? 0), 0);
+      let bytes = 0;
+      for (const id of now) {
+        const name = `segment-${id}.bin`;
+        const size =
+          sizes.get(name) ?? (await (await directory.getFileHandle(name)).getFile()).size;
+        sizes.set(name, size);
+        bytes += size;
+      }
       most = {
         segments: Math.max(most.segments, now.length),
         bytes: Math.max(most.bytes, bytes),
@@ -213,7 +220,8 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
       room = step.room;
       hold = step.hold ?? 0;
       left = step.left ?? 0;
-    } else if ('readAtRefusal' in step) readAtRefusal = step.readAtRefusal;
+      heldUntil = 0;
+    } else if ('readAtRefusal' in step) reader = step;
     else if ('clock' in step) {
       const stopped = step.clock === 'stopped';
       performance.now = stopped ? () => 0 : clock.now;

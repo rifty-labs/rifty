@@ -298,6 +298,9 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     let until = 0;
     const patiently = async <T>(step: () => Promise<T>): Promise<T> => {
       for (;;) {
+        // Nothing goes beside a segment a reader has found damaged since the tree was refused.
+        if (until > 0 && this.#forceBase)
+          throw new ReplicaCorruptionError('A listed segment is damaged');
         try {
           return await step();
         } catch (error) {
@@ -313,11 +316,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
         this.#postponed = garbage + MIN_COMPACTION_BYTES;
         until = hostNow() + REFUSED_ROOM_MS;
         // The batch alone may fit.
-        return patiently(async () => {
-          // A reader may have found a segment damaged meanwhile.
-          if (this.#forceBase) throw new ReplicaCorruptionError('A listed segment is damaged');
-          return append();
-        }).catch(() => {
+        return patiently(append).catch(() => {
           throw refusal;
         });
       });

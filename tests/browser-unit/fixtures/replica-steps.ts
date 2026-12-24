@@ -5,8 +5,8 @@ export type Step =
   | { readonly rm: string }
   /** The disk refuses larger writes from here on; for `hold` ms after one, all above `left`. */
   | { readonly room: number; readonly hold?: number; readonly left?: number }
-  /** A read of this file while the disk refuses a larger write. */
-  | { readonly readAtRefusal: string }
+  /** A read of this file while the disk refuses the write of a segment or of HEAD. */
+  | { readonly readAtRefusal: string; readonly of: 'segment' | 'HEAD' }
   /** The program replaces the clock and the timers with ones that never move. */
   | { readonly clock: 'stopped' | 'running' }
   /** Zeroes in the segment HEAD lists at this index. */
