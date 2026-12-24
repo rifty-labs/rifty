@@ -17,7 +17,8 @@ Node (`lib/internal/process/task_queues.js`, `src/api/callback.cc`): ticks run w
 4. **Why (3) has no single entry**: a continuation of rifty's `await` and a promise job of the program look the same from outside, and Node treats them differently (`t,p` against `p,t`). Guard: `loop-entries` (node-file rows, both hosts) runs every entry and also goes red when a rifty frame emits to a guest listener with no turn open. It sees only the events it causes. No helper can be made the only way to a guest: a guest listener is reached by the same `emit` on the same emitter that rifty's own listeners, ticks and turns use, and most of those calls already have a turn open. So a new call from an `await` continuation is noticed only by adding its event to `loop-entries.cjs`; a site that needs a turn uses `runTurn`.
 5. **A turn that finds ticks waiting** runs behind them, in order, each closed before the next (`next-tick-turn.test.ts`).
 6. **Stacks**: `openTurn` … `closeTurn` in the function itself, not a wrapper, where that keeps a frame out of a guest's own error: timers, immediates, `fs` callbacks, the CommonJS main, `node -e`. `setImmediate`'s own port is left out of (2) for that (`opensOwnTurn`). Elsewhere rifty frames are added: one in a browser event's listener, two in an http or net event.
-7. **No `scheduler.postTask`**: the order before this ADR, compat ⚠️; no second mechanism.
+7. **With an async context** (`AsyncLocalStorage`): the turn outside, the context inside; each tick runs in the context it was queued in. Two mechanisms, not one entry: a context is also set inside a running turn.
+8. **No `scheduler.postTask`**: the order before this ADR, compat ⚠️; no second mechanism.
 
 ## Consequences
 
