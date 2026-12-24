@@ -29,6 +29,42 @@ runs again.
 
 ## Direction
 
-An inherited fd names its destination to the host, and the grandchild's port goes to the process that
-reads it; an inherited fd 0 names the host's pipe. Open: the order against the wrapper's own writes to the same fd, which today is the
-wrapper's; `'close'` of the outer child, which in Node waits for every holder of the pipe.
+Decided 2026-12-24: after #1441 and #1090. From reading #1441 at `5fa8c538b` and #1090 at `8b5c249a3`;
+nothing built or measured, line counts ±30%.
+
+**First step: measure.** Each inherited write becomes a synchronous call to the host instead of a
+message. Price it on `npm run build` with a chatty output. If dear: the child buffers and sends before
+its turn of the loop ends and before it blocks.
+
+**Shape.** What a thread's write to fd 1/2 does in #1441, for one more kind of writer:
+
+- at `spawn` the child names to the host whose fd it took; the host resolves the owner of the real
+  pipe through the whole chain of `inherit`;
+- order with the wrapper's own writes: the host knows how much the wrapper has written and places the
+  grandchild's write after it; the reader shows no later write before it. Browser rows hold this for
+  threads;
+- fd 0: the grandchild reads the host's pipe. Needs a queue of readers, today there is one;
+- `'close'` of the outer child: `'exit'` at once, `'close'` when the last holder of the pipe is gone.
+  Today the end of the Worker and of the lane to the parent are one step.
+
+| Product lines | add | remove |
+|---|---|---|
+| name the fd, find its owner | 40 | |
+| the grandchild's write through the host | 25 | 30 |
+| fd 0: several readers | 60 | 110 (the read through the wrapper, `lend`) |
+| `'exit'` apart from `'close'` | 70 | |
+| living grandchildren pass to the host | 40 | |
+| ports and terminal mode straight to the host | 45 | 60 |
+| **total** | **~280** | **~200** |
+
+Plus 6–8 rows against Node.
+
+**#1090's border around a dead program** (`assertGuestAlive`: 30 checks in 17 files, about 100 lines
+with its state in `shared-globals`, and the test of 31 ways × 16 sources) goes whole only if two more
+reasons to keep the parent's Worker go:
+
+1. `control:listening` and `control:tty-mode` frames of its child pass through the parent, which also
+   settles the child's end. Counted above.
+2. `spawn('sh', ['-c', …])`, `git` and `npm` run in the parent's own Worker. `sh` and `git` die of the
+   signal with it, as in Node. `npm` in Node waits for its script and may add its own error: declare
+   the difference, or give `npm` a Worker of its own (separate work).
