@@ -302,7 +302,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Array.prototype.push marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:process.ts:enqueueTick]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:next-tick.ts:enqueueTick]',
     ),
   },
   // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).

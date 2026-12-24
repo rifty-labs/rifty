@@ -24,11 +24,11 @@
   await m('await 1e5', async () => {
     for (let i = 0; i < 1e5; i++) await i;
   });
-  const { Readable } = require('stream');
+  const { Readable } = require('node:stream');
   await m('for await Readable 2e4', async () => {
-    for await (const x of Readable.from(Array.from({ length: 2e4 }, (_, i) => ({ i }))));
+    for await (const _x of Readable.from(Array.from({ length: 2e4 }, (_, i) => ({ i }))));
   });
-  const { PassThrough } = require('stream');
+  const { PassThrough } = require('node:stream');
   await m(
     'transform objects 2e4',
     () =>

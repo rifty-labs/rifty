@@ -1,4 +1,4 @@
-const { parentPort } = require('worker_threads');
+const { parentPort } = require('node:worker_threads');
 parentPort.on('message', () => {
   const o = [];
   Promise.resolve().then(() => o.push('p'));

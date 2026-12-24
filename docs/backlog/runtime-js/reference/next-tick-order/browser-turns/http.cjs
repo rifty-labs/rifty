@@ -2,12 +2,12 @@ const mk =
   process.argv[2] === 'express'
     ? () => {
         const a = require('express')();
-        a.use((q, s, n) => n());
-        a.get('/', (q, s) => s.json({ a: 1 }));
+        a.use((_q, _s, n) => n());
+        a.get('/', (_q, s) => s.json({ a: 1 }));
         return a;
       }
-    : () => (q, s) => s.end('{"a":1}');
-const http = require('http');
+    : () => (_q, s) => s.end('{"a":1}');
+const http = require('node:http');
 const s = http.createServer(mk()).listen(3456, async () => {
   const get = () =>
     new Promise((r, j) =>

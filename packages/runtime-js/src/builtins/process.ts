@@ -14,7 +14,7 @@
  * real package breaks.
  */
 import type { SignalName } from '@riftydev/io';
-import { installTickQueue, tickQueued, turnListener } from '@riftydev/io/internal';
+import { turnListener } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -36,11 +36,11 @@ import {
   decodeNodeIpcMessage,
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
-import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { EventEmitter } from './events.ts';
 import { cpuUsage, memoryUsage } from './loud-members.ts';
+import { enqueueTick, patchPromiseForNextTick, setTickRootProcess } from './next-tick.ts';
 import {
   type NodeEntryLaunch,
   type NodeEntryTerminalBootstrap,
@@ -49,7 +49,6 @@ import {
 } from './node-entry-runtime-config.ts';
 import {
   attachNodeProcessBootstrapIdentity,
-  readActiveNodeProcess,
   readActiveNodeProcessBootstrap,
   readNodeProcessBootstrapIdentity,
   setActiveNodeProcessBootstrap,
@@ -62,10 +61,7 @@ import { ProcessSignals } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
-  dispatchUncaughtException,
-  isActiveProcessNodeExiting,
   isRiftyProcessExit,
-  rethrowUndispatched,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
@@ -94,13 +90,6 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
 let processExitErrorTrapInstalled = false;
-const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
-  [];
-// Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
-// 2026-06-05). Reset to 0 only after a full drain (see drainNextTicks).
-let drainHead = 0;
-let promisePatched = false;
-
 /**
  * Per-Worker cwd cell (ADR-0019), a snapshot of the active `ProcessRecord.cwd`.
  * Realm-local module state: one process realm per Worker, so the cell is the
@@ -133,74 +122,8 @@ function installProcessExitErrorTrap(): void {
   });
 }
 
-const reflectApply = Reflect.apply;
-
-function drainNextTicks(): void {
-  // Re-read `.length` each iteration so items enqueued mid-drain (nextTick from
-  // inside nextTick) are processed — same as the old shift()-until-empty loop.
-  // Do NOT snapshot the array.
-  while (drainHead < nextTickQueue.length) {
-    const item = nextTickQueue[drainHead++];
-    if (!item) continue;
-    try {
-      // Node calls a tick callback plainly: its frame has no receiver name.
-      reflectApply(item.fn, undefined, item.args);
-    } catch (err) {
-      // Guest code can replace globalThis.process, but not the installed lifecycle.
-      const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
-      const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
-      if (outcome.kind === 'handled') continue;
-      // ADR-0445: the process is terminating — later ticks never run. An exit()
-      // already sent its request; a fatal error goes to the realm terminal path
-      // without a second dispatch.
-      nextTickQueue.length = 0;
-      drainHead = 0;
-      if (outcome.kind !== 'exited') rethrowUndispatched(err);
-      return;
-    }
-  }
-  // Fully drained: clear the array + cursor so the next nextTick sees length
-  // 0->1 and re-arms ensureDrainScheduled. Reached exactly once per drain.
-  nextTickQueue.length = 0;
-  drainHead = 0;
-}
-
-/** Node's order where the realm can hop past its microtasks; else a microtask of its own. */
-const hops = installTickQueue({
-  waiting: () => drainHead < nextTickQueue.length,
-  drain: drainNextTicks,
-  push(run) {
-    nextTickQueue.push({ fn: run, args: [] });
-    ensureDrainScheduled();
-  },
-  hold: refEventLoop,
-  release: unrefEventLoop,
-});
-
-function ensureDrainScheduled(): void {
-  if (hops) tickQueued();
-  else if (nextTickQueue.length === 1) queueMicrotask(drainNextTicks);
-}
-
 function nextTick(this: unknown, fn: (...args: unknown[]) => void, ...args: unknown[]): void {
   enqueueTick(fn, args, this instanceof NodeProcess ? this : undefined);
-}
-
-export function enqueueTick(
-  fn: (...args: unknown[]) => void,
-  args: unknown[],
-  owner?: { _exiting?: boolean },
-  invoke?: (run: () => void) => void,
-): void {
-  if (typeof fn !== 'function') throw invalidCallback(fn);
-  // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (owner ? owner._exiting : isActiveProcessNodeExiting()) return;
-  nextTickQueue.push(
-    invoke
-      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] }
-      : { owner, fn, args },
-  );
-  ensureDrainScheduled();
 }
 
 // `this`-free Node-own members: own fields of every NodeProcess (like nextTick),
@@ -232,30 +155,6 @@ hrtime.bigint = (): bigint => BigInt(Math.floor(monotonicNow() * 1e6));
 
 function uptime(): number {
   return monotonicNow() / 1000;
-}
-
-/** Patch `Promise.prototype.then` so nextTick beats `.then` (Node ordering). */
-export function patchPromiseForNextTick(): void {
-  if (promisePatched || hops) return;
-  promisePatched = true;
-  const origThen = Promise.prototype.then;
-  Promise.prototype.then = function (this: Promise<unknown>, onF, onR) {
-    const wrapF =
-      typeof onF === 'function'
-        ? (value: unknown) => {
-            drainNextTicks();
-            return (onF as (v: unknown) => unknown)(value);
-          }
-        : onF;
-    const wrapR =
-      typeof onR === 'function'
-        ? (reason: unknown) => {
-            drainNextTicks();
-            return (onR as (r: unknown) => unknown)(reason);
-          }
-        : onR;
-    return origThen.call(this, wrapF as never, wrapR as never);
-  } as typeof Promise.prototype.then;
 }
 
 export type { NodeStdin } from './process-stdin-reader.ts';
@@ -959,6 +858,7 @@ export function nodeProcessWorkerIpc(process: unknown): NodeProcessWorkerIpc {
 
 /** REPL/default singleton (no spec). Kernel children get their own seeded one. */
 export const riftyProcess = new NodeProcess();
+setTickRootProcess(riftyProcess);
 
 /** Host bridge: deliver terminal/process stdin into the REPL Worker process. */
 export function writeProcessStdin(data: string | Uint8Array): void {
