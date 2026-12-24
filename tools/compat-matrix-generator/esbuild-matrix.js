@@ -29,7 +29,7 @@ function buildEsbuildMatrix(verified) {
       [
         'COI Sync family',
         '⚠️',
-        'Both upstream routes answer as on Node, browser-proven per verified version: a `worker_threads` Worker (the default) and, with `ESBUILD_WORKER_THREADS=0`, `execFileSync`. buildSync, transformSync, formatMessagesSync, analyzeMetafileSync.',
+        'Both upstream routes answer as on Node, browser-proven for the verified versions only: a `worker_threads` Worker (the default) and, with `ESBUILD_WORKER_THREADS=0`, `execFileSync`. buildSync, transformSync, formatMessagesSync, analyzeMetafileSync.',
       ],
       [
         'No-COI upstream Node client',
