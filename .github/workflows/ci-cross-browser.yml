@@ -24,7 +24,7 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       # Both builds in one job, so both run on one machine.
       - run: python3 npm-measure/instrument.py && pnpm build:libs && pnpm build:playground && cp -r apps/playground/dist "$RUNNER_TEMP/dist-before" && git checkout -- packages/vfs/src
-      - run: git fetch --depth=1 origin t3/opfs-replica-rewrites && git checkout FETCH_HEAD -- packages/vfs/src && git log -1 --format=%H FETCH_HEAD
+      - run: git apply npm-measure/after.patch && git diff --stat
       - run: python3 npm-measure/instrument.py && git diff && pnpm build:libs && pnpm build:playground
       - run: bash npm-measure/run.sh
         env:

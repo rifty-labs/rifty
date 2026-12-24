@@ -1,0 +1,98 @@
+diff --git a/packages/vfs/src/opfs-replica-store.ts b/packages/vfs/src/opfs-replica-store.ts
+index 778c521f3..9aeb30ef4 100644
+--- a/packages/vfs/src/opfs-replica-store.ts
++++ b/packages/vfs/src/opfs-replica-store.ts
+@@ -31,7 +31,8 @@ const DIRECTORY = '.rifty-replica-v1';
+ const HEAD = 'HEAD';
+ const GUARD = 'writer.lock';
+ const MIN_COMPACTION_BYTES = 4 * 1024 * 1024;
+-const MAX_SEGMENTS = 64;
++const REPAIR_SEGMENTS = 64;
++const MAX_SEGMENTS = 256;
+ 
+ /** ADR-0428: terminate() may leave a busy native writer alive briefly. Never steal its guard. */
+ async function acquireGuard(
+@@ -251,6 +252,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
+   async commit(
+     mutations: readonly PersistOperation[],
+     records: readonly ReplicaRecord[],
++    unsaved: boolean,
+     capture: () => readonly ReplicaImage[],
+   ): Promise<{ readonly base: boolean }> {
+     if (this.#guard === null) throw new VfsError('EPERM', '/', 'OPFS replica writer was closed');
+@@ -259,20 +261,37 @@ export class OpfsReplicaStore implements ReplicaPersistence {
+       0,
+     );
+     const appended = this.#sizes.slice(1).reduce((sum, size) => sum + size, 0);
+-    const base =
+-      this.#forceBase ||
+-      this.#segments.length === 0 ||
+-      this.#segments.length >= MAX_SEGMENTS ||
+-      appended + nextBytes >= Math.max(MIN_COMPACTION_BYTES, this.#sizes[0] ?? 0);
+-    // Capture is synchronous at the scheduler's batch watermark.
+-    const images = base ? capture() : records;
+-    const paths = [...new Set(mutations.flatMap((operation) => operation.paths))];
+-    const encoded = await encodeSegment(images, paths);
+-    const entries = base ? emptyReplicaEntries() : new Map(this.#entries);
+-    applyReplicaRecords(entries, encoded.records);
++    const grown = appended + nextBytes >= Math.max(MIN_COMPACTION_BYTES, this.#sizes[0] ?? 0);
+     const previous = this.#segments;
++    const many = previous.length >= REPAIR_SEGMENTS;
++    let live = 0;
++    for (const { location } of this.#entries.values())
++      if (location) live += 4 + location.metadata.length + location.size;
++    const garbage = this.#sizes.reduce((sum, size) => sum + size, 0) - live;
++    // Nothing may be appended to nothing, or to a damaged segment.
++    const only = this.#forceBase || previous.length === 0;
++    let base =
++      only ||
++      previous.length >= MAX_SEGMENTS ||
++      garbage >= (many ? live : Math.max(MIN_COMPACTION_BYTES, live)) ||
++      // Only the whole tree repairs paths an earlier commit lost.
++      (unsaved && (many || grown));
++    const paths = [...new Set(mutations.flatMap((operation) => operation.paths))];
++    const write = async () => {
++      // Capture is synchronous at the scheduler's batch watermark.
++      const encoded = await encodeSegment(base ? capture() : records, paths);
++      const entries = base ? emptyReplicaEntries() : new Map(this.#entries);
++      applyReplicaRecords(entries, encoded.records);
++      await writeNative(this.root, segmentName(encoded.digest), encoded.bytes);
++      return { encoded, entries };
++    };
++    const { encoded, entries } = await write().catch((error) => {
++      if (!base || only) throw error;
++      // No room for the tree: the batch alone may fit. HEAD is not touched yet.
++      base = false;
++      return write();
++    });
+     const segments = base ? [encoded.digest] : [...previous, encoded.digest];
+-    await writeNative(this.root, segmentName(encoded.digest), encoded.bytes);
+     await writeNative(this.root, HEAD, await encodeHead(segments));
+     const retiringReaders = base ? [...this.#readers] : [];
+     this.#entries = entries;
+diff --git a/packages/vfs/src/opfs-replica-types.ts b/packages/vfs/src/opfs-replica-types.ts
+index 473f7af81..f78acb0e0 100644
+--- a/packages/vfs/src/opfs-replica-types.ts
++++ b/packages/vfs/src/opfs-replica-types.ts
+@@ -30,6 +30,8 @@ export interface ReplicaPersistence {
+   commit(
+     mutations: readonly PersistOperation[],
+     records: readonly ReplicaRecord[],
++    /** Paths of earlier commits may still not be on the disk. */
++    unsaved: boolean,
+     capture: () => readonly ReplicaImage[],
+   ): Promise<{ readonly base: boolean }>;
+   closeAfter(settled: Promise<void>): void;
+diff --git a/packages/vfs/src/opfs-sync.ts b/packages/vfs/src/opfs-sync.ts
+index 97036b452..9c3b61e60 100644
+--- a/packages/vfs/src/opfs-sync.ts
++++ b/packages/vfs/src/opfs-sync.ts
+@@ -657,7 +657,7 @@ export class OpfsFsSync implements FsSync {
+     if (!replica || !last) throw new Error('Invalid replica batch');
+     try {
+       const records = this.captureReplicaRecords(operations);
+-      const result = await replica.commit(operations, records, () =>
++      const result = await replica.commit(operations, records, this.ledger.failures.size > 0, () =>
+         [...this.index.keys()]
+           .sort((a, b) => a.length - b.length || a.localeCompare(b))
+           .map((path) => this.replicaImage(path)),
