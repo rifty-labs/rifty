@@ -35,7 +35,7 @@ names to a context. Three ways out were measured on 2026-12-23:
    Not so for `this` of a sloppy function: through a variable, a loop over objects made in it took 48–93 ms instead of
    27–47 (2M objects, three pairs of runs), so `this.r()` keeps the inexact `message` the compat row names.
 4. Compiled scripts are kept, 16M characters at most: a test runner makes the same scripts again for each file.
-5. The engine is a file, `vm-engine.js` (39 KB, 12 KB gzipped), read by the first context or script (ADR-0640's
+5. The engine is a file, `vm-engine.js` (42 KB, 13 KB gzipped), read by the first context or script (ADR-0640's
    way): in the bundle it cost every start 5.9 KB gzipped;
    as a file the start is 2.3 KB smaller than with the old engine. A guest may have changed its globals by then, so the bundle keeps
    their descriptors from its load (`realm-snapshot.ts`).
