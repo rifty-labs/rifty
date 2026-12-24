@@ -308,6 +308,15 @@ export class IncomingMessage extends Readable {
     // pipeline's destroyer detaches the socket so its callback can still reply.
     if (this.aborted && this.socket) this[abortResponse]?.(err);
   }
+  /** Node's older name of `socket`. */
+  get connection(): IncomingMessageSocket {
+    return this.socket;
+  }
+
+  set connection(socket: IncomingMessageSocket) {
+    this.socket = socket;
+  }
+
   constructor(request: Request | IncomingMessageInit) {
     super({ objectMode: false });
     // _http_incoming: suppress speculative read(0) until actual demand.

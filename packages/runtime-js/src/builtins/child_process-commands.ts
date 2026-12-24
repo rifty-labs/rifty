@@ -10,8 +10,8 @@ import { createChildOutput } from '@riftydev/kernel/internal';
  */
 
 import type { Readable, Writable } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
+import { pushInto } from './child_process-output.ts';
 import {
   type ChildTerminal,
   type HostTerminalStdio,
@@ -317,13 +317,7 @@ export function startHostCommand(
     nodeChildSpawnOptions(at.cwd, at.federated),
   );
   wiring.handle = handle;
-  handle.on(
-    'stdout',
-    bindFrame((chunk) => stdout.push(chunk)),
-  );
-  handle.on(
-    'stderr',
-    bindFrame((chunk) => stderr.push(chunk)),
-  );
+  handle.on('stdout', pushInto(stdout));
+  handle.on('stderr', pushInto(stderr));
   return { handle, stdin: queue.writable, stdout, stderr };
 }

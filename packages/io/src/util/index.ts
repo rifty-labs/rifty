@@ -29,3 +29,4 @@ export {
   nativeViewBytes,
 } from './view-bytes.ts';
 export * from './async-context.ts';
+export { type Domain, type DomainCarrier, carryDomains } from './domain-context.ts';

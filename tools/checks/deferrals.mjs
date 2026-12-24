@@ -76,7 +76,7 @@ export const ALLOWED = [
     2,
     'marks the end of a settled reaction; runs no guest code',
   ],
-  ['packages/io/src/deferral.ts', 1, 'the helper itself'],
+  ['packages/io/src/deferral.ts', 2, 'the helper itself, over the engine’s function'],
   [
     'packages/io/src/streams/pipeline.ts',
     2,
@@ -124,7 +124,7 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/process.ts',
-    1,
+    2,
     'the tick queue’s drain; `nextTick` refuses before it',
   ],
   ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],
@@ -133,8 +133,8 @@ export const ALLOWED = [
 /** Hosts whose process ends at once: counted, not classified (burn-down). */
 export const UNCLASSIFIED = {
   'packages/net/src/http/request.ts': 2,
-  'packages/net/src/http/server.ts': 5,
-  'packages/net/src/net.ts': 3,
+  'packages/net/src/http/server.ts': 4,
+  'packages/net/src/net.ts': 2,
   'packages/net/src/ws/bridge.ts': 3,
   'packages/net/src/ws/in-process.ts': 10,
   'packages/kernel/src/process-manager.ts': 2,

@@ -1,0 +1,9 @@
+{
+  "name": "e2e-domain",
+  "private": true,
+  "dependencies": {
+    "gulp": "5.0.1",
+    "hapi": "16.8.4",
+    "raven": "2.6.4"
+  }
+}

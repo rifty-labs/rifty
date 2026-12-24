@@ -4,6 +4,7 @@ import {
   asyncContext,
   bindFrame,
   installedProxyIdentity,
+  runInFrame,
   timeoutInspect,
 } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
@@ -22,7 +23,6 @@ class Immediate {
   }
 }
 type ImmediateHandle = Immediate;
-const reflectApply = Reflect.apply;
 
 type HostTimeout = ReturnType<typeof globalThis.setTimeout>;
 interface HostTimerRefHooks {
@@ -302,15 +302,12 @@ class Timeout {
         const start = timer._repeat ? trunc(now()) : undefined;
         const previous = scope.currentId;
         scope.currentId = timer.#id;
-        const frame = asyncContext.c;
-        asyncContext.c = (timer[contextFrame] as object | undefined) ?? null;
         try {
           const args = timer._timerArgs;
           if (args === undefined && typeof callback !== 'function')
             throw new primordials.TypeError('timer._onTimeout is not a function');
-          reflectApply(callback, timer, args === undefined ? [] : args);
+          runInFrame(timer[contextFrame] ?? null, callback, timer, args === undefined ? [] : args);
         } finally {
-          asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
           if (repeat && timer._idleTimeout !== -1 && !isActiveProcessExiting()) {
@@ -416,12 +413,9 @@ const immediates = new Map<number, ImmediateItem>();
 function runImmediate(item: ImmediateItem): void {
   const callback = item.handle._onImmediate;
   if (callback === null) return;
-  const previous = asyncContext.c;
-  asyncContext.c = item.frame;
   try {
-    reflectApply(callback, item.handle, item.args);
+    runInFrame(item.frame, callback, item.handle, item.args);
   } finally {
-    asyncContext.c = previous;
     item.handle._onImmediate = null;
   }
 }

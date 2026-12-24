@@ -1,5 +1,20 @@
 import { primordials } from '../primordials/node-primordials.ts';
 
+export interface DomainRuns {
+  /** `runInFrame` that enters the frame's domain too. */
+  readonly run: typeof runInFrame;
+  /** `enterFrame`'s: a store changed, the domain did not. */
+  readonly put: (frame: object | null) => void;
+  /** The callbacks `lib/domain.js` gave `createHook`: `AsyncResource` calls them. */
+  readonly hook: DomainHook;
+}
+export interface DomainHook {
+  init(asyncId: number, type: string, triggerAsyncId: number, resource: object): void;
+  before(asyncId: number): void;
+  after(asyncId: number): void;
+  destroy(asyncId: number): void;
+}
+
 /**
  * The realm's async context frame: rifty's stand-in for V8's continuation-preserved embedder data.
  * `c` is the current frame (`null`: none). Guest code compiled by the module loader saves and
@@ -13,6 +28,8 @@ export interface AsyncContextCell {
   c: object | null;
   /** Set by the first `AsyncLocalStorage`: until then every frame is `null`. */
   active: boolean;
+  /** Once the program made a `node:domain` (`carryDomains`). */
+  domains?: DomainRuns;
   /** The state of a function resumed now: 0, or `undefined` inside an async generator's `next()`. */
   n: 0 | undefined;
   /** What rewritten code uses; a class's instance holds its value under `ª`. */
@@ -351,7 +368,8 @@ const end = (): void => {
  * with that run.
  */
 export function enterFrame(frame: object | null): void {
-  cell.c = frame;
+  if (cell.domains === undefined) cell.c = frame;
+  else cell.domains.put(frame);
   if (frame === null || ending) return;
   ending = true;
   enqueue(end);
@@ -365,6 +383,7 @@ export function runInFrame(
   self: unknown,
   args: unknown[],
 ): unknown {
+  if (cell.domains !== undefined) return cell.domains.run(frame, fn, self, args);
   const previous = cell.c;
   cell.c = frame;
   try {
@@ -389,6 +408,19 @@ function reaction(fn: Callback): Callback {
     cell.c = frame;
     try {
       return inFrame(fn(value));
+    } finally {
+      cell.c = null;
+    }
+  };
+}
+
+/** As Node's `runMicrotask`: a job of its own, over before its error is reported. */
+function microtask(callback: Callback): () => void {
+  const frame = cell.c;
+  return () => {
+    cell.c = frame;
+    try {
+      callback();
     } finally {
       cell.c = null;
     }
@@ -448,7 +480,7 @@ export function activateAsyncContext(): void {
     'queueMicrotask',
     {
       queueMicrotask(callback: unknown) {
-        enqueueOwn(typeof callback === 'function' ? bindFrame(callback as Callback) : callback);
+        enqueueOwn(typeof callback === 'function' ? microtask(callback as Callback) : callback);
       },
     }.queueMicrotask,
   );

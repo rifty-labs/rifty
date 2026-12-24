@@ -225,7 +225,7 @@ export class Server extends EventEmitter {
     const resolvedPort = requested === 0 ? allocateEphemeralPort() : requested;
     if (requested === 0) {
       register(resolvedPort);
-      queueMicrotask(() => {
+      deferTask(() => {
         this.emit('listening');
         callback?.();
       });

@@ -13,6 +13,7 @@ import {
   Buffer,
   EventEmitter,
   NotImplementedError,
+  deferTask,
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
@@ -134,13 +135,11 @@ export class HttpServer extends EventEmitter {
         const req = new IncomingMessage(request);
         const res = new ServerResponse();
         res[bindRequest](request, req, this.liveReplies);
-        try {
+        // In a job of its own: what it throws is the program's uncaught error, not the client's answer.
+        deferTask(() => {
           this.handler(req, res);
           this.emit('request', req, res);
-        } catch (err) {
-          this.liveReplies.delete(res);
-          throw err;
-        }
+        });
         return res.toResponse();
       }) as never) as PortHandler;
       registerPort(port, handler, portRegistrationOwner(this));
@@ -149,7 +148,7 @@ export class HttpServer extends EventEmitter {
     const port = requested === 0 ? allocateEphemeralPort() : requested;
     if (requested === 0) {
       register(port);
-      queueMicrotask(() => {
+      deferTask(() => {
         this.emit('listening');
         callback?.();
       });

@@ -1,0 +1,1 @@
+- `@riftydev/io/internal` `carryDomains`: `node:domain`'s active domain in the async context frame (ADR-0672).

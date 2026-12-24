@@ -59,7 +59,7 @@ Stack frames (`formatError` with colours, `io/src/repl/inspect-colors.ts`):
 
 - `    at x (node:internal/…:1:1)`: Node greys every `BuiltinModule` id, `internal/*` included;
   rifty checks its realm's builtin registry, which has no internal ids and no builtin the realm
-  does not compose (`node:test`, `node:domain`, `node:trace_events`, …; `node:net`/`http` in a
+  does not compose (`node:test`, `node:trace_events`, …; `node:net`/`http` in a
   realm without net), so the frame prints plain. rifty's own stacks carry no such frames; a
   guest-made stack does. Parity `util/inspect-colors-declared` `internal-frame`.
 - A frame holding the cwd only as a file URL (`file:///my%20project/m.mjs`) needs the cwd's

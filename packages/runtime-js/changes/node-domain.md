@@ -1,0 +1,6 @@
+- `node:domain` works: Node v24.16.0's own `lib/domain.js`. An error thrown in a timer, `setImmediate`, `nextTick`, file, HTTP, child process or stream callback, or left in a promise, reaches its domain; gulp 5, hapi 16 and raven 2 run. `require('domain')` threw `Cannot find module 'domain'`.
+- `process.setUncaughtExceptionCaptureCallback` and `process.hasUncaughtExceptionCaptureCallback`.
+- `atime`, `mtime`, `ctime` and `birthtime` of `fs.Stats` can be assigned, as vinyl-fs does (gulp's `dest`); they threw.
+- An error thrown in an `fs` callback reaches `'uncaughtException'` before the ticks and promise jobs that callback queued.
+- An error thrown in a `'data'` listener of a child's `stdout`/`stderr` reaches `'uncaughtException'`; it was lost.
+- `dns.lookup` calls a callback that throws once, not twice.

@@ -1,0 +1,2 @@
+- An error thrown in an HTTP server's request listener is the process's uncaught error, as in Node; it was the client's `'error'` and the server went on. One thrown in a client's `'response'` listener is `'uncaughtException'`, not `'unhandledRejection'`.
+- `req.connection` of a server's request, the older name of `req.socket`; hapi 16 reads it.

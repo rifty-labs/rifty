@@ -154,7 +154,7 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   reorders ADR-0085) → backlog `runtime-js/late-unhandled-rejection-drain`.
 - Zero-ref drains settle one host task later.
 - Explicit gaps (compat rows): `beforeExit` and `rejectionHandled` are not
-  emitted; `setUncaughtExceptionCaptureCallback` is absent; worker-thread
+  emitted; `setUncaughtExceptionCaptureCallback` came with ADR-0672; worker-thread
   natural exit stays with map item 8. No-COI in-process hosts (2026-09-25):
   a no-listener throw keeps the realm's default report (the toolchain Worker
   crashes), and a command's eval fatal rejection or a terminal with a live

@@ -7,7 +7,9 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { childTimeout } from './child_process-spawn-lifetime.ts';
+import { runNodeCallback } from './process-lifecycle-events.ts';
 
 const DEFAULT_MAX_BUFFER = 1024 * 1024;
 
@@ -52,6 +54,12 @@ type BufferedExecutionError = Error & {
   signal?: string | null;
   cmd?: string;
 };
+
+/** A child's output into its stream, in the frame of now; a listener's throw is uncaught, as in Node. */
+export function pushInto(stream: Readable): (chunk: unknown) => void {
+  const push = bindFrame((chunk: unknown) => stream.push(chunk));
+  return (chunk) => runNodeCallback(push, chunk);
+}
 
 export function normalizeBufferedExecutionOptions(
   options: BufferedExecutionOptions,

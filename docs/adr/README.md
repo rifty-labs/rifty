@@ -145,6 +145,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
+| 0672 | node:domain is Node's lib/domain.js over the async context frame |
 
 ### runtime-wasi
 

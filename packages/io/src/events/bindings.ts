@@ -31,7 +31,11 @@
  */
 import { loadBuiltin, readBuiltinUncached } from '../builtin-registry.ts';
 import { kIsNodeError } from '../errors.ts';
-import { type Primordials, primordials } from '../primordials/node-primordials.ts';
+import {
+  type Primordials,
+  type SafeFinalizationRegistryLike,
+  primordials,
+} from '../primordials/node-primordials.ts';
 import { asyncContext, enterFrame } from '../util/async-context.ts';
 import createNodeEvents from './generated/node-events.js';
 
@@ -226,26 +230,35 @@ const hostEventTarget = (host: Host): NodeEventTarget => ({
 });
 
 /**
- * What `AsyncResource` reads of Node's `internal/async_hooks` where no hook is enabled (rifty has no
- * `createHook`, backlog runtime-js/async-hooks-silent-stubs). Its ids are never shown:
+ * What `AsyncResource` reads of Node's `internal/async_hooks`: the one hook there can be is
+ * `node:domain`'s (no `createHook`, backlog runtime-js/async-hooks-silent-stubs). Its ids are never shown:
  * `asyncId()`/`triggerAsyncId()` throw by name (`util/async-resource.ts`).
  */
 const asyncHooksBinding = (): Mod => {
-  const no = (): boolean => false;
-  const nothing = (): void => {};
-  const id = (): number => 0;
+  const hooked = (): boolean => asyncContext.domains !== undefined;
+  let ids = 0;
+  let collected: SafeFinalizationRegistryLike<number> | undefined;
   return {
     symbols: {
       async_id_symbol: P().Symbol('asyncId'),
       trigger_async_id_symbol: P().Symbol('triggerAsyncId'),
     },
-    newAsyncId: id,
-    getDefaultTriggerAsyncId: id,
-    emitBefore: nothing,
-    emitDestroy: nothing,
-    hasAsyncIdStack: no,
-    initHooksExist: no,
-    destroyHooksExist: no,
+    newAsyncId: (): number => ++ids,
+    getDefaultTriggerAsyncId: (): number => 0,
+    emitInit: (id: number, type: string, trigger: number, resource: object): void =>
+      asyncContext.domains?.hook.init(id, type, trigger, resource),
+    emitBefore: (id: number): void => asyncContext.domains?.hook.before(id),
+    emitAfter: (id: number): void => asyncContext.domains?.hook.after(id),
+    emitDestroy: (id: number): void => asyncContext.domains?.hook.destroy(id),
+    registerDestroyHook(resource: object, id: number): void {
+      collected ??= new (P().SafeFinalizationRegistry)<number>((gone) =>
+        asyncContext.domains?.hook.destroy(gone),
+      );
+      collected.register(resource, id);
+    },
+    hasAsyncIdStack: hooked,
+    initHooksExist: hooked,
+    destroyHooksExist: hooked,
   };
 };
 
@@ -374,6 +387,7 @@ export function nodeEventsShared(
     | 'async_hooks'
     | 'internal/async_context_frame'
     | 'internal/async_local_storage/async_context_frame'
+    | 'internal/errors'
     | 'internal/events/abort_listener'
     | 'internal/events/symbols',
 ): Readonly<Mod> {

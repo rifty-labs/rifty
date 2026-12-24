@@ -756,7 +756,8 @@ export class ClientRequest extends EventEmitter {
       runInFrame(this.#frame, failed, undefined, []);
       return;
     }
-    runInFrame(this.#frame, this.#receive, this, [socket, result]);
+    // Out of this promise's job: what a listener throws is uncaught, not a rejection.
+    runInFrame(this.#frame, deferTask, undefined, [() => this.#receive(socket, result)]);
   }
 
   #receive(socket: ClientSocket, result: TransportResult): void {

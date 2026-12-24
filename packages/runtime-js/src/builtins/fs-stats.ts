@@ -25,6 +25,10 @@ export class Stats {
   atimeMs: number;
   ctimeMs: number;
   birthtimeMs: number;
+  declare atime: Date;
+  declare mtime: Date;
+  declare ctime: Date;
+  declare birthtime: Date;
   private readonly _isFile: boolean;
   private readonly _isDirectory: boolean;
   private readonly _isSymbolicLink: boolean;
@@ -60,15 +64,6 @@ export class Stats {
       this.blksize = 0;
     }
   }
-  get atime(): Date {
-    return new Date(this.atimeMs);
-  }
-  get ctime(): Date {
-    return new Date(this.ctimeMs);
-  }
-  get birthtime(): Date {
-    return new Date(this.birthtimeMs);
-  }
   isFile(): boolean {
     return this._isFile;
   }
@@ -90,9 +85,6 @@ export class Stats {
   isSocket(): boolean {
     return false;
   }
-  get mtime(): Date {
-    return new Date(this.mtimeMs);
-  }
 }
 
 export interface StatOptions {
@@ -110,10 +102,12 @@ function dateAccessor(field: 'atime' | 'mtime' | 'ctime' | 'birthtime'): Propert
   return {
     enumerable: true,
     configurable: true,
-    get(this: BigIntStats) {
-      return new Date(Number(this[ms]));
+    get(this: Stats | BigIntStats) {
+      const value = new Date(Number(this[ms]));
+      this[field] = value;
+      return value;
     },
-    set(this: BigIntStats, value: unknown) {
+    set(this: Stats | BigIntStats, value: unknown) {
       Object.defineProperty(this, field, { value, writable: true });
     },
   };
@@ -139,10 +133,10 @@ export class BigIntStats {
   mtimeNs: bigint;
   ctimeNs: bigint;
   birthtimeNs: bigint;
-  declare readonly atime: Date;
-  declare readonly mtime: Date;
-  declare readonly ctime: Date;
-  declare readonly birthtime: Date;
+  declare atime: Date;
+  declare mtime: Date;
+  declare ctime: Date;
+  declare birthtime: Date;
   constructor(s: Stats) {
     this.dev = BigInt(s.dev);
     this.mode = BigInt(s.mode);
@@ -186,6 +180,7 @@ export class BigIntStats {
   }
 }
 for (const f of ['atime', 'mtime', 'ctime', 'birthtime'] as const) {
+  Object.defineProperty(Stats.prototype, f, dateAccessor(f));
   Object.defineProperty(BigIntStats.prototype, f, dateAccessor(f));
 }
 

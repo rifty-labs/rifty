@@ -1,0 +1,1 @@
+- Programs that need `node:domain` run: gulp 5, hapi 16, raven 2. An error thrown in an HTTP request listener ends the program or reaches its `'uncaughtException'`, as in Node.

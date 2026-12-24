@@ -153,6 +153,11 @@ export interface SafeMapLike<K, V> {
   delete(key: K): boolean;
 }
 
+export interface SafeFinalizationRegistryLike<T> {
+  register(target: object, held: T, token?: object): void;
+  unregister(token: object): boolean;
+}
+
 /** The members rifty's own code reads (Node's object has ≈ 814; each typed as Node builds it). */
 export interface Primordials {
   readonly ArrayPrototypePush: Uncurried<number, unknown[]>;
@@ -202,6 +207,9 @@ export interface Primordials {
   ) => object;
   readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
   readonly SafeMap: new <K, V>() => SafeMapLike<K, V>;
+  readonly SafeFinalizationRegistry: new <T>(
+    cleanup: (held: T) => void,
+  ) => SafeFinalizationRegistryLike<T>;
   readonly SafeWeakMap: new <K extends object, V>() => SafeMapLike<K, V>;
   readonly Set: SetConstructor;
   readonly SetPrototypeForEach: <T>(self: Set<T>, each: (value: T) => void) => void;

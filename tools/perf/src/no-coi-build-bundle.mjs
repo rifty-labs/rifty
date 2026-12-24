@@ -124,8 +124,8 @@ const JS = 'text/javascript';
 
 /**
  * The files a program's first use reads (ADR-0640), placed as `packages/rifty/README.md` tells a host
- * whose bundler does not emit them (esbuild): every `.wasm` of `@riftydev/runtime-js/dist`, beside the
- * Worker's files. Not minified: `body` is the file.
+ * whose bundler does not emit them (esbuild): every `.wasm` of `@riftydev/runtime-js/dist` and
+ * `node-glob.js`, beside the Worker's files. Not minified: `body` is the file.
  */
 export function runtimeFiles(root) {
   const dist = resolve(root, 'packages/runtime-js/dist');
@@ -133,13 +133,13 @@ export function runtimeFiles(root) {
   const worker = BUNDLES.find(({ entry }) => entry === 'worker.ts').outdir;
   return new Map(
     readdirSync(dist)
-      .filter((name) => name.endsWith('.wasm'))
+      .filter((name) => name.endsWith('.wasm') || name === 'node-glob.js')
       .map((name) => {
         const body = readFileSync(resolve(dist, name));
         return [
           `/${worker}/${name}`,
           {
-            type: 'application/wasm',
+            type: name.endsWith('.wasm') ? 'application/wasm' : JS,
             body,
             gzip: gzipSync(body),
             etag: `"${createHash('sha256').update(body).digest('hex')}"`,

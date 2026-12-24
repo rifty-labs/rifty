@@ -57,6 +57,7 @@ import {
   type BufferedExecutionOutput,
   collectChildProcessOutput,
   normalizeBufferedExecutionOptions,
+  pushInto,
 } from './child_process-output.ts';
 import { captureParent } from './child_process-owner.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
@@ -446,8 +447,8 @@ function spawnViaSameRealm(
         io,
         ownHandle,
         inboundIpc: child.inboundIpc,
-        stdoutPush: bindFrame((chunk) => stdout.push(chunk)),
-        stderrPush: bindFrame((chunk) => stderr.push(chunk)),
+        stdoutPush: pushInto(stdout),
+        stderrPush: pushInto(stderr),
         toParent: bindFrame((message) => child.emit('message', message)),
         stdinPipe,
         federated: parent.federated,
@@ -458,14 +459,8 @@ function spawnViaSameRealm(
   );
 
   wiring.handle = handle;
-  handle.on(
-    'stdout',
-    bindFrame((chunk) => stdout.push(chunk)),
-  );
-  handle.on(
-    'stderr',
-    bindFrame((chunk) => stderr.push(chunk)),
-  );
+  handle.on('stdout', pushInto(stdout));
+  handle.on('stderr', pushInto(stderr));
   const child = new ChildProcess(childStart, handle, ipc, {
     receiver,
     stdin: stdinPipe.writable,

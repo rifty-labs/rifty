@@ -1,0 +1,37 @@
+import { runPrograms } from '../domain/run-programs.ts';
+
+// A callback's throw is uncaught once, before what the callback queued, and its caller goes on.
+const program = (body: string): string => `
+const { writeSync } = require('node:fs');
+const say = (...parts) => writeSync(1, parts.join(' ') + '\\n');
+process.on('uncaughtException', (e, origin) => say('uncaught', e.message, origin));
+process.on('unhandledRejection', (e) => say('unhandled', e.message));
+const boom = () => {
+  say('called');
+  process.nextTick(() => say('tick'));
+  Promise.resolve().then(() => say('job'));
+  throw new Error('boom');
+};
+${body}
+`;
+
+export default runPrograms({
+  'fs.js': program("require('node:fs').stat('.', boom);"),
+  'child-output.js': program(
+    "require('node:child_process').spawn(process.execPath, ['-v']).stdout.on('data', boom).on('end', () => say('end'));",
+  ),
+  'http-response.js': program(`const http = require('node:http');
+const server = http.createServer((req, res) => res.end('body')).listen(0, () => {
+  http.get({ port: server.address().port, agent: false }, (res) => { server.close(); res.resume(); boom(); });
+});`),
+  // The client hears of it only from what the program answers later.
+  'http-handler.js': program(`const http = require('node:http');
+const server = http.createServer((req, res) => {
+  setTimeout(() => { res.end('later'); server.close(); }, 5);
+  boom();
+}).listen(0, () => {
+  http.get({ port: server.address().port, agent: false }, (res) => {
+    res.setEncoding('utf8').on('data', (text) => say(res.statusCode, text));
+  });
+});`),
+});

@@ -3,6 +3,7 @@
  * (`makeCallback`, `validateFunction(cb, 'cb')`) and delivers the outcome from the
  * request's completion (`fs-io-turn.ts`).
  */
+import { primordials } from '@riftydev/io';
 import { asyncContext, bindFrame } from '@riftydev/io/internal';
 import { invalidArgType } from '../internal/node-received.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -23,7 +24,9 @@ export function deliver(cb: AnyCallback, run: Promise<unknown>, voided = false):
   const given = cb as unknown as Delivered;
   const fn = asyncContext.active ? bindFrame(given) : given;
   const callback = owner ? (...args: unknown[]) => owner.invoke(() => fn(...args)) : fn;
-  run.then(
+  // The engine's `then`: the callback runs in its own frame, not in a promise job's.
+  primordials.PromisePrototypeThen(
+    run,
     (value) => (voided ? runNodeCallback(callback, null) : runNodeCallback(callback, null, value)),
     (error) => runNodeCallback(callback, error),
   );

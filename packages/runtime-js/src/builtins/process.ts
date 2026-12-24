@@ -133,6 +133,7 @@ function installProcessExitErrorTrap(): void {
 }
 
 const reflectApply = Reflect.apply;
+const enqueueMicrotask = globalThis.queueMicrotask.bind(globalThis); // the drain has no frame
 
 function drainNextTicks(): void {
   // `.length` read each time: a tick queued by a tick runs in this drain.
@@ -162,9 +163,7 @@ function drainNextTicks(): void {
 }
 
 function ensureDrainScheduled(): void {
-  if (nextTickQueue.length === 1) {
-    queueMicrotask(drainNextTicks);
-  }
+  if (nextTickQueue.length === 1) enqueueMicrotask(drainNextTicks);
 }
 
 function nextTick(this: unknown, fn: (...args: unknown[]) => void, ...args: unknown[]): void {

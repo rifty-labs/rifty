@@ -45,12 +45,14 @@ export const dns = {
     if (typeof callback !== 'function') throw invalidCallback(callback);
     noteDnsLookup(hostname);
     const answer = (): void => {
+      let found: { address: string; family: number };
       try {
-        const { address, family } = lookupLocal(hostname);
-        callback(null, address, family);
+        found = lookupLocal(hostname);
       } catch (err) {
         callback(err as Error);
+        return;
       }
+      callback(null, found.address, found.family);
     };
     // Node: an address or no name answers on a tick, a name asks the pool.
     if (asksNobody(hostname)) admitTick(answer);
