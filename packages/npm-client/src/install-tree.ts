@@ -76,10 +76,11 @@ export async function resolveInstallTree(
   ) => Promise<ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>>,
 ): Promise<InstallTree> {
   const asked = new Set(request.add?.map((spec) => spec.slice(0, spec.indexOf('@', 1))));
-  const lock = prior.lock && textWithTwins(policy, prior.lock, asked, prior.frozen);
+  const from = prior.frozen ? 'frozen lock' : 'lock';
+  const lock = prior.lock && textWithTwins(policy, prior.lock, asked, from);
   let record: string | undefined;
   try {
-    record = prior.record ? textWithTwins(policy, prior.record, asked) : undefined;
+    record = prior.record ? textWithTwins(policy, prior.record, asked, 'record') : undefined;
   } catch {
     // Damaged: npm reads the file itself, and does without it.
   }
@@ -188,13 +189,13 @@ export async function answersAlone(npm: Npm, policy: TreePolicy, lock: Lockfile)
 /**
  * The lock with the edges to those twins it has: else npm drops them as nobody's. Where the only
  * substitute is for another version, npm picks again if its own lock or the user's request leads
- * there; a version rifty recorded, or any under `npm ci`, is refused, not moved.
+ * there; a version rifty wrote into the project's lock, or any under `npm ci`, is refused, not moved.
  */
 function textWithTwins(
   policy: TreePolicy,
   lock: Lockfile,
   asked: ReadonlySet<string> = new Set(),
-  frozen = false,
+  from: 'lock' | 'record' | 'frozen lock' = 'lock',
 ): string {
   const entries = Object.entries(lock.packages).map(([path, entry]) => [path, { ...entry }]);
   const copy: Lockfile = { ...lock, packages: Object.fromEntries(entries) };
@@ -202,14 +203,14 @@ function textWithTwins(
     const at = lockfilePathBareName(path);
     // Older rifty's own scheme: no address npm can ask.
     if (entry.resolved?.startsWith('rifty:')) Reflect.deleteProperty(entry, 'resolved');
-    if (frozen || isInTarball(copy, path) || (entry.name ?? at) !== at) continue;
+    if (from === 'frozen lock' || isInTarball(copy, path) || (entry.name ?? at) !== at) continue;
     if (policy.keepsOriginal(at)) {
       // Pinned as a substitute: says nothing of what the override asks for.
       if (entry.riftyShadowRecipe) delete copy.packages[path];
       continue;
     }
     const isAsked = asked.has(at) && path === `node_modules/${at}`;
-    if (entry.riftyShadowRecipe && !isAsked) continue;
+    if (from === 'lock' && entry.riftyShadowRecipe && !isAsked) continue;
     if (
       isOutOfReach(at, entry.version, policy.runtimeTier) ||
       (isAsked && !isProven(at, entry.version, policy.runtimeTier))

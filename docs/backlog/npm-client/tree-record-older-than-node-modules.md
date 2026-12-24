@@ -24,3 +24,10 @@ The stamp goes through a temporary file and a rename: `node_modules` is then new
 The record is the last thing written into `node_modules`, or the stamp lives outside it (with
 `install-record-visible-in-node-modules`). Red first: the four steps above in
 `tests/integration/npm-placement.parity.test.ts`'s shape, through the shell command.
+
+## Beside it (#1410 review, 2026-12-24)
+
+- Without a lock, a record edited by hand so that a package's `name` is not text (`"name": 42`) fails
+  the install with a `TypeError`; npm 11.21.3 installs. Other damage makes it no record.
+- Another project's tree at this root, an open that fails, then a reload of the page: whose the tree is
+  was only in memory, so the next open without a lock keeps its versions that are in range.

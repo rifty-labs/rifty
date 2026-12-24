@@ -156,8 +156,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   let activeProject = options.initial ? packageProject(options.initial) : null;
   /** Projects that opened without their packages; an install that storage kept takes them out. */
   const unrestored = new Set<string>();
-  /** Trees the next install replaces at its `beforeLink`, not merges into; true: another project's. */
-  const staleTrees = new Map<string, boolean>();
+  /** Trees the next install replaces at its `beforeLink`, not merges into: root → whose project's.
+   * An install that fails before has used up the claim that says so. */
+  const staleTrees = new Map<string, string>();
   const firstMaterializationPhases = new Map<string, 'preparing' | 'deferred' | 'consuming'>();
   if (options.initial) {
     configs.set(configKey(options.initial.cfg.root, options.initial.slug), options.initial);
@@ -332,7 +333,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         if (command.fallback === 'install') {
           // An open: the project's files are the user's (ADR-0635); only the tree is replaced, later.
           assertInputsNotLinks(options.fsSync, root);
-          staleTrees.set(root, (execution.claim.priorSlug ?? slug) !== slug);
+          staleTrees.set(root, execution.claim.priorSlug ?? staleTrees.get(root) ?? slug);
           assertRestorableInputs(options.fsSync, root);
           return;
         }
@@ -394,15 +395,16 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
         const { root, slug } = request.project;
         const config = configs.get(configKey(root, slug));
+        const isForeign = () => (staleTrees.get(root) ?? slug) !== slug;
         const scripts = request.type === 'terminal-install' ? request.scripts : undefined;
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
-          prepareEmptyInstall: async () => void staleTrees.set(root, staleTrees.get(root) ?? false),
+          prepareEmptyInstall: async () => void staleTrees.set(root, staleTrees.get(root) ?? slug),
           replacesTree: () => staleTrees.has(root),
-          foreignTree: () => staleTrees.get(root) === true,
+          foreignTree: isForeign,
           beforeLink: () => {
-            const isForeign = staleTrees.get(root) === true;
-            if (staleTrees.delete(root)) clearInstalledTree(options.fsSync, root, isForeign);
+            const foreign = isForeign();
+            if (staleTrees.delete(root)) clearInstalledTree(options.fsSync, root, foreign);
           },
           packageAcquisitionAuthority: packages,
           ...(scripts && {
@@ -416,14 +418,15 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 // At an open `prepareEnsure` has done this, without the user's files.
                 if (request.type === 'ensure' || !config.fromScratch || !info.fullInstall) return;
                 if (normalizePath(ctx.cwd) !== normalizePath(request.project.root)) return;
-                if (info.priorTrustedTree || info.priorSessionSlug === slug) return;
-                const manifestIsForeign =
-                  (info.priorSessionSlug ?? slug) !== slug || (info.priorSlug ?? slug) !== slug;
+                const session = info.priorSessionSlug;
+                if (info.priorTrustedTree || session === slug) return;
+                const manifestIsForeign = (session ?? info.priorSlug ?? slug) !== slug;
+                const treeOf = info.priorSlug ?? staleTrees.get(root) ?? session ?? slug;
                 // npm's record of this project's tree still holds (ADR-0649).
                 const record = `${root}/node_modules/.package-lock.json`;
-                if (execution.keptTree && !manifestIsForeign && options.fsSync.existsSync(record))
-                  return;
-                staleTrees.set(root, manifestIsForeign || staleTrees.get(root) === true);
+                const isOwn = !manifestIsForeign && treeOf === slug;
+                if (execution.keptTree && isOwn && options.fsSync.existsSync(record)) return;
+                staleTrees.set(root, treeOf);
                 prepareProjectInstallTree(options.fsSync, request.project.root, {
                   keepTree: true,
                   ...(manifestIsForeign ? { packageJsonText: config.cfg.packageJson } : {}),

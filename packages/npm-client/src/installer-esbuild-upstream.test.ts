@@ -273,18 +273,35 @@ describe('upstream esbuild install policy', () => {
     expect(await tree(f.vfs, `${root}/node_modules`)).toEqual(beforeTree);
   }, 60_000);
 
-  it('without its lock a tree of COI becomes one of no COI', async () => {
-    const f = await fixture('0.28.2');
-    await manifest(f.vfs, '^0.28.0');
-    const options = { vfs: f.vfs, cwd: root, registry: f.registry, onSubstitution: () => {} };
-    await install({ ...options, runtimeTier: 'coi' });
-    await f.vfs.rm(`${root}/package-lock.json`);
-    await install({ ...options, runtimeTier: 'no-coi' });
-    for (const name of ['esbuild', 'esbuild-wasm']) {
-      const at = `${root}/node_modules/${name}/package.json`;
-      expect(JSON.parse(await f.vfs.readFileText(at)).version, name).toBe('0.28.0');
-    }
-  }, 60_000);
+  // A host that runs scripts is what makes an install write npm's record of the tree.
+  const none = () => Promise.reject(new Error('no package here has a script'));
+  it.each([
+    ['', false],
+    [' with a record of it', true],
+  ])(
+    'without its lock a tree of COI%s becomes one of no COI',
+    async (_, runsScripts) => {
+      const f = await fixture('0.28.2');
+      const remove = (path: string) => f.vfs.rm(path, { recursive: true, force: true });
+      const scripts = { run: none, remove, rename: none };
+      await manifest(f.vfs, '^0.28.0');
+      const options = {
+        ...{ vfs: f.vfs, cwd: root, registry: f.registry },
+        ...(runsScripts && { scripts }),
+        onSubstitution: () => {},
+      };
+      await install({ ...options, runtimeTier: 'coi' });
+      const record = `${root}/node_modules/.package-lock.json`;
+      expect(await f.vfs.exists(record)).toBe(runsScripts);
+      await f.vfs.rm(`${root}/package-lock.json`);
+      await install({ ...options, runtimeTier: 'no-coi' });
+      for (const name of ['esbuild', 'esbuild-wasm']) {
+        const at = `${root}/node_modules/${name}/package.json`;
+        expect(JSON.parse(await f.vfs.readFileText(at)).version, name).toBe('0.28.0');
+      }
+    },
+    60_000,
+  );
   // The trace is derived: an install checks the bytes by the lock's integrity and writes it anew.
   it.each(['recipe', 'version', 'file', 'legacy-version', 'legacy-optional'] as const)(
     'corrupt dynamic %s identity: the trace is written again, a changed dependency is refused',
