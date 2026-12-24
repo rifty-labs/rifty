@@ -3,12 +3,15 @@
  * esbuild carrier deletion ratchet and emitted-output inventory.
  *
  * Browser parity proves the registry adapter. This finite inventory proves the
- * retired vendored-WASI and Pattern-2 asset carriers cannot remain or return.
+ * retired vendored-WASI and Pattern-2 asset carriers cannot remain or return,
+ * and that the published Workbench worker graphs stay whitespace-minified.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { transformSync } from 'esbuild';
+import { supportAssets } from '../publishing/build-support-assets.mjs';
 
 export const RETIRED_ESBUILD_PATHS = Object.freeze([
   'packages/npm-client/src/internal/shadow/manager.ts',
@@ -101,14 +104,14 @@ const MAX_PUBLISHED_OUTPUT_BYTES = 2_000_000;
 // ADR-0391: exact existing compiler/runtime assets; never a directory-wide waiver.
 const WORKBENCH_ASSET_ROOT = 'packages/workbench/dist/assets/';
 const WORKBENCH_COMPILER_OUTPUTS = Object.freeze({
-  'chunk-YYL3CQII.js': {
-    bytes: 4_893_502,
-    sha256: '34024e353c789124ea33f3d8e791fdc43c8a86cbc24398e7c58380ffb63ec793',
+  'chunk-WY3NFZHN.js': {
+    bytes: 3_606_865,
+    sha256: '51903e4cddfb11cda7c71774429066a1fd7d2a2d693184a1be3e26d5396f621a',
   },
   // Pinned without its leading sibling-chunk imports (`compilerOutputPin`).
   'typescript-worker.js': {
-    bytes: 10_023_318,
-    sha256: 'b5165566145ae7de3fe9d87be45f72aa59a72fd184c94367e532e6a09840ef52',
+    bytes: 6_785_960,
+    sha256: '69c5e89bdf70183fe20433232493799df9a8d2cae65bc0035344cc68a1c4c2c6',
     siblingImports: true,
   },
 });
@@ -257,10 +260,10 @@ function outputFiles(root) {
 
 // ADR-0391 §Corrections 2026-11-24: runtime edits rename, add or drop the worker's
 // leading sibling-chunk imports and rename hashed sibling specifiers; nothing else.
-// esbuild's emitted import forms (dist/assets, main 841fa5300), alias included.
+// esbuild's whitespace-minified import forms (dist/assets since 2026-12-23), alias included.
 const BINDING = '[A-Za-z_$][\\w$]*(?: as [A-Za-z_$][\\w$]*)?';
 const SIBLING_CHUNK_IMPORT = new RegExp(
-  `import (?:\\{\\n(?:  ${BINDING},\\n)*  ${BINDING}\\n\\} from )?"\\./(chunk-[A-Z0-9]{8}\\.js)";\\n`,
+  `import(?:\\{${BINDING}(?:,${BINDING})*\\}from)?"\\./(chunk-[A-Z0-9]{8}\\.js)";`,
   'y',
 );
 const HASHED_SIBLING = /"\.\/([a-z][a-z-]*-)([A-Z0-9]{8})\.js"/gu;
@@ -414,11 +417,56 @@ export function evaluateEsbuildBundleInventory(
   return violations;
 }
 
+// Outside the worker graphs: page-side probes and the classic SW, built unminified.
+const UNMINIFIED_WORKBENCH_ASSETS = new Set([
+  'sw.js',
+  ...supportAssets.map((name) => `${name}.js`),
+]);
+// esbuild's whitespace minifier takes 0% off a published asset; on an unminified build 33 of the
+// COI graph's 53 files exceed both bounds (2026-12-23). Names are the browser-unit row's
+// (`published-assets-names`): `minify` passes this check.
+const REMINIFY_MAX_FRACTION = 0.1;
+const REMINIFY_FLOOR_BYTES = 1_024;
+
+/**
+ * Every published Workbench worker asset is whitespace-minified: an SDK host serves them as
+ * published, and from the unminified graph `node -e ""` took 202 ms against 182 (median of 6,
+ * Chromium, 2026-12-23). Whitespace only: `minify` renames what guests see (`fs.Stats` → `In`).
+ */
+export function evaluateWorkbenchAssetsMinified(
+  root,
+  files = outputFiles(root),
+  readOutput = (path) => readFileSync(`${root}/${path}`),
+) {
+  if (files === null) return ['build outputs missing; run pnpm build:libs'];
+  const violations = [];
+  for (const path of files) {
+    if (!path.startsWith(WORKBENCH_ASSET_ROOT) || !path.endsWith('.js')) continue;
+    if (UNMINIFIED_WORKBENCH_ASSETS.has(path.slice(WORKBENCH_ASSET_ROOT.length))) continue;
+    const bytes = readOutput(path);
+    const { code } = transformSync(bytes.toString('utf8'), {
+      minifyWhitespace: true,
+      format: 'esm',
+      target: 'es2022',
+    });
+    const saved = bytes.byteLength - Buffer.byteLength(code);
+    if (saved > Math.max(bytes.byteLength * REMINIFY_MAX_FRACTION, REMINIFY_FLOOR_BYTES)) {
+      violations.push(
+        `${path}: published worker asset is not whitespace-minified (esbuild takes ${saved} of ${bytes.byteLength} bytes off)`,
+      );
+    }
+  }
+  return violations;
+}
+
 function main() {
+  const root = process.cwd();
+  const files = outputFiles(root);
   const violations = [
-    ...evaluateEsbuildLegacyRetirement(process.cwd()),
-    ...evaluateEsbuildPackagePacklists(process.cwd()),
-    ...evaluateEsbuildBundleInventory(process.cwd()),
+    ...evaluateEsbuildLegacyRetirement(root),
+    ...evaluateEsbuildPackagePacklists(root),
+    ...evaluateEsbuildBundleInventory(root, files),
+    ...(files === null ? [] : evaluateWorkbenchAssetsMinified(root, files)),
   ];
   if (violations.length > 0) {
     console.error(`esbuild-legacy-retirement: ${violations.length} violation(s):`);

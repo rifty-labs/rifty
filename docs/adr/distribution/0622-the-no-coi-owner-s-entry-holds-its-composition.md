@@ -85,8 +85,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   `/bin/sh` by any spelling and a sh file throw at the call `NotImplementedError` `sh` naming
   'shell', plus that with it sh answers as on stock, which refuses some sh invocations and a sh
   file outside a COI Worker (deferred to, not listed); a command of sh
-  (`ls`, `npx`) stock's `child_process.spawn.shell-command` (run it through sh -c), plus that sh -c
-  needs 'shell'. A file, `PATH` name, `node`, ENOENT, EACCES, the npm image's `npx` as on stock
+  (`ls`, `npx`) throws `child_process.spawn.shell-command` naming 'shell', on stock it runs (ADR-0595). A file, `PATH` name, `node`, ENOENT, EACCES, the npm image's `npx` as on stock
   (`no-coi-uncomposed-module.spec.ts`, owner and child; `exec-commands.test.ts`). Open:
   `spawnSync`/`execFileSync` of sh look up first, so 'shell' comes before their own refusal, which
   the shell does not lift; the tier's first is a stock reorder (runtime-js). No package export

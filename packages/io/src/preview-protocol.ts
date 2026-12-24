@@ -16,6 +16,42 @@
 export const DEFAULT_PREVIEW_PREFIX = '/preview/';
 
 /**
+ * Authoritative source tag for a rifty-synthesized preview transport error
+ * (carried out-of-band across internal bridge frames, never injected into
+ * upstream guest HTTP headers).
+ */
+export type PreviewTransportErrorSource = 'sw' | 'bridge' | 'no-listener';
+
+/**
+ * Response header stamped ONLY by the Service Worker on rifty-synthesized
+ * 502/503 responses (from the SW itself or from an internal bridge frame carrying
+ * `transportError`), using the SW's per-SW-instance random nonce negotiated in
+ * `SW_PONG` (refreshed across SW idle restarts). Real upstream guest responses
+ * are never modified.
+ */
+export const PREVIEW_TRANSPORT_ERROR_HEADER = 'x-rifty-preview-error';
+
+/**
+ * True when a preview response came from an upstream guest server (any real
+ * HTTP status >= 100, including Vite's `403 Blocked request` and real guest
+ * 502/503 responses even if the guest sets `x-rifty-preview-error`).
+ * False for `Response.error()` / opaque / `NaN` statuses (`!(status >= 100)`)
+ * and for rifty-synthesized 502/503 transport errors matching the controlling
+ * SW's per-SW-instance `expectedToken` (or any non-empty marker when no
+ * non-empty token is supplied).
+ */
+export function isPreviewUpstreamResponse(
+  response: Pick<Response, 'status' | 'headers'>,
+  expectedToken?: string,
+): boolean {
+  if (!(response.status >= 100)) return false;
+  if (response.status !== 502 && response.status !== 503) return true;
+  const marker = response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER);
+  if (expectedToken !== undefined && expectedToken !== '') return marker !== expectedToken;
+  return marker === null || marker === '';
+}
+
+/**
  * Regex matching the `/preview/<port>/...` request path the SW intercepts.
  * Groups: 1 = `<port>` digits; 2 = optional suffix (`/foo/bar`), empty for the
  * bare `/preview/<port>` form. Exported so adapters can match without re-deriving
@@ -67,8 +103,7 @@ export const PREVIEW_LOCAL_HOST = 'preview.local';
  * The host is `localhost:<port>` — exactly what a real local dev run puts in
  * `Host` — so host-derived consumers (`@hono/node-server`) keep the original
  * preview port and generic host allow-lists can be retired at the protocol
- * layer. Vite's `allowedHosts` force still has a separate recorded hang before
- * it can retire. Scheme is hard-coded `http://`: the request never leaves the
+ * layer. Scheme is hard-coded `http://`: the request never leaves the
  * page realm, so there is nothing to negotiate over TLS. Addressing change =
  * SW_ROUTING_VERSION bump.
  */

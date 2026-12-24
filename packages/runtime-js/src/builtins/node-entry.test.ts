@@ -21,6 +21,7 @@ import { installConsole } from '../repl/console.ts';
 import { createRequire } from './module.ts';
 import { parseBinLauncherTarget, runNodeEntry } from './node-entry.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
+import { NodeProcess } from './process.ts';
 
 const g = globalThis as Record<string, unknown>;
 const originalProcessDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'process');
@@ -32,6 +33,13 @@ afterEach(() => {
   if (originalProcessDescriptor === undefined) Reflect.deleteProperty(globalThis, 'process');
   else Object.defineProperty(globalThis, 'process', originalProcessDescriptor);
 });
+
+/** The realm's process is rifty's, started with `execArgv`. */
+function startWith(execArgv: string[]): void {
+  const owned = new NodeProcess();
+  owned.execArgv = execArgv;
+  Object.defineProperty(globalThis, 'process', { value: owned, configurable: true });
+}
 
 describe('parseBinLauncherTarget', () => {
   it('extracts the dynamic-import target from a linker launcher shim', () => {
@@ -230,7 +238,6 @@ describe('runNodeEntry', () => {
         cwd: '/work',
         source,
         print: false,
-        explicitCommonJs: false,
       });
     } catch (error) {
       thrown = error;
@@ -242,11 +249,16 @@ describe('runNodeEntry', () => {
     );
   });
 
-  it('projects an explicit CommonJS TypeScript syntax error onto the const binding', async () => {
+  // `explicitCommonJs`: an embedder's own (packed proof: `compiler-probe.ts`), no command line.
+  it.each([
+    ['--input-type=commonjs', {}],
+    ['explicitCommonJs', { explicitCommonJs: true, esModule: true }],
+  ] as const)('projects an explicit CommonJS TypeScript syntax error: %s', async (by, options) => {
     const vfs = new MemoryFsSync();
     const source = 'const n: number = 1';
     let thrown: unknown;
 
+    if (by.startsWith('--')) startWith([by, '-e', source]);
     try {
       await runNodeEntry({
         kind: 'eval',
@@ -254,7 +266,7 @@ describe('runNodeEntry', () => {
         cwd: '/work',
         source,
         print: false,
-        explicitCommonJs: true,
+        ...options,
       });
     } catch (error) {
       thrown = error;
@@ -264,6 +276,42 @@ describe('runNodeEntry', () => {
     expect((thrown as Error).stack).toBe(
       '[eval]:1\nconst n: number = 1\n      ^\n\nSyntaxError: Missing initializer in const declaration',
     );
+  });
+
+  it.each(['commonjs-typescript', 'module-typescript'])(
+    'names the eval gap of --input-type=%s',
+    async (type) => {
+      startWith([`--input-type=${type}`, '-e', '1']);
+      const run = runNodeEntry({
+        kind: 'eval',
+        vfs: new MemoryFsSync(),
+        cwd: '/work',
+        source: '1',
+        print: false,
+        esModule: true,
+      });
+      await expect(run).rejects.toMatchObject({
+        feature: 'runtime-js.node-eval-typescript-context',
+      });
+    },
+  );
+
+  it("takes no options from an embedder's own process", async () => {
+    const { execArgv } = process;
+    const { NODE_OPTIONS } = process.env;
+    process.execArgv = ['--import', './host.mjs'];
+    process.env.NODE_OPTIONS = '--not-an-option';
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/app/main.cjs': 'globalThis.__embedded = true;' });
+    try {
+      await runNodeEntry({ vfs, entryPath: '/app/main.cjs', cwd: '/app' });
+      expect(g.__embedded).toBe(true);
+    } finally {
+      process.execArgv = execArgv;
+      if (NODE_OPTIONS === undefined) Reflect.deleteProperty(process.env, 'NODE_OPTIONS');
+      else process.env.NODE_OPTIONS = NODE_OPTIONS;
+      Reflect.deleteProperty(g, '__embedded');
+    }
   });
 
   it('points an eval throw diagnostic at the ThrowStatement after earlier code', async () => {
@@ -278,7 +326,6 @@ describe('runNodeEntry', () => {
         cwd: '/work',
         source,
         print: false,
-        explicitCommonJs: false,
       });
     } catch (error) {
       thrown = error;
@@ -300,7 +347,6 @@ describe('runNodeEntry', () => {
         cwd: '/work',
         source: "JSON.parse('{')",
         print: false,
-        explicitCommonJs: false,
       });
     } catch (error) {
       thrown = error;
@@ -345,7 +391,6 @@ describe('runNodeEntry', () => {
       cwd: '/work',
       source: 'globalThis.process={poisoned:true};42',
       print: true,
-      explicitCommonJs: false,
     });
     expect(beginNodeEvalUnhandled(new Error('later'), 'uncaught-error')).toBe(true);
     await Promise.resolve();
@@ -392,7 +437,6 @@ describe('runNodeEntry', () => {
       cwd: '/work',
       source: '42',
       print: true,
-      explicitCommonJs: false,
     });
     expect(beginNodeEvalUnhandled(new Error('later'), 'uncaught-error')).toBe(true);
     await Promise.resolve();
@@ -454,7 +498,6 @@ describe('runNodeEntry', () => {
       cwd: '/work',
       source: '42',
       print: true,
-      explicitCommonJs: false,
     });
     expect(handleRealmUncaughtError(new Error('microtask later'))).toBe(true);
     await competing;

@@ -3,7 +3,7 @@
  * a tarball carries, entered through `publishConfig.exports`) → page, worker and service worker.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { SourceMap } from 'node:module';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -120,7 +120,41 @@ export function runnerOutputs({ outputs }) {
   return new Set([...closure(entries(RUNNER))].filter((path) => !start.has(path)));
 }
 
-/** URL path → `{ body, gzip, etag, runner, groups() }` for every emitted file; `root`: whose packages. */
+const JS = 'text/javascript';
+
+/**
+ * The files a program's first use reads (ADR-0640), placed as `packages/rifty/README.md` tells a host
+ * whose bundler does not emit them (esbuild): every `.wasm` of `@riftydev/runtime-js/dist`, beside the
+ * Worker's files. Not minified: `body` is the file.
+ */
+export function runtimeFiles(root) {
+  const dist = resolve(root, 'packages/runtime-js/dist');
+  if (!existsSync(dist)) throw new Error(`${dist} is not built: run pnpm build:libs first`);
+  const worker = BUNDLES.find(({ entry }) => entry === 'worker.ts').outdir;
+  return new Map(
+    readdirSync(dist)
+      .filter((name) => name.endsWith('.wasm'))
+      .map((name) => {
+        const body = readFileSync(resolve(dist, name));
+        return [
+          `/${worker}/${name}`,
+          {
+            type: 'application/wasm',
+            body,
+            gzip: gzipSync(body),
+            etag: `"${createHash('sha256').update(body).digest('hex')}"`,
+            runner: false,
+            groups: () => ({ [`file:${name}`]: body.length }),
+          },
+        ];
+      }),
+  );
+}
+
+/**
+ * URL path → `{ type, body, gzip, etag, runner, groups() }` for every emitted file and every runtime
+ * file; `root`: whose packages.
+ */
 export async function bundleSandbox(root) {
   const files = new Map();
   for (const { entry, outdir, format } of BUNDLES) {
@@ -147,6 +181,7 @@ export async function bundleSandbox(root) {
       if (path.endsWith('.map')) continue;
       const map = emitted.get(`${path}.map`);
       files.set(path, {
+        type: JS,
         body: Buffer.from(file.contents),
         gzip: gzipSync(file.contents),
         etag: `"${createHash('sha256').update(file.contents).digest('hex')}"`,
@@ -161,5 +196,6 @@ export async function bundleSandbox(root) {
       });
     }
   }
+  for (const [path, file] of runtimeFiles(root)) files.set(path, file);
   return files;
 }
