@@ -38,6 +38,8 @@ Which keys to answer, and with what. `openssl: '3.5.6'` is true where `node-cryp
 (browser hosts, the Node-hosted runtime: that is Node 24.16.0's own OpenSSL, ADR-0630) and false in
 the isolate guest, while one constant answers for every host (ADR-0345 correction 2026-12-23): a key
 per host, or after the isolate guest has node-crypto. A program that reads the key also expects TLS,
-which rifty has not. `ada` is the same question the other way round (the isolate guest only, ADR-0590),
-of `undici` rifty has the fetch classes (ADR-0541). The rest (`uv`, `nghttp2` …) rifty does not run: a
-key claims what is not there, and its absence is a TypeError in code that never uses them. Parity-first either way.
+which rifty has not. Others rifty has in part: `ncrypto` goes with `openssl`; `ada` 3.4.4 is in the isolate
+guest only (ADR-0590); of `undici` 7.25.0 the fetch classes (ADR-0541); `acorn` 8.16.0 is an internal
+dependency; `sqlite` is 3.49.1 here, Node's 3.53.0 (ADR-0615). For a library rifty does not run (`uv`,
+`nghttp2` …) a key claims what is not there, and its absence is a TypeError in code that never uses it.
+Parity-first either way.
