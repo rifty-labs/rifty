@@ -560,8 +560,8 @@ const matrices = [
       ],
       [
         '`tag` list / lightweight / annotated / delete',
-        '✅',
-        'Local tag refs via isomorphic-git (`tag`, `annotatedTag`, `deleteTag`); GPG signing is a loud ceiling',
+        '⚠️',
+        "Lines, codes and refs compared with git 2.53 on the same repository. The object of a tag with an empty message has a newline more than git's, so another id. No editor: `-a` without `-m` is refused. `-s`, `-F`, `-n`, `-l`, `--sort`, `--contains`, `--merged`, `--points-at` and `--format` → `NotImplementedError('git.tag.<x>')`",
       ],
       [
         '`remote` list / `-v` / add / remove / `ls-remote <url|remote>`',
@@ -605,9 +605,10 @@ const matrices = [
       ],
       ['`onAuth` (HTTPS Basic / PAT)', '✅', 'Injected token provider for private repos + push'],
       [
-        'Verb from a subdirectory of the repo',
-        '✅',
-        'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Output paths remain repo-root-relative like the existing porcelain surface',
+        '`git --version`, `-C <dir>`, `--no-pager`; `mv -v`, `mv -n`, `clone -q`; a verb from a subdirectory of the repo',
+        '⚠️',
+        "`git version 2.53.0`, the git whose text and codes rifty's are compared with. `-c`, `--git-dir`, `--work-tree`, `-p` and others → `NotImplementedError('git.<x>')`. A wrong line of `tag`, `mv` or `clone` is refused with git's text and code. `clone --single-branch` brings no tags, git brings those of the history it fetched; `clone --depth` brings every branch, git only one (backlog `shell/git-clone-one-branch-tags`). `mv` leaves what is not staged unstaged; several sources and `-k`, `clone -b`, `--bare`, `-o` and others → `NotImplementedError('git.<verb>.<x>')`. " +
+          'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Output paths remain repo-root-relative like the existing porcelain surface',
       ],
       [
         'Shallow `depth` / `singleBranch` / tag flags',

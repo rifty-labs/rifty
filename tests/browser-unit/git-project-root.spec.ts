@@ -186,6 +186,13 @@ console.log(JSON.stringify([fs.existsSync('node_modules'),fs.existsSync(claim)?f
       expect(modules).toBe(template === 'typescript');
       expect(!!stamp).toBe(modules);
       await run(`git remote add origin ${remote}`);
+      for (const line of [
+        'tag v1 HEAD',
+        'mv -v tool moved',
+        '-C . mv -v -- moved tool',
+        'tag -d v1',
+      ])
+        expect(await run(`git ${line}`), line).toBe(git(...line.split(' ')));
       const compare = async (command: string) => {
         git(...command.split(' '));
         await run(`git ${command}`);

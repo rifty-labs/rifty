@@ -18,6 +18,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   checkout: { line: 'git checkout side' },
   reset: { line: 'git reset --hard' },
   branch: { line: 'git branch two' },
+  move: { line: 'git mv a moved' },
   createTag: { line: 'git tag two' },
   deleteTag: { line: 'git tag -d one' },
   addRemote: { line: 'git remote add other http://localhost:1/r' },

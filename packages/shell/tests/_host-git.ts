@@ -35,7 +35,10 @@ export const ENV = {
   GIT_COMMITTER_DATE: '1600000000 +0000',
 };
 
-export function native(cwd: string, args: string[]) {
+/** A variable that is `undefined` is unset. */
+type Env = Record<string, string | undefined>;
+
+export function native(cwd: string, args: string[], env: Env = {}) {
   const run = spawnSync('git', args, {
     cwd,
     encoding: 'utf8',
@@ -168,6 +171,47 @@ export async function both(setup: (repo: Repo) => void, args: string, cwd = '') 
   const pair = {
     git: { ...git, ...state(host) },
     rifty: { code: res.exitCode, out: res.stdout, err: res.stderr, ...state(back) },
+  };
+  rmSync(dir, { recursive: true, force: true });
+  return pair;
+}
+
+const quote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
+/** Each line on the same repository, by the host's git and by rifty. */
+export async function session(
+  setup: (r: Repo) => unknown,
+  lines: readonly string[][],
+  cwd = '',
+  env: Env = {},
+) {
+  const dir = join(root, `m${serial++}`);
+  const [host, back] = [join(dir, 'host'), join(dir, 'back')];
+  cpSync(base, host, { recursive: true, verbatimSymlinks: true });
+  setup(new Repo(host));
+  installMemoryFs();
+  load(host, '/r');
+  const shell = new Shell({
+    cwd: join('/r', cwd),
+    env: { ...ENV, ...env } as Record<string, string>,
+  });
+  const said: Record<'git' | 'rifty', unknown[]> = { git: [], rifty: [] };
+  for (const line of lines) {
+    const { code, out, err } = native(join(host, cwd), line, env);
+    // git prints its whole option table after the synopsis.
+    const [table, none] = [/\n\n {4}-[\s\S]*$/, '\n'];
+    said.git.push({
+      line,
+      code,
+      out: out.replace(table, none),
+      err: err.replace(table, none).replaceAll(host, '/r'),
+    });
+    const run = await shell.run(`git ${line.map(quote).join(' ')}`);
+    said.rifty.push({ line, code: run.exitCode, out: run.stdout, err: run.stderr });
+  }
+  save('/r', back);
+  const pair = {
+    git: { said: said.git, ...state(host) },
+    rifty: { said: said.rifty, ...state(back) },
   };
   rmSync(dir, { recursive: true, force: true });
   return pair;

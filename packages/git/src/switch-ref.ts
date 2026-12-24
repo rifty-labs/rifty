@@ -13,6 +13,7 @@ import {
   FileOrRemoteBranchError,
   RemoteBranchAmbiguityError,
   StartPointError,
+  TagRefusal,
   isGitNotFound,
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
@@ -46,6 +47,12 @@ export const orAbsent = (error: unknown): undefined => {
 export function assertNewName(name: string): void {
   if (!isRefName(name)) throw new BranchNameError(name);
   if (name !== name.trim()) throw new NotImplementedError('git.branch.name', `'${name}'`);
+}
+
+export function assertTagName(name: string): void {
+  if (name === '@' || (isRefName(name) && name === name.trim())) return;
+  if (isRef(name)) throw new NotImplementedError('git.tag.name', `'${name}'`);
+  throw new TagRefusal(`'${name}' is not a valid tag name.`);
 }
 
 /** A new branch: its name is one to git and neither taken nor blocked by another branch. */

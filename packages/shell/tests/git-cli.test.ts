@@ -1321,7 +1321,7 @@ it('tag -m creates an annotated tag and unsupported editor/extra operands are lo
 
   const extra = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['tag', 'v3', 'HEAD', 'extra'], extra.ctx)).toBe(128);
-  expect(extra.err()).toContain('Not implemented: git.tag.args');
+  expect(extra.err()).toBe('fatal: too many arguments\n');
   const list = makeCtx({ cwd: '/repo', env: ENV });
   await git(['tag'], list.ctx);
   expect(list.out()).not.toContain('v3');

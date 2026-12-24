@@ -109,6 +109,14 @@ export class BranchNameError extends Error {
   }
 }
 
+/** `git tag`: what git says instead of making the tag. */
+export class TagRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TagRefusal';
+  }
+}
+
 /** `checkout -b <branch>` where `<branch>` already exists. */
 export class BranchExistsError extends Error {
   readonly branch: string;

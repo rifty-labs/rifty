@@ -22,6 +22,7 @@ import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   NotCommitError,
   PathspecError,
+  TagRefusal,
   assertCorsReachable,
   assertSupportedTransport,
   isGitNotFound,
@@ -35,7 +36,7 @@ import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
-import { guessRemoteBranch, switchRef } from './switch-ref.ts';
+import { assertTagName, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
   BranchEntry,
   BranchInput,
@@ -112,6 +113,8 @@ export interface Git {
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
+  /** `git mv`'s part in the index: the staged entry under its new name, whatever the file holds. */
+  move(from: string, to: string): Promise<void>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
   /**
@@ -125,7 +128,8 @@ export interface Git {
   reset(input: ResetInput): Promise<void>;
   show(rev: string): Promise<ShowObject>;
   listTags(): Promise<string[]>;
-  createTag(input: TagInput): Promise<void>;
+  /** `nested`: an annotated tag of a tag. */
+  createTag(input: TagInput): Promise<{ readonly nested: boolean }>;
   deleteTag(name: string): Promise<void>;
   listRemotes(): Promise<RemoteEntry[]>;
   addRemote(remote: string, url: string): Promise<void>;
@@ -689,6 +693,13 @@ export function makeGit(opts: MakeGitOptions): Git {
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
+    async move(from, to) {
+      const entry = (await allStageBlobs()).find(({ filepath }) => filepath === from);
+      if (entry === undefined) throw new Error(`${from} is not in the index`);
+      const { oid, mode } = entry;
+      await git.updateIndex({ fs, dir, filepath: to, add: true, oid, mode });
+      await git.remove({ fs, dir, filepath: from });
+    },
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     branches: (which) => listBranchEntries({ fs: carrier.fs, dir }, which),
     branch: (input) => changeBranch({ fs: carrier.fs, dir, resolveRevision }, input),
@@ -791,6 +802,15 @@ export function makeGit(opts: MakeGitOptions): Git {
       return git.listTags({ fs, dir });
     },
     async createTag(input) {
+      const { name, object: rev = 'HEAD' } = input;
+      const object = await resolveObjectRevision(rev).catch((error: unknown) => {
+        if (error instanceof NotImplementedError) throw error;
+        throw new TagRefusal(`Failed to resolve '${rev}' as a valid ref.`);
+      });
+      assertTagName(name);
+      const ref = `refs/tags/${name}`;
+      if (!input.force && (await git.listTags({ fs, dir })).includes(name))
+        throw new TagRefusal(`tag '${name}' already exists`);
       if (input.annotated) {
         if (input.message === undefined) {
           throw new NotImplementedError('git.tag.editor', 'annotated tag message requires editor');
@@ -798,24 +818,26 @@ export function makeGit(opts: MakeGitOptions): Git {
         await git.annotatedTag({
           fs,
           dir,
-          ref: input.name,
+          ref,
           message: input.message,
-          ...(input.object ? { object: input.object } : {}),
+          object,
           ...(input.tagger ? { tagger: input.tagger } : {}),
           ...(input.force ? { force: true } : {}),
         });
-        return;
+        const { type } = await git.readObject({ fs, dir, oid: object, format: 'content' });
+        return { nested: type === 'tag' };
       }
       await git.tag({
         fs,
         dir,
-        ref: input.name,
-        ...(input.object ? { object: input.object } : {}),
+        ref,
+        object,
         ...(input.force ? { force: true } : {}),
       });
+      return { nested: false };
     },
     deleteTag(name) {
-      return git.deleteTag({ fs, dir, ref: name });
+      return git.deleteTag({ fs, dir, ref: `refs/tags/${name}` });
     },
     listRemotes() {
       return git.listRemotes({ fs, dir });

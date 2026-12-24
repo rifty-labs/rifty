@@ -5,6 +5,7 @@ export {
   BranchExistsError,
   BranchNameError,
   BranchRefusal,
+  TagRefusal,
   CallerDirectoryError,
   CheckoutConflictError,
   FileOrRemoteBranchError,
