@@ -159,8 +159,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   let activeProject = options.initial ? packageProject(options.initial) : null;
   /** Projects that opened without their packages; an install that storage kept takes them out. */
   const unrestored = new Set<string>();
-  /** Trees the next install replaces at its `beforeLink`, not merges into; true: another project's. */
-  const staleTrees = new Map<string, boolean>();
+  /** Trees the next install replaces at its `beforeLink`, not merges into: root → whose project's.
+   * An install that fails before has used up the claim that says so. */
+  const staleTrees = new Map<string, string>();
   const firstMaterializationPhases = new Map<string, 'preparing' | 'deferred' | 'consuming'>();
   if (options.initial) {
     configs.set(configKey(options.initial.cfg.root, options.initial.slug), options.initial);
@@ -331,7 +332,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         if (command.fallback === 'install') {
           // An open: the project's files are the user's (ADR-0635); only the tree is replaced, later.
           assertInputsNotLinks(options.fsSync, root);
-          staleTrees.set(root, (execution.claim.priorSlug ?? slug) !== slug);
+          staleTrees.set(root, execution.claim.priorSlug ?? staleTrees.get(root) ?? slug);
           assertRestorableInputs(options.fsSync, root);
           return;
         }
@@ -391,17 +392,18 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           request.type === 'terminal-install' ? request.command : undefined,
         );
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
-        const { root } = request.project;
-        const config = configs.get(configKey(root, request.project.slug));
+        const { root, slug } = request.project;
+        const config = configs.get(configKey(root, slug));
+        const isForeign = () => (staleTrees.get(root) ?? slug) !== slug;
         const scripts = request.type === 'terminal-install' ? request.scripts : undefined;
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
-          prepareEmptyInstall: async () => void staleTrees.set(root, staleTrees.get(root) ?? false),
+          prepareEmptyInstall: async () => void staleTrees.set(root, staleTrees.get(root) ?? slug),
           replacesTree: () => staleTrees.has(root),
-          foreignTree: () => staleTrees.get(root) === true,
+          foreignTree: isForeign,
           beforeLink: () => {
-            const isForeign = staleTrees.get(root) === true;
-            if (staleTrees.delete(root)) clearInstalledTree(options.fsSync, root, isForeign);
+            const foreign = isForeign();
+            if (staleTrees.delete(root)) clearInstalledTree(options.fsSync, root, foreign);
           },
           packageAcquisitionAuthority: packages,
           ...(scripts && {
@@ -417,11 +419,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 if (normalizePath(ctx.cwd) !== normalizePath(request.project.root)) return;
                 if (info.priorTrustedTree) return;
                 if (info.priorSessionSlug === request.project.slug) return;
-                const manifestIsForeign =
-                  (info.priorSessionSlug !== undefined &&
-                    info.priorSessionSlug !== request.project.slug) ||
-                  (info.priorSlug !== undefined && info.priorSlug !== request.project.slug);
-                staleTrees.set(root, manifestIsForeign || staleTrees.get(root) === true);
+                const prior = info.priorSessionSlug ?? info.priorSlug;
+                const manifestIsForeign = (prior ?? slug) !== slug;
+                staleTrees.set(root, prior ?? staleTrees.get(root) ?? slug);
                 prepareProjectInstallTree(options.fsSync, request.project.root, {
                   keepTree: true,
                   ...(manifestIsForeign ? { packageJsonText: config.cfg.packageJson } : {}),

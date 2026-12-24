@@ -76,7 +76,7 @@ export async function resolveInstallTree(
   const lock = prior.lock && textWithTwins(policy, prior.lock, asked);
   let record: string | undefined;
   try {
-    record = prior.record ? textWithTwins(policy, prior.record, asked) : undefined;
+    record = prior.record ? textWithTwins(policy, prior.record, asked, false) : undefined;
   } catch {
     // Damaged: npm reads the file itself, and does without it.
   }
@@ -180,12 +180,13 @@ export async function answersAlone(npm: Npm, policy: TreePolicy, lock: Lockfile)
 /**
  * The lock with the edges to those twins it has: else npm drops them as nobody's. Where the only
  * substitute is for another version, npm picks again if its own lock or the user's request leads
- * there; a version rifty recorded is refused, not moved.
+ * there; a version rifty wrote into the project's lock is refused, not moved.
  */
 function textWithTwins(
   policy: TreePolicy,
   lock: Lockfile,
   asked: ReadonlySet<string> = new Set(),
+  isProjectLock = true,
 ): string {
   const entries = Object.entries(lock.packages).map(([path, entry]) => [path, { ...entry }]);
   const copy: Lockfile = { ...lock, packages: Object.fromEntries(entries) };
@@ -200,7 +201,7 @@ function textWithTwins(
       continue;
     }
     const isAsked = asked.has(at) && path === `node_modules/${at}`;
-    if (entry.riftyShadowRecipe && !isAsked) continue;
+    if (isProjectLock && entry.riftyShadowRecipe && !isAsked) continue;
     if (
       isOutOfReach(at, entry.version, policy.runtimeTier) ||
       (isAsked && !isProven(at, entry.version, policy.runtimeTier))

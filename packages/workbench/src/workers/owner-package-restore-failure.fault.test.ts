@@ -692,6 +692,11 @@ describe('an open writes no file of the user', () => {
     project.authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
     project.write('/package.json', manifest({ ms: '^2.0.0' }));
 
+    // One that fails on the way changes nothing of it.
+    project.faults.offline = true;
+    expect(packageRestoreFailure(await project.open())).toBeDefined();
+    project.faults.offline = false;
+
     expect(await project.open()).toMatchObject({ outcome: 'installed' });
     const { packages } = JSON.parse(project.tree()['/package-lock.json']!);
     expect(packages['node_modules/ms'].version).toBe(version);
