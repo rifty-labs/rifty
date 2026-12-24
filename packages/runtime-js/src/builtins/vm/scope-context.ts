@@ -115,6 +115,8 @@ export class ScopeContext {
       return run();
     } finally {
       this.#initialising = initialising;
+      // Not read when the stack ended before it.
+      this.#eval = undefined;
     }
   }
 

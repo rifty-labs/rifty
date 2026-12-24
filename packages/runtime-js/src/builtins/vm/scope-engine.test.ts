@@ -717,6 +717,7 @@ describe("the program's global", () => {
     '(eval ??= String)("x = typeof process; var y = 1")',
     '(eval ||= String)("x = typeof process; var y = 1"); (eval &&= eval)("this.z = 1")',
     'with (globalThis) { eval("x = 1; var y = 2; this.z = 3"); (0, eval)("var w = 1"); (eval ??= 1)("var v = 1") }',
+    'function r(){ try { new Function("return 1")() } catch {} r() } try { r() } catch {} var e = eval; e("x = 1; var y = 2")',
     'eval; [eval][0]("var x = 1"); ({ eval }).eval("var y = 1"); (true ? eval : 0)("var z = 1"); eval`1`',
     'try { with ({ get eval() { throw 1 } }) eval("1") } catch {} eval?.("var x = 1"); eval(...["var y = 1"])',
     'setTimeout2 = this; setTimeout2.x = 1; [x, y] = [1, 2]; for (z in { a: 1 }); y++',
