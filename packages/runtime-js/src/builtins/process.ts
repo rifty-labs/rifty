@@ -96,8 +96,7 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
 let processExitErrorTrapInstalled = false;
 const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
   [];
-// Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
-// 2026-06-05). Reset to 0 only after a full drain (see drainNextTicks).
+// A cursor, not shift() per item: an O(n) drain; back to 0 only after a full one (drainNextTicks).
 let drainHead = 0;
 let promisePatched = false;
 
