@@ -25,6 +25,7 @@ import {
 } from '../glue/git-initial-baseline.ts';
 import { NPM_INSTALL } from '../glue/npm-entry.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
+import { signalNpm } from '../glue/shell-processes.ts';
 import { installSqliteOwner } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -676,7 +677,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       activeProjectVfs = projectVfs;
       const closeNpm =
         npm?.mode === 'fallback' ? installNpmMount(getKernelDispatcher(), npm) : undefined;
-      const installs = createNpmInstalls(runtime.installForProgram);
+      const installs = createNpmInstalls(runtime.installForProgram, signalNpm);
       getKernelDispatcher().register(NPM_INSTALL, (call, caller) => installs.handle(call, caller));
       const closeTwins = installProjectTwins(
         getKernelDispatcher(),

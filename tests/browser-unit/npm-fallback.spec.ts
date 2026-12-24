@@ -241,6 +241,51 @@ test('a killed npm takes the script it runs with it: no word of that in what the
   }
 });
 
+test('npm lets the scripts of packages end after a signal, undoes the install and fails', async ({
+  page,
+}) => {
+  const lines = ['SIGTERM', 'SIGINT', 'SIGTERM SIGTERM'].map(
+    (signals) => `signal-npm.cjs npm hears ${signals}`,
+  );
+  const node = scripts.linesOnNode(lines);
+  await install.routeRegistry(page, scripts.answer);
+  const { line } = await open(page, () => undefined, scripts.FILES);
+  try {
+    const [term, int, twice] = await node;
+    const got = [];
+    for (const program of lines) got.push(scripts.stateIn((await line(`node ${program}`)).out));
+    expect(got.slice(0, 2)).toEqual([term, int]);
+    // The second ends npm at once: npm's tree stays as it was then, rifty puts it back.
+    const { code, by, heard, said } = twice;
+    expect(got[2]).toMatchObject({ code, by, heard, said });
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('`npm install <package> &`, `kill %1` while its script runs: npm’s report, status 1', async ({
+  page,
+}) => {
+  const names = ['hears', 'sleeps'];
+  const node = scripts.linesOnNode(names.map((name) => `signal-npm.cjs group ${name} SIGTERM`));
+  await install.routeRegistry(page, scripts.answer);
+  const { line } = await open(page, () => undefined, scripts.FILES);
+  try {
+    for (const [i, { code, heard, files, said }] of (await node).entries()) {
+      const name = names[i]!;
+      await line(`mkdir ${name} && cd ${name} && echo '{}' > package.json`);
+      const { out } = await line(
+        `npm install ${name} & until [ -s heard ]; do sleep 0.05; done; kill %1; wait %1; echo "w=$?"; ls | cat; cat heard; cd ..`,
+      );
+      for (const text of said)
+        expect(out).toContain(text.replace('<here>', `/home/project/${name}`));
+      expect(out).toContain(`w=${code}\n${files.join('\n')}\n${heard}`);
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('install scripts of a typed npm run as those of a program’s', async ({ page }) => {
   test.setTimeout(240_000);
   const names = ['order', 'bad'] as const;

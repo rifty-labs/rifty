@@ -112,6 +112,54 @@ describe('npm install from a program', () => {
     },
   );
 
+  it('a signal its scripts outlast does not stop it: its output and exit code are npm’s', async () => {
+    let finish = (_exit: number) => {};
+    let stopped = false;
+    const caught: unknown[] = [];
+    const installs = createNpmInstalls(
+      (_request, write, signal) => {
+        signal.addEventListener('abort', () => {
+          stopped = true;
+        });
+        return new Promise((resolve) => {
+          finish = (exit) => {
+            write(2, 'report');
+            resolve(exit);
+          };
+        });
+      },
+      (pid, signal) => caught.push([pid, signal]) > 0,
+    );
+    const { proc, signals, kill, written } = guest();
+    const gone = new AbortController();
+    const caller = { callerPid: 7, detached: gone.signal };
+    const exit = installInOwner(request, proc, (message) => installs.handle(message, caller));
+    signals.emit('SIGTERM', 'SIGTERM');
+    expect(caught).toEqual([[7, 'SIGTERM']]);
+    expect(stopped).toBe(false);
+    expect(signals.listenerCount('SIGTERM')).toBe(0);
+    finish(1);
+    expect(await exit).toBe(1);
+    expect(written).toEqual([['stderr', 'report']]);
+    expect(kill).not.toHaveBeenCalled();
+  });
+
+  it.each(['the end of its npm', 'the close of the project'])(
+    '%s stops an install that has caught a signal',
+    async (what) => {
+      const run = endless();
+      const installs = createNpmInstalls(run.install, () => true);
+      const gone = new AbortController();
+      const caller = { callerPid: 7, detached: gone.signal };
+      const { id } = installs.handle({ op: 'start', ...request }, caller) as { id: number };
+      expect(installs.handle({ op: 'stop', id, signal: 'SIGTERM' }, caller)).toBe(true);
+      expect(run.stopped).toEqual([]);
+      if (what === 'the end of its npm') gone.abort();
+      await installs.close();
+      expect(run.unwound()).toBe(1);
+    },
+  );
+
   it('the end of the caller stops only its install', () => {
     const [mine, other] = [endless(), endless()];
     const installs = createNpmInstalls((asked, write, signal) =>
