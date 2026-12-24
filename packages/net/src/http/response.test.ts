@@ -95,6 +95,18 @@ describe('ServerResponse — response body pressure', () => {
     expect(events).toEqual(['ECANCELED', 'close', 'ERR_STREAM_DESTROYED']);
   });
 
+  it('cancellation of a body that ends with its connection closes the connection', async () => {
+    const { req, res, reply } = exchange();
+    const events: string[] = [];
+    res.on('close', () => events.push('res'));
+    const closed = new Promise<void>((resolve) => req.socket.on('close', () => resolve()));
+    res.removeHeader('Transfer-Encoding');
+    res.write(Buffer.alloc(65536), (e) => events.push((e as { code?: string }).code ?? ''));
+    await (await reply).body!.cancel();
+    await closed;
+    expect(events).toEqual(['ECANCELED', 'res']);
+  });
+
   it('server destroy cancels the write under way and breaks the response body', async () => {
     const { res, reply } = exchange();
     const boom = new Error('boom');

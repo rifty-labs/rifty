@@ -13,7 +13,7 @@ import {
   deferTick,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { bindFrame, runInFrame } from '@riftydev/io/internal';
 import { nodeError } from './client-headers.ts';
 import { handleCompletion, responseTick, timerDuration } from './client-socket.ts';
 import {
@@ -60,8 +60,6 @@ export class ServerSocket extends Duplex implements MessageSocket {
   #released = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #unread: ReturnType<typeof setTimeout> | undefined;
-  /** Callbacks of pieces that wait behind a blocked write, until they leave (`uncork`). */
-  readonly #held: { run: Done }[] = [];
   /** Stops hearing the client. */
   #unwatch: (() => void) | undefined;
 
@@ -88,8 +86,9 @@ export class ServerSocket extends Duplex implements MessageSocket {
     const { signal } = socket.#request;
     const left = (): void => {
       const reply = socket.#reply;
+      const res = socket._httpMessage;
       // It has all it wanted. Node's leaves later than an `end()` that is on its way: that one closes.
-      if (reply.bodyWhole && socket._httpMessage?.finished === false) return;
+      if (reply.bodyWhole && res?._headerSent && !res.finished) return;
       // A parked upload observes the reset at its next read or reply.
       if (socket[demand] && !reply.started) req.once('close', () => socket.destroy());
       else socket.destroy();
@@ -129,28 +128,15 @@ export class ServerSocket extends Duplex implements MessageSocket {
     return super.resume();
   }
 
-  // Refused before the stream takes it, so the response stays usable.
+  // Refused before the stream takes it: after an interim head the response stays usable.
   override write(chunk: unknown, ...rest: unknown[]): boolean {
-    if (typeof chunk === 'string' && !this.#reply.started) refuseHead(chunk);
+    if (typeof chunk === 'string' && !this.#reply.started && !this.writableLength)
+      refuseHead(chunk);
     const cb = rest.at(-1);
-    if (typeof cb === 'function' && asyncContext.active && this.#reply.blocked) {
-      const held = { run: cb as Done };
-      this.#held.push(held);
-      rest[rest.length - 1] = (err?: Error | null) => held.run(err);
-    }
-    const room = super.write(chunk, ...(rest as never[]));
-    if (this.writableCorked === 0) this.#bindHeld();
-    return room;
-  }
-
-  override uncork(): void {
-    if (this.writableCorked === 1) this.#bindHeld();
-    super.uncork();
-  }
-
-  /** Node's kernel takes a piece as it leaves: its callback runs in that context, not the reader's. */
-  #bindHeld(): void {
-    for (const held of this.#held.splice(0)) held.run = bindFrame(held.run);
+    // Node's kernel takes the piece now: its callback runs in the writer's context, not the reader's.
+    if (typeof cb === 'function' && this.#reply.blocked)
+      rest[rest.length - 1] = bindFrame(cb as Done);
+    return super.write(chunk, ...(rest as never[]));
   }
 
   override _write(chunk: string | Uint8Array, encoding: string, done: Done): void {

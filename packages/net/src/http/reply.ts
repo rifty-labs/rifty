@@ -68,7 +68,10 @@ export class Reply {
         pull: (controller) => {
           if (controller.desiredSize === limit) this.settle();
         },
-        cancel: hooks.gone,
+        cancel: () => {
+          this.#framing = 'done';
+          hooks.gone();
+        },
       },
       new ByteLengthQueuingStrategy({ highWaterMark: limit }),
     );
@@ -101,7 +104,10 @@ export class Reply {
     let rest = bytes;
     if (this.#framing === 'head') {
       rest = this.#head ? unpooledConcat([this.#head, rest]) : rest;
-      const end = latin1(rest).indexOf('\r\n\r\n');
+      let end = -1;
+      // By bytes: a body in the same piece may be long.
+      do end = rest.indexOf(13, end + 1);
+      while (end !== -1 && latin1(rest.subarray(end, end + 4)) !== '\r\n\r\n');
       if (end === -1) {
         this.#head = unpooledCopy(rest);
         return;
@@ -156,18 +162,36 @@ export class Reply {
     }
     const status = Number(code);
     const headers = new Headers();
-    for (const line of lines) {
-      const colon = line.indexOf(':');
-      headers.append(line.slice(0, colon), line.slice(colon + 1).trim());
+    try {
+      for (const line of lines) {
+        // No colon: no name, refused as a bad one is.
+        const colon = Math.max(0, line.indexOf(':'));
+        headers.append(line.slice(0, colon), line.slice(colon + 1));
+      }
+    } catch {
+      this.#refuse(parseError('Invalid header token', 'HPE_INVALID_HEADER_TOKEN'));
+      return;
+    }
+    const length = headers.get('content-length');
+    const chunked = /(^|,)\s*chunked$/i.test(headers.get('transfer-encoding') ?? '');
+    if (length !== null && (chunked || !/^\d+$/.test(length))) {
+      this.#refuse(
+        chunked
+          ? parseError(
+              "Transfer-Encoding can't be present with Content-Length",
+              'HPE_INVALID_TRANSFER_ENCODING',
+            )
+          : parseError('Invalid character in Content-Length', 'HPE_INVALID_CONTENT_LENGTH'),
+      );
+      return;
     }
     const none = this.#method === 'HEAD' || status === 204 || status === 304;
     // `Response` refuses a body on 205; the server may still frame one.
     this.#dropped = none || status === 205;
     const init = { status, statusText, headers };
     this.#answer.resolve(new Response(this.#dropped ? null : this.#body, init));
-    const length = headers.get('content-length');
     if (none) this.#done();
-    else if (/chunked/i.test(headers.get('transfer-encoding') ?? '')) this.#framing = 'chunked';
+    else if (chunked) this.#framing = 'chunked';
     else {
       this.#framing = 'sized';
       this.#left = length === null ? Number.POSITIVE_INFINITY : Number(length);

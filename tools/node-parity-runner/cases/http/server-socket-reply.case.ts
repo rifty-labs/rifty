@@ -54,6 +54,19 @@ const c: ParityCase = {
         req.socket.on('close', () => p('closed'));
         req.socket.write('SMTP ready\\r\\n\\r\\n');
       });
+      for (const te of ['xchunked', 'chunked, gzip', 'gzip , Chunked']) await run('Transfer-Encoding: ' + te, (req) => {
+        req.socket.end('HTTP/1.1 200 OK\\r\\nTransfer-Encoding: ' + te + '\\r\\n\\r\\n1;x=y\\r\\na\\r\\n0\\r\\n\\r\\n');
+      });
+      for (const head of ['Content-Length: 3\\r\\nTransfer-Encoding: chunked', 'Content-Length: +3', 'Content-Length:', 'no colon', 'a b: c']) await run(head, (req, res, p) => {
+        req.socket.on('close', () => p('closed'));
+        req.socket.write('HTTP/1.1 200 OK\\r\\n' + head + '\\r\\n\\r\\nabc');
+      });
+      await run('a body like an interim head', (req, res) => { res.write('>'); res.end('HTTP/1.1 100 Continue'); });
+      await run('a value keeps its no-break spaces', (req, res) => { res.setHeader('X-A', ' \u00a0a\u00a0 '); res.end(); });
+      await run('whole raw reply, never ended', (req, res, p) => {
+        req.socket.on('close', () => p('closed'));
+        req.socket.write('HTTP/1.1 200 OK\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\n2\\r\\nok\\r\\n0\\r\\n\\r\\n');
+      });
       await run('clientError reply', () => {}, { options: slow, ...half, setup: (s, p) => s.once('clientError', (e, socket) => {
         p(e.code + ' ' + socket.writable); socket.end('HTTP/1.1 400 Too Slow\\r\\nConnection: close\\r\\n\\r\\nbye');
       }) });
