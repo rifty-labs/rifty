@@ -102,7 +102,7 @@ export function createNpm(host: NpmHost): Npm {
       if (found === undefined) throw new Error(`npm's Arborist asks for ${id}`);
       return found;
     },
-    hostProcess(host, (conflict) => explain(npm, conflict, 2)),
+    hostProcess(host, (conflict) => npm.eresolve.explain(conflict, PLAIN, 2)),
   ) as ArboristModules;
   return {
     async idealTree({ lock, record }, { add, rm, prune = true } = {}) {
@@ -168,15 +168,13 @@ function hostProcess({ cwd, warn }: NpmHost, explainConflict: (conflict: object)
 /** chalk that colors nothing. */
 const PLAIN: object = new Proxy((text: string) => text, { get: () => PLAIN });
 
-const explain = (npm: ArboristModules, conflict: object, depth: number) =>
-  npm.explainEresolve(conflict, PLAIN, depth);
-
 /** npm's CLI prints these from the error's fields. */
 function explained(npm: ArboristModules, error: unknown): unknown {
   if (!(error instanceof Error)) return error;
   const { code, pkgid, required, current } = error as Error &
     Readonly<Record<'code' | 'pkgid' | 'required' | 'current', unknown>>;
-  if (code === 'ERESOLVE') error.message = `ERESOLVE ${error.message}\n\n${explain(npm, error, 4)}`;
+  if (code === 'ERESOLVE')
+    error.message = `ERESOLVE ${error.message}\n\n${npm.eresolve.report(error, PLAIN, PLAIN).explanation}`;
   if (code === 'EBADPLATFORM')
     error.message = `EBADPLATFORM Unsupported platform for ${pkgid}: wanted ${JSON.stringify(required)} (current: ${JSON.stringify(current)})`;
   return error;

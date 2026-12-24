@@ -412,8 +412,12 @@ it.each<[string, string, Files, object]>([
   ],
 ])('fails with ERESOLVE, and nothing is written: %s', async (_name, line, files, dependencies) => {
   const all = { ...files, 'package.json': manifest({ dependencies }) };
-  for (const run of [npm, rifty]) {
-    const outcome = await run(all, line);
+  const [node, ours] = [await npm(all, line), await rifty(all, line)];
+  // Up to npm's line about its report file.
+  const said = node.output.replaceAll(/^npm error ?/gm, '').split('\n\n\n')[0]!;
+  expect(said).toMatch(/ERESOLVE.*retry this command with .*--legacy-peer-deps/s);
+  expect(ours.output).toContain(said.slice(said.indexOf('While resolving')));
+  for (const outcome of [node, ours]) {
     expect(outcome.ok, outcome.output).toBe(false);
     expect(outcome.output).toContain('ERESOLVE');
     expect(outcome.installed).toEqual([]);

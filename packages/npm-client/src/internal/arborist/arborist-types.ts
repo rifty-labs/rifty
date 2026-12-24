@@ -70,7 +70,10 @@ export interface ArboristModules {
     indent: number | string,
   ) => string;
   /** What an ERESOLVE error or warning carries, in words. */
-  readonly explainEresolve: (conflict: object, chalk: object, depth: number) => string;
+  readonly eresolve: {
+    explain(conflict: object, chalk: object, depth: number): string;
+    report(conflict: object, chalk: object, plain: object): { readonly explanation: string };
+  };
   readonly npa: (spec: string | NpaSpec) => NpaSpec;
   readonly pickManifest: (
     packument: object,

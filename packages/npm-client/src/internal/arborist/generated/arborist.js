@@ -70,7 +70,7 @@ ${n}`,file:`# npm resolution error report
 
 ${Vn(s,t,1/0)}
 
-${n}`}};qp.exports={explain:Vn,report:L$}});exports.Arborist=$p();exports.optionalSet=bn();exports.lockKeyOrder=ht().keyOrder;exports.stringifyNicely=mn();exports.npa=re();exports.pickManifest=Dp();exports.PackageJson=Pe();exports.explainEresolve=jp().explain;
+${n}`}};qp.exports={explain:Vn,report:L$}});exports.Arborist=$p();exports.optionalSet=bn();exports.lockKeyOrder=ht().keyOrder;exports.stringifyNicely=mn();exports.npa=re();exports.pickManifest=Dp();exports.PackageJson=Pe();exports.eresolve=jp();
 
 return exports;
 }

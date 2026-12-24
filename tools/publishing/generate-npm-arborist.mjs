@@ -66,7 +66,7 @@ exports.stringifyNicely = require('json-stringify-nice');
 exports.npa = require('npm-package-arg');
 exports.pickManifest = require('npm-pick-manifest');
 exports.PackageJson = require('@npmcli/package-json');
-exports.explainEresolve = require('../lib/utils/explain-eresolve.js').explain;`;
+exports.eresolve = require('../lib/utils/explain-eresolve.js');`;
 
 /** Every bundled package's own license, Node's for `lib/path.js`, npm's for the package it is from. */
 async function licenses(packages) {
