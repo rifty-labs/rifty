@@ -582,6 +582,7 @@ class FileWriteStream extends EventEmitter {
     if (this.closeEmitted) return;
     this.closeEmitted = true;
     this.file?.closeSync();
+    this.file = null;
     if (this.emitCloseOpt) this.emit('close');
   }
 

@@ -148,16 +148,23 @@ export function statOf(node: Node): MemoryStat {
   };
 }
 
+/** An open node: its handle holds it, the store does not, and nothing does once it is closed. */
+export interface Opened {
+  node: FileNode | DirNode | undefined;
+  ref?: WeakRef<Opened>;
+}
+
 export class MemoryBackend {
   readonly root: DirNode = makeDir();
-  /** Each open node, and how many times it is open. */
-  readonly #open = new VFS_P.Map<Node, number>();
+  /** Weak: a handle dropped with no close (a stream never ended) keeps no removed file. */
+  readonly #open = new VFS_P.Set<WeakRef<Opened>>();
 
   /** The path `node` has now; `null`: none (removed, or a directory above it was). */
-  pathOf(node: Node): string | null {
+  pathOf(node: Node | undefined): string | null {
     let path = '';
-    for (let at: Node = node; at !== this.root; ) {
-      const { parent, name } = at;
+    for (let at = node; at !== this.root; ) {
+      if (at === undefined) return null;
+      const { parent, name }: Node = at;
       if (parent === undefined || VFS_P.mapGet(parent.children, name as string) !== at) return null;
       path = `/${name}${path}`;
       at = parent;
@@ -166,17 +173,18 @@ export class MemoryBackend {
   }
 
   /** The entry a following call at `path` acts on, open until its {@link close}. */
-  open(path: string): FileNode | DirNode {
+  open(path: string): Opened {
     const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
-    VFS_P.mapSet(this.#open, node, (VFS_P.mapGet(this.#open, node) ?? 0) + 1);
-    return node;
+    const opened: Opened = { node };
+    opened.ref = new VFS_P.WeakRef(opened);
+    VFS_P.setAdd(this.#open, opened.ref);
+    return opened;
   }
 
-  close(node: FileNode | DirNode): void {
-    const times = VFS_P.mapGet(this.#open, node) ?? 0;
-    if (times > 1) VFS_P.mapSet(this.#open, node, times - 1);
-    else VFS_P.mapDelete(this.#open, node);
+  close(opened: Opened): void {
+    if (opened.ref) VFS_P.setDelete(this.#open, opened.ref);
+    opened.node = undefined;
   }
 
   /**
@@ -186,10 +194,12 @@ export class MemoryBackend {
   #letGo(top: DirNode): void {
     const inside = new VFS_P.NullArray<Node>();
     let len = 0;
-    VFS_P.mapForEach(this.#open, (_times, node) => {
-      for (let at: Node | undefined = node; at !== undefined; at = at.parent)
+    VFS_P.setForEach(this.#open, (ref) => {
+      const opened = VFS_P.weakDeref(ref);
+      if (opened === undefined) VFS_P.setDelete(this.#open, ref);
+      for (let at: Node | undefined = opened?.node; at !== undefined; at = at.parent)
         if (at === top) {
-          inside[len++] = node;
+          inside[len++] = opened?.node as Node;
           break;
         }
     });

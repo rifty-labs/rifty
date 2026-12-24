@@ -38,6 +38,7 @@ function capturePrimordials() {
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
     WeakMap: NativeWeakMap,
+    WeakRef: NativeWeakRef,
     WeakSet: NativeWeakSet,
   } = globalThis;
   const ArrayPrototype = NativeArray.prototype;
@@ -70,6 +71,7 @@ function capturePrimordials() {
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
     WeakMap: NativeWeakMap,
+    WeakRef: NativeWeakRef,
     WeakSet: NativeWeakSet,
     arraySort: uncurry(
       ArrayPrototype.sort as (this: string[], cmp: (a: string, b: string) => number) => string[],
@@ -86,6 +88,11 @@ function capturePrimordials() {
     mapSet: uncurry(NativeMap.prototype.set) as <K, V>(m: Map<K, V>, k: K, v: V) => Map<K, V>,
     mapSize: uncurry(mapSizeDesc?.get as (this: Map<unknown, unknown>) => number),
     setAdd: uncurry(NativeSet.prototype.add) as <T>(s: Set<T>, v: T) => Set<T>,
+    setDelete: uncurry(NativeSet.prototype.delete) as <T>(s: Set<T>, v: T) => boolean,
+    setForEach: uncurry(NativeSet.prototype.forEach) as <T>(
+      s: Set<T>,
+      cb: (value: T) => void,
+    ) => void,
     setHas: uncurry(NativeSet.prototype.has) as <T>(s: Set<T>, v: T) => boolean,
     strIndexOf: uncurry(String.prototype.indexOf),
     strLastIndexOf: uncurry(String.prototype.lastIndexOf),
@@ -102,6 +109,9 @@ function capturePrimordials() {
         offset?: number,
       ) => void,
     ),
+    weakDeref: uncurry(NativeWeakRef.prototype.deref) as <T extends WeakKey>(
+      r: WeakRef<T>,
+    ) => T | undefined,
     weakMapGet: uncurry(NativeWeakMap.prototype.get) as <K extends object, V>(
       m: WeakMap<K, V>,
       k: K,

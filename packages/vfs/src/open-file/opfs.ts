@@ -60,5 +60,5 @@ export function unlinkEntry(
     entry.kind === 'dir'
       ? new DirNode(mtime, atime, metadata, mode)
       : new FileNode(bytes as Uint8Array, mtime, atime, metadata, mode);
-  entry.unlinked = new OpenNode(node, () => null);
+  entry.unlinked = new OpenNode({ node });
 }

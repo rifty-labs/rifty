@@ -7,7 +7,7 @@ import type { VfsError } from './errors.ts';
 import type { FsSync, OpenFile } from './fs-sync.ts';
 import { LayeredFsSync, type TemplateEntry } from './layered-fs-sync.ts';
 import { LinkResolvingFsSync } from './links.ts';
-import { type DirNode, MemoryBackend } from './memory-backend.ts';
+import { type DirNode, type FileNode, MemoryBackend } from './memory-backend.ts';
 import type { IndexEntry } from './opfs-preload.ts';
 import type { ReplicaPersistence } from './opfs-replica-types.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
@@ -288,8 +288,8 @@ describe('memory: a removed tree', () => {
       store.writeFile(path, bytes(path));
     const open = [store.open('/t/a'), store.open('/t/deep/a')];
     store.rm(removed, { recursive: true });
-    for (const file of open)
-      for (let dir = file.parent; dir !== undefined; dir = dir.parent)
+    for (const { node } of open)
+      for (let dir = node?.parent; dir !== undefined; dir = dir.parent)
         expect([...dir.children.keys()]).toEqual([]);
   });
 
@@ -298,8 +298,8 @@ describe('memory: a removed tree', () => {
     store.mkdir('/t/open/mid', { recursive: true });
     for (const path of ['/t/big', '/t/open/big', '/t/open/mid/a', '/t/open/mid/big'])
       store.writeFile(path, bytes(path));
-    const dir = store.open('/t/open') as DirNode;
-    const file = store.open('/t/open/mid/a');
+    const open = [store.open('/t/open'), store.open('/t/open/mid/a')];
+    const [dir, file] = open.map(({ node }) => node) as [DirNode, FileNode];
     store.rm('/t', { recursive: true });
     expect([dir.parent, [...dir.children.keys()], file.parent]).toEqual([undefined, [], undefined]);
     expect([store.pathOf(dir), store.pathOf(file)]).toEqual([null, null]);

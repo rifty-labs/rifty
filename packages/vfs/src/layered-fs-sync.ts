@@ -197,18 +197,12 @@ export class LayeredFsSync implements FsSync {
 
   // ---- FsSync: reads change nothing; a mutating call marks before it reaches the upper ----
   openFileSync(path: string): OpenFile {
-    const node = this.#backend.open(this.#self(path));
     // A write by handle passes no path: the directories above the file are looked at all the same.
-    const mark = () => {
+    const mark = (node: Node) => {
       for (let at: Node | undefined = node; at !== undefined; at = at.parent)
         if (at.kind === 'dir') VFS_P.weakSetAdd(this.#dirty, at);
     };
-    return new OpenNode(
-      node,
-      () => this.#backend.pathOf(node),
-      () => this.#backend.close(node),
-      mark,
-    );
+    return new OpenNode(this.#backend.open(this.#self(path)), this.#backend, mark);
   }
   existsSync(path: string): boolean {
     return this.#upper.existsSync(this.#at(path));

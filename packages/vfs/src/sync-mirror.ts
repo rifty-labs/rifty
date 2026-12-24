@@ -65,12 +65,7 @@ export class MemoryFsSync implements FsSync {
   }
 
   openFileSync(path: string): OpenFile {
-    const node = this.#backend.open(normalizeAbsolute(path));
-    return new OpenNode(
-      node,
-      () => this.#backend.pathOf(node),
-      () => this.#backend.close(node),
-    );
+    return new OpenNode(this.#backend.open(normalizeAbsolute(path)), this.#backend);
   }
 
   existsSync(path: string): boolean {
