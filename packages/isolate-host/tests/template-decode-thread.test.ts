@@ -164,7 +164,7 @@ describe('the event loop while a template decodes', () => {
         const u = process.threadCpuUsage();
         return u.user + u.system;
       };
-      // What the decode costs this thread when it runs here.
+      // What the decode of these same bytes costs this thread when it runs here (this run, no constant).
       let from = cpu();
       await sync(bytes);
       const here = cpu() - from;
@@ -183,6 +183,8 @@ describe('the event loop while a template decodes', () => {
       await pending;
       const registering = cpu() - from;
       expect(turns).toBeGreaterThan(0);
+      // CPU time, not wall: real reading 118 / 3 890 ms ≈ 3 % (2026-12-24, i5-13600KF WSL2, Node
+      // 24.16.0); the analysis back on this thread, even after a yielded turn, reads ~100 %.
       expect(registering).toBeLessThan(here / 2);
     },
   );
