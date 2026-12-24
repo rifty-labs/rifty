@@ -105,7 +105,13 @@ test('a wedged OPFS write is let go at the storage bound, unflushed and not kept
   test.setTimeout(180_000);
   await page.goto('/no-coi-harness.html');
   const value = await withSandbox<
-    { report: unknown; disposedAfterMs: number; wedged: string; after: string },
+    {
+      report: unknown;
+      disposedAfterMs: number;
+      probeLateMs: number;
+      wedged: string;
+      after: string;
+    },
     string
   >(
     page,
@@ -117,11 +123,15 @@ test('a wedged OPFS write is let go at the storage bound, unflushed and not kept
     // only the page-side total lets the Worker go.
     const patched = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(records => { if (!records.some(r => r.path === '/wedge/a.txt')) return; setTimeout(() => { while (true) {} }, ${RESTART_LIVENESS_TIMEOUT_MS * 1.5}); return new Promise(() => {}); });");
     if (!patched.ok) throw new Error('native boundary patch failed');
+    // The probe answers late (behind this CPU turn) but live: the total still counts from the call.
+    const busy = sandbox.runtime.eval('const t = Date.now(); while (Date.now() - t < ${0.7 * RESTART_LIVENESS_TIMEOUT_MS}) {}').then(() => performance.now());
     sandbox.runtime.writeFile('/wedge/a.txt', 'wedged');
+    const called = performance.now();
     const { report, disposedAfterMs } = await restart();
+    const probeLateMs = (await busy) - called;
     const wedged = await sandbox.fs.readFile('/wedge/a.txt', 'utf8').catch((error) => error.code);
     await sandbox.fs.writeFile('/after/ok.txt', 'ok');
-    return { report, disposedAfterMs, wedged, after: await sandbox.fs.readFile('/after/ok.txt', 'utf8') };
+    return { report, disposedAfterMs, probeLateMs, wedged, after: await sandbox.fs.readFile('/after/ok.txt', 'utf8') };
     `,
   );
   expect(value).toMatchObject({
@@ -129,8 +139,11 @@ test('a wedged OPFS write is let go at the storage bound, unflushed and not kept
     wedged: 'ENOENT',
     after: 'ok',
   });
+  // The probe's answer follows the busy eval's: a total counted from it lands past this bound
+  // by half the delay, as the shipped release stays half the delay under it.
+  expect(value.probeLateMs).toBeGreaterThanOrEqual(0.5 * RESTART_LIVENESS_TIMEOUT_MS);
   expect(value.disposedAfterMs).toBeGreaterThanOrEqual(RESTART_FLUSH_TIMEOUT_MS);
-  expect(value.disposedAfterMs).toBeLessThan(2 * RESTART_FLUSH_TIMEOUT_MS);
+  expect(value.disposedAfterMs).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS + value.probeLateMs / 2);
 });
 
 test('restart while a command is still writing: let go at once, unflushed', async ({ page }) => {
