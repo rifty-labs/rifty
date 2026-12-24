@@ -1,36 +1,34 @@
 ---
 area: runtime-js
 status: draft
-title: node -e unref'd timer fires while the drain confirms the loop is idle
+title: same-realm child's unref'd timer fires while its loop confirms idle
 created: 2026-11-18
-why: Node exits as soon as only unref'd handles remain; rifty's drain keeps the realm alive a few ms and runs them.
-sources: [docs/public/compat/isolate-host.md]
-code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/child_process-exec.ts]
+why: Node exits as soon as only unref'd handles remain; a same-realm child keeps its loop a host turn longer and runs them.
+sources: [docs/public/compat/process.md]
+code: [packages/runtime-js/src/builtins/child_process-exec.ts, packages/runtime-js/src/builtins/timers.ts]
 ---
 
 ## Context
 
-Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: the next change to the drain's idleness check, or a sandbox consumer finding files from an `unref()`'d timer.
+Owner: runtime-js. Trigger: the next change to the same-realm child's loop (`child_process-exec.ts`
+`holdsLoop`), or a program that leaves effects from an `unref()`'d timer in such a child.
 
-Node v24.16.0: `node -e "setInterval(() => console.log('fired'), 1).unref()"` → no
-output, status 0. Isolate host (ADR-0557) prints `fired` 2–3 times (10/10
-runs @ 09337abe3); `setTimeout(f, 5).unref()` no longer fires there. Found by
-the isolate-host Final+GREEN review; the drain's macrotask idle confirmation is
-the owner.
-`docs/public/compat/process.md` claims `unref` ✅. Reproduce on the browser
-`node -e` path to scope it.
+The shared keepalive (COI Workbench, no-COI commands and `runBin`, the isolate) holds unref'd timers
+back since #935: a timer due once the loop went idle parks (`timers.ts` `#parks`,
+`event-loop-keepalive.ts` `loopIdleSince`) and runs only if the loop is held again; parity
+`timers/unref-at-idle`, isolate corpus `unref-timer-*`.
 
-Same-realm child (2026-12-16): `setTimeout(() => process.exit(42), 0).unref()`
-exits 42 on 339e55efb and #830, 0 on Node v24.16.0. The child's
-`drainGuestMicrotasks()` gives the timer a turn.
+A same-realm child's timers live in their own scope (`createTimerScope(child)`); its loop is
+`holdsLoop()` (timers, immediates, children, stdin, submitted I/O, IPC), confirmed by
+`drainGuestMicrotasks()`, one host turn. `#parks` skips child scopes. Node v24.16.0, 2026-12-24:
+a parent spawning `node u.cjs` with
+`setTimeout(f, 0).unref(); setInterval(g, 1).unref()` (`g` clears itself) prints nothing; the
+same-realm child prints from both, 10/10 runs on the #935 branch (parity `cjs` case, probe).
+2026-12-16: `setTimeout(() => process.exit(42), 0).unref()` exits 42 (Node 0).
 
-### ES module entries (2026-12-09, ADR-0594)
-
-`main.mjs` = `await new Promise((r) => setTimeout(r, MS).unref()); console.log('b');`, isolate
-`sandbox.exec`, 10 runs each: MS 1 → exit 0, `b` (10/10); MS 5 and 20 → Node's warning and 13 (10/10).
-Node v24.16.0: 13, no `b`, 20/20 at MS 1. So a top-level await on an unref'd timer due within the
-drain's idle confirmation is still a false success; longer ones end as Node (isolate `esm-files` row,
-200 ms). Same fix as `-e`.
+Fix shape: the child's loop needs what the keepalive keeps — the loop time it went idle in, parked
+timers that run when it is held again or when it ends — fed by every `holdsLoop` input, not only
+the timer count.
 
 ## Challenge
 

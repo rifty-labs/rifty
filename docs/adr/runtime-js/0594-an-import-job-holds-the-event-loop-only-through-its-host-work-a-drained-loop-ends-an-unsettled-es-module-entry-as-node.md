@@ -110,7 +110,7 @@ new mechanism.
   (isolate, COI, parity; no-COI marks nothing); every other line and every line number is `main`'s
   (rows `tla-frame-*`). Ended by ADR-0636: every column is the source's.
 - An unref'd timer due within the drain's idle confirmation (≈ a few ms) can still fire
-  (`node-eval-unref-timer-fires-during-drain`).
+  (`node-eval-unref-timer-fires-during-drain`). Ended 2026-12-24 (#935) but in a same-realm child.
 - A program that started a child process, a `Worker` or a `MessageChannel` keeps `main`'s outcome
   for an unsettled await (a hang, or run on to exit 0 over unref'd work), Node ends 13
   (`message-port-listener-holds-esm-await`).

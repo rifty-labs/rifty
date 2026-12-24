@@ -45,7 +45,17 @@ interface KeepaliveState {
   nodeEvalDirectTerminalPending: boolean;
   /** `unhandledrejection` events seen: a handler may leave another (`exitNodeProcessAfterJobs`). */
   rejectionEvents: number;
+  /** The loop time `refCount` last reached 0 in, or a caller hold was last seen in. */
+  idleSince: number;
+  /** This host task's loop time; null once its microtasks start. */
+  taskNow: number | null;
+  /** The pending drain's caller holds (`DrainOptions.hasRef`); null: no drain judges the loop. */
+  holds: (() => boolean) | null;
+  /** Due unref'd timers the idle loop did not run (`parkUntilLoopHeld`). */
+  parked: (() => void)[];
   readonly hostSetTimeout: typeof globalThis.setTimeout;
+  readonly hostNow: () => number;
+  readonly hostQueueMicrotask: typeof globalThis.queueMicrotask;
 }
 
 export interface NodeEvalDrainLifecycle {
@@ -93,10 +103,16 @@ function createKeepaliveState(): KeepaliveState {
         nodeEvalDrainOwner: null,
         nodeEvalDirectTerminalPending: false,
         rejectionEvents: 0,
+        idleSince: performance.now(),
+        taskNow: null,
+        holds: null,
+        parked: [],
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
         // wrapper. Store the first bundle's capture on the realm so later
         // node-entry chunks share both the counter and the original timer.
         hostSetTimeout: realm.setTimeout.bind(realm),
+        hostNow: performance.now.bind(performance),
+        hostQueueMicrotask: realm.queueMicrotask.bind(realm),
       } satisfies KeepaliveState,
       configurable: false,
       enumerable: false,
@@ -110,15 +126,70 @@ function createKeepaliveState(): KeepaliveState {
 const STATE = createKeepaliveState();
 const keepaliveState = (): KeepaliveState => STATE;
 
-/** Increment the active-handle count (timer/immediate/import scheduled). */
+/** Increment the active-handle count (timer/immediate/import scheduled); a held loop runs parked timers. */
 export function ref(): void {
-  keepaliveState().refCount += 1;
+  const state = keepaliveState();
+  taskTime(state);
+  if (state.refCount++ === 0) runParked(state);
+}
+
+/** Each parked timer's own host task: one the process retired or ended meanwhile runs nothing. */
+function runParked(state: KeepaliveState): void {
+  const parked = state.parked;
+  if (parked.length === 0) return;
+  state.parked = [];
+  for (let i = 0; i < parked.length; i++) state.hostSetTimeout(parked[i]!, 0);
 }
 
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
 export function unref(): void {
   const state = keepaliveState();
-  if (state.refCount > 0) state.refCount -= 1;
+  if (state.refCount > 0 && --state.refCount === 0) state.idleSince = taskTime(state);
+}
+
+/**
+ * libuv's cached loop time: read once per host task, at the first keepalive call in it. A timer
+ * armed and a handle released in one task (`setTimeout(f, 1).unref()`, a busy callback) see one
+ * time, as Node's timers do.
+ */
+function taskTime(state: KeepaliveState): number {
+  if (state.taskNow === null) {
+    state.taskNow = state.hostNow();
+    state.hostQueueMicrotask(() => {
+      state.taskNow = null;
+    });
+  }
+  return state.taskNow;
+}
+
+/** This host task's loop time (`performance.now` clock): a timer's due time counts from it. */
+export function loopNow(): number {
+  return taskTime(keepaliveState());
+}
+
+/** A timer runs at its due time or later (libuv's): its task's loop time is at least that. */
+export function loopTimeAtLeast(due: number): void {
+  const state = keepaliveState();
+  if (taskTime(state) < due) state.taskNow = due;
+}
+
+/**
+ * When the loop went idle, while a drain judges it so (nothing ref'd, no caller hold); else null.
+ * Node runs an unref'd timer only from a held loop: one due after this moment never runs (#935).
+ */
+export function loopIdleSince(): number | null {
+  const state = keepaliveState();
+  const now = taskTime(state);
+  if (state.holds === null || state.refCount > 0) return null;
+  if (!state.holds()) return state.idleSince;
+  state.idleSince = now;
+  return null;
+}
+
+/** An unref'd timer the idle loop did not run: `run` once a handle holds the loop again. */
+export function parkUntilLoopHeld(run: () => void): void {
+  const { parked } = keepaliveState();
+  parked[parked.length] = run;
 }
 
 /** Current active-handle count. */
@@ -356,6 +427,8 @@ export function resetKeepalive(): void {
   state.nodeEvalLifecycle = null;
   state.nodeEvalDrainOwner = null;
   state.nodeEvalDirectTerminalPending = false;
+  state.holds = null;
+  state.parked = [];
 }
 
 /**
@@ -399,6 +472,10 @@ export interface DrainOptions {
  * detached `import(...).then(run)` chain whose loader reads are microtask-driven)
  * complete before refCount is first sampled — that is what makes the prettier-
  * class detached promise reach `run()` before the realm is reaped.
+ *
+ * While it waits, an unref'd timer due after the loop went idle parks (`loopIdleSince`, #935): Node's
+ * loop has ended by then. Work that holds the loop again runs it; so does the drain's settling, for a
+ * process that lives on (a resident's server) — an exiting one runs no timer.
  */
 export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   const initialState = keepaliveState();
@@ -407,6 +484,8 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     // rejecting here would let a later run-vs-serve drain terminate it twice.
     return new PromiseConstructorPrimordial<void>(() => {});
   }
+  const holds = (): boolean => opts.hasRef?.() === true;
+  initialState.holds = holds;
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
   if (nodeEvalDrainLease !== null) initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
   const capMs = opts.capMs ?? DEFAULT_DRAIN_CAP_MS;
@@ -417,7 +496,23 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     });
   const now = opts.now ?? (() => performance.now());
   let start = now();
-  return new PromiseConstructorPrimordial<void>((resolve, reject) => {
+  return new PromiseConstructorPrimordial<void>((resolveDrain, rejectDrain) => {
+    // Settled (drained, a terminal, released to a server): no drain judges the loop. A timer it
+    // parked that outlives the process (the realm's own, a server's) goes on.
+    const end = (): void => {
+      const state = keepaliveState();
+      if (state.holds !== holds) return;
+      state.holds = null;
+      runParked(state);
+    };
+    const resolve = (): void => {
+      end();
+      resolveDrain();
+    };
+    const reject = (reason: unknown): void => {
+      end();
+      rejectDrain(reason);
+    };
     let terminal = false;
     let idleConfirmed = false;
     const finish = (

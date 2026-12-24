@@ -1,0 +1,1 @@
+- An `unref()`'d timer that comes due once nothing else holds the loop no longer runs before the run ends: `setInterval(f, 1).unref()` runs `f` no times, as `node -e` (was 2–3).

@@ -1,0 +1,1 @@
+- A Node program whose only pending work is an `unref()`'d timer exits without running it, as in Node, in the Workbench terminal and no-COI project commands (it could still fire while the loop was confirmed idle).

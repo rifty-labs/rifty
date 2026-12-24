@@ -7,7 +7,14 @@ import {
   timeoutInspect,
 } from '@riftydev/io/internal';
 import { AbortError } from '../internal/abort-error.ts';
-import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import {
+  ref as keepaliveRef,
+  unref as keepaliveUnref,
+  loopIdleSince,
+  loopNow,
+  loopTimeAtLeast,
+  parkUntilLoopHeld,
+} from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
@@ -164,6 +171,7 @@ class Timeout {
   readonly #scope: Scope;
   #owner?: TimerBoundary;
   #raw: HostTimeout | undefined | null;
+  #due = 0;
   #held: boolean;
   #id: number;
   #coerced = false;
@@ -226,11 +234,12 @@ class Timeout {
     const time = trunc(now());
     const stamp = start ?? time;
     const delay = zero ? 0 : max(1, ms + stamp - time);
+    // Held first: a loop it revives runs its parked timers ahead of it, as Node's first timer pass.
+    if (this.#held) this.#count(1);
     const raw = hostSetTimeout(scope.dispatch, delay, this);
     this.#raw = raw;
     scope.armed.add(this);
-    if (this.#held) this.#count(1);
-    else if (typeof raw === 'object') (raw as HostTimerRefHooks).unref?.();
+    if (!this.#held && typeof raw === 'object') (raw as HostTimerRefHooks).unref?.();
     if (revive) {
       this.#id = scope.nextId++;
       this[asyncId] = this.#id;
@@ -240,6 +249,20 @@ class Timeout {
     }
     this._idlePrev = this._idleNext = new TimersList(ms);
     this._idleStart = stamp;
+    this.#due = loopNow() + max(1, delay);
+  }
+
+  /** Node runs an unref'd timer from a held loop only: due after the loop went idle, it waits (#935). */
+  #parks(): boolean {
+    if (this.#held || this.#scope.child || !this._onTimeout || isActiveProcessExiting())
+      return false;
+    const idleSince = loopIdleSince();
+    if (idleSince === null || this.#due <= idleSince) return false;
+    const raw = this.#raw;
+    parkUntilLoopHeld(() => {
+      if (this.#raw === raw) this.#scope.dispatch(this);
+    });
+    return true;
   }
 
   static {
@@ -292,7 +315,10 @@ class Timeout {
     fire = createDispatch();
     function createDispatch() {
       return (timer: Timeout) => {
+        if (timer.#parks()) return;
         const scope = timer.#scope;
+        // A ref'd one idles the loop here: an unref'd one of the same due time still runs.
+        loopTimeAtLeast(timer.#due);
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;

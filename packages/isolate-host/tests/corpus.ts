@@ -130,6 +130,19 @@ export const CORPUS: readonly Row[] = [
     label: 'interval-cleared',
     code: 'let n = 0; const t = setInterval(() => { n++; if (n === 3) { clearInterval(t); console.log(n) } }, 2)',
   },
+  // #935: an unref'd timer due once nothing holds the loop never runs; held or revived, it runs.
+  {
+    label: 'unref-timer-at-idle',
+    code: "setInterval(() => console.log('i'), 1).unref(); setTimeout(() => console.log('t'), 0).unref(); console.log('end')",
+  },
+  {
+    label: 'unref-timer-armed-last',
+    code: "setTimeout(() => { console.log('r'); setTimeout(() => console.log('late'), 0).unref() }, 1)",
+  },
+  {
+    label: 'unref-timer-held',
+    code: "setTimeout(() => console.log('u'), 1).unref(); setTimeout(() => console.log('r'), 10); process.on('unhandledRejection', () => setTimeout(() => console.log('revived'), 0)); setTimeout(() => console.log('u2'), 0).unref(); Promise.reject(1)",
+  },
   {
     label: 'fs-roundtrip',
     code: "const fs = require('fs'); fs.mkdirSync('out/deep', { recursive: true }); fs.writeFileSync('out/a.txt', 'hello'); fs.appendFileSync('out/a.txt', ' world'); fs.writeFileSync('out/b.bin', Buffer.from([0, 255, 1])); console.log(fs.readFileSync('out/a.txt', 'utf8'), fs.readdirSync('out').sort(), fs.existsSync('nope'), fs.readFileSync('out/b.bin'), fs.statSync('out/a.txt').size, fs.statSync('out').isDirectory())",
