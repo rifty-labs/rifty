@@ -32,17 +32,27 @@ while the drain confirmed idleness); (a) parks one `main` ran.
   (`max(now, due)`), so a busy earlier callback moves a later one's past an unref'd due.
   `setTimeout(()=>{out('A');busy(30)},10);setTimeout(()=>out('B'),10);setTimeout(()=>out('U'),20).unref()`
   → Node `A B`; rifty `A B U`.
-- (d) COI `node <file>` (`runNodeProgramLifecycle`, `drainFromLaunch`): `entryEnds` runs at the
-  drain's start only, so an entry evaluated after a host turn (an async load step, a `.ts`
-  transform) is not the entry's turn: a release in it reads the clock, not "no pass".
-  `const t=setTimeout(()=>out('U'),1);busy(20);t.unref()` as `x.ts` → Node nothing; rifty `U`
-  (lifecycle level; not run end-to-end).
+- (d) Ordinary use: `node main.ts` (or any entry loaded over a host turn) in the COI Workbench.
+  Its serve path (`runNodeProgramLifecycle`, `drainFromLaunch`) drains with a bare `awaitDrain`, so
+  `entryEnds` runs at the drain's start only; an entry evaluated after a host turn (the `.ts`
+  transform, an async load step) is not the entry's turn, and a release in it reads the clock, not
+  "no pass". `const t=setTimeout(()=>out('U'),1);busy(20);t.unref()` as `main.ts` → Node nothing;
+  rifty `U`. Shown at the lifecycle level only (real `runNodeProgramLifecycle`, keepalive and
+  timers, an entry with one host await before it), not yet in a browser.
 
 Fix shapes: (a) read after the turn's last job (Chromium: `scheduler.postTask` `user-blocking`; a
 Node host's check phase runs after its due timers, so the isolate host needs another signal);
-(b) keep the pass until the next host turn; (c) one pass for a host task's due timers; (d)
-`entryEnds` when the lifecycle's entry settles. Declared under #1498's stop rule (no third model of
-the loop's time there).
+(b) keep the pass until the next host turn; (c) one pass for a host task's due timers.
+(d), known: `packages/workbench/src/workers/node-entry-main.ts` — the serve path drains through
+`drainProgramEntry(entry, { capMs: Number.POSITIVE_INFINITY, hasRef })` (the entry promise captured
+from `runEntry`), as its worker-thread and execSync paths already do (`runEntryToDrain`); the same
+in its mirror `tools/node-parity-runner/src/worker-env-kernel-worker.ts` (`runNodeProgramLifecycle`
+call). Side effect: a throwing entry now also rejects the drain (the lifecycle checks the entry's
+outcome first). Red row it needs: a Workbench browser spec, `node main.ts` with the program above,
+red before and green after — no Node-hosted harness loads an entry over a host turn (parity does not
+compile `.mts`; `.cjs`/`.mjs` evaluate in one turn).
+Declared under #1498's stop rule (no third model of the loop's time there; (d) changes how the
+serve path drains and needs its own browser spec).
 
 ## Challenge
 
