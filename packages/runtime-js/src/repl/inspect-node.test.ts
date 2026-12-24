@@ -4,9 +4,11 @@
  * process.md `util.inspect`): what only V8 knows.
  */
 import nodeUtil from 'node:util';
+import nodeVm from 'node:vm';
 import { Buffer as RiftyBuffer } from '@riftydev/io';
 import { type InspectOptions, format, inspect, proxyIdentity } from '@riftydev/io/internal';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { RANDOM_INSPECT } from '../../../../tools/node-parity-runner/cases/util/inspect-random.ts';
 import { notePromiseState } from '../builtins/print-promise.ts';
 
 beforeAll(() => void proxyIdentity());
@@ -40,6 +42,16 @@ class NumberName {
   readonly field = 1;
 }
 const nullProto = () => Object.create(null) as object;
+
+const SEED = Number(process.env.INSPECT_SEED ?? 20_261_224);
+const randomInspect = new Function(`return ${RANDOM_INSPECT}`)() as (
+  seed: number,
+  realm: Record<string, unknown>,
+) => { value(): unknown; options(): object; reads: string[] };
+/** An object of another realm, its inspector too. */
+const foreign = nodeVm.runInNewContext(
+  "(word) => ({ word, [Symbol.for('nodejs.util.inspect.custom')]: (d, o, inspect) => [word, d, typeof o.stylize, inspect(new Map([[1, word]]), o)] })",
+) as (word: string) => object;
 
 /** Value makers by label. */
 const VALUES: Readonly<Record<string, (buffer: typeof Buffer) => unknown>> = {
@@ -180,99 +192,33 @@ describe('inspect prints what Node prints', () => {
       expect(inspect(each)).toBe(nodeUtil.inspect(each));
   });
 
-  it('random values, seeded', () => {
-    const { value, options } = random(20_261_224);
-    for (let i = 0; i < 4000; i++) {
-      const [make, opts] = [value(), options()];
-      expect(inspect(make, opts)).toBe(nodeUtil.inspect(make, opts as object));
-      const args = ['%s %o %O %d %i %f %j %%', make, make, make, make, make, make, i, make];
-      expect(text(() => format(...args))).toBe(text(() => nodeUtil.format(...args)));
+  it('random values, seeded', { timeout: 60_000 }, () => {
+    const make = (buffer: unknown) =>
+      randomInspect(SEED, { Buffer: buffer, custom: nodeUtil.inspect.custom, foreign });
+    const [ours, theirs] = [make(RiftyBuffer), make(Buffer)];
+    const { stackTraceLimit } = Error;
+    const plain = (run: () => string): string => {
+      Error.stackTraceLimit = 0;
+      try {
+        return text(run);
+      } finally {
+        Error.stackTraceLimit = stackTraceLimit;
+      }
+    };
+    for (let i = 0; i < 2000; i++) {
+      const [a, b, options] = [ours.value(), theirs.value(), ours.options()];
+      theirs.options();
+      const label = `value ${i} of seed ${SEED}`;
+      expect(
+        plain(() => inspect(a, options)),
+        label,
+      ).toBe(plain(() => nodeUtil.inspect(b, options)));
+      const all = (v: unknown) => ['%s %o %O %d %i %f %j %%', v, v, v, v, v, v, i, v];
+      expect(
+        plain(() => format(...all(a))),
+        label,
+      ).toBe(plain(() => nodeUtil.format(...all(b))));
+      expect(ours.reads.splice(0), label).toEqual(theirs.reads.splice(0));
     }
   });
 });
-
-/** Numbers, strings, plain and class objects, Map, Set, arrays of them; options as the console's. */
-function random(start: number) {
-  let seed = start;
-  const next = (n: number): number => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) % n;
-  };
-  const pick = <T>(list: readonly T[]): T => list[next(list.length)] as T;
-  const list = <T>(n: number, make: (i: number) => T): T[] =>
-    Array.from({ length: n }, (_, i) => make(i));
-  const WORDS = [
-    '',
-    'a',
-    'two words',
-    "it's",
-    '"q" \'`',
-    'line\nbreak\n',
-    '漢字',
-    '👩‍👩‍👧',
-    'é',
-    '\x1b[31mred\x1b[39m',
-    '\ud800',
-    '0',
-    '-1',
-    '__proto__',
-    'x-y',
-    'long '.repeat(30),
-  ];
-  const number = () =>
-    pick([0, -0, 1, Number.NaN, next(100), next(1e9), -next(1e6) / 7, 1e21, 1e-7]);
-  const primitive = (): unknown =>
-    pick<() => unknown>([
-      number,
-      number,
-      () => pick(WORDS),
-      () => pick(WORDS),
-      () => true,
-      () => null,
-      () => undefined,
-      () => BigInt(next(1e9)) * 10n,
-      () => Symbol(pick(WORDS)),
-    ])();
-  const make = (depth: number): unknown => {
-    if (depth === 0 || next(3) === 0) return primitive();
-    const n = pick([0, 1, 3, 6, 7, 16, 30, 101, 130]);
-    const few = n % 8;
-    return pick<() => unknown>([
-      () => list(n, number),
-      () => list(n, () => pick(WORDS)),
-      () => list(few, () => make(depth - 1)),
-      () =>
-        Object.assign(
-          list(few, () => make(depth - 1)),
-          { length: few + 2, extra: 1 },
-        ),
-      () => Object.fromEntries(list(few, (i) => [pick(WORDS) + (i % 2 ? i : ''), make(depth - 1)])),
-      () => new Map(list(few, () => [make(depth - 1), make(depth - 1)])),
-      () => new Set(list(few, () => make(depth - 1))),
-      () => Object.assign(new Foo(), { v: make(depth - 1) }),
-      () => stacked(new RangeError(pick(WORDS), { cause: make(depth - 1) })),
-      () => {
-        const loop: Record<string, unknown> = { v: make(depth - 1) };
-        loop.again = [loop];
-        return loop;
-      },
-    ])();
-  };
-  const maybe = <T>(value: T): T | undefined => (next(4) === 0 ? value : undefined);
-  const options = (): InspectOptions =>
-    Object.fromEntries(
-      Object.entries({
-        colors: maybe(true),
-        depth: maybe(pick([0, 1, 5, null])),
-        compact: maybe(pick([true, false, 1])),
-        breakLength: maybe(pick([20, 120, Number.POSITIVE_INFINITY])),
-        sorted: maybe(true),
-        maxArrayLength: maybe(pick([0, 3, null])),
-        maxStringLength: maybe(pick([0, 5])),
-        numericSeparator: maybe(true),
-      }).filter(([, value]) => value !== undefined),
-    );
-  return { value: () => make(3), options };
-}

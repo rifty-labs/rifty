@@ -12,6 +12,7 @@ import { CODE_POINT_WIDTH_RUNS } from './generated/string-width.js';
 
 type Predicate = (value: unknown) => boolean;
 const {
+  ArrayIsArray,
   MapPrototypeGet,
   MapPrototypeSet,
   NumberParseInt,
@@ -36,6 +37,7 @@ const {
   WeakMapPrototypeGet,
   WeakMapPrototypeSet,
 } = primordials as unknown as {
+  ArrayIsArray(value: unknown): boolean;
   MapPrototypeGet<K, V>(map: Map<K, V>, key: K): V | undefined;
   MapPrototypeSet<K, V>(map: Map<K, V>, key: K, value: V): void;
   NumberParseInt(s: string, radix: number): number;
@@ -203,7 +205,7 @@ export function getOwnNonIndexProperties(value: ArrayLike<unknown> & object, fil
     let first = keys.length;
     while (first > 0 && !isIndex(keys[first - 1] as string)) first--;
     for (; first < keys.length; first++) out[at++] = keys[first] as string;
-  }
+  } else if (filter !== ONLY_ENUMERABLE && ArrayIsArray(value)) out[at++] = 'length';
   const symbols = ObjectGetOwnPropertySymbols(value);
   for (let i = 0; i < symbols.length; i++) {
     const key = symbols[i] as symbol;
