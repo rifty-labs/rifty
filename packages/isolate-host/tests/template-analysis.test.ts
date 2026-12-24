@@ -302,7 +302,8 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       const ids = linked.run?.stdout ?? '';
       expect(ids).toContain('"/node_modules/pptxgenjs/dist/pptxgen.cjs.js"');
       expect(ids).not.toContain('/workspace/p.js');
-      // The linked file is read twice, through its link and by its real id (it runs once, as in Node).
+      // `require.resolve` reads the file too (rifty's resolver reads what it resolves): the +1; the
+      // `require` through the link reads it once (it runs once, as in Node).
       expect(linked.records).toEqual({ hits: split(ids).hits + 1, misses: 0 });
       expect(split(ids).hits).toBeGreaterThan(10);
       // Node v24.16.0 prints `object` (the file's own text, compiled from it).
@@ -314,6 +315,37 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       expect(rewritten.run).toMatchObject({ exitCode: 0, stderr: '' });
       expect(rewritten.run?.stdout?.startsWith('object\n')).toBe(true);
       expect(rewritten.records).toEqual({ hits: 0, misses: 1 });
+    },
+    LONG,
+  );
+
+  it(
+    'guest code run while a read resolves moves no record onto the text read',
+    async () => {
+      const main = '/node_modules/pptxgenjs/dist/pptxgen.cjs.js';
+      // rifty's scope walk calls a guest's `Map.prototype.get` (Node's never does: there the file
+      // stays); the template file it moves onto the module just read has a record, the text read none.
+      const { run, records } = await lookups(
+        `const fs = require('fs');
+         fs.writeFileSync('/workspace/package.json', '{}');
+         fs.writeFileSync('/workspace/a.js', "module.exports = 'own';\\n");
+         const get = Map.prototype.get;
+         let armed = true;
+         Map.prototype.get = function (k) {
+           if (armed && k === '/workspace/package.json') {
+             armed = false;
+             fs.renameSync(${JSON.stringify(main)}, '/workspace/a.js');
+           }
+           return get.call(this, k);
+         };
+         let r;
+         try { r = require('/workspace/a.js'); } catch (e) { r = 'threw ' + e.message.split('\\n')[0]; }
+         Map.prototype.get = get;
+         console.log(r);`,
+      );
+      // Node v24.16.0 prints `own`.
+      expect(run).toMatchObject({ exitCode: 0, stdout: 'own\n', stderr: '' });
+      expect(records).toEqual({ hits: 0, misses: 1 });
     },
     LONG,
   );
