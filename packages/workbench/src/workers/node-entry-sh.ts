@@ -6,7 +6,11 @@
  * runs it in the same process.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { classifyNodeInvocation, lookupChildCommand } from '@riftydev/runtime-js/internal';
+import {
+  classifyNodeInvocation,
+  lookupChildCommand,
+  nodeInfoText,
+} from '@riftydev/runtime-js/internal';
 import { execTarget, runShFile } from '@riftydev/shell/child-commands';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 
@@ -67,8 +71,8 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
           ? end.argv
           : undefined;
     const invocation = argv && classifyNodeInvocation(argv);
-    if (invocation?.kind === 'version') {
-      stdout.write(`${proc.version}\n`);
+    if (invocation?.kind === 'version' || invocation?.kind === 'v8Options') {
+      stdout.write(await nodeInfoText(invocation.kind));
       return { kind: 'exit', code: 0 };
     }
     if (invocation?.kind === 'usageError') {

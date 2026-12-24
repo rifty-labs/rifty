@@ -28,6 +28,7 @@ import {
 import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
+import { branchMayWrite, doBranch } from './_git-branch.ts';
 import {
   type PathspecMapper,
   type PreparedCheckoutPlan,
@@ -44,8 +45,9 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
+import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { unwrittenConfig } from './_git-stash-config.ts';
+import { withStashAuthor } from './_git-stash-config.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
@@ -837,24 +839,6 @@ function renderDiffEntries(
   }
 }
 
-async function doBranch(g: Git, ctx: CommandContext): Promise<number> {
-  try {
-    const [branches, current] = await Promise.all([g.listBranches(), g.currentBranch()]);
-    for (const b of branches) {
-      ctx.stdout.write(`${b === current ? '* ' : '  '}${b}\n`);
-    }
-    return 0;
-  } catch (e) {
-    // Defense-in-depth (corrupt repo): map iso-git NotFoundError to fatal 128
-    // rather than leak it as the shell's generic exit-1.
-    if (isNotFound(e)) {
-      ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-      return 128;
-    }
-    throw e;
-  }
-}
-
 function formatLogEntry(e: Awaited<ReturnType<Git['log']>>[number], format: string): string {
   const subject = e.message.split('\n', 1)[0] ?? '';
   return format
@@ -1324,14 +1308,14 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
     const author = await identityFrom(g, ctx.env);
-    const res = await g.merge({ theirs, author, committer: committerFrom(ctx.env, author) });
+    const committer = committerFrom(ctx.env, author);
+    const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
     else if (res.mergeCommit) ctx.stdout.write(`Merge made by the 'ort' strategy.\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -1353,14 +1337,14 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
     const newOid = await g.cherryPick({
       oid,
       committer: committerFrom(ctx.env, await identityFrom(g, ctx.env)),
+      cwd: ctx.cwd,
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
     const subject = (await g.log({ depth: 1 }))[0]?.message.split('\n', 1)[0] ?? '';
     ctx.stdout.write(`[${branch} ${short(newOid)}] ${subject}\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -1988,11 +1972,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
     let client = g;
     if (op === 'push' || op === 'create') {
       const ident = await identityFrom(g, ctx.env);
-      client = makeShellGit(root, ctx, unwrittenConfig(gitFs(ctx), root)).client;
-      if ((await g.getConfig('user.name')) === undefined)
-        await client.setConfig('user.name', ident.name);
-      if ((await g.getConfig('user.email')) === undefined)
-        await client.setConfig('user.email', ident.email);
+      client = makeShellGit(root, ctx, withStashAuthor(gitFs(ctx), root, ident)).client;
     }
     const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
     if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
@@ -2105,8 +2085,8 @@ function fetchRefspec(refspec: string): {
 
 function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delete?: boolean } {
   if (!refspec.includes(':')) return { ref: refspec };
-  const [ref, remoteRef] = refspec.split(':', 2) as [string, string];
-  if (remoteRef === '') throw new NotImplementedError('git.push.refspec');
+  const [ref, remoteRef, more] = refspec.split(':') as [string, string, string?];
+  if (remoteRef === '' || more !== undefined) throw new NotImplementedError('git.push.refspec');
   if (ref === '') return { remoteRef, delete: true };
   return { ref, remoteRef };
 }
@@ -2201,6 +2181,8 @@ async function doNetwork(
   let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean; delete?: boolean } = {};
   try {
     if (rawRefspec !== undefined) {
+      if (verb === 'pull' && rawRefspec.includes(':'))
+        throw new NotImplementedError('git.pull.refspec');
       refspec = verb === 'push' ? pushRefspec(rawRefspec) : fetchRefspec(rawRefspec);
     }
   } catch (e) {
@@ -2223,36 +2205,35 @@ async function doNetwork(
         await g.fetch(target);
         break;
       case 'pull':
-        await g.pull({ ...target, author: await identityFrom(g, ctx.env) });
+        await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
         break;
       case 'push': {
+        const forced = force ? { force: true } : {};
+        // `--tags` adds the tags to the ref named; alone it is all there is to send.
+        let sent: string[] = [];
+        if (!pushTags || rawRefspec !== undefined) {
+          sent = await g.push({
+            ...target,
+            ...(refspec.delete ? { delete: true } : {}),
+            ...forced,
+          });
+        }
         if (pushTags) {
           const tagNames = await g.listTags();
-          if (tagNames.length === 0) {
+          if (tagNames.length === 0 && rawRefspec === undefined) {
             await assertPushTagsRemoteReachable(g, target);
-            break;
           }
           for (const tag of tagNames) {
-            await g.push({
-              ...target,
-              ref: `refs/tags/${tag}`,
-              ...(force ? { force: true } : {}),
-            });
+            const ref = `refs/tags/${tag}`;
+            if (!sent.includes(ref)) await g.push({ ...target, ref, remoteRef: ref, ...forced });
           }
-          break;
         }
-        await g.push({
-          ...target,
-          ...(refspec.delete ? { delete: true } : {}),
-          ...(force ? { force: true } : {}),
-        });
         break;
       }
     }
     return 0;
   } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx, '');
   }
 }
 
@@ -2544,6 +2525,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     const positionals = args.slice(1).filter((arg) => !arg.startsWith('-'));
     return !get && positionals.length === 2 ? { kind: 'metadata', path: 'config' } : null;
   }
+  if (sub === 'branch') return branchMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'tag') return tagMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'remote') {
     if (args[1] === 'add' && args.length === 4) return { kind: 'metadata', path: 'git' };
@@ -2819,6 +2801,13 @@ async function runGit(
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
     const shellGit = makeShellGit(root, ctx);
     const g = shellGit.client;
+    try {
+      // git reads the config before anything else: a line it cannot read stops every command here,
+      // not a commit half way.
+      await g.getConfig('core.bare');
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
+    }
     const portableCtx =
       shellGit.assertPortablePaths === undefined
         ? ctx
@@ -2835,8 +2824,7 @@ async function runGit(
       case 'diff':
         return doDiff(g, args, ctx, mapPathspec);
       case 'branch':
-        // TODO(backlog: shell/git-branch-create-silently-ignored) — positional name dropped, lists instead of creating.
-        return doBranch(g, ctx);
+        return doBranch(g, args, ctx);
       case 'checkout':
         if (prepared?.kind === 'checkout-error') {
           return renderCheckoutOrFatal(prepared.error, ctx);

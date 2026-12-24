@@ -61,3 +61,14 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   name, at its gzip size report. The packed consumer proves the copied form.
 - The Workbench's owner reads the file at open when it commits a new project to git; without it git uses its
   own deflate and projects open.
+
+## Decisions
+
+- 2026-12-24 — Node's code too, not only `.wasm`: `node-glob.js` (58 KB, 15 KB gzipped: `lib/internal/fs/glob.js`
+  and minimatch), read by the first `fs.glob*` or `path.matchesGlob`. Such a file is a script over
+  `host` and `module`, compiled by the host's `Function` (the loader needs it anyway); the bundle holds its bindings.
+  A whole program, no top-level `return`: webpack and Rspack minify every `.js` they emit and fail the host's build
+  on one (`check:es-floor` parses it as they do). One block, so a file cut anywhere does not parse.
+  Failure text, override and re-read as above. The isolate guest holds the same text in its bundle.
+  Rejected: an `import()`ed chunk (`globSync` is synchronous); the text in a wasm section, to keep "copy every
+  `.wasm`": a container for nothing.

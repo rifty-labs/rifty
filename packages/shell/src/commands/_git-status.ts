@@ -1,4 +1,5 @@
 import {
+  type BranchUpstream,
   type makeGit,
   pathspecMatch,
   porcelainStatusLines,
@@ -172,33 +173,6 @@ async function statusRows(g: Git, specs: string[], everyFile: boolean): Promise<
   };
 }
 
-interface Upstream {
-  readonly name: string;
-  readonly gone: boolean;
-  readonly ahead: number;
-  readonly behind: number;
-}
-
-/** What the branch follows. TODO(backlog: shell/git-status-other-forms) */
-async function upstreamOf(g: Git, branch: string, head: string | undefined) {
-  const [remote, merge] = await Promise.all([
-    g.getConfig(`branch.${branch}.remote`),
-    g.getConfig(`branch.${branch}.merge`),
-  ]);
-  if (!remote || !merge) return undefined;
-  const short = merge.replace(/^refs\/heads\//, '');
-  const name = remote === '.' ? short : `${remote}/${short}`;
-  const there = await absent(g.resolveRef(remote === '.' ? merge : `refs/remotes/${name}`));
-  const gone = there === undefined || head === undefined;
-  const upstream: Upstream = { name, gone, ahead: 0, behind: 0 };
-  if (gone || there === head) return upstream;
-  const oids = async (ref: string) => new Set((await g.log({ ref })).map(({ oid }) => oid));
-  const [ours, theirs] = await Promise.all([oids(head), oids(there)]);
-  const only = (of: Set<string>, other: Set<string>) =>
-    [...of].filter((oid) => !other.has(oid)).length;
-  return { ...upstream, ahead: only(ours, theirs), behind: only(theirs, ours) };
-}
-
 function absent<T>(reading: Promise<T>): Promise<T | undefined> {
   return reading.catch((error: unknown) => {
     if (isNotFound(error)) return undefined;
@@ -209,12 +183,12 @@ function absent<T>(reading: Promise<T>): Promise<T | undefined> {
 interface Standing {
   readonly branch: string | undefined;
   readonly head: string | undefined;
-  readonly upstream: Upstream | undefined;
+  readonly upstream: BranchUpstream | undefined;
 }
 
 async function standing(g: Git): Promise<Standing> {
   const [branch, head] = await Promise.all([g.currentBranch(), absent(g.resolveRef('HEAD'))]);
-  return { branch, head, upstream: branch ? await upstreamOf(g, branch, head) : undefined };
+  return { branch, head, upstream: branch ? await g.upstream(branch) : undefined };
 }
 
 function branchHeader({ branch, head, upstream }: Standing): string {
@@ -231,7 +205,7 @@ function branchHeader({ branch, head, upstream }: Standing): string {
   return apart.length > 0 ? `${line} [${apart.join(', ')}]` : line;
 }
 
-function trackingLines({ name, gone, ahead, behind }: Upstream): string[] {
+function trackingLines({ name, gone, ahead, behind }: BranchUpstream): string[] {
   const commits = (n: number): string => `${n} commit${n === 1 ? '' : 's'}`;
   if (gone)
     return [

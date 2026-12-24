@@ -233,11 +233,11 @@ export class NodeProcessExit {
         completeSubmittedIo(this.#host.process);
         this.#host.process.emit('exit', 1);
       }
-    } catch {
-      // Node: "Nothing to be done about it at this point."
-    }
+    } catch {} // Node: "Nothing to be done about it at this point."
     if (claimed) completeSubmittedIo(this.#host.process);
-    this.#fatalExitCode = { value: this.#host.readExitCode() };
+    // Node: a fatal behind a thread's own `'exit'` leaves its status, 0 unless set.
+    const unset = claimed || !this.reportsToParent ? undefined : 0;
+    this.#fatalExitCode = { value: this.#host.readExitCode() ?? unset };
     return this.#terminal;
   }
 
@@ -464,9 +464,8 @@ export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
 
 /** Natural exit once loop drained (Node `EmitProcessExitInternal`, then `exitCode ?? 0`). */
 export function exitNodeProcessNaturally(process: unknown): never {
-  const exit = naturalExitState(process);
-  exit.beginNatural();
-  return exit.terminateAsIs(0, false);
+  beginNodeProcessNaturalExit(process);
+  return naturalExitState(process).terminateAsIs(0, false);
 }
 
 function naturalExitState(process: unknown): NodeProcessExitLike {
@@ -517,12 +516,6 @@ export function fatalStatusAfterReport(report: () => void): number {
   if (active !== null) return active.exit.afterReport(report);
   report();
   return 1;
-}
-
-/** Node `nextTick`'s check: active process's `_exiting` via the property. */
-export function isActiveProcessNodeExiting(): boolean {
-  const process = readActiveNodeProcess() as { _exiting?: unknown } | null;
-  return process !== null && !!process._exiting;
 }
 
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */

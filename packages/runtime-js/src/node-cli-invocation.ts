@@ -4,11 +4,13 @@
  * start. The options themselves are the child's: it reads its `execArgv`, `NODE_OPTIONS` and
  * env files as it starts (`builtins/node-entry-options.ts`).
  */
+import { NODE_PROCESS_IDENTITY } from './builtins/machine-identity.ts';
 import type { RunNodeEvalEntryOptions } from './builtins/node-entry.ts';
 import { nodeOptionGap, parseNodeCommandLine } from './internal/node-command-line.ts';
 
 export type NodeInvocation =
-  | { readonly kind: 'version' }
+  /** Node prints it (`nodeInfoText`) and exits 0 before a program would start: no preload runs. */
+  | { readonly kind: 'version' | 'v8Options' }
   /** Node refuses the line: `message` on stderr, exit 9. */
   | { readonly kind: 'usageError'; readonly message: string }
   | {
@@ -31,6 +33,12 @@ export type NodeInvocation =
       readonly execArgv?: readonly string[];
     };
 
+/** What Node writes to stdout for it; V8's list without its first line, the processor's features. */
+export async function nodeInfoText(kind: 'version' | 'v8Options'): Promise<string> {
+  if (kind === 'version') return `${NODE_PROCESS_IDENTITY.version}\n`;
+  return (await import('./node-cli-info/generated/v8-options.js')).default;
+}
+
 /** Why a launcher refuses a `fromStdin` program on a terminal. */
 export const NODE_REPL_GAP =
   'node reading a terminal is an interactive REPL; give it a file, -e, or a program on stdin (a pipe or <)';
@@ -42,8 +50,15 @@ export const NODE_REPL_GAP =
 export function classifyNodeInvocation(args: readonly string[]): NodeInvocation {
   const { execArgv, positionals, values, error, gap } = parseNodeCommandLine(args);
   if (error !== null) return { kind: 'usageError', message: error };
+  // Node's order, whatever the line's.
+  if (values.get('--run')) throw nodeOptionGap('--run');
   if (values.get('--version') === true) return { kind: 'version' };
+  if (values.get('--completion-bash') === true) throw nodeOptionGap('--completion-bash');
+  if (values.get('--v8-options') === true) return { kind: 'v8Options' };
   if (gap !== null) throw nodeOptionGap(gap);
+  // Printed by a started process, after its preloads (`node-entry.ts`).
+  if (values.get('--help') === true)
+    return { kind: 'eval', source: '', print: false, execArgv, scriptArgs: positionals };
   const source = values.get('--eval') as string | undefined;
   const print = values.get('--print') === true;
   const [program, ...rest] = positionals;
