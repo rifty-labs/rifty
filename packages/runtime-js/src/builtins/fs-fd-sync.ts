@@ -9,7 +9,7 @@ import { VfsError } from '@riftydev/vfs/internal';
 import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
-import { type FdRecord, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
+import { type FdRecord, closeFd, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
 import { type PathLike, asked, linked, pathToString, resolvePath } from './fs-path.ts';
 import {
   type FdReadOptions,
@@ -340,6 +340,8 @@ export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | st
     writable: parsed.writable,
     append: parsed.append,
     position: 0,
+    replaced: false,
+    closed: false,
   });
   return fd;
 }
@@ -352,8 +354,7 @@ export function closeSync(fd: number): void {
   }
   const record = fdTable.get(fd);
   if (!record) throw fsError('EBADF', undefined, 'close');
-  fdTable.delete(fd);
-  record.file.closeSync();
+  closeFd(fd, record);
 }
 
 export function readSync(
@@ -419,18 +420,13 @@ export function writeSync(
   lengthOrEncoding?: number | Encoding,
   position?: number | null,
 ): number {
-  validatedFd(fd);
-  // The fd is looked up at the write: reading the arguments may run a getter that closes it.
-  const write = (bytes: Uint8Array, pos: number | null) =>
-    fd === 0 || fd === 1 || fd === 2
-      ? writeStdio(fd, bytes, pos)
-      : writeBytesAt(getFd(fd, 'write'), bytes, pos);
+  const record = fd === 0 || fd === 1 || fd === 2 ? null : getFd(fd, 'write');
   if (typeof data === 'string') {
     const pos = writePositionOf(offsetOrPosition);
     const enc = typeof lengthOrEncoding === 'string' ? lengthOrEncoding : 'utf8';
     // Node writes a string natively (`binding.writeString`): no pool.
     const bytes = unpooledFromString(data, enc);
-    return write(bytes, pos);
+    return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
   }
   if (!isView(data)) throw new TypeError('data must be a string or Uint8Array');
   let [offset, length, at] = [offsetOrPosition, lengthOrEncoding as unknown, position as unknown];
@@ -446,7 +442,7 @@ export function writeSync(
   const pos = writePositionOf(at);
   checkedSliceBounds(data, from, count);
   const bytes = bytesOf(data, from, count);
-  return write(bytes, pos);
+  return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
 }
 
 export function fstatSync(fd: number, options?: StatOptions): Stats | BigIntStats {

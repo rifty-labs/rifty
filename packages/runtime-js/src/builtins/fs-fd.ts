@@ -14,18 +14,22 @@ export interface FdRecord {
   append: boolean;
   position: number;
   /** A `cp` that unlinks in Node overwrote its file: rifty's store has no copy of the old one. */
-  replaced?: boolean;
+  replaced: boolean;
+  /** Closed by the program's own code (a getter) while a call that found it reads its arguments. */
+  closed: boolean;
 }
 
 export const fdTable = new Map<number, FdRecord>();
 
+export function closeFd(fd: number, record: FdRecord): void {
+  fdTable.delete(fd);
+  record.closed = true;
+  record.file.closeSync();
+}
+
 /** A same-realm child ended: what it left open closes, as a kernel does. */
 export function closeFdsOf(owner: object): void {
-  for (const [fd, record] of fdTable)
-    if (record.owner === owner) {
-      fdTable.delete(fd);
-      record.file.closeSync();
-    }
+  for (const [fd, record] of fdTable) if (record.owner === owner) closeFd(fd, record);
 }
 
 // Node attributes a bad-fd EBADF to the FAILING op's syscall ('read'/'write'/
@@ -46,8 +50,9 @@ export function getFd(fd: number, syscall: string): FdRecord {
   return record;
 }
 
-/** `op` on the fd's file; `ENOENT` once a `cp` replaced it. */
+/** `op` on the fd's file; `EBADF` once it is closed, `ENOENT` once a `cp` replaced it. */
 export function onFdFile<T>(record: FdRecord, syscall: string, op: (file: OpenFile) => T): T {
+  if (record.closed) throw fsError('EBADF', undefined, syscall);
   return withSyscall(syscall, undefined, () => {
     if (record.replaced) throw new VfsError('ENOENT', '');
     return op(record.file);
