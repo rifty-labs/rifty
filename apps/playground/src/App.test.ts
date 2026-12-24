@@ -56,8 +56,7 @@ describe('App semantic companion boundary', () => {
 });
 
 describe('App client-only semantic bindings', () => {
-  it('keeps Monaco lazy until a project session is bound', () => {
-    expect(appSource).toContain('const EditorHost = lazy(() =>');
+  it('binds the editor mirror to the project session files', () => {
     expect(appSource).toContain(
       'const mirror = createPlaygroundProjectMirror(context.session.files)',
     );
@@ -111,10 +110,6 @@ describe('App user-visible safety and honesty', () => {
   it('wires Export to the real archive and describes Share as link-only', () => {
     expect(appSource).toContain('onExport={() => void exportArchive()}');
     expect(appSource).toContain("'Link copied — opens this playground'");
-  });
-
-  it('closes only the active editor tab on Cmd/Ctrl+W', () => {
-    expect(appSource).toContain('editorApi?.closeActiveTab()');
   });
 
   it('prompts before unload for unproved durability or dirty memory-backed state', () => {

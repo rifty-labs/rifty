@@ -35,6 +35,7 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
+import { runScriptChild } from './npm-script-child.ts';
 
 type TwinSubstitution = NonNullable<RunNodeEntryOptions['twinSubstitution']>;
 
@@ -69,7 +70,7 @@ export function install(list: NoCoiOwnerProgramList) {
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
   list.net?.serveProgramPorts();
-  return { runtime, vmEngine, runBin, net: list.net };
+  return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
 }
 
 interface ProcessExitSignal {

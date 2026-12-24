@@ -40,6 +40,8 @@ export interface EddyBundleManifestV1 {
   format: typeof EDDY_BUNDLE_FORMAT;
   /** The `@riftydev/npm-client` version eddy resolved with (skew audit). */
   npmClientVersion: string;
+  /** The lock has the packages with install scripts; a resolver before 2026-12-23 left them out. */
+  installScripts?: 'kept';
   /** As-of stamp (ADR-0182 §6): when + against what eddy resolved. */
   asOf: {
     /** ISO-8601 resolution timestamp. */

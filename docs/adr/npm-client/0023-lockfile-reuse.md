@@ -7,6 +7,9 @@ Date: 2026-05
 
 > TL;DR: `install()` reads an existing `package-lock.json`, replaying matching pins through a VFS tarball cache and live-re-resolving only subgraphs whose ranges drift
 
+> Correction (2026-12-24, ADR-0665): npm's Arborist decides what is resolved again and repairs an
+> incomplete lock. The tarball cache stands, and so does "an equal lock is not written": equal in bytes.
+
 ## Context
 
 `@riftydev/npm-client.install()` re-resolves every dependency from the registry on every call, even when `<cwd>/package-lock.json` exists — the lockfile is written but never read back. Repeated installs are slow and non-deterministic across registry-state changes. Flagged by REVIEW_ACTIONS A-030; the call site already has a TODO(ADR) marker pointing here.

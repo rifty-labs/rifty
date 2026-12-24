@@ -1,6 +1,7 @@
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { deadPort } from '../../../../tools/node-parity-runner/cases/http/dead-port.ts';
 import {
   fetchPresetLock,
   parsePresetDeepLink,
@@ -143,10 +144,8 @@ describe('fetchPresetLock over real HTTP', () => {
   });
 
   it('rejects a network error', async () => {
-    const closed = createServer();
-    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
-    const gone = `http://127.0.0.1:${String((closed.address() as AddressInfo).port)}`;
-    await new Promise<void>((resolve) => closed.close(() => resolve()));
+    // Never listened on, below listen(0)'s range: no concurrent server can answer it (#922).
+    const gone = `http://127.0.0.1:${String(await deadPort())}`;
     await expect(fetchPresetLock('/lock.json', { origin: gone }, fetch)).rejects.toThrow(
       `lock=/lock.json (${gone}/lock.json) could not be fetched: TypeError: fetch failed`,
     );

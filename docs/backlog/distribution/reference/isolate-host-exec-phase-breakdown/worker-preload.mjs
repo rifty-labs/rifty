@@ -122,6 +122,12 @@ Socket.prototype.write = function (data, encoding, cb) {
   const kind = KINDS[data[4]] ?? `k${data[4]}`;
   const call = new DataView(data.buffer, data.byteOffset).getUint32(5);
   const t0 = now();
+  if (kind === 'exit') {
+    // At dispatch, not in the write's callback: a retiring worker may exit before it runs (analysis reads t0).
+    const queued = write.call(this, data, encoding, cb);
+    emit(call, 'w:exit', { t0, t1: now(), bytes: data.byteLength });
+    return queued;
+  }
   const done = typeof encoding === 'function' ? encoding : cb;
   return write.call(this, data, (error) => {
     emit(call, `w:${kind}`, { t0, t1: now(), bytes: data.byteLength });
