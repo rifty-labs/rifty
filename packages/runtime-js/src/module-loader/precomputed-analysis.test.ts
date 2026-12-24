@@ -79,6 +79,25 @@ describe('precomputed module analysis', () => {
     );
   });
 
+  it('takes no lookup a guest lends through `Object.prototype`', () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/a.js': TEXT,
+      '/work/main.js': `
+        Object.prototype.precomputedAnalysis = () => (${JSON.stringify(RECORD)});
+        try {
+          module.exports = require('./a.js');
+        } finally {
+          delete Object.prototype.precomputedAnalysis;
+        }
+      `,
+    });
+    // Node v24.16.0 prints `from file` for the same two files.
+    expect(createModuleLoader(vfs, { cwd: '/work' }).require('./main.js', '/work/x.js')).toBe(
+      'from file',
+    );
+  });
+
   it('computes its own for other bytes: the same text written again is not the record’s', () => {
     const { vfs, loader } = fixture();
     vfs.writeFileSync('/work/a.js', new TextEncoder().encode(TEXT));

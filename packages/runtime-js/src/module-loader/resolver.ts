@@ -28,6 +28,7 @@ import { requireTsconfigPaths } from './tsconfig-preload.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 
 const objectCreate = Object.create;
+const objectHasOwn = Object.hasOwn;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
 const utf8 = new TextDecoder('utf-8');
@@ -134,6 +135,10 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
   const nearestTsconfigCache = new Map<string, string | null>();
   const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
   const twinHook = resolverOpts.twinSubstitution?.(vfs);
+  // Own only, read once: a guest's `Object.prototype.precomputedAnalysis` is no lookup.
+  const precomputed = objectHasOwn(resolverOpts, 'precomputedAnalysis')
+    ? resolverOpts.precomputedAnalysis
+    : undefined;
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
     const resolved = readResolvedModule(
@@ -143,7 +148,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       twinHook,
       route,
       false,
-      resolverOpts.precomputedAnalysis,
+      precomputed,
     );
     if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
