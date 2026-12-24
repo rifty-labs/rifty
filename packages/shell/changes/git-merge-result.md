@@ -5,5 +5,5 @@
 - `git merge` stops where git stops when close lines repeat (imports, JSON lists). Before, a deleted line could come back or a moved one be there twice, with exit code 0.
 - One new file with two modes is refused before anything is written. Before, it was merged with exit code 0.
 - `git merge` takes tags, short commit ids and `side~1`, and works on a detached HEAD. `git pull <remote> <branch>` works right after `git init`.
-- The message of a merged annotated tag is in the merge commit.
+- `git merge` of an annotated tag puts the tag's message in the merge commit (`git pull` of one does not).
 - The message of a merge into `main` or `master` has no `into main`, as in git.

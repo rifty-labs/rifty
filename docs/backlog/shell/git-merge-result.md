@@ -50,3 +50,9 @@ and takes a target for a short name (`follow` in `refs.ts` does neither).
 
 `merge` before the first commit, refused over a file in the way: git says `fatal: read-tree failed`, 128; rifty as for a
 fast-forward, `Aborting`, 1. `pull origin` on a detached HEAD: git fetches, then stops with 1 and advice; rifty stops first, 128.
+
+`pull <url> v2` of an annotated tag: git puts the tag's message below `Merge tag 'v2' of …`, rifty only that line.
+`pull up` on a detached HEAD: git merges the HEAD of `up`, rifty refuses (`You are not currently on a branch.`), 128.
+
+`chmod +x c`, not staged, then `merge side` or `cherry-pick side` that changes `c`: git refuses (2 and 128), rifty exits 0
+and the bit is gone; the content is right. The same edit beside a conflict elsewhere: git names the edit, rifty the conflict.

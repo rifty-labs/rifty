@@ -20,6 +20,7 @@ The same commands in the same repositories, only what differed. rifty was not ru
 |---|---|---|
 | `status -h`, `commit -h`, `merge -h` | exit 129 | exit 0 |
 | `stash pop` over a changed file | exit 1 | exit 128 |
+| `stash pop`, nothing stashed | exit 1 | exit 128 |
 | `config x.y=z` | `error: invalid key: x.y=z`, 1 | `error: missing value to set to the variable 'x.y=z'` and a hint, 129 |
 | `diff -U-1` | 0 | `error: --unified expects a non-negative integer`, 129 |
 | `push origin/main` | `'origin/main' does not appear to be a git repository` | `'origin/main' is not a valid push target` and a hint, both 128 |
