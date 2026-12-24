@@ -13,7 +13,7 @@
 import { inspect } from 'node:util';
 import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
-import { mapGitNetworkError } from '../src/errors.ts';
+import { mapGitNetworkError, withoutLogins } from '../src/errors.ts';
 import { makeGit } from '../src/git.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
@@ -210,6 +210,13 @@ describe('mapGitNetworkError: the login in an address', () => {
     const error = new Error(`no answer from ${address}, ${new URL(address).href}.`);
     thrown(error, [address]);
     expect(error.message).toBe('no answer from http://host/x, http://host/x.');
+  });
+
+  // Cut at the first `@`, it leaves `ss@host`.
+  it('goes from an address alone, up to the last @', () => {
+    const address = 'https://user:p@ss@host/repo.git';
+    expect(withoutLogins(address, [address])).toBe('https://host/repo.git');
+    expect(withoutLogins(`From ${address}`, [address])).toBe('From https://host/repo.git');
   });
 
   it('goes whole where another one begins it', () => {
