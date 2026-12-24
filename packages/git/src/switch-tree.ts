@@ -53,7 +53,7 @@ type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
 const GITLINK = 0o160000;
 const same = (a: Entry | undefined, b: Entry | undefined): boolean =>
   a !== undefined && b !== undefined && a.oid === b.oid && a.mode === b.mode;
-const parentsOf = (path: string): string[] =>
+export const parentsOf = (path: string): string[] =>
   path
     .split('/')
     .slice(0, -1)

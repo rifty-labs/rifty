@@ -1,4 +1,4 @@
-import { type GitIdentity, type makeGit, parseDate } from '@riftydev/git';
+import { type GitIdentity, cleanIdent, type makeGit, parseDate } from '@riftydev/git';
 
 type GitConfigReader = Pick<ReturnType<typeof makeGit>, 'getConfig'>;
 
@@ -23,5 +23,5 @@ export async function resolveOwnerGitCommitIdentity(
   const email = env.GIT_AUTHOR_EMAIL ?? (await git.getConfig('user.email')) ?? DEFAULT_AUTHOR_EMAIL;
   const date = env.GIT_AUTHOR_DATE;
   const now = { timestamp: Math.floor(Date.now() / 1_000), timezoneOffset: 0 };
-  return { name, email, ...(date ? parseDate(date) : now) };
+  return { ...cleanIdent({ name, email }), ...(date ? parseDate(date) : now) };
 }

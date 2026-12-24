@@ -1,4 +1,4 @@
-import { type GitDate, type GitIdentity, type makeGit, parseDate } from '@riftydev/git';
+import { type GitDate, type GitIdentity, cleanIdent, type makeGit, parseDate } from '@riftydev/git';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -10,21 +10,32 @@ async function identity(
   g: Git,
   env: Record<string, string>,
   who: 'author' | 'committer',
+  given?: { name: string; email: string },
 ): Promise<GitIdentity> {
   const variable = `GIT_${who.toUpperCase()}`;
   const config = async (key: 'name' | 'email'): Promise<string | undefined> =>
     (await g.getConfig(`${who}.${key}`)) ?? (await g.getConfig(`user.${key}`));
-  const name = env[`${variable}_NAME`] ?? (await config('name')) ?? DEFAULT_NAME;
-  const email = env[`${variable}_EMAIL`] ?? (await config('email')) ?? DEFAULT_EMAIL;
+  const told = given ?? {
+    name: env[`${variable}_NAME`] ?? (await config('name')) ?? DEFAULT_NAME,
+    email: env[`${variable}_EMAIL`] ?? (await config('email')) ?? DEFAULT_EMAIL,
+  };
   const date = env[`${variable}_DATE`];
   const now = { timestamp: Math.floor(Date.now() / 1000), timezoneOffset: 0 };
-  return { name, email, ...(date ? parseDate(date) : now) };
+  return { ...cleanIdent(told), ...(date ? parseDate(date) : now) };
 }
 
-export const authorFrom = (g: Git, env: Record<string, string>): Promise<GitIdentity> =>
-  identity(g, env, 'author');
+/** `given`: from `--author`, in place of the environment's and the configuration's. */
+export const authorFrom = (
+  g: Git,
+  env: Record<string, string>,
+  given?: { name: string; email: string },
+): Promise<GitIdentity> => identity(g, env, 'author', given);
 export const committerFrom = (g: Git, env: Record<string, string>): Promise<GitIdentity> =>
   identity(g, env, 'committer');
+export const bothFrom = async (g: Git, env: Record<string, string>) => ({
+  author: await authorFrom(g, env),
+  committer: await committerFrom(g, env),
+});
 
 /** git's default date: `Sun Sep 13 12:26:40 2020 +0000`. */
 export function formatDate({ timestamp, timezoneOffset }: GitDate): string {

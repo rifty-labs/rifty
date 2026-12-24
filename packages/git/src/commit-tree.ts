@@ -1,29 +1,48 @@
 /** The tree of the next commit, as git puts it together, and what a commit changed. */
+import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git, { type TreeEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { UnmergedIndexError, isGitNotFound } from './errors.ts';
+import { NoCommitCheckedOutError, UnmergedIndexError, isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { shallowOf } from './left-behind.ts';
 import { countLines, isBinary } from './line-count.ts';
-import { gitdirOf } from './switch-tree.ts';
+import { gitdirOf, parentsOf } from './switch-tree.ts';
+import type { GitIdentity } from './types.ts';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
-/** Files to take from the worktree into the index; `gone` is no longer there. */
-export type StagedForCommit = readonly { readonly filepath: string; readonly gone: boolean }[];
+/** One file a commit takes from the disk. */
+export interface TakenFile {
+  readonly filepath: string;
+  /** What `status` says: the file is on the disk; its bytes are not the ones of the index. */
+  readonly there: boolean;
+  readonly changed: boolean;
+}
 
-export interface NextTreeInput {
-  /** Everything but these paths stays as HEAD has it, whatever is staged. */
-  readonly only?: readonly string[];
+export interface NextCommitInput {
+  readonly take: readonly TakenFile[];
+  /** Everything but `take` stays as HEAD has it, whatever is staged. */
+  readonly only: boolean;
   readonly amend: boolean;
 }
 
-export interface NextTree {
-  readonly oid: string;
+/** A commit put together; only objects are written, no ref and no index. */
+export interface NextCommit {
+  readonly tree: string;
+  readonly parents: string[];
   /** The parent has the same tree, and the commit is no merge. */
   readonly empty: boolean;
+  /** The index that goes with it, where the commit changes the one on the disk. */
+  readonly index?: { readonly before: Uint8Array | false; readonly after: Uint8Array };
+}
+
+export interface CommitWords {
+  readonly message: string;
+  readonly author: GitIdentity;
+  readonly committer: GitIdentity;
 }
 
 type Leaf = Pick<TreeEntry, 'mode' | 'oid' | 'type'>;
@@ -57,42 +76,111 @@ async function treeWith(
   return entries.size === 0 ? undefined : git.writeTree({ ...repo, tree: [...entries.values()] });
 }
 
-/** Stages `take`; the answer puts the index back as it was. */
-export async function stageForCommit(
-  fs: GitFs,
-  dir: string,
-  take: StagedForCommit,
-): Promise<() => Promise<void>> {
-  if (take.length === 0) return async () => {};
-  const file = joinPath(await gitdirOf(fs, dir), 'index');
-  const before = await fs.promises.readFile(file).catch(absentOnProbe);
-  const undo = async (): Promise<void> => {
-    if (before) await fs.promises.writeFile(file, before);
-    else await fs.promises.unlink(file).catch(absentOnProbe);
+/** `fs` with one file in memory: what is written to it is `held()`, and the disk keeps its own. */
+function holding(fs: GitFs, file: string): { fs: GitFs; held: () => Uint8Array | undefined } {
+  const io = fs.promises;
+  let bytes: Uint8Array | undefined;
+  const readFile: typeof io.readFile = async (path, opts) =>
+    path === file && bytes ? bytes : io.readFile(path, opts);
+  const writeFile: typeof io.writeFile = async (path, data, opts) => {
+    if (path !== file) return io.writeFile(path, data, opts);
+    bytes = data as Uint8Array;
   };
-  try {
-    for (const { filepath, gone } of take) {
-      if (gone) await git.remove({ fs, dir, filepath });
-      else await git.add({ fs, dir, filepath, force: true });
-    }
-  } catch (error) {
-    await undo();
-    throw error;
-  }
-  return undo;
+  return { fs: { promises: { ...io, readFile, writeFile } }, held: () => bytes };
 }
 
-/** Writes the tree the next commit has with the index as it is. */
-export async function nextTree(
+/**
+ * An extension whose name begins in lower case changes what the entries mean (`git help
+ * gitformat-index`): isomorphic-git reads past it, and the commit would lose files.
+ */
+function assertWholeIndex(bytes: Uint8Array): void {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 12 || view.getUint32(4) !== 2) return; // isomorphic-git's own refusal
+  let at = 12;
+  for (let entries = view.getUint32(8); entries > 0; entries--)
+    // 62 bytes, the path, then NULs up to a multiple of eight.
+    at += (bytes.indexOf(0, at + 62) - at + 8) & ~7;
+  for (; at < bytes.length - 20; at += 8 + view.getUint32(at + 4)) {
+    const name = String.fromCharCode(...bytes.subarray(at, at + 4));
+    if (/^[^A-Z]/.test(name)) throw new NotImplementedError(`git.index.${name}`);
+  }
+}
+
+/** isomorphic-git reads a commit as UTF-8, whatever its `encoding`, and puts U+FFFD for the rest. */
+async function assertUtf8(repo: { fs: GitFs; dir: string }, oid: string): Promise<void> {
+  const { object } = await git.readObject({ ...repo, oid, format: 'content' });
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(object as Uint8Array);
+  } catch {
+    throw new NotImplementedError('git.commit.encoding');
+  }
+}
+
+const LINK = 0o120000;
+const FILE = 0o100644;
+const EXEC = 0o100755;
+
+/** Puts a commit together: the index it leaves, its tree and its parents. */
+export async function nextCommit(
   fs: GitFs,
   dir: string,
-  { only, amend }: NextTreeInput,
-): Promise<NextTree> {
+  { take, only, amend }: NextCommitInput,
+): Promise<NextCommit> {
   const repo = { fs, dir };
+  const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
+  // The commit would lose the other parents, or the author of the one picked.
+  for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD'])
+    if (await io.lstat(joinPath(gitdir, state)).catch(absentOnProbe))
+      throw new NotImplementedError(`git.commit.${state}`);
+  const oid = await git.resolveRef({ ...repo, ref: 'HEAD' }).catch((error: unknown) => {
+    if (isGitNotFound(error)) return undefined;
+    throw error;
+  });
+  const head = oid === undefined ? undefined : await git.readCommit({ ...repo, oid });
+  if (amend && head) await assertUtf8(repo, head.oid);
+
+  const file = joinPath(gitdir, 'index');
+  const before = (await io.readFile(file).catch(absentOnProbe)) as Uint8Array | false;
+  if (before) assertWholeIndex(before);
+  const { fs: apart, held } = holding(fs, file);
+  const reader = new FileSystem(fs);
+  const setting = async (path: string): Promise<string> =>
+    String(await git.getConfig({ ...repo, path }));
+  const modesCount = (await setting('core.filemode')) !== 'false';
+  const autocrlf = await setting('core.autocrlf');
   const staged = new Map<string, Leaf>();
-  const indexed = { fs: new FileSystem(fs), gitdir, cache: {}, allowUnmerged: true };
+  const indexed = { fs: new FileSystem(apart), gitdir, cache: {}, allowUnmerged: true };
   await GitIndexManager.acquire(indexed, async (index) => {
+    const conflicts = new Set(index.unmergedPaths);
+    for (const { filepath, there, changed } of take) {
+      const old = index.entriesMap.get(filepath);
+      if (!only && old?.flags.assumeValid) continue;
+      const path = joinPath(dir, filepath);
+      // By path git takes what the path leads to, even through a link the index does not have.
+      const seen =
+        there || (only && !parentsOf(filepath).some((up) => index.has({ filepath: up })));
+      const stat = seen && (await io.lstat(path).catch(absentOnProbe));
+      if (!stat) {
+        // Of a path it lacks isomorphic-git deletes what is below.
+        if (index.has({ filepath })) index.delete({ filepath });
+        continue;
+      }
+      if (stat.isDirectory()) throw new NoCommitCheckedOutError(filepath);
+      const kept = old?.mode === FILE || old?.mode === EXEC ? old.mode : FILE;
+      const told = stat.mode & 0o100 ? EXEC : FILE;
+      const mode = stat.isSymbolicLink() ? LINK : modesCount ? told : kept;
+      if (!changed && mode === old?.mode && !conflicts.has(filepath)) continue;
+      const blob = stat.isSymbolicLink()
+        ? new TextEncoder().encode(await io.readlink(path))
+        : ((await reader.read(path, { autocrlf })) as Uint8Array | null);
+      if (blob === null) throw new Error(`could not read '${filepath}'`);
+      index.insert({
+        filepath,
+        stats: { ...stat, mode },
+        oid: await git.writeBlob({ ...repo, blob }),
+      });
+    }
     if (index.unmergedPaths.length > 0) throw new UnmergedIndexError(index.unmergedPaths);
     for (const { path, oid, mode } of index.entries)
       staged.set(path, {
@@ -101,27 +189,58 @@ export async function nextTree(
         type: mode === 0o160000 ? 'commit' : 'blob',
       });
   });
-  const head = await git
-    .resolveRef({ ...repo, ref: 'HEAD' })
-    .then((oid) => git.readCommit({ ...repo, oid }))
-    .catch((error: unknown) => {
-      if (isGitNotFound(error)) return undefined;
-      throw error;
-    });
-  const oid =
+  const tree =
     (only
       ? await treeWith(
           repo,
           head?.commit.tree,
-          new Map(only.map((path) => [path, staged.get(path)])),
+          new Map(take.map(({ filepath }) => [filepath, staged.get(filepath)])),
         )
       : await treeWith(repo, undefined, staged)) ?? (await git.writeTree({ ...repo, tree: [] }));
-  const [parent, ...others] = amend ? (head?.commit.parent ?? []) : head ? [head.oid] : [];
+  // git reads a commit whose parents were not fetched as having none.
+  const first = head && (await shallowOf(repo)).split('\n').includes(head.oid);
+  const kept = first ? [] : (head?.commit.parent ?? []);
+  const parents = amend ? kept : head ? [head.oid] : [];
+  const [parent, ...others] = parents;
   const from =
     parent === undefined
       ? EMPTY_TREE
       : (await git.readCommit({ ...repo, oid: parent })).commit.tree;
-  return { oid, empty: others.length === 0 && oid === from };
+  const after = held();
+  return {
+    tree,
+    parents,
+    empty: others.length === 0 && tree === from,
+    ...(after ? { index: { before, after } } : {}),
+  };
+}
+
+/** What git takes away after a commit: the state of a revert or a merge that ended with it. */
+const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MERGE'];
+
+/** Writes the commit, then the index, then moves the branch; where that fails the index goes back. */
+export async function makeCommit(
+  fs: GitFs,
+  dir: string,
+  { tree, parents, index }: NextCommit,
+  words: CommitWords,
+): Promise<string> {
+  const repo = { fs, dir };
+  const io = fs.promises;
+  const gitdir = await gitdirOf(fs, dir);
+  const file = joinPath(gitdir, 'index');
+  const branch = await git.currentBranch({ ...repo, fullname: true });
+  const oid = await git.writeCommit({ ...repo, commit: { ...words, tree, parent: parents } });
+  try {
+    if (index) await io.writeFile(file, index.after);
+    await git.writeRef({ ...repo, ref: branch || 'HEAD', value: oid, force: true });
+  } catch (error) {
+    if (index?.before) await io.writeFile(file, index.before);
+    else if (index) await io.unlink(file).catch(absentOnProbe);
+    throw error;
+  }
+  for (const state of ENDED) await io.unlink(joinPath(gitdir, state)).catch(absentOnProbe);
+  return oid;
 }
 
 /** One file two trees differ in: no mode on a side it is not on, no counts for a binary file. */

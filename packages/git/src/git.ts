@@ -18,13 +18,13 @@ import git, {
 import { addPath } from './add.ts';
 import { changeBranch, listBranchEntries } from './branch.ts';
 import {
+  type CommitWords,
   type FileStat,
-  type NextTree,
-  type NextTreeInput,
-  type StagedForCommit,
+  type NextCommit,
+  type NextCommitInput,
   commitStat,
-  nextTree,
-  stageForCommit,
+  makeCommit,
+  nextCommit,
 } from './commit-tree.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
@@ -85,8 +85,6 @@ export interface CommitArgs {
   parents?: string[];
   /** Replace HEAD instead of adding a child (parent preserved). For `commit --amend`. */
   amend?: boolean;
-  /** The tree to commit in place of the index's. */
-  tree?: string;
 }
 
 interface WorktreePlan {
@@ -101,10 +99,10 @@ export interface Git {
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
-  /** Stages what a commit takes; the answer puts the index back as it was. */
-  stageForCommit(take: StagedForCommit): Promise<() => Promise<void>>;
-  /** Writes the tree the next commit has with the index as it is; no commit is made yet. */
-  nextTree(input: NextTreeInput): Promise<NextTree>;
+  /** Puts a commit together; index and refs stay as they are. */
+  nextCommit(input: NextCommitInput): Promise<NextCommit>;
+  /** Makes it, with the index that goes with it: all or nothing. */
+  makeCommit(next: NextCommit, words: CommitWords): Promise<string>;
   /** The files a commit changed since its first parent. */
   commitStat(oid: string): Promise<FileStat[]>;
   log(args?: LogOptions): Promise<LogEntry[]>;
@@ -152,7 +150,7 @@ export interface Git {
   /** Fetch from a remote (`url` optional → remote config). */
   fetch(args?: FetchArgs): Promise<void>;
   /** Fetch + merge into the current branch (`url` optional → remote config). */
-  pull(args: PullArgs & { author: GitIdentity }): Promise<void>;
+  pull(args: PullArgs & { author: GitIdentity; committer?: GitIdentity }): Promise<void>;
   /** Push to a remote (`url`/`remote` optional → config). Answers the refs written on the server. */
   push(args?: PushArgs): Promise<string[]>;
 }
@@ -654,7 +652,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           : { kind: 'unsupported', filepath, rawStatusMatrixCode };
       });
     },
-    async commit({ message, author, committer, parents, amend, tree }) {
+    async commit({ message, author, committer, parents, amend }) {
       return git.commit({
         fs,
         dir,
@@ -663,11 +661,10 @@ export function makeGit(opts: MakeGitOptions): Git {
         committer: committer ?? author,
         ...(parents ? { parent: parents } : {}),
         ...(amend ? { amend } : {}),
-        ...(tree ? { tree } : {}),
       });
     },
-    stageForCommit: (take) => stageForCommit(carrier.fs, dir, take),
-    nextTree: (input) => nextTree(carrier.fs, dir, input),
+    nextCommit: (input) => nextCommit(carrier.fs, dir, input),
+    makeCommit: (next, words) => makeCommit(carrier.fs, dir, next, words),
     commitStat: (oid) => commitStat(carrier.fs, dir, oid),
     getConfig(path) {
       return getSetting(carrier.fs, dir, path);
@@ -974,7 +971,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        const { url, remote, singleBranch, prune, pruneTags, author, cwd } = args;
+        const { url, remote, singleBranch, prune, pruneTags, author, committer, cwd } = args;
         const ref = await curBranch();
         if (ref === undefined) throw new Error('git pull requires a current branch');
         // Only without both does the current branch say what to merge (`branch.<name>.merge`).
@@ -992,7 +989,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         if (opts.assertPortablePaths !== undefined) await preflightTreeUnion(['HEAD', fetchHead]);
         const message = `Merge ${fetchHeadDescription}`;
         const repo = { fs: carrier.fs, dir, moveHeadTo };
-        await mergeRef(repo, { theirs: fetchHead, author, message, cwd }, 'pull');
+        await mergeRef(repo, { theirs: fetchHead, author, committer, message, cwd }, 'pull');
       } catch (e) {
         mapGitNetworkError(e);
       }

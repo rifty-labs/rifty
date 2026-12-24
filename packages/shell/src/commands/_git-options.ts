@@ -29,7 +29,7 @@ export interface ParsedOptions {
 export const lacking = ({ verb }: VerbOptions, name: string, value?: string): Error =>
   new NotImplementedError(`git.${verb}.${name}${value === undefined ? '' : `=${value}`}`);
 
-/** git's `parse_options`: clusters, attached values, `--no-`, unique prefixes. */
+/** Clusters, attached values, `--no-`, unique prefixes; an option after an operand counts. */
 export function parseOptions(verb: VerbOptions, args: readonly string[]): ParsedOptions {
   const { names, usage } = verb;
   const long = [...new Set(Object.keys(names).flatMap((name) => [name, `no-${name}`]))];
@@ -65,9 +65,20 @@ export function parseOptions(verb: VerbOptions, args: readonly string[]): Parsed
       }
       options.push({ name, ...(given === undefined ? {} : { value: given }) });
     } else {
+      const lettered = (letter: string) =>
+        Object.keys(names).find((key) => names[key]?.startsWith(letter));
+      const word = arg.slice(1);
+      // `-amend`, not `-a -m end`; a first letter that takes a value takes the rest.
+      if (
+        word.length > 2 &&
+        kindOf(lettered(word.charAt(0)) ?? '') === '' &&
+        long.some((option) => option.startsWith(word))
+      ) {
+        throw new GitUsageError(`did you mean \`--${word}\` (with two dashes)?`);
+      }
       for (let i = 1; i < arg.length; i++) {
         const letter = arg[i] as string;
-        const name = Object.keys(names).find((key) => names[key]?.startsWith(letter));
+        const name = lettered(letter);
         if (name === undefined || !/\w/.test(letter)) {
           throw new GitUsageError(`unknown switch \`${letter}'\n${usage}`);
         }

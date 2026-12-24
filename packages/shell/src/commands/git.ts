@@ -51,7 +51,7 @@ import { doCommit, parseCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
-import { authorFrom, committerFrom } from './_git-identity.ts';
+import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
 import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
@@ -1187,8 +1187,7 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   const theirs = operands[0];
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
-    const author = await authorFrom(g, ctx.env);
-    const committer = await committerFrom(g, ctx.env);
+    const { author, committer } = await bothFrom(g, ctx.env);
     const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
@@ -1323,8 +1322,7 @@ async function doRevert(
   }
 
   try {
-    const author = await authorFrom(g, ctx.env);
-    const committer = await committerFrom(g, ctx.env);
+    const { author, committer } = await bothFrom(g, ctx.env);
     await assertCleanForRevert(g);
     const oid = await g.resolveRevision(plan.rev);
     const object = await g.show(oid);
@@ -2086,7 +2084,7 @@ async function doNetwork(
         await g.fetch(target);
         break;
       case 'pull':
-        await g.pull({ ...target, author: await authorFrom(g, ctx.env), cwd: ctx.cwd });
+        await g.pull({ ...target, ...(await bothFrom(g, ctx.env)), cwd: ctx.cwd });
         break;
       case 'push': {
         const forced = force ? { force: true } : {};

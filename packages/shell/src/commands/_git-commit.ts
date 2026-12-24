@@ -4,6 +4,7 @@ import {
   type GitIdentity,
   type SupportedStatusEntry,
   UnmergedIndexError,
+  cleanIdent,
   commitRefusal,
   isGitStatusMatrixCode,
   type makeGit,
@@ -81,7 +82,16 @@ const COMMIT: VerbOptions = {
   },
 };
 
-const SWITCHES = ['quiet', 'all', 'include', 'only', 'edit', 'amend', 'allow-empty'] as const;
+const SWITCHES = [
+  'quiet',
+  'all',
+  'include',
+  'only',
+  'edit',
+  'amend',
+  'allow-empty',
+  'verify',
+] as const;
 type Switch = (typeof SWITCHES)[number];
 const isSwitch = (name: string): name is Switch => (SWITCHES as readonly string[]).includes(name);
 
@@ -107,6 +117,7 @@ export function parseCommit(args: readonly string[]): CommitPlan {
     // Nothing is signed here.
     else if (name !== 'no-gpg-sign') throw lacking(COMMIT, name);
   }
+  if (on.edit) throw lacking(COMMIT, 'edit');
   const clash = (a: string, b: string): Error =>
     new GitUsageError(`options '${a}' and '${b}' cannot be used together`, 128);
   if (on.include && on.only) throw clash('-i/--include', '-o/--only');
@@ -114,24 +125,34 @@ export function parseCommit(args: readonly string[]): CommitPlan {
   if (on.only && on.all) throw clash('-o/--only', '-a/--all');
   if (operands.length > 0 && on.all)
     throw new GitUsageError(`paths '${operands[0]} ...' with -a does not make sense`, 128);
-  if (operands.length === 0 && (on.include || (on.only && !on.amend)))
+  if (operands.length === 0 && (on.include || (on.only && !on.amend && !on['allow-empty'])))
     throw new GitUsageError('No paths with --include/--only does not make sense.', 128);
   if (values.file !== undefined && messages.length > 0) throw clash('-m', '-F');
   return { on, messages, operands, ...values };
 }
 
+/** git keeps other encodings and says so. */
+function utf8(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
+  } catch {
+    throw lacking(COMMIT, 'encoding');
+  }
+}
+
 async function messageFrom(plan: CommitPlan, ctx: CommandContext): Promise<string | undefined> {
   const { file, messages } = plan;
   if (file === undefined) return messages.length > 0 ? tidy(messages.join('\n\n')) : undefined;
-  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-  if (file === '-') return tidy(decoder.decode(await readAllStdin(ctx)));
+  if (file === '-') return tidy(utf8(await readAllStdin(ctx)));
   const path = isAbsolute(file) ? file : joinPath(ctx.cwd, file);
+  let bytes: Uint8Array;
   try {
-    return tidy(decoder.decode(commandFileSystem(ctx).readFileBytesSync(path)));
+    bytes = commandFileSystem(ctx).readFileBytesSync(path);
   } catch (error) {
     if (!(error instanceof VfsError)) throw error;
     throw new GitUsageError(`could not read log file '${file}': ${strerror(error)}`, 128);
   }
+  return tidy(utf8(bytes));
 }
 
 /** What the commit takes from the worktree, and the status git would then show. */
@@ -143,13 +164,14 @@ function selection(
   // Under `-i` a path is one of the index, else HEAD's count too.
   const known = ({ status }: SupportedStatusEntry): boolean =>
     status[2] !== '0' || (!on.include && !on.all && status[0] === '1');
-  const missing = specs.flatMap((spec, i) =>
-    entries.some((entry) => known(entry) && pathspecMatch(entry.filepath, spec))
-      ? []
-      : [operands[i] as string],
+  // `a/` is no file `a`.
+  const matches = ({ filepath }: SupportedStatusEntry, spec: string, i: number): boolean =>
+    pathspecMatch(filepath, spec) && !(filepath === spec && /\/\.?$/.test(operands[i] ?? ''));
+  const missing = operands.filter(
+    (_, i) => !entries.some((entry) => known(entry) && matches(entry, specs[i] ?? '', i)),
   );
   const named = (entry: SupportedStatusEntry): boolean =>
-    known(entry) && (on.all || specs.some((spec) => pathspecMatch(entry.filepath, spec)));
+    known(entry) && (on.all || specs.some((spec, i) => matches(entry, spec, i)));
   const only = !on.include && !on.all && (on.only || specs.length > 0);
   const after = entries.flatMap((entry): SupportedStatusEntry[] => {
     const [head = '0', worktree = '0', stage = '0'] = entry.status;
@@ -218,9 +240,6 @@ async function commit(
   mapPathspec: PathspecMapper,
 ): Promise<number> {
   const { on, operands } = plan;
-  // The commit would lose the other parent, or the author of the one picked.
-  for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD'])
-    if (await g.resolveRef(state).catch(storageFailureOr(undefined))) throw lacking(COMMIT, state);
   const amend = on.amend ?? false;
   const prior = amend ? (await g.log({ depth: 1 }).catch(storageFailureOr([])))[0] : undefined;
   if (amend && prior === undefined) throw new GitUsageError('You have nothing to amend.', 128);
@@ -228,10 +247,14 @@ async function commit(
     if (operand.startsWith(':') || hasGlobMeta(operand)) throw lacking(COMMIT, 'pathspec');
     return mapPathspec(operand);
   });
-  const author = prior?.author ?? (await authorFrom(g, ctx.env));
-  const named = /^(.*?) *<(.*)>$/.exec(plan.author ?? '');
+  const [, name = '', email = ''] = /^([^<]*)<([^>]*)/.exec(plan.author ?? '') ?? [];
+  const named = plan.author?.includes('<') ? { name: name.trim(), email } : undefined;
   // Else git looks through the history for one like it.
-  if (plan.author !== undefined && named === null) throw lacking(COMMIT, 'author', plan.author);
+  if (plan.author !== undefined && named === undefined)
+    throw lacking(COMMIT, 'author', plan.author);
+  const author = prior
+    ? { ...prior.author, ...(named ? cleanIdent(named) : {}) }
+    : await authorFrom(g, ctx.env, named);
   const committer = await committerFrom(g, ctx.env);
 
   const read = async () => selection(requireSupportedStatusEntries(await g.status()), plan, specs);
@@ -241,45 +264,47 @@ async function commit(
       ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
     return on.include ? 128 : 1;
   }
+  const cleanup = await g.getConfig('commit.cleanup');
+  // Without an editor `scissors` does as much as the default.
+  if (cleanup !== undefined && !['default', 'whitespace', 'scissors'].includes(cleanup))
+    throw lacking(COMMIT, 'cleanup', cleanup);
   const given = await messageFrom(plan, ctx);
+  const kept = prior ? tidy(prior.message) : on.edit === false ? '' : undefined;
+  const message = given ?? kept;
 
-  const undo = await g.stageForCommit(
-    (chosen?.taken ?? [])
-      .filter(({ status: [, worktree, stage] }) => stage !== worktree)
-      .map(({ filepath, status }) => ({ filepath, gone: status[1] === '0' })),
-  );
-  let oid: string | undefined;
-  try {
-    // Hook: `pre-commit`. The index is read again below.
-    const tree = await g.nextTree({
-      ...(chosen?.only ? { only: chosen.taken.map(({ filepath }) => filepath) } : {}),
-      amend,
-    });
-    if (tree.empty && !on['allow-empty']) {
-      if (amend) ctx.stderr.write(NOTHING_LEFT);
-      const { after } = chosen ?? (await read());
-      const left = { status: async () => after, resolveRef: g.resolveRef };
-      ctx.stdout.write(`${amend ? 'No changes' : await commitRefusal(left)}\n`);
-      return 1;
-    }
-    const message = given ?? prior?.message ?? (on.edit === false ? '' : undefined);
-    if (message === undefined) {
-      ctx.stderr.write('git: commit requires -m <message>\n');
-      return 1;
-    }
-    // Hooks: `prepare-commit-msg`, `commit-msg`.
-    if (message === '') {
-      ctx.stderr.write(`${EMPTY_COMMIT_MESSAGE_ERROR}\n`);
-      return 1;
-    }
-    const [, name = author.name, email = author.email] = named ?? [];
-    const identity = { ...author, name, email };
-    oid = await g.commit({ message, author: identity, committer, amend, tree: tree.oid });
-  } finally {
-    if (oid === undefined) await undo();
+  // Hook: `pre-commit`.
+  const next = await g.nextCommit({
+    take: (chosen?.taken ?? []).map(({ filepath, status: [, worktree, stage] }) => ({
+      filepath,
+      there: worktree !== '0',
+      changed: worktree !== stage,
+    })),
+    only: chosen?.only ?? false,
+    amend,
+  });
+  if (next.empty && !on['allow-empty']) {
+    if (amend) ctx.stderr.write(NOTHING_LEFT);
+    const { after } = chosen ?? (await read());
+    const left = { status: async () => after, resolveRef: g.resolveRef };
+    ctx.stdout.write(`${amend ? 'No changes' : await commitRefusal(left)}\n`);
+    return 1;
   }
+  if (message === undefined) {
+    ctx.stderr.write('git: commit requires -m <message>\n');
+    return 1;
+  }
+  // Hooks: `prepare-commit-msg`, `commit-msg`.
+  if (message === '') {
+    ctx.stderr.write(`${EMPTY_COMMIT_MESSAGE_ERROR}\n`);
+    return 1;
+  }
+  if (message.includes('\0')) {
+    ctx.stderr.write('error: a NUL byte in commit log message not allowed.\n');
+    throw new GitUsageError('failed to write commit object', 128);
+  }
+  const oid = await g.makeCommit(next, { message, author, committer });
   // Hook: `post-commit`.
-  await warnSkippedHooks(amend ? 'amend' : 'commit', g, root, ctx);
+  await warnSkippedHooks(amend ? 'amend' : 'commit', g, root, ctx, on.verify);
   if (!on.quiet) ctx.stdout.write(await summary(g, oid, amend));
   return 0;
 }

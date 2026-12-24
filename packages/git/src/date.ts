@@ -69,7 +69,7 @@ function read(text: string): GitDate | undefined {
   const local = Date.UTC(
     ...([year, month - 1, day, hour, minute, second].map(Number) as [number, number]),
   );
-  return { timestamp: local / 1000 + timezoneOffset * 60, timezoneOffset };
+  return local < 0 ? undefined : { timestamp: local / 1000 + timezoneOffset * 60, timezoneOffset };
 }
 
 /** The last second git takes: the end of 2099. */

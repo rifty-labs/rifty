@@ -297,6 +297,42 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     }
   });
 
+  it('the merge of a pull has the committer of the environment', async () => {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+    const host = (...args: string[]) =>
+      execFileSync('git', args, { cwd: hostRoot, env: HOST_ENV }).toString();
+    host('init', '-q', '-b', 'main', 'src');
+    host('-C', 'src', 'commit', '-q', '--allow-empty', '-m', 'one');
+    const { server, port, stdin } = await startGitServer(hostRoot);
+    try {
+      installMemoryFs();
+      const env = {
+        ...ENV,
+        GIT_AUTHOR_DATE: '1700000000 +0130',
+        GIT_COMMITTER_NAME: 'C',
+        GIT_COMMITTER_DATE: '1700000600 -0800',
+      };
+      const clone = `git clone http://localhost:${port}/src/.git /repo`;
+      expect(await new Shell({ cwd: '/', env }).run(clone)).toMatchObject({ exitCode: 0 });
+      host('-C', 'src', 'commit', '-q', '--allow-empty', '-m', 'two');
+      const run = await new Shell({ cwd: '/repo', env }).run(
+        'git commit -q --allow-empty -m mine && git pull origin main',
+      );
+      const merge = await makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' }).log({ depth: 1 });
+      expect(merge, run.stderr).toMatchObject([
+        {
+          parents: [expect.any(String), host('-C', 'src', 'rev-parse', 'HEAD').trim()],
+          author: { name: 'rifty', timestamp: 1_700_000_000, timezoneOffset: -90 },
+          committer: { name: 'C', timestamp: 1_700_000_600, timezoneOffset: 480 },
+        },
+      ]);
+      expect(stdin.faults).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(hostRoot, { recursive: true, force: true });
+    }
+  });
+
   it('a push that sent something names the pre-push hook it skipped', async () => {
     const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
     const host = (...args: string[]) =>

@@ -1,8 +1,11 @@
 /** `git commit` beside the host's git: the same lines, the same commits, index and files. */
-import { installMemoryFs } from '@riftydev/vfs/internal';
+import { cpSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { syncMirror } from '@riftydev/vfs';
+import { VfsError, installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
-import { ENV, Repo, base, load, session } from './_host-git.ts';
+import { ENV, Repo, base, load, native, root, save, session, state } from './_host-git.ts';
 
 beforeAll(() => {
   const repo = new Repo(base);
@@ -41,6 +44,22 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     [x()],
   ],
   'a mode alone, staged': [(r) => r.chmod('a', 0o755).git('add', 'a'), [x()]],
+  'a mode alone, not staged': [
+    (r) => edits(r).chmod('a', 0o755).chmod('t', 0o755),
+    [x('t'), x('-a')],
+  ],
+  'a mode where the configuration says it does not count': [
+    (r) => r.git('config', 'core.fileMode', 'false').write('a', '3\n').chmod('a', 0o755),
+    [x('-a')],
+  ],
+  'a link in place of a file with the same bytes': [
+    (r) => r.write('l', 'a').git('add', 'l').git('commit', '-qm', 'l').rm('l').link('a', 'l'),
+    [x('-a')],
+  ],
+  'a file said to be unchanged': [
+    (r) => edits(r).git('update-index', '--assume-unchanged', 'a').write('t', '1\n'),
+    [x('-i', 'a'), x('-a'), x('a')],
+  ],
   'a tracked file the ignore rules name': [
     (r) => r.write('.gitignore', 'a\nd\n').write('a', '3\n').write('d/c', '3\n'),
     [x('d'), x('-a')],
@@ -102,10 +121,37 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     (r) => r.git('rm', '-q', '--cached', 'b'),
     [x('b'), ['status', '-s']],
   ],
+  'a path that says it is a directory': [
+    (r) => edits(r).write('d/c', '2\n'),
+    [x('a/'), x('a/.'), x('-i', 'a/'), x('d/')],
+  ],
   'a path removed': [(r) => r.git('rm', '-q', 'b').write('a', '3\n').git('add', 'a'), [x('b')]],
   'a file where a directory was, by path': [
     (r) => r.rm('d').write('d', 'file\n').git('add', '-A'),
     [x('d')],
+  ],
+  'a file whose place a directory has taken': [
+    (r) => edits(r).rm('a').write('a/q', '1\n'),
+    [x('a'), x('.'), x('-i', 'a')],
+  ],
+  'files behind a link that took the place of their directory': [
+    (r) => {
+      r.write('d/k', '1\n').git('add', '.').git('commit', '-qm', 'k').rm('d');
+      edits(r).write('z/c', 'z\n').link('z', 'd');
+    },
+    [x('d')],
+  ],
+  'the same, the link staged': [
+    (r) => edits(r).rm('d').write('z/c', 'z\n').link('z', 'd').git('add', '-A').write('b', '4\n'),
+    [x('d'), ['status', '-s']],
+  ],
+  'the same, the files out of the index': [
+    (r) => edits(r).git('rm', '-qr', '--cached', 'd').rm('d').write('z/c', 'z\n').link('z', 'd'),
+    [x('d')],
+  ],
+  'the same, all at once': [
+    (r) => edits(r).rm('d').write('z/c', 'z\n').link('z', 'd'),
+    [x('-i', 'd')],
   ],
   'a path with nothing new, other changes staged': [
     (r) => edits(r).git('checkout', '-q', 'a').write('new', '1\n').git('add', 'new'),
@@ -140,7 +186,10 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
   ],
   'the message is tidied': [
     (r) => r,
-    [c('--allow-empty', '-m', '\n  lead  \nsame \n\n \n\nb\t\n', '-m', '', '-m', '# c')],
+    [
+      c('--allow-empty', '-m', '\n  lead  \nsame \n\n \n\nb\t\n', '-m', '', '-m', '# c'),
+      c('--allow-empty', '-m', '\t\f\n\v\n a \n'),
+    ],
   ],
   'the message from a file': [
     (r) => r.write('m', '\nsub\nject\n\nbody\n\n').write('e', '\n'),
@@ -194,6 +243,27 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
         .git('merge', '-q', '-s', 'ours', '-m', 'mm', 'main'),
     [c('--amend', '-m', 'mmm')],
   ],
+  '--amend tidies a message kept': [
+    (r) => {
+      const odd = '\n\n  a \r\n\n\n\nb  \n# c\n\n';
+      r.git('commit', '-q', '--amend', '--cleanup=verbatim', '-m', odd);
+    },
+    [c('--amend', '--no-edit')],
+  ],
+  '--amend keeps no empty message': [
+    (r) => r.git('commit', '-q', '--amend', '--allow-empty-message', '-m', '').write('b', '2\n'),
+    [c('--amend', '-a', '--no-edit'), ['status', '-s']],
+  ],
+  '--amend where the parents were not fetched': [
+    (r) =>
+      r
+        .git('clone', '-q', '--depth', '1', `file://${r.dir}`, '.git/shallow-copy')
+        .move('.git/shallow-copy/.git', '.git-shallow')
+        .rm('.git')
+        .move('.git-shallow', '.git')
+        .write('b', '2\n'),
+    [c('--amend', '-m', 'y', 'b'), ['log', '--format=%H'], x('--allow-empty')],
+  ],
   '--amend with no commit': [
     (r) => r.git('checkout', '-q', '--orphan', 'z'),
     [c('--amend', '-m', 'r')],
@@ -201,6 +271,10 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
   'the first commit': [
     (r) => r.git('checkout', '-q', '--orphan', 'f/z').write('new', '1\n'),
     [x('b', 'd'), x()],
+  ],
+  '-o without a path takes nothing': [
+    (r) => edits(r),
+    [x('-o', '--allow-empty'), ['status', '-s']],
   ],
   'the first commit of nothing': [
     (r) => r.git('checkout', '-q', '--orphan', 'z').git('rm', '-rfq', '.'),
@@ -212,6 +286,11 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     [
       x('--allow-empty', '--author', 'A  B <a@b>'),
       x('--allow-empty', '--author=T <t@example.com>'),
+      x('--allow-empty', '--author', ' "Q, R."; <\'q@r\' > and more'),
+      x('--allow-empty', '--author', 'A\nB <a <b@c>'),
+      x('--allow-empty', '--author', 'no address <>'),
+      x('--allow-empty', '--author', '<a@b>'),
+      c('--amend', '-m', 'y', '--author', ', <a@b>'),
     ],
   ],
   'the last of an option and its opposite counts': [
@@ -224,6 +303,10 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
   'options git does not have': [
     (r) => edits(r),
     [x('--nope'), x('-Z'), c('-m'), x('--allow'), x('--quiet=1'), c('--message')],
+  ],
+  'one dash too few': [
+    (r) => edits(r),
+    [c('-amend'), x('-all'), x('-no-edit'), x('-sign'), c('-message', '-am')],
   ],
 };
 
@@ -240,7 +323,13 @@ const DATES = [
     '2020/01/02 03:04:05',
   ],
   ['Thu, 07 Apr 2005 22:13:13 +0200', '7 apr 2005 22:13 GMT', 'Thu Apr 7 22:13:13 2005 -0200'],
-  ['2020-01-02', 'soon', '1969-12-31 23:59:59 +0000', '2100-01-01 00:00:00 +0000'],
+  [
+    '2020-01-02',
+    'soon',
+    '1969-12-31 23:59:59 +0000',
+    '1969-12-31 23:59:59 -0100',
+    '2100-01-01 00:00:00 +0000',
+  ],
 ];
 
 describe('git commit beside git', () => {
@@ -282,6 +371,18 @@ it('without names in the environment the ones of the configuration count, each f
   }
 });
 
+it.each([
+  [{ GIT_AUTHOR_NAME: ' A <x>, ', GIT_COMMITTER_NAME: '"Q"\n', GIT_COMMITTER_EMAIL: '<q@r>' }],
+  [{ GIT_AUTHOR_NAME: '' }],
+  [{ GIT_COMMITTER_NAME: '' }],
+  [{ GIT_COMMITTER_NAME: ' <> ' }],
+  [{ GIT_AUTHOR_EMAIL: '', GIT_COMMITTER_EMAIL: '' }],
+])('names git tidies or refuses: %j', async (env) => {
+  const lines = [x('-a'), ['tag', '-m', 'y', 'v'], x('--allow-empty', '--author=A <a@b>')];
+  const { git, rifty } = await both((r) => edits(r), lines, '', env);
+  expect(rifty).toEqual(git);
+});
+
 it('a date rifty cannot read stops what would write it, and changes nothing', async () => {
   const env = { GIT_AUTHOR_DATE: 'soon', GIT_COMMITTER_DATE: 'soon' };
   const setup = (r: Repo) =>
@@ -297,6 +398,56 @@ it('a date rifty cannot read stops what would write it, and changes nothing', as
       { code: 128, err: expect.stringContaining('invalid date format: soon') },
     ]);
     expect({ said: before.rifty.said, ...after }).toEqual(before.rifty);
+  }
+});
+
+it('what a revert or a merge left behind is gone after the commit', async () => {
+  const left = ['REVERT_HEAD', 'MERGE_MSG', 'SQUASH_MSG', 'AUTO_MERGE', 'ORIG_HEAD'];
+  installMemoryFs();
+  load(base, '/r');
+  const shell = new Shell({ cwd: '/r', env: ENV });
+  const run = await shell.run(
+    `for f in ${left.join(' ')}; do git rev-parse HEAD > .git/$f; done; git commit --allow-empty -qm x; ls .git`,
+  );
+  expect(run.stdout.split('\n').filter((name) => left.includes(name))).toEqual(['ORIG_HEAD']);
+});
+
+it('a commit that fails leaves the index, HEAD and the files', async () => {
+  const from = join(root, 'fails');
+  cpSync(base, from, { recursive: true });
+  edits(new Repo(from)).write('b', '4\n').write('t', '1\n');
+  const before = state(from);
+  let serial = 0;
+  /** Whether a fault was met: from the `nth` call on such a path, or in that one alone. */
+  const met = async (line: string, verb: string, place: string, nth: number, once: boolean) => {
+    installMemoryFs();
+    load(from, '/r');
+    type Verb = (path: string, ...rest: unknown[]) => unknown;
+    const fs = syncMirror() as unknown as Record<string, Verb>;
+    const real = fs[verb] as Verb;
+    let calls = 0;
+    fs[verb] = function (path, ...rest) {
+      const hit = path.startsWith(place) && calls++ >= nth;
+      if (hit && (!once || calls === nth + 1)) throw new VfsError('EIO', path);
+      return real.call(this, path, ...rest);
+    };
+    const run = await new Shell({ cwd: '/r', env: ENV }).run(`git commit ${line}`);
+    fs[verb] = real;
+    if (calls <= nth) return false;
+    const to = join(root, `failed${serial++}`);
+    save('/r', to);
+    const what = `${line}: ${verb} ${place} ${nth}`;
+    expect(run.exitCode, what).toBe(1);
+    expect(state(to), what).toEqual(before);
+    return true;
+  };
+  for (const line of ['-am x', '-m x a b t', '--amend -am x', '-i -m x a t']) {
+    for (const place of ['objects/', 'index', 'refs/'])
+      expect(await met(line, 'writeFileSync', `/r/.git/${place}`, 0, false)).toBe(true);
+    // The first is the read of `git status`.
+    let nth = 0;
+    while (await met(line, 'readFileBytesSync', '/r/t', nth, true)) nth++;
+    expect(nth).toBeGreaterThan(1);
   }
 });
 
@@ -349,6 +500,74 @@ it('the message from a pipe', async () => {
   expect(run.stdout).toMatch(/^\[main \w{7}\] from a pipe\n$/);
 });
 
+it('the message in another encoding, or with a NUL byte, is refused', async () => {
+  const setup = (r: Repo) => {
+    edits(r).write('nul', 'a\0b\n');
+    writeFileSync(join(r.dir, 'latin'), new Uint8Array([0x63, 0xe9, 0x0a]));
+  };
+  const { git, rifty } = await both(setup, [c('-aF', 'nul')]);
+  expect(rifty).toEqual(git);
+  const { rifty: other } = await both(setup, [c('-aF', 'latin'), ['status', '-s']]);
+  expect(other.said).toMatchObject([
+    { code: 128, err: expect.stringContaining('git.commit.encoding') },
+    { out: ' M a\nM  b\n?? latin\n?? nul\n' },
+  ]);
+  const old = (r: Repo) => {
+    setup(r);
+    r.git('-c', 'i18n.commitEncoding=latin1', 'commit', '-q', '--amend', '-F', 'latin');
+  };
+  const { rifty: kept } = await both(old, [c('--amend', '--no-edit')]);
+  expect(kept.said).toMatchObject([
+    { code: 128, err: expect.stringContaining('git.commit.encoding') },
+  ]);
+});
+
+it('a commit.cleanup of the configuration rifty lacks is refused', async () => {
+  for (const [mode, code] of [
+    ['strip', 128],
+    ['verbatim', 128],
+    ['whitespace', 0],
+    ['scissors', 0],
+  ] as const) {
+    const { git, rifty } = await both((r) => edits(r).git('config', 'commit.cleanup', mode), [x()]);
+    expect(rifty.said, mode).toMatchObject([{ code }]);
+    if (code === 0) expect(rifty).toEqual(git);
+  }
+});
+
+it('an index split in two files is refused', async () => {
+  const setup = (r: Repo) => edits(r).git('update-index', '--split-index');
+  const { rifty } = await both(setup, [x('-aq'), x('-q')]);
+  const refused = { code: 128, err: expect.stringContaining('git.index.link') };
+  expect(rifty.said).toMatchObject([refused, refused]);
+  expect(rifty.refs).toBe((await both(setup, [])).rifty.refs);
+});
+
+it('a commit whose object is lost is no first commit', async () => {
+  const { git, rifty } = await both(
+    (r) => {
+      const oid = native(r.dir, ['rev-parse', 'HEAD']).out.trim();
+      edits(r).rm(`.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`);
+    },
+    [x('-q')],
+  );
+  expect(git.said).toMatchObject([{ code: 128 }]);
+  expect(rifty.said).toMatchObject([{ code: expect.not.closeTo(0) }]);
+  expect(rifty.refs).toBe(git.refs);
+});
+
+it('--no-verify asks for no pre-commit and no commit-msg; the other hooks are named', async () => {
+  const hooks = (r: Repo) => {
+    for (const name of ['pre-commit', 'commit-msg', 'post-commit'])
+      edits(r).write(`.git/hooks/${name}`, '#!/bin/sh\n').chmod(`.git/hooks/${name}`, 0o755);
+  };
+  const lines = [x('-n'), c('--amend', '--no-edit', '--no-verify')];
+  const { git, rifty } = await both(hooks, lines);
+  const err = 'warning: git hooks do not run in rifty: skipped post-commit (.git/hooks)\n';
+  expect(rifty.said).toEqual(git.said.map((said) => ({ ...(said as object), err })));
+  expect(rifty.refs).toBe(git.refs);
+});
+
 it.each(['merge', 'cherry-pick'])(
   'a commit that ends a %s is refused, and nothing is staged',
   async (verb) => {
@@ -368,6 +587,21 @@ it.each(['merge', 'cherry-pick'])(
   },
 );
 
+it('a merge of several branches not finished is refused, a branch of that name is none', async () => {
+  const { rifty } = await both(
+    (r) => {
+      const oid = native(r.dir, ['rev-parse', 'HEAD']).out;
+      edits(r).write('.git/MERGE_HEAD', oid + oid);
+    },
+    [x()],
+  );
+  expect(rifty.said).toMatchObject([
+    { code: 128, err: expect.stringContaining('git.commit.MERGE_HEAD') },
+  ]);
+  const { git, rifty: free } = await both((r) => edits(r).git('branch', 'MERGE_HEAD'), [x()]);
+  expect(free).toEqual(git);
+});
+
 it('what git has and rifty lacks is refused by name, and nothing is staged', async () => {
   const { rifty } = await both(
     (r) => edits(r),
@@ -378,7 +612,7 @@ it('what git has and rifty lacks is refused by name, and nothing is staged', asy
       x('*'),
       x('--author', 'someone', '-a'),
       x('-a', '--dry-run'),
-      x('-an'),
+      x('-ae'),
       ['status', '-s'],
     ],
   );
@@ -390,7 +624,7 @@ it('what git has and rifty lacks is refused by name, and nothing is staged', asy
     refused('git.commit.pathspec'),
     refused('git.commit.author'),
     refused('git.commit.dry-run'),
-    refused('git.commit.no-verify'),
+    refused('git.commit.edit'),
     { out: ' M a\nM  b\n' },
   ]);
 });

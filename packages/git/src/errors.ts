@@ -56,6 +56,14 @@ export class MergeRefusedError extends Error {
   }
 }
 
+/** A commit by path met a directory where the file was: git takes one only as a repository. */
+export class NoCommitCheckedOutError extends Error {
+  constructor(readonly filepath: string) {
+    super(`'${filepath}' does not have a commit checked out`);
+    this.name = 'NoCommitCheckedOutError';
+  }
+}
+
 /** `-f` would put a file where the caller stands, or drop one the index has there. */
 export class CallerDirectoryError extends Error {
   constructor(path: string) {

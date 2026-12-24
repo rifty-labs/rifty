@@ -14,6 +14,8 @@ import {
   type CheckoutResult,
   DateFormatError,
   FileOrRemoteBranchError,
+  IdentError,
+  NoCommitCheckedOutError,
   NotCommitError,
   PathspecError,
   RemoteBranchAmbiguityError,
@@ -332,8 +334,14 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     ctx.stderr.write(`${lead}${e.message}${e.message.endsWith('\n') ? '' : '\n'}`);
     return e.exitCode;
   }
-  if (e instanceof EmptyPathspecError || e instanceof DateFormatError) {
+  if (e instanceof EmptyPathspecError || e instanceof DateFormatError || e instanceof IdentError) {
     ctx.stderr.write(`fatal: ${e.message}\n`);
+    return 128;
+  }
+  if (e instanceof NoCommitCheckedOutError) {
+    ctx.stderr.write(
+      `error: ${e.message}\nerror: unable to index file '${e.filepath}'\nfatal: updating files failed\n`,
+    );
     return 128;
   }
   if (e instanceof RevisionArgumentError) {

@@ -76,7 +76,7 @@ describe('git hooks', () => {
       hook(`/repo/.git/hooks/${name}`, 0o755);
     const nothing = await shell.run('git commit -m none');
     expect([nothing.exitCode, nothing.stderr]).toEqual([1, '']);
-    for (const line of ['git commit --no-verify -m x', 'git push nowhere main']) {
+    for (const line of ['git commit --signoff -m x', 'git push nowhere main']) {
       const { exitCode, stderr } = await shell.run(line);
       expect(exitCode, line).toBe(128);
       expect(stderr, line).not.toContain('hooks');

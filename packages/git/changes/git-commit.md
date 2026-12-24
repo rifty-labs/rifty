@@ -1,4 +1,4 @@
 ### Added
 
-- `stageForCommit()` stages what a commit takes and can put the index back; `nextTree()` writes the tree of the next commit, for some paths too; `commitStat()` counts the lines a commit changed.
-- `parseDate()` reads a date as git does in `GIT_AUTHOR_DATE`; it throws `DateFormatError`.
+- `nextCommit()` puts a commit together, for some paths too, and leaves index and refs alone; `makeCommit()` makes it; `commitStat()` counts the lines a commit changed. `pull()` takes a `committer`.
+- `parseDate()` reads a date as git does in `GIT_AUTHOR_DATE`; it throws `DateFormatError`. `cleanIdent()` tidies a name and an address as git does; it throws `IdentError` for an empty name.
