@@ -74,11 +74,10 @@ interface WatermarkProgressObserver {
 export interface DrainSchedulerHooks {
   /** Replica batches: file bytes the next capture copies for `path` (0 for none). */
   bytesOf?(path: string): number;
-  /** Active op crossed the report bound — record its ledger failure. */
-  onReportTimeout(operation: PersistOperation): void;
-  /** Queued op is transitively fenced behind a timed-out op, or capacity-starved
-   * while a timed-out holder wedges a full lane window — record + release. */
-  onBlockedBehindTimeout(operation: PersistOperation, blocker: PersistOperation): void;
+  /** Record its ledger failure: an active op crossed the report bound, or a queued
+   * one is transitively fenced behind a timed-out op, or capacity-starved while a
+   * timed-out holder wedges a full lane window (then released). */
+  onTimeout(operation: PersistOperation, error: Error): void;
 }
 
 /** Reporting bound for one ACTIVE OPFS side effect. Starts at lane admission
@@ -537,7 +536,7 @@ export class OpfsDrainScheduler {
       for (const op of ops) {
         op.timedOut = true;
         this.timedOutHolders.add(op);
-        this.hooks.onReportTimeout(op.operation);
+        this.reportTimedOut(op.operation);
         op.settleReporting();
       }
       this.reportCapacityStarved();
@@ -569,7 +568,7 @@ export class OpfsDrainScheduler {
     const timer = armTimer(() => {
       op.timedOut = true;
       this.timedOutHolders.add(op);
-      this.hooks.onReportTimeout(op.operation);
+      this.reportTimedOut(op.operation);
       op.settleReporting();
       this.reportBlockedDependents(op);
       this.reportCapacityStarved();
@@ -674,9 +673,15 @@ export class OpfsDrainScheduler {
     }
   }
 
+  private reportTimedOut(operation: PersistOperation): void {
+    const message = `OPFS ${operation.op} did not settle within ${this.reportTimeoutMs}ms`;
+    this.hooks.onTimeout(operation, new Error(message));
+  }
+
   private reportBlocked(op: ScheduledOp, blocker: PersistOperation): void {
     op.blockedBehind = blocker;
-    this.hooks.onBlockedBehindTimeout(op.operation, blocker);
+    const message = `OPFS ${op.operation.op} blocked behind timed out ${blocker.op} ${blocker.paths[0] ?? '/'}`;
+    this.hooks.onTimeout(op.operation, new Error(message));
     op.settleReporting();
   }
 }

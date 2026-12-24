@@ -142,24 +142,7 @@ export class OpfsFsSync implements FsSync {
     this.scheduler = new OpfsDrainScheduler(
       {
         bytesOf: (path) => this.content.get(path)?.byteLength ?? 0,
-        onReportTimeout: (operation) => {
-          this.ledger.recordOperation(
-            operation,
-            new Error(
-              `OPFS ${operation.op} did not settle within ${this.scheduler.reportTimeoutMs}ms`,
-            ),
-            true,
-          );
-        },
-        onBlockedBehindTimeout: (operation, blocker) => {
-          this.ledger.recordOperation(
-            operation,
-            new Error(
-              `OPFS ${operation.op} blocked behind timed out ${blocker.op} ${blocker.paths[0] ?? '/'}`,
-            ),
-            true,
-          );
-        },
+        onTimeout: (operation, error) => this.ledger.recordOperation(operation, error, true),
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,

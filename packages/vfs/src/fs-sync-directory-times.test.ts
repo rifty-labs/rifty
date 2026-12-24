@@ -100,10 +100,11 @@ describe('a reopened store', () => {
     const first = replica([]);
     first.fs.mkdirSync('/a/d', { recursive: true });
     first.fs.writeFileSync('/a/d/f', bytes);
-    await vi.runAllTimersAsync();
+    // Committed by a barrier: the drain runs on the realm's timers, never the faked ones (ADR-0643).
+    await first.fs.flush();
     vi.setSystemTime(START + 5000);
     change(first.fs);
-    await vi.runAllTimersAsync();
+    await first.fs.flush();
     vi.setSystemTime(START + 90_000);
     const { fs } = replica(first.images());
     expect(fs.statSync(directory).mtime).toBe(START + 5000);
