@@ -155,6 +155,23 @@ describe('no-COI invocation command', () => {
     },
   );
 
+  it('jobs queued at the natural exit still have the fds; what they open is none of the next command', async () => {
+    const { fs, run } = fixture({
+      '/project/late.cjs': `const fs = require('fs');
+        const log = fs.openSync('/project/log', 'w');
+        fs.writeSync(log, 'start');
+        process.on('exit', () => Promise.resolve().then(() => {
+          fs.writeSync(log, '+end');
+          fs.writeFileSync('/project/fd', String(fs.openSync('/project/log', 'r')));
+        }));`,
+      '/project/look.cjs': `const fs = require('fs');
+        try { fs.fstatSync(+fs.readFileSync('fd', 'utf8')); console.log('open'); } catch (e) { console.log(e.code); }`,
+    });
+    expect((await run('node late.cjs')).exitCode).toBe(0);
+    expect(decoder.decode(fs.readFileBytesSync('/project/log'))).toBe('start+end');
+    expect((await run('node look.cjs')).stdout).toBe('EBADF\n');
+  });
+
   it.each(['on', 'once', 'prependListener', 'prependOnceListener'])(
     'retires process %s callbacks before a later command Stop',
     async (method) => {

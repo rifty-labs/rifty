@@ -19,23 +19,13 @@ export interface FdRecord {
 
 export const fdTable = new Map<number, FdRecord>();
 
-function closeFds(which: (record: FdRecord) => boolean): void {
+/** A same-realm child (`owner`) or, with none, every process of this realm ended: what it left open closes, as a kernel does. */
+export function closeFdsOf(owner?: object): void {
   for (const [fd, record] of fdTable)
-    if (which(record)) {
+    if (owner === undefined || record.owner === owner) {
       fdTable.delete(fd);
       record.file.closeSync();
     }
-}
-
-/** A same-realm child ended: what it left open closes, as a kernel does. */
-export function closeFdsOf(owner: object): void {
-  closeFds((record) => record.owner === owner);
-}
-
-/** Before a process run in this realm; the result, at its end, closes what was opened since. */
-export function captureOpenFds(): () => void {
-  const prior = new Set(fdTable.values());
-  return () => closeFds((record) => !prior.has(record));
 }
 
 // Node attributes a bad-fd EBADF to the FAILING op's syscall ('read'/'write'/

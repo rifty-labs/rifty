@@ -1,5 +1,5 @@
 import { VfsError } from '../errors.ts';
-import type { OpenFile } from '../fs-sync.ts';
+import { type OpenFile, assertWriteRange } from '../fs-sync.ts';
 import { type DirNode, type FileNode, type MemoryStat, statOf } from '../memory-backend.ts';
 import { PERMISSION_BITS } from '../stat-metadata.ts';
 
@@ -26,6 +26,7 @@ export class OpenNode implements OpenFile {
   }
 
   writeRangeSync(data: Uint8Array, position: number | null): number {
+    assertWriteRange(position);
     const file = this.#file();
     this.changing();
     return file.write(data, position);

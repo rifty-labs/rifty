@@ -3,16 +3,15 @@ import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   captureInvocationEnvironment,
-  captureOpenFds,
   captureTimerBoundary,
   clearTimersSince,
+  closeFdsOf,
 } from '@riftydev/runtime-js/internal';
 
 /**
  * One Node process run in place in the reused no-COI realm (project command,
  * runBin). Its terminal ends it (ADR-0445): none of its timers (an `'exit'`
- * listener's, an unref'd one) or process/stdio listeners runs afterwards, and
- * the files it left open are closed.
+ * listener's, an unref'd one) or process/stdio listeners runs afterwards.
  * Open before guest code.
  */
 export interface NoCoiInvocationScope {
@@ -21,9 +20,10 @@ export interface NoCoiInvocationScope {
 }
 
 export function openNoCoiInvocationScope(): NoCoiInvocationScope {
+  // What the process before left open: not at its end, jobs queued at a natural exit still use it.
+  closeFdsOf();
   const endEnvironment = captureInvocationEnvironment();
   const timerBoundary = captureTimerBoundary();
-  const closeFds = captureOpenFds();
   const priorChildren = new Set(globalProcessManager.snapshot().map((process) => process.pid));
   const listenerScopes = [
     riftyProcess,
@@ -41,7 +41,6 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
           globalProcessManager.kill(child.pid);
       }
       clearTimersSince(timerBoundary);
-      closeFds();
     },
   };
 }

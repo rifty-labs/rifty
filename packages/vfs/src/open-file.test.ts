@@ -219,6 +219,14 @@ describe.each(STORES)('an open file, %s', (_name, make) => {
     },
   );
 
+  it('a write position that is no offset is refused, the file as it was', () => {
+    const fs = make();
+    const f = fs.openFileSync('/t/a');
+    for (const position of [0.5, -1, Number.NaN])
+      expect(() => f.writeRangeSync(bytes('X'), position)).toThrow(TypeError);
+    expect(all(f)).toBe('AAAA');
+  });
+
   it('a directory: its stat and times, no bytes', () => {
     const fs = make();
     const d = fs.openFileSync('/t');
