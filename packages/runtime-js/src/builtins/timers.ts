@@ -12,16 +12,62 @@ import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 
+const refed = Symbol('refed');
+const { SymbolDispose: dispose } = primordials;
+
 /** Node's `Immediate`: the callback's `this`; `_onImmediate` is null once run or cleared. */
 class Immediate {
   _onImmediate: ((...a: unknown[]) => void) | null;
+  /** Null once run or cleared: `ref()` no longer holds the process. */
+  [refed]: boolean | null = false;
   constructor(
     readonly id: number,
     callback: (...a: unknown[]) => void,
   ) {
     this._onImmediate = callback;
+    setRefed(this, true);
+  }
+
+  ref(): this {
+    setRefed(this, true);
+    return this;
+  }
+
+  unref(): this {
+    setRefed(this, false);
+    return this;
+  }
+
+  hasRef(): boolean {
+    return !!this[refed];
   }
 }
+Object.assign(Immediate.prototype, {
+  [dispose](this: Immediate): void {
+    clearImmediate(this);
+  },
+});
+
+/** `to` null: it has run or is cleared. */
+function setRefed(handle: Immediate, to: boolean | null): void {
+  const was = handle[refed];
+  if (was === null || was === to) return;
+  handle[refed] = to;
+  if (to) {
+    if (++refedImmediates === 1) refImmediateHost?.();
+    keepaliveRef();
+  } else if (was) {
+    if (--refedImmediates === 0) unrefImmediateHost?.();
+    keepaliveUnref();
+  }
+  sameRealmCallbacks()?.wake();
+}
+
+/** @internal A same-realm child counts its own. */
+export function immediateHolds(handle: Immediate): boolean {
+  return handle[refed] === true;
+}
+
 type ImmediateHandle = Immediate;
 const reflectApply = Reflect.apply;
 
@@ -38,8 +84,7 @@ const now = performance.now.bind(performance);
 const max = Math.max;
 const create = Object.create;
 const SafeSet = primordials.SafeSet as SetConstructor;
-const { SymbolDispose: dispose, MathTrunc: trunc } = primordials;
-const refed = Symbol('refed');
+const { MathTrunc: trunc } = primordials;
 const hasPrimitive = Symbol('kHasPrimitive');
 const asyncId = Symbol('asyncId');
 const triggerId = Symbol('triggerId');
@@ -412,6 +457,7 @@ interface ImmediateItem {
   frame: object | null;
 }
 const immediates = new Map<number, ImmediateItem>();
+let refedImmediates = 0;
 
 /** Node's processImmediate: `immediate._onImmediate(...argv)`, then `_onImmediate = null`. */
 function runImmediate(item: ImmediateItem): void {
@@ -446,8 +492,7 @@ function runImmediateTurn(id: number): void {
   const item = immediates.get(id);
   if (item === undefined) return;
   immediates.delete(id);
-  keepaliveUnref();
-  if (immediates.size === 0) unrefImmediateHost?.();
+  setRefed(item.handle, null);
   // A dying process runs no later task (a host turn can come before its terminal lands).
   if (isActiveProcessExiting()) return;
   runImmediate(item);
@@ -465,8 +510,6 @@ export function setImmediate(
   const id = nextImmediateId++;
   const handle = new Immediate(id, fn);
   immediates.set(id, { handle, args, frame: asyncContext.c });
-  if (immediates.size === 1) refImmediateHost?.();
-  keepaliveRef();
   if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
   else if (channel) channel.port2.postMessage(id);
   else hostSetTimeout(() => runImmediateTurn(id), 0);
@@ -546,13 +589,11 @@ export function pollCallbackQueue(): (run: () => void) => void {
 }
 
 export function clearImmediate(handle: ImmediateHandle | undefined): void {
-  if (!handle) return;
   // Only a pending one: inside its own callback Node keeps `_onImmediate` until it returns.
-  if (immediates.delete(handle.id)) {
-    if (handle instanceof Immediate) handle._onImmediate = null;
-    keepaliveUnref();
-  }
-  if (immediates.size === 0) unrefImmediateHost?.();
+  if (!handle || immediates.get(handle.id)?.handle !== handle) return;
+  immediates.delete(handle.id);
+  handle._onImmediate = null;
+  setRefed(handle, null);
 }
 
 export const timers = {
@@ -563,6 +604,9 @@ export const timers = {
   setImmediate,
   clearImmediate,
   queueMicrotask: globalThis.queueMicrotask,
+  get promises() {
+    return timersPromises;
+  },
 };
 
 // ───────────────────────────── timers/promises ─────────────────────────────
@@ -604,7 +648,7 @@ function setTimeoutPromise<T = void>(
 }
 
 function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions = {}): Promise<T> {
-  const { signal } = options;
+  const { signal, ref = true } = options;
   if (signal?.aborted) return rejected(new AbortError(undefined, { cause: signal.reason }));
   return new Promise<T>((resolve, reject) => {
     let onAbort: (() => void) | undefined;
@@ -612,6 +656,7 @@ function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions =
       if (onAbort && signal) signal.removeEventListener('abort', onAbort);
       resolve(value as T);
     });
+    if (ref === false) setRefed(handle, false);
     if (signal) {
       onAbort = () => {
         clearImmediate(handle);

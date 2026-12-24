@@ -67,8 +67,10 @@ import { enqueueTick, patchPromiseForNextTick } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
 import timersModule, {
   createTimerScope,
+  immediateHolds,
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
+  timersPromises,
 } from './timers.ts';
 import utilModule, { childUtilModule } from './util.ts';
 
@@ -366,10 +368,14 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       lifecycleWake();
     };
     const onChildMessage = (message: unknown): void => inbox?.message(message);
+    const immediateHeld = (): boolean => {
+      for (const handle of immediates) if (immediateHolds(handle)) return true;
+      return false;
+    };
     const holdsLoop = (): boolean =>
       !retired() &&
       (timers.refs > 0 ||
-        immediates.size > 0 ||
+        immediateHeld() ||
         ownedChildren.size > 0 ||
         a.stdinPipe.isActive() ||
         submitted.size > 0 ||
@@ -621,6 +627,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           setImmediate: localSetImmediate,
           clearImmediate: localClearImmediate,
           queueMicrotask: hostQueueMicrotask,
+          get promises() {
+            return timersPromises;
+          },
         });
       const threads = groupHooks.workerThreads;
       if (threads !== undefined && loadBuiltin('worker_threads') === threads.module) {
