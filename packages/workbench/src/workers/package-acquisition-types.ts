@@ -218,6 +218,8 @@ export interface PackageInstallExecution {
   readonly priorSessionSlug?: string;
   /** Exact pre-demote trusted state for this project/artifact identity. */
   readonly priorTrustedTree: boolean;
+  /** Storage has the whole tree of the install before, whatever project or manifest it is of. */
+  readonly keptTree?: boolean;
   /** Prior on-disk claim owner; a different slug makes the lock/tree foreign. */
   readonly priorSlug?: string;
   /** Runs the packages' install scripts: meanwhile the processes they start, what those write and

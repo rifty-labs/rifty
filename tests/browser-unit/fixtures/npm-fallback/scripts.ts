@@ -53,6 +53,7 @@ interface Package {
   readonly files?: Readonly<Record<string, string>>;
 }
 
+/** By name; one of several versions: `name@version`. */
 const PACKAGES: Readonly<Record<string, Package>> = {
   first: {
     manifest: {
@@ -92,6 +93,31 @@ const PACKAGES: Readonly<Record<string, Package>> = {
     manifest: { scripts: { postinstall: 'node fetch.cjs and-fail' } },
     files: { 'fetch.cjs': FETCH },
   },
+  patches: {
+    manifest: {
+      dependencies: { needed: '1.0.0' },
+      scripts: { postinstall: 'node log.cjs && echo patched > ../needed/note.txt' },
+    },
+  },
+  edits: {
+    manifest: { scripts: { postinstall: 'node edit.cjs' } },
+    files: {
+      'edit.cjs': `const fs = require('node:fs');
+const path = process.env.npm_config_local_prefix + '/package.json';
+fs.writeFileSync(path, JSON.stringify({ ...JSON.parse(fs.readFileSync(path)), config: { by: 'edits' } }));
+`,
+    },
+  },
+  // Leaves a project installed in itself.
+  'nests@1.0.0': {
+    manifest: {
+      scripts: {
+        postinstall:
+          "mkdir own && cd own && echo '{}' > package.json && npm install needed@1.0.0 >/dev/null 2>&1 && echo one > ../note.txt",
+      },
+    },
+  },
+  'nests@2.0.0': { manifest: { scripts: { postinstall: 'test ! -e own && echo two > note.txt' } } },
 };
 
 const BLOCK = 512;
@@ -114,27 +140,26 @@ function entry(name: string, text: string): Buffer {
   return Buffer.concat([head, data, Buffer.alloc((BLOCK - (data.length % BLOCK)) % BLOCK)]);
 }
 
-const published = Object.entries(PACKAGES).map(([name, { manifest, files }]) => {
-  const full = { name, version: '1.0.0', ...manifest };
+const published = Object.entries(PACKAGES).map(([key, { manifest, files }]) => {
+  const [name, number = '1.0.0'] = key.split('@') as [string, string?];
+  const full = { name, version: number, ...manifest };
   const all = { 'package.json': JSON.stringify(full), 'log.cjs': LOG, 'bin.js': BIN, ...files };
   const entries = Object.entries(all).map(([path, text]) => entry(path, text));
   const tarball = gzipSync(Buffer.concat([...entries, Buffer.alloc(2 * BLOCK)]));
-  const path = `/${name}/-/${name}-1.0.0.tgz`;
+  const path = `/${name}/-/${name}-${number}.tgz`;
   const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
   const version = { ...full, dist: { tarball: `https://registry.npmjs.org${path}`, integrity } };
-  return {
-    path,
-    tarball,
-    packument: { name, 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': version } },
-  };
+  return { name, number, path, tarball, version };
 });
 
 export function answer(path: string): { status: number; json?: unknown; body?: Buffer } {
-  for (const { packument, path: at, tarball } of published) {
-    if (path === `/${packument.name}`) return { status: 200, json: packument };
-    if (path === at) return { status: 200, body: tarball };
-  }
-  return { status: 404, json: { error: 'Not found' } };
+  const file = published.find(({ path: at }) => at === path);
+  if (file) return { status: 200, body: file.tarball };
+  const all = published.filter(({ name }) => path === `/${name}`);
+  if (all.length === 0) return { status: 404, json: { error: 'Not found' } };
+  const versions = Object.fromEntries(all.map(({ number, version }) => [number, version]));
+  const latest = all.at(-1)!.number;
+  return { status: 200, json: { name: all[0]!.name, 'dist-tags': { latest }, versions } };
 }
 
 const own = 'node log.cjs';
@@ -154,7 +179,10 @@ const CASES = {
         postprepare: own,
       },
     },
-    lines: ['install', 'install', 'install needed', 'ci', 'ci --ignore-scripts'],
+    lines: [
+      ...['install', 'install', 'install needed', 'uninstall first', 'install first'],
+      'install --ignore-scripts',
+    ],
   },
   bad: {
     manifest: { dependencies: { needed: '1.0.0' }, scripts: { prepare: own } },
@@ -181,7 +209,16 @@ const CASES = {
   setting: {
     npmrc: 'ignore-scripts=true\n',
     manifest: { dependencies: { first: '1.0.0' }, scripts: { prepare: own } },
-    lines: ['install', 'install', 'ci --ignore-scripts=false'],
+    lines: ['install', 'install', 'uninstall first', 'install first --ignore-scripts=false'],
+  },
+  patches: {
+    manifest: { dependencies: { patches: '1.0.0' } },
+    lines: ['install', 'install', 'install second'],
+  },
+  edits: { manifest: { scripts: { prepare: own } }, lines: ['install edits', 'install'] },
+  nests: {
+    manifest: { dependencies: { nests: '1.0.0' } },
+    lines: ['install', 'install nests@2.0.0', 'install nests@1.0.0', 'uninstall nests'],
   },
   policy: {
     manifest: {
@@ -220,16 +257,21 @@ const state = () => {
     tree: list(dir + '/node_modules')?.filter((name) => name !== '.rifty-install-stamp.json'),
     commands: commands(dir + '/node_modules/.bin'),
     fetched: list(dir + '/node_modules/fetches'),
-    manifest: json(dir + '/package.json')?.dependencies,
-    lock: Object.entries(json(dir + '/package-lock.json')?.packages ?? {}).map(
-      ([at, { hasInstallScript, optional }]) => [at, !!hasInstallScript, !!optional]),
+    notes: list(dir + '/node_modules')?.flatMap((name) => {
+      const path = dir + '/node_modules/' + name + '/note.txt';
+      return fs.existsSync(path) ? [name + ': ' + fs.readFileSync(path, 'utf8')] : [];
+    }),
+    manifest: ['dependencies', 'config'].map((field) => json(dir + '/package.json')?.[field]),
+    // Rifty's own: the order, and no mark on the project itself (compat, package-lock.json after a change).
+    lock: Object.entries(json(dir + '/package-lock.json')?.packages ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(
+      ([at, { hasInstallScript, optional }]) => [at, at !== '' && !!hasInstallScript, !!optional]),
   };
 };
 const here = fs.realpathSync('.');
 /** Without the two npms' own words on an install and on their logs, a missing command as rifty's sh has it. */
 const said = (text) => text.replaceAll(here, '<here>').replace(/sh: 1: (.*): not found/, '$1: command not found')
   .split('\\n').filter((line) =>
-  line.trim() && !/^(?:npm: (?:installing|installed|\\+|no dep)|added |up to date|changed |removed |npm error A complete log|npm error .*_logs)/.test(line));
+  line.trim() && !/^(?:npm: (?:installing|installed|\\+|no dep)|added |up to date|changed |removed |found |npm error A complete log|npm error .*_logs)/.test(line));
 (async () => {
   if (step === 'make') return make();
   if (step === 'state') return console.log('state ' + JSON.stringify(state()));

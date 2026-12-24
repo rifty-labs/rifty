@@ -31,6 +31,11 @@ export function createNoCoiInstallTurns() {
       try {
         return await work();
       } finally {
+        // Those a script left behind: a tree is not finished while one changes it.
+        for (let left: Promise<unknown> | undefined; left !== inScripts; ) {
+          left = inScripts;
+          await left;
+        }
         roots.delete(root);
         inScripts = outer;
       }

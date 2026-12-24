@@ -69,6 +69,26 @@ const packages: Readonly<Record<string, Published>> = {
   shared: { manifest: { bin: 'x.js' } },
   holder: { manifest: { dependencies: { shared: '1.0.0', maybe: '1.0.0' } } },
   writes: { manifest: { scripts: { postinstall: 'write' } }, files: { 'own.js': 'published' } },
+  patcher: { manifest: { scripts: { postinstall: 'patch' } } },
+  fixture: {
+    manifest: {},
+    files: {
+      'test/node_modules/sample/package.json': JSON.stringify({
+        ...{ name: 'sample', version: '1.0.0', scripts: { postinstall: 'sample post' } },
+      }),
+      'node_modules/stray/package.json': JSON.stringify({
+        ...{ name: 'stray', version: '1.0.0', scripts: { postinstall: 'stray post' } },
+      }),
+    },
+  },
+  crate: {
+    manifest: { bundleDependencies: ['carried'], scripts: { install: 'fail' } },
+    files: {
+      'node_modules/carried/package.json': JSON.stringify({
+        ...{ name: 'carried', version: '3.0.0', scripts: { postinstall: 'carried post' } },
+      }),
+    },
+  },
   addon: { manifest: {}, files: { 'binding.gyp': '{}' } },
   prebuilt: { manifest: { gypfile: false }, files: { 'binding.gyp': '{}' } },
   carrier: {
@@ -100,6 +120,7 @@ async function project(manifest: Record<string, unknown>) {
       ran.push(`${path.slice(CWD.length + 14)} ${event} ${bins.length ? 'bins' : 'no bins'}`);
       envs[command] = env;
       if (command === 'write') await vfs.writeFile(`${path}/own.js`, 'written');
+      if (command === 'patch') await vfs.writeFile(`${path}/../plain/x.js`, 'patched');
       const code = command === 'fail' ? 3 : 0;
       return { code, signal: null, stdout: 'said', stderr: 'complained' };
     },
@@ -189,6 +210,72 @@ describe('install scripts of packages', () => {
     await p.vfs.rm(`${CWD}/node_modules/.package-lock.json`);
     await p.run();
     expect(p.ran).toHaveLength(3);
+  });
+
+  it('may change another package: it stays so as long as npm has no reason to place it anew', async () => {
+    const p = await project({ dependencies: { patcher: '1.0.0', plain: '1.0.0' } });
+    const plain = async () => (await p.files())[`${CWD}/node_modules/plain/x.js`];
+    await p.run();
+    await p.run();
+    await p.write({ dependencies: { patcher: '1.0.0', plain: '1.0.0', inner: '1.0.0' } });
+    await p.run();
+    expect(await plain()).toBe('patched');
+    expect(p.ran.filter((ran) => ran.startsWith('patcher'))).toHaveLength(1);
+    // npm: a package whose command is gone is placed anew.
+    await p.vfs.rm(`${CWD}/node_modules/.bin/plain`);
+    await p.run();
+    expect(await plain()).toBe('');
+    expect(await p.list(`${CWD}/node_modules/.bin`)).toEqual(['inner', 'plain']);
+    await p.vfs.rm(`${CWD}/node_modules/plain/x.js`);
+    await p.run();
+    expect(await plain()).toBe('');
+  });
+
+  it('leave a record another session believes only of a tree storage has whole', async () => {
+    const p = await project({ dependencies: { patcher: '1.0.0', plain: '1.0.0' } });
+    await p.run();
+    for (const [keptTree, x, ran] of [
+      [true, 'patched', 1],
+      [false, '', 2],
+    ] as const) {
+      const vfs = new MemoryVfs();
+      for (const [path, text] of Object.entries(await p.files())) {
+        await vfs.mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+        await vfs.writeFile(path, text);
+      }
+      await p.run({ vfs, keptTree });
+      expect(await vfs.readFileText(`${CWD}/node_modules/plain/x.js`)).toBe(x);
+      expect(p.ran).toHaveLength(ran);
+    }
+  });
+
+  it('are those of the packages npm knows: not of one a tarball merely has inside', async () => {
+    const p = await project({ dependencies: { fixture: '1.0.0' } });
+    await p.run();
+    expect(p.ran).toEqual([]);
+  });
+
+  it('of a bundled package do not run once its optional owner failed', async () => {
+    const p = await project({ optionalDependencies: { crate: '1.0.0' } });
+    await p.run();
+    expect(p.ran).toEqual(['crate install no bins']);
+    expect(await p.list(`${CWD}/node_modules`)).toEqual(['.package-lock.json']);
+  });
+
+  it('of an optional package leave its old version when a required one fails after it', async () => {
+    const p = await project({ optionalDependencies: { maybe: '1.0.0' } });
+    await p.run({ ignoreScripts: true });
+    const before = await p.files();
+    await p.vfs.rm(`${CWD}/node_modules/.package-lock.json`);
+    await p.write({ dependencies: { zlast: '1.0.0' }, optionalDependencies: { maybe: '1.0.0' } });
+    const zlast = { manifest: { scripts: { postinstall: 'fail' } } };
+    const failed = p.run({ registry: new Registry({ ...packages, zlast }) });
+    await expect(failed).rejects.toBeInstanceOf(InstallScriptError);
+    expect(p.ran).toEqual(['maybe install bins', 'zlast postinstall bins']);
+    const { [`${CWD}/node_modules/.package-lock.json`]: _record, ...tree } = before;
+    const { [`${CWD}/package.json`]: _now, ...after } = await p.files();
+    const { [`${CWD}/package.json`]: _then, ...expected } = tree;
+    expect(after).toEqual(expected);
   });
 
   it('of a required package fail the install, which leaves everything as it was', async () => {

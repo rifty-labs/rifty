@@ -1261,6 +1261,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         sessionInstallActivity,
         ...(priorSessionSlug !== undefined ? { priorSessionSlug } : {}),
         priorTrustedTree,
+        // A claim handed over is of a tree something else may have changed since.
+        keptTree: priorClaim === null && claim.keptTree === true,
         ...(claim.priorSlug ? { priorSlug: claim.priorSlug } : {}),
         duringScripts: (plan, work) => this.#duringScripts(rootKey, plan, work),
         revokeClaims: (roots) =>

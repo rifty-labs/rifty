@@ -177,6 +177,23 @@ export async function writePackageJson(
   await vfs.writeFile(path, serializeProjectPackageJson(pkg));
 }
 
+type PackageMaps = Pick<
+  ProjectPackageJson,
+  'dependencies' | 'devDependencies' | 'optionalDependencies'
+>;
+
+/** `pkg` with the ranges npm saves for the packages asked for. */
+export function withAdditions(
+  pkg: ProjectPackageJson,
+  additions: readonly { readonly name: string; readonly section: keyof PackageMaps }[],
+  saved: PackageMaps,
+): ProjectPackageJson {
+  const raw = { ...pkg.raw };
+  for (const { name, section } of additions)
+    raw[section] = { ...(raw[section] as object | undefined), [name]: saved[section][name] };
+  return { ...pkg, raw };
+}
+
 export function serializeProjectPackageJson(pkg: ProjectPackageJson): string {
   const raw = { ...pkg.raw };
   for (const field of DEPENDENCY_SECTIONS)

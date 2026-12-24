@@ -138,7 +138,10 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
   }
 });
 
-for (const names of [['order'], ['bad', 'first', 'optional', 'own', 'setting', 'policy']] as const)
+for (const names of [
+  ['order', 'patches', 'edits', 'nests'],
+  ['bad', 'first', 'optional', 'own', 'setting', 'policy'],
+] as const)
   test(`install scripts run as with npm: ${names.join(', ')}`, async ({ page }) => {
     test.setTimeout(240_000);
     const node = scripts.onNode(names);

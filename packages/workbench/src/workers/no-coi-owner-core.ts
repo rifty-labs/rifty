@@ -269,7 +269,11 @@ async function installManifest(
   const result = await installToolchainPackages(
     input,
     installerVfs,
-    npm && { ...npm, ...(packageScripts && { packageScripts }) },
+    npm && {
+      ...npm,
+      ...(packageScripts && { packageScripts }),
+      keptTree: claim.keptTree === true,
+    },
   );
   if (result.packageJsonText !== undefined) identity.packageJsonText = result.packageJsonText;
   await flushMirror();
@@ -278,7 +282,12 @@ async function installManifest(
     packages: result.packages,
     flush,
   });
-  if (promotion.status !== 'trusted') {
+  if (npm && promotion.status === 'refused' && promotion.reason === 'identity-drift') {
+    // A script changed package.json: installed, but not known to be of what it says now.
+    const { installNotKeptReason } = await import('../glue/npm-shell-command.ts');
+    const reason = installNotKeptReason(promotion, input.cwd);
+    npm.context.stderr.write(`npm: WARNING: ${reason}\n`);
+  } else if (promotion.status !== 'trusted') {
     throw new Error(`installation persistence proof refused: ${JSON.stringify(promotion)}`);
   }
   await flushMirror();

@@ -20,6 +20,15 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | `allow-scripts` in `.npmrc` | as `allowScripts` | not read |
 | `ensure`, `toolchain.install` | — | no script host: a package with a script is refused by name |
 | `npm rebuild` | runs the scripts again | refused |
+| a package's script installs elsewhere with an emptied environment | installs | waits for the outer install, until Ctrl+C: `npm_package_optional` tells whose it is |
+| package.json while the scripts of `npm install x` run | without `x` | has `x`, as `*` when no range was given |
+| an optional package failed in `preinstall`, and another has the same command | the other's command is linked | the command goes |
+| `node_modules` without `.package-lock.json`, the lock in place | no script runs again | they run again |
+| packages without a decision in `allowScripts` | warned of after the project's scripts | before them |
+| the tab closes while a script runs | — | `node_modules/.<name>-<hash>` of a replaced package stays |
+
+A client older than this one installs such a package without its scripts and says nothing once Eddy
+serves it: release the client first.
 
 ## Next
 

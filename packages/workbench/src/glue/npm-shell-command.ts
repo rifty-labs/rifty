@@ -12,6 +12,7 @@ import {
   parseSpec,
   readPackageJson,
   serializeProjectPackageJson,
+  withAdditions,
   writePackageJson,
 } from './npm-package-json.ts';
 import { type NpmInstallCommand, npmCommand } from './npm-scripts.ts';
@@ -104,6 +105,8 @@ export interface NpmShellCommandDeps {
   readonly beforeLink?: InstallOptions['beforeLink'];
   /** Whether `beforeLink` will replace this tree. Read after `prepareEmptyInstall`. */
   readonly replacesTree?: () => boolean;
+  /** Storage has the whole tree of the install before (no-COI; the execution says it with COI). */
+  readonly keptTree?: boolean;
   /** Mark a prior tree for replacement under an exact empty manifest, inside the acquisition FIFO.
    * The real installer then materializes the canonical empty lock/tree shape. */
   readonly prepareEmptyInstall?: (ctx: CommandContext) => Promise<void>;
@@ -522,6 +525,7 @@ export async function executeNpmInstallOperation(
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
       ...(deps.replacesTree?.() ? { replacesTree: true } : {}),
+      ...(deps.keptTree || execution?.keptTree ? { keptTree: true } : {}),
       ...(deps.resolverUrl ? { resolverUrl: deps.resolverUrl } : {}),
       ...(prefer ? { prefer } : {}),
       ...(resolverClosureHash ? { resolverClosureHash } : {}),
@@ -539,10 +543,13 @@ export async function executeNpmInstallOperation(
     const elapsedMs = Math.round(performance.now() - start);
 
     if (ctx.signal?.aborted) throw ctx.signal.reason;
-    if (
-      additions.length > 0 &&
-      (await deps.vfs.readFileText(packageJsonPath).catch(() => null)) === packageJsonTextAtInstall
-    ) {
+    const packageJsonTextNow = await deps.vfs.readFileText(packageJsonPath).catch(() => null);
+    // A script, or the user meanwhile, changed it: only the names asked for go in, as with npm.
+    const edited =
+      packageJsonTextNow === packageJsonTextAtInstall
+        ? undefined
+        : await readPackageJson(deps.vfs, ctx.cwd).catch(() => null);
+    if (additions.length > 0 && packageJsonTextNow !== null && edited !== null) {
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
         const version =
@@ -563,7 +570,7 @@ export async function executeNpmInstallOperation(
           optionalDependencies[name] = saved;
         }
       }
-      const savedPackage = changedPackage();
+      const savedPackage = edited ? withAdditions(edited, additions, maps) : changedPackage();
       intendedSave = serializeProjectPackageJson(savedPackage);
       await writePackageJson(deps.vfs, ctx.cwd, savedPackage);
       const root = result.lockfile.packages[''];
@@ -582,7 +589,8 @@ export async function executeNpmInstallOperation(
         `${ctx.cwd}/package-lock.json`,
         `${JSON.stringify(result.lockfile, null, 2)}\n`,
       );
-      packageJsonTextAtInstall = intendedSave;
+      // An edited one was not what the tree was made of: the text of then stays its identity.
+      if (!edited) packageJsonTextAtInstall = intendedSave;
     }
     // A STALE pin actually served this install (SWR): the tree came from a
     // ≤24h-old cached resolution — say so loudly (`as-of` = the SERVED

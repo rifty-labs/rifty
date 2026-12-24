@@ -160,6 +160,9 @@ export interface InstallOptions {
   beforeLink?: () => void;
   /** `beforeLink` clears `node_modules`: a shared command goes where a clean install puts it. */
   replacesTree?: boolean;
+  /** Storage has the whole tree of the install before: a session that did not make it may take its
+   * record (`node_modules/.package-lock.json`) for what is there. */
+  keptTree?: boolean;
   /**
    * Opt-in eddy fast path (ADR-0182). When set, and no covering lockfile
    * already gives the zero-network fast path, the client POSTs the dep-set to
@@ -583,27 +586,26 @@ export async function install(
         preparedPackages.filter((entry) => !pinnedShadowSubstitutions.has(entry.package)),
       )
     : [];
-  const record = await readTreeRecord(opts.vfs, opts.cwd);
+  const record = await readTreeRecord(opts.vfs, opts.cwd, opts.keptTree === true);
   const finished = await finishedPackages(
     opts.vfs,
     opts.cwd,
     record,
-    preparedPackages.filter(({ relativePath }) =>
-      scripted.some(({ owner }) => owner === relativePath),
-    ),
+    preparedPackages.filter((entry) => !pinnedShadowSubstitutions.has(entry.package)),
     lockfile,
+    bins.links,
   );
   const toRun =
     opts.ignoreScripts === true
       ? []
       : scripted.filter((pkg) => !finished.has(pkg.owner) && !scripts!.denies?.(pkg));
-  // Its scripts may have changed its own files.
+  // As in npm, an unchanged package stays as scripts and patches left it.
   const toLink = preparedPackages.filter(({ relativePath }) => !finished.has(relativePath));
   const removed = new Set<string>();
   let changes: TreeUndo | undefined;
   const checkpoint = () => throwIfAborted(opts.signal);
   try {
-    if (record !== null) await dropTreeRecord(opts.vfs, opts.cwd);
+    await dropTreeRecord(opts.vfs, opts.cwd);
     if (toRun.length > 0)
       changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink, bins.links);
     // `beforeLink` has replaced the whole tree. And what a package that did not come needs, or
@@ -621,7 +623,7 @@ export async function install(
         preparedPackages,
         shadowPlan,
         checkpoint,
-        changes?.discard,
+        changes?.discard ?? (scripts && ((path) => scripts.remove(joinPath(opts.cwd, path)))),
       );
     await linkInstallPackageFiles(opts.vfs, opts.cwd, toLink, checkpoint);
     await materializeRegistryShadowSubstitutions(
@@ -672,6 +674,7 @@ export async function install(
       checkpoint();
       await opts.vfs.rm(joinPath(opts.cwd, path), { force: true });
     }
+    for (const path of removed) await scripts!.remove(joinPath(opts.cwd, path));
   } catch (error) {
     if (changes !== undefined) {
       await changes.undo();

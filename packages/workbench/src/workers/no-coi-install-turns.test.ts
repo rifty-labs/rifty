@@ -70,6 +70,26 @@ describe('turns of the installs of a no-COI command', () => {
     expect(turns.runsScripts('/app')).toBe(false);
   });
 
+  it('end the scripts only with the installs these left running', async () => {
+    const turns = createNoCoiInstallTurns();
+    const left = gate();
+    let ended = false;
+    const outer = turns.take({ cwd: '/app', ...outside }, () =>
+      turns.during('/app', async () => {
+        void turns.take({ cwd: '/app/node_modules/x', ...inScript }, () => left.opened);
+      }),
+    );
+    void outer.then(() => {
+      ended = true;
+    });
+    await settle();
+    expect(ended).toBe(false);
+    expect(turns.runsScripts('/app')).toBe(true);
+    left.open();
+    await outer;
+    expect(turns.runsScripts('/app')).toBe(false);
+  });
+
   it('refuse an install of the project whose install runs the script', async () => {
     const turns = createNoCoiInstallTurns();
     await turns.take({ cwd: '/app', ...outside }, () =>

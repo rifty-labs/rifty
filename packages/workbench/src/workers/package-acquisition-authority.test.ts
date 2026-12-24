@@ -2647,7 +2647,7 @@ describe('package-acquisition authority', () => {
       { ...PROJECT, packageJsonText: PACKAGE_JSON },
       { epoch: claim.epoch, packages: 1 },
     );
-    let seen: { readonly priorTrustedTree: boolean; readonly priorSlug?: string } | undefined;
+    let seen: PackageInstallExecution | undefined;
     const authority = createPackageAcquisitionAuthority({
       stamps,
       adapter: adapterWith({
@@ -2664,7 +2664,9 @@ describe('package-acquisition authority', () => {
 
     await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
 
-    expect(seen).toMatchObject({ priorTrustedTree: true, priorSlug: PROJECT.slug });
+    expect(seen).toMatchObject({
+      ...{ priorTrustedTree: true, keptTree: true, priorSlug: PROJECT.slug },
+    });
     await expect(vfs.readFileText(`${ROOT}/node_modules/vite/package.json`)).resolves.toBe('{}\n');
     await expect(vfs.readFileText(`${ROOT}/package-lock.json`)).resolves.toBe(
       '{"lockfileVersion":3}\n',

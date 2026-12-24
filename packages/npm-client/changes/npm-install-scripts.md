@@ -1,2 +1,2 @@
 - `InstallOptions.scripts` (`InstallScriptHost`): `install()` runs packages’ `preinstall`, `install` and `postinstall` through the host in npm’s order, undoes the install when a required one fails and drops an optional package whose script fails. Without a host a package that has scripts is refused by name, now also when a lock pins it.
-- A finished tree is recorded in `node_modules/.package-lock.json`, as npm does.
+- A finished tree is recorded in `node_modules/.package-lock.json`, as npm does. The next install leaves a package that did not change as it is, with what a script or a patch changed in it. `InstallOptions.keptTree`: a record another session wrote may be believed.

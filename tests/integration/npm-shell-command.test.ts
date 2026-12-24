@@ -2405,6 +2405,52 @@ describe('npm-shell-command — background durability with authority-held FIFO',
     expect(await trustedStamp(vfs)).toBeNull(); // never a stamp for { …, evil } OR the stale snapshot
   });
 
+  it('says that storage has the tree of the install before, also for another package.json', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const kept: unknown[] = [];
+    const install: InstallFn = (options: string | InstallOptions) => {
+      kept.push((options as InstallOptions).keptTree);
+      return installActual(options);
+    };
+    const flush = async () => ({ failures: [], total: 0 });
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, install, flush }),
+    );
+    await runShell(shell, 'npm install debug');
+    await vi.waitFor(async () => expect(await trustedStamp(vfs)).not.toBeNull());
+    await runShell(shell, 'npm install ms');
+    expect(kept).toEqual([undefined, true]);
+  });
+
+  it('a script’s change of package.json stays; the range of the package asked for is saved in it', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const install: InstallFn = async (options: string | InstallOptions) => {
+      const result = await installActual(options);
+      const text = JSON.parse(await vfs.readFileText('/proj/package.json'));
+      await vfs.writeFile('/proj/package.json', JSON.stringify({ ...text, touched: true }));
+      return result;
+    };
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
+    );
+    const { exitCode, rec } = await runShell(shell, 'npm install debug');
+    expect(exitCode, rec.stderr.join('')).toBe(0);
+    const read = async (name: string) => JSON.parse(await vfs.readFileText(`/proj/${name}`));
+    const lock = await read('package-lock.json');
+    const range = `^${lock.packages['node_modules/debug'].version}`;
+    expect(await read('package.json')).toMatchObject({
+      touched: true,
+      dependencies: { debug: range },
+    });
+    expect(lock.packages[''].dependencies).toEqual({ debug: range });
+  });
+
   it('a section move during the authority-held drain still fails the byte-exact manifest guard', async () => {
     // Review round 5: the guard compared the flattened dependencies ∪
     // devDependencies ∪ optionalDependencies map — moving a dep between

@@ -1,4 +1,4 @@
-- `npm install` runs install scripts of packages and of the project (`prepare` too) in npm’s order and environment; a failed script gives npm’s report and exit code and leaves the project as it was.
+- `npm install` runs install scripts of packages and of the project (`prepare` too) in npm’s order and environment; a failed script gives npm’s report and exit code, and that of a required package leaves the project as it was.
 - `allowScripts` in package.json: `false` keeps a package’s scripts from running; npm’s warning names the packages nobody has decided on.
 - `npm run` gives scripts npm’s whole environment: `npm_lifecycle_*`, `npm_package_*`, `npm_config_*`, `INIT_CWD`, `node_modules/.bin` of every directory above.
 - Without COI `fs.rmSync` and `fs.renameSync` of a directory with an installed project no longer fail with `EPERM`.

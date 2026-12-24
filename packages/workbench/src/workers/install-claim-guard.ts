@@ -137,18 +137,26 @@ export class InstallClaimGuard {
   }
 }
 
-/** A script may have installed a project in a directory the install then removes: its claim first. */
+/** A script may have installed a project in a directory an install then moves or removes: its claim
+ * first. */
 export function scriptsOfInstall(
   scripts: PackageScriptStarter,
   execution: Pick<PackageInstallExecution, 'duringScripts' | 'revokeClaims'>,
   fs: FsSync,
 ): PackageScriptStarter {
+  const revokeIn = (path: string) => {
+    const claims = [...new InstallClaimGuard(fs).claimsIn(path)];
+    return execution.revokeClaims(claims.map((claim) => dirname(dirname(claim))));
+  };
   return {
     ...scripts,
     during: execution.duringScripts,
+    rename: async (from, to) => {
+      await revokeIn(from);
+      await scripts.rename(from, to);
+    },
     remove: async (path) => {
-      const claims = [...new InstallClaimGuard(fs).claimsIn(path)];
-      await execution.revokeClaims(claims.map((claim) => dirname(dirname(claim))));
+      await revokeIn(path);
       await scripts.remove(path);
     },
   };

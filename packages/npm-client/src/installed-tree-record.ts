@@ -1,26 +1,37 @@
 /**
  * npm's record of the finished tree, `node_modules/.package-lock.json`: which packages are there as
  * their install scripts left them. Absent from the first change of a tree to the end of its
- * install, so an interrupted one proves nothing.
+ * install, so an interrupted one proves nothing. Storage writes files in no order: after a reload the
+ * record may be there without what it names, so another session's needs a tree known to be whole.
  */
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import { holds } from './installed-tree-cleanup.ts';
-import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
+import type { Lockfile, LockfileEntry, PackageBinClaim, PreparedInstallPackage } from './linker.ts';
 
 const recordPath = (cwd: string) => joinPath(cwd, 'node_modules/.package-lock.json');
 
-export async function readTreeRecord(vfs: Vfs, cwd: string): Promise<string | null> {
+/** Those this session wrote, by path. */
+const written = new WeakMap<Vfs, Map<string, string>>();
+
+/** `kept`: storage has the whole tree. Null: no record, or one that proves nothing. */
+export async function readTreeRecord(vfs: Vfs, cwd: string, kept: boolean): Promise<string | null> {
   const path = recordPath(cwd);
-  return (await vfs.exists(path)) ? await vfs.readFileText(path) : null;
+  if (!(await vfs.exists(path))) return null;
+  const text = await vfs.readFileText(path);
+  return kept || written.get(vfs)?.get(path) === text ? text : null;
 }
 
 export async function dropTreeRecord(vfs: Vfs, cwd: string): Promise<void> {
-  await vfs.rm(recordPath(cwd), { force: true });
+  const path = recordPath(cwd);
+  if (await vfs.exists(path)) await vfs.rm(path);
 }
 
 export async function restoreTreeRecord(vfs: Vfs, cwd: string, text: string): Promise<void> {
-  await vfs.writeFile(recordPath(cwd), text);
+  const path = recordPath(cwd);
+  await vfs.writeFile(path, text);
+  if (!written.has(vfs)) written.set(vfs, new Map());
+  written.get(vfs)!.set(path, text);
 }
 
 /** `lockfile` is the lock of what is in `node_modules`, `installed` the paths that are there. */
@@ -50,28 +61,36 @@ function isUnder(path: string, installed: ReadonlySet<string>): boolean {
   }
 }
 
-/** The packages of `incoming` the record says are finished, and disk still holds. */
+/** The packages of `incoming` the record says are finished, and disk still holds with their commands
+ * (npm's `binsExist`). */
 export async function finishedPackages(
   vfs: Vfs,
   cwd: string,
   record: string | null,
   incoming: readonly PreparedInstallPackage[],
   lockfile: Lockfile,
+  bins: readonly PackageBinClaim[],
 ): Promise<ReadonlySet<string>> {
   const finished = new Set<string>();
+  if (record === null) return finished;
   const recorded = recordedPackages(record);
+  const without = new Set<string>();
+  for (const { nodeModulesDir, command, owner, target } of bins)
+    for (const path of [`.bin/${command}`, `${owner}/${target}`])
+      if (!(await vfs.exists(joinPath(cwd, nodeModulesDir, path))))
+        without.add(`${nodeModulesDir}/${owner}`);
   for (const { relativePath, package: pkg } of incoming) {
     const before = recorded[relativePath];
     const next = lockfile.packages[relativePath];
-    if (!before || !next || before.version !== next.version) continue;
+    if (!before || !next || without.has(relativePath)) continue;
+    if (before.version !== next.version) continue;
     if (before.name !== next.name || before.integrity !== next.integrity) continue;
     if (await holds(vfs, joinPath(cwd, relativePath), pkg.files)) finished.add(relativePath);
   }
   return finished;
 }
 
-function recordedPackages(text: string | null): Readonly<Record<string, LockfileEntry>> {
-  if (text === null) return {};
+function recordedPackages(text: string): Readonly<Record<string, LockfileEntry>> {
   try {
     return (JSON.parse(text) as Partial<Lockfile> | null)?.packages ?? {};
   } catch {

@@ -48,6 +48,8 @@ export interface InstallStampClaim {
   readonly epoch: string;
   /** Exact prior on-disk claim owner, sampled before this demotion. */
   readonly priorSlug?: string;
+  /** That claim was trusted, for whatever manifest: storage has its whole tree. */
+  readonly keptTree?: true;
 }
 
 export type InstallStampPromotionResult =
@@ -506,6 +508,7 @@ export function createInstallStampAuthority(options: {
         slug: input.slug,
         epoch,
         ...(prior ? { priorSlug: prior.slug } : {}),
+        ...(trustedPrior ? { keptTree: true as const } : {}),
       };
     });
   };

@@ -18,6 +18,7 @@ export async function installToolchainPackages(
     readonly request: ParsedNpmInstallRequest;
     readonly context: CommandContext;
     readonly packageScripts?: PackageScriptStarter;
+    readonly keptTree?: boolean;
   },
 ): Promise<{
   readonly bindings: readonly WorkbenchRuntimeBinding[];
@@ -38,6 +39,7 @@ export async function installToolchainPackages(
       registry,
       runtimeTier: 'no-coi',
       ...(npm.packageScripts === undefined ? {} : { packageScripts: npm.packageScripts }),
+      ...(npm.keptTree ? { keptTree: true } : {}),
     });
     if ('status' in installed || installed.packageJsonText === null)
       throw new Error('Toolchain installation requires a project package.json');

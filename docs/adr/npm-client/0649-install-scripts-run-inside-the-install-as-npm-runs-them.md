@@ -20,14 +20,16 @@ them, at a price measured and refused in ADR-0650 (128 s against 6 s on Nest).
   over a synthetic registry: one fixture, `tests/browser-unit/fixtures/npm-fallback/scripts.ts`, runs
   on Node and on every tier. By depth, then path; `preinstall` before the bins, `install`,
   `postinstall`; one at a time, where npm runs a wave in parallel. A required package's failure puts
-  `node_modules` and the lock back and exits with the script's code; an optional one leaves with what
-  only it needs. `allowScripts`: a `false` is obeyed, the rest is npm's warning.
+  `node_modules` and the lock back and exits with the script's code; an optional one leaves, once all
+  scripts have run, with what only it needs. `allowScripts`: a `false` is obeyed, the rest is npm's warning.
 - **npm-client starts nothing.** `InstallOptions.scripts` (`InstallScriptHost`) runs one line,
   renames and removes a directory: a script may have installed a project there, whose install stamp
   only the host can drop. Without it a package that has scripts is refused by name, from a lock too.
-- **`node_modules/.package-lock.json`** is npm's record of a finished tree: there, a package whose
-  version and integrity match is not written or run again. It goes before the first change, so an
-  interrupted install proves nothing.
+- **`node_modules/.package-lock.json`** is npm's record of a finished tree. Every package it holds with
+  the version and integrity to install, and whose files and commands are there, is not written or run
+  again: what a script or patch-package changed in any package stays. It goes before the first change,
+  so an interrupted install proves nothing. OPFS keeps no order between files, so after a reload it may
+  be there without the packages: another session believes it only under a trusted install stamp.
 - **Script window.** The install holds the owner's package queue, and its scripts start processes,
   write, and install elsewhere through the same queue. While they run, these pass; a save, a project
   switch and other installs wait. An install is a script's own when its environment has
@@ -44,6 +46,8 @@ them, at a price measured and refused in ADR-0650 (128 s against 6 s on Nest).
 Not npm's, each stated in `docs/public/compat/package-tooling.md`:
 
 - `ensure`/`toolchain.install` have no script host: the refusal by name stays there.
+- A package's script that installs in another directory with an environment it emptied is not known
+  for one: its install waits for the outer one, until Ctrl+C.
 - A package's script that installs into the project being installed gets
   `NotImplementedError('npm.install-in-script')`; npm lets the two race over one tree.
 - Settings from `.npmrc` and flags do not reach scripts as `npm_config_*`, `registry`,

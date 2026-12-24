@@ -4,6 +4,7 @@
  * install; an optional package goes, with the packages only it needs.
  */
 import { joinPath } from '@riftydev/vfs/internal';
+import { BUNDLED_MANIFEST } from './installed-tree-cleanup.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, PreparedInstallPackage, ResolvedPackage } from './linker.ts';
 import { lockfileMarks, optionalSetOf } from './lockfile-marks.ts';
@@ -96,17 +97,22 @@ export function scriptedPackages(
       });
     };
     if (pkg.hasInstallScript || Object.hasOwn(files, 'binding.gyp')) add('', false);
+    if (!bundles(manifestIn(files, 'package.json'))) continue;
     for (const file of Object.keys(files)) {
-      const bundled = /^((?:.*\/)?node_modules\/(?:@[^/]+\/)?[^/@.][^/]*\/)package\.json$/.exec(
-        file,
-      );
-      if (bundled) add(bundled[1]!, true);
+      const dir = BUNDLED_MANIFEST.exec(file)?.[1];
+      if (dir !== undefined) add(dir, true);
     }
   }
   const depth = (path: string) => path.split('/node_modules/').length;
   return found.sort(
     ({ installPath: a }, { installPath: b }) => depth(a) - depth(b) || a.localeCompare(b, 'en'),
   );
+}
+
+/** npm looks into the `node_modules` of a tarball only where its package bundles something. */
+function bundles(manifest: Readonly<Record<string, unknown>>): boolean {
+  const names = manifest.bundleDependencies ?? manifest.bundledDependencies;
+  return names === true || (!!names && Object.keys(names).length > 0);
 }
 
 function manifestIn(
@@ -140,7 +146,8 @@ function installScriptsOf(
   return found;
 }
 
-/** Runs one event of every package in turn. An optional package that failed joins `removed`. */
+/** Runs one event of every package in turn. An optional package that failed joins `removed`; it goes
+ * once all have run (npm's `_trashList`), so a later failure leaves its old version. */
 export async function runInstallScripts(
   event: InstallScriptEvent,
   packages: readonly ScriptedPackage[],
@@ -156,7 +163,7 @@ export async function runInstallScripts(
   const marksOf = lockfileMarks(lockfile);
   for (const { installPath, owner, bundled, manifest, scripts } of packages) {
     const command = scripts[event];
-    if (command === undefined || removed.has(installPath)) continue;
+    if (command === undefined || removed.has(installPath) || removed.has(owner)) continue;
     checkpoint();
     const marks = marksOf(owner);
     // npm: a bundled package has neither, and `null` reaches the environment as text.
@@ -180,9 +187,6 @@ export async function runInstallScripts(
     checkpoint();
     if (exit.code === 0) continue;
     if (!marks.optional) throw new InstallScriptError({ command, path }, exit);
-    for (const gone of optionalSetOf(lockfile, owner)) {
-      removed.add(gone);
-      await host.remove(joinPath(cwd, gone));
-    }
+    for (const gone of optionalSetOf(lockfile, owner)) removed.add(gone);
   }
 }
