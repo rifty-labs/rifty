@@ -52,24 +52,22 @@ export class WorkerInput {
   #pull: AbortController | null = null;
   #pullLength = 0;
 
-  readonly #borrowers: { notify(): void }[] = [];
+  /** Its Worker waits on its ring for a child that reads here instead. */
+  #lent = false;
 
   constructor(private readonly notify: () => void) {}
 
-  /** The lender is blocked on its ring. Only the innermost descriptor can have a read in flight. */
-  lend(notify: () => void): () => void {
-    if (this.#closed || this.#read) throw inputError('EBADF');
-    const loan = { notify };
-    this.#borrowers.push(loan);
-    // Blocked, the lender reads nothing; woken at the return, it asks again.
+  /** For the child its blocked Worker waits for; the returned call takes it back. */
+  lend(): () => void {
+    if (this.#closed || this.#read || this.#lent) throw inputError('EBADF');
+    this.#lent = true;
+    // Blocked, the Worker reads nothing; woken at the return, it asks again.
     this.#want = 0;
     this.#demand();
     return () => {
-      // An intermediate lender can die before a descendant finishes its output cut.
-      const index = this.#borrowers.indexOf(loan);
-      if (index < 0) return;
-      this.#borrowers.splice(index, 1);
-      if (this.#closed || index !== this.#borrowers.length) return;
+      if (!this.#lent) return;
+      this.#lent = false;
+      if (this.#closed) return;
       const read = this.#read;
       this.#read = null;
       read?.reject(inputError('EBADF'));
@@ -142,6 +140,14 @@ export class WorkerInput {
     });
     this.#demand();
     return read;
+  }
+
+  /** The blocked reader left before any byte came: the source keeps its bytes. */
+  withdraw(): void {
+    const read = this.#read;
+    this.#read = null;
+    read?.resolve(new Uint8Array());
+    this.#demand();
   }
 
   close(): void {
@@ -248,7 +254,7 @@ export class WorkerInput {
       reader.resolve(this.#take(reader.length));
     }
     try {
-      (this.#borrowers.at(-1)?.notify ?? this.notify)();
+      if (!this.#lent) this.notify();
     } catch {
       this.close();
     }

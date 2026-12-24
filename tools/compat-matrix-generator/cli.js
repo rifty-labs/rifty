@@ -559,6 +559,11 @@ const matrices = [
         'Local tag refs via isomorphic-git (`tag`, `annotatedTag`, `deleteTag`); GPG signing is a loud ceiling',
       ],
       [
+        '`rev-parse <rev…>` / `--short[=<n>]` / `--verify` / `--abbrev-ref` / `--show-toplevel` and the other path answers',
+        '⚠️',
+        'As git 2.53.0, messages and statuses included: revisions, `--quiet`, `--git-dir`, `--absolute-git-dir`, `--git-common-dir`, `--is-inside-work-tree`, `--show-prefix`, `--show-cdup` (`packages/shell/tests/git-rev-parse.test.ts` compares with live git). A short id is 7 digits even where git needs more to tell two apart. Refused by name, 128: other options, `@{…}`, `^{…}`, `<rev>:<path>`, ranges, `^<rev>`, a path instead of a revision, a cwd inside `.git`.',
+      ],
+      [
         '`remote` list / `-v` / add / remove / `ls-remote <url|remote>`',
         '✅',
         'Local remotes are config-backed; `remote add/remove` reject unsupported flags and extra operands before mutating config. `ls-remote --tags/--heads` maps to server-ref prefixes; `ls-remote origin` and bare `ls-remote` (default `origin`) resolve the remote URL before transport checks; no configured origin reports the real fatal. Smart HTTP shares the same transport/CORS loud ceilings as clone/fetch/push',

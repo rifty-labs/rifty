@@ -410,7 +410,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 207 → 209 (ADR-0631): workers/owner-esm-transform-store.ts, the project's ESM transform store;
     // workers/guest-esm-transform-store.ts, a direct guest realm's client.
     // 209 → 210: glue/npm-ignore-scripts.ts, npm's `--ignore-scripts` flag.
-    expect(packageProductionFiles).toHaveLength(210);
+    // 210 → 211 (ADR-0595): workers/owner-child-commands.ts, the owner's child commands (out of
+    // workbench-owner-runtime.ts, ≤ 800).
+    expect(packageProductionFiles).toHaveLength(211);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

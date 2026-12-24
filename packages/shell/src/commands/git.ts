@@ -52,6 +52,7 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
+import { doRevParse } from './_git-rev-parse.ts';
 import { unwrittenConfig } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
@@ -2498,6 +2499,7 @@ const REPO_VERBS = new Set([
   'fetch',
   'pull',
   'push',
+  'rev-parse',
 ]);
 
 async function cloneWorktreeIntents(
@@ -2835,14 +2837,12 @@ async function runGit(
   prepared?: PreparedGitInvocation,
 ): Promise<number> {
   if (ctx.signal?.aborted) return 130;
-
   const sub = args[0];
   const vfs = commandVfs(ctx);
   if (!vfs) {
     ctx.stderr.write('git: no filesystem\n');
     return 128;
   }
-
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
     if (hasEmptyInitDir(args)) {
@@ -2859,7 +2859,6 @@ async function runGit(
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
     if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
   }
-
   // Every other known verb needs a repository. Real git verifies one governs the
   // cwd FIRST (else `fatal: not a git repository`) — we mirror that so a non-repo
   // never silently false-succeeds (e.g. `status` reporting a clean tree).
@@ -2940,6 +2939,8 @@ async function runGit(
         return doApply(args, portableCtx, vfs, root);
       case 'stash':
         return doStash(g, args, portableCtx, root);
+      case 'rev-parse':
+        return doRevParse(g, args, ctx, root, vfs);
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);

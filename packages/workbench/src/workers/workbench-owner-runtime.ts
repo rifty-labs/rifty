@@ -23,10 +23,7 @@ import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
 } from '../glue/git-initial-baseline.ts';
-import {
-  installInheritedNodeSpawn,
-  installOwnerSyncRuntimeHandlers,
-} from '../glue/owner-sync-runtime-handlers.ts';
+import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { installSqliteOwner } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -51,7 +48,8 @@ import {
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
-import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
+import { installOwnerChildCommands } from './owner-child-commands.ts';
+import { createOwnerSyncNodeStart } from './owner-child-node-executor.ts';
 import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
@@ -499,7 +497,6 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     'twin.catalogue',
     async () => (await loadTwinDelivery()).BROWSER_TWINS,
   );
-  installInheritedNodeSpawn(getKernelDispatcher(), packageState.reserveChildAdmission);
   const childGuard = createWorkbenchOwnerChildVfsMutationGuard({
     activeProject: () =>
       activeProjectRoot === null || activeProjectVfs === null
@@ -507,15 +504,24 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         : { root: activeProjectRoot, vfs: activeProjectVfs },
   });
   installSqliteOwner(getKernelDispatcher(), () => terminalFs, childGuard);
-  installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => terminalFs, childGuard, {
-    getVfs: () => guestFileSystem(requireActiveProjectRoot()),
-    runWorker: createOwnerExecSyncRunner(
+  installOwnerSyncRuntimeHandlers(
+    getKernelDispatcher(),
+    () => terminalFs,
+    childGuard,
+    createOwnerSyncNodeStart(
       config.deployment.workers.node,
       nodeWorkerRuntimeEnv,
       () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
       packageState.reserveChildAdmission,
     ),
+  );
+  const guestMachine = () => ({
+    layout: createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
+    fileSystem: terminalFs,
+    mutationGuard: childGuard,
+    assertPortablePaths: (paths: readonly string[]) => authority.assertPortablePaths(paths),
   });
+  installOwnerChildCommands(guestMachine, !!npmImageUrl);
 
   if (closeAuthority === undefined) {
     throw new Error('Workbench owner close authority was not constructed');

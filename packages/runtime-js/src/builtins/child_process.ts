@@ -8,13 +8,7 @@
 import { createChildOutput } from '@riftydev/kernel/internal';
 
 import { NotImplementedError } from '@riftydev/io';
-import {
-  type ProcessHandle,
-  type ProcessIO,
-  formatProcessSnapshot,
-  globalProcessManager,
-  readRootProcessSnapshot,
-} from '@riftydev/kernel';
+import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import {
@@ -34,7 +28,6 @@ import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts'
 import {
   type ChildCommandFound,
   type ChildCommandProgram,
-  MACHINE_PROGRAMS,
   commandErrno,
   commandStartError,
   cwdStartFailure,
@@ -50,6 +43,7 @@ import {
   validateExecFileString,
 } from './child_process-exec-file-args.ts';
 import { SameRealmStdinPipe, execScript } from './child_process-exec.ts';
+import { machineProgram, nodeAnswer } from './child_process-machine.ts';
 import {
   type BufferedExecutionCallback,
   type BufferedExecutionOutput,
@@ -59,8 +53,7 @@ import {
 import { captureParent } from './child_process-owner.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
-import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
-import { execSync } from './child_process-sync.ts';
+import { execFileSync, execSync, spawnSync } from './child_process-spawn-sync.ts';
 import { spawnUnder } from './child_process-under.ts';
 import {
   nodeWorkerRouteAvailable,
@@ -148,29 +141,18 @@ function spawnProcess(
       `node ${execArgv.map((token) => `'${token}'`).join(' ')}: no program file for the fork to run`,
     );
   }
-  switch (invocation.kind) {
-    case 'entry':
-      return spawnNodeEntry(
-        launch,
-        [invocation.arg, ...invocation.scriptArgs],
-        { ...opts, serialization },
-        stdio,
-        ipc,
-        invocation.execArgv ?? [],
-      );
-    case 'eval':
-      return spawnNodeEval(invocation, opts, stdio, ipc);
-    case 'version':
-      return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
-        io.stdout.write(`${NODE_PROCESS_IDENTITY.version}\n`);
-        return { code: 0, signal: null };
-      });
-    case 'usageError':
-      return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
-        io.stderr.write(invocation.message);
-        return { code: 9, signal: null };
-      });
+  if (invocation.kind === 'entry') {
+    return spawnNodeEntry(
+      launch,
+      [invocation.arg, ...invocation.scriptArgs],
+      { ...opts, serialization },
+      stdio,
+      ipc,
+      invocation.execArgv ?? [],
+    );
   }
+  if (invocation.kind === 'eval') return spawnNodeEval(invocation, opts, stdio, ipc);
+  return spawnHostProgram(launch, 'node', opts, stdio, ipc, nodeAnswer(invocation));
 }
 
 /** A non-`node` command: the host executor's program, or Node's ENOENT/EACCES. */
@@ -244,11 +226,10 @@ function spawnHostProgram(
         handed.set(o, found);
         return launch.builtin.spawn(f, a, o);
       }),
-    [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
     childTerminalOf(stdio),
     inherited && {
       // The parent's fd 0 failing (closed: EBADF) ends the program's input, as a node child's
-      // (declared, ADR-0619). `startHostCommand` gives every read a signal.
+      // (declared, ADR-0619). `startHostProcess` gives every read a signal.
       read: (signal = new AbortController().signal, length = 64 * 1024) =>
         inherited.read(signal, length).catch(() => null),
     },
@@ -471,43 +452,6 @@ function spawnViaSameRealm(
   return child;
 }
 
-function machineProgram(name: string, args: readonly string[]): ChildCommandProgram {
-  if (name === 'ps') {
-    return async (io) => {
-      io.stdout.write(renderPs(args));
-      return { code: 0, signal: null };
-    };
-  }
-  if (name === 'kill') {
-    return async () => {
-      runKill(args);
-      return { code: 0, signal: null };
-    };
-  }
-  throw new Error(`child_process: no machine program ${name}`);
-}
-
-function renderPs(args: readonly string[]): string {
-  const output = formatProcessSnapshot(args, readRootProcessSnapshot());
-  if (output !== null) return output;
-  throw new NotImplementedError('child_process.ps', `unsupported ps form: ps ${args.join(' ')}`);
-}
-
-function runKill(args: readonly string[]): void {
-  if (args.length !== 2 || args[0] !== '-USR2' || !/^[1-9]\d*$/u.test(args[1] ?? '')) {
-    throw new NotImplementedError(
-      'child_process.kill',
-      `unsupported kill form: kill ${args.join(' ')}`,
-    );
-  }
-  const code = globalProcessManager.signal(Number(args[1]), 'SIGUSR2');
-  if (code !== 'ok') {
-    const reason = code === 'ESRCH' ? 'No such process' : 'Operation not permitted';
-    throw Object.assign(new Error(`kill: (${String(args[1])}) - ${reason}`), { code });
-  }
-}
-
-export { ensureExecSyncHandlerInstalled } from './child_process-kernel.ts';
 export { execSync, execFileSync };
 
 export const ChildProcess_ = ChildProcess;

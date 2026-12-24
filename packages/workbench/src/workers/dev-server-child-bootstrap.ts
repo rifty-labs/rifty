@@ -19,7 +19,12 @@ import {
   applyNodeProcessTerminalBootstrap,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
-import { installConsole, installRemoteSyncFs } from '@riftydev/runtime-js/internal';
+import {
+  installChildCommandExecutor,
+  installConsole,
+  installRemoteSyncFs,
+} from '@riftydev/runtime-js/internal';
+import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
@@ -95,6 +100,10 @@ async function bootstrapDevServerChild(): Promise<void> {
   // `fs.statOrNull`/reads to the owner store.
   installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi), layout);
   installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
+  // As a node child's realm (ADR-0595): a config or plugin's `exec('git …')`.
+  installChildCommandExecutor(
+    createShellChildCommands({ externalNpx: () => !!c.nodeWorkerRuntime.npmImageUrl }),
+  );
 
   setProcessCwd(c.cfg.root);
 
