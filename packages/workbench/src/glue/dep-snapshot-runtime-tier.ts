@@ -1,6 +1,6 @@
-import { Buffer } from '@riftydev/io/internal/primitives';
 import { type Lockfile, reprojectShadowLockfile } from '@riftydev/npm-client/installed';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
+import { utf8ToBase64 } from './base64.ts';
 import type { DepSnapshot } from './dep-snapshot.ts';
 import {
   installArtifactIdentity,
@@ -57,7 +57,7 @@ export function projectDependencySnapshotTier(
       files.push({
         path,
         encoding: 'base64',
-        content: Buffer.from(file.content).toString('base64'),
+        content: utf8ToBase64(file.content),
       });
       const parts = path.split('/');
       for (let count = 1; count < parts.length; count++)

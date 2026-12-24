@@ -34,6 +34,7 @@ import {
 import { NodeIpcInbox, startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
+import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { sameRealmChild } from './child_process-child.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
@@ -716,7 +717,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const createChildFunction = new HostFunction(
       'console',
       `{${Object.keys(perf.globals).join(',')}, CompressionStream, DecompressionStream, structuredClone, MessageChannel}`,
-      `return (${Function.prototype.toString.call(validatedFunction)});`,
+      `return (${rewriteScript(Function.prototype.toString.call(validatedFunction)).source});`,
     ) as (console: Console, globals: object) => (...args: unknown[]) => unknown;
     const fn = createChildFunction(childConsole, childGlobal);
     let result: unknown;

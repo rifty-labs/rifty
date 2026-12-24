@@ -11,8 +11,10 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { setColumnShifts } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
 import { outOfRange } from '../../internal/node-received.ts';
+import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { recordDivergence } from '../../telemetry/divergence-sink.ts';
 import { selectEngine } from './engine-config.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
@@ -340,7 +342,9 @@ function runScriptInThisContext(
   columnOffset: number,
 ): unknown {
   const sourceURL = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
-  return runGlobalScript(sourceURL ? `${code}\n//# sourceURL=${sourceURL}` : code);
+  const { source, shifts } = rewriteScript(code);
+  if (sourceURL) setColumnShifts(sourceURL, shifts);
+  return runGlobalScript(sourceURL ? `${source}\n//# sourceURL=${sourceURL}` : source);
 }
 
 const DONT_CONTEXTIFY = Symbol('vm_context_no_contextify');
@@ -505,7 +509,9 @@ export function compileFunction(
       throw new TypeError('Function parameters must be strings.');
     }
   }
-  return new HostFunction(...params, asSource(code)) as (...args: unknown[]) => unknown;
+  return new HostFunction(...params, rewriteScript(asSource(code)).source) as (
+    ...args: unknown[]
+  ) => unknown;
 }
 
 const vmModule = {

@@ -40,7 +40,6 @@ import { installWebGlobals } from '../builtins/web-globals.ts';
 import { installCloneAdmission } from '../internal/clone-admission.ts';
 import { installRealmStackHook } from '../internal/error-stack-hook.ts';
 import { installMessagePortReference } from '../internal/message-port-ref.ts';
-import { installNodeStartupOptions } from '../internal/node-startup-options.ts';
 import { installSymbolDisposePolyfill } from '../internal/symbol-dispose-polyfill.ts';
 import { installGlobalAlias, installWorkerRealmCompat } from './worker-realm-compat.ts';
 
@@ -96,14 +95,9 @@ export function installNodeRuntime(
   fetch: NodeFetch,
   hostRuntime?: 'node',
 ): void | Promise<void> {
-  const launch = readNodeEntryBootstrapIfPresent()?.launch;
-  const isNodeEntry = launch !== undefined;
+  const isNodeEntry = readNodeEntryBootstrapIfPresent() !== null;
   const isNode =
     isNodeEntry || hostRuntime === 'node' || spec.env.__RIFTY_WASI_WASM_URL === undefined;
-  // ADR-0449 §5: conditions/preloads/import.meta.resolve before any loader exists.
-  if (launch !== undefined) {
-    installNodeStartupOptions(launch.kind === 'eval' ? [] : (launch.execArgv ?? []));
-  }
   const processSpec = readKernelProcessSpec();
   if (processSpec === null || processSpec.pid !== spec.pid || processSpec.ppid !== spec.ppid) {
     throw new Error('installNodeRuntime requires the matching kernel-published process spec');

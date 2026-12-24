@@ -13,6 +13,7 @@ import {
   retireEventEmitterListeners,
   signalName,
 } from '@riftydev/io';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import type { ProcessHandle } from '@riftydev/kernel';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import {
@@ -35,7 +36,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
-import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
+import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 import { enqueueTick } from './process.ts';
@@ -77,6 +78,8 @@ export class ChildProcess extends EventEmitter {
   readonly #receiver?: SameRealmParent;
   private readonly ownerProcess: unknown;
   private readonly ownerBootstrap?: ReturnType<typeof readActiveNodeProcessBootstrap>;
+  /** Its events run in the async context it was started in. */
+  readonly #frame = asyncContext.c;
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
   readonly #ipcReference = new WorkerReference();
@@ -132,8 +135,7 @@ export class ChildProcess extends EventEmitter {
     const queued = receiver?.deliverQueued ?? direct;
     const inline = receiver?.deliverInline ?? direct;
     const tick = this.#tick;
-    const parentEnded = () =>
-      receiver?.retired() ?? readNodeProcessTerminal(this.ownerProcess) !== null;
+    const parentEnded = () => receiver?.retired() ?? isNodeProcessExiting(this.ownerProcess);
     const release = () => {
       const cleanup = this.#releaseLifetime;
       this.#releaseLifetime = undefined;
@@ -160,6 +162,16 @@ export class ChildProcess extends EventEmitter {
         });
       }
       if (owner) bindChildPipeCallback(streams.stdin, queued);
+    }
+    // A Worker child's bytes for this process's own code: none once its loop has stopped (ADR-0445).
+    for (const [i, pipe] of receiver ? [] : pipes.entries()) {
+      if (!streams.expose[i === 0 ? 1 : 2]) continue;
+      const push = pipe.push;
+      Object.defineProperty(pipe, 'push', {
+        value: (chunk: unknown) => !parentEnded() && push.call(pipe, chunk),
+        configurable: true,
+        writable: true,
+      });
     }
     this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
@@ -263,12 +275,13 @@ export class ChildProcess extends EventEmitter {
       if (ended) for (const pipe of pipes) pipe.destroy();
       maybeClose();
     };
+    const reportClose = bindFrame((code: unknown, signal: unknown) => {
+      this.#releaseKeepalive();
+      close(code, signal);
+      this.inboundIpc.emit('reported');
+    });
     handle.on('close', (code, signal) => {
-      behindChannel(() => {
-        this.#releaseKeepalive();
-        close(code, signal);
-        this.inboundIpc.emit('reported');
-      });
+      behindChannel(() => reportClose(code, signal));
     });
     handle.on('peererror', (error) => {
       inline(() =>
@@ -278,8 +291,8 @@ export class ChildProcess extends EventEmitter {
     if (ipc !== null) {
       this.connected = true;
       this.channel = parentIpcChannel(this.#ipcReference);
-      const inbox = new NodeIpcInbox(this, tick, (message) =>
-        this.emitToOwner('message', message, undefined),
+      const inbox = new NodeIpcInbox(this, tick, (message, frame = this.#frame) =>
+        this.#emitInFrame(frame, 'message', message, undefined),
       );
       this.#ipcInbox = inbox;
       this.send = (...args: unknown[]): boolean =>
@@ -314,10 +327,10 @@ export class ChildProcess extends EventEmitter {
         this.#ipcClosedByParent =
           (handle.exitCode ?? handle.signalCode) === null ||
           !pipes.some((pipe) => pipe._readableState.endEmitted);
+        this.finishIpc(asyncContext.c);
         if (handle.kind === 'worker') handle.disconnect();
         // Behind the messages `send` accepted.
         else queueMicrotask(() => this.inboundIpc.emit('childDisconnect'));
-        this.finishIpc();
       };
       const receive = (message: unknown): void => {
         inline(() => inbox.message(decodeNodeIpcMessage(message, ipc)));
@@ -337,13 +350,14 @@ export class ChildProcess extends EventEmitter {
     this.emitToOwner('spawn');
   }
 
-  private finishIpc(): void {
+  /** `frame`: a `disconnect()` call's, whose tick reports it; the store of the start for the other end's. */
+  private finishIpc(frame = this.#frame): void {
     if (!this.connected) return;
     this.connected = false;
     this.channel = null;
     this.#ipcInbox?.close();
     WorkerReference.dispose(this.#ipcReference);
-    this.#tick(() => this.emitToOwner('disconnect'));
+    this.#tick(() => this.#emitInFrame(frame, 'disconnect'));
   }
 
   /** The parent's `nextTick`. */
@@ -356,12 +370,16 @@ export class ChildProcess extends EventEmitter {
   };
 
   private emitToOwner(event: string, ...args: unknown[]): boolean {
+    return this.#emitInFrame(this.#frame, event, ...args);
+  }
+
+  #emitInFrame(frame: object | null, event: string, ...args: unknown[]): boolean {
     if (this.#receiver) {
       if (this.#receiver.retired()) return false;
-      super.emit(event, ...args);
+      runInFrame(frame, super.emit, this, [event, ...args]);
       return true;
     }
-    if (readNodeProcessTerminal(this.ownerProcess) !== null) return false;
+    if (isNodeProcessExiting(this.ownerProcess)) return false;
     const realm = globalThis as { process?: unknown };
     const previous = realm.process;
     const previousBootstrap = readActiveNodeProcessBootstrap();
@@ -371,7 +389,7 @@ export class ChildProcess extends EventEmitter {
       this.ownerBootstrap?.federated ?? false,
     );
     try {
-      return super.emit(event, ...args);
+      return runInFrame(frame, super.emit, this, [event, ...args]) as boolean;
     } catch (error) {
       if (
         typeof error === 'object' &&

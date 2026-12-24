@@ -206,10 +206,17 @@ export const SITES = [
     unreachable: OTHER_HOSTS,
   },
   {
+    file: 'packages/runtime-js/src/builtins/worker_threads-stdio.ts',
+    site: "a thread's stdout / stderr bytes",
+    node: 'the worker’s stdio message port',
+    gates: 1,
+    unreachable: OTHER_HOSTS,
+  },
+  {
     file: 'packages/runtime-js/src/builtins/worker_threads.ts',
-    site: "Worker start, 'error' (a failed start, a thread's fatal error), 'exit' (the thread's end)",
+    site: "Worker start, 'message', 'error' (a failed start, a thread's fatal error), 'exit' (the thread's end)",
     node: 'the worker’s message port',
-    gates: 6,
+    gates: 7,
     unreachable: OTHER_HOSTS,
   },
   {

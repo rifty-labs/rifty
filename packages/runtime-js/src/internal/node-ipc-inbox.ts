@@ -1,3 +1,5 @@
+import { asyncContext } from '@riftydev/io/internal';
+
 const PROGRAM_STARTS = Symbol.for('rifty.runtime-js.process-program-starts.v1');
 
 // Not the guest's: its fake timers must not stop the channel.
@@ -17,7 +19,8 @@ interface IpcTarget {
 export class NodeIpcInbox {
   readonly #target: IpcTarget;
   readonly #tick: (run: () => void) => void;
-  readonly #emit: (message: unknown) => void;
+  /** `frame`: the async context of the listener that let a waiting message out. */
+  readonly #emit: (message: unknown, frame?: object | null) => void;
   #pending: unknown[] = [];
   #closed = false;
   #peerClosed = false;
@@ -27,12 +30,15 @@ export class NodeIpcInbox {
   constructor(
     target: IpcTarget,
     tick: (run: () => void) => void,
-    emit: (message: unknown) => void,
+    emit: (message: unknown, frame?: object | null) => void,
   ) {
     this.#target = target;
     this.#tick = tick;
     this.#emit = emit;
-    target.on('newListener', () => tick(() => this.#flush()));
+    target.on('newListener', () => {
+      const frame = asyncContext.c;
+      tick(() => this.#flush(frame));
+    });
   }
 
   /** `process`: hold the reads until the program starts, or listens (a raw port runs no program entry). */
@@ -82,10 +88,10 @@ export class NodeIpcInbox {
     else this.#unread.push(read);
   }
 
-  #flush(): void {
+  #flush(frame: object | null): void {
     if (this.#closed || this.#target.listenerCount('message') === 0) return;
     // As Node's: cleared after the last, so a throwing listener leaves them for the next one.
-    for (const message of [...this.#pending]) this.#emit(message);
+    for (const message of [...this.#pending]) this.#emit(message, frame);
     this.#pending = [];
   }
 }

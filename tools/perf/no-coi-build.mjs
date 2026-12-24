@@ -185,7 +185,7 @@ async function measure(out, runs) {
   }
 
   const result = {
-    schemaVersion: 3,
+    schemaVersion: 4,
     generatedAt: new Date().toISOString(),
     ...source,
     scenarioSha256: createHash('sha256').update(JSON.stringify(project)).digest('hex'),

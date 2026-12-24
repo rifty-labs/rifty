@@ -1,6 +1,13 @@
 // Internal to rifty. One published entry shares these bindings with runtime-js
 // without loading the inspector and decoder for consumers of io's root.
-export { AsyncResource } from './async-resource.ts';
+export {
+  AsyncResource,
+  type AsyncLocalStorageConstructor,
+  type AsyncLocalStorageInstance,
+  type AsyncResourceConstructor,
+  type AsyncResourceInstance,
+  asyncLocalStorage,
+} from './async-resource.ts';
 export * from './debuglog.ts';
 export { format, formatWithOptions, invalidArgType as utilInvalidArgType } from './format.ts';
 export * from '../repl/inspect.ts';
@@ -22,3 +29,4 @@ export {
   jsViewBytes,
   nativeViewBytes,
 } from './view-bytes.ts';
+export * from './async-context.ts';

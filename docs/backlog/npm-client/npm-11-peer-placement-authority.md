@@ -95,6 +95,33 @@ registry requests.
 - Existing exact shadow projection, bundled dependency handling, materialized
   bins, v2 trace identity, and ordinary no-peer installs remain green.
 
+## Acceptance carried from closed PR #1073
+
+Its own placement was dropped for npm's (2026-12-23). Rows and fixtures: commit `4ab776dff`, branch
+`t3/npm-placement`, `tests/integration/npm-placement.parity.test.ts`. Same tree as npm 11.21.3 and
+every dependency finds a version its range admits:
+
+1. `host`→`tool@1`,`zdep@2`; `tool@1`→`zdep@1`; project `host`,`tool@2`,`zdep@1`: the later nested
+   `zdep@2` hides nothing from `tool@1`.
+2. `wrapper` 1→2 brings `extra`→`shared@2`: root `shared@1` stays.
+3. The same over npm's lock: `pair@1.1` wants `leaf@1` where npm nested `leaf@2`.
+4. NestJS 11, recorded metadata, from scratch.
+5. `eslint-config-next@16` with ESLint 9, then ESLint 8 and `minimatch@3`.
+6. Real `npm ci` takes the lock written for 4.
+7. Installing again repairs the NestJS tree an earlier rifty left (`nest-tree-before.json`).
+
+Found by its review:
+
+8. A version cycle ends: `ca@1→cb@1→ca@2→cb@2→ca@1` (npm writes a `link: true` entry; #1073 ran out
+   of memory) and `cc@1→dd@1→cc@*` (npm: 2 packages).
+9. A failed required package under an optional one fails the install: project `p@1`,`dep@2`;
+   `p`→`x@1`, optional `y@1`; `x`→`y@1`; `y`→`dep@1`, whose tarball is 404. #1073 reported success
+   and `y` found `dep@2`.
+10. A package lands where its peer is the one it asks for: `eslint@^8` + `webpack@^5` (`ajv-keywords@5`
+    beside `ajv@6` broke a css-loader build, `npm ci` refused the lock); `p`→`x@1`,`zdep@2`,
+    `x`→`y@1`,`zdep@1`.
+11. React 18 → 19 with `react-redux`, `zustand`, `@tanstack/react-query` leaves no second react.
+
 ## Parity cases
 
 1. Direct missing peer: source, peer 2, and the peer's ordinary leaf install at

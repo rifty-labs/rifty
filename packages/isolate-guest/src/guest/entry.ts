@@ -60,7 +60,7 @@ import {
   terminateNodeProcess,
   unref,
 } from '@riftydev/runtime-js/internal';
-import { createModuleLoader } from '@riftydev/runtime-js/loader';
+import type { ModuleAnalysisLookup } from '@riftydev/runtime-js/internal';
 import { type Vfs, syncMirror } from '@riftydev/vfs';
 import {
   LayeredFsSync,
@@ -100,6 +100,7 @@ import { refuseStdinRead } from './stdin-fd.ts';
 import { installStdioStreams, writeToHost } from './stdio-streams.ts';
 import { defineStreamMembers } from './stream-members.ts';
 import { installStructuredClone } from './structured-clone/install.ts';
+import { recordLookup, records } from './template-records.ts';
 import {
   InternalCryptoKey,
   bindEventClasses,
@@ -133,6 +134,8 @@ const bindFn = Function.prototype.bind;
 /** The realm's FS once a layered state replaced it (`restoreLayered`). */
 let layeredFs: LayeredFsSync | undefined;
 let describeLayeredFs: ((visit: (node: DescribedNode, depth: number) => void) => void) | undefined;
+/** Its template's loader analyses (ADR-0572 Corrections 2026-12-21), for each run's loader. */
+let precomputed: { precomputedAnalysis?: ModuleAnalysisLookup } = {};
 /** Guest code has started in this realm: no restore from here on. */
 let started = false;
 /** A restore failed after it began writing: the FS is partial, the isolate is done (ADR-0567 §6). */
@@ -151,79 +154,6 @@ function refuseIfBroken(): void {
       'ERR_FS_SNAPSHOT_INCOMPLETE',
       'a restore failed while writing; dispose this isolate',
     );
-}
-/**
- * Builtin modules `node -e` exposes as lazy globals (Node v24.16.0
- * `Object.getOwnPropertyNames(globalThis)` getters under `[eval]`); `process`
- * is already the global. A read requires the module, a write replaces it.
- */
-const EVAL_BUILTIN_GLOBALS = [
-  'assert',
-  'async_hooks',
-  'buffer',
-  'child_process',
-  'cluster',
-  'constants',
-  'crypto',
-  'dgram',
-  'diagnostics_channel',
-  'dns',
-  'domain',
-  'events',
-  'fs',
-  'http',
-  'http2',
-  'https',
-  'inspector',
-  'net',
-  'node:sea',
-  'node:sqlite',
-  'node:test',
-  'os',
-  'path',
-  'perf_hooks',
-  'punycode',
-  'querystring',
-  'readline',
-  'repl',
-  'stream',
-  'string_decoder',
-  'sys',
-  'timers',
-  'tls',
-  'trace_events',
-  'tty',
-  'url',
-  'util',
-  'v8',
-  'vm',
-  'wasi',
-  'worker_threads',
-  'zlib',
-];
-
-function installEvalBuiltinGlobals(): void {
-  const loader = createModuleLoader(syncMirror(), { cwd: CWD });
-  for (const name of EVAL_BUILTIN_GLOBALS) {
-    const replace = (value: unknown): void => {
-      Object.defineProperty(globalThis, name, {
-        value,
-        writable: true,
-        configurable: true,
-        enumerable: false,
-      });
-    };
-    Object.defineProperty(globalThis, name, {
-      get() {
-        const value = loader.require(name, `${CWD}/[eval]`);
-        replace(value);
-        return value;
-      },
-      set: replace,
-      configurable: true,
-      enumerable: false,
-    });
-  }
 }
 /**
  * V8 messages by which Node 24 re-runs `-e` input with ESM syntax as a module
@@ -473,8 +403,6 @@ function endNaturally(): unknown {
 
 function run(source: string): Promise<number | typeof NATURAL_EXIT> {
   return runToExit(() => {
-    // `node -e` only: a file's realm has no builtin-module globals.
-    installEvalBuiltinGlobals();
     riftyProcess.argv = [riftyProcess.execPath];
     return runNodeEntry({
       kind: 'eval',
@@ -482,7 +410,7 @@ function run(source: string): Promise<number | typeof NATURAL_EXIT> {
       cwd: CWD,
       source,
       print: false,
-      explicitCommonJs: false,
+      ...precomputed,
     });
   });
 }
@@ -492,7 +420,7 @@ function runFile(path: string, args: readonly string[]): Promise<number | typeof
   return runToExit(() => {
     const entryPath = resolvePosix(CWD, path);
     riftyProcess.argv = [riftyProcess.execPath, entryPath, ...args];
-    return runNodeEntry({ vfs: syncMirror(), entryPath, cwd: CWD });
+    return runNodeEntry({ vfs: syncMirror(), entryPath, cwd: CWD, ...precomputed });
   }, true);
 }
 
@@ -757,12 +685,8 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   refuseIfBroken();
   if (started)
     throw new FsSnapshotError('ERR_FS_SNAPSHOT_NOT_FRESH', 'restore runs only before guest code');
-  const fs = decodeLayeredState(
-    { LayeredFsSync, MemoryFsSync },
-    templateIndex(new Uint8Array(pack)),
-    bytes,
-    options,
-  );
+  const index = templateIndex(new Uint8Array(pack));
+  const fs = decodeLayeredState({ LayeredFsSync, MemoryFsSync }, index, bytes, options);
   // The async side is read by `fs.createReadStream` alone, for this one method: as without a template.
   const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
   setSyncMirror(copyOnReadFs(fs), { async: readable as Vfs });
@@ -770,6 +694,7 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   describeLayeredFs = Reflect.apply(bindFn, layeredDescribeProto, [fs]) as (
     visit: (node: DescribedNode, depth: number) => void,
   ) => void;
+  precomputed = { precomputedAnalysis: recordLookup(index, fs) };
 }
 
 Object.defineProperty(globalThis, '__riftyGuest', {
@@ -780,6 +705,7 @@ Object.defineProperty(globalThis, '__riftyGuest', {
     snapshot,
     restore,
     restoreLayered,
+    records,
     fire: deliveries.fire,
     rejection: deliveries.rejection,
     settle: deliveries.settle,

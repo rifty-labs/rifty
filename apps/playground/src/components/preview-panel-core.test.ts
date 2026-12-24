@@ -1,8 +1,18 @@
+import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
+import {
+  SW_FRAME_VERSION,
+  SW_PING,
+  SW_PONG,
+  SW_ROUTING_VERSION,
+  type SwTokenContainer,
+  recordSwTransportErrorToken,
+} from '@riftydev/service-worker';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type PreviewFrameHost,
   type PreviewFrameLike,
   openPreviewTab,
+  previewPrefixFromUrl,
   runPreviewFrameWarmup,
 } from './preview-panel-core.ts';
 
@@ -121,5 +131,206 @@ describe('preview-panel-core', () => {
       'cancelled',
     );
     expect(frames.at(-1)?.srcWrites).toEqual([]);
+  });
+
+  it('[fault: false-fallback] navigates the iframe immediately on real upstream 403 and guest-spoofed 503', async () => {
+    const token = 'proven-sw-nonce';
+    const controller = {
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          transportErrorToken: token,
+        });
+      },
+    };
+    recordSwTransportErrorToken(controller, token, '/preview/');
+    const serviceWorker: SwTokenContainer = { controller };
+    for (const resp of [
+      () =>
+        new Response('Blocked request. This host ("evil.example") is not allowed.', {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: { 'content-type': 'text/plain' },
+        }),
+      () =>
+        new Response('guest maintenance', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
+        }),
+    ]) {
+      let probes = 0;
+      const { host, frames } = makeHost({
+        serviceWorker,
+        fetchImpl: async () => {
+          probes += 1;
+          return resp();
+        },
+      });
+      await expect(
+        runPreviewFrameWarmup('/preview/5174/', host, {
+          warmupTimeoutMs: 1_000,
+          warmupIntervalMs: 50,
+          probeTimeoutMs: 500,
+          commitTimeoutMs: 500,
+          commitIntervalMs: 50,
+        }),
+      ).resolves.toBe('live');
+      expect(probes).toBe(1);
+      expect(frames.at(-1)?.srcWrites).toEqual(['/preview/5174/']);
+    }
+  });
+
+  it('[fault: provenance-lie] keeps polling to unreachable on SW 503, SW idle-restart token rotation, and status 0', async () => {
+    let activeToken = 'proven-sw-nonce-1';
+    const controller = {
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          transportErrorToken: activeToken,
+        });
+      },
+    };
+    recordSwTransportErrorToken(controller, activeToken, '/preview/');
+    const serviceWorker: SwTokenContainer = { controller };
+
+    for (const resp of [
+      () =>
+        new Response('No client to serve preview port 5174', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'proven-sw-nonce-1' },
+        }),
+      () => {
+        // Simulate SW idle-thread restart rotating the token under the exact same controller.
+        activeToken = 'proven-sw-nonce-2';
+        return new Response('No client to serve preview port 5174', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'proven-sw-nonce-2' },
+        });
+      },
+      () => Response.error(),
+    ]) {
+      let probes = 0;
+      const { host, frames } = makeHost({
+        serviceWorker,
+        fetchImpl: async () => {
+          probes += 1;
+          return resp();
+        },
+      });
+      await expect(
+        runPreviewFrameWarmup('/preview/5174/', host, {
+          warmupTimeoutMs: 80,
+          warmupIntervalMs: 15,
+          probeTimeoutMs: 50,
+          commitTimeoutMs: 50,
+          commitIntervalMs: 15,
+        }),
+      ).resolves.toBe('unreachable');
+      expect(probes).toBeGreaterThan(1);
+      expect(frames.at(-1)?.srcWrites).toEqual([]);
+    }
+  });
+
+  it('[fault: provenance-lie] rejects controllers advertising a wrong previewPrefix (both cached and refreshed)', async () => {
+    // 1. Cached controller with wrong prefix `/other/` triggers refresh which also advertises `/other/` -> unreachable.
+    const cachedWrong = {
+      pings: 0,
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        this.pings += 1;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          previewPrefix: '/other/',
+          transportErrorToken: 'token-other-1',
+        });
+      },
+    };
+    recordSwTransportErrorToken(cachedWrong, 'token-other-1', '/other/');
+
+    // 2. Uncached controller whose refresh PONG advertises `/other/` -> unreachable.
+    const refreshedWrong = {
+      pings: 0,
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        this.pings += 1;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          previewPrefix: '/other/',
+          transportErrorToken: 'token-other-2',
+        });
+      },
+    };
+
+    for (const controller of [cachedWrong, refreshedWrong]) {
+      let probes = 0;
+      const { host, frames } = makeHost({
+        serviceWorker: { controller },
+        fetchImpl: async () => {
+          probes += 1;
+          return new Response('ok', { status: 200 });
+        },
+      });
+      await expect(
+        runPreviewFrameWarmup('/preview/5173/', host, {
+          warmupTimeoutMs: 80,
+          warmupIntervalMs: 15,
+          probeTimeoutMs: 50,
+          commitTimeoutMs: 50,
+          commitIntervalMs: 15,
+        }),
+      ).resolves.toBe('unreachable');
+      expect(probes).toBeGreaterThan(1);
+      expect(controller.pings).toBeGreaterThan(1);
+      expect(frames.at(-1)?.srcWrites).toEqual([]);
+    }
+  });
+
+  it('extracts multi-segment numeric prefixes cleanly (e.g. /sandbox/42/p/5173/)', async () => {
+    expect(previewPrefixFromUrl('/sandbox/42/p/5173/')).toBe('/sandbox/42/p/');
+    expect(previewPrefixFromUrl('/sandbox/42/p/5173/sub/99', 5173)).toBe('/sandbox/42/p/');
+    expect(previewPrefixFromUrl('/sandbox/5173/p/5173/', 5173)).toBe('/sandbox/5173/p/');
+    expect(previewPrefixFromUrl('/sandbox/51734/p/5173/sub', 5173)).toBe('/sandbox/51734/p/');
+
+    const controller = {
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          previewPrefix: '/sandbox/42/p/',
+          transportErrorToken: 'token-sandbox',
+        });
+      },
+    };
+    const { host, frames } = makeHost({
+      serviceWorker: { controller },
+      fetchImpl: async () => new Response('ok', { status: 200 }),
+    });
+    await expect(
+      runPreviewFrameWarmup('/sandbox/42/p/5173/', host, {
+        warmupTimeoutMs: 500,
+        warmupIntervalMs: 15,
+        probeTimeoutMs: 200,
+        commitTimeoutMs: 200,
+        commitIntervalMs: 15,
+      }),
+    ).resolves.toBe('live');
+    expect(frames.at(-1)?.srcWrites).toEqual(['/sandbox/42/p/5173/']);
   });
 });

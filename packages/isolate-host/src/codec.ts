@@ -30,3 +30,4 @@ export {
   writeLayeredState,
 } from '@riftydev/isolate-guest';
 export { readDepSnapshotManifest, readDepSnapshotTar } from '@riftydev/npm-client/internal';
+export { analyzeModule } from '@riftydev/runtime-js/internal';

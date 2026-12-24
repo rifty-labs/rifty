@@ -1,60 +1,71 @@
+/**
+ * Node v24.16.0's `AsyncResource` and `AsyncLocalStorage` (`events/generated/`: `lib/async_hooks.js`,
+ * `lib/internal/async_local_storage/async_context_frame.js`) over the realm's frame cell.
+ */
 import { NotImplementedError } from '../errors.ts';
-import { invalidArgType } from './node-received.ts';
+import { nodeEventsShared } from '../events/bindings.ts';
+import { activateAsyncContext } from './async-context.ts';
 
-type Callable = (this: unknown, ...args: unknown[]) => unknown;
+type AnyFunction = (...args: never[]) => unknown;
 
-// V8's error for a call without new uses the inferred name, even if .name is redefined.
-export const { AsyncResource } = {
-  AsyncResource: class {
-    constructor(_type: string) {}
-    /**
-     * Node's `runInAsyncScope(fn, thisArg, ...args)` calls `fn` with the given
-     * receiver/args and returns its result. We don't track async context, but
-     * MUST forward thisArg/args/return — raw-body@2.5.x binds its completion
-     * callback this way, and dropping the args silently lost the parsed body
-     * (`(err, buf)` → `()`).
-     */
-    runInAsyncScope<T>(fn: (...args: unknown[]) => T, thisArg?: unknown, ...args: unknown[]): T {
-      return fn.apply(thisArg, args);
-    }
-    /** Node's: the caller's receiver unless one is given; `asyncResource` without its DEP0172 warning. */
-    bind(fn: Callable, thisArg?: unknown): Callable {
-      if (typeof fn !== 'function') throw invalidArgType('"fn" argument', 'of type function', fn);
-      const run = (receiver: unknown, args: unknown[]) =>
-        this.runInAsyncScope(fn, receiver, ...args);
-      const bound: Callable =
-        thisArg === undefined
-          ? function (...args) {
-              return run(this, args);
-            }
-          : (...args) => run(thisArg, args);
-      let asyncResource: unknown = this;
-      return Object.defineProperties(bound, {
-        length: { configurable: true, enumerable: false, value: fn.length, writable: false },
-        asyncResource: {
-          configurable: true,
-          enumerable: true,
-          get: () => asyncResource,
-          set: (value: unknown) => {
-            asyncResource = value;
-          },
-        },
-      });
-    }
-    static bind(fn: Callable, type?: string, thisArg?: unknown): Callable {
-      return new AsyncResource(type || fn.name || 'bound-anonymous-fn').bind(fn, thisArg);
-    }
-    // A bare 'this' return type is elided in declarations for a class expression.
-    emitDestroy<Self>(this: Self): Self {
-      return this;
-    }
-    // No async ids (sync-scope ceiling): loud, as Node's `EventEmitterAsyncResource` reads them.
+export interface AsyncResourceInstance {
+  runInAsyncScope<T>(fn: (...args: never[]) => T, thisArg?: unknown, ...args: unknown[]): T;
+  bind(fn: AnyFunction, thisArg?: unknown): (...args: unknown[]) => unknown;
+  emitDestroy(): this;
+  asyncId(): number;
+  triggerAsyncId(): number;
+}
+export interface AsyncResourceConstructor {
+  new (
+    type: string,
+    options?: number | { triggerAsyncId?: number; requireManualDestroy?: boolean },
+  ): AsyncResourceInstance;
+  bind(fn: AnyFunction, type?: string, thisArg?: unknown): (...args: unknown[]) => unknown;
+  readonly prototype: AsyncResourceInstance;
+}
+
+/** Another local name than the class's: a bundler would rename Node's (`event-emitter.ts`). */
+const NodeAsyncResource = /* @__PURE__ */ loadAsyncResource();
+function loadAsyncResource(): AsyncResourceConstructor {
+  const { AsyncResource } = nodeEventsShared('async_hooks') as {
+    AsyncResource: AsyncResourceConstructor;
+  };
+  // rifty numbers no async resource (backlog runtime-js/async-hooks-silent-stubs).
+  const { asyncId, triggerAsyncId } = {
     asyncId(): never {
       throw new NotImplementedError('async_hooks.AsyncResource.asyncId');
-    }
+    },
     triggerAsyncId(): never {
       throw new NotImplementedError('async_hooks.AsyncResource.triggerAsyncId');
-    }
-  },
-};
-export type AsyncResource = InstanceType<typeof AsyncResource>;
+    },
+  };
+  Object.defineProperty(AsyncResource.prototype, 'asyncId', { value: asyncId });
+  Object.defineProperty(AsyncResource.prototype, 'triggerAsyncId', { value: triggerAsyncId });
+  return AsyncResource;
+}
+type NodeAsyncResource = AsyncResourceInstance;
+export { NodeAsyncResource as AsyncResource };
+
+export interface AsyncLocalStorageInstance<T> {
+  readonly name: string;
+  getStore(): T | undefined;
+  run<R, A extends unknown[]>(store: T, fn: (...args: A) => R, ...args: A): R;
+  exit<R, A extends unknown[]>(fn: (...args: A) => R, ...args: A): R;
+  enterWith(store: T): void;
+  disable(): void;
+}
+export interface AsyncLocalStorageConstructor {
+  new <T>(options?: { name?: string; defaultValue?: T }): AsyncLocalStorageInstance<T>;
+  bind(fn: AnyFunction): (...args: unknown[]) => unknown;
+  snapshot(): <R, A extends unknown[]>(fn: (...args: A) => R, ...args: A) => R;
+}
+/** Read of `async_hooks.AsyncLocalStorage`: from here the realm keeps frames (`activateAsyncContext`). */
+export function asyncLocalStorage(): AsyncLocalStorageConstructor {
+  activateAsyncContext();
+  // Read as Node's `lib/async_hooks.js` getter does: it switches the frame class on.
+  if (!(nodeEventsShared('internal/async_context_frame') as { enabled?: boolean }).enabled)
+    throw new Error('node-events: no async context frame');
+  return nodeEventsShared(
+    'internal/async_local_storage/async_context_frame',
+  ) as unknown as AsyncLocalStorageConstructor;
+}

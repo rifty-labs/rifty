@@ -93,8 +93,8 @@ const HOST_TARGET = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // TODO(backlog: runtime-js/browser-host-realm-uncaught-fatal-report)
 const BROWSER_FATAL = 'runtime-js/browser-host-realm-uncaught-fatal-report';
 // `process.argv0` is `'rifty'`: a warning's `(Use \`rifty --trace-deprecation …\`)` hint.
-// TODO(backlog: runtime-js/process-versions-node-honesty)
-const IDENTITY = 'runtime-js/process-versions-node-honesty';
+// TODO(backlog: runtime-js/process-argv0-in-warning-hint)
+const IDENTITY = 'runtime-js/process-argv0-in-warning-hint';
 // TODO(backlog: runtime-js/file-url-host-error-platform)
 const FILE_URL = 'runtime-js/file-url-host-error-platform';
 // TODO(backlog: runtime-js/inspect-default-format-gaps)

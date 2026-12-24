@@ -1401,8 +1401,7 @@ for (const key of ['has', 'get']) {
       },
       guest: {
         stdout: '',
-        stderr:
-          "NotImplementedError: Not implemented: module-loader.wasm-import (import of WebAssembly module /workspace/cli; use WebAssembly.instantiate(fs.readFileSync(path))) {\n  feature: 'module-loader.wasm-import'\n}\n\nNode.js v24.0.0\n",
+        stderr: `NotImplementedError: Not implemented: module-loader.wasm-import (import of WebAssembly module /workspace/cli; use WebAssembly.instantiate(fs.readFileSync(path))) {\n  feature: 'module-loader.wasm-import'\n}\n\nNode.js ${process.version}\n`,
         exitCode: 1,
       },
     },
@@ -1422,8 +1421,7 @@ for (const key of ['has', 'get']) {
       },
       guest: {
         stdout: '',
-        stderr:
-          "NotImplementedError: Not implemented: module-loader.wasm-import (import of WebAssembly module /workspace/cli.wasm; use WebAssembly.instantiate(fs.readFileSync(path))) {\n  feature: 'module-loader.wasm-import'\n}\n\nNode.js v24.0.0\n",
+        stderr: `NotImplementedError: Not implemented: module-loader.wasm-import (import of WebAssembly module /workspace/cli.wasm; use WebAssembly.instantiate(fs.readFileSync(path))) {\n  feature: 'module-loader.wasm-import'\n}\n\nNode.js ${process.version}\n`,
         exitCode: 1,
       },
     },
@@ -1444,8 +1442,7 @@ for (const key of ['has', 'get']) {
       node: { stdout: '', stderr: '', exitCode: 0 },
       guest: {
         stdout: '',
-        stderr:
-          "Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE',\n  specifier: '/workspace/cli',\n  importer: '/workspace/cli',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
+        stderr: `Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE',\n  specifier: '/workspace/cli',\n  importer: '/workspace/cli',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
         exitCode: 1,
       },
     },
