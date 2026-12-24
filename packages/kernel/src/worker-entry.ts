@@ -157,6 +157,8 @@ export interface WorkerSpawnSpec {
    * guest realm whose loop relays every request (ADR-0631). Stamped where the ring is attached.
    */
   readonly relayed: boolean;
+  /** Set by the host of a thread (`hosted-worker.ts`): its control frames for this realm's children. */
+  readonly hostControl?: MessagePort;
   /**
    * Server-process flag (ADR-0144). When `true`, a worker whose entry finishes
    * setup WITHOUT throwing is NOT reaped: the kernel skips the exit message,
@@ -230,16 +232,30 @@ export function awaitWorkerTermination(): never {
   for (;;) Atomics.wait(cell, 0, 0);
 }
 
-function publishProcessSpec(spec: WorkerSpawnSpec): void {
+function publishProcessSpec(
+  spec: WorkerSpawnSpec,
+  postToParent: (message: unknown, transfer: Transferable[]) => void,
+): void {
   watchWorkerControlClose(spec.stdio.ipc);
+  let saidEnd = false;
   const out: KernelProcessSpec = {
     awaitTermination: awaitWorkerTermination,
+    hostWorker: (host) => {
+      // Work queued before its end may still run (compat process.md): it starts no Worker.
+      if (saidEnd) return;
+      saidEnd = host === null;
+      postToParent(
+        { host, attestation: workerOutputAttestation(spec.outputState) },
+        host === null ? [] : [...host.transfer, host.events],
+      );
+    },
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);
     },
     pid: spec.pid,
     ppid: spec.ppid,
     relayed: spec.relayed,
+    ...(spec.hostControl === undefined ? {} : { hostControl: spec.hostControl }),
     argv: spec.argv,
     env: spec.env,
     cwd: spec.cwd,
@@ -487,7 +503,7 @@ export function installWorkerPeerCloseAttestation(
 // Module-local declaration keeps the packed public graph self-contained. The
 // bootstrap needs only EventTarget, postMessage and close from the Worker realm.
 interface DedicatedWorkerGlobalScope extends EventTarget {
-  postMessage(message: unknown): void;
+  postMessage(message: unknown, transfer?: Transferable[]): void;
   close(): void;
 }
 
@@ -537,7 +553,7 @@ export function installWorkerEntry(
         publishSyncCallShim(ring);
         inheritPageMemory(msg.pageMemory);
         inheritGuestMaxCpus(msg.maxCpus);
-        publishProcessSpec(workerSpec);
+        publishProcessSpec(workerSpec, postToParent);
       },
       preEntryHook: getKernelPreEntryHook(),
       drainHook: getKernelDrainHook(),

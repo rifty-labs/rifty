@@ -269,7 +269,7 @@ function runInNode(
   const dir = mkdtempSync(join(tmpdir(), 'bso-node-'));
   writeFileSync(join(dir, 'main.cjs'), scriptText);
   const fullArgs = outFileName ? [...args, `--out=${outFileName}`] : [...args];
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['main.cjs', ...fullArgs], {
       cwd: dir,
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
@@ -279,12 +279,15 @@ function runInNode(
     child.stdout.on('data', (d) => {
       out += d;
     });
-    child.stderr.resume();
+    let err = '';
+    child.stderr.on('data', (d) => {
+      err += d;
+    });
     child.stdin.end();
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
     }, timeoutMs);
-    child.on('close', () => {
+    child.on('close', (code, signal) => {
       clearTimeout(killTimer);
       if (outFileName) {
         try {
@@ -292,7 +295,11 @@ function runInNode(
         } catch {}
       }
       rmSync(dir, { recursive: true, force: true });
-      resolve(out);
+      if (code === 0 && out !== '') resolve(out);
+      else
+        reject(
+          new Error(`Node column: exit ${code}, signal ${signal}, stdout ${out.length}\n${err}`),
+        );
     });
   });
 }

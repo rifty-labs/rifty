@@ -10,6 +10,7 @@ import {
   deferTask,
   deferTick,
   finished,
+  nodeInternals,
   normalizeEncoding,
   resistingOnceOptions,
   unknownEncodingError,
@@ -140,10 +141,10 @@ function connectionUrl(url: string, tls: boolean): string {
 }
 
 function abortError(cause: unknown): Error {
-  return Object.assign(new Error('The operation was aborted', { cause }), {
-    name: 'AbortError',
-    code: 'ABORT_ERR',
-  });
+  const { AbortError } = nodeInternals('internal/errors') as {
+    AbortError: new (message: undefined, options: { cause: unknown }) => Error;
+  };
+  return new AbortError(undefined, { cause });
 }
 
 export class ClientRequest extends EventEmitter {

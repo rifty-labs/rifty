@@ -145,6 +145,10 @@ export type CheckoutResult =
       /** Local changes carried over, as git lists them. */
       kept: { change: 'A' | 'M' | 'D'; path: string }[];
       previousRef: string | undefined;
+      /** A detached HEAD that moved: where it was, and its commits no ref reaches, newest first. */
+      left:
+        | { oid: string; subject: string; behind: { oid: string; subject: string }[] }
+        | undefined;
       headSubject: string;
     }
   | { op: 'restore'; restored: string[] };
@@ -241,4 +245,38 @@ export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'cr
 export interface StashEntry {
   index: number;
   message: string;
+}
+
+export type BranchInput =
+  | { op: 'create'; name: string; start?: string; force?: boolean }
+  /** `from` is the current branch unless named. */
+  | { op: 'rename'; from?: string; to: string; force?: boolean }
+  /** `remote`: remote-tracking branches, by `<remote>/<name>`. */
+  | { op: 'delete'; names: readonly string[]; remote?: boolean; force?: boolean };
+
+export interface BranchDeletion {
+  name: string;
+  /** The commit it was at, or the ref a symbolic one named. */
+  deleted?: string;
+  /** Why it stays; `unmerged`: force deletes it. */
+  refusal?: { message: string; unmerged: boolean };
+  warnings: string[];
+}
+
+export interface BranchResult {
+  /** What a new branch follows, as `<remote>/<name>`. */
+  upstream?: string;
+  /** One for each name, in their order. */
+  deletions?: BranchDeletion[];
+}
+
+export interface BranchEntry {
+  kind: 'detached' | 'local' | 'remote';
+  name: string;
+  oid: string;
+  current: boolean;
+  /** The ref a symbolic one names. */
+  target?: string;
+  subject?: string;
+  upstream?: { name: string; gone: boolean; ahead: number; behind: number };
 }
