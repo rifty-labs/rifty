@@ -10,12 +10,13 @@ code: [packages/shell/src/commands/git.ts]
 
 ## Context
 
-Evidence §git verbs. A flag git has and rifty lacks must refuse by name, in every verb. Then the
-missing verbs.
+Evidence §git verbs. A flag git has and rifty lacks must refuse by name, in every verb.
+`git log -- f/`, where `f` is a file, lists the history of `f`, git lists nothing (PR #1480). Then
+the missing verbs.
 
 An option git itself does not have is answered with git's words and 129 in `status`, `init`,
-`commit`, `tag`, `mv`, `clone`, `push` and before the verb
-(`_git-options.ts`); the other verbs refuse it by name with 128.
+`commit`, `tag`, `mv`, `clone`, `push` and before the verb (`_git-options.ts`); the other verbs
+refuse it by name with 128.
 
 git is no file on `PATH`, so a tool that looks for the file first misses it: `npm version patch`
 bumps the version, commits nothing and warns `the git command was not found` (Workbench, 2026-12-23).
