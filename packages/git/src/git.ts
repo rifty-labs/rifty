@@ -8,6 +8,7 @@
  * {@link mapGitNetworkError} (rethrown, never swallowed).
  */
 import { NotImplementedError } from '@riftydev/io';
+import { joinPath } from '@riftydev/vfs/internal';
 import git, {
   type FsClient,
   type HttpClient,
@@ -620,7 +621,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       const dotgit = await gatedFs.stat(abs('.git')).catch(absentOnProbe);
       if (dotgit !== false && dotgit.isFile()) {
         // git leaves the repository the file names as it is. ENOENT without HEAD: it is none.
-        const pointer = (await gatedFs.readFile(abs('.git'), 'utf8')) as string;
+        const pointer = (await gatedFs.readFile(joinPath(dir, '.git'), 'utf8')) as string;
         await gatedFs.lstat(`${pointer.slice('gitdir: '.length)}/HEAD`);
         return;
       }

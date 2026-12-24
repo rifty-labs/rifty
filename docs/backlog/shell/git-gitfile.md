@@ -25,7 +25,8 @@ What it needs:
 - The git directory of a submodule is in the outer repository, that of a worktree may lie outside the project:
   the host must admit writes there.
 - A name that leads nowhere: git 2.53 `not a git repository: <path>`, 2.56 `gitfile does not point to a valid
-  repository: <file>`; rifty refuses all by name.
+  repository: <file>`; rifty refuses all by name. `git init` takes any directory with a `HEAD` for a repository, and
+  the path in a file reached by a link at another depth from the link; git from the file.
 
 In the outer repository, a submodule `lib` with an edited file (probe 2026-12-24, git 2.53):
 
@@ -34,6 +35,8 @@ In the outer repository, a submodule `lib` with an edited file (probe 2026-12-24
 - `git stash` is refused as `git.stash.directory-replacement`, git leaves `lib` alone.
 - `git reset` and `git reset lib` do to the index what `reset --hard` does; `git mv lib lob` stages the files of `lib`
   as files of the outer repository, git moves the submodule and edits `.gitmodules`.
+- `git add .` with an untracked linked worktree `wt` stages its files, git stages `wt` as a commit (160000) and warns;
+  `git status` says `?? wt/a`, git `?? wt/`.
 
 The search does not see that a directory is itself a git directory. In `r/.git/modules/lib`, in `r/.git/worktrees/wt`
 and in a bare repository inside `r`, `git branch -d merged` deletes the branch of `r`, status 0; git works on the

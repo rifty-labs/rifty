@@ -130,7 +130,7 @@ describe('git init where `.git` is a file', () => {
     },
   );
 
-  it.each(['nothing', 'dummy'])(
+  it.each(['nothing', 'dummy', 'a'])(
     'is refused where the file names no repository: %s',
     async (name) => {
       const setup = (r: Repo) =>
