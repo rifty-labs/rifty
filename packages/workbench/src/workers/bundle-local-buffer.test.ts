@@ -79,6 +79,7 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
       platform: 'browser' as const,
       target: 'es2022',
       nodePaths: [resolve(repoRoot, 'packages/workbench/node_modules')],
+      outExtension: { '.js': '.mjs' },
     };
 
     try {
@@ -88,7 +89,6 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
         ...common,
         entryPoints: { host: hostSrc },
         outdir: sepDir,
-        entryNames: '[name].mjs',
       });
       await build({
         ...common,
@@ -97,7 +97,6 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
           'node-entry-main': resolve(workersDir, 'node-entry-main.ts'),
         },
         outdir: sepDir,
-        entryNames: '[name].mjs',
         external: ['node:*'],
       });
       // Also bundle owner, dev-server, and ts-lsp bootstraps separately so all four child
@@ -112,21 +111,18 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
         ...common,
         entryPoints: { 'owner-worker': resolve(workersDir, 'workbench-owner-bootstrap.ts') },
         outdir: sepDir,
-        entryNames: '[name].mjs',
         external: ['node:*'],
       });
       await build({
         ...common,
         entryPoints: { 'dev-server-worker': resolve(workersDir, 'dev-server-child-bootstrap.ts') },
         outdir: sepDir,
-        entryNames: '[name].mjs',
         external: ['node:*'],
       });
       await build({
         ...common,
         entryPoints: { 'typescript-worker': resolve(workersDir, 'ts-lsp-worker-entry.ts') },
         outdir: sepDir,
-        entryNames: '[name].mjs',
         alias: builtinAliases,
         define: { __filename: '"/typescript.js"', __dirname: '"/"' },
         external: ['node:*'],
@@ -220,8 +216,7 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
         splitting: true,
         entryPoints: { host: hostSrc, child: childSrc },
         outdir: sharedDir,
-        entryNames: '[name].mjs',
-        chunkNames: 'chunk-[hash].mjs',
+        chunkNames: 'chunk-[hash]',
       });
       const sharedHost = (await import(pathToFileURL(join(sharedDir, 'host.mjs')).href)) as {
         installHost(): unknown;
