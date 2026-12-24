@@ -4,7 +4,7 @@ status: draft
 title: Parity cjs mode: a same-realm `node` child inherits the harness's cwd and env, so `parent-disconnect-close` is green without running its helper
 created: 2026-12-09
 why: a parity case that passes because its child failed to load proves nothing; here it hides a hang Node does not have
-sources: [tools/node-parity-runner/cases/child_process/parent-disconnect-close.case.ts, docs/backlog/runtime-js/ipc-disconnect-listener-keepalive.md]
+sources: [tools/node-parity-runner/cases/child_process/parent-disconnect-close.case.ts]
 code: [packages/runtime-js/src/builtins/child_process-worker.ts]
 ---
 
@@ -20,7 +20,8 @@ Case `child_process/parent-disconnect-close` (`fork('helper.cjs', [], {silent: t
 `process.on('message', () => {})`, parent `child.disconnect()`): the helper is not found from the host cwd
 and exits at once, so the case is green. Given the guest's cwd the helper loads and the run fails:
 `child realm exceeded keepalive drain cap (1000ms) — suspected hang or leaked handle (3 active ref(s))`
-(2 of 2 runs) — the same-realm hold of `runtime-js/ipc-disconnect-listener-keepalive`.
+(2 of 2 runs): a parent's disconnect did not reach a same-realm child. Fixed in PR #1054
+(`child_process/ipc-disconnect-same-realm` passes the cwd).
 
 The PR gives host programs (`sh`, `ps`, `kill`, files) the guest's cwd (`activeGuestCwd`); `node`
 children keep the old source until this is decided. Fault: `provenance-lie`. RED reproduces once a

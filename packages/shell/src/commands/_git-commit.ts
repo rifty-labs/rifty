@@ -267,8 +267,7 @@ async function commit(
   const named =
     email === undefined ? undefined : { name: name.replace(/^[ \t]+|[ \t]+$/g, ''), email };
   // Else git looks through the history for one like it.
-  if (plan.author !== undefined && named === undefined)
-    throw lacking(COMMIT, 'author', plan.author);
+  if (plan.author !== undefined && named === undefined) throw lacking(COMMIT, 'author');
   const author = prior
     ? { ...prior.author, ...(named ? cleanIdent(named) : {}) }
     : await authorFrom(g, ctx.env, named);
@@ -284,7 +283,7 @@ async function commit(
   const cleanup = await g.getConfig('commit.cleanup');
   // Without an editor `scissors` does as much as the default.
   if (cleanup !== undefined && !['default', 'whitespace', 'scissors'].includes(cleanup))
-    throw lacking(COMMIT, 'cleanup', cleanup);
+    throw lacking(COMMIT, 'cleanup');
   const encoding = await g.getConfig('i18n.commitEncoding');
   if (encoding !== undefined && !/^utf-?8$/i.test(encoding)) throw lacking(COMMIT, 'encoding');
   const given = await messageFrom(plan, ctx);

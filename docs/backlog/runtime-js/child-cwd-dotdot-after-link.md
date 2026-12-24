@@ -12,3 +12,5 @@ code: [packages/runtime-js/src/internal/node-entry-path.ts]
 
 Found in the PR #1210 review. `buildChildExecutionPlan` normalizes `cwd` as text before anything walks
 it, for every kind of child (`node` too). Linux's `chdir` follows the link first.
+`cwd: 'absent/..'` and `'file/..'` start the child too, where Node reports `ENOENT` and `ENOTDIR`
+(PR #1226 review; `spawnSync` as `spawn`).

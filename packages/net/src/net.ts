@@ -22,6 +22,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
@@ -352,6 +353,7 @@ export function connect(...args: unknown[]) {
 export const createConnection = connect;
 
 const net = {
+  ...autoSelectFamilyDefaults,
   createServer,
   connect,
   createConnection,

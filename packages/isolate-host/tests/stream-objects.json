@@ -43,7 +43,7 @@
   "stream Readable": "core",
   "stream Transform": "core",
   "stream Writable": "core",
-  "tls TLSSocket": "ceiling NotImplementedError tls.createServer",
+  "tls TLSSocket": "core",
   "tty ReadStream": "ceiling NotImplementedError tty.ReadStream",
   "tty WriteStream": "ceiling NotImplementedError tty.WriteStream",
   "zlib BrotliCompress": "ceiling NotImplementedError isolate-host.zlib.BrotliCompress",

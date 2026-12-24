@@ -32,6 +32,8 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
 - A lone CR in a message is lost. A blob the index names and the repository lacks is committed; git refuses.
 - No editor: a commit without `-m` or `-F` ends with 1, `--amend` keeps the message. `--no-edit` after a
   `merge --squash` or a `revert -n` of another git does not take the message git left in `.git`: `empty commit message`.
+- No identity anywhere: git ends with 128 where the host gives none, rifty commits as `rifty@localhost`.
+- An ambiguous `--ver` or `--no` is refused, but git names another pair (`--verbose or --no-no-verify`).
 - The source control panel makes the author the committer too, with one date, and does not read `author.*`, `committer.*`:
   `owner-git-commit-identity.ts` beside `_git-identity.ts` of the shell.
 - Found in review, rare: `--amend` drops headers rifty does not know (`change-id` of jj); a date in `--author 'A <a@b> 1500000000 +0000'`

@@ -10,12 +10,11 @@
 import { NotImplementedError } from '@riftydev/io';
 import git, {
   type FsClient,
-  type HttpClient,
   type ServerRef,
   type TreeEntry,
   type WalkerEntry,
 } from 'isomorphic-git';
-import { addPath } from './add.ts';
+import { addPaths } from './add.ts';
 import { changeBranch, listBranchEntries } from './branch.ts';
 import {
   type CommitWords,
@@ -27,15 +26,25 @@ import {
   nextCommit,
 } from './commit-tree.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
+import { createTag } from './create-tag.ts';
 import {
   NotCommitError,
   PathspecError,
+  PullTargetError,
   assertCorsReachable,
   assertSupportedTransport,
+  escapedLogin,
   isGitNotFound,
   mapGitNetworkError,
 } from './errors.ts';
-import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
+import {
+  type OperationFs,
+  absentOnProbe,
+  carryExactReadFailures,
+  guardSurface,
+} from './exact-read-failures.ts';
+import { readFetchHead } from './fetch-head.ts';
+import { fetchFrom } from './fetch.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
@@ -43,11 +52,17 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
 import { isBinary } from './line-count.ts';
 import { lineDiff } from './line-diff.ts';
-import { cherryPick, mergeRef } from './merge.ts';
+import { cherryPick, firstPull, mergeRef } from './merge.ts';
+import { moveEntry } from './move-entry.ts';
+import { followOneBranch, narrow } from './one-branch.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { pushRefs } from './push-refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
-import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
-import { guessRemoteBranch, switchRef } from './switch-ref.ts';
+import { type Written, resetIndex, unmergedPaths } from './reset-index.ts';
+import { clearStashes, listStashes } from './stash-log.ts';
+import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
+import { follow, guessRemoteBranch, orAbsent, switchRef } from './switch-ref.ts';
+import { gitdirOf } from './switch-tree.ts';
 import type {
   BranchEntry,
   BranchInput,
@@ -67,6 +82,9 @@ import type {
   MergeSummary,
   PullArgs,
   PushArgs,
+  PushChoice,
+  PushTarget,
+  PushedRef,
   RemoteEntry,
   ResetInput,
   ShowObject,
@@ -75,7 +93,12 @@ import type {
   StatusEntry,
   TagInput,
 } from './types.ts';
-import { type BlobRef, planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
+import {
+  type BlobRef,
+  planWorktreeChanges,
+  statOfWritten,
+  writeWorktreeEntry,
+} from './worktree-entry.ts';
 
 /** Args for {@link Git.commit} — committer defaults to author; `amend` replaces HEAD. */
 export interface CommitArgs {
@@ -95,7 +118,8 @@ interface WorktreePlan {
 /** The facade surface returned by {@link makeGit}. */
 export interface Git {
   init(): Promise<void>;
-  add(filepath: string, opts?: { force?: boolean }): Promise<void>;
+  /** Name many files in one call: each call reads and writes the whole index. */
+  add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
@@ -110,8 +134,16 @@ export interface Git {
   getConfig(path: string): Promise<string | undefined>;
   /** Write a local git config value into `.git/config`. */
   setConfig(path: string, value: string): Promise<void>;
-  /** Unstage one file (index stage 2→0), HEAD untouched. For `restore --staged`/`reset <file>`. */
-  unstage(filepath: string): Promise<void>;
+  /** The branch follows `branch` of `remote`: a name, or an address. */
+  setUpstream(name: string, upstream: { remote: string; branch: string }): Promise<void>;
+  /**
+   * The index takes HEAD's entries for what `pathspecs` name in either: `restore --staged`,
+   * `reset <path>`. `noMatch` hears of one that names nothing before a write; a throw stops it.
+   */
+  unstage(
+    pathspecs: string | readonly string[],
+    noMatch?: (pathspec: string) => void,
+  ): Promise<void>;
   currentBranch(): Promise<string | undefined>;
   listBranches(): Promise<string[]>;
   /** Branches as `git branch` lists them; `verbose` compares each with its upstream. */
@@ -120,11 +152,19 @@ export interface Git {
   branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
   resolveRevision(rev: string): Promise<string>;
+  /** As {@link resolveRevision}, a tag's own object left unpeeled. */
+  resolveObjectRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
+  /** `git mv`'s part in the index: the staged entry under its new name, whatever the file holds. */
+  move(from: string, to: string): Promise<void>;
+  /** Paths a conflict left unmerged in the index. */
+  unmergedPaths(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
+  /** Those of the repo-relative `paths` that a rule covers as they stand on the disk, tracked or not. */
+  ignored(paths: readonly string[]): Promise<string[]>;
   /**
    * The start point `checkout <name>` takes from the one remote that has the branch, by
    * `checkout.guess` and `checkout.defaultRemote`; `file` is a repo path that may mean instead.
@@ -136,7 +176,8 @@ export interface Git {
   reset(input: ResetInput): Promise<void>;
   show(rev: string): Promise<ShowObject>;
   listTags(): Promise<string[]>;
-  createTag(input: TagInput): Promise<void>;
+  /** `nested`: an annotated tag of a tag. */
+  createTag(input: TagInput): Promise<{ readonly nested: boolean }>;
   deleteTag(name: string): Promise<void>;
   listRemotes(): Promise<RemoteEntry[]>;
   addRemote(remote: string, url: string): Promise<void>;
@@ -146,32 +187,46 @@ export interface Git {
   cherryPick(input: CherryPickInput): Promise<string>;
   stash(op: StashOp, message?: string, refIdx?: number): Promise<string | StashEntry[] | undefined>;
   /** Clone a smart-HTTP remote into `dir`. ssh/git/… → NotImplementedError. */
-  clone(args: CloneArgs): Promise<void>;
+  clone(args: CloneArgs): Promise<{ empty: boolean }>;
   /** Fetch from a remote (`url` optional → remote config). */
   fetch(args?: FetchArgs): Promise<void>;
   /** Fetch + merge into the current branch (`url` optional → remote config). */
   pull(args: PullArgs & { author: GitIdentity; committer?: GitIdentity }): Promise<void>;
-  /** Push to a remote (`url`/`remote` optional → config). Answers the refs written on the server. */
-  push(args?: PushArgs): Promise<string[]>;
+  /** Where `git push` goes and what it sends there. */
+  pushTarget(choice: PushChoice): Promise<PushTarget>;
+  /** Sends what the refspecs name; what became of each ref. */
+  push(args: PushArgs): Promise<PushedRef[]>;
 }
 
 export function makeGit(opts: MakeGitOptions): Git {
   // No facade operation settles while hiding a non-absence storage read
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
-  const carrier = carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir));
+  // Each call builds its method anew: bind once what the caller can change meanwhile.
+  const bound: Bound = {
+    fs: opts.fs,
+    dir: opts.dir,
+    http: opts.http ?? riftyGitHttp(),
+    corsProxy: opts.corsProxy ?? getGitCorsProxyUrl(),
+  };
+  return guardSurface(
+    (own) => gitOver(opts, bound, own),
+    carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir)),
+  );
+}
+
+type Bound = Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'corsProxy'>>;
+
+/** The facade over the fs of one operation. */
+function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git {
   // isomorphic-git types fs as a union of callback and promise clients.
   const fs = carrier.fs as unknown as FsClient;
   // Facade-issued workdir mutations honor the same fail-stop gate; only the
   // clone-failure cleanup (removeTree) stays raw — cleanup must not be blocked.
   const gatedFs = carrier.fs.promises;
-  const dir = opts.dir;
-  // Resolve the network transport once: http plugin, CORS proxy (D-004), and an
-  // onAuth bridge from our narrowed GitAuthProvider to isomorphic-git's callback.
-  // The plugin's `request.signal` is typed `AbortSignal` (narrower + more correct
-  // than isomorphic-git's `signal?: object`); param-contravariance rejects the
-  // narrowing, so cast once here at the boundary (same pattern as `fs` above).
-  const http = (opts.http ?? riftyGitHttp()) as unknown as HttpClient;
-  const corsProxy = opts.corsProxy ?? getGitCorsProxyUrl();
+  // The network transport: http plugin, CORS proxy (D-004), and an onAuth bridge
+  // from our narrowed GitAuthProvider to isomorphic-git's callback.
+  const { dir, http, corsProxy } = bound;
+  const repo = { fs: carrier.fs, dir };
   const onAuth = opts.onAuth
     ? (url: string): { username: string; password?: string } | undefined => opts.onAuth?.(url)
     : undefined;
@@ -219,6 +274,11 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
+    if (ref === 'FETCH_HEAD') {
+      const fetched = await readFetchHead({ fs: carrier.fs, dir });
+      if (fetched === undefined) throw new git.Errors.NotFoundError(ref);
+      return fetched.oid;
+    }
     return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
       // A branch `1234` comes before the commit whose id starts so.
       if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
@@ -487,24 +547,13 @@ export function makeGit(opts: MakeGitOptions): Git {
     return entries as DiffEntry[];
   };
 
-  const resetIndexTo = async (ref: string): Promise<void> => {
-    const { current, target } = await planWorkdirTo(ref);
-    const targetPaths = new Set(target.map((b) => b.filepath));
-    for (const filepath of current) {
-      if (!targetPaths.has(filepath))
-        await git.remove({ fs, dir, filepath }).catch(() => undefined);
-    }
-    for (const { filepath } of target) {
-      await git.resetIndex({ fs, dir, filepath, ref });
-    }
-  };
-
   const planWorkdirTo = async (ref: string): Promise<WorktreePlan> => {
     const [current, target] = await Promise.all([git.listFiles({ fs, dir }), allTreeBlobs(ref)]);
     return { current, target };
   };
 
-  const applyWorkdirPlan = async ({ current, target }: WorktreePlan): Promise<void> => {
+  const applyWorkdirPlan = async ({ current, target }: WorktreePlan): Promise<Written> => {
+    const written: Written = new Map();
     const targetPaths = new Set(target.map((b) => b.filepath));
     const removed = current.filter((path) => !targetPaths.has(path));
     const { unlink } = await planWorktreeChanges(gatedFs, abs, new Set(), removed);
@@ -513,10 +562,13 @@ export function makeGit(opts: MakeGitOptions): Git {
       const { blob } = await git.readBlob({ fs, dir, oid });
       await ensureParentDirs(filepath);
       await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
+      const stat = await statOfWritten(gatedFs, abs(filepath), blob);
+      if (stat) written.set(filepath, stat);
     }
+    return written;
   };
 
-  const resetWorkdirTo = async (ref: string, preflight = true): Promise<void> => {
+  const resetWorkdirTo = async (ref: string, preflight = true): Promise<Written> => {
     const plan = await planWorkdirTo(ref);
     if (preflight) {
       await assertPortableWorktreePaths([
@@ -524,7 +576,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         ...plan.target.map(({ filepath }) => filepath),
       ]);
     }
-    await applyWorkdirPlan(plan);
+    return applyWorkdirPlan(plan);
   };
 
   /** Conservative path-name closure for tree-merging porcelain. */
@@ -540,22 +592,31 @@ export function makeGit(opts: MakeGitOptions): Git {
     ]);
   };
 
-  /** Match isomorphic-git's clone-failure cleanup after a two-phase checkout. */
+  /** isomorphic-git's own clone-failure cleanup, past the write gate that refuses it: all it can. */
   const removeTree = async (path: string): Promise<void> => {
-    let stat: Awaited<ReturnType<typeof opts.fs.promises.lstat>>;
+    let stat: Awaited<ReturnType<typeof bound.fs.promises.lstat>>;
     try {
-      stat = await opts.fs.promises.lstat(path);
+      stat = await bound.fs.promises.lstat(path);
     } catch {
       return;
     }
     if (!stat.isDirectory()) {
-      await opts.fs.promises.unlink(path);
+      await bound.fs.promises.unlink(path);
       return;
     }
-    for (const name of await opts.fs.promises.readdir(path)) {
-      await removeTree(`${path}/${name}`.replace(/\/+/g, '/'));
+    for (const name of await bound.fs.promises.readdir(path)) {
+      await removeTree(`${path}/${name}`.replace(/\/+/g, '/')).catch(() => undefined);
     }
-    await opts.fs.promises.rmdir(path);
+    await bound.fs.promises.rmdir(path);
+  };
+
+  /** `path` is a file or a directory with one below it. A failed read is an error, never «no». */
+  const holdsFile = async (path: string): Promise<boolean> => {
+    const stat = await gatedFs.lstat(path).catch(absentOnProbe);
+    if (!stat || !stat.isDirectory()) return stat !== false;
+    for (const name of await gatedFs.readdir(path))
+      if (await holdsFile(`${path}/${name}`)) return true;
+    return false;
   };
 
   const moveHeadTo = async (oid: string): Promise<void> => {
@@ -578,10 +639,8 @@ export function makeGit(opts: MakeGitOptions): Git {
     input: Extract<CheckoutInput, { op: 'restore' }>,
   ): Promise<CheckoutResult> {
     const { pathspecs, source } = input;
-    const entries =
-      source === undefined
-        ? await allStageBlobs()
-        : await allTreeBlobs(await resolveRevision(source));
+    const ref = source === undefined ? undefined : await resolveRevision(source);
+    const entries = ref === undefined ? await allStageBlobs() : await allTreeBlobs(ref);
     const matched = entries.filter((b) => specMatches(b.filepath, pathspecs));
     const restored = matched.map((b) => b.filepath);
     const target = new Set(restored);
@@ -611,16 +670,19 @@ export function makeGit(opts: MakeGitOptions): Git {
     if (plan) {
       for (const path of plan.unlink) if (!blockers.has(path)) await gatedFs.unlink(abs(path));
       for (const path of plan.directories) await gatedFs.rmdir(abs(path));
-      for (const filepath of remove) await git.remove({ fs, dir, filepath });
     }
     const blockedPaths = new Set([...blockers].map(abs));
+    const written: Written = new Map();
     for (const { filepath, oid, mode } of matched) {
       const blob = blobs.get(oid) ?? (await git.readBlob({ fs, dir, oid })).blob;
       await ensureParentDirs(filepath, blockedPaths);
       await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
-      if (input.removeMissing) await git.resetIndex({ fs, dir, filepath });
-      else if (source !== undefined) await git.add({ fs, dir, filepath, force: true });
+      if (input.removeMissing) {
+        const stat = await statOfWritten(gatedFs, abs(filepath), blob);
+        if (stat) written.set(filepath, stat);
+      } else if (source !== undefined) await git.add({ fs, dir, filepath, force: true });
     }
+    if (input.removeMissing) await resetIndex(repo, ref, { pathspecs, written });
     return { op: 'restore', restored };
   }
 
@@ -629,6 +691,37 @@ export function makeGit(opts: MakeGitOptions): Git {
     await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
     await git.setConfig({ fs, dir, path: 'core.filemode', value: 'true' });
   };
+
+  /** Every address a text of the network may name: the call's, the proxy's, the remotes'. */
+  const addresses = async (url = ''): Promise<string[]> => {
+    const known = [url, corsProxy];
+    try {
+      for (const remote of await git.listRemotes({ fs, dir })) {
+        const path = `remote.${remote.remote}.pushurl`;
+        known.push(remote.url, String(await git.getConfig({ fs, dir, path })));
+      }
+    } catch {
+      // No repository, or no reading it: then no remote was named either.
+    }
+    return known;
+  };
+
+  const serverRefs: Git['lsRemote'] = async (args) => {
+    try {
+      return await git.listServerRefs({
+        http,
+        url: escapedLogin(args.url),
+        corsProxy,
+        onAuth,
+        ...(args.prefix ? { prefix: args.prefix } : {}),
+        // receive-pack has no v2: git then answers without the header v1 begins with.
+        ...(args.forPush ? { forPush: true, protocolVersion: 1 } : {}),
+      });
+    } catch (e) {
+      mapGitNetworkError(e, await addresses(args.url));
+    }
+  };
+  const network = { http, corsProxy, onAuth, serverRefs, addresses };
 
   const api: Git = {
     async init() {
@@ -644,7 +737,8 @@ export function makeGit(opts: MakeGitOptions): Git {
       if (fresh) await tellOfDisk();
     },
     async add(filepath, addOpts = {}) {
-      await addPath(carrier.statusFs(), dir, filepath, addOpts.force);
+      const paths = typeof filepath === 'string' ? [filepath] : filepath;
+      await addPaths(carrier.statusFs(), dir, paths, addOpts.force);
     },
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
@@ -678,8 +772,15 @@ export function makeGit(opts: MakeGitOptions): Git {
     setConfig(path, value) {
       return setSetting(carrier.fs, dir, path, value);
     },
-    async unstage(filepath) {
-      await git.resetIndex({ fs, dir, filepath });
+    async setUpstream(name, upstream) {
+      await (await follow({ fs: carrier.fs, dir }, name, upstream))();
+    },
+    async unstage(pathspecs, noMatch) {
+      const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch((error: unknown) => {
+        if (isGitNotFound(error)) return undefined;
+        throw error;
+      });
+      await resetIndex(repo, head, { pathspecs: [pathspecs].flat(), noMatch });
     },
     async log(args = {}) {
       if (args.depth === 0) return [];
@@ -703,13 +804,17 @@ export function makeGit(opts: MakeGitOptions): Git {
       return git.resolveRef({ fs, dir, ref });
     },
     resolveRevision,
+    resolveObjectRevision,
     async hashBlob(object) {
       const blob = typeof object === 'string' ? new TextEncoder().encode(object) : object;
       const { oid } = await git.hashBlob({ object: blob });
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
+    move: (from, to) => moveEntry({ fs: carrier.fs, dir }, from, to),
+    unmergedPaths: () => unmergedPaths(carrier.fs, dir),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
+    ignored: (paths) => ignoredPaths(carrier.fs, dir, paths),
     branches: (which) => listBranchEntries({ fs: carrier.fs, dir }, which),
     branch: (input) => changeBranch({ fs: carrier.fs, dir, resolveRevision }, input),
     guessRemoteBranch: (name, file) => guessRemoteBranch({ fs: carrier.fs, dir }, name, file),
@@ -747,8 +852,8 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     async reset(input) {
       const oid = await resolveRevision(input.target);
-      if (input.mode === 'hard') await resetWorkdirTo(oid);
-      if (input.mode !== 'soft') await resetIndexTo(oid);
+      const written = input.mode === 'hard' ? await resetWorkdirTo(oid) : undefined;
+      if (input.mode !== 'soft') await resetIndex(repo, oid, { written });
       await moveHeadTo(oid);
     },
     async show(rev) {
@@ -810,32 +915,10 @@ export function makeGit(opts: MakeGitOptions): Git {
     listTags() {
       return git.listTags({ fs, dir });
     },
-    async createTag(input) {
-      if (input.annotated) {
-        if (input.message === undefined) {
-          throw new NotImplementedError('git.tag.editor', 'annotated tag message requires editor');
-        }
-        await git.annotatedTag({
-          fs,
-          dir,
-          ref: input.name,
-          message: input.message,
-          ...(input.object ? { object: input.object } : {}),
-          ...(input.tagger ? { tagger: input.tagger } : {}),
-          ...(input.force ? { force: true } : {}),
-        });
-        return;
-      }
-      await git.tag({
-        fs,
-        dir,
-        ref: input.name,
-        ...(input.object ? { object: input.object } : {}),
-        ...(input.force ? { force: true } : {}),
-      });
-    },
+    createTag: (input) =>
+      createTag({ fs, gitdirFs: carrier.fs, dir, resolveObjectRevision }, input),
     deleteTag(name) {
-      return git.deleteTag({ fs, dir, ref: name });
+      return git.deleteTag({ fs, dir, ref: `refs/tags/${name}` });
     },
     listRemotes() {
       return git.listRemotes({ fs, dir });
@@ -849,24 +932,29 @@ export function makeGit(opts: MakeGitOptions): Git {
     async lsRemote(args) {
       assertSupportedTransport(args.url);
       assertCorsReachable(args.url, corsProxy);
-      try {
-        return await git.listServerRefs({
-          http,
-          url: args.url,
-          corsProxy,
-          onAuth,
-          ...(args.prefix ? { prefix: args.prefix } : {}),
-          ...(args.forPush ? { forPush: true } : {}),
-        });
-      } catch (e) {
-        mapGitNetworkError(e);
-      }
+      return serverRefs(args);
     },
     async merge(input) {
-      if (opts.assertPortablePaths !== undefined) {
-        await preflightTreeUnion(['HEAD', await resolveRevision(input.theirs)]);
+      const byFetch = input.theirs === 'FETCH_HEAD';
+      const fetched = byFetch ? await readFetchHead({ fs: carrier.fs, dir }) : undefined;
+      const summary = { alreadyMerged: byFetch, fastForward: false, mergeCommit: false };
+      if (byFetch && !fetched?.forMerge) return summary;
+      const theirs = fetched ? await resolveRevision(fetched.oid) : input.theirs;
+      if (
+        byFetch &&
+        (await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent)) === undefined
+      ) {
+        await preflightTreeUnion([theirs]);
+        await firstPull({ ...repo, moveHeadTo }, theirs, input.cwd);
+        return { ...summary, alreadyMerged: false, oid: theirs };
       }
-      return mergeRef({ fs: carrier.fs, dir, moveHeadTo }, input);
+      if (opts.assertPortablePaths !== undefined) {
+        await preflightTreeUnion(['HEAD', await resolveRevision(theirs)]);
+      }
+      return mergeRef(
+        { ...repo, moveHeadTo },
+        { ...input, theirs, message: input.message ?? (fetched && `Merge ${fetched.description}`) },
+      );
     },
     async cherryPick(input) {
       if (opts.assertPortablePaths !== undefined) {
@@ -874,7 +962,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         const commit = await readCommit(oid);
         await preflightTreeUnion(['HEAD', oid, ...commit.parents]);
       }
-      return cherryPick({ fs: carrier.fs, dir, moveHeadTo }, input);
+      return cherryPick({ ...repo, moveHeadTo }, input);
     },
     async stash(op, message, refIdx) {
       if (op !== 'list' && op !== 'clear') {
@@ -889,38 +977,36 @@ export function makeGit(opts: MakeGitOptions): Git {
           ensureParentDirs,
         );
       }
-      const result: unknown = await git.stash({ fs, dir, op });
-      if (op === 'list') {
-        const lines =
-          typeof result === 'string'
-            ? result.split('\n').filter((line) => line.length > 0)
-            : Array.isArray(result)
-              ? result.filter((line): line is string => typeof line === 'string')
-              : [];
-        return lines.map((line, fallbackIndex) => {
-          const match = /^stash@\{(\d+)\}:\s*(.*)$/.exec(line);
-          return {
-            index: match?.[1] === undefined ? fallbackIndex : Number(match[1]),
-            message: match?.[2] ?? line,
-          };
-        });
-      }
-      return typeof result === 'string' ? result : undefined;
+      const repo = { fs: carrier.fs, dir, gitdir: await gitdirOf(carrier.fs, dir) };
+      if (op === 'list') return listStashes(repo);
+      await clearStashes(repo);
     },
     async clone(args) {
       assertSupportedTransport(args.url);
       assertCorsReachable(args.url, corsProxy);
       // ADR-0357: a probe storage failure must not arm the cleanup below.
-      const gitdirExisted = await opts.fs.promises
-        .lstat(abs('.git'))
-        .then(() => true, absentOnProbe);
+      const gitdir = await bound.fs.promises.lstat(abs('.git')).catch(absentOnProbe);
+      // isomorphic-git would fetch, then check out the ref that is there, not the fetched one.
+      // A `.git` file or link points at a repository elsewhere.
+      if (
+        gitdir &&
+        (!gitdir.isDirectory() ||
+          (await holdsFile(abs('.git/refs'))) ||
+          (await holdsFile(abs('.git/packed-refs'))))
+      )
+        throw new Error(`destination path '${dir}' already exists and is not an empty directory.`);
       try {
-        const splitCheckout = opts.assertPortablePaths !== undefined && args.noCheckout !== true;
+        // The files come last: what may still fail, fails before them.
+        const splitCheckout =
+          (opts.assertPortablePaths !== undefined || args.singleBranch === true) &&
+          args.noCheckout !== true;
+        // The name an empty repository leaves unsaid; `git.clone` keeps the repository it finds.
+        await git.init({ fs, dir, defaultBranch: 'main' });
         await git.clone({
           fs,
           http,
           dir,
-          url: args.url,
+          url: escapedLogin(args.url),
           corsProxy,
           ref: args.ref,
           singleBranch: args.singleBranch,
@@ -929,18 +1015,35 @@ export function makeGit(opts: MakeGitOptions): Git {
           noCheckout: splitCheckout ? true : args.noCheckout,
           onAuth,
         });
-        if (!gitdirExisted) await tellOfDisk();
+        if (!gitdir) await tellOfDisk();
+        const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch((error: unknown) => {
+          if (!isGitNotFound(error)) throw error;
+        });
+        if (
+          head === undefined &&
+          (await git.listBranches({ fs, dir, remote: 'origin' })).length === 0
+        ) {
+          const upstream = { remote: 'origin', branch: 'main' };
+          await (await follow({ fs: carrier.fs, dir }, 'main', upstream))();
+          if (args.singleBranch) await narrow({ fs: carrier.fs, dir }, 'main');
+          return { empty: true };
+        }
+        if (args.singleBranch)
+          await followOneBranch(
+            { fs: carrier.fs, dir },
+            { http, url: escapedLogin(args.url), corsProxy, onAuth },
+            args,
+          );
         if (splitCheckout) {
           const checkoutRef =
             (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));
           await preflightTreeUnion([checkoutRef]);
           await git.checkout({ fs, dir, ref: checkoutRef });
         }
+        return { empty: false };
       } catch (e) {
-        if (opts.assertPortablePaths !== undefined && args.noCheckout !== true && !gitdirExisted) {
-          await removeTree(abs('.git')).catch(() => undefined);
-        }
-        mapGitNetworkError(e);
+        if (!gitdir) await removeTree(abs('.git')).catch(() => undefined);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async fetch(args = {}) {
@@ -949,24 +1052,9 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        await git.fetch({
-          fs,
-          http,
-          dir,
-          url: args.url,
-          remote: args.remote,
-          corsProxy,
-          ref: args.ref,
-          remoteRef: args.remoteRef,
-          singleBranch: args.singleBranch,
-          depth: args.depth,
-          tags: args.tags,
-          prune: args.prune,
-          pruneTags: args.pruneTags,
-          onAuth,
-        });
+        await fetchFrom(repo, args, network);
       } catch (e) {
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async pull(args) {
@@ -975,51 +1063,50 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        const { url, remote, singleBranch, prune, pruneTags, author, committer, cwd } = args;
+        const { remote, author, committer, cwd } = args;
         const ref = await curBranch();
         if (ref === undefined) throw new Error('git pull requires a current branch');
-        // Only without both does the current branch say what to merge (`branch.<name>.merge`).
-        const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
-        const from = { url, remote, ref, remoteRef, singleBranch, prune, pruneTags };
-        const { fetchHead, fetchHeadDescription } = await git.fetch({
-          fs,
-          http,
-          dir,
-          corsProxy,
-          onAuth,
-          ...from,
-        });
+        const { fetchHead, description, forMerge, gone } = await fetchFrom(repo, args, network);
+        if (!forMerge) {
+          throw new PullTargetError(ref, remote, await git.listRemotes({ fs, dir }), gone);
+        }
         if (fetchHead === null) throw new Error('git pull fetched no head');
-        if (opts.assertPortablePaths !== undefined) await preflightTreeUnion(['HEAD', fetchHead]);
-        const message = `Merge ${fetchHeadDescription}`;
-        const repo = { fs: carrier.fs, dir, moveHeadTo };
-        await mergeRef(repo, { theirs: fetchHead, author, committer, message, cwd }, 'pull');
+        const unborn = !(await git.currentBranch({ fs, dir, test: true }));
+        await preflightTreeUnion(unborn ? [fetchHead] : ['HEAD', fetchHead]);
+        const message = `Merge ${description}`;
+        const into = { ...repo, moveHeadTo };
+        if (unborn) await firstPull(into, fetchHead, cwd);
+        else {
+          // A tag's object is no commit to merge.
+          const theirs = await resolveRevision(fetchHead);
+          await mergeRef(into, { theirs, author, committer, message, cwd }, 'pull');
+        }
       } catch (e) {
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
-    async push(args = {}) {
-      if (args.url !== undefined) {
-        assertSupportedTransport(args.url);
-        assertCorsReachable(args.url, corsProxy);
-      }
-      try {
-        const { refs } = await git.push({
-          fs,
-          http,
-          dir,
-          url: args.url,
-          corsProxy,
-          ...(await pushTarget({ fs: carrier.fs, dir }, args)),
-          force: args.force,
-          delete: args.delete,
-          onAuth,
-        });
-        return Object.keys(refs);
-      } catch (e) {
-        mapGitNetworkError(e);
-      }
-    },
+    pushTarget: (choice) => pushTarget({ fs: carrier.fs, dir }, choice),
+    push: (args) =>
+      pushRefs({ fs: carrier.fs, dir }, args, {
+        // A remote's own server is asked as `fetch` and `pull` ask it: it may allow the page.
+        lsRemote: async (from) => {
+          assertSupportedTransport(from.url);
+          return args.remote ? serverRefs(from) : api.lsRemote(from);
+        },
+        send: (one) =>
+          git
+            .push({ fs, http, dir, corsProxy, onAuth, ...one, url: escapedLogin(one.url) })
+            .catch(async (e: unknown) => {
+              // The server's word on the ref: `pushRefs` reads it.
+              if (e instanceof git.Errors.GitPushError) throw e;
+              mapGitNetworkError(e, await addresses(one.url));
+            }),
+        resolveObject: async (rev) => {
+          const oid = await resolveObjectRevision(rev);
+          await git.readObject({ fs, dir, oid, format: 'deflated' });
+          return oid;
+        },
+      }),
   };
-  return guardSurface(api, carrier.guard);
+  return api;
 }

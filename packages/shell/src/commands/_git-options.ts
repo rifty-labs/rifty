@@ -25,11 +25,11 @@ export interface ParsedOptions {
   readonly operands: string[];
 }
 
-/** An option git has and rifty lacks. */
-export const lacking = ({ verb }: VerbOptions, name: string, value?: string): Error =>
-  new NotImplementedError(`git.${verb}.${name}${value === undefined ? '' : `=${value}`}`);
+/** An option git has and rifty lacks. Its value is not repeated: it may hold a password. */
+export const lacking = ({ verb }: VerbOptions, name: string): Error =>
+  new NotImplementedError(`git.${verb}.${name}`);
 
-/** Clusters, attached values, `--no-`, unique prefixes; an option after an operand counts. */
+/** git's `parse_options`: clusters, attached values, `--no-`, unique prefixes. */
 export function parseOptions(verb: VerbOptions, args: readonly string[]): ParsedOptions {
   const { names, usage } = verb;
   const long = [...new Set(Object.keys(names).flatMap((name) => [name, `no-${name}`]))];
@@ -46,9 +46,11 @@ export function parseOptions(verb: VerbOptions, args: readonly string[]): Parsed
       operands.push(arg);
     } else if (arg.startsWith('--')) {
       const [, typed = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(arg) ?? [];
-      const [name, other] = long.includes(typed)
+      const fits = long.includes(typed)
         ? [typed]
         : long.filter((option) => option.startsWith(typed));
+      // git names the last two of its table.
+      const [name, other] = fits.slice(-2);
       if (name === undefined) throw new GitUsageError(`unknown option \`${typed}'\n${usage}`);
       if (other !== undefined) {
         throw new GitUsageError(

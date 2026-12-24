@@ -186,6 +186,7 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
     if ((await inner.lstat(path)).isSymbolicLink()) return '';
     return inner.readFile(path, 'utf8');
   };
+  // Read only by isomorphic-git's pop of its own older stash; everything else asks `IgnoreRules`.
   // GitIgnoreManager reapplies info/exclude in every subdirectory. Feed those rules
   // once at root scope, below the root .gitignore, even if that file is absent or a link.
   const rootRules = async () => {
