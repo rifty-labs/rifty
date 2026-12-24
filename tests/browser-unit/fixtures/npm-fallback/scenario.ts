@@ -8,17 +8,27 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { extractNpm } from '../npm-express/oracle.ts';
 
-/** `node call.cjs <form> <word…>`: npm as programs start it; prints what the caller got. */
+/** `node call.cjs <form> <word…> [+ <form> <word…>]…`: npm as programs start it, each after the one
+ * before; prints what the caller got, a line each. */
 const CALL = `const cp = require('node:child_process');
-const [form, ...words] = process.argv.slice(2);
-const done = (error, stdout, stderr) =>
-  console.log(JSON.stringify({ code: error ? (error.code ?? error.signal) : 0, stdout, stderr }));
-if (form === 'exec') cp.exec(['npm', ...words].join(' '), done);
-if (form === 'execFile') cp.execFile('npm', words, done);
-if (form === 'execpath') cp.execFile(process.execPath, [process.env.npm_execpath, ...words], done);
-if (form === 'inherit')
-  cp.spawn('npm', words, { stdio: 'inherit' }).on('close', (code) => console.log('code', code));
-if (form === 'sync') console.log('status', cp.spawnSync('npm', words, { stdio: 'inherit' }).status);
+const call = (form, words) =>
+  new Promise((resolve) => {
+    const done = (error, stdout, stderr) =>
+      resolve(JSON.stringify({ code: error ? (error.code ?? error.signal) : 0, stdout, stderr }));
+    if (form === 'exec') cp.exec(['npm', ...words].join(' '), done);
+    if (form === 'execFile') cp.execFile('npm', words, done);
+    if (form === 'execpath') cp.execFile(process.execPath, [process.env.npm_execpath, ...words], done);
+    if (form === 'inherit')
+      cp.spawn('npm', words, { stdio: 'inherit' }).on('close', (code) => resolve('code ' + code));
+    if (form === 'sync')
+      resolve('status ' + cp.spawnSync('npm', words, { stdio: 'inherit' }).status);
+  });
+(async () => {
+  for (const line of process.argv.slice(2).join(' ').split(' + ')) {
+    const [form, ...words] = line.split(' ');
+    console.log(await call(form, words));
+  }
+})();
 `;
 
 export const FILES = {

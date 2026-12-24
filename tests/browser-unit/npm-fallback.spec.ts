@@ -51,32 +51,37 @@ async function open(
     { url: sealedWorkbenchFixtureUrl, files },
   );
   const line = (text: string) => execLine(page, text);
-  const call = async (words: string): Promise<Call> => {
-    const { out } = await line(`node call.cjs ${words}`);
-    return JSON.parse(out);
+  /** One program starts them in turn: a program of its own for each is most of the row's time. */
+  const calls = async (lines: readonly string[]): Promise<Call[]> => {
+    const { out } = await line(`node call.cjs ${lines.join(' + ')}`);
+    return out
+      .trimEnd()
+      .split('\n')
+      .map((answer) => JSON.parse(answer));
   };
-  return { requests: () => requests, line, call };
+  const call = async (words: string) => (await calls([words]))[0]!;
+  return { requests: () => requests, line, call, calls };
 }
 
 test('a program finds npm: scripts are rifty’s, what it lacks the image’s', async ({ page }) => {
+  // Some 40 processes and the image's build: 1.2 min on CI when each call was a program of its own,
+  // over 2 on a machine with ten times more to run than cores.
+  test.setTimeout(240_000);
   const node = onNode([PROJECT_BIN, ...ORIGINAL]);
   const image = buildNpmImage();
-  const { requests, line, call } = await open(page, () => image);
+  const { requests, line, calls } = await open(page, () => image);
   try {
+    const own = ['run hello -- a b', 'run hello --silent -- a b', 'run fail', 'update'];
     for (const form of ['exec', 'execFile']) {
-      expect(await call(`${form} run hello -- a b`)).toMatchObject({ code: 0, stderr: '' });
-      expect((await call(`${form} run hello -- a b`)).stdout).toMatch(/\na,b\n$/);
-      expect(await call(`${form} run hello --silent -- a b`)).toEqual({
-        code: 0,
-        stdout: 'a,b\n',
-        stderr: '',
-      });
-      expect((await call(`${form} run fail`)).code).toBe(3);
-      const update = await call(`${form} update`);
+      const [hello, silent, fail, update] = await calls(own.map((words) => `${form} ${words}`));
+      expect(hello).toMatchObject({ code: 0, stderr: '' });
+      expect(hello!.stdout).toMatch(/\na,b\n$/);
+      expect(silent).toEqual({ code: 0, stdout: 'a,b\n', stderr: '' });
+      expect(fail!.code).toBe(3);
       expect(update).toMatchObject({ code: 1, stdout: '' });
-      expect(update.stderr).toContain('npm.update (it changes the tree');
+      expect(update!.stderr).toContain('npm.update (it changes the tree');
     }
-    const answers: Call[] = [await call(PROJECT_BIN)];
+    const answers = await calls([PROJECT_BIN]);
     for (const form of ['inherit', 'sync']) {
       const { out } = await line(`node call.cjs ${form} run hello -- a b`);
       expect(out, form).toMatch(/\na,b\n(?:code|status) \S*0/);
@@ -86,7 +91,7 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     expect((await line('ls /usr/local/lib/node_modules')).out).toBe('');
     expect(requests()).toBe(0);
 
-    for (const words of ORIGINAL) answers.push(await call(words));
+    answers.push(...(await calls(ORIGINAL)));
     expect(answers).toEqual(await node);
     expect(await line('npm pkg get name')).toEqual({ exit: 0, out: '"app"\n' });
     expect(await line('npx --version')).toEqual({ exit: 0, out: '11.21.3\n' });
