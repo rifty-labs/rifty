@@ -85,7 +85,8 @@ export interface SpawnOptions {
   cwd?: string;
   threadIdentity?: { readonly pid: number; readonly ppid: number };
   federated?: boolean;
-  replace?: boolean; // execve: the Worker takes the place and pid of `ppid`, a childless handler
+  /** execve: the Worker takes the place and pid of `ppid`, a childless handler process. */
+  replace?: boolean;
   /** The host's own process, not a guest's: a guest's signal gets EPERM. */
   hostOwned?: boolean;
   /** A host-managed Worker uses the existing process federation authority. */
@@ -378,10 +379,7 @@ export class ProcessManager {
     if (record.physicalRoute !== undefined) this.physicalRoutes.set(record.physicalRoute, record);
   }
 
-  /**
-   * Drop the per-PID record and the listeners on `emitters` + `handle`, on a kill and on a natural
-   * exit. The handle survives: callers read its `exitCode`. Idempotent.
-   */
+  /** Drop the record and all listeners; callers still read the handle's `exitCode`. Idempotent. */
   private finalize(
     record: ProcessRecord,
     handle: ProcessHandle | null,
