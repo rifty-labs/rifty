@@ -621,7 +621,7 @@ describe('an open writes no file of the user', () => {
   const MODULES = '/node_modules';
   const withOwnEntries = async () => {
     const project = await savedProject();
-    for (const name of [...OWN, '.bin/gone', 'mine.txt', 'kleur/index.js']) {
+    for (const name of [...OWN, '.bin/gone', 'mine.txt', 'kleur/mine.txt', 'kleur/index.js']) {
       project.authority.mkdirSync(dirname(`${ROOT}${MODULES}/${name}`), { recursive: true });
       project.write(`${MODULES}/${name}`, 'mine');
     }
