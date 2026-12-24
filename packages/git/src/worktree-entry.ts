@@ -48,13 +48,20 @@ export const parentsOf = (path: string): string[] =>
     .slice(0, -1)
     .map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 
-/** What stands at `path`; `above` is the file or link in the place of a directory over it. */
-export async function entryAt(io: Io, abs: Abs, path: string) {
+/** What stands at `path`; `above`: the file or link over it in the place of a directory. */
+interface Look {
+  readonly stat: GitStat | false;
+  readonly above?: string;
+  /** The first directory over it that is not there. */
+  readonly missing?: string;
+}
+
+export async function entryAt(io: Io, abs: Abs, path: string): Promise<Look> {
   const lstat = (at: string) => io.lstat(abs(at)).catch(absentOnProbe);
   for (const parent of parentsOf(path)) {
     const stat = await lstat(parent);
-    if (!stat) return { stat };
-    if (!stat.isDirectory()) return { above: parent, stat: false as const };
+    if (!stat) return { missing: parent, stat };
+    if (!stat.isDirectory()) return { above: parent, stat: false };
   }
   return { stat: await lstat(path) };
 }
@@ -70,10 +77,10 @@ export async function removeFile(io: Io, abs: Abs, path: string): Promise<void> 
  * What stands at `path` once the command has made room above it. A link there by now is another
  * worker's: the command stops, as git does.
  */
-async function standing(io: Io, abs: Abs, path: string): Promise<GitStat | false> {
-  const { above, stat } = await entryAt(io, abs, path);
-  if (above !== undefined) throw new Error(`cannot lstat '${path}': Not a directory`);
-  return stat;
+async function lookAgain(io: Io, abs: Abs, path: string): Promise<Look> {
+  const look = await entryAt(io, abs, path);
+  if (look.above !== undefined) throw new Error(`cannot lstat '${path}': Not a directory`);
+  return look;
 }
 
 /**
@@ -81,7 +88,7 @@ async function standing(io: Io, abs: Abs, path: string): Promise<GitStat | false
  * for, a file or link in the directory is refused.
  */
 async function removeTree(io: Io, abs: Abs, path: string, keptFor?: string): Promise<void> {
-  const stat = await standing(io, abs, path);
+  const { stat } = await lookAgain(io, abs, path);
   if (!stat) return;
   if (!stat.isDirectory()) {
     if (keptFor !== undefined && keptFor !== path) throw new InTheWayError(keptFor, path);
@@ -89,7 +96,7 @@ async function removeTree(io: Io, abs: Abs, path: string, keptFor?: string): Pro
   }
   for (const name of await io.readdir(abs(path)))
     await removeTree(io, abs, `${path}/${name}`, keptFor);
-  const last = await standing(io, abs, path);
+  const { stat: last } = await lookAgain(io, abs, path);
   if (last !== false && last.isDirectory()) await io.rmdir(abs(path));
 }
 
@@ -177,14 +184,15 @@ export async function placeEntry(
 ): Promise<GitStat | false> {
   if (![GITLINK, LINK, 0o100755, 0o100644].includes(mode))
     throw new NotImplementedError('git.worktree.mode', `${mode.toString(8)} ${path}`);
-  const { above, stat } = await entryAt(io, abs, path);
+  let look = await entryAt(io, abs, path);
+  const { above, stat } = look;
   if (mode === GITLINK && stat !== false && stat.isDirectory()) return stat;
   const exec = mode === 0o100755;
   if (stat !== false && stat.isFile() && mode !== GITLINK && mode !== LINK) {
     await io.writeFile(abs(path), blob as Uint8Array);
     // Default umask 0o022 (adapter's create modes).
     if (Boolean(stat.mode & 0o100) !== exec) {
-      const now = await standing(io, abs, path);
+      const { stat: now } = await lookAgain(io, abs, path);
       if (now !== false && now.isFile()) await io.chmod(abs(path), exec ? 0o755 : 0o644);
     }
     return statOfWritten(io, abs(path), blob as Uint8Array);
@@ -194,10 +202,12 @@ export async function placeEntry(
     await io.unlink(abs(above));
   }
   if (stat) await removeTree(io, abs, path, keepUntracked ? path : undefined);
-  else
-    for (const parent of parentsOf(path))
-      if (!(await standing(io, abs, parent))) await io.mkdir(abs(parent));
-  if (await standing(io, abs, path)) throw new Error(`cannot create '${path}': File exists`);
+  if (stat || above !== undefined) look = await lookAgain(io, abs, path);
+  while (look.missing !== undefined) {
+    await io.mkdir(abs(look.missing));
+    look = await lookAgain(io, abs, path);
+  }
+  if (look.stat) throw new Error(`cannot create '${path}': File exists`);
   if (mode === GITLINK) {
     await io.mkdir(abs(path));
     return io.lstat(abs(path));
