@@ -3,6 +3,7 @@
  * 2.53 matches them. A file it says is ignored may be overwritten, so a rule read otherwise than
  * git reads it loses a user's file (`tests/ignore-rules.test.ts` compares both over random trees).
  * Not read: `core.excludesFile`. Its rules are the weakest, so without it only fewer paths match.
+ * `core.ignorecase` is read from `$GIT_DIR/config` alone, without its `[include]`s.
  */
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
@@ -35,7 +36,7 @@ const CLASSES: Readonly<Record<string, (byte: number) => boolean>> = {
   lower,
   print: (b) => b === 32 || printed(b),
   punct: (b) => printed(b) && !(upper(b) || lower(b) || digit(b)),
-  space: (b) => b === 32 || (b >= 9 && b <= 13),
+  space: (b) => b === 32 || b === 9 || b === 10 || b === 13,
   upper,
   xdigit: (b) => digit(b) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102),
 };
@@ -99,7 +100,8 @@ function compile(pattern: string, fold: boolean): Step[] | undefined {
       if (i - start === 1 || !whole) steps.push('name');
       else if (i === pattern.length || pattern.startsWith('\\/', i)) steps.push('any');
       else if (pattern[i] === '/') {
-        steps.push('directories');
+        // A run of them says no more than one.
+        if (steps.at(-1) !== 'directories') steps.push('directories');
         i++;
       } else steps.push('name');
     } else if (char === '?') {
@@ -245,8 +247,11 @@ export class IgnoreRules {
   }
 
   private folds(): Promise<boolean> {
+    // isomorphic-git gives the text as written for a key in another case (`core.ignoreCase`).
     return this.settings.get('core.ignorecase', async () =>
-      Boolean(await git.getConfig({ ...this.repo, path: 'core.ignorecase' })),
+      /^(true|yes|on|-?[1-9]\d*)$/i.test(
+        String(await git.getConfig({ ...this.repo, path: 'core.ignorecase' })),
+      ),
     );
   }
 }

@@ -142,6 +142,33 @@ describe('one line', () => {
   });
 });
 
+const CLASSES = [
+  ...['alnum', 'alpha', 'blank', 'cntrl', 'digit', 'graph', 'lower', 'print', 'punct', 'space'],
+  ...['upper', 'xdigit'],
+];
+it.each(CLASSES)('[:%s:] holds the bytes git puts in it', async (name) => {
+  const names = Array.from({ length: 127 }, (_, i) => `x${String.fromCharCode(i + 1)}`);
+  const tree = Object.fromEntries(names.filter((path) => path !== 'x/').map((path) => [path, '']));
+  for (const ignorecase of [false, true]) {
+    await same({ ...tree, '.gitignore': `x[[:${name}:]]\n` }, ignorecase);
+    await same({ ...tree, '.gitignore': `x[![:${name}:]]\n` }, ignorecase);
+  }
+});
+
+it('core.ignorecase leaves an escaped letter as it is written', async () => {
+  expect(await same({ '.gitignore': '\\A\nB\n', a: '', b: '' }, true)).toEqual(['b']);
+});
+
+it('a long run of **/ is one', async () => {
+  // No git beside it: its own time grows with the run.
+  const disk = linkView(new MemoryFsSync());
+  disk.mkdirSync('/r/.git', { recursive: true });
+  disk.writeFileSync('/r/.gitignore', new TextEncoder().encode(`${'**/'.repeat(20_000)}gone`));
+  const rules = new IgnoreRules({ fs: vfsToGitFs(disk), dir: '/r', gitdir: '/r/.git' });
+  expect(await rules.cover('a/b/gone', false)).toBe(true);
+  expect(await rules.cover('a/b/kept', false)).toBe(false);
+});
+
 describe('files of rules', () => {
   const rows: Record<string, [tree: Tree, ignored: string[]]> = {
     'a directory brought back brings back its files': [
@@ -171,6 +198,10 @@ describe('files of rules', () => {
     'a linked .gitignore gives no rules': [
       { rules: 'a\n', 'd/.gitignore': { link: '../rules' }, 'd/a': '' },
       [],
+    ],
+    'a linked info/exclude gives its rules': [
+      { rules: 'a\n', '.git/info/exclude': { link: '../../rules' }, a: '' },
+      ['a'],
     ],
     'a directory named .gitignore gives no rules': [{ '.gitignore/a': '', a: '' }, []],
   };

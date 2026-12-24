@@ -28,6 +28,9 @@ Callers:
   files by the first two rows.
 - `git clean` and `git stash -u` do not exist (loud errors); written later, they ask the same matcher.
 
+`core.ignorecase` is read from `.git/config` alone: with `[include]` of a file that turns it on, the
+rules `*` and `!GONE` cover `gone` for rifty, and `stash pop` overwrites it where git refuses.
+
 Related: `shell/git-ignore-pruning` (nested negations in status and add),
 `shell/git-status-ignored-replacements`.
 
