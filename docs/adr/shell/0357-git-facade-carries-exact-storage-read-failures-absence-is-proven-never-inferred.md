@@ -147,3 +147,11 @@ in `makeGit`):
   type-first: a `VfsError` is never absence; command probes rethrow storage
   failures before any absence mapping (fault suite
   `packages/shell/tests/git-storage-failure.fault.test.ts`).
+- 2026-12-24 — attribution by a snapshot at verb entry REPLACED: every
+  operation gets an fs of its own (`guard` hands it over, `guardSurface` builds
+  the facade methods over it). The snapshot covered a read already issued; a
+  sibling that issued its next read or write after the operation settled
+  adopted the next window. isomorphic-git 1.45 reads an object again after a
+  failed read, so an ordinary `diff A B` reached it; `merge`, `cherry-pick` and
+  a switch did on 1.38.5 too. Now such a read latches into its own operation,
+  and a write after a latched failure is refused.

@@ -27,7 +27,12 @@ import {
   isGitNotFound,
   mapGitNetworkError,
 } from './errors.ts';
-import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
+import {
+  type OperationFs,
+  absentOnProbe,
+  carryExactReadFailures,
+  guardSurface,
+} from './exact-read-failures.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
@@ -147,7 +152,14 @@ export interface Git {
 export function makeGit(opts: MakeGitOptions): Git {
   // No facade operation settles while hiding a non-absence storage read
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
-  const carrier = carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir));
+  return guardSurface(
+    (own) => gitOver(opts, own),
+    carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir)),
+  );
+}
+
+/** The facade over the fs of one operation. */
+function gitOver(opts: MakeGitOptions, carrier: OperationFs): Git {
   // isomorphic-git types fs as a union of callback and promise clients.
   const fs = carrier.fs as unknown as FsClient;
   // Facade-issued workdir mutations honor the same fail-stop gate; only the
@@ -613,7 +625,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     return { op: 'restore', restored };
   }
 
-  const api: Git = {
+  return {
     async init() {
       // ENOTDIR can mean a gitdir: pointer to an existing config.
       const fresh = await gatedFs.lstat(abs('.git/config')).then(
@@ -1051,5 +1063,4 @@ export function makeGit(opts: MakeGitOptions): Git {
       }
     },
   };
-  return guardSurface(api, carrier.guard);
 }

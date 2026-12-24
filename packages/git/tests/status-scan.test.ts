@@ -128,7 +128,7 @@ it('keeps the physical lstat distinct from the lexically joined listing', async 
   const { disk, fs } = await repo();
   disk.mkdirSync('/r/x', {});
   disk.mkdirSync('/other/d', { recursive: true });
-  disk.mkdirSync('/other/r', {});
+  disk.mkdirSync('/other/r/.git', { recursive: true });
   disk.writeFileSync('/other/r/x', new Uint8Array());
   disk.symlinkSync('/other/d', '/link');
   const alias = '/link/../r';
