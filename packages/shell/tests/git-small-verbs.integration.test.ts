@@ -297,6 +297,18 @@ it('what git has and rifty lacks is refused by name', async () => {
   expect((await shell.run('git tag; git status --short')).stdout).toBe('noted\nAD q\n?? un\n');
 });
 
+it('a hook runs git with the index git names to it', async () => {
+  for (const cwd of ['', 'd']) {
+    const { git, rifty } = await session(
+      (r) => r.write('a', '3\n').write('d/c', '4\n'),
+      [['add', '.'], mv('c', 'k')].slice(0, cwd ? 2 : 1),
+      cwd,
+      { GIT_INDEX_FILE: '.git/index' },
+    );
+    expect(rifty).toEqual(git);
+  }
+});
+
 it('a repository the environment names is not passed over', async () => {
   installMemoryFs();
   load(base, '/r');

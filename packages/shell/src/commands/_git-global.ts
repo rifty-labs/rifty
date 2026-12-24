@@ -82,7 +82,9 @@ export function refuseOtherRepository(
   })) {
     const to = env[name];
     if (to === undefined) continue;
-    const path = normalizePath(isAbsolute(to) ? to : joinPath(cwd, to));
+    // git gives a hook `.git/index`, and it holds in a subdirectory too: that one is told from the root.
+    const from = name === 'GIT_INDEX_FILE' ? root : cwd;
+    const path = normalizePath(isAbsolute(to) ? to : joinPath(from, to));
     if (path !== normalizePath(joinPath(root, own))) throw new NotImplementedError(`git.${name}`);
   }
 }
