@@ -102,10 +102,22 @@ describe('stopping stdin between readiness and the delivery turn', () => {
     }
   });
 
+  it('gives a parent both writes made before its first read at once, as Node', async () => {
+    const { input, pipe, close } = fixture(true);
+    try {
+      const first = new Promise<string>((resolve) => input.once('data', (b) => resolve(text(b))));
+      pipe.write(new Uint8Array([80]), () => {});
+      pipe.write(abc, () => {});
+      expect(await first).toBe('Pabc');
+    } finally {
+      close();
+    }
+  });
+
   it("hands a paused parent's next bytes to a reading child without copying them to the parent", async () => {
     const { input, pipe, close } = fixture(true);
     try {
-      // Written before that read, they would be the parent's too: `Pabc`, as in Node.
+      // Written before that read, they would be the parent's too (the row above).
       const paused = Promise.withResolvers<void>();
       const child = new Promise<string>((resolve) => {
         input.on('data', () => {
