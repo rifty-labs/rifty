@@ -109,7 +109,7 @@ class OwnerPolicyRegistry extends RegistryClient {
 async function eddyBundleFor(entries: ReadonlyMap<string, RegistryEntry>): Promise<Uint8Array> {
   const dependencies = Object.fromEntries([...entries.keys()].map((name) => [name, '1.0.0']));
   const packages: Lockfile['packages'] = {
-    '': { version: '1.0.0', dependencies },
+    '': { version: '1.0.0', dependencies, overrides: {} },
   };
   const tarballs = [];
   for (const [name, entry] of entries) {

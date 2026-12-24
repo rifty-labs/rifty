@@ -207,6 +207,40 @@ test('replica async stat reports the permission bits the sync view keeps (and af
   expect(result.after).toEqual(result.sync);
 });
 
+test('a replica stored before directories had times opens as it is, its directories as new', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  const result = await page.evaluate(async (url) => {
+    const module = await import(/* @vite-ignore */ url);
+    const worker = new Worker(module.default, { type: 'module' });
+    try {
+      return await new Promise<{
+        clean: { total: number };
+        tree: string[];
+        after: string[];
+        segments: number;
+        rewritten: boolean;
+        old: number;
+      }>((resolve, reject) => {
+        worker.onmessage = ({ data }) =>
+          data.ok ? resolve(data.result) : reject(new Error(data.error));
+        worker.onerror = (event) => reject(new Error(event.message));
+        worker.postMessage({ kind: 'no-directory-times', namespace: crypto.randomUUID() });
+      });
+    } finally {
+      worker.terminate();
+    }
+  }, workerModuleUrl);
+  expect(result.clean.total).toBe(0);
+  expect(result.tree).toContain('/tree/src/deep/f file 644 kept');
+  expect(result.after).toEqual(result.tree);
+  expect(result.segments).toBeGreaterThan(1);
+  expect(result.rewritten).toBe(false);
+  // `find -mtime +7` takes none of them.
+  expect(result.old).toBe(0);
+});
+
 test('quota in one physical batch reports every logical path and heals only repaired paths', async ({
   page,
 }) => {

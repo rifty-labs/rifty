@@ -18,7 +18,7 @@
  * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
-import { projectTrace } from '../builtins/vm/callsite-projection.ts';
+import { SCHEME, encodeFilename, projectTrace } from '../builtins/vm/callsite-projection.ts';
 
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
@@ -71,6 +71,14 @@ export function writePrepareStackTrace(value: unknown): void {
  */
 export function installStackProjection(): boolean {
   return owner.installProjection();
+}
+
+/**
+ * For a name V8 drops (`sourceURL` admits no whitespace): an identity stack frames read back as it.
+ * Here, not in `builtins/vm/`: the loader needs it in hosts composed without `vm`.
+ */
+export function spacedScriptSourceURL(filename: string): string | undefined {
+  return installStackProjection() ? `${SCHEME}0/0/${encodeFilename(filename)}` : undefined;
 }
 
 function createOwner(): StackHookOwner {

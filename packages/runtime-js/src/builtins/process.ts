@@ -39,7 +39,8 @@ import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { envFileLoader } from './dotenv.ts';
 import { EventEmitter } from './events.ts';
-import { cpuUsage, memoryUsage } from './loud-members.ts';
+import { cpuUsage } from './loud-members.ts';
+import { memoryUsage } from './memory-usage.ts';
 import {
   type NodeEntryLaunch,
   type NodeEntryTerminalBootstrap,
@@ -371,11 +372,11 @@ export class NodeProcess extends EventEmitter {
   hrtime = hrtime;
   uptime = uptime;
   umask = wrappedUmask;
-  memoryUsage = memoryUsage; // Named-loud, as the next (ADR-0443): every call throws.
+  memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
   loadEnvFile = envFileLoader(this);
   allowedNodeEnvironmentFlags = allowedNodeEnvironmentFlags;
-  getuid = getuid; // With the next four, the account os.userInfo() reports (account.ts).
+  getuid = getuid; // The account os.userInfo() reports (account.ts).
   geteuid = geteuid;
   getgid = getgid;
   getegid = getegid;

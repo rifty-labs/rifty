@@ -55,7 +55,10 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
   if (gap !== null) throw nodeOptionGap(gap);
   // Named after the program only, a file gives its NODE_OPTIONS and nothing else (Node).
   if (values.has('--env-file') || values.has('--env-file-if-exists')) assignMissing(env, found);
-  installNodeStartupOptions(values);
+  // Node runs a Worker's program whatever `--check` says.
+  installNodeStartupOptions(
+    worker ? new Map([...values].filter(([name]) => name !== '--check')) : values,
+  );
   // A Worker's own were told where it was made, its parent's by the parent.
   tellUndelivered(undelivered, (text) => worker || process?.stderr?.write(text));
   if (process === undefined) return;

@@ -54,7 +54,8 @@
     "./internal/twin-substitution": "./src/module-loader/twin-substitution.ts",
     "./internal/builtins/zlib": "./src/builtins/groups/zlib.ts",
     "./internal/builtins/readline": "./src/builtins/groups/readline.ts",
-    "./node-crypto.wasm": "./src/node-crypto/generated/node-crypto.wasm"
+    "./node-crypto.wasm": "./src/node-crypto/generated/node-crypto.wasm",
+    "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -195,12 +196,13 @@
         "types": "./dist/internal/builtins/readline.d.ts",
         "import": "./dist/internal/builtins/readline.js"
       },
-      "./node-crypto.wasm": "./dist/node-crypto.wasm"
+      "./node-crypto.wasm": "./dist/node-crypto.wasm",
+      "./zlib.wasm": "./dist/zlib.wasm"
     }
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build": "tsup && node ../../tools/publishing/copy-node-crypto.mjs"
+    "build": "tsup && node ../../tools/publishing/copy-runtime-files.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
@@ -208,7 +210,7 @@
     "@riftydev/kernel": "workspace:*",
     "@riftydev/runtime-wasi": "workspace:*",
     "@riftydev/vfs": "workspace:*",
-    "acorn": "^8.14.0",
+    "acorn": "^8.16.0",
     "cjs-module-lexer": "2.2.0",
     "quickjs-emscripten-core": "0.32.0",
     "semver": "7.8.4",

@@ -230,7 +230,7 @@ export async function runNoCoiProjectCommand(
     if (ctx.signal?.aborted) return 130;
     const twinSubstitution = await hooks.prepareTwins?.(
       ctx.cwd,
-      entry.kind === 'eval' ? undefined : entry.entryPath,
+      'entryPath' in entry ? entry.entryPath : undefined,
     );
     if (ctx.signal?.aborted) return 130;
     const launch = twinSubstitution ? { ...entry, twinSubstitution } : entry;

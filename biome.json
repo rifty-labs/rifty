@@ -62,6 +62,8 @@
       "packages/isolate-guest/src/guest/structured-clone/generated/**",
       "tools/publishing/node-perf/vendor/**",
       "packages/runtime-js/src/builtins/perf/generated/**",
+      "tools/publishing/node-serdes/vendor/**",
+      "packages/runtime-js/src/builtins/v8-serdes/generated/**",
       "tools/publishing/node-events/vendor/**",
       "tools/publishing/node-readline/vendor/**",
       "packages/runtime-js/src/builtins/readline/generated/**",

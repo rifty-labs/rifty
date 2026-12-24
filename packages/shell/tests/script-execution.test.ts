@@ -394,7 +394,7 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       'environment names',
       'exec node k.cjs',
       [0, '[["__proto__","yes"]]\n', ''],
-      [0, '[["a-b","1"]]\n', ''],
+      [0, '[["__proto__","yes"],["a-b","1"]]\n', ''],
       ODD_ENV,
     ],
     [

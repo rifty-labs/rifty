@@ -50,6 +50,7 @@ import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
+import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import { startNodeProcess } from './node-entry-options.ts';
 import { installPerformance } from './perf_hooks.ts';
@@ -65,6 +66,7 @@ import {
 } from './process-lifecycle-events.ts';
 
 const utf8 = new TextDecoder();
+const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
 const reflectApplyPrimordial = Reflect.apply;
 const PromisePrimordial = Promise;
 const reflectDefinePropertyPrimordial = Reflect.defineProperty;
@@ -261,7 +263,20 @@ export interface RunNodeEvalEntryOptions {
   readonly twinSubstitution?: TwinSubstitution;
 }
 
-export type RunNodeEntryOptions = RunNodeProgramEntryOptions | RunNodeEvalEntryOptions;
+/** A worker thread's `new Worker(source, { eval: true })` program. */
+export interface RunNodeWorkerEvalEntryOptions {
+  readonly kind: 'worker-eval';
+  readonly vfs: FsSync;
+  readonly cwd: string;
+  readonly source: string;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitution;
+}
+
+export type RunNodeEntryOptions =
+  | RunNodeProgramEntryOptions
+  | RunNodeEvalEntryOptions
+  | RunNodeWorkerEvalEntryOptions;
 
 function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | null {
   const candidates = [ns.__promise];
@@ -440,11 +455,30 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     });
     return;
   }
-  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+  const loaderOptions = {
     cwd: opts.cwd,
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
-    ...(opts.esmTransformStore === undefined ? {} : { esmTransformStore: opts.esmTransformStore }),
-  });
+  };
+  const evalRunner =
+    opts.kind === 'worker-eval'
+      ? createNodeEvalScriptRunner({
+          ...loaderOptions,
+          vfs: opts.vfs,
+          name: WORKER_EVAL,
+          explicitCommonJs: options.inputType === 'commonjs',
+          imports: true,
+        })
+      : undefined;
+  const loader =
+    opts.kind === 'worker-eval'
+      ? (evalRunner as NodeEvalScriptRunner).loader
+      : (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+          ...loaderOptions,
+          // Not an eval Worker's: its source is at no path a guest can write (ADR-0631 §3).
+          ...(opts.esmTransformStore === undefined
+            ? {}
+            : { esmTransformStore: opts.esmTransformStore }),
+        });
   // Use the original resolution. Looking up a failed entry again can retry a download.
   let origin: UncaughtOrigin = 'uncaughtException';
   const onEsm = () => {
@@ -458,6 +492,25 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   };
   try {
     requirePreloads(loader, opts.cwd);
+    if (opts.kind === 'worker-eval') {
+      const { source } = opts;
+      const { inputType } = options;
+      // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
+      if (inputType?.endsWith('-typescript'))
+        throw new NotImplementedError('runtime-js.node-eval-typescript-context');
+      if (
+        inputType === 'module' ||
+        (inputType === undefined &&
+          !parsesAsJavaScriptScript(source) &&
+          detectJavaScriptKind(undefined, source, true) === 'esm')
+      )
+        throw evalModuleGap();
+      // No turn between the preloads and the program unless its compiler is still to load.
+      const preparation = prepareNodeEvalCompiler(source);
+      const compiler = preparation === undefined ? undefined : await preparation;
+      (evalRunner as NodeEvalScriptRunner).run(source, compiler);
+      return;
+    }
     if (options.check) {
       if (options.inputType !== undefined) onEsm();
       const { id: path } = loader.resolver.resolve(opts.entryPath, {
@@ -465,7 +518,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         esm: false,
       });
       const vfs = linkView(opts.vfs);
-      await checkNodeSyntax({ vfs, path }, utf8.decode(vfs.readFileBytesSync(path)));
+      await checkNodeSyntax({ vfs, path }, utf8KeepingBom.decode(vfs.readFileBytesSync(path)));
       return;
     }
     if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {

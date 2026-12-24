@@ -18,6 +18,7 @@ import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const KEYS = '../../packages/runtime-js/tests/fixtures/node-crypto/test/fixtures/keys';
+/** `files[0]` is the program. */
 const LOGINS = [
   {
     name: 'npm-installed express, jsonwebtoken and jose serve a sign-in',
@@ -37,10 +38,30 @@ const LOGINS = [
     installed: 'npm: + passport-local@',
     lines: 11,
   },
+  {
+    name: 'npm-installed web-push, ssri and object-hash seal a push message and checksum uploads',
+    scenario: 'e2e-push-uploads',
+    files: [path('../fixtures/push-uploads/server.mjs')],
+    installed: 'npm: + web-push@',
+    lines: 10,
+  },
+  {
+    name: 'npm-installed jose 4, 5 and 6 and openpgp 6 read what each other and Node encrypted to a key',
+    scenario: 'e2e-encrypted-tokens',
+    files: [
+      path('../fixtures/encrypted-tokens/seal.mjs'),
+      path('../fixtures/encrypted-tokens/sealed.json'),
+      path(`${KEYS}/rsa_private_2048.pem`),
+      path(`${KEYS}/ec_p256_private.pem`),
+      path(`${KEYS}/x25519_private.pem`),
+    ],
+    installed: 'npm: + openpgp@',
+    lines: 16,
+  },
 ];
 
 /** The same files under real Node and npm. */
-function nodeOutput(registry: string, scenario: string, files: string[]): string {
+function nodeOutput(registry: string, scenario: string, files: string[], main: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-login-'));
   try {
     for (const file of files) copyFileSync(file, join(dir, basename(file)));
@@ -53,7 +74,7 @@ function nodeOutput(registry: string, scenario: string, files: string[]): string
       timeout: 120_000,
     });
     expect(npm.status, npm.stderr).toBe(0);
-    const node = spawnSync(process.execPath, ['server.mjs'], {
+    const node = spawnSync(process.execPath, [main], {
       cwd: dir,
       encoding: 'utf8',
       env: { ...process.env, FORCE_COLOR: '0' }, // Playwright's workers set it
@@ -70,8 +91,9 @@ for (const { name, scenario, files: sources, installed, lines } of LOGINS)
   test(`${name} from the terminal, as Node`, async ({ page, baseURL, browserName }, testInfo) => {
     test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
     test.setTimeout(300_000);
+    const main = basename(sources[0]!);
     const files = [path(`../registry-locks/${scenario}/package.json`), ...sources];
-    const expected = nodeOutput(`${baseURL}/npm-registry/`, scenario, files);
+    const expected = nodeOutput(`${baseURL}/npm-registry/`, scenario, files, main);
     expect(expected.split('\n').length).toBeGreaterThan(lines);
     const requests: string[] = [];
     page.context().on('request', (request) => {
@@ -97,7 +119,7 @@ for (const { name, scenario, files: sources, installed, lines } of LOGINS)
     await runTerminalLineSettled(page, hash, 60_000);
     expect(requests).toEqual([]);
 
-    const line = 'node server.mjs';
+    const line = `node ${main}`;
     await runTerminalLineSettled(page, line, 120_000);
     const buffer = await terminalBuffer(page);
     const output = buffer.slice(buffer.lastIndexOf(`> ${line}`) + line.length + 2);

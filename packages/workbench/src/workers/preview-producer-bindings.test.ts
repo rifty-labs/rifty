@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BinSpawnRequest } from '../glue/bin-executor.ts';
 import type { OwnerToPageFrame, PreviewPortEntry } from '../glue/pty-protocol.ts';
 import type { ForegroundListeningControl } from '../glue/run-foreground-child.ts';
+import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
 import {
   type DevServerFailure,
   type SupervisedDevServerHandle,
@@ -48,12 +49,14 @@ function deferred<T>(): Deferred<T> {
 
 function actorHarness() {
   const gates = [deferred<void>(), deferred<void>()];
+  const admissions = [deferred<unknown>(), deferred<unknown>()];
   const server = createPtyServer({
     send: () => {},
     makeShell: () => {
       const shell = new Shell({ cwd: '/', env: {} });
       // Holds the run until its gate releases (or the run aborts).
       shell.registerCommand('actor-held-command', async ([index], ctx) => {
+        admissions[Number(index)]!.resolve(ctx.hostRun);
         await Promise.race([
           gates[Number(index)]!.promise,
           new Promise<void>((resolve) =>
@@ -67,7 +70,7 @@ function actorHarness() {
   });
   server.handleFrame({ type: 'pty:open', sid: 'terminal-shared' });
 
-  const start = (ptyRid: string, index: number) => {
+  const start = async (ptyRid: string, index: number) => {
     const running = Promise.resolve(
       server.handleFrame({
         type: 'pty:exec',
@@ -79,10 +82,8 @@ function actorHarness() {
         isTTY: true,
       }),
     );
-    const admission = server.activeAdmission('terminal-shared');
-    if (admission === null) throw new Error(`actor did not admit ${ptyRid}`);
     return {
-      admission,
+      admission: await admissions[index]!.promise,
       release: async () => {
         gates[index]!.resolve();
         await running;
@@ -90,11 +91,12 @@ function actorHarness() {
     };
   };
 
-  return { server, start };
+  return { start };
 }
 
-function producerContext(signal?: AbortSignal): CommandContext {
+function producerContext(hostRun: unknown, signal?: AbortSignal): CommandContext {
   return {
+    hostRun,
     cwd: '/workspace',
     env: { [FORGED_PTY_SESSION_ENV]: 'terminal-forged' },
     stdout: { write: () => {} },
@@ -133,10 +135,10 @@ function previewHarness() {
 
 async function replaceActorRun(
   actor: ReturnType<typeof actorHarness>,
-  first: ReturnType<ReturnType<typeof actorHarness>['start']>,
+  first: Awaited<ReturnType<ReturnType<typeof actorHarness>['start']>>,
 ) {
   await first.release();
-  const second = actor.start('run-b', 1);
+  const second = await actor.start('run-b', 1);
   expect(second.admission).toMatchObject({ ptySid: 'terminal-shared', ptyRid: 'run-b' });
   return second;
 }
@@ -182,12 +184,8 @@ function controllableNodeSpawn() {
 }
 
 describe('owner preview producer admission capture', () => {
-  it('uses the exact host singleton without consulting PTY admission for a host producer', () => {
-    const activeAdmission = vi.fn();
-    const captureOrigin = createPreviewOriginCapture(activeAdmission);
-
-    expect(captureOrigin()).toBe(HOST_PREVIEW_ORIGIN);
-    expect(activeAdmission).not.toHaveBeenCalled();
+  it('uses the exact host singleton for a host producer', () => {
+    expect(createPreviewOriginCapture()({})).toBe(HOST_PREVIEW_ORIGIN);
   });
 
   it("does not let actor A's inline env assignment acquire actor B's admission", async () => {
@@ -199,10 +197,7 @@ describe('owner preview producer admission capture', () => {
     const server = createPtyServer({
       send: () => {},
       makeShell: (_seed, ptySid) => {
-        const captureOrigin = createPreviewOriginCapture(
-          (sid) => server.activeAdmission(sid),
-          ptySid,
-        );
+        const captureOrigin = createPreviewOriginCapture(ptySid);
         const hooks = createInstalledBinPreviewHooks({
           captureOrigin,
           allocateSid: () => `bin-${++binRunSeq}`,
@@ -246,14 +241,6 @@ describe('owner preview producer admission capture', () => {
       }),
     );
 
-    expect(server.activeAdmission('terminal-a')).toMatchObject({
-      ptySid: 'terminal-a',
-      ptyRid: 'run-a',
-    });
-    expect(server.activeAdmission('terminal-b')).toMatchObject({
-      ptySid: 'terminal-b',
-      ptyRid: 'run-b',
-    });
     await vi.waitFor(() => expect(port).toBeDefined());
 
     holdA.resolve(0);
@@ -278,10 +265,7 @@ describe('owner preview producer admission capture', () => {
     const server = createPtyServer({
       send: () => {},
       makeShell: (_seed, ptySid) => {
-        const captureOrigin = createPreviewOriginCapture(
-          (sid) => server.activeAdmission(sid),
-          ptySid,
-        );
+        const captureOrigin = createPreviewOriginCapture(ptySid);
         const shell = new Shell({ cwd: '/workspace', env: {} });
         shell.registerCommand('hold', () => holdB.promise);
         shell.registerCommand('launch-dev', (_args, ctx) =>
@@ -347,7 +331,7 @@ describe('owner preview producer admission capture', () => {
 
   it('keeps the dev-server boot callback on run A after the actor admits B', async () => {
     const actor = actorHarness();
-    const first = actor.start('run-a', 0);
+    const first = await actor.start('run-a', 0);
     const preview = previewHarness();
     const boot = deferred<SupervisedDevServerHandle>();
     const controller = createDevServerController({
@@ -355,14 +339,11 @@ describe('owner preview producer admission capture', () => {
       boot: () => boot.promise,
     });
     const abort = new AbortController();
-    const captureOrigin = createPreviewOriginCapture(
-      (ptySid) => actor.server.activeAdmission(ptySid),
-      'terminal-shared',
-    );
+    const captureOrigin = createPreviewOriginCapture('terminal-shared');
     const command = runPtyDevServerShellCommand({
       captureOrigin,
       controller,
-      ctx: producerContext(abort.signal),
+      ctx: producerContext(first.admission, abort.signal),
     });
 
     const second = await replaceActorRun(actor, first);
@@ -387,19 +368,16 @@ describe('owner preview producer admission capture', () => {
 
   it('keeps an installed-bin late listening message on launch run A after B admission', async () => {
     const actor = actorHarness();
-    const first = actor.start('run-a', 0);
+    const first = await actor.start('run-a', 0);
     const preview = previewHarness();
-    const captureOrigin = createPreviewOriginCapture(
-      (ptySid) => actor.server.activeAdmission(ptySid),
-      'terminal-shared',
-    );
+    const captureOrigin = createPreviewOriginCapture('terminal-shared');
     let binRunSeq = 0;
     const hooks = createInstalledBinPreviewHooks({
       captureOrigin,
       allocateSid: () => `bin-${++binRunSeq}`,
       previews: preview.previews,
     });
-    const ctx = producerContext();
+    const ctx = producerContext(first.admission);
     const request = installedBinRequest(ctx);
     hooks.onStart?.(request, ctx);
 
@@ -420,11 +398,11 @@ describe('owner preview producer admission capture', () => {
     const preview = previewHarness();
     let binRunSeq = 0;
     const hooks = createInstalledBinPreviewHooks({
-      captureOrigin: createPreviewOriginCapture(vi.fn()),
+      captureOrigin: createPreviewOriginCapture(),
       allocateSid: () => `bin-${++binRunSeq}`,
       previews: preview.previews,
     });
-    const ctx = producerContext();
+    const ctx = producerContext(undefined);
     const request = (args: readonly string[]): BinSpawnRequest => ({
       shimPath: '/workspace/node_modules/.bin/vite',
       args,
@@ -463,11 +441,11 @@ describe('owner preview producer admission capture', () => {
   it('keeps an ordinary direct entry named vite on the generic node preview path', () => {
     const preview = previewHarness();
     const hooks = createInstalledBinPreviewHooks({
-      captureOrigin: createPreviewOriginCapture(vi.fn()),
+      captureOrigin: createPreviewOriginCapture(),
       allocateSid: () => 'direct-vite',
       previews: preview.previews,
     });
-    const ctx = producerContext();
+    const ctx = producerContext(undefined);
     const request: BinSpawnRequest = {
       shimPath: '/workspace/scripts/vite',
       args: ['preview'],
@@ -488,11 +466,11 @@ describe('owner preview producer admission capture', () => {
   it("does not let an old descendant's port removal clear its same-scope successor", () => {
     const preview = previewHarness();
     const hooks = createInstalledBinPreviewHooks({
-      captureOrigin: createPreviewOriginCapture(vi.fn()),
+      captureOrigin: createPreviewOriginCapture(),
       allocateSid: () => 'nodemon-supervisor',
       previews: preview.previews,
     });
-    const ctx = producerContext();
+    const ctx = producerContext(undefined);
     const request: BinSpawnRequest = {
       shimPath: '/workspace/node_modules/.bin/nodemon',
       args: [],
@@ -520,7 +498,7 @@ describe('owner preview producer admission capture', () => {
 
   it('keeps a node-child late listening message on launch run A after B admission', async () => {
     const actor = actorHarness();
-    const first = actor.start('run-a', 0);
+    const first = await actor.start('run-a', 0);
     const preview = previewHarness();
     const child = controllableNodeSpawn();
     const executor = createOwnerChildNodeExecutor(
@@ -529,13 +507,10 @@ describe('owner preview producer admission capture', () => {
       reserveEmptyAdmission,
       child.spawn,
     );
-    const ctx = producerContext();
-    const captureOrigin = createPreviewOriginCapture(
-      (ptySid) => actor.server.activeAdmission(ptySid),
-      'terminal-shared',
-    );
+    const ctx = producerContext(first.admission);
+    const captureOrigin = createPreviewOriginCapture('terminal-shared');
     const hooks = createNodePreviewRunHooks({
-      captureOrigin,
+      origin: captureOrigin(ctx),
       previews: preview.previews,
       cwd: ctx.cwd,
       sid: 'node-a',
@@ -563,23 +538,72 @@ describe('owner preview producer admission capture', () => {
     await second.release();
   });
 
-  it('refuses a PTY-marked installed-bin launch when the actor has no admission', () => {
-    const actor = actorHarness();
+  it('keeps a background job on its own run, however late it launches', async () => {
     const preview = previewHarness();
-    const captureOrigin = createPreviewOriginCapture(
-      (ptySid) => actor.server.activeAdmission(ptySid),
-      'terminal-shared',
+    const late = deferred<void>();
+    const holdB = deferred<number>();
+    const server = createPtyServer({
+      send: () => {},
+      makeShell: (_seed, ptySid) => {
+        const hooks = createInstalledBinPreviewHooks({
+          captureOrigin: createPreviewOriginCapture(ptySid),
+          allocateSid: () => 'bin-1',
+          previews: preview.previews,
+        });
+        const makeShell = () => {
+          const shell = new Shell({ cwd: '/', env: {} });
+          shell.registerCommand('later', () => late.promise.then(() => 0));
+          shell.registerCommand('hold', () => holdB.promise);
+          shell.registerCommand('launch-preview', async (_args, ctx) => {
+            const request = installedBinRequest(ctx);
+            hooks.onStart?.(request, ctx);
+            hooks.onListening?.(request, { pid: 41, ports: [5173], previewScope: 'scope-a' }, ctx);
+            return 0;
+          });
+          // An npm script line runs in a shell of its own.
+          shell.registerCommand('script', async (_args, ctx) =>
+            runNestedShellCommand(makeShell(), 'later && launch-preview', ctx),
+          );
+          return shell;
+        };
+        return makeShell();
+      },
+    });
+    server.handleFrame({ type: 'pty:open', sid: 'terminal-a' });
+    const exec = (rid: string, line: string) =>
+      Promise.resolve(
+        server.handleFrame({
+          type: 'pty:exec',
+          sid: 'terminal-a',
+          rid,
+          line,
+          cols: 80,
+          rows: 24,
+          isTTY: true,
+        }),
+      );
+    await exec('run-a', 'script &');
+    const running = exec('run-b', 'hold');
+    late.resolve();
+    await vi.waitFor(() =>
+      expect(preview.latest().ports[0]).toMatchObject({ ptySid: 'terminal-a', ptyRid: 'run-a' }),
     );
+    holdB.resolve(0);
+    await running;
+    await server.dispose();
+  });
+
+  it('refuses a PTY-marked installed-bin launch when the actor has no admission', () => {
+    const preview = previewHarness();
+    const captureOrigin = createPreviewOriginCapture('terminal-shared');
     const hooks = createInstalledBinPreviewHooks({
       captureOrigin,
       allocateSid: () => 'bin-1',
       previews: preview.previews,
     });
-    const ctx = producerContext();
+    const ctx = producerContext(undefined);
     const request = installedBinRequest(ctx);
 
-    expect(() => hooks.onStart?.(request, ctx)).toThrow(
-      'no active PTY admission for terminal-shared',
-    );
+    expect(() => hooks.onStart?.(request, ctx)).toThrow('no PTY admission for terminal-shared');
   });
 });
