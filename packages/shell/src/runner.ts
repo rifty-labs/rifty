@@ -212,8 +212,7 @@ export class Runner {
         s.inner = state.inner;
         if (this.bash && stage.kind !== 'simple') s.loops = 0;
         s.alone = true;
-        // bash's `jobs | …` lists the shell's, any other stage has none.
-        if (!asksJobs(stage)) s.jobs.clear();
+        s.shed('stage', stage);
         return this.command(stage, s, own, false);
       }, state);
       if (shellCommandExitCode(exit) !== 0) failed = exit;
@@ -606,6 +605,10 @@ export class Runner {
     }
     try {
       if (whole) this.host.checkpoint?.();
+      // bash's `jobs | …` lists the shell's.
+      const asks = !called && fields.find((field) => field !== 'command') === 'jobs';
+      if (state.sheds && !(asks && state.sheds === 'stage')) state.jobs.clear();
+      state.sheds = undefined;
       if (called) {
         const { body } = called;
         const { file } = this.source;
@@ -760,7 +763,3 @@ export class Runner {
 const reason = ({ message }: { readonly message: string }): string =>
   message.replace(/^shell: /u, '');
 const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;
-
-/** `jobs`, `command` or assignments before it or not. */
-const asksJobs = (stage: Command): boolean =>
-  stage.kind === 'simple' && stage.words.find(({ raw }) => raw !== 'command')?.raw === 'jobs';

@@ -151,6 +151,7 @@ export class Jobs {
   /** It is off the list; `wait <pid>` still answers unless `forgotten`. */
   drop(job: Job, forgotten = false): void {
     if (job.exit && !forgotten) this.#told.set(job.pid, job.exit);
+    this.waited.delete(job);
     for (const [id, each] of this.#jobs) if (each === job) this.#jobs.delete(id);
     if (job !== this.#current && job !== this.#previous) return;
     const running = this.list().filter((each) => !each.exit);

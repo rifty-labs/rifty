@@ -57,6 +57,11 @@ const FORKS = [
   'jobs | cat; : | jobs; command jobs | cat; X=1 jobs -p | wc -l; (jobs | cat); x=$(jobs | cat); echo "$x"',
   'kill %1 | cat; wait $e | cat; x=$(kill %1 | cat); echo "$x"',
   'x=$(sleep 0.01 & jobs; jobs); echo "$x"; jobs; jobs',
+  // The words of a stage or a job are read before its list is gone.
+  'kill $(jobs -p) 2>/dev/null | cat',
+  'kill $(jobs -p) 2>/dev/null & wait $!',
+  ': | kill -9 $(jobs -p) 2>/dev/null',
+  'j=jobs; $j -p | wc -l; jobs -p & wait $!; eval "sleep 0.01 & wait \\$!; echo \\$?" | cat',
   'jobs -p | while read q; do kill $q 2>/dev/null; done',
 ].map((fork) => `sleep 0.5 & p=$!; false & e=$!; sleep 0.1; ${fork}; wait $p; echo $?`);
 
@@ -77,6 +82,8 @@ const WAITS = [
 export const LINES = [
   ...FORKS,
   ...WAITS,
+  'sleep 0.3 & f() { echo "$#" $(jobs -p); }; f $(jobs -p) | cat; f $(jobs -p) & wait $!',
+  "sleep 0.3 & n() { echo $#; }; X=$(jobs -p) eval 'n $X' | cat; n $(jobs -p) $(jobs -p | wc -l) & wait $!; { n $(jobs -p); } | cat",
   'false & sleep 0.1; jobs %1 %1; echo $?; true & sleep 0.1; jobs %1 %9 %1; echo $?',
   'sleep 0.2 & jobs %sleep; echo $?; jobs %?ee; echo $?; kill -0 %sl; echo $?; wait %sleep; echo $?',
   'sleep 0.2 & jobs -p -l | wc -w; jobs -l -p | wc -w; jobs -lp | wc -w; jobs -pl | wc -w',

@@ -67,6 +67,26 @@
         "stdout": "[1]-  Running                    sleep 0.5 &\n[2]   Exit 1                     false\n[3]+  Running                    sleep 0.01 &\n[1]-  Running                    sleep 0.5 &\n[3]+  Running                    sleep 0.01 &\n[1]-  Running                    sleep 0.5 &\n[2]+  Exit 1                     false\n[1]+  Running                    sleep 0.5 &\n0\n",
         "stderr": ""
       },
+      "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; kill $(jobs -p) 2>/dev/null | cat; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "143\n",
+        "stderr": ""
+      },
+      "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; kill $(jobs -p) 2>/dev/null & wait $!; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "143\n",
+        "stderr": ""
+      },
+      "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; : | kill -9 $(jobs -p) 2>/dev/null; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "137\n",
+        "stderr": "bash: PID Killed                     sleep 0.5\n"
+      },
+      "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; j=jobs; $j -p | wc -l; jobs -p & wait $!; eval \"sleep 0.01 & wait \\$!; echo \\$?\" | cat; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "2\n0\n0\n",
+        "stderr": ""
+      },
       "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; jobs -p | while read q; do kill $q 2>/dev/null; done; wait $p; echo $?": {
         "status": 0,
         "stdout": "143\n",
@@ -116,6 +136,16 @@
         "status": 0,
         "stdout": "1\n127\n",
         "stderr": "bash: wait: pid PID is not a child of this shell\n"
+      },
+      "sleep 0.3 & f() { echo \"$#\" $(jobs -p); }; f $(jobs -p) | cat; f $(jobs -p) & wait $!": {
+        "status": 0,
+        "stdout": "1\n1\n",
+        "stderr": ""
+      },
+      "sleep 0.3 & n() { echo $#; }; X=$(jobs -p) eval 'n $X' | cat; n $(jobs -p) $(jobs -p | wc -l) & wait $!; { n $(jobs -p); } | cat": {
+        "status": 0,
+        "stdout": "1\n2\n0\n",
+        "stderr": ""
       },
       "false & sleep 0.1; jobs %1 %1; echo $?; true & sleep 0.1; jobs %1 %9 %1; echo $?": {
         "status": 0,
@@ -681,6 +711,26 @@
         "stdout": "[1] + Running                    \n[1] + Running                    \n[2] + Done(1)                    \n[1] + Running                    \n[1] + Running                    \n0\n",
         "stderr": ""
       },
+      "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; kill $(jobs -p) 2>/dev/null | cat; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "0\n",
+        "stderr": ""
+      },
+      "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; kill $(jobs -p) 2>/dev/null & wait $!; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "0\n",
+        "stderr": ""
+      },
+      "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; : | kill -9 $(jobs -p) 2>/dev/null; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "0\n",
+        "stderr": ""
+      },
+      "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; j=jobs; $j -p | wc -l; jobs -p & wait $!; eval \"sleep 0.01 & wait \\$!; echo \\$?\" | cat; wait $p; echo $?": {
+        "status": 0,
+        "stdout": "0\n0\n0\n",
+        "stderr": ""
+      },
       "sleep 0.5 & p=$!; false & e=$!; sleep 0.1; jobs -p | while read q; do kill $q 2>/dev/null; done; wait $p; echo $?": {
         "status": 0,
         "stdout": "0\n",
@@ -729,6 +779,16 @@
       "false & a=$!; sleep 0.1; wait; wait; wait $a; echo $?; wait; wait $a; echo $?": {
         "status": 0,
         "stdout": "1\n1\n",
+        "stderr": ""
+      },
+      "sleep 0.3 & f() { echo \"$#\" $(jobs -p); }; f $(jobs -p) | cat; f $(jobs -p) & wait $!": {
+        "status": 0,
+        "stdout": "0\n0\n",
+        "stderr": ""
+      },
+      "sleep 0.3 & n() { echo $#; }; X=$(jobs -p) eval 'n $X' | cat; n $(jobs -p) $(jobs -p | wc -l) & wait $!; { n $(jobs -p); } | cat": {
+        "status": 0,
+        "stdout": "0\n1\n0\n",
         "stderr": ""
       },
       "false & sleep 0.1; jobs %1 %1; echo $?; true & sleep 0.1; jobs %1 %9 %1; echo $?": {

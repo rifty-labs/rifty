@@ -83,6 +83,8 @@ export class State {
   inner = false;
   /** Made for one command, a pipeline's stage or a job: its redirects are read before it is `inner`. */
   alone = false;
+  /** Its one command's words are read with the shell's jobs, then it runs without them. */
+  sheds?: 'stage' | 'job' | undefined;
   /** The shell whose command's assignments are being read: `${x:=…}` and `$((x = …))` set it there too, but for the names in `own`. */
   outer?: { readonly state: State; readonly own: ReadonlySet<string> };
   /** Read from `numbers`, not `vars`. */
@@ -335,6 +337,12 @@ export class State {
     } finally {
       this.returns--;
     }
+  }
+
+  /** A pipeline's stage or a job lists no job of its shell; a simple command's words still do. */
+  shed(as: 'stage' | 'job', command: { readonly kind: string } | undefined): void {
+    if (command?.kind === 'simple') this.sheds = as;
+    else this.jobs.clear();
   }
 
   /** `here`: in the shell's own process, its random numbers and jobs the shell's. */
