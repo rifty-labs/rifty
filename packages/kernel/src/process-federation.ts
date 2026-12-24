@@ -1,7 +1,7 @@
 /** A guest realm's calls to the ledger above it: the RPC names and a child's lease of a pid there. */
 
 import { positivePid, rpcRecord, signalMask } from './process-control-frame.ts';
-import type { ProcessFederationLease } from './process-record.ts';
+import type { ProcessFederationLease, ProcessRecord } from './process-record.ts';
 import { rpcString } from './process-snapshot.ts';
 import { readKernelSyncApi } from './shared-globals.ts';
 
@@ -71,6 +71,17 @@ export function reserveProcessFederation(
       if (state === 'committed') upstream.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask, pid });
     },
   };
+}
+
+/** `ESRCH`: a signal ended the parent, and its realm has been sent the word of it. */
+export function childRefused(
+  method: string,
+  ppid: number,
+  ownerPid: number,
+  parent: ProcessRecord | undefined,
+): Error {
+  const error = new Error(`${method}: ppid ${ppid} is outside caller ${ownerPid}'s subtree`);
+  return Object.assign(error, parent?.terminationRequested && { code: 'ESRCH' });
 }
 
 export function decodeProcessSettlement(payload: unknown): {

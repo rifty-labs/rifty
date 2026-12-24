@@ -28,6 +28,7 @@ import {
   PROCESS_SETTLE_RPC,
   PROCESS_SIGNAL_RPC,
   PROCESS_SNAPSHOT_RPC,
+  childRefused,
   decodeCaughtSignals,
   decodeProcessSettlement,
   reserveProcessFederation,
@@ -581,8 +582,7 @@ export class ProcessManager {
     ownerRoute?: SyncRpcCallerContext,
   ): number {
     if (!this.ownsProcess(ownerPid, ppid)) {
-      const message = `process.reserve: ppid ${ppid} is outside caller ${ownerPid}'s subtree`;
-      throw Object.assign(new Error(message), { code: 'ESRCH' });
+      throw childRefused(PROCESS_RESERVE_RPC, ppid, ownerPid, this.table.get(ppid));
     }
     const pid = this.allocateLocalPid();
     this.pendingRemote.set(pid, {
@@ -609,8 +609,8 @@ export class ProcessManager {
     }
     if (!this.ownsProcess(ownerPid, pending.ppid)) {
       this.pendingRemote.delete(pid);
-      const message = `process.commit: parent ${pending.ppid} is no longer owned by ${ownerPid}`;
-      throw Object.assign(new Error(message), { code: 'ESRCH' });
+      const { ppid } = pending;
+      throw childRefused(PROCESS_COMMIT_RPC, ppid, ownerPid, this.table.get(ppid));
     }
     this.pendingRemote.delete(pid);
     const { command, cwd, ppid } = pending;

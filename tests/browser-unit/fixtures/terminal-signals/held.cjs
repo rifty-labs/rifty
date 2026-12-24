@@ -54,6 +54,10 @@ const parents = {
     fs.read(0, Buffer.alloc(100), 0, 100, null, (_, count) => console.log(`parent read ${count}`));
     start('reads');
   },
+  flows() {
+    process.stdin.on('data', (line) => console.log(`parent takes ${line}`.trim()));
+    start('reads');
+  },
   terminal() {
     start('again');
     whenChildStops(() => {

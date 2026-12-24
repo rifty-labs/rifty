@@ -522,11 +522,11 @@ test("what a parent held when it died is its children's: a file, a lock, the inp
       files: { 'log.txt': 'child stops\nchild stopped\n' },
     },
     { line: 'over database', keys: [key], node: [...over, ...stops, 'child saved', '^C'] },
-    {
-      line: 'over read',
+    ...['read', 'flows'].map((how) => ({
+      line: `over ${how}`,
       keys: [key, { after: 'child stops', key: 'typed\r' }],
       node: [...over, ...stops, 'typed', 'child reads typed', '^C'],
-    },
+    })),
     {
       line: 'over terminal',
       keys: [key, { after: 'child waits', key: CTRL_C }],
