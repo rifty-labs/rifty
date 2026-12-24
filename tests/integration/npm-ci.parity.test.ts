@@ -463,14 +463,20 @@ describe('with a replaced package', () => {
     expect(versionAt(ours, 'bcrypt/node_modules/bcryptjs')).toBe('3.0.3');
   });
 
-  it('never picks another version than the lock has', async () => {
-    const files = await locked({ dependencies: { esbuild: '^0.25.0' } });
-    const ours = await beside.riftyOn('no-coi')(files, 'npm ci');
-    expect(ours.code).toBe(1);
-    expect(ours.output).toContain('esbuild');
-    expect(ours.output).toContain('0.25.12');
-    expect({ ...ours.own, ...ours.installed }).toEqual(files);
-  });
+  it.each(['dependencies', 'optionalDependencies'])(
+    'never picks another version than the lock has, nor goes on without it: %s',
+    async (kind) => {
+      const files = {
+        ...(await locked({ [kind]: { esbuild: '^0.25.0' } })),
+        'node_modules/.cache/keep': 'mine',
+      };
+      const ours = await beside.riftyOn('no-coi')(files, 'npm ci');
+      expect(ours.code).toBe(1);
+      expect(ours.output).toContain('esbuild');
+      expect(ours.output).toContain('0.25.12');
+      expect({ ...ours.own, ...ours.installed }).toEqual(files);
+    },
+  );
 });
 
 it('install({ frozenLockfile, updateNames, uninstall }) changes nothing of the lock', async () => {

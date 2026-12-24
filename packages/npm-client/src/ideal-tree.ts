@@ -3,7 +3,7 @@
  * where, over rifty's VFS and registry client (ADR-0665). It reads the project's package.json,
  * package-lock.json and `node_modules`, and writes nothing.
  */
-import { EventEmitter, NotImplementedError, primordials } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { VfsError, dirname, joinPath } from '@riftydev/vfs/internal';
 import { packageIn } from './installed-tree-cleanup.ts';
@@ -164,11 +164,9 @@ export function createNpm(host: NpmHost): Npm {
 }
 
 const HOST: Readonly<Record<string, unknown>> = {
-  events: Object.assign(EventEmitter, { EventEmitter }),
   fs: {},
   // The number of cpus sets how many metadata requests are ahead; the registry client has its own limit.
   os: { homedir: () => '/', cpus: () => new Array(8) },
-  primordials,
   url: { URL },
   util: { inspect: { custom: Symbol.for('nodejs.util.inspect.custom') } },
 };

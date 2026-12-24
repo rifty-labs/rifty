@@ -19,7 +19,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const out = join(root, 'packages/npm-client/src/internal/arborist/generated/');
 
 /** What the host gives; anything else upstream reaches for is drift. */
-const HOST = new Set(['events', 'fs', 'fs/promises', 'os', 'pacote', 'primordials', 'url', 'util']);
+const HOST = new Set(['fs', 'fs/promises', 'os', 'pacote', 'url', 'util']);
 /** Node's own `lib/path.js` (vendored for `generate-node-path.mjs`) and what it loads. */
 const NODE_PATH = join(root, 'tools/publishing/node-path/vendor/lib');
 const PATH_LOADS = {
@@ -32,8 +32,29 @@ const PATH_LOADS = {
   exports.validateString = typed('string');
   exports.validateObject = typed('object');`,
 };
-/** `process` is the host's; lru-cache publishes to a channel nobody can subscribe to here. */
+/** `process` is the host's; lru-cache publishes to a channel nobody can subscribe to here. Arborist is
+ * an emitter nobody listens to, its progress trackers wait for `done`; `lib/path.js` takes primordials.
+ * Not io's: both are in what runs a program, and an install needs none (ADR-0620). */
 const CONSTANT = {
+  events: `module.exports = class {
+    #listeners = new Map();
+    on(name, listener) {
+      this.#listeners.set(name, [...(this.#listeners.get(name) ?? []), listener]);
+      return this;
+    }
+    emit(name, ...args) {
+      const listeners = this.#listeners.get(name) ?? [];
+      for (const listener of listeners) listener.apply(this, args);
+      return listeners.length > 0;
+    }
+  };`,
+  primordials: `const { bind, call } = Function.prototype;
+  const uncurry = bind.bind(call);
+  exports.FunctionPrototypeBind = uncurry(bind);
+  for (const [of, { prototype }] of Object.entries({ Array, String }))
+    for (const key of Object.getOwnPropertyNames(prototype))
+      if (typeof prototype[key] === 'function')
+        exports[of + 'Prototype' + key[0].toUpperCase() + key.slice(1)] = uncurry(prototype[key]);`,
   process: 'module.exports = process;',
   module: `exports.builtinModules = ${JSON.stringify(builtinModules)};`,
   diagnostics_channel:

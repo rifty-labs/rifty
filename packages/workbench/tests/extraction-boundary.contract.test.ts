@@ -423,7 +423,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // glue/connected-registry.ts, what a script is told of it; glue/npm-entry.ts, npm's paths and names
     // without its code; glue/npm-script-env.ts became npm-lifecycle.ts, npm-ignore-scripts.ts went into npm-config.ts;
     // glue/install-stamp-contract.ts, the install stamp's contract.
-    expect(packageProductionFiles).toHaveLength(228);
+    // 228 → 230: glue/npm-install-report.ts, what an install tells the terminal, out of npm-shell-command.ts;
+    // workers/owner-package-inputs.ts, the project's own files, out of owner-package-state.ts.
+    expect(packageProductionFiles).toHaveLength(230);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

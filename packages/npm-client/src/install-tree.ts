@@ -103,7 +103,8 @@ export async function resolveInstallTree(
     const { twins, missing } = addTwins(
       ...([lock, policy] as const),
       placed.map(({ location }) => location),
-      optional,
+      // `npm ci` does not go on without what the lock pins.
+      prior.frozen ? new Set() : optional,
     );
     await Promise.all(
       missing.map(async (twin) => {

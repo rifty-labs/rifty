@@ -512,7 +512,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     try {
       const commandChunk = early(loadCommand());
       // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
-      const { net } = await ownerProgram();
+      const { net, runScriptChild } = await ownerProgram();
       release = projectContext.activate(input.project);
       if (!claimSandboxToolchainResidentTransition()) {
         release();
@@ -528,6 +528,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         },
         input.registryUrl,
         installManifest,
+        runScriptChild,
       );
       activeCommand.installs = installs;
       controller.signal.addEventListener('abort', installs.programs.stop, { once: true });

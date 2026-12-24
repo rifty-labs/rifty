@@ -61,7 +61,7 @@ const companions = async (url: string): Promise<Response> => {
 afterEach(resetSyncMirror);
 
 /** A project saved with kleur installed, real installer and packages; `flush` and network can fail. */
-async function savedProject() {
+async function savedProject({ runsScripts = false } = {}) {
   const pair = createMemoryFs();
   const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
     ownerEpoch: 'owner-package-restore-failure',
@@ -133,7 +133,17 @@ async function savedProject() {
   const shell = new Shell({ cwd: ROOT });
   shell.registerCommand(
     'npm',
-    state.createNpmCommand(async () => 0),
+    state.createNpmCommand(async () => 0, {
+      // With it an install writes npm's record of the tree.
+      ...(runsScripts && {
+        packageScripts: {
+          run: () => Promise.reject(new Error('no package here has a script')),
+          remove: async (path) => authority.rmSync(path, { recursive: true, force: true }),
+          rename: async (from, to) => authority.renameSync(from, to),
+          toGuestPath: (path) => path,
+        },
+      }),
+    }),
   );
   const claimsInstall = () => authority.existsSync(installStampPath(ROOT));
   authority.mkdirSync(`${ROOT}/src`, { recursive: true });
@@ -709,6 +719,35 @@ describe('an open writes no file of the user', () => {
     expect(await project.open()).toMatchObject({ outcome: 'installed' });
     const { packages } = JSON.parse(project.tree()['/package-lock.json']!);
     expect(packages['node_modules/ms'].version).toBe(version);
+  });
+
+  it("a failed open does not take another project's tree for its own by npm's record", async () => {
+    const project = await savedProject({ runsScripts: true });
+    const { authority, faults, shell, state, links, write } = project;
+    const another = () =>
+      state.activateAndEnsure({
+        ...currentWorkbenchPackageConfig(SAVED, ROOT, links),
+        slug: 'another',
+      });
+    write('/package.json', manifest({ ms: '2.0.0' }));
+    expect((await shell.run('npm install')).exitCode).toBe(0);
+    await state.quiesce();
+    expect(project.tree()).toHaveProperty(['/node_modules/.package-lock.json']);
+    write('/node_modules/.own', 'mine');
+    authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
+    write('/package.json', manifest({ ms: '^2.0.0' }));
+    faults.offline = true;
+    for (let time = 0; time < 2; time++) {
+      expect(packageRestoreFailure(await another())).toBeDefined();
+      await state.quiesce();
+    }
+    faults.offline = false;
+
+    expect(await another()).toMatchObject({ outcome: 'installed' });
+    const files = project.tree();
+    const { packages } = JSON.parse(files['/package-lock.json']!);
+    expect(packages['node_modules/ms'].version).toBe('2.1.3');
+    expect(files['/node_modules/.own']).toBeUndefined();
   });
 
   it.each([

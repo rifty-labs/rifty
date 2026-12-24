@@ -24,6 +24,8 @@ export function createNoCoiCommandInstalls(
     input: { readonly cwd: string; readonly registryUrl: string },
     npm: NoCoiCommandInstall,
   ) => Promise<unknown>,
+  /** For a program's install: what runs programs has it. */
+  runScriptChild: PackageScriptStarter['run'],
 ) {
   // Programs start them side by side.
   const turns = createNoCoiInstallTurns();
@@ -80,10 +82,7 @@ export function createNoCoiCommandInstalls(
     const stdout = { write: (text: string) => write(1, text) };
     const stderr = { write: (text: string) => write(2, text) };
     const context = { cwd, env: { ...env }, stdout, stderr, signal };
-    return install(specs, context, command, async (line, at) => {
-      const { runScriptChild } = await import('./npm-script-child.ts');
-      return runScriptChild(line, at);
-    });
+    return install(specs, context, command, runScriptChild);
   });
   return { install, programs };
 }

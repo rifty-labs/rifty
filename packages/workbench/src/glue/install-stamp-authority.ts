@@ -501,6 +501,8 @@ export function createInstallStampAuthority(options: {
     const record = joinPath(installTreeDir(claim.root), '.package-lock.json');
     try {
       if (!claim.keptTree || !(await pathExists(io, record))) return;
+      // Another project's: kept under this slug it would pass for this project's.
+      if ((claim.priorSlug ?? claim.slug) !== claim.slug) return;
       if (guardedScopeFailed(await options.flush?.(), claim.root)) return;
       await settled();
       if (stateFor(claim.root).epoch !== claim.epoch) return;
