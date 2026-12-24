@@ -5,8 +5,8 @@
  * Not read: `core.excludesFile`. Its rules are the weakest, so without it only fewer paths match.
  * `core.ignorecase` is read from `$GIT_DIR/config` alone, without its `[include]`s.
  */
+import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
-import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 
@@ -185,6 +185,22 @@ function parse(data: Uint8Array, fold: boolean): Rule[] {
   return rules.reverse();
 }
 
+/**
+ * `core.ignorecase` of a config text: the last line that sets it, in the forms people write. Another
+ * form is refused, not guessed: either answer would let a file go that git keeps.
+ */
+function foldsCase(config: string): boolean {
+  const lines = config.matchAll(/^[ \t]*(?:\[[^\n]*\])?[ \t]*ignorecase(?![\w-])(.*)$/gim);
+  const set = [...lines].at(-1)?.[1];
+  if (set === undefined) return false;
+  const form = /^\s*(?:=\s*("?)(\w*)\1\s*)?(?:[#;].*)?$/.exec(set);
+  // The name alone is `true`.
+  const value = form ? (form[2] ?? 'true') : set;
+  if (/^(true|yes|on|1)$/i.test(value)) return true;
+  if (/^(false|no|off|0|)$/i.test(value)) return false;
+  throw new NotImplementedError('git.config.core.ignorecase', value.trim());
+}
+
 /** One answer per key, asked for once. */
 class Once<T> {
   private readonly known = new Map<string, Promise<T>>();
@@ -248,11 +264,10 @@ export class IgnoreRules {
   }
 
   private folds(): Promise<boolean> {
-    // isomorphic-git gives the text as written for a key in another case (`core.ignoreCase`).
-    return this.settings.get('core.ignorecase', async () =>
-      /^(true|yes|on|-?[1-9]\d*)$/i.test(
-        String(await git.getConfig({ ...this.repo, path: 'core.ignorecase' })),
-      ),
-    );
+    return this.settings.get('core.ignorecase', async () => {
+      const config = joinPath(this.repo.gitdir, 'config');
+      const text = await this.repo.fs.promises.readFile(config, 'utf8').catch(absentOnProbe);
+      return foldsCase(String(text || ''));
+    });
   }
 }

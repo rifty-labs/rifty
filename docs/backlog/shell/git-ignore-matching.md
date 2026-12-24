@@ -11,10 +11,10 @@ code: [packages/git/src/ignore-rules.ts, packages/git/src/status.ts, packages/gi
 ## Context
 
 `git stash` asks `ignore-rules.ts`, compared with `git check-ignore` over random rules and trees. The
-other callers go through isomorphic-git's copy of the `ignore` package. Reproduced differences from
-git 2.53.0:
+other callers go through isomorphic-git's `isIgnored`, over the `ignore` package. Reproduced
+differences from git 2.53.0:
 
-| Rules | Path | git | `ignore` |
+| Rules | Path | git | `isIgnored` |
 |---|---|---|---|
 | `[!g]one`, `[^g]one` | `gone` | not ignored | ignored |
 | `gone`, then `!gone/` | `gone/f` | not ignored | ignored |

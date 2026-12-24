@@ -207,3 +207,20 @@ it.each([
   await refuse(1, 'pop');
   expect(Buffer.from(disk.readFileBytesSync(`/r/${path}`)).toString()).toBe('mine');
 });
+
+it('pop keeps the file and the entry when it cannot read core.ignorecase', async () => {
+  const { write, run, seed, disk } = await pair();
+  await seed();
+  write('gone', 'stashed');
+  await run('add', 'gone');
+  await run('stash', 'push');
+  const before = await run('stash', 'list');
+  write('.gitignore', '*\n!GONE\n');
+  write('gone', 'mine');
+  await run('config', 'core.ignoreCase', '+1');
+  const result = makeCtx({ cwd: '/r' });
+  expect(await git(['stash', 'pop'], result.ctx)).toBe(128);
+  expect(result.err()).toContain('Not implemented: git.config.core.ignorecase');
+  expect(await run('stash', 'list')).toBe(before);
+  expect(Buffer.from(disk.readFileBytesSync('/r/gone')).toString()).toBe('mine');
+});

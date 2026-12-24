@@ -16,16 +16,17 @@ const env = { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1', LC_A
 type Tree = Readonly<Record<string, string | { readonly link: string }>>;
 let made = 0;
 
-/** What each side ignores of `tree`, directories with a `/` at the end. */
-async function both(tree: Tree, ignorecase = false) {
+/** What each side ignores of `tree`, directories with a `/` at the end. A string is a whole config. */
+async function both(tree: Tree, ignorecase: boolean | string = false) {
   const cwd = join(root, String(made++));
   mkdirSync(cwd);
   execFileSync('git', ['init', '-q'], { cwd, env });
-  execFileSync('git', ['config', 'core.ignorecase', String(ignorecase)], { cwd, env });
+  const config =
+    typeof ignorecase === 'string' ? ignorecase : `[core]\n\tignorecase = ${ignorecase}\n`;
+  writeFileSync(join(cwd, '.git/config'), config);
   rmSync(join(cwd, '.git/info'), { recursive: true, force: true });
   const disk = linkView(new MemoryFsSync());
   disk.mkdirSync('/r/.git', { recursive: true });
-  const config = `[core]\n\tignorecase = ${ignorecase}\n`;
   disk.writeFileSync('/r/.git/config', new TextEncoder().encode(config));
   const paths = new Set<string>();
   const directory = (path: string): void => {
@@ -66,7 +67,7 @@ async function both(tree: Tree, ignorecase = false) {
   return { git: asked.filter((path) => theirs.has(path.replace(/\/$/, ''))), rifty: ours };
 }
 
-const same = async (tree: Tree, ignorecase?: boolean): Promise<string[]> => {
+const same = async (tree: Tree, ignorecase?: boolean | string): Promise<string[]> => {
   const { git, rifty } = await both(tree, ignorecase);
   expect(rifty, JSON.stringify({ tree, ignorecase })).toEqual(git);
   return git;
@@ -157,6 +158,45 @@ it.each(CLASSES)('[:%s:] holds the bytes git puts in it', async (name) => {
 
 it('core.ignorecase leaves an escaped letter as it is written', async () => {
   expect(await same({ '.gitignore': '\\A\nB\n', a: '', b: '' }, true)).toEqual(['b']);
+});
+
+describe('core.ignorecase in .git/config', () => {
+  const tree: Tree = { '.gitignore': 'GONE\n', gone: '' };
+  it.each([
+    ...['', '[core]\nbare = false', '[core]\n# ignorecase = true', '[core]\nignorecase = false'],
+    ...[
+      '[core]\nignoreCase = true\nIGNORECASE = no',
+      '[core]\nignorecase =',
+      '[core]\nignorecase=0',
+    ],
+    ...['[core]\nignorecase = "off" ; on', '[remote "ignorecase"]\nurl = /ignorecase'],
+  ])('%j is false', async (config) => {
+    expect(await same(tree, config)).toEqual([]);
+  });
+  it.each([
+    ...[
+      '[core]\nignorecase = true',
+      '[core]\nignoreCase = TRUE',
+      '[core]\nignorecase\t=\tyes\t# c',
+    ],
+    ...['[core]\nignorecase', '[core] ignorecase = on', '[CORE] # c\r\nignorecase = "1"\r\n'],
+    ...['[core]\nignorecase = false\n[core]\nignorecase = 1'],
+  ])('%j is true', async (config) => {
+    expect(await same(tree, config)).toEqual(['gone']);
+  });
+  it.each(['bad', '+1', '01', '0x1', '1k', '2147483648', '" true"', 't\\\nrue', '"true'])(
+    'refuses %j: a wrong guess loses a file',
+    async (value) => {
+      const disk = linkView(new MemoryFsSync());
+      disk.mkdirSync('/r/.git', { recursive: true });
+      const put = (path: string, text: string) =>
+        disk.writeFileSync(path, new TextEncoder().encode(text));
+      put('/r/.gitignore', 'GONE\n');
+      put('/r/.git/config', `[core]\n\tignoreCase = ${value}\n`);
+      const rules = new IgnoreRules({ fs: vfsToGitFs(disk), dir: '/r', gitdir: '/r/.git' });
+      await expect(rules.cover('gone', false)).rejects.toThrow('git.config.core.ignorecase');
+    },
+  );
 });
 
 it('a long run of **/ is one', async () => {
@@ -278,5 +318,6 @@ it(`${TREES} random trees from seed ${FIRST}`, async () => {
     ignored += git.length;
     expect(rifty, `seed ${seed}: ${JSON.stringify(tree)}`).toEqual(git);
   }
-  expect(ignored).toBeGreaterThan(TREES);
+  // One tree run by its seed may ignore nothing.
+  if (TREES >= 400) expect(ignored).toBeGreaterThan(TREES);
 }, 120_000);
