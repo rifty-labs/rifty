@@ -7,9 +7,7 @@
  * stub it (CLAUDE.md "no silent stubs").
  *
  * `runStores` depends on an `AsyncLocalStorage`-shaped object exposing
- * `run(store, callback)`. rifty's `node:async_hooks` does not yet model async
- * context, so we run the callback synchronously inside each bound store's `run`
- * — correct for the synchronous span (the part before any `await`).
+ * `run(store, callback)`; the callback runs inside each bound store's `run`.
  */
 
 type OnMessage = (message: unknown, name: string | symbol) => void;

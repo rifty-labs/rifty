@@ -119,3 +119,42 @@ at admission; intermediate applied writes need no second queued byte mirror.
 The old native prewarm/external-refresh controls have no per-file substrate in
 replica mode and throw named NotImplementedError; no production caller uses
 them. Ordinary FsSync operations and default per-file controls retain behavior.
+
+## Correction — 2026-12-24: the whole tree is written for garbage, not at every 64th commit
+
+Decision 6 wrote the whole tree at every 64th commit, however little had changed: beside
+an installed tree every 64th save of one file held the owner for the whole of it.
+Only the trigger changes. Format, order of writes and reclamation stay.
+
+- The tree is written when garbage (bytes of the listed segments minus what the committed
+  tree alone would take) ≥ max(4 MiB, live tree), from 64 segments on ≥ the live tree, or at
+  256 segments. Appended bytes alone no longer count: an install adds little garbage.
+- While a path of an earlier commit is unsaved, the trigger of Decision 6 holds too
+  (64 segments, or appended bytes): only the tree repairs such a path.
+- The segment of the tree is refused: the same commit appends its batch alone, HEAD is not
+  touched before. The disk gives back what the refused tree took a moment later, so these two
+  writes are asked for again every 20 ms, for 1 s at most: on a full disk the report of a refused
+  save comes that much later.
+- A refused tree is asked for again with 4 MiB more garbage, or at most 256 commits later, not at each
+  (for an unsaved path at each, as before). So a full disk can list more than 256 segments;
+  before, every commit failed there.
+- The batch does not fit the committed tree (a removal failed, then another kind of entry took
+  the path): the commit writes the tree. Before, such a path waited for the next tree.
+- The tree is captured only when the batch is taken, before the first await; what a commit writes
+  is decided there. Captured after a refusal it held half of the next batch: a file it was
+  replacing was gone while the save was reported clean.
+- 256: the pause (0.3–0.5 s beside 74 MB) comes a quarter as often, HEAD is ≤ 17 KB. Price: a
+  project closed just before the rewrite opens slower, 252 listed segments against 59: mostly
+  60–130 ms (17–30 %) of 0.3–0.4 s, up to 480 ms on a busy machine. Opening the
+  segment files in parallel did not help.
+- Disk: the listed segments take at most twice the live tree (or it + 4 MiB) plus the batch,
+  where the tree finds room.
+- Worse than before, on a nearly full disk only; the save is reported, the saved tree stays:
+  - garbage smaller than the live tree stays for up to 256 commits, before for 64; after a
+    refused tree larger garbage stays too, until the tree is asked for again;
+  - an append writes a longer HEAD than a tree does: 67 bytes a segment, so up to 13 KB
+    more than before. Also a batch ≥ 4 MiB that replaces most of the tree can miss by 67 bytes.
+- Damage in a listed segment that nothing reads was replaced by chance at the 64th
+  commit, now by a later tree; until then the next open reports it (Decision 4).
+- Rejected: merging the small segments into one. It read segments back and retried inside a
+  commit; 13 orders of failures were found where a tree or a save was lost that Decision 6 kept.

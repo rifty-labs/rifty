@@ -30,10 +30,6 @@ const GAPS: Readonly<Record<string, string>> = {
   'compound-select': 'shell.compound-command',
   'compound-time': 'shell.compound-command',
   'compound-double-bracket': 'shell.compound-command',
-  'compound-function-keyword': 'shell.compound-command',
-  'compound-function-definition': 'shell.compound-command',
-  'compound-function-subshell-body': 'shell.compound-command',
-  'compound-function-spaced-subshell': 'shell.compound-command',
   'fd-read-write': 'shell.fd-redirect',
   'gap-move-fd': 'shell.fd-redirect',
   'gap-parameter-indirect': 'shell.parameter-expansion',
@@ -41,9 +37,10 @@ const GAPS: Readonly<Record<string, string>> = {
   'gap-ansi-c': 'shell.ansi-c-quoting',
   'gap-array': 'shell.array',
   'gap-array-element': 'shell.array',
-  'gap-source': 'shell.builtin',
   'gap-command-builtin': 'shell.builtin',
-  'gap-xtrace': 'shell.builtin-option',
+  'gap-builtin-in-function': 'shell.builtin',
+  'gap-verbose': 'shell.builtin-option',
+  'gap-local-readonly': 'shell.builtin-option',
   'gap-export-list': 'shell.builtin-option',
   'gap-read-keys': 'shell.builtin-option',
   'gap-shopt': 'shell.builtin',
@@ -77,7 +74,6 @@ export const DIFFERS: Readonly<Record<string, { stdout: string; exit: number }>>
   'differs-legacy-arithmetic': { stdout: '$[1+2]\n', exit: 0 },
   'differs-empty-substitution': { stdout: '1\n', exit: 0 },
   'differs-exported-pwd': { stdout: '0\n', exit: 1 },
-  'differs-cd-dash': { stdout: '1\n', exit: 0 },
 };
 
 /** `bash -c` names a line, a prompt does not; rifty's `command not found` carries no shell name. */

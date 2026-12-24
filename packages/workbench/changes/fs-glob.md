@@ -1,0 +1,1 @@
+- New asset `node-glob.js` beside the worker chunks: serve it with them, as `zlib.wasm`. A program's first `fs.glob` or `path.matchesGlob` reads it; without it only that call fails, by name.

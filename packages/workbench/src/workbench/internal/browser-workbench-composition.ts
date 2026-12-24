@@ -1,5 +1,5 @@
+import { awaitServiceWorkerReplacement } from '@riftydev/service-worker';
 import { type OpenWorkbenchDependencies, createOpenWorkbench } from '../open-workbench.ts';
-import { awaitServiceWorkerReplacement } from '../service-worker-control.ts';
 import { createBrowserWorkbenchOwnerPort } from '../workbench-browser-owner.ts';
 import type { WorkbenchOwnerPort } from '../workbench-owner-port.ts';
 
