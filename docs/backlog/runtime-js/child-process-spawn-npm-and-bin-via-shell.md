@@ -31,6 +31,27 @@ user's shadow-registry and npm/pnpm plans.
   `npm config get registry` is `npm: unknown subcommand 'config'`, exit 1.
 - `@next/swc-wasm-nodejs@16.5.3` installed beside `next` changes nothing: Next looks in `next/wasm/`.
 
+Measured 2026-12-23, `npm config get registry` from a guest file, Chromium COI Workbench, built-in npm
+(Node 24.16.0 + npm 11.21.3: exit 0, the registry URL, for all five):
+
+| Call | Result |
+|---|---|
+| `exec(line)`, `spawn(…, { shell: true })` | 127, `npm: command not found` |
+| `execFile('npm', …)` | `ENOENT` |
+| `spawnSync('npm', …)` | `error` ENOENT, `status` null |
+| `execSync(line)` | throws `EUNSUPPORTED`: only `node <script>` |
+
+Who asks npm for its config (read in the published packages, not run): asynchronously create-astro, astro,
+storybook, np, npm-check-updates, Vue CLI (its npm-compatible bin); synchronously Next (`execSync`,
+`next dev` 15 without a native swc), nx, create-next-app, create-expo, create-react-app
+(`execSync`; `spawn.sync` for `config list`). Keys: `registry`, `<scope>:registry`, `https-proxy`,
+`save-exact`, `tag-version-prefix`, `preid`, `min-release-age`, `prefix`; flags `--no-workspaces`,
+`--workspaces=false`, `--include-workspace-root`.
+
+Branch `t3/npm-config-get` (no PR) holds `npm config get` for the built-in npm, those keys but `prefix`,
+with 16 rows equal to npm 11.21.3 (`tests/integration/npm-config-get.parity.test.ts`). Typed only, so no
+tool reaches it until this item is done.
+
 Earlier context (2026-09-27):
 
 Finding (fidelity audit row 11). `child_process.ts:323-325,461-466` maps

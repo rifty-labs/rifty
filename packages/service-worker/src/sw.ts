@@ -9,7 +9,12 @@
 import { createControlPingHandler } from './control-ping.ts';
 import { createPreviewInterceptor } from './preview-bridge.ts';
 import { previewPrefixFromServiceWorkerUrl } from './preview-configuration.ts';
-import { createTransportErrorToken } from './protocol.ts';
+import {
+  SW_CLAIM,
+  SW_FRAME_VERSION,
+  SW_ROUTING_VERSION,
+  createTransportErrorToken,
+} from './protocol.ts';
 import { installSyncFsInterceptor } from './sync-fs-bridge.ts';
 
 declare const self: ServiceWorkerGlobalScope;
@@ -35,5 +40,11 @@ self.addEventListener(
     preview.isPreviewDocumentClient,
   ),
 );
+self.addEventListener('message', (event: ExtendableMessageEvent) => {
+  const { type, frameVersion, routingVersion } = event.data ?? {};
+  if (type !== SW_CLAIM) return;
+  if (frameVersion !== SW_FRAME_VERSION || routingVersion !== SW_ROUTING_VERSION) return;
+  event.waitUntil(self.clients.claim());
+});
 
 installSyncFsInterceptor(self);
