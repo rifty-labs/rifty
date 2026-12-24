@@ -110,7 +110,7 @@ const ASCII_RUN = 64;
 /**
  * Leading bytes that decide, once per input, whether runs are scanned: half or more of them in runs
  * of {@link ASCII_RUN} and up. Text of short runs keeps the per-byte copy: scanning them is ~25 %
- * slower in a fresh isolate. Only the lead is read: a body unlike it decodes either way, at its speed.
+ * slower in a fresh isolate. Only the lead is read: a body unlike it decodes the same, at the lead's speed.
  */
 const PROBE = 1024;
 
