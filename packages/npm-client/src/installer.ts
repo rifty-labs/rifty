@@ -30,6 +30,7 @@ import { removeReplacedPackages } from './installed-tree-cleanup.ts';
 import {
   dropTreeRecord,
   finishedPackages,
+  installedEntries,
   readTreeRecord,
   restoreTreeRecord,
   writeTreeRecord,
@@ -452,7 +453,9 @@ export async function install(
     ? scriptedPackages(
         preparedPackages.filter(
           ({ relativePath, package: pkg }) =>
-            !twinPaths.has(relativePath) && !isPatched(pkg.registryName ?? pkg.name, pkg.version),
+            !pkg.isInstalled &&
+            !twinPaths.has(relativePath) &&
+            !isPatched(pkg.registryName ?? pkg.name, pkg.version),
         ),
       )
     : [];
@@ -470,7 +473,13 @@ export async function install(
       ? []
       : scripted.filter((pkg) => !finished.has(pkg.owner) && !scripts!.denies?.(pkg));
   // Its scripts may have changed its own files.
-  const toLink = preparedPackages.filter(({ relativePath }) => !finished.has(relativePath));
+  const toLink = preparedPackages.filter(
+    ({ relativePath, package: pkg }) => !pkg.isInstalled && !finished.has(relativePath),
+  );
+  const paths = [
+    ...preparedPackages.map(({ relativePath }) => relativePath),
+    ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
+  ];
   const removed = new Set<string>();
   let changes: TreeUndo | undefined;
   const checkpoint = () => throwIfAborted(opts.signal);
@@ -486,8 +495,9 @@ export async function install(
         {
           ...Object.fromEntries((opts.uninstall ?? []).map((name) => [`node_modules/${name}`, {}])),
           ...priorLockfile?.packages,
+          ...lockfile.packages,
         },
-        lockfile,
+        { ...lockfile, packages: installedEntries(lockfile, new Set(paths)) },
         preparedPackages,
         shadowPlan,
         checkpoint,
@@ -513,7 +523,7 @@ export async function install(
         opts.vfs,
         opts.cwd,
         preparedPackages.flatMap(({ package: pkg, relativePath }) =>
-          twinPaths.has(relativePath) || !isThere(relativePath) ? [] : [pkg],
+          twinPaths.has(relativePath) || pkg.isInstalled || !isThere(relativePath) ? [] : [pkg],
         ),
         substitutions.line,
         checkpoint,
@@ -563,10 +573,7 @@ export async function install(
       opts.vfs,
       opts.cwd,
       lockfile,
-      new Set([
-        ...installedPackages.map(({ relativePath }) => relativePath),
-        ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
-      ]),
+      new Set(paths.filter((path) => !removed.has(path))),
     );
   throwIfAborted(opts.signal);
   substitutions.flush();

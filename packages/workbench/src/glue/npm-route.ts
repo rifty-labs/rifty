@@ -14,7 +14,7 @@ import {
 } from './npm-names.ts';
 
 export type NpmRoute =
-  /** `args`: `--prefix` if it came first, the command by its name, the other words in order. */
+  /** `args`: `--prefix` if only log level options came before it, the command by its name, the other words in order. */
   | { readonly by: 'rifty'; readonly args: readonly string[] }
   | { readonly by: 'original' }
   | { readonly by: 'refusal'; readonly command: string; readonly instead: string };
@@ -22,19 +22,20 @@ export type NpmRoute =
 const INSTALLS = new Set(['install', 'ci', 'uninstall']);
 const SCRIPTS = new Set(['run', 'test', 'start', 'stop', 'restart']);
 
-const REINSTALL = 'delete node_modules and package-lock.json, then run npm install';
 /** They change the installed tree, which rifty's own install keeps the record of. */
 const REFUSED: Readonly<Record<string, string>> = {
   update: 'run npm install <package>@<range>',
-  dedupe: REINSTALL,
+  dedupe: 'delete node_modules and package-lock.json, then run npm install',
   prune: 'run npm install',
-  rebuild: REINSTALL,
+  rebuild: 'delete node_modules, then run npm install',
   link: 'publish the package, or copy its files into the project',
   shrinkwrap: 'package-lock.json already records the same versions',
   edit: 'edit the file under node_modules directly',
   'install-test': 'run npm install && npm test',
   'install-ci-test': 'run npm ci && npm test',
   'audit fix': 'run npm install <package>@<fixed version>',
+  'init --workspace': 'write its package.json with npm init -y in its own directory',
+  'version --workspace': 'set the version in its package.json',
 };
 
 /** abbrev: a name, or a prefix only one name has. */
@@ -81,13 +82,16 @@ export interface NpmArguments {
   readonly rest: readonly string[];
   readonly usage: boolean;
   readonly version: boolean;
+  /** `--workspace <name>` or `--workspaces`. */
+  readonly workspaces: boolean;
 }
 
 /** npm's own reading of its arguments (nopt with `@npmcli/config`'s types). */
 export function parseNpmArguments(argv: readonly string[]): NpmArguments {
   const remain: string[] = [];
   let rest = argv;
-  const said = { usage: false, version: false, versions: false };
+  const said = { usage: false, version: false, versions: false, workspaces: false };
+  let workspace = false;
   const keep = (index: number, operand = argv[index]!, ...option: string[]) => {
     if (remain.length === 0) rest = [...argv.slice(0, index), ...option, ...argv.slice(index + 1)];
     remain.push(operand);
@@ -128,6 +132,7 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
       if (!isNo && (VALUES.has(name) || TEXT.has(name))) {
         if (next === undefined || /^-{2,}$/.test(next)) continue;
         if (TEXT.has(name) && /^-{1,2}[^-]+/.test(next)) continue;
+        if (name === 'workspace') workspace = true;
         consume();
         continue;
       }
@@ -143,10 +148,16 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
         consume();
       // A flag takes no other value: npm reads the word after `=` as an operand.
       else if (inline !== undefined) keep(index, inline, arg.slice(0, equals));
-      if (name === 'usage' || name === 'version' || name === 'versions') said[name] = value;
+      if (Object.hasOwn(said, name)) said[name as keyof typeof said] = value;
     }
   }
-  return { remain, rest, usage: said.usage, version: said.version || said.versions };
+  return {
+    remain,
+    rest,
+    usage: said.usage,
+    version: said.version || said.versions,
+    workspaces: workspace || said.workspaces,
+  };
 }
 
 /**
@@ -162,19 +173,35 @@ function plainScript(command: string, words: readonly string[]): boolean {
   );
 }
 
+/** A command by the name {@link REFUSED} has for what it does with these arguments. */
+function changeOf(command: string, { remain, workspaces }: NpmArguments): string {
+  if (command === 'audit' && remain[1] === 'fix') return 'audit fix';
+  // npm links the workspaces into node_modules after both (lib/utils/update-workspaces.js).
+  if (workspaces && remain.length === ({ init: 1, version: 2 } as Record<string, number>)[command])
+    return `${command} --workspace`;
+  return command;
+}
+
+/** Where `--prefix` is when only log level options are before it, else -1. */
+function leadingPrefix(rest: readonly string[]): number {
+  const at = rest.findIndex((word) => word === '--prefix' || word.startsWith('--prefix='));
+  return takeLogLevel(rest.slice(0, Math.max(at, 0))).rest.length === 0 ? at : -1;
+}
+
 export function routeNpm(argv: readonly string[]): NpmRoute {
-  const { remain, rest, usage, version } = parseNpmArguments(argv);
+  const parsed = parseNpmArguments(argv);
+  const { remain, rest, usage, version } = parsed;
   // These print and stop, whatever the command.
   if (usage || version || remain.length === 0) return { by: 'original' };
   const command = npmCommandName(remain[0]!);
   if (command === undefined) return { by: 'original' };
-  const refused = command === 'audit' && remain[1] === 'fix' ? 'audit fix' : command;
+  const refused = changeOf(command, parsed);
   if (Object.hasOwn(REFUSED, refused))
     return { by: 'refusal', command: refused, instead: REFUSED[refused]! };
-  const first = rest[0] ?? '';
-  const prefix = first === '--prefix' ? 2 : first.startsWith('--prefix=') ? 1 : 0;
-  const words = rest.slice(prefix);
+  const at = leadingPrefix(rest);
+  const prefix = at < 0 ? [] : rest.slice(at, at + (rest[at] === '--prefix' ? 2 : 1));
+  const words = at < 0 ? rest : [...rest.slice(0, at), ...rest.slice(at + prefix.length)];
   if (!(SCRIPTS.has(command) ? plainScript(command, words) : INSTALLS.has(command)))
     return { by: 'original' };
-  return { by: 'rifty', args: [...rest.slice(0, prefix), command, ...words] };
+  return { by: 'rifty', args: [...prefix, command, ...words] };
 }

@@ -18,6 +18,7 @@ import {
   parseSpec,
   readPackageJson,
   serializeProjectPackageJson,
+  sortedDependencies,
   writePackageJson,
 } from './npm-package-json.ts';
 import { type NpmInstallCommand, npmCommand } from './npm-scripts.ts';
@@ -48,6 +49,7 @@ import {
 import {
   type ShadowSubstitutionPlan,
   planAppliedShadowSubstitutions,
+  writeLockfileIfChanged,
 } from '@riftydev/npm-client/internal';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '@riftydev/shell';
 import type { PersistFailureReport, Vfs } from '@riftydev/vfs';
@@ -260,7 +262,7 @@ export type ParsedNpmInstallResult =
 
 export function parseNpmInstallRequest(
   specs: readonly string[],
-  command: NpmInstallCommand = 'install',
+  command: NpmInstallCommand | undefined,
 ): ParsedNpmInstallResult {
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
@@ -588,13 +590,11 @@ export async function executeNpmInstallOperation(
           lockMaps.dependencies[name] = optionalDependencies[name]!;
       }
       for (const section of ['dependencies', 'devDependencies', 'optionalDependencies'] as const) {
-        if (Object.keys(lockMaps[section]).length > 0) root[section] = { ...lockMaps[section] };
+        if (Object.keys(lockMaps[section]).length > 0)
+          root[section] = sortedDependencies(lockMaps[section]);
         else delete root[section];
       }
-      await deps.vfs.writeFile(
-        `${ctx.cwd}/package-lock.json`,
-        `${JSON.stringify(result.lockfile, null, 2)}\n`,
-      );
+      await writeLockfileIfChanged(deps.vfs, ctx.cwd, result.lockfile);
       packageJsonTextAtInstall = intendedSave;
     }
     // A STALE pin actually served this install (SWR): the tree came from a

@@ -1148,9 +1148,10 @@ describe('install — npm-authored lockfile replay', () => {
     lock.packages['']!.dependencies = { app: '1.0.0' };
     lock.packages['node_modules/app']!.optionalDependencies = { plugin: '1.0.0' };
     lock.packages['node_modules/plugin']!.peerDependencies = { host: '1.0.0' };
-    // Cache-miss + absent tarball = acquisition failure at the boundary.
+    // Not on disk, cache-miss + absent tarball = acquisition failure at the boundary.
     lock.packages['node_modules/plugin']!.integrity = `sha512-${'A'.repeat(86)}==`;
     await vfs.writeFile(lockPath, JSON.stringify(lock));
+    await vfs.rm('/proj/node_modules', { recursive: true });
     db.get('plugin')?.delete('1.0.0');
 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

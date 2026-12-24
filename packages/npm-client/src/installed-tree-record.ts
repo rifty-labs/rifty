@@ -6,7 +6,7 @@
  */
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
-import { holds } from './installed-tree-cleanup.ts';
+import { holds, identity } from './installed-tree-cleanup.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
 
 const recordPath = (cwd: string) => joinPath(cwd, 'node_modules/.package-lock.json');
@@ -24,6 +24,18 @@ export async function restoreTreeRecord(vfs: Vfs, cwd: string, text: string): Pr
   await vfs.writeFile(recordPath(cwd), text);
 }
 
+/** What a lock says of the packages at these paths and of what is bundled in them. */
+export function installedEntries(
+  { packages }: Lockfile,
+  installed: ReadonlySet<string>,
+): Lockfile['packages'] {
+  return Object.fromEntries(
+    Object.entries(packages).filter(
+      ([path, entry]) => installed.has(path) || (entry.inBundle && isUnder(path, installed)),
+    ),
+  );
+}
+
 /** `lockfile` is the lock of what is in `node_modules`, `installed` the paths that are there. */
 export async function writeTreeRecord(
   vfs: Vfs,
@@ -32,12 +44,9 @@ export async function writeTreeRecord(
   installed: ReadonlySet<string>,
 ): Promise<void> {
   const { name, version, lockfileVersion, requires, rifty } = lockfile;
-  const packages = Object.entries(lockfile.packages).filter(
-    ([path, entry]) => installed.has(path) || (entry.inBundle && isUnder(path, installed)),
-  );
   const record = {
     ...{ name, version, lockfileVersion, requires },
-    packages: Object.fromEntries(packages),
+    packages: installedEntries(lockfile, installed),
     ...(rifty !== undefined && { rifty }),
   };
   await restoreTreeRecord(vfs, cwd, `${JSON.stringify(record, null, 2)}\n`);
@@ -67,7 +76,9 @@ export async function finishedPackages(
     const next = lockfile.packages[relativePath];
     if (!before || !next || before.version !== next.version) continue;
     if (before.name !== next.name || before.integrity !== next.integrity) continue;
-    if (await holds(vfs, joinPath(cwd, relativePath), pkg.files)) finished.add(relativePath);
+    const manifest = pkg.files['package.json'];
+    const wanted = manifest && identity(new TextDecoder().decode(manifest));
+    if (await holds(vfs, joinPath(cwd, relativePath), wanted)) finished.add(relativePath);
   }
   return finished;
 }

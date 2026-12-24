@@ -32,7 +32,7 @@ export interface ProjectPackageJson {
   readonly layout?: JsonLayout;
 }
 
-/** npm sorts these when it saves. */
+/** npm sorts these when it saves, in the lock too. */
 export const DEPENDENCY_SECTIONS = [
   'dependencies',
   'devDependencies',
@@ -175,12 +175,13 @@ export async function writePackageJson(
   await vfs.writeFile(path, serializeProjectPackageJson(pkg));
 }
 
+export function sortedDependencies(section: object): Record<string, string> {
+  return Object.fromEntries(Object.entries(section).sort(([a], [b]) => a.localeCompare(b, 'en')));
+}
+
 export function serializeProjectPackageJson(pkg: ProjectPackageJson): string {
   const raw = { ...pkg.raw };
   for (const field of DEPENDENCY_SECTIONS)
-    if (raw[field])
-      raw[field] = Object.fromEntries(
-        Object.entries(raw[field]).sort(([a], [b]) => a.localeCompare(b, 'en')),
-      );
+    if (raw[field]) raw[field] = sortedDependencies(raw[field]);
   return serializeWithLayout(raw, pkg.layout ?? { indent: '  ', newline: '\n' });
 }

@@ -365,9 +365,9 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
     // (`backlog/runtime-js/node-eval-non-error-throw-rendering`).
     const hint = '(Use `node --trace-uncaught ...` to show where the exception was thrown)\n';
     for (const [code, stderr] of [
-      ["throw 'oops'", `oops\n${hint}\nNode.js v24.0.0\n`],
-      ['throw 5', `5\n${hint}\nNode.js v24.0.0\n`],
-      ['throw Object.create(null)', '{}\n\nNode.js v24.0.0\n'],
+      ["throw 'oops'", `oops\n${hint}\nNode.js ${process.version}\n`],
+      ['throw 5', `5\n${hint}\nNode.js ${process.version}\n`],
+      ['throw Object.create(null)', `{}\n\nNode.js ${process.version}\n`],
     ] as const) {
       const result = await runCode(code);
       expect({ code, stderr: result.stderr, exitCode: result.exitCode }).toEqual({
@@ -384,7 +384,7 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
     );
     // Node: the same report after its `[eval]:1` header, status 1 (PR #486 round 7; the header is missing).
     expect(natural).toMatchObject({
-      stderr: 'Error: L\n    at [eval]:1:55\n\nNode.js v24.0.0\n',
+      stderr: `Error: L\n    at [eval]:1:55\n\nNode.js ${process.version}\n`,
       exitCode: 1,
     });
     const explicit = await runCode(

@@ -171,7 +171,7 @@ it('rejects a mixed good/forged tar plan through real OwnerVfs before link write
     });
   }
 
-  const parsed = parseNpmInstallRequest(['good@1.0.0', 'evil@1.0.0']);
+  const parsed = parseNpmInstallRequest(['good@1.0.0', 'evil@1.0.0'], 'install');
   if (parsed.status === 'rejected') throw new Error(parsed.message);
   const sink = { write: (_chunk: string | Uint8Array): void => {} };
 

@@ -30,6 +30,7 @@ import type { Lockfile } from './linker.ts';
 import type { Packument, VersionManifest } from './registry.ts';
 import { RegistryClient } from './registry.ts';
 import { computeIntegrity } from './tarball-cache.ts';
+import { TARBALL_CACHE_ROOT } from './tarball-integrity.ts';
 
 type FixtureManifest = VersionManifest & {
   readonly bundleDependencies?: readonly string[];
@@ -134,10 +135,15 @@ async function readText(vfs: MemoryVfs, path: string): Promise<string> {
 
 const REAL_ROLLUP_NATIVE = 'throw new Error("REAL-NATIVE-SENTINEL");';
 /** Every rollup since 4 names its native builds. */
-const rollup5 = () =>
-  makeEntry('rollup', '5.0.0', {}, { 'dist/native.js': REAL_ROLLUP_NATIVE }, undefined, {
-    '@rollup/rollup-linux-x64-gnu': '5.0.0',
+const rollup6 = () =>
+  makeEntry('rollup', '6.0.0', {}, { 'dist/native.js': REAL_ROLLUP_NATIVE }, undefined, {
+    '@rollup/rollup-linux-x64-gnu': '6.0.0',
   });
+const rollupWithCompanion = async () =>
+  db(
+    ['rollup', await makeEntry('rollup', '4.62.2', {}, { 'dist/native.js': REAL_ROLLUP_NATIVE })],
+    ['@rollup/wasm-node', await makeEntry('@rollup/wasm-node', '4.62.2')],
+  );
 const requireFromRegistry = createRequire(
   new URL('../../../tools/shadow-registry/package.json', import.meta.url),
 );
@@ -238,6 +244,106 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(result.lockfile.packages['node_modules/@rollup/wasm-node']?.version).toBe('4.62.2');
     expect(await vfs.exists('/proj/node_modules/@rollup/wasm-node/package.json')).toBe(true);
     expect(lines).toContain('npm: rollup@4.62.2 internals patched from shadow registry');
+  });
+
+  // `"r": "npm:rollup@5"`, and what an override to `npm:rollup@…` resolves to. Without the shim
+  // the alias's own native.js runs, and a browser has no binding for it.
+  it('patches a rollup installed under an npm: alias, each version with its own companion', async () => {
+    const entries = db();
+    for (const name of ['rollup', '@rollup/wasm-node']) {
+      const published = await Promise.all(
+        ['4.62.2', '5.2.1'].map((version) => cliEntry(name, version)),
+      );
+      entries.set(name, new Map(published.map((entry) => [entry.manifest.version, entry])));
+    }
+    const dependencies = { r: 'npm:rollup@^5', rollup: '^4' };
+    const { vfs, result: fresh } = await installFixture(entries, dependencies);
+    const { result: replayed } = await installFixture(entries, dependencies, vfs);
+    expect(replayed.lockfile).toEqual(fresh.lockfile);
+    const versionOf = (path: string) => fresh.lockfile.packages[path]?.version;
+    for (const [path, version] of [
+      ['node_modules/r', '5.2.1'],
+      ['node_modules/rollup', '4.62.2'],
+    ] as const) {
+      expect(versionOf(path)).toBe(version);
+      const native = await readText(vfs, `/proj/${path}/dist/native.js`);
+      expect(native).toContain("require('@rollup/wasm-node/dist/native.js')");
+      // What that `require` finds from the package's own directory.
+      expect(
+        versionOf(`${path}/node_modules/@rollup/wasm-node`) ??
+          versionOf('node_modules/@rollup/wasm-node'),
+      ).toBe(version);
+    }
+    // One command, two claimants: npm 11 gives it to the first path (ADR-0633).
+    expect(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(launcher('r'));
+  });
+
+  // Vite 5 and rollup 4 to rollup 5, or one of two rollups brought to the other's version.
+  it('an update that hoists the companion leaves no older one for the rollup to find first', async () => {
+    const entries = db();
+    for (const name of ['rollup', '@rollup/wasm-node']) {
+      const published = await Promise.all(
+        ['4.62.2', '5.2.1'].map((version) => cliEntry(name, version)),
+      );
+      entries.set(name, new Map(published.map((entry) => [entry.manifest.version, entry])));
+    }
+    const nested = '/proj/node_modules/rollup/node_modules/@rollup/wasm-node';
+    const { vfs } = await installFixture(entries, { r: 'npm:rollup@5.2.1', rollup: '4.62.2' });
+    expect(await vfs.exists(nested)).toBe(true);
+    await installFixture(entries, { r: 'npm:rollup@5.2.1', rollup: '5.2.1' }, vfs);
+    expect(await vfs.exists(nested)).toBe(false);
+  });
+
+  // No published rollup brings one; the shim would load it.
+  it('refuses a rollup that bundles a companion of its own', async () => {
+    const rollup = await makeEntry(
+      'rollup',
+      '4.62.2',
+      { '@rollup/wasm-node': '*' },
+      {},
+      undefined,
+      {},
+      { bundleDependencies: ['@rollup/wasm-node'] },
+    );
+    await expect(installFixture(db(['rollup', rollup]), { rollup: '4.62.2' })).rejects.toThrow(
+      'npm-client.bundled-twin',
+    );
+  });
+
+  it('refuses an aliased rollup outside the proven range', async () => {
+    const entries = db(['rollup', await rollup6()]);
+    await expect(installFixture(entries, { r: 'npm:rollup@6.0.0' })).rejects.toThrow(
+      'shadow-registry.rollup@6.0.0',
+    );
+  });
+
+  it('leaves another package installed as `rollup` as published', async () => {
+    const wasm = await makeEntry(
+      '@rollup/wasm-node',
+      '4.62.2',
+      {},
+      { 'dist/native.js': REAL_ROLLUP_NATIVE },
+    );
+    const { vfs, result } = await installFixture(db(['@rollup/wasm-node', wasm]), {
+      rollup: 'npm:@rollup/wasm-node@4.62.2',
+    });
+    expect(await readText(vfs, '/proj/node_modules/rollup/dist/native.js')).toBe(
+      REAL_ROLLUP_NATIVE,
+    );
+    expect(Object.keys(result.lockfile.packages)).toEqual(['', 'node_modules/rollup']);
+  });
+
+  it('a resolver reads an aliased package outside a shim range as the walk does: as published', async () => {
+    const entries = db(['lightningcss-wasm', await makeEntry('lightningcss-wasm', '1.30.1')]);
+    const dependencies = { x: 'npm:lightningcss-wasm@1.30.1' };
+    const { vfs, result, registry } = await installFixture(entries, dependencies);
+    const again = await install('root', '1.0.0', dependencies, {
+      vfs,
+      cwd: '/proj',
+      registry,
+      resolverUrl: 'http://eddy.test',
+    });
+    expect(again.lockfile).toEqual(result.lockfile);
   });
 
   // As the registry has them: most rollups before 4 name fsevents in both dependency maps.
@@ -460,12 +566,12 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
   it('throws NotImplementedError for a rollup version outside the proven shim range', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    const registry = new FakeRegistry(db(['rollup', await rollup5()]));
+    const registry = new FakeRegistry(db(['rollup', await rollup6()]));
     await expect(
-      install('root', '1.0.0', { rollup: '5.0.0' }, { vfs, cwd: '/proj', registry }),
+      install('root', '1.0.0', { rollup: '6.0.0' }, { vfs, cwd: '/proj', registry }),
     ).rejects.toMatchObject({
       name: 'NotImplementedError',
-      message: expect.stringContaining('shadow-registry.rollup@5.0.0'),
+      message: expect.stringContaining('shadow-registry.rollup@6.0.0'),
     });
   });
 
@@ -473,7 +579,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
     const stable = await makeEntry('stable', '1.0.0');
-    const unsupported = await rollup5();
+    const unsupported = await rollup6();
     const registry = new FakeRegistry(db(['stable', stable], ['rollup', unsupported]));
     await install('root', '1.0.0', { stable: '1.0.0' }, { vfs, cwd: '/proj', registry });
     const lockfile = JSON.parse(await readText(vfs, '/proj/package-lock.json')) as {
@@ -490,9 +596,9 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     };
     const root = lockfile.packages[''];
     if (!root) throw new Error('test setup: root lockfile entry missing');
-    root.dependencies = { ...root.dependencies, rollup: '5.0.0' };
+    root.dependencies = { ...root.dependencies, rollup: '6.0.0' };
     lockfile.packages['node_modules/rollup'] = {
-      version: '5.0.0',
+      version: '6.0.0',
       optionalDependencies: unsupported.manifest.optionalDependencies,
       resolved: unsupported.manifest.dist.tarball,
       integrity: await computeIntegrity(unsupported.tarball),
@@ -504,7 +610,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
         name: 'root',
         version: '1.0.0',
         dependencies: { stable: '1.0.0' },
-        optionalDependencies: { rollup: '5.0.0' },
+        optionalDependencies: { rollup: '6.0.0' },
       }),
     );
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -520,7 +626,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(result.packages.map(({ name }) => name)).toEqual(['stable']);
     expect(await vfs.exists('/proj/node_modules/rollup/package.json')).toBe(false);
     expect(warn.mock.calls.map(([message]) => String(message))).toContainEqual(
-      expect.stringContaining('optional dependency rollup@5.0.0 of root could not be installed'),
+      expect.stringContaining('optional dependency rollup@6.0.0 of root could not be installed'),
     );
   });
 
@@ -602,10 +708,10 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     );
     const optionalRoot = await makeEntry('optional-root', '1.0.0', {
       foo: '1.0.0',
-      rollup: '5.0.0',
+      rollup: '6.0.0',
     });
     const bar = await makeEntry('bar', '2.0.0');
-    const unsupported = await rollup5();
+    const unsupported = await rollup6();
     const optionalIntegrity = await computeIntegrity(optionalRoot.tarball);
     const lockfile: Lockfile = {
       name: 'root',
@@ -618,12 +724,12 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
           version: '1.0.0',
           // Order is the fault: `foo` proves metadata ownership before the
           // later unsupported child stops the optional traversal.
-          dependencies: { foo: '1.0.0', rollup: '5.0.0' },
+          dependencies: { foo: '1.0.0', rollup: '6.0.0' },
           resolved: optionalRoot.manifest.dist.tarball,
           integrity: optionalIntegrity,
         },
         'node_modules/rollup': {
-          version: '5.0.0',
+          version: '6.0.0',
           dependencies: {},
           optionalDependencies: unsupported.manifest.optionalDependencies,
           resolved: unsupported.manifest.dist.tarball,
@@ -689,10 +795,13 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(http.requests.some(({ url }) => url.endsWith('/wasm-node-4.63.1.tgz'))).toBe(true);
   });
 
-  it('an optional package whose companion cannot be downloaded fails before beforeLink', async () => {
+  it.each([
+    '{"optionalDependencies":{"rollup":"4.63.1"}}',
+    '{"optionalDependencies":{"r":"npm:rollup@4.63.1"}}',
+  ])('%s, its companion cannot be downloaded: fails before beforeLink', async (packageJson) => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    await vfs.writeFile('/proj/package.json', '{"optionalDependencies":{"rollup":"4.63.1"}}');
+    await vfs.writeFile('/proj/package.json', packageJson);
     const http = await registryFixture();
     const beforeLink = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -756,6 +865,41 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
 });
 
 describe('shadow substitutions — registry twins + retained legacy redirects', () => {
+  it.each([
+    ['rollup', '@rollup/wasm-node', 'dist/native.js', () => rollupWithCompanion()],
+    ['esbuild', 'esbuild-wasm', 'lib/main.cjs', () => esbuildDb()],
+  ])(
+    'an installed optional %s stays whole when %s cannot be downloaded now',
+    async (name, twin, file, entries) => {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir('/proj', { recursive: true });
+      const published = await entries();
+      published.set('plain', new Map([['1.0.0', await makeEntry('plain', '1.0.0')]]));
+      const registry = new FakeRegistry(published);
+      const run = async (dependencies: object) => {
+        const optionalDependencies = { [name]: '*' };
+        await vfs.writeFile(
+          '/proj/package.json',
+          JSON.stringify({ dependencies, optionalDependencies }),
+        );
+        return install({ vfs, cwd: '/proj', registry, onSubstitution: () => {} });
+      };
+      const first = await run({});
+      const patched = await readText(vfs, `/proj/node_modules/${name}/${file}`);
+      await vfs.rm(TARBALL_CACHE_ROOT, { recursive: true });
+      vi.spyOn(registry, 'getTarball').mockImplementation(async (url) => {
+        if (url.includes(encodeURIComponent(twin))) throw new Error('503');
+        return (published.get('plain') ?? published.get(name))!.get('1.0.0')!.tarball;
+      });
+      const second = await run({ plain: '1.0.0' });
+      expect(await vfs.exists('/proj/node_modules/plain/package.json')).toBe(true);
+      expect(await readText(vfs, `/proj/node_modules/${name}/${file}`)).toBe(patched);
+      expect(await vfs.exists(`/proj/node_modules/${twin}/package.json`)).toBe(true);
+      for (const path of [name, twin].map((at) => `node_modules/${at}`))
+        expect(second.lockfile.packages[path]).toEqual(first.lockfile.packages[path]);
+    },
+  );
+
   async function esbuildDb() {
     return db(
       [

@@ -1,0 +1,310 @@
+# both shells
+echo a; echo ${x:0:1}; echo b
+echo a; echo ${x y}; echo b
+echo a; echo ${x?gone}; echo b
+echo a; echo ${x:?}; echo b
+echo a; echo ${x?}; echo b
+x=; echo ${x:?}; echo b
+x=; echo "[${x?e}]"; echo b
+(echo ${x?in}); echo "after $?"
+y=$(echo ${x?in}); echo "after $?"
+echo ${1:=a}; echo b
+echo ${@:-none} ${#@} ${#*}
+set -- a b; echo ${#@} ${#*} ${@#a} "${@%b}" ${*:-n}
+set -- 'a b' c; for i in "${@:-z}"; do echo "[$i]"; done
+set --; for i in "${@:-z y}"; do echo "[$i]"; done
+for i in "${x:-"$@"}"; do echo "[$i]"; done; echo end
+for i in ${x:-a "b c" d}; do echo "[$i]"; done
+for i in "${x:-a "b c" d}"; do echo "[$i]"; done
+for i in "${x:-a 'b c' d}"; do echo "[$i]"; done
+for i in ${x:-a\ b c}; do echo "[$i]"; done
+for i in ${x:-}; do echo "[$i]"; done; echo n
+for i in "${x:-}"; do echo "[$i]"; done; echo n
+for i in ${x:-""}; do echo "[$i]"; done; echo n
+echo ${x:-~} ${x:-~/a} "${x:-~}" a${x:-~}
+echo ${x:-*}
+x='a.b.c'; echo ${x#*.} ${x##*.} ${x%.*} ${x%%.*} ${x#"*"} ${x#a?}
+x='a*b'; echo ${x#a"*"} ${x%'*'b} "${x#a"*"}" "${x%'*b'}"
+p='a*'; x=abc; echo "[${x#$p}] [${x#"$p"}] [${x##$p}]"
+x=/a/b/c.txt; echo ${x##*/} ${x%/*} ${x#/} ${x%.txt}.md
+x=ab; echo ${x#[a-c]} ${x#[!x]} ${x%[[:alpha:]]} "${x%]}"
+x='a}b'; echo ${x%\}b} "${x%\}b}" ${x%'}b'} "${x:+a\}b}"
+x=привет; echo ${#x} ${x%??}
+echo ${#} ${#x} ${#?} ${#1}
+echo ${#x:-3}
+set -u; echo ${#x}; echo b
+set -u; echo ${x-ok} ${x+no} ${x:-ok2}; echo ${x#a}; echo b
+x=1; echo ${x+set} ${y+set} ${x:+s} ; y=; echo ${y:+s}.${y+s}
+echo ${x:=v} $x; echo ${x=w} $x
+y=${x:=1} true; echo $x
+x=5 ; y=${x:+$((x*2))}; echo $y
+echo "${x:-$(echo sub; false)} $?"
+echo ${x-a}${x-b} "${x-a b}c"
+cat <<X⏎${x:-"a"} ${x:-'b'} ${x:-\a} ${x:-"} c}"} ${z:-"$((1+1))"}⏎X
+echo "${x:-a\"b}" "${x:-\$}" "${x:-a"}"b}"
+echo ${x:-'}'} ${x:-"}"} ${x:-${y:-z w}} ${x:-(} ${x:-a#b} ${x:-a;b} ${x:-<>&} ${x:-a|b}
+echo ${x:-a⏎b}; echo "${x:-a⏎b}"
+x=${y:-a b}; echo "$x"; export z=${y:-c d}; echo "$z"; x=${y:-~}:${y:-a~}; echo $x
+x="a b  c"; echo ${x#a} "${x#a}"; for i in ${x% *}; do echo "[$i]"; done
+x='*'; echo ${x:+*zz} "${x#a}"
+x=a; x=${x}b${x:+c}; echo $x
+echo ${x:-"a  b"} ${x:-a  b} ${x:="p  q"} "$x"
+echo ${0##*/} ${?:-1} ${#:-1} ${##} ${#0}
+echo ${x:=$(echo hi; false)} $?
+x=abc; echo ${x%$y} ${x%"c"} ${x%%*} "[${x##*}]" "[${x#*}]" ${x#abc}.
+x=aXbXc; echo ${x%X*} ${x%%X*} ${x#*X} ${x##*X}
+x=a.tar.gz; echo ${x%.*} ${x%%.*} ${x%.tar.gz} ${x#*.}; y=${x%.gz}; echo $y
+x='[a]'; echo ${x#[} ${x#\[} ${x#'['} ${x%]} ${x#[[]a}
+x='a\b'; echo ${x#a\\} ${x%\\b} ${x#*'\'}
+x='a-b'; echo ${x#[a-]} ${x%[!-]} ${x#a[-x]}
+x=${1+"$@"}; set -- 'p q' r; for i in ${1+"$@"}; do echo "[$i]"; done
+echo c; echo ${x?w} > nofile; echo d
+echo "${x:-"a b"}" ${x:-"a"'b'c}
+echo "$x${y:-}"z; for i in $x${y-}; do echo n; done; for i in ${y-}""; do echo "[$i]"; done
+A=1 echo ${A:-u}; A=2 B=${A:-u} env | grep B=
+until=3; echo ${until} ${x:-if then fi}
+x=abcdef; echo ${x:1} ${x:1:2} ${x: -2} ${x: -3:2} ${x:1:-1} ${x:10} ${x:(-2)} ${x:0:0}. ${x::2}
+x=abc; echo ${x:1:-5}; echo b
+x=abc; n=1; echo ${x:n} ${x:$n:1} ${x:n+1} ${x:n:n}
+set -- a b c d; echo ${@:2} ${@:2:2} ${@:0} "${@: -1}" ${*:1:1} ${@:9}.
+set -- a b c; for i in "${@:2}"; do echo "[$i]"; done
+x=aabbaa; echo ${x/a/X} ${x//a/X} ${x/#a/X} ${x/%a/X} ${x/a} ${x//a} ${x//b/} ${x/z/Y}
+x=a/b/c; echo ${x//\//.} ${x////.} "${x//\//-}" ${x//'/'/_}
+x='a b'; echo ${x// /_} "${x/ /}" ${x//[ab]/"$x"}
+x=abc; echo ${x/b/&&} ${x/b/\&} ${x/b/"&"} "${x/b/[&]}"
+x=abc; r='<&>'; echo ${x/b/$r} "${x/b/$r}" ${x/b/"$r"}
+x=hello; echo ${x^} ${x^^} ${x^^l} ${x^[h]}; x=HELLO; echo ${x,} ${x,,} ${x,,L}
+set -- ab cd; echo ${@/b/X} "${@^}" ${*%?}
+x=abc; echo ${x/*/Y} ${x//?/Z} ${x/%/end} ${x/#/st} ${x//}
+x=abcabc; echo ${x/b*c/-} ${x//b?/-}
+x=/usr/local; echo ${x/local/bin} ${x//[^a-z]/_}
+[ -n "${CI:-}" ] && echo ci || echo local
+export PORT="${PORT:-3000}"; env | grep PORT
+f=src/app.test.ts; b="${f##*/}"; echo "${b%%.*}" "${b#*.}" "${f%/*}/x"
+echo $((1+2*3)) $(( (1+2)*3 )) $((7/2)) $((-7/2)) $((-7%3)) $((1<<3)) $((5&3|8^1))
+x=5; echo $((x+1)) $(($x+1)) $((x*x)) $((nope+1)) $((x>3)) $((x>3?1:0)) $((!x)) $((~x))
+echo $((010)) $((0x1F)) $((2#101)); echo b
+echo $((09)); echo b
+echo a; echo $((1/0)); echo b
+echo a; echo $((1%0)); echo b
+echo a; echo $((1+)); echo b
+echo a; echo $((1 2)); echo b
+echo a; echo $((a b)); echo b
+echo a; echo $((1.5)); echo b
+echo a; echo $(()); echo b
+x=abc; echo $((x)); echo b
+x='1+2'; echo $((x*2)); echo b
+x=' 7 '; echo $((x*2)); echo b
+i=1; echo $((i++)) $i $((++i)) $i $((i--)) $i; echo b
+i=1; echo $((i+=2)) $i $((i=5)) $((i*=3)) $((i<<=1)) $((i%=7)) $i
+echo $((9223372036854775807+1)) $((-9223372036854775808)) $((9223372036854775808)) $((99999999999999999999))
+echo $((2**10)); echo b
+echo $((1,2)); echo b
+echo $((1&&0)) $((1||0)) $((0||0)) $((1&&2)) $((1==1)) $((1!=1)) $((1<=2)) $((-1<0))
+echo $((1<<64)) $((1<<-1)) $((-1>>1)) $((-1>>63))
+echo $(( $(echo 3) + `echo 4` )) $((${x:-6}+1))
+echo $(("1"+1)); echo b
+echo $(('1'+1)); echo b
+echo "$((1+1))" $((1+1))a a$((1 + 1))"b c"
+IFS=1; echo $((212)) "$((212))"
+echo $((a=3)) $a $((b+=1)) $b; echo $((0?x=1:2)) "[$x]"
+echo $((1?2:3?4:5)) $((0 ? 1 : 0 ? 2 : 3)) $((0&&(x=9))) "[$x]"
+set -- 4 5; echo $(($1*$2)) $(($#+1))
+set -u; echo $((q+1)); echo b
+echo $((0x)); echo b
+echo $((08+1)); echo b
+echo $((36#z)) $((16#ff)) $((64#_)); echo b
+echo $((1⏎+2))
+echo $(( 1 + # c⏎ 2))
+((echo hi); echo b)
+x=y; y=z; z=3; echo $((x)); x=x; echo $((x)); echo b
+echo $((- - 1)) $((-+1)) $((!!5)) $((3 - -2)) $((3--2)) $((x--1)); echo b
+echo $((1 <2)) $((2>=2)) $((3^3)) $((1|2&3))
+echo a; y=$((1/0)); echo "b $?"
+echo a; echo hi > $((1/0)); echo "b $?"
+( echo $((1/0)) ); echo "b $?"
+x=010; echo $((x)) $((x+1)); x=0x10; echo $((x)); x=; echo $((x)); x=-3; echo $((x+1)) $((-x)); x=' '; echo $((x))
+echo $(( 1 / 0 )); echo b
+echo $((  1 + )); echo b
+echo $((x=y=3)) $x $y
+echo $((1?2,3:4)); echo b
+echo $((1 ? 2)); echo b
+echo $((1=2)); echo b
+echo $((x+=)); echo b
+echo $((2**-1)); echo b
+echo $((2**3**2)) $((-2**2)) $((~0)) $((1+2<<1)) $((7&3==3))
+echo $((3#5)); echo b
+echo $((1#0)); echo b
+echo $((1;2)); echo b
+echo $((++5)) $((--5)); echo b
+echo $((5++)); echo b
+echo $((a+++1)) $a; echo b
+echo $((x@1)); echo b
+echo $(( )); echo b
+echo $((é)); echo b
+x=5; echo $((x+=x+=2)) $x
+echo $(( \1 + 1 )); echo b
+echo "$((`echo 2`*$(echo 3)))" $((${#PATH}>3))
+x=3; echo ${x}$((x))$x; echo $((x))x "$((x))"
+echo $(( $x )); echo b
+echo $(((1+2)*3)) $(((1)+(2)))
+echo $((1*)) ; echo b
+echo $((*1)) ; echo b
+echo $((1+*2)) ; echo b
+i=0; while [ $i -lt 3 ]; do echo $i; i=$((i + 1)); done
+n=$((RANDOM_ % 2)); echo $n; t=$(( 3 * 60 + 5 )); echo "$((t / 60))m$((t % 60))s"
+x=ab; case $x in a*) echo 1;; *) echo 2;; esac; case x in y) ;; esac; echo $?
+case $x in ''|b) echo e;; esac; case "a b" in "a b") echo q;; esac
+x=b; p='[a-c]'; case $x in $p) echo m;; esac; case $x in "$p") echo n;; *) echo o;; esac
+case a in (a) echo p;; esac; case a in a) esac; echo $?
+false; case a in a) ;; esac; echo $?
+false; case a in b) ;; esac; echo $?
+false; case $(false) in *) echo $?;; esac
+false; case a in a) echo $?;; esac
+case a/b in */b) echo s;; esac; case .x in *) echo d;; esac
+case ~ in /h) echo t;; esac; case /h in ~) echo u;; esac
+case a in a ) echo x;;⏎⏎b) echo y;⏎esac | cat; echo z
+x='*'; case abc in $x) echo g;; esac; case abc in "$x") echo h;; *) echo i;; esac
+for i in 1 2 3; do case $i in 2) continue;; esac; echo $i; done
+case a in a|b) echo or;; esac > f; cat f
+case ${x:-d} in d) echo def;; esac; case $((1+1)) in 2) echo two;; esac
+case 'a\b' in a\\b) echo bs;; esac; x='a\*'; case 'a*' in $x) echo esc;; esac
+case é in ?) echo one;; ??) echo two;; esac
+case a in in) ;; esac; echo r; case in in in) echo in;; esac
+case a in esac; echo $?
+case a in if) echo;; a) if true; then echo y; fi;; esac
+set -e; case a in a) false;; esac; echo no
+case a in a) exit 3;; esac; echo no
+case a in a) false;; esac; echo $?
+case a in $(echo a)) echo sub;; esac; case $(echo b) in b) echo k;; esac
+case "$1" in build|b) echo b;; test) echo t;; "") echo "usage";; *) echo "unknown $1"; esac
+case abc in a?c) echo q;; esac; case 5 in [0-9]) echo d;; esac; case x in [!0-9]) echo nd;; esac
+case A in [[:lower:]]) echo l;; [[:upper:]]) echo u;; esac; case ' ' in [[:space:]]) echo s;; esac
+case ']' in []]) echo b;; esac; case - in [a-]) echo d;; esac; case b in [c-a]) echo no;; *) echo r;; esac
+case a in a) echo 1; echo 2 ;; esac && echo and
+case a⏎in⏎a)⏎echo nl⏎;;⏎esac
+case a in a) case b in b) echo nest;; esac;; esac
+echo "${x#$(echo ran >&2)}" ${x%$(echo ran >&2)}
+x= y=${x:=2}; echo "$x:$y"
+i=0 a=$((i+=1)); echo "$i $a"; x=1 y=$x$((x=3)) z=$x; echo $x $y $z
+x=1 x=$((x+1)) x=$((x+1)) env | grep ^x=; echo "[$x]"
+set -a; x=1 y=$((x+=1)); env | grep '^[xy]=' | cat > f; grep x f; grep y f
+set -- a b; IFS=:; x=$*; y=${*:-n}; echo "$x|$y"; case $* in a:b) echo colon;; *) echo other;; esac
+set -- a b; IFS=; x=$*; echo "$x"; IFS=:; export Y=$*; IFS=' '; echo "$Y"
+set --; for i in "${*:+y}" x"${@:+y}"; do echo "[$i]"; done
+case x in x) false;; $(echo y)) :;; esac && echo ok
+false; case x in $(true; echo x)) echo $?;; esac
+case aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in ************b) echo x;; *) echo no;; esac
+x=abcabcabd; echo ${x#*b*c} ${x##*b*c} ${x%b*c*} ${x%%b*c*} ${x#*b*c*d}. ${x##*} ${x%c*b?}
+x=-9223372036854775808; echo $((x)); x=9223372036854775808; [ -n "$x" ] && echo $((x - x + 1)); echo b
+x=1 y=$(env | grep ^x=) true; x=2 env | grep ^x=; unset z; z=$((1+1)) w=$(env | grep ^z=); echo "[$w]"
+read x <<E⏎${u:=a}⏎E⏎echo "[$x][$u] $?"; nosuch 2>/dev/null <<E⏎a⏎E⏎echo $?
+echo "${x:-~:}"; set -- a b; IFS=:; echo ${#1}; IFS=; set -- '' ''; echo "${*:-n}"
+set -- ''; for i in "${@:+x}" "${*:+x}" ${@:+x}; do echo "[$i]"; done
+echo F > f; x=$(cat) echo hi < f; x=$(cat) env < f > o; grep ^x= o; x=$(cat) < f; echo "[$x]"
+x=${y:=1} cat < nofile; echo "$? [$y]"; x=${z:=1} : < nofile; echo "$? [$z]"
+y=${x:=one} echo content > ${x:-two}; ls
+echo F > f; x=$(echo e >&2) cat f 2> err; cat err
+export x; env > ${x:=out}; grep ^x= out; echo "${x:-unset}"
+f=a; f=b echo hi > $f; ls; x=1 : > ${x:-two}; ls
+(echo "$out") > ${out:=file}; cat file; echo "[$out]"
+(cat) < ${F:?no}; echo on $?
+command cat < ${F:?no}; echo on $?
+command -- env > ${y:=out}; echo "[$y]"
+command echo hi > ${y:=out}; echo "[$y]"; command -v echo > ${z:=out}; echo "[$z]"
+x=0; x=1 y=$((x+=1)) env > o; grep '^[y]=' o; echo $x
+x=0; x=1 y=$((x+=1)) true; echo $x; y=$((x+=1)) true; echo $x
+B=1; echo "${B:-'{}'}" "${C:-'{}'}" "${B:+'a}'}"
+echo "${B:-\'}\'}" "${B:-"it's"}"
+cat <<E⏎${B:-'a}b'} k⏎E
+file=; : "${file%$(touch ran)}"; test -e ran; echo $?
+file=; set -u; : "${file%$suffix}"; echo done
+echo hi | (cat) < ${F:?err}; echo $?
+echo hi | case x in x) cat;; esac < ${F:?err}; echo $?
+echo hi | { echo ${F:?err}; }; echo $?
+3< ${f:=/dev/null}; echo "[$f]"
+3< ${f:?missing}; echo "after $?"
+X=${input:-$(false)} exit
+X=$(false) true $?; echo $?; X=$(false) echo $?
+x=abc; p='#a'; echo "${x/$p/X}"; p='%c'; echo "${x/$p/Y}" "${x/"$p"/Y}" "${x//$p/Y}"
+x=abc; echo "${x/#a/X}" "${x/%c/X}" "${x/#/X}" "${x/%/X}" "${x/#}" "${x/%c}" "${x/#b/X}" "${x/%b/X}" "${x/%a*c/X}" "${x/%*b/X}"
+x='#a%b'; echo ${x/\#a/T} ${x/"#"a/U} ${x/\%b/V} "${x//#/W}" "${x//%/W}" "${x//#a/W}"
+x=/h; HOME=/h; echo ${x/#~/T} ${x/~/T}
+x=a/b/c; echo "${x////-}" "${x///-}" "${x/\//-}" "${x/%\/c/-}" "${x/#a\//-}" ${x//\//}
+PORT=3000; echo "${PO\⏎RT}" "${PORT\⏎}" "${P\⏎ORT:\⏎-x}" ${#PO\⏎RT} $P\⏎ORT "${#}"
+echo $(( echo + 1 )\⏎)
+echo $((1 + \⏎ 1))
+command -- -cmd < ${F:?missing}; echo "after $?"
+command chdir < ${F:?missing}; echo "after $?"
+echo "${00}" "${01}" "${10}"
+echo ${#} ${##} ${#?} ${#@} ${#*} ${#0}; set -- a b; echo ${#} ${#1} ${#@}
+echo ${#x} ${#-x} ${#:-y} ${##a}
+x=abc; echo ${x:1} ${x: -1} ${x:0:1} ${x:-z} ${x:+z} ${x-z} ${x+z}
+cat f0 2>/dev/null; echo hi > f; x=$(cat f; false) y=$? cat < f; echo $? $x
+s=5; echo $((s - SECONDSX)); RANDOMX=3; echo $((RANDOMX % 2))
+x=aXbXc; echo ${x%X*} ${x%%X*} ${x#*X} ${x##*X} ${x/X*/} ${x/%X*/-} ${x/#*X/-}
+case b in [^a]) echo y;; *) echo n;; esac
+echo $((1 ? x=3 : 2)) $x; echo $((0 ? 2 : x=3)); echo next
+# bash
+cat <<E⏎${u:=a}$((i += 1))⏎E⏎echo "[$u][$i]"; ls > ${l:=o}; echo "[$l]"; echo a > ${m:=o}; echo "[$m]"
+cat <<E⏎${u:?no}⏎E⏎echo "b $?"; cat < ${u:?no}; echo "c $?"; (cat < ${u:?no}); echo "d $?"
+< ${u:?no} || echo b; > ${u:=o}; echo "[$u]"
+true | cat ${u:?no}; echo $?; set -u; cat <<< $nope; echo "b $?"
+echo a <<< ${u:?no}; echo b
+for w in ${x:-~:a} ${x:-~/b:~} "${x:-~:}" ${x:=~:~/b}; do echo "[$w]"; done
+set --; set -u; echo ${@/"$p"} ${@#$p} ${*^^$p}; echo b
+x=ßé; echo ${x^^} ${x^}
+((1+1)); echo $?; ((0)); echo $?; ((i=5)); echo $i
+for ((i=0;i<3;i++)); do echo $i; done; echo end $i
+for ((;;)); do break; done; echo ok
+((1/0)); echo $?
+for ((i=0;i<1/0;i++)); do echo x; done; echo $?
+for ((i=1/0;i<1;i++)); do echo x; done; echo $?
+for ((i=0;i<2;i=1/0)); do echo x; done; echo $?
+if ((2>1)); then echo y; fi; ((1)) && echo z
+(( x = 1 ⏎ + 2 )); echo $x
+for ((i=0; i<5; i++)) do [ $i = 1 ] && continue; [ $i = 3 ] && break; echo $i; done; echo $i
+for ((i=0;i<2;i++)) ; do false; done; echo $?
+for ((i=0;i<2;i++))⏎do echo $i⏎done
+for ((i=0;i<0;i++)); do :; done; echo $?
+false; for ((i=0;i<0;i++)); do :; done; echo $?
+set -e; ((0)); echo no
+set -e; ((0)) || echo yes; if ((0)); then :; fi; echo z
+((0)) > f; echo $? ; ls; ((1)) 2>&1 | cat; echo $?
+! ((0)); echo $?; i=3; while ((i-- > 0)); do echo $i; done
+((a=1, b=a+1)); echo $a $b; ((a)) ; (( ! a )); echo $?
+for ((i=0,j=3;i<j;i++,j--)); do echo $i$j; done
+((1+)); echo $?
+case a in a) echo 1;& b) echo 2;; c) echo 3;; esac; echo $?
+case a in a) echo 1;;& b) echo 2;; [a]) echo 3;; esac; echo $?
+case a in a) false;& b) ;; esac; echo $?
+echo $((echo hi) | cat)
+for (( ; ; )); do echo once; break; done; for ((i=0; ; i++)); do ((i>1)) && break; echo $i; done
+for ((i=0; $nope; )); do echo no; done; for ((; "" ;)); do echo no; done; echo end
+i=0 a=$((i++)) b=$((i++)); echo "$i $a $b"
+echo "[${x/#/pre}]" ${x/$(echo ran >&2)/q} ${x:$(echo ran >&2)1}; x=; echo ${x/#/pre}
+x=abc; echo ${x:5:1/0}; echo "${x:1:$(echo once >&2; echo 1)}"; echo ${x:}; echo b
+x=abc; echo "${x/a/~}" ${x/a/~/q} ${x/a/"~"} ${x/a/\~}
+case x in x) false;;& $(echo y)) :;; esac && echo ok
+case x in x) true;;& $(echo y; false)) :;; esac && echo ok
+false; case x in x) ;& y) echo $?;; esac; false; case x in x) ;& y) ;; esac; echo $?
+set --; for i in "${@:+y}" "${@+y}"; do echo "[$i]"; done
+((echo ')')); echo $?
+echo $((echo "a)") ; echo b) $((echo '$$)') | cat)
+((echo "a)b"); echo c)
+x='i++'; i=2; echo $((x++)) $x $i
+x=abcabcabd; echo ${x/b*c/-} ${x//b*a/-} ${x/%b*c*/-} ${x/#*b*c/-}
+x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; case $x in *a*a*a*a*a*a*a*a*b) echo x;; *) echo no;; esac
+echo $((10#$n)); echo b
+case © in [[:punct:]]) echo p;; esac; case ١ in [[:alnum:]]) echo n;; esac; case   in [[:space:]]) echo s;; esac
+set -e; (cat) < ${F:?no} || echo caught; (exit 3) > o || echo $?
+echo "${B:-'a"}"b'}" "${B:-'$((1 + 1))}'}" "${B-'a b'  'c d'}"
+x=ab_9!; echo "${x//[[:word:]]/x}" ${x//[![:ascii:]]/x}; case é in [[:word:]]) echo w;; esac; touch _a; echo [[:word:]]*
+x=aXbaXbaa; echo "${x//a*b/-}" "${x//b*a/-}" "${x/a*b/-}" "${x//?*c/-}" "${x/#a*X/-}" "${x//*/-}"
+x=aab; echo "${x//a*c/-}" "${x/#b*c/-}" "${x//a*/-}" "${x//z*/-}"
+((1/0)); echo "after $?"
+SECONDS_=9; ((SECONDS_ > 3)) && echo y; COLUMNS=80; echo $((COLUMNS / 2)) $(( ${COLUMNS} / 4 ))
+X=${input:-$(false)} cat <<< "$?"
+echo a > a; echo b > b; echo [^a] [!a] [^b]
+n=1; echo $((5++3)) $((5 - -n)) $((5- -n)); echo $((5--n)); echo no
+echo $(( ${COLUMNS:-80} - 2 ))

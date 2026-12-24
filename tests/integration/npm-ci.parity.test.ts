@@ -45,6 +45,8 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   },
   scripted: { '1.0.0': { scripts: { postinstall: 'echo made > made.txt' } } },
   broken: { '1.0.0': { scripts: { postinstall: 'exit 3' } } },
+  // Its tarball is gone from the registry.
+  withdrawn: { '1.0.0': {} },
   // What stands in: bcryptjs, esbuild-wasm from its own tarball; without COI for one version only.
   bcrypt: { '6.0.0': { dependencies: { plain: '1.0.0' } } },
   bcryptjs: { '3.0.3': {} },
@@ -91,7 +93,7 @@ beforeAll(async () => {
           ? new Uint8Array(await readFile(ESBUILD_WASM))
           : await gzip(concat(...members, TAR_TRAILER));
       const path = `${name}/-/${version}.tgz`;
-      tarballs.set(path, bytes);
+      if (name !== 'withdrawn') tarballs.set(path, bytes);
       const integrity = await computeIntegrity(bytes);
       versions[version] = { ...manifest, dist: { tarball: `${origin}/${path}`, integrity } };
     }
@@ -417,6 +419,24 @@ describe('refuses a lock it cannot install, before it touches node_modules', () 
     // npm has emptied node_modules by then.
     expect({ ...ours.own, ...ours.installed }).toEqual(project);
   });
+});
+
+it('[fault: network] an optional package that is installed and cannot be fetched again leaves', async () => {
+  const optionalDependencies = { withdrawn: '1.0.0' };
+  const files = await locked({ dependencies: { plain: '^1.0.0' }, optionalDependencies });
+  const project = {
+    ...files,
+    'node_modules/withdrawn/package.json': '{"name":"withdrawn","version":"1.0.0"}',
+  };
+  const [real, ours] = [await npm(project, 'npm ci'), await rifty(project, 'npm ci')];
+  expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+  expect(Object.keys(real.installed)).toEqual([
+    'node_modules/plain/index.js',
+    'node_modules/plain/package.json',
+  ]);
+  expect(ours.installed).toEqual(real.installed);
+  expect(ours.own).toEqual(real.own);
+  expect(ours.record).toEqual(real.record);
 });
 
 it('runs the scripts of packages, then of the project, all of them every time', async () => {

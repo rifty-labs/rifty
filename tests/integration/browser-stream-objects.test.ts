@@ -25,7 +25,7 @@ import { EventEmitter } from 'node:events';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Stream } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -119,11 +119,12 @@ function getBundledRunner(): string {
     target: 'node24',
     external: ['@exodus/bytes/*', 'esbuild', 'isolated-vm', 'ws', 'undici'],
   });
-  // Beside the bundle that reads it, as every host serves it (ADR-0630).
-  copyFileSync(
-    join(repo, 'packages/runtime-js/src/node-crypto/generated/node-crypto.wasm'),
-    join(bundledRunnerDir, 'node-crypto.wasm'),
-  );
+  // Beside the bundle that reads them, as every host serves them (ADR-0640).
+  for (const file of ['node-crypto/generated/node-crypto.wasm', 'zlib-engine/generated/zlib.wasm'])
+    copyFileSync(
+      join(repo, 'packages/runtime-js/src', file),
+      join(bundledRunnerDir, basename(file)),
+    );
   return bundledRunnerPath;
 }
 

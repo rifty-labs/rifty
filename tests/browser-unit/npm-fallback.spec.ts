@@ -9,7 +9,13 @@ import {
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
 import * as install from './fixtures/npm-fallback/install.ts';
-import { type Call, FILES, ORIGINAL, onNode } from './fixtures/npm-fallback/scenario.ts';
+import {
+  type Call,
+  FILES,
+  ORIGINAL,
+  PROJECT_BIN,
+  onNode,
+} from './fixtures/npm-fallback/scenario.ts';
 import * as scripts from './fixtures/npm-fallback/scripts.ts';
 
 const registryOrigin = new URL(registryUpstream({})).origin;
@@ -46,7 +52,7 @@ async function open(page: Page, image: () => Buffer | undefined, files = FILES) 
 }
 
 test('a program finds npm: scripts are rifty’s, what it lacks the image’s', async ({ page }) => {
-  const node = onNode(ORIGINAL);
+  const node = onNode([PROJECT_BIN, ...ORIGINAL]);
   const image = buildNpmImage();
   const { requests, line, call } = await open(page, () => image);
   try {
@@ -63,6 +69,7 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
       expect(update).toMatchObject({ code: 1, stdout: '' });
       expect(update.stderr).toContain('npm.update (it changes the tree');
     }
+    const answers: Call[] = [await call(PROJECT_BIN)];
     for (const form of ['inherit', 'sync']) {
       const { out } = await line(`node call.cjs ${form} run hello -- a b`);
       expect(out, form).toMatch(/\na,b\n(?:code|status) \S*0/);
@@ -72,7 +79,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     expect((await line('ls /usr/local/lib/node_modules')).out).toBe('');
     expect(requests()).toBe(0);
 
-    const answers: Call[] = [];
     for (const words of ORIGINAL) answers.push(await call(words));
     expect(answers).toEqual(await node);
     expect(await line('npm pkg get name')).toEqual({ exit: 0, out: '"app"\n' });

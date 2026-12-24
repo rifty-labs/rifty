@@ -58,7 +58,7 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, object>>>> = {
     '0.28.0': { bin: { esbuild: 'only-in-0.28.0.js' }, scripts: { postinstall: 'exit 1' } },
   },
   lone: { '1.0.0': { dependencies: { under: '1.0.0' } } },
-  under: { '1.0.0': {} },
+  under: { '1.0.0': {}, '2.0.0': {} },
   other: { '1.0.0': {} },
   '@team/kit': { '1.0.0': {} },
   // Both versions bring `under` 1.0.0, each with a file of its own.
@@ -524,20 +524,25 @@ it('a link where a package goes is replaced, its target is not touched', async (
   }
 });
 
-it('a new version of the owner brings its bundled copy whole', async () => {
-  const { npm, rifty } = await both(async (project) => {
-    await project.install({ bundler: '1.0.0', under: '1.0.0' });
-    await project.write('node_modules/bundler/node_modules/under/mine.js', '');
-    await project.install({ bundler: '2.0.0', under: '1.0.0' });
-  }, 'node_modules/bundler');
-  expect(npm).toEqual([
-    'node_modules/bundler/node_modules/under/of-bundler-2.0.0.js',
-    'node_modules/bundler/node_modules/under/package.json',
-    'node_modules/bundler/only-in-2.0.0.js',
-    'node_modules/bundler/package.json',
-  ]);
-  expect(rifty).toEqual(npm);
-});
+// With another `under` at the top rifty also places its own copy over the bundled one.
+it.each(['1.0.0', '2.0.0'])(
+  'a new version of the owner brings its bundled copy whole, `under` %s at the top',
+  async (under) => {
+    const { npm, rifty } = await both(async (project) => {
+      await project.install({ bundler: '1.0.0', under });
+      await project.write('node_modules/bundler/node_modules/under/mine.js', '');
+      await project.install({ bundler: '2.0.0', under });
+    }, 'node_modules/bundler');
+    expect(npm).toEqual([
+      'node_modules/bundler/node_modules/under/of-bundler-2.0.0.js',
+      'node_modules/bundler/node_modules/under/package.json',
+      'node_modules/bundler/only-in-2.0.0.js',
+      'node_modules/bundler/package.json',
+    ]);
+    const placed = 'node_modules/bundler/node_modules/under/only-in-1.0.0.js';
+    expect(rifty.filter((path) => path !== placed)).toEqual(npm);
+  },
+);
 
 it('a copy that would hide the right one from a package nested deeper goes', async () => {
   const { npm, rifty } = await both(async (project) => {

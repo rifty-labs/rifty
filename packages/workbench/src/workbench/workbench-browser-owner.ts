@@ -72,7 +72,10 @@ import {
   type ProjectTerminalSnapshot,
   createProjectTerminal,
 } from './project-terminal.ts';
-import { proveRiftyServiceWorkerControl } from './service-worker-control.ts';
+import {
+  probeControlledPreview,
+  proveRiftyServiceWorkerControl,
+} from './service-worker-control.ts';
 import {
   type BrowserOwnerDependencies,
   browserDependencies,
@@ -835,13 +838,8 @@ export function startBrowserWorkspaceOwner(
         // Mounted, SW-proven routes add HTTP proof and share retirement's route barrier.
         mountRoute: () => () => {},
         proveServiceWorkerControl: () => transport.previews.settleRoutes(),
-        probe: async (url, signal) => {
-          const response = await dependencies.fetch(url, {
-            cache: 'no-store',
-            signal,
-          });
-          return { ok: response.ok, status: response.status };
-        },
+        probe: (url, signal) =>
+          probeControlledPreview(dependencies, deployment.previewPrefix, url, signal),
       });
 
     const closeOwner = async (): Promise<void> => {

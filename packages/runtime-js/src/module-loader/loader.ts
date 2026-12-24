@@ -5,6 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
+import { spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -14,6 +15,7 @@ import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
+import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import {
   type CjsExtensionHook,
   type CjsExtensions,
@@ -50,7 +52,7 @@ import {
   projectNodeEvalError,
 } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
-import { hasUnmappedExtension } from './resolved-module-read.ts';
+import { type ModuleAnalysisLookup, hasUnmappedExtension } from './resolved-module-read.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
@@ -87,6 +89,8 @@ export interface ModuleLoaderOptions {
   readonly twinSubstitution?: TwinSubstitution;
   /** Plans other realms made of the same source (`esm-transform-store.ts`, ADR-0631). */
   readonly esmTransformStore?: EsmTransformStore;
+  /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template, ADR-0572). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 export interface ModuleLoader {
@@ -121,6 +125,7 @@ const STUB_FROM_FILE_DEFAULT = '/__entry__';
 // biome-ignore lint/security/noGlobalEval: exact unwrapped Node CLI eval seam.
 const indirectEvalPrimordial = globalThis.eval;
 const objectDefinePropertyPrimordial = Object.defineProperty;
+const objectHasOwnPrimordial = Object.hasOwn;
 const jsonParsePrimordial = JSON.parse;
 const reflectApplyPrimordial = Reflect.apply;
 const stringEndsWithPrimordial = String.prototype.endsWith;
@@ -133,7 +138,9 @@ function stringEndsWith(value: string, suffix: string): boolean {
 
 export interface NodeEvalScriptRunner {
   readonly registry: ModuleRegistry;
-  run(source: string): unknown;
+  /** Its cache is the program's: `--require` preloads go through it. */
+  readonly loader: ModuleLoader;
+  run(source: string, compiler?: NodeEvalCompiler): unknown;
   /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
   importModule(source: string): Promise<unknown>;
 }
@@ -282,6 +289,8 @@ function createModuleLoaderCore(
   const stagePendingResolved = (resolved: ResolvedModule) => {
     if (!resolved.twinCandidate) pendingResolved = resolved;
   };
+  // What the default `.js` hook read with the text it compiles: valid for that text only.
+  let pendingAnalysis: { readonly source: string; readonly analysis: CjsAnalysis } | undefined;
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     const resolved = consumePendingResolved(filename);
     if (resolved.kind === 'esm') {
@@ -295,7 +304,11 @@ function createModuleLoaderCore(
       module === mainModule && filename === mainId
         ? resolver.mainSource?.(filename, resolved.packageRoot)
         : undefined;
-    module._compile(source ?? resolved.source, filename);
+    const text = source ?? resolved.source;
+    // Own only: a guest's `Object.prototype.analysis` is no record.
+    const analysis = objectHasOwnPrimordial(resolved, 'analysis') ? resolved.analysis : undefined;
+    if (analysis !== undefined) pendingAnalysis = { source: resolved.source, analysis };
+    module._compile(text, filename);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
     module.exports = jsonParsePrimordial(consumePendingResolved(filename).source) as Record<
@@ -412,6 +425,11 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
+    precomputedCjs(source: string): CjsAnalysis | undefined {
+      const pending = pendingAnalysis;
+      pendingAnalysis = undefined;
+      return pending?.source === source ? pending.analysis : undefined;
+    },
     // Node's `new Module`: the current `Module.prototype`, `Object.prototype` when not an object.
     get modulePrototype(): object {
       const proto: unknown = nodeModule.Module.prototype;
@@ -653,8 +671,9 @@ function createModuleLoaderCore(
             configurable: true,
           });
       }
+      const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${text}\n//# sourceURL=${name}`,
+        `${text}\n//# sourceURL=${url}`,
       ]);
     },
     importNodeEvalModule(source) {
@@ -694,20 +713,24 @@ export function createNodeEvalScriptRunner(opts: {
   readonly vfs: FsSync;
   readonly cwd: string;
   readonly explicitCommonJs: boolean;
-  readonly compiler?: NodeEvalCompiler;
   readonly name?: NodeEvalName;
   /** `import()` in the source loads through this loader; else it is the host's own. */
   readonly imports?: boolean;
   readonly twinSubstitution?: TwinSubstitution;
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }): NodeEvalScriptRunner {
   const core = createModuleLoaderCore(opts.vfs, {
     cwd: opts.cwd,
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+    ...(opts.precomputedAnalysis === undefined
+      ? {}
+      : { precomputedAnalysis: opts.precomputedAnalysis }),
   });
   return {
     registry: core.loader.registry,
-    run: (source) =>
-      core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler, opts.name, opts.imports),
+    loader: core.loader,
+    run: (source, compiler) =>
+      core.runNodeEvalScript(source, opts.explicitCommonJs, compiler, opts.name, opts.imports),
     importModule: (source) => core.importNodeEvalModule(source),
   };
 }

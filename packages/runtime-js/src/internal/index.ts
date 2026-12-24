@@ -9,6 +9,7 @@ export {
   installNoCoiChildFsOwner,
   noCoiNpmFallback,
   noCoiNpmImageUrl,
+  noCoiSandboxId,
   NO_COI_CHILD_NAME,
 } from '../ipc/no-coi-child-transport.ts';
 export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';
@@ -139,10 +140,15 @@ export {
   encodeEsmStorePut,
 } from '../module-loader/esm-transform-store.ts';
 export { installRealmFunction } from '../module-loader/realm-function.ts';
+// The loader's analysis of a template file, computed by the isolate host's template build (ADR-0572
+// Corrections 2026-12-21).
+export { type ModuleAnalysis, analyzeModule } from '../module-loader/module-analysis.ts';
+export type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
 export {
   installChildCommandExecutor,
   lookupChildCommand,
 } from '../builtins/child_process-commands.ts';
+export { installEngineMemoryUsage } from '../builtins/memory-usage.ts';
 export { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 export { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
 export {

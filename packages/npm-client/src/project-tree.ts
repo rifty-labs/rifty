@@ -1,5 +1,6 @@
 /** npm over one project and rifty's registry client: the tree of an install, or whether a lock has it. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { joinPath } from '@riftydev/vfs/internal';
 import { type Npm, type NpmHost, createNpm } from './ideal-tree.ts';
 import {
   type Downloads,
@@ -17,6 +18,7 @@ import {
   placedPackages,
   resolveInstallTree,
 } from './install-tree.ts';
+import { holds } from './installed-tree-cleanup.ts';
 import { type NormalizedInstallRequest, refusesScripts } from './installer-request.ts';
 import type { InstallOptions, InstallResolution } from './installer.ts';
 import { admittedPackument, assertAdmitted } from './internal/shadow/admission.ts';
@@ -166,6 +168,9 @@ export function openProject({
           const isLocked = prior.lock?.packages[location]?.integrity === integrity;
           return prior.lock && isLocked ? (add ? 'project' : 'eddy') : null;
         },
+        isInstalled: async ({ location, packageName: name, version }) =>
+          !(opts.replacesTree || prior.frozen) &&
+          holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
       warnLeftOut(tree.root, policy, packages.dropped, unread);
       return { ...packages, tree, npm, resolution };

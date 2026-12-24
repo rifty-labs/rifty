@@ -106,6 +106,8 @@ const GRAPHS: Published = {
   'deep-one': { '1.0.0': of({ 'one-only': '1.0.0' }) },
   // `leaf` 1 comes in the tarball, the registry's newest is 2.
   carrier: { '1.0.0': { ...of({ leaf: '*' }), bundleDependencies: ['leaf'] } },
+  // The one in the tarball is not the one the package asks for.
+  misfit: { '1.0.0': { ...of({ leaf: '2.0.0' }), bundleDependencies: ['leaf'] } },
   // npm keeps a one-string `os`/`cpu` as it is.
   linux: { '1.0.0': { os: 'linux' } },
   native: { '1.0.0': { cpu: 'x64', os: 'linux' } },
@@ -116,6 +118,7 @@ const LATEST: Dependencies = { old: '1.0.0', rc: '1.0.0', only: '' };
 /** What a tarball carries below its own `node_modules`. */
 const CARRIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'carrier@1.0.0': { leaf: '1.0.0' },
+  'misfit@1.0.0': { leaf: '1.0.0' },
 };
 const NO_TARBALL = '/gone/-/1.0.0.tgz';
 const SETS = fixture<Readonly<Record<string, readonly Dependencies[]>>>('sets.json');
@@ -385,6 +388,15 @@ describe('small graphs land where npm puts them', () => {
     const app = await project();
     await app.vfs.writeFile('/project/package-lock.json', theirs!.text);
     expect(versions(await app.install({ carrier: '1.0.0' }))[path]).toBe('1.0.0');
+    expect(await app.lock()).toBe(theirs!.text);
+  });
+
+  it('a bundled one its package does not accept stays, as in npm', ROW, async () => {
+    const dependencies = { misfit: '1.0.0' };
+    const [theirs] = await npm([dependencies]);
+    expect(versions(theirs!.tree)['node_modules/misfit/node_modules/leaf']).toBe('1.0.0');
+    const app = await project();
+    expect(versions(await app.install(dependencies))).toEqual(versions(theirs!.tree));
     expect(await app.lock()).toBe(theirs!.text);
   });
 

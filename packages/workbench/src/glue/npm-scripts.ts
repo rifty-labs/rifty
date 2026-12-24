@@ -16,6 +16,7 @@ import {
 import { lifecycleEnv, npmCommandEnv, scriptFailureReport } from './npm-lifecycle.ts';
 import { atLogLevel, isNpmFailure, npmLog, takeLogLevel } from './npm-log.ts';
 import { readPackageJsonScripts } from './npm-package-json.ts';
+import { appendScriptArguments, scriptWords } from './npm-script-arguments.ts';
 import type { NpmShellCommandDeps } from './npm-shell-command.ts';
 import { UNINSTALL_ALIASES } from './npm-uninstall.ts';
 
@@ -254,19 +255,31 @@ async function runPackageScript(
   const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
   const log = npmLog(ctx);
   const scriptName = args[0];
+  let manifest: Manifest;
+  let packageScripts: Record<string, string>;
+  try {
+    manifest = await readManifest(deps.vfs, ctx.cwd);
+    packageScripts = readPackageJsonScripts(manifest as Record<string, unknown>);
+  } catch (error) {
+    if (log.silent) return 1;
+    throw error;
+  }
   if (!scriptName) {
     // npm lists the scripts here, and lists nothing at this level.
     if (log.silent && (await deps.vfs.exists(`${ctx.cwd}/package.json`))) return 0;
     ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
     return 1;
   }
-  if (scriptName.startsWith('-')) {
-    ctx.stderr.write(`npm: flag '${scriptName}' not supported for run\n`);
+  const { flags, operands } = scriptWords(args.slice(1));
+  // Each would run the script in another directory, and the next word is its value.
+  const refused = scriptName.startsWith('-')
+    ? scriptName
+    : flags.find((flag) => /^(?:--prefix|-C|--workspace|-w)(?:=|$)/.test(flag));
+  if (refused !== undefined) {
+    ctx.stderr.write(`npm: flag '${refused.split('=')[0]}' not supported for run\n`);
     return 1;
   }
 
-  const manifest = await readManifest(deps.vfs, ctx.cwd);
-  const packageScripts = readPackageJsonScripts(manifest as Record<string, unknown>);
   const command = packageScripts[scriptName];
   if (!command) {
     log.error(`npm: missing script '${scriptName}'\n`);
@@ -276,7 +289,7 @@ async function runPackageScript(
   const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
   const steps: readonly (readonly [event: string, command?: string, line?: string])[] = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
-    [scriptName, command, appendScriptArguments(command, scriptForwardArgs(args))],
+    [scriptName, command, appendScriptArguments(command, operands)],
     [`post${scriptName}`, hooks[`post${scriptName}`]],
   ];
   let result: ShellCommandResult = 0;
@@ -287,21 +300,6 @@ async function runPackageScript(
     if (shellCommandExitCode(result) !== 0) return result;
   }
   return result;
-}
-
-function scriptForwardArgs(args: readonly string[]): readonly string[] {
-  const rest = args.slice(1);
-  return rest[0] === '--' ? rest.slice(1) : [];
-}
-
-function appendScriptArguments(command: string, args: readonly string[]): string {
-  if (args.length === 0) return command;
-  return `${command} ${args.map(quoteShellWord).join(' ')}`;
-}
-
-function quoteShellWord(value: string): string {
-  if (value.length > 0 && !/[\s'"\\;&|<>$*?\[]/u.test(value)) return value;
-  return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 function npmPrefixInvocation(
