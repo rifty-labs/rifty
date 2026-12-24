@@ -1,7 +1,8 @@
 import type { Vfs } from '@riftydev/vfs';
 
-/** nopt's Boolean reading of a config string, which `.npmrc`, `npm_config_*` and `--x=y` share. */
-function npmBoolean(value: string): boolean {
+/** nopt's Boolean reading of a config string, which `.npmrc` and `npm_config_*` share. */
+function npmBoolean(text: string): boolean {
+  const value = text.trim();
   if (value === 'null' || value === 'false') return false;
   return Number.isNaN(Number(value)) || Number(value) !== 0;
 }
@@ -21,7 +22,8 @@ export async function npmConfigValue(
   key: 'ignore-scripts' | 'loglevel' | 'registry',
 ): Promise<{ readonly value: string; readonly from: string } | undefined> {
   const inherited = npmEnvValue(env, key);
-  if (inherited !== undefined) return { value: inherited, from: 'the environment' };
+  if (inherited !== undefined)
+    return { value: npmField(inherited, key, env), from: 'the environment' };
   const path = `${cwd}/.npmrc`;
   if (!(await vfs.exists(path))) return undefined;
   const value = npmrcValue(await vfs.readFileText(path), key, env);
@@ -47,7 +49,7 @@ export async function npmIgnoreScripts(
 ): Promise<boolean> {
   if (flag !== undefined) return flag;
   const set = await npmConfigValue(vfs, source, 'ignore-scripts');
-  return set !== undefined && (set.value === '' || npmBoolean(set.value));
+  return set !== undefined && npmBoolean(set.value);
 }
 
 /** Of npm's settings, those rifty reads, as npm hands them to its scripts (`set-envs.js`): one that
@@ -92,26 +94,52 @@ function npmrcValue(
   env: Readonly<Record<string, string>>,
 ): string | undefined {
   let result: string | undefined;
-  for (const raw of text.split(/[\r\n]+/u)) {
-    const line = raw.trim();
-    if (line.startsWith('[')) break;
+  for (const line of text.split(/[\r\n]+/u)) {
+    if (/^\[[^\]]*\]\s*$/u.test(line)) break;
     const [name = '', ...rest] = line.split('=');
-    if (iniText(name) !== key) continue;
-    result = iniText(rest.join('=')).replace(
-      /\$\{([^}]+)\}/gu,
-      (reference, variable: string) => env[variable] ?? reference,
-    );
+    // `key[]=` makes a list, and any list is true.
+    if (key === 'ignore-scripts' && iniText(name) === `${key}[]`) return 'true';
+    if (iniText(name) === key) result = npmField(iniText(rest.join('=')), key, env);
   }
   return result;
 }
 
-/** Without its quotes, or without the comment an unquoted text ends in. */
-function iniText(text: string): string {
-  const quoted = /^(["'])(.*)\1$/u.exec(text.trim());
-  return quoted ? quoted[2]! : text.replace(/[;#].*$/u, '').trim();
+/** @npmcli/config's `parse-field.js`: a boolean is read before its variables are. */
+function npmField(raw: string, key: string, env: Readonly<Record<string, string>>): string {
+  const text = raw.trim();
+  if (key === 'ignore-scripts' && text === '') return 'true';
+  if (key === 'ignore-scripts' && text === 'undefined') return 'false';
+  return expand(text, env);
 }
 
-/** npm reads its flags anywhere before `--`; nopt takes a following `true`/`false` as the value. */
+/** `${NAME}` and `${NAME?}` of @npmcli/config's `env-replace.js`: a missing name stays, or is empty. */
+function expand(text: string, env: Readonly<Record<string, string>>): string {
+  return text.replace(
+    /(?<!\\)(\\*)\$\{([^${}?]+)(\?)?\}/gu,
+    (reference, escapes: string, name: string, optional?: string) =>
+      escapes.length % 2 === 1
+        ? reference.slice((escapes.length + 1) / 2)
+        : escapes.slice(escapes.length / 2) + (env[name] ?? (optional ? '' : `\${${name}}`)),
+  );
+}
+
+/** `ini`'s reading of a key or value: JSON in quotes, else up to an unescaped `;` or `#`. */
+function iniText(text: string): string {
+  const quoted = /^(["'])(.*)\1$/u.exec(text.trim());
+  if (!quoted) {
+    const [plain] = /^(?:\\.|[^;#\\]|\\$)*/u.exec(text.trim())!;
+    return plain.replace(/\\([\\;#])/gu, '$1').trim();
+  }
+  const json = quoted[1] === '"' ? quoted[0] : quoted[2]!;
+  try {
+    return String(JSON.parse(json));
+  } catch {
+    return json;
+  }
+}
+
+/** npm reads its flags anywhere before `--`; nopt takes `true`/`false`, after `=` or next, as the
+ * value, and any other text after `=` as the next word. */
 export function takeIgnoreScripts(args: readonly string[]): {
   readonly ignoreScripts?: boolean;
   readonly rest: readonly string[];
@@ -132,7 +160,8 @@ export function takeIgnoreScripts(args: readonly string[]): {
       value = next;
       index += 1;
     }
-    ignoreScripts = (value === undefined || npmBoolean(value)) !== (flag[1] !== undefined);
+    if (value && value !== 'true' && value !== 'false') rest.push(value);
+    ignoreScripts = (value !== 'false') !== (flag[1] !== undefined);
   }
   return { ignoreScripts, rest };
 }
