@@ -176,6 +176,9 @@ row(
         end('server req close');
       });
       req.resume();
+      // Aborted once the server holds the request: a clock would race the connection.
+      ac.abort();
+      out('req', `after abort destroyed=${creq.destroyed}`);
     };
     const creq = request({ method: 'POST' });
     const ac = new AbortController();
@@ -190,10 +193,6 @@ row(
       end('req close');
     });
     creq.write('a');
-    setTimeout(() => {
-      ac.abort();
-      out('req', `after abort destroyed=${creq.destroyed}`);
-    }, 20);
     return () => creq.destroy();
   },
 );

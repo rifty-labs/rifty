@@ -77,14 +77,17 @@ row('late finished(ws) after close', async (L) => {
   const ws = fs.createWriteStream(out());
   ws.end('x');
   await new Promise((r) => ws.on('close', r));
+  let called = false;
   await Promise.race([
     new Promise((res) =>
       stream.finished(ws, (e) => {
+        called = true;
         L.push(`cb ${e2s(e)}`);
         res();
       }),
     ),
-    settle(300).then(() => L.push('no cb')),
+    // Names a missing callback; once it came, a stalled loop must not append this.
+    settle(300).then(() => called || L.push('no cb')),
   ]);
 });
 (async () => {
