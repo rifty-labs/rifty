@@ -338,13 +338,35 @@ context with the worker's top-level-only code cache, profiled with `--cpu-prof`;
    stores V8 13.6 runs several times slower, #1425): the template-index row again. `exec-vm.mjs`, empty file, three
    interleaved pairs, n 11 each: `restoreLayered` 21.2 → 18.6 ms.
 
-**Paired** (`pair.mjs --level light --rounds 5 --cycles 6 --max-load 20`, main vs head, one hold with the memory rows;
-`pair-deltas.mjs`: per cycle B − A of the two back-to-back blocks, by phase — each step owns a phase: 2 the top-level,
-1 + 5 the template index, 3 `resolve`, 4 `read`; the row `mixed text (main)`, 423 KB of Cyrillic with short ASCII runs,
-watches step 4's slow side): pending — `/tmp/rifty-heavy.lock` held by other tracks' series; queued.
+**Paired** (`pair.mjs --level light --rounds 5 --cycles 6 --max-load 20`: main `7d772e099` vs the head (step 4 removed),
+2026-12-24, linux-x64 WSL2, Node v24.16.0, n 30 warm per row and build, load1 1.3–2.3 at block starts, 10.5 / 8.2 in the
+last cycle (its blocks hold the max column); `pair-deltas.mjs`: per cycle B − A of the two back-to-back blocks, median
+[min–max] over 6 cycles, ms. Each step owns a phase: 2 the top-level, 1 + 5 the template index, 3 `resolve` (its walk also
+serves `read`); `mixed text (main)` (423 KB of Cyrillic with short ASCII runs) watched step 4):
 
-**Memory**: pending (same hold: `runCode` / `exec` floor at 1 MiB steps, guest `heapUsed` after set-up, the least
-`memoryLimitMb` over the template).
+| row | e2e | top-level | template index | `require` | resolve | read |
+|---|---:|---:|---:|---:|---:|---:|
+| empty | −6.9 [−32–99] | −1.4 [−2.4–17] | −5.0 [−7.0–6.0] | — | — | — |
+| mixed text (main) | −4.8 [−9.8–224] | −1.9 [−2.1–25] | −5.0 [−6.0–8.0] | — (entry 0.0 [−1.0–23]) | — | — |
+| require pdf-lib | −32 [−39–133] | −1.5 [−2.0–20] | −4.0 [−5.0–5.0] | −24 [−30–58] | −15 [−21–10] | −8.5 [−10–9.0] |
+| require exceljs | −68 [−139–304] | −1.6 [−4.2–22] | −4.0 [−6.0–8.0] | −63 [−117–183] | −39 [−57–15] | −15 [−35–35] |
+| require docx | −9.2 [−32–116] | −1.8 [−4.5–24] | −4.5 [−7.0–7.0] | −1.5 [−8.0–28] | 0.0 [−1.0–1.0] | −0.5 [−3.0–11] |
+| require pptxgenjs | −14 [−43–146] | −1.4 [−6.1–16] | −5.0 [−7.0–6.0] | −7.5 [−18–38] | −7.5 [−11–4.0] | −0.5 [−2.0–19] |
+| pdf (pdf-lib) | −31 [−78–191] | −1.9 [−5.2–14] | −5.0 [−8.0–5.0] | −24 [−45–57] | −14 [−18–−6.0] | −5.0 [−13–18] |
+| xlsx (exceljs) | −65 [−74–451] | −1.6 [−3.2–18] | −5.0 [−5.0–9.0] | −65 [−108–255] | −46 [−65–21] | −9.5 [−16–39] |
+| docx (docx) | −71 [−112–90]\* | −2.2 [−5.3–16] | −4.0 [−6.0–5.0] | −0.8 [−3.0–34] | −0.5 [−1.0–0.0] | −0.5 [−2.0–10] |
+| pptx (pptxgenjs) | −16 [−41–209] | −2.2 [−4.1–26] | −5.0 [−6.5–14] | −5.0 [−13–42] | −4.0 [−6.0–6.5] | 0.0 [−1.5–14] |
+
+setUp and entry 0 everywhere (±0.5). \* The worker's `settle()` wait (~100 ms in `wire.in` after an xlsx / docx / pdf run, then a
+retire: `distribution/isolate-host-worker-retires-after-each-template-run` 2026-12-24) fell on 17 of 29 main and 8 of 20 head
+docx calls, 1 / 10 xlsx: with `wire.in` taken out, docx −10.7 [−14–137], xlsx −69 [−151–443]. n below 30 there and in pptx: calls
+on a worker spawned after such a retire, counted cold. `registerTemplate` 3 744 → 3 754 ms (medians of 6 processes: equal).
+
+**Memory** (`mem.mjs`, same builds, one hold, order main, head, head, main; equal in both passes of each): the guest's
+`heapUsed` after set-up `runCode` 12.13 → 10.09–10.10 MB, `exec` 12.18 → 10.10 MB, `exec` over the template 19.53–19.54 →
+16.05–16.06 MB. Floors at 1 MiB steps (10 of 10 runs) `runCode` 11 / `exec` 14 MiB on both (13 / 13 on main `8a317e5c0`
+earlier the same day: main's or the edge's, not this change; the README's «about 13» is watched by `measure-edges.mjs`); the
+least `memoryLimitMb` over the template (bisection, 5 of 5 at the result) empty 98 / pdf 104 / xlsx 110 on both.
 
 **Measured, not built** (the manager, 2026-12-24: measure and name). By `exec-vm.mjs`'s profile (an indication, the
 `vm` path): `setUp`'s stream core (`createStreamCore`, Node's own stream sources wired per run, ADR-0575) about 4 ms of

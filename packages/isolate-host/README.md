@@ -783,6 +783,14 @@ interleaved in one machine-lock hold, 4 runs each, load 10–17: worker RSS 1 / 
 back-to-back template runs: §Sandbox template. The absolute rows above are the earlier
 quiet-machine ones (macOS, their date).
 
+The guest's own work per `exec` (PR #1439, 2026-12-24, linux-x64, Node v24.16.0; main `7d772e099` and it interleaved in one
+machine-lock hold, the phase probe at its light level, n 30 per row, load 1.3–2.3; paired medians): a warm `exec` over the
+four-library template, empty file −6.9 ms (119 → 113), `require('pdf-lib')` −32 (232 → 202), `require('exceljs')` −68
+(461 → 392), the pdf / xlsx generators −31 / −65; of it the bundle's top-level −1.4 to −2.2, the template index −4 to −5,
+module resolve −15 / −39 and read −8.5 / −15 (pdf-lib / exceljs). The guest's heap after set-up 12.1 → 10.1 MB (`runCode`),
+19.5 → 16.1 MB (`exec` over the template); the `memoryLimitMb` floors (§API) and the least one over the template unchanged. Detail:
+`docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/` §Own cost per exec.
+
 The same machine with a child process per call (ADR-0557, before this pool):
 p50 137 ms per call; 8 concurrent calls peaked at 1118 MiB. Concurrent calls
 sleep 500 ms. A guest's heap counts on top of this, up to `memoryLimitMb`.
