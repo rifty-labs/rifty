@@ -2380,15 +2380,16 @@ it('keeps two terminals serialized after a conflicting merge', async () => {
 });
 
 // Declared gap (backlog `shell/git-ignore-matching`): git replaces ignored node_modules without
-// `-f` too (`git`); rifty refuses and touches nothing (`rifty`).
+// `-f` too (`git`); rifty refuses and touches no file (`rifty`).
+// The stamp goes either way: it is dropped when git names the paths, before it can refuse.
 const REPLACED = { a: 'old', installed: false, stamp: false };
-const UNTOUCHED = { a: 'new', installed: true, stamp: true };
+const REFUSED = { a: 'new', installed: true, stamp: false };
 it.each([
   { command: 'checkout -f old', git: REPLACED, rifty: REPLACED },
-  { command: 'checkout old', git: REPLACED, rifty: UNTOUCHED },
-  { command: 'checkout -b n old', git: REPLACED, rifty: UNTOUCHED },
+  { command: 'checkout old', git: REPLACED, rifty: REFUSED },
+  { command: 'checkout -b n old', git: REPLACED, rifty: REFUSED },
 ])(
-  'git $command over ignored node_modules: the install stamp goes only with the files',
+  'git $command over ignored node_modules: an install stamp never outlives the files',
   async ({ command, git, rifty }) => {
     const h = harness();
     h.vfs.publishSnapshot();

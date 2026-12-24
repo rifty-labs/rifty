@@ -78,16 +78,14 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   // `-b <name>` alone names the commit HEAD is on: git does not look at the files.
   const inPlace = create === true && startPoint === undefined && !force;
   let kept: SwitchResult['kept'] = [];
-  // Also when only refs move: a host may hold every write back until it has seen the paths.
-  const beforeWrite = async (): Promise<void> => {
-    await repo.preflight([from, to].filter((oid) => oid !== undefined));
-    if (create) await clearRefDirectory(repo, ref);
-  };
-  if (inPlace || to === undefined) await beforeWrite();
-  else {
+  // Also when only refs move: a host may hold every write back until it has seen the paths. Its
+  // refusal comes before git's own: moving a file out of the way would not help there.
+  await repo.preflight([from, to].filter((oid) => oid !== undefined));
+  if (create) await clearRefDirectory(repo, ref);
+  if (!inPlace && to !== undefined) {
     const root = `${dir}/`.replace(/\/+$/, '/');
     const cwd = input.cwd?.startsWith(root) ? input.cwd.slice(root.length) : undefined;
-    await switchTree({ fs, dir, from, to, force, cwd, beforeWrite });
+    await switchTree({ fs, dir, from, to, force, cwd });
   }
 
   const symbolic = (create || exists) && !detach;

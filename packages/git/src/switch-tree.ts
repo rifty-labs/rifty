@@ -47,8 +47,6 @@ export interface SwitchTreeInput {
   readonly force: boolean;
   /** Repo-relative directory of the caller: git keeps it when it empties. */
   readonly cwd: string | undefined;
-  /** Runs once nothing refuses the switch any more. */
-  beforeWrite(): Promise<void>;
 }
 
 type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
@@ -271,7 +269,6 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     blobs.set(oid, (await git.readBlob({ fs, dir, cache, oid })).blob);
   }
 
-  await input.beforeWrite();
   const emptied = new Set<string>();
   for (const path of remove) {
     const { above, stat } = await at(path);
