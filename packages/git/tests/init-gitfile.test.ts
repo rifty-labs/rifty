@@ -24,3 +24,18 @@ it.each(['/r/d', '/r/d/', '/r/d/.', '/r/x/../d', '/r/l'])(
     );
   },
 );
+
+it('init again leaves the config, by a link and `..` too', async () => {
+  installMemoryFs();
+  const disk = syncMirror();
+  const git = (dir: string) => makeGit({ fs: vfsToGitFs(disk), dir });
+  disk.mkdirSync('/r/lib/deep', { recursive: true });
+  await git('/r').init();
+  disk.writeFileSync('/r/lib/.git', new TextEncoder().encode('gitdir: ../.git/modules/lib\n'));
+  disk.symlinkSync('lib/deep', '/r/via');
+  await git('/r').setConfig('core.ignorecase', 'true');
+  for (const dir of ['/r', '/r/via/..']) {
+    await git(dir).init();
+    expect(await git('/r').getConfig('core.ignorecase'), dir).toBe('true');
+  }
+});

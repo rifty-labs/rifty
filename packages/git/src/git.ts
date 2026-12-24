@@ -701,7 +701,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         await gatedFs.lstat(`${pointer.slice('gitdir: '.length)}/HEAD`);
         return;
       }
-      const fresh = (await gatedFs.lstat(abs('.git/config')).catch(absentOnProbe)) === false;
+      const fresh = (await gatedFs.lstat(`${dotgit}/config`).catch(absentOnProbe)) === false;
       await git.init({ fs, dir, defaultBranch: 'main' });
       if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
     },
