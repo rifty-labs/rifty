@@ -116,6 +116,30 @@ export class NotCommitError extends Error {
   }
 }
 
+/** A name of a commit the repository does not have: a ref to it, or a parent's. */
+export class LostTipError extends Error {
+  constructor(readonly tip: string) {
+    super(`bad object ${tip}`);
+    this.name = 'LostTipError';
+  }
+}
+
+/** The history leads to a commit the repository does not have. */
+export class LostHistoryError<Entry> extends Error {
+  constructor(
+    readonly lost: string,
+    /** Its child, which is not listed either. */
+    readonly child: string,
+    /** What needed it: the comparison of a path, the reading of a range, the next step. */
+    readonly why: 'path' | 'range' | 'walk',
+    /** What was found before it; none in a range, where all is read first. */
+    readonly listed: readonly Entry[],
+  ) {
+    super(`Could not read ${lost}`);
+    this.name = 'LostHistoryError';
+  }
+}
+
 /** A push git does not begin: where to, or what, is not clear. */
 export class PushRefusal extends Error {
   constructor(message: string) {

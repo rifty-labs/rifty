@@ -1,0 +1,479 @@
+/** `git log` beside the host's git: which commits, in which order, in which words. */
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { Repo, base, native, older, session } from './_host-git.ts';
+
+/** Each commit has its own author, date and zone. */
+let minute = 0;
+function dated(r: Repo, ...args: string[]): Repo {
+  const at = 1_700_000_000 + 60 * minute++;
+  const run = native(r.dir, args, {
+    GIT_AUTHOR_NAME: 'A U',
+    GIT_AUTHOR_EMAIL: 'a@x',
+    GIT_COMMITTER_NAME: 'C',
+    GIT_COMMITTER_EMAIL: 'c@y',
+    GIT_AUTHOR_DATE: `${at} ${['+0130', '-0800', '+0000'][minute % 3]}`,
+    GIT_COMMITTER_DATE: `${at + 30} -0330`,
+  });
+  if (run.code !== 0) throw new Error(`git ${args.join(' ')}: ${run.err}`);
+  return r;
+}
+const commit = (r: Repo, ...messages: string[]): Repo =>
+  dated(r.git('add', '-A'), 'commit', '-q', ...messages.flatMap((text) => ['-m', text]));
+
+beforeAll(() => {
+  const r = new Repo(base).mkdir('.');
+  r.git('init', '-q', '-b', 'main').write('a', '1\n').write('d/c', '1\n');
+  commit(r, 'one', 'body\n\tx\ty\n more', 'last');
+  commit(r.write('a', '2\n'), 'two\nlines  \nof it').git('tag', 'v1');
+  r.git('checkout', '-qb', 'side');
+  commit(r.write('s', '1\n'), 'side: Ünï (x) .. y.');
+  commit(r.write('d/c', '2\n'), 'both');
+  r.git('checkout', '-q', 'main');
+  commit(r.write('a', '3\n'), 'three');
+  commit(r.write('d/c', '2\n'), 'both here');
+  dated(r, 'merge', '-q', '-m', 'Merge side', 'side');
+  dated(r, 'tag', '-am', 'note', 'v2');
+  dated(r, 'commit', '-q', '--allow-empty', '-m', 'empty');
+  r.git('update-ref', 'refs/remotes/origin/main', 'HEAD~1');
+  r.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+  r.git('update-ref', 'refs/odd/one', 'v1');
+  r.git('tag', 'blob', 'HEAD:a');
+  r.git('checkout', '-qb', 'old', 'v1');
+  commit(r.write('o', '1\n'), 'old');
+  r.git('checkout', '-q', 'main');
+  commit(r.write('b', '1\n'), 'last');
+});
+
+const log = (...args: string[]): string[] => ['log', ...args];
+const s = (...args: string[]): string[] => ['log', '--format=%s', ...args];
+const same = (r: Repo): Repo => r;
+const EVERY = [
+  '%H|%h|%T|%t|%P|%p|%an|%aN|%ae|%aE|%al|%aL|%ad|%aD|%at|%ai|%aI|%as',
+  '%cn|%cN|%ce|%cE|%cl|%cL|%cd|%cD|%ct|%ci|%cI|%cs|%cr|%ar',
+  '%D|%d|%s|%f|%b|%B|%gd|%gs|%m|%n|%%|%x41|%x4|%q|%|%zz|%+d|%-d|% d|%+b|%-b|% s|100%',
+].join('|');
+
+const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?: string]> = {
+  'the whole of it': [same, [log(), log('--oneline'), log('--all', '--oneline', '--decorate')]],
+  'the named styles': [
+    same,
+    ['oneline', 'short', 'medium', 'full', 'fuller', 'reference', 'raw', 'onel', 'ful', ''].flatMap(
+      (style) => [log(`--pretty=${style}`, '-9'), log(`--format=${style}`, '-2', '--decorate')],
+    ),
+  ],
+  'commits without a message': [
+    (r) => {
+      for (const text of ['', ' \n\nlead\tx \n\n', ''])
+        r.git(
+          'commit',
+          '-q',
+          '--allow-empty',
+          '--allow-empty-message',
+          '--cleanup=verbatim',
+          '-m',
+          text,
+        );
+    },
+    ['oneline', 'short', 'medium', 'full', 'fuller', 'raw', '%s|%f|%b'].map((style) =>
+      log(`--pretty=${style}`, '-4'),
+    ),
+  ],
+  'a commit no branch has': [
+    (r) => commit(r.git('checkout', '-q', '--detach').write('n', '1\n'), 'nowhere'),
+    [s('--all'), s('--branches')],
+  ],
+  'no tags': [(r) => r.git('tag', '-d', 'v1', 'v2', 'blob'), [s('--tags'), s('--tags', 'side')]],
+  'a commit of today': [
+    (r) => {
+      const at = `${Math.floor(Date.now() / 1000) - 3 * 3600} +0000`;
+      const env = { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at };
+      if (native(r.dir, ['commit', '-q', '--allow-empty', '-m', 'x'], env).code !== 0)
+        throw new Error('no commit');
+    },
+    [log('--format=%ar|%cr', '-1'), log('--date=relative', '-1')],
+  ],
+  'every placeholder': [
+    same,
+    [
+      log(`--format=${EVERY}`),
+      log(`--pretty=format:${EVERY}`, '-3', '--decorate=full'),
+      log(`--pretty=tformat:${EVERY}`, '-3', '--abbrev=12'),
+      log('--format=%s%n%n%-d|', '-3'),
+      log('--format=%Cred%h%Creset%C(yellow)%d%C(auto) %s', '-3'),
+    ],
+  ],
+  'what stands between two': [
+    same,
+    [
+      'format:%s',
+      'tformat:%s',
+      '%s',
+      'format:',
+      'tformat:',
+      'oneline',
+      'medium',
+      'reference',
+    ].flatMap((style) => [log(`--pretty=${style}`, '-3'), log('-z', `--pretty=${style}`, '-3')]),
+  ],
+  dates: [
+    same,
+    [
+      ...['default', 'iso', 'iso8601', 'iso-strict', 'iso8601-strict', 'rfc', 'rfc2822', 'short'],
+      ...[
+        'raw',
+        'unix',
+        'relative',
+        'local',
+        'iso-local',
+        'default-local',
+        'rfc-local',
+        'raw-local',
+      ],
+      ...['normal', 'nope', 'nope-local', ''],
+    ].map((mode) => log(`--date=${mode}`, '-3', '--format=%ad|%cd')),
+  ],
+  'dates of the named styles': [
+    same,
+    [
+      log('--date', 'iso', '-2'),
+      log('--date=short', '--pretty=fuller', '-1'),
+      log('--date=iso', '--pretty=reference', '-1'),
+      log('--relative-date', '-1'),
+    ],
+  ],
+  'how many': [
+    same,
+    [
+      ...['-2', '-n2', '-0', '-n0', '-n-1', '--max-count=3', '--max-count=-1', '--skip=2'].map(
+        (n) => s(n),
+      ),
+      s('-n', '2'),
+      s('--max-count', '2', '--skip', '1'),
+      s('--skip=-1', '-1'),
+      s('--reverse', '-3'),
+      s('--reverse', '--skip=1', '-3'),
+      s('--reverse', '--reverse', '-3'),
+      log('-n'),
+      log('-n', 'x'),
+      log('-nx'),
+      log('--max-count=x'),
+      log('--skip=x'),
+      log('-2x'),
+    ],
+  ],
+  'which side': [
+    same,
+    [
+      s('--merges'),
+      s('--no-merges'),
+      s('--first-parent'),
+      s('--first-parent', 'side'),
+      s('--merges', '--skip=1'),
+      s('--no-merges', '-2'),
+    ],
+  ],
+  'which revisions': [
+    same,
+    [
+      s('side'),
+      s('v1..'),
+      s('..side'),
+      s('side..main'),
+      s('main..side'),
+      s('side...main'),
+      s('old...side'),
+      s('main', '^side'),
+      s('^side', 'main', 'old'),
+      s('side', 'old'),
+      s('v2~1'),
+      s('main^2'),
+      s('main~1^2', '^main~2'),
+      s('--branches'),
+      s('--tags'),
+      s('--remotes'),
+      s('--branches', '^main'),
+      s('--all', '-4'),
+      s('main..main'),
+      s('origin'),
+      s('blob'),
+      s('refs/odd/one'),
+    ],
+  ],
+  'the files a commit changed': [
+    same,
+    [
+      s('--', 'a'),
+      s('--', 'd'),
+      s('--', 'd/c'),
+      s('--', 'd/'),
+      s('--', 'a/'),
+      s('--', '.'),
+      s('--', 's', 'a'),
+      s('--', 'nope'),
+      s('a'),
+      s('main', 'a'),
+      s('main', '--', 'a'),
+      s('v1..', '--', 'a', 'd'),
+      s('side..main', '--', 'd/c'),
+      s('side...main', '--', 'd/c'),
+      s('--first-parent', '--', 'd', 's'),
+      s('--', 'a/x'),
+      s('-1', '--', 'a'),
+      s('--reverse', '--', 'a'),
+      s('--all', '--', 'o'),
+    ],
+  ],
+  'files from a directory': [
+    same,
+    [
+      s('c'),
+      s('--', 'c'),
+      s('--', '../a'),
+      s('.'),
+      s('..'),
+      s('../a'),
+      s('main', '../a'),
+      s('../d/c'),
+      s('../nope'),
+      s('main..../a'),
+    ],
+    'd',
+  ],
+  'what is neither': [
+    (r) => r.git('branch', 'a').write('side', ''),
+    [
+      log('nope'),
+      log('main', 'nope'),
+      log('a'),
+      log('side'),
+      log('main', 'side'),
+      log('nope..main'),
+      log('main..nope'),
+      log('HEAD~50'),
+      log('nope', '--'),
+      log('main', 'nope', '--', 'a'),
+      log('--', 'side', 'a'),
+      log('side', '--'),
+      log(''),
+      log('', '--'),
+      log('-'),
+      log('--nope'),
+      log('-Z'),
+      log('--decorate=x'),
+      log('--pretty=x'),
+      log('--date'),
+    ],
+  ],
+  'names beside the commits': [
+    same,
+    [
+      log('--oneline', '--decorate'),
+      log('--decorate=short', '-3'),
+      log('--decorate=full', '-3', '--all'),
+      log('--decorate', '--no-decorate', '--oneline', '-1'),
+      log('--decorate=no', '--oneline', '-1'),
+      log('--decorate=auto', '--oneline', '-1'),
+    ],
+  ],
+  'names of a detached HEAD': [
+    (r) => r.git('checkout', '-q', '--detach', 'v2'),
+    [log('--decorate', '--oneline', '--all'), log('--format=%D', '-2')],
+  ],
+  'short names': [
+    same,
+    [
+      log('--abbrev-commit', '-1'),
+      log('--abbrev-commit', '--abbrev=10', '--merges'),
+      log('--oneline', '--no-abbrev-commit', '-1'),
+      log('--oneline', '--no-abbrev', '-1'),
+      log('--oneline', '--abbrev=2', '-1'),
+      log('--oneline', '--abbrev', '-1'),
+      log('--pretty=oneline', '-1'),
+    ],
+  ],
+  'what the configuration says': [
+    (r) =>
+      r
+        .git('config', 'log.date', 'iso')
+        .git('config', 'log.decorate', 'full')
+        .git('config', 'log.abbrevCommit', 'true')
+        .git('config', 'format.pretty', 'fuller')
+        .git('config', 'pretty.mine', 'format:%h>%s'),
+    [
+      log('-2'),
+      log('-2', '--pretty=mine'),
+      log('-2', '--pretty'),
+      log('-1', '--no-decorate', '--date=raw', '--no-abbrev-commit'),
+      log('-1', '--format=%ad%d'),
+    ],
+  ],
+  'dates that run backwards': [
+    (r) => {
+      for (const [n, at] of [9, 3, 7, 1].entries()) {
+        const env = { GIT_COMMITTER_DATE: `16000000${at}0 +0000` };
+        native(r.dir, ['commit', '-q', '--allow-empty', '-m', `n${n}`], env);
+      }
+    },
+    [s('-6'), s('main~2..', 'side'), s('main~4..')],
+  ],
+  'no commit yet': [
+    (r) => r.git('checkout', '-q', '--orphan', 'new'),
+    [
+      log(),
+      log('--all', '--oneline'),
+      log('HEAD'),
+      s('main', '-1'),
+      log('--', 'a'),
+      log('-n', '0'),
+      log('-0'),
+    ],
+  ],
+  'git stash list': [
+    (r) => {
+      dated(r.write('a', 'x\n'), 'stash', '-q');
+      dated(r.write('a', 'y\n'), 'stash', '-q', '-m', 'mine');
+    },
+    [
+      ...[[], ['-1'], ['--skip=1'], ['--reverse'], ['--oneline'], ['--pretty=medium']],
+      ...[['--merges'], ['--no-merges'], ['--date=iso'], ['nope'], ['--nope']],
+      ['--pretty=format:%H|%gd|%gD|%gs|%gn|%gE|%s|%ai|%an', '-z'],
+    ].map((args) => ['stash', 'list', ...args]),
+  ],
+  'a stash named otherwise in its log': [
+    (r) => {
+      dated(r.write('a', 'x\n'), 'stash', '-q');
+      const oid = native(r.dir, ['rev-parse', 'refs/stash']).out.trim();
+      dated(r.git('stash', 'drop', '-q'), 'stash', 'store', '-m', 'other words', oid);
+    },
+    [
+      ['stash', 'list', '--oneline'],
+      ['stash', 'list', '--format=%gs|%s'],
+      ['stash', 'list'],
+    ],
+  ],
+  'git stash list of nothing': [same, [['stash', 'list']]],
+  'a first commit that holds nothing': [
+    (r) => {
+      r.git('checkout', '-q', '--orphan', 'new').git('rm', '-rqf', '.');
+      dated(r, 'commit', '-q', '--allow-empty', '-m', 'nothing');
+      commit(r.write('b', '1\n'), 'b').write('e/f', '1\n');
+      return commit(r, 'e/f');
+    },
+    [s(), s('--', '.'), s('--', 'b', 'e'), s('--', 'e/', 'nosuch'), s('--', 'nosuch', 'other')],
+  ],
+  'a range from a file': [same, [s('blob..main'), s('main..blob'), s('^blob', 'main'), s('-0')]],
+  'a commit is lost': [
+    (r) => lose(r, 'main~2'),
+    [
+      s(),
+      s('-1'),
+      s('-2'),
+      s('--skip=1'),
+      s('--reverse'),
+      s('--all'),
+      s('--remotes'),
+      s('--branches'),
+      s('--', 'a'),
+      s('--', 'b'),
+      s('-1', '--', 'nosuch'),
+      s('main~1..main'),
+      s('main~2..main'),
+      s('main~2...main'),
+      s('main~2'),
+      s('^main~2', 'main'),
+      s('old..main'),
+      s('--first-parent'),
+    ],
+  ],
+  'one side of a merge is lost': [
+    (r) => {
+      r.git('checkout', '-qb', 'lost', 'v1');
+      commit(r.write('l', '1\n'), 'l1');
+      commit(r.write('l', '2\n'), 'l2');
+      r.git('checkout', '-q', 'main');
+      dated(r, 'merge', '-q', '--no-edit', 'lost');
+      commit(r.write('n', '1\n'), 'n');
+      lose(r, 'lost');
+    },
+    [
+      s(),
+      s('--first-parent'),
+      s('--', 'a'),
+      s('--', 'l'),
+      s('--first-parent', '--', 'l'),
+      s('main~2..main'),
+      s('main~2..main', '--', 'n'),
+      s('main~2..main', '--', 'l'),
+    ],
+  ],
+  'a history cut short': [
+    (r) => r.write('.git/shallow', native(r.dir, ['rev-parse', 'main~2']).out),
+    [log('--oneline'), log('--format=%h %p'), s('--', 'a')],
+  ],
+  'a merge where the fetch ended': [
+    (r) => r.write('.git/shallow', native(r.dir, ['rev-parse', 'v2^{}']).out),
+    [
+      log(),
+      log('--format=%h|%P|%p|%d|%D'),
+      ...['raw', 'fuller', 'oneline'].map((style) => log(`--pretty=${style}`, '--decorate')),
+      log('--pretty=raw', '--decorate=full', '-1', 'v2'),
+      s('--merges'),
+      s('--no-merges', '--first-parent'),
+    ],
+  ],
+};
+
+/** Takes the object away, as a disk or a stopped fetch does. */
+const lose = (r: Repo, rev: string): void => {
+  const oid = native(r.dir, ['rev-parse', rev]).out.trim();
+  rmSync(join(r.dir, '.git/objects', oid.slice(0, 2), oid.slice(2)));
+};
+
+describe('git log beside git', () => {
+  for (const [name, [setup, lines, cwd]] of Object.entries(ROWS)) {
+    it(name, async () => {
+      const { git, rifty } = await session(setup, lines, cwd, { TZ: 'UTC' });
+      // `stash list` ended with 1 whatever its `log` ended with.
+      if (older && name === 'git stash list')
+        for (const said of git.said as { code: number }[]) if (said.code === 1) said.code = 128;
+      expect(rifty.said).toEqual(git.said);
+    });
+  }
+
+  it('a revision rifty cannot read is refused by name, not taken for a file', async () => {
+    const { rifty } = await session(same, [log('HEAD@{1}'), log('main..HEAD@{1}')]);
+    const err = expect.stringContaining('git.revspec.reflog');
+    expect(rifty.said).toMatchObject([
+      { code: 128, err },
+      { code: 128, err },
+    ]);
+  });
+
+  it('the stashes of a repository with SHA-256 names are listed', async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        r.rm('.git').git('init', '-q', '-b', 'main', '--object-format=sha256');
+        commit(r, 'one');
+        for (const text of ['x', 'y']) r.write('a', text).git('stash', '-q', '-m', text);
+      },
+      [['stash', 'list']],
+    );
+    expect(rifty.said).toEqual(git.said);
+  });
+
+  it('a stash is logged at the time and in the zone of its commit', async () => {
+    vi.stubEnv('TZ', 'Asia/Kolkata');
+    try {
+      const { rifty } = await session(
+        (r) => r.write('a', 'x\n'),
+        [['stash'], ['stash', 'list', '--date=raw', '--format=%gd %cd']],
+      );
+      const { out } = rifty.said[1] as { out: string };
+      expect(out).toMatch(/^stash@\{(\d+ \+0530)\} \1\n$/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

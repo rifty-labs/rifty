@@ -49,7 +49,7 @@ const NON_PROD_RE = /\.(?:test|spec|fault|contract)\.[cm]?[jt]sx?$|\.d\.ts$/;
  *  {@link THRESHOLD} is deleted. Burn-down plan:
  *  `docs/backlog/toolchain-build/oversized-source-burndown.md`. */
 export const BASELINE = [
-  { file: 'packages/shell/src/commands/git.ts', max: 3064 },
+  { file: 'packages/shell/src/commands/git.ts', max: 2855 },
   { file: 'packages/workbench/src/workers/playground-project-authority.ts', max: 2356 },
   { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1942 },
   { file: 'packages/terminal/src/terminal.ts', max: 1941 },

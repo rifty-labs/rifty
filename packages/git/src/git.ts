@@ -16,9 +16,11 @@ import git, {
   type WalkerEntry,
 } from 'isomorphic-git';
 import { addPaths } from './add.ts';
-import { changeBranch, listBranchEntries } from './branch.ts';
+import { byBytes, changeBranch, listBranchEntries } from './branch.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
+  LostHistoryError,
+  LostTipError,
   NotCommitError,
   PathspecError,
   assertCorsReachable,
@@ -37,15 +39,16 @@ import {
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
-import { history } from './history.ts';
+import { type HistoryEntry, history, parseTips } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
-import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isRefName } from './ref-name.ts';
+import { readRefs } from './refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { type Written, resetIndex, unmergedPaths } from './reset-index.ts';
+import { shallowCommits } from './shallow.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
@@ -62,6 +65,7 @@ import type {
   DiffInput,
   FetchArgs,
   GitIdentity,
+  GitRef,
   LogEntry,
   LogOptions,
   MakeGitOptions,
@@ -115,6 +119,7 @@ export interface Git {
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
   log(args?: LogOptions): Promise<LogEntry[]>;
+  refs(): Promise<GitRef[]>;
   /** Read a local git config value (`getConfig`), undefined if unset. */
   getConfig(path: string): Promise<string | undefined>;
   /** Write a local git config value into `.git/config`. */
@@ -229,6 +234,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   const toLogEntry = ({
     oid,
     commit,
+    unfetched,
   }: {
     oid: string;
     commit: {
@@ -238,6 +244,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       tree: string;
       parent: string[];
     };
+    unfetched?: string[];
   }): LogEntry => ({
     oid,
     message: commit.message,
@@ -245,6 +252,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     committer: commit.committer,
     tree: commit.tree,
     parents: commit.parent,
+    ...(unfetched && { unfetched }),
   });
 
   const readCommit = async (oid: string): Promise<LogEntry> =>
@@ -290,9 +298,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     const firstMarker = rev.search(/[~^]/);
     if (firstMarker === -1) return peelTagToCommit(await resolvePlain(rev));
     let oid = await peelTagToCommit(await resolvePlain(rev.slice(0, firstMarker)));
-    const shallow = await shallowOf({ fs: carrier.fs, dir });
-    const parentsOf = async (at: string) =>
-      shallow.includes(at) ? [] : (await readCommit(at)).parents;
+    const shallow = await shallowCommits({ fs: carrier.fs, dir });
+    const parentsOf = async (at: string) => (shallow.has(at) ? [] : (await readCommit(at)).parents);
     let i = firstMarker;
     while (i < rev.length) {
       const op = rev[i];
@@ -324,6 +331,21 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       }
     }
     return oid;
+  };
+
+  /** By name, as git lists them. */
+  const refs = async (): Promise<GitRef[]> => {
+    const found: GitRef[] = [];
+    for (const [ref, { oid }] of [...(await readRefs({ fs: carrier.fs, dir }))].sort(([a], [b]) =>
+      byBytes(a, b),
+    )) {
+      const at = await peelTag(oid).catch((error: unknown) => {
+        if (!isGitNotFound(error)) throw error;
+      });
+      if (at === undefined) found.push({ ref, oid, lost: true });
+      else found.push({ ref, oid, ...(at.type === 'commit' ? { commit: at.oid } : {}) });
+    }
+    return found;
   };
 
   const resolveObjectRevision = async (rev: string): Promise<string> => {
@@ -746,13 +768,23 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       });
       await resetIndex(repo, head, { pathspecs: [pathspecs].flat(), noMatch });
     },
-    async log(args = {}) {
-      if (args.depth === 0) return [];
-      const commitOf = async (rev: string) => peelTagToCommit(await resolveRevision(rev));
-      const from = await commitOf(args.ref || 'HEAD');
-      const not = args.not === undefined ? undefined : await commitOf(args.not);
-      const { depth, filepath: path } = args;
-      return (await history({ fs: carrier.fs, dir }, { from, not, depth, path })).map(toLogEntry);
+    refs,
+    async log({ ref, filepath, ...rest } = {}) {
+      const repo = { fs: carrier.fs, dir };
+      const commitOf = async (rev: string) => {
+        const oid = await resolveRevision(rev);
+        return peelTagToCommit(oid).catch((error: unknown) => {
+          throw isGitNotFound(error) ? new LostTipError(rev) : error;
+        });
+      };
+      const tips = await parseTips(repo, [ref || 'HEAD'].flat(), commitOf);
+      const paths = [filepath ?? []].flat();
+      const found = await history(repo, { tips, paths, ...rest }).catch((error: unknown) => {
+        if (!(error instanceof LostHistoryError)) throw error;
+        const { lost, child, why, listed } = error as LostHistoryError<HistoryEntry>;
+        throw new LostHistoryError(lost, child, why, listed.map(toLogEntry));
+      });
+      return found.map(toLogEntry);
     },
     currentBranch() {
       return curBranch();

@@ -32,6 +32,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   push: { apart: 'git push origin main' },
   status: 'reads',
   log: 'reads',
+  refs: 'reads',
   getConfig: 'reads',
   currentBranch: 'reads',
   guessRemoteBranch: 'reads',

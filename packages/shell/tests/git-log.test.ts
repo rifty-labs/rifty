@@ -36,10 +36,12 @@ async function merged() {
     });
     return { status, stdout, stderr };
   };
-  const rifty = async (...args: string[]) => {
-    const { ctx, out, err } = makeCtx({ cwd: '/r', env: env('1700000000') });
+  const run = async (args: string[], isTTY: boolean) => {
+    const { ctx, out, err } = makeCtx({ cwd: '/r', env: env('1700000000'), isTTY });
     return { status: await git(args, ctx), stdout: out(), stderr: err() };
   };
+  const rifty = (...args: string[]) => run(args, false);
+  const terminal = (...args: string[]) => run(args, true);
   const both = async (...args: string[]) => {
     expect(oracle(...args), args.join(' ')).toMatchObject({ status: 0 });
     expect(await rifty(...args), args.join(' ')).toMatchObject({ status: 0 });
@@ -61,7 +63,7 @@ async function merged() {
   await both('merge', 'side');
   await both('rm', 'a');
   await both('commit', '-m', 'a goes');
-  return { oracle, rifty };
+  return { oracle, rifty, terminal };
 }
 
 it.each([
@@ -81,9 +83,27 @@ it.each([
   expect(await rifty('log', '--format=%s', ...args)).toEqual(oracle('log', '--format=%s', ...args));
 });
 
-it('git log -- <glob> is refused by name', async () => {
+it('git log names the branches on a terminal, as git does with --decorate', async () => {
+  const { oracle, rifty, terminal } = await merged();
+  expect(await terminal('log')).toEqual(oracle('log', '--decorate'));
+  expect(await rifty('log')).toEqual(oracle('log'));
+});
+
+it.each([
+  ...['--stat', '--stat=80', '--numstat', '--shortstat', '--name-only', '--name-status'],
+  ...['--graph', '-p', '--follow', '--since=1.day', '--author=x', '--grep=x'],
+])('git log %s is refused by name', async (option) => {
   const { rifty } = await merged();
-  expect(await rifty('log', '--', '*.ts')).toMatchObject({
+  expect(await rifty('log', option)).toMatchObject({
+    status: 128,
+    stdout: '',
+    stderr: expect.stringContaining(`git.log.${option.replace(/^-+|=.*/g, '')}`),
+  });
+});
+
+it.each(['*.ts', ':a', ':(top)a'])('git log -- %s is refused by name', async (path) => {
+  const { rifty } = await merged();
+  expect(await rifty('log', '--', path)).toMatchObject({
     status: 128,
     stdout: '',
     stderr: expect.stringContaining('git.log.glob-pathspec'),

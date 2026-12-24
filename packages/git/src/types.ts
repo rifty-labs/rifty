@@ -33,16 +33,31 @@ export interface LogEntry {
   committer: GitIdentity;
   tree: string;
   parents: string[];
+  /** Those the commit names, where the fetch ended: `parents` is empty there. */
+  unfetched?: string[];
 }
 
 /** Options for `log()` history traversal. */
 export interface LogOptions {
-  ref?: string;
-  /** Leaves out what this revision reaches: `git log <not>..<ref>`. */
-  not?: string;
+  /** In git's words: `main`, `v1..main`, `side...main`, `^v1`. HEAD when absent. */
+  ref?: string | readonly string[];
   depth?: number;
-  /** A file or a directory. */
-  filepath?: string;
+  /** Commits passed over before the first. */
+  skip?: number;
+  /** Files or directories; '.' is the whole tree. */
+  filepath?: string | readonly string[];
+  firstParent?: boolean;
+  /** Merges only, or none. */
+  merges?: boolean;
+}
+
+/** A ref, and the commit it leads to if there is one. */
+export interface GitRef {
+  readonly ref: string;
+  readonly oid: string;
+  readonly commit?: string;
+  /** The repository does not have the object. */
+  readonly lost?: true;
 }
 
 /**
@@ -254,6 +269,9 @@ export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'cr
 export interface StashEntry {
   index: number;
   message: string;
+  oid: string;
+  /** Who made the entry, and when. */
+  by: GitIdentity;
 }
 
 export type BranchInput =

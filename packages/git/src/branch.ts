@@ -315,7 +315,7 @@ export async function listBranchEntries(
 
 const encoder = new TextEncoder();
 /** git's order of refs: by their bytes, where JavaScript compares UTF-16 units. */
-function byBytes(a: string, b: string): number {
+export function byBytes(a: string, b: string): number {
   const [x, y] = [encoder.encode(a), encoder.encode(b)];
   const at = x.findIndex((byte, i) => byte !== y[i]);
   return at < 0 ? x.length - y.length : (x[at] as number) - (y[at] ?? -1);
