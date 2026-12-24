@@ -6,7 +6,7 @@ The shell language and what a line of it runs (ADR-0618).
   make). One parser for typed lines (bash), `sh -c` lines and sh files (dash).
 - **Running**: `runner.ts` (the tree), `expansion.ts` (words) with `arithmetic.ts`, `pattern.ts`,
   `brace-expand.ts`, `glob-expand.ts`; `fds.ts` (descriptors), `redirects.ts`, `shell-state.ts` (what a subshell copies).
-- **Commands that change the shell**: `line-builtins.ts`, `test-expression.ts`, `read-fields.ts`; the
+- **Commands that change the shell**: `line-builtins.ts`, `test-expression.ts` (bash's reading in `bash-test.ts`), `read-fields.ts`; the
   options refused by name: `builtin-options.ts`; `set -x`: `xtrace.ts`. Every other command: one file in `commands/`.
 - **Finding a program**: `command-resolver.ts`, `exec-commands.ts`, `executable-file.ts`,
   `program-dirs.ts`, `child-commands.ts`.

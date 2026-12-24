@@ -91,6 +91,7 @@ const rows = [
   ['  a b  \n\n"c d"\n', '-I{}', ...SHOW, '{}'],
   ['a', '-I{}', '{}', 'x'],
   ['a', '-I', '', 'echo', 'x'],
+  ...[['-n2'], ['-n1'], ['-L1'], ['-I', 'x']].map((then) => [some, '-I', '', ...then, 'echo', 'x']),
   ['a\0b\0', '-I{}', ...SHOW, '<{}>x', 'y'],
   // Delimiters.
   ...['a b\0c\nd\0', 'a\0\0b', 'a b,c\n', 'a\\b', 'a\tb', 'aAb'].flatMap((input) =>

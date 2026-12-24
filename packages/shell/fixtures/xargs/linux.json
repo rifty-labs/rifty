@@ -490,6 +490,22 @@
     ["a", ["-I{}", "{}", "x"], 127, "", "xargs: {}: No such file or directory\n"],
     ["a", ["-I", "", "echo", "x"], 1, "", "xargs: command too long\n"],
     [
+      "a b\nc d\n",
+      ["-I", "", "-n2", "echo", "x"],
+      0,
+      "x a b\nx c d\n",
+      "xargs: warning: options --replace and --max-args/-n are mutually exclusive, ignoring previous --replace value\n"
+    ],
+    ["a b\nc d\n", ["-I", "", "-n1", "echo", "x"], 1, "", "xargs: command too long\n"],
+    [
+      "a b\nc d\n",
+      ["-I", "", "-L1", "echo", "x"],
+      0,
+      "x a b\nx c d\n",
+      "xargs: warning: options --replace and -L are mutually exclusive, ignoring previous --replace value\n"
+    ],
+    ["a b\nc d\n", ["-I", "", "-I", "x", "echo", "x"], 0, "a b\nc d\n", ""],
+    [
       "a\u0000b\u0000",
       ["-I{}", "printf", "[%s]", "<{}>x", "y"],
       0,
