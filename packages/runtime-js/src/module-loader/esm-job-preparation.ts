@@ -14,7 +14,8 @@ import type {
 import { refuseImportFormat } from './import-format-gap.ts';
 import type { ResolvedModule } from './resolver.ts';
 
-export function transformedLoaderForId(id: string): 'ts' | 'tsx' | 'jsx' | null {
+export function transformedLoaderOf({ id, compiled }: ResolvedModule): 'ts' | 'tsx' | 'jsx' | null {
+  if (compiled) return null;
   if (id.endsWith('.tsx')) return 'tsx';
   if (id.endsWith('.ts')) return 'ts';
   if (id.endsWith('.jsx')) return 'jsx';
@@ -25,7 +26,7 @@ export function transformedSource(
   resolved: ResolvedModule,
   deps: EsmLoaderDeps,
 ): string | Promise<string> {
-  const loader = transformedLoaderForId(resolved.id);
+  const loader = transformedLoaderOf(resolved);
   if (!loader) return resolved.source;
   if (!deps.transformSource) {
     throw new ModuleLoadError(
@@ -110,7 +111,7 @@ export function prepareLocalAsync(
 }
 
 export function prepareLocalSync(resolved: ResolvedModule, deps: EsmLoaderDeps): PreparedEsm {
-  if (transformedLoaderForId(resolved.id)) throw syncTransformCeiling(resolved.id);
+  if (transformedLoaderOf(resolved)) throw syncTransformCeiling(resolved.id);
   return finishPreparation(resolved, deps, resolved.source, 'sync');
 }
 
