@@ -1,0 +1,1 @@
+- Tests: `stream-names-bundled.test.ts` builds, loads and reads its three bundles at collection; each row holds only its `toEqual` against the Node oracle, so a slow esbuild run on a busy runner no longer meets vitest's 5 s row timeout (#1231).

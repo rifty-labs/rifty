@@ -1,0 +1,2 @@
+- Tests: binding mutant runner re-targets `absent-species-undefined` to the static `Buffer` import and drops `absent-rifty-member-undefined` (its guard left with 24405b38a); `bindings-mutants.txt` regenerated, 214/214 killed (#942).
+- Tests: opt-in `tests/e2e/manual-vite-install.spec.ts` removed with its `RIFTY_E2E_MANUAL_VITE` switch; no lane ran it (#945).

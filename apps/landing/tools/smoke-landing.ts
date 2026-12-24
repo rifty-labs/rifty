@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 export type LandingKind = 'preview' | 'production';
 
 export interface SmokeOptions {
-  /** How long a fresh deploy may take to serve its first 200 (#986: a 500 seconds after deploy). */
+  /** Preview only: how long a fresh alias may take to serve its first 200 (#986: a 500 seconds after deploy). */
   readonly limitMs: number;
   readonly pollMs: number;
 }
@@ -12,18 +12,21 @@ export interface SmokeOptions {
 /** A just-deployed alias may answer 500 before it serves: wait for the first 200, up to `limitMs`. */
 async function firstOk(url: string, { limitMs, pollMs }: SmokeOptions): Promise<Response> {
   const deadline = Date.now() + limitMs;
+  const red = (last: string) => new Error(`landing ${url} served no 200 in ${limitMs} ms: ${last}`);
+  let last = 'no answer';
   for (;;) {
-    let last: string;
+    // A request still pending at the deadline is aborted: the limit bounds the whole wait.
+    const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, { signal });
       if (response.status === 200) return response;
       await response.body?.cancel();
       last = `status=${response.status}`;
     } catch (error) {
+      if (signal.aborted) throw red(`${last}, then a request pending at the limit`);
       last = String(error);
     }
-    if (Date.now() + pollMs > deadline)
-      throw new Error(`landing ${url} served no 200 in ${limitMs} ms: ${last}`);
+    if (Date.now() + pollMs > deadline) throw red(last);
     await new Promise((done) => setTimeout(done, pollMs));
   }
 }
@@ -34,7 +37,8 @@ export async function smokeLanding(
   kind: LandingKind,
   options: SmokeOptions,
 ): Promise<void> {
-  const shell = await firstOk(url, options);
+  // Production's site already served before the deploy: no wait, a non-200 is red (no incident there).
+  const shell = kind === 'preview' ? await firstOk(url, options) : await fetch(url);
   const html = await shell.text();
   const robotsHeader = shell.headers.get('x-robots-tag');
   const robots = robotsHeader?.split(',').map((token) => token.trim().toLowerCase()) ?? [];
@@ -42,7 +46,7 @@ export async function smokeLanding(
     kind === 'preview'
       ? robots.includes('noindex') && robots.includes('nofollow')
       : robotsHeader === null;
-  if (!html.includes('data-rifty-static-shell') || !robotsOk) {
+  if (shell.status !== 200 || !html.includes('data-rifty-static-shell') || !robotsOk) {
     throw new Error(
       `landing ${kind} smoke failed: status=${shell.status} robots=${kind === 'preview' ? robots.join(',') : robotsHeader}`,
     );

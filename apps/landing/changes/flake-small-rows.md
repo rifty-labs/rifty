@@ -1,0 +1,1 @@
+- Deploy smoke moved from `netlify.yml` into `tools/smoke-landing.ts` with real-server tests. A PR preview alias waits for its first 200, at most 120 s with every request bounded by that limit, then asserts once (#986: a 500 four seconds after deploy). Production keeps one attempt.
