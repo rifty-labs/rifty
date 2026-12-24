@@ -6,7 +6,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { asyncContext } from '@riftydev/io/internal';
 import { parse } from 'acorn';
-import { type AssetFile, loadScript } from '../../internal/asset-file.ts';
 import {
   addMessageRewrite,
   restoreMessage,
@@ -18,7 +17,7 @@ import { runtimeProxy } from '../../internal/proxy-identity.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText, maskSource, unmaskSource, wrapFunction } from '../host-async-hold.ts';
 import { sourceColumn } from './callsite-projection.ts';
-import { vmEngineAssetUrl } from './generated/asset-url.ts';
+import { vmEngineOver } from './engine-from-file.ts';
 import { realmGlobals, realmMembers } from './realm-snapshot.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
 import type { VmEngine } from './types.ts';
@@ -45,12 +44,10 @@ const host = {
   sourceColumn,
 };
 
-const FILE: AssetFile = { name: 'vm-engine.js', neededBy: 'node:vm', sibling: vmEngineAssetUrl };
-
 let loaded: VmEngine | undefined;
 /** A failure is not kept: the next use reads again. */
 function engine(): VmEngine {
-  loaded ??= loadScript<VmEngine>(FILE, host);
+  loaded ??= vmEngineOver(host);
   return loaded;
 }
 

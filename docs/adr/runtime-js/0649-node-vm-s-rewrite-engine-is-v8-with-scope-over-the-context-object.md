@@ -35,6 +35,7 @@ names to a context. Three ways out were measured on 2026-12-23:
    way): in the bundle it cost every start 5.9 KB gzipped;
    as a file the start is 2.3 KB smaller than with the old engine. A guest may have changed its globals by then, so the bundle keeps
    their descriptors from its load (`realm-snapshot.ts`).
+   The isolate guest has no files: its bundle holds the text (`isolate-guest/scripts/node-stream-core.mjs`).
 6. Selection stays ADR-0142 D1 / ADR-0383: default in the no-COI toolchain, opt-in elsewhere, one stderr line.
 
 ADR-0142's "the rewrite engine is kept" now means this engine; ADR-0383 D2's degraded row names shared classes only.
