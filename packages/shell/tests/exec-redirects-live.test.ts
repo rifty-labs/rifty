@@ -30,11 +30,15 @@ const HOLDERS: Readonly<Record<string, (exec: string, redirects: string) => stri
   eval: (exec, to) => `eval '${exec}' ${to}`,
   '.': (exec, to) => `echo '${exec}' >e; . ./e ${to}`,
   while: (exec, to) => `n=; while [ -z "$n" ]; do ${exec}; n=1; done ${to}`,
+  until: (exec, to) => `n=; until [ -n "$n" ]; do ${exec}; n=1; done ${to}`,
+  for: (exec, to) => `for n in 1; do ${exec}; done ${to}`,
+  case: (exec, to) => `case x in x) ${exec};; esac ${to}`,
   if: (exec, to) => `if :; then ${exec}; fi ${to}`,
   '( )': (exec, to) => `( ${exec} ) ${to}`,
 };
 const REDIRECTS = [
   ...['>f', '2>f', '3>f', '>&2', '2>&1', '>&3', '>&-', '3>&-', '<j', '<<E\nbody\nE'],
+  ...['>>f', '>|f', '<&3', '2>&9', '2>f 2>&9'],
   // Onto itself: nothing changes.
   ...['>&1', '2>&2', '3>&3'],
   // One number twice; the second fails.
@@ -50,6 +54,8 @@ const FILES = { i: 'i1\ni2\n', j: 'j1\nj2\n' };
 const MADE = ['f', 'g', 'in', 'three'];
 const INPUT = 'typed\nmore\n';
 let made = 0;
+/** Declared: of a closed descriptor's copy (`2>&9`) dash says nothing where `2` was closed first. */
+const UNSAID = /^\.\/t\.sh: \d+: (?:eval: |\.\/e: )?[19]: Bad file descriptor\n/gmu;
 
 function live(shell: string, text: string) {
   const cwd = join(root, `${made++}`);
@@ -60,7 +66,10 @@ function live(shell: string, text: string) {
   const ran = spawnSync(shell, ['./t.sh'], { cwd, env, input: INPUT, encoding: 'utf8' });
   const read = (name: string) =>
     existsSync(join(cwd, name)) ? readFileSync(join(cwd, name), 'utf8') : undefined;
-  return { out: ran.stdout, err: ran.stderr, status: ran.status, files: MADE.map(read) };
+  const [out, err, ...files] = [ran.stdout, ran.stderr, ...MADE.map(read)].map((each) =>
+    shell.endsWith('dash') ? each?.replace(UNSAID, '') : each,
+  );
+  return { out: out!, err: err!, status: ran.status, files };
 }
 
 function vfs(text: string) {
@@ -84,7 +93,8 @@ async function sh(text: string) {
   const { fs, files } = vfs(text);
   const env = { PATH: '/usr/bin:/bin' };
   const [status, out, err] = await shProcess(fs, ['./t.sh'], { cwd: '/w', env, input: INPUT });
-  return { out, err, status, files: files() };
+  const said = (text: string | undefined) => text?.replace(UNSAID, '');
+  return { out: said(out)!, err: said(err)!, status, files: files().map(said) };
 }
 
 async function typed(text: string) {

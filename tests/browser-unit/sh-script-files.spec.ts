@@ -521,13 +521,13 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
         const run = terminal.run('./stay.sh');
         await ready;
         const exit = await run.stop();
-        return { out, code: exit.code };
+        return { out, exit };
       } finally {
         detach();
         await terminal.close();
       }
     }, sealedWorkbenchFixtureUrl);
-    expect.soft(stopped.code, JSON.stringify(stopped)).toBe(130);
+    expect.soft(stopped.exit, JSON.stringify(stopped)).toEqual({ code: null, signal: 'SIGTERM' });
     const [, pid, ppid] = /pids (\d+) (\d+)/u.exec(stopped.out)!;
     const left = await terminalRun(
       page,

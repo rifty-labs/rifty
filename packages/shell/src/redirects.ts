@@ -119,12 +119,9 @@ export class Redirects {
         (await read(this.target(target, { state: forked ?? state, fds, at }, fail)));
       if (op !== '>&' && op !== '<&') put(fd, await open(op, word));
       else if (word === '-') put(fd);
-      else if (/^\d+$/u.test(word)) {
-        if (Number(word) === fd) continue;
-        const from = own.get(Number(word));
-        // dash closed `fd` by then: of `2>&9` it says nothing.
-        if (!from && !this.bash) put(fd);
-        put(fd, from ?? fail(`${word}: Bad file descriptor`));
+      else if ((this.bash ? /^\d+$/u : /^\d$/u).test(word)) {
+        if (Number(word) !== fd)
+          put(fd, own.get(Number(word)) ?? fail(`${word}: Bad file descriptor`));
       } else if (this.bash && op === '>&' && fd === 1) {
         // bash's other spelling of `&>word`.
         const both = await open('>', word);

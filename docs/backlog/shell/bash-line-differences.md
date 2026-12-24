@@ -123,3 +123,5 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **`exec name` at the terminal** finds rifty's own command before `PATH` (`PATH=/none; exec echo x`
   prints `x`, a `./uname` first on `PATH` is passed over), as a typed `name` does; bash's `exec`
   reads `PATH` alone. A sh file's and a `sh -c` line's `exec` does too.
+- **`exec 2>&-; { exec 2>h; } >&f`** (`&>f` too): bash, its fd 2 closed before, keeps the inner `exec`'s;
+  rifty closes it again, as both do for `>f 2>&1`.

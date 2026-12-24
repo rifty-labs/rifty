@@ -257,6 +257,10 @@ const rows: [name: string, source: string, args?: string[], input?: string][] = 
   ],
   ['exec in a group on a copy', 'exec 3>&1; { exec 1>log; } 1>&3; echo hello; cat log >&2'],
   ['exec on a closed descriptor', 'f() { exec 3>x; }; f 3>&-; echo a >&3; echo $?; cat x'],
+  [
+    'a copy of a closed descriptor',
+    'echo a 2>log 2>&9; echo $?; cat log; ( echo b ) 2>&9; echo $?',
+  ],
   ['exec in eval and .', "echo 'exec >o' >e; eval 'exec >o' >&2; . ./e >&2; echo here; cat o"],
   ['the files of test and [', '[ -x /usr/bin/test ]; echo $?; [ -f "/usr/bin/[" ]; echo $?'],
   // A program with redirects of its own `exec` gives its status, and reads the script's stdin.
@@ -421,6 +425,18 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       'echo 1\necho 2\nx=`echo a; echo b; PATH=/absent uname`',
       [127, '1\n2\n', './test.sh: 1: uname: not found\n'],
       [127, '1\n2\n', './test.sh: 2: uname: not found\n'],
+    ],
+    [
+      'a copy of a closed descriptor on fd 2 (dash closed it by then)',
+      'echo a 2>&9; echo $?',
+      [0, '2\n', ''],
+      [0, '2\n', './test.sh: 2: 9: Bad file descriptor\n'],
+    ],
+    [
+      'a descriptor of two digits',
+      'n=03; echo a 3>&$n; echo $?',
+      [2, '', './test.sh: 3: Syntax error: Bad fd number\n'],
+      [0, '2\n', './test.sh: 2: Syntax error: Bad fd number\n'],
     ],
     [
       'a program `exec` ran with a redirect, ended by a signal',
