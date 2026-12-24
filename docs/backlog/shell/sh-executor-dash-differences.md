@@ -67,8 +67,7 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
   search; Decision 172). Kill: `ScriptEnd` carries the found lookup, as `ChildCommandIo.spawn` does.
 - **`echo` in a `sh -c` or npm line** is bash's: `echo "a\tb"` prints the backslash (dash a tab),
   `echo -e x` prints `x` (dash `-e x`). Pinned `sh-line-exit.test.ts` «declared differences».
-- **`! ! true` in a `sh -c` line** runs (dash: a syntax error, 2); a syntax error there is status 1
-  with rifty's words (dash 2). Same row.
+- **A syntax error in a `sh -c` line** is status 1 with rifty's words (dash 2, its own). Same tests.
 - **`echo .*` in a `sh -c` line** omits `.` and `..`, as bash 5.3; dash lists them.
 - **Globs in a `sh -c` or npm line** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a
   character (dash a byte: `caf?.js` misses `café.js`). Pinned `sh-line-exit.test.ts` «declared

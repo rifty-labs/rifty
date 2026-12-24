@@ -28,7 +28,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
 - **Bash's own variables** (`$RANDOM`, `$SECONDS`, `$LINENO`, `$UID`, `$HOSTNAME`, `$BASH_VERSION`) are
-  empty; `~+` and `~user` stay text. `differs-shell-variables`.
+  empty, and after `SECONDS=0` stay what they were given; in an expression, where that would be a
+  wrong number, a named refusal (`shell.special-parameter`) when reached; `~+` and `~user` stay text. `differs-shell-variables`.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.
@@ -41,7 +42,34 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **An empty `$( )`** keeps the status before it. `differs-empty-substitution`.
 - **`! { …; } > nodir/x`**: 0, as of a simple command; bash skips the `!`.
   `differs-bang-compound-redirect`.
-- **`((a); b)` and `$((a) | b)`** are read as arithmetic and refused (`shell.arithmetic`).
+- **An expansion error ends the whole input** (`echo ${X:?no}⏎echo b`): bash ends that line of it and
+  runs the next.
+- **`$*` in a here-document** keeps the blanks of a parameter (`a  b`); bash makes them one.
+- **Under an `IFS` of other characters** bash 5.3 joins and splits by its own internals: `$@` and `$*`
+  in an operand (`${x+$@}`), operands in a here-document, `u=${@#p}`; rifty splits them as any value.
+- **`"$u$@"`** with `u` empty and no parameters is an empty field; bash: none. `"$@${*%p}"` is one field
+  with `$*` joined; bash splits it as `$@`.
+- **`sh -c`: an empty quoted part beside split text** (`"$@"$x""`): dash may give one empty field more
+  or less.
+- **`sh -c`: `${y-~${u:-1}b}c`** with `y` set: dash loses its place after `~$` and prints `b` for `c`.
+- **`${x:1?2:0}`**: the first `:` ends the offset, an error; bash counts `?`. `${x:(1?2:0)}` works.
+- **`for ((…)) { …; }`**, braces for `do … done`: a syntax error.
+- **`[[=a=]]`, `[[.a.]]`** in a pattern are plain members of the bracket.
+- **`[[:alpha:]]`** holds no digit outside ASCII (`١`); glibc's does. `[[:alnum:]]` holds them.
+- **An expansion left open in a here-document** (`${x:-don't}` in its body): a syntax error, nothing
+  runs; bash fails that command and runs the next.
+- **`sh -c`: part of a character**: dash's `?` is one byte, and rifty keeps values as characters, so
+  `x=é; echo "${x%?}"` prints `�`, not the byte `c3`.
+- **`<<E` or `0> f` alone** reads its words in a process of its own, as bash 5.3; 5.2 in the shell. `< ${u:?no}` alone: status 1 as 5.3; 5.2: 127.
+- **`echo a | < nofile`**, a redirect alone as the last stage: 1; bash 0. `X=a export X > ${X:=b}`
+  leaves `a`; bash `b`.
+- **`sh -c`: `(cat) <<E`** with `${v:=f}` in the body sets `v` outside too; dash reads it in the
+  subshell.
+- **`${X:?}` and `set -u` errors at the terminal** give `$?` 127, as `bash -c`; an interactive bash 1.
+- **A pattern of about 64,000 written or quoted characters** (`${x%"$long"}`): `SyntaxError: … too large`.
+- **Backticks with `\"` inside `"${x:-…}"` and `$((…))`**: rifty drops the `\`; bash keeps it.
+- **`${x,,}` of `İ`** stays `İ`; bash gives `i`.
+- **A name holding an expression** (`x=y y=x; echo $((x))`) may nest 200 deep; bash 1024.
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a
   program does not get it either. `sh-line-exit.test.ts` «declared differences».
 - **A reader takes its whole input**: `{ head -n 1; cat; } < f` leaves nothing for `cat` (GNU `head`

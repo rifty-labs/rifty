@@ -21,10 +21,10 @@ import {
 } from './exec-commands.ts';
 import { physicalCwd } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
-import { ScriptSyntaxError } from './script-syntax.ts';
 import { checkShFile, openShFile } from './sh-file.ts';
 import { parseShInvocation } from './sh-invocation.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
+import { ScriptSyntaxError } from './word-syntax.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export {
