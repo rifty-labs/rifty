@@ -19,7 +19,9 @@ import {
   type ProcessRecord,
   type WorkerProcessLaunch,
   type WorkerProcessTable,
+  type WorkerTerminalOutcome,
   fenceWorker,
+  ownerEndedReason,
   throwCollectedErrors,
 } from './process-record.ts';
 import { signalBit } from './process-signals.ts';
@@ -38,16 +40,6 @@ import {
 } from './worker-stdio-drain.ts';
 
 type SpawnWorkerRealm = typeof spawnWithWorkerInput;
-
-type WorkerTerminalOutcome =
-  | {
-      readonly kind: 'exit';
-      readonly code: number;
-      readonly cause: 'natural' | 'failure';
-      readonly error?: Error;
-    }
-  | { readonly kind: 'signal'; readonly signal: string }
-  | { readonly kind: 'peererror'; readonly error: Error };
 
 /**
  * How long an ordered kill waits for its federated descendants' settlement
@@ -650,21 +642,7 @@ export function startWorkerProcess(
       }
       attempt(() => abortController.abort());
       attempt(endWorker);
-      const reason =
-        outcome.kind === 'peererror'
-          ? outcome.error
-          : outcome.kind === 'exit' && outcome.error !== undefined
-            ? outcome.error
-            : new Error(
-                `Worker owner PID ${String(pid)} ${
-                  outcome.kind === 'signal'
-                    ? 'terminated'
-                    : outcome.cause === 'failure'
-                      ? 'failed'
-                      : 'exited'
-                }`,
-              );
-      attempt(() => manager.retireOwnerDescendants(record, reason));
+      attempt(() => manager.retireOwnerDescendants(record, ownerEndedReason(pid, outcome)));
       attempt(() => this._closeOutputPorts());
       attempt(() => this._signalEof());
       attempt(() => this._closeControl());

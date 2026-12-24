@@ -114,3 +114,26 @@ export interface WorkerProcessLaunch {
   readonly federation: ProcessFederationLease | null;
   readonly inherited?: PhysicalStdio;
 }
+
+/** How a Worker process ended, as its parent settles it. */
+export type WorkerTerminalOutcome =
+  | {
+      readonly kind: 'exit';
+      readonly code: number;
+      readonly cause: 'natural' | 'failure';
+      readonly error?: Error;
+    }
+  | { readonly kind: 'signal'; readonly signal: string }
+  | { readonly kind: 'peererror'; readonly error: Error };
+
+/** Why the descendants of an ended owner end. */
+export function ownerEndedReason(pid: number, outcome: WorkerTerminalOutcome): Error {
+  if (outcome.kind !== 'signal' && outcome.error !== undefined) return outcome.error;
+  const how =
+    outcome.kind === 'signal'
+      ? 'terminated'
+      : outcome.kind === 'exit' && outcome.cause === 'failure'
+        ? 'failed'
+        : 'exited';
+  return new Error(`Worker owner PID ${String(pid)} ${how}`);
+}

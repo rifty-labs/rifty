@@ -66,7 +66,11 @@ import {
   isRiftyProcessExit,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
-import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
+import {
+  defineHostBridge,
+  defineNodeProcessIdentity,
+  defineNodeProcessRelease,
+} from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
 import { type NodeStdin, makeStdinReader, markTty, shapeStdinTty } from './process-stdin-reader.ts';
 import {
@@ -427,21 +431,19 @@ export class NodeProcess extends EventEmitter {
     defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
     defineNodeProcessIdentity(this);
-    Object.defineProperty(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, {
-      value: (terminal: unknown): void => this.#applyTerminalBootstrap(terminal),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-    Object.defineProperty(this, NODE_PROCESS_LISTENING_CONTROL, {
-      value: (ports: unknown, previewScope: unknown): void =>
+    defineHostBridge(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, (terminal: unknown): void =>
+      this.#applyTerminalBootstrap(terminal),
+    );
+    defineHostBridge(
+      this,
+      NODE_PROCESS_LISTENING_CONTROL,
+      (ports: unknown, previewScope: unknown): void =>
         this.#postListeningControl(ports, previewScope),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-    Object.defineProperty(this, NODE_PROCESS_WORKER_IPC, {
-      value: (): NodeProcessWorkerIpc => ({
+    );
+    defineHostBridge(
+      this,
+      NODE_PROCESS_WORKER_IPC,
+      (): NodeProcessWorkerIpc => ({
         send: (message, transfer) => this.#sendWorkerMessage(message, transfer),
         onMessage: (listener) => {
           this.#workerMessageListeners.add(listener);
@@ -455,23 +457,16 @@ export class NodeProcess extends EventEmitter {
           return () => this.#workerMessageListeners.delete(listener);
         },
       }),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-    Object.defineProperty(this, NODE_PROCESS_DESCENDANT_AUTHORITY, {
-      value: (authority: unknown): void => this.#bindDescendantAuthority(authority),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-    Object.defineProperty(this, NODE_PROCESS_BOOTSTRAP_IDENTITY, {
-      value: (): { readonly pid: number; readonly ppid: number } | null =>
+    );
+    defineHostBridge(this, NODE_PROCESS_DESCENDANT_AUTHORITY, (authority: unknown): void =>
+      this.#bindDescendantAuthority(authority),
+    );
+    defineHostBridge(
+      this,
+      NODE_PROCESS_BOOTSTRAP_IDENTITY,
+      (): { readonly pid: number; readonly ppid: number } | null =>
         readNodeProcessBootstrapIdentity(this),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
+    );
     if (spec) {
       attachNodeProcessBootstrapIdentity(this, spec);
       installProcessExitErrorTrap();
