@@ -643,6 +643,16 @@ it.each<[string, git: number, rifty: number, change: (r: Repo) => void]>([
   const end = riftys === 0 ? git : before;
   expect([rifty.head, rifty.index, own(rifty)]).toEqual([end.head, end.index, own(end)]);
 });
+it('a changed submodule in a directory that becomes a file, `submodule.recurse` in config.worktree', async () => {
+  const setup = (r: Repo) => {
+    changedSubmodule('')(r);
+    r.git('config', 'extensions.worktreeConfig', 'true');
+    r.git('config', '--worktree', 'submodule.recurse', 'true');
+  };
+  const { git, rifty } = await both(setup, 'checkout other');
+  expect([git.code, rifty.code]).toEqual([1, 128]);
+  expect([rifty.head, rifty.index, rifty.files]).toEqual([git.head, git.index, git.files]);
+});
 it('`submodule.recurse` says nothing to a merge', async () => {
   const setup = (r: Repo) => {
     changedSubmodule('[submodule]\n\trecurse = true\n')(r);
