@@ -175,7 +175,10 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
       p('--dry-run', '-u', 'origin', 'main:third'),
     ],
   ],
-  '-u to an address': [(r) => r, [p('-u', 'UP', 'main'), p('-n', '-u', 'UP', 'main')]],
+  '-u to an address': [
+    (r) => r.git('remote', 'remove', 'origin'),
+    [p('-u', 'UP', 'main'), p('-n', '-u', 'UP', 'main')],
+  ],
   '-u HEAD on another branch': [
     (r) => r.git('checkout', '-qb', 'a/b'),
     [p('-u', 'origin', 'HEAD')],
