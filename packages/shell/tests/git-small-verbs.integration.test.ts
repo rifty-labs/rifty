@@ -420,8 +420,9 @@ it.runIf(gitHttpBackendAvailable())('a clone of an empty repository is on main',
       up.git('checkout', '-q', 'main');
       await shell.run('echo mine > /r/a');
       new Repo(host).write('a', 'mine\n');
-      expect((await shell.run('git -C r pull')).exitCode).not.toBe(0);
-      expect(native(host, ['pull', '-q']).code).not.toBe(0);
+      const refused = native(host, ['pull', '-q']);
+      expect(refused.code).toBe(1);
+      expect(await shell.run('git -C r pull')).toMatchObject({ exitCode: 1, stderr: refused.err });
       await shell.run('rm /r/a');
       new Repo(host).rm('a');
       // The object of a tag is no commit for a branch.
@@ -580,6 +581,55 @@ it.runIf(gitHttpBackendAvailable())('a clone of one branch stays with it', async
       native(host, ['log', '--format=%H %s']),
     );
     expect(native(merged, ['tag']).out).toBe(native(host, ['tag']).out);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it.runIf(gitHttpBackendAvailable())('a pull of a tag', async () => {
+  const up = new Repo(join(root, 'tags'));
+  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+  up.git('commit', '-qm', 'one').git('branch', 'first');
+  up.write('a', '2\n')
+    .git('commit', '-qam', 'two')
+    .git('tag', 'light')
+    .git('tag', '-am', 'x', 'noted');
+  up.git('reset', '-q', '--hard', 'first');
+  const { server, port } = await startGitServer(root);
+  try {
+    for (const [n, [line, own]] of (
+      [
+        ['pull -q origin light', false],
+        ['pull -q origin noted', false],
+        ['pull -q origin noted', true],
+        ['fetch -q origin noted; merge -q FETCH_HEAD', true],
+      ] as const
+    ).entries()) {
+      const [host, back] = [join(root, `tag-host${n}`), join(root, `tag-back${n}`)];
+      native(root, ['clone', '-q', `file://${up.dir}`, host]);
+      const git = new Repo(host).git('config', 'pull.rebase', 'false');
+      installMemoryFs();
+      const shell = new Shell({ cwd: '/', env: ENV });
+      expect(await shell.run(`git clone http://localhost:${port}/tags/.git r`)).toMatchObject({
+        exitCode: 0,
+      });
+      if (own) {
+        git.write('b', 'mine\n').git('add', 'b').git('commit', '-qm', 'mine');
+        await shell.run('cd r; echo mine > b; git add b; git commit -m mine; cd ..');
+      }
+      for (const step of line.split('; ')) {
+        git.git(...step.split(' '));
+        const run = await shell.run(`git -C r ${step.replace(' -q', '')}`);
+        expect(run, step).toMatchObject({ exitCode: 0, stderr: '' });
+      }
+      save('/r', back);
+      const says = (dir: string) => [
+        native(dir, ['log', '--format=%s %T']).out.replace(/ of \S+/, ''),
+        state(dir).files,
+        state(dir).status,
+      ];
+      expect(says(back), line).toEqual(says(host));
+    }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

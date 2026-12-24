@@ -6,6 +6,7 @@
  * browser page. Gaps throw a real {@link NotImplementedError} — never a stub.
  */
 import { NotImplementedError } from '@riftydev/io';
+import type { PushedRef } from './types.ts';
 
 /**
  * Typed git USER errors (normal git failures, NOT NotImplementedError ceilings).
@@ -38,6 +39,21 @@ export class CheckoutConflictError extends Error {
       const files = [...(refused.get(why) ?? [])].sort();
       return files.length > 0 ? [{ why, files }] : [];
     });
+  }
+}
+
+/** `merge` or `cherry-pick` would lose uncommitted work. Nothing was written, no ref moved. */
+export class MergeRefusedError extends Error {
+  constructor(
+    readonly verb: 'merge' | 'cherry-pick',
+    readonly fastForward: boolean,
+    /** Every staged path, where git wants an index equal to HEAD. */
+    readonly staged: readonly string[],
+    /** Else the files in the way. */
+    override readonly cause?: CheckoutConflictError,
+  ) {
+    super(`${verb} would overwrite local changes`);
+    this.name = 'MergeRefusedError';
   }
 }
 
@@ -98,6 +114,29 @@ export class NotCommitError extends Error {
   constructor(oid: string, type: string) {
     super(`object ${oid} is a ${type}, not a commit`);
     this.name = 'NotCommitError';
+  }
+}
+
+/** A push that broke off after the server had answered for some refs. */
+export class PushStopped extends Error {
+  constructor(
+    readonly refs: PushedRef[],
+    override readonly cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'PushStopped';
+  }
+}
+
+/** A push git does not begin: where to, or what, is not clear. */
+export class PushRefusal extends Error {
+  constructor(
+    message: string,
+    /** git ends before it asks the remote. */
+    readonly fatal = true,
+  ) {
+    super(message);
+    this.name = 'PushRefusal';
   }
 }
 

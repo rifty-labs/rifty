@@ -94,21 +94,62 @@ export interface FetchArgs {
 export interface PullArgs {
   url?: string;
   remote?: string;
+  /** The remote's branch to merge into the current one; `remoteRef` goes before it. */
   ref?: string;
   remoteRef?: string;
   singleBranch?: boolean;
   prune?: boolean;
   pruneTags?: boolean;
+  /** The caller's directory: git keeps it when it empties. */
+  cwd?: string;
 }
 
-/** Args for `push()` — `url`/`remote` optional (config fallback). */
-export interface PushArgs {
-  url?: string;
+/** What `git push` is told; the configuration says the rest. */
+export interface PushChoice {
+  /** A remote's name, or an address. */
+  repository?: string;
+  /** `[+][<src>][:<dst>]`, as typed. */
+  specs?: readonly string[];
+  /** Every tag is sent; alone it is all there is to send. */
+  tags?: boolean;
+}
+
+/** Where a push goes and what it sends there. */
+export interface PushTarget {
+  url: string;
+  /** The remote `url` is configured for: its tracking refs follow. */
   remote?: string;
-  ref?: string;
-  remoteRef?: string;
+  specs: readonly string[];
+  tags?: boolean;
+  /** The branch is to follow what it is sent to (`push.autoSetupRemote`). */
+  setUpstream?: boolean;
+}
+
+/** Args for `push()`: a target, of `pushTarget()` or named in full. */
+export interface PushArgs extends PushTarget {
   force?: boolean;
-  delete?: boolean;
+  /** Ask the remote, send nothing. */
+  dryRun?: boolean;
+  onMessage?: (line: string) => void;
+}
+
+/** What became of one ref. */
+export interface PushedRef {
+  dst: string;
+  /** The ref sent, or the revision as typed; none for a deletion. */
+  src?: string;
+  oid?: string;
+  /** What the remote had. */
+  old?: string;
+  status:
+    | 'up-to-date'
+    | 'new'
+    | 'fast-forward'
+    | 'forced'
+    | 'deleted'
+    | 'rejected'
+    | 'remote rejected';
+  reason?: string;
 }
 
 /** Discriminated input for {@link Git.checkout}. `restore.source` undefined = from INDEX. */
@@ -226,6 +267,8 @@ export interface MergeInput {
   committer?: GitIdentity;
   message?: string;
   fastForwardOnly?: boolean;
+  /** The caller's directory: git keeps it when it empties. */
+  cwd?: string;
 }
 
 export interface MergeSummary {
@@ -238,6 +281,7 @@ export interface MergeSummary {
 export interface CherryPickInput {
   oid: string;
   committer?: GitIdentity;
+  cwd?: string;
 }
 
 export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create';

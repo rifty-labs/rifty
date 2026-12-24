@@ -34,7 +34,7 @@ for (const absent of [false, true]) {
       { root: process.cwd().replaceAll('\\', '/'), source: HEAP_GUEST },
     );
     expect(result.exit, result.err).toBe(0);
-    expectWorkerHeaps(result.out, limit);
+    expectWorkerHeaps(result.out, limit, false);
   });
 }
 

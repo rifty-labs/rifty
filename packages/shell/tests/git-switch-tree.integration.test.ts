@@ -11,6 +11,9 @@ beforeAll(() => {
   mkdirSync(base);
   new Repo(base)
     .git('init', '-q', '-b', 'main')
+    // HOME of git here. Else it goes on in the background after a commit, and its lock file is gone
+    // while a row copies the repository.
+    .write('../.gitconfig', '[maintenance]\n\tauto = false\n')
     .write('.gitignore', '*.log\n')
     .write('f', 'one\n')
     .write('same', 'same\n')

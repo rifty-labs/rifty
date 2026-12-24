@@ -5,8 +5,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
-import { GitConfigManager } from 'isomorphic-git/managers';
-import { FileSystem } from 'isomorphic-git/models';
 import {
   BranchExistsError,
   BranchNameError,
@@ -21,8 +19,9 @@ import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRef, isRefName } from './ref-name.ts';
 import { type RefValue, branchNames, readRefs, refsNamed } from './refs.ts';
+import { setSettings } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
-import { gitdirOf, switchTree } from './switch-tree.ts';
+import { gitdirOf, insideOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
 
 type SwitchInput = Extract<CheckoutInput, { op: 'switch' }>;
@@ -120,9 +119,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   await repo.preflight([from, to].filter((oid) => oid !== undefined));
   if (create) await clearRefDirectory(repo, ref);
   if (!inPlace && to !== undefined) {
-    const root = `${dir}/`.replace(/\/+$/, '/');
-    const cwd = input.cwd?.startsWith(root) ? input.cwd.slice(root.length) : undefined;
-    await switchTree({ fs, dir, from, to, force, cwd });
+    await switchTree({ fs, dir, from, to, force, cwd: insideOf(dir, input.cwd) });
   }
 
   const symbolic = (create || exists) && !detach;
@@ -165,7 +162,7 @@ export const configOf = async ({ fs, dir }: Repo, path: string): Promise<string 
 };
 
 /** `git_config_bool`. */
-function isOn(path: string, value: string): boolean {
+export function isOn(path: string, value: string): boolean {
   if (/^(true|yes|on)$/i.test(value)) return true;
   if (/^(false|no|off|)$/i.test(value)) return false;
   if (/^[-+]?\d+$/.test(value)) return Number(value) !== 0;
@@ -331,12 +328,10 @@ export async function follow(
   name: string,
   { remote, branch }: { remote: string; branch: string },
 ): Promise<() => Promise<void>> {
-  const at = { fs: new FileSystem(fs), gitdir: await gitdirOf(fs, dir) };
-  const config = await GitConfigManager.get(at);
-  // A new key goes to the top of its section: git has `remote` there.
-  await config.set(`branch.${name}.merge`, `refs/heads/${branch}`);
-  await config.set(`branch.${name}.remote`, remote);
-  return () => GitConfigManager.save({ ...at, config });
+  return setSettings(fs, dir, [
+    [`branch.${name}.remote`, remote],
+    [`branch.${name}.merge`, `refs/heads/${branch}`],
+  ]);
 }
 
 /** `git diff-index --name-status HEAD`. */

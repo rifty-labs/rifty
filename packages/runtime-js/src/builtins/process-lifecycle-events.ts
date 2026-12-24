@@ -518,12 +518,6 @@ export function fatalStatusAfterReport(report: () => void): number {
   return 1;
 }
 
-/** Node `nextTick`'s check: active process's `_exiting` via the property. */
-export function isActiveProcessNodeExiting(): boolean {
-  const process = readActiveNodeProcess() as { _exiting?: unknown } | null;
-  return process !== null && !!process._exiting;
-}
-
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */
 export function resetNodeProcessExit(process: unknown): void {
   const exit = exitStateOf(process);

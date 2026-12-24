@@ -54,9 +54,11 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
+import { renderMergeError } from './_git-merge.ts';
 import { doMv, moveTarget, parseMv } from './_git-mv.ts';
+import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { unwrittenConfig } from './_git-stash-config.ts';
+import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
@@ -1231,14 +1233,14 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
     const author = await identityFrom(g, ctx.env);
-    const res = await g.merge({ theirs, author, committer: committerFrom(ctx.env, author) });
+    const committer = committerFrom(ctx.env, author);
+    const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
     else if (res.mergeCommit) ctx.stdout.write(`Merge made by the 'ort' strategy.\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -1260,14 +1262,14 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
     const newOid = await g.cherryPick({
       oid,
       committer: committerFrom(ctx.env, await identityFrom(g, ctx.env)),
+      cwd: ctx.cwd,
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
     const subject = (await g.log({ depth: 1 }))[0]?.message.split('\n', 1)[0] ?? '';
     ctx.stdout.write(`[${branch} ${short(newOid)}] ${subject}\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -1895,11 +1897,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
     let client = g;
     if (op === 'push' || op === 'create') {
       const ident = await identityFrom(g, ctx.env);
-      client = makeShellGit(root, ctx, unwrittenConfig(gitFs(ctx), root)).client;
-      if ((await g.getConfig('user.name')) === undefined)
-        await client.setConfig('user.name', ident.name);
-      if ((await g.getConfig('user.email')) === undefined)
-        await client.setConfig('user.email', ident.email);
+      client = makeShellGit(root, ctx, withStashAuthor(gitFs(ctx), root, ident)).client;
     }
     const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
     if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
@@ -2010,29 +2008,9 @@ function fetchRefspec(refspec: string): {
   return { remoteRef, ref, singleBranch: true };
 }
 
-function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delete?: boolean } {
-  if (!refspec.includes(':')) return { ref: refspec };
-  const [ref, remoteRef] = refspec.split(':', 2) as [string, string];
-  if (remoteRef === '') throw new NotImplementedError('git.push.refspec');
-  if (ref === '') return { remoteRef, delete: true };
-  return { ref, remoteRef };
-}
-
-async function assertPushTagsRemoteReachable(
-  g: Git,
-  target: { url?: string; remote?: string },
-): Promise<void> {
-  const url =
-    target.url ??
-    (await g.listRemotes()).find((r) => r.remote === (target.remote ?? 'origin'))?.url;
-  if (url === undefined) throw new Error('No configured push destination.');
-  assertSupportedTransport(url);
-  await g.lsRemote({ url, forPush: true });
-}
-
 async function doNetwork(
   g: Git,
-  verb: 'fetch' | 'pull' | 'push',
+  verb: 'fetch' | 'pull',
   args: string[],
   ctx: CommandContext,
 ): Promise<number> {
@@ -2046,39 +2024,27 @@ async function doNetwork(
   let tags = false;
   let prune = false;
   let pruneTags = false;
-  let pushTags = false;
   const rest = args.slice(1);
   for (let i = 0; i < rest.length; i++) {
     const t = rest[i] as string;
     if (t === '-f' || t === '--force') {
       force = true;
     } else if (t === '--tags') {
-      if (verb === 'push') pushTags = true;
-      else if (verb === 'pull')
+      if (verb === 'pull')
         return renderCheckoutError(new NotImplementedError('git.pull.tags'), ctx);
-      else tags = true;
+      tags = true;
     } else if (t === '--prune' || t === '-p') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.prune'), ctx);
       prune = true;
     } else if (t === '--prune-tags') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.prune-tags'), ctx);
       pruneTags = true;
     } else if (t === '--depth') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.depth'), ctx);
       const raw = rest[++i];
       if (raw === undefined)
         return renderCheckoutError(new NotImplementedError(`git.${verb}.depth`), ctx);
       depth = Number(raw);
     } else if (t.startsWith('--depth=')) {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.depth'), ctx);
       depth = Number(t.slice('--depth='.length));
     } else if (t === '--single-branch') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.single-branch'), ctx);
       singleBranch = true;
     } else if (t.startsWith('-')) {
       return renderCheckoutError(
@@ -2089,8 +2055,7 @@ async function doNetwork(
       positionals.push(t);
     }
   }
-  if (force && verb !== 'push')
-    return renderCheckoutError(new NotImplementedError(`git.${verb}.force`), ctx);
+  if (force) return renderCheckoutError(new NotImplementedError(`git.${verb}.force`), ctx);
   if (depth !== undefined && (!Number.isFinite(depth) || depth < 1)) {
     return renderCheckoutError(new NotImplementedError(`git.${verb}.depth`), ctx);
   }
@@ -2105,10 +2070,12 @@ async function doNetwork(
   if (rawRefspec !== undefined && refspecHasWildcard(rawRefspec)) {
     return renderCheckoutError(new NotImplementedError(`git.${verb}.wildcard-refspec`), ctx);
   }
-  let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean; delete?: boolean } = {};
+  let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean } = {};
   try {
     if (rawRefspec !== undefined) {
-      refspec = verb === 'push' ? pushRefspec(rawRefspec) : fetchRefspec(rawRefspec);
+      if (verb === 'pull' && rawRefspec.includes(':'))
+        throw new NotImplementedError('git.pull.refspec');
+      refspec = fetchRefspec(rawRefspec);
     }
   } catch (e) {
     return renderCheckoutError(e, ctx);
@@ -2130,36 +2097,12 @@ async function doNetwork(
         await g.fetch(target);
         break;
       case 'pull':
-        await g.pull({ ...target, author: await identityFrom(g, ctx.env) });
+        await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
         break;
-      case 'push': {
-        if (pushTags) {
-          const tagNames = await g.listTags();
-          if (tagNames.length === 0) {
-            await assertPushTagsRemoteReachable(g, target);
-            break;
-          }
-          for (const tag of tagNames) {
-            await g.push({
-              ...target,
-              ref: `refs/tags/${tag}`,
-              ...(force ? { force: true } : {}),
-            });
-          }
-          break;
-        }
-        await g.push({
-          ...target,
-          ...(refspec.delete ? { delete: true } : {}),
-          ...(force ? { force: true } : {}),
-        });
-        break;
-      }
     }
     return 0;
   } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx, '');
   }
 }
 
@@ -2588,6 +2531,13 @@ async function runGit(
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
     const shellGit = makeShellGit(root, ctx);
     const g = shellGit.client;
+    try {
+      // git reads the config before anything else: a line it cannot read stops every command here,
+      // not a commit half way.
+      await g.getConfig('core.bare');
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
+    }
     const portableCtx =
       shellGit.assertPortablePaths === undefined
         ? ctx
@@ -2660,11 +2610,8 @@ async function runGit(
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);
-      case 'push': {
-        const status = await doNetwork(g, sub, args, ctx);
-        if (status === 0) await warnSkippedHooks('push', g, root, ctx);
-        return status;
-      }
+      case 'push':
+        return doPush(g, args, ctx, root);
     }
   }
 

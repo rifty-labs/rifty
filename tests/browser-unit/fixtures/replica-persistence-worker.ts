@@ -2,7 +2,7 @@
 import { OpfsFsSync, type PersistFailureReport, initBackend, syncStore } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { installWorkbenchOwnerStorageAuthority } from '../../../packages/workbench/src/workers/workbench-owner-storage.ts';
-import { settleOpfsSetup } from './opfs-setup.ts';
+import { openPastDeadline, settleOpfsSetup } from './opfs-setup.ts';
 import type { Step, StepResult } from './replica-steps.ts';
 import manifest from './tracker-tree-manifest.json';
 
@@ -367,7 +367,10 @@ async function run(input: Input) {
     }
   }
   const started = performance.now();
-  const pair = await open(input.namespace, input.kind === 'hold' ? 40 : 30000);
+  const pair =
+    input.kind === 'hold'
+      ? await openPastDeadline(40, (timeoutMs) => open(input.namespace, timeoutMs))
+      : await open(input.namespace);
   const restoreMs = performance.now() - started;
   const current = pair.fsSync;
   if (

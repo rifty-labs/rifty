@@ -1,15 +1,19 @@
 /** Real terminal clone/pull path-policy proof over git-http-backend. */
-import { Buffer } from 'node:buffer';
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makeGit, vfsToGitFs } from '@riftydev/git';
-import { createHttpServer } from '@riftydev/net';
+import { type PushChoice, makeGit, vfsToGitFs } from '@riftydev/git';
 import { type VfsMutationGuard, type VfsMutationIntent, asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
+import {
+  type CgiLauncher,
+  gitHttpBackend,
+  gitHttpBackendAvailable,
+  startGitServer,
+} from './_git-http-server.ts';
 
 const ENV: Record<string, string> = {
   GIT_AUTHOR_NAME: 'rifty',
@@ -31,27 +35,8 @@ const HOST_ENV = {
 };
 const CLAIM = 'node_modules/.rifty-install-stamp.json';
 
-function gitHttpBackendAvailable(): boolean {
-  try {
-    const execPath = execFileSync('git', ['--exec-path']).toString().trim();
-    return existsSync(join(execPath, 'git-http-backend'));
-  } catch {
-    return false;
-  }
-}
-
 const AVAILABLE = gitHttpBackendAvailable();
 if (!AVAILABLE) console.warn('[shell git integration] SKIPPED: git-http-backend unavailable');
-
-type VirtualServer = ReturnType<typeof createHttpServer>;
-
-/** Spawns the CGI; `bodyAfter` defers the bridge's request-body write until it settles. */
-type CgiLauncher = (env: NodeJS.ProcessEnv) => {
-  readonly cgi: ChildProcess;
-  readonly bodyAfter?: Promise<void>;
-};
-
-const gitHttpBackend: CgiLauncher = (env) => ({ cgi: spawn('git', ['http-backend'], { env }) });
 
 /**
  * Adverse order CI hit (EPIPE at `cgi.stdin.end`): git drops stdin — a GET never reads it —
@@ -69,109 +54,6 @@ const stdinClosedBeforeBody: CgiLauncher = (env) => {
   const bodyAfter = new Promise<void>((resolve) => cgi.stderr?.once('data', () => resolve()));
   return { cgi, bodyAfter };
 };
-
-/** What the bridge saw on CGI stdin: deferred body writes, EPIPEs, any other write error. */
-interface StdinLedger {
-  deferred: number;
-  epipe: number;
-  readonly faults: Error[];
-}
-
-/** Bridge rifty's in-process HTTP namespace to the real Git CGI. */
-function startGitServer(
-  projectRoot: string,
-  launch: CgiLauncher = gitHttpBackend,
-): Promise<{ server: VirtualServer; port: number; stdin: StdinLedger }> {
-  const ledger: StdinLedger = { deferred: 0, epipe: 0, faults: [] };
-  const server = createHttpServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: unknown) => {
-      if (typeof chunk === 'string' || chunk instanceof Uint8Array) {
-        chunks.push(Buffer.from(chunk));
-      }
-    });
-    req.on('error', () => {
-      res.statusCode = 500;
-      res.end();
-    });
-    req.on('end', () => {
-      const url = new URL(req.url, 'http://localhost');
-      const body = Buffer.concat(chunks);
-      const { cgi, bodyAfter } = launch({
-        ...process.env,
-        GIT_PROJECT_ROOT: projectRoot,
-        GIT_HTTP_EXPORT_ALL: '1',
-        PATH_INFO: url.pathname,
-        QUERY_STRING: url.searchParams.toString(),
-        REQUEST_METHOD: req.method,
-        CONTENT_TYPE: String(req.headers['content-type'] ?? ''),
-        CONTENT_LENGTH: String(body.byteLength),
-        GIT_PROTOCOL: String(req.headers['git-protocol'] ?? ''),
-      });
-      const stdin = cgi.stdin;
-      const stdout = cgi.stdout;
-      if (!stdin || !stdout) throw new Error('CGI spawned without stdio pipes');
-      // As a CGI server (Apache mod_cgi: any stdin write error is "script stopped reading"): git
-      // decides whether it reads the body — a GET never does — and its stdout stays the response.
-      // EPIPE is that choice; any other error is a bridge fault, recorded for the test to refuse.
-      stdin.on('error', (error: NodeJS.ErrnoException) => {
-        if (error.code === 'EPIPE') ledger.epipe += 1;
-        else ledger.faults.push(error);
-      });
-      if (bodyAfter) {
-        ledger.deferred += 1;
-        void bodyAfter.then(() => stdin.end(body));
-      } else stdin.end(body);
-
-      let buffered = Buffer.alloc(0);
-      let parsed = false;
-      stdout.on('data', (chunk: Buffer) => {
-        if (parsed) {
-          res.write(chunk);
-          return;
-        }
-        buffered = Buffer.concat([buffered, chunk]);
-        const crlf = buffered.indexOf('\r\n\r\n');
-        const lf = crlf === -1 ? buffered.indexOf('\n\n') : -1;
-        const separator = crlf === -1 ? lf : crlf;
-        if (separator === -1) return;
-        const separatorLength = crlf === -1 ? 2 : 4;
-        const head = buffered.subarray(0, separator).toString('utf8');
-        const responseBody = buffered.subarray(separator + separatorLength);
-        for (const line of head.split(/\r?\n/)) {
-          const colon = line.indexOf(':');
-          if (colon === -1) continue;
-          const name = line.slice(0, colon);
-          const value = line.slice(colon + 1).trim();
-          if (name.toLowerCase() === 'status') {
-            res.statusCode = Number.parseInt(value, 10) || 200;
-          } else {
-            res.setHeader(name, value);
-          }
-        }
-        parsed = true;
-        if (responseBody.byteLength > 0) res.write(responseBody);
-      });
-      stdout.on('end', () => res.end());
-      cgi.on('error', () => {
-        res.statusCode = 500;
-        res.end();
-      });
-    });
-  });
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, () => {
-      server.off('error', reject);
-      const port = server.address()?.port;
-      if (port === undefined) {
-        reject(new Error('virtual HTTP server did not bind'));
-        return;
-      }
-      resolve({ server, port, stdin: ledger });
-    });
-  });
-}
 
 function rejectClaim(calls: string[][]): (paths: readonly string[]) => void {
   return (paths) => {
@@ -366,6 +248,162 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(hostRoot, { recursive: true, force: true });
     }
+  });
+
+  /** `line` typed in a clone, on `topic` that follows `origin/main` and is one commit ahead. */
+  async function pushes(line: string, call?: PushChoice) {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+    const env = { ...HOST_ENV, HOME: hostRoot, GIT_CONFIG_NOSYSTEM: '1' };
+    const host = (command: string, cwd = hostRoot) =>
+      spawnSync('sh', ['-c', command], { cwd, env, encoding: 'utf8' });
+    host(
+      `git init -q -b main seed; cd seed; echo 1 > a; git add a; git commit -qm one; cd ..
+       for side in git rifty; do for name in origin fork; do
+         git clone -q --bare seed $side/$name.git
+         git -C $side/$name.git config http.receivepack true
+       done; done
+       git -C rifty/fork.git update-ref -d refs/heads/main; git -C git/fork.git update-ref -d refs/heads/main`,
+    );
+    const { server, port, stdin } = await startGitServer(join(hostRoot, 'rifty'));
+    try {
+      installMemoryFs();
+      syncMirror().mkdirSync('/w', { recursive: true });
+      const setup = (url: string) =>
+        `git clone -q ${url}/origin.git r; cd r; git remote add fork ${url}/fork.git; git tag v1
+         git checkout -q -b topic origin/main; echo 2 > a; git add a; git commit -q -m two`;
+      const shell = new Shell({ cwd: '/w', env: ENV });
+      const url = `http://localhost:${port}`;
+      for (const step of setup(url).split(/[;\n]/)) {
+        const { exitCode, stderr } = await shell.run(step.trim().replace(/ -q\b/, ''));
+        expect(exitCode, `${step}: ${stderr}`).toBe(0);
+      }
+      const url2 = join(hostRoot, 'git');
+      host(setup(url2));
+      const [before] = line.split('; ');
+      const run = await shell.run(call ? (before as string) : line);
+      if (call) {
+        const g = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/w/r' });
+        await g
+          .pushTarget(call)
+          .then((target) => g.push(target))
+          .catch(() => {
+            run.exitCode = 128;
+          });
+      }
+      const git = host(line, join(hostRoot, 'r'));
+      const refs = (side: string) =>
+        host(
+          `for name in origin fork; do echo $name; git -C ${side}/$name.git for-each-ref --format='%(refname) %(objecttype) %(subject)'; done`,
+        ).stdout;
+      expect(stdin.faults).toEqual([]);
+      return {
+        git: { refs: refs('git'), ok: git.status === 0 },
+        rifty: { refs: refs('rifty'), ok: run.exitCode === 0 },
+        code: [git.status, run.exitCode],
+        err: [git.stderr, run.stderr],
+      };
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(hostRoot, { recursive: true, force: true });
+    }
+  }
+
+  it.each([
+    'git push origin topic',
+    'git push origin HEAD',
+    'git push origin refs/heads/topic',
+    'git push origin topic:main',
+    'git push origin HEAD:x',
+    'git push origin main:x; git push origin :x',
+    'git push origin v1',
+    'git push origin topic --tags',
+    'git push origin topic:x --tags',
+    'git push origin main:x; git push origin :x --tags',
+    'git push origin nowhere --tags',
+    'git push origin v1; git push origin :v1 --tags',
+    'git push -f origin topic:refs/tags/v1 --tags',
+    'git push origin v1; git push -f origin topic:v1 --tags',
+    'git push origin v1; git push origin :tags/v1 --tags',
+    'git push origin topic:refs/heads/v1; git push origin :v1 --tags',
+    'git push origin v1; git push origin topic:v1',
+    'git push origin v1:main',
+    'git push origin v1:x',
+    'git push origin v1:refs/tags/v2',
+    'git push origin topic:main:extra',
+    'git tag topic main; git push origin topic:x',
+    'git checkout --detach; git push origin HEAD:x',
+    'git checkout --detach; git push origin main:x; git push origin :x',
+    'git push origin :nowhere',
+    'git push origin :refs/heads/nowhere',
+    'git checkout -b a.b/c; git push origin a.b/c',
+    'git checkout -b config; git push origin config',
+    'git push "" topic',
+    'git tag -d v1; git push origin topic --tags',
+    'git push --tags',
+    'git tag topic; git push origin topic',
+    'git push origin topic; git commit --amend -m three; git push origin topic',
+    'git push origin topic; git commit --amend -m three; git push -f origin topic',
+    'git checkout --detach; git push origin HEAD',
+    'git checkout --detach; git push origin HEAD:main',
+    'git push fork',
+    'git config branch.topic.pushRemote fork; git push',
+    'git config remote.pushDefault fork; git push',
+    'git config branch.topic.remote fork; git push --tags',
+    'git config branch.topic.remote fork; git config branch.topic.merge refs/heads/topic; git push',
+    'git config push.default current; git push',
+    'git config push.default upstream; git push',
+    'git config push.default upstream; git push origin topic',
+    'git config push.default upstream; git push origin HEAD',
+    'git config push.default matching; git push origin topic',
+    'git config remote.origin.mirror false; git push origin topic',
+    'git config remote.origin.mirror true; git push origin topic:main',
+    'git config remote.origin.push main:x; git push origin topic',
+    'git config remote.origin.push topic:x; git push origin topic',
+    'git config remote.origin.push refs/heads/topic:x; git push origin HEAD',
+    'git config remote.origin.push refs/heads/topic:x; git push origin topic',
+    'git config remote.origin.push HEAD:x; git push',
+    'git checkout main; echo 3 > a; git add a; git commit -m three; git push',
+    'git checkout -b alone; git config push.autoSetupRemote true; git push',
+  ])('%s: the server has the refs git leaves there', async (line) => {
+    const { git, rifty } = await pushes(line);
+    expect(rifty).toEqual(git);
+  });
+
+  it.each<[PushChoice, string]>([
+    [{}, 'git config push.default simple; git push'],
+    [{ specs: ['topic'] }, 'git config push.default simple; git push origin topic'],
+    [{ specs: ['HEAD:x'] }, 'git config push.default simple; git push origin HEAD:x'],
+    [{ specs: ['HEAD:x'] }, 'git config push.default upstream; git push origin HEAD:x'],
+    [{ specs: [':topic'] }, 'git push origin topic; git push origin :topic'],
+  ])('push(%j) of the package: as %s', async (call, line) => {
+    const { git, rifty } = await pushes(line, call);
+    expect(rifty).toEqual(git);
+  });
+
+  it.each([
+    'git push',
+    'git push origin',
+    'git push -f',
+    'git checkout -b alone; git push',
+    'git checkout --detach; git push',
+    'git config push.default nothing; git push',
+    'git config push.default upstream; git push fork',
+  ])('%s: refused before anything is sent, as git does', async (line) => {
+    const { git, rifty, code, err } = await pushes(line);
+    expect(rifty).toEqual(git);
+    expect(code).toEqual([128, 128]);
+    expect(err[1]?.slice(err[1].indexOf('fatal:')).trimEnd()).toBe(
+      err[0]?.slice(err[0].indexOf('fatal:')).trimEnd(),
+    );
+  });
+
+  it.each([
+    ['git config push.default matching; git push', 'git.push.default=matching'],
+    ['git config remote.origin.mirror true; git push', 'git.push.remote.mirror'],
+  ])('%s: refused by name, nothing is sent', async (line, name) => {
+    const { rifty, err } = await pushes(line);
+    expect(err[1]).toContain(name);
+    expect(rifty).toEqual({ ok: false, refs: 'origin\nrefs/heads/main commit one\nfork\n' });
   });
 
   it('clones when git closes stdin before the bridge writes the request body', async () => {
