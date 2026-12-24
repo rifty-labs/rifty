@@ -385,16 +385,17 @@ export function makeStdinReader(
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
   // What a program dead of a signal has not read is the next reader's; a child on its fd 0 reads on.
-  atGuestDeath(() => {
-    handle.reading = false;
-    const inherited = reads.filter((read) => !read.held);
-    reads.splice(0, reads.length, ...inherited);
-    if (!wanting) return;
-    // The demand was made at the dead reader's length.
-    wanting = false;
-    input?.unwant();
-    pump();
-  });
+  if (input)
+    atGuestDeath(() => {
+      handle.reading = false;
+      const inherited = reads.filter((read) => !read.held);
+      reads.splice(0, reads.length, ...inherited);
+      if (!wanting) return;
+      // The demand was made at the dead reader's length.
+      wanting = false;
+      input?.unwant();
+      pump();
+    });
   const fd: StdinFdSource = {
     get closed() {
       return closed;

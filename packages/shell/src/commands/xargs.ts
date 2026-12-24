@@ -7,6 +7,7 @@
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs/internal';
 import { quoteName } from '../executable-file.ts';
+import { runForegroundSh } from '../foreground-sh.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult, StdinReader } from '../types.ts';
 import { type OptionTable, getopt, tryHelp } from './_getopt.ts';
 import { commandFileSystem, enc, readPath, strerror } from './_shared.ts';
@@ -238,6 +239,8 @@ class Run {
     private readonly options: Options,
     private readonly programs: EnvPrograms,
     private readonly ctx: CommandContext,
+    /** A key ended xargs, which listens for none; its programs may go on. */
+    private readonly died: () => boolean,
   ) {}
 
   async all(input: StdinReader): Promise<number> {
@@ -361,7 +364,7 @@ class Run {
       await new Promise((resume) => setTimeout(resume));
       this.turn = Date.now();
     }
-    if (this.stopped || this.thrown || ctx.signal?.aborted) throw new Stop(0);
+    if (this.stopped || this.thrown || ctx.signal?.aborted || this.died()) throw new Stop(0);
     if (trace) ctx.stderr.write(`${words.map(shellEscape).join(' ')}\n`);
     const [name, ...args] = words;
     this.programs.assertCommand?.(name!, args);
@@ -388,7 +391,7 @@ class Run {
   }
 
   private ended(name: string, result: ShellCommandResult): void {
-    if (this.ctx.signal?.aborted) return;
+    if (this.ctx.signal?.aborted || this.died()) return;
     const { code, signal } = typeof result === 'number' ? { code: result, signal: null } : result;
     if (signal !== null) {
       this.say(`${name}: terminated by signal ${shellCommandExitCode(result) - 128}`);
@@ -409,7 +412,11 @@ export function xargsCmd(programs: EnvPrograms, oneProcess: boolean): ShellComma
       const options = parse(args, ctx);
       if (oneProcess) options.procs = 1;
       const input = inputOf(options.file, ctx);
-      return typeof input === 'number' ? input : await new Run(options, programs, ctx).all(input);
+      if (typeof input === 'number') return input;
+      return await runForegroundSh(ctx, async (scope, died) => {
+        const run = new Run(options, programs, { ...ctx, ...scope }, died);
+        return { code: await run.all(input), signal: null };
+      });
     } catch (error) {
       if (error instanceof Stop) return error.status;
       throw error;

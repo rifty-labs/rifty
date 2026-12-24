@@ -400,6 +400,27 @@ describe('ProcessManager.signal', () => {
     );
   });
 
+  it('a parent hears the key before its child ends of it, and cannot change what the child died of', async () => {
+    const { manager, npm, controls, publish, call, sh, server } = await npmTree();
+    await publish(signalBit('SIGINT'));
+    for (const pid of [sh, server]) await call('process.caught-signals', { pid, mask: 0 });
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    // Else a supervisor takes the end for a crash and starts another.
+    await vi.waitFor(() => expect(controls).toHaveLength(5));
+    const told = { kind: 'control:signal', signal: 'SIGINT' };
+    const end = { kind: 'control:kill-tree', signal: 'SIGINT', cascade: false };
+    expect(controls).toEqual([
+      { ...told, pid: sh, dying: true },
+      { ...told, pid: server, dying: true },
+      told,
+      { ...end, pid: server },
+      { ...end, pid: sh },
+    ]);
+    // Its listener kills the child by SIGTERM.
+    expect(manager.signal(server, 'SIGTERM')).toBe('ok');
+    expect(controls).toHaveLength(5);
+  });
+
   it('a realm told that a process it hosts is dying tells the process, and signals it no more', async () => {
     const manager = new ProcessManager();
     const { handle, controls } = spawnWorker(manager);

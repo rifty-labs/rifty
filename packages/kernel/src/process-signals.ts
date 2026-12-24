@@ -89,25 +89,22 @@ export class SignalDelivery {
    */
   tree(root: ProcessRecord, signal: SignalName): boolean {
     if (!this.#table.isLive(root)) return false;
-    // A parent first: it must not see, and answer, the end of a child that dies with it.
     const members = this.#descendants(root)
       .filter((record) => !record.terminationRequested)
       .reverse();
     const caught = new Set(members.filter((record) => catches(record, signal)));
-    if (!IGNORED.has(signal)) {
-      for (const record of members) {
-        if (caught.has(record) || record.terminationRequested || !this.#table.isLive(record))
-          continue;
-        const below = this.#descendants(record).slice(0, -1);
-        // Also when it ends at once: it must not outlive a child by a moment and answer its end.
-        if (below.length > 0) this.dying(record, signal);
-        const waitsFor = signal === 'SIGQUIT' ? [] : below.filter((child) => caught.has(child));
-        if (waitsFor.length > 0) this.#waiting.set(record, { signal, caught: waitsFor });
-        else this.#table.end(record, signal);
-      }
-    }
-    // After the word that a parent is dying: a listener may pass the signal on to it.
+    const ends = IGNORED.has(signal) ? [] : members.filter((record) => !caught.has(record));
+    // All hear it before any is seen to end: a parent must not answer the end of a child that dies
+    // with it, nor a supervisor take it for a crash. The dead first: a listener may signal them too.
+    for (const record of ends) this.dying(record, signal);
     for (const record of caught) this.one(record, signal);
+    for (const record of ends) {
+      if (record.terminationRequested || !this.#table.isLive(record)) continue;
+      const below = signal === 'SIGQUIT' ? [] : this.#descendants(record).slice(0, -1);
+      const waitsFor = below.filter((child) => caught.has(child));
+      if (waitsFor.length > 0) this.#waiting.set(record, { signal, caught: waitsFor });
+      else this.#table.end(record, signal);
+    }
     return true;
   }
 

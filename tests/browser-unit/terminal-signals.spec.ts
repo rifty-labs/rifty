@@ -115,6 +115,13 @@ test('real programs shut down their own way on Ctrl-C', async ({ page }) => {
         node: '[a] a up\n[b] b up\n^C[b] b stopped\n[a] a stopped\n[a] node worker.cjs a exited with code SIGINT\n[b] node worker.cjs b exited with code SIGINT\nNEXT\n',
         exit: { code: 0, signal: null },
       },
+      // It hears the key before it sees its program end of it: that is no crash to restart from.
+      {
+        line: 'node_modules/.bin/concurrently --restart-tries 2 "node keeper.cjs worker"; echo NEXT',
+        up: 'worker RD',
+        node: '[0] worker RD\n^C[0] node keeper.cjs worker exited with code SIGINT\nNEXT\n',
+        exit: { code: 0, signal: null },
+      },
       {
         line: 'node parent.cjs; echo NEXT',
         up: 'child up',
@@ -253,7 +260,7 @@ test('a program that died of the key starts nothing more: not the rest of its li
   const rows: readonly (readonly [
     line: string,
     key: string,
-    node: string[],
+    node: readonly string[],
     exit: { readonly code: number | null; readonly signal: string | null },
   ])[] = [
     ['npm run -s and', CTRL_C, caught, INTERRUPTED],
@@ -287,6 +294,22 @@ test('a program that died of the key starts nothing more: not the rest of its li
       ['> worker RD', 'worker RD', 'worker stops', 'worker stopped'],
       INTERRUPTED,
     ],
+    ...['direct', 'shell'].map(
+      (how) =>
+        [
+          `node keeper.cjs ${how}; echo NEXT`,
+          CTRL_C,
+          ['worker RD', 'keeper stops', 'worker stopped null SIGINT', 'NEXT'],
+          ended,
+        ] as const,
+    ),
+    // xargs has no listener: it starts no second program.
+    [
+      "printf 'n\\nn\\n' | xargs -n1 node levels.cjs direct; echo NEXT",
+      CTRL_C,
+      caught,
+      INTERRUPTED,
+    ],
     [
       'node orphan.cjs',
       CTRL_C,
@@ -296,7 +319,7 @@ test('a program that died of the key starts nothing more: not the rest of its li
     ['node orphan.cjs unref', CTRL_C, ['child RD', 'child runs leaf', 'child stops'], INTERRUPTED],
   ];
   try {
-    for (const name of ['levels.cjs', 'steps.cjs', 'supervisor.cjs', 'orphan.cjs'])
+    for (const name of ['levels.cjs', 'steps.cjs', 'supervisor.cjs', 'keeper.cjs', 'orphan.cjs'])
       await writeOwnerFile(page, `/scratch/${name}`, readFileSync(new URL(name, programs), 'utf8'));
     await writeOwnerFile(
       page,
