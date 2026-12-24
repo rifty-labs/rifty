@@ -8,13 +8,27 @@ import type { Plugin } from 'vite';
  * name of an older deploy answers `index.html`, which a browser would then keep for a year.
  */
 export function immutableAssetsPlugin(
-  /** Hashed files other plugins emit under a `fileName`; Rollup knows only those it named itself. */
-  hashed: ReadonlySet<string>,
+  /** Hashed files emitted under a `fileName`: Rollup knows only those it named itself. */
+  hashed: Set<string>,
 ): Plugin {
   let assets = '';
   return {
     name: 'rifty:immutable-assets',
     apply: 'build',
+    // Vite's own `new Worker(new URL(…))` files: named by a build of their own.
+    config: () => ({
+      worker: {
+        plugins: () => [
+          {
+            name: 'rifty:immutable-worker-assets',
+            generateBundle(_options, bundle) {
+              for (const file of Object.values(bundle))
+                if (file.type === 'chunk') hashed.add(file.fileName);
+            },
+          },
+        ],
+      },
+    }),
     configResolved(config) {
       assets = `${config.build.assetsDir}/`;
     },

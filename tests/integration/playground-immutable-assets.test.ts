@@ -25,9 +25,10 @@ async function deploy(version: string) {
   writeFileSync(join(root, 'index.html'), '<script type="module" src="./main.js"></script>');
   writeFileSync(
     join(root, 'main.js'),
-    `import './style.css'; import('./lazy.js'); console.log(new URL('./data.bin', import.meta.url).href)`,
+    `import './style.css'; import('./lazy.js'); console.log(new URL('./data.bin', import.meta.url).href); new Worker(new URL('./editor.worker.js', import.meta.url), { type: 'module' })`,
   );
   writeFileSync(join(root, 'lazy.js'), `console.log('lazy ${version}')`);
+  writeFileSync(join(root, 'editor.worker.js'), `postMessage('${version}')`);
   writeFileSync(join(root, 'style.css'), `body { content: '${version}' }`);
   writeFileSync(join(root, 'data.bin'), version);
   const worker = `assets/kernel-worker-${version}HASH.js`;
@@ -69,6 +70,7 @@ it('every hashed file of assets/ is immutable by its exact name, no other file i
   expect(first.headers.startsWith(HEADERS)).toBe(true);
   expect(first.kept.map((name) => name.replace(/-[\w-]{7,8}\./u, '-HASH.')).sort()).toEqual([
     'assets/data-HASH.bin',
+    'assets/editor.worker-HASH.js',
     'assets/index-HASH.css',
     'assets/index-HASH.js',
     'assets/kernel-worker-HASH.js',
