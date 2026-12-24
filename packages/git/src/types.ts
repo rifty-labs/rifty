@@ -109,8 +109,6 @@ export interface PushChoice {
   specs?: readonly string[];
   /** Every tag is sent; alone it is all there is to send. */
   tags?: boolean;
-  /** The annotated tags of what is sent, too; else `push.followTags` says. */
-  followTags?: boolean;
 }
 
 /** Where a push goes and what it sends there. */
@@ -120,7 +118,6 @@ export interface PushTarget {
   remote?: string;
   specs: readonly string[];
   tags?: boolean;
-  followTags?: boolean;
   /** The branch is to follow what it is sent to (`push.autoSetupRemote`). */
   setUpstream?: boolean;
 }

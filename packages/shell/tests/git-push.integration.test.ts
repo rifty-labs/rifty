@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
@@ -211,25 +212,6 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
       p('UP'),
     ],
   ],
-  '--follow-tags': [
-    (r) =>
-      r
-        .git('tag', '-am', 'n', 'nest', 'va')
-        .git('tag', '-am', 't', 'tree', 'main^{tree}')
-        .git('checkout', '-qb', 'side', 'refs/next/1')
-        .git('tag', '-am', 's', 'vs')
-        .git('checkout', '-q', 'main'),
-    [
-      p('-n', '--follow-tags', 'origin', 'main~1:refs/heads/x'),
-      p('--porcelain', '--follow-tags', 'origin', 'main', 'nest'),
-      p('--follow-tags', 'origin', 'main'),
-      p('-n', '--follow-tags', '--no-follow-tags', 'origin', 'side'),
-      p('-n', '--follow-tags', 'origin', ':main'),
-      ['config', 'push.followTags', 'true'],
-      p('-n', '--no-follow-tags', 'origin', 'side'),
-      p('origin', 'side'),
-    ],
-  ],
   'one destination named twice, and a tag beside --tags': [
     (r) => r,
     [
@@ -331,11 +313,7 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) =>
       r
         .git('config', 'remote.origin.push', 'HEAD:refs/for/main')
-        .git('config', '--add', 'remote.origin.push', 'refs/heads/ma*ain:refs/over/*lap')
-        .git('config', '--add', 'remote.origin.push', 'refs/heads/*1:refs/no/*')
-        .git('config', '--add', 'remote.origin.push', 'refs/heads/m*x:refs/no/*')
-        .git('config', '--add', 'remote.origin.push', '+refs/heads/m*n:refs/x/*-y')
-        .git('config', '--add', 'remote.origin.push', 'refs/heads/main:never')
+        .git('config', '--add', 'remote.origin.push', '+refs/heads/main:refs/x/main')
         .git('config', '--add', 'remote.origin.push', 'refs/tags/v1')
         .git('config', '--add', 'remote.origin.push', 'refs/tags/va:refs/tags/vb')
         .git('config', '--add', 'remote.origin.push', 'mean:short')
@@ -380,10 +358,6 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
         .git('config', '--add', 'branch.main.merge', 'refs/heads/y'),
     [p('origin', 'main'), p()],
   ],
-  '--follow-tags leaves a tag the remote has': [
-    (r) => r.git('push', '-q', 'origin', 'va').git('tag', '-fam', 'other', 'va', 'main'),
-    [p('-v', '--follow-tags', 'origin', 'main')],
-  ],
   'a branch the remote has already is noted as there': [
     (r) =>
       r.git('push', '-q', 'origin', 'main').git('update-ref', '-d', 'refs/remotes/origin/main'),
@@ -392,21 +366,6 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
   '-q beside a refusal': [
     (r) => r.git('push', '-q', 'origin', 'v1').git('tag', '-f', 'v1'),
     [p('-q', 'origin', 'main', 'v1')],
-  ],
-  'remote.<name>.push with a +': [
-    (r) =>
-      sent(r.git('config', 'remote.origin.push', '+refs/heads/*:refs/heads/*')).git(
-        'commit',
-        '-q',
-        '--amend',
-        '-m',
-        'new',
-      ),
-    [p('origin', 'main')],
-  ],
-  '--follow-tags leaves a tag that is named': [
-    (r) => r,
-    [p('--follow-tags', 'origin', 'main', 'v1:refs/tags/va')],
   ],
   'the last colon parts a refspec': [(r) => r, [p('origin', 'nope:a:x')]],
   'a commit without a name needs a destination': [
@@ -454,6 +413,15 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) => r,
     [p('origin', 'main:b..d'), p('origin', 'main:refs/heads/a b'), p('origin', 'main:main/')],
   ],
+  'tag without a name is no branch': [
+    (r) => r.git('push', '-q', 'origin', 'main:refs/heads/tag'),
+    [p('-d', 'origin', 'tag'), p('origin', 'main', 'tag')],
+  ],
+  'a remote-tracking ref as the source': [
+    (r) => sent(r),
+    [p('--porcelain', 'origin', 'origin/main:refs/heads/other'), p('origin', 'origin/main')],
+  ],
+  'a lightweight tag sent to a branch is tracked': [(r) => r, [p('origin', 'v1:refs/heads/x')]],
   'options git does not have': [(r) => r, [p('--nope'), p('-Z')]],
 };
 
@@ -528,6 +496,44 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     }
   });
 
+  it('a branch moved while another is sent goes as it was judged [fault: torn-state]', async () => {
+    const dir = join(root, `moved${serial++}`);
+    cpSync(join(root, 'up.git'), join(dir, 'up.git'), { recursive: true });
+    cpSync(base, join(dir, 'host'), { recursive: true });
+    const up = new Repo(join(dir, 'up.git'));
+    new Repo(join(dir, 'host')).git('push', '-q', up.dir, 'main', 'main:a').git(...ONE);
+    const early = native(base, ['rev-parse', 'main~1']).out;
+    let sends = 0;
+    const { server, port } = await startGitServer(dir, (env) => {
+      if (env.REQUEST_METHOD === 'POST' && ++sends === 1)
+        syncMirror().writeFileSync('/r/.git/refs/heads/main', Buffer.from(early));
+      return gitHttpBackend(env);
+    });
+    try {
+      installMemoryFs();
+      load(join(dir, 'host'), '/r');
+      const shell = new Shell({ cwd: '/r', env: ENV });
+      const run = await shell.run(`git push http://localhost:${port}/up.git main:a main`);
+      expect(run.exitCode).toBe(0);
+      expect(sends).toBe(2);
+      expect(native(up.dir, ['rev-parse', 'main']).out).toBe(
+        native(base, ['rev-parse', 'refs/next/1']).out,
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it.each([
+    ['push.autoSetupRemote', 'maybe'],
+    ['remote.origin.mirror', 'tru'],
+  ])('%s=%s is no yes or no: nothing is sent', async (key, value) => {
+    const { git, rifty } = await both((r) => r.git('config', key, value), [p()]);
+    expect(rifty.there).toBe('');
+    expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining(value) }]);
+    expect(git.there).toBe('');
+  });
+
   it.each([
     [['-u', 'origin', 'HEAD'], []],
     [[], ['push.autoSetupRemote', 'true']],
@@ -551,6 +557,8 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     [['push.default', 'odd'], p('origin', 'main'), 'git.push.default=odd'],
     [['remote.origin.push', '^refs/heads/x'], p('origin', 'main'), 'git.push.wildcard-refspec'],
     [['remote.origin.push', 'refs/heads/*:refs/x/*'], p(), 'git.push.wildcard-refspec'],
+    [['remote.origin.push', 'refs/heads/*:x'], p('origin', 'main'), 'git.push.wildcard-refspec'],
+    [['push.followTags', 'true'], p('origin', 'main'), 'git.push.followTags'],
     [['remote.origin.mirror', 'true'], p(), 'git.push.remote.mirror'],
     [['--add', 'remote.origin.pushurl', '/y'], p('origin', 'main'), 'git.push.remote.urls'],
   ])('%s: refused by name, nothing is sent', async (config, line, name) => {
@@ -625,7 +633,14 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
   });
 
   it('what git has and rifty lacks is refused by name before anything is sent', async () => {
-    const options = ['--all', '--mirror', '--force-with-lease', '--atomic', '--prune'];
+    const options = [
+      '--follow-tags',
+      '--all',
+      '--mirror',
+      '--force-with-lease',
+      '--atomic',
+      '--prune',
+    ];
     const { rifty } = await both(
       (r) => r,
       [

@@ -55,7 +55,6 @@ const SWITCHES = [
   'quiet',
   'delete',
   'tags',
-  'follow-tags',
   'dry-run',
   'porcelain',
   'force',
@@ -85,8 +84,10 @@ function parsePush(args: readonly string[]): PushPlan {
   const specs: string[] = [];
   for (let i = 0; i < named.length; i++) {
     const spec = named[i] as string;
-    if (spec === 'tag' && named[i + 1] !== undefined) {
-      const tag = `refs/tags/${named[++i]}`;
+    if (spec === 'tag') {
+      const name = named[++i];
+      if (name === undefined) throw new GitUsageError('tag shorthand without <tag>', 128);
+      const tag = `refs/tags/${name}`;
       // Both sides: the configuration has no say for it.
       specs.push(on.delete ? `:${tag}` : `${tag}:${tag}`);
     } else if (!on.delete) specs.push(spec);
@@ -162,7 +163,6 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
     specs,
     ...(repository === undefined ? {} : { repository }),
     ...(on.tags ? { tags: true } : {}),
-    ...(on['follow-tags'] === undefined ? {} : { followTags: on['follow-tags'] }),
   });
   const follows = on['set-upstream'] || to.setUpstream;
   // Written as it is by isomorphic-git, a quote makes the config unreadable to git.

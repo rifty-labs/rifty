@@ -96,6 +96,11 @@ async function updateOf(
     const oid = await git.resolveRef({ ...repo, ref }).catch(missing);
     if (oid !== undefined) found.push({ ref, oid });
   }
+  const tracking = `refs/remotes/${src}`;
+  if (found.length === 0) {
+    const oid = await git.resolveRef({ ...repo, ref: tracking }).catch(missing);
+    if (oid !== undefined) found.push({ ref: tracking, oid });
+  }
   const [local, second] = found;
   if (second !== undefined)
     throw new PushRefusal(`src refspec ${src} matches more than one`, false);
@@ -137,46 +142,13 @@ async function verdict(
   return force ? { status: 'forced' } : { status: 'rejected', reason };
 }
 
-/** `--follow-tags`: the annotated tags the remote lacks, of the commits that are sent. */
-async function tagsOf(
-  repo: Repo,
-  updates: readonly Update[],
-  there: ReadonlyMap<string, string>,
-): Promise<Update[]> {
-  const found: Update[] = [];
-  for (const tag of await git.listTags(repo)) {
-    const dst = `refs/tags/${tag}`;
-    const oid = await git.resolveRef({ ...repo, ref: dst });
-    const { type } = await git.readObject({ ...repo, oid, format: 'content' });
-    if (there.has(dst) || type !== 'tag') continue;
-    const at = await commitOf(repo, oid);
-    if (at === undefined) continue;
-    for (const { oid: sent } of updates) {
-      const tip = sent && (await commitOf(repo, sent));
-      if (!tip) continue;
-      if (tip !== at && !(await git.isDescendent({ ...repo, oid: tip, ancestor: at, depth: -1 })))
-        continue;
-      found.push({ src: dst, dst, oid, force: false });
-      break;
-    }
-  }
-  return found;
-}
-
-/** The commit an object is or a tag leads to; none for a tree or a file. */
-async function commitOf(repo: Repo, oid: string): Promise<string | undefined> {
-  const { type, object } = await git.readObject({ ...repo, oid, format: 'parsed' });
-  if (type === 'tag') return commitOf(repo, (object as { object: string }).object);
-  return type === 'commit' ? oid : undefined;
-}
-
 /** The refs of a push in git's order: those the remote has, by name, then the new ones. */
 export async function pushRefs(
   repo: Repo,
   input: PushArgs,
   transport: Transport,
 ): Promise<PushedRef[]> {
-  const { url, specs, tags, followTags, force = false, dryRun = false } = input;
+  const { url, specs, tags, force = false, dryRun = false } = input;
   const there = new Map(
     (await transport.lsRemote({ url, forPush: true })).map(({ ref, oid }) => [ref, oid]),
   );
@@ -193,9 +165,6 @@ export async function pushRefs(
     const dst = `refs/tags/${tag}`;
     if (!updates.has(dst)) updates.set(dst, await updateOf(repo, dst, there, { force, transport }));
   }
-  if (followTags)
-    for (const ref of await tagsOf(repo, [...updates.values()], there))
-      if (!updates.has(ref.dst)) updates.set(ref.dst, ref);
   const order = [...there.keys()].sort().filter((ref) => updates.has(ref));
   const refs: PushedRef[] = [];
   for (const dst of new Set([...order, ...updates.keys()])) {
@@ -242,7 +211,8 @@ async function send(
     await transport.send({
       url,
       remote: remote ?? 'origin',
-      ref: src === undefined ? 'HEAD' : src.startsWith('refs/') ? src : (oid as string),
+      // What was judged: the branch may have moved since.
+      ref: oid ?? 'HEAD',
       remoteRef: dst,
       force: true,
       // It reads the refs again: what came in between is not to be written over.

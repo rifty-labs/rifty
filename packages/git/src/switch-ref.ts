@@ -149,7 +149,7 @@ const configOf = async ({ fs, dir }: Repo, path: string): Promise<string | undef
 };
 
 /** `git_config_bool`. */
-function isOn(path: string, value: string): boolean {
+export function isOn(path: string, value: string): boolean {
   if (/^(true|yes|on)$/i.test(value)) return true;
   if (/^(false|no|off|)$/i.test(value)) return false;
   if (/^[-+]?\d+$/.test(value)) return Number(value) !== 0;
