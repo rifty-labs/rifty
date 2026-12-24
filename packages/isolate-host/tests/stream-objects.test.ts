@@ -37,18 +37,11 @@ const OTHERS: Readonly<
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
     owner: 'runtime-js/process-stdio-writable-end-surface (stdin, its pull-API gap)',
   },
-  'crypto.Hash': {
-    entries: ['crypto Hash', "crypto.createHash('sha256')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
-  },
-  'crypto.Hmac': {
-    entries: ['crypto Hmac', "crypto.createHmac('sha256', 'k')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
-  },
 };
 
 /**
- * Core streams the guest builds where Node's own code builds them (`isolate-guest/src/guest/stdio-streams.ts`):
+ * Core streams the guest builds where Node's own code builds them (`isolate-guest/src/guest/stdio-streams.ts`,
+ * runtime-js `builtins/crypto-hash.ts`):
  * `core` in the inventory, still in the operation table, and the owner of what is not Node's.
  */
 const BUILT: Readonly<Record<string, { readonly owner: string }>> = {
@@ -56,6 +49,12 @@ const BUILT: Readonly<Record<string, { readonly owner: string }>> = {
     owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
   },
   'process.stderr': {
+    owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
+  },
+  'crypto.Hash': {
+    owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
+  },
+  'crypto.Hmac': {
     owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
   },
 };
@@ -100,7 +99,9 @@ describe('Node’s streams in the guest', () => {
     const entries = (await inNode(OBJECTS, ['list'])).trim().split('\n');
     expect(entries.length).toBeGreaterThan(50);
     const r = await inIsolate(OBJECTS, ['classify', ...entries]);
-    expect(r.stderr).toBe('');
+    // `new crypto.Hash`, `new crypto.Hmac`: Node's own warnings, and nothing else.
+    const warned = r.stderr.replaceAll(/^\(Use .*\n/gmu, '').replaceAll(/\] .*/gu, ']');
+    expect(warned).toBe('(node:1) [DEP0179]\n(node:1) [DEP0181]\n');
     const here = stdoutJson<Record<string, string>>(r);
     expect(here, ended(r)).toEqual(classes);
     const others = Object.keys(here).filter((k) => here[k]?.startsWith('other '));

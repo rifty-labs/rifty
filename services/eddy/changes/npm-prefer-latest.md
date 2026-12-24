@@ -1,0 +1,1 @@
+- A bundle's lock names the whole request in its root, overrides included. Stored bundles of an older version are declined by the client and resolved again.

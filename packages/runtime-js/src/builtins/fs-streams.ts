@@ -44,6 +44,7 @@ import { resolvePath } from './fs-path.ts';
 import { parseWriteFlags } from './fs-stream-flags.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { masked, parseFileMode } from './process-umask.ts';
+import { storeByteLength, storeBytesSliceCopy } from './view-bytes.ts';
 import { bytesOf, isView, jsViewBytes } from './view-bytes.ts';
 
 const READ_ONLY = parseOpenFlags('r');
@@ -402,11 +403,13 @@ class FileReadStream extends EventEmitter {
     }
 
     // Whole-file emit from a byte buffer, chunked across microtasks so the event
-    // loop is not starved. Applies the `start`/`end` window.
+    // loop is not starved. Applies the `start`/`end` window and copies each chunk
+    // via load-time primordials so store bytes are never aliased or leaked.
     const emitFromBytes = (data: Uint8Array): void => {
       if (this.destroyed) return;
+      const total = storeByteLength(data);
       const start = this.opts.start ?? 0;
-      const end = Math.min(exclusiveEnd ?? data.length, data.length);
+      const end = Math.min(exclusiveEnd ?? total, total);
       let i = start;
       const emitChunk = (): void => {
         if (this.destroyed) return;
@@ -414,8 +417,9 @@ class FileReadStream extends EventEmitter {
           this.finishEnd();
           return;
         }
-        const slice = data.subarray(i, Math.min(i + hwm, end));
-        i += slice.length;
+        const chunkLen = Math.min(hwm, end - i);
+        const slice = storeBytesSliceCopy(data, i, chunkLen);
+        i += chunkLen;
         this.emitData(slice);
         deferPool(emitChunk);
       };

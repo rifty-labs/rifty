@@ -1,7 +1,8 @@
+import { OpfsFsSync } from '@riftydev/vfs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { Stats } from './fs-stats.ts';
-import { resetSyncMirror, syncMirror } from './fs-sync-mirror.ts';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from './fs-sync-mirror.ts';
 import { FSWatcher, unwatchFile, watch, watchFile } from './fs-watch.ts';
 import { installTimerGlobals } from './timers.ts';
 
@@ -16,7 +17,7 @@ describe('FSWatcher ref/unref drive the keepalive refcount via the poll timer', 
     try {
       installTimerGlobals();
       const watcher = new FSWatcher();
-      watcher._start(() => {}, 1000);
+      watcher._start({ take: () => [] }, 1000);
 
       // The poll setInterval is keepalive-counted (an active watcher holds the realm).
       expect(activeRefs()).toBe(1);
@@ -189,6 +190,46 @@ describe('fs.watch recursive semantics (review 2026-07-05)', () => {
   });
 });
 
+// Node 24 on Linux: an entry made or removed in a subdirectory is no event of the subdirectory's own.
+describe.each([
+  ['MemoryFsSync', () => new MemoryFsSync()],
+  [
+    'OpfsFsSync',
+    () => new OpfsFsSync({ kind: 'directory', name: '' } as unknown as FileSystemDirectoryHandle),
+  ],
+])('fs.watch over %s: a change in a subdirectory', (_name, make) => {
+  beforeEach(() => {
+    vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
+    vi.useFakeTimers();
+    const fs = make();
+    fs.mkdirSync('/w/sub', { recursive: true });
+    fs.writeFileSync('/w/sub/old', new Uint8Array(1));
+    setSyncMirror(fs);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    resetSyncMirror();
+  });
+
+  it.each([
+    [false, []],
+    [true, ['rename sub/new', 'rename sub/old']],
+  ])('recursive: %s', (recursive, expected) => {
+    const events: string[] = [];
+    const watcher = watch('/w', { recursive, interval: 50 }, (event, name) =>
+      events.push(`${event} ${name}`),
+    );
+    vi.advanceTimersByTime(60);
+    syncMirror().writeFileSync('/w/sub/new', new Uint8Array(1));
+    vi.advanceTimersByTime(60);
+    syncMirror().rmSync('/w/sub/old', {});
+    vi.advanceTimersByTime(60);
+    expect(events).toEqual(expected);
+    watcher.close();
+  });
+});
+
 describe('fs.watchFile Stats truthfulness (review 2026-07-05)', () => {
   beforeEach(() => {
     resetSyncMirror();
@@ -342,5 +383,118 @@ describe('fs.watchFile / fs.watch existence and kind transitions', () => {
     vi.advanceTimersByTime(60);
     expect(events).toContainEqual(['rename', 'entry']);
     watcher.close();
+  });
+});
+
+describe('fs.watch watchers of one process share a poll', () => {
+  const setup = (paths: readonly string[]) => {
+    vi.useFakeTimers();
+    resetSyncMirror();
+    syncMirror().mkdirSync('/w', { recursive: true });
+    syncMirror().writeFileSync('/w/m', new Uint8Array(1));
+    const seen: string[] = [];
+    const watchers = paths.map((path) => {
+      const watcher = watch(path, () => seen.push(path));
+      vi.advanceTimersByTime(90);
+      return watcher;
+    });
+    return { seen, watchers };
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    resetSyncMirror();
+  });
+
+  it('one timer: files and directories every 250 ms, watched files alone halfway', () => {
+    const { seen, watchers } = setup(['/w', '/w/m', '/w/m']);
+    syncMirror().writeFileSync('/w/n', new Uint8Array(1));
+    vi.advanceTimersByTime(1000);
+    seen.length = 0;
+    expect(vi.getTimerCount()).toBe(1);
+    const lstat = vi.spyOn(syncMirror(), 'lstatSync');
+    const stat = vi.spyOn(syncMirror(), 'statSync');
+    const readdir = vi.spyOn(syncMirror(), 'readdirSync');
+    vi.advanceTimersByTime(1000);
+    const reads = lstat.mock.calls.map(([path]) => path);
+    expect(reads.filter((path) => path === '/w/m')).toHaveLength(8);
+    expect(reads.filter((path) => path === '/w/n')).toHaveLength(4);
+    expect(readdir).toHaveBeenCalledTimes(4);
+    expect(stat).not.toHaveBeenCalled();
+    for (const watcher of watchers) watcher.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a write to a watched file reaches every watcher in one turn, halfway too', () => {
+    const { seen, watchers } = setup(['/w', '/w/m', '/w/m']);
+    for (let n = 2; n < 10; n++) {
+      seen.length = 0;
+      syncMirror().writeFileSync('/w/m', new Uint8Array(n));
+      for (let ms = 0; seen.length === 0; ms++) {
+        expect(ms).toBeLessThan(125);
+        vi.advanceTimersByTime(1);
+      }
+      expect(seen).toEqual(['/w', '/w/m', '/w/m']);
+      vi.advanceTimersByTime(n * 10);
+    }
+    for (const watcher of watchers) watcher.close();
+  });
+
+  it('a clock faked after the watch started holds no event back', () => {
+    const { seen, watchers } = setup(['/w/m']);
+    const { setImmediate } = globalThis;
+    globalThis.setImmediate = (() => {}) as unknown as typeof setImmediate;
+    syncMirror().writeFileSync('/w/m', new Uint8Array(2));
+    vi.advanceTimersByTime(250);
+    globalThis.setImmediate = setImmediate;
+    expect(seen).toEqual(['/w/m']);
+    watchers[0]!.close();
+  });
+
+  it('a closed watcher keeps no snapshot of its directory', () => {
+    const [watcher] = setup(['/w']).watchers;
+    watcher!.close();
+    expect(watcher!._watched).toBeUndefined();
+  });
+
+  it('a watcher a listener adds reports no change it already read', () => {
+    const { watchers } = setup(['/w', '/w/m']);
+    const late: string[] = [];
+    watchers[0]!.once('change', () => {
+      syncMirror().writeFileSync('/w/m', new Uint8Array(3));
+      watchers.push(watch('/w/m', () => late.push('late')));
+    });
+    syncMirror().writeFileSync('/w/m', new Uint8Array(2));
+    vi.advanceTimersByTime(1000);
+    expect(late).toEqual([]);
+    for (const watcher of watchers) watcher.close();
+  });
+
+  it('holds the realm while one watcher of the poll does', () => {
+    const original = {
+      setInterval: globalThis.setInterval,
+      clearInterval: globalThis.clearInterval,
+    };
+    try {
+      installTimerGlobals();
+      const [a, b] = [new FSWatcher(), new FSWatcher()];
+      a._start({ take: () => [] }, 1000);
+      b._start({ take: () => [] }, 1000);
+      a.unref();
+      expect(activeRefs()).toBe(1);
+      b.close();
+      expect(activeRefs()).toBe(0);
+      const late = new FSWatcher();
+      late._start({ take: () => [] }, 1000);
+      expect(activeRefs()).toBe(1);
+      late.close();
+      expect(activeRefs()).toBe(0);
+      a.ref();
+      expect(activeRefs()).toBe(1);
+      a.close();
+      expect(activeRefs()).toBe(0);
+    } finally {
+      Object.assign(globalThis, original);
+    }
   });
 });
