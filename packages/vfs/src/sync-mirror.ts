@@ -16,12 +16,14 @@ import type { FsStat } from './stat-metadata.ts';
  * into an instance for a backend.
  */
 
+import { describeMemoryTree } from './describe-tree.ts';
 import { type FsSync, assertReadRange, assertWriteRange } from './fs-sync.ts';
 import { LinkResolvingFsSync, LinkResolvingVfs, linkStore } from './links.ts';
-import { MemoryBackend, type Node } from './memory-backend.ts';
+import { MemoryBackend } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import { joinPath, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent } from './types.ts';
+import { VFS_P } from './vfs-nodes.ts';
 
 export type { FsSync };
 
@@ -176,31 +178,7 @@ export class MemoryFsSync implements FsSync {
    * `visit` must not change the tree.
    */
   describe(visit: (node: MemoryNode, depth: number) => void): void {
-    const stack: (readonly [string, Node, number])[] = [['/', this.#backend.root, 0]];
-    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-      const [path, n, depth] = next;
-      const times = {
-        mtimeMs: n.mtime,
-        atimeMs: n.atime,
-        ctimeMs: n.metadata.ctime,
-        birthtimeMs: n.metadata.birthtime,
-      };
-      if (n.kind === 'file') {
-        visit({ kind: 'file', path, times, mode: n.mode, bytes: n.data }, depth);
-        continue;
-      }
-      if (n.kind === 'link') {
-        visit({ kind: 'link', path, times, target: n.target }, depth);
-        continue;
-      }
-      const names = [...n.children.keys()].sort();
-      visit({ kind: 'dir', path, times, mode: n.mode, names }, depth);
-      const prefix = path === '/' ? '/' : `${path}/`;
-      for (let i = names.length - 1; i >= 0; i--) {
-        const name = names[i] as string;
-        stack.push([prefix + name, n.children.get(name) as Node, depth + 1]);
-      }
-    }
+    describeMemoryTree(this.#backend.root, visit);
   }
 
   loadFixture(files: Readonly<Record<string, string>>): void {
@@ -278,6 +256,54 @@ export function setAsyncVfs(vfs: Vfs): void {
  */
 export function syncStore(): FsSync {
   return linkStore(activeSync);
+}
+
+const MAX_SAFE_INT = Number.MAX_SAFE_INTEGER;
+/**
+ * Freshly-copied whole-file buffers handed out by {@link copyOnReadFs}, tracked via load-time
+ * primordial WeakSet ops so `fs.readFileSync`/`fs.readFile` can wrap an already-owned buffer
+ * directly as a `Buffer` without a second whole-file allocation (ADR-0626).
+ */
+const ownedReadBytes = new VFS_P.WeakSet<Uint8Array>();
+
+/** Claim (one-shot) a buffer created by {@link copyOnReadFs}; false for any borrowed store buffer. */
+export function consumeOwnedReadBytes(bytes: Uint8Array): boolean {
+  return VFS_P.weakSetDelete(ownedReadBytes, bytes);
+}
+
+/**
+ * Untrusted-guest FsSync boundary (ADR-0626): forwards every method to `store` except
+ * `readFileBytesSync`, which returns a primordial copy via `readFileRangeSync(0, MAX_SAFE_INT)` so
+ * `FileNode.#data` and template `RIFTYTPL` pack buffers never leave the VFS store on any read path.
+ */
+export function copyOnReadFs(store: FsSync): FsSync {
+  return {
+    existsSync: (p) => store.existsSync(p),
+    readFileBytesSync: (p) => {
+      const out = store.readFileRangeSync(p, 0, MAX_SAFE_INT);
+      VFS_P.weakSetAdd(ownedReadBytes, out);
+      return out;
+    },
+    readFileRangeSync: (p, pos, len) => store.readFileRangeSync(p, pos, len),
+    writeFileSync: (p, data, mode) => store.writeFileSync(p, data, mode),
+    writeFileRangeSync: (p, data, pos) => store.writeFileRangeSync(p, data, pos),
+    syncFile: (p) => store.syncFile(p),
+    readdirSync: (p) => store.readdirSync(p),
+    mkdirSync: (p, opts) => store.mkdirSync(p, opts),
+    rmSync: (p, opts) => store.rmSync(p, opts),
+    statSync: (p) => store.statSync(p),
+    statSyncOrNull: (p) => store.statSyncOrNull(p),
+    utimes: (p, a, m) => store.utimes(p, a, m),
+    copyFileSync: (s, d) => store.copyFileSync(s, d),
+    cpSync: (s, d, opts) => store.cpSync(s, d, opts),
+    renameSync: (s, d) => store.renameSync(s, d),
+    lstatSync: (p) => store.lstatSync(p),
+    readlinkSync: (p) => store.readlinkSync(p),
+    symlinkSync: (t, p) => store.symlinkSync(t, p),
+    chmodSync: (p, m) => store.chmodSync(p, m),
+    lutimesSync: (p, a, m) => store.lutimesSync(p, a, m),
+    realpathSync: (p) => store.realpathSync(p),
+  };
 }
 
 export { joinPath };

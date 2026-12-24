@@ -2,6 +2,9 @@
 import { median } from './aggregate.mjs';
 
 export const ARTIFACTS = ['page', 'worker', 'child', 'sw'];
+/** The same bytes by kind: the bundle's JS chunks, and the files the runtime reads (`.wasm`). */
+const KINDS = ['js', 'nonJs'];
+const KIND_LABELS = { js: 'JS', nonJs: 'non-JS' };
 const PHASES = ['startSet', 'untilBuilt'];
 
 function sumBytes(paths, files) {
@@ -34,7 +37,15 @@ export function accountBytes({ beforeReady, untilBuilt, loaded }, files) {
   const groups = {};
   for (const [phase, log] of Object.entries({ startSet, untilBuilt })) {
     const paths = log.filter(({ kind }) => kind === 'rifty').map(({ path }) => path);
-    bytes[phase] = { total: sumBytes(paths, files) };
+    const isJs = (path) => files.get(path).type === 'text/javascript';
+    bytes[phase] = {
+      total: sumBytes(paths, files),
+      js: sumBytes(paths.filter(isJs), files),
+      nonJs: sumBytes(
+        paths.filter((path) => !isJs(path)),
+        files,
+      ),
+    };
     groups[phase] = {};
     for (const artifact of ARTIFACTS) {
       const own = paths.filter((path) => ownerOf(path) === artifact);
@@ -78,10 +89,20 @@ export function scenariosOf(result) {
   // A file from before ADR-0620 holds `beforeReady`: there ready awaited all it asked for.
   const startSet = ({ beforeReady, ...rest }) =>
     beforeReady === undefined ? rest : { startSet: beforeReady, ...rest };
+  // Before schema 4 the bench served its bundle's JS only (any other path failed the run).
+  const kinds = (bytes) =>
+    Object.fromEntries(
+      Object.entries(bytes).map(([phase, counted]) => [
+        phase,
+        counted.js === undefined
+          ? { ...counted, js: counted.total, nonJs: { min: 0, gzip: 0, files: [] } }
+          : counted,
+      ]),
+    );
   return Object.fromEntries(
     Object.entries(scenarios).map(([name, record]) => [
       name,
-      { ...record, bytes: startSet(record.bytes), groups: startSet(record.groups) },
+      { ...record, bytes: kinds(startSet(record.bytes)), groups: startSet(record.groups) },
     ]),
   );
 }
@@ -111,10 +132,11 @@ function rowsOf(result) {
     rows.push({ name, value, text, range });
   for (const [scenario, record] of Object.entries(scenariosOf(result))) {
     for (const phase of PHASES) {
-      for (const artifact of ['total', ...ARTIFACTS]) {
-        const { min, gzip } = record.bytes[phase][artifact];
-        add(`${scenario} · ${phase} · ${artifact} · min KB`, min);
-        add(`${scenario} · ${phase} · ${artifact} · gzip KB`, gzip);
+      for (const part of ['total', ...KINDS, ...ARTIFACTS]) {
+        const { min, gzip } = record.bytes[phase][part];
+        const label = KIND_LABELS[part] ?? part;
+        add(`${scenario} · ${phase} · ${label} · min KB`, min);
+        add(`${scenario} · ${phase} · ${label} · gzip KB`, gzip);
       }
     }
     add(`${scenario} · child loads (HTTP cache included) · min KB`, record.childLoads.min);

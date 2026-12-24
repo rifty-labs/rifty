@@ -176,6 +176,7 @@ your own, you must perform them yourself.
 | `subtleStart(op, argsBytes)` | all: guest | `op` in the 17-method `SubtleCrypto` allowlist, `argsBytes` a `Uint8Array` ≤ 32 MiB binary payload (+ 64 KiB wire framing); runs Node's real `webcrypto.subtle` with per-call opaque `CryptoKey` handles (1 active op per call — excess ops queue in the guest FIFO — ≤ 32 MiB binary payload / `deriveBits` / `cSHAKE` / `KMAC` output / estimated retained key bytes / Argon2 `memory`, Argon2 `parallelism` ≤ 4, ≤ 65 536 nodes, ≤ 4096 keys, depth 32), settles via `subtleSettle` (ADR-0625) |
 | `subtleRelease(keyId)` | `keyId`: guest | an integer in 1..2^31-1; releases that handle from this bridge's key map |
 | `subtleSupports(argsBytes)` | `argsBytes`: guest | a `Uint8Array` ≤ 64 KiB; runs synchronous `SubtleCrypto.supports` on the host |
+| `memoryUsage?()` | none | returns `process.memoryUsage()` of this isolate as a `Float64Array` in Node's field order (`rss`, `heapTotal`, `heapUsed`, `external`, `arrayBuffers`), from your `memoryUsage` hook: read the isolate (isolated-vm: `getHeapStatisticsSync()`), never your process, whose memory other runs share. Without the hook the guest's call throws `NotImplementedError` (ADR-0639) |
 | `exhausted()` | none | then your `exhausted` hook: the run ran out of memory outside its isolate heap (the URL engine's wasm memory, or its module could not be built, ADR-0590). End the call as out of memory; the guest throws next and may run on until you dispose the isolate |
 | `allowSharedArrayBuffer?` | you | boolean, default true. False removes the global (`typeof SharedArrayBuffer === 'undefined'`), as in Node with `--enable-sharedarraybuffer-per-context`. Requesting a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')`. Use a fresh pristine context and supply only the specified bridge values with ordinary backing stores. |
 | `timeOrigin` | you | a number: the call's start in epoch ms (`createHostBridge` returns it). Never your process's `performance.timeOrigin`: the guest would read your uptime and could link calls |
@@ -294,10 +295,13 @@ await guest.restore.apply(undefined, [new Uint8Array(bytes), options], { argumen
   restore would refuse. A sandbox run whose guest created such a state cannot
   save it. V8 hashes strings over 16 383 units by length alone, so longer
   names would make directory maps quadratic.
-- **After guest code** the realm is the guest's: `snapshot` may return
-  anything, hang, or throw an error whose text the guest chose. Give the call
-  a deadline, never show its error text as your own, and accept its bytes
-  only through `restoreFs`, which relies on nothing the writer promises.
+- **After guest code** `snapshot` runs solely through load-time captured
+  primordials over private, branded VFS closure state and seals thrown errors
+  before crossing `isolated-vm` (ADR-0626), so guest intrinsic or prototype
+  replacements cannot forge, corrupt, or hang capture. As defense in depth,
+  still give the call a deadline, never expose raw isolate error text as your
+  own, and accept the bytes only through `restoreFs`, which validates every
+  byte independently.
 - **Budget:** `maxBytes` (required both ways) counts the blob's bytes + 384
   per entry + 8 per code unit of each entry's path + 80 per level of its
   depth, so a blob dense in entries, depth or long names is bounded like one

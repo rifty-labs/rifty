@@ -1,6 +1,6 @@
 /**
  * `@riftydev/io/internal/primitives`: io for code that runs before a program (ADR-0620): the no-COI
- * owner's start graph (`NotImplementedError`, the host's fetch, guest cpus, heap limit) and the chunks
+ * owner's start graph (`NotImplementedError`, the host's fetch, guest cpus, page memory) and the chunks
  * it fetches before one (install, snapshot: `shellCommandExitCode`, the host broadcast channel).
  * `buffer-limits.ts` too: its load-time probe of the engine's longest string has the engine throw
  * `RangeError`s two frames under its module's top level. Free without an inspector; under one
@@ -26,10 +26,11 @@ export {
   validateGuestMaxCpus,
 } from './guest-max-cpus.ts';
 export {
-  inheritPageHeapSizeLimit,
-  inheritedPageHeapSizeLimit,
-  pageHeapSizeLimitForWorker,
-} from './host-heap-limit.ts';
+  type PageMemory,
+  inheritPageMemory,
+  inheritedPageMemory,
+  pageMemoryForWorker,
+} from './page-memory.ts';
 export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,

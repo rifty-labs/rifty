@@ -44,6 +44,7 @@ export {
   unpooledConcat,
   unpooledCopy,
   unpooledFromString,
+  unpooledWrap,
 } from './buffer.ts';
 export { transcode } from './buffer-transcode.ts';
 export {
@@ -103,13 +104,17 @@ export {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_PREFIX_RE,
   PREVIEW_LOCAL_HOST,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  isPreviewUpstreamResponse,
   normalizePreviewPrefix,
   previewPrefixPattern,
   buildPreviewPath,
   synthesizePreviewUrl,
   parsePreviewPath,
+  type PreviewTransportErrorSource,
 } from './preview-protocol.ts';
 export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from './signals.ts';
+export { type TabMemory, readTabMemory } from './tab-memory.ts';
 // ADR-0621: the group an entry lists for a capability it leaves out.
 export {
   childProcessAbsent,

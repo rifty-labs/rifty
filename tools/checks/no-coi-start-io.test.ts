@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
-import { noCoiStartIo } from './no-coi-start-io.mjs';
+import { NO_COI_START_IO, noCoiStartIo } from './no-coi-start-io.mjs';
 
 const PRIMITIVES = "from '@riftydev/io/internal/primitives';";
 /** `file` with its io import put back on the root. */
@@ -32,7 +32,7 @@ it('reds on a root import past the start graph, where nothing beside it takes a 
 }, 60_000);
 
 /**
- * Every io module the root re-exports beyond `primitives.ts` (cuts S1, S2, S3 took them out of the
+ * Every io module the root re-exports past `NO_COI_START_IO` (cuts S1, S2, S3 took them out of the
  * start set): Node's streams, builtin export names, absences, `EventEmitter`, `Buffer`, primordials, ….
  */
 const ROOT_ONLY = [
@@ -43,7 +43,7 @@ const ROOT_ONLY = [
       ),
     ].map(([, module]) => module),
   ),
-].filter((module) => module !== 'primitives.ts');
+].filter((module) => !NO_COI_START_IO.includes(`packages/io/src/${module}`));
 
 it('lists what the root alone has', () => {
   expect(ROOT_ONLY).toEqual(

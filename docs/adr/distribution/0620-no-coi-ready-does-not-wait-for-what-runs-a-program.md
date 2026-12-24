@@ -125,7 +125,7 @@ Hazards found on the way:
   +4 B min (minifier names) / −66 gzip (install route −60). They make no error while they evaluate (now in the runner's larger chunk: K1's hazard).
   Rows: `check:no-coi-start-streams`, the set spec's owner start graph, the packed proof.
 - 2026-12-23 (cut S3, PR #1081): `internal/primitives` re-exports only what runs before a program:
-  what the start graph names (`NotImplementedError`, host fetch, guest cpus, heap limit), what the
+  what the start graph names (`NotImplementedError`, host fetch, guest cpus, page memory), what the
   chunks fetched before one take (`shellCommandExitCode`, host broadcast channel) and
   `buffer-limits.ts`; the root exports events, `Buffer`, primordials and the rest itself, same values.
   Stock start set −81.1 KB min / −26.5 gzip, the frontend-build set −80.4 / −26.2; same files per
