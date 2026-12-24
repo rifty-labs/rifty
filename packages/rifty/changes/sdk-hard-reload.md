@@ -1,3 +1,2 @@
 - `createSandbox` works after a hard reload (Shift+Reload): it asks the active service worker to take the page, and lets a deployed one replace it, before the toolchain Worker starts. Before, the opening took 3 s longer, child processes threw `child_process.spawn.service-worker` and a preview answered `No client to serve preview port …`. Serve the new `sw.js` with it. The same for a page opened after the service worker was unregistered while another tab lived.
-- Children run on a page another registration's service worker controls (they ended with 1 after 30 s).
 - `capabilityReport` says `toolchain.dev-hmr: degraded` on a page the rifty service worker does not control (it said `working`), and is read live: a service worker that takes the page later changes it.
