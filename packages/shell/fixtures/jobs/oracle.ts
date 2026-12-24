@@ -84,6 +84,10 @@ export const LINES = [
   'command kill -0 1; echo $?; command -v kill wait jobs',
   // One that ended before the `wait` keeps its status.
   '(exit 3) & p=$!; sleep 0.2; wait; wait $p; echo $?',
+  // A job's shell has a list of its own, and `$!` of the one it was forked from.
+  'f() { jobs; kill $(jobs -p) 2>/dev/null; }; sleep 50 & p=$!; f & wait $!; kill -0 $p; echo $?; kill $p',
+  'sleep 50 & p=$!; { [ $! = $p ] && kill %1; } & wait $!; echo $?; kill -0 $p; echo $?; kill $p',
+  'sleep 50 & p=$!; x=$(jobs | wc -l); echo $x; jobs -p | wc -l; kill $p',
   // Functions, `eval`: a job of its own, and a job it starts.
   'f() { sleep 50; echo no; }; f & kill $!; wait $!; echo $?',
   'f() { return 7; }; f & wait $!; echo $?; g() { exit 6; }; g & wait $!; echo $?',
@@ -94,6 +98,14 @@ export const LINES = [
   'f() { wait; echo $?; echo "$!" | wc -l; }; sleep 0.05 & f',
   'f() { jobs; }; sleep 50 & sleep 0.05; f; kill $!',
   'eval "sleep 50 &"; kill $!; wait $!; echo $?; eval "exit 3" & wait $!; echo $?',
+  // dash keeps the status of a job waited for until it needs its place on the list.
+  ...['/bin/true', ': | :', 'x=$(:) :', ':', '< /dev/null'].map(
+    (then) =>
+      `false & p=$!; (exit 3) & q=$!; wait $p $q; ${then}; wait $p; echo $?; wait $q; echo $?`,
+  ),
+  'false & p=$!; (exit 3) & q=$!; wait $p $q; sleep 0.1 & jobs; wait $p; echo $?; wait',
+  'sleep 0.3 & true & false & sleep 0.05; jobs %+; jobs %-; jobs; jobs %+; jobs %-; wait',
+  'sleep 0.3 & sleep 0.1 & wait $!; sleep 0.6 & jobs %+; jobs %-; wait %1; echo $?; jobs; wait',
 ];
 
 /** bash's own: in a dash `-c` line `%n` names a group that is not there. */
@@ -114,7 +126,21 @@ export const BASH = [
   'sleep 50 & sleep 60 & jobs; kill %+; wait %+; echo $?; jobs; kill %%; echo $?',
   'sleep 50 & kill -L 9; kill -n9 %1; echo $?',
   'sleep 50 & jobs -p | wc -l; (kill %1; jobs); echo $?; kill $(jobs -p); wait $!; echo $?',
-  // A waited for job is not the current one once `jobs` ran.
+  // However it is named, the first `wait` leaves it on the list and the second does not.
+  '(exit 3) & wait %1; wait %1; echo $?; wait %1; echo $?',
+  '(exit 3) & wait $!; wait %1; echo $?; wait $!; echo $?; kill -0 %1; echo $?',
+  'sleep 0.3 & sleep 0.1 & wait %2; kill -0 %2; echo $?; kill -0 %-; echo $?; wait %1; echo $?',
+  // A waited for job is off the list, and not the current one, once the shell forked or `jobs` ran.
+  ...[
+    '/bin/true',
+    '(:)',
+    ': | :',
+    'x=$(:)',
+    'f() { /bin/true; }; f',
+    ':; echo; kill -0 $p',
+    'x=$(:) :',
+    '< /dev/null',
+  ].map((then) => `sleep 0.4 & p=$!; false & wait $!; ${then}; kill %+; wait $p; echo $?`),
   'sleep 50 & p=$!; false & wait $!; jobs; kill %+; wait $p; echo $?',
   'f() { sleep 50; echo no; }; f & jobs; kill %1; wait %1; echo $?',
   'f() { sleep 50 & return 4; }; f; jobs; kill %1; wait %1; echo $?',
@@ -139,6 +165,7 @@ export const SESSIONS: readonly (readonly string[])[] = [
   ],
   ['(sleep 50 & kill $!)', 'echo $?', 'jobs', '{ sleep 50 & }', 'kill -9 %1; wait %1'],
   ['false', '', 'echo $?'],
+  ['sleep 0.1 & wait', 'wait $!', 'echo $?', 'false & p=$!; sleep 0.2; wait; wait $p', 'echo $?'],
   ['f() { sleep 50; echo no; }', 'f &', 'jobs', 'kill %1', gone(), 'jobs'],
   [
     'f() { sleep 50 & return 3; }',

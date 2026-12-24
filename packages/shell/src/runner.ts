@@ -228,6 +228,7 @@ export class Runner {
   }
 
   private async subshell(run: (state: State) => Promise<void>, state: State): Promise<ProcessExit> {
+    state.jobs.forked(this.bash);
     const own = state.clone();
     try {
       await run(own);
@@ -260,7 +261,10 @@ export class Runner {
     }
     // bash reads a subshell's redirects in it, dash before it.
     const forked = this.bash && command.kind === 'subshell' ? state.clone() : undefined;
-    if (forked) forked.inner = state.inner;
+    if (forked) {
+      state.jobs.forked(this.bash);
+      forked.inner = state.inner;
+    }
     // A compound's redirects apply to all of it, its words too.
     const { redirects } = command;
     let own = fds;
@@ -503,6 +507,7 @@ export class Runner {
       name === undefined
         ? command.redirects.some(({ fd }) => fd === 0)
         : !called && runsProgram(fields);
+    if (forks && (this.bash || name !== undefined)) state.jobs.forked(this.bash);
     const open = async (whole?: Uint8Array): Promise<Fds | undefined> => {
       const forked = this.bash && forks ? state.clone() : undefined;
       if (forked && name !== undefined) forked.inner = state.inner;

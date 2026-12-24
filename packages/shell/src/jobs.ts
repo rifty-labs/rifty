@@ -15,7 +15,7 @@ export interface Job {
   /** Resolves once {@link exit} is set. */
   readonly done: Promise<void>;
   exit?: ProcessExit;
-  /** Waited for: the next `&` takes it off the list. */
+  /** Waited for: {@link Jobs.forked} takes it off the list. */
   told?: boolean;
 }
 
@@ -74,10 +74,10 @@ export class Jobs {
     this.last = outer?.last;
   }
 
-  /** Its number. */
-  add(job: Job): number {
-    for (const old of this.own()) if (old.told) this.drop(old);
-    const id = Math.max(0, ...this.#jobs.keys()) + 1;
+  /** Its number: bash's after the last, dash's the first free. */
+  add(job: Job, bash: boolean): number {
+    this.forked(bash);
+    const id = bash ? Math.max(0, ...this.#jobs.keys()) + 1 : this.#free();
     this.#previous = this.own()
       .filter((old) => !old.exit)
       .at(-1);
@@ -85,6 +85,30 @@ export class Jobs {
     this.#current = job;
     this.last = job.pid;
     return id;
+  }
+
+  /**
+   * The shell starts a process. bash takes the jobs waited for off its list; dash needs a place on
+   * it, and with none free forgets the first of them.
+   */
+  forked(bash: boolean): void {
+    if (bash) {
+      for (const job of this.own()) if (job.told) this.drop(job);
+    } else if (this.#free() > this.#jobs.size) {
+      const waited = [...this.#jobs].filter(([, { told }]) => told).sort(([a], [b]) => a - b)[0];
+      if (waited) this.drop(waited[1], true);
+    }
+  }
+
+  #free(): number {
+    let id = 1;
+    while (this.#jobs.has(id)) id++;
+    return id;
+  }
+
+  /** The current job and the previous one: dash's are the newest, ended or not. */
+  #marks(bash: boolean): readonly (Job | undefined)[] {
+    return bash ? [this.#current, this.#previous] : this.own().slice(-2).reverse();
   }
 
   own(): readonly Job[] {
@@ -96,7 +120,7 @@ export class Jobs {
     return !bash || this.#jobs.size > 0 || !this.#outer ? this : this.#outer.seen(bash);
   }
 
-  /** A `( )`: it lists its own only. */
+  /** A `( )` or a job: it lists its own only. */
   detach(): void {
     this.#outer = undefined;
   }
@@ -123,8 +147,9 @@ export class Jobs {
   /** `%n`, `%%`, `%+`, `%-` (bash: `%+` without a previous one), `%name`, `%?text`. */
   find(spec: string, bash: boolean): Job | 'none' | 'ambiguous' {
     const text = spec.slice(1);
-    if (text === '' || text === '%' || text === '+') return this.#current ?? 'none';
-    if (text === '-') return this.#previous ?? (bash ? this.#current : undefined) ?? 'none';
+    const [current, previous] = this.#marks(bash);
+    if (text === '' || text === '%' || text === '+') return current ?? 'none';
+    if (text === '-') return previous ?? (bash ? current : undefined) ?? 'none';
     if (/^\d+$/u.test(text)) return this.#jobs.get(Number(text)) ?? 'none';
     const found = this.own().filter(({ command }) =>
       text[0] === '?' ? command.includes(text.slice(1)) : command.startsWith(text),
@@ -135,7 +160,7 @@ export class Jobs {
   /** A line of `jobs`, or a notice. */
   line(job: Job, bash: boolean, withPid = false): string {
     const id = [...this.#jobs].find(([, each]) => each === job)?.[0];
-    const mark = job === this.#current ? '+' : job === this.#previous ? '-' : ' ';
+    const mark = '+-'[this.#marks(bash).indexOf(job)] ?? ' ';
     const status = statusOf(job, bash);
     // dash without job control keeps no text of its jobs.
     if (!bash) return `${`[${id}] ${mark} ${withPid ? `${job.pid} ` : ''}${status}`.padEnd(33)}\n`;

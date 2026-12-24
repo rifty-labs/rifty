@@ -496,6 +496,7 @@ export class Shell {
     const controller = new AbortController();
     let diedOf: SignalName | undefined;
     const own = state.clone();
+    own.jobs.detach();
     const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
     // As a pipeline's stage: `break` knows no loop outside it.
     if (this.shName === undefined && lone?.kind !== 'simple') own.loops = 0;
@@ -555,7 +556,7 @@ export class Shell {
       });
     const entry: Job = { pid: process.pid, command: text, done };
     this.running.set(controller, done);
-    const id = state.jobs.add(entry);
+    const id = state.jobs.add(entry, this.shName === undefined);
     if (main && this.interactive(options)) display.write(`[${id}] ${process.pid}\n`, 'stderr');
   }
 

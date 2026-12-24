@@ -247,7 +247,7 @@ export const wait: Builtin = async (call, host) => {
   if (typeof parsed === 'number') return parsed;
   const { jobs } = state;
   /** `by`: how the line names it. */
-  const finished = async (job: Job, by: 'pid' | '%' | 'all' | 'ended'): Promise<number> => {
+  const finished = async (job: Job, by: 'one' | 'all' | 'ended'): Promise<number> => {
     await host.wait(job.done);
     const exit = job.exit!;
     const stderr = writerOf(fds, 2);
@@ -255,15 +255,15 @@ export const wait: Builtin = async (call, host) => {
     if (host.notices) stderr.write(jobs.line(job, bash));
     else if (bash && loud && exit.signal !== 'SIGTERM')
       report(`${job.pid} ${describe(exit.signal).padEnd(27)}${job.command}`);
-    else if (!bash && loud && by !== 'all' && by !== 'ended')
-      stderr.write(`${describe(exit.signal)}\n`);
-    // Without a terminal a job waited for by pid stays on the list, as all of dash's do.
-    if (bash && (host.notices || by !== 'pid')) jobs.drop(job, !host.notices && by === 'all');
+    else if (!bash && loud && by === 'one') stderr.write(`${describe(exit.signal)}\n`);
+    // Without a terminal a job waited for once by its name stays on the list, as all of dash's do.
+    if (bash && (host.notices || job.told || by !== 'one'))
+      jobs.drop(job, by === 'all' || (host.notices && by === 'ended'));
     else job.told = true;
     return shellCommandExitCode(exit);
   };
   if (parsed.rest.length === 0) {
-    // bash forgets the jobs it waited for, not those that had ended.
+    // bash forgets the jobs it waited for, those that had ended at a terminal only.
     const running = new Set(jobs.own().filter((job) => !job.exit));
     for (const job of jobs.own()) await finished(job, running.has(job) ? 'all' : 'ended');
     return 0;
@@ -272,7 +272,7 @@ export const wait: Builtin = async (call, host) => {
   for (const word of parsed.rest) {
     if (word[0] === '%') {
       const job = jobs.find(word, bash);
-      if (typeof job !== 'string') status = await finished(job, '%');
+      if (typeof job !== 'string') status = await finished(job, 'one');
       else if (!bash) {
         report(`wait: ${noJob(word, job)}`);
         return 2;
@@ -288,7 +288,7 @@ export const wait: Builtin = async (call, host) => {
       const pid = Number(word);
       const job = jobs.byPid(pid);
       const told = jobs.exitOf(pid);
-      if (job) status = await finished(job, 'pid');
+      if (job) status = await finished(job, 'one');
       else if (told) status = shellCommandExitCode(told);
       else {
         if (bash) report(`wait: pid ${pid} is not a child of this shell`);
@@ -326,19 +326,18 @@ export const jobs: Builtin = (call, { bash }) => {
     }
   }
   const own = table === call.state.jobs;
-  // Those waited for go first: none is the current one in what follows.
-  if (bash && own && rest.length === 0)
-    told(
-      table,
-      table.own().filter((job) => job.told),
-    );
-  const all = rest.length > 0 ? chosen : table.own().filter((job) => !bash || !job.told);
+  // Those waited for go first, as when bash forks: none is the current one in what follows.
+  if (bash && own && rest.length === 0) table.forked(bash);
+  const all = rest.length > 0 ? chosen : table.own();
   const stdout = writerOf(call.fds, 1);
   // dash: the newest first.
-  for (const job of bash || rest.length > 0 ? all : [...all].reverse())
+  // Told of, an ended job leaves the list, dash's before the next line; a subshell tells its own copy.
+  const tells = own && !flags.has('p');
+  for (const job of bash || rest.length > 0 ? all : [...all].reverse()) {
     stdout.write(flags.has('p') ? `${job.pid}\n` : table.line(job, bash, flags.has('l')));
-  // Told of, an ended job leaves the list; a subshell tells its own copy.
-  if (own && !flags.has('p')) told(table, all, !bash);
+    if (tells && !bash) told(table, [job], true);
+  }
+  if (tells && bash) told(table, all);
   return status;
 };
 
