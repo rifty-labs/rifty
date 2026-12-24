@@ -3,11 +3,12 @@
  * reading, AGENTS §Fidelity): a host may install its engine's reading (the
  * parity harness: `node:v8`; the isolate host installs none yet); with none, Chromium's
  * `performance.memory` supplies `heap_size_limit`, `total_heap_size` and
- * `used_heap_size`. Workers inherit only the page limit. A field with no
- * source is a getter that throws.
+ * `used_heap_size`. A Worker has no such API: it inherits the page's limit and, on a
+ * cross-origin isolated page, reads the tab's heap as `process.memoryUsage()` does
+ * (ADR-0639). A field with no source is a getter that throws.
  */
 
-import { NotImplementedError, inheritedPageMemory } from '@riftydev/io';
+import { NotImplementedError, inheritedPageMemory, readTabMemory } from '@riftydev/io';
 
 /** Node 24's fields, in its order. */
 export const HEAP_STATISTICS_FIELDS = [
@@ -92,8 +93,16 @@ export function heapStatisticsOf(
 export function getHeapStatistics(): Record<HeapStatisticsField, number> {
   const installed = (globalThis as { [SOURCE]?: EngineHeapReading | null })[SOURCE];
   if (installed != null) return heapStatisticsOf(installed());
-  const limit = inheritedPageMemory()?.heapSizeLimit;
-  if (limit !== undefined) return heapStatisticsOf({ heap_size_limit: limit });
+  const page = inheritedPageMemory();
+  if (page !== undefined) {
+    const tab = readTabMemory(page.tab);
+    return heapStatisticsOf({
+      heap_size_limit: page.heapSizeLimit,
+      ...(typeof tab === 'string'
+        ? {}
+        : { total_heap_size: tab.heapTotal, used_heap_size: tab.heapUsed }),
+    });
+  }
   const performance = globalThis.performance as { memory?: ChromiumMemory } | undefined;
   return heapStatisticsOf(chromiumHeapFields(performance?.memory));
 }
