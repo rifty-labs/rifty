@@ -244,7 +244,9 @@ export class ScopeContext {
       },
       /** An assignment in strict code. */
       A(name: string, value: unknown, helper: AnyFunction): unknown {
-        if (!(name in lexicals) && !(name in global)) throw thrownBy(notDefined(name), helper);
+        // Node's interceptor lets a function through.
+        if (typeof value !== 'function' && !(name in lexicals) && !(name in global))
+          throw thrownBy(notDefined(name), helper);
         if (!context.#assign(name, value, helper))
           throw thrownBy(
             new TypeError(
@@ -292,9 +294,12 @@ export class ScopeContext {
         context.declare(source, true);
         return source.code;
       },
-      /** The callee of a call: a value read off the scope object would get it as `this`. */
-      k(callee: unknown, name: string): unknown {
-        return typeof callee === 'function' ? callee : notCallable(name);
+      /**
+       * The callee of a call: a value read off the scope object would get it as `this`. No `name`: of
+       * an optional call.
+       */
+      k(callee: unknown, name?: string): unknown {
+        return typeof callee === 'function' || name === undefined ? callee : notCallable(name);
       },
       /** A caught error. */
       m: restoreMessage,

@@ -455,3 +455,59 @@ describe('early errors of strict code', () => {
     'at construction': (vm) => new vm.Script('"use strict"; var public'),
   });
 });
+
+describe('code without spaces', () => {
+  const keys = (code: string) => (vm: Vm) => {
+    const context = vm.createContext({});
+    return [vm.runInContext(code, context), Object.keys(context)];
+  };
+  sameAsNode({
+    'a destructuring `const`': keys('const{x}={x:5};const[y]=[6]'),
+    'a destructuring `let`': keys('let[x]=[5];let{y}={y:6}'),
+    'a destructuring `var`': keys('var{x}={x:5};var[y]=[6]'),
+    'a `var` a nearer scope takes': keys('try{throw 1}catch(e){var[e]=[2]}'),
+    'the column after the `=`': (vm) => {
+      const code = 'const a=new Error;let b=new Error;var c=new Error;d=new Error;[a,b,c,d]';
+      const errors = vm.runInNewContext(code, {}, { filename: '/a.js' }) as Error[];
+      return errors.map((error) => /a\.js:(\d+:\d+)/.exec(error.stack ?? '')?.[1]);
+    },
+  });
+});
+
+describe('found in review', () => {
+  sameAsNode({
+    'a parameter default does not see the body': (vm) =>
+      vm.runInNewContext(
+        'function f(a = typeof x, b = () => typeof y){ let x; var y = 1; return [a, b()] } f()',
+        {},
+      ),
+    '`eval` as a shorthand property': (vm) => {
+      const context = vm.createContext({});
+      const text = vm.runInContext(
+        'const o = {eval}; o.eval("var made = 1"); [o.eval === eval, String(() => ({eval, a: {eval:eval}}))]',
+        context,
+      );
+      return [text, Object.keys(context), Object.hasOwn(globalThis, 'made')];
+    },
+    'strict code gives a missing global a function': (vm) => {
+      const context = vm.createContext({});
+      const code = '"use strict"; f = () => 1; class A { static { b = this } } f() + typeof b';
+      return [vm.runInContext(code, context), Object.keys(context)];
+    },
+    'strict code gives a missing global anything else': '"use strict"; f = {}',
+    'an optional call of an absent function, in an `eval`': 'var f; [eval("f?.(1)")]',
+    'the same of a local name':
+      '(function(f, g){ return [eval("f?.(1)"), eval("g?.(1)"), f?.(1)] })(undefined, (x) => x)',
+    'a call of an absent function, in an `eval`': 'var f; eval("f(1)")',
+  });
+});
+
+describe('`.constructor` of a literal right after a keyword', () => {
+  sameAsNode({
+    return: '(function(){return[].constructor.name})()',
+    typeof: 'typeof"".constructor',
+    case: 'switch(String){case"a".constructor:1;break;default:2}',
+    of: 'let r;for(const n of[[1].constructor.name])r=n;r',
+    text: '(()=>{return[].constructor}).toString()',
+  });
+});

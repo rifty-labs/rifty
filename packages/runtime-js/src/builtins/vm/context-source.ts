@@ -260,10 +260,12 @@ class Rewriter {
     const end = equals.test(this.#source) ? equals.lastIndex : value.start;
     const lines = this.#source.slice(name.start, end).replace(/[^\n\r\u2028\u2029]/g, '');
     this.#edits.push({ start: name.start, end, text: text + lines });
+    this.#insert(end, ''); // the column there is the value's
   }
 
   #topLexical(node: VariableDeclaration, place: Place): void {
-    this.#edits.push({ start: node.start, end: node.start + node.kind.length, text: 'var' });
+    // A space: `let[a]` has none.
+    this.#edits.push({ start: node.start, end: node.start + node.kind.length, text: 'var ' });
     for (const { id, init, start, end } of node.declarations) {
       if (id.type === 'Identifier') {
         const open = `${PREFIX}v=${PREFIX}.l("${id.name}",`;
@@ -291,6 +293,7 @@ class Rewriter {
       this.#pattern(only.id, place);
       return;
     }
+    this.#insert(node.start + 3, ' ');
     for (const { id, init, start, end } of node.declarations) {
       if (!init) this.#edits.push({ start, end, text: `${PREFIX}v` });
       // A `with` object or a `catch` parameter of the name takes the value; `eval` has no helpers.
@@ -414,7 +417,7 @@ class Rewriter {
       else if (free === 'eval') {
         // Found on the scope object, the callee would get it as `this`.
         this.#insert(callee.start, `${PREFIX}.k(`);
-        this.#insert(callee.end, `,"${callee.name}"${END})`);
+        this.#insert(callee.end, `${node.optional ? '' : `,"${callee.name}"`}${END})`);
       }
     }
     for (const argument of node.arguments) this.#walk(argument, place);
@@ -430,10 +433,11 @@ class Rewriter {
         : property.type === 'Identifier' && property.name === 'constructor') &&
       // Wrapped, the start of `a?.b.constructor` would no longer skip its end.
       !hasOptionalLink(object);
-    const inNew = this.#newTargets.has(node);
-    if (constructed) this.#insert(object.start, `${inNew ? `(${END}` : ''}${PREFIX}.o(`);
+    // In parentheses in a `new`, and where it would join a keyword (`return[].constructor`).
+    const apart = this.#newTargets.has(node) || /[a-z]/.test(this.#source[object.start - 1] ?? '');
+    if (constructed) this.#insert(object.start, `${apart ? `(${END}` : ''}${PREFIX}.o(`);
     this.#walk(object, place);
-    if (constructed) this.#insert(object.end, `${END})${inNew ? `${END})` : ''}`);
+    if (constructed) this.#insert(object.end, `${END})${apart ? `${END})` : ''}`);
     if (node.computed) this.#walk(property, place);
   }
 
@@ -471,26 +475,29 @@ class Rewriter {
     const body = node.body.type === 'BlockStatement' ? (node.body.body as AnyNode[]) : undefined;
     const strict = place.strict || (body !== undefined && hasUseStrict(body));
     const arrow = node.type === 'ArrowFunctionExpression';
-    const names = new Set<string>();
-    if (node.type === 'FunctionExpression' && node.id) names.add(node.id.name);
-    if (!arrow) names.add('arguments');
-    for (const param of node.params) boundNames(param, (name) => names.add(name));
-    if (body) {
-      hoistedNames(body, (name, kind) => {
-        if (kind !== 'block' || !strict) names.add(name);
-      });
-      lexicalNames(body, (name) => names.add(name));
-    }
+    const parameters = new Set<string>();
+    if (node.type === 'FunctionExpression' && node.id) parameters.add(node.id.name);
+    if (!arrow) parameters.add('arguments');
+    for (const param of node.params) boundNames(param, (name) => parameters.add(name));
     const scope: Scope = {
-      names,
+      names: parameters,
       parent: place.scope,
       isFunction: true,
       opaque: !strict && this.#mayEval && callsEval(node as AnyNode) ? 'eval' : undefined,
     };
     const inner = { scope, strict, sloppyThis: arrow ? place.sloppyThis : !strict };
+    // A default does not see the body's names.
     for (const param of node.params) this.#pattern(param, inner);
-    if (body) for (const statement of body) this.#walk(statement, inner);
-    else this.#walk(node.body, inner);
+    if (!body) {
+      this.#walk(node.body, inner);
+      return;
+    }
+    const names = new Set<string>();
+    hoistedNames(body, (name, kind) => {
+      if (kind !== 'block' || !strict) names.add(name);
+    });
+    lexicalNames(body, (name) => names.add(name));
+    for (const statement of body) this.#walk(statement, { ...inner, scope: block(scope, names) });
   }
 
   #class(node: Class, place: Place): void {
@@ -566,8 +573,12 @@ class Rewriter {
           return;
         }
         if (node.value.type !== 'Identifier') return;
-        if (node.value.name === 'eval' || this.#free(node.value.name, place.scope) !== 'context')
+        if (node.value.name === 'eval' && this.#free('eval', place.scope) !== undefined) {
+          this.#insert(node.start, `eval:${END}`);
+          this.#identifier(node.value, place);
           return;
+        }
+        if (this.#free(node.value.name, place.scope) !== 'context') return;
         this.#insert(node.start, `${node.value.name}:`);
         this.#identifier(node.value, place, 'h');
         return;

@@ -21,6 +21,7 @@ const UNDO: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`\\(${COMMENT_END}${VM}\\.o\\(`, 'gu'), ''],
   [new RegExp(`\\}\\["${NAME}"\\]${COMMENT_END}`, 'gu'), ''],
   [new RegExp(`(?:,"${NAME}")?${COMMENT_END}(?:\\),\\d)?\\)`, 'gu'), ''],
+  [new RegExp(`eval:${COMMENT_END}${VM}\\.E`, 'gu'), 'eval'],
   [new RegExp(`\\(${VM}n_${NAME}\\(\\)\\)`, 'gu'), '$1'],
   [new RegExp(`${NAME}:${VM}h_\\1\\(\\)`, 'gu'), '$1'],
   [new RegExp(`${VM}[gtc]_${NAME}\\(\\)`, 'gu'), '$1'],

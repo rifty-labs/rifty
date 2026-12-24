@@ -139,6 +139,9 @@ function checkSyntax(code: string): void {
   }
 }
 
+/** What a kept script takes in the memo, in characters: a short one is mostly its closures. */
+const weight = (code: string): number => code.length + 4096;
+
 /**
  * Compiled scripts by code, then by position: a test runner makes the same scripts anew for every
  * file. The oldest go first past {@link MEMO_LIMIT} characters.
@@ -162,11 +165,11 @@ function compiled(code: string, script: CompiledScript | 'eval'): Compiled {
   const made = compile(code, script === 'eval' ? undefined : script);
   if (known) known.set(key, made);
   else memo.set(code, new Map([[key, made]]));
-  memoSize += code.length;
+  memoSize += weight(code);
   for (const [oldest, scripts] of memo) {
     if (memoSize <= MEMO_LIMIT) break;
     memo.delete(oldest);
-    memoSize -= oldest.length * scripts.size;
+    memoSize -= weight(oldest) * scripts.size;
   }
   return made;
 }
