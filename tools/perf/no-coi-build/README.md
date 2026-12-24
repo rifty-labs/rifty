@@ -27,8 +27,12 @@ pnpm bench:no-coi-build pairs --base <tree> --head <tree> --storage <memory|opfs
 
 Node 24 and a browser from `pnpm install`. `run` rebuilds the packages itself.
 
-- **Bytes and `dist`** compare across machines and load. `perf/no-coi-build-baseline.json` holds only
-  them: `run --runs 0 --out perf/no-coi-build-baseline.json`.
+- **Bytes and `dist`** compare across machines and load: `min`, the file count per stage, source
+  groups and `dist` exactly; chunk names and `gzip` only per checkout. 2026-12-24, `run --runs 0`
+  of `a96a42ce5` from two checkouts: `min` equal, start set 302558 both; 10 of its 15 file names
+  differ; gzip 102284 / 102283 (page 20661 / 20663, worker 75205 / 75202), until built by up to 6. Across
+  trees, read `min`; gzip to a few bytes. `perf/no-coi-build-baseline.json` holds only them:
+  `run --runs 0 --out perf/no-coi-build-baseline.json`.
 - **Times and memory** compare only between files from one machine and one session.
 
 ## "Not slower"
@@ -169,6 +173,7 @@ no-coi-bench-dist-rebuilt).
   on a macOS M2, where requests after ready were filed before it and the bench stopped (`not the
   traced run's rifty files startSet`); a smaller drift moves a request near ready silently. Each
   scenario's server now anchors to the wall clock as it starts, to the microsecond, seconds before
-  the page. `run --runs 0` on `8a317e5c0` and on this change: every stage's files and bytes equal.
+  the page. `run --runs 0` on `8a317e5c0` and on this change: `min`, file counts and order per stage,
+  groups and `dist` equal; names and gzip differ as between two checkouts of one commit.
 
 Not a CI lane, no budget.
