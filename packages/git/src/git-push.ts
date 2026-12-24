@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
 import { PushRefusal } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { places } from './push-refs.ts';
 import type { PushChoice, PushTarget } from './types.ts';
 
 interface Repo {
@@ -10,16 +11,21 @@ interface Repo {
 }
 
 /** Also by a word git does not take for a yes or no: it stops there. */
-const isSet = (value = ''): boolean => !/^(false|no|off|0|)$/i.test(value);
+const isSet = (value = ''): boolean => !/^(false|no|off|0*)$/i.test(value);
 
-/** Whether a `remote.<name>.push` says where a name typed alone goes; `HEAD` as typed. */
-function maps(line: string, spec: string): boolean {
-  const [source = ''] = line.replace(/^\+/, '').split(':');
-  const names =
-    spec === 'HEAD' || spec.startsWith('refs/')
-      ? [spec]
-      : [`refs/heads/${spec}`, `refs/tags/${spec}`];
-  return !spec.includes(':') && (source.includes('*') || names.includes(source));
+/** The first `remote.<name>.push` that covers a ref, with its place written in. */
+function mapped(lines: readonly string[], ref: string): string | undefined {
+  for (const line of lines) {
+    const [, force = '', source = '', to] = /^(\+?)([^:]*):(.+)$/.exec(line) ?? [];
+    if (to === undefined) continue;
+    const [head = '', tail] = source.split('*');
+    if (tail === undefined && source === ref) return `${force}${ref}:${to}`;
+    if (tail === undefined || ref.length < head.length + tail.length) continue;
+    if (!ref.startsWith(head) || !ref.endsWith(tail)) continue;
+    const name = ref.slice(head.length, ref.length - tail.length);
+    return `${force}${ref}:${to.replace('*', () => name)}`;
+  }
+  return undefined;
 }
 
 /**
@@ -51,18 +57,14 @@ export async function pushTarget(
   const how = (await config('push.default')) ?? 'simple';
   const toUpstream = how === 'upstream' || how === 'tracking';
   const named = specs.length > 0 || tags;
+  if (remote !== undefined && isSet(await config(`remote.${remote}.mirror`)))
+    throw new NotImplementedError('git.push.remote.mirror');
+  const lines = remote === undefined ? [] : await all(`remote.${remote}.push`);
+  if (lines.some((line) => line.startsWith('^')))
+    throw new NotImplementedError('git.push.wildcard-refspec');
   if (!toUpstream && !['simple', 'current', 'nothing'].includes(how))
-    if (how !== 'matching' || !named) throw new NotImplementedError(`git.push.default=${how}`);
-  if (remote !== undefined) {
-    if (isSet(await config(`remote.${remote}.mirror`)))
-      throw new NotImplementedError('git.push.remote.mirror');
-    const lines = await all(`remote.${remote}.push`);
-    if (
-      lines.length > 0 &&
-      (!named || lines.some((line) => specs.some((spec) => maps(line, spec))))
-    )
-      throw new NotImplementedError('git.push.remote.push');
-  }
+    if (how !== 'matching' || !(named || lines.length > 0))
+      throw new NotImplementedError(`git.push.default=${how}`);
 
   const upstreams = (branch: string): Promise<string[]> => all(`branch.${branch}.merge`);
   /** What git sends when nothing is named. */
@@ -88,15 +90,28 @@ export async function pushTarget(
     if (!toUpstream) throw new PushRefusal(otherName(place, merge));
     return { specs: [`${branch}:${merge}`] };
   };
-  const branches = toUpstream ? await git.listBranches(repo) : [];
-  /** `push.default=upstream` holds for a branch named alone too, not for `HEAD` or `+<branch>`. */
-  const upstreamOf = async (spec: string): Promise<string> => {
-    const branch = spec.replace(/^refs\/heads\//, '');
-    const [merge, another] = branches.includes(branch) ? await upstreams(branch) : [];
-    return merge === undefined || another !== undefined ? spec : `${spec}:${merge}`;
+  const refs =
+    toUpstream || lines.length > 0
+      ? [
+          ...(await git.listBranches(repo)).map((name) => `refs/heads/${name}`),
+          ...(await git.listTags(repo)).map((name) => `refs/tags/${name}`),
+        ]
+      : [];
+  /** The configuration has a say for one ref named alone, not for `HEAD` or `+<branch>`. */
+  const placed = async (spec: string): Promise<string> => {
+    const [ref, other] = refs.filter((ref) => places(spec).includes(ref));
+    if (ref === undefined || other !== undefined) return spec;
+    const line = mapped(lines, ref);
+    if (line !== undefined || !toUpstream || !ref.startsWith('refs/heads/')) return line ?? spec;
+    const [merge, another] = await upstreams(ref.slice('refs/heads/'.length));
+    return merge === undefined || another !== undefined ? spec : `${ref}:${merge}`;
   };
   const sent = {
-    ...(named ? { specs: await Promise.all(specs.map(upstreamOf)) } : await own()),
+    ...(named
+      ? { specs: await Promise.all(specs.map(placed)) }
+      : lines.length > 0
+        ? { specs: lines }
+        : await own()),
     ...(tags ? { tags } : {}),
     ...((followTags ?? isSet(await config('push.followTags'))) ? { followTags: true } : {}),
   };

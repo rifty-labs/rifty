@@ -78,8 +78,11 @@ function parsePush(args: readonly string[]): PushPlan {
   const specs: string[] = [];
   for (let i = 0; i < named.length; i++) {
     const spec = named[i] as string;
-    if (spec === 'tag' && named[i + 1] !== undefined) specs.push(`refs/tags/${named[++i]}`);
-    else if (!on.delete) specs.push(spec);
+    if (spec === 'tag' && named[i + 1] !== undefined) {
+      const tag = `refs/tags/${named[++i]}`;
+      // Both sides: the configuration has no say for it.
+      specs.push(on.delete ? `:${tag}` : `${tag}:${tag}`);
+    } else if (!on.delete) specs.push(spec);
     else if (spec === '' || spec.includes(':'))
       throw new GitUsageError('--delete only accepts plain target ref names', 128);
     else specs.push(`:${spec}`);
@@ -162,7 +165,10 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
       ...to,
       ...(on.force ? { force: true } : {}),
       ...(on['dry-run'] ? { dryRun: true } : {}),
-      onMessage: (line) => ctx.stderr.write(`remote: ${line.trimEnd()}        \n`),
+      onMessage: (line) => {
+        const text = line.trimEnd();
+        ctx.stderr.write(`remote: ${text === '' ? '' : `${text}        `}\n`);
+      },
     });
   } catch (error) {
     if (!(error instanceof PushRefusal)) throw error;

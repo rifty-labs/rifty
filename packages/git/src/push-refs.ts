@@ -35,7 +35,7 @@ interface Update {
 }
 
 /** git's rules for a short name, without the remote-tracking refs. */
-const places = (name: string): string[] =>
+export const places = (name: string): string[] =>
   name === 'HEAD' || name.startsWith('refs/')
     ? [name]
     : [`refs/${name}`, `refs/tags/${name}`, `refs/heads/${name}`];

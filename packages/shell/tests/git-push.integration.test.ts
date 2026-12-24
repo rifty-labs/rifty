@@ -329,6 +329,59 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     },
     [p('origin', ':main'), p('--porcelain', 'origin', 'main:new', 'v1')],
   ],
+  'remote.<name>.push places what is named alone, not HEAD': [
+    (r) =>
+      r
+        .git('config', 'remote.origin.push', 'HEAD:refs/for/main')
+        .git('config', '--add', 'remote.origin.push', '+refs/heads/m*n:refs/x/*-y')
+        .git('config', '--add', 'remote.origin.push', 'refs/heads/main:never')
+        .git('config', '--add', 'remote.origin.push', 'refs/tags/v1')
+        .git('config', '--add', 'remote.origin.push', 'refs/tags/va:refs/tags/vb')
+        .git('config', '--add', 'remote.origin.push', 'mean:short')
+        .git('branch', 'mean')
+        .git('branch', 'm'),
+    [
+      p('origin', 'HEAD'),
+      p('origin', 'main'),
+      p('origin', 'refs/heads/main'),
+      p('origin', '+main'),
+      p('origin', 'main:y'),
+      p('origin', 'mean', 'm'),
+      p('origin', 'v1', 'va'),
+      p('origin', 'tag', 'va'),
+      p('-d', 'origin', 'tag', 'va'),
+      p('-d', 'origin', 'main'),
+    ],
+  ],
+  'remote.<name>.push is what goes when nothing is named': [
+    (r) =>
+      r
+        .git('config', 'push.default', 'matching')
+        .git('config', 'remote.origin.push', 'HEAD:refs/for/main')
+        .git('config', '--add', 'remote.origin.push', 'v1'),
+    [p(), p('origin'), p('--tags'), p('-u')],
+  ],
+  'remote.<name>.push goes before the upstream': [
+    (r) =>
+      r
+        .git('config', 'push.default', 'upstream')
+        .git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/x')
+        .git('config', 'branch.main.remote', 'origin')
+        .git('config', 'branch.main.merge', 'refs/heads/y'),
+    [p('origin', 'main'), p()],
+  ],
+  'remote.<name>.push has no say for a name of two refs': [
+    (r) => r.git('tag', 'main').git('config', 'remote.origin.push', 'refs/heads/main:x'),
+    [p('origin', 'main'), p('origin', 'heads/main'), p('origin', 'refs/heads/main')],
+  ],
+  'a branch refused on a published tag does not stop --tags': [
+    (r) => r.git('push', '-q', 'origin', 'v1'),
+    [p('origin', 'main:v1', '--tags')],
+  ],
+  'a mirror of 00 is none': [
+    (r) => r.git('config', 'remote.origin.mirror', '00'),
+    [p('origin', 'main')],
+  ],
   'options git does not have': [(r) => r, [p('--nope'), p('-Z')]],
 };
 
@@ -377,9 +430,8 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
   it.each([
     [['push.default', 'matching'], p(), 'git.push.default=matching'],
     [['push.default', 'odd'], p('origin', 'main'), 'git.push.default=odd'],
-    [['remote.origin.push', 'refs/heads/main:x'], p('origin', 'main'), 'git.push.remote.push'],
-    [['remote.origin.push', 'refs/heads/*:refs/x/*'], p('origin', 'HEAD'), 'git.push.remote.push'],
-    [['remote.origin.push', 'HEAD:x'], p(), 'git.push.remote.push'],
+    [['remote.origin.push', '^refs/heads/x'], p('origin', 'main'), 'git.push.wildcard-refspec'],
+    [['remote.origin.push', 'refs/heads/*:refs/x/*'], p(), 'git.push.wildcard-refspec'],
     [['remote.origin.mirror', 'true'], p(), 'git.push.remote.mirror'],
     [['--add', 'remote.origin.pushurl', '/y'], p('origin', 'main'), 'git.push.remote.urls'],
   ])('%s: refused by name, nothing is sent', async (config, line, name) => {

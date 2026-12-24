@@ -360,6 +360,8 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     'git config remote.origin.push main:x; git push origin topic',
     'git config remote.origin.push topic:x; git push origin topic',
     'git config remote.origin.push refs/heads/topic:x; git push origin HEAD',
+    'git config remote.origin.push refs/heads/topic:x; git push origin topic',
+    'git config remote.origin.push HEAD:x; git push',
     'git checkout main; echo 3 > a; git add a; git commit -m three; git push',
     'git checkout -b alone; git config push.autoSetupRemote true; git push',
   ])('%s: the server has the refs git leaves there', async (line) => {
@@ -397,11 +399,6 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
 
   it.each([
     ['git config push.default matching; git push', 'git.push.default=matching'],
-    [
-      'git config remote.origin.push refs/heads/topic:x; git push origin topic',
-      'git.push.remote.push',
-    ],
-    ['git config remote.origin.push HEAD:x; git push', 'git.push.remote.push'],
     ['git config remote.origin.mirror true; git push', 'git.push.remote.mirror'],
   ])('%s: refused by name, nothing is sent', async (line, name) => {
     const { rifty, err } = await pushes(line);

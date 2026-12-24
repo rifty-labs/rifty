@@ -12,7 +12,7 @@ code: [packages/shell/src/commands/_git-push.ts, packages/git/src/git-push.ts, p
 
 - Passed over: `url.<base>.insteadOf` and `pushInsteadOf` (git writes to the other address).
 - Refused by name: `--force-with-lease`, `--atomic`, `--all`, `--mirror`, `--prune`, `-o`, wildcard
-  refspecs and `:`, `push.default=matching`, `remote.<name>.mirror`, a `remote.<name>.push` that covers
-  the ref, a remote with several addresses (git writes to each).
+  refspecs and `:`, `push.default=matching`, `remote.<name>.mirror`, a remote with several
+  addresses (git writes to each).
 - isomorphic-git's `push` takes one ref, so three refs are three requests. `--atomic` needs one;
   a server hook that counts refs sees one at a time.

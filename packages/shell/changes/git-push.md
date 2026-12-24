@@ -1,6 +1,6 @@
 ### Added
 
-- `git push` takes several refspecs, `tag <name>`, `-u`, `-d`, `-n`, `-q`, `-v`, `--follow-tags` and `--porcelain`, and follows `push.autoSetupRemote` and `push.followTags`.
+- `git push` takes several refspecs, `tag <name>`, `-u`, `-d`, `-n`, `-q`, `-v`, `--follow-tags` and `--porcelain`, and follows `push.autoSetupRemote`, `push.followTags` and `remote.<name>.push`.
 
 ### Changed
 
