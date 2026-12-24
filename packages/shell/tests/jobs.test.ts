@@ -96,7 +96,7 @@ it('a job that is a function, `eval` or a sourced file is a shell in the process
     },
   };
   const shell = new Shell({ cwd: '/', fileSystem: new MemoryFsSync(), processes });
-  await shell.run('f() { :; }; f & eval : & { :; } & sleep 0 & wait');
-  expect(started).toEqual(['bash', 'bash', 'bash', 'sleep']);
+  await shell.run('f() { :; }; f & eval : & { :; } & x=1 & sleep 0 & X=1 Y="a b" sleep 0 & wait');
+  expect(started).toEqual(['bash', 'bash', 'bash', 'bash', 'sleep', 'sleep']);
   await shell.dispose();
 });

@@ -503,7 +503,7 @@ export class Shell {
     if (body.length === 1) own.inner = state.inner;
     own.alone = lone !== undefined;
     const process = this.processes.start(
-      (lone?.kind === 'simple' && programOf(text, state.functions)) || this.name,
+      (lone?.kind === 'simple' && programOf(lone.words, state.functions)) || this.name,
       job?.pid ?? options.process,
       (signal) => {
         diedOf = signal;

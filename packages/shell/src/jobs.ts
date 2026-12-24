@@ -9,6 +9,7 @@ import {
   shellCommandExitCode,
 } from '@riftydev/io/internal/primitives';
 import { runsProgram } from './command-names.ts';
+import type { Word } from './script-tree.ts';
 
 export interface Job {
   readonly pid: number;
@@ -59,8 +60,8 @@ const DESCRIPTIONS: Readonly<Record<number, string>> = Object.fromEntries(
 export const describe = (signal: SignalName): string => DESCRIPTIONS[SIGNALS[signal]]!;
 
 /** The program a job of one simple command is; none: it is a shell itself. */
-export function programOf(text: string, functions: ReadonlyMap<string, unknown>) {
-  const word = /^[\w./@+-]+/u.exec(text)?.[0];
+export function programOf([first]: readonly Word[], functions: ReadonlyMap<string, unknown>) {
+  const word = /^[\w./@+-]+/u.exec(first?.raw ?? '')?.[0];
   return word !== undefined && !functions.has(word) && runsProgram([word]) ? word : undefined;
 }
 
