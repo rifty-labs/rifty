@@ -2,7 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { fsError } from './fs-errors.ts';
 import { checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
 import { Stats } from './fs-stats.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { bytesOf } from './view-bytes.ts';
 

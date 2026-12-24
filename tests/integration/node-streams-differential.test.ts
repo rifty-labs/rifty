@@ -310,7 +310,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Array.prototype[Symbol.iterator] marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:memory-backend.ts:MemoryBackend.resolveStrict rifty:path.ts:normalizePath rifty:process-lifecycle-events.ts:runNodeCallback]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:memory-backend.ts:MemoryBackend.resolveStrict rifty:node-callback.ts:runNodeCallback rifty:path.ts:normalizePath]',
     ),
   },
   // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).

@@ -17,8 +17,8 @@ import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { inspect as inspectImpl } from '../repl/inspect.ts';
 import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
 import { runningEvalSource } from './fatal-report.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { createParseArgs } from './perf/parse-args.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
 // Loaded here it also binds `tty-colors.ts`'s `process` before `styleText` reads it.
 import { publicNodeProcess } from './process-public.ts';
 import { NodeProcess, riftyProcess } from './process.ts';

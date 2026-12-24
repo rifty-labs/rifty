@@ -113,8 +113,13 @@ export const ALLOWED = [
     'rethrows, as uncaught, a throw inside a completion already delivered',
   ],
   [
+    'packages/runtime-js/src/builtins/node-callback.ts',
+    2,
+    'a callback’s throw, reported to the realm',
+  ],
+  [
     'packages/runtime-js/src/builtins/process-lifecycle-events.ts',
-    4,
+    3,
     'rethrows, as uncaught, a throw inside a callback already delivered; reads, after every realm `error` listener, whether a guest canceled a fatal’s report (`event.defaultPrevented`)',
   ],
   [

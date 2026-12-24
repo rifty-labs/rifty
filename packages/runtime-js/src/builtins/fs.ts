@@ -101,7 +101,7 @@ import { readStdin } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
 import { statfsSync } from './loud-members.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, copyBytes, isAnyArrayBuffer, isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write

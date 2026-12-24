@@ -4,7 +4,6 @@
  * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
-import { closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
@@ -619,26 +618,6 @@ export function completeNodeProcessFatal(
 export function terminateFatalToParent(error: unknown): RiftyProcessExitSignal | null {
   const active = lifecycleTarget(undefined);
   return active?.exit.reportsToParent ? terminateFatal(error) : null;
-}
-
-/** Run an async-API callback so its throw hits the realm `error` trap, not a promise rejection. */
-export function runNodeCallback<A extends unknown[]>(
-  callback: (...args: A) => unknown,
-  ...args: A
-): void {
-  if (turnMustWait(() => runNodeCallback(callback, ...args))) return;
-  const turn = openTurn();
-  let returned = false;
-  try {
-    callback(...args);
-    returned = true;
-  } catch (error) {
-    queueMicrotaskPrimordial(() => {
-      throw error;
-    });
-  } finally {
-    closeTurn(turn, returned);
-  }
 }
 
 interface UndispatchedRethrowSlot {

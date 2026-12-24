@@ -4,8 +4,8 @@
  * request's completion (`fs-io-turn.ts`).
  */
 import { invalidArgType } from '../internal/node-received.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
 
 export type AnyCallback = (...args: never[]) => unknown;
 type Delivered = (...args: unknown[]) => unknown;
