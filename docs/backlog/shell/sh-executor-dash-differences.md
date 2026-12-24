@@ -22,6 +22,10 @@ code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell
 - **The machine's files**: only its programs and `/bin`, `/usr/bin` are in rifty's file
   system. `[ -d /usr/sbin ]` is 1 (dash 0); `exec sh /bin/sh` cannot open it (dash reads the binary:
   a syntax error, 2).
+- **A program ended by a signal**: the status is dash's (143), its word on stderr (`Terminated`) is
+  not written. A program `exec` ran as a child (`exec node -e …`) and lost to a signal: 143, Linux
+  the signal itself.
+- **`command -v`** passes over a file whose `#!` interpreter is missing; dash prints it.
 - **An fd above 2 stays in the shell that opened it** (`sh -c 'echo x >&3' 3>&1`).
 - **Globs** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a character (dash a byte:
   `caf?.js` misses `café.js`), `echo .*` omits `.` and `..`.

@@ -185,6 +185,25 @@ describe.runIf(live)('as GNU', () => {
   );
 });
 
+it("a program's path and a link that grows without end", async () => {
+  const fs = linkView(new MemoryFsSync());
+  fs.symlinkSync('cycle/child', '/cycle');
+  const run = async (line: string) => {
+    const { exitCode, stdout, stderr } = await new Shell({ cwd: '/', fileSystem: fs }).run(line);
+    return [exitCode, stdout, stderr];
+  };
+  expect(await run('readlink -f /usr/bin/sed; readlink -f /bin')).toEqual([
+    0,
+    '/usr/bin/sed\n/bin\n',
+    '',
+  ]);
+  expect(await run('realpath -m cycle')).toEqual([
+    1,
+    '',
+    'realpath: cycle: Too many levels of symbolic links\n',
+  ]);
+});
+
 describe('what rifty lacks is refused by name', () => {
   it.each([
     ['sed 1d f', 'shell.sed.command'],
@@ -193,6 +212,7 @@ describe('what rifty lacks is refused by name', () => {
     ["sed 's/a/\\U&/' f", 'shell.sed.case-conversion'],
     ["sed 's/a/b/w o' f", 'shell.sed.s-w'],
     ['sed -i s/a/b/ f', 'shell.sed.-i'],
+    ["sed 's/[\\x61]//' f", 'shell.sed.character-escape'],
     ['uname --version', 'shell.uname.--version'],
     ['readlink --help', 'shell.readlink.--help'],
   ])('%s', async (line, feature) => {

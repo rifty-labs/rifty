@@ -343,5 +343,22 @@ export function rootFds(
     [2, { own: 2, writer: display.writer('stderr'), tty: err }],
   ]);
 }
+/** The descriptors `exec` changed in one input, for the next: a file, one of the run's own by its number, closed. */
+export type MovedFds = ReadonlyMap<number, Fd | number | undefined>;
+export function movedFds(root: Fds, fds: Fds): MovedFds {
+  const changed = [...new Set([...root.keys(), ...fds.keys()])].filter(
+    (fd) => fds.get(fd) !== root.get(fd),
+  );
+  return new Map(changed.map((fd) => [fd, fds.get(fd)?.own ?? fds.get(fd)]));
+}
+export function redirected(root: Fds, moved: MovedFds): Fds {
+  const fds = new Map(root);
+  for (const [fd, to] of moved) {
+    const now = typeof to === 'number' ? root.get(to) : to;
+    if (now) fds.set(fd, now);
+    else fds.delete(fd);
+  }
+  return fds;
+}
 /** They are as the process got them. */
 export const untouched = (fds: Fds): boolean => [0, 1, 2].every((fd) => fds.get(fd)?.own === fd);

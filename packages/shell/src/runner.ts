@@ -283,10 +283,10 @@ export class Runner {
     const made = new Map(own);
     try {
       await this.compound(command, forked ?? state, own, main);
-      // `{ exec > file; } 2> log`: the group takes back its own redirects only.
-      if (own !== fds) keep(fds, afterGroup(fds, made, own));
       if (forked) state.exit = forked.exit;
     } finally {
+      // `{ exec > file; } 2> log`: the group takes back its own redirects only.
+      if (own !== fds) keep(fds, afterGroup(fds, made, own));
       await this.redirects.settle(own, state);
     }
   }
@@ -595,6 +595,7 @@ export class Runner {
       state.status = track.status;
       return;
     }
+    const made = new Map(redirected);
     try {
       if (whole) this.host.checkpoint?.();
       if (called) {
@@ -609,6 +610,8 @@ export class Runner {
       }
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
     } finally {
+      // So does a call, `eval` and `.`.
+      if (redirected !== fds) keep(fds, afterGroup(fds, made, redirected));
       await this.redirects.settle(redirected, state, name);
     }
   }

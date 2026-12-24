@@ -29,8 +29,11 @@ import {
   Display,
   type Fd,
   type Fds,
+  type MovedFds,
   NULL_FD,
   type OutputStream,
+  movedFds,
+  redirected,
   rootFds,
   untouched,
   writerOf,
@@ -38,6 +41,7 @@ import {
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type BuiltinHost, lineBuiltin } from './line-builtins.ts';
+import { physicalCwd } from './program-dirs.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import {
   DASH_KEYWORDS,
@@ -212,6 +216,8 @@ export class Shell {
   private state: State;
   /** The shell as it started: what `exit` returns the terminal to. */
   private readonly start: () => State;
+  /** What `exec` redirected in the lines before. */
+  private moved: MovedFds = new Map();
   /** The (sub)shell each command runs in: `cd` moves that one. */
   private readonly states = new WeakMap<CommandContext, State>();
   private readonly commands: Map<string, ShellCommand> = new Map();
@@ -254,7 +260,14 @@ export class Shell {
     const env = options.env ?? {};
     const vars = Object.entries(this.vars(env));
     const exported = Object.keys(env);
-    const cwd = normalizePath(options.cwd ?? '/');
+    let cwd = normalizePath(options.cwd ?? '/');
+    if (this.shName !== undefined) {
+      // dash keeps an inherited `PWD` that names the cwd; its programs get it either way.
+      const at = (path: string) => physicalCwd(this.activeFileSystem(), path);
+      if (env.PWD?.startsWith('/') && at(env.PWD) === at(cwd)) cwd = env.PWD;
+      vars.push(['PWD', cwd]);
+      exported.push('PWD');
+    }
     const { params, options: flags = [] } = options.sh ?? {};
     const on = Object.fromEntries([...flags].map((flag) => [flag, true]));
     // Every shell sets its own `IFS`, whatever the environment holds; a program (`env`) has that one.
@@ -277,6 +290,7 @@ export class Shell {
         move: (path, ctx) => {
           const state = this.states.get(ctx) ?? this.state;
           state.vars.set('OLDPWD', state.vars.get('PWD') ?? state.cwd).set('PWD', path);
+          if (this.shName !== undefined) state.exported.add('OLDPWD').add('PWD');
           state.cwd = path;
         },
         home: (ctx) => ctx.env.HOME ?? this.states.get(ctx)?.vars.get('HOME'),
@@ -423,18 +437,26 @@ export class Shell {
     };
     for (const warning of parsed.warnings) display.write(`${this.name}: ${warning}\n`, 'stderr');
     try {
-      const fds = rootFds(display, options);
-      await new Runner(this.host(scope), fds, { text: line }).list(
-        parsed.program,
-        state,
-        fds,
-        true,
-      );
+      const root = rootFds(display, options);
+      const fds = redirected(root, this.moved);
+      try {
+        await new Runner(this.host(scope), fds, { text: line }).list(
+          parsed.program,
+          state,
+          fds,
+          true,
+        );
+      } finally {
+        this.moved = movedFds(root, fds);
+      }
       return ended(state.ended);
     } catch (error) {
       if (error instanceof Exit) {
         state.exit = error.exit;
-        if (error.ends) this.state = this.start();
+        if (error.ends) {
+          this.state = this.start();
+          this.moved = new Map();
+        }
         return ended(state.exit);
       }
       if (error instanceof Return) {
@@ -613,7 +635,7 @@ export class Shell {
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
       oneProcess: this.oneProcess,
-      binSh: this.binSh,
+      binSh: true,
       externalNpx: !this.commands.has('npx'),
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);

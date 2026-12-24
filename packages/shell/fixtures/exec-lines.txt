@@ -51,6 +51,12 @@ command exec > o; echo a; cat o >&2
 x=$(exec > o; echo a); echo "[$x]"; cat o
 exec > o; x=$(echo a); echo "$x"; cat o >&2
 exec > o; echo a | cat; cat o >&2
+f() { exec 3> o; }; f 2>/dev/null; echo hi >&3; cat o
+f() { exec > o; return 3; }; f 2>/dev/null; echo "b $?"; cat o >&2
+f() { exec > o; echo in; }; f > p; echo b; cat o p
+while true; do { exec > o; break; } 2>/dev/null; done; echo b; cat o >&2
+echo 'exec > o; return 0' > s; . ./s 2>/dev/null; echo b; cat o >&2
+eval 'exec > o' 2>/dev/null; echo b; cat o >&2
 ## bash
 exec -- echo a; echo no
 exec -x; echo $?

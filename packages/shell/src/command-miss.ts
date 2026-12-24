@@ -21,11 +21,11 @@ function commandMiss(
   reason: MissReason,
   at: { readonly dash: boolean; readonly exec: boolean; readonly path: string },
 ): Miss {
-  if (PACKAGE_MANAGERS.has(cmd)) {
+  const { dash, exec, path } = at;
+  if (!exec && PACKAGE_MANAGERS.has(cmd)) {
     const message = `${cmd}: not available — rifty wires npm (try: npm install …)`;
     return { status: 127, message, bare: true };
   }
-  const { dash, exec, path } = at;
   const direct = cmd.includes('/');
   const loop = 'Too many levels of symbolic links';
   if (dash) {

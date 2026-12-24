@@ -382,8 +382,11 @@ class Run {
 
   private async child(name: string, program: ShellCommand, args: string[]): Promise<void> {
     const { ctx, options } = this;
-    const { terminalInput: _, ...rest } = ctx;
-    const own = (options.file ?? '-') === '-' ? { ...rest, stdin: EMPTY } : ctx;
+    const { terminalInput, replaces: _, ...rest } = ctx;
+    const own =
+      (options.file ?? '-') === '-'
+        ? { ...rest, stdin: EMPTY }
+        : { ...rest, ...(terminalInput && { terminalInput }) };
     this.ended(name, await program(args, own));
   }
 

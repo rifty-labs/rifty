@@ -103,6 +103,7 @@ export const realpath: ShellCommand = async (args, ctx) => {
   return exit;
 };
 
+const MOST_LINKS = 1000;
 /** `-m`: every link followed, one to a missing name too; a link met again on its own way is a name. */
 export function canonicalMissing(fs: LinkResolvingFsSync, abs: string): string {
   const left = abs.split('/').reverse();
@@ -113,6 +114,8 @@ export function canonicalMissing(fs: LinkResolvingFsSync, abs: string): string {
     at = normalizePath(joinPath(at, name));
     if (name === '' || name === '.' || name === '..') continue;
     const step = `${at}\0${left.join('/')}`;
+    // `a -> a/b` never comes back to a step (GNU's goes on for ever).
+    if (seen.size === MOST_LINKS) throw new VfsError('ELOOP', abs);
     const target = seen.has(step) ? undefined : linkText(fs, at);
     if (target === undefined) continue;
     seen.add(step);

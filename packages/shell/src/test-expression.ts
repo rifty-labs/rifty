@@ -38,7 +38,9 @@ export function evaluateTest(
   at: TestContext,
 ): { readonly status: number; readonly message?: string } {
   const bracket = name === '[';
-  if (bracket && words.at(-1) !== ']')
+  const last = words.at(-1);
+  // dash looks at the word's first character: `[ a = b ]` before a CR is whole.
+  if (bracket && !(at.bash ? last === ']' : last?.startsWith(']')))
     return { status: 2, message: `[: missing ${at.bash ? "`]'" : ']'}` };
   const end = words.length - (bracket ? 1 : 0);
   try {

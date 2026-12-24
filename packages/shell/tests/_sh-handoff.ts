@@ -33,6 +33,7 @@ const liveNode = (
 ): Reading => {
   const ran = spawnSync(process.execPath, argv, { cwd, env: { ...env }, input });
   if (ran.error) throw ran.error;
+  if (ran.signal !== null && ran.signal !== 'SIGTERM') throw new Error(ran.signal);
   return [ran.status, ran.stdout.toString(), ran.stderr.toString()];
 };
 
@@ -55,7 +56,8 @@ export async function shProcess(
     const [code, stdout, stderr] = run(words, io, await drain(io.stdin));
     io.stdout.write(stdout);
     io.stderr.write(stderr);
-    return { code: code!, signal: null } as const;
+    if (code === null) return { code, signal: 'SIGTERM' } as const;
+    return { code, signal: null } as const;
   };
   const own = (stdio: ChildCommandStdio): ChildCommandIo => ({
     ...stdio,

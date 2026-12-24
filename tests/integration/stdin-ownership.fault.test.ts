@@ -501,6 +501,21 @@ describe('a host program on an inherited fd 0', () => {
     }
   });
 
+  it('leaves what a nested sh did not read to the next command, without a Worker too', async () => {
+    const { input, send, end, close } = fixture(true);
+    try {
+      const { exit, out } = await hostProgramOn(input, "sh -c 'read a; echo 1$a'; sh -c :; cat");
+      send(new TextEncoder().encode('a\nb\n'));
+      end();
+      expect(await exit).toEqual([0, null]);
+      expect(out()).toBe('1a\nb\n');
+    } finally {
+      installChildCommandExecutor(null);
+      input.destroy();
+      close();
+    }
+  });
+
   // Declared (ADR-0619): the parent closing its fd 0 ends an inheriting child's input, as a node child's.
   it("ends the program's input when the parent closes its fd 0", async () => {
     const { input, fd, close } = fixture(true);

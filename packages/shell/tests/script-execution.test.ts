@@ -110,7 +110,8 @@ function dash(
 }
 
 /** Each row runs `dash ./test.sh <args>` live and the same file through rifty's executor. */
-const rows: [name: string, source: string, args?: string[]][] = [
+const SHOW_PWD = "node -p '[process.env.PWD,process.env.OLDPWD].join()'";
+const rows: [name: string, source: string, args?: string[], input?: string][] = [
   ['positional', 'echo "$0" "$#" "<$1>"; exec node t.cjs "$@"', ['a b', '', '*']],
   ['node options', 'o=--no-warnings; exec node $o -C prod t.cjs "$@"', ['a']],
   ['zero args', 'exec node t.cjs start "$@" end'],
@@ -242,13 +243,32 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['exit illegal in a pipeline stage', 'echo a | exit -1; echo "after $?"'],
   ['a line number after a line continuation', 'x=7 \\\nexit bad'],
   ['a line number after a line continuation, exec', 'x=7 \\\nexec ./absent'],
+  ['PWD of its programs', `echo "$PWD"; ${SHOW_PWD}; cd sub; echo "$OLDPWD"; ${SHOW_PWD}`],
+  ['PWD after exec', `cd sub; exec ${SHOW_PWD}`],
+  ['PWD of a line', `sh -c 'cd sub; ${SHOW_PWD.replaceAll("'", '"')}'`],
+  ['exec xargs starts them all', 'exec xargs -n1 ./tool', [], 'one\ntwo\n'],
+  ['exec a missing package manager', 'PATH=.; exec yarn build'],
+  ['a bracket before CR', '[ -f tool ]\r\necho $?; [ a = a ]x; echo $?'],
+  ['a program of this machine followed', 'readlink -f "$(command -v node)" >/dev/null; echo $?'],
 ];
 
 describe.runIf(process.platform === 'linux')('script files against dash', () => {
-  it.each(rows)('%s', async (name, source, args = []) => {
+  it.each(rows)('%s', async (name, source, args = [], input = 'in\n') => {
     const { cwd, fs } = fixture(name, { 'test.sh': [`#!/bin/sh\n${source}\n`, 0o644] });
-    expect(await rifty(fs, cwd, args, 'in\n')).toEqual(dash(cwd, args, 'in\n'));
+    expect(await rifty(fs, cwd, args, input)).toEqual(dash(cwd, args, input));
   });
+
+  // An inherited `PWD` holds only where it names the cwd.
+  it.each(['/', '/absent', '.', '', '{cwd}', '{cwd}/deep', '{cwd}/deep/../..'])(
+    'an inherited PWD "%s"',
+    async (inherited) => {
+      const { cwd, fs } = fixture(`pwd ${[...inherited].map((c) => c.charCodeAt(0)).join()}`, {
+        'test.sh': [`#!/bin/sh\necho "$PWD"; pwd; ${SHOW_PWD}\nexec "$PWD/tool" a\n`, 0o644],
+      });
+      const env = { ...ENV, PWD: inherited.replace('{cwd}', cwd) };
+      expect(await rifty(fs, cwd, [], '', env)).toEqual(dash(cwd, [], '', env));
+    },
+  );
 
   // The target runs where the script's search found it: a PATH set, not exported, from an
   // environment without one; a file at rifty's `/bin/sh` the search never met changes nothing.
@@ -355,6 +375,12 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       'exec ./noexec',
       [126, '', './test.sh: 2: exec: ./noexec: Permission denied\n'],
       [0, 'ran\n', ''],
+    ],
+    [
+      'a program ended by a signal',
+      "node -e 'process.kill(process.pid)'; echo $?\nnode -e 'process.kill(process.pid)'",
+      [143, '143\n', 'Terminated\nTerminated\n'],
+      [143, '143\n', ''],
     ],
     [
       'a line number inside backticks',

@@ -20,9 +20,10 @@ A sh file runs on the line's own tree, `Runner` and commands (2026-12-24): one e
 `sh` dialect. In its Worker the shell stands on the process's own stdio (`processCommandIo`); its
 programs are its children and read the same fd 0, each what it asks for. `exec` in the file's own
 shell gives the process away (`Replaced`): to a sh file, which the same Worker reads next, or to
-node without options; node with options, `-e` or a program on stdin runs as the child of a sh that
-ends with it (one PID more than Linux). A host without that Worker (no-COI, the in-process runtime,
-an IPC channel asked for) runs the file in the starting realm (`ChildCommandLookup` `run`).
+node with a file, options before it included; `node -e`, `-v`, a program on stdin and any other
+program run as the child of a sh that ends with it (one PID more than Linux). A host without that
+Worker (no-COI, the in-process runtime) runs the file in the starting realm (`ChildCommandLookup`
+`run`). An IPC channel to a sh file is refused by name.
 
 A target is found by one physical resolver (`program-dirs.ts` `reach`, what `execve`/`open` do:
 links followed, `..` after a link physical), shared by `sh file`, `command -v`, `test`, the child

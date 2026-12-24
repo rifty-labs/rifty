@@ -280,10 +280,13 @@ const HOST_PROGRAMS = [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath];
 const spawnFound =
   (spawn: Launch['builtin']['spawn']): Parameters<typeof startHostCommand>[3] =>
   (ppid, file, argv, found, stdio, terminal) =>
-    spawnUnder(ppid, file, argv, stdio, terminal, (f, a, o) => {
-      handed.set(o, found);
-      return spawn(f, a, o);
-    });
+    spawnUnder(
+      ...[ppid, file, argv, stdio, terminal, found.kind === 'program' || found.kind === 'sh'],
+      (f, a, o) => {
+        handed.set(o, found);
+        return spawn(f, a, o);
+      },
+    );
 
 /**
  * The parent's fd 0 failing (closed: EBADF) ends the program's input, as a node child's

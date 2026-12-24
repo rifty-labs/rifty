@@ -102,7 +102,7 @@ async function runSh(
   { text, command, becomes, zero = 'sh', params = [], options: flags = new Set() }: ShProgram,
   options: ShellChildCommandOptions,
   io: ChildCommandIo,
-): Promise<ChildCommandExit> {
+): Promise<ProcessExit> {
   const { fileSystem, externalNpx, assertCommand } = options;
   const fs = fileSystem?.() ?? syncMirror();
   const { Shell } = await import('./shell.ts');
@@ -252,7 +252,10 @@ export async function runShFile(
   }
   const program = { text, zero: file, params: args, options: flags, ...(becomes && { becomes }) };
   try {
-    return await runSh(program, options, io);
+    const end = await runSh(program, options, io);
+    // How its last program died is a status to sh; an interrupted sh died of it itself.
+    if (end.signal === null || io.signal?.aborted) return end;
+    return { code: 128 + SIGNALS[end.signal], signal: null };
   } catch (error) {
     if (error instanceof Replaced) return error;
     throw error;

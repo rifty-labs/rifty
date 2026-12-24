@@ -1,6 +1,6 @@
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs';
-import { resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 /**
  * Unit tests for `@riftydev/shell` — words, builtins, dispatch.
  */
@@ -900,4 +900,50 @@ describe('Shell — pre-aborted signal (run cancelled before start)', () => {
     await new Promise((resolve) => setTimeout(resolve, 20)); // job would run async
     expect(syncMirror().existsSync('/never-bg')).toBe(false);
   });
+});
+
+describe('`exec` typed at the terminal', () => {
+  const session = async (...lines: string[]) => {
+    const fs = new MemoryFsSync();
+    const shell = new Shell({ cwd: '/', fileSystem: fs });
+    const out: string[] = [];
+    for (const line of lines) {
+      const { stdout, stderr } = await shell.run(line);
+      out.push(`${stdout}|${stderr}`);
+    }
+    return out;
+  };
+  // Each line is an input of its own; bash 5.3 as `bash -i` reads them.
+  it('keeps its redirects for the lines after it, until the shell ends', async () => {
+    expect(await session('exec 3>out', 'echo hi >&3', 'cat out')).toEqual(['|', '|', 'hi\n|']);
+    expect(await session('exec 2>&1', 'cat no', 'exec 2>/dev/null', 'cat no')).toEqual([
+      '|',
+      'cat: no: No such file or directory\n|',
+      '|',
+      '|',
+    ]);
+    expect(await session('exec 4>&1 >out', 'echo a', 'exec >&4 4>&-', 'cat out')).toEqual([
+      '|',
+      '|',
+      '|',
+      'a\n|',
+    ]);
+    expect(await session('seq 2 >in; exec 3<in', 'read a <&3', 'read a <&3; echo $a')).toEqual([
+      '|',
+      '|',
+      '2\n|',
+    ]);
+    expect(await session('exec >out', 'echo a', 'exit', 'echo b')).toEqual(['|', '|', '|', 'b\n|']);
+  });
+});
+
+it('a sh file finds its programs on `PATH` where the host starts no process for it', async () => {
+  const fs = new MemoryFsSync();
+  fs.loadFixture({
+    '/bin2/uname': '#!/bin/sh\necho own\n',
+    '/x.sh': 'command -v sed; PATH=/bin2:$PATH; uname; PATH=/no; uname; echo $?\n',
+  });
+  const shell = new Shell({ cwd: '/', fileSystem: fs, execBin: async () => 0 });
+  const { stdout, stderr } = await shell.run('sh x.sh');
+  expect([stdout, stderr]).toEqual(['/usr/bin/sed\nown\n127\n', 'x.sh: 1: uname: not found\n']);
 });

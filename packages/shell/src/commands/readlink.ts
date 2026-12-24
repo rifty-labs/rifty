@@ -4,6 +4,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { VfsError, isAbsolute } from '@riftydev/vfs/internal';
+import { reach } from '../program-dirs.ts';
 import type { ShellCommand } from '../types.ts';
 import { bareName, commandFileSystem, isWalkErrno, strerror } from './_shared.ts';
 import { canonicalMissing } from './realpath.ts';
@@ -55,7 +56,11 @@ export const readlink: ShellCommand = async (args, ctx) => {
       if (mode === '') throw new VfsError(stat ? 'EINVAL' : 'ENOENT', name);
     }
     if (mode === '') return fs.readlinkSync(path);
-    return mode === 'e' ? fs.realpathSync(path) : fs.canonical(path, true);
+    if (mode === 'e') return fs.realpathSync(path);
+    // A program of this machine has a path and no file.
+    const reached = reach(fs, '/', path);
+    if (reached.path !== undefined) return reached.path;
+    throw new VfsError(reached.kind === 'missing' ? reached.code : 'ENOENT', name);
   };
   let status = 0;
   for (const name of names) {

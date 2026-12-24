@@ -1,3 +1,7 @@
+/**
+ * What a word becomes: parameters, `${…}`, `$((…))`, `~`, then field splitting and pathnames, as
+ * dash for a sh file and a `sh -c` line, as bash for a typed line. Commands are the runner's.
+ */
 import type { FsSync } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
 import { refuseKept } from './bash-variables.ts';

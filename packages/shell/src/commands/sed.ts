@@ -125,6 +125,7 @@ class Script {
     for (;;) {
       const bracket = BRACKET.exec(this.text.slice(this.i))?.[0];
       if (bracket !== undefined && delimiter !== '[') {
+        if (/\\(?:c.|d\d|o[0-7]|x[\da-f])/iu.test(bracket)) gap('character-escape', this.text);
         out += bracket.replace(/\\([afnrtv])/gu, (_, letter: string) => CHARS[letter]!);
         this.i += bracket.length;
         continue;
