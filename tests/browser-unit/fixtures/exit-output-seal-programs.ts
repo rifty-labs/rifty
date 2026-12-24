@@ -6,7 +6,7 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 // own output when the exit is requested, so nothing that work writes arrives (compat process.md «Work
 // already queued when `process.exit()` runs»). Rows: the route of the exit × the queued work (microtask,
 // tick, timer, fs callback) × the stream, with and without a Worker (without one the realm blocks),
-// from a file and from `node -e` (`eval-*`); `called-off`: the end is called off, the output stays open (pinned: order);
+// from a file and from `node -e` (`eval-*`); `called-off`: the end is called off, the output stays open;
 // `effects-*`: what else the work does; `large-*`: output written before the exit and in `'exit'`
 // listeners, read through a spawned child's pipes (pinned: rifty delivers it whole, Node truncates it).
 const WORKER = `const { parentPort } = require('node:worker_threads');

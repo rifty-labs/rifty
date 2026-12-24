@@ -23,6 +23,7 @@ Node (`lib/internal/process/task_queues.js`, `src/api/callback.cc`): ticks run w
 
 - The 18 rows are Node's on Workbench and SDK; `Promise.prototype.then` is the engine's own.
 - A tick queued from a promise costs a task: about 2 µs more; 10 000 awaits on ticks 25–38 ms against 5–13.
+- Shipped code against main `411d89a65`, Workbench, three alternating rounds, medians: 10 000 awaits on ticks 29–33 ms against 4–6; Express, 200 requests one after another, 33–54 against 70–85; `for await` over 20 000 objects 12–14 against 16–22; a 16 MB file `pipeline` no difference above the noise (97–230 against 102–202, 12 runs each on a loaded machine).
 - It rests on Chromium's priority of `user-blocking` tasks over due timers and messages (measured on 108 and 148), not on a specification.
 - An error thrown in a tick shows the frames of the turn that ran it, where Node shows `processTicksAndRejections` alone.
 - Left: rejections against an immediate queued earlier (`late-unhandled-rejection-drain`), the isolate host (its own item).

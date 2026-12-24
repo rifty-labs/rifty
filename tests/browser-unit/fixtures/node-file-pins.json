@@ -1013,7 +1013,7 @@
     },
     "throw-in-fs-callback": {
       "stdout": "",
-      "stderr": "Uncaught Error: fs (<runtime>/packages/runtime-js/src/builtins/process-lifecycle-events.ts)\n",
+      "stderr": "Uncaught Error: fs (<runtime>/packages/runtime-js/src/builtins/node-callback.ts)\n",
       "exitCode": 1
     },
     "throw-in-new-function": {
@@ -1464,21 +1464,13 @@
     "exit-output-seal-message-worker": "node",
     "exit-output-seal-really-exit-worker": "node",
     "exit-output-seal-twice-worker": "node",
-    "exit-output-seal-called-off-worker": {
-      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\nio out\n",
-      "stderr": "microtask err\ntick err\ntimer err\nio err\n",
-      "exitCode": 3
-    },
+    "exit-output-seal-called-off-worker": "node",
     "exit-output-seal-main-plain": "node",
     "exit-output-seal-timer-plain": "node",
     "exit-output-seal-promise-plain": "node",
     "exit-output-seal-really-exit-plain": "node",
     "exit-output-seal-twice-plain": "node",
-    "exit-output-seal-called-off-plain": {
-      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\nio out\n",
-      "stderr": "microtask err\ntick err\ntimer err\nio err\n",
-      "exitCode": 3
-    },
+    "exit-output-seal-called-off-plain": "node",
     "exit-output-seal-eval-main-child": "node",
     "exit-output-seal-eval-timer-child": "node",
     "exit-output-seal-eval-promise-child": "node",
