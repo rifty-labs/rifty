@@ -169,7 +169,10 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
   installChildCommandExecutor(
-    createShellChildCommands({ externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl }),
+    createShellChildCommands({
+      externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl,
+      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+    }),
   );
 
   // ADR-0618: a sh file runs first; its `exec node <file>` continues as this same process.

@@ -18,7 +18,7 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
     'parameter-expansion',
     '${!NAME}, ${NAME@Q}, ${NAME~} and ${ command; } are not supported yet',
   ],
-  special: ['special-parameter', '$$, $! and $- have no value here'],
+  special: ['special-parameter', '$$ and $- have no value here'],
   array: ['array', 'arrays are not supported yet'],
   'ansi-c': ['ansi-c-quoting', "$'…' is not supported yet — use printf"],
   process: [
@@ -280,7 +280,7 @@ export abstract class WordSyntax {
   /** Special parameters without a value here; a sh file's `$*` too. */
   private special(name: string, what: string, at: number): void {
     const file = this.dialect === 'file';
-    if (/^[!$-]$/u.test(name) || (name === '*' && file))
+    if (/^[$-]$/u.test(name) || (/^[!*]$/u.test(name) && file))
       this.gap(file ? 'parameter' : 'special', what, at);
   }
 

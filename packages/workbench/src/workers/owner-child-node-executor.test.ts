@@ -431,6 +431,7 @@ describe('owner-child-node-executor', () => {
           }),
         }),
       }),
+      undefined, // no job
     );
   });
 

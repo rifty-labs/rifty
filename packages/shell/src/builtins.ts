@@ -23,7 +23,6 @@ import { git } from './commands/git.ts';
 import { grep } from './commands/grep.ts';
 import { head } from './commands/head.ts';
 import { help } from './commands/help.ts';
-import { type ShellJobListItem, jobs } from './commands/jobs.ts';
 import { ls } from './commands/ls.ts';
 import { mkdir } from './commands/mkdir.ts';
 import { mv } from './commands/mv.ts';
@@ -49,7 +48,6 @@ export function builtinCommands(
   home: Parameters<typeof cd>[1],
   bash: boolean,
   resolveCommand: Parameters<typeof which>[0],
-  listJobs: () => readonly ShellJobListItem[],
   listRegisteredCommandNames: () => readonly string[],
 ): Record<string, ShellCommand> {
   return {
@@ -67,7 +65,6 @@ export function builtinCommands(
     touch,
     head,
     help: help(listRegisteredCommandNames),
-    jobs: jobs(listJobs),
     tail,
     wc,
     basename,

@@ -4,74 +4,26 @@
  * name: with the whole line when it is literal (`missingOption`), else when it is reached.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import type { FsSync } from '@riftydev/vfs';
 import {
   type Flag,
-  OPTIONS,
   SET_LACKS,
   SET_LACKS_NAMES,
   SET_LETTERS,
   SET_NAMES,
   SET_USAGE,
-  optionsOf,
   setLetters,
-  spec,
 } from './builtin-options.ts';
+import { type Builtin, parse } from './builtin.ts';
 import { LINE_BUILTIN_NAMES } from './command-names.ts';
 import { exitStatus } from './exit-status.ts';
 import { writerOf } from './fds.ts';
+import { jobs, kill, wait } from './job-builtins.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
-import type { Call } from './runner.ts';
 import { Exit, Jump, type State } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
-import type { ShellCommandResult } from './types.ts';
-
-export interface BuiltinHost {
-  readonly bash: boolean;
-  readonly fs: FsSync;
-  readonly signal: AbortSignal;
-  /** Ctrl+C ends the wait, and the line. */
-  wait<T>(work: Promise<T>): Promise<T>;
-  /** Runs `command`'s operand. */
-  run(call: Call): Promise<ShellCommandResult>;
-  /** What `command -v` prints for a name that runs. */
-  find(name: string, call: Call): string | undefined;
-  /** `path` is a program of this machine without a file. */
-  program(path: string): boolean;
-}
-type Result = ShellCommandResult | Promise<ShellCommandResult>;
-type Builtin = (call: Call, host: BuiltinHost) => Result;
 
 export function lineBuiltin(name: string): Builtin | undefined {
   return LINE_BUILTIN_NAMES.has(name) ? BUILTINS[name] : undefined;
-}
-
-/** The options read, or the status of a wrong one, its diagnostic written. */
-function parse(
-  { name, args, report, fds }: Call,
-  bash: boolean,
-): { flags: ReadonlyMap<string, string>; rest: readonly string[] } | number {
-  const { options, rest } = optionsOf(name, args, bash);
-  const { runs, lacks } = spec(name, bash);
-  const flags = new Map<string, string>();
-  for (const { letter, value } of options) {
-    const known = letter !== ':' && `${runs}${lacks}`.includes(letter);
-    if (known && (value !== undefined || !`${runs}${lacks}`.includes(`${letter}:`))) {
-      flags.set(letter, value ?? '');
-      continue;
-    }
-    if (!bash) {
-      report(
-        `${name}: ${known ? 'No arg for' : 'Illegal option'} -${letter}${known ? ' option' : ''}`,
-      );
-      if (name === 'export' || name === 'unset') throw new Exit(2, false);
-      return 2;
-    }
-    report(`${name}: -${letter}: ${known ? 'option requires an argument' : 'invalid option'}`);
-    writerOf(fds, 2).write(`${name}: usage: ${OPTIONS[name]!.usage}\n`);
-    return 2;
-  }
-  return { flags, rest: args.slice(rest) };
 }
 
 const NAME = /^[a-zA-Z_]\w*$/u;
@@ -299,8 +251,11 @@ const BUILTINS: Readonly<Record<string, Builtin>> = {
   continue: jump('continue'),
   exit,
   export: exportCommand,
+  jobs,
+  kill,
   read,
   set,
   test,
   unset,
+  wait,
 };

@@ -16,13 +16,14 @@ import {
 } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { NODE_PROCESS_IDENTITY, endExecSyncInput } from '@riftydev/runtime-js/internal';
 import type { InstallRuntimeJsExecSyncOptions } from '@riftydev/runtime-js/ipc/exec-sync-handler';
-import type { CommandContext, ProcessExit } from '@riftydev/shell';
+import type { CommandContext, CommandProcess, ProcessExit } from '@riftydev/shell';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';
 import {
   type ForegroundChildHandle,
   type ForegroundListeningControl,
   runForegroundChild,
 } from '../glue/run-foreground-child.ts';
+import { processPlace } from '../glue/shell-processes.ts';
 import { type GuestRoots, guestRootsLayout, resolveGuestPath } from './guest-layout.ts';
 import {
   type ReserveOwnerChildAdmission,
@@ -317,8 +318,8 @@ export function createOwnerChildNodeExecutor(
   nodeEntryUrl: string,
   nodeWorkerRuntimeEnv: Readonly<Record<string, string>>,
   reserveAdmission: ReserveOwnerChildAdmission,
-  spawn: (spec: SpawnWorkerSpec) => NodeChildHandle = (spec) => {
-    const h = globalProcessManager.spawnWorker('node', spec, 1);
+  spawn: (spec: SpawnWorkerSpec, process?: CommandProcess) => NodeChildHandle = (spec, process) => {
+    const h = globalProcessManager.spawnWorker('node', spec, ...processPlace(process));
     if (h.kind !== 'worker')
       throw new Error(`owner-child-node-executor: expected worker, got ${h.kind}`);
     // After the kind guard TS narrows to WorkerProcessHandle, which structurally
@@ -357,6 +358,7 @@ export function createOwnerChildNodeExecutor(
           ctx.terminalInput !== undefined,
           ctx.stderrIsTTY,
         ),
+        ctx.process,
       );
     } catch (error) {
       reservation.abortBeforeSpawn(error);

@@ -243,6 +243,7 @@ export class Runner {
       state.exit = await this.subshell((s) => {
         // `break` knows no loop outside `( )`; in dash it ends the subshell.
         if (this.bash) s.loops = 0;
+        s.jobs.detach();
         return this.list(command.body, s, own, false);
       }, state);
     } else if (command.kind === 'group') {

@@ -1,0 +1,179 @@
+import { type Page, expect, test } from '@playwright/test';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  execLineKeys,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+  writeOwnerFile,
+} from './fixtures.ts';
+
+// `kill`, `$!`, `wait` and `jobs` over the project's process table: unit rows are
+// `packages/shell/tests/jobs-live.test.ts` (live bash and dash).
+const FILES = {
+  'package.json': JSON.stringify({
+    name: 'app',
+    version: '1.0.0',
+    scripts: { dev: 'node server.js', file: 'node -e 0' },
+  }),
+  'server.js': `require('http').createServer((q, r) => r.end('ok'))
+    .listen(4100, () => console.log('up ' + process.pid));`,
+  'catch.js': `process.on('SIGTERM', () => { console.log('caught'); setTimeout(() => process.exit(7), 50); });
+    require('http').createServer((q, r) => r.end('ok')).listen(4100, () => console.log('up ' + process.pid));`,
+  // OPEN once the port answers, FREE once it does not.
+  'port.js': `const want = process.argv[2];
+    const ask = () => require('http').get('http://127.0.0.1:4100/', () => done('OPEN')).on('error', () => done('FREE'));
+    const done = (is) => is === want ? (console.log(is), process.exit()) : setTimeout(ask, 50);
+    ask();`,
+};
+
+const typed = async (page: Page, line: string): Promise<string> =>
+  (await execLineKeys(page, line, [])).out.replaceAll('\r', '');
+const run = async (page: Page, line: string): Promise<string> =>
+  (await execLine(page, line)).out.replaceAll('\r', '');
+
+const boot = async (page: Page, template: 'hidden-empty' | 'vite'): Promise<void> => {
+  await gotoHarness(page);
+  await bootOwner(page, { workspaceId: 'shell-jobs', template, persistence: 'ephemeral' });
+  if (template === 'hidden-empty')
+    for (const [name, text] of Object.entries(FILES))
+      await writeOwnerFile(page, `/scratch/${name}`, text);
+};
+test.afterEach(async ({ page }) => closeOwner(page));
+
+for (const target of ['%1', '$!'])
+  test(`npm run dev &, work, kill ${target}: the tree ends and the port is free`, async ({
+    page,
+  }) => {
+    await boot(page, 'hidden-empty');
+    const started = await typed(page, 'npm run dev &');
+    const pid = /^\[1\] (\d+)$/mu.exec(started)?.[1];
+    expect(pid, started).toBeDefined();
+    expect(await run(page, 'node port.js OPEN')).toContain('OPEN');
+    expect(await run(page, 'echo $!')).toContain(pid);
+    expect(await run(page, 'jobs')).toContain('[1]+  Running                    npm run dev &\n');
+    expect(await run(page, 'ps')).toMatch(/ node\n/u);
+
+    expect(await typed(page, `kill ${target}; echo "k=$?"`)).toContain('k=0\n');
+    expect(await typed(page, 'while kill -0 $! 2>/dev/null; do sleep 0.02; done')).toContain(
+      '[1]+  Terminated                 npm run dev\n',
+    );
+    expect(await run(page, 'node port.js FREE')).toContain('FREE');
+    expect(await run(page, 'ps')).not.toMatch(/ (node|npm|bash)\n/u);
+    expect(await run(page, `kill ${pid} || echo gone`)).toContain(
+      `bash: kill: (${pid}) - No such process\ngone\n`,
+    );
+  });
+
+const LINE = 'PID=$!; node port.js OPEN; kill $PID; wait $PID; echo "w=$? $PID"; node port.js FREE';
+for (const [name, line] of [
+  ['one line', `node server.js & ${LINE}`],
+  ['one sh -c line', `sh -c '${`node server.js & ${LINE}`.replaceAll("'", "'\\''")}'`],
+  ['one line over npm', `npm run dev & ${LINE}`],
+] as const)
+  test(`${name} without a terminal's input: server, request, kill, wait`, async ({ page }) => {
+    await boot(page, 'hidden-empty');
+    const out = await run(page, line);
+    const pid = /^w=143 (\d+)$/mu.exec(out)?.[1];
+    expect(pid, out).toBeDefined();
+    if (!name.includes('npm')) expect(out).toContain(`up ${pid}\n`);
+    expect(out).toContain('OPEN\n');
+    expect(out).toContain('FREE\n');
+    expect(out).not.toMatch(/\[1\]|Running/u);
+  });
+
+test('a listener runs before the job ends, alone and behind npm; -9 ends it at once', async ({
+  page,
+}) => {
+  await boot(page, 'hidden-empty');
+  expect(
+    await run(page, 'node catch.js & node port.js OPEN; kill $!; wait $!; echo "w=$?"'),
+  ).toMatch(/caught\nw=7\n/u);
+  await writeOwnerFile(
+    page,
+    '/scratch/package.json',
+    FILES['package.json'].replace('server', 'catch'),
+  );
+  expect(await run(page, 'npm run dev & node port.js OPEN; kill %1; wait $!; echo "w=$?"')).toMatch(
+    /caught\n(?:.*\n)*w=143\n/u,
+  );
+  const killed = await run(
+    page,
+    'node catch.js & node port.js OPEN; kill -9 $!; wait $!; echo "w=$?"',
+  );
+  expect(killed).toMatch(/bash: \d+ Killed {21}node catch\.js\nw=137\n/u);
+  expect(killed).not.toContain('caught');
+});
+
+test('`npm run <script> &` whose program ends by itself is Done', async ({ page }) => {
+  await boot(page, 'hidden-empty');
+  expect(await run(page, 'npm run file > out.txt & wait $!; echo "w=$?"')).toBe('w=0\n');
+  expect(await run(page, 'jobs')).toBe('[1]+  Done                       npm run file > out.txt\n');
+});
+
+test('a job killed before its program started never runs it', async ({ page }) => {
+  await boot(page, 'hidden-empty');
+  const out = await run(page, 'node server.js & kill $!; wait $!; echo "w=$?"; node port.js FREE');
+  expect(out).toBe('w=143\nFREE\n');
+});
+
+test('a job outlives its line: the next line of the terminal sees it, its close ends it', async ({
+  page,
+}) => {
+  await boot(page, 'hidden-empty');
+  await run(page, 'node server.js & node port.js OPEN');
+  expect(await run(page, 'kill -0 $!; echo "k=$?"')).toBe('k=0\n');
+  const other = await page.evaluate(async (url) => {
+    const fixture = await import(/* @vite-ignore */ url);
+    const terminal = fixture.currentProject().terminals.open();
+    let out = '';
+    terminal.attach((chunk: string) => {
+      out += chunk;
+    });
+    await terminal.run('jobs; sleep 100 & echo "own $!"').exited;
+    await terminal.close();
+    return out;
+  }, sealedWorkbenchFixtureUrl);
+  const own = /^own (\d+)$/mu.exec(other)?.[1];
+  expect(other).toBe(`own ${own}\n`);
+  expect(await run(page, `kill -0 ${own} || echo gone`)).toContain('gone\n');
+});
+
+test("another terminal's `kill <pid>` ends a dev server the SDK runs, and its run says so", async ({
+  page,
+}) => {
+  await boot(page, 'vite');
+  const { exit, closed, again } = await page.evaluate(async (url) => {
+    const fixture = await import(/* @vite-ignore */ url);
+    const project = fixture.currentProject();
+    const lines = project.terminals.open();
+    const line = async (text: string): Promise<string> => {
+      let out = '';
+      const detach = lines.attach((chunk: string) => {
+        out += chunk;
+      });
+      await lines.run(text).exited;
+      detach();
+      return out;
+    };
+    const server = project.run();
+    await server.ready;
+    const ps = await line('ps');
+    const pid = /^ *(\d+).* dev-server\r?$/mu.exec(ps)?.[1];
+    if (pid === undefined) throw new Error(ps);
+    const killed = await line(`kill ${pid}; echo "k=$?"`);
+    if (!killed.startsWith('k=0')) throw new Error(killed);
+    const exit = await server.exited;
+    const closed = await server.close();
+    // The port is free: the same server starts again on it.
+    const next = project.run();
+    const again = (await next.ready).port;
+    await next.close();
+    await lines.close();
+    return { exit, closed, again };
+  }, sealedWorkbenchFixtureUrl);
+  expect(closed).toEqual(exit);
+  expect(exit.code ?? exit.signal).toMatch(/^(SIGTERM)$/u);
+  expect(again).toBe(5174);
+});

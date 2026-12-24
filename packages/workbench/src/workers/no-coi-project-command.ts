@@ -30,6 +30,7 @@ import type { FsSync } from '@riftydev/vfs';
 import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import { createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
+import { shellProcesses } from '../glue/shell-processes.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
@@ -265,6 +266,7 @@ export async function runNoCoiProjectCommand(
       env,
       fileSystem: hooks.fs,
       allowBackground: false,
+      processes: shellProcesses,
       externalNpx: hooks.externalNpm,
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.

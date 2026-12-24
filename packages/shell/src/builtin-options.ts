@@ -30,6 +30,18 @@ export const OPTIONS: Readonly<Record<string, Options>> = {
     dash: { runs: 'v', lacks: 'pV' },
     usage: 'command [-pVv] command [arg ...]',
   },
+  jobs: {
+    bash: { runs: 'lp', lacks: 'nrsx' },
+    dash: { runs: 'lp', lacks: '' },
+    usage: 'jobs [-lnprs] [jobspec ...] or jobs -x command [args]',
+  },
+  // bash reads its words itself: a signal's name is no letters.
+  kill: { bash: { runs: '', lacks: '' }, dash: { runs: 'ls:', lacks: '' }, usage: '' },
+  wait: {
+    bash: { runs: '', lacks: 'fnp:' },
+    dash: { runs: '', lacks: '' },
+    usage: 'wait [-fn] [-p var] [id ...]',
+  },
 };
 export const SET_USAGE = 'set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]';
 export type Flag = 'errexit' | 'nounset' | 'allexport' | 'noglob' | 'pipefail';

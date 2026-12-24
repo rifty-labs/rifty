@@ -57,7 +57,7 @@ export const DASH_BUILTIN_NAMES: ReadonlySet<string> = new Set([
 
 /** A line's own commands that read or change the shell (line-builtins.ts). */
 export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
-  ': [ break command continue exit export read set test unset'.split(' '),
+  ': [ break command continue exit export jobs kill read set test unset wait'.split(' '),
 );
 
 /**
@@ -65,7 +65,7 @@ export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
  * read as a missing program, and `a && b || c` would branch on it).
  */
 export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set(
-  '. alias eval exec getopts hash local readonly return shift source times trap type ulimit umask unalias wait'.split(
+  '. alias eval exec getopts hash local readonly return shift source times trap type ulimit umask unalias'.split(
     ' ',
   ),
 );

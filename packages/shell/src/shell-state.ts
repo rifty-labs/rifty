@@ -1,5 +1,6 @@
 /** What a (sub)shell owns, and the ways a running program leaves its place. */
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import { Jobs } from './jobs.ts';
 import type { ProcessExit } from './types.ts';
 
 /** `exit`, or an error that ends the (sub)shell. */
@@ -42,6 +43,7 @@ export class State {
     readonly exported: Set<string>,
     public cwd: string,
     public params: readonly string[] = [],
+    readonly jobs = new Jobs(),
   ) {}
 
   /** `$?`. */
@@ -88,7 +90,8 @@ export class State {
   }
 
   clone(): State {
-    const own = new State(new Map(this.vars), new Set(this.exported), this.cwd, this.params);
+    const { vars, exported, cwd, params, jobs } = this;
+    const own = new State(new Map(vars), new Set(exported), cwd, params, new Jobs(jobs));
     const { exit, errexit, nounset, allexport, noglob, pipefail, tested, loops } = this;
     const flags = { exit, errexit, nounset, allexport, noglob, pipefail, tested, loops };
     return Object.assign(own, flags, { inner: true });

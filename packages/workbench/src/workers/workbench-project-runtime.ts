@@ -21,6 +21,7 @@ import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import type { OwnerToPageFrame, PageToOwnerFrame } from '../glue/pty-protocol.ts';
 import { reachableCwd } from '../glue/reachable-cwd.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
+import { shellProcesses } from '../glue/shell-processes.ts';
 import { nodeProjectRootShellCommand } from '../workbench/internal/node-command.ts';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import { toProjectPath } from '../workbench/project-file-boundary.ts';
@@ -254,6 +255,7 @@ export function createWorkbenchProjectRuntime(
             boot: (ctx, origin) =>
               child.boot({
                 signal: ctx.signal,
+                process: ctx.process,
                 log: (chunk, stream) => ctx[stream].write(chunk),
                 params: {
                   cfg: childCfg,
@@ -330,6 +332,7 @@ export function createWorkbenchProjectRuntime(
       fileSystem: namespace.fileSystem,
       mutationGuard: namespace.mutationGuard,
       assertPortablePaths: namespace.assertPortablePaths,
+      processes: shellProcesses,
     });
     const npm = options.packageState.createNpmCommand(
       async (name, command, ctx) => {

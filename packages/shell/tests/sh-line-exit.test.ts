@@ -138,15 +138,14 @@ describe('exit and : in a sh -c line', () => {
     expect((await shell.run('echo a; echo b')).stdout).toBe('a\nb\n');
   });
 
-  // dash prints no job notices in a line: the job's own status and output are what shows.
   it.each([
-    ['false; exit &', '[1] Exit 1 exit\n', ''],
-    ['exit 3 &', '[1] Exit 3 exit 3\n', ''],
-    ['echo a\nexit x &', '[1] Exit 2 exit x\n', 'sh: 2: exit: Illegal number: x\n'],
+    ['false; exit &', '[1] + Done(1)                    \n', ''],
+    ['exit 3 &', '[1] + Done(3)                    \n', ''],
+    ['echo a\nexit x &', '[1] + Done(2)                    \n', 'sh: 2: exit: Illegal number: x\n'],
   ])('a background exit sees the status and line it started on: %j', async (line, jobs, stderr) => {
     if (hasDash) {
       const waited = dash(`${line}\nwait $!; echo "status $?"`);
-      expect(waited[1]).toContain(`status ${/Exit (\d)/u.exec(jobs)?.[1]}`);
+      expect(waited[1]).toContain(`status ${/Done\((\d)/u.exec(jobs)?.[1]}`);
       expect(waited[2]).toBe(stderr);
     }
     const shell = new Shell({ cwd: '/', env: ENV, shName: 'sh' });
@@ -154,7 +153,7 @@ describe('exit and : in a sh -c line', () => {
     let listed = '';
     await vi.waitFor(async () => {
       listed = (await shell.run('jobs')).stdout;
-      expect(listed).toContain('Exit');
+      expect(listed).toContain('Done');
     });
     expect(listed).toBe(jobs);
     expect(r.stdout).toBe(line.startsWith('echo') ? 'a\n' : '');
