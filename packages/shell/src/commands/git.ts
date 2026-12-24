@@ -2143,18 +2143,6 @@ function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delet
   return { ref, remoteRef };
 }
 
-async function assertPushTagsRemoteReachable(
-  g: Git,
-  target: { url?: string; remote?: string },
-): Promise<void> {
-  const url =
-    target.url ??
-    (await g.listRemotes()).find((r) => r.remote === (target.remote ?? 'origin'))?.url;
-  if (url === undefined) throw new Error('No configured push destination.');
-  assertSupportedTransport(url);
-  await g.lsRemote({ url, forPush: true });
-}
-
 async function doNetwork(
   g: Git,
   verb: 'fetch' | 'pull' | 'push',
@@ -2257,10 +2245,6 @@ async function doNetwork(
         break;
       case 'push': {
         const tags = pushTags && (await g.listTags()).map((tag) => `refs/tags/${tag}`);
-        if (tags && tags.length === 0 && rawRefspec === undefined) {
-          await assertPushTagsRemoteReachable(g, target);
-          break;
-        }
         await g.push({
           ...target,
           ...(tags ? { tags } : {}),

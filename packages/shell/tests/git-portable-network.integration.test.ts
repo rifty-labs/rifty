@@ -315,9 +315,18 @@ it.skipIf(!AVAILABLE)('push --tags is asked for the login once, as one command',
     const shell = new Shell({ cwd: '/w', env: ENV });
     const url = `http://me:good@localhost:${port}/repo.git`;
     const made = await shell.run(
-      `git init -b main && echo a > a && git add a && git commit -m a && git tag t1 && git tag t2 && git remote add origin ${url}`,
+      `git init -b main && echo a > a && git add a && git commit -m a && git remote add origin http://localhost:1/x && git config remote.origin.pushurl ${url}`,
     );
     expect(made, made.stderr).toMatchObject({ exitCode: 0 });
+    // Without tags git asks the receiver all the same.
+    const none = await shell.run('git push --tags origin');
+    expect(none, none.stderr).toMatchObject({ exitCode: 0 });
+    expect(asked.splice(0)).toEqual(['GET -', 'GET me:good']);
+    expect(await shell.run('git push --tags absent')).toMatchObject({
+      exitCode: 128,
+      stderr: 'No configured push destination.\n',
+    });
+    await shell.run('git tag t1 && git tag t2');
     const pushed = await shell.run('git push --tags origin');
     expect(pushed, pushed.stderr).toMatchObject({ exitCode: 0 });
     expect(asked).toEqual([

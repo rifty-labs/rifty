@@ -1070,6 +1070,15 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         const { tags, ...named } = args;
         const alone = tags && args.ref === undefined && args.remoteRef === undefined;
         const each = (tags ?? []).map((ref) => ({ ...named, ref, remoteRef: ref, delete: false }));
+        if (alone && each.length === 0) {
+          // Nothing to send; git asks the receiver all the same. A deletion reads no ref here.
+          const { remote } = await pushTarget({ fs: carrier.fs, dir }, { ...named, delete: true });
+          const { url } = await placeOf({ url: args.url, remote }, true);
+          if (!url) throw new Error('No configured push destination.');
+          const to = { http, url, corsProxy, forPush: true, onAuth, onAuthFailure };
+          await git.listServerRefs({ ...to, protocolVersion: 1 });
+          return [];
+        }
         const sent: string[] = [];
         // Read once: all of it goes to one address.
         let place: Awaited<ReturnType<typeof placeOf>> | undefined;
