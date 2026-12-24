@@ -329,3 +329,27 @@ it('a synchronous relay pass leaves unrelated handlers until after unwinding, in
     dispatcher.detachAll();
   }
 });
+
+it('a pass runs nothing of a ring that an earlier request in it detached', () => {
+  const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 60_000 });
+  const creator = createSabRing({ payloadCapacity: 256 });
+  const thread = createSabRing({ payloadCapacity: 256 });
+  const ran: string[] = [];
+  dispatcher.register('end', () => {
+    ran.push('end');
+    dispatcher.detach(thread.ring);
+  });
+  dispatcher.register('write', () => {
+    ran.push('write');
+  });
+  dispatcher.attach(creator.ring);
+  dispatcher.attach(thread.ring);
+  SabRing.attach(creator.sab, 256).writeRequest(encodeRequest({ method: 'end', payload: null }));
+  SabRing.attach(thread.sab, 256).writeRequest(encodeRequest({ method: 'write', payload: null }));
+  try {
+    dispatcher.pumpAttached();
+    expect(ran).toEqual(['end']);
+  } finally {
+    dispatcher.detachAll();
+  }
+});

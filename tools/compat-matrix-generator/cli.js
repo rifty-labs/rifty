@@ -516,7 +516,7 @@ const matrices = [
       [
         '`branch` / `listBranches` / `currentBranch` / `resolveRef`',
         '⚠️',
-        "`git branch` lists local branches. The forms that write (`branch <name> [<start>]`, `-d`, `-m`, `-u`, …) → `NotImplementedError('git.branch.<x>')` (exit 128); `git checkout -b <name> [<start>]` makes a branch (backlog `shell/git-branch-create-silently-ignored`)",
+        "`git branch`: list (`-r`, `-a`, `-v`, `-vv`, `--list <pattern>…`), `<name> [<start>]`, `-f`, `-d`/`-D`, `-m`/`-M`, `--show-current`, `-q`, with git's text and exit codes (compared with the host git by table and over generated lines). `--no-color`, `--no-column`, `--sort=refname` are what rifty does anyway. A detached HEAD is listed as `(no branch)`, as in git without a reflog: rifty writes none. ❌ Other options, `-u`/`--set-upstream-to`, `--unset-upstream`, `--track`, `-c`, `--merged`, `--contains`, `--format` and other `--sort` keys among them → `NotImplementedError('git.branch.<x>')` (exit 128), nothing changes (backlog `shell/git-branch-other-forms`). Where git deletes a branch or a remote one, its `[branch]` section goes too. ❌ `-m a a/b` and back → `NotImplementedError('git.branch.nested-rename')` with the two commands that do it through a third name. If the storage fails midway, nothing is put back: a renamed branch has its old name, the new one or both, and the error says which",
       ],
       [
         '`checkout <branch>` / `-b`·`-B <name> [<start>]` / `<commit>` / `--detach [<commit>]` / `-f`',

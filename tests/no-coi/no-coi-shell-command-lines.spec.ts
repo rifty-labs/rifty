@@ -41,11 +41,14 @@ const LINES = [
   'set-u',
   'export-substitution',
   'for-exit',
+  'function-return',
+  'source-file',
+  'xtrace',
 ];
 const GAPS: ReadonlyArray<readonly [id: string, feature: string]> = [
   ['gap-command-builtin', 'shell.builtin'],
-  ['gap-xtrace', 'shell.builtin-option'],
-  ['compound-function-spaced-subshell', 'shell.compound-command'],
+  ['gap-verbose', 'shell.builtin-option'],
+  ['compound-double-bracket', 'shell.compound-command'],
 ];
 
 function pick(id: string): (typeof fixture.cases)[number] {

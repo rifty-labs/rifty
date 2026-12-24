@@ -23,8 +23,7 @@ function shell(options: ShellOptions = {}) {
   for (const [name, text] of Object.entries(fixture.files))
     fileSystem.writeFileSync(`/w/${name}`, enc.encode(text));
   const env = { PATH: '/usr/bin:/bin' };
-  const execBin = async () => 0;
-  const sh = new Shell({ cwd: '/w', env, fileSystem, execBin, ...options });
+  const sh = new Shell({ cwd: '/w', env, fileSystem, execBin: async () => 0, ...options });
   sh.registerCommand('exits', async ([status]) => Number(status));
   return sh;
 }
@@ -285,6 +284,13 @@ it.each([
   ['echo src/a.ts | xargs dirname | xargs -I% basename %/b.js .js', 'b\n', ''],
   ['echo a b | xargs /bin/echo x', 'x a b\n', ''],
   ['echo A=1 | FOO=3 xargs env | grep FOO', 'FOO=3\n', ''],
+  ['echo a b | xargs -n1 sh -c \'echo "$0 $1 $#"\' _', '_ a 1\n_ b 1\n', ''],
+  ['echo a b | xargs sh -c \'for f; do echo "$f"; done\' sh', 'a\nb\n', ''],
+  [
+    'find . -name in -print0 | xargs -0 -I{} sh -c \'echo "<$1>"; exit 3\' _ {}; echo $?',
+    '<./in>\n123\n',
+    '',
+  ],
 ])('%s', async (line, stdout, stderr) => {
   const run = await shell().run(line);
   if (stderr !== '') expect(run.stderr).toContain(stderr);

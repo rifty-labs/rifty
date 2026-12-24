@@ -45,7 +45,7 @@ export type Command = { redirects: Redirect[] } & (
   | { kind: 'simple'; assignments: Word[]; words: Word[] }
   | { kind: 'if'; branches: Branch[]; otherwise: Program }
   /** Without `words`: over `"$@"`. */
-  | { kind: 'for'; name: string; words?: Word[]; body: Program }
+  | { kind: 'for'; at: number; name: string; words?: Word[]; body: Program }
   | ({ kind: 'while' | 'until' } & Branch)
   /** bash's `for ((init; test; step))`. */
   | { kind: 'count'; init: Word; test: Word; step: Word; body: Program }
@@ -53,11 +53,25 @@ export type Command = { redirects: Redirect[] } & (
   | { kind: 'arithmetic'; expression: Word }
   | { kind: 'case'; subject: Word; arms: Arm[] }
   | { kind: 'subshell' | 'group'; body: Program }
+  /** Runs `body` each time its name is called; bash refuses a name with quotes or `$` then. */
+  | { kind: 'function'; name: Word; body: Command }
   /** `text`: the list as written, for the job notices. */
   | { kind: 'background'; body: Program; text: string }
 );
+/**
+ * A text that runs: where a diagnostic's line is counted; `file`: the one `.` read; `first`: the
+ * line of that file bash's `eval` stands on.
+ */
+export interface Source {
+  readonly text: string;
+  readonly file?: string;
+  readonly first?: number;
+}
 export type Join = ';' | '&&' | '||';
 export type Program = { join: Join; stages: Command[]; negate?: boolean }[];
+
+/** bash's names of where a command stands; `[0]` of one is the name's own value. */
+export const PLACE = /^(BASH_SOURCE|FUNCNAME|LINENO)(?:\[0\])?$/u;
 
 /** A word's text when no part needs expansion; `undefined` otherwise. */
 export function literalText(word: Word): string | undefined {
