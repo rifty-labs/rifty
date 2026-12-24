@@ -134,8 +134,11 @@ it.each([
 
 describe('git pops the stash asked for', () => {
   for (const made of ['old', 'new'] as const)
-    for (const dropped of [undefined, 0, 1, 2, 3])
-      it(`${made} ones, ${dropped === undefined ? 'none' : `stash@{${dropped}}`} dropped in rifty`, async () => {
+    for (const [op, dropped] of [
+      ['create', undefined],
+      ...[0, 1, 2, 3].flatMap((index) => [['drop', index] as const, ['pop', index] as const]),
+    ] as const)
+      it(`${made} ones, after ${op} ${dropped ?? ''} in rifty`, async () => {
         const { native, write, g, old, list, file } = await repo();
         const stack = ['s4', 's3', 's2', 's1'];
         for (const message of stack.toReversed())
@@ -144,9 +147,8 @@ describe('git pops the stash asked for', () => {
             write(message);
             await g.stash('push', message);
           }
-        if (dropped === undefined) await g.stash('create');
-        else {
-          await g.stash(dropped === 2 ? 'pop' : 'drop', undefined, dropped);
+        await g.stash(op, undefined, dropped);
+        if (dropped !== undefined) {
           native('checkout', '-q', '--', 'a');
           stack.splice(dropped, 1);
         }
@@ -182,6 +184,17 @@ describe('after `git gc` on the host, which packs refs/stash', () => {
       });
 });
 
+it.each(['', 'mine'])('off a branch the message %j is that of git', async (message) => {
+  const { native, write, g, list } = await repo();
+  native('checkout', '-q', '--detach');
+  write('x');
+  native('stash', 'push', '-q', '-m', message);
+  write('longer');
+  await g.stash('push', message);
+  const [ours, theirs] = list().map((line) => line.replace(/^\S+ /, ''));
+  expect(ours).toBe(theirs);
+});
+
 it('the same stash twice in one second is one entry, as in git', async () => {
   vi.setSystemTime(1_700_000_000_000);
   for (const name of ['GIT_AUTHOR_DATE', 'GIT_COMMITTER_DATE'])
@@ -205,8 +218,8 @@ it('the same stash twice in one second is one entry, as in git', async () => {
   expect(lists[1]).toEqual(rows(['same']));
 });
 
-it('a log with SHA-256 names is listed; the other commands refuse and leave it alone', async () => {
-  const { dir, native, write, log } = await repo();
+it('a log with SHA-256 names is listed and cleared; the other commands refuse and leave it alone', async () => {
+  const { dir, native, write, log, list } = await repo();
   rmSync(join(dir, '.git'), { recursive: true });
   native('init', '-q', '-b', 'main', '--object-format=sha256');
   native('config', 'user.name', 'T');
@@ -220,9 +233,11 @@ it('a log with SHA-256 names is listed; the other commands refuse and leave it a
   const before = log();
   const g = makeGit({ fs, dir });
   expect(await g.stash('list')).toHaveLength(2);
-  for (const command of ['push', 'apply', 'pop', 'drop'] as const)
+  for (const command of ['create', 'push', 'apply', 'pop', 'drop'] as const)
     await expect(g.stash(command)).rejects.toThrow('git.object-format.sha256');
   expect(log()).toBe(before);
+  await g.stash('clear');
+  expect([list(), native('for-each-ref', 'refs/stash')]).toEqual([[], '']);
 });
 
 it('a stash of isomorphic-git comes back after `git gc` too', async () => {
@@ -232,6 +247,10 @@ it('a stash of isomorphic-git comes back after `git gc` too', async () => {
   write('newer');
   await g.stash('push', 'newer');
   native('gc', '-q');
+  await g.stash('apply', undefined, 1);
+  expect(file()).toBe('saved');
+  expect(native('rev-parse', 'refs/stash')).toBe(native('rev-parse', 'stash@{0}'));
+  native('checkout', '-q', '--', 'a');
   await g.stash('drop');
   native('pack-refs', '--all');
   await g.stash('pop');

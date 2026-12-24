@@ -67,7 +67,7 @@ export async function stashChanges(
       throw error;
     });
     if (op === 'push') await preflight([head]);
-    const branch = (await git.currentBranch(repo)) || 'HEAD';
+    const branch = (await git.currentBranch(repo)) || '(no branch)';
     const { commit } = await git.readCommit({ ...repo, oid: head });
     const summary = `${branch}: ${head.slice(0, 7)} ${commit.message.split('\n')[0]}`;
     const root: TreeEntry = await git.walk({
