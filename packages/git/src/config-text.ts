@@ -19,7 +19,7 @@ interface ConfigItem extends Omit<ConfigEntry, 'name'> {
 
 /** Blanks; a comment; `[section "subsection"]`; `name = value # comment` up to the end of its line. */
 const ITEM =
-  /[ \t\r\n]+|[#;][^\n]*|\[([a-z\d.-]+)(?:[ \t\r]+"((?:[^"\\\n]|\\[^\n])*)")?\]|([a-z][a-z\d-]*)[ \t]*(?:=((?:[^"\\\n#;]|\\(?:\r\n|\r(?!\n)|[^\r])|"(?:[^"\\\n]|\\(?:\r\n|\r(?!\n)|[^\r]))*")*)(?:[#;][^\n]*)?)?(?=\r?\n)/gisy;
+  /[ \t\r\n]+|[#;][^\n]*|\[([a-z\d.-]+)(?:[ \t\r]+"((?:[^"\\\n]|\\[^\n])*)")?\]|([a-z][a-z\d-]*)[ \t]*(?:=((?:[^"\\\n#;]|\\(?:\r?\n|[ntb"\\])|"(?:[^"\\\n]|\\(?:\r?\n|[ntb"\\]))*")*)(?:[#;][^\n]*)?)?(?=\r?\n)/gisy;
 const ESCAPED: Readonly<Record<string, string>> = {
   n: '\n',
   t: '\t',
@@ -33,13 +33,10 @@ function plain(written: string): string {
     .replace(/(?<![ \t\r])[ \t\r]+$/, '')
     .replace(/\\\r?\n/g, '')
     .replace(/^[ \t\r]+/, '')
-    .replace(/"|\\(.)/gs, (part, char?: string) => (char ? (ESCAPED[char] ?? part) : ''));
+    .replace(/"|\\(.)/gs, (_, char?: string) => (char && ESCAPED[char]) ?? '');
 }
 
-/**
- * Text git calls a bad config line is refused, but for a `\` before another letter: isomorphic-git
- * writes the url of a remote without escapes.
- */
+/** Text git calls a bad config line is refused. */
 function configItems(config: string): ConfigItem[] {
   // The second one ends a line that a `\` at the end of the file goes on with.
   const text = `${config}\n\n`;
@@ -52,8 +49,11 @@ function configItems(config: string): ConfigItem[] {
     if (!item) throw new NotImplementedError('git.config', text.slice(start).split(/\r?\n/, 1)[0]);
     const [, header, inner, name, written] = item;
     if (header !== undefined) {
-      section = header.toLowerCase();
-      subsection = inner?.replace(/\\(.)/gs, '$1');
+      // The old header `[branch.main]` is `[branch "main"]`.
+      const [first = '', ...old] = header.toLowerCase().split('.');
+      section = first;
+      if (inner !== undefined) old.push(inner.replace(/\\(.)/gs, '$1'));
+      subsection = old.length ? old.join('.') : undefined;
     } else if (name === undefined) continue;
     const value = written === undefined ? undefined : plain(written);
     items.push({
@@ -84,19 +84,15 @@ function keyParts(key: string): Omit<ConfigEntry, 'value'> {
     name: key.slice(last + 1),
   };
 }
-/** Joined, since git reads the old header `[branch.main]` as `[branch "main"]`. */
 const sectionOf = ({ section, subsection }: Omit<ConfigEntry, 'name' | 'value'>): string =>
   [section.toLowerCase(), ...(subsection === undefined ? [] : [subsection])].join('.');
 
-/** The setting in force, or none; the header it stands under; the last item of its section. */
+/** The setting in force, or none; the last item of its section. */
 function itemsOf(config: string, key: string) {
   const parts = keyParts(key);
   const inSection = configItems(config).filter((item) => sectionOf(item) === sectionOf(parts));
   const setting = inSection.filter(({ name }) => name === parts.name.toLowerCase()).at(-1);
-  const header = inSection
-    .filter((item) => item.name === undefined && item.start < (setting?.start ?? config.length))
-    .at(-1);
-  return { setting, header, last: inSection.at(-1) };
+  return { setting, last: inSection.at(-1) };
 }
 
 /** What `git config --get` prints: the last value of `key`. */
@@ -114,18 +110,13 @@ export function configWith(config: string, key: string, value: string): string {
   const escaped = escape(value).replace(/\n/g, '\\n').replace(/\t/g, '\\t');
   const line = `${name} = ${/^ | $|[\r#;]/.test(value) ? `"${escaped}"` : escaped}`;
 
-  let text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
-  const { setting, header, last } = itemsOf(text, key);
-  // isomorphic-git reads by itself too, and knows only a header alone on its line. Another one stays as
-  // it is, or settings it did not see till now would count; the new one goes under a header of its own.
-  const start = header && text.lastIndexOf('\n', header.start - 1) + 1;
-  const alone = header && text.slice(start).split('\n', 1)[0]?.trim();
-  if (last && alone && /^\[[a-z\d.-]+( "([^"\\]|\\.)*")?\]$/i.test(alone)) {
-    const [from, to] = setting ? [setting.start, setting.end] : [last.end, last.end];
-    return `${text.slice(0, from)}${setting ? '' : '\n\t'}${line}${text.slice(to)}`;
-  }
-  if (setting) {
-    text = text.slice(0, setting.start).replace(/\n[ \t]*$/, '') + text.slice(setting.end);
+  const text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
+  const { setting, last } = itemsOf(text, key);
+  if (setting) return text.slice(0, setting.start) + line + text.slice(setting.end);
+  if (last) {
+    const after = text.slice(last.end);
+    const apart = /^[ \t]*\r?\n/.test(after) ? '' : '\n';
+    return `${text.slice(0, last.end)}\n\t${line}${apart}${after}`;
   }
   const added = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
   return `${text}[${added}]\n\t${line}\n`;
@@ -139,8 +130,7 @@ export function configWithout(config: string, name: string): string {
   const headers = configItems(config).filter((item) => item.name === undefined);
   return headers.reduceRight((text, header, i) => {
     const [section] = /[^["\s\]]+/.exec(text.slice(header.start)) ?? [];
-    const { subsection } = header;
-    if ((subsection === undefined ? section : `${section}.${subsection}`) !== name) return text;
+    if (sectionOf(header) !== name || !name.startsWith(section ?? '')) return text;
     return text.slice(0, header.start) + text.slice(headers[i + 1]?.start ?? text.length);
   }, config);
 }

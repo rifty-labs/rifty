@@ -22,15 +22,24 @@ import {
   PathspecError,
   assertCorsReachable,
   assertSupportedTransport,
+  isGitNotFound,
   mapGitNetworkError,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
-import { worktreeLinksAsLeaves } from './fs-adapter.ts';
+import { type GitFs, worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
+import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
-import { getSetting, removeRemote, setSetting } from './repo-config.ts';
+import {
+  addRemote,
+  followRemote,
+  getSetting,
+  listRemotes,
+  removeRemote,
+  setSetting,
+} from './repo-config.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { switchRef } from './switch-ref.ts';
 import type {
@@ -118,7 +127,13 @@ export interface Git {
   lsRemote(args: { url: string; prefix?: string; forPush?: boolean }): Promise<ServerRef[]>;
   merge(input: MergeInput): Promise<MergeSummary>;
   cherryPick(input: CherryPickInput): Promise<string>;
-  stash(op: StashOp, message?: string, refIdx?: number): Promise<string | StashEntry[] | undefined>;
+  /** `author`: of the stash commits, `user.name` and `user.email` of the config by default. */
+  stash(
+    op: StashOp,
+    message?: string,
+    refIdx?: number,
+    author?: StashAuthor,
+  ): Promise<string | StashEntry[] | undefined>;
   /** Clone a smart-HTTP remote into `dir`. ssh/git/… → NotImplementedError. */
   clone(args: CloneArgs): Promise<void>;
   /** Fetch from a remote (`url` optional → remote config). */
@@ -134,7 +149,9 @@ export function makeGit(opts: MakeGitOptions): Git {
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
   const carrier = carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir));
   // isomorphic-git types fs as a union of callback and promise clients.
-  const fs = carrier.fs as unknown as FsClient;
+  const shown = (from: GitFs) => withShownConfig(from, opts.dir);
+  const fs = shown(carrier.fs) as unknown as FsClient;
+  const statusFs = () => shown(carrier.statusFs());
   // Facade-issued workdir mutations honor the same fail-stop gate; only the
   // clone-failure cleanup (removeTree) stays raw — cleanup must not be blocked.
   const gatedFs = carrier.fs.promises;
@@ -390,7 +407,7 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const diffWalk = async (pathspecs: string[] = [], ref?: string): Promise<DiffEntry[]> => {
     // As in status, abandoned siblings can issue reads after the next command starts.
-    const walkFs = carrier.statusFs();
+    const walkFs = statusFs();
     const entryBytes = async (entry: WalkerEntry): Promise<Uint8Array> => {
       const content = await entry.content();
       if (content !== undefined) return content;
@@ -596,27 +613,32 @@ export function makeGit(opts: MakeGitOptions): Git {
     return { op: 'restore', restored };
   }
 
+  const initRepo = async (defaultBranch: string): Promise<void> => {
+    // ENOTDIR can mean a gitdir: pointer to an existing config.
+    const fresh = await gatedFs.lstat(abs('.git/config')).then(
+      () => false,
+      (error: unknown) => {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true;
+        return absentOnProbe(error);
+      },
+    );
+    await git.init({ fs: carrier.fs as unknown as FsClient, dir, defaultBranch });
+    // isomorphic-git writes `true`; git finds that names here differ by case.
+    if (fresh) await setSetting(carrier.fs, dir, 'core.ignorecase', 'false');
+  };
+
   const api: Git = {
     async init() {
-      // ENOTDIR can mean a gitdir: pointer to an existing config.
-      const fresh = await gatedFs.lstat(abs('.git/config')).then(
-        () => false,
-        (error: unknown) => {
-          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true;
-          return absentOnProbe(error);
-        },
-      );
-      await git.init({ fs, dir, defaultBranch: 'main' });
-      if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
+      await initRepo('main');
     },
     async add(filepath, addOpts = {}) {
-      await addPath(carrier.statusFs(), dir, filepath, addOpts.force);
+      await addPath(statusFs(), dir, filepath, addOpts.force);
     },
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
     },
     async status() {
-      const matrix = await statusMatrix(carrier.statusFs(), dir);
+      const matrix = await statusMatrix(statusFs(), dir);
       return matrix.map(([filepath, head, workdir, stage]): StatusEntry => {
         const rawStatusMatrixCode = `${head}${workdir}${stage}`;
         return isGitStatusMatrixCode(rawStatusMatrixCode)
@@ -672,14 +694,11 @@ export function makeGit(opts: MakeGitOptions): Git {
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
-    statusSkips: (path) => statusSkips(carrier.fs, dir, path),
+    statusSkips: (path) => statusSkips(shown(carrier.fs), dir, path),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') {
         const preflight = preflightTreeUnion;
-        return switchRef(
-          { fs: carrier.fs, statusFs: carrier.statusFs, dir, resolveRevision, preflight },
-          input,
-        );
+        return switchRef({ fs: carrier.fs, statusFs, dir, resolveRevision, preflight }, input);
       }
       return restore(input);
     },
@@ -798,10 +817,10 @@ export function makeGit(opts: MakeGitOptions): Git {
       return git.deleteTag({ fs, dir, ref: name });
     },
     listRemotes() {
-      return git.listRemotes({ fs, dir });
+      return listRemotes(carrier.fs, dir);
     },
     addRemote(remote, url) {
-      return git.addRemote({ fs, dir, remote, url });
+      return addRemote(carrier.fs, dir, remote, url);
     },
     deleteRemote(remote) {
       return removeRemote(carrier.fs, dir, remote);
@@ -859,9 +878,10 @@ export function makeGit(opts: MakeGitOptions): Git {
         ...(input.committer ? { committer: input.committer } : {}),
       });
     },
-    async stash(op, message, refIdx) {
+    async stash(op, message, refIdx, author) {
       if (op !== 'list' && op !== 'clear') {
         return stashChanges(
+          withShownConfig(carrier.fs, dir, author),
           carrier.fs,
           dir,
           op,
@@ -898,33 +918,44 @@ export function makeGit(opts: MakeGitOptions): Git {
         .lstat(abs('.git'))
         .then(() => true, absentOnProbe);
       try {
-        const splitCheckout = opts.assertPortablePaths !== undefined && args.noCheckout !== true;
-        await git.clone({
+        // isomorphic-git's `clone`, which would write the config by itself.
+        await initRepo('master');
+        // It is there already after a clone that failed in a `.git` of the caller.
+        const [origin] = (await listRemotes(carrier.fs, dir)).filter(
+          ({ remote, url }) => remote === 'origin' && url === args.url,
+        );
+        if (!origin) await addRemote(carrier.fs, dir, 'origin', args.url);
+        if (corsProxy) await setSetting(carrier.fs, dir, 'http.corsProxy', corsProxy);
+        const { defaultBranch, fetchHead } = await git.fetch({
           fs,
           http,
           dir,
-          url: args.url,
+          remote: 'origin',
           corsProxy,
           ref: args.ref,
           singleBranch: args.singleBranch,
           depth: args.depth,
-          noTags: args.noTags,
-          noCheckout: splitCheckout ? true : args.noCheckout,
+          tags: !args.noTags,
           onAuth,
         });
-        // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
-        if (!gitdirExisted)
-          await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
-        if (splitCheckout) {
-          const checkoutRef =
-            (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));
-          await preflightTreeUnion([checkoutRef]);
-          await git.checkout({ fs, dir, ref: checkoutRef });
+        if (fetchHead === null) return;
+        const ref = (args.ref || defaultBranch || '').replace('refs/heads/', '');
+        const known = await git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
+          if (isGitNotFound(error)) return undefined;
+          throw error;
+        });
+        if (known === undefined) {
+          const value = await git.resolveRef({ fs, dir, ref: `origin/${ref}` });
+          await followRemote(carrier.fs, dir, ref, { remote: 'origin', branch: ref });
+          await git.writeRef({ fs, dir, ref: `refs/heads/${ref}`, value });
         }
+        // HEAD first: a host may refuse the paths.
+        await git.checkout({ fs, dir, ref, noCheckout: true });
+        if (args.noCheckout) return;
+        await preflightTreeUnion([ref]);
+        await git.checkout({ fs, dir, ref });
       } catch (e) {
-        if (opts.assertPortablePaths !== undefined && args.noCheckout !== true && !gitdirExisted) {
-          await removeTree(abs('.git')).catch(() => undefined);
-        }
+        if (!gitdirExisted) await removeTree(abs('.git')).catch(() => undefined);
         mapGitNetworkError(e);
       }
     },

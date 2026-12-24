@@ -9,6 +9,7 @@ export {
   isGitNotFound,
   mapGitNetworkError,
   PathspecError,
+  RemoteError,
   StartPointError,
   StashRefusal,
   UnmergedIndexError,

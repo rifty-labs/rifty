@@ -28,9 +28,11 @@ interface Edit {
 }
 
 /** isomorphic-git's stash discards modes and filters tracked paths by .gitignore.
- * Keep its ref/reflog format but save Git's two trees with their actual modes. */
+ * Keep its ref/reflog format but save Git's two trees with their actual modes.
+ * `fs` shows isomorphic-git its config ({@link withShownConfig}), `fileFs` has the file itself. */
 export async function stashChanges(
   fs: GitFs,
+  fileFs: GitFs,
   dir: string,
   op: 'create' | 'push' | 'apply' | 'pop' | 'drop',
   message: string | undefined,
@@ -146,7 +148,7 @@ export async function stashChanges(
     }
     if (commit.parent.length !== 2 || !marker.startsWith('index on '))
       throw new StashRefusal('Cannot safely apply an unrecognized stash format.');
-    const rules = new IgnoreRules(repo);
+    const rules = new IgnoreRules({ ...repo, fs: fileFs });
     const deletedByBoth = new Set<string>();
     const dirty: string[] = [];
     const untracked: string[] = [];

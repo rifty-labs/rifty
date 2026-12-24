@@ -99,6 +99,17 @@ export class StashRefusal extends Error {
 }
 
 /** A restore pathspec matched no known file. */
+/** `git remote add` or `remove` finds the remote there, or not there. */
+export class RemoteError extends Error {
+  override readonly name = 'RemoteError';
+  constructor(
+    message: string,
+    readonly exitCode: 2 | 3,
+  ) {
+    super(message);
+  }
+}
+
 export class PathspecError extends Error {
   readonly pathspec: string;
   constructor(pathspec: string) {
@@ -221,4 +232,10 @@ function isShallowPushError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
   const { message } = err as { message?: unknown };
   return typeof message === 'string' && /shallow/i.test(message);
+}
+
+/** `git check-ref-format`, for a name that goes into a ref. */
+export function isRefName(name: string): boolean {
+  const control = [...name].some((char) => char <= ' ' || char === '\x7f');
+  return !control && !/(^|[/.])([/.]|$)|@\{|[~^:?*[\\]|\.lock(\/|$)/.test(name);
 }

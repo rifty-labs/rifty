@@ -26,6 +26,7 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { getSetting, gitdirOf } from './repo-config.ts';
 import { writeWorktreeEntry } from './worktree-entry.ts';
 
 interface Entry {
@@ -90,14 +91,6 @@ async function changedPaths(
   return changes;
 }
 
-export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
-  const dotgit = joinPath(dir, '.git');
-  // The adapter resolves relative gitdir pointers against the physical worktree.
-  return (await fs.promises.stat(dotgit)).isFile()
-    ? String(await fs.promises.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
-    : dotgit;
-}
-
 export async function switchTree(input: SwitchTreeInput): Promise<void> {
   const { fs, dir, force, cwd } = input;
   const io = fs.promises;
@@ -114,7 +107,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     for (const { path, oid, mode } of index.entries) staged.set(path, { oid, mode });
   });
   if (unmerged.length > 0 && !force) throw new UnmergedIndexError(unmerged);
-  const fileMode = String(await git.getConfig({ fs, dir, path: 'core.filemode' })) !== 'false';
+  const fileMode = !/^(false|no|off|0)$/i.test((await getSetting(fs, dir, 'core.filemode')) ?? '');
 
   const lstat = (path: string) => io.lstat(abs(path)).catch(absentOnProbe);
   /** What stands at `path`; `above` is the file or link in the place of a directory over it. */

@@ -41,6 +41,22 @@ it('setConfig/getConfig round-trips; unset key → undefined', async () => {
   expect(await g.getConfig('no.such')).toBeUndefined();
 });
 
+it('a stash is written by the author the config names', async () => {
+  const vfs = memoryVfs();
+  await vfs.mkdir('/r', { recursive: true });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
+  await g.init();
+  await vfs.writeFile('/r/a.txt', 'one');
+  await g.add('a.txt');
+  await g.commit({ message: 'first', author: AUTHOR });
+  await g.setConfig('user.name', 'CORP\\jo # "x"');
+  await g.setConfig('user.email', 'j@x');
+  await vfs.writeFile('/r/a.txt', 'two');
+  await g.stash('push');
+  const [entry] = await g.log({ ref: 'refs/stash', depth: 1 });
+  expect(entry?.author).toMatchObject({ name: 'CORP\\jo # "x"', email: 'j@x' });
+});
+
 it('unstage moves a staged file back to unstaged', async () => {
   const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });

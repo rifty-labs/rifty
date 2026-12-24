@@ -5,12 +5,18 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
-import { BranchExistsError, BranchNameError, StartPointError, isGitNotFound } from './errors.ts';
+import {
+  BranchExistsError,
+  BranchNameError,
+  StartPointError,
+  isGitNotFound,
+  isRefName,
+} from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSetting, setSetting } from './repo-config.ts';
+import { followRemote, getSetting, gitdirOf, listRemotes } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
-import { gitdirOf, switchTree } from './switch-tree.ts';
+import { switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
 
 type SwitchInput = Extract<CheckoutInput, { op: 'switch' }>;
@@ -33,10 +39,7 @@ const orAbsent = (error: unknown): undefined => {
 
 /** `git check-ref-format --branch`. */
 function assertBranchName(name: string): void {
-  const control = [...name].some((char) => char <= ' ' || char === '\x7f');
-  if (control || /^-|^HEAD$|^@$|(^|[/.])([/.]|$)|@\{|[~^:?*[\\]|\.lock(\/|$)/.test(name)) {
-    throw new BranchNameError(name);
-  }
+  if (/^-|^HEAD$|^@$/.test(name) || !isRefName(name)) throw new BranchNameError(name);
 }
 
 export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<SwitchResult> {
@@ -100,8 +103,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
     await git.writeRef({ fs, dir, ref: 'HEAD', value: to as string, force: true });
   }
   if (upstream) {
-    await setSetting(fs, dir, `branch.${ref}.remote`, upstream.remote);
-    await setSetting(fs, dir, `branch.${ref}.merge`, `refs/heads/${upstream.branch}`);
+    await followRemote(fs, dir, ref, upstream);
   }
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 
@@ -142,7 +144,7 @@ async function remoteBranch({ fs, dir }: SwitchRepo, name: string, start: string
   if (full?.startsWith('refs/remotes/') && full.endsWith('/HEAD')) {
     full = await git.resolveRef({ fs, dir, ref: full, depth: 2 });
   }
-  for (const { remote } of await git.listRemotes({ fs, dir })) {
+  for (const { remote } of await listRemotes(fs, dir)) {
     const prefix = `refs/remotes/${remote}/`;
     if (!full?.startsWith(prefix)) continue;
     const branch = full.slice(prefix.length);

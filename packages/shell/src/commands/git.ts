@@ -12,6 +12,7 @@
  */
 import {
   EMPTY_COMMIT_MESSAGE_ERROR,
+  RemoteError,
   StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
@@ -52,7 +53,6 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
@@ -1161,12 +1161,9 @@ async function doRemote(g: Git, args: string[], ctx: CommandContext): Promise<nu
     if (sub === undefined) {
       const remotes = await g.listRemotes();
       for (const r of remotes) {
-        if (verboseList) {
-          ctx.stdout.write(`${r.remote}\t${r.url} (fetch)\n`);
-          ctx.stdout.write(`${r.remote}\t${r.url} (push)\n`);
-        } else {
-          ctx.stdout.write(`${r.remote}\n`);
-        }
+        if (!verboseList) ctx.stdout.write(`${r.remote}\n`);
+        else if (r.url === '') ctx.stdout.write(`${r.remote}\t\n`);
+        else ctx.stdout.write(`${r.remote}\t${r.url} (fetch)\n${r.remote}\t${r.url} (push)\n`);
       }
       return 0;
     }
@@ -1202,6 +1199,10 @@ async function doRemote(g: Git, args: string[], ctx: CommandContext): Promise<nu
     }
     return renderCheckoutError(new NotImplementedError(`git.remote.${sub}`), ctx);
   } catch (e) {
+    if (e instanceof RemoteError) {
+      ctx.stderr.write(`error: ${e.message}\n`);
+      return e.exitCode;
+    }
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }
@@ -2041,12 +2042,8 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
         .map(({ filepath }) => filepath);
       await assertRepoPaths(ctx.assertPortablePaths, root, tracked);
     }
-    let client = g;
-    if (op === 'push' || op === 'create') {
-      const ident = await identityFrom(g, ctx.env);
-      client = makeShellGit(root, ctx, withStashAuthor(gitFs(ctx), root, ident)).client;
-    }
-    const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
+    const author = op === 'push' || op === 'create' ? await identityFrom(g, ctx.env) : undefined;
+    const result = await g.stash(op as Parameters<Git['stash']>[0], message, refIdx, author);
     if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
     if (Array.isArray(result)) {
       for (const e of result) ctx.stdout.write(`stash@{${e.index}}: ${e.message}\n`);
