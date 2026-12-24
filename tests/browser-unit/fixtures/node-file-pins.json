@@ -1613,8 +1613,10 @@
     },
     "worker-threads-wait-on-eval-worker": "node",
     "worker-threads-receive-message-on-port": "node",
+    "worker-threads-port-listeners": "node",
+    "message-port-events": "node",
     "worker-threads-receive-message-refusals": {
-      "stdout": "a pair that stays here NotImplementedError worker_threads.receiveMessageOnPort\nthe thread's own port Not implemented: worker_threads.receiveMessageOnPort.parentPort\nfirst 1\na port NotImplementedError worker_threads.receiveMessageOnPort.message\nthe port again NotImplementedError worker_threads.receiveMessageOnPort.message\nevents port,shared 2\n14 MB no. 0 bytes 0\n14 MB no. 1 bytes 1\n14 MB no. 2 bytes 2\n14 MB no. 3 bytes 3\n14 MB no. 4 NotImplementedError worker_threads.receiveMessageOnPort.unread\nevents bytes 4\nemit NotImplementedError MessagePort.emit\non('close') NotImplementedError MessagePort.close-event\n",
+      "stdout": "a pair that stays here NotImplementedError worker_threads.receiveMessageOnPort\nthe thread's own port Not implemented: worker_threads.receiveMessageOnPort.parentPort\nfirst 1\na port NotImplementedError worker_threads.receiveMessageOnPort.message\nthe port again NotImplementedError worker_threads.receiveMessageOnPort.message\nevents port,shared 2\n14 MB no. 0 bytes 0\n14 MB no. 1 bytes 1\n14 MB no. 2 bytes 2\n14 MB no. 3 bytes 3\n14 MB no. 4 NotImplementedError worker_threads.receiveMessageOnPort.unread\nevents bytes 4\nemit NotImplementedError MessagePort.emit\nan ES module in an eval Worker NotImplementedError worker_threads.Worker.eval.module\non('close') NotImplementedError MessagePort.close-event\n",
       "stderr": "",
       "exitCode": 0
     },

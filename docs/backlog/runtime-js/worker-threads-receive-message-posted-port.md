@@ -13,7 +13,8 @@ code: [packages/runtime-js/src/internal/message-port-sync.ts, packages/runtime-j
 `@babel/register` 8.1.8 `lib/index.js:101`: `const subChannel = new MessageChannel()`,
 `worker.postMessage({ signal, port: subChannel.port1, … }, [subChannel.port1])`, `Atomics.wait`,
 `receiveMessageOnPort(subChannel.port2)`: one pair per request, answered by one message. Node prints
-the program's output. `@babel/node` 7.29.17 has no Worker and works.
+the program's output. `@babel/node` 7.29.17 has no Worker and works. `@prettier/sync` 0.6.1 (through
+`make-synchronized` 0.8.0) has the same shape and ends with the same throw.
 
 ## Next
 

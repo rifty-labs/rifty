@@ -51,7 +51,7 @@ import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
-import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
+import { WORKER_EVAL, evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import { startNodeProcess } from './node-entry-options.ts';
 import { installPerformance } from './perf_hooks.ts';
@@ -510,12 +510,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
       if (inputType?.endsWith('-typescript'))
         throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-      if (
-        inputType === 'module' ||
-        (inputType === undefined &&
-          !parsesAsJavaScriptScript(source) &&
-          detectJavaScriptKind(undefined, source, true) === 'esm')
-      )
+      if (inputType === 'module' || (inputType === undefined && isModuleSource(source)))
         throw evalModuleGap();
       // No turn between the preloads and the program unless its compiler is still to load.
       const preparation = prepareNodeEvalCompiler(source);

@@ -38,6 +38,43 @@ describe('port log', () => {
     expect(log.byteLength).toBeLessThanOrEqual(256);
   });
 
+  it('writes over what was read while something is always unread', () => {
+    const { log, writer, reader } = pair(256);
+    const unread: (string | null)[] = [];
+    const post = (value: string | null) => {
+      writer.append(value === null ? null : text(value));
+      unread.push(value);
+    };
+    post('first');
+    for (let i = 0; i < 2000; i++) {
+      // At most 3 unread, 60 bytes each: they always fit, wherever the ring's end cuts.
+      while (unread.length < 1 + (i % 3)) post(i % 7 === 0 ? null : `${i}`.repeat(1 + (i % 13)));
+      post(`last ${i}`);
+      while (unread.length > 1) {
+        const oldest = unread.shift();
+        if (oldest !== null && i % 5 !== 0) expect(read(reader)).toBe(oldest);
+        else {
+          if (oldest === null) expect(read(reader)).toBe('opaque');
+          reader.skip();
+        }
+      }
+    }
+    expect(log.byteLength).toBeLessThanOrEqual(256);
+  });
+
+  it('fills to the last byte across its end, and never writes over an unread message', () => {
+    const { writer, reader } = pair(64); // 44 bytes of records
+    for (const value of ['a'.repeat(20), 'b'.repeat(12)]) writer.append(text(value));
+    expect(read(reader)).toBe('a'.repeat(20));
+    for (const value of ['c'.repeat(16), 'd', '']) writer.append(text(value)); // 20 + 8, full
+    expect([read(reader), read(reader), read(reader), read(reader)]).toEqual([
+      'b'.repeat(12),
+      'c'.repeat(16),
+      'd',
+      'gap',
+    ]);
+  });
+
   it('keeps the count when full, says so, and records again once consumed', () => {
     const { writer, reader } = pair(64);
     for (const value of ['fits', 'x'.repeat(100), 'after']) writer.append(text(value));

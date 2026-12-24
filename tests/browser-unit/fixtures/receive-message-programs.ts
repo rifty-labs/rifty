@@ -169,7 +169,157 @@ const rest = async ({ port, end }) => {
   for (let i = 0; i < 5; i++) attempt('14 MB no. ' + i, t.read);
   console.log('events', await rest(t));
   attempt('emit', () => new MessageChannel().port1.emit('x'));
+  attempt('an ES module in an eval Worker', () => {
+    const { port1, port2 } = new MessageChannel();
+    port1.unref();
+    new Worker("import 'node:fs';", { eval: true, workerData: port2, transferList: [port2] }).unref();
+    return 'starts';
+  });
   attempt("on('close')", () => typeof new MessageChannel().port1.on('close', () => {}));
+})();
+`;
+
+// One account of `'message'` listeners, however added, on a kept end, a moved end and a pair that
+// stays here; what a read message leaves behind; what the thread's own posts refuse.
+const LISTENERS_THREAD = `const { workerData: { port, cell, what } } = require('node:worker_threads');
+const up = () => { Atomics.add(cell, 0, 1); Atomics.notify(cell, 0); };
+const answer = ({ data }) => { port.postMessage(data * 2); up(); };
+if (what === 'three') { for (let i = 1; i < 4; i++) port.postMessage(i); up(); }
+if (what === 'onmessage') port.onmessage = answer;
+if (what === 'addEventListener') port.addEventListener('message', answer);
+if (what === 'one left') { const f = () => {}; port.on('message', f); port.addEventListener('message', answer); port.off('message', f); }
+if (what === 'removed') { port.onmessage = answer; port.onmessage = null; }
+if (what === 'stream') {
+  const send = (n) => port.postMessage(new Uint8Array(9e6).fill(n));
+  send(0); send(1); up();
+  for (let i = 2; i < 12; i++) { Atomics.wait(cell, 1, i - 2); send(i); up(); }
+}
+if (what === 'getter') { port.postMessage('after'); up(); }
+if (what === 'lists') {
+  for (const list of [5, { transfer: 5 }, { transfer: null }, 'x', [port], [{}]]) {
+    try { port.postMessage('sent', list); } catch (e) { port.postMessage(e.name + ' ' + e.code + ' ' + e.message); }
+  }
+  port.postMessage('kept', null); up();
+}
+`;
+
+const LISTENERS_MAIN = `const { MessageChannel, Worker, receiveMessageOnPort } = require('node:worker_threads');
+const turn = (ms = 60) => new Promise((done) => setTimeout(done, ms));
+const start = (what, more) => {
+  const { port1, port2 } = new MessageChannel();
+  const cell = new Int32Array(new SharedArrayBuffer(8));
+  const workerData = { port: port2, cell, what };
+  if (more) Object.defineProperty(workerData, 'more', { enumerable: true, get: () => more(port2) });
+  const worker = new Worker('./w.cjs', { workerData, transferList: [port2] });
+  return { worker, port: port1, cell, end: new Promise((done) => worker.on('exit', done)), wait: (n) => Atomics.wait(cell, 0, n, 20000) };
+};
+const read = (port) => receiveMessageOnPort(port)?.message;
+let seen = [];
+const f = (v) => seen.push('f' + (v?.data ?? v));
+const g = (v) => seen.push('g' + (v?.data ?? v));
+const kept = async (name, act) => {
+  seen = [];
+  const t = start('three');
+  t.wait(0);
+  await act(t.port);
+  await turn();
+  const first = seen.join();
+  const left = [read(t.port), read(t.port), read(t.port), read(t.port)];
+  console.log(name, first, left, await t.end);
+};
+const here = async (name, act) => {
+  seen = [];
+  const { port1, port2 } = new MessageChannel();
+  for (let i = 1; i < 4; i++) port2.postMessage(i);
+  await act(port1);
+  await turn();
+  console.log('here:', name, seen.join());
+  port1.close();
+};
+const both = async (name, act) => { await kept(name, act); await here(name, act); };
+(async () => {
+  await both('once, addEventListener', (p) => { p.once('message', f); p.addEventListener('message', g); });
+  await both('addEventListener once', (p) => { p.addEventListener('message', g, { once: true }); });
+  await both('one function twice', (p) => { p.on('message', f); p.addEventListener('message', f); });
+  await both('removed the other way', (p) => { p.on('message', f); p.removeEventListener('message', f); });
+  await both('onmessage taken away', (p) => { p.onmessage = (e) => { f(e); if (e.data === 2) p.onmessage = null; }; });
+  await both('once, then onmessage', async (p) => { p.once('message', f); await turn(); p.onmessage = g; });
+  await both('once, then addEventListener', async (p) => { p.once('message', f); await turn(); p.addEventListener('message', g); });
+  await both('once, then once', async (p) => { p.once('message', f); await turn(); p.once('message', g); });
+  await both('aborted', (p) => { const stop = new AbortController(); p.addEventListener('message', f, { signal: stop.signal }); stop.abort(); });
+  await both('off, the other stays', async (p) => { p.addEventListener('message', g); p.on('message', f); p.off('message', f); });
+  await here('once, then on and close', async (p) => { p.once('message', f); await turn(); p.on('message', g); p.close(); });
+  for (const what of ['onmessage', 'addEventListener', 'one left']) {
+    const t = start(what);
+    await turn(500);
+    const answers = [];
+    for (let i = 0; i < 2; i++) { t.port.postMessage(20 + i); t.wait(i); answers.push(read(t.port)); }
+    t.port.close();
+    console.log('thread:', what, answers, await t.end);
+  }
+  console.log('thread: removed', await start('removed').end);
+  let t = start('onmessage');
+  t.port.postMessage(4);
+  t.wait(0);
+  console.log('read', read(t.port));
+  await turn();
+  // It moves only if the message read above left it: nothing keeps it any more.
+  console.log('moves after', structuredClone(t.port, { transfer: [t.port] }) instanceof MessagePort);
+  await t.worker.terminate();
+  t = start('stream');
+  t.wait(0);
+  const marks = [read(t.port)[0]];
+  for (let i = 1; i < 11; i++) { Atomics.add(t.cell, 1, 1); Atomics.notify(t.cell, 1); t.wait(i); marks.push(read(t.port)[0]); }
+  t.port.close();
+  console.log('108 MB, 18 unread at most', marks);
+  t = start('getter', (port) => { port.postMessage('before'); return 1; });
+  t.wait(0);
+  t.port.on('message', f);
+  seen = [];
+  await t.end; await turn();
+  console.log('posted by a getter of workerData', seen);
+  t = start('lists');
+  t.wait(0);
+  for (let i = 0; i < 7; i++) console.log(read(t.port));
+})();
+`;
+
+const EVENTS = `const { MessageChannel } = require('node:worker_threads');
+const turn = () => new Promise((done) => setTimeout(done, 60));
+(async () => {
+  const { port1: a, port2: b } = new MessageChannel();
+  const seen = [];
+  const log = (what) => { console.log(what, JSON.stringify(seen.splice(0))); };
+  const f = function (value) { seen.push(['f', value, this === a, arguments.length]); };
+  const g = (value) => seen.push(['g', value]);
+  console.log(a.on('message', g) === a, a.once('message', f) === a, a.off('message', () => {}) === a);
+  a.on('message', g);
+  a.addEventListener('message', (event) => seen.push(['event', event.data]));
+  b.postMessage(1);
+  b.postMessage(2);
+  await turn();
+  log('once');
+  a.once('message', f);
+  a.removeListener('message', f);
+  b.postMessage(3);
+  await turn();
+  log('removed');
+  const c = new MessageChannel();
+  const until2 = (value) => { seen.push(value); if (value === 2) c.port1.off('message', until2); };
+  c.port1.addListener('message', until2);
+  for (let i = 1; i < 5; i++) c.port2.postMessage(i);
+  await turn();
+  log('off in a listener');
+  c.port2.postMessage(5);
+  await turn();
+  c.port1.on('message', (value) => seen.push(['next', value]));
+  seen.push('sync');
+  await turn();
+  log('held');
+  try { a.on('message', 1); } catch (e) { console.log(e.code, e.message); }
+  console.log(['on', 'once', 'off', 'addListener', 'removeListener'].map((name) => a[name].length));
+  a.close();
+  c.port1.close();
 })();
 `;
 
@@ -183,6 +333,17 @@ export const receiveMessagePrograms: readonly NodeFileProgram[] = [
     // What the synchronous read refuses by name (Node reads them); events still bring them.
     name: 'worker-threads-receive-message-refusals',
     files: { 'main.js': REFUSED_MAIN, 'w.cjs': REFUSED_THREAD },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-threads-port-listeners',
+    files: { 'main.js': LISTENERS_MAIN, 'w.cjs': LISTENERS_THREAD },
+    argv: ['main.js'],
+  },
+  {
+    // `on`/`once`/`off`: the value, not the event; a port whose last listener left holds its messages.
+    name: 'message-port-events',
+    files: { 'main.js': EVENTS },
     argv: ['main.js'],
   },
 ];

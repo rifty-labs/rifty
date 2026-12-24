@@ -11,6 +11,7 @@ import type { NodeEntryThreadPort } from './node-entry-runtime-config.ts';
 import { Deserializer } from './v8-serdes/deserializer.ts';
 import { Serializer } from './v8-serdes/serializer.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
+import { readPostTransferList } from './worker_threads-transfer-list.ts';
 
 const MessagePortClass = globalThis.MessagePort;
 const DOMExceptionClass = globalThis.DOMException;
@@ -36,6 +37,7 @@ function encodeMessage(clone: unknown): Uint8Array | null {
 
 const codec: PortMessageCodec = {
   encode: encodeMessage,
+  transferList: (argument, port) => readPostTransferList(argument, 'MessagePort.postMessage', port),
   refusal: (error) => nodeCloneError(error, 'MessagePort.postMessage'),
 };
 

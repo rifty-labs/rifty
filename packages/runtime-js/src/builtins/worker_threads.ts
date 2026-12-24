@@ -153,7 +153,11 @@ export class Worker extends EventEmitter {
     try {
       // Node's workerData getter observes installed stdio and an allocated thread id.
       this.workerData = opts.workerData;
-      this.kernelThread?.takeWorkerData(this.workerData, opts.transferList);
+      this.kernelThread?.takeWorkerData(
+        this.workerData,
+        opts.transferList,
+        entry.kind === 'eval' ? entry.source : undefined,
+      );
     } catch (error) {
       this.kernelThread?.stdio.stdout.unpipe();
       this.kernelThread?.stdio.stderr.unpipe();

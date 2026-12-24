@@ -1,8 +1,9 @@
 /**
  * What Node's `MessagePort` has beyond the browser's, for a sync bridge (synckit, esbuild `*Sync`):
- * `on`/`once`/`off`, and the synchronous read of `receiveMessageOnPort` (ADR-0653). A port moved
- * into a Worker by its constructor's `transferList` posts twice: through the port, and as bytes
- * into a log (`message-port-log.ts`) the kept end reads while its thread cannot take events. Both
+ * `on`/`once`/`off`, one account of `'message'` listeners however added (the first starts the port,
+ * the last one's leaving stops it), and the synchronous read of `receiveMessageOnPort` (ADR-0653).
+ * A port moved into a Worker by its constructor's `transferList` posts twice: through the port, and
+ * as bytes into a log (`message-port-log.ts`) the kept end reads while its thread cannot take events. Both
  * carry every message in one order, so counts alone tell what was read.
  */
 
@@ -17,6 +18,8 @@ type Listener = ((value: unknown) => unknown) | { handleEvent(value: unknown): u
 export interface PortMessageCodec {
   /** `null` = bytes cannot carry the value. */
   encode(value: unknown): Uint8Array | null;
+  /** `postMessage`'s second argument, read and refused as Node's. */
+  transferList(argument: unknown, port: object): readonly Transferable[];
   /** A clone's refusal in Node's words. */
   refusal(error: unknown): unknown;
 }
@@ -24,6 +27,7 @@ export interface PortMessageCodec {
 interface Outbox {
   /** The clone the port is about to post. */
   record(clone: unknown): void;
+  transferList: PortMessageCodec['transferList'];
   refusal(error: unknown): unknown;
   end(): void;
 }
@@ -50,12 +54,24 @@ interface Inbox {
   delivered: number;
 }
 
+interface Added {
+  readonly type: string;
+  readonly listener: Listener;
+  readonly capture: boolean;
+  readonly native: (event: Event) => void;
+}
+interface AddOptions {
+  readonly capture?: boolean;
+  readonly once?: boolean;
+  readonly signal?: AbortSignal;
+}
+
 interface PortState {
-  /** `on`/`once` listeners by event, each with its native one. */
-  readonly listeners: Map<string, Map<Listener, (event: Event) => void>>;
-  /** Its last `on('message')` listener left: Node's port stops, a browser's cannot. */
-  stopped: boolean;
-  /** Messages that arrived since, for the next listener or synchronous read. */
+  /** `on`'s listeners, and `addEventListener`'s of `'message'`: one list, as in Node. */
+  readonly added: Added[];
+  /** A held message goes to the listeners: `arrive` lets it pass. */
+  replaying: boolean;
+  /** Messages that arrived while nobody listened, for the next listener or synchronous read. */
   readonly held: unknown[];
   inbox: Inbox | null;
   /** In the thread: what its kept end's `close()` looks like, and what it does. */
@@ -79,7 +95,7 @@ export interface MessagePortSync {
 }
 
 const RECEIVE = 'worker_threads.receiveMessageOnPort';
-/** Node's other emitter methods: they answer for `addEventListener` listeners too, unseen here. */
+/** Node's other emitter methods: by name, no program needs them yet. */
 const ABSENT = [
   ['emit', 2],
   ['eventNames', 0],
@@ -96,14 +112,22 @@ export function installMessagePortSync(
 ): MessagePortSync {
   const states = new WeakMap<object, PortState>();
   const outboxes = new WeakMap<object, Outbox>();
-  const { addEventListener, removeEventListener, start, postMessage } = Port.prototype;
+  const { addEventListener, removeEventListener, dispatchEvent, start, postMessage } =
+    Port.prototype;
+  const onmessage = Object.getOwnPropertyDescriptor(Port.prototype, 'onmessage') as {
+    get(this: MessagePort): unknown;
+    set(this: MessagePort, value: unknown): void;
+  };
+
+  const listened = (port: MessagePort, state: PortState): boolean =>
+    state.added.some(({ type }) => type === 'message') || onmessage.get.call(port) !== null;
 
   const stateOf = (port: MessagePort): PortState => {
     let state = states.get(port);
     if (state !== undefined) return state;
     const created: PortState = {
-      listeners: new Map(),
-      stopped: false,
+      added: [],
+      replaying: false,
       held: [],
       inbox: null,
       end: null,
@@ -112,6 +136,7 @@ export function installMessagePortSync(
     // Capture runs first at the target too: before every guest listener.
     const arrive = (event: Event): void => {
       const { inbox, end } = created;
+      if (created.replaying) return;
       if (end !== null && (event as MessageEvent).data === end.closed) {
         event.stopImmediatePropagation();
         end.release();
@@ -125,94 +150,112 @@ export function installMessagePortSync(
         }
         inbox.reader.skip();
       }
-      if (created.stopped && port.onmessage === null)
-        created.held.push((event as MessageEvent).data);
+      if (!listened(port, created)) created.held.push((event as MessageEvent).data);
     };
     addEventListener.call(port, 'message', arrive, { capture: true });
     states.set(port, created);
     return created;
   };
 
-  const release = (port: MessagePort, state: PortState): void => {
-    if (!state.stopped || state.held.length === 0) return;
-    // The messages a stopped port held, to the listeners `on` added since.
-    queueMicrotask(() => {
-      while (state.held.length > 0 && !state.stopped) {
-        const event = new MessageEvent('message', { data: state.held.shift() });
-        for (const native of [...(state.listeners.get('message')?.values() ?? [])]) {
-          try {
-            native.call(port, event);
-          } catch (error) {
-            queueMicrotask(() => {
-              throw error;
-            });
-          }
-        }
-      }
+  /** The messages a stopped port held, one a turn of its own, while somebody listens. */
+  const replay = (port: MessagePort, state: PortState): void => {
+    if (state.held.length === 0 || realm.detached(port) || !listened(port, state)) return;
+    state.replaying = true;
+    dispatchEvent.call(port, new MessageEvent('message', { data: state.held.shift() }));
+    state.replaying = false;
+    queueMicrotask(() => replay(port, state));
+  };
+
+  /** Runs `change`; the first `'message'` listener starts the port, in a thread it holds it too. */
+  const changing = (port: MessagePort, state: PortState, change: () => void): void => {
+    const before = listened(port, state);
+    change();
+    const after = listened(port, state);
+    if (before === after) return;
+    // Elsewhere here a listener holds no port (ADR-0447).
+    if (state.end !== null) (port as RefPort)[after ? 'ref' : 'unref']();
+    if (!after) return;
+    start.call(port);
+    queueMicrotask(() => replay(port, state));
+  };
+
+  const add = (
+    port: MessagePort,
+    type: string,
+    listener: Listener,
+    { capture = false, once = false, signal }: AddOptions,
+    web: boolean,
+  ): void => {
+    const state = stateOf(port);
+    const same = (one: Added) =>
+      one.type === type && one.listener === listener && one.capture === capture;
+    if (signal?.aborted || state.added.some(same)) return;
+    const native = (event: Event): void => {
+      if (once) remove(port, type, listener, capture);
+      const value = !web && event instanceof MessageEvent ? event.data : event;
+      if (typeof listener === 'function') Reflect.apply(listener, port, [value]);
+      else listener.handleEvent(value);
+    };
+    changing(port, state, () => {
+      addEventListener.call(port, type, native, { capture });
+      state.added.push({ type, listener, capture, native });
+    });
+    signal?.addEventListener('abort', () => remove(port, type, listener, capture), { once: true });
+  };
+
+  const remove = (port: MessagePort, type: string, listener: unknown, capture: boolean): void => {
+    const state = states.get(port);
+    const at = state?.added.findIndex(
+      (one) => one.type === type && one.listener === listener && one.capture === capture,
+    );
+    if (state === undefined || at === undefined || at === -1) return;
+    changing(port, state, () => {
+      const [gone] = state.added.splice(at, 1);
+      removeEventListener.call(port, type, (gone as Added).native, { capture });
     });
   };
 
-  const add = (port: MessagePort, type: string, listener: Listener, once: boolean): MessagePort => {
+  const on = (port: MessagePort, type: string, listener: Listener, once: boolean): MessagePort => {
     if (listener === undefined || listener === null) return port;
     if (typeof listener !== 'function' && typeof listener !== 'object')
       throw invalidArgType('"listener" argument', 'an instance of EventListener', listener);
     if (type === 'close')
       throw new NotImplementedError('MessagePort.close-event', 'the browser tells no port its end');
-    const state = stateOf(port);
-    let ofType = state.listeners.get(type);
-    if (ofType === undefined) {
-      ofType = new Map();
-      state.listeners.set(type, ofType);
-    }
-    if (!ofType.has(listener)) {
-      const native = (event: Event): void => {
-        if (once) remove(port, type, listener);
-        const value = event instanceof MessageEvent ? event.data : event;
-        if (typeof listener === 'function') Reflect.apply(listener, port, [value]);
-        else listener.handleEvent(value);
-      };
-      ofType.set(listener, native);
-      addEventListener.call(port, type, native);
-      // Node's listener holds any port; elsewhere here none does (ADR-0447).
-      if (type === 'message' && ofType.size === 1 && state.end !== null) (port as RefPort).ref();
-    }
-    if (type === 'message') {
-      release(port, state);
-      state.stopped = false;
-      start.call(port);
-    }
+    add(port, type, listener, { once }, false);
     return port;
   };
-
-  const remove = (port: MessagePort, type: string, listener: Listener): MessagePort => {
-    const state = states.get(port);
-    const ofType = state?.listeners.get(type);
-    const native = ofType?.get(listener);
-    if (state === undefined || ofType === undefined || native === undefined) return port;
-    ofType.delete(listener);
-    removeEventListener.call(port, type, native);
-    if (type === 'message' && ofType.size === 0) {
-      state.stopped = true;
-      if (state.end !== null) (port as RefPort).unref();
-    }
+  const off = (port: MessagePort, type: string, listener: Listener): MessagePort => {
+    remove(port, type, listener, false);
     return port;
   };
+  const captures = (options: unknown): AddOptions =>
+    typeof options === 'object' && options !== null ? options : { capture: Boolean(options) };
 
   const methods: Record<string, (this: MessagePort, ...args: never[]) => unknown> = {
     on(this: MessagePort, type: string, listener: Listener) {
-      return add(this, `${type}`, listener, false);
+      return on(this, `${type}`, listener, false);
     },
     addListener(this: MessagePort, type: string, listener: Listener) {
-      return add(this, `${type}`, listener, false);
+      return on(this, `${type}`, listener, false);
     },
     once(this: MessagePort, type: string, listener: Listener) {
-      return add(this, `${type}`, listener, true);
+      return on(this, `${type}`, listener, true);
     },
     off(this: MessagePort, type: string, listener: Listener, _options?: unknown) {
-      return remove(this, `${type}`, listener);
+      return off(this, `${type}`, listener);
     },
     removeListener(this: MessagePort, type: string, listener: Listener, _options?: unknown) {
-      return remove(this, `${type}`, listener);
+      return off(this, `${type}`, listener);
+    },
+    addEventListener(this: MessagePort, type: string, listener: Listener, options?: unknown) {
+      const kind = typeof listener;
+      if (`${type}` !== 'message' || !listener || (kind !== 'function' && kind !== 'object'))
+        return addEventListener.call(this, type, listener as EventListener, options as AddOptions);
+      add(this, 'message', listener, captures(options), true);
+    },
+    removeEventListener(this: MessagePort, type: string, listener: Listener, options?: unknown) {
+      removeEventListener.call(this, type, listener as EventListener, options as AddOptions);
+      remove(this, `${type}`, listener, Boolean(captures(options).capture));
     },
   };
   for (const [name, length] of ABSENT) {
@@ -233,6 +276,15 @@ export function installMessagePortSync(
     });
   }
 
+  Object.defineProperty(Port.prototype, 'onmessage', {
+    ...onmessage,
+    set(this: MessagePort, value: unknown) {
+      const state = states.get(this);
+      if (state === undefined) onmessage.set.call(this, value);
+      else changing(this, state, () => onmessage.set.call(this, value));
+    },
+  });
+
   return {
     keep(port, { log, closed }) {
       stateOf(port).inbox = { reader: new PortLogReader(log), closed, delivered: 0 };
@@ -242,6 +294,7 @@ export function installMessagePortSync(
       const writer = new PortLogWriter(log);
       outboxes.set(port, {
         record: (clone) => writer.append(codec.encode(clone)),
+        transferList: codec.transferList,
         refusal: codec.refusal,
         end: () => writer.end(),
       });
@@ -253,9 +306,11 @@ export function installMessagePortSync(
       if (!state?.inbox)
         throw new NotImplementedError(
           RECEIVE,
-          "it reads a port whose other end went into a Worker by the constructor's transferList",
+          "it reads a port whose other end, never posted on before, went into a Worker by the constructor's transferList",
         );
       if (state.held.length > 0) return { value: state.held.shift() };
+      // The port has its own copy of what is read here: started, it lets go of it.
+      start.call(port);
       const read = state.inbox.reader.take();
       if (read === 'none') return null;
       if (read === 'opaque')

@@ -13,13 +13,9 @@ import {
 } from '@riftydev/kernel';
 import { assertCloneable } from '../internal/clone-marks.ts';
 import { createPortLog } from '../internal/message-port-log.ts';
-import {
-  cloneTransferring,
-  isDetachedMessagePort,
-  keptPeer,
-  messagePortSync,
-} from '../internal/message-port-ref.ts';
+import { cloneTransferring, keptPeer, messagePortSync } from '../internal/message-port-ref.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
+import { evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import {
   type NodeEntryThreadPort,
   buildConfiguredNodeEntryWorkerEntry,
@@ -86,15 +82,18 @@ export class KernelThread {
   }
 
   /** Fail before a caller can block in Atomics.wait (no async error reaches it); clone once, as Node. */
-  takeWorkerData(value: unknown, transferList: unknown): void {
+  takeWorkerData(value: unknown, transferList: unknown, source?: string): void {
     const transfer = readConstructorTransferList(transferList);
+    // `make-synchronous`: its creator waits next, for a thread that cannot start.
+    if (source !== undefined && transfer.some(keptPeer) && isModuleSource(source))
+      throw evalModuleGap();
     if (value === undefined && transfer.length === 0) return;
-    const kept = transfer.map(keptPeer);
     this.workerData = cloneAtCall(value, transfer, 'worker_threads.Worker.workerData');
     this.ports = this.workerData.transfer.flatMap((port, i) => {
-      const peer = kept[i];
-      const log = peer && !isDetachedMessagePort(peer) ? createPortLog() : null;
-      if (!peer || log === null) return [];
+      // After the clone: a getter of the data may have posted on the port, or closed its peer.
+      const peer = keptPeer(transfer[i] as object);
+      const log = peer && createPortLog();
+      if (!log) return [];
       const link = { log, closed: `rifty.port.closed.${randomUUID?.()}` };
       messagePortSync()?.keep(peer, link);
       return [{ port: port as MessagePort, ...link }];
@@ -134,6 +133,7 @@ export class KernelThread {
       // A port in workerData moves with the init message; a buffer there was moved at the call.
       ...(this.workerData === undefined ? {} : { transfer: this.workerData.transfer }),
     };
+    this.ports = []; // the logs are the two ends' now
     const handle = globalProcessManager.spawnWorkerThread(spec, { pid, ppid }, { cwd });
     this.handle = handle;
     if (handle.kind === 'worker') {

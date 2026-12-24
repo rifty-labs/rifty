@@ -396,8 +396,7 @@ export function installMessagePortReference(
     const outbox = sync.outbox(receiver as object);
     if (outbox === undefined || args.length === 0) return apply(native, receiver, args);
     // One clone for both ways: a getter runs once, and what the port refuses is never recorded.
-    const list = readTransfer(args[1], true)?.list ?? [];
-    if (list.includes(receiver)) return apply(native, receiver, args);
+    const list = outbox.transferList(args[1], receiver as object);
     let sent: { value: unknown; transfer: unknown[] };
     try {
       sent = cloneTransferring({ value: args[0], transfer: list }, list) as typeof sent;

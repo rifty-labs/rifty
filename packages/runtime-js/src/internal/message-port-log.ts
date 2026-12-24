@@ -4,15 +4,15 @@
  * end's thread), one reader (the kept end's), no lock: each word has one writer, bar `CLOSED`.
  *
  * Reserved at 64 MiB (more is GC pressure: ADR-0628 §Limit), committed as messages come: the first
- * one grows it. Read to its end it is written from its start again, so only unread bytes count.
+ * one grows it. A ring: what is read is written over, so only unread bytes count.
  */
 
 /** Messages written; by the writer, after their bytes. */
 const POSTED = 0;
 /** Messages consumed, synchronously or by a `'message'` event; by the reader. */
 const TAKEN = 1;
-/** Rewinds; by the writer, only while everything is consumed. */
-const EPOCH = 2;
+/** Bytes of records consumed; by the reader, or by the writer while everything is. */
+const READ = 2;
 /** The first message with no record (1-based; 0 = none): the ones after it have none either. */
 const GAP = 3;
 /** The reader left. */
@@ -41,12 +41,17 @@ export function createPortLog(maxBytes = MAX_BYTES): SharedArrayBuffer | null {
   return buffer.growable === true ? buffer : null;
 }
 
+/** A record's place after `count` bytes: 64 MiB divides the count's own 2^32. */
+const placeOf = (buffer: GrowableSharedArrayBuffer, count: number): number =>
+  HEADER_BYTES + ((count >>> 0) % (buffer.maxByteLength - HEADER_BYTES));
+
 const recordBytes = (length: number): number => 4 + ((Math.max(length, 0) + 3) & ~3);
 
 export class PortLogWriter {
   readonly #buffer: GrowableSharedArrayBuffer;
   readonly #head: Int32Array;
-  #tail = HEADER_BYTES;
+  /** Bytes of records written. */
+  #written = 0;
 
   constructor(buffer: SharedArrayBuffer) {
     this.#buffer = buffer as GrowableSharedArrayBuffer;
@@ -59,9 +64,9 @@ export class PortLogWriter {
     if (Atomics.load(head, CLOSED) === 1) return;
     const posted = Atomics.load(head, POSTED);
     if (Atomics.load(head, TAKEN) === posted) {
-      this.#tail = HEADER_BYTES;
+      this.#written = 0;
+      Atomics.store(head, READ, 0);
       Atomics.store(head, GAP, 0);
-      Atomics.add(head, EPOCH, 1);
     }
     if (Atomics.load(head, GAP) === 0 && !this.#write(bytes)) Atomics.store(head, GAP, posted + 1);
     Atomics.add(head, POSTED, 1);
@@ -73,21 +78,28 @@ export class PortLogWriter {
   }
 
   #write(bytes: Uint8Array | null): boolean {
-    const at = this.#tail;
-    const end = at + recordBytes(bytes?.length ?? 0);
-    if (end > this.#buffer.maxByteLength) return false;
-    if (end > this.#buffer.byteLength) {
+    const buffer = this.#buffer;
+    const max = buffer.maxByteLength;
+    const size = recordBytes(bytes?.length ?? 0);
+    const unread = (this.#written - Atomics.load(this.#head, READ)) | 0;
+    if (unread + size > max - HEADER_BYTES) return false;
+    const at = placeOf(buffer, this.#written);
+    const end = Math.min(at + size, max);
+    if (end > buffer.byteLength) {
       try {
-        this.#buffer.grow(
-          Math.min(Math.max(end, this.#buffer.byteLength * 2), this.#buffer.maxByteLength),
-        );
+        buffer.grow(Math.min(Math.max(end, buffer.byteLength * 2), max));
       } catch {
         return false; // no memory to commit
       }
     }
-    new Int32Array(this.#buffer, at, 1)[0] = bytes?.length ?? OPAQUE;
-    if (bytes !== null) new Uint8Array(this.#buffer, at + 4, bytes.length).set(bytes);
-    this.#tail = end;
+    new Int32Array(buffer, at, 1)[0] = bytes?.length ?? OPAQUE;
+    if (bytes !== null) {
+      const cut = Math.min(bytes.length, max - at - 4); // the rest is at the ring's start
+      const ring = new Uint8Array(buffer);
+      ring.set(bytes.subarray(0, cut), at + 4);
+      ring.set(bytes.subarray(cut), HEADER_BYTES);
+    }
+    this.#written = (this.#written + size) | 0;
     return true;
   }
 }
@@ -96,13 +108,11 @@ export class PortLogWriter {
 export type PortLogRead = Uint8Array | 'none' | 'opaque' | 'gap';
 
 export class PortLogReader {
-  readonly #buffer: SharedArrayBuffer;
+  readonly #buffer: GrowableSharedArrayBuffer;
   readonly #head: Int32Array;
-  #epoch = 0;
-  #at = HEADER_BYTES;
 
   constructor(buffer: SharedArrayBuffer) {
-    this.#buffer = buffer;
+    this.#buffer = buffer as GrowableSharedArrayBuffer;
     this.#head = new Int32Array(buffer, 0, HEADER_BYTES / 4);
   }
 
@@ -115,9 +125,12 @@ export class PortLogReader {
     const length = this.#next();
     if (typeof length !== 'number') return length;
     if (length === OPAQUE) return 'opaque';
-    // A copy: its place is written again once everything is consumed.
+    // A copy: its place is written over once consumed.
     const bytes = new Uint8Array(length);
-    bytes.set(new Uint8Array(this.#buffer, this.#at + 4, length));
+    const at = this.#at() + 4;
+    const cut = Math.min(length, this.#buffer.maxByteLength - at);
+    bytes.set(new Uint8Array(this.#buffer, at, cut));
+    bytes.set(new Uint8Array(this.#buffer, HEADER_BYTES, length - cut), cut);
     this.#consume(length);
     return bytes;
   }
@@ -132,23 +145,22 @@ export class PortLogReader {
     Atomics.store(this.#head, CLOSED, 1);
   }
 
+  #at(): number {
+    return placeOf(this.#buffer, Atomics.load(this.#head, READ));
+  }
+
   #next(): number | 'none' | 'gap' {
     const head = this.#head;
     const taken = this.taken;
     if (Atomics.load(head, POSTED) === taken)
       return Atomics.load(head, GAP) === taken + 1 ? 'gap' : 'none';
-    const epoch = Atomics.load(head, EPOCH);
-    if (epoch !== this.#epoch) {
-      this.#epoch = epoch;
-      this.#at = HEADER_BYTES;
-    }
     const gap = Atomics.load(head, GAP);
     if (gap !== 0 && gap <= taken + 1) return 'gap';
-    return new Int32Array(this.#buffer, this.#at, 1)[0] as number;
+    return new Int32Array(this.#buffer, this.#at(), 1)[0] as number;
   }
 
   #consume(length: number | null): void {
-    if (length !== null) this.#at += recordBytes(length);
+    if (length !== null) Atomics.add(this.#head, READ, recordBytes(length));
     Atomics.add(this.#head, TAKEN, 1);
   }
 }
