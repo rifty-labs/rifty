@@ -103,6 +103,16 @@ function itemsOf(config: string, key: string) {
   return { setting, header, last: inSection.at(-1) };
 }
 
+/**
+ * The url of a remote as isomorphic-git is to write it. It quotes a value with a `#` or a `;`, but
+ * writes a bare `"` or `\`, an error for git, and spaces at the ends, which git drops. (It reads the
+ * `\\` back as two; a config that no command can read is worse.)
+ */
+export function urlSetting(url: string): string {
+  const escaped = url.replace(/["\\]/g, '\\$&');
+  return /^ | $/.test(url) && !/[#;]/.test(url) ? `"${escaped}"` : escaped;
+}
+
 /** What `git config --get` prints: the last value of `key`. */
 export function configValue(config: string, key: string): string | undefined {
   const { setting } = itemsOf(config, key);

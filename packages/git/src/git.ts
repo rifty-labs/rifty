@@ -17,6 +17,7 @@ import git, {
 } from 'isomorphic-git';
 import { addPath } from './add.ts';
 import { changeBranch, listBranchEntries } from './branch.ts';
+import { urlSetting } from './config-text.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   NotCommitError,
@@ -837,7 +838,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       return git.listRemotes({ fs, dir });
     },
     addRemote(remote, url) {
-      return git.addRemote({ fs, dir, remote, url });
+      return git.addRemote({ fs, dir, remote, url: urlSetting(url) });
     },
     deleteRemote(remote) {
       return removeRemote(carrier.fs, dir, remote);
@@ -916,7 +917,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           fs,
           http,
           dir,
-          url: args.url,
+          url: urlSetting(args.url),
           corsProxy,
           ref: args.ref,
           singleBranch: args.singleBranch,

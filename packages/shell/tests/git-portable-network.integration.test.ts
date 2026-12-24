@@ -260,6 +260,13 @@ describe.skipIf(!AVAILABLE)('the password of an address', () => {
       await run(outer, `git clone --config=remote.origin.url=${url} http://localhost:1/x`);
       expect(said.join('\n')).not.toContain('cret');
 
+      // git reads the remotes that were written.
+      const config = join(hostRoot, 'config');
+      writeFileSync(config, disk.readFileBytesSync('/w/repo/.git/config'));
+      const setting = (name: string) =>
+        host('config', '--file', config, `remote.${name}.url`).toString().trimEnd();
+      expect([setting('far'), setting('near')]).toEqual([`${far}host/x.git`, url.slice(1, -1)]);
+
       const names = (dir: string): string[] =>
         disk.readdirSync(dir).flatMap(({ name }) => {
           const path = `${dir}/${name}`;

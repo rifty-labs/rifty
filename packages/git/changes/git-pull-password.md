@@ -4,3 +4,4 @@
 - Errors of `clone`, `fetch`, `pull`, `push` and `lsRemote` no longer show the name and the password of the address they are given, of the repository's remotes and of the CORS proxy.
 - An address with its scheme in capitals (`HTTP://…`) is refused, as git refuses it. Before, `lsRemote` sent its name and password to the CORS proxy as a part of the path.
 - A line of `.git/config` that git cannot read is refused by its number, not by its text: it may be an address with a password.
+- `addRemote` and `clone` write an address with a `"` or a `\` as git does. Before, git could not read the config after that.
