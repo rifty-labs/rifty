@@ -389,6 +389,8 @@ export async function executeNpmInstallOperation(
     });
   }
 
+  // npm makes the directory of `--prefix`, and leaves it when the install fails.
+  await deps.vfs.mkdir(ctx.cwd, { recursive: true });
   const original = await readPackageJson(deps.vfs, ctx.cwd);
   const pkg = request.uninstall ? withoutPackages(original, pkgSpecs) : original;
   const packageJsonPath = `${ctx.cwd}/package.json`;

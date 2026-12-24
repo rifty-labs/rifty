@@ -58,6 +58,34 @@ child.on('close', async (code, by) => {
 });
 `;
 
+/** The same from a process of its own: its npm is a grandchild of the line's program. */
+const DEEPER = `const cp = require('node:child_process');
+const fs = require('node:fs');
+fs.mkdirSync('deeper');
+cp.execFile(process.execPath, [require.resolve('./stop.cjs'), 'SIGKILL'], { cwd: 'deeper' }, (error, stdout, stderr) =>
+  console.log(stdout + stderr));
+`;
+
+/** Of two installs their registry never answers the later is stopped: it does not wait for the first. */
+const TWO = `const cp = require('node:child_process');
+const fs = require('node:fs');
+const start = (cwd) => {
+  fs.mkdirSync(cwd);
+  fs.writeFileSync(cwd + '/package.json', '{}');
+  return cp.spawn('npm', ['install', 'never-answered'], { cwd, stdio: 'ignore' });
+};
+const first = start('first');
+setTimeout(() => {
+  const second = start('second');
+  let at;
+  setTimeout(() => { at = Date.now(); second.kill('SIGTERM'); }, 3000);
+  second.on('close', (code, by) => {
+    console.log(JSON.stringify({ code, by, soon: Date.now() - at < 5000, left: fs.readdirSync('second') }));
+    first.kill('SIGKILL');
+  });
+}, 1500);
+`;
+
 /** Two installs at once, each in its directory. */
 const PAIR = `const cp = require('node:child_process');
 const fs = require('node:fs');
@@ -102,6 +130,8 @@ export const FILES = {
   'make.cjs': MAKE,
   'pair.cjs': PAIR,
   'stop.cjs': STOP,
+  'deeper.cjs': DEEPER,
+  'two.cjs': TWO,
 };
 
 const registry = new URL('../../../integration/fixtures/registry/', import.meta.url);

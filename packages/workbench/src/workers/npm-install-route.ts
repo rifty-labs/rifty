@@ -51,7 +51,12 @@ export function createNpmInstalls(install: NpmProgramInstall) {
   // A stopped install still unwinds.
   const working = new Set<Promise<void>>();
   let last = 0;
+  const stop = (reason: string) => {
+    for (const run of runs.values()) run.stop.abort(new Error(reason));
+  };
   return {
+    /** The command that started them is stopped. */
+    stop: () => stop('npm was stopped'),
     handle(raw: unknown, caller?: SyncRpcCallerContext): { id: number } | Progress | null {
       const call = raw as NpmInstallMessage;
       if (call.op === 'start') {
@@ -88,7 +93,7 @@ export function createNpmInstalls(install: NpmProgramInstall) {
       return { output, ...(exit === undefined ? {} : { exit }) };
     },
     async close(): Promise<void> {
-      for (const run of runs.values()) run.stop.abort(new Error('the project is closed'));
+      stop('the project is closed');
       runs.clear();
       await Promise.all(working);
     },

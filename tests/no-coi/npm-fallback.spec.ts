@@ -174,6 +174,8 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
     'node pair.cjs',
     'node stop.cjs SIGTERM',
     'node stop.cjs SIGKILL',
+    'node deeper.cjs',
+    'node two.cjs',
   ];
   const node = install.onNode(
     lines.map((line) => (line === 'npm run make' ? 'make.cjs inherit' : line.slice(5))),
@@ -188,4 +190,51 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
     else expect(stdout, what).toBe(native[i]);
   }
   expect(requests).toBe(0);
+});
+
+test('Stop ends the install of a program, and package.json is as before it', async ({ page }) => {
+  await install.routeRegistry(page);
+  await page.goto('/no-coi-harness.html');
+  const got = await page.evaluate(
+    async ({ root, origin }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const s = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { namespace: 'npm-stop', persistence: 'required' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          registryUrl: '/npm-registry',
+          registryOrigin: origin,
+        },
+      });
+      try {
+        const p = s.project({ root: '/app' });
+        await p.fs.writeFile('package.json', '{"name":"stopped"}');
+        await p.fs.writeFile(
+          'run.cjs',
+          "require('child_process').spawn('npm', ['install', 'never-answered'], { stdio: 'inherit' })",
+        );
+        const run = p.run('node run.cjs');
+        await new Promise<void>((resolve) =>
+          run.onOutput(({ chunk }: { chunk: string }) => {
+            if (chunk.includes('installing')) resolve();
+          }),
+        );
+        const { status, worker } = await run.stop();
+        const manifest = await p.fs.readFile('package.json', 'utf8');
+        const { exitCode } = await p.run('npm install ms').completion;
+        return { status, worker, manifest, next: exitCode };
+      } finally {
+        s.dispose();
+      }
+    },
+    { root: process.cwd(), origin: new URL(registryUpstream({})).origin },
+  );
+  expect(got).toEqual({
+    status: 'cancelled',
+    worker: 'retained',
+    manifest: '{"name":"stopped"}',
+    next: 0,
+  });
 });

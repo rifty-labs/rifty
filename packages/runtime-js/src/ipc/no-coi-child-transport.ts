@@ -51,9 +51,30 @@ interface ChildCaller {
   callerPid: number;
   /** Ends with the child, as on a kernel ring (SyncRpcCallerContext). */
   readonly detached: AbortSignal;
+  end(): void;
 }
 
 const callers = new Map<string, ChildCaller>();
+
+/** `within`: the process that started it, whose end ends it too. */
+function admitCaller(token: string, callerPid: number, within?: AbortSignal): ChildCaller {
+  const lifetime = new AbortController();
+  const caller: ChildCaller = {
+    callerPid,
+    detached: lifetime.signal,
+    end() {
+      callers.delete(token);
+      lifetime.abort();
+    },
+  };
+  callers.set(token, caller);
+  within?.addEventListener('abort', caller.end, { once: true, signal: lifetime.signal });
+  return caller;
+}
+
+/** A child tells the owner of each process it starts, and of its end. */
+const CHILD_CALLER = 'child.caller';
+let tellOwner: KernelSyncApi['call'] | undefined;
 
 export function openNoCoiChildRoute(inherited: boolean): {
   transport: NoCoiChildTransport;
@@ -61,26 +82,37 @@ export function openNoCoiChildRoute(inherited: boolean): {
   close(): void;
 } {
   const base = noCoiChildTransport();
-  const lifetime = new AbortController();
-  const context: ChildCaller = { callerPid: 0, detached: lifetime.signal };
-  if (inherited) return { transport: base, context, close() {} };
   const token = crypto.randomUUID();
   // `globalThis.`: no free `URL` in a bundle that also holds a class named `URL` (builtins/url.ts).
   const endpoint = new globalThis.URL(base.endpoint);
   endpoint.searchParams.set('caller', token);
-  callers.set(token, context);
+  const context = admitCaller(token, 0);
+  if (!inherited)
+    return {
+      transport: { ...base, endpoint: endpoint.href, allowedCommands: ownerCommands?.() },
+      context,
+      close: context.end,
+    };
+  const tell = tellOwner;
+  if (tell === undefined) throw new Error('a no-COI child has no route to its owner');
+  tell(CHILD_CALLER, { token });
   return {
-    transport: { ...base, endpoint: endpoint.href, allowedCommands: ownerCommands?.() },
+    transport: { ...base, endpoint: endpoint.href },
     context,
     close: () => {
-      callers.delete(token);
-      lifetime.abort();
+      context.end();
+      tell(CHILD_CALLER, { token, ended: true });
     },
   };
 }
 
-export function setNoCoiChildTransport(value: NoCoiChildTransport): void {
+/** `call`: a child's own calls to its owner. */
+export function setNoCoiChildTransport(
+  value: NoCoiChildTransport,
+  call?: KernelSyncApi['call'],
+): void {
   transport = value;
+  tellOwner = call;
 }
 
 export function noCoiChildTransport(): NoCoiChildTransport {
@@ -139,6 +171,12 @@ export function installNoCoiChildFsOwner(
     });
     const handlers = getKernelHandlers();
     installRuntimeJsFsHandlers(handlers, syncMirror);
+    handlers.register(CHILD_CALLER, (raw, parent) => {
+      const { token, ended } = raw as { token: string; ended?: true };
+      if (ended) callers.get(token)?.end();
+      else admitCaller(token, parent?.callerPid ?? 0, parent?.detached);
+      return null;
+    });
     port.onmessage = async (request: MessageEvent) => {
       const reply = request.ports[0];
       if (!reply) return;

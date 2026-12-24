@@ -116,7 +116,14 @@ test('an image that does not come fails only the command that needs it', async (
 test('a program installs, reinstalls and uninstalls as with npm', async ({ page }) => {
   test.setTimeout(180_000);
   const forms = ['exec', 'execFile', 'inherit'];
-  const exact = ['inner.cjs', 'pair.cjs', 'stop.cjs SIGTERM', 'stop.cjs SIGKILL'];
+  const exact = [
+    'inner.cjs',
+    'pair.cjs',
+    'stop.cjs SIGTERM',
+    'stop.cjs SIGKILL',
+    'deeper.cjs',
+    'two.cjs',
+  ];
   const node = install.onNode([...forms.map((form) => `make.cjs ${form}`), ...exact]);
   await install.routeRegistry(page);
   const { requests, line } = await open(page, () => undefined, install.FILES);

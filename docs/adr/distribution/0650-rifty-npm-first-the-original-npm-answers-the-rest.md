@@ -37,7 +37,8 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
   Its npm process asks by `npm.install` (sync RPC): start, then short calls for the output so far,
   50 ms apart on its own timer. A call that waited for the install would hold every process on the
   way to the owner. SIGINT and SIGTERM stop the install and end the process by the signal; a killed
-  process, or its killed parent, stops it through the caller's `detached`.
+  process, or its killed parent, stops it through the caller's `detached`. For that every no-COI process is
+  a caller of its own: a child names the ones it starts to the owner.
 - `replace` (ADR-0612) stays the default of the packages. The Playground takes `fallback`.
 
 ## Consequences

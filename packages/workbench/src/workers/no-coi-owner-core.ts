@@ -234,9 +234,11 @@ async function installManifest(
   const identity = {
     root: input.cwd,
     slug: installationSlug(input.registryUrl),
-    packageJsonText: new TextDecoder().decode(
-      syncMirror().readFileBytesSync(`${input.cwd}/package.json`),
-    ),
+    // `npm install <package>` makes the file; its text comes with the result.
+    packageJsonText:
+      npm && !syncMirror().existsSync(`${input.cwd}/package.json`)
+        ? ''
+        : new TextDecoder().decode(syncMirror().readFileBytesSync(`${input.cwd}/package.json`)),
   };
   const flush = flushProject;
   // Policy precedes privileged claim writes; actual installer IO uses the same owner.
@@ -492,16 +494,23 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
           { name: 'SandboxRegistryMissingError' },
         );
       const { registryUrl } = input;
+      const { signal } = context;
+      let waits = true;
       // Programs start them side by side: one at a time, a stopped one until it has unwound.
       const turn = lastInstall.then(() => {
-        context.signal?.throwIfAborted();
+        signal?.throwIfAborted();
+        waits = false;
         return installManifest(
           { cwd: context.cwd, registryUrl },
           { request: parsed.request, context },
         );
       });
       lastInstall = turn.catch(() => {});
-      await turn;
+      // One that has not begun has nothing to unwind.
+      await new Promise((resolve, reject) => {
+        turn.then(resolve, reject);
+        signal?.addEventListener('abort', () => waits && reject(signal.reason), { once: true });
+      });
       return 0;
     };
     // `npm install` a program started (npm-install-route.ts).
@@ -511,6 +520,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       const stderr = { write: (text: string) => write(2, text) };
       return install(specs, { cwd, env: { ...env }, stdout, stderr, signal }, command);
     });
+    controller.signal.addEventListener('abort', installs.stop, { once: true });
     activeCommand = {
       id: request.id,
       controller,
@@ -551,7 +561,11 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
-        flush: () => checkedRuntimeFsFlush(flushProject),
+        async flush() {
+          // What a stopped one puts back is part of what is kept.
+          await installs.close();
+          return checkedRuntimeFsFlush(flushProject);
+        },
         effects: projectContext.effects,
         listPorts: net?.listPorts,
         install,

@@ -1,1 +1,1 @@
-- The no-COI child route tells its handlers when a child is gone (`detached`), as the kernel’s does.
+- The no-COI child route tells its handlers when a child, or a child of a child, is gone (`detached`), as the kernel’s does.

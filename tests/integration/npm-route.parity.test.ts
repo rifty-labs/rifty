@@ -166,6 +166,10 @@ describe('who answers', () => {
     ['test -s -- -s', ['test', '-s', '--', '-s']],
     ['--silent --prefix web install', ['--prefix', 'web', 'install', '--silent']],
     ['--loglevel=error run --prefix=web dev', ['--prefix=web', 'run', '--loglevel=error', 'dev']],
+    ['install x --prefix web', ['--prefix', 'web', 'install', 'x']],
+    ['i --no-audit --prefix=web x', ['--prefix=web', 'install', '--no-audit', 'x']],
+    ['uninstall x -C web', ['--prefix', 'web', 'uninstall', 'x']],
+    ['install x -- --prefix web', ['install', 'x', '--', '--prefix', 'web']],
   ])('rifty: npm %s', (line, args) => {
     expect(routeNpm(line.split(' '))).toEqual({ by: 'rifty', args });
   });

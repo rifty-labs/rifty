@@ -96,7 +96,8 @@ export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPac
   const path = `${cwd}/package.json`;
   if (!(await vfs.exists(path))) {
     return {
-      raw: { name: DEFAULT_PROJECT_NAME, version: DEFAULT_PROJECT_VERSION, private: true },
+      // npm writes the dependencies alone.
+      raw: {},
       name: DEFAULT_PROJECT_NAME,
       version: DEFAULT_PROJECT_VERSION,
       scripts: {},

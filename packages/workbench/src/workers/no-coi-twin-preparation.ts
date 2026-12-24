@@ -222,7 +222,7 @@ export function createTwinPreparation(
   return prepare;
 }
 
-// Descendants share a caller route. Only an outstanding SW reply retains its own attempt.
+// Only an outstanding SW reply retains its own attempt.
 export function childTwinHandler(
   prepare: (cwd: string, entry: string | undefined, child: TwinRequest) => Promise<PreparedTwins>,
   host?: ReturnType<typeof captureTwinHost>,

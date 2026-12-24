@@ -381,9 +381,7 @@ describe('npm-shell-command — happy path', () => {
     const result = await runShell(shell, 'npm install kleur@4.1.5');
 
     expect(result.exitCode).toBe(0);
-    expect(calls).toEqual([
-      { root: 'rifty-project', deps: { kleur: '4.1.5' }, cwd: '/orphan/nested' },
-    ]);
+    expect(calls).toEqual([{ root: 'root', deps: { kleur: '4.1.5' }, cwd: '/orphan/nested' }]);
   });
 
   it('runs scripts at an explicit relative --prefix without changing shell cwd', async () => {
