@@ -27,7 +27,13 @@ Smaller differences, same table:
 | a branch another worktree is on | listed with `+`, `-vv` gives the path | listed as any other |
 | `branch.autoSetupMerge=inherit`, `branch.autoSetupRebase`, `branch.sort`, `column.ui`, `color.ui=always`, `advice.forceDeleteBranch=false` | followed | not read |
 | `branch new HEAD` with `branch.autoSetupMerge=always` | follows the current branch | follows none |
-| `@` for HEAD in a revision (`branch new @`) | HEAD | `not a valid object name: '@'` |
+| `@`, `:/two` as a start | HEAD, the commit found | `not a valid object name` |
+| `v2^{}`, `v2^{commit}`, `@{u}` as a start | the commit | `Not implemented: git.revspec.…` |
+| `branch new HEAD:f` | `not a valid branch point`, with a line on the blob | `not a valid object name` |
+| `branch -m a..b new` | `invalid branch name: 'a..b'` | `no branch named 'a..b'` |
+| `branch a b c` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
+| `-dr origin/HEAD`, the branch it names is gone | deleted | `remote-tracking branch 'origin/HEAD' not found` |
+| `-D a b`, the ref `b` cannot be deleted | neither goes, exit 1 | `a` goes and is said to, an error on `b`, exit 1 |
 | a `.lock` of a ref left by another git | `cannot lock ref` | not looked at |
 | a branch in the way of a new one | `cannot lock ref` is said over a loose branch, not over a packed one | always said |
 | a new upstream for a branch that `-M` left with two (`branch.<x>.remote`, `.merge`) | warns and leaves them | replaces the last of each, no warning |

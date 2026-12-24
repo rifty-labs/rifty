@@ -119,8 +119,8 @@ async function remove(g: Git, { names, has, kind }: Plan, ctx: CommandContext): 
   const remote = kind === 'r';
   const force = has('D') || has('f');
   const { deletions = [] } = await g.branch({ op: 'delete', names, remote, force });
-  for (const { name, deleted = '', refusal, warning } of deletions) {
-    if (warning !== undefined) ctx.stderr.write(`warning: ${warning}\n`);
+  for (const { name, deleted = '', refusal, warnings } of deletions) {
+    for (const warning of warnings) ctx.stderr.write(`warning: ${warning}\n`);
     if (refusal) {
       ctx.stderr.write(`error: ${refusal.message}\n`);
       if (!refusal.unmerged) continue;

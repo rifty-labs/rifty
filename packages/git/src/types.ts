@@ -260,7 +260,7 @@ export interface BranchDeletion {
   deleted?: string;
   /** Why it stays; `unmerged`: force deletes it. */
   refusal?: { message: string; unmerged: boolean };
-  warning?: string;
+  warnings: string[];
 }
 
 export interface BranchResult {

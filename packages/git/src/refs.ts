@@ -13,6 +13,7 @@ export interface RefValue {
   readonly oid: string;
   /** The ref a symbolic one names (`origin/HEAD`). */
   readonly target?: string;
+  readonly loose: boolean;
 }
 
 /**
@@ -29,15 +30,16 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
     const ref = `refs/${name}`;
     const file = await repo.fs.promises.readFile(`${gitdir}/${ref}`, 'utf8').catch(absentOnProbe);
     const value = String(file || packed.get(ref) || '').trim();
+    const loose = Boolean(file);
     if (!value.startsWith('ref: ')) {
-      if (value) refs.set(ref, { oid: value });
+      if (value) refs.set(ref, { oid: value, loose });
       continue;
     }
     // Nothing for `origin/HEAD` of a branch the remote no longer has.
     const oid = await git.resolveRef({ ...repo, ref }).catch((error: unknown) => {
       if (!isGitNotFound(error)) throw error;
     });
-    if (oid) refs.set(ref, { oid, target: value.slice('ref: '.length).trim() });
+    if (oid) refs.set(ref, { oid, loose, target: value.slice('ref: '.length).trim() });
   }
   return refs;
 }
@@ -50,24 +52,27 @@ export function refsNamed(refs: ReadonlyMap<string, RefValue>, name: string): st
 }
 
 /**
- * Deletes refs. Of one both packed and loose the packed value goes first: it is the older one, and
- * where the second write fails, the ref must not fall back to it (`git.deleteRef` does).
+ * Deletes refs of `refs`; packed-refs is read here, before the first of them goes. Of one both
+ * packed and loose the packed value goes first: it is the older one, and where the second write
+ * fails, the ref must not fall back to it (`git.deleteRef` does).
  */
-export async function deleteRefs({ fs, dir }: Repo, refs: readonly string[]): Promise<void> {
+export async function refDeleter(
+  { fs, dir }: Repo,
+  refs: ReadonlyMap<string, RefValue>,
+): Promise<(ref: string) => Promise<void>> {
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
   const packed = `${gitdir}/packed-refs`;
-  const text = String((await io.readFile(packed, 'utf8').catch(absentOnProbe)) || '');
-  let gone = false;
-  const kept = text.split(/(?<=\n)/).filter((line) => {
-    // `^<oid>`: the commit of the tag above it.
-    if (!line.startsWith('^')) gone = refs.includes(line.slice(41).trimEnd());
-    return !gone;
-  });
-  if (kept.join('') !== text) await io.writeFile(packed, kept.join(''));
-  for (const ref of refs) {
-    const loose = `${gitdir}/${ref}`;
-    const stat = await io.lstat(loose).catch(absentOnProbe);
-    if (stat && !stat.isDirectory()) await io.unlink(loose);
-  }
+  let text = String((await io.readFile(packed, 'utf8').catch(absentOnProbe)) || '');
+  return async (ref) => {
+    let gone = false;
+    const kept = text.split(/(?<=\n)/).filter((line) => {
+      // `^<oid>`: the commit of the tag above it.
+      if (!line.startsWith('^')) gone = line.slice(41).trimEnd() === ref;
+      return !gone;
+    });
+    if (kept.join('') !== text) await io.writeFile(packed, kept.join(''));
+    text = kept.join('');
+    if (refs.get(ref)?.loose) await io.unlink(`${gitdir}/${ref}`);
+  };
 }

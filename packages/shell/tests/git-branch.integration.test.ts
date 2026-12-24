@@ -324,11 +324,15 @@ it('the HEAD of another worktree follows a rename', async () => {
   }
 });
 
-it('a parent a shallow clone does not have is no start', async () => {
+it('a parent past the end of a shallow clone is no start', async () => {
   const from = join(root, 'shallow');
-  new Repo(root).git('clone', '-q', '--depth=1', `file://${base}`, from);
+  // Another branch is at that parent: its object is there.
+  const full = join(root, 'full');
+  cpSync(base, full, { recursive: true });
+  new Repo(full).git('branch', 'parent', 'HEAD~1');
+  new Repo(root).git('clone', '-q', '--depth=1', '--no-single-branch', `file://${full}`, from);
   new Repo(from).git('branch', 'x').git('config', 'core.logAllRefUpdates', 'false');
-  for (const line of ['branch -f x HEAD~1', 'branch new HEAD~1']) {
+  for (const line of ['branch -f x HEAD~1', 'branch new HEAD^', 'branch new HEAD~2']) {
     const swap = ({ dir }: Repo) => {
       rmSync(dir, { recursive: true });
       cpSync(from, dir, { recursive: true });
@@ -378,6 +382,20 @@ it('the reflog git wrote goes with the branch', async () => {
       expect(existsSync(join(at, log, there ?? 'side'))).toBe(there !== undefined);
       if (there) expect(readFileSync(join(at, log, there), 'utf8')).toMatch(/^a line\n/);
     }
+  }
+});
+
+it('the reflog of a remote branch goes with it, not that of a local one of its name', async () => {
+  const setup = (r: Repo) => {
+    r.git('branch', 'origin/far', 'old');
+    for (const of of ['heads', 'remotes']) r.write(`.git/logs/refs/${of}/origin/far`, 'a line\n');
+  };
+  const { native: host, rifty } = await played(setup, ['branch -dr origin/far']);
+  for (const at of [host, rifty]) {
+    const there = ['heads', 'remotes'].filter((of) =>
+      existsSync(join(at, '.git/logs/refs', of, 'origin/far')),
+    );
+    expect(there).toEqual(['heads']);
   }
 });
 

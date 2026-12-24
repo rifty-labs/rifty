@@ -31,6 +31,7 @@ import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-rea
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
+import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
@@ -245,6 +246,9 @@ export function makeGit(opts: MakeGitOptions): Git {
     const firstMarker = rev.search(/[~^]/);
     if (firstMarker === -1) return peelTagToCommit(await resolvePlain(rev));
     let oid = await peelTagToCommit(await resolvePlain(rev.slice(0, firstMarker)));
+    const shallow = await shallowOf({ fs: carrier.fs, dir });
+    const parentsOf = async (at: string) =>
+      shallow.includes(at) ? [] : (await readCommit(at)).parents;
     let i = firstMarker;
     while (i < rev.length) {
       const op = rev[i];
@@ -257,19 +261,17 @@ export function makeGit(opts: MakeGitOptions): Git {
       if (digits === '' && i < rev.length && /[{}:A-Za-z_/-]/.test(rev[i] as string)) {
         throw new NotImplementedError('git.revspec.syntax', `unsupported revspec: ${rev}`);
       }
-      const commit = await readCommit(oid);
       if (op === '~') {
         const n = digits === '' ? 1 : Number(digits);
         for (let step = 0; step < n; step++) {
-          const c = step === 0 ? commit : await readCommit(oid);
-          const parent = c.parents[0];
+          const [parent] = await parentsOf(oid);
           if (parent === undefined) throw new Error(`revision ${rev} has no parent`);
           oid = parent;
         }
       } else if (op === '^') {
         if (digits !== '' && Number(digits) === 0) continue;
         const parentIndex = digits === '' ? 0 : Number(digits) - 1;
-        const parent = commit.parents[parentIndex];
+        const parent = (await parentsOf(oid))[parentIndex];
         if (parent === undefined)
           throw new Error(`revision ${rev} has no parent ${parentIndex + 1}`);
         oid = parent;

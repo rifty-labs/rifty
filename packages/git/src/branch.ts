@@ -3,6 +3,7 @@
  * write.
  */
 import { NotImplementedError } from '@riftydev/io';
+import { VfsError } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
@@ -10,7 +11,7 @@ import { BranchExistsError, BranchNameError, BranchRefusal, NotCommitError } fro
 import { absentOnProbe } from './exact-read-failures.ts';
 import { commitsOnlyIn, subjectOf } from './left-behind.ts';
 import { isRefName } from './ref-name.ts';
-import { type RefValue, deleteRefs, readRefs, refsNamed } from './refs.ts';
+import { type RefValue, readRefs, refDeleter, refsNamed } from './refs.ts';
 import {
   type Repo,
   type SwitchRepo,
@@ -32,8 +33,6 @@ import type { BranchDeletion, BranchEntry, BranchInput, BranchResult } from './t
 type BranchRepo = Repo & Pick<SwitchRepo, 'resolveRevision'>;
 
 const HEADS = 'refs/heads/';
-/** Where a commit is held while a rename could leave it without a name. */
-const HELD = 'refs/rifty/';
 const currentOf = async ({ fs, dir }: Repo) => (await git.currentBranch({ fs, dir })) || undefined;
 const branchesIn = (refs: ReadonlyMap<string, RefValue>): string[] =>
   [...refs.keys()].filter((ref) => ref.startsWith(HEADS)).map((ref) => ref.slice(HEADS.length));
@@ -97,15 +96,15 @@ async function create(
     }
     throw new Error(`not a valid object name: '${start}'`);
   });
-  // A shallow clone names parents it does not have.
-  if (!(await git.readCommit({ fs, dir, oid }).catch(orAbsent))) {
-    throw new Error(`not a valid object name: '${start}'`);
-  }
   const upstream = await upstreamFor(repo, name, start);
   assertFree(name, branches, force);
   await clearRefDirectory(repo, name);
   await git.writeRef({ fs, dir, ref: `${HEADS}${name}`, value: oid, force: true });
-  if (upstream) await follow(repo, name, upstream);
+  if (upstream) {
+    await follow(repo, name, upstream).catch(
+      after(`branch '${name}' is made, but its upstream is not set`),
+    );
+  }
   return upstream ? { upstream: upstreamLabel(upstream) } : {};
 }
 
@@ -128,50 +127,53 @@ async function rename(
   const blocked = blockedBy(to, others);
   if (blocked) throw new Error('branch rename failed', { cause: new BranchRefusal(blocked) });
 
+  // All that is read is read by here. The new name is written before the old one goes, so where a
+  // write fails the commit has one of them, or both; nothing is put back.
   const heads = (await headsOf(repo)).filter(({ branch }) => branch === from);
-  const carry = await carried(repo, from, to);
-  const write = async (ref: string, value: string) => {
-    if (ref.startsWith(HEADS)) await clearRefDirectory(repo, ref.slice(HEADS.length));
-    await git.writeRef({ fs, dir, ref, value, force: true });
+  const drop = await refDeleter(repo, refs);
+  const carry = await carried(repo, { text: await configText(repo) }, `${HEADS}${from}`, to);
+  const write = async (name: string) => {
+    if (oid === undefined) return;
+    await clearRefDirectory(repo, name);
+    await git.writeRef({ fs, dir, ref: `${HEADS}${name}`, value: oid, force: true });
   };
-  const lead = async (branch: string) => {
-    const value = `${HEADS}${branch}`;
-    for (const { gitdir } of heads) {
-      await git.writeRef({ fs, gitdir, ref: 'HEAD', value, symbolic: true, force: true });
-    }
-  };
-  if (oid === undefined) {
-    await lead(to);
-    await carry();
-    return {};
-  }
-  // `a` and `a/b` cannot both be there, so the old one goes first; a replaced one goes at once. A
-  // third ref names the commit until all is written, and stays if it cannot be put back.
-  const nested = to.startsWith(`${from}/`) || from.startsWith(`${to}/`);
-  const [name, lost] = nested ? [from, oid] : [to, replaced];
-  const held = `${HELD}${name}/${lost}`;
-  const holds = lost !== undefined && !refs.has(held);
-  if (holds) await write(held, lost);
-  try {
-    if (nested) await deleteRefs(repo, [`${HEADS}${from}`]);
-    await write(`${HEADS}${to}`, oid);
-    await lead(to);
-  } catch (error) {
-    const back = async () => {
-      if (lost === undefined || nested) await deleteRefs(repo, [`${HEADS}${to}`]);
-      if (lost !== undefined) await write(`${HEADS}${name}`, lost);
-      await lead(from);
-      if (holds) await deleteRefs(repo, [held]);
-    };
-    await back().catch(() => {});
+  // But `a` and `a/b` cannot both be there.
+  const nested = areNested(from, to);
+  if (nested) await drop(`${HEADS}${from}`);
+  await write(to).catch(async (error: unknown) => {
+    if (nested) await write(from).catch(after(`branch '${from}' is gone, it was at ${oid}`));
     throw error;
+  });
+  const was = replaced && replaced !== oid ? ` ('${to}' was at ${replaced})` : '';
+  const written = `'${to}' is written${was}`;
+  for (const { gitdir } of heads) {
+    const value = `${HEADS}${to}`;
+    await git
+      .writeRef({ fs, gitdir, ref: 'HEAD', value, symbolic: true, force: true })
+      .catch((error: unknown) => {
+        if (oid === undefined) throw error;
+        const old = nested ? `'${from}' is gone` : `'${from}' is still there`;
+        after(`${written}, ${old}, but HEAD is not updated`)(error);
+      });
   }
-  await deleteRefs(repo, [...(nested ? [] : [`${HEADS}${from}`]), ...(holds ? [held] : [])]);
-  await carry();
+  if (!nested)
+    await drop(`${HEADS}${from}`).catch(after(`${written}, but '${from}' is still there`));
+  for (const { what, write } of carry) {
+    await write().catch(after(`branch is renamed${was}, but update of ${what} failed`));
+  }
   return {};
 }
 
-/** All are judged by the refs as they stand, then those that may go are deleted. */
+const areNested = (a: string, b: string) => a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+
+/** A failure past the first write says what is done by then. */
+const after = (done: string) => (error: unknown) => {
+  const why = `${done}: ${error instanceof Error ? error.message : error}`;
+  if (error instanceof VfsError) throw new VfsError(error.code, error.path, why, { cause: error });
+  throw new Error(why, { cause: error });
+};
+
+/** All are judged by the refs as they stand, then each that may go is deleted on its own. */
 async function remove(
   repo: BranchRepo,
   { names, remote, force }: Extract<BranchInput, { op: 'delete' }>,
@@ -184,10 +186,10 @@ async function remove(
   const cache = {};
 
   const judge = async (name: string): Promise<BranchDeletion> => {
-    const refuse = (message: string, warning?: string, unmerged = false) => ({
+    const refuse = (message: string, warnings: string[] = [], unmerged = false) => ({
       name,
       refusal: { message, unmerged },
-      warning,
+      warnings,
     });
     const used = heads.find(({ branch }) => branch === name);
     if (used) return refuse(`cannot delete branch '${name}' used by worktree at '${used.dir}'`);
@@ -199,29 +201,51 @@ async function remove(
       return refuse(`${kind} '${name}' not found${forgot}`);
     }
     const deleted = at.target ?? at.oid;
-    if (remote || force) return { name, deleted };
+    if (remote || force) return { name, deleted, warnings: [] };
     const within = async (oid: string) =>
       (await commitsOnlyIn({ fs, dir, cache }, at.oid, [oid])).length === 0;
     const upstream = await upstreamOf(repo, name);
     const base = upstream && refs.get(upstream);
     const inHead = head !== undefined && (await within(head));
     const merged = base ? await within(base.oid) : inHead;
-    let warning: string | undefined;
+    const warnings: string[] = [];
     if (merged !== inHead) {
-      warning = merged
-        ? `deleting branch '${name}' that has been merged to\n         '${upstream}', but not yet merged to HEAD`
-        : `not deleting branch '${name}' that is not yet merged to\n         '${upstream}', even though it is merged to HEAD`;
+      warnings.push(
+        merged
+          ? `deleting branch '${name}' that has been merged to\n         '${upstream}', but not yet merged to HEAD`
+          : `not deleting branch '${name}' that is not yet merged to\n         '${upstream}', even though it is merged to HEAD`,
+      );
     }
-    if (!merged) return refuse(`the branch '${name}' is not fully merged`, warning, true);
-    return { name, deleted, warning };
+    if (!merged) return refuse(`the branch '${name}' is not fully merged`, warnings, true);
+    return { name, deleted, warnings };
   };
   const deletions: BranchDeletion[] = [];
   for (const name of names) deletions.push(await judge(name));
 
-  const gone = deletions.filter(({ refusal }) => !refusal).map(({ name }) => name);
-  await deleteRefs(repo, gone.map(refOf));
-  // Also by the name of a remote branch, as git does.
-  for (const name of gone) await (await carried(repo, name))();
+  // All is read before the first of them goes.
+  const drop = await refDeleter(repo, refs);
+  const config = { text: await configText(repo) };
+  const going: { deletion: BranchDeletion; carry: Awaited<ReturnType<typeof carried>> }[] = [];
+  for (const deletion of deletions) {
+    if (deletion.refusal) continue;
+    going.push({ deletion, carry: await carried(repo, config, refOf(deletion.name)) });
+  }
+  const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  for (const { deletion, carry } of going) {
+    const { name, warnings } = deletion;
+    try {
+      await drop(refOf(name));
+    } catch (error) {
+      const message = `could not delete '${name}': ${messageOf(error)}`;
+      deletion.refusal = { message, unmerged: false };
+      continue;
+    }
+    for (const { what, write } of carry) {
+      await write().catch((error: unknown) => {
+        warnings.push(`update of ${what} failed: ${messageOf(error)}`);
+      });
+    }
+  }
   return { deletions };
 }
 
@@ -327,15 +351,50 @@ async function upstreamOf(repo: Repo, name: string): Promise<string | undefined>
 }
 
 /**
- * What goes with a renamed or deleted branch: its section of `.git/config` and the reflog git wrote.
- * All is read here; the result writes. The section by its text: isomorphic-git rewrites known keys
- * only, and a branch may have others (`description`, `pushRemote`).
+ * What goes with a renamed or deleted branch: the reflog git wrote and its section of `.git/config`,
+ * also by the name of a remote branch, as in git. All is read here; `write` writes.
  */
-async function carried({ fs, dir }: Repo, name: string, to?: string): Promise<() => Promise<void>> {
+async function carried({ fs, dir }: Repo, config: { text: string }, ref: string, to?: string) {
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
-  const config = joinPath(gitdir, 'config');
-  const text = await configText({ fs, dir });
+  const name = ref.replace(/^refs\/(heads|remotes)\//, '');
+  const path = joinPath(gitdir, 'logs', ref);
+  const log = (await io.lstat(path).catch(absentOnProbe)) || undefined;
+  const entries = log?.isFile() ? await io.readFile(path) : undefined;
+  const moveLog = async () => {
+    if (entries === undefined) return;
+    const nested = to !== undefined && areNested(name, to);
+    if (nested) await io.unlink(path);
+    if (to !== undefined) {
+      const next = joinPath(gitdir, 'logs', HEADS, to);
+      const write = async (at: string) => {
+        await clearDirectory(fs, at);
+        await new FileSystem(fs).write(at, entries);
+      };
+      // It may name commits nothing else does.
+      await write(next).catch(async (error: unknown) => {
+        if (nested) await write(path);
+        throw error;
+      });
+    }
+    if (!nested) await io.unlink(path);
+  };
+  const moveSection = async () => {
+    const text = withSection(config.text, name, to);
+    if (text !== config.text) await io.writeFile(joinPath(gitdir, 'config'), text);
+    config.text = text;
+  };
+  return [
+    { what: 'reflog', write: moveLog },
+    { what: 'config-file', write: moveSection },
+  ];
+}
+
+/**
+ * The config with the section of a branch renamed or taken out. By its text: isomorphic-git
+ * rewrites known keys only, and a branch may have others (`description`, `pushRemote`).
+ */
+function withSection(text: string, name: string, to?: string): string {
   let inside = false;
   const lines: string[] = [];
   for (const line of text.split(/(?<=\n)/)) {
@@ -347,16 +406,5 @@ async function carried({ fs, dir }: Repo, name: string, to?: string): Promise<()
       lines.push(section + line.slice((header as string).length));
     }
   }
-  const logs = joinPath(gitdir, 'logs', HEADS);
-  const path = joinPath(logs, name);
-  const log = (await io.lstat(path).catch(absentOnProbe)) || undefined;
-  const entries = log?.isFile() ? await io.readFile(path) : undefined;
-  return async () => {
-    if (lines.join('') !== text) await io.writeFile(config, lines.join(''));
-    if (entries === undefined) return;
-    await io.unlink(path);
-    if (to === undefined) return;
-    await clearDirectory(fs, joinPath(logs, to));
-    await new FileSystem(fs).write(joinPath(logs, to), entries);
-  };
+  return lines.join('');
 }

@@ -36,6 +36,12 @@ export async function commitsLeftBehind(
   return commitsOnlyIn(repo, from, held);
 }
 
+/** Commits whose parents were not fetched: git reads them as having none. */
+export async function shallowOf({ fs, dir }: { fs: GitFs; dir: string }): Promise<string> {
+  const path = `${await gitdirOf(fs, dir)}/shallow`;
+  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
+}
+
 /**
  * Commits reachable from `from` and from none of `others`, newest first. As in git's `limit_list`
  * the walk goes by commit date and stops a little below the oldest commit found, so it does not
@@ -46,12 +52,7 @@ export async function commitsOnlyIn(
   from: string,
   others: readonly string[],
 ): Promise<{ oid: string; subject: string }[]> {
-  const io = repo.fs.promises;
-  const gitdir = await gitdirOf(repo.fs, repo.dir);
-  // Commits whose parents were not fetched: git reads them as having none.
-  const shallow = String(
-    (await io.readFile(`${gitdir}/shallow`, 'utf8').catch(absentOnProbe)) || '',
-  );
+  const shallow = await shallowOf(repo);
   const seen = new Map<string, Seen>();
   const queue: Seen[] = [];
   const parentsOf = ({ oid, commit }: Seen) => (shallow.includes(oid) ? [] : commit.parent);
