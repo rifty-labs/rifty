@@ -1,16 +1,23 @@
 /** The words of script-syntax.ts: quotes, `$…` in all its forms, backticks; and what a parse error says. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import type { Dialect, Part, Program, Redirect, Word } from './script-tree.ts';
+import {
+  type Dialect,
+  PLACE,
+  type Part,
+  type Program,
+  type Redirect,
+  type Word,
+} from './script-tree.ts';
 
 /** A line's refusals: the feature named, and what to do meanwhile. */
 const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string]>> = {
   compound: [
     'compound-command',
-    'select, functions, [[ … ]] and time are not supported yet — use case, if, for, while and [ … ], or a node script',
+    'select, [[ … ]] and time are not supported yet — use case, if, for, while and [ … ], or a node script',
   ],
   builtin: [
     'builtin',
-    'this shell builtin (source, eval, exec, trap, shift, wait, …) is not implemented yet — use a node script',
+    'this shell builtin (exec, trap, wait, alias, declare, …) is not implemented yet — use a node script',
   ],
   option: ['builtin-option', 'this use of a shell builtin is not implemented yet'],
   disown: ['builtin', 'leave it out — a job started with & already outlives its line'],
@@ -30,7 +37,14 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
   nesting: ['nesting', 'the line nests too deep'],
 };
 
-export class ScriptSyntaxError extends SyntaxError {}
+export class ScriptSyntaxError extends SyntaxError {
+  constructor(
+    message: string,
+    readonly line: number,
+  ) {
+    super(message);
+  }
+}
 /** The input ends inside a construct: more text can complete it. */
 export class UnfinishedInput extends ScriptSyntaxError {}
 
@@ -75,6 +89,8 @@ export abstract class WordSyntax {
     protected depth: number,
     protected readonly dialect: Dialect = 'file',
     protected readonly background = true,
+    /** The line of the whole text that `source` starts on. */
+    private readonly first = 1,
   ) {}
 
   /** The program of a `$(`, up to its `)` and past it. */
@@ -83,23 +99,27 @@ export abstract class WordSyntax {
   protected abstract nestedProgram(source: string, at: number): Program;
 
   protected line(at: number): number {
-    return this.source.slice(0, at).split('\n').length;
+    return this.first - 1 + this.source.slice(0, at).split('\n').length;
   }
   protected location(at: number): string {
     return `${this.path}:${this.line(at)}`;
   }
   protected syntax(why: string, at: number): never {
-    throw new ScriptSyntaxError(`shell.script.syntax: ${this.location(at)}: ${why}`);
+    throw new ScriptSyntaxError(`shell.script.syntax: ${this.location(at)}: ${why}`, this.line(at));
   }
   protected unterminated(why: string, closing: string, at: number): never {
     if (this.dialect === 'file') this.syntax(why, at);
-    throw new UnfinishedInput(`shell: unexpected EOF while looking for matching \`${closing}'`);
+    throw new UnfinishedInput(
+      `shell: unexpected EOF while looking for matching \`${closing}'`,
+      this.line(at),
+    );
   }
   protected gap(name: string, what: string, at: number): never {
     if (this.dialect === 'file')
       throw new NotImplementedError(`shell.script.${name}`, `${this.location(at)}: ${what}`);
     const [feature, hint] = LINE_GAPS[name]!;
-    throw new NotImplementedError(`shell.${feature}`, `\`${what}\`: ${hint}`);
+    const where = this.path === '' ? '' : `${this.path}: line ${this.line(at)}: `;
+    throw new NotImplementedError(`shell.${feature}`, `${where}\`${what}\`: ${hint}`);
   }
   protected get char(): string {
     return this.source[this.i] ?? '';
@@ -235,6 +255,7 @@ export abstract class WordSyntax {
     if (this.dialect !== 'bash')
       throw new (this.source[this.i] ? ScriptSyntaxError : UnfinishedInput)(
         "shell: syntax error: Missing '))'",
+        this.line(this.i),
       );
     if (!this.char) this.unterminated('missing ))', ')', start);
     this.i = from;
@@ -289,18 +310,19 @@ export abstract class WordSyntax {
     const bash = this.dialect === 'bash';
     const rest = this.source.slice(this.i);
     if (bash && /^[ \t\n|]/u.test(rest)) this.lacks(start, 'parameter');
-    if (bash && /^#[a-zA-Z_]\w*\[/u.test(rest)) this.lacks(start, 'array');
+    const sized = /^#([a-zA-Z_]\w*\[[^\]]*\]?)/u.exec(rest)?.[1];
+    if (bash && sized && !PLACE.test(sized)) this.lacks(start, 'array');
     // `${#x}`; not `${#}`, `${#-x}`.
     const from = this.i;
     let name = '';
     if (this.char === '#') {
       this.i++;
-      name = this.lexeme(NAME);
+      name = this.parameterName();
     }
     const length = name !== '' && this.char === '}';
     if (!length) {
       this.i = from;
-      name = this.lexeme(NAME);
+      name = this.parameterName();
     }
     if (bash && name === '!' && /[\w@*#]/u.test(this.char)) this.lacks(start, 'parameter');
     if (bash && name && this.char === '[') this.lacks(start, 'array');
@@ -310,9 +332,18 @@ export abstract class WordSyntax {
       this.close(start);
       return { kind: 'bad', raw: this.source.slice(start, this.i), quoted };
     }
+    if (op?.kind === 'default' && op.test === '=' && name.endsWith(']')) this.lacks(start, 'array');
     this.close(start);
     this.special(name, this.source.slice(start, this.i), start);
     return { kind: 'parameter', name, quoted, ...(op ? { op } : {}) };
+  }
+  private parameterName(): string {
+    const name = this.lexeme(NAME);
+    const first = `${name}[0]`;
+    if (this.dialect !== 'bash' || !PLACE.test(first) || !this.source.startsWith('[0]', this.i))
+      return name;
+    this.i += 3;
+    return first;
   }
   private close(start: number): void {
     if (this.char !== '}') this.unterminated('missing }', '}', start);

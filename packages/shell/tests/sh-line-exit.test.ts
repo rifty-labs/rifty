@@ -166,11 +166,6 @@ describe('declared differences from dash in a sh -c line', () => {
   it.each<[string, Reading, Reading]>([
     ['echo "a\\tb"', [0, 'a\tb\n', ''], [0, 'a\\tb\n', '']],
     ['echo -e x', [0, '-e x\n', ''], [0, 'x\n', '']],
-    [
-      'cd /nope; echo $?',
-      [0, '2\n', "sh: 1: cd: can't cd to /nope\n"],
-      [0, '1\n', 'cd: /nope: No such file or directory\n'],
-    ],
   ])('%j', async (line, linux, ours) => {
     if (hasDash) expect(dash(line)).toEqual(linux);
     expect(await rifty(line)).toEqual(ours);

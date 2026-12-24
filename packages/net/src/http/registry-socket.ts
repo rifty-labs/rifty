@@ -7,6 +7,7 @@ import {
   nodeNetworkLoop,
   unpooledConcat,
 } from '@riftydev/io';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import {
   assertKeepAlive,
   assertNoDelay,
@@ -137,6 +138,8 @@ export class RegistrySocket extends Duplex {
   #pendingTlsWrite?: () => void;
   #resume: (() => void) | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #expire = (): void => {};
+  readonly #frame = asyncContext.c;
   timeout = 0;
   connecting = true;
 
@@ -198,13 +201,14 @@ export class RegistrySocket extends Duplex {
       if (this.timeout) this.once('timeout', cb);
       else this.removeListener('timeout', cb);
     }
+    this.#expire = bindFrame(() => this.emit('timeout'));
     this.#activity();
     return this;
   }
   #activity() {
     clearTimeout(this.#timer);
     if (this.timeout && !this.destroyed) {
-      this.#timer = setTimeout(() => this.emit('timeout'), this.timeout);
+      this.#timer = setTimeout(this.#expire, this.timeout);
       this.#timer.unref?.();
     }
   }
@@ -364,7 +368,8 @@ export class RegistrySocket extends Duplex {
       if (!this.#processEnd?.aborted) this.emit('close', ...args);
     };
     if (this.#preAborted) responseTick(() => close());
-    handleCompletion(() => responseTick(() => close(!!err)));
+    const closed = () => responseTick(() => close(!!err));
+    runInFrame(this.#frame, handleCompletion, undefined, [closed]);
   }
 }
 

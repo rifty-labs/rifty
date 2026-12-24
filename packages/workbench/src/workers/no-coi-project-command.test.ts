@@ -70,6 +70,23 @@ describe('no-COI invocation command', () => {
     });
   });
 
+  it('`sh -c` runs its line, from `xargs` too; a sh file is refused by name', async () => {
+    const { run } = fixture({
+      '/project/argv.cjs': 'console.log(process.argv[2]);',
+      '/project/x.sh': 'echo x\n',
+    });
+    expect(
+      await run(`sh -c 'node argv.cjs "$1"' _ a; echo b c | xargs -n1 sh -c 'echo "$0 $1"' _`),
+    ).toMatchObject({ exitCode: 0, stdout: 'a\n_ b\n_ c\n', stderr: '' });
+    expect(await run('sh x.sh')).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('shell.script.host'),
+    });
+    const only = { project: { root: '/project', allowedCommands: ['sh', 'echo'] } };
+    expect(await run("sh -c 'echo a'", only)).toMatchObject({ exitCode: 0, stdout: 'a\n' });
+    expect(await run("sh -c 'node argv.cjs a'", only)).not.toMatchObject({ exitCode: 0 });
+  });
+
   it('shares command stdin and EOF between fd 0 and the public stream', async () => {
     const { run } = fixture({
       '/project/input.cjs': `

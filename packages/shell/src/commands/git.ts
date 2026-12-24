@@ -34,6 +34,7 @@ import {
 import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
+import { doBranch } from './_git-branch.ts';
 import {
   EmptyPathspecError,
   type PathspecMapper,
@@ -892,24 +893,6 @@ function renderDiffEntries(
       ctx.stdout.write(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n`);
       for (const line of h.lines) ctx.stdout.write(`${line}\n`);
     }
-  }
-}
-
-async function doBranch(g: Git, ctx: CommandContext): Promise<number> {
-  try {
-    const [branches, current] = await Promise.all([g.listBranches(), g.currentBranch()]);
-    for (const b of branches) {
-      ctx.stdout.write(`${b === current ? '* ' : '  '}${b}\n`);
-    }
-    return 0;
-  } catch (e) {
-    // Defense-in-depth (corrupt repo): map iso-git NotFoundError to fatal 128
-    // rather than leak it as the shell's generic exit-1.
-    if (isNotFound(e)) {
-      ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-      return 128;
-    }
-    throw e;
   }
 }
 
@@ -2888,8 +2871,7 @@ async function runGit(
       case 'diff':
         return doDiff(g, args, ctx, mapPathspec);
       case 'branch':
-        // TODO(backlog: shell/git-branch-create-silently-ignored) — positional name dropped, lists instead of creating.
-        return doBranch(g, ctx);
+        return doBranch(g, args, ctx);
       case 'checkout':
         if (prepared?.kind === 'checkout-error') {
           return renderCheckoutOrFatal(prepared.error, ctx);

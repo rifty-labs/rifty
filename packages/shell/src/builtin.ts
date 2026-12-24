@@ -34,7 +34,7 @@ export function parse(
   const { options, rest } = optionsOf(name, args, bash);
   const { runs, lacks } = spec(name, bash);
   const flags = new Map<string, string>();
-  for (const { letter, value } of options) {
+  for (const { letter, on, value } of options) {
     const known = letter !== ':' && `${runs}${lacks}`.includes(letter);
     if (known && (value !== undefined || !`${runs}${lacks}`.includes(`${letter}:`))) {
       flags.set(letter, value ?? '');
@@ -47,7 +47,9 @@ export function parse(
       if (name === 'export' || name === 'unset') throw new Exit(2, false);
       return 2;
     }
-    report(`${name}: -${letter}: ${known ? 'option requires an argument' : 'invalid option'}`);
+    report(
+      `${name}: ${on ? '-' : '+'}${letter}: ${known ? 'option requires an argument' : 'invalid option'}`,
+    );
     writerOf(fds, 2).write(`${name}: usage: ${OPTIONS[name]!.usage}\n`);
     return 2;
   }

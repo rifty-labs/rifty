@@ -332,6 +332,13 @@ export const jobs: Builtin = (call, { bash }) => {
   return status;
 };
 
-export function told(table: Jobs, of: readonly Job[], forgotten = false): void {
+/** An interactive bash tells of its ended jobs before the next prompt. */
+export function tell(table: Jobs, write: (text: string) => void): void {
+  const ended = table.own().filter((job) => job.exit);
+  for (const job of ended) write(table.line(job, true));
+  told(table, ended);
+}
+
+function told(table: Jobs, of: readonly Job[], forgotten = false): void {
   for (const job of of) if (job.exit) table.drop(job, forgotten);
 }

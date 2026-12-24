@@ -167,6 +167,12 @@ describe('shipped ES2022 floor', () => {
     ).toContain('union');
   });
 
+  it("a script file is a whole program: webpack's build parses the .js files it emits (ADR-0640)", () => {
+    const file = '../../packages/runtime-js/src/builtins/node-glob/generated/node-glob.js';
+    expect(violations(readFileSync(new URL(file, import.meta.url), 'utf8'))).toEqual([]);
+    expect(violations('return host;').join()).toContain("'return' outside of function");
+  });
+
   it('accepts ES2022 syntax, library name tables and own with methods', () => {
     expect(
       violations(`
