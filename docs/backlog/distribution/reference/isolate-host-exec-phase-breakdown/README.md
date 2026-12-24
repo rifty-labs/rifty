@@ -301,17 +301,23 @@ rifty's own per-`exec` code only (the user's hold above). Candidates ordered by 
 context with the worker's top-level-only code cache, profiled with `--cpu-prof`; isolated-vm's profiler slows a run
 ~10× at ~30 samples) — an ordering, never a number of record. Steps, each its own commit:
 
-1. `templateIndex` reads each path through one `Uint16Array` scratch and `String.fromCharCode` over a view (was a
-   null-prototype array via `DataView`): the template-index row of `restoreLayered`.
+1. `readUtf16` (paths and link targets of the pack and the state) reads the bytes of its `DataView` through one
+   `Uint8Array` view into one `Uint16Array` scratch and `String.fromCharCode` over views of it, after the view's own
+   bounds checks at both ends (main's #1425, merged in: a prototype-less array filled by `getUint16` per unit): the
+   template-index row of `restoreLayered`. Cold `templateIndex` in Node, processes interleaved, n 15, unlocked: paired
+   −3.4 ms against main's (p25…p75 −5.5…−2.0).
 2. `cjs-module-lexer`'s wasm decoded at load by runtime-js `decodeBase64` (an esbuild patch of its `lexer.mjs`, one exact
    match or the build fails), not by the shim's JS `atob` through `Uint8Array.from`: the bundle's top-level run.
 3. `normalizePath`'s already-normal check without splitting the path; the memory VFS's walk over segments without an
    array: `require`'s `resolve`.
 4. The guest's UTF-8 decode reads an ASCII run of 64+ bytes in place (`String.fromCharCode` over a `Uint8Array` view of
    the input) instead of copying it unit by unit: `require`'s `read` (module text).
+5. `templateIndex`'s path list and children lists are prototype-less plain arrays, not `NullArray`s (whose element
+   stores V8 13.6 runs several times slower, #1425): the template-index row again. `exec-vm.mjs`, empty file, three
+   interleaved pairs, n 11 each: `restoreLayered` 21.2 → 18.6 ms.
 
-**Paired** (`pair.mjs --level light --rounds 5 --cycles 8 --max-load 20`, main `59b63ca6b` `guest.js` `33ca3237…` vs head
-`41ee6ff53` `0c5b2cfb…`): pending — `/tmp/rifty-heavy.lock` held by other tracks' series.
+**Paired** (`pair.mjs --level light --rounds 5 --cycles 6 --max-load 20`, main vs head, one hold with the memory rows):
+pending — `/tmp/rifty-heavy.lock` held by other tracks' series; queued.
 
 **Memory**: pending (same hold: `runCode` / `exec` floor at 1 MiB steps, guest `heapUsed` after set-up, the least
 `memoryLimitMb` over the template).
@@ -334,7 +340,10 @@ lazily compiles each function its run calls — the bundle's init, `setUp`, the 
 
 **Not taken**: the bundled TypeScript compiler (5.5 MB of `guest.js`; the manager's decision 2026-12-24: not in this
 PR) → `distribution/isolate-guest-bundle-typescript-per-isolate`. PR #764's lazy lexer init (the lexer's decode at
-first use reads the guest's `Buffer.from`).
+first use reads the guest's `Buffer.from`). Tried and dropped: `readUtf16` over a `Uint8Array` argument (−5.6 ms
+cold against main's, −2 more than step 1) — it changes the decoder's signature main's own row calls; the UTF-8 decode's
+ASCII scan four bytes at a time — `decodeUtf8` is ~25 ms of `require('exceljs')` with the `fromCharCode` floor ~12
+(Node, warm); the scan's share, ~5 ms by estimate, is ~1 % of an `exec`, under the pair's noise: not built.
 
 ## Not verified
 
