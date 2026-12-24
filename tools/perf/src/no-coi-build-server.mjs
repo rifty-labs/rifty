@@ -58,35 +58,42 @@ function wallOrigin() {
   return wall - now;
 }
 
-/** `snapshot`: the produced archive, or undefined where the route has none. */
-export async function startBenchServer({ files, upstream, cacheDir, network, snapshot }) {
-  const origin = wallOrigin();
-  const clock = () => origin + performance.now();
-  const registry = registryCache(upstream, cacheDir);
+/**
+ * `send(response, body, sent)` over `network`'s link, one for all of a server's answers. `sent`:
+ * `[time, bytes]` on `clock` as each part is handed to the socket, read before the write (on a
+ * paced link, once the link frees the part): the page can get a byte before the write returns.
+ */
+export function createLink(network, clock) {
   const profile = NETWORKS[network];
-  const log = [];
-  const failures = [];
   let linkFreeAt = 0;
-
-  /** `sent`: `[time, bytes]` as each part leaves, on the `at` clock. */
-  async function send(response, body, sent) {
-    const left = (bytes) => sent?.push([clock(), bytes]);
+  return async (response, body, sent) => {
     if (profile === null) {
-      response.end(body);
-      return void left(body.length);
+      sent?.push([clock(), body.length]);
+      return void response.end(body);
     }
     for (let offset = 0; offset < body.length; offset += CHUNK) {
       const chunk = body.subarray(offset, offset + CHUNK);
       const now = performance.now();
       linkFreeAt = Math.max(now, linkFreeAt) + (chunk.length / profile.bytesPerSecond) * 1000;
       await sleep(linkFreeAt - now);
+      sent?.push([clock(), chunk.length]);
       response.write(chunk);
-      left(chunk.length);
     }
     response.end();
-  }
+  };
+}
 
-  /** `at`: when the request arrived, on the clock the page's `readyAt` reads; `sent`: rifty's bytes as they left. */
+/** `snapshot`: the produced archive, or undefined where the route has none. */
+export async function startBenchServer({ files, upstream, cacheDir, network, snapshot }) {
+  const origin = wallOrigin();
+  const clock = () => origin + performance.now();
+  const send = createLink(network, clock);
+  const registry = registryCache(upstream, cacheDir);
+  const profile = NETWORKS[network];
+  const log = [];
+  const failures = [];
+
+  /** `at`: when the request arrived, on the clock the page's `readyAt` reads; `sent`: rifty's bytes as handed to the socket. */
   async function answer(request, at) {
     const path = decodeURIComponent(new URL(request.url, 'http://bench.invalid').pathname);
     if (path === '/') return { type: 'text/html', body: Buffer.from(PAGE), cache: 'no-store' };

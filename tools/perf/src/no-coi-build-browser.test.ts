@@ -134,17 +134,27 @@ describe('bootRun', () => {
 
 /**
  * A page that reads ready as `consumer/page.ts` does (`performance.timeOrigin + bootMs`): its Worker,
- * then `/before.js`, are awaited by ready; `/after.js` is asked for by the route, after it.
+ * then `/before.js`, are awaited by ready; `/after.js` is asked for by the route, after it. Each side
+ * of ready is `PAUSE_MS` from the nearest request, by timer on the page's monotonic clock: the page
+ * and the server read across clocks that agree to ~0.2 ms (Linux: wall − monotonic moves only when the
+ * wall is stepped; Chromium clamps `timeOrigin` and `now()` to 0.1 ms each), and no verdict rests on
+ * a smaller difference than 25× that.
  */
+const PAUSE_MS = 5;
 const PAGE_FILES = {
   '/page/page.js': `const worker = new Worker('/w.js');
 const opened = new Promise((resolve) => { worker.onmessage = resolve; }).then(async () => {
   await (await fetch('/before.js')).text();
+  await new Promise((resolve) => setTimeout(resolve, ${PAUSE_MS}));
   return performance.now();
 });
 globalThis.bench = {
   async boot() { const bootMs = await opened; return { bootMs, readyAt: performance.timeOrigin + bootMs }; },
-  async applySnapshot() { await (await fetch('/after.js')).text(); return 0; },
+  async applySnapshot() {
+    await new Promise((resolve) => setTimeout(resolve, ${PAUSE_MS}));
+    await (await fetch('/after.js')).text();
+    return 0;
+  },
   async write() {},
   async build() { return 0; },
   async dist() { return {}; },
