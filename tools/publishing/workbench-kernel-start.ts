@@ -12,6 +12,6 @@ addEventListener('message', keep);
 // The kernel's graph has no top-level await, so no message can reach both listeners.
 await import('./workbench-kernel-asset.ts');
 removeEventListener('message', keep);
-for (const event of early) dispatchEvent(event);
+for (const event of early.splice(0)) dispatchEvent(event);
 
 export {};

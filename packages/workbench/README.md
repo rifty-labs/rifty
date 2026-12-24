@@ -44,7 +44,8 @@ sibling, and every worker its unhashed `zlib.wasm` and `node-crypto.wasm` siblin
 program's or a git commit's first compression (26 KB gzipped; git works without it) and first `node:crypto` key, signature,
 cipher or password hash (0.7 MB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
-directory path).
+directory path). Serve names with a content hash as `Cache-Control: public, max-age=31536000, immutable`:
+every process start asks for them, and otherwise waits for the server each time.
 No host Worker/SW bundling or builtin aliases.
 
 Serve JS as JavaScript and WASM as `application/wasm`, from a secure context.
