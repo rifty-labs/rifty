@@ -722,6 +722,19 @@ const TAKEN: Record<string, string[]> = {
     'fetch -q',
     'merge -q FETCH_HEAD',
   ],
+  'a branch to merge, and no remote it is of': [
+    'checkout -q -b local',
+    'config branch.local.merge refs/heads/side',
+    'fetch -q',
+    'merge FETCH_HEAD',
+    'pull -q',
+  ],
+  'one branch cloned, a branch to merge and no remote it is of': [
+    'checkout -q -b local',
+    'config branch.local.merge refs/heads/side',
+    'pull -q',
+  ],
+  'a directory of branches gone there, a branch in its place': ['fetch -q -p'],
   'one branch asked for with --prune': ['fetch -q -p origin side'],
   'an address asked with --prune': ['fetch -q -p UP side'],
   'all asked with --prune': ['fetch -q -p'],
@@ -747,6 +760,11 @@ const TAKEN: Record<string, string[]> = {
     'fetch -q -p --prune-tags origin side',
   ],
   'tags: a directory of them gone, --prune-tags': ['tag deep/1', 'fetch -q -p --prune-tags'],
+  'tags: the branch cloned gone there, --prune --prune-tags': [
+    'config remote.origin.fetch +refs/heads/gone:refs/remotes/origin/gone',
+    'tag local',
+    'fetch -q -p --prune-tags',
+  ],
   'tags: --prune-tags alone': ['tag local', 'fetch -q --prune-tags'],
   'into a new repository, its only remote not origin': ['fetch -q'],
   'into a branch without a commit': [
@@ -763,6 +781,8 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
     up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
     up.git('commit', '-qm', 'one').git('branch', 'side').git('branch', 'gone');
     const tags = name.startsWith('tags');
+    const moved = name.startsWith('a directory of branches');
+    if (moved) up.git('branch', 'dir/x');
     if (tags) up.git('tag', 'kept').git('tag', 'dropped');
     const { server, port } = await startGitServer(root);
     try {
@@ -792,6 +812,7 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
         .git('commit', '-qm', 'side')
         .git('branch', '-D', 'gone');
       up.git('checkout', '-q', 'main').write('a', '2\n').git('commit', '-qam', 'two');
+      if (moved) up.git('branch', '-D', 'dir/x').git('branch', 'dir');
       if (tags) up.git('tag', '-d', 'dropped').git('tag', 'new').git('tag', 'deep');
       for (const line of lines) {
         const git = native(host, line.replace('UP', file).split(' '));
@@ -944,3 +965,67 @@ it.runIf(gitHttpBackendAvailable()).each([600, 2000])(
     }
   },
 );
+
+it.runIf(gitHttpBackendAvailable())('a fetch without its pack moves no branch', async () => {
+  const up = new Repo(join(root, 'nopack'));
+  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+  up.git('commit', '-qm', 'one').git('branch', 'old');
+  let whole = true;
+  const { server, port } = await startGitServer(root, (env) =>
+    whole || env.REQUEST_METHOD === 'GET'
+      ? gitHttpBackend(env)
+      : {
+          cgi: spawn('sh', ['-c', "git http-backend | perl -0777 -pe 's/....\\x01PACK.*//s'"], {
+            env,
+          }),
+        },
+  );
+  try {
+    installMemoryFs();
+    const shell = new Shell({ cwd: '/', env: ENV });
+    const run = (line: string) => shell.run(line);
+    expect((await run(`git clone http://localhost:${port}/nopack/.git r; cd r`)).exitCode).toBe(0);
+    save('/r', join(root, 'nopack-0'));
+    const before = state(join(root, 'nopack-0')).refs;
+    up.git('checkout', '-q', '-b', 'other').write('a', '2\n').git('commit', '-qam', 'two');
+    up.git('tag', 'v2');
+    whole = false;
+    for (const [n, line] of ['git fetch', 'git fetch --tags', 'git fetch origin other'].entries()) {
+      expect((await run(line)).exitCode, line).toBe(128);
+      const back = join(root, `nopack-${n + 1}`);
+      save('/r', back);
+      expect(state(back).refs, line).toBe(before);
+      expect(native(back, ['fsck']).code, line).toBe(0);
+    }
+    whole = true;
+    expect((await run('git fetch; git rev-parse origin/other')).stdout).toBe(
+      native(up.dir, ['rev-parse', 'other']).out,
+    );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it.runIf(gitHttpBackendAvailable())('pull knows no --prune-tags', async () => {
+  const up = new Repo(join(root, 'pulltags'));
+  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+  up.git('commit', '-qm', 'one');
+  const { server, port } = await startGitServer(root);
+  try {
+    installMemoryFs();
+    const shell = new Shell({ cwd: '/', env: ENV });
+    await shell.run(`git clone http://localhost:${port}/pulltags/.git r; cd r; git tag local`);
+    up.write('a', '2\n').git('commit', '-qam', 'two');
+    const host = join(root, 'pulltags-host');
+    native(root, ['clone', '-q', `file://${up.dir}`, host]);
+    const [run, git] = [
+      await shell.run('git pull -p --prune-tags'),
+      native(host, ['pull', '-p', '--prune-tags']),
+    ];
+    expect(run.exitCode).toBe(git.code);
+    expect(run.stderr.split('\n').slice(0, 2)).toEqual(git.err.split('\n').slice(0, 2));
+    expect((await shell.run('git tag; cat a')).stdout).toBe('local\n1\n');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

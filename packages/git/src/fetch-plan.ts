@@ -1,7 +1,6 @@
 /** What `fetch` and `pull` ask a server for, decided in one place: isomorphic-git is told all of it. */
 import git from 'isomorphic-git';
 import { isGitNotFound } from './errors.ts';
-import { ADDRESS } from './fetch-store.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { onlyBranch } from './one-branch.ts';
 import { getSetting } from './repo-config.ts';
@@ -23,7 +22,8 @@ interface Asked {
 }
 
 interface Request {
-  readonly remote: string;
+  /** None for an address. */
+  readonly remote: string | undefined;
   readonly remoteRef: string;
   readonly singleBranch: boolean;
   readonly prune: boolean;
@@ -51,19 +51,21 @@ export async function planFetch(repo: Repo, asked: Asked): Promise<FetchPlan> {
   const current = (await git.currentBranch(repo)) || undefined;
   const setting = async (key: string) =>
     current && getSetting(repo.fs, repo.dir, `branch.${current}.${key}`);
-  const followed = (await setting('remote')) || (await defaultRemote(repo));
+  const setRemote = (await setting('remote')) || undefined;
+  const followed = setRemote ?? (await defaultRemote(repo));
   const remote = asked.remote ?? followed;
   const only = url === undefined ? await onlyBranch(repo, remote) : undefined;
   const own = only && `refs/heads/${only.branch}`;
 
   const named = asked.remoteRef ?? asked.ref ?? (url === undefined ? undefined : 'HEAD');
-  const merge = (await setting('merge')) || undefined;
+  // git reads it only beside the remote it is a branch of.
+  const merge = setRemote && ((await setting('merge')) || undefined);
   const upstream = remote === followed ? merge : undefined;
   // git merges a remote's only branch where the current one follows none at all.
   const target = named ?? (merge ? upstream : own);
 
   const request = (remoteRef: string, singleBranch: boolean): Request => ({
-    remote: url === undefined || asked.remote ? remote : ADDRESS,
+    remote: url === undefined || asked.remote ? remote : undefined,
     remoteRef,
     singleBranch,
     // git prunes where the branches asked for go: beside a named one that is nowhere.
