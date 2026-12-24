@@ -66,7 +66,7 @@ const refuse = (name: string): never => {
  * reads another commit for. In a form rifty may read otherwise it is refused: a wrong history loses
  * a branch.
  */
-async function changesOf(repo: History): Promise<Changes> {
+async function changesOf(repo: Pick<History, 'fs' | 'dir'>): Promise<Changes> {
   const io = repo.fs.promises;
   const gitdir = await gitdirOf(repo.fs, repo.dir);
   for (const name of ['commondir', 'info/grafts']) {
@@ -88,7 +88,10 @@ async function changesOf(repo: History): Promise<Changes> {
 }
 
 /** Refused, if git reads another object for `oid`. */
-async function changesFor(repo: History, oid: string): Promise<Changes> {
+export async function changesFor(
+  repo: Pick<History, 'fs' | 'dir' | 'cache'>,
+  oid: string,
+): Promise<Changes> {
   repo.cache.changes ??= changesOf(repo);
   const changes = await repo.cache.changes;
   if (changes.replaced.has(oid)) refuse(`refs/replace/${oid}`);

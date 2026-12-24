@@ -63,7 +63,7 @@ Smaller differences, same table:
 | `-m`, `-M` to a branch whose reflog is a link | the link gives way | the same refusal |
 | `-m`, `-M` of a branch whose reflog is a link | `reflog for refs/heads/<x> is a symlink`, exit 128 | the same refusal; `-m x x`: exit 0, nothing changes |
 | `--contains HEAD` where a parent of that commit is lost | 2.53: the list and errors, exit 0; 2.56: `failed to check reachability`, exit 128 | the list where the walk does not need the parent, else `Could not find <oid>`, exit 128 |
-| `--contains <name>` where `git replace` changes the tag `<name>`, or a commit `main~1` goes through | by the replacement | by what is stored: another list, exit 0 |
+| an object that `git replace` changes: `git log`, `show`, `diff`, `merge`, a start point `main~1` and the others that do not refuse `git.history` (`branch -d`, `-vv`, `--contains`, `checkout` away from a detached HEAD do) | by the replacement | by what is stored, exit 0 |
 | `-rv` with a remote branch that holds an annotated tag | the subject of the tag | of its commit |
 | `git commit`, `git reset` on a branch that is a link | the link gives way; where it leads to no ref, an error (`commit` 128, `reset` 1) | written through the link into the file it leads to |
 | `branch a b c` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |

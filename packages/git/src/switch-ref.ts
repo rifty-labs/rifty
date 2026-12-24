@@ -32,7 +32,7 @@ export interface SwitchRepo {
   /** A fresh view for one status walk. */
   statusFs(): GitFs;
   readonly dir: string;
-  resolveRevision(rev: string): Promise<string>;
+  resolveRevision(rev: string, asGit?: boolean): Promise<string>;
   /** The host's word on every path of the two commits, before anything is written. */
   preflight(refs: string[]): Promise<void>;
 }

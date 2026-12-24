@@ -740,6 +740,57 @@ it.each(Object.keys(STRANGE))('%s: refused, nothing changes', async (name) => {
   }
 });
 
+/** `one` and `two` go off `base`; `main` has another history. */
+const spread = (r: Repo) => {
+  history({ b: [1], o: [2, 'b'], t: [3, 'b'], n: [4, 'o'] }, 't', 'n')(r);
+  r.git('branch', 'one', 'topic~1').git('tag', '-am', 'first', 'named', 'one');
+  r.git('update-ref', 'refs/remotes/origin/at', 'one');
+};
+/** By the replacement git answers otherwise; by what is stored a script gets a wrong list. */
+it.each<[line: string, change: (r: Repo) => void]>([
+  [
+    'branch --contains named',
+    (r) => r.git('tag', '-am', 'other', 'newer', 'main').git('replace', 'named', 'newer'),
+  ],
+  [
+    'branch --format=%(refname) --contains named~1',
+    (r) => r.git('tag', '-am', 'other', 'newer', 'main').git('replace', 'named', 'newer'),
+  ],
+  ['branch --contains topic~1', (r) => r.git('replace', 'topic', 'main')],
+  ['branch -r --contains main~2', (r) => r.git('replace', '--graft', 'main~1', 'topic')],
+  ['branch --contains topic^', (r) => r.git('replace', '--graft', 'topic', 'main')],
+  ['branch -d one', (r) => r.git('checkout', '-q', 'topic').git('replace', '--graft', 'topic')],
+  [
+    'branch -d one',
+    (r) => {
+      r.git('tag', '-am', 'other', 'newer', 'side');
+      r.git('update-ref', 'refs/remotes/origin/one', 'named').git(
+        'config',
+        'remote.origin.url',
+        'u',
+      );
+      r.git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*');
+      r.git('config', 'branch.one.remote', 'origin').git(
+        'config',
+        'branch.one.merge',
+        'refs/heads/one',
+      );
+      r.git('replace', 'named', 'newer');
+    },
+  ],
+])('git replace in the way of %s: refused, nothing changes', async (line, change) => {
+  const setup = (r: Repo) => {
+    spread(r);
+    change(r);
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  const { git: plain } = await both(spread, line);
+  const { git, rifty } = await both(setup, line);
+  expect([git.code, git.out]).not.toEqual([plain.code, plain.out]);
+  expect(rifty.err).toContain('git.history (what .git/refs/replace/');
+  expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
+});
+
 it('a replacement of a commit that is not in the way changes no answer', async () => {
   // As `git filter-repo` 2.38 leaves them: the old commits, in no history now, for the new ones.
   const setup = (r: Repo) => {
@@ -748,7 +799,12 @@ it('a replacement of a commit that is not in the way changes no answer', async (
     r.git('update-ref', `refs/replace/${'1'.repeat(40)}`, 'main').git('pack-refs', '--all');
     r.git('update-ref', `refs/replace/${'2'.repeat(40)}`, 'topic');
   };
-  for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
+  for (const line of [
+    'branch -vv',
+    'branch --contains main~1',
+    'branch -d topic',
+    'checkout main',
+  ]) {
     const { git, rifty } = await both(setup, line);
     expect(rifty).toEqual(git);
   }

@@ -39,7 +39,7 @@ import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
 import { history } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
-import { shallowOf } from './left-behind.ts';
+import { changesFor, shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
@@ -135,7 +135,8 @@ export interface Git {
   /** Make, rename or delete a branch, or set what it follows; HEAD follows a rename. */
   branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
-  resolveRevision(rev: string): Promise<string>;
+  /** `asGit`: refuse where git goes by a replacement of what is on the way, not by what is stored. */
+  resolveRevision(rev: string, asGit?: boolean): Promise<string>;
   /** As {@link resolveRevision}, a tag's own object left unpeeled. */
   resolveObjectRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
@@ -260,12 +261,14 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     });
   };
 
-  const peelTag = async (oid: string): Promise<{ oid: string; type: string }> => {
+  type Seen = (oid: string) => Promise<unknown>;
+  const peelTag = async (oid: string, see?: Seen): Promise<{ oid: string; type: string }> => {
     let current = oid;
     const seen = new Set<string>();
     while (true) {
       if (seen.has(current)) throw new Error(`tag cycle while peeling ${oid}`);
       seen.add(current);
+      await see?.(current);
       const obj = await git.readObject({ fs, dir, oid: current, format: 'parsed' });
       if (obj.type !== 'tag') return { oid: current, type: obj.type };
       const tag = obj.object as { object: string };
@@ -273,28 +276,34 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     }
   };
 
-  const peelTagToCommit = async (oid: string): Promise<string> => {
-    const peeled = await peelTag(oid);
+  const peelTagToCommit = async (oid: string, see?: Seen): Promise<string> => {
+    const peeled = await peelTag(oid, see);
     if (peeled.type !== 'commit') {
       throw new NotCommitError(peeled.oid, peeled.type);
     }
     return peeled.oid;
   };
 
-  const resolveRevision = async (rev: string): Promise<string> => {
+  const resolveRevision = async (rev: string, asGit = false): Promise<string> => {
     if (rev.includes('@{')) {
       throw new NotImplementedError('git.revspec.reflog', `unsupported reflog revspec: ${rev}`);
     }
     if (/\^\{/.test(rev)) {
       throw new NotImplementedError('git.revspec.peel', `unsupported peel revspec: ${rev}`);
     }
+    const repo = { fs: carrier.fs, dir, cache: {} };
+    const see = asGit ? (at: string) => changesFor(repo, at) : undefined;
     const firstMarker = rev.search(/[~^]/);
-    if (firstMarker === -1) return peelTagToCommit(await resolvePlain(rev));
-    let oid = await peelTagToCommit(await resolvePlain(rev.slice(0, firstMarker)));
+    if (firstMarker === -1) return peelTagToCommit(await resolvePlain(rev), see);
+    let oid = await peelTagToCommit(await resolvePlain(rev.slice(0, firstMarker)), see);
     const shallow = await shallowOf({ fs: carrier.fs, dir });
     const cache = {}; // Else each step reads the index of the pack again.
-    const parentsOf = async (at: string) =>
-      shallow.includes(at) ? [] : (await git.readCommit({ fs, dir, oid: at, cache })).commit.parent;
+    const parentsOf = async (at: string) => {
+      await see?.(at);
+      return shallow.includes(at)
+        ? []
+        : (await git.readCommit({ fs, dir, oid: at, cache })).commit.parent;
+    };
     let i = firstMarker;
     while (i < rev.length) {
       const op = rev[i];

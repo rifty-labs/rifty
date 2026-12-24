@@ -330,7 +330,7 @@ export async function listBranchEntries(
   const refs = await readRefs(repo);
   const cached: History = { fs, dir, refs, cache: {} };
   const wanted: string[] = [];
-  for (const rev of contains ?? []) wanted.push(await repo.resolveRevision(rev));
+  for (const rev of contains ?? []) wanted.push(await repo.resolveRevision(rev, true));
   let entries: BranchEntry[] = [];
   const current = await currentOf(repo);
   if (local && current === undefined) {

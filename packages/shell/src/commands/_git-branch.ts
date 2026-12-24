@@ -190,15 +190,17 @@ async function commitsOf(g: Git, names: readonly string[]): Promise<string[]> {
   const commits: string[] = [];
   for (const name of names) {
     commits.push(
-      await g.resolveRevision(name.replace(/^@(?=$|[~^])/, 'HEAD')).catch((error: unknown) => {
-        if (error instanceof NotImplementedError) throw error;
-        throwIfStorageFailure(error);
-        const why = error instanceof NotCommitError ? `${error.message}\nerror: ` : '';
-        const known = why || /^[0-9a-f]{40}$/i.test(name);
-        throw new OptionError(
-          `${why}${known ? 'no such commit' : 'malformed object name'} ${name}`,
-        );
-      }),
+      await g
+        .resolveRevision(name.replace(/^@(?=$|[~^])/, 'HEAD'), true)
+        .catch((error: unknown) => {
+          if (error instanceof NotImplementedError) throw error;
+          throwIfStorageFailure(error);
+          const why = error instanceof NotCommitError ? `${error.message}\nerror: ` : '';
+          const known = why || /^[0-9a-f]{40}$/i.test(name);
+          throw new OptionError(
+            `${why}${known ? 'no such commit' : 'malformed object name'} ${name}`,
+          );
+        }),
     );
   }
   return commits;
