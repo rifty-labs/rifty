@@ -1,10 +1,25 @@
 vite8-node-modules.json.gz contains the npm package lightningcss-wasm@1.33.0, unmodified.
 
-lightningcss-wasm is licensed under the Mozilla Public License 2.0, whose text follows. Its source
-code: https://github.com/parcel-bundler/lightningcss/tree/v1.33.0
+lightningcss-wasm is licensed under the Mozilla Public License 2.0, whose text is below. Its source
+code: https://github.com/parcel-bundler/lightningcss/tree/1d680fa14e9a089c92dc0929f869d6757ae91c30
 
-It bundles napi-wasm@1.1.3 by Devon Govett under the MIT license:
-https://github.com/devongovett/napi-wasm
+It bundles napi-wasm@1.1.3 by Devon Govett (https://github.com/devongovett/napi-wasm), whose
+package.json says "license": "MIT" and which ships no license file. The text of the MIT license:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------
 
