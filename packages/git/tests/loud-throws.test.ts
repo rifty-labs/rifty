@@ -13,7 +13,7 @@
 import { inspect } from 'node:util';
 import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
-import { mapGitNetworkError } from '../src/errors.ts';
+import { mapGitNetworkError, withoutLogins } from '../src/errors.ts';
 import { makeGit } from '../src/git.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
@@ -212,6 +212,13 @@ describe('mapGitNetworkError: the login in an address', () => {
     expect(error.message).toBe('no answer from http://host/x, http://host/x.');
   });
 
+  // Cut at the first `@`, it leaves `ss@host`.
+  it('goes from an address alone, up to the last @', () => {
+    const address = 'https://user:p@ss@host/repo.git';
+    expect(withoutLogins(address, [address])).toBe('https://host/repo.git');
+    expect(withoutLogins(`From ${address}`, [address])).toBe('From https://host/repo.git');
+  });
+
   it('goes whole where another one begins it', () => {
     const error = new Error('of http://me@s3cret@host/x');
     thrown(error, ['http://me@other/', 'http://me@s3cret@host/x']);
@@ -302,7 +309,7 @@ describe('mapGitNetworkError: the login in an address', () => {
       await git.commit({ message: 'm', author });
       if (verb === 'fetch <url>') return git.fetch({ url });
       if (verb === 'pull <url>') return git.pull({ url, author });
-      if (verb === 'push <url>') return git.push({ url });
+      if (verb === 'push <url>') return git.push({ url, ref: 'HEAD' });
       const other = verb === 'push to pushDefault' || verb === 'fetch of a branch';
       if (verb !== 'push to pushurl') await git.addRemote(other ? 'far' : 'origin', url);
       else {
@@ -315,7 +322,7 @@ describe('mapGitNetworkError: the login in an address', () => {
         await git.setConfig(`branch.${await git.currentBranch()}.remote`, 'far');
       }
       if (verb.startsWith('fetch')) return git.fetch();
-      return verb === 'pull' ? git.pull({ author }) : git.push();
+      return verb === 'pull' ? git.pull({ author }) : git.push({ ref: 'HEAD' });
     };
     await expect(run()).rejects.toThrow('asked');
     expect(asked).toEqual([['host', `Basic ${btoa(sent)}`]]);

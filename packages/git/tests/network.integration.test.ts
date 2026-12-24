@@ -633,4 +633,20 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     await expect(g.resolveRef('refs/remotes/far/safe')).resolves.toMatch(/^[0-9a-f]{40}$/);
     await expect(g.resolveRef('refs/remotes/origin/safe')).rejects.toThrow();
   });
+
+  it.each([
+    ['remote.pushDefault', 'pushdefault.git'],
+    ['branch.main.pushRemote', 'pushremote.git'],
+  ])('a push by %s writes the refs of the remote it went to', async (key, bare) => {
+    execFileSync('git', ['clone', '-q', '--bare', 'repo.git', bare], { cwd: reposDir });
+    execFileSync('git', ['-C', bare, 'config', 'http.receivepack', 'true'], { cwd: reposDir });
+    const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/p', http: HTTP, corsProxy: '' });
+    await g.clone({ url: `http://127.0.0.1:${port}/repo.git` });
+    await g.addRemote('far', `http://127.0.0.1:${port}/${bare}`);
+    await g.setConfig(key, 'far');
+    const mine = await g.commit({ message: 'mine', author: AUTHOR });
+    await g.push();
+    expect(await g.resolveRef('refs/remotes/far/main')).toBe(mine);
+    expect(await g.resolveRef('refs/remotes/origin/main')).toBe(expectedSha);
+  });
 });

@@ -34,6 +34,7 @@ import {
   guardSurface,
 } from './exact-read-failures.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
+import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
@@ -147,8 +148,8 @@ export interface Git {
   fetch(args?: FetchArgs): Promise<void>;
   /** Fetch + merge into the current branch (`url` optional → remote config). */
   pull(args: PullArgs & { author: GitIdentity }): Promise<void>;
-  /** Push refs to a remote (`url`/`remote` optional → remote config). */
-  push(args?: PushArgs): Promise<void>;
+  /** Push to a remote (`url`/`remote` optional → config). Answers the refs written on the server. */
+  push(args?: PushArgs): Promise<string[]>;
 }
 
 export function makeGit(opts: MakeGitOptions): Git {
@@ -650,9 +651,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return undefined;
     };
     if (url) return { url: escapedLogin(url), remote };
-    const branch = `branch.${ref || (await curBranch())}`;
-    const own = push && ([`${branch}.pushRemote`, 'remote.pushDefault'] as const);
-    const name = remote || (await first(...(own || []), `${branch}.remote`)) || 'origin';
+    const name = remote || (await first(`branch.${ref || (await curBranch())}.remote`)) || 'origin';
     const found = await first(push && `remote.${name}.pushurl`, `remote.${name}.url`);
     return { url: found && escapedLogin(found), remote: name };
   };
@@ -1052,18 +1051,19 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        await git.push({
+        const target = await pushTarget({ fs: carrier.fs, dir }, args);
+        const { refs } = await git.push({
           fs,
           http,
           dir,
-          ...(await placeOf(args, true)),
+          ...target,
+          ...(await placeOf({ url: args.url, remote: target.remote }, true)),
           corsProxy,
-          ref: args.ref,
-          remoteRef: args.remoteRef,
           force: args.force,
           delete: args.delete,
           onAuth,
         });
+        return Object.keys(refs);
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }

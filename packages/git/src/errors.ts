@@ -116,6 +116,14 @@ export class NotCommitError extends Error {
   }
 }
 
+/** A push git does not begin: where to, or what, is not clear. */
+export class PushRefusal extends Error {
+  constructor(message: string) {
+    super(`fatal: ${message}`);
+    this.name = 'PushRefusal';
+  }
+}
+
 /** A name git takes for no branch. */
 export class BranchNameError extends Error {
   constructor(readonly branch: string) {
