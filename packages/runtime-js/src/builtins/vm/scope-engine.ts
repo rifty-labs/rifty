@@ -123,12 +123,17 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
 const parse = new HostFunction(
   RUNNER_NAMES.code,
   RUNNER_NAMES.uninitialised,
-  `eval("throw ${RUNNER_NAMES.uninitialised};"+${RUNNER_NAMES.code})`,
-) as (code: string, stop: symbol) => void;
+  'strict',
+  `eval((strict?"'use strict';":"")+"throw ${RUNNER_NAMES.uninitialised};"+${RUNNER_NAMES.code})`,
+) as (code: string, stop: symbol, strict: boolean) => void;
+
+const STRICT = /^(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*(["'])use strict\1/;
 
 function checkSyntax(code: string): void {
+  const text = code.replace(/^#!.*/, '');
   try {
-    parse(code.replace(/^#!.*/, ''), UNINITIALISED);
+    // What stops it before the first statement would end the directives.
+    parse(text, UNINITIALISED, STRICT.test(text));
   } catch (error) {
     if (error !== UNINITIALISED) throw error;
   }

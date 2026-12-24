@@ -45,9 +45,12 @@ const FUNCTION_KINDS = [
   prototype: getPrototypeOf(sample) as { constructor: Constructor },
 }));
 
-/** Which kind of `Function` the realm's `value` is: an index, or -1. */
-export function functionKind(value: unknown): number {
-  return FUNCTION_KINDS.findIndex(({ prototype }) => prototype.constructor === value);
+/** Whose `constructor` is one of the realm's `Function` kinds: a function, or the kind's prototype. */
+export function functionKind(object: unknown): number {
+  const made = typeof object === 'function' ? object.constructor : undefined;
+  return FUNCTION_KINDS.findIndex(
+    ({ prototype }) => prototype === object || prototype.constructor === made,
+  );
 }
 
 export interface ContextBuiltins {
@@ -91,7 +94,9 @@ export function defineBuiltins(
     const contextFunction: object = wrapFunction(host, {
       apply: (_target, _self, args) => make(args),
       construct: (_target, args, target) => make(args, target),
-      getPrototypeOf: (target) => functions[0] ?? getPrototypeOf(target),
+      // The other kinds extend `Function`.
+      getPrototypeOf: (target) =>
+        functions[0] === contextFunction ? getPrototypeOf(target) : (functions[0] ?? null),
     });
     functions.push(contextFunction);
   }

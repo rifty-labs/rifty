@@ -9,10 +9,18 @@ const NAME = '([\\p{ID_Start}$_][\\p{ID_Continue}$\\u200c\\u200d]*)';
 const VM = PREFIX.replace('$', '\\$');
 const COMMENT_END = END.replace(/[$*/]/g, '\\$&');
 const UNDO: readonly (readonly [RegExp, string])[] = [
-  [new RegExp(`${VM}[sS]_${NAME}\\(/\\*([^]*?)\\*/(?:\\{\\["\\1"\\]:)?`, 'gu'), '$2'],
+  [
+    // Between the `=` and the function an assignment names: spaces, comments, parentheses.
+    new RegExp(
+      `${VM}[sS]_${NAME}\\(/\\*([^]*?)\\*/(?:((?:[\\s(]|//.*|/\\*[^]*?\\*/)*)\\{\\["\\1"\\]:)?`,
+      'gu',
+    ),
+    '$2$3',
+  ],
   [new RegExp(`\\(${COMMENT_END}${VM}\\.T\\(this\\)\\)`, 'gu'), 'this'],
   [new RegExp(`\\(${COMMENT_END}${VM}\\.o\\(`, 'gu'), ''],
-  [new RegExp(`(?:\\}\\["${NAME}"\\]|,"${NAME}")?${COMMENT_END}(?:\\),\\d)?\\)`, 'gu'), ''],
+  [new RegExp(`\\}\\["${NAME}"\\]${COMMENT_END}`, 'gu'), ''],
+  [new RegExp(`(?:,"${NAME}")?${COMMENT_END}(?:\\),\\d)?\\)`, 'gu'), ''],
   [new RegExp(`\\(${VM}n_${NAME}\\(\\)\\)`, 'gu'), '$1'],
   [new RegExp(`${NAME}:${VM}h_\\1\\(\\)`, 'gu'), '$1'],
   [new RegExp(`${VM}[gtc]_${NAME}\\(\\)`, 'gu'), '$1'],

@@ -382,3 +382,76 @@ describe('names and members either side has, enumerable or not', () => {
     },
   });
 });
+
+describe('functions of `if`, labels and blocks', () => {
+  sameAsNode({
+    'in an `if`': 'if (1) function g(){ return 2 } else function h(){} [g(), typeof h]',
+    'in an `if`, before it runs': 'const t = typeof g; if (1) function g(){} [t, typeof g]',
+    'under labels': 'const r = g(); a: b: function g(){ return 1 } r',
+    'under a label in a block': '{ a: function g(){ return 1 } } g()',
+    'under a label in a `switch`': 'switch (2) { case 2: a: function g(){ return 1 } } g()',
+    'beside an outer `let` of the name': 'let g = 1; { function g(){} } [g, "g" in this]',
+    'inside a loop variable of the name':
+      'for (let g = 0; g < 1; g++) { { function g(){} } } typeof g',
+    'in nested blocks': '{ function g(){ return 1 } { function g(){ return 2 } } } g()',
+    'under a `catch` parameter of the name':
+      'try { throw 1 } catch (g) { { function g(){} } } typeof g',
+    'a generator and an async one stay in the block':
+      '{ function* g(){} async function h(){} } [typeof g, typeof h]',
+  });
+});
+
+describe('`var` where a nearer scope has the name', () => {
+  sameAsNode({
+    'a `with` object': 'const o = {a: 1}; with (o) { var a = 2, b = 3 } [o.a, a, b]',
+    'a `with` object, in an `eval`': 'const o = {a: 1}; with (o) { eval("var a = 2") } [o.a, a]',
+    'a loop in a `with`':
+      'const o = {i: 0}; with (o) { for (var i = 1; i < 3; i++); } [o.i, typeof i]',
+    'a `catch` parameter': 'let r; try { throw 1 } catch (e) { var e = 2; r = e } [r, e]',
+    'an anonymous function': 'let r; try { throw 1 } catch (e) { var e = () => 1; r = e.name } r',
+  });
+});
+
+describe('the `Function` of a context', () => {
+  sameAsNode({
+    'its own prototype chain':
+      '[Function instanceof Function, Function instanceof Object, Object.getPrototypeOf(Function) === Function.prototype]',
+    'the other kinds, by the usual way to them': (vm) => {
+      const context = vm.createContext({ v: 1 });
+      return vm.runInContext(
+        `[async function(){}, function*(){}, async function*(){}].map((f) => {
+          const Kind = Object.getPrototypeOf(f).constructor;
+          return [Kind === f.constructor, Kind('return typeof process + v') instanceof Kind, Kind.name];
+        })`,
+        context,
+      );
+    },
+    'a variable of an `eval` without a value': (vm) => {
+      const context = vm.createContext({});
+      const seen = vm.runInContext('eval("var a; var b = 1"); ["a" in this, a]', context);
+      return [seen, Object.keys(context)];
+    },
+    'the generator kind extends it':
+      'const G = (function*(){}).constructor; [G instanceof Function, Object.getPrototypeOf(G) === Function]',
+  });
+});
+
+describe('source text of an assigned function', () => {
+  const text = (body: string) => `(function(){ ${body} }).toString()`;
+  sameAsNode({
+    'after a space': text('a = function(){ return 1 }'),
+    'in parentheses': text('a = (function(){ return 1 })'),
+    'after a comment': text('a = /* b */ () => 1'),
+    'after a line comment': text('a = // b\n class {}'),
+    'on another line': text('a\n=\n  () => (b = 1)'),
+    'in a chain': text('a = b = c = () => (d = 1)'),
+  });
+});
+
+describe('early errors of strict code', () => {
+  sameAsNode({
+    'an octal literal': '"use strict"; var a = 010',
+    'a `with`, after a comment': "/* a */ // b\n'use strict'; with ({}) {}",
+    'at construction': (vm) => new vm.Script('"use strict"; var public'),
+  });
+});

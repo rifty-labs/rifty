@@ -25,6 +25,13 @@ import type {
   VariableDeclaration,
 } from 'acorn';
 import { parse } from 'acorn';
+import {
+  boundNames,
+  declaredFunction,
+  eachChild,
+  hoistedNames,
+  lexicalNames,
+} from './context-names.ts';
 import { END, PREFIX } from './context-text.ts';
 
 /** How a helper uses its name: read (also after `new`, as a shorthand value), `typeof`, call, assign. */
@@ -53,6 +60,8 @@ interface Scope {
   readonly names: Set<string>;
   readonly parent: Scope | undefined;
   readonly isFunction: boolean;
+  /** Of `names`, those a function of an inner block still hoists past (Annex B, as V8 does). */
+  readonly passed?: ReadonlySet<string> | undefined;
   /** Names may also come from a `with` object, or a variable a direct `eval` declared. */
   readonly opaque?: 'with' | 'eval' | undefined;
 }
@@ -96,6 +105,8 @@ class Rewriter {
   /** Declarations go to the context: a script, or a sloppy `eval` outside any function. */
   readonly #global: boolean;
   readonly #mayEval: boolean;
+  readonly #vars = new Set<string>();
+  readonly #lexicals: LexicalName[] = [];
   readonly #edits: Edit[] = [];
   readonly #helpers = new Map<string, readonly [HelperKind, string]>();
   /** The parts of a `new` callee: a call there needs parentheses (`new $rvmn_a()()`). */
@@ -120,9 +131,7 @@ class Rewriter {
 
   run(): ContextSource {
     const body = this.#program.body as AnyNode[];
-    const vars = new Set<string>();
     const functions = new Set<string>();
-    const lexicals: LexicalName[] = [];
     const top: Scope | undefined = this.#script
       ? undefined
       : {
@@ -135,10 +144,10 @@ class Rewriter {
       if (kind === 'block' && this.#strict) return;
       if (!this.#global) top?.names.add(name);
       else if (kind === 'function') functions.add(name);
-      else vars.add(name);
+      else if (kind === 'var') this.#vars.add(name);
     });
     if (top) lexicalNames(body, (name) => top.names.add(name));
-    else lexicalNames(body, (name, constant) => lexicals.push({ name, constant }));
+    else lexicalNames(body, (name, constant) => this.#lexicals.push({ name, constant }));
 
     const place: Place = {
       scope: top,
@@ -156,9 +165,9 @@ class Rewriter {
     const { code, columns } = this.#apply();
     return {
       code,
-      vars: [...vars],
+      vars: [...this.#vars],
       functions: [...functions],
-      lexicals,
+      lexicals: this.#lexicals,
       helpers: [...this.#helpers.values()],
       columns,
     };
@@ -223,9 +232,10 @@ class Rewriter {
       this.#walk(statement, place);
       return;
     }
-    if (statement.type === 'FunctionDeclaration' && statement.id) {
-      this.#replace(statement.id, `${PREFIX}f_${statement.id.name}`);
-      this.#function(statement, place);
+    const declared = declaredFunction(statement);
+    if (declared) {
+      this.#replace(declared.id, `${PREFIX}f_${declared.id.name}`);
+      this.#function(declared, place);
       return;
     }
     if (this.#script) {
@@ -282,23 +292,27 @@ class Rewriter {
       return;
     }
     for (const { id, init, start, end } of node.declarations) {
-      if (id.type !== 'Identifier') {
+      if (!init) this.#edits.push({ start, end, text: `${PREFIX}v` });
+      // A `with` object or a `catch` parameter of the name takes the value; `eval` has no helpers.
+      else if (
+        id.type !== 'Identifier' ||
+        this.#site !== undefined ||
+        this.#free(id.name, place.scope) !== 'context'
+      ) {
         this.#insert(start, `${PREFIX}v=(`);
         this.#pattern(id, place);
-        if (init) this.#walk(init, place);
+        this.#walk(init, place);
         this.#insert(end, ')');
-      } else if (init) {
+      } else {
         this.#open(id, init, `${PREFIX}v=${this.#setter(id.name, place)}`);
         this.#named(id.name, init, place);
         this.#insert(end, ')');
-      } else this.#edits.push({ start, end, text: `${PREFIX}v` });
+      }
     }
   }
 
   /** The opening of an assignment to the context's `name`. */
   #setter(name: string, place: Place): string {
-    // Only a script has helpers per name.
-    if (this.#site !== undefined) return `${PREFIX}.S("${name}",`;
     return `${this.#helper(place.strict ? 'S' : 's', name)}(`;
   }
 
@@ -310,7 +324,7 @@ class Rewriter {
     }
     this.#insert(value.start, `{["${name}"]:`);
     this.#walk(value, place);
-    this.#insert(value.end, `}["${name}"]`);
+    this.#insert(value.end, `}["${name}"]${END}`);
   }
 
   #assignment(node: AssignmentExpression, place: Place): void {
@@ -507,18 +521,27 @@ class Rewriter {
   #block(statements: readonly AnyNode[], parts: readonly AnyNode[], place: Place): void {
     const names = new Set<string>();
     lexicalNames(statements, (name) => names.add(name));
-    for (const statement of statements)
-      if (statement.type === 'FunctionDeclaration' && statement.id) names.add(statement.id.name);
-    const inner = { ...place, scope: block(place.scope, names) };
-    // Annex B: a sloppy block function is the context's too once the declaration is reached.
-    if (this.#global && !place.strict && !enclosingFunction(place.scope))
-      for (const statement of statements)
-        if (statement.type === 'FunctionDeclaration' && statement.id)
-          this.#insert(
-            statement.start,
-            `var ${PREFIX}v=${PREFIX}.d("${statement.id.name}",${statement.id.name});`,
-          );
+    const passed = new Set<string>();
+    for (const statement of statements) {
+      const declared = declaredFunction(statement);
+      if (!declared) continue;
+      const { name } = declared.id;
+      names.add(name);
+      if (declared.async || declared.generator || !this.#hoists(name, place)) continue;
+      passed.add(name);
+      this.#vars.add(name);
+      this.#insert(statement.start, `var ${PREFIX}v=${PREFIX}.d("${name}",${name});`);
+    }
+    const inner = { ...place, scope: block(place.scope, names, passed) };
     for (const part of parts) this.#walk(part, inner);
+  }
+
+  /** Annex B: a sloppy block function is the context's too once the declaration is reached. */
+  #hoists(name: string, place: Place): boolean {
+    if (place.strict || !this.#isGlobalVar(place)) return false;
+    for (let at = place.scope; at; at = at.parent)
+      if (at.names.has(name) && !at.passed?.has(name)) return false;
+    return !this.#lexicals.some((lexical) => lexical.name === name);
   }
 
   #walk(node: AnyNode, place: Place): void {
@@ -614,6 +637,17 @@ class Rewriter {
       case 'BlockStatement':
         this.#block(node.body as AnyNode[], node.body as AnyNode[], place);
         return;
+      case 'IfStatement':
+        this.#walk(node.test, place);
+        for (const branch of [node.consequent, node.alternate]) {
+          if (!branch) continue;
+          const bare = branch.type === 'FunctionDeclaration' && this.#isGlobalVar(place);
+          if (bare) this.#insert(branch.start, '{');
+          if (bare) this.#block([branch], [branch], place);
+          else this.#walk(branch, place);
+          if (bare) this.#insert(branch.end, '}');
+        }
+        return;
       case 'SwitchStatement':
         this.#walk(node.discriminant, place);
         this.#block(
@@ -625,7 +659,8 @@ class Rewriter {
       case 'CatchClause': {
         const names = new Set<string>();
         if (node.param) boundNames(node.param, (name) => names.add(name));
-        const inner = { ...place, scope: block(place.scope, names) };
+        const passed = node.param?.type === 'Identifier' ? names : undefined;
+        const inner = { ...place, scope: block(place.scope, names, passed) };
         if (node.param) this.#pattern(node.param, inner);
         if (node.param?.type === 'Identifier')
           this.#insert(node.body.start + 1, `${PREFIX}.m(${node.param.name});`);
@@ -667,11 +702,11 @@ class Rewriter {
   }
 }
 
-const block = (parent: Scope | undefined, names: Set<string>): Scope => ({
-  names,
-  parent,
-  isFunction: false,
-});
+const block = (
+  parent: Scope | undefined,
+  names: Set<string>,
+  passed?: ReadonlySet<string>,
+): Scope => ({ names, parent, isFunction: false, passed });
 
 function loopScope(head: AnyNode | null | undefined, parent: Scope | undefined): Scope {
   const names = new Set<string>();
@@ -714,19 +749,6 @@ function isAnonymousFunction(node: Expression): boolean {
   );
 }
 
-function eachChild(node: AnyNode, visit: (child: AnyNode) => void): void {
-  for (const value of Object.values(node) as unknown[]) {
-    if (typeof value !== 'object' || value === null) continue;
-    if (Array.isArray(value)) {
-      for (const item of value) if (isNode(item)) visit(item);
-    } else if (isNode(value)) visit(value);
-  }
-}
-
-function isNode(value: unknown): value is AnyNode {
-  return typeof (value as { type?: unknown } | null)?.type === 'string';
-}
-
 /** A direct `eval` in this function itself; one in a nested function declares there. */
 function callsEval(node: AnyNode): boolean {
   let found = false;
@@ -738,59 +760,4 @@ function callsEval(node: AnyNode): boolean {
   };
   eachChild(node, visit);
   return found;
-}
-
-function boundNames(pattern: Pattern, add: (name: string) => void): void {
-  switch (pattern.type) {
-    case 'Identifier':
-      add(pattern.name);
-      return;
-    case 'ObjectPattern':
-      for (const property of pattern.properties)
-        boundNames(property.type === 'RestElement' ? property.argument : property.value, add);
-      return;
-    case 'ArrayPattern':
-      for (const element of pattern.elements) if (element) boundNames(element, add);
-      return;
-    case 'AssignmentPattern':
-      boundNames(pattern.left, add);
-      return;
-    case 'RestElement':
-      boundNames(pattern.argument, add);
-      return;
-  }
-}
-
-const NESTED_STATEMENT = /Statement$|^SwitchCase$|^CatchClause$|Declaration$/;
-
-/** `var`-scoped names of a function or script body: `var`, functions, functions in blocks. */
-function hoistedNames(
-  statements: readonly AnyNode[],
-  add: (name: string, kind: 'var' | 'function' | 'block') => void,
-  top = true,
-): void {
-  for (const node of statements) {
-    if (node.type === 'VariableDeclaration') {
-      if (node.kind === 'var')
-        for (const { id } of node.declarations) boundNames(id, (name) => add(name, 'var'));
-    } else if (node.type === 'FunctionDeclaration') {
-      if (node.id) add(node.id.name, top ? 'function' : 'block');
-    } else if (node.type !== 'ClassDeclaration' && node.type !== 'ExpressionStatement')
-      eachChild(node, (child) => {
-        if (NESTED_STATEMENT.test(child.type)) hoistedNames([child], add, false);
-      });
-  }
-}
-
-function lexicalNames(
-  statements: readonly AnyNode[],
-  add: (name: string, constant: boolean) => void,
-): void {
-  for (const node of statements) {
-    if (node.type === 'ClassDeclaration') {
-      if (node.id) add(node.id.name, false);
-    } else if (node.type === 'VariableDeclaration' && node.kind !== 'var')
-      for (const { id } of node.declarations)
-        boundNames(id, (name) => add(name, node.kind !== 'let'));
-  }
 }

@@ -93,12 +93,9 @@ export class ScopeContext {
       if (constant) this.#constants.add(name);
     }
     for (const name of names) {
-      if (deletable) {
-        if (!(name in this.global)) defineProperty(this.sandbox, name, enumerable(undefined));
-      } else if (!Object.hasOwn(this.inner, name)) {
-        defineProperty(this.inner, name, enumerable(undefined));
-        this.#declared.add(name);
-      }
+      if (deletable ? name in this.global : Object.hasOwn(this.inner, name)) continue;
+      defineProperty(this.inner, name, enumerable(undefined));
+      if (!deletable) this.#declared.add(name);
     }
   }
 
@@ -308,11 +305,10 @@ export class ScopeContext {
         context.#typeof = false;
         return type;
       },
-      /** The object of a `.constructor` read: a function's is the context's `Function`. */
+      /** The object of a `.constructor` read: the realm's `Function` there is the context's. */
       o(...values: unknown[]): unknown {
         const value = values[values.length - 1];
-        if (typeof value !== 'function') return value;
-        const kind = functionKind(value.constructor);
+        const kind = functionKind(value);
         return kind < 0 ? value : { constructor: context.#builtins.functions[kind] };
       },
     };
