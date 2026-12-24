@@ -88,7 +88,7 @@ describe('seeded UTF-8 flush boundaries vs Node', () => {
                   outcome(() => new GuestDecoder('utf8', options).decode(view)),
                   label,
                 ).toEqual(want);
-                const streamed = (decoder: TextDecoder | GuestDecoder) => {
+                const streamed = (decoder: TextDecoder | InstanceType<typeof GuestDecoder>) => {
                   // Split a leading BOM, then the final multi-byte/invalid sequence.
                   let out = '';
                   let start = 0;
