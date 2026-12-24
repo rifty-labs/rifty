@@ -473,7 +473,7 @@ const STRANGE: Record<string, [names: string, change: (r: Repo) => void]> = {
     (r) => r.git('replace', '--graft', 'main').git('pack-refs', '--all'),
   ],
   'a packed replacement in capitals': [
-    'refs/replace',
+    'packed-refs',
     (r) => {
       r.git('replace', '--graft', 'main');
       packed((text) => text.replace(/^\S+(?= refs\/replace)/m, (oid) => oid.toUpperCase()))(r);
@@ -501,9 +501,37 @@ it.each(Object.keys(STRANGE))('%s: refused, nothing changes', async (name) => {
   const { git: before } = await both(setup, 'rev-parse HEAD');
   for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
     const { rifty } = await both(setup, line);
-    expect(rifty.err).toContain(`git.history (what .git/${names} `);
+    expect(rifty.err).toContain(`git.history (what .git/${names}`);
     expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
   }
+});
+
+it('a replacement of a commit that is not in the way changes no answer', async () => {
+  // As `git filter-repo` 2.38 leaves them: the old commits, in no history now, for the new ones.
+  const setup = (r: Repo) => {
+    apart(r);
+    r.git('checkout', '-q', '--detach', 'topic');
+    r.git('update-ref', `refs/replace/${'1'.repeat(40)}`, 'main').git('pack-refs', '--all');
+    r.git('update-ref', `refs/replace/${'2'.repeat(40)}`, 'topic');
+  };
+  for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
+    const { git, rifty } = await both(setup, line);
+    expect(rifty).toEqual(git);
+  }
+});
+it.each<[string, (r: Repo) => void]>([
+  ['git replace', (r) => r.git('replace', '--graft', 'main')],
+  ['grafts', (r) => r.write('.git/info/grafts', '')],
+])('main~1 goes by the commits as stored: %s', async (_, change) => {
+  const setup = (r: Repo) => {
+    apart(r);
+    change(r);
+  };
+  const { git: before } = await both(apart, 'branch at main~1');
+  const { rifty } = await both(setup, 'branch at main~1');
+  const at = (refs: string) => /^.*refs\/heads\/at\b.*$/m.exec(refs)?.[0];
+  expect(at(before.refs)).toBeDefined();
+  expect([rifty.code, at(rifty.refs)]).toEqual([0, at(before.refs)]);
 });
 
 it('an upstream in .git/config.worktree: refused, nothing changes', async () => {

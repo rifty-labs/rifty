@@ -7,11 +7,15 @@ import { type ReadCommit, apart, leftBehind } from './only-in.ts';
 import { type RefValue, readRefs } from './refs.ts';
 import { gitdirOf } from './switch-tree.ts';
 
+interface Changes {
+  readonly shallow: ReadonlySet<string>;
+  readonly replaced: ReadonlySet<string>;
+}
 export interface History {
   readonly fs: GitFs;
   readonly dir: string;
   readonly refs: ReadonlyMap<string, RefValue>;
-  readonly cache: { commits?: Map<string, CommitObject>; shallow?: Promise<string> };
+  readonly cache: { commits?: Map<string, CommitObject>; changes?: Promise<Changes> };
 }
 
 /** Commits reachable from `from` and neither from `to` nor from any ref, newest first. */
@@ -23,19 +27,19 @@ export async function commitsLeftBehind(
   // One parse of each pack.
   const refs = await readRefs({ fs, dir });
   const repo: History = { fs, dir, refs, cache: {} };
-  const read = await reader(repo);
   const held = [to];
   for (const { oid } of refs.values()) {
     const commit = await commitUnder(repo, oid);
     if (commit) held.push(commit);
   }
-  const list = await leftBehind(from, held, read);
+  const list = await leftBehind(from, held, reader(repo));
   return list.map((oid) => ({ oid, subject: subjectOf(repo.cache.commits?.get(oid)?.message) }));
 }
 
 /** The commit `oid` is or, if it is a tag, stands for. */
 export async function commitUnder(repo: History, oid: string): Promise<string | undefined> {
   const { fs, dir, cache } = repo;
+  await changesFor(repo, oid);
   if (cache.commits?.has(oid)) return oid;
   const { type, object } = await git.readObject({ fs, dir, cache, oid });
   if (type === 'tag') return commitUnder(repo, (object as { object: string }).object);
@@ -47,35 +51,53 @@ export async function commitUnder(repo: History, oid: string): Promise<string | 
 
 const linesOf = (text: string): string[] => (text ? text.replace(/\n$/, '').split('\n') : []);
 
-/**
- * Commits whose parents were not fetched, one a line: git reads them as having none. A history that
- * something else in the repository may change is refused: a wrong one loses a branch.
- */
+/** Commits whose parents were not fetched, one a line: git reads them as having none. */
 export async function shallowOf({ fs, dir }: { fs: GitFs; dir: string }): Promise<string> {
-  const io = fs.promises;
-  const gitdir = await gitdirOf(fs, dir);
-  const read = async (name: string): Promise<string> =>
-    String((await io.readFile(`${gitdir}/${name}`, 'utf8').catch(absentOnProbe)) || '');
-  const refuse = (name: string): never => {
-    throw new NotImplementedError('git.history', `what .git/${name} makes of it`);
-  };
+  const path = `${await gitdirOf(fs, dir)}/shallow`;
+  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
+}
+
+const refuse = (name: string): never => {
+  throw new NotImplementedError('git.history', `what .git/${name} makes of it`);
+};
+
+/**
+ * What the repository changes in the history its commits tell: those without parents, and those git
+ * reads another commit for. In a form rifty may read otherwise it is refused: a wrong history loses
+ * a branch.
+ */
+async function changesOf(repo: History): Promise<Changes> {
+  const io = repo.fs.promises;
+  const gitdir = await gitdirOf(repo.fs, repo.dir);
   for (const name of ['commondir', 'info/grafts']) {
     if (await io.lstat(`${gitdir}/${name}`).catch(absentOnProbe)) refuse(name);
   }
-  const packed = linesOf(await read('packed-refs'));
-  const replaced = await io.readdir(`${gitdir}/refs/replace`).catch(absentOnProbe);
-  if ((replaced && replaced.length > 0) || packed.some((line) => line.includes(' refs/replace/')))
-    refuse('refs/replace');
+  const packed = linesOf(
+    String((await io.readFile(`${gitdir}/packed-refs`, 'utf8').catch(absentOnProbe)) || ''),
+  );
   if (!packed.every((line) => /^(#.*|[0-9a-f]{40} refs\/.+|\^[0-9a-f]{40})$/.test(line)))
     refuse('packed-refs');
-  const shallow = await read('shallow');
-  if (!linesOf(shallow).every((line) => /^[0-9a-f]{40}$/.test(line))) refuse('shallow');
-  return shallow;
+  const shallow = linesOf(await shallowOf(repo));
+  if (!shallow.every((line) => /^[0-9a-f]{40}$/.test(line))) refuse('shallow');
+  const loose = (await io.readdir(`${gitdir}/refs/replace`).catch(absentOnProbe)) || [];
+  const replaced = [...loose, ...packed.map((line) => line.split(' refs/replace/')[1] ?? '')];
+  return {
+    shallow: new Set(shallow),
+    replaced: new Set(replaced.map((oid) => oid.toLowerCase())),
+  };
+}
+
+/** Refused, if git reads another object for `oid`. */
+async function changesFor(repo: History, oid: string): Promise<Changes> {
+  repo.cache.changes ??= changesOf(repo);
+  const changes = await repo.cache.changes;
+  if (changes.replaced.has(oid)) refuse(`refs/replace/${oid}`);
+  return changes;
 }
 
 /** How many commits only `one` has, and how many only `other`. */
 export const aheadBehind = async (repo: History, one: string, other: string) =>
-  apart(one, other, await reader(repo));
+  apart(one, other, reader(repo));
 
 /** Parsed once for all branches a list compares. */
 export async function commitOf(repo: History, oid: string): Promise<CommitObject> {
@@ -88,13 +110,12 @@ export async function commitOf(repo: History, oid: string): Promise<CommitObject
   return commit;
 }
 
-async function reader(repo: History): Promise<ReadCommit> {
-  repo.cache.shallow ??= shallowOf(repo);
-  const shallow = await repo.cache.shallow;
+function reader(repo: History): ReadCommit {
   return async (oid, needed) => {
+    const { shallow } = await changesFor(repo, oid);
     try {
       const { committer, parent } = await commitOf(repo, oid);
-      return { date: committer.timestamp, parents: shallow.includes(oid) ? [] : parent };
+      return { date: committer.timestamp, parents: shallow.has(oid) ? [] : parent };
     } catch (error) {
       if (!needed && isGitNotFound(error)) return;
       throw error;
