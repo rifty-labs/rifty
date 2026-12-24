@@ -7,7 +7,8 @@
  * rewrites nothing. Refresh = a deliberate bump: both steps again, the tree diff reviewed as a
  * behaviour change. Lock mode: a test seeds the lock into its project, so the lane installs with zero
  * registry metadata. Live (nightly): no lock — fresh resolution, as the user gets it. A lock
- * changes only in a PR that needs it.
+ * changes only in a PR that needs it. Exception: `bu-tailwind-oxide` is rifty's own fresh install, npm's
+ * lock of it names bundled dependencies rifty refuses (backlog npm-client/bundled-dependency-lock-replay).
  */
 import { readFileSync } from 'node:fs';
 
