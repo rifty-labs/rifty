@@ -390,6 +390,10 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     [p('origin', 'main')],
   ],
   'the last colon parts a refspec': [(r) => r, [p('origin', 'nope:a:x')]],
+  'a commit without a name needs a destination': [
+    (r) => r,
+    [p('origin', 'main~1'), p('origin', '+main~1')],
+  ],
   'remote.<name>.push has no say for a name of two refs': [
     (r) => r.git('tag', 'main').git('config', 'remote.origin.push', 'refs/heads/main:x'),
     [p('origin', 'main'), p('origin', 'heads/main'), p('origin', 'refs/heads/main')],
