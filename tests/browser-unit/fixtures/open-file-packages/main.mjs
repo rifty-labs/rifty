@@ -82,13 +82,16 @@ fs.mkdirSync('w');
     tailable: true,
   });
   const log = winston.createLogger({ format: winston.format.simple(), transports: [file] });
-  for (let i = 0; i < 9; i++) {
-    log.info(`line ${i} ${'x'.repeat(10)}`);
-    await new Promise((r) => setTimeout(r, 40));
-  }
+  // Each step waits for winston's own events, no clock: a line's `logged`, and a full file's successor `open`.
+  const line = async (text, fills) => {
+    const seen = [once(file, 'logged'), fills && once(file, 'open')];
+    log.info(text);
+    await Promise.all(seen);
+  };
+  await once(file, 'open');
+  for (let i = 0; i < 8; i++) await line(`line ${i} ${'x'.repeat(10)}`, i % 3 === 2);
   fs.renameSync('w/app.log', 'w/moved.log');
-  log.info('after');
-  await new Promise((r) => setTimeout(r, 40));
+  await line('after', true);
   const done = once(file, 'finish');
   log.end();
   await done;
