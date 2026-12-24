@@ -41,6 +41,22 @@ interface StatusPlan {
   readonly specs: string[];
 }
 
+/** What rifty does anyway: it names no renames and looks into no submodule (compat: git.md). */
+const AS_ASKED = ['ahead-behind', 'no-renames', 'ignore-submodules'];
+
+/** git's reading of a yes or no in `.git/config`, undefined for another word. */
+function yes(value: string): boolean | undefined {
+  if (/^(true|yes|on|1)$/i.test(value)) return true;
+  return /^(false|no|off|0)$/i.test(value) ? false : undefined;
+}
+
+function untrackedMode(value: string): string {
+  const listed = yes(value);
+  if (listed !== undefined) return listed ? 'normal' : 'no';
+  if (value === 'normal' || value === 'all') return value;
+  throw new GitUsageError(`Invalid untracked files mode '${value}'`, 128);
+}
+
 function parseStatus(args: readonly string[], mapPathspec: PathspecMapper): StatusPlan {
   let format: StatusPlan['format'] | undefined;
   let branch = false;
@@ -53,18 +69,16 @@ function parseStatus(args: readonly string[], mapPathspec: PathspecMapper): Stat
       format = undefined;
     else if (name === 'branch') branch = true;
     else if (name === 'no-branch') branch = false;
-    else if (name === 'null') nul = true;
-    else if (name === 'untracked-files') untracked = value ?? 'all';
+    else if (name === 'null' || name === 'no-null') nul = name === 'null';
+    else if (name === 'untracked-files') untracked = untrackedMode(value ?? 'all');
+    else if (name === 'no-untracked-files') untracked = undefined;
     else if (name === 'porcelain') {
       if (value === 'v2' || value === '2') throw lacking(STATUS, name, value);
       if (value !== undefined && value !== 'v1' && value !== '1')
         throw new GitUsageError(`unsupported porcelain version '${value}'`, 128);
       format = 'porcelain';
-      // The defaults, and what rifty does anyway: no renames (compat: git.md).
-    } else if (name !== 'ahead-behind' && name !== 'no-renames') throw lacking(STATUS, name);
+    } else if (!AS_ASKED.includes(name)) throw lacking(STATUS, name);
   }
-  if (untracked !== undefined && !['no', 'normal', 'all'].includes(untracked))
-    throw new GitUsageError(`Invalid untracked files mode '${untracked}'`, 128);
   const specs = operands.map((operand) => {
     if (operand.startsWith(':') || hasGlobMeta(operand)) throw lacking(STATUS, 'pathspec');
     return mapPathspec(operand);
@@ -91,7 +105,7 @@ const ESCAPES: Record<string, string> = {
 };
 
 /** git's `quote_c_style`; `high` escapes the bytes past ASCII too (`core.quotePath`). */
-export function quotePath(path: string, high: boolean): string {
+function quotePath(path: string, high: boolean): string {
   const octal = (char: string): string =>
     [...new TextEncoder().encode(char)]
       .map((byte) => `\\${byte.toString(8).padStart(3, '0')}`)
@@ -131,7 +145,9 @@ async function statusRows(g: Git, specs: string[], everyFile: boolean): Promise<
     if (everyFile) return path;
     for (let at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) {
       const dir = path.slice(0, at);
-      if (inIndex.has(dir) || !specs.some((spec) => pathspecMatch(dir, spec))) continue;
+      const asked = specs.some((spec) => pathspecMatch(dir, spec));
+      // A path asked for inside it: git goes in.
+      if (inIndex.has(dir) || !asked || specs.some((spec) => spec.startsWith(`${dir}/`))) continue;
       // git says nothing of a directory whose name the index has as a file.
       return files.has(dir) ? undefined : `${dir}/`;
     }
@@ -173,8 +189,9 @@ async function upstreamOf(g: Git, branch: string, head: string | undefined) {
   const short = merge.replace(/^refs\/heads\//, '');
   const name = remote === '.' ? short : `${remote}/${short}`;
   const there = await absent(g.resolveRef(remote === '.' ? merge : `refs/remotes/${name}`));
-  const upstream: Upstream = { name, gone: there === undefined, ahead: 0, behind: 0 };
-  if (there === undefined || head === undefined || there === head) return upstream;
+  const gone = there === undefined || head === undefined;
+  const upstream: Upstream = { name, gone, ahead: 0, behind: 0 };
+  if (gone || there === head) return upstream;
   const oids = async (ref: string) => new Set((await g.log({ ref })).map(({ oid }) => oid));
   const [ours, theirs] = await Promise.all([oids(head), oids(there)]);
   const only = (of: Set<string>, other: Set<string>) =>
@@ -251,9 +268,9 @@ function longStatus(
   const lines = [
     // No reflog: git names what was checked out, rifty the commit HEAD is at.
     branch === undefined ? `HEAD detached at ${head?.slice(0, 7)}` : `On branch ${branch}`,
-    ...(upstream ? [...trackingLines(upstream), ''] : []),
+    ...(upstream && head !== undefined ? [...trackingLines(upstream), ''] : []),
   ];
-  if (head === undefined) lines.push(...(upstream ? [] : ['']), 'No commits yet', '');
+  if (head === undefined) lines.push('', 'No commits yet', '');
   const section = (title: string, hints: string[], rows: string[]): void => {
     if (rows.length === 0) return;
     lines.push(title, ...hints.map((hint) => `  (use ${hint})`), ...rows.map((row) => `\t${row}`));
@@ -308,11 +325,12 @@ export async function doStatus(
   try {
     const plan = parseStatus(args.slice(1), mapPathspec);
     const { format, nul, specs } = plan;
-    const untracked =
-      plan.untracked ?? (await g.getConfig('status.showUntrackedFiles')) ?? 'normal';
+    // git reads the config, and stops at a wrong word, also where `-u` is given.
+    const configured = untrackedMode((await g.getConfig('status.showUntrackedFiles')) ?? 'normal');
+    const untracked = plan.untracked ?? configured;
     const rows = await statusRows(g, specs, untracked === 'all');
     if (untracked === 'no') rows.untracked.length = 0;
-    const high = (await g.getConfig('core.quotePath')) !== 'false';
+    const high = yes((await g.getConfig('core.quotePath')) ?? 'true') !== false;
     const from = format === 'porcelain' ? '.' : mapPathspec('.');
     const name = (path: string): string => quotePath(relative(from, path), high);
     if (format === 'long') {

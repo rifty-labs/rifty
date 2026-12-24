@@ -11,4 +11,3 @@
 
 - `git status --porcelain` quotes names as git does.
 - An option `git status` or `git init` does not have is refused, with git's code: 129 for one git has not either, 128 for one rifty lacks.
-- `git push <remote> <branch> --tags` sends the branch too, not the tags alone.

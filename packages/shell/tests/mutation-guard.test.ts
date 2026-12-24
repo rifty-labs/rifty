@@ -447,6 +447,21 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([]);
   });
 
+  it('git init of a directory writes its .git and leaves the project in it alone', async () => {
+    installMemoryFs();
+    const vfs = asyncVfs();
+    if (!vfs) throw new Error('no async VFS');
+    await vfs.mkdir('/w/p/src', { recursive: true });
+    await vfs.writeFile('/w/p/package.json', '{}');
+    const batches: VfsMutationIntent[][] = [];
+    const shell = guardedShell(recordingGuard(batches), '/w');
+    for (const line of ['git init p', 'git init /w/p', 'cd p/src; git init ..'])
+      expect((await shell.run(line)).exitCode, line).toBe(0);
+    expect(batches).toEqual(Array(3).fill([{ kind: 'write', path: '/w/p/.git' }]));
+    expect((await shell.run('git init new/one')).exitCode).toBe(0);
+    expect(await vfs.exists('/w/p/src/new/one/.git/HEAD')).toBe(true);
+  });
+
   it('guards nested-repo metadata writers narrowly while leaving reads unguarded', async () => {
     installMemoryFs();
     const vfs = asyncVfs();

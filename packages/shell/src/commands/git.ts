@@ -2230,6 +2230,7 @@ async function doNetwork(
           const tagNames = await g.listTags();
           if (tagNames.length === 0) {
             await assertPushTagsRemoteReachable(g, target);
+            break;
           }
           for (const tag of tagNames) {
             await g.push({
@@ -2238,8 +2239,7 @@ async function doNetwork(
               ...(force ? { force: true } : {}),
             });
           }
-          // `--tags` adds the tags to the refs named; alone it is all there is to send.
-          if (rawRefspec === undefined) break;
+          break;
         }
         await g.push({
           ...target,
@@ -2620,9 +2620,8 @@ async function gitMutationPlan(
     } catch {
       return null;
     }
-    const inPlace = init.dir === normalizePath(ctx.cwd);
     return {
-      intents: [{ kind: 'write', path: inPlace ? joinPath(init.dir, '.git') : init.dir }],
+      intents: [{ kind: 'write', path: joinPath(init.dir, '.git') }],
       verifyRepoRoot: false,
       expectedRepoRoot: null,
     };

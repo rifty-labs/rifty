@@ -506,7 +506,7 @@ const matrices = [
       [
         '`status` / `-s` / `--porcelain` / `-b` / `-z` / `-u[no|normal|all]` / `<path…>`',
         '⚠️',
-        'Text compared with git 2.53 on the same repository: the long form, short rows, quoted names (`core.quotePath`), new directories as `dir/` (`status.showUntrackedFiles`), the branch with its upstream and ahead/behind. A staged rename is shown as a deletion and an addition; a detached HEAD is named by its commit (no reflog). `--porcelain=v2`, `--ignored`, `-v`, `-M`, `--show-stash`, `--column`, `--ignore-submodules`, `--no-ahead-behind` and pathspecs with globs or magic are refused by name (backlog `shell/git-status-other-forms`). Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
+        'Text compared with git 2.53 on the same repository: the long form, short rows, quoted names (`core.quotePath`), new directories as `dir/` (`status.showUntrackedFiles`), the branch with its upstream and ahead/behind. A staged rename is shown as a deletion and an addition; a detached HEAD is named by its commit (no reflog). A conflict left by another git shows as `MM`, a file replaced by a link as `M`, and a repository inside is listed by its files with `-uall`, not at all when it has none. `--porcelain=v2`, `--ignored`, `-v`, `-M`, `--show-stash`, `--column`, `--no-ahead-behind` and pathspecs with globs or magic are refused by name (backlog `shell/git-status-other-forms`). Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
       ],
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',

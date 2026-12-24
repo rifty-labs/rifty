@@ -47,14 +47,20 @@ const names = (r: Repo): Repo =>
     .write('é', '1\n')
     .git('add', 'é');
 
+const unborn = (r: Repo): Repo =>
+  follow(r, 'HEAD').git('rm', '-rfq', '.').git('update-ref', '-d', 'HEAD');
+
 const STATES: Record<string, (r: Repo) => unknown> = {
   clean: () => {},
   'changes everywhere': work,
   'names that need quotes': names,
   'the same with core.quotePath=false': (r) => names(r).git('config', 'core.quotePath', 'false'),
+  'the same with core.quotePath=off': (r) => names(r).git('config', 'core.quotePath', 'off'),
   'only untracked files': (r) => r.write('u/x', '1\n').write('d/e/new', '1\n'),
   'status.showUntrackedFiles=no': (r) =>
     r.write('u/x', '1\n').git('config', 'status.showUntrackedFiles', 'no'),
+  'status.showUntrackedFiles=false': (r) =>
+    r.write('u/x', '1\n').git('config', 'status.showUntrackedFiles', 'false'),
   'an unstaged edit alone': (r) => r.write('a', '2\n'),
   'staged alone': (r) => r.write('a', '2\n').git('add', 'a'),
   'out of the index, still on the disk': (r) => r.git('rm', '-rq', '--cached', 'd'),
@@ -73,6 +79,9 @@ const STATES: Record<string, (r: Repo) => unknown> = {
   'behind its upstream': (r) => follow(r, at(r, 'theirs', at(r, 'theirs', 'HEAD'))),
   'both ahead and behind': (r) => follow(r, at(r, 'theirs', 'HEAD~1')),
   'its upstream gone': (r) => follow(r, 'HEAD').git('update-ref', '-d', 'refs/remotes/origin/main'),
+  'no commit yet, its upstream has some': unborn,
+  'a clone of an empty repository': (r) =>
+    unborn(r).git('update-ref', '-d', 'refs/remotes/origin/main'),
   'following a local branch': (r) =>
     r.git('branch', 'dotted.name/x').git('checkout', '-q', '-b', 'b.c', '--track', 'dotted.name/x'),
 };
@@ -129,11 +138,18 @@ it('git status: every option rifty takes, and what git refuses', async () => {
     '-b --no-branch -s',
     '-unormal -s',
     '-s --no-renames',
+    '-z --no-null -s',
+    '-s -uno --no-untracked-files',
+    '-s -ufalse',
+    '-s --ignore-submodules',
+    '-s --ignore-submodules=dirty',
     '--porcelain a',
     '-s -- a u',
     '-s u',
     '-s u/v',
     '-s u/v/y',
+    '-s u u/v/y',
+    '-s u/v u',
     '-s d',
     '-s nowhere',
     'a',
