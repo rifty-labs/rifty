@@ -154,6 +154,7 @@ export function makeGit(opts: MakeGitOptions): Git {
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
   // Each call builds its method anew: bind once what the caller can change meanwhile.
   const bound: Bound = {
+    fs: opts.fs,
     dir: opts.dir,
     http: opts.http ?? riftyGitHttp(),
     corsProxy: opts.corsProxy ?? getGitCorsProxyUrl(),
@@ -164,7 +165,7 @@ export function makeGit(opts: MakeGitOptions): Git {
   );
 }
 
-type Bound = Required<Pick<MakeGitOptions, 'dir' | 'http' | 'corsProxy'>>;
+type Bound = Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'corsProxy'>>;
 
 /** The facade over the fs of one operation. */
 function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git {
@@ -546,20 +547,29 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
 
   /** isomorphic-git's own clone-failure cleanup, past the write gate that refuses it: all it can. */
   const removeTree = async (path: string): Promise<void> => {
-    let stat: Awaited<ReturnType<typeof opts.fs.promises.lstat>>;
+    let stat: Awaited<ReturnType<typeof bound.fs.promises.lstat>>;
     try {
-      stat = await opts.fs.promises.lstat(path);
+      stat = await bound.fs.promises.lstat(path);
     } catch {
       return;
     }
     if (!stat.isDirectory()) {
-      await opts.fs.promises.unlink(path);
+      await bound.fs.promises.unlink(path);
       return;
     }
-    for (const name of await opts.fs.promises.readdir(path)) {
+    for (const name of await bound.fs.promises.readdir(path)) {
       await removeTree(`${path}/${name}`.replace(/\/+/g, '/')).catch(() => undefined);
     }
-    await opts.fs.promises.rmdir(path);
+    await bound.fs.promises.rmdir(path);
+  };
+
+  /** `path` is a file or a directory with one below it. A failed read is an error, never «no». */
+  const holdsFile = async (path: string): Promise<boolean> => {
+    const stat = await gatedFs.lstat(path).catch(absentOnProbe);
+    if (!stat || !stat.isDirectory()) return stat !== false;
+    for (const name of await gatedFs.readdir(path))
+      if (await holdsFile(`${path}/${name}`)) return true;
+    return false;
   };
 
   const moveHeadTo = async (oid: string): Promise<void> => {
@@ -929,13 +939,14 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       assertSupportedTransport(args.url);
       assertCorsReachable(args.url, corsProxy);
       // ADR-0357: a probe storage failure must not arm the cleanup below.
-      const gitdirExisted = await opts.fs.promises
-        .lstat(abs('.git'))
-        .then(() => true, absentOnProbe);
-      // isomorphic-git would fetch, then check out the branch or tag that is there, not the fetched one.
+      const gitdir = await bound.fs.promises.lstat(abs('.git')).catch(absentOnProbe);
+      // isomorphic-git would fetch, then check out the ref that is there, not the fetched one.
+      // A `.git` file or link points at a repository elsewhere.
       if (
-        gitdirExisted &&
-        ((await git.listBranches({ fs, dir })).length || (await git.listTags({ fs, dir })).length)
+        gitdir &&
+        (!gitdir.isDirectory() ||
+          (await holdsFile(abs('.git/refs'))) ||
+          (await holdsFile(abs('.git/packed-refs'))))
       )
         throw new Error(`destination path '${dir}' already exists and is not an empty directory.`);
       try {
@@ -954,8 +965,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           onAuth,
         });
         // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
-        if (!gitdirExisted)
-          await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
+        if (!gitdir) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
         if (splitCheckout) {
           const checkoutRef =
             (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));
@@ -963,7 +973,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           await git.checkout({ fs, dir, ref: checkoutRef });
         }
       } catch (e) {
-        if (!gitdirExisted) await removeTree(abs('.git')).catch(() => undefined);
+        if (!gitdir) await removeTree(abs('.git')).catch(() => undefined);
         mapGitNetworkError(e);
       }
     },

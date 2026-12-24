@@ -1,7 +1,7 @@
 ### Changed
 
 - `isomorphic-git` `^1.45.16`. 1.38.5 held a fragment under LGPL-3.0-or-later (`@zenfs/core/path`); upstream replaced it in 1.44.16.
-- `clone` into a directory whose `.git` has branches or tags refuses, as git does ("already exists and is not an empty directory"), before any request or write. It used to fetch and then check out the old local branch. If you called `clone` over a repository to update it, call `fetch` or `pull`, or remove the directory first.
+- `clone` into a directory whose `.git` has any ref, or is a file, refuses, as git does ("already exists and is not an empty directory"), before any request or write. It used to fetch and then check out the old local branch. If you called `clone` over a repository to update it, call `fetch` or `pull`, or remove the directory first.
 
 ### Fixed
 

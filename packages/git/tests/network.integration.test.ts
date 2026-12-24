@@ -364,6 +364,48 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     );
   });
 
+  it.each([
+    ['a branch', '.git/refs/heads/main', 'already exists'],
+    ['a remote branch', '.git/refs/remotes/origin/main', 'already exists'],
+    ['a tag', '.git/refs/tags/v1', 'already exists'],
+    ['packed refs', '.git/packed-refs', 'already exists'],
+    ['refs that cannot be listed', undefined, 'injected'],
+  ] as const)('refuses to clone into a .git with %s', async (_, ref, message) => {
+    const vfs = memoryVfs();
+    const fs = gitFsOf(vfs);
+    const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
+    await g.init();
+    if (ref) {
+      await vfs.mkdir(`/c/${ref}`.replace(/\/[^/]*$/, ''), { recursive: true });
+      await vfs.writeFile(`/c/${ref}`, `${'1'.repeat(40)}\n`);
+    } else {
+      await vfs.writeFile('/c/.git/refs/heads/main', `${expectedSha}\n`);
+      const { stat, lstat } = fs.promises;
+      const broken = (read: typeof stat) => async (path: string) => {
+        if (path === '/c/.git/refs/heads/main') throw new VfsError('EIO', path, 'injected');
+        return read(path);
+      };
+      vi.spyOn(fs.promises, 'stat').mockImplementation(broken(stat));
+      vi.spyOn(fs.promises, 'lstat').mockImplementation(broken(lstat));
+    }
+    const request = vi.spyOn(nodeHttp, 'request');
+    const url = `http://127.0.0.1:${port}/repo.git`;
+    await expect(g.clone({ url, singleBranch: true })).rejects.toThrow(message);
+    expect(request).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('refuses to clone into a worktree whose .git is a file', async () => {
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '' });
+    await g.init();
+    const url = `http://127.0.0.1:${port}/repo.git`;
+    await vfs.mkdir('/w', {});
+    await vfs.writeFile('/w/.git', 'gitdir: /c/.git\n');
+    const linked = makeGit({ fs: gitFsOf(vfs), dir: '/w', http: HTTP, corsProxy: '' });
+    await expect(linked.clone({ url, singleBranch: true })).rejects.toThrow('already exists');
+  });
+
   it('refuses to clone over a repository before any request or write', async () => {
     const vfs = memoryVfs();
     const fs = gitFsOf(vfs);
