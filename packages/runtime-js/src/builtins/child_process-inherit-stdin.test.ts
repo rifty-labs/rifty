@@ -117,8 +117,8 @@ describe('fork child inheriting stdin', () => {
     },
   );
 
-  // Node's poll moves nothing: what a child only polled is its parent's to read.
-  it('gives a parent the bytes its child polled and did not read', async () => {
+  // Node's poll moves nothing: the parent reads what its child found, while the child lives.
+  it('a child polls its parent’s input and leaves it there', async () => {
     const terminal = new MessageChannel();
     const parent = installNodeProcessShim(spec(terminal.port1));
     const child = workerChild();
@@ -126,13 +126,13 @@ describe('fork child inheriting stdin', () => {
       child.handle,
       resolveWorkerStdio(undefined, activeProcessStdio(), true, false),
     );
+    expect(child.input.ready()).toBe('none');
     terminal.port2.postMessage('abcdef');
     await tick();
-    expect((await child.input.read(100, true, true))!.length).toBe(6);
-    expect(new TextDecoder().decode((await child.input.read(1, false))!)).toBe('a');
-    child.handle.emit('exit', 0, null);
-    const rest = new Promise((resolve) => parent.stdin.once('data', resolve));
-    expect(String(await rest)).toBe('bcdef');
+    expect(child.input.ready()).toBe('data');
+    const all = new Promise((resolve) => parent.stdin.once('data', resolve));
+    expect(String(await all)).toBe('abcdef');
+    expect(child.input.ready()).toBe('none');
   });
 
   // Declared (ADR-0619): the parent closing its fd 0 ends an inheriting child's input (Node: the

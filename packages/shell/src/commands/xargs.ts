@@ -214,7 +214,8 @@ function parse(args: readonly string[], ctx: CommandContext): Options {
   return options;
 }
 
-const EMPTY: StdinReader = { read: async () => null };
+/** `/dev/null`. */
+const EMPTY: StdinReader = { read: async () => null, ready: () => 'file' };
 /** How long it may hold the event loop, ms: a cancel arrives as an event. */
 const TURN = 50;
 

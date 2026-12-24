@@ -13,6 +13,8 @@ const c: ParityCase = {
     const FD_READ_POLL = 2n | (1n << 27n);
     console.log('open', calls.path_open(3, 0, path, length, 0, FD_READ_POLL, 0n, 0, 9200));
     const file = view.getUint32(9200, true);
+    calls.path_open(3, 0, path, length, 0, 2n, 0n, 0, 9200);
+    const noPoll = view.getUint32(9200, true);
     const started = performance.now();
     const rows = {
       none: [],
@@ -31,6 +33,7 @@ const c: ParityCase = {
       'stdin and stdout': [{ read: 0 }, { write: 1 }],
       file: [{ read: file }],
       'file and clock': [{ clock: 1, ms: 0 }, { read: file }],
+      'file without the right': [{ read: noPoll }],
       directory: [{ read: 3 }],
       'bad type': [{ type: 7 }],
     };

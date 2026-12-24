@@ -9,7 +9,7 @@ import { createChildOutput } from '@riftydev/kernel/internal';
  * are started by `spawn` under its pid, so killing it ends its tree.
  */
 
-import type { Readable, Writable } from '@riftydev/io';
+import type { Readable, StdinState, Writable } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import {
@@ -32,8 +32,8 @@ export interface ChildCommandOutput {
  */
 export interface ChildCommandStdinReader {
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
-  /** Bytes a read answered that its reader left (`node:wasi`'s poll): the next read's first. */
-  giveBack?(bytes: Uint8Array): void;
+  /** What a read would find now; nothing moves. */
+  ready?(): StdinState;
 }
 
 /** One process's stdio, cwd, env and kill signal; on the terminal, its terminal fds (ADR-0619). */
@@ -230,9 +230,9 @@ class StdinQueue implements ChildCommandStdinReader {
     }
   }
 
-  giveBack(bytes: Uint8Array): void {
-    this.#chunks.unshift(bytes);
-    this.#notify();
+  ready(): StdinState {
+    if (this.#chunks.length > 0) return this.#ended ? 'last' : 'data';
+    return this.#ended ? 'end' : 'none';
   }
 
   #notify(): void {
@@ -304,7 +304,7 @@ export function startHostCommand(
       const stdin: ChildCommandStdinReader = inherited
         ? {
             read: (signal, length) => inherited.read(signal ?? gone.signal, length),
-            giveBack: (bytes) => inherited.giveBack?.(bytes),
+            ready: inherited.ready,
           }
         : queue;
       const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;

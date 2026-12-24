@@ -42,6 +42,7 @@ import {
   type WasiCtx,
   enc,
   filetypeOf,
+  hasRight,
 } from './shared.ts';
 import { setTimes } from './times.ts';
 
@@ -87,10 +88,6 @@ function allocateFileBytes(length: number): Uint8Array | null {
     if (err instanceof RangeError) return null;
     throw err;
   }
-}
-
-function hasRight(entry: FileDescriptor, right: bigint): boolean {
-  return entry.rights === undefined || (entry.rights & right) !== 0n;
 }
 
 export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {

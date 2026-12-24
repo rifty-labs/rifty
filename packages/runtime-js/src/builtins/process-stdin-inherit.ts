@@ -1,3 +1,5 @@
+import type { StdinState } from '@riftydev/io';
+
 /**
  * How a child inherits the parent's stdin. Node shares fd 0: each process reads what it reads,
  * bytes nobody reads stay for the next reader, and the parent's `process.stdin` stays untouched
@@ -15,8 +17,8 @@ export const INHERIT_STDIN = Symbol.for('rifty.runtime-js.process-stdin-inherit.
  */
 export interface InheritedStdin {
   read(signal: AbortSignal, length: number): Promise<Uint8Array | null>;
-  /** Bytes it answered that the child left unread: the next read's first. */
-  giveBack?(bytes: Uint8Array): void;
+  /** What a read would find now; nothing moves. */
+  ready?(): StdinState;
 }
 
 export function inheritedStdin(source: unknown): InheritedStdin | undefined {

@@ -5,6 +5,7 @@
  * The cooked path ports n_tty byte for byte (`drivers/tty/n_tty.c`: receive,
  * eraser, echo, overflow); readers take bytes through {@link StdinReader.read}.
  */
+import type { StdinState } from '@riftydev/io';
 import type { StdinReader } from './types.ts';
 
 export interface TerminalLineDisciplineHooks {
@@ -273,11 +274,9 @@ export class TerminalLineDiscipline implements StdinReader {
     });
   }
 
-  /** A line its reader found and left (a poll): the next read's, as n_tty keeps it. */
-  giveBack(bytes: Uint8Array): void {
-    this.#ready.unshift({ bytes, eof: false });
-    this.#readySlots += bytes.length;
-    this.#serve();
+  ready(): StdinState {
+    if (this.#ready.length > 0) return 'data';
+    return this.#ended ? 'end' : 'none';
   }
 
   #serve(): void {

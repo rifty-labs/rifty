@@ -31,16 +31,16 @@ function guestOnTerminal({ installed = true } = {}) {
   });
   let unwants = 0;
   const reader = makeStdinReader(channel.port1, true, {
-    read: (length, wait, keep) => {
+    read: (length, wait) => {
       steps++;
       if (wait) throw new Error('in-process: no blocking read');
-      return input.read(length, false, keep) as Uint8Array | null;
+      return input.read(length, false) as Uint8Array | null;
     },
     unwant: () => {
       unwants++;
       input.unwant();
     },
-    giveBack: (bytes) => input.giveBack(bytes),
+    ready: () => input.ready(),
     close: () => input.close(),
   });
   const proc = { stdin: reader.stdin as unknown, nextTick: (fn: () => void) => queueMicrotask(fn) };

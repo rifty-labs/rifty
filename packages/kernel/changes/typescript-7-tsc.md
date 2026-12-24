@@ -1,1 +1,1 @@
-- Child stdin: a read can leave its bytes (`KernelStdioInputReader.read(length, wait, keep)`), and what a child took from a shared source and did not read goes back to it (`WorkerInputSource.giveBack`).
+- Child stdin: `KernelStdioInputReader.ready()` says what a read would find and moves nothing, asked through `WorkerInputSource.ready?()` of a shared source; one without it is a loud `NotImplementedError`.

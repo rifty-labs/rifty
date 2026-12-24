@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, type StdinState } from '@riftydev/io';
 import { fsError } from './fs-errors.ts';
 import { checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
 import { Stats } from './fs-stats.ts';
@@ -44,7 +44,7 @@ export function readStdinSync(
   return bytes.length;
 }
 /** {@link StdinFdSource.waitSync} of the process's fd 0. */
-export function waitStdinSync(ms: number): 'data' | 'end' | 'none' {
+export function waitStdinSync(ms: number): StdinState {
   return assertInput('poll').waitSync(ms);
 }
 export function readStdin(

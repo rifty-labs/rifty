@@ -1,14 +1,9 @@
-import type {
-  SyncRpcCallerContext,
-  SyncRpcDispatcher,
-  SyncRpcHandler,
-} from './ipc/sync-dispatch.ts';
+import type { StdinState } from '@riftydev/io';
+import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import type { KernelStdioInputReader, KernelSyncApi } from './shared-globals.ts';
 import { WorkerInput } from './worker-stdin.ts';
 
 const METHOD = 'kernel.stdin';
-/** The one request with bytes, so the one binary frame. */
-const GIVE_BACK = { decodeBinaryRequest: (bytes: Uint8Array) => ({ op: 'giveBack', bytes }) };
 interface InputBinding {
   readonly input: WorkerInput;
   dispose(): void;
@@ -24,29 +19,20 @@ export function registerWorkerInput(
   from?: SyncRpcCallerContext,
 ): InputBinding {
   if (!installed.has(dispatcher)) {
-    const serve: SyncRpcHandler = (payload, caller) => {
+    dispatcher.register(METHOD, (payload, caller) => {
       const binding = caller === undefined ? undefined : inputs.get(caller);
       if (!binding)
         throw Object.assign(new Error('worker stdin: closed caller'), { code: 'EBADF' });
       if (typeof payload !== 'object' || payload === null)
         throw new TypeError('invalid stdin request');
-      const request = payload as {
-        op?: unknown;
-        length?: unknown;
-        wait?: unknown;
-        keep?: unknown;
-        bytes?: unknown;
-      };
+      const request = payload as { op?: unknown; length?: unknown; wait?: unknown };
       if (request.op === 'close') {
         binding.dispose();
         return null;
       }
+      if (request.op === 'ready') return binding.input.ready();
       if (request.op === 'unwant') {
         binding.input.unwant();
-        return null;
-      }
-      if (request.op === 'giveBack' && request.bytes instanceof Uint8Array) {
-        binding.input.giveBack(request.bytes);
         return null;
       }
       if (
@@ -56,9 +42,8 @@ export function registerWorkerInput(
       ) {
         throw new TypeError('invalid stdin read');
       }
-      return binding.input.read(request.length, request.wait, request.keep === true);
-    };
-    dispatcher.register(METHOD, serve, GIVE_BACK);
+      return binding.input.read(request.length, request.wait);
+    });
     installed.add(dispatcher);
   }
   const input = from ? inputs.get(from)?.input : new WorkerInput(notify);
@@ -76,17 +61,17 @@ export function registerWorkerInput(
 
 export function workerInputReader(api: KernelSyncApi): KernelStdioInputReader {
   return {
-    read(length, wait, keep = false) {
-      const result = api.call(METHOD, { op: 'read', length, wait, keep });
+    read(length, wait) {
+      const result = api.call(METHOD, { op: 'read', length, wait });
       if (result !== null && !(result instanceof Uint8Array))
         throw new TypeError('invalid stdin reply');
       return result;
     },
+    ready() {
+      return api.call(METHOD, { op: 'ready' }) as StdinState;
+    },
     unwant() {
       api.call(METHOD, { op: 'unwant' });
-    },
-    giveBack(bytes) {
-      api.callBinary(METHOD, bytes);
     },
     close() {
       api.call(METHOD, { op: 'close' });

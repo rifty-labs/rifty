@@ -1,14 +1,14 @@
 /**
  * `poll_oneoff`: wait for clocks and fds. Oracle: Node's `node:wasi` (uvwasi), parity
- * `wasi/poll-oneoff*`: every ready fd is reported, in subscription order; of the clocks only the
- * earliest, and one already due is reported alone; a regular file is `EPERM` (epoll refuses it), a
- * directory `ENOTCAPABLE`; `nbytes` is 0.
+ * `wasi/poll-*`: every ready fd is reported, in subscription order; of the clocks only the earliest,
+ * and one already due is reported alone; a regular file is `EPERM` (epoll refuses it), a directory
+ * `ENOTCAPABLE`; `nbytes` is 0.
  *
  * preview1 where uvwasi has no usable answer: an absolute timeout is absolute (uvwasi reads it as
  * relative and sleeps for decades), an unknown fd is its own `EBADF` event (uvwasi: an event with
  * no userdata).
  */
-import { sleepSync } from '@riftydev/io';
+import { type StdinState, sleepSync } from '@riftydev/io';
 import {
   E_BADF,
   E_INVAL,
@@ -16,8 +16,10 @@ import {
   E_PERM,
   E_SUCCESS,
   type FileDescriptor,
+  RIGHTS_POLL_FD_READWRITE,
   type WasiCtx,
   clockNow,
+  hasRight,
 } from './shared.ts';
 
 /** witx `subscription`: userdata@0 tag@8, then clock {id@16 timeout@24 flags@40} or fd@16. */
@@ -38,7 +40,7 @@ interface PollEvent {
 }
 
 /** Would a guest read of stdin answer now? Waits up to `ms`. */
-function waitStdin(ctx: WasiCtx, entry: FileDescriptor, ms: number): 'data' | 'end' | 'none' {
+function waitStdin(ctx: WasiCtx, entry: FileDescriptor, ms: number): StdinState {
   if ((entry.data?.length ?? 0) > (entry.cursor ?? 0)) return 'data';
   if (ctx.stdio.wait) return ctx.stdio.wait(ms);
   const next = ctx.stdio.read(64 * 1024);
@@ -47,6 +49,11 @@ function waitStdin(ctx: WasiCtx, entry: FileDescriptor, ms: number): 'data' | 'e
   entry.cursor = 0;
   return 'data';
 }
+
+const readable = (event: PollEvent, state: StdinState): PollEvent => ({
+  ...event,
+  flags: state === 'end' || state === 'last' ? EVENTRWFLAGS_HANGUP : 0,
+});
 
 export function pollOneoff(
   ctx: WasiCtx,
@@ -58,7 +65,7 @@ export function pollOneoff(
   if (count === 0) return E_INVAL;
   const input = ctx.view();
   const ready: (PollEvent | undefined)[] = [];
-  const stdinReads: number[] = [];
+  const stdinReads: PollEvent[] = [];
   let stdin: FileDescriptor | undefined;
   let clock: { readonly event: PollEvent; readonly ms: number } | undefined;
   for (let i = 0; i < count; i++) {
@@ -78,32 +85,28 @@ export function pollOneoff(
     }
     if (type !== EVENTTYPE_FD_READ && type !== EVENTTYPE_FD_WRITE) return E_INVAL;
     const entry = ctx.fds.get(input.getUint32(at + 16, true));
-    if (entry?.type === 'file') return E_PERM;
+    if (entry?.type === 'file')
+      return hasRight(entry, RIGHTS_POLL_FD_READWRITE) ? E_PERM : E_NOTCAPABLE;
     if (entry?.type === 'dir') return E_NOTCAPABLE;
     if (!entry) ready[i] = { ...event, errno: E_BADF };
     else if (entry.type !== 'stdin') ready[i] = type === EVENTTYPE_FD_WRITE ? event : undefined;
     else if (type === EVENTTYPE_FD_READ) {
+      const state = waitStdin(ctx, entry, 0);
+      if (state === 'file') return E_PERM;
+      if (state !== 'none') ready[i] = readable(event, state);
       stdin = entry;
-      stdinReads.push(i);
+      stdinReads.push(event);
     }
   }
 
-  const reported = () => ready.filter((event) => event !== undefined);
-  let result = reported();
+  let result = ready.filter((event) => event !== undefined);
   if (clock && clock.ms <= 0) result = [clock.event];
-  else {
-    const timeout = result.length > 0 ? 0 : (clock?.ms ?? Number.POSITIVE_INFINITY);
+  else if (result.length === 0) {
+    const timeout = clock?.ms ?? Number.POSITIVE_INFINITY;
     if (stdin) {
       const state = waitStdin(ctx, stdin, timeout);
-      if (state !== 'none') {
-        const flags = state === 'end' ? EVENTRWFLAGS_HANGUP : 0;
-        for (const i of stdinReads) {
-          const userdata = input.getBigUint64(subscriptions + i * SUBSCRIPTION_SIZE, true);
-          ready[i] = { userdata, type: EVENTTYPE_FD_READ, flags };
-        }
-        result = reported();
-      }
-    } else if (result.length === 0) {
+      if (state !== 'none') result = stdinReads.map((event) => readable(event, state));
+    } else {
       // Only fds that never become ready (reading stdout, writing stdin): Node waits forever.
       if (!clock) return E_BADF;
       sleepSync(timeout);

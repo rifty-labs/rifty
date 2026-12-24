@@ -5,6 +5,7 @@
  * Thrown in the call: `fs.read` hands a source's throw to its callback through the deferral gate (`deferPool`), so an
  * ending process never runs it, as Node's never does.
  */
+import type { StdinState } from '@riftydev/io';
 import { notImplemented } from './loud.ts';
 
 /** `runtime-js` `stdio-fd-source.ts`, registered across bundles. */
@@ -13,7 +14,7 @@ type Bytes = (error: Error | null, bytes?: Uint8Array) => void;
 interface Source {
   readonly closed: boolean;
   readSync(length: number): Uint8Array;
-  waitSync(ms: number): 'data' | 'end' | 'none';
+  waitSync(ms: number): StdinState;
   read(length: number, callback: Bytes): void;
   close(): void;
 }

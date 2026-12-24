@@ -1,4 +1,11 @@
-import { Buffer, deferPool, deferTask, sleepSync, unpooledCopy } from '@riftydev/io';
+import {
+  Buffer,
+  type StdinState,
+  deferPool,
+  deferTask,
+  sleepSync,
+  unpooledCopy,
+} from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs/internal';
@@ -46,7 +53,7 @@ export interface NodeStdin extends EventEmitter {
 
 type StdinListener = (...args: unknown[]) => void;
 const MAX_PULL = 64 * 1024;
-/** `waitSync` asks the kernel pipe again this often: a wait with a limit has no wake-up. */
+/** `waitSync` asks again this often: a look at another process's input has no wake-up. */
 const WAIT_STEP_MS = 5;
 const fromStore = Buffer.from;
 
@@ -347,6 +354,12 @@ export function makeStdinReader(
       return stdin;
     },
   });
+  /** What a read would find: bytes this process holds, else its input's; nothing moves. */
+  const ready = (): StdinState => {
+    const beyond = input?.ready() ?? 'none';
+    if (pending.length > 0 && beyond !== 'file') return 'data';
+    return beyond === 'none' && eofReceived ? 'end' : beyond;
+  };
   const inherit: InheritedStdin = {
     read: (signal, length) =>
       new Promise((resolve, reject) => {
@@ -381,13 +394,8 @@ export function makeStdinReader(
         reads.push(request);
         pump();
       }),
-    giveBack(bytes) {
-      if (closed) return;
-      // In the kernel input they outlive this process, for whoever shares it.
-      if (input && pending.length === 0) return input.giveBack(bytes);
-      pending.unshift(bytes);
-      pump();
-    },
+    // Closed: the child's input ends (declared, ADR-0619).
+    ready: () => (closed ? 'end' : ready()),
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
   const fd: StdinFdSource = {
@@ -418,19 +426,13 @@ export function makeStdinReader(
       if (closed) throw badFd();
       const until = performance.now() + ms;
       for (;;) {
-        const next = pending[0];
-        if (next !== undefined) return next.length > 0 ? 'data' : 'end';
-        if (eofReceived || !input) return 'end';
-        const bytes = input.read(MAX_PULL, ms === Number.POSITIVE_INFINITY, true);
-        wanting = bytes === null;
-        if (bytes === null) {
-          const left = until - performance.now();
-          if (left <= 0) {
-            syncDemand();
-            return 'none';
-          }
-          sleepSync(Math.min(left, WAIT_STEP_MS));
-        } else return bytes.length > 0 ? 'data' : 'end';
+        const state = ready();
+        if (state !== 'none') return state;
+        // Only the kernel's input moves while this thread waits.
+        if (!input) return 'end';
+        const left = until - performance.now();
+        if (left <= 0) return state;
+        sleepSync(Math.min(left, WAIT_STEP_MS));
       }
     },
     read(length, callback) {

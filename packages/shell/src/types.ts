@@ -1,4 +1,4 @@
-import type { ProcessExit, ProcessExitSignal } from '@riftydev/io';
+import type { ProcessExit, ProcessExitSignal, StdinState } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 
 /**
@@ -29,8 +29,8 @@ export interface StdinReader {
    * Once ended, every read resolves `null` (a terminal's `^D` is `null` for one read).
    */
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
-  /** Bytes a read answered that its reader left unread: the next read's first. */
-  giveBack?(bytes: Uint8Array): void;
+  /** What a read would find now, taking nothing. Absent: a program that polls this input fails loudly. */
+  ready?(): StdinState;
 }
 
 /** The terminal behind a stage's stdin (ADR-0619): its termios raw/cooked flag. */

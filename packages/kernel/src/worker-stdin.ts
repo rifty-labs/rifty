@@ -1,3 +1,5 @@
+import { NotImplementedError, type StdinState } from '@riftydev/io';
+
 /** One physical child's bounded input pipe; SAB reads and notifications share it. */
 export const WORKER_INPUT_CAPACITY = 64 * 1024;
 
@@ -26,13 +28,12 @@ interface PendingWrite {
  */
 export interface WorkerInputSource {
   read(signal: AbortSignal, length: number): Promise<Uint8Array | null>;
-  /** Bytes it answered that the reader left unread (a poll moved them): its next read's first. */
-  giveBack?(bytes: Uint8Array): void;
+  /** Asked now, taking nothing: the source stays every reader's. */
+  ready?(): StdinState;
 }
 
 interface PendingRead {
   readonly length: number;
-  readonly keep: boolean;
   readonly resolve: (bytes: Uint8Array) => void;
   readonly reject: (error: Error) => void;
 }
@@ -93,30 +94,10 @@ export class WorkerInput {
     this.#fail = fail;
     this.#demand();
     return () => {
-      if (this.#source === source) this.#leave();
+      if (this.#source !== source) return;
+      this.#source = null;
+      this.#pull?.abort();
     };
-  }
-
-  /** The source keeps what no reader took: the shared fd's next reader finds it there. */
-  #leave(): void {
-    const source = this.#source;
-    this.#source = null;
-    this.#pull?.abort();
-    if (!source?.giveBack) return;
-    const left: Uint8Array[] = [];
-    while (this.#size > 0) left.push(this.#take(WORKER_INPUT_CAPACITY));
-    for (const bytes of left.reverse()) source.giveBack(bytes);
-  }
-
-  /** Before everything queued here. */
-  giveBack(bytes: Uint8Array): void {
-    if (this.#closed || bytes.length === 0) return;
-    const first = this.#chunks[0];
-    if (first) this.#chunks[0] = first.subarray(this.#offset);
-    this.#offset = 0;
-    this.#chunks.unshift(copyOf(bytes, 0, bytes.length));
-    this.#size += bytes.length;
-    this.#wake();
   }
 
   /** The polling reader stopped reading (readStop): no more bytes move for it. */
@@ -143,15 +124,27 @@ export class WorkerInput {
     this.#wake();
   }
 
-  /** `keep`: the answer stays for the next read (`poll(2)`). */
-  read(length: number, wait: boolean, keep = false): Uint8Array | null | Promise<Uint8Array> {
+  /** `poll(2)`: what a read would find, here or at the source; no byte moves for the asking. */
+  ready(): StdinState {
+    if (this.#closed) throw inputError('EBADF');
+    const source = this.#source;
+    if (source && !source.ready)
+      throw new NotImplementedError('worker stdin poll', 'this input does not say what it holds');
+    const beyond = source?.ready?.() ?? 'none';
+    if (beyond === 'file') return beyond;
+    if (this.#size > 0) return this.#ended ? 'last' : 'data';
+    if (this.#ended) return 'end';
+    return this.#eof ? 'data' : beyond;
+  }
+
+  read(length: number, wait: boolean): Uint8Array | null | Promise<Uint8Array> {
     if (!Number.isInteger(length) || length < 1 || length > WORKER_INPUT_CAPACITY) {
       throw new RangeError('worker stdin: invalid read length');
     }
     if (this.#closed) throw inputError('EBADF');
     if (this.#size > 0 || this.#ended || this.#eof) {
       this.#want = 0;
-      return this.#take(length, keep);
+      return this.#take(length);
     }
     if (!wait) {
       this.#want = length;
@@ -162,7 +155,7 @@ export class WorkerInput {
     // The guest thread blocks: its stream reads nothing until woken, when it asks again.
     this.#want = 0;
     const read = new Promise<Uint8Array>((resolve, reject) => {
-      this.#read = { length, keep, resolve, reject };
+      this.#read = { length, resolve, reject };
     });
     this.#demand();
     return read;
@@ -170,7 +163,6 @@ export class WorkerInput {
 
   close(): void {
     if (this.#closed) return;
-    this.#leave();
     this.#closed = true;
     this.#chunks.length = 0;
     this.#size = 0;
@@ -178,6 +170,8 @@ export class WorkerInput {
     const writer = this.#write;
     this.#read = null;
     this.#write = null;
+    this.#source = null;
+    this.#pull?.abort();
     reader?.reject(inputError('EBADF'));
     writer?.done(inputError('EPIPE'));
   }
@@ -204,10 +198,6 @@ export class WorkerInput {
     reading.then(
       (bytes) => {
         this.#pull = null;
-        if (bytes?.length && this.#source !== source && source.giveBack) {
-          source.giveBack(bytes);
-          return this.#demand();
-        }
         if (this.#closed) return;
         // Released before the withdrawal reached the source: read, as a Node stream's buffer.
         // More than asked (a `< file` source): queued as a write, copied up to the bound.
@@ -250,15 +240,14 @@ export class WorkerInput {
     }
   }
 
-  #take(length: number, keep = false): Uint8Array {
+  #take(length: number): Uint8Array {
     const chunk = this.#chunks[0];
     if (!chunk) {
-      if (!keep) this.#eof = false;
+      this.#eof = false;
       return new Uint8Array();
     }
     const count = Math.min(length, chunk.length - this.#offset);
     const bytes = new Uint8Array(chunk.subarray(this.#offset, this.#offset + count));
-    if (keep) return bytes;
     this.#offset += count;
     this.#size -= count;
     if (this.#offset === chunk.length) {
@@ -273,7 +262,7 @@ export class WorkerInput {
     if (this.#read && (this.#size > 0 || this.#ended || this.#eof)) {
       const reader = this.#read;
       this.#read = null;
-      reader.resolve(this.#take(reader.length, reader.keep));
+      reader.resolve(this.#take(reader.length));
     }
     try {
       (this.#borrowers.at(-1)?.notify ?? this.notify)();

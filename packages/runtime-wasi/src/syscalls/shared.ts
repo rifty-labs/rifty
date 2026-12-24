@@ -7,6 +7,7 @@
  * {@link RIGHTS_DIR_BASE}) and the host-error → WASI errno mapping
  * ({@link errToWasiErrno}), keeping these definitions in one place.
  */
+import type { StdinState } from '@riftydev/io';
 
 // preview1 errno subset
 export const E_SUCCESS = 0;
@@ -47,8 +48,10 @@ export const FDFLAGS_SYNC = 1 << 4;
 export const RIGHTS_FD_READ = 1n << 1n;
 export const RIGHTS_FD_SEEK = 1n << 2n;
 export const RIGHTS_FD_WRITE = 1n << 6n;
+export const RIGHTS_PATH_FILESTAT_SET_TIMES = 1n << 20n;
 export const RIGHTS_FD_FILESTAT_SET_SIZE = 1n << 22n;
 export const RIGHTS_FD_FILESTAT_SET_TIMES = 1n << 23n;
+export const RIGHTS_POLL_FD_READWRITE = 1n << 27n;
 
 /**
  * Default `fs_rights_base` for a newly-opened file fd when the caller passes
@@ -67,7 +70,8 @@ export const RIGHTS_FILE_BASE =
   /* fd_allocate */ (1n << 8n) |
   /* fd_filestat_get */ (1n << 21n) |
   /* fd_filestat_set_size */ (1n << 22n) |
-  /* fd_filestat_set_times */ (1n << 23n);
+  /* fd_filestat_set_times */ (1n << 23n) |
+  /* poll_fd_readwrite */ (1n << 27n);
 
 /**
  * Default `fs_rights_base` for a directory fd. `fd_fdstat_get` reports this, and
@@ -181,6 +185,11 @@ export interface FileDescriptor {
 export const AT_FDCWD = -1;
 export const AT_FDCWD_U32 = 0xffffffff;
 
+/** A right not negotiated (stdio, preopens) is held. */
+export function hasRight(entry: FileDescriptor, right: bigint): boolean {
+  return entry.rights === undefined || (entry.rights & right) !== 0n;
+}
+
 /** Byte-exact guest stdio (`WasiOptions.stdio`); errors are WASI errnos, not throws. */
 export interface WasiStdio {
   /** Guest bytes for stdout (1) / stderr (2), a copy. Returns a WASI errno, 0 = all written. */
@@ -191,10 +200,10 @@ export interface WasiStdio {
    */
   read(length: number): Uint8Array | number;
   /**
-   * Block up to `ms` (`Infinity`: no limit) until a `read` would not: `'data'`, `'end'` at EOF,
-   * `'none'` once the time passed. Absent: `read` itself never waits (the text callbacks).
+   * Block up to `ms` (`Infinity`: no limit) until a `read` would not, taking nothing; `'none'` once
+   * the time passed. Absent: `read` itself never waits (the text callbacks).
    */
-  wait?(ms: number): 'data' | 'end' | 'none';
+  wait?(ms: number): StdinState;
 }
 
 export interface WasiCtx {

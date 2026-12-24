@@ -5,7 +5,7 @@ import { WASI_POLL_JS } from './poll-guest.ts';
 // `times.test.ts`'s: uvwasi keeps the fd locked after them, and Node aborts at exit.
 const c: ParityCase = {
   stdin: [],
-  setup: { files: { f: 'x', 'd/g': 'x' } },
+  setup: { files: { f: 'x', 'd/g': 'x', 'e/h': 'x' } },
   code: `
     ${WASI_POLL_JS}
     const fs = require('node:fs');
@@ -37,6 +37,14 @@ const c: ParityCase = {
       reset();
       const errno = calls.path_filestat_set_times(3, follow, ...name(path), ns(5000), ns(6000), flags);
       console.log('path', row, errno, JSON.stringify(['f', 'l', 'd'].map(shown)));
+    }
+    // Beneath a directory opened to list only: neither its own times nor an entry's.
+    const READDIR = 1n << 14n;
+    for (const [row, rights] of [['list', READDIR], ['list and set', READDIR | (1n << 20n) | (1n << 23n)]]) {
+      calls.path_open(3, 0, ...name('e'), 2, rights, 0n, 0, 9200);
+      const dir = view.getUint32(9200, true);
+      const entry = calls.path_filestat_set_times(dir, 0, ...name('h'), ns(5000), ns(6000), ATIM | MTIM);
+      console.log(row, entry, calls.fd_filestat_set_times(dir, ns(5000), ns(6000), ATIM | MTIM), JSON.stringify(['e/h', 'e'].map(shown)));
     }
     const FILESTAT_SET_TIMES = 1n << 23n;
     calls.path_open(3, 0, ...name('f'), 0, 2n | FILESTAT_SET_TIMES, 0n, 0, 9200);

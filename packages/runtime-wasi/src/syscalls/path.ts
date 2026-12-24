@@ -38,11 +38,13 @@ import {
   OFLAGS_TRUNC,
   RIGHTS_DIR_BASE,
   RIGHTS_FILE_BASE,
+  RIGHTS_PATH_FILESTAT_SET_TIMES,
   type WasiCtx,
   dec,
   enc,
   errToWasiErrno,
   filetypeOf,
+  hasRight,
   resolveDirFd,
 } from './shared.ts';
 import { setTimes } from './times.ts';
@@ -120,10 +122,10 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
           type: 'dir',
           // uvwasi keeps the path as written: a link in it re-pointed later moves what the fd names.
           path: fullPath,
-          // Sub-dir fds inherit the parent's directory rights (readdir / open
-          // children); clamp to the parent's inheriting set (downgrade-only).
-          rights: RIGHTS_DIR_BASE & parentInheriting,
-          rightsInheriting: (RIGHTS_DIR_BASE | RIGHTS_FILE_BASE) & parentInheriting,
+          // As a file's below: what was asked (0n: all), clamped to the parent's inheriting set.
+          rights: (fsRightsBase || RIGHTS_DIR_BASE) & RIGHTS_DIR_BASE & parentInheriting,
+          rightsInheriting:
+            (fsRightsInheriting || RIGHTS_DIR_BASE | RIGHTS_FILE_BASE) & parentInheriting,
         });
         ctx.view().setUint32(outFd, dirFd, true);
         return E_SUCCESS;
@@ -230,6 +232,8 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       mtim: bigint,
       fstFlags: number,
     ) => {
+      const base = ctx.fds.get(resolveDirFd(ctx, fd));
+      if (base && !hasRight(base, RIGHTS_PATH_FILESTAT_SET_TIMES)) return E_NOTCAPABLE;
       const follow = (flags & LOOKUPFLAGS_SYMLINK_FOLLOW) !== 0;
       const at = resolveAt(ctx, fd, pathPtr, pathLen, follow);
       return at.ok ? setTimes(at.path, follow, atim, mtim, fstFlags) : at.rc;

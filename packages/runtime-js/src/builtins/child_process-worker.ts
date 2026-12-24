@@ -123,7 +123,7 @@ let spawnParentStdin: ReadableSource | undefined;
 function inheritable(reader: ChildCommandStdinReader): ReadableSource {
   const hook: InheritedStdin = {
     read: (signal, length) => reader.read(signal, length),
-    giveBack: (bytes) => reader.giveBack?.(bytes),
+    ready: reader.ready && (() => reader.ready!()),
   };
   // `on`: a readable source by shape; the hook, never a listener, carries its bytes.
   return { [INHERIT_STDIN]: hook, on() {} } as ReadableSource;

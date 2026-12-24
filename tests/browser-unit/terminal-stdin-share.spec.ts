@@ -33,6 +33,7 @@ const FILES: Readonly<Record<string, string>> = {
     'console.log("ASK:"+JSON.stringify(b.subarray(0,n).toString()));',
   'noread.cjs': `${WAIT}console.log("CHILD_READY");process.stdout.on("resize",()=>process.exit(0));`,
   'poll.cjs': `${WASI_POLL_JS}console.log("POLL_READY");console.log("POLLED:"+poll([{read:0}])[1][3]);`,
+  'pollend.cjs': `${WASI_POLL_JS}console.log("POLL_READY");console.log("POLLED:"+poll([{read:0}])[1]);`,
   'asnoread.cjs':
     'require("child_process").spawn(process.execPath,["noread.cjs"],{stdio:"inherit"})' +
     '.on("exit",()=>console.log("PARENT_DONE"));',
@@ -86,6 +87,8 @@ const ROWS: readonly { readonly line: string; readonly steps: readonly PtyStep[]
   { line: 'node asnoread.cjs; node ask.cjs', steps: typed('CHILD_READY', 'yes') },
   // A `node:wasi` guest polls the terminal and leaves: the line it found is the next command's.
   { line: 'node poll.cjs; node ask.cjs', steps: [{ after: 'POLL_READY', key: 'yes\r' }] },
+  // Its `^D` too: the next command's read ends on it.
+  { line: 'node pollend.cjs; node ask.cjs', steps: [{ after: 'POLL_READY', key: '\x04' }] },
   // A reading grandchild takes its line; the next line stays for the next command (`sh-read`).
   {
     line: 'node shread.cjs; node ask.cjs',

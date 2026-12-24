@@ -414,7 +414,9 @@ export function createWorkbenchProjectRuntime(
           return spawnNodeEntry(
             execution,
             scriptArgs,
-            noInput ? { ...ctx, stdin: { read: async () => null } } : ctx,
+            noInput
+              ? { ...ctx, stdin: { read: async () => null, ready: () => 'file' as const } }
+              : ctx,
           );
         }
         case 'entry': {

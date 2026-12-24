@@ -17,8 +17,14 @@ const FILES: Readonly<Record<string, string>> = {
     fs.readSync(0, b);
     fs.writeSync(1, 'child ' + JSON.stringify(found[1].slice(0, 3)) + ' ' + b + '\\n');
     poll([{ read: 0 }]);`,
+  'ready.txt': 'abcdef',
   'relay.cjs':
     'require("node:child_process").spawn(process.execPath, ["child.cjs"], { stdio: "inherit" });',
+  // Each event as [userdata, errno, type, flags]: stdin beside stdout, then stdin alone, twice.
+  'ready.cjs': `${WASI_POLL_JS}
+    const seen = (...on) => JSON.stringify(poll(on).map((x) => x.filter?.((_, i) => i !== 3) ?? x));
+    const first = seen({ read: 0 }, { write: 1 });
+    process.stdout.write([first, seen({ read: 0 }), readStdin(), seen({ read: 0 })].join('\\n') + '\\n');`,
   'parent.cjs': `
     const { spawn, spawnSync } = require('node:child_process');
     const fs = require('node:fs');
@@ -37,6 +43,14 @@ const LINES = [
   'printf abcdef | node parent.cjs sync',
   "printf abcdef | sh -c 'node child.cjs; cat'",
 ];
+/** What a poll says of each kind of stdin: a pipe, a file and `/dev/null` (epoll refuses them). */
+const READY = [
+  'printf abcdef | node ready.cjs',
+  'printf "" | node ready.cjs',
+  'node ready.cjs < ready.txt | cat',
+  "sh -c 'node ready.cjs' < ready.txt | cat",
+  'node ready.cjs < /dev/null | cat',
+];
 
 test('a wasi poll of a shared stdin leaves what it did not read, as Node', async ({ page }) => {
   test.setTimeout(180_000);
@@ -53,9 +67,9 @@ test('a wasi poll of a shared stdin leaves what it did not read, as Node', async
       await writeOwnerFile(page, `/scratch/${name}`, text);
     }
     const env = { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}` };
-    for (const line of LINES) {
+    for (const line of [...LINES, ...READY]) {
       const out = execFileSync('sh', ['-c', line], { cwd: dir, env, encoding: 'utf8' });
-      expect(out, line).toContain('child [1,0,1] a\n');
+      expect(out, line).toMatch(READY.includes(line) ? /^\[/u : /^child \[1,0,1\] a\n/u);
       expect.soft(await execLine(page, line), line).toEqual({ exit: 0, out });
     }
   } finally {

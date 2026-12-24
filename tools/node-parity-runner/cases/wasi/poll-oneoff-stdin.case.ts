@@ -17,6 +17,8 @@ const c: ParityCase = {
         say('data', poll(wait));
         say('still there', poll([{ read: 0 }]), readStdin());
         say('idle again', poll([{ read: 0 }, { clock: 1, ms: 0 }]));
+        poll([{ clock: 1, ms: 300 }]); // the hangup comes a moment after the bytes
+        say('last data', poll([{ read: 0 }]), readStdin());
         say('end', poll([{ read: 0 }]), readStdin());
       `,
     },
@@ -30,7 +32,7 @@ const c: ParityCase = {
       out += chunk;
       const seen = (row) => !before.includes(row) && out.includes(row);
       if (seen('"idle"')) child.stdin.write('hey');
-      if (seen('"idle again"')) child.stdin.end();
+      if (seen('"idle again"')) child.stdin.end('bye');
     });
     child.on('close', (code) => console.log(code + '\\n' + out));
   `,

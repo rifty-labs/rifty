@@ -1,1 +1,1 @@
-- `StdinReader.giveBack?(bytes)`: input a program polled and left is the next command's.
+- `StdinReader.ready?()`: what a read would find now, for a program that polls its stdin.
