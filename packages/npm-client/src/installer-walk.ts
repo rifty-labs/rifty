@@ -156,7 +156,7 @@ export interface ResolutionSource {
   ): Promise<ResolvedPin>;
   prefetch?(name: string, range: string | null, ctx: ResolveContext): void;
   /** The lock holds this peer of `ctx`'s package, and the install follows it. */
-  hasLockedPeer?(name: string, ctx: ResolveContext): boolean;
+  hasLockedPeer?(name: string, range: string, ctx: ResolveContext): boolean;
 }
 
 export type LockfileReuseDecision =
@@ -558,7 +558,7 @@ export async function walkAndPin(
     }
     if (pin.origin === 'lockfile' && source.hasLockedPeer) {
       for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
-        if (source.hasLockedPeer(peerName, childContext)) {
+        if (source.hasLockedPeer(peerName, peerRange, childContext)) {
           await visit(peerName, peerRange, childContext, optional);
         }
       }

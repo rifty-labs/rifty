@@ -40,13 +40,20 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
         const first = await run('node main.js');
         await project.fs.writeFile('.npmrc', 'ignore-scripts=true\n');
         const again = await run('npm install');
+        const second = await run('node main.js');
+        const sameLock = (await project.fs.readFile('package-lock.json', 'utf8')) === lock;
+        const removed = await run('npm uninstall typescript');
         return {
           refused,
           install,
           first,
           again,
-          second: await run('node main.js'),
-          sameLock: (await project.fs.readFile('package-lock.json', 'utf8')) === lock,
+          second,
+          sameLock,
+          removed,
+          left: await project.fs.readdir('node_modules'),
+          manifest: await project.fs.readFile('package.json', 'utf8'),
+          third: await run('node main.js'),
         };
       } finally {
         sandbox.dispose();
@@ -61,4 +68,9 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
   expect(result.again.exitCode, result.again.stderr).toBe(0);
   expect(result.second).toMatchObject({ exitCode: 0, stdout: printed });
   expect(result.sameLock).toBe(true);
+  expect(result.removed.exitCode, result.removed.stderr).toBe(0);
+  expect(result.removed.stdout).toContain('npm: removed typescript, left 2 package(s)');
+  expect(result.left).not.toContain('typescript');
+  expect(result.manifest).not.toContain('typescript');
+  expect(result.third).toMatchObject({ exitCode: 0, stdout: printed });
 });

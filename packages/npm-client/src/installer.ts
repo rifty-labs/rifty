@@ -452,7 +452,9 @@ export async function install(
     opts,
   );
   throwIfAborted(opts.signal);
+  // A removal drops what the lock holds and nothing needs, also when no name was in package.json.
   const fullLockfileReplay =
+    opts.uninstall === undefined &&
     existingLockfile !== null &&
     plan.resolution() === 'lockfile' &&
     lockfileRootMatchesRequest(existingLockfile, rootLockfileDependencyMaps);

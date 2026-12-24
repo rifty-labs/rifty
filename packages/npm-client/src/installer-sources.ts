@@ -107,8 +107,8 @@ function createIncrementalSource(
 
   return {
     source: {
-      hasLockedPeer(name, ctx): boolean {
-        return locked.hasLockedPeer?.(name, ctx) ?? false;
+      hasLockedPeer(name, range, ctx): boolean {
+        return locked.hasLockedPeer?.(name, range, ctx) ?? false;
       },
       prefetch(name, range, ctx): void {
         // Advisory warm-up only: resolve owns every error in its boundary
@@ -152,11 +152,13 @@ function createLockfileSource(
 ): ResolutionSource {
   const embeddedSources = registryShadowEmbeddedSourcesFromLockfile(lockfile, shadowPlan);
   return {
-    hasLockedPeer(name, ctx): boolean {
+    hasLockedPeer(name, range, ctx): boolean {
+      const hit = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath);
+      if (hit === undefined) return false;
       const parent = lockfile.packages[ctx.parentLockfilePath];
-      // npm: after a removal an optional peer keeps no package.
-      if (opts.uninstall && parent?.peerDependenciesMeta?.[name]?.optional) return false;
-      return pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath) !== undefined;
+      if (!parent?.peerDependenciesMeta?.[name]?.optional) return true;
+      // npm: an optional peer brings no package of its own, and after a removal it keeps none.
+      return opts.uninstall === undefined && matchesRange(hit.entry.version, range);
     },
     async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
       // Apply the same retained redirect/user override as live resolution

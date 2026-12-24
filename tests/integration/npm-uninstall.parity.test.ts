@@ -44,6 +44,14 @@ const PUBLISHED: readonly Published[] = [
     peerDependenciesMeta: { branch: { optional: true } },
   },
   { name: 'needy', version: '1.0.0', peerDependencies: { branch: '^1.0.0' } },
+  // npm gives `inner` its own leaf 1.0.0 beside the project's 1.1.0 (tsconfck of vite-tsconfig-paths).
+  { name: 'outer', version: '1.0.0', dependencies: { inner: '1.0.0' } },
+  {
+    name: 'inner',
+    version: '1.0.0',
+    peerDependencies: { leaf: '1.0.0' },
+    peerDependenciesMeta: { leaf: { optional: true } },
+  },
   // Commands: of the package itself (typescript) and of a dependency (mime of express 4).
   { name: 'tool', version: '1.0.0', bin: { tool: 'package.json', 'tool-server': 'package.json' } },
   { name: 'mime', version: '1.0.0', bin: 'package.json' },
@@ -150,11 +158,12 @@ async function tree(
 const text = (value: object) => `${JSON.stringify(value, null, 2)}\n`;
 let run = 0;
 
-/** The project after npm installed `installed` and package.json became `manifest`. */
-async function project(manifest: object, installed: object = manifest): Promise<string> {
+/** The project after npm installed `installed`, if given, and then `manifest`. */
+async function project(manifest: object, installed?: object): Promise<string> {
   const cwd = join(scratch, String(run++));
   await mkdir(cwd);
-  for (const step of [installed, manifest]) {
+  // Once if there is no other: a second install drops what the first one took for an optional peer.
+  for (const step of installed ? [installed, manifest] : [manifest]) {
     await writeFile(join(cwd, 'package.json'), text(step));
     const { ok, output } = await npm(cwd, 'npm install --ignore-scripts');
     expect(ok, output).toBe(true);
@@ -350,6 +359,26 @@ const ROWS: readonly {
     line: 'npm uninstall branch',
     manifest: { ...app, dependencies: { branch: '1.0.0', plugin: '1.0.0' } },
     left: { 'node_modules/plugin': '1.0.0' },
+  },
+  {
+    name: 'a nested optional peer of another version goes and does not come back',
+    line: 'npm uninstall mime',
+    manifest: { ...app, dependencies: { leaf: '1.1.0', mime: '1.0.0', outer: '1.0.0' } },
+    left: {
+      'node_modules/leaf': '1.1.0',
+      'node_modules/outer': '1.0.0',
+      'node_modules/outer/node_modules/inner': '1.0.0',
+    },
+  },
+  {
+    name: 'a nested optional peer goes with a name package.json does not have',
+    line: 'npm uninstall missing',
+    manifest: { ...app, dependencies: { leaf: '1.1.0', outer: '1.0.0' } },
+    left: {
+      'node_modules/leaf': '1.1.0',
+      'node_modules/outer': '1.0.0',
+      'node_modules/outer/node_modules/inner': '1.0.0',
+    },
   },
   {
     name: 'a required peer of a package that stays is kept',

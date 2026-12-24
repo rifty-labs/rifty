@@ -511,7 +511,7 @@ export type ParsedNpmInstallResult =
 
 export function parseNpmInstallRequest(
   specs: readonly string[],
-  command: NpmInstallCommand = 'install',
+  command: NpmInstallCommand | undefined,
 ): ParsedNpmInstallResult {
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
