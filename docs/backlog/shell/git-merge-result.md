@@ -21,14 +21,17 @@ Each row: rifty exits 0. Uncommitted work is not touched by any of them.
 | `git mv a s` on side, `git rm a` on main | 1, rename/delete | `s` |
 | a new file in a directory the other branch renamed | 1, file location | stays in the old directory |
 | both add the same `s`, executable on side only | 1, add/add | mode 100644 |
-| `cherry-pick` of what is already there | 1, `now empty` | an empty commit |
-| `merge.ff=only`, `pull.ff=only`, `pull.rebase=true`, or a diverged `pull` with none of them | 128, 128, rebases, 128 | a merge commit |
+| `merge.ff=only` or `pull.rebase=true` in `~/.gitconfig` or an `[include]`d file | as in `.git/config` | not read |
+| `branch.<name>.mergeoptions = --no-ff` | a merge commit | passed over |
 | a path with `-merge` in `.gitattributes` | 1 | merged line by line |
 | `MERGE_HEAD` left by git | 128 | merges |
 | `remote.origin.fetch` that writes the current branch, then `pull` | 0, files follow | the branch moves, the files do not |
 
 Refused with a wrong reason, nothing lost: `merge` of a short sha or `side~1`, `merge` of branches with
-two merge bases (`Merges with conflicts are not supported yet`; 1.38.5 took one of them), `merge` and `pull` on a detached or unborn HEAD, a file against a directory.
+two merge bases, without `--ff-only` (`Merges with conflicts are not supported yet`; 1.38.5 took one of them), `merge` and `pull` on a detached or unborn HEAD, a file against a directory.
+
+Refused by name, where git goes on: a `pull` that needs a rebase; `pull.autostash` or `rebase.autostash` over
+an edit. `merge.autostash` is passed over: an edit in the way refuses the merge.
 
 Conflict state itself (markers, `MERGE_HEAD`, `--abort`, `--continue`):
 `shell/git-state-workflows-reflog-conflicts-patches`.

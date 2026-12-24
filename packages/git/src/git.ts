@@ -42,6 +42,7 @@ import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { mergeOfPull, pullSettings } from './pull-settings.ts';
 import { isRefName } from './ref-name.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { type Written, resetIndex, unmergedPaths } from './reset-index.ts';
@@ -1033,6 +1034,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         if (ref === undefined) throw new Error('git pull requires a current branch');
         // Only without both does the current branch say what to merge (`branch.<name>.merge`).
         const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
+        const matrix = () => statusMatrix(carrier.statusFs(), dir);
+        const settings = await pullSettings(repo, ref, args, matrix);
         const place = await placeOf({ url, remote, ref });
         const from = { ...place, ref, remoteRef, singleBranch, prune, pruneTags };
         const { fetchHead, fetchHeadDescription } = await git.fetch({
@@ -1050,8 +1053,11 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           .replace(/^branch 'HEAD' of /, '')
           .replace(/\/*$/, '');
         const message = `Merge ${described.replace(/\.git$/, '')}`;
+        const ours = await git.resolveRef({ fs, dir, ref: 'HEAD' });
+        const history = { ...repo, refs: new Map(), cache: {} };
+        const fastForward = await mergeOfPull(history, settings, ours, fetchHead);
         const into = { ...repo, moveHeadTo };
-        await mergeRef(into, { theirs: fetchHead, author, message, cwd }, 'pull');
+        await mergeRef(into, { theirs: fetchHead, author, message, cwd, fastForward }, 'pull');
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }

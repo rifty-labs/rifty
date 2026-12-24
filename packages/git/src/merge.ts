@@ -5,8 +5,9 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git, { Errors } from 'isomorphic-git';
-import { CheckoutConflictError, MergeRefusedError } from './errors.ts';
+import { CheckoutConflictError, MergeRefusedError, MergeStoppedError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { mergeFastForward } from './pull-settings.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import type { CherryPickInput, MergeInput, MergeSummary } from './types.ts';
 
@@ -23,10 +24,24 @@ export async function mergeRef(
   feature: 'merge' | 'pull' = 'merge',
 ): Promise<MergeSummary> {
   const { fs, dir } = repo;
-  const { theirs, author, committer = author, message, fastForwardOnly, cwd } = input;
+  const { theirs, author, committer = author, message, cwd } = input;
+  const how = input.fastForward ?? (await mergeFastForward(repo));
   const made = await git
-    .merge({ fs, dir, theirs, author, committer, message, fastForwardOnly, noUpdateBranch: true })
-    .catch(refuseConflict(feature, 'merge'));
+    .merge({
+      ...{ fs, dir, theirs, author, committer, message, noUpdateBranch: true },
+      fastForward: how !== 'never',
+      fastForwardOnly: how === 'only',
+    })
+    .catch((error: unknown) => {
+      // Without one common ancestor neither side is it.
+      const { FastForwardError, MergeNotSupportedError } = Errors;
+      if (
+        how === 'only' &&
+        (error instanceof FastForwardError || error instanceof MergeNotSupportedError)
+      )
+        throw new MergeStoppedError('no-fast-forward', 'Not possible to fast-forward, aborting.');
+      return refuseConflict(feature, 'merge')(error);
+    });
   const { oid, alreadyMerged = false, fastForward = false, mergeCommit = false } = made;
   if (oid && !alreadyMerged) await advance(repo, 'merge', oid, fastForward, cwd);
   return { oid, alreadyMerged, fastForward, mergeCommit };
@@ -52,6 +67,14 @@ async function advance(
   const staged = fastForward ? [] : await stagedChanges(fs, dir);
   if (staged.length > 0) throw new MergeRefusedError(verb, fastForward, staged);
   const from = await git.resolveRef({ fs, dir, ref: 'HEAD' });
+  if (verb === 'cherry-pick') {
+    const [was, is] = await Promise.all([from, to].map((oid) => git.readCommit({ fs, dir, oid })));
+    if (was?.commit.tree === is?.commit.tree)
+      throw new MergeStoppedError(
+        'empty',
+        'The previous cherry-pick is now empty, possibly due to conflict resolution.',
+      );
+  }
   await switchTree({ fs, dir, from, to, force: false, cwd: insideOf(dir, cwd) }).catch((cause) => {
     if (!(cause instanceof CheckoutConflictError)) throw cause;
     throw new MergeRefusedError(verb, fastForward, [], cause);

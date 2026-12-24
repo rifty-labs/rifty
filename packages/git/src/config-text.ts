@@ -103,10 +103,10 @@ function itemsOf(config: string, key: string) {
   return { setting, header, last: inSection.at(-1) };
 }
 
-/** What `git config --get` prints: the last value of `key`. */
-export function configValue(config: string, key: string): string | undefined {
+/** What `git config --get` prints: the last value of `key`; `bare` for a name without `=`. */
+export function configValue(config: string, key: string, bare = ''): string | undefined {
   const { setting } = itemsOf(config, key);
-  return setting && (setting.value ?? '');
+  return setting && (setting.value ?? bare);
 }
 
 /** `config` after `git config <key> <value>`; of several values the last is replaced. */

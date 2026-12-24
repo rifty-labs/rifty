@@ -1638,8 +1638,8 @@ it('merge unsupported flags and extra operands are loud ceilings before mutation
   await git(['checkout', 'main'], makeCtx({ cwd: '/repo', env: ENV }).ctx);
 
   const flag = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['merge', 'feature', '--no-ff'], flag.ctx)).toBe(128);
-  expect(flag.err()).toContain('Not implemented: git.merge.no-ff');
+  expect(await git(['merge', 'feature', '--squash'], flag.ctx)).toBe(128);
+  expect(flag.err()).toContain('Not implemented: git.merge.squash');
 
   const extra = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['merge', 'feature', 'main'], extra.ctx)).toBe(128);

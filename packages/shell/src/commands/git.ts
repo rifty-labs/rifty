@@ -51,7 +51,7 @@ import {
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
-import { renderMergeError } from './_git-merge.ts';
+import { type MergeFlags, renderMergeError, takeMergeFlag } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { parseRm, rmRefusal, unlinkTracked } from './_git-rm.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
@@ -1338,7 +1338,8 @@ async function doGitMv(
 }
 
 async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<number> {
-  const operands = args.slice(1);
+  const flags: MergeFlags = {};
+  const operands = args.slice(1).filter((arg) => !takeMergeFlag('merge', arg, flags));
   const flag = operands.find((a) => a.startsWith('-'));
   if (flag !== undefined) {
     return renderCheckoutError(
@@ -1353,7 +1354,7 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   try {
     const author = await identityFrom(g, ctx.env);
     const committer = committerFrom(ctx.env, author);
-    const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
+    const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd, ...flags });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
     else if (res.mergeCommit) ctx.stdout.write(`Merge made by the 'ort' strategy.\n`);
@@ -2161,6 +2162,7 @@ async function doNetwork(
   let prune = false;
   let pruneTags = false;
   let pushTags = false;
+  const how: MergeFlags = {};
   const rest = args.slice(1);
   for (let i = 0; i < rest.length; i++) {
     const t = rest[i] as string;
@@ -2194,6 +2196,8 @@ async function doNetwork(
       if (verb === 'push')
         return renderCheckoutError(new NotImplementedError('git.push.single-branch'), ctx);
       singleBranch = true;
+    } else if (verb === 'pull' && takeMergeFlag(verb, t, how)) {
+      // Taken.
     } else if (t.startsWith('-')) {
       return renderCheckoutError(new NotImplementedError(`git.${verb}.${optionName(t)}`), ctx);
     } else {
@@ -2243,7 +2247,11 @@ async function doNetwork(
         await g.fetch(target);
         break;
       case 'pull':
-        await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
+        await g.pull({
+          ...{ ...target, ...how },
+          author: await identityFrom(g, ctx.env),
+          cwd: ctx.cwd,
+        });
         break;
       case 'push': {
         const forced = force ? { force: true } : {};

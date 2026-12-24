@@ -103,6 +103,10 @@ export interface PullArgs {
   singleBranch?: boolean;
   prune?: boolean;
   pruneTags?: boolean;
+  /** Else `pull.ff`, then `merge.ff`. */
+  fastForward?: FastForward;
+  /** Else `branch.<name>.rebase`, then `pull.rebase`. */
+  rebase?: Rebase;
   /** The caller's directory: git keeps it when it empties. */
   cwd?: string;
 }
@@ -226,12 +230,18 @@ export interface RemoteEntry {
   url: string;
 }
 
+/** `--ff`, `--no-ff`, `--ff-only`. */
+export type FastForward = 'allow' | 'never' | 'only';
+/** `--no-rebase`, `--rebase`, `--rebase=merges`, `--rebase=interactive`. */
+export type Rebase = boolean | 'merges' | 'interactive';
+
 export interface MergeInput {
   theirs: string;
   author: GitIdentity;
   committer?: GitIdentity;
   message?: string;
-  fastForwardOnly?: boolean;
+  /** Else `merge.ff`. */
+  fastForward?: FastForward;
   /** The caller's directory: git keeps it when it empties. */
   cwd?: string;
 }

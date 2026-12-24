@@ -1,9 +1,65 @@
-import { MergeRefusedError } from '@riftydev/git';
+import { type FastForward, MergeRefusedError, MergeStoppedError, type Rebase } from '@riftydev/git';
 import type { CommandContext } from '../types.ts';
 import { renderRefusals } from './_git-checkout.ts';
 
-/** What git says when `merge`, `cherry-pick` or `pull` would lose uncommitted work, and its exit code. */
+/** How a `merge` or a `pull` may end, as its flags have it; the last one counts. */
+export interface MergeFlags {
+  fastForward?: FastForward;
+  rebase?: Rebase;
+}
+const FAST_FORWARD: Readonly<Record<string, FastForward>> = {
+  '--ff': 'allow',
+  '--no-ff': 'never',
+  '--ff-only': 'only',
+};
+const REBASE: Readonly<Record<string, Rebase>> = {
+  '--rebase': true,
+  '-r': true,
+  '--rebase=true': true,
+  '--rebase=merges': 'merges',
+  '--rebase=interactive': 'interactive',
+  '--rebase=false': false,
+  '--no-rebase': false,
+};
+
+/** Whether `flag` is one of them; it goes into `flags`. */
+export function takeMergeFlag(verb: 'merge' | 'pull', flag: string, flags: MergeFlags): boolean {
+  if (Object.hasOwn(FAST_FORWARD, flag)) flags.fastForward = FAST_FORWARD[flag];
+  else if (verb === 'pull' && Object.hasOwn(REBASE, flag)) flags.rebase = REBASE[flag];
+  else return false;
+  return true;
+}
+
+/** git's advice, of the commands rifty has. */
+const HINTS: Partial<Record<MergeStoppedError['reason'], string>> = {
+  diverged: `You have divergent branches and need to specify how to reconcile them.
+You can do so by running one of the following commands sometime before
+your next pull:
+
+  git config pull.rebase false  # merge
+  git config pull.ff only       # fast-forward only
+
+You can also pass --no-rebase or --ff-only on the command line to override
+the configured default per invocation.`,
+  'no-fast-forward': `Diverging branches can't be fast-forwarded, you need to:
+
+	git merge --no-ff <branch>`,
+};
+
+/** What git says when `merge`, `cherry-pick` or `pull` stops, and its exit code. */
 export function renderMergeError(e: unknown, ctx: CommandContext, lead = 'fatal: '): number {
+  const say = (kind: string, text: string) =>
+    ctx.stderr.write(`${text.replace(/^/gm, `${kind}: `).replace(/ +$/gm, '')}\n`);
+  if (e instanceof MergeStoppedError) {
+    const hint = HINTS[e.reason];
+    if (hint !== undefined) say('hint', hint);
+    if (e.reason === 'empty') {
+      ctx.stderr.write(`${e.message}\nNothing was committed, and no cherry-pick is in progress.\n`);
+      return 1;
+    }
+    say(e.reason === 'unclean' ? 'error' : 'fatal', e.message);
+    return 128;
+  }
   if (!(e instanceof MergeRefusedError)) {
     ctx.stderr.write(`${lead}${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
