@@ -321,8 +321,9 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     node: 'undefined 10\nundefined 2\n',
   },
   // A captured rejection's `'error'` is a `process.nextTick` queued inside a promise job: rifty runs
-  // it before the later promise jobs, Node once the microtask queue is empty.
+  // it before the later promise jobs, Node once the microtask queue is empty (the browser hosts too, ADR-0664).
   'capture-rejection-order': {
+    hosts: ['isolate'],
     owner:
       'runtime-js/next-tick-order-as-node (a tick queued in a promise job runs before later promise jobs)',
     code: "const E = require('events');\nconst log = [];\nconst e = new E({ captureRejections: true });\ne.on('error', (err) => log.push('error:' + err));\ne.on('x', async () => { throw 'r'; });\ne.emit('x');\nlog.push('tick');\nlet p = Promise.resolve();\nfor (let i = 0; i < 4; i++) p = p.then(() => log.push('m' + i));\nsetTimeout(() => console.log(log.join(' ')), 5);\n",

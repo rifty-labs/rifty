@@ -99,6 +99,9 @@ The foreground shell uses `globalProcessManager.spawnWorker` directly.
 The program never creates a public ChildProcess or runs its IPC cleanup.
 The original assertion stays exact.
 
+2026-12-24 (ADR-0664): the tick half is closed where `scheduler.postTask` is: the natural exit is a turn, its ticks run
+before the terminal is posted. The microtask half is open.
+
 **Closes it:** a natural end posts its request only after the microtask drain that follows the
 listeners, as Node; acceptance includes the queued line, that throw's report and its status 1.
 

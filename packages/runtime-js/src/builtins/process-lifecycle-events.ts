@@ -4,6 +4,7 @@
  * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
+import { closeTurn, openTurn } from '@riftydev/io/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
@@ -203,7 +204,15 @@ export class NodeProcessExit {
     this.#setExiting(true);
     completeSubmittedIo(this.#host.process);
     if (!sameRealmCallbacks(this.#host.process)) endUnsettledEntry(this.#host);
-    this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+    // A turn: a tick a listener queues (`_exiting` cleared) runs before the realm ends.
+    const turn = openTurn();
+    let returned = false;
+    try {
+      this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+      returned = true;
+    } finally {
+      closeTurn(turn, returned);
+    }
     completeSubmittedIo(this.#host.process);
   }
 

@@ -10,6 +10,10 @@ code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbe
 
 ## Context
 
+2026-12-24 (ADR-0664): with `scheduler.postTask` the natural exit is a turn, so this tick runs before the command
+ends; `exiting-deleted-tick` equals Node on the SDK (8/8) and is an ordinary row. Left: a tick that throws there (Node:
+its report, `'exit'` 1 again, status 1), not measured; realms without `postTask`.
+
 PR #486 round 4 (2026-11-29, this branch after merging `main` `784e4398c`, Chromium, `sdk-probe.spec.ts`
 `NT_N=5`, load 4–24): every program in the table below now ends `exit`, `exited`, exit 0, worker
 retained (5/5 each) — Node's; the controls read as before (`exit-listener-microtask-*`: the job dropped,
