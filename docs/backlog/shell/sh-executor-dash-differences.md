@@ -59,8 +59,7 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
   `node_modules/.bin` to its launcher, which refuses one that is no link or launcher shim
   (`runtime-js.bin-launcher`); Linux runs it as node (pinned `runtime-js/src/builtins/node-entry.test.ts`).
 - **A node file named `-v` found on `PATH` `:…`** (K1): Linux execs node with `-v` as written and
-  node prints its version (v24.16.0). A spawn: node takes it as its option, as Node, printing rifty's
-  node version (v24.0.0, `process-identity.ts`); typed and in a `sh -c` line the file runs (main
+  node prints its version (v24.16.0). A spawn: node takes it as its option and prints the same; typed and in a `sh -c` line the file runs (main
   alike; pinned workbench-project-runtime.test.ts «typed node file named -v»).
 - **The `exec` route opens its target twice**: the script executor reaches it, then the Worker
   (`node-entry-sh.ts`, `execTarget`) looks up the admitted physical path again to open it (no name

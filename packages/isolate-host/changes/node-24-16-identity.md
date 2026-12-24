@@ -1,0 +1,1 @@
+- The guest claims Node 24.16.0 (`process.version`, `process.versions`, `process.release`; ADR-0345 correction 2026-12-23), so a fatal report ends `Node.js v24.16.0`, as live Node's does.

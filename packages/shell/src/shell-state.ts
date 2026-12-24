@@ -1,5 +1,7 @@
 /** What a (sub)shell owns, and the ways a running program leaves its place. */
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import { ArithmeticError, evaluate } from './arithmetic.ts';
+import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { Flag } from './builtin-options.ts';
 import type { Command, Source } from './script-tree.ts';
 import type { ProcessExit } from './types.ts';
@@ -35,6 +37,8 @@ type Saved = ReadonlyMap<string, Variable>;
 interface Variable {
   readonly value: string | undefined;
   readonly exported: boolean;
+  /** One of `numbers`. */
+  readonly computed: boolean;
 }
 /** A running function, or a running command's own assignments. */
 interface Frame {
@@ -47,6 +51,8 @@ interface Frame {
   readonly outer?: Frame | undefined;
 }
 type Options = Pick<State, Flag>;
+/** An assignment the shell does not make; the message is its diagnostic. */
+export class Unassignable extends Error {}
 
 export class State {
   exit: ProcessExit = { code: 0, signal: null };
@@ -78,12 +84,54 @@ export class State {
   alone = false;
   /** The shell whose command's assignments are being read: `${x:=…}` and `$((x = …))` set it there too, but for the names in `own`. */
   outer?: { readonly state: State; readonly own: ReadonlySet<string> };
+  /** Read from `numbers`, not `vars`. */
+  private computed: ReadonlySet<string> = new Set();
+  private numbers?: BashNumbers;
+  readonly: ReadonlySet<string> = new Set();
   constructor(
     readonly vars: Map<string, string>,
     readonly exported: Set<string>,
     public cwd: string,
     public params: readonly string[] = [],
   ) {}
+
+  /** The variables bash keeps itself, a terminal's shell among them; `uid`: whose it is. */
+  keep(uid?: number): this {
+    this.computed = new Set(COMPUTED);
+    this.numbers = new BashNumbers();
+    // An inherited `SECONDS` goes on, an inherited `UID` is an ordinary variable.
+    this.numbers.count(this.vars.get('SECONDS') ?? '');
+    for (const name of ['RANDOM', 'EPOCHSECONDS']) this.vars.delete(name);
+    const ids = ['UID', 'EUID'].filter((name) => !this.vars.has(name));
+    if (uid !== undefined) for (const name of ids) this.vars.set(name, String(uid));
+    this.readonly = new Set(uid === undefined ? ['PPID'] : [...ids, 'PPID']);
+    return this;
+  }
+
+  /** `undefined`: unset. */
+  get(name: string): string | undefined {
+    if (!this.computed.has(name)) return this.vars.get(name);
+    const value = this.numbers!.read(name);
+    if (name === 'RANDOM') this.vars.set(name, value);
+    return value;
+  }
+
+  /** `name` is an ordinary variable from here on. */
+  plain(name: string): void {
+    if (!this.computed.has(name)) return;
+    this.computed = new Set([...this.computed].filter((each) => each !== name));
+    this.vars.delete(name);
+  }
+
+  /** The text of `name+=value`. */
+  appended(name: string, value: string): string {
+    const before = this.vars.get(name);
+    if (!this.computed.has(name)) return (before ?? '') + value;
+    // Integers to bash.
+    return name === 'RANDOM'
+      ? `${before ?? 0} + (${value || 0})`
+      : String(BigInt(this.get(name)!) + (bashNumber(value) ?? 0n));
+  }
 
   /** `$?`. */
   get status(): number {
@@ -110,8 +158,41 @@ export class State {
   }
   /** Here only: a command's own assignment. */
   set(name: string, value: string): void {
-    this.vars.set(name, value);
-    if (this.allexport) this.exported.add(name);
+    if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
+    if (this.computed.has(name)) this.give(name, value);
+    else {
+      this.vars.set(name, value);
+      if (this.allexport) this.exported.add(name);
+    }
+  }
+  private give(name: string, value: string): void {
+    if (name === 'EPOCHSECONDS') return;
+    if (name === 'SECONDS') {
+      this.numbers!.count(value);
+      this.vars.set(name, value);
+      return;
+    }
+    try {
+      const variables = {
+        get: (from: string) => {
+          const number = this.get(from);
+          refuseKept(from, number);
+          return number;
+        },
+        set: (to: string, text: string) => this.assign(to, text),
+      };
+      const seed = evaluate(value, true, variables);
+      this.numbers!.sow(seed);
+      this.vars.set(name, String(seed));
+    } catch (error) {
+      throw error instanceof ArithmeticError ? new Unassignable(error.message) : error;
+    }
+  }
+
+  /** `export name`: a computed one's number of now. */
+  export(name: string): void {
+    this.exported.add(name);
+    if (this.computed.has(name)) this.vars.set(name, this.get(name)!);
   }
 
   /** The frames from the innermost to the first that is `such`, it the last. */
@@ -138,7 +219,8 @@ export class State {
   }
 
   private variable(name: string): Variable {
-    return { value: this.vars.get(name), exported: this.exported.has(name) };
+    const [exported, computed] = [this.exported.has(name), this.computed.has(name)];
+    return { value: this.vars.get(name), exported, computed };
   }
 
   /** `local name`; true: a new one, which bash starts unset. */
@@ -149,6 +231,7 @@ export class State {
     if (holder.length > 0 && holder.length <= called.length) return false;
     const { hidden } = called.at(-1)!;
     this.change(called, { hidden: new Map(hidden).set(name, this.variable(name)) });
+    this.plain(name);
     // The value of `X=1 f` is `local X`'s too.
     return !holder.at(-1)?.assigned;
   }
@@ -160,8 +243,9 @@ export class State {
   unset(name: string): boolean {
     const path = this.upTo(({ hidden }) => hidden.has(name));
     const holder = path.at(-1);
-    const known = holder !== undefined || this.vars.has(name);
+    const known = holder !== undefined || this.vars.has(name) || this.computed.has(name);
     if (!holder || holder === this.called.at(-1)) {
+      this.plain(name);
       this.vars.delete(name);
       this.exported.delete(name);
       return known;
@@ -174,7 +258,8 @@ export class State {
   }
 
   private restore(hidden: Iterable<readonly [string, Variable]>): void {
-    for (const [name, { value, exported }] of hidden) {
+    for (const [name, { value, exported, computed }] of hidden) {
+      if (computed) this.computed = new Set([...this.computed, name]);
       if (value === undefined) this.vars.delete(name);
       else this.vars.set(name, value);
       if (exported) this.exported.add(name);
@@ -192,6 +277,7 @@ export class State {
     const hidden = new Map([...assigned.keys()].map((name) => [name, this.variable(name)]));
     this.frame = { assigned, hidden, outer: this.frame };
     for (const [name, value] of assigned) {
+      this.plain(name);
       this.vars.set(name, value);
       this.exported.add(name);
     }
@@ -249,10 +335,14 @@ export class State {
     }
   }
 
-  clone(): State {
+  /** `here`: in the shell's own process, its random numbers the shell's. */
+  clone(here = false): State {
     const own = new State(new Map(this.vars), new Set(this.exported), this.cwd, this.params);
     for (const [name, each] of this.functions) own.functions.set(name, each);
     const { exit, tested, loops, returns, running, depth, level, frame, options } = this;
+    own.computed = this.computed;
+    own.numbers = here ? this.numbers : this.numbers?.fork();
+    own.readonly = this.readonly;
     return Object.assign(
       own,
       { exit, tested, loops, returns, running, depth, level, frame, inner: true },

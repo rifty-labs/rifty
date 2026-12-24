@@ -22,7 +22,7 @@ import {
   type Word,
   literalText,
 } from './script-tree.ts';
-import { Exit, Jump, Return, type State } from './shell-state.ts';
+import { Exit, Jump, Return, type State, Unassignable } from './shell-state.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
@@ -306,6 +306,7 @@ export class Runner {
       const words = command.words
         ? (await this.words(command.words, state, own)).values()
         : state.params.values();
+      let wrong = false;
       await this.loop(state, async () => {
         const { value, done } = words.next();
         if (done) return false;
@@ -314,10 +315,18 @@ export class Runner {
           const from = { state, fds: own, at: command.at };
           await this.xtrace.line(`for ${command.name} in ${written}`, from);
         }
-        state.assign(command.name, value);
+        try {
+          state.assign(command.name, value);
+        } catch (error) {
+          if (!(error instanceof Unassignable)) throw error;
+          this.report(own, command.at, error.message);
+          wrong = true;
+          return false;
+        }
         await this.list(command.body, state, own, main);
         return true;
       });
+      if (wrong) state.status = 1;
     } else if (command.kind === 'while' || command.kind === 'until') {
       await this.loop(state, async (last) => {
         const over = (): boolean => (state.status === 0) !== (command.kind === 'while');
@@ -369,8 +378,9 @@ export class Runner {
         this.xtrace.line(`(( ${text} ))`, from),
       );
     } catch (error) {
-      if (!(error instanceof ArithmeticError)) throw error;
-      this.report(from.fds, from.at, `((: ${error.message}`);
+      const unassignable = error instanceof Unassignable;
+      if (!unassignable && !(error instanceof ArithmeticError)) throw error;
+      this.report(from.fds, from.at, `${unassignable ? '' : '((: '}${error.message}`);
       from.state.status = 1;
       return undefined;
     }
@@ -518,7 +528,7 @@ export class Runner {
 
     // Each assignment sees the ones before it, a program in it too; a command's stay with it.
     const names = new Set<string>();
-    const scope = name === undefined ? state : state.clone();
+    const scope = name === undefined ? state : state.clone(true);
     if (scope !== state) {
       scope.inner = state.inner;
       // In dash the names assigned are the command's from then on.
@@ -527,25 +537,33 @@ export class Runner {
     try {
       for (const word of command.assignments) {
         const [, key, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
+        // Its value is not read.
+        if (scope !== state && scope.readonly.has(key!)) {
+          this.report(redirected, at, `${key}: readonly variable`);
+          continue;
+        }
         const read = this.expansion.read(word, { ...from, state: scope, fds: redirected });
         const pieces = read instanceof Promise ? await read : read;
         const value = this.expansion.join(word, pieces, scope, true);
-        const added = value.slice(value.indexOf('=') + 1);
-        const whole = (append ? (scope.vars.get(key!) ?? '') : '') + added;
+        if (scope !== state) scope.plain(key!);
         names.add(key!);
         // In bash a special builtin's assignments are its own; in dash they stay.
         if (scope !== state && (this.bash || !special)) scope.exported.add(key!);
+        const given = value.slice(value.indexOf('=') + 1);
+        const whole = append ? scope.appended(key!, given) : given;
+        if (this.bash && state.xtrace) {
+          const alone = append && name === undefined;
+          await this.xtrace.line(
+            alone ? quoteAssignment(`${key}+`, given) : quoteAssignment(key!, whole),
+            from,
+          );
+        }
         scope.set(key!, whole);
-        if (!this.bash || !state.xtrace) continue;
-        const alone = append && name === undefined;
-        await this.xtrace.line(
-          alone ? quoteAssignment(`${key}+`, added) : quoteAssignment(key!, whole),
-          from,
-        );
       }
     } catch (error) {
+      if (error instanceof Unassignable) this.report(redirected, at, error.message);
       if (first) await this.redirects.settle(redirected, state, name);
-      throw error;
+      throw error instanceof Unassignable ? new Exit(1, false) : error;
     }
     // bash: the `$?` of a substitution in them.
     if (this.bash && scope !== state) state.exit = scope.exit;
@@ -693,7 +711,8 @@ export class Runner {
     at: number,
   ): Promise<Uint8Array | undefined> {
     const own = new Map(this.root);
-    await this.redirects.apply(input, own, state, own, at);
+    // Read again in its turn, that time for good.
+    await this.redirects.apply(input, own, state.clone(), own, at);
     const out = pipe();
     const err = pipe();
     const call = callOn(own.set(1, out.output).set(2, err.output));

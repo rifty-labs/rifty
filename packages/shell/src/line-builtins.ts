@@ -6,6 +6,7 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
+import { bashNumber } from './bash-variables.ts';
 import {
   type Flag,
   OPTIONS,
@@ -25,7 +26,7 @@ import { dashNumber, exitStatus } from './exit-status.ts';
 import { deviceFd, openInput, writerOf } from './fds.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
 import type { Call } from './runner.ts';
-import { Exit, Jump, Return } from './shell-state.ts';
+import { Exit, Jump, Return, Unassignable } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
 import type { ShellCommandResult } from './types.ts';
 
@@ -81,6 +82,18 @@ function parse(
 
 const NAME = /^[a-zA-Z_]\w*$/u;
 
+/** False: the variable is not to be assigned, and that is said. */
+function assign({ state, report }: Call, name: string, value: string): boolean {
+  try {
+    state.assign(name, value);
+    return true;
+  } catch (error) {
+    if (!(error instanceof Unassignable)) throw error;
+    report(error.message);
+    return false;
+  }
+}
+
 const exportCommand: Builtin = (call, { bash }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
@@ -99,11 +112,14 @@ const exportCommand: Builtin = (call, { bash }) => {
       status = 1;
       continue;
     }
-    if (equals >= 0)
-      state.assign(name, (append ? (state.vars.get(name) ?? '') : '') + operand.slice(equals + 1));
+    if (equals >= 0) {
+      const value = operand.slice(equals + 1);
+      // One not assigned is exported all the same.
+      if (!assign(call, name, append ? state.appended(name, value) : value)) status = 1;
+    }
     if (parsed.flags.has('n')) state.exported.delete(name);
     else {
-      state.exported.add(name);
+      state.export(name);
       // bash: `X=1 export X` keeps it.
       if (bash) assigned.delete(name);
     }
@@ -114,6 +130,7 @@ const exportCommand: Builtin = (call, { bash }) => {
 const unset: Builtin = (call, { bash }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
+  let status = 0;
   for (const name of parsed.rest) {
     if (!bash && !NAME.test(name)) {
       call.report(`unset: ${name}: bad variable name`);
@@ -121,14 +138,17 @@ const unset: Builtin = (call, { bash }) => {
     }
     const { state } = call;
     if (parsed.flags.has('f')) state.functions.delete(name);
-    else if (!bash) {
+    else if (state.readonly.has(name)) {
+      call.report(`unset: ${name}: cannot unset: readonly variable`);
+      status = 1;
+    } else if (!bash) {
       state.vars.delete(name);
       state.exported.delete(name);
     }
     // bash: a name that is no variable is a function's.
     else if (!state.unset(name) && !parsed.flags.has('v')) state.functions.delete(name);
   }
-  return 0;
+  return status;
 };
 
 const set: Builtin = ({ args, state, report, fds }, { bash }) => {
@@ -165,14 +185,6 @@ const set: Builtin = ({ args, state, report, fds }, { bash }) => {
   } else if (operands.length > 0) state.params = operands;
   return 0;
 };
-
-/** bash: `[+-]digits`, blanks around, in 64 bits. */
-function bashNumber(word: string): bigint | undefined {
-  const digits = /^[\t\n\v\f\r ]*([+-]?\d+)[\t\n\v\f\r ]*$/u.exec(word)?.[1];
-  if (digits === undefined) return undefined;
-  const n = BigInt(digits.replace('+', ''));
-  return BigInt.asIntN(64, n) === n ? n : undefined;
-}
 
 const exit: Builtin = ({ args, state, report }, { bash }) => {
   if (!bash) {
@@ -272,10 +284,14 @@ const local: Builtin = (call, { bash }) => {
       status = 1;
       continue;
     }
+    if (state.readonly.has(name!)) {
+      report(`local: ${name}: readonly variable`);
+      status = 1;
+      continue;
+    }
     // bash starts it unset, dash with the outer value.
     if (state.local(name!) && bash) state.vars.delete(name!);
-    if (value !== undefined)
-      state.assign(name!, (append ? (state.vars.get(name!) ?? '') : '') + value);
+    if (value !== undefined) state.assign(name!, append ? state.appended(name!, value) : value);
   }
   return status;
 };
@@ -405,7 +421,7 @@ const read: Builtin = async (call, { bash, signal, wait }) => {
       );
       return bash ? 1 : 2;
     }
-    state.assign(name, values[i]!);
+    if (!assign(call, name, values[i]!)) return 1;
   }
   return ended ? 1 : 0;
 };

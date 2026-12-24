@@ -590,6 +590,10 @@ const CASES = [
       }),
     },
   ],
+  [
+    'program-own-numbers',
+    `RANDOM=42; echo $RANDOM $((RANDOM % 6)); SECONDS=70; echo $((SECONDS / 60))m; [ "$UID $EUID" = "$(node -p 'process.getuid() + " " + process.geteuid()')" ]; echo $?; UID=3; echo no`,
+  ],
   ['program-subshell-cwd', '(cd sub && node -p "2 + 2") && ls', { 'sub/in': '' }],
   // `differs-*`: rifty answers otherwise, declared: backlog/shell/bash-line-differences.
   ['differs-write-to-closed', 'echo ok >&- && echo success'],

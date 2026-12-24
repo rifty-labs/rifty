@@ -18,6 +18,7 @@ import { findCmd } from './commands/find.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
+import { xargsCmd } from './commands/xargs.ts';
 import { DEFAULT_PATH } from './executable-file.ts';
 import { Display, type Fd, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
@@ -69,6 +70,8 @@ export interface ShellOptions {
   assertCommand?: (name: string, args: readonly string[]) => void;
   /** False rejects every background operator before any command starts. */
   allowBackground?: boolean;
+  /** The host runs one process at a time, in one realm: `xargs -P` starts no second one. */
+  oneProcess?: boolean;
   /**
    * True: this Shell is `/bin/sh` (child_process `sh -c`) and finds a bare name
    * as dash's `execvp`: `PATH` only, past a file whose interpreter is absent.
@@ -88,6 +91,8 @@ export interface ShellOptions {
   shName?: string;
   /** That line's `$1`… and options. */
   sh?: Pick<ShLine, 'params' | 'options'>;
+  /** The account's id: a typed line's `$UID` and `$EUID`. Unset: they have no value, and an expression refuses them. */
+  uid?: number;
   /** The host provides npx as a file on PATH. */
   externalNpx?: boolean;
 }
@@ -209,6 +214,7 @@ export class Shell {
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
   private readonly allowBackground: boolean;
+  private readonly oneProcess: boolean;
   private readonly binSh: boolean;
   private readonly shName?: string;
   /** `$0`, and the name in the shell's own diagnostics. */
@@ -223,6 +229,7 @@ export class Shell {
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
     this.allowBackground = options.allowBackground ?? true;
+    this.oneProcess = options.oneProcess ?? false;
     this.binSh = options.binSh ?? false;
     this.shName = options.shName;
     this.name = options.shName ?? 'bash';
@@ -236,7 +243,11 @@ export class Shell {
     const own = options.program
       ? vars
       : ([['PS4', '+ '], ...vars, ['IFS', ' \t\n']] as [string, string][]);
-    this.start = () => Object.assign(new State(new Map(own), new Set(exported), cwd, params), on);
+    const typed = !options.program && this.shName === undefined;
+    this.start = () => {
+      const state = Object.assign(new State(new Map(own), new Set(exported), cwd, params), on);
+      return typed ? state.keep(options.uid) : state;
+    };
     this.state = this.start();
     this.commandResolver = new CommandResolver(
       this.commands,
@@ -272,7 +283,10 @@ export class Shell {
       execSh: this.execSh,
       assertCommand: this.assertCommand,
     };
-    this.commands.set('env', envCmd(programs)).set('find', findCmd(programs));
+    this.commands
+      .set('env', envCmd(programs))
+      .set('find', findCmd(programs))
+      .set('xargs', xargsCmd(programs, this.oneProcess));
     if (this.execSh) {
       const execSh = this.execSh;
       this.commands.set(
@@ -578,6 +592,7 @@ export class Shell {
       assertPortablePaths: this.assertPortablePaths,
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
+      oneProcess: this.oneProcess,
       binSh: this.binSh,
       externalNpx: !this.commands.has('npx'),
     });

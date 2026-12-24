@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page, Worker } from '@playwright/test';
+import { NO_COI_START_IO } from '../../tools/checks/no-coi-start-io.mjs';
 import {
   inputs,
   manifestText,
@@ -104,26 +105,24 @@ const KERNEL_PROCESS = [
 ];
 
 /**
- * Node's stream stack (io's `streams/host.ts`, whose load builds the root stream core): nothing before
- * a program runs uses a stream, so it comes with what runs one (the start graph takes io's
- * `./internal/primitives`, never its root; ADR-0620).
+ * io the owner fetches with its program, never before ready: the owner's start graph reaches only
+ * `NO_COI_START_IO` of io (ADR-0620). Node's stream stack (`streams/host.ts` builds the root stream
+ * core at load), the builtin export names and absences, events, `Buffer`, primordials: nothing before
+ * a program runs uses them.
  */
-const STREAM_STACK = [
+const PROGRAM_IO = [
   'packages/io/src/streams/host.ts',
   'packages/io/src/streams/node/bindings.ts',
   'packages/io/src/streams/node/web.ts',
   'packages/io/src/streams/node/generated/node-streams.js',
   'packages/io/src/streams/node/generated/node-webstreams.js',
-];
-
-/**
- * Node's builtin export names (the module loader's) and the absence groups the set lists: read only
- * by what runs a program, so they come with it (the start graph's `./internal/primitives` does not
- * re-export them; ADR-0620).
- */
-const NAMES_AND_ABSENCES = [
   'packages/io/src/generated/node-builtin-exports.ts',
   'packages/io/src/absent-builtins.ts',
+  'packages/io/src/event-emitter.ts',
+  'packages/io/src/events/generated/node-events.js',
+  'packages/io/src/buffer.ts',
+  'packages/io/src/primordials/generated/primordials.js',
+  'packages/io/src/abort-signal-patch.ts',
 ];
 
 /**
@@ -351,18 +350,11 @@ async function buildSet(
     expect.arrayContaining(KERNEL_PROCESS),
   );
   expect(
-    startGraph.filter((path) => STREAM_STACK.includes(path)),
-    "Node's stream stack in the owner's start graph",
-  ).toEqual([]);
-  expect(owner, 'the owner requested it with its program').toEqual(
-    expect.arrayContaining(STREAM_STACK),
-  );
-  expect(
-    startGraph.filter((path) => NAMES_AND_ABSENCES.includes(path)),
-    "Node's builtin export names or the absence groups in the owner's start graph",
+    startGraph.filter((path) => path.startsWith('packages/io/') && !NO_COI_START_IO.includes(path)),
+    "io past NO_COI_START_IO in the owner's start graph",
   ).toEqual([]);
   expect(owner, 'the owner requested them with its program').toEqual(
-    expect.arrayContaining(NAMES_AND_ABSENCES),
+    expect.arrayContaining(PROGRAM_IO),
   );
   for (const capability of Object.keys(CAPABILITIES) as Capability[]) {
     await test.step(capability, () => {

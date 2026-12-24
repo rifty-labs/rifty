@@ -177,6 +177,7 @@ printf 'cat <<E\nx\n' > e; . ./e; printf 'echo a\ncat <<E\nx' > e; . ./e
 OLDPWD=d; cd -; pwd | grep -c '/d$'; OLDPWD=../d/.; cd -P -; OLDPWD=; cd -; echo $?
 printf 'echo "$BASH_SOURCE"\n' > d/lib; PATH=d/; . lib; cd d; PATH=:/nope; . lib
 PS4='$(false)+ '; set -x; for x in a; do echo $?; done
+x=abc; echo $(( $LINENO % 6 )) $((LINENO)) ${x:LINENO%2}⏎echo ${x:LINENO%2}
 ## dash
 f() { local -; set -f; local -; set -u; }; f; echo ?; echo "$nope"
 f() { return 256; }; f; echo $?
