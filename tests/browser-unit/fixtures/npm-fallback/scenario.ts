@@ -55,14 +55,19 @@ const ask = {
     try { return cp.execSync(line, { stdio: 'pipe', encoding: 'utf8' }); } catch (error) { return error.status; }
   },
 };
-(async () => {
+const tell = async () => {
   const told = {};
   for (const form of ['exec', 'execSync']) {
     told[form] = {};
     for (const [name, line] of Object.entries(asked)) told[form][name] = await ask[form](line);
   }
-  require('node:http').createServer((_, response) => response.end(JSON.stringify(told))).listen(3000);
-})();
+  return JSON.stringify(told);
+};
+let told;
+// Asked on a request: a dev server that does not listen in time has failed to start.
+require('node:http')
+  .createServer(async (_, response) => response.end(await (told ??= tell())))
+  .listen(3000);
 `;
 
 export const FILES = {
