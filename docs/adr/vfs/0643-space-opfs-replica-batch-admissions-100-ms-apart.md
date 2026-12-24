@@ -152,9 +152,11 @@ microtask flags) schedule events, not persistence: nothing to reuse.
      `isPersistenceClean` reports with nothing pending at or above it, and
      `stat` for `mkdir -p` only of a directory it reports clean — a pending
      direct child makes a directory unclean (bin claims: each `mkdir -p .bin`
-     follows the last shim's write), so neither waits. Counted: no read waited in the cached no-COI install
-     (`no-coi-install-dedup.spec.ts`, 3 runs: 12 commits, as without the rule)
-     nor in a Workbench `npm install express` (2 runs);
+     follows the last shim's write), so neither waits; such a `mkdir -p`
+     enqueues its directory op, which joins the batch. Counted (no-COI
+     `vite@7.3.6`, 4 bins, cold + 2 repeat installs, 2 runs): commits 5/7/7
+     with and without the rule, 0 reads waited; without the clean check 5/10/10,
+     3 reads waited per repeat;
    - Workbench and no-COI guest realms: none — kernel workers pair no async
      view (`sync-rpc-fs.ts`), the no-COI one is `SyncMirrorVfs`, the live tree;
    - a runtime Worker given `storage`: none on the guest stream path — guest

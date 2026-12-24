@@ -704,13 +704,6 @@ export class OpfsFsSync implements FsSync {
     };
   }
 
-  /**
-   * ADR-0358 stamp full fence: resolves once EVERY persist op enqueued before
-   * this call has REALLY settled (success or failure) — cap-queued ops and
-   * ops past their report timeout included. {@link flush}'s bounded reporting
-   * is NOT this barrier. Never rejects. Caller: install-stamp `promote()`,
-   * immediately before its trusted-stamp write (one per transition).
-   */
   /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). A
    * pending direct child makes a directory unclean: its native stat would wait (ADR-0643 §7). */
   isPersistenceClean(path: string): boolean {
@@ -728,6 +721,13 @@ export class OpfsFsSync implements FsSync {
     return true;
   }
 
+  /**
+   * ADR-0358 stamp full fence: resolves once EVERY persist op enqueued before
+   * this call has REALLY settled (success or failure) — cap-queued ops and
+   * ops past their report timeout included. {@link flush}'s bounded reporting
+   * is NOT this barrier. Never rejects. Caller: install-stamp `promote()`,
+   * immediately before its trusted-stamp write (one per transition).
+   */
   fence(): Promise<void> {
     return this.scheduler.settledBarrier();
   }
