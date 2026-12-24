@@ -79,6 +79,9 @@ export class SignalDelivery {
   /** It died of `signal`, unless it had died of another: its program stops where it runs, its record goes on for its descendants. */
   dying(record: ProcessRecord, signal: SignalName): void {
     record.dyingOf ??= signal;
+    // A command of this realm with no children just ends, at the next word: stopped by this one, it
+    // would be gone before its parent hears the signal.
+    if (record.handle?.kind === 'same-realm' && !this.isWaiting(record)) return;
     record.announceDying?.(record.dyingOf);
   }
 

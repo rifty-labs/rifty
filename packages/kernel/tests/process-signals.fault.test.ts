@@ -421,6 +421,19 @@ describe('ProcessManager.signal', () => {
     expect(controls).toHaveLength(5);
   });
 
+  it('a command of this realm with no children stops at its end, not at the word that it is dying', async () => {
+    const manager = new ProcessManager();
+    // `sh -c 'sleep 9'`: it completes as soon as it is stopped.
+    const sleep = manager.spawn('sh', untilKilled);
+    await Promise.resolve();
+    manager.signalHosted(sleep.pid, 'SIGINT', true);
+    // The key's own frame for the parent comes next; the end must not overtake it.
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([sleep.exitCode, sleep.signalCode]).toEqual([null, null]);
+    expect(manager.kill(sleep.pid, 'SIGINT')).toBe(true);
+    expect(sleep.signalCode).toBe('SIGINT');
+  });
+
   it('a realm told that a process it hosts is dying tells the process, and signals it no more', async () => {
     const manager = new ProcessManager();
     const { handle, controls } = spawnWorker(manager);

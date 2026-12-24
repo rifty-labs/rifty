@@ -294,7 +294,7 @@ test('a program that died of the key starts nothing more: not the rest of its li
       ['> worker RD', 'worker RD', 'worker stops', 'worker stopped'],
       INTERRUPTED,
     ],
-    ...['direct', 'shell'].map(
+    ...['direct', 'shell', 'builtin'].map(
       (how) =>
         [
           `node keeper.cjs ${how}; echo NEXT`,
