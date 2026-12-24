@@ -48,6 +48,11 @@ of `SharedArrayBuffer`, 120 of wasm memory:
    `rss` = physical heap + malloc + buffers, `external` = `arrayBuffers` = V8's external bytes.
    Never the worker process's RSS: other calls share it.
 
+6. **`v8.getHeapStatistics()`** (2026-12-24): in a Worker `total_heap_size` and `used_heap_size` are the same
+   `heapTotal` and `heapUsed`, by the user's agreement to approximate numbers under cross-origin isolation
+   (`next build` reads both calls). Every field without a reading stays a named throw: the object is lazy
+   per field, so a program meets a gap only on the field it reads. `external_memory` throws, not `NaN`.
+
 ## Consequences
 
 - 2026-12-24: a Worker that computes without a pause for the whole measurement is missing from it: Chromium waits

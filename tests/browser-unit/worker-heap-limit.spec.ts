@@ -29,7 +29,7 @@ for (const absent of [false, true]) {
       },
       { root: process.cwd().replaceAll('\\', '/'), source: HEAP_FIELDS },
     );
-    expect(inPage).toEqual(expectedFields(limit, 'page'));
+    expect(inPage).toEqual(expectedFields(limit, true));
     await bootOwner(page, {
       workspaceId: 'worker-heap-limit',
       template: 'hidden-empty',
@@ -39,7 +39,7 @@ for (const absent of [false, true]) {
       await writeOwnerFile(page, '/scratch/heap.cjs', HEAP_GUEST);
       const { exit, out } = await execLine(page, 'node heap.cjs');
       expect(exit, out).toBe(0);
-      expectWorkerHeaps(out, limit);
+      expectWorkerHeaps(out, limit, true);
       await writeOwnerFile(
         page,
         '/scratch/thread.cjs',
@@ -55,7 +55,7 @@ for (const absent of [false, true]) {
       );
       const thread = await execLine(page, 'node main.cjs');
       expect(thread.exit, thread.out).toBe(0);
-      expect(JSON.parse(thread.out)).toEqual(expectedFields(limit, 'worker'));
+      expect(JSON.parse(thread.out)).toEqual(expectedFields(limit, true));
     } finally {
       await closeOwner(page);
     }

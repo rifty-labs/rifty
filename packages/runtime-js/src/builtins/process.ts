@@ -62,6 +62,7 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
+  exitStateOf,
   isActiveProcessNodeExiting,
   isRiftyProcessExit,
   rethrowUndispatched,
@@ -171,7 +172,8 @@ function ensureDrainScheduled(): void {
 }
 
 function nextTick(this: unknown, fn: (...args: unknown[]) => void, ...args: unknown[]): void {
-  enqueueTick(fn, args, this instanceof NodeProcess ? this : undefined);
+  // A guest's copy of `process` (jest's) has no lifecycle: its ticks are the active process's.
+  enqueueTick(fn, args, exitStateOf(this) === null ? undefined : (this as NodeProcess));
 }
 
 export function enqueueTick(
