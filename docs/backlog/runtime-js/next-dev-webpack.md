@@ -36,8 +36,8 @@ What Next needs of them, taking one out at a time:
 ## Left after the merges
 
 - False `uncached data in generateViewport()` / `generateMetadata()`: `next-tick-order-as-node`.
-- `⨯ unhandledRejection` for `process.memoryUsage` and `v8.getHeapStatistics().used_heap_size`: no reading to
-  give, the user decides.
+- `⨯ unhandledRejection` for `process.memoryUsage` and `v8.getHeapStatistics().used_heap_size`: only without
+  cross-origin isolation, where nothing measures them and the user has not decided (ADR-0639 §4); with it both answer.
 - `Invalid source map … findSourceMap is not a function` before every reported stack:
   `node-module-builtin-module-class`.
 - `next.config.ts` that imports a neighbour `./cfg.ts`: rifty runs no `.ts` file yet.
