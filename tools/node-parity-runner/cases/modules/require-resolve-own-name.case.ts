@@ -37,7 +37,7 @@ get('no filename, no paths', () => M._resolveFilename('app', parent(undefined, [
 get('#own, no filename', () => M._resolveFilename('#own', parent(undefined, [])));
 get('no filename, relative', () => M._resolveFilename('./main.cjs', parent(undefined, [])));
 for (const id of ['x', '<repl>', 'internal/preload'])
-  for (const request of id === 'x' ? ['app', 'gone', '#gone'] : ['app', 'gone'])
+  for (const request of ['app', 'gone', '#own'])
     try { console.log(id, request, path.relative(root, M._resolveFilename(request, Object.assign(new M(id), { paths: [] })))); }
     catch (e) { console.log(id, request, e.code, e.message.split('\\n')[0], e.requireStack); }
 // An \`exports\` target that is no file is named, for any parent.
@@ -45,6 +45,9 @@ for (const [who, asking] of [['no parent', null], ['a parent', module]])
   try { M._resolveFilename('hollow/m', asking, false, { paths: [other] }); } catch (e) {
     console.log('missing target,', who, e.code, e.message.includes(path.join('hollow', 'gone.js')), e.requireStack);
   }
+// An error of the search itself is not this request's miss.
+const throwing = Object.defineProperty([], 0, { get: () => require.resolve('./inner-gone') });
+try { M._resolveFilename('outer', parent(__filename, throwing)); } catch (e) { console.log('inner miss', e.message.split('\\n')[0]); }
 get('preload', () => { M._preloadModules(['app']); return String(path.join(app, 'main.cjs') in require.cache); });
 get('require', () => require('app'));
 get('module.require', () => module.require('app/sub'));

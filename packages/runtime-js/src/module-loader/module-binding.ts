@@ -165,9 +165,11 @@ function resolveModuleFilename(
   // `..x` is bare to the resolver.
   const relative = isLookedUpBesideParent(request);
   const spelled = relative && !isRelativeSpecifier(request) ? `./${request}` : request;
-  // Without a filename only a preload and a REPL are in a package, the cwd's (Node `trySelfParentPath`).
   const cwd = joinPath(getProcessCwd(), '[module]');
-  const inCwd = relative || parent?.id === 'internal/preload' || parent?.id === '<repl>';
+  // Without a filename only a REPL is in a package, the cwd's; a preload finds its name, not its `imports`.
+  const imports = request[0] === '#';
+  const inCwd =
+    relative || parent?.id === '<repl>' || (parent?.id === 'internal/preload' && !imports);
   const fallback = inCwd ? cwd : IN_NO_PACKAGE;
   const from = anchor !== undefined && (parent?.id || !relative) ? anchor : fallback;
   // The resolver reads them for a relative or bare request only.
@@ -175,10 +177,10 @@ function resolveModuleFilename(
   try {
     return resolvedId(resolver, spelled, from, dirs);
   } catch (error) {
-    if (!(error instanceof ModuleLoadError)) throw error;
+    if (!(error instanceof ModuleLoadError) || error.specifier !== spelled) throw error;
     const nowhere = from === IN_NO_PACKAGE;
     // Without a filename Node looks a `#` request up as any name; other errors here say what is missing.
-    if (!error.requireStack && !(nowhere && request[0] === '#')) throw error;
+    if (!error.requireStack && !(nowhere && imports)) throw error;
     // Node's report of a miss names a parent by its filename, else its id, as they are.
     const stack = parent ? [(parent.filename || parent.id) as string] : [];
     const head = `Cannot find module '${request}'`;
