@@ -25,6 +25,7 @@ The same commands in the same repositories, only what differed. rifty was not ru
 | `diff -U-1` | 0 | `error: --unified expects a non-negative integer`, 129 |
 | `push origin/main` | `'origin/main' does not appear to be a git repository` | `'origin/main' is not a valid push target` and a hint, both 128 |
 | `mv a no/dir/a`, no such directory | `renaming 'a' failed: No such file or directory` | `destination directory does not exist, source=a, destination=no/dir/a`, both 128 |
+| `mv b l/`, `l` a link to a directory without a `b`; `mv b l/new` | 0, and the index names `l/b`, below the link | `destination is beyond a symbolic link, source=b, destination=l/b`, 128 |
 | `apply bad.patch`, corrupt | `corrupt patch at line 6` | `corrupt patch at bad.patch:6`, both 128 |
 | `checkout far`, `switch far`, two remotes have it | a hint with `origin/<name>` | the hint names the remotes, and `switch` says `git switch --track` |
 

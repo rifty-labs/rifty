@@ -26,44 +26,73 @@ const MV: VerbOptions = {
 };
 
 interface MvPlan {
-  readonly from: string;
+  readonly from: readonly string[];
   readonly to: string;
-  readonly on: { verbose: boolean; 'dry-run': boolean; force: boolean };
+  readonly on: { verbose: boolean; 'dry-run': boolean; force: boolean; k: boolean };
 }
 
 export function parseMv(args: readonly string[]): MvPlan {
   const { options, operands } = parseOptions(MV, args.slice(1));
-  const on = { verbose: false, 'dry-run': false, force: false };
+  const on = { verbose: false, 'dry-run': false, force: false, k: false };
   for (const { name } of options) {
     const bare = name.replace(/^no-/, '');
     if (!Object.hasOwn(on, bare)) throw lacking(MV, name);
     on[bare as keyof typeof on] = bare === name;
   }
-  const [from, to, more] = operands;
-  if (from === undefined || to === undefined) throw new GitUsageError(MV.usage);
-  if (more !== undefined) throw lacking(MV, 'args');
-  return { from, to, on };
+  const to = operands.pop();
+  if (to === undefined || operands.length === 0) throw new GitUsageError(MV.usage);
+  return { from: operands, to, on };
 }
 
+interface Move {
+  readonly source: string;
+  readonly target: string;
+}
+
+/** A path that git ends with a `/` where a `/` typed at the end is passed over. */
+const DOTS = /(^|\/)\.\.?\/*$/;
+
+/** With a `/` at the end also a link to one. */
+const isDirectoryAt = (fs: LinkResolvingFsSync, root: string, path: string): boolean =>
+  path.endsWith('/')
+    ? reach(fs, root, `./${path}`).kind === 'dir'
+    : lstat(fs, normalizePath(joinPath(root, path)))?.isDirectory === true;
+
 /**
- * Where the move goes, for the verb and for the plan of its writes. A directory is entered, through
- * links too; a link named without a `/` at the end is itself the target.
+ * What goes where, for the verb and for the plan of its writes. A directory is entered, through links
+ * too; a link named without a `/` at the end is itself the target.
  */
-export function moveTarget(
+export function movesOf(
   fs: LinkResolvingFsSync,
   root: string,
-  from: string,
-  to: string,
+  { from, to }: Pick<MvPlan, 'from' | 'to'>,
   mapPathspec: PathspecMapper,
-): { readonly source: string; readonly into: boolean; readonly target: string } {
-  const source = from === '' ? '' : mapPathspec(from).replace(/\/+$/, '');
+): readonly Move[] {
+  const sources = from.map((path) => {
+    const bare = path.replace(/(.)\/+$/, '$1');
+    const source = path === '' ? '' : mapPathspec(bare).replace(/^\.$|\/+$/, '');
+    // To git `d/.` and `d/e/..` are `d/`, which has no last name: it finds nothing in it.
+    return source !== '' && DOTS.test(path) ? `${source}/` : source;
+  });
   const typed = mapPathspec(to === '' ? '.' : to).replace(/\/+$/, '');
-  const linked =
-    !to.endsWith('/') && lstat(fs, normalizePath(joinPath(root, typed)))?.isSymbolicLink === true;
+  const slash = to.endsWith('/') || DOTS.test(to) ? '/' : '';
+  const linked = !slash && lstat(fs, normalizePath(joinPath(root, typed)))?.isSymbolicLink === true;
   const into = !linked && reach(fs, root, `./${typed}`).kind === 'dir';
-  const target =
-    into && source !== '' ? normalizePath(`/${typed}/${source.split('/').pop()}`).slice(1) : typed;
-  return { source, into, target };
+  if (!into && sources.length > 1)
+    throw new GitUsageError(`destination '${typed}${slash}' is not a directory`, 128);
+  const inside = normalizePath(`/${typed}`);
+  return sources.map((source, i) => {
+    const typedFrom = from[i] as string;
+    // `z/` is the new name of a directory, or of a link to one; `z/.` is not. git looks for it from
+    // the root, wherever it stands.
+    const isNewName = !DOTS.test(to) && reach(fs, root, `./${typedFrom}`).kind === 'dir';
+    if (!into) return { source, target: `${typed}${isNewName ? '' : slash}` };
+    // To git `d/e/..` has the name `..`, there too.
+    const isUp = /(^|\/)\.\.\/*$/.test(typedFrom);
+    if (isUp && inside === '/') throw new OutsideRepoPathspecError('..', root);
+    const target = joinPath(inside, isUp ? '..' : (source.split('/').pop() as string));
+    return { source, target: `${target}${/(^|\/)$/.test(source) ? '/' : ''}`.replace(/^\/+/, '') };
+  });
 }
 
 export async function doMv(
@@ -74,43 +103,99 @@ export async function doMv(
   mapPathspec: PathspecMapper,
 ): Promise<number> {
   try {
-    const { from, to, on } = parseMv(args);
+    const plan = parseMv(args);
+    const { on } = plan;
     const fs = commandFileSystem(ctx);
     const at = (path: string): string => normalizePath(joinPath(root, path));
-    const { source, into, target } = moveTarget(fs, root, from, to, mapPathspec);
-    const refuse = (why: string, destination = target): GitUsageError =>
-      new GitUsageError(`${why}, source=${source}, destination=${destination}`, 128);
+    const isDirectory = (path: string): boolean => isDirectoryAt(fs, root, path);
+    const moves = movesOf(fs, root, plan, mapPathspec);
+    const tracked = new Set(await g.listFiles());
+    const submodules = new Set((await g.listNamed()).filter((name) => name.endsWith('/')));
+    const unmerged = new Set(await g.unmergedPaths());
+    /** What is left of the line; the files of a directory follow at the end, with it as `within`. */
+    const checked: (Move & { within?: Move })[] = [...moves];
+    const accepted: typeof checked = [];
+    const targets = new Set<string>();
+    const refusal = (move: Move & { within?: Move }): string | undefined => {
+      const { source, target } = move;
+      if (source === '' || !present(fs, at(source))) return 'bad source';
+      if (source.endsWith('/') && !isDirectory(source)) return 'bad source';
+      if (source === target || target.startsWith(`${source}/`))
+        return 'can not move directory into itself';
+      if (submodules.has(`${source}/`)) throw lacking(MV, 'submodule');
+      if (isDirectory(source)) {
+        // No file is `b/`.
+        const isThere = target.endsWith('/') ? isDirectory(target) : present(fs, at(target));
+        if (target !== '' && isThere) return 'destination already exists';
+        if (tracked.has(source)) {
+          if (present(fs, at(`${source}/.git`))) throw lacking(MV, 'submodule');
+          throw new GitUsageError(`Directory ${source} is in index and no submodule?`, 128);
+        }
+        const inside = [...tracked].filter((path) => path.startsWith(`${source}/`));
+        if (inside.length === 0) return 'source directory is empty';
+        for (const path of inside) {
+          const moved = `${target.replace(/\/$/, '')}${path.slice(source.length)}`;
+          checked.push({ source: path, target: moved, within: move });
+        }
+        return undefined;
+      }
+      if (!tracked.has(source)) return 'not under version control';
+      if (unmerged.has(source)) return 'conflicted';
+      if (target.endsWith('/')) return 'destination directory does not exist';
+      if (present(fs, at(target))) {
+        if (!on.force) return 'destination exists';
+        if (isDirectory(target)) return 'Cannot overwrite';
+        if (on.verbose) ctx.stderr.write(`warning: overwriting '${target}'\n`);
+      }
+      return targets.has(target) ? 'multiple sources for the same target' : undefined;
+    };
+    for (let i = 0; i < checked.length; i++) {
+      const move = checked[i] as (typeof checked)[number];
+      const { source, target } = move;
+      if (on['dry-run']) ctx.stdout.write(`Checking rename of '${source}' to '${target}'\n`);
+      const why = refusal(move);
+      if (why === undefined) {
+        accepted.push(move);
+        if (!isDirectory(source)) targets.add(target);
+      } else if (!on.k) {
+        throw new GitUsageError(`${why}, source=${source}, destination=${target}`, 128);
+      }
+    }
 
-    if (!into && to.endsWith('/'))
-      throw refuse('destination directory does not exist', `${target}/`);
-    if (on['dry-run']) ctx.stdout.write(`Checking rename of '${source}' to '${target}'\n`);
-    if (source === '' || !present(fs, at(source))) throw refuse('bad source');
-    if (source === target || target.startsWith(`${source}/`))
-      throw refuse('can not move directory into itself');
-    const tracked = await g.listFiles();
-    if (lstat(fs, at(source))?.isDirectory) {
-      if (tracked.some((path) => path === source || path.startsWith(`${source}/`)))
-        throw lacking(MV, 'directory');
-      throw refuse('source directory is empty');
+    const renamed = accepted.filter(({ within }) => !within);
+    for (const { source } of renamed) {
+      const above = renamed.find((other) => source.startsWith(`${other.source}/`));
+      if (above) {
+        const why = `cannot move both '${source}' and its parent directory '${above.source}'`;
+        throw new GitUsageError(why, 128);
+      }
     }
-    if (!tracked.includes(source)) throw refuse('not under version control');
-    if ((await g.unmergedPaths()).includes(source)) throw refuse('conflicted');
-    if (present(fs, at(target))) {
-      if (!on.force) throw refuse('destination exists');
-      if (lstat(fs, at(target))?.isDirectory) throw refuse('Cannot overwrite');
-      if (on.verbose) ctx.stderr.write(`warning: overwriting '${target}'\n`);
+    if (!on['dry-run']) {
+      const paths = renamed.flatMap(({ source, target }) => [at(source), at(target)]);
+      if (paths.length > 0) await ctx.assertPortablePaths?.(paths.sort());
     }
-    if (on['dry-run'] || on.verbose) ctx.stdout.write(`Renaming ${source} to ${target}\n`);
+    const failed = new Set<Move>();
+    for (const move of accepted) {
+      const { source, target, within } = move;
+      if (within && failed.has(within)) continue;
+      if (on['dry-run'] || on.verbose) ctx.stdout.write(`Renaming ${source} to ${target}\n`);
+      if (on['dry-run'] || within) continue;
+      try {
+        // rename(2), as git's: the entry itself moves — a link stays a link, the mode stays.
+        fs.renameSync(at(source), at(target));
+      } catch (error) {
+        if (!(error instanceof VfsError)) throw error;
+        if (!on.k) throw new GitUsageError(`renaming '${source}' failed: ${strerror(error)}`, 128);
+        failed.add(move);
+      }
+    }
     if (on['dry-run']) return 0;
-    await ctx.assertPortablePaths?.([at(source), at(target)].sort());
-    try {
-      // rename(2), as git's: the entry itself moves — a link stays a link, the mode stays.
-      fs.renameSync(at(source), at(target));
-    } catch (error) {
-      if (!(error instanceof VfsError)) throw error;
-      throw new GitUsageError(`renaming '${source}' failed: ${strerror(error)}`, 128);
-    }
-    await g.move(source, target);
+    const entries = accepted.filter(
+      (move) => tracked.has(move.source) && !failed.has(move.within ?? move),
+    );
+    if (entries.length === 0) return 0;
+    for (const path of await g.move(entries.map(({ source, target }) => [source, target])))
+      ctx.stderr.write(`error: invalid path '${path}'\n`);
     return 0;
   } catch (error) {
     if (error instanceof OutsideRepoPathspecError) {

@@ -281,7 +281,7 @@ it('what git has and rifty lacks is refused by name', async () => {
   installMemoryFs();
   load(base, '/r');
   const shell = new Shell({ cwd: '/r', env: ENV });
-  await shell.run('echo f > q; git add q; rm q; mkdir q');
+  await shell.run('echo f > sub; git add sub; rm sub; mkdir -p sub/.git');
   for (const [line, name] of Object.entries({
     'tag -a v': 'git.tag.editor',
     'tag -s v': 'git.tag.sign',
@@ -294,10 +294,8 @@ it('what git has and rifty lacks is refused by name', async () => {
     'tag v HEAD^{}': 'git.revspec.peel',
     'tag v2./x': 'git.tag.name',
     'tag v\u00a0': 'git.tag.name',
-    'mv a b d': 'git.mv.args',
-    'mv d x': 'git.mv.directory',
-    'mv q x': 'git.mv.directory',
-    'mv -k a x': 'git.mv.k',
+    'mv sub x': 'git.mv.submodule',
+    'mv --sparse a x': 'git.mv.sparse',
     'clone -b main http://localhost:1/r x': 'git.clone.branch',
     'clone --bare http://localhost:1/r x': 'git.clone.bare',
     'clone --config=remote.o.url=http://u:secret@h/r http://localhost:1/r x': 'git.clone.config',
@@ -326,7 +324,7 @@ it('what git has and rifty lacks is refused by name', async () => {
     exitCode: 128,
     stderr: expect.stringContaining('Not implemented: git.tag.forceSignAnnotated'),
   });
-  expect((await shell.run('git tag; git status --short')).stdout).toBe('noted\nAD q\n?? un\n');
+  expect((await shell.run('git tag; git status --short')).stdout).toBe('noted\nAD sub\n?? un\n');
 });
 
 it('a hook runs git with the index git names to it', async () => {

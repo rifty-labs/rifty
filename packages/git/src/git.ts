@@ -60,7 +60,7 @@ import { isBinary } from './line-count.ts';
 import { lineDiff } from './line-diff.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { EMPTY_TREE, cherryPick, mergeRef } from './merge.ts';
-import { moveEntry } from './move-entry.ts';
+import { moveEntries } from './move-entry.ts';
 import { firstUnmatched, named, pathspecMatch } from './pathspec.ts';
 import { pushRefs } from './push-refs.ts';
 import { branchOf, readHead, refsMeant } from './refs.ts';
@@ -180,8 +180,8 @@ export interface Git {
   listFiles(): Promise<string[]>;
   /** The same as a pathspec takes them: a submodule with `/` at its end. */
   listNamed(): Promise<string[]>;
-  /** `git mv`'s part in the index: the staged entry under its new name, whatever the file holds. */
-  move(from: string, to: string): Promise<void>;
+  /** `git mv`'s part in the index: staged entries under new names. Returned: names it cannot have. */
+  move(moves: readonly (readonly [from: string, to: string])[]): Promise<string[]>;
   /** Paths a conflict left unmerged in the index. */
   unmergedPaths(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */
@@ -776,7 +776,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     },
     listFiles: () => git.listFiles({ fs, dir }),
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
-    move: (from, to) => moveEntry({ fs: carrier.fs, dir }, from, to),
+    move: (moves) => moveEntries({ fs: carrier.fs, dir }, moves),
     unmergedPaths: () => unmergedPaths(carrier.fs, dir),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     ignored: (paths) => ignoredPaths(carrier.fs, dir, paths),

@@ -66,18 +66,12 @@ describe('mv / cp -rp / git mv keep kind, link target and mode', () => {
         expect((await sh.run(step)).exitCode).toBe(0);
       const before = entry(fs, `/repo/${name}`);
       const got = await sh.run(`git mv ${name} moved-${name}`);
-      if (name === 'dir-700') {
-        // A tracked directory is a declared gap, refused by name.
-        expect(got.exitCode).toBe(128);
-        expect(got.stderr).toContain('git.mv.directory');
-        return;
-      }
       expect([got.exitCode, got.stderr]).toEqual([0, '']);
       expect(entry(fs, `/repo/moved-${name}`)).toBe(before);
       expect(fs.existsSync(`/repo/${name}`)).toBe(false);
       // Staged as the entry itself: nothing left unstaged.
       const status = (await sh.run('git status --porcelain')).stdout;
-      expect(status).toContain(`A  moved-${name}\n`);
+      expect(status).toMatch(new RegExp(`^A  moved-${name}(/.*)?$`, 'm'));
       expect(status).not.toMatch(/^.[MD] /m);
     });
   }
