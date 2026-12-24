@@ -1,3 +1,4 @@
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { ModuleLoader } from '../module-loader/loader.ts';
 import type { NamespaceBox } from '../module-loader/namespace-box.ts';
 import type { CjsModule } from '../module-loader/registry.ts';
@@ -17,10 +18,25 @@ export function publishMainModule(module: object | undefined): void {
   });
 }
 
+export function nodeError(code: string, message: string): Error {
+  return Object.assign(new Error(message), { stack: `Error [${code}]: ${message}`, code });
+}
+
+/** Node's ES module resolver refuses the main one under `--input-type`; a CommonJS main never meets it. */
+export function refuseInputType(): void {
+  if (nodeStartupOptions().inputType === undefined) return;
+  throw nodeError(
+    'ERR_INPUT_TYPE_NOT_ALLOWED',
+    '--input-type can only be used with string input via --eval, --print, or STDIN',
+  );
+}
+
 /** Node `runEntryPointWithESMLoader`: an ES module main guest code started; its failure is the process's. */
 export async function runEsmMain(importMain: () => Promise<unknown>): Promise<void> {
   try {
-    await importMain();
+    // Refused as a rejection: Node reports it after `runMain` returned.
+    const refused = nodeStartupOptions().inputType !== undefined;
+    await (refused ? (async () => refuseInputType())() : importMain());
   } catch (error) {
     const outcome = dispatchUncaughtException(error, 'unhandledRejection');
     if (outcome.kind === 'handled') return;

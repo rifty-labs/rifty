@@ -101,7 +101,7 @@ function apply(source: string, placed: readonly Placed[]): string | undefined {
   const producers: EsmEdit[][] = [[], [], []];
   for (const p of placed) producers[p.rank]?.push(p.edit);
   try {
-    return applyEdits(source, producers);
+    return applyEdits(source, producers).body;
   } catch (error) {
     expect(String(error)).toMatch(/^Error: internal: ESM edit .* (overlaps|has an empty)/);
     return undefined;

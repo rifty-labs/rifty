@@ -301,9 +301,9 @@ describe('long names (ADR-0567 §5, I3)', () => {
       dir(deep),
       ...Array.from({ length: 200 }, (_, i) => file(`${deep}/f${String(i).padStart(4, '0')}`)),
     ]);
-    let longest = 0;
+    let spyLongest = 0;
     const watch = (key: unknown) => {
-      if (typeof key === 'string') longest = Math.max(longest, key.length);
+      if (typeof key === 'string') spyLongest = Math.max(spyLongest, key.length);
     };
     const setNative = Map.prototype.set;
     const getNative = Map.prototype.get;
@@ -330,8 +330,9 @@ describe('long names (ADR-0567 §5, I3)', () => {
       watch(key);
       return setHasNative.call(this, key);
     };
+    const { fsSync, backend } = createMemoryFs();
     try {
-      restoreFs(createMemoryFs().fsSync, bytes, { template: null, maxBytes: 1 << 30 });
+      restoreFs(fsSync, bytes, { template: null, maxBytes: 1 << 30 });
     } finally {
       Map.prototype.set = setNative;
       Map.prototype.get = getNative;
@@ -339,8 +340,19 @@ describe('long names (ADR-0567 §5, I3)', () => {
       Set.prototype.add = addNative;
       Set.prototype.has = setHasNative;
     }
-    expect(longest).toBeGreaterThan(0);
-    expect(longest).toBeLessThanOrEqual(16_383);
+    // `MemoryBackend` uses load-time Map primordials (ADR-0626), so the runtime prototype spy sees
+    // only codec-side Map/Set calls (none > 16 383); inspect every stored DirNode.children Map key too.
+    expect(spyLongest).toBeLessThanOrEqual(16_383);
+    let storedLongest = 0;
+    const stack = [backend.root];
+    for (let dirNode = stack.pop(); dirNode !== undefined; dirNode = stack.pop()) {
+      for (const [k, child] of dirNode.children) {
+        storedLongest = Math.max(storedLongest, k.length);
+        if (child.kind === 'dir') stack.push(child);
+      }
+    }
+    expect(storedLongest).toBe(16_380);
+    expect(storedLongest).toBeLessThanOrEqual(16_383);
   });
 });
 

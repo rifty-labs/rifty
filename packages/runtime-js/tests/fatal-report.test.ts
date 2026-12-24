@@ -43,7 +43,7 @@ async function againstNode(source: string): Promise<{ node: string; rifty: strin
     argv: ['main.js'],
   });
   return {
-    node: nodeFileExpected(oracle, 'v24.0.0').stderr,
+    node: nodeFileExpected(oracle).stderr,
     rifty: nodeFileNormalized({ stdout: '', stderr: riftyReport(source), exitCode: 1 }, '/p')
       .stderr,
   };
@@ -191,7 +191,7 @@ it('a rejection held by a promise reaction: Node bytes but the header', async ()
     files: { 'main.js': `${head}p.catch((err) => setTimeout(() => { throw err; }));\n` },
     argv: ['main.js'],
   });
-  const node = nodeFileExpected(oracle, 'v24.0.0').stderr;
+  const node = nodeFileExpected(oracle).stderr;
   const vfs = new MemoryFsSync();
   vfs.loadFixture({ '/p/main.js': `${head}p.catch(() => {});\nmodule.exports = p;\n` });
   setSyncMirror(vfs);
@@ -308,7 +308,7 @@ it("require() of a top-level-await module reads Node's `Error [ERR_REQUIRE_ASYNC
       ?.split(':')[0];
   const report = riftyFiles(files);
   expect(head(report)).toBe('Error [ERR_REQUIRE_ASYNC_MODULE]');
-  expect(head(report)).toBe(head(nodeFileExpected(oracle, 'v24.0.0').stderr));
+  expect(head(report)).toBe(head(nodeFileExpected(oracle).stderr));
 });
 
 it('a non-enumerable `cause` accessor prints `[cause]: [Getter]` and never runs', () => {

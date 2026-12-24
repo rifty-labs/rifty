@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -120,7 +121,11 @@ for (const first of ['use.cjs', 'child.cjs']) {
 for (const [name, reason, block] of [
   ['the host does not serve', 'HTTP 404', { status: 404, body: 'none' }],
   ['answered by a page', 'WebAssembly.Module(): ', { status: 200, body: '<!doctype html>' }],
-  ['the browser does not get (offline, CSP)', 'no answer (offline, or a CSP', undefined],
+  [
+    'the browser does not get (offline, CSP)',
+    'no answer (offline, another origin without CORS, or a CSP',
+    undefined,
+  ],
 ] as const) {
   test(`a file ${name} fails the call by name; the next program reads again`, async ({
     page,
@@ -149,3 +154,33 @@ for (const [name, reason, block] of [
     });
   });
 }
+
+// `@riftydev/runtime-js/loader` runs in a page's document too, where a synchronous request takes no
+// `responseType` (ADR-0640).
+test('the loader in a document reads the files of node:zlib and node:crypto', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const program = `
+const zlib = require('node:zlib');
+module.exports = [
+  zlib.gunzipSync(zlib.gzipSync('abc')).toString(),
+  zlib.deflateSync('payload '.repeat(9)).toString('hex'),
+  zlib.crc32('abc'),
+  require('node:crypto').scryptSync('a', 'b', 8).toString('hex'),
+].join();`;
+  const got = await page.evaluate(
+    async ({ root, program }) => {
+      const { createModuleLoader } = await import(
+        `/@fs${root}/packages/runtime-js/src/module-loader/index.ts`
+      );
+      const { syncMirror } = await import(`/@fs${root}/packages/vfs/src/index.ts`);
+      const vfs = syncMirror();
+      vfs.mkdirSync('/doc', { recursive: true });
+      vfs.writeFileSync('/doc/main.cjs', new TextEncoder().encode(program));
+      return createModuleLoader(vfs).require('/doc/main.cjs');
+    },
+    { root, program },
+  );
+  const exported = { exports: '' };
+  new Function('module', 'require', program)(exported, createRequire(import.meta.url));
+  expect(got).toBe(exported.exports);
+});

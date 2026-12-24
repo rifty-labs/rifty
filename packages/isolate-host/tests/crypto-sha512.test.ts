@@ -27,3 +27,9 @@ for (const [name, code] of [
     });
   });
 }
+
+it('runCode without SharedArrayBuffer: a missing HMAC key is named as node -e names it', async () => {
+  const code = `try { require('crypto').createHmac('sha512', undefined); } catch (e) { console.log(e.name, e.code, e.message); }`;
+  const result = await runCode(code, { allowSharedArrayBuffer: false });
+  expect(result.stdout).toBe((await nodeEval(code)).stdout);
+});

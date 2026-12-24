@@ -1,8 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { BroadcastChannel } from 'node:worker_threads';
-import { afterAll, describe, expect, it, vi } from 'vitest';
-import { kernelWorkerBundle } from './kernel-worker-bundle.ts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { workerBundle } from './kernel-worker-bundle.ts';
 import { runInRifty } from './run-in-rifty.ts';
 
 const require = createRequire(import.meta.url);
@@ -14,7 +14,7 @@ const TEST_TIMEOUT_MS = 30_000;
 let esbuildChild: ChildProcess | undefined;
 
 /**
- * Start the runner's real esbuild long-lived service via `kernelWorkerBundle()` and return the
+ * Start the runner's real esbuild long-lived service via `workerBundle()` and return the
  * spawned `esbuild --service=... --ping` child process for passive stdout observation.
  */
 async function startRunnerEsbuildService(): Promise<ChildProcess> {
@@ -29,12 +29,12 @@ async function startRunnerEsbuildService(): Promise<ChildProcess> {
     return child;
   });
   try {
-    await kernelWorkerBundle();
+    await workerBundle('kernel');
   } finally {
     spawnSpy.mockRestore();
   }
   if (esbuildChild === undefined || esbuildChild.stdout === null) {
-    throw new Error('kernelWorkerBundle() did not start the esbuild --service child');
+    throw new Error('workerBundle() did not start the esbuild --service child');
   }
   return esbuildChild;
 }
@@ -104,6 +104,10 @@ async function runAcrossEsbuildPing(
 }
 
 describe('patchesSharedRealm isolation from host esbuild service (#724)', () => {
+  // First: any Worker case builds a bundle, which starts the service.
+  beforeAll(async () => {
+    await startRunnerEsbuildService();
+  }, TEST_TIMEOUT_MS);
   afterAll(async () => {
     await esbuild.stop();
   });

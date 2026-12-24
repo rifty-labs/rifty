@@ -5,6 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node-entry-main.ts';
+import { setColumnShifts, spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
 import { NODE_EVAL_CJS_BINDINGS, NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
@@ -13,6 +14,7 @@ import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
+import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import {
   type CjsExtensionHook,
   type CjsExtensions,
@@ -25,10 +27,11 @@ import {
   rewriteCjsSource,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
-import { transformEsm } from './esm-ast.ts';
+import { type EsmTransformPlan, renderEsmTransform, transformEsm } from './esm-ast.ts';
 import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import type { PreparedEsmTransform } from './esm-job-types.ts';
 import { executeEsm, forgetRefusedRequires, isRefusedRequire, requireEsm } from './esm-job.ts';
+import type { EsmTransformStore } from './esm-transform-store.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
@@ -44,6 +47,7 @@ import {
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { createRequireResolve } from './require-resolve.ts';
 import {
+  type ModuleAnalysisLookup,
   formatOf,
   hasUnmappedExtension,
   importedMain,
@@ -54,6 +58,7 @@ import {
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
+import { rewriteScript } from './script-rewrite.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 import {
   compiledTypeScript,
@@ -78,6 +83,10 @@ export interface ModuleLoaderOptions {
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** Plans other realms made of the same source (`esm-transform-store.ts`, ADR-0631). */
+  readonly esmTransformStore?: EsmTransformStore;
+  /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template, ADR-0572). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 export interface ModuleLoader {
@@ -112,6 +121,7 @@ const STUB_FROM_FILE_DEFAULT = '/__entry__';
 // biome-ignore lint/security/noGlobalEval: exact unwrapped Node CLI eval seam.
 const indirectEvalPrimordial = globalThis.eval;
 const objectDefinePropertyPrimordial = Object.defineProperty;
+const objectHasOwnPrimordial = Object.hasOwn;
 const jsonParsePrimordial = JSON.parse;
 const reflectApplyPrimordial = Reflect.apply;
 
@@ -119,7 +129,9 @@ export { prepareNodeEvalCompiler, projectNodeEvalError };
 
 export interface NodeEvalScriptRunner {
   readonly registry: ModuleRegistry;
-  run(source: string): unknown;
+  /** Its cache is the program's: `--require` preloads go through it. */
+  readonly loader: ModuleLoader;
+  run(source: string, compiler?: NodeEvalCompiler): unknown;
   /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
   importModule(source: string): Promise<unknown>;
 }
@@ -175,7 +187,7 @@ function installNodeEvalCjsBindings(
   }
 }
 
-const functionToken = /\bFunction\b/;
+const routingToken = /\b(?:Function|eval)\b/;
 
 function createModuleLoaderCore(
   store: FsSync,
@@ -321,6 +333,8 @@ function createModuleLoaderCore(
   const stagePendingResolved = (resolved: ResolvedModule) => {
     if (!resolved.twinCandidate) pendingResolved = resolved;
   };
+  // What the default `.js` hook read with the text it compiles: valid for that text only.
+  let pendingAnalysis: { readonly source: string; readonly analysis: CjsAnalysis } | undefined;
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     const resolved = consumePendingResolved(filename);
     // An `import` that read the file as CommonJS holds this record (extensionless, `"type": "commonjs"`).
@@ -336,6 +350,9 @@ function createModuleLoaderCore(
     // The read has looked for ES module syntax where nothing names the format: no second parse.
     const looked = format === undefined && viaJsHook(filename);
     detected = looked ? { ...resolved, source: text } : undefined;
+    // Own only: a guest's `Object.prototype.analysis` is no record.
+    const analysis = objectHasOwnPrimordial(resolved, 'analysis') ? resolved.analysis : undefined;
+    if (analysis !== undefined) pendingAnalysis = { source: resolved.source, analysis };
     module._compile(text, filename, format);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
@@ -360,16 +377,46 @@ function createModuleLoaderCore(
     string,
     { readonly source: string; readonly prepared: PreparedEsmTransform }
   >();
+  const transformStore = opts.esmTransformStore;
   const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.prepared;
-    let functionHelper = '';
-    const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
-      functionHelper = helperNames.sameLength('Function'.length);
-      if (!functionToken.test(source)) return [];
-      return collectRoutingEdits(program, { functionConstructor: functionHelper, sloppy: false });
-    });
-    const prepared: PreparedEsmTransform = { transformed, functionHelper };
+    const markTopLevelAwaits = !isSharedRealm();
+    const stored = transformStore?.get(id, source, markTopLevelAwaits);
+    let prepared: PreparedEsmTransform | undefined;
+    if (stored !== undefined) {
+      try {
+        const transformed = renderEsmTransform(source, stored.plan);
+        prepared = { transformed, functionHelper: stored.functionHelper };
+      } catch {
+        // A stored plan that does not render over this source is a miss.
+      }
+    }
+    if (prepared === undefined) {
+      let functionHelper = '';
+      let plan: EsmTransformPlan | undefined;
+      const transformed = transformEsm(
+        source,
+        id,
+        markTopLevelAwaits,
+        (program, helperNames) => {
+          functionHelper = helperNames.sameLength('Function'.length);
+          if (!routingToken.test(source)) return [];
+          return collectRoutingEdits(program, {
+            functionConstructor: functionHelper,
+            evalIn: source,
+            sloppy: false,
+          });
+        },
+        transformStore &&
+          ((planned) => {
+            plan = planned;
+          }),
+      );
+      prepared = { transformed, functionHelper };
+      if (plan !== undefined)
+        transformStore?.put(id, source, markTopLevelAwaits, { plan, functionHelper });
+    }
     esmAstCache.set(id, { source, prepared });
     return prepared;
   };
@@ -398,6 +445,11 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
+    precomputedCjs(source: string): CjsAnalysis | undefined {
+      const pending = pendingAnalysis;
+      pendingAnalysis = undefined;
+      return pending?.source === source ? pending.analysis : undefined;
+    },
     // Node's `new Module`: the current `Module.prototype`, `Object.prototype` when not an object.
     get modulePrototype(): object {
       const proto: unknown = nodeModule.Module.prototype;
@@ -643,18 +695,20 @@ function createModuleLoaderCore(
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
       installNodeEvalCjsBindings(moduleObject, require, name);
-      let text = source;
       // Only a script has `import()` to run: the rest is V8's syntax error.
-      if (imports && compiler === undefined) {
-        text = rewriteCjsSource(source, filename, NODE_EVAL_IMPORT);
-        if (text !== source)
-          objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
-            value: createDynamicImport(filename, deps),
-            configurable: true,
-          });
-      }
+      const rewritten =
+        imports && compiler === undefined
+          ? rewriteCjsSource(source, filename, NODE_EVAL_IMPORT)
+          : rewriteScript(source);
+      if (rewritten.source.includes(NODE_EVAL_IMPORT))
+        objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
+          value: createDynamicImport(filename, deps),
+          configurable: true,
+        });
+      const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
+      setColumnShifts(url, rewritten.shifts);
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${text}\n//# sourceURL=${name}`,
+        `${rewritten.source}\n//# sourceURL=${url}`,
       ]);
     },
     importNodeEvalModule(source) {
@@ -694,20 +748,24 @@ export function createNodeEvalScriptRunner(opts: {
   readonly vfs: FsSync;
   readonly cwd: string;
   readonly explicitCommonJs: boolean;
-  readonly compiler?: NodeEvalCompiler;
   readonly name?: NodeEvalName;
   /** `import()` in the source loads through this loader; else it is the host's own. */
   readonly imports?: boolean;
   readonly twinSubstitution?: TwinSubstitution;
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }): NodeEvalScriptRunner {
   const core = createModuleLoaderCore(opts.vfs, {
     cwd: opts.cwd,
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+    ...(opts.precomputedAnalysis === undefined
+      ? {}
+      : { precomputedAnalysis: opts.precomputedAnalysis }),
   });
   return {
     registry: core.loader.registry,
-    run: (source) =>
-      core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler, opts.name, opts.imports),
+    loader: core.loader,
+    run: (source, compiler) =>
+      core.runNodeEvalScript(source, opts.explicitCommonJs, compiler, opts.name, opts.imports),
     importModule: (source) => core.importNodeEvalModule(source),
   };
 }

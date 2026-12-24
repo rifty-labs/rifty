@@ -34,9 +34,14 @@ A developer opens a vite preset, runs the real `npm run dev`, preview goes LIVE.
           no-response case still yields the synthesized page. I1's 403 test
           alone does not close it. -->
 
-1. I1. With the developer's own `vite.config` and no forced `allowedHosts`, a
-   host-check rejection shows vite's real `403 Blocked request` page in the
-   preview iframe — byte-identical to curl against the same real vite.
+1. I1. Real non-2xx upstream HTTP responses (`403`/`404`/`500`/`502`/`503`)
+   from the guest dev server reach the preview iframe byte-verbatim (with Node
+   24 `statusMessage` parity) without hanging warmup or failing readiness; a
+   real Vite host-check `403 Blocked request` matches live Node + Vite
+   byte-for-byte over loopback `http.request` (with a disallowed `Host`) and in
+   iframe preview (with `Host` injected at the preview transport boundary, since
+   `synthesizePreviewUrl` always supplies `localhost:<port>`, which Vite allows
+   without `allowedHosts`).
 2. I2. A dev server (or its worker) dying mid-request ends that request with a
    diagnosable page naming status, failed hop, and next step, within a stated
    bound. No request over the broker parks forever.
@@ -58,4 +63,9 @@ A developer opens a vite preset, runs the real `npm run dev`, preview goes LIVE.
 - `tier: robust` (2026-07-30): every reachable hop × termination axis owes an
   honest outcome + fault test, but no invariant spans crash/reload — the preview
   is re-established by a fresh run, so `production` would buy nothing here.
+- I1 amendment (2026-12-24, user): `synthesizePreviewUrl` always sends
+  `Host: localhost:<port>`, which Vite permits without `allowedHosts`. I1
+  amended to cover byte-verbatim non-2xx upstream delivery (no warmup/readiness
+  hang) plus byte-parity proof of Vite's `403 Blocked request` over loopback
+  `http.request` and BroadcastChannel `Host` fault-injection.
 

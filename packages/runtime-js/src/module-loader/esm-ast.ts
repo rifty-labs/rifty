@@ -10,7 +10,11 @@
  */
 
 import type { Program } from 'acorn';
-import { parse as acornParse } from 'acorn';
+import {
+  collectAsyncContextWraps,
+  installMark,
+  parseNotingAsync,
+} from './async-context-rewrite.ts';
 import { type SourceHelperNames, createSourceHelperNames } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
@@ -47,10 +51,14 @@ export const RUNTIME_OBJECT_BINDING = '__riftyObject';
 export interface TransformResult {
   /** The rewritten body (no `async () =>` wrapper — caller adds that). */
   readonly body: string;
+  /** `AppliedEdits.columnShifts` over the body's lines. */
+  readonly columnShifts: readonly number[];
   /** Every static import / re-export specifier — preloaded by the caller. */
   readonly staticImports: readonly string[];
   /** True when module evaluation itself can suspend (nested functions excluded). */
   readonly hasTopLevelAwait: boolean;
+  /** Goes around the whole body, instantiation included, when module evaluation suspends. */
+  readonly asyncContext: readonly [open: string, close: string] | undefined;
   /** Static export graph descriptors consumed by the loader's link phase. */
   readonly linkedExports: LinkedExports;
   /** Generator pre-yield declarations: exposes bindings after declaration instantiation. */
@@ -97,25 +105,65 @@ function planWithHelperNames(
 }
 
 /**
- * Transforms an ESM source into an async-function body.
+ * What `transformEsm` decides about a source: everything but the rendered body. Plain data (a
+ * transform store carries it between Workers, `esm-plan-record.ts`); `renderEsmTransform` over the
+ * same source makes the same body.
  */
-/** `markTopLevelAwaits` false: no site record (a shared realm reports no unsettled entry). */
+export interface EsmTransformPlan {
+  /** `applyEdits` producers, outermost rank first: declarations, context, `onParsed`, references, TLA sites. */
+  readonly producers: readonly (readonly EsmEdit[])[];
+  readonly staticImports: readonly string[];
+  readonly hasTopLevelAwait: boolean;
+  readonly asyncContext: TransformResult['asyncContext'];
+  readonly linkedExports: LinkedExports;
+  readonly instantiationBody: string;
+  readonly needsGeneratorInstantiation: boolean;
+  readonly helpers: TransformHelperNames;
+}
+
+/** The plan's body over `source` (the source it was planned from). */
+export function renderEsmTransform(source: string, plan: EsmTransformPlan): TransformResult {
+  const applied = applyEdits(source, plan.producers);
+  installMark(source, plan.producers[1]);
+  installMark(source, plan.producers[2]);
+  return {
+    body: `${plan.helpers.rebuildExports}();\n${applied.body}`,
+    // The generated first line moves every shifted line down by one.
+    columnShifts: applied.columnShifts.map((value, i) => (i % 3 === 0 ? value + 1 : value)),
+    staticImports: plan.staticImports,
+    hasTopLevelAwait: plan.hasTopLevelAwait,
+    asyncContext: plan.asyncContext,
+    linkedExports: plan.linkedExports,
+    instantiationBody: plan.instantiationBody,
+    needsGeneratorInstantiation: plan.needsGeneratorInstantiation,
+    helpers: plan.helpers,
+  };
+}
+
+/**
+ * Transforms an ESM source into an async-function body. Parse failures throw here
+ * (`ModuleLoadError` `SYNTAX_ERROR`): this frame is in the error's stack, as before the split.
+ * `markTopLevelAwaits` false: no site record (a shared realm reports no unsettled entry).
+ * `onPlanned` receives the plan the result is rendered from.
+ */
 export function transformEsm(
   source: string,
   id: string,
   markTopLevelAwaits = true,
   onParsed?: TransformEsmOnParsed,
+  onPlanned?: (plan: EsmTransformPlan) => void,
 ): TransformResult {
   let program: Program;
+  let suspending: readonly object[];
   try {
-    program = acornParse(source, {
+    ({ program, suspending } = parseNotingAsync(source, {
       ecmaVersion: 'latest',
       sourceType: 'module',
       allowAwaitOutsideFunction: true,
       allowHashBang: true,
       allowImportExportEverywhere: false,
       locations: false,
-    });
+    }));
   } catch (err) {
     const msg = (err as Error).message ?? String(err);
     throw new ModuleLoadError(
@@ -125,7 +173,7 @@ export function transformEsm(
       id,
     );
   }
-
+  // Planned here, not in a helper: a guard or planning throw keeps main's frames.
   const helperNames = createSourceHelperNames(source);
   const extraEdits = onParsed?.(program, helperNames) ?? [];
   const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
@@ -139,16 +187,18 @@ export function transformEsm(
     declarationPlan.hasTopLevelAwait && markTopLevelAwaits
       ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
       : [];
-  // At an equal range the declaration plan's wrap is outermost, then guard wraps.
-  const applied = applyEdits(source, [declarationPlan.edits, extraEdits, references, awaitSites]);
-  const body = `${helpers.rebuildExports}();\n${applied}`;
-  return {
-    body,
+  const context = collectAsyncContextWraps(suspending, source);
+  const plan: EsmTransformPlan = {
+    // At an equal range the declaration plan's wrap is outermost, then context wraps, then guards.
+    producers: [declarationPlan.edits, context.wraps, extraEdits, references, awaitSites],
     staticImports: declarationPlan.staticImports,
     hasTopLevelAwait: declarationPlan.hasTopLevelAwait,
+    asyncContext: context.topLevel,
     linkedExports: declarationPlan.linkedExports,
     instantiationBody: declarationPlan.instantiationBody,
     needsGeneratorInstantiation: declarationPlan.needsGeneratorInstantiation,
     helpers,
   };
+  onPlanned?.(plan);
+  return renderEsmTransform(source, plan);
 }

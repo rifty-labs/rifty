@@ -1,8 +1,9 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
- * One realm, one core. Eight modules, and `node:crypto`'s asset loader (ADR-0630), by exact path; a
- * path the build did not reach or an anchor it did not find exactly once fails the build.
+ * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630) and
+ * `node-glob.js` (ADR-0640), by exact path; a path the build did not reach or an anchor it did not
+ * find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,8 @@ const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
+const GLOB = `${ROOT}packages/runtime-js/src/builtins/node-glob/from-file.ts`;
+const GLOB_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-glob/generated/node-glob.js`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_FD = `${ROOT}packages/runtime-js/src/builtins/fs-fd.ts`;
 const FS_FD_SYNC = `${ROOT}packages/runtime-js/src/builtins/fs-fd-sync.ts`;
@@ -76,6 +79,11 @@ const LOADS = {
         throw new NotImplementedError('module-loader.typescript', 'this host has no file to read the type stripper from');
       };\n`,
     loader: 'ts',
+  }),
+  // The file is a script over `host` and `module` (`loadScript`): here the bundle holds it.
+  [GLOB]: () => ({
+    contents: `export function nodeGlobOver(host) {\nconst module = {};\n${readFileSync(GLOB_TEXT, 'utf8')}\nreturn module.exports;\n}\n`,
+    loader: 'js',
   }),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
   [CORE]: () => ({

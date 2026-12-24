@@ -45,6 +45,10 @@ const { privateKey: PEM, publicKey: PUBLIC_PEM } = native.generateKeyPairSync('e
   publicKeyEncoding: { type: 'spki', format: 'pem' },
 });
 
+const RSA = native
+  .generateKeyPairSync('rsa', { modulusLength: 1024 })
+  .privateKey.export({ type: 'pkcs8', format: 'pem' });
+
 const caught = (run: () => unknown) => {
   try {
     run();
@@ -65,12 +69,13 @@ describe('node-crypto.wasm', () => {
     crypto.createHmac('sha256', 'k').update('a').digest();
     crypto.timingSafeEqual(crypto.randomBytes(8), crypto.randomBytes(8));
     expect(() => crypto.createHmac('sha256', {} as never)).toThrow(/"key" argument/);
-    // openpgp (in pnpm) asks for the ciphers at load.
-    const ciphers = crypto.getCiphers();
+    // openpgp (in pnpm) asks for these at load.
+    const lists = [crypto.getCiphers(), crypto.getCurves(), crypto.getHashes()];
     expect(loaded()).toBe(false);
     crypto.createSecretKey(Buffer.from('k'));
     expect(loaded()).toBe(true);
-    expect(ciphers).toEqual((load.loadedNodeCrypto() as unknown as Crypto).getCiphers());
+    const real = load.loadedNodeCrypto() as unknown as Crypto;
+    expect(lists).toEqual([real.getCiphers(), real.getCurves(), real.getHashes()]);
   });
 
   it('a missing file fails the call by URL, and the next call reads again', () => {
@@ -184,6 +189,62 @@ describe('node-crypto.wasm', () => {
         }
       };
       expect(run(crypto)).toEqual(run(native));
+    },
+  );
+
+  it("a transferred buffer given to a hash, an HMAC, ECDH or RSA is Node's empty one", () => {
+    const run = (c: Crypto) => {
+      const gone = new Uint8Array(4);
+      structuredClone(gone.buffer, { transfer: [gone.buffer] });
+      const ecdh = c.createECDH('prime256v1');
+      ecdh.setPrivateKey(Buffer.alloc(32, 1));
+      return [
+        c.createHash('sha256').update(gone).digest('hex'),
+        c.createHash('sha3-256').update(gone).digest('hex'),
+        c.createHmac('sha512', gone).update(gone).digest('hex'),
+        c.createHmac('sha3-512', gone.buffer).update(gone).digest('hex'),
+        c.hash('md5', gone),
+        caught(() => ecdh.computeSecret(gone)).message,
+        caught(() => c.createDiffieHellman(gone).getPrime('hex')).message,
+        c.privateDecrypt(RSA, c.publicEncrypt(RSA, gone)).length,
+      ];
+    };
+    expect(run(crypto)).toEqual(run(native));
+  });
+
+  it("an argument that throws when read as a number reaches the caller as Node's; the next call runs", () => {
+    const run = (c: Crypto) => {
+      const gone = new Uint8Array(4); // its join, so its ToNumber, throws
+      structuredClone(gone.buffer, { transfer: [gone.buffer] });
+      const mine = () => {
+        throw new Error('mine');
+      };
+      const paddings = [{ valueOf: mine }, gone, Symbol('s'), 1n] as unknown as number[];
+      return [
+        ...paddings.map(
+          (padding) =>
+            caught(() => c.publicEncrypt({ key: RSA, padding }, Buffer.alloc(1))).message,
+        ),
+        c.publicEncrypt(RSA, Buffer.alloc(1)).length,
+      ];
+    };
+    expect(run(crypto)).toEqual(run(native));
+  });
+
+  it(
+    'a digest too long for a string fails its call; the next call runs',
+    { timeout: 60_000 },
+    () => {
+      const long = { outputLength: 2 ** 29, outputEncoding: 'latin1' };
+      const oneShot = crypto.hash as unknown as (
+        name: string,
+        data: string,
+        options: object,
+      ) => string;
+      expect(caught(() => oneShot('shake128', 'x', long)).name).toMatch(/Error$/u); // Node: ERR_STRING_TOO_LONG
+      expect(oneShot('shake128', 'x', { outputLength: 4 })).toBe(
+        native.createHash('shake128', { outputLength: 4 }).update('x').digest('hex'),
+      );
     },
   );
 

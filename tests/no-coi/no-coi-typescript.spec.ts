@@ -111,7 +111,7 @@ test('every way a program runs a .ts prints what Node prints; JavaScript reads n
 for (const [name, reason, block] of [
   ['the host does not serve', 'HTTP 404', { status: 404, body: 'none' }],
   ['answered by a page', 'WebAssembly.Module(): ', { status: 200, body: '<!doctype html>' }],
-  ['the browser does not get (offline, CSP)', 'no answer (offline, or a CSP', undefined],
+  ['the browser does not get (offline, CSP)', 'no answer (offline, another origin without CORS, or a CSP', undefined],
 ] as const) {
   test(`a file ${name} fails the .ts by name; the program lives on, the next one reads again`, async ({
     page,

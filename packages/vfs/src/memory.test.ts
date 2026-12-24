@@ -206,6 +206,18 @@ describe('MemoryVfs', () => {
         code: 'EISDIR',
       });
     });
+
+    it('copies each chunk so mutating a streamed chunk never mutates the stored file', async () => {
+      const { vfs, fsSync } = createMemoryFs();
+      fsSync.writeFileSync('/a.bin', new Uint8Array([1, 2, 3, 4]));
+      const reader = (await vfs.openReadable('/a.bin', { chunkSize: 2 })).getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        value.fill(0xff);
+      }
+      expect(Array.from(fsSync.readFileBytesSync('/a.bin'))).toEqual([1, 2, 3, 4]);
+    });
   });
 });
 

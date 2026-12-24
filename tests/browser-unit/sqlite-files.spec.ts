@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   bootOwner,
@@ -11,6 +11,7 @@ import {
   runDefaultProjectOnce,
   writeOwnerFile,
 } from './fixtures.ts';
+import { assets } from './fixtures/pnpm-express/assets.ts';
 
 const setup = `
 import { DatabaseSync } from 'node:sqlite';
@@ -102,8 +103,8 @@ function start(workerData){
   return new Promise((resolve,reject)=>{
     const w=new Worker(new URL('./pool-worker.mjs',import.meta.url),{workerData});
     w.once('message',()=>resolve(w));
-    w.once('error',reject);
-    w.once('exit',code=>reject(new Error('exit before reply: '+code)));
+    w.once('error',error=>reject(new Error('thread '+workerData,{cause:error})));
+    w.once('exit',code=>reject(new Error('thread '+workerData+' exit before reply: '+code)));
   });
 }
 await Promise.all(Array.from({length:20},(_,i)=>start(i+1)));
@@ -125,19 +126,33 @@ test('20 Workers commit to one file, a killed writer rolls back and a child proc
   page,
 }) => {
   test.setTimeout(240000);
-  await gotoHarness(page);
-  await bootOwner(page, { ...options, workspaceId: 'bu-sqlite-race' });
+  // A Worker the browser could not load or keep dies without an error of its own (#1430).
+  const browser: string[] = [];
+  page.on('requestfailed', (r) => browser.push(`${r.failure()?.errorText} ${r.url()}`));
+  page.on('response', (r) => r.status() >= 400 && browser.push(`${r.status()} ${r.url()}`));
+  page.on('console', (m) => m.type() === 'error' && browser.push(m.text()));
+  page.on('pageerror', (error) => browser.push(String(error.stack)));
+  // From the dev server these Workers load ~12 000 modules and Chromium refuses some (#1430).
+  const outdir = mkdtempSync(resolve('node_modules/sqlite-workers-'));
   try {
-    await writeOwnerFile(page, '/scratch/pool-worker.mjs', poolWorker);
-    await writeOwnerFile(page, '/scratch/pool.mjs', pool);
-    await writeOwnerFile(page, '/scratch/verify.mjs', verify);
-    expect(await runDefaultProjectOnce(page)).toEqual({ code: 0, signal: null });
-    const { exit, out } = await execLine(page, 'node pool.mjs');
-    expect(exit, out).toBe(0);
-    expect(out).toContain('recovered=ok');
-    expect(out).toContain('rows=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]');
+    const workerAssets = await assets(outdir);
+    await gotoHarness(page);
+    await bootOwner(page, { ...options, workspaceId: 'bu-sqlite-race', workerAssets });
+    try {
+      await writeOwnerFile(page, '/scratch/pool-worker.mjs', poolWorker);
+      await writeOwnerFile(page, '/scratch/pool.mjs', pool);
+      await writeOwnerFile(page, '/scratch/verify.mjs', verify);
+      expect(await runDefaultProjectOnce(page)).toEqual({ code: 0, signal: null });
+      browser.length = 0;
+      const { exit, out } = await execLine(page, 'node pool.mjs');
+      expect(exit, [out, ...browser].join('\n')).toBe(0);
+      expect(out).toContain('recovered=ok');
+      expect(out).toContain('rows=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]');
+    } finally {
+      await closeOwner(page);
+    }
   } finally {
-    await closeOwner(page);
+    rmSync(outdir, { recursive: true, force: true });
   }
 });
 
@@ -217,7 +232,10 @@ renameSync('work.txt','done.txt');
 if(readFileSync('done.txt','utf8')!=='x'||!readdirSync('.').includes('done.txt'))throw Error('work');
 rmSync('done.txt');
 if(existsSync('done.txt'))throw Error('work left');
+// So must a module load: an ES module large enough to ask the session's ESM transform store (ADR-0631).
+if((await import('./big.mjs')).pad.length!==70000)throw Error('big');
 db.exec('COMMIT');db.close();`;
+const waitBig = `export const pad='${'x'.repeat(70_000)}';\n`;
 const waitRelay = `
 import {Worker,parentPort,workerData} from 'node:worker_threads';
 const w=new Worker(new URL('./writer.mjs',import.meta.url),{workerData});
@@ -253,12 +271,17 @@ for(const script of ['./writer.mjs','./relay.mjs']){
 }
 db.close();`;
 
-test('SQLite busy wait relays child and grandchild storage within the Node timeout', async ({
+test('SQLite busy wait relays child and grandchild storage and module loads within the Node timeout', async ({
   page,
 }) => {
   const cwd = mkdtempSync(join(tmpdir(), 'sqlite-busy-'));
   try {
-    const files = { 'writer.mjs': waitWriter, 'relay.mjs': waitRelay, 'parent.mjs': waitParent };
+    const files = {
+      'writer.mjs': waitWriter,
+      'relay.mjs': waitRelay,
+      'parent.mjs': waitParent,
+      'big.mjs': waitBig,
+    };
     for (const [name, source] of Object.entries(files)) writeFileSync(join(cwd, name), source);
     const expected = execFileSync(process.execPath, ['parent.mjs'], {
       cwd,

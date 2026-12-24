@@ -1,0 +1,1 @@
+- `async_hooks.AsyncLocalStorage` and `AsyncResource` are Node v24.16.0's own classes: static `bind`/`snapshot`, `AsyncResource.bind`, `defaultValue` and `name` options, and a store kept across asynchronous calls.

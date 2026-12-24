@@ -17,22 +17,25 @@ never do. ADR-0573 §2 chose inline bytes when no file mechanism existed.
 
 ## Decision
 
-1. `runtime-js/src/internal/asset-file.ts` reads every such file: a worker's synchronous request, or
-   `readFileSync` in a Node-hosted runtime. A caller gives the name, the module that needs it, its
+1. `runtime-js/src/internal/asset-file.ts` reads every such file: a synchronous request in a worker or
+   a document (the published loader runs there; a service worker has none and says so), or `readFileSync` in a Node-hosted runtime. A caller gives the name, the module that needs it, its
    sibling URL (`new URL('./<name>', import.meta.url)`, literal so bundlers emit the file) and what to
    make of the bytes.
-2. One override for all: `__RIFTY_ASSETS_URL`, the directory. It replaces ADR-0630's
+2. One override for all: `__RIFTY_ASSETS_URL`, the directory. It replaces ADR-0630 §5's
    `__RIFTY_NODE_CRYPTO_WASM_URL`, no longer read: a global per file grows an embedder's setup
    with each.
 3. A file that does not come, is another (an HTML fallback) or is cut fails the call that needs it:
    `rifty: node:zlib could not load zlib.wasm (<url>): <reason>. Serve … there, or set …`. It is not
-   kept: the next call reads again. No fallback engine.
+   kept: the next call reads again. No fallback engine. The call itself throws, in the callback form
+   and a stream's `write()` too, as `node:crypto`'s does: a host set up wrong, not data a program handles.
+   `new CompressionStream()` and `new DecompressionStream()` read the file and throw where they are
+   made: isomorphic-git, which commits a new project in the Workbench's owner, drops the promise of its
+   trial's `close()` (an unhandled rejection ended the owner) and deflates by itself on a throw.
 4. `require('zlib')`, its constants and a stream object read nothing; the first write, `params`,
    `reset` or `crc32` does (ADR-0573's lazy point, unchanged). One compiled module per realm.
 5. The isolate guest has no file to read and keeps the base64 module (`zlib-engine/index.ts`);
    `generate-zlib-wasm.mjs` writes both forms from one build, `--check` holds them equal.
-6. An inlined `zlib.wasm` in a Workbench asset fails `check:esbuild-legacy-retirement`; the client
-   bundle caps go down (`client-bundle-budget.mjs`).
+6. An inlined `zlib.wasm` in a Workbench asset fails `check:esbuild-legacy-retirement`.
 
 Rejected: a promise-based load before a program starts (its cost returns to every start); passing a
 compiled `Module` between workers (a channel for a sub-millisecond compile).
@@ -49,11 +52,23 @@ rounds, loaded machine; median (range), ms, inline base64 → file:
 - First compressed reply of Express with `compression`: 13.6 (12.0–83.3) → 26.4 (15.1–36.4); the next
   4.7 → 4.6; first reply of a second server 5.1 → 4.9.
 
-A network adds one request (63 KB, 35 KB if the host compresses it), once per HTTP cache.
+A network adds one request (63 KB, 26 KB if the host compresses it), once per HTTP cache.
 
 ## Consequences
 
 - A host that bundles the worker with a tool that does not emit `new URL('./file', import.meta.url)`
-  (esbuild) copies the runtime's `.wasm` files; without it Vite's `vite build` in a guest fails by
+  (esbuild) copies the runtime's `.wasm` files; without it Vite 7's `vite build` in a guest fails by
   name, at its gzip size report. The packed consumer proves the copied form.
-- The Workbench's owner reads the file at open when it commits a project to git: git deflates.
+- The Workbench's owner reads the file at open when it commits a new project to git; without it git uses its
+  own deflate and projects open.
+
+## Decisions
+
+- 2026-12-24 — Node's code too, not only `.wasm`: `node-glob.js` (58 KB, 15 KB gzipped: `lib/internal/fs/glob.js`
+  and minimatch), read by the first `fs.glob*` or `path.matchesGlob`. Such a file is a script over
+  `host` and `module`, compiled by the host's `Function` (the loader needs it anyway); the bundle holds its bindings.
+  A whole program, no top-level `return`: webpack and Rspack minify every `.js` they emit and fail the host's build
+  on one (`check:es-floor` parses it as they do). One block, so a file cut anywhere does not parse.
+  Failure text, override and re-read as above. The isolate guest holds the same text in its bundle.
+  Rejected: an `import()`ed chunk (`globSync` is synchronous); the text in a wasm section, to keep "copy every
+  `.wasm`": a container for nothing.

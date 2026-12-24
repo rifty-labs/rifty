@@ -55,5 +55,5 @@ the next change to the ESM rewrite.
 
 ## Observation — 2026-12-09 (ADR-0594)
 
-The top-level-await site marker adds no line: no line moves; the await's line, its operand's end
-line and a `for await`'s closing line report columns further right (`runtime-js/esm-tla-marker-columns`).
+The top-level-await site marker adds no line: no line moves. Columns on its lines are the source's
+since ADR-0636.

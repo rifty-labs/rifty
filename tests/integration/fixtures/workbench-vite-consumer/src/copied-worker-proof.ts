@@ -1,8 +1,8 @@
 import { createSandbox } from '@riftydev/sdk';
 
 /**
- * Reads the copied `node-crypto.wasm`, `zlib.wasm` and `amaro.wasm`: an Ed25519 signature, deflated
- * bytes and stripped types, their values from Node 24.16.0.
+ * Reads the copied `node-crypto.wasm`, `zlib.wasm`, `amaro.wasm` and `node-glob.js`: an Ed25519
+ * signature, deflated bytes, stripped types and a glob match, their values from Node 24.16.0.
  */
 export const packedFiles = `
 const { createPrivateKey, sign } = require('node:crypto')
@@ -12,9 +12,10 @@ console.log('packed-ed25519-' + sign(null, Buffer.from('packed'), key).toString(
 console.log('packed-deflate-' + require('node:zlib').deflateSync('packed '.repeat(9)).toString('hex'))
 process.emitWarning = () => {}
 console.log('packed-types-' + require('node:module').stripTypeScriptTypes('const a: 1 = 1') + ';')
+console.log('packed-glob-' + require('node:path').matchesGlob('src/a.ts', '**/*.{js,ts}'))
 `;
 export const PACKED_FILES =
-  'packed-ed25519-7a89898589ef27d4\npacked-deflate-789c2b484cce4e4d512820930200e18516c9\npacked-types-const a    = 1;';
+  'packed-ed25519-7a89898589ef27d4\npacked-deflate-789c2b484cce4e4d512820930200e18516c9\npacked-types-const a    = 1;\npacked-glob-true';
 
 export async function proveCopiedToolchain(workerUrl: string): Promise<void> {
   const sandbox = await createSandbox({

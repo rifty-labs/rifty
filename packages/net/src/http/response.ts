@@ -9,7 +9,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
-import { isUint8Array } from '@riftydev/io/internal';
+import { isUint8Array, runInFrame } from '@riftydev/io/internal';
 import { invalidArgType } from './client-headers.ts';
 import { responseTick } from './client-socket.ts';
 import {
@@ -19,6 +19,7 @@ import {
   dumpUnreadRequest,
   responseAbortedError,
 } from './request.ts';
+import { STATUS_CODES } from './status-codes.ts';
 
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
@@ -27,9 +28,16 @@ type Chunk = Uint8Array | string;
 // `getHeader`/`getHeaders` parity); stringified only when the wire `Headers` are
 // built in `flushHeaders`. Arrays hold the appended/multi values.
 type HeaderValue = string | number | Array<string | number>;
+type OutgoingHttpHeaders =
+  | Record<string, HeaderValue | undefined>
+  | ReadonlyArray<string | number>
+  | ReadonlyArray<readonly [string, HeaderValue | undefined]>;
 
-function headersSentError(): Error {
-  return Object.assign(new Error('Cannot set headers after they are sent to the client'), {
+const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const INVALID_STATUS_MSG_RE = /[^\t\x20-\x7e\x80-\xff]/;
+
+function headersSentError(action: 'set' | 'write' = 'set'): Error {
+  return Object.assign(new Error(`Cannot ${action} headers after they are sent to the client`), {
     code: 'ERR_HTTP_HEADERS_SENT',
   });
 }
@@ -38,10 +46,14 @@ export const bindRequest = Symbol('bindRequest');
 
 export class ServerResponse extends EventEmitter {
   statusCode = 200;
-  statusMessage = 'OK';
+  statusMessage: string | undefined = undefined;
 
-  private readonly _headers: Record<string, HeaderValue> = {};
+  private readonly _headers: Record<string, HeaderValue> = Object.create(null);
+  private _hasProgressiveHeaders = false;
   private _headersSent = false;
+  private _responseFlushed = false;
+  private _explicitlyFlushed = false;
+  private _committedHead: { status: number; statusText: string; headers: Headers } | null = null;
   readonly writable = true;
   readonly writableHighWaterMark = getDefaultHighWaterMark(false);
   private _ended = false;
@@ -154,6 +166,7 @@ export class ServerResponse extends EventEmitter {
 
   setHeader(name: string, value: string | string[] | number): this {
     if (this._headersSent) throw headersSentError();
+    this._hasProgressiveHeaders = true;
     this._headers[name.toLowerCase()] = value;
     return this;
   }
@@ -195,6 +208,7 @@ export class ServerResponse extends EventEmitter {
    */
   appendHeader(name: string, value: string | string[] | number): this {
     if (this._headersSent) throw headersSentError();
+    this._hasProgressiveHeaders = true;
     const key = name.toLowerCase();
     const existing = this._headers[key];
     if (existing === undefined) {
@@ -237,22 +251,74 @@ export class ServerResponse extends EventEmitter {
 
   writeHead(
     status: number,
-    statusMessage?: string | Record<string, string>,
-    headers?: Record<string, string>,
+    statusMessage?: string | boolean | OutgoingHttpHeaders | null,
+    headers?: OutgoingHttpHeaders | null,
   ): this {
     if (this._headersSent) {
-      throw new Error('Cannot writeHead after headers are sent');
+      throw headersSentError('write');
     }
-    this.statusCode = status;
+    const coercedStatus = coerceStatusCode(status);
+    let reason: string | undefined;
+    let headerArg: OutgoingHttpHeaders | null | undefined;
     if (typeof statusMessage === 'string') {
-      this.statusMessage = statusMessage;
-      if (headers) {
-        for (const k of Object.keys(headers)) this.setHeader(k, headers[k]!);
-      }
-    } else if (statusMessage) {
-      for (const k of Object.keys(statusMessage)) this.setHeader(k, statusMessage[k]!);
+      reason = statusMessage;
+      headerArg = headers;
+    } else {
+      reason = undefined;
+      headerArg =
+        headers !== undefined && headers !== null
+          ? headers
+          : typeof statusMessage === 'object' && statusMessage !== null
+            ? statusMessage
+            : undefined;
     }
+    if (reason !== undefined) {
+      this.statusMessage = reason;
+    } else if (!this.statusMessage) {
+      this.statusMessage = STATUS_CODES[coercedStatus] || 'unknown';
+    }
+    this.statusCode = coercedStatus;
+    let wireHeaders: Headers;
+    if (this._hasProgressiveHeaders) {
+      applyProgressiveWriteHeadHeaders(this._headers, headerArg);
+      if (INVALID_STATUS_MSG_RE.test(this.statusMessage)) {
+        throw Object.assign(new TypeError('Invalid character in statusMessage'), {
+          code: 'ERR_INVALID_CHAR',
+        });
+      }
+      wireHeaders = this.#buildHeaders();
+    } else {
+      if (INVALID_STATUS_MSG_RE.test(this.statusMessage)) {
+        throw Object.assign(new TypeError('Invalid character in statusMessage'), {
+          code: 'ERR_INVALID_CHAR',
+        });
+      }
+      const directEntries = parseDirectWriteHeadHeaders(headerArg);
+      wireHeaders = new Headers();
+      for (const [key, value] of directEntries) {
+        if (Array.isArray(value)) {
+          for (const item of value) wireHeaders.append(key, String(item));
+        } else {
+          wireHeaders.append(key, String(value));
+        }
+      }
+    }
+    this._committedHead = {
+      status: coercedStatus,
+      statusText: this.statusMessage,
+      headers: wireHeaders,
+    };
+    this._headersSent = true;
     return this;
+  }
+
+  #buildHeaders(): Headers {
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(this._headers)) {
+      if (Array.isArray(v)) for (const item of v) headers.append(k, String(item));
+      else headers.set(k, String(v));
+    }
+    return headers;
   }
 
   /**
@@ -260,31 +326,51 @@ export class ServerResponse extends EventEmitter {
    * throw. Called automatically on first `write` or on `end`.
    */
   flushHeaders(): void {
+    const wasFlushed = this._responseFlushed;
     this.#flushHeaders();
+    if (!wasFlushed && this._responseFlushed && !this.destroyed) {
+      this._explicitlyFlushed = true;
+    }
   }
 
   private get nullBodyStatus(): boolean {
-    return (
-      this.statusCode === 204 ||
-      this.statusCode === 205 ||
-      this.statusCode === 304 ||
-      (this.statusCode >= 100 && this.statusCode < 200)
-    );
+    const status = this._committedHead?.status ?? this.statusCode;
+    return status === 204 || status === 205 || status === 304 || (status >= 100 && status < 200);
   }
 
-  #flushHeaders(writeCallback?: WriteCallback): void {
-    if (this._headersSent || this.destroyed) return;
+  #flushHeaders(writeCallback?: WriteCallback, implicitContentLength?: number): void {
+    if (this._responseFlushed || this.destroyed) return;
     if (this.#exchange?.request.signal.aborted) {
       if (writeCallback) deferTick(() => writeCallback(connectionReset()));
       this.#disconnect();
       return;
     }
-    this._headersSent = true;
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(this._headers)) {
-      if (Array.isArray(v)) for (const item of v) headers.append(k, String(item));
-      else headers.set(k, String(v));
+    const status = this._committedHead?.status ?? coerceStatusCode(this.statusCode);
+    const statusText =
+      this._committedHead?.statusText ?? (this.statusMessage || STATUS_CODES[status] || 'unknown');
+    if (!this._committedHead) {
+      this.statusCode = status;
+      if (INVALID_STATUS_MSG_RE.test(statusText)) {
+        throw Object.assign(new TypeError('Invalid character in statusMessage'), {
+          code: 'ERR_INVALID_CHAR',
+        });
+      }
+      if (!this.statusMessage) this.statusMessage = statusText;
     }
+    if (
+      implicitContentLength !== undefined &&
+      !this.noBody &&
+      !this._headersSent &&
+      !this.hasHeader('content-length') &&
+      !this.hasHeader('transfer-encoding')
+    ) {
+      this._headers['content-length'] = String(implicitContentLength);
+    }
+    this._headersSent = true;
+    this._responseFlushed = true;
+    const headers = this._committedHead
+      ? new Headers(this._committedHead.headers)
+      : this.#buildHeaders();
     // Null-body statuses (RFC 9110: 204/205/304; fetch spec list incl. 1xx):
     // the Response constructor THROWS on any body, and Node sends none — drop
     // the stream, the chunked framing, AND any content-length `end(chunk)`
@@ -302,8 +388,8 @@ export class ServerResponse extends EventEmitter {
     }
     this.resolveResp(
       new Response(this.noBody ? null : this.body, {
-        status: this.statusCode,
-        statusText: this.statusMessage,
+        status,
+        statusText,
         headers,
       }),
     );
@@ -418,7 +504,7 @@ export class ServerResponse extends EventEmitter {
       if (!ending) this.writeError(done);
       return;
     }
-    if (this.noBody || (!this.headersSent && this.nullBodyStatus))
+    if (this.noBody || (!this._responseFlushed && this.nullBodyStatus))
       return { done, bytes: undefined };
     // Writable passes the internal 'buffer' encoding for decoded byte chunks.
     const enc = !encoding || encoding === 'buffer' ? 'utf8' : normalizeEncoding(encoding);
@@ -440,15 +526,14 @@ export class ServerResponse extends EventEmitter {
     }
     if (!prepared) return this;
     const { bytes, done } = prepared;
-    if (
+    const implicitContentLength =
       !this.noBody &&
       !this.headersSent &&
       !this.hasHeader('content-length') &&
       !this.hasHeader('transfer-encoding')
-    ) {
-      this.setHeader('content-length', String(bytes?.byteLength ?? 0));
-    }
-    this.flushHeaders();
+        ? (bytes?.byteLength ?? 0)
+        : undefined;
+    this.#flushHeaders(undefined, implicitContentLength);
     this._ended = true;
     if (this.destroyed) return this;
     if (done) this.once('finish', done as () => void);
@@ -465,14 +550,19 @@ export class ServerResponse extends EventEmitter {
     return this;
   }
 
-  // On explicit server destroy, close the initiating side first.
+  /** The connection ends in no request's store, whoever ended it (Node). */
   #reset(from: 'request' | 'response' | 'client', error?: Error): void {
+    runInFrame(null, () => this.#end(from, error), undefined, []);
+  }
+
+  // On explicit server destroy, close the initiating side first.
+  #end(from: 'request' | 'response' | 'client', error?: Error): void {
     if (this._destroyed) return;
     this._destroyed = true;
     if (this._finished) return;
     this.removeListener('finish', this.scheduleClose);
     const reset = connectionReset();
-    if (!this.headersSent) this.resolveResp(reset);
+    if (!this._responseFlushed) this.resolveResp(reset);
     this.controller.error(reset);
     const callbacks = this.callbacks;
     this.callbacks = [];
@@ -499,7 +589,7 @@ export class ServerResponse extends EventEmitter {
 
   /** Internal: get the eventual fetch-Response. */
   async toResponse(): Promise<Response> {
-    if (this._destroyed && !this._finished) throw connectionReset();
+    if (this._destroyed && !this._finished && !this._explicitlyFlushed) throw connectionReset();
     const response = await this.responsePromise;
     if (response instanceof Error) throw response;
     return response;
@@ -527,4 +617,144 @@ function writeDestroyed(): Error {
 
 function canceled(): Error {
   return Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED' });
+}
+
+function coerceStatusCode(status: unknown): number {
+  const coerced = (status as number) | 0;
+  if (coerced < 100 || coerced > 999) {
+    throw Object.assign(new RangeError(`Invalid status code: ${String(status)}`), {
+      code: 'ERR_HTTP_INVALID_STATUS_CODE',
+    });
+  }
+  return coerced;
+}
+
+function applyProgressiveWriteHeadHeaders(
+  target: Record<string, HeaderValue>,
+  headerArg: OutgoingHttpHeaders | null | undefined,
+): void {
+  if (headerArg === undefined || headerArg === null) return;
+  if (Array.isArray(headerArg)) {
+    if (headerArg.length % 2 !== 0) {
+      throw Object.assign(
+        new TypeError(`The argument 'headers' is invalid. Received ${JSON.stringify(headerArg)}`),
+        { code: 'ERR_INVALID_ARG_VALUE' },
+      );
+    }
+    // Pass 1 (Node _http_outgoing.js): validate string keys and clear prior progressive values.
+    for (let i = 0; i < headerArg.length; i += 2) {
+      const rawKey = (headerArg as ReadonlyArray<unknown>)[i];
+      if (typeof rawKey !== 'string') {
+        throw invalidArgType('name', 'string', rawKey);
+      }
+      if (rawKey === '') continue;
+      delete target[rawKey.toLowerCase()];
+    }
+    // Pass 2: skip empty keys, validate and append each value in order.
+    for (let i = 0; i < headerArg.length; i += 2) {
+      const rawKey = (headerArg as ReadonlyArray<string>)[i]!;
+      if (rawKey === '') continue;
+      const [, value] = validateHeaderEntry(
+        rawKey,
+        (headerArg as ReadonlyArray<HeaderValue | undefined>)[i + 1],
+        true,
+      );
+      const lower = rawKey.toLowerCase();
+      const current = target[lower];
+      if (current === undefined) {
+        target[lower] = value;
+      } else {
+        const merged: Array<string | number> = Array.isArray(current) ? [...current] : [current];
+        if (Array.isArray(value)) merged.push(...value);
+        else merged.push(value);
+        target[lower] = merged;
+      }
+    }
+    return;
+  }
+  if (typeof headerArg === 'object') {
+    const obj = headerArg as Record<string, HeaderValue | undefined>;
+    for (const key of Object.keys(obj)) {
+      if (key === '') continue;
+      const [, validValue] = validateHeaderEntry(key, obj[key], true);
+      target[key.toLowerCase()] = validValue;
+    }
+  }
+}
+
+function parseDirectWriteHeadHeaders(
+  headerArg: OutgoingHttpHeaders | null | undefined,
+): Array<readonly [string, HeaderValue]> {
+  const entries: Array<readonly [string, HeaderValue]> = [];
+  if (headerArg === undefined || headerArg === null) return entries;
+  if (Array.isArray(headerArg)) {
+    if (headerArg.length > 0 && Array.isArray(headerArg[0])) {
+      for (const item of headerArg as ReadonlyArray<readonly [unknown, HeaderValue | undefined]>) {
+        entries.push(validateHeaderEntry(item[0], item[1], false));
+      }
+      return entries;
+    }
+    if (headerArg.length % 2 !== 0) {
+      throw Object.assign(
+        new TypeError(`The argument 'headers' is invalid. Received ${JSON.stringify(headerArg)}`),
+        { code: 'ERR_INVALID_ARG_VALUE' },
+      );
+    }
+    for (let i = 0; i < headerArg.length; i += 2) {
+      entries.push(
+        validateHeaderEntry(
+          (headerArg as ReadonlyArray<unknown>)[i],
+          (headerArg as ReadonlyArray<HeaderValue | undefined>)[i + 1],
+          false,
+        ),
+      );
+    }
+    return entries;
+  }
+  if (typeof headerArg === 'object') {
+    for (const [key, value] of Object.entries(headerArg)) {
+      entries.push(validateHeaderEntry(key, value, false));
+    }
+  }
+  return entries;
+}
+
+function validateHeaderEntry(
+  key: unknown,
+  value: HeaderValue | undefined,
+  allowUndefinedInArray: boolean,
+): readonly [string, HeaderValue] {
+  if (typeof key !== 'string' || !HTTP_TOKEN_RE.test(key)) {
+    throw Object.assign(
+      new TypeError(`Header name must be a valid HTTP token ["${String(key)}"]`),
+      { code: 'ERR_INVALID_HTTP_TOKEN' },
+    );
+  }
+  if (value === undefined) {
+    throw Object.assign(new TypeError(`Invalid value "undefined" for header "${key}"`), {
+      code: 'ERR_HTTP_INVALID_HEADER_VALUE',
+    });
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (item === undefined) {
+        if (!allowUndefinedInArray) {
+          throw Object.assign(new TypeError(`Invalid value "undefined" for header "${key}"`), {
+            code: 'ERR_HTTP_INVALID_HEADER_VALUE',
+          });
+        }
+        continue;
+      }
+      if (INVALID_STATUS_MSG_RE.test(String(item))) {
+        throw Object.assign(new TypeError(`Invalid character in header content ["${key}"]`), {
+          code: 'ERR_INVALID_CHAR',
+        });
+      }
+    }
+  } else if (INVALID_STATUS_MSG_RE.test(String(value))) {
+    throw Object.assign(new TypeError(`Invalid character in header content ["${key}"]`), {
+      code: 'ERR_INVALID_CHAR',
+    });
+  }
+  return [key, value];
 }

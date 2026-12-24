@@ -1,5 +1,6 @@
 /** Registered across the pre-entry and node-entry runtime bundle copies. */
 import { NotImplementedError } from '@riftydev/io';
+import type { KernelProcessOutput, KernelStdioOutputWriter } from '@riftydev/kernel';
 import type { NodeStdioWriter } from './process-stdio-writer.ts';
 import { TTY_FDS } from './tty-classes.ts';
 
@@ -21,6 +22,25 @@ export interface OutputFdSource {
   write(bytes: Uint8Array): void;
   close(): void;
 }
+/** An fd over the kernel's writer: open until closed. */
+export function outputFd(port: KernelStdioOutputWriter): OutputFdSource {
+  let closed = false;
+  const badFd = () => Object.assign(new Error('bad file descriptor'), { code: 'EBADF' });
+  return {
+    get closed() {
+      return closed;
+    },
+    write(bytes) {
+      if (closed) throw badFd();
+      port.write(new Uint8Array(bytes));
+    },
+    close() {
+      if (closed) throw badFd();
+      closed = true;
+    },
+  };
+}
+
 export interface ProcessFdSources {
   /** Bound by the active builtin bundle; invoked only on the first stdout access. */
   createFileStdout?: () => NodeStdioWriter;
@@ -36,8 +56,15 @@ interface Stdio {
   stderr: unknown;
 }
 
-/** Capture the host sources before guests can replace the stream properties. */
-export function captureProcessStdio(process: Stdio, streams = process): () => void {
+/**
+ * Capture the host sources before guests can replace the stream properties. `output`: a thread's
+ * fd 1/2 are its process's, not its own `process.stdout`/`stderr`.
+ */
+export function captureProcessStdio(
+  process: Stdio,
+  streams = process,
+  output?: KernelProcessOutput,
+): () => void {
   const before = Object.getOwnPropertyDescriptor(process, PROCESS_FDS);
   const input = streams.stdin as { [STDIN_FD]?: StdinFdSource; isTTY?: boolean } | undefined;
   const host =
@@ -49,8 +76,8 @@ export function captureProcessStdio(process: Stdio, streams = process): () => vo
   const sources: ProcessFdSources = {
     stdin: host ? host.stdin : input?.[STDIN_FD],
     stdinIsTTY: host ? host.stdinIsTTY : input?.isTTY === true,
-    stdout: stdout[OUTPUT_FD],
-    stderr: stderr[OUTPUT_FD],
+    stdout: output ? outputFd(output.stdout) : stdout[OUTPUT_FD],
+    stderr: output ? outputFd(output.stderr) : stderr[OUTPUT_FD],
   };
   Object.defineProperty(process, PROCESS_FDS, { value: sources, configurable: true });
   return () => {

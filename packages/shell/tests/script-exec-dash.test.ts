@@ -323,6 +323,7 @@ const EXEC_RUN = [
   ...['./absent', './sub', './sub/', './bad', './tool z', '"$PWD/tool"', '/bin/sh ./tool q'],
   ...['./tool/', './link q', './dangling', './/sub/../tool r', './sub/./tool2 s', 'sub/tool2'],
   ...['/bin//sh ./tool', '/usr/bin/../bin/sh ./tool', 'node t.cjs', '/usr/bin//node t.cjs'],
+  'node --no-warnings t.cjs',
   ...['exit', 'export', '"$PWD/link"', 'tool2', 'sub'],
   // Each component as execve walks it: `deep/..` is `sub`, a file or missing dir stops the walk.
   ...['./deep/../tool2 t', '/bin/sh ./deep/../tool2 u', './missing/../tool', './tool/.'],
@@ -331,7 +332,7 @@ const EXEC_RUN = [
 const EXEC_TARGETS = [
   ...EXEC_RUN,
   ...['echo hi', 'cat', 'ps', '/bin/./echo hi', '/bin//sh -c "echo x"', 'sed', 'dirname a'],
-  ...['node --no-warnings t.cjs', 'sh -c "echo y"', '/usr/bin/../bin/sh'],
+  ...['sh -c "echo y"', '/usr/bin/../bin/sh'],
 ];
 
 /** Prints its arguments, all of stdin and `v`/`w`/`X` from its environment, exits 7. */
@@ -503,10 +504,7 @@ function outside(g: Generator): [source: string, top?: true] {
     () => [g.pick(['x=~/a', 'echo ~', 'IFS=:', 'f() { :; }', 'sleep 1 &', 'cat <<E\nE'])],
     () => [g.pick(['(exec node t.cjs)', 'v=$(exec node t.cjs)', 'exec node t.cjs | true'])],
     () => [`exec node t.cjs ${g.pick(REDIRECTS)}`, true],
-    () => [
-      `exec ${g.pick(['node --no-warnings t.cjs', 'sh -c x', '/bin//sh -c x', '/usr/bin/../bin/./sh -c x'])}`,
-      true,
-    ],
+    () => [`exec ${g.pick(['sh -c x', '/bin//sh -c x', '/usr/bin/../bin/./sh -c x'])}`, true],
   ])();
 }
 const PLACES: [place: (x: string) => string, top?: true][] = [
@@ -655,13 +653,13 @@ describe.runIf(linux)('generated sh files: exec targets by their canonical path'
       .stdout.split('\n')
       .at(-1)!;
     const program = landing(cwd, hostNode(target!.replaceAll('"', '').replace('$PWD', cwd)), at);
-    // rifty's process becomes node (no options) or a sh file only.
+    // rifty's process becomes node or a sh file only.
     const refused =
       program !== undefined &&
-      !(program === 'node' && !rest[0]?.startsWith('-')) &&
+      program !== 'node' &&
       !(program === 'sh' && rest[0] !== undefined && !rest[0].startsWith('-'));
     if (!admitted('exec', spelled.replaceAll('"', '').split(' '), TOP)) {
-      // A form the table refuses (`exec sh -c …`, `exec node --opt`), whatever `PATH` finds:
+      // A form the table refuses (`exec sh -c …`), whatever `PATH` finds:
       // literal in preflight, through `$t` when reached.
       if (viaWord)
         return refusedAfter(

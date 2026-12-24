@@ -1,3 +1,4 @@
+import { EventEmitter } from '@riftydev/io';
 import { type KernelProcessSpec, publishKernelEntryBootstrap } from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
@@ -7,6 +8,7 @@ import {
   postNodeProcessListeningControl,
 } from '../builtins/process.ts';
 import {
+  activeRefs,
   registerNodeEvalDrainLifecycle,
   resetKeepalive,
 } from '../internal/event-loop-keepalive.ts';
@@ -198,9 +200,9 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
   });
 
   it.each([
-    { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM' },
-    { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', cascade: 'yes' },
-  ])('refuses a teardown kill without a boolean cascade bit', async (frame) => {
+    { kind: 'control:kill-tree', pid: 41 },
+    { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', extra: true },
+  ])('refuses a malformed teardown kill', async (frame) => {
     const ipc = new MessageChannel();
     installNodeProcessShim({
       ...spec(),
@@ -216,14 +218,21 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     await expect(response).resolves.toEqual({ kind: 'control:self-exit', code: 1 });
   });
 
-  it('keeps unsupported process IPC arguments and channel controls loud by name', () => {
+  it('refuses a sent handle and the channel descriptor by name', () => {
     const process = installNodeProcessShim(spec());
 
-    expect(() => (process.send as (...args: unknown[]) => unknown)({}, null)).toThrow(
-      /process\.send\.arguments/,
+    expect(() => (process.send as (...args: unknown[]) => unknown)({}, new EventEmitter())).toThrow(
+      /process\.send\.handle/,
     );
-    expect(() => (process.channel as { ref(): void }).ref()).toThrow(/process\.channel\.ref/);
-    expect(() => (process.channel as { unref(): void }).unref()).toThrow(/process\.channel\.unref/);
+    expect(() => (process.channel as { fd: unknown }).fd).toThrow(/child_process\.channel\.fd/);
+  });
+
+  it('a raw port never holds its Worker, whatever its channel is told', () => {
+    const refs = activeRefs();
+    const process = installNodeProcessShim(spec());
+    process.on('message', () => {});
+    (process.channel as { ref(): void }).ref();
+    expect(activeRefs()).toBe(refs);
   });
 
   it('delivers an ipc:message that arrives before a message listener attaches', async () => {
@@ -406,7 +415,6 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
       kind: 'control:kill-tree',
       pid: 987_654,
       signal: 'SIGTERM',
-      cascade: false,
     });
 
     await expect(tick()).resolves.toBeUndefined();
@@ -421,16 +429,18 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     const authority = {
       kill: vi.fn(() => true),
       snapshot: vi.fn(() => [{ pid: 41 }]),
+      signal: () => 'ok' as const,
+      signalHosted: () => {},
     };
     bindNodeProcessDescendantAuthority(process, authority);
 
-    ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', cascade: true });
-    ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 42, signal: 'SIGINT', cascade: false });
+    ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM' });
+    ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 42, signal: 'SIGINT' });
     await tick();
 
     expect(authority.kill.mock.calls).toEqual([
-      [41, 'SIGTERM', true],
-      [42, 'SIGINT', false],
+      [41, 'SIGTERM'],
+      [42, 'SIGINT'],
     ]);
     expect(authority.snapshot).not.toHaveBeenCalled();
     expect(() => bindNodeProcessDescendantAuthority(process, authority)).toThrow(
@@ -447,6 +457,8 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     bindNodeProcessDescendantAuthority(process, {
       kill: () => false,
       snapshot: () => [{ pid: 41 }],
+      signal: () => 'ok' as const,
+      signalHosted: () => {},
     });
     const receive = ipc.port1.onmessage;
     if (receive === null) throw new Error('process control receiver was not installed');
@@ -455,7 +467,7 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
       receive.call(
         ipc.port1,
         new MessageEvent('message', {
-          data: { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', cascade: false },
+          data: { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM' },
         }),
       ),
     ).toThrow('process control could not kill descendant PID 41');

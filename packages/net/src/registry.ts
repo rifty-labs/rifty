@@ -14,6 +14,7 @@
  * upstream form import from there, not from this file.
  */
 
+import { markPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 import {
   type PortHandler,
   type PortRegistrationOwner,
@@ -114,10 +115,13 @@ export function allocateEphemeralPort(): number {
 export async function dispatchToPort(port: number, request: Request): Promise<Response> {
   const handler = registrations.get(port)?.handler;
   if (!handler) {
-    return new Response(JSON.stringify({ error: 'no_listener', port }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return markPreviewTransportError(
+      new Response(JSON.stringify({ error: 'no_listener', port }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      'no-listener',
+    );
   }
   return handler(request);
 }

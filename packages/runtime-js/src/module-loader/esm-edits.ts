@@ -10,6 +10,8 @@
  * a partial overlap, an edit inside a replacement, an empty or out-of-source range — throws.
  */
 
+import { primordials } from '@riftydev/io';
+
 export type EsmEdit = EsmReplacement | EsmWrap;
 
 export interface EsmReplacement {
@@ -23,6 +25,14 @@ export interface EsmWrap {
   readonly end: number;
   readonly open: string;
   readonly close: string;
+  /** `close` ends in a member read, which stands for the range: its name's column is `start`. */
+  readonly value?: true;
+}
+
+export interface AppliedEdits {
+  readonly body: string;
+  /** Where the body's columns leave the source's: `[line, column, moved right by]…`, in order. */
+  readonly columnShifts: readonly number[];
 }
 
 interface Ranked {
@@ -31,7 +41,23 @@ interface Ranked {
   readonly seq: number;
 }
 
-const objectHasOwn = Object.hasOwn;
+interface Open {
+  readonly edit: EsmEdit;
+  readonly outer: Open | undefined;
+}
+
+const sort = primordials.ArrayPrototypeSort as (
+  ranked: Ranked[],
+  compare: (a: Ranked, b: Ranked) => number,
+) => void;
+const { hasOwn: objectHasOwn, setPrototypeOf } = Object;
+const arrayPrototype = Array.prototype;
+/**
+ * A list built as `a[a.length] = x`: a program's replaced `push`, or its accessor on an index of
+ * `Array.prototype`, has no part in it.
+ */
+const list = <T>(): T[] => setPrototypeOf([], null);
+const asArray = <T>(built: T[]): T[] => setPrototypeOf(built, arrayPrototype);
 const isWrap = (edit: EsmEdit): edit is EsmWrap => objectHasOwn(edit, 'open');
 
 function describe(edit: EsmEdit): string {
@@ -39,16 +65,22 @@ function describe(edit: EsmEdit): string {
 }
 
 /** `producers`: edit lists, outermost rank first. */
-export function applyEdits(source: string, producers: readonly (readonly EsmEdit[])[]): string {
-  const ranked: Ranked[] = [];
-  producers.forEach((edits, rank) => {
-    for (const edit of edits) {
+export function applyEdits(
+  source: string,
+  producers: readonly (readonly EsmEdit[])[],
+): AppliedEdits {
+  const ranked = list<Ranked>();
+  for (let rank = 0; rank < producers.length; rank++) {
+    const edits = producers[rank] as readonly EsmEdit[];
+    for (let i = 0; i < edits.length; i++) {
+      const edit = edits[i] as EsmEdit;
       if (!(edit.start >= 0 && edit.start < edit.end && edit.end <= source.length))
         throw new Error(`internal: ESM edit ${describe(edit)} has an empty or out-of-source range`);
-      ranked.push({ edit, rank, seq: ranked.length });
+      ranked[ranked.length] = { edit, rank, seq: ranked.length };
     }
-  });
-  ranked.sort(
+  }
+  sort(
+    ranked,
     (a, b) =>
       a.edit.start - b.edit.start ||
       b.edit.end - a.edit.end ||
@@ -58,50 +90,111 @@ export function applyEdits(source: string, producers: readonly (readonly EsmEdit
   );
 
   const out = new Output(source);
-  const open: EsmEdit[] = [];
+  let open: Open | undefined;
   const closeTop = (): void => {
-    const top = open.pop() as EsmEdit;
+    const { edit: top, outer } = open as Open;
+    open = outer;
     if (isWrap(top)) {
       out.source(top.end);
-      out.generated(top.close);
+      if (top.value) out.value(top.close, top.start);
+      else out.generated(top.close);
     }
   };
-  for (const { edit } of ranked) {
-    while (open.length > 0 && (open[open.length - 1] as EsmEdit).end <= edit.start) closeTop();
-    const parent = open[open.length - 1];
+  for (let i = 0; i < ranked.length; i++) {
+    const { edit } = ranked[i] as Ranked;
+    while (open !== undefined && open.edit.end <= edit.start) closeTop();
+    const parent: EsmEdit | undefined = open?.edit;
     if (parent && (edit.end > parent.end || !isWrap(parent)))
       throw new Error(`internal: ESM edit ${describe(edit)} overlaps ${describe(parent)}`);
     out.source(edit.start);
     if (isWrap(edit)) out.generated(edit.open);
     else out.replace(edit.text, edit.end);
-    open.push(edit);
+    open = { edit, outer: open };
   }
-  while (open.length > 0) closeTop();
+  while (open !== undefined) closeTop();
   out.source(source.length);
-  return out.body;
+  return {
+    body: out.body,
+    columnShifts: asArray(out.columnShifts),
+  };
 }
 
 /** The rendered body: source copied up to an offset, or generated text appended. */
 class Output {
   body = '';
+  readonly columnShifts = list<number>();
+  /** The body's current line, 1-based. */
+  private line = 1;
   private cursor = 0;
+  /** Offsets where the current line starts, in the body and in the source. */
+  private bodyLineStart = 0;
+  private sourceLineStart = 0;
+  private shift = 0;
 
   constructor(private readonly text: string) {}
 
   /** Copies the source from the cursor up to `to`. */
   source(to: number): void {
     if (to <= this.cursor) return;
-    this.body += this.text.slice(this.cursor, to);
-    this.cursor = to;
+    this.advance(to, true);
   }
 
   generated(text: string): void {
     this.body += text;
+    const base = this.body.length - text.length;
+    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) {
+      this.line++;
+      this.bodyLineStart = base + i + 1;
+    }
+  }
+
+  /** `text`, whose last character is at the source's `start` when that is on this line. */
+  value(text: string, start: number): void {
+    const known = start >= this.sourceLineStart;
+    if (known) this.shiftTo(this.cursor, 0);
+    this.generated(text);
+    if (known) this.shiftTo(start, 1);
+  }
+
+  /** The body's character `back` from its end stands for the source's at `offset`. */
+  private shiftTo(offset: number, back: number): void {
+    const column = this.body.length - back - this.bodyLineStart;
+    this.shift = column - (offset - this.sourceLineStart);
+    this.shifted(column);
+  }
+
+  private shifted(column: number): void {
+    const { columnShifts: to } = this;
+    to[to.length] = this.line;
+    to[to.length] = column + 1;
+    to[to.length] = this.shift;
   }
 
   /** `text` in place of the source up to `to`. */
   replace(text: string, to: number): void {
     this.generated(text);
+    this.advance(to, false);
+  }
+
+  /** Replaced newlines start no output line. */
+  private advance(to: number, copied: boolean): void {
+    const span = this.text.slice(this.cursor, to);
+    if (copied) {
+      const column = this.body.length - this.bodyLineStart;
+      const shift = column - (this.cursor - this.sourceLineStart);
+      if (shift !== this.shift) {
+        this.shift = shift;
+        this.shifted(column);
+      }
+      this.body += span;
+    }
+    for (let i = span.indexOf('\n'); i !== -1; i = span.indexOf('\n', i + 1)) {
+      this.sourceLineStart = this.cursor + i + 1;
+      if (!copied) continue;
+      this.line++;
+      this.bodyLineStart = this.body.length - span.length + i + 1;
+      this.shift = 0;
+    }
     this.cursor = to;
   }
 }

@@ -50,6 +50,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './node-crypto.wasm',
   './zlib.wasm',
   './amaro.wasm',
+  './node-glob.js',
   './env/capabilities',
   './builtins',
   './builtins/fs-watch',

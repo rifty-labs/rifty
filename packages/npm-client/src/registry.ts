@@ -14,6 +14,7 @@ import {
   fetchHeadersBounded,
 } from './bounded-fetch.ts';
 import type { PackageBin } from './package-bin.ts';
+import { pickBestVersion, satisfiesRange } from './semver.ts';
 
 export interface Packument {
   name: string;
@@ -27,9 +28,12 @@ export interface VersionManifest {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   optionalDependencies?: Record<string, string>;
   scripts?: Record<string, string>;
   bin?: PackageBin;
+  /** Why the version was withdrawn; a range prefers a version without it. */
+  deprecated?: string;
   /**
    * Platform constraints (npm `os`/`cpu`). Read by the native-dependency policy
    * (ADR-0051): a `cpu` array excluding `wasm` marks a compiled artifact rifty
@@ -46,6 +50,32 @@ export interface VersionManifest {
   module?: string;
   exports?: unknown;
   type?: string;
+}
+
+/**
+ * The version npm-pick-manifest takes for `range`: the `latest` tag inside it, else the
+ * highest one, a deprecated version only when nothing else is inside.
+ * TODO(backlog: npm-client/version-pick-engines)
+ */
+export function pickPackumentVersion(
+  packument: Packument,
+  range: string | null | undefined,
+): string | null {
+  const { versions } = packument;
+  const latest = packument['dist-tags']?.latest;
+  const wanted = range?.trim() || '*';
+  if (latest !== undefined && versions[latest]) {
+    if (wanted === 'latest') return latest;
+    const inRange = wanted === '*' || satisfiesRange(latest, wanted);
+    if (inRange && !versions[latest].deprecated) return latest;
+  }
+  const inRange = Object.keys(versions).filter((version) => satisfiesRange(version, wanted));
+  return (
+    pickBestVersion(
+      inRange.filter((version) => !versions[version]?.deprecated),
+      null,
+    ) ?? pickBestVersion(inRange, null)
+  );
 }
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;

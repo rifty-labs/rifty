@@ -6,6 +6,7 @@ export interface WorkbenchWorkerGraphOptions {
   readonly entryNames?: string;
   readonly chunkNames?: string;
   readonly minify?: boolean;
+  readonly minifyWhitespace?: boolean;
   readonly sourcemap?: boolean;
   readonly footer?: string;
 }
@@ -22,7 +23,12 @@ export interface WorkbenchWorkerGraphResult {
   readonly entryOutputs: Readonly<Record<string, string>>;
   readonly wasmSources: Readonly<
     Record<
-      'quickjs.wasm' | 'sql-wasm.wasm' | 'amaro.wasm' | 'node-crypto.wasm' | 'zlib.wasm',
+      | 'quickjs.wasm'
+      | 'sql-wasm.wasm'
+      | 'amaro.wasm'
+      | 'node-crypto.wasm'
+      | 'zlib.wasm'
+      | 'node-glob.js',
       string
     >
   >;
@@ -31,3 +37,8 @@ export interface WorkbenchWorkerGraphResult {
 export function buildWorkbenchWorkerGraph(
   options: WorkbenchWorkerGraphOptions,
 ): Promise<WorkbenchWorkerGraphResult>;
+
+/** The published `dist/assets` worker graphs: COI, then no-COI. */
+export function buildPublishedWorkerGraphs(
+  outdir?: string,
+): Promise<[WorkbenchWorkerGraphResult, WorkbenchWorkerGraphResult]>;

@@ -41,6 +41,11 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    `ERR_REQUIRE_CYCLE_MODULE`, rifty runs the text; `require.cache[f].exports` replaced after the
    import: Node the imported value, rifty the replaced one. A loaded CommonJS import answers as in
    Node (parity `modules/module-compile-esm`). Fix: a load cache of its own for `import` jobs.
+   A CommonJS file imported, then `delete require.cache[f]` and a `require` whose new hook emits ES
+   module text: Node's `require`, `import()` and a later static import all answer the first
+   `{ raw: 1 }`; rifty's `require` gives the hook's exports, `import()` the first, the static import
+   fails on `default` (`_compile` in `module-binding.ts` asks the registry's `cjsNamespace`, gone with
+   the deleted entry; `fileNamespaces` still holds the import).
 5. `require.resolve(r)` calls a patched `_resolveFilename` with options `{}` (rifty: not called,
    row 1; on `t3/node-module-hooks`: `undefined`).
 6. `syncBuiltinESMExports` visits builtins in Node's order: import `path` before `fs`, replace
@@ -56,8 +61,7 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
 8. Node's `_load` resolve cache (`parent.path` + request) skips a repeat patched
    `_resolveFilename`, and answers it with the first module even when another parent of the same
    directory has other `paths` (`m.paths` = `app/node_modules`, then `other/node_modules`: `app`,
-   `app`; rifty `app`, `other`; PR #1059); `-r` preloads and the main entry go through `Module._load`; with
-   `options.paths` Node tries the parent's self-reference first.
+   `app`; rifty `app`, `other`; PR #1059); `-r` preloads and the main entry go through `Module._load`.
 9. Odd inputs to explicit calls, each a named gap in rifty: a parent `filename` that is a URL or
    number → `ERR_INVALID_ARG_TYPE` (a bare request with a URL `filename` aborts the process on a
    native assert); a `filename` behind a getter → Node reads it a path-dependent number of times
@@ -71,6 +75,11 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    `MODULE_NOT_FOUND`; own `paths.filter` (Node ignores it); `_load(null)` → `TypeError`
    (`startsWith`), rifty `ERR_INVALID_ARG_TYPE`. Not detectable, so not a gap: a Proxy parent
    whose `get` trap answers `filename` differently per read (rifty reads its descriptor once).
+10. `node -r ./p.cjs main.cjs` (PR #1059): a `Module.runMain` replaced by the preload starts the
+   entry, called with 1 argument (rifty: not called); `module.parent` in the preload is Node's
+   `internal/preload` module (rifty `undefined`; `Module._preloadModules` already builds that parent).
+   `node -r '#own' e.cjs` in a package with that `imports` entry: Node exits 1 (`Cannot find module '#own'`),
+   rifty loads it.
 
 ## Challenge
 
