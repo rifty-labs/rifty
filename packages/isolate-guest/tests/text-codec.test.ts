@@ -257,7 +257,9 @@ describe('guest UTF-8 decode of long ASCII runs vs Node', () => {
   it('a short ASCII run after nearly a flush of other units answers as Node', () => {
     for (const before of [32_700, 32_706, 32_740, 32_766, 32_767, 32_768])
       for (const run of [2, 20, 63]) {
-        const bytes = new TextEncoder().encode(`${'\u00e9'.repeat(before)}${'a'.repeat(run)}\u00e9`);
+        const bytes = new TextEncoder().encode(
+          `${'\u00e9'.repeat(before)}${'a'.repeat(run)}\u00e9`,
+        );
         expect(new GuestDecoder().decode(bytes)).toBe(new TextDecoder().decode(bytes));
       }
   });
