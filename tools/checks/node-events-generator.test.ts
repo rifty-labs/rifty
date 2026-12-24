@@ -30,11 +30,8 @@ const statements = (text: string): string[] =>
 const RENAMED = [
   'Error2',
   'EventEmitterAsyncResource2',
-  'HideStackFramesError2',
   'Promise2',
   'Symbol2',
-  'TypeError2',
-  'genericNodeError2',
   'getMaxListeners2',
   'isEventTarget2',
   'listenerCount2',

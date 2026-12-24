@@ -447,16 +447,8 @@ describe('the core in this realm', () => {
         ),
       ],
     }),
-    own('members', {
-      pins: [
-        row(
-          'runtime-js/stream-core-and-events-two-internal-errors',
-          'AbortError of events.once and of addAbortSignal',
-          'AbortError AbortError true true true',
-          'AbortError AbortError false false false',
-        ),
-      ],
-    }),
+    own('members'),
+    own('internal-errors'),
     own('collisions'),
     own('receivers'),
     ...['stdout', 'stderr'].flatMap((name) =>

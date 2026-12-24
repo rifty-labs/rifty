@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: Node's `timers/promises` APIs taking a `signal` behave as Node's on every host
 created: 2026-11-26
-why: rifty's `timers/promises` rejects with the abort reason itself and checks no options
+why: rifty's `timers/promises` checks no delay or options
 epic: isolate-guest-web-api
 sources: [docs/adr/distribution/0579-isolate-guest-eventtarget-event-customevent-abortcontroller-and-abortsignal-are-node-v24-16-0-s-event-target-js-and-abort-controller-js.md, PR-472, PR-468]
 code: [packages/runtime-js/src/builtins/timers.ts, packages/isolate-host/tests/abort-event-target.test.ts, docs/backlog/runtime-js/reference/signal-apis-probe.cjs]
@@ -24,11 +24,7 @@ Both rifty columns are equal on every row (the `{signal: 1}` row: measured by ha
 
 | call | Node | rifty (isolate, in-process) |
 |---|---|---|
-| `timers/promises.setTimeout(5,'v',{signal: AbortSignal.abort()})` | `AbortError` `ABORT_ERR`, `cause` = reason | rejects with the `DOMException` reason itself (`AbortError`, code 20) |
-| `setTimeout(50,'v',{signal})`, `abort()` after the call | same `AbortError` | the reason itself |
-| `setImmediate('v',{signal: AbortSignal.abort('why')})` | `AbortError`, `cause` `'why'` | rejects with `'why'` |
-| `for await (… setInterval(1,'i',{signal: aborted}))` | `AbortError` | the reason itself |
-| `setTimeout('x','v')` | `ERR_INVALID_ARG_TYPE` (`"delay"`) | resolves `'v'` after a `TimeoutNaNWarning` |
+| `timers/promises.setTimeout('x','v')` | `ERR_INVALID_ARG_TYPE` (`"delay"`) | resolves `'v'` after a `TimeoutNaNWarning` |
 | `setTimeout(1,'v',null)` | `ERR_INVALID_ARG_TYPE` (`"options"`) | `TypeError` without `code` |
 | `setTimeout(1,'v',{ref: 1})` | `ERR_INVALID_ARG_TYPE` (`"options.ref"`) | resolves `'v'` |
 | `setTimeout(1,'v',{signal: 1})` | `ERR_INVALID_ARG_TYPE` (`"options.signal"`) | `signal.addEventListener is not a function`, then an uncaught `signal.removeEventListener is not a function` ends the process |
@@ -41,8 +37,8 @@ Both rifty columns are equal on every row (the `{signal: 1}` row: measured by ha
 | † `fs.writeFile(f,'xyz',{signal},cb)`; `abort()` right after | `ABORT_ERR`, file size 0 | success, size 3 |
 | † `fs.promises.writeFile(f,'xyz',{signal})`; `abort()` in a microtask | `ABORT_ERR`, size 0 | resolves, size 3 |
 
-The `timers/promises` rows are pinned in the isolate (`packages/isolate-host/tests/abort-event-target.test.ts`
-`CASES_DECLARED`). Before PR #472 the isolate rows stopped at
+The abort rows (Node's `AbortError`, `cause` the reason) are delivered 2026-12-24 (ADR-0661): parity
+`errors/internal-errors-one-copy`, isolate `packages/isolate-host/tests/abort-event-target.test.ts`. Before PR #472 the isolate rows stopped at
 `NotImplementedError('isolate-host.AbortController')`; with Node's classes the fs rows became a silent
 wrong result there. All fs `signal` behaviour — every † row, and what an abort after the call leaves
 on disk — is Acceptance 5a, delivered by PR #494 (its declared remainder: `runtime-js/fs-async-op-io-rounds`).
@@ -51,12 +47,22 @@ Node's behavior source: v24.16.0 `lib/timers/promises.js` (`cancelListenerHandle
 `AbortError(undefined, { cause })`, `validateNumber`/`validateObject`/`validateAbortSignal`/
 `validateBoolean` before scheduling, `kResistStopPropagation` listeners).
 
+An earlier listener's `stopImmediatePropagation()` no longer hides an abort from
+`timers/promises` in a Worker, the isolate and the no-COI realm (`resistingOnceOptions`, 2026-12-24; parity
+`timers/promises-abort`).
+
 ## Question
 
-- (open) On browser hosts `kResistStopPropagation` meets the host's `EventTarget`, which ignores it:
-  an earlier listener's `stopImmediatePropagation()` hides the abort from `timers/promises` there
-  (isolate: Node's `EventTarget`, resolved by ADR-0579's seam). Same question as
-  `runtime-js/stream-core-abort-listeners-host-event-target` (AL); not decided here.
+What is left, Node's `lib/timers/promises.js` whole or by hand:
+
+- the first four rows (checks of the delay and the options);
+- a call aborted while it waits rejects some microtasks earlier than Node's (`setTimeout`: isolate after 1, Node
+  after 6; `setInterval`: 2 and 4: Node removes its listener in a `finally`); aborted before the call: the same turn;
+- `setInterval` keeps no ticks between two `next()`: after a pause and an abort Node yields the tick it holds, rifty
+  rejects at once;
+- the loader hosted in Node without `installAbortSignalPatch`: `stopImmediatePropagation()` hides the abort still;
+- `fs/promises` `readFile`/`writeFile` with an aborted signal and `Error.stackTraceLimit = 3`: Node's stack has the
+  caller, rifty's own frames fill it.
 
 ## Challenge
 

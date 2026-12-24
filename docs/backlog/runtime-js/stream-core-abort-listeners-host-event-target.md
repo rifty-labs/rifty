@@ -412,8 +412,7 @@ unless named). Every row here is `today` = host behaviour; D's line (Df's where 
   `AbortSignal.any`/`timeout`, the reason's `DOMException` class (host's, `instanceof` true) and code,
   `toString` tag, ctor name, `throwIfAborted`, `srcElement`, `returnValue`.
 - unchanged by D (rifty gaps, not this unit's): `util.inspect(signal)` `AbortSignal {}` (rifty's
-  inspect reads no `inspect.custom`, ADR-0579), `timers/promises` rejecting with the reason
-  (`runtime-js/signal-apis-as-node`). Not this list: `Readable.fromWeb`'s `signal` is a
+  inspect reads no `inspect.custom`, ADR-0579). Not this list: `Readable.fromWeb`'s `signal` is a
   `NotImplementedError` today and Node's (`ABORT_ERR`) under every variant, it is the core's.
 - not measured: `navigator.locks`/`IndexedDB`/`WebTransport`/`EventSource` with `{signal}`; Node
   classes installed after rifty modules captured host ones; a library's `instanceof AbortSignal`
