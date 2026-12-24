@@ -110,6 +110,8 @@ export interface PushArgs {
   remote?: string;
   ref?: string;
   remoteRef?: string;
+  /** Tags to send after `ref`, by their full names: one command, asked for the login once. */
+  tags?: readonly string[];
   force?: boolean;
   delete?: boolean;
 }

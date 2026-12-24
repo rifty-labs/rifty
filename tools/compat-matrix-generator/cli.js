@@ -508,7 +508,7 @@ const matrices = [
       [
         'Login in the address (`https://name:password@host/…`)',
         '⚠️',
-        'Decoded and sent as git does, straight or through `corsProxy`, whose address never holds it; `.git/config` keeps the address as typed. rifty sends it at once, git only after a 401: with an outdated login git still reads a public repository, rifty stops at the 401. A half with encoded bytes that are no UTF-8 goes undecoded, and `%00` decoded; in git the other way round',
+        "Decoded and sent as git does, straight or through `corsProxy`, whose address never holds it; `.git/config` keeps the address as typed. It goes to the server after a 401, as from git: once per command, then with every request of it. To the page's own origin (a proxy or a server there) it goes at once: a browser answers a 401 from there with its own login window and the command waits, so there an outdated login still stops the reading of a public repository, and a refused one opens that window. A 401 of the proxy itself looks like the server's and gets it too; a 407 does not. A login refused at the POST alone reads `HTTP Error: 401 Unauthorized` with status 128, in git `RPC failed; HTTP 401 …`, of `pull` and `push` with 1. A half with encoded bytes that are no UTF-8 goes undecoded, and `%00` decoded; in git the other way round",
       ],
       [
         'Verb from a subdirectory of the repo',
