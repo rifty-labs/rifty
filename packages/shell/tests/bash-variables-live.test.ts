@@ -12,13 +12,15 @@ import { Shell } from '../src/index.ts';
 
 const ENV = { PATH: '/usr/bin:/bin', LC_ALL: 'C' };
 
-async function typed(line: string, env: Record<string, string> = {}) {
+async function typed(line: string, env: Record<string, string> = {}, guarded = false) {
   const uid = process.getuid!();
   const shell = new Shell({
     cwd: '/',
     env: { ...ENV, ...env },
     uid,
     fileSystem: new MemoryFsSync(),
+    // A terminal's: a lone `> file` is written whole.
+    ...(guarded ? { mutationGuard: async (_, apply) => apply() } : {}),
   });
   const { stdout, stderr, exitCode } = await shell.run(line);
   return { stdout, stderr, status: exitCode };
@@ -35,6 +37,15 @@ function bash(line: string, env: Record<string, string> = {}) {
     return { stdout: run.stdout, stderr, status: run.status };
   } finally {
     rmSync(cwd, { recursive: true });
+  }
+}
+
+/** In one second of the clock (bash's can lag by a tick): else again. */
+async function still<T>(run: () => T | Promise<T>): Promise<T> {
+  for (;;) {
+    const start = Math.floor((Date.now() - 20) / 1000);
+    const result = await run();
+    if (Math.floor(Date.now() / 1000) === start) return result;
   }
 }
 
@@ -59,6 +70,8 @@ const SEEDED = [
   ': $((RANDOM = 7)); echo $RANDOM; echo $((RANDOM += 1)) $RANDOM $((RANDOM++)) $RANDOM',
   'x=RANDOM; echo $((x)) $((x))',
   'RANDOM=5 env | grep ^RANDOM=',
+  'x=$RANDOM env > f; grep ^x= f; y=$RANDOM z=$RANDOM cat < f | grep ^x; echo $RANDOM',
+  'x=$((RANDOM = 7)) cat < /dev/null; echo $RANDOM',
   'export RANDOM; env | grep ^RANDOM=; echo $RANDOM',
   'export RANDOM=7; env | grep ^RANDOM=; echo $RANDOM',
   'read RANDOM <<< 7; echo $RANDOM',
@@ -85,6 +98,10 @@ const REST = [
   'x=1 UID=3 y=2 env | grep "^x="; x=1 UID=3 y=2 env | grep "^y="',
   'export UID=3 z=1; echo after $? $z',
   'export UID; echo $?; env | grep -c ^UID=',
+  'export UID=3 z=1; env | grep "^UID="; echo $UID',
+  'set -e; UID=3 echo ran; echo after',
+  'set -e; UID=3 true || echo b; echo after',
+  'set -e; for UID in 1; do echo in; done || echo b; echo after',
   'unset x UID y; echo after $?',
   'unset PPID EUID; echo after $?',
   ': $((UID = 3)); echo after',
@@ -100,7 +117,7 @@ const REST = [
   ': ${UID:=3} ${UID:?no}; echo $?',
 ];
 
-// A second can pass in bash between the two: the numbers asked for are given, not counted.
+// The numbers asked for are given, not counted.
 const COUNTED = [
   'SECONDS=0; echo $SECONDS',
   'SECONDS=70; echo ${SECONDS}s $((SECONDS / 60))m ${#SECONDS}',
@@ -112,6 +129,9 @@ const COUNTED = [
   'SECONDS=7; echo $((SECONDS += 3)) $SECONDS $((SECONDS++)) $SECONDS',
   'SECONDS=7; SECONDS+=1; echo $SECONDS',
   'SECONDS=7; SECONDS=1 true; echo $SECONDS',
+  // An integer from its first reading on.
+  'SECONDS=7; x=$SECONDS; SECONDS+=5; echo $SECONDS; SECONDS=2+3; echo $SECONDS',
+  'SECONDS=7; (x=$SECONDS); SECONDS+=5; echo $SECONDS',
   'SECONDS=7; export SECONDS; env | grep ^SECONDS=',
   'SECONDS=3; read SECONDS <<< 8; echo $SECONDS',
   'unset SECONDS; echo "[$SECONDS]"; SECONDS=5; echo $SECONDS',
@@ -120,18 +140,32 @@ const COUNTED = [
 ];
 
 describe('the numbers bash keeps itself, as live bash 5', () => {
-  it.each([...SEEDED.map((line) => `RANDOM=42; ${line}`), ...REST, ...COUNTED])(
-    '%s',
-    async (line) => {
-      expect(await typed(line)).toEqual(bash(line));
-    },
-  );
+  it.each([...SEEDED.map((line) => `RANDOM=42; ${line}`), ...REST])('%s', async (line) => {
+    expect(await typed(line)).toEqual(bash(line));
+  });
+
+  it.each(COUNTED)('%s', async (line) => {
+    expect(await still(() => typed(line))).toEqual(await still(() => bash(line)));
+  });
+
+  it('a here-document read for a lone `> file` takes no number of the shell', async () => {
+    const line = 'RANDOM=42; cat > f <<X\n$RANDOM\nX\necho $RANDOM; echo $RANDOM > f; cat f';
+    expect(await typed(line, {}, true)).toEqual(bash(line));
+  });
+
+  it('a host that names no account: `UID` is an ordinary variable', async () => {
+    const shell = new Shell({ cwd: '/', env: ENV, fileSystem: new MemoryFsSync() });
+    expect(await shell.run('echo "[$UID]"; UID=3; echo $UID')).toMatchObject({
+      stdout: '[]\n3\n',
+      stderr: '',
+    });
+  });
 
   it('what is inherited: SECONDS goes on, UID stays, the others do not', async () => {
     const env = { SECONDS: '100', UID: '77', EUID: '9', RANDOM: '5', EPOCHSECONDS: '3' };
     const line =
       'echo $SECONDS $UID $EUID $((EPOCHSECONDS > 1000)); env | grep -c ^RANDOM=5; UID=3; echo no';
-    expect(await typed(line, env)).toEqual(bash(line, env));
+    expect(await still(() => typed(line, env))).toEqual(await still(() => bash(line, env)));
   });
 
   // Measured on bash 5.3 with `sleep 1.1`: 1 and 8, `env` keeps the number of the `export`.

@@ -62,7 +62,7 @@ export class State {
     for (const name of ['RANDOM', 'EPOCHSECONDS']) this.vars.delete(name);
     const ids = ['UID', 'EUID'].filter((name) => !this.vars.has(name));
     if (uid !== undefined) for (const name of ids) this.vars.set(name, String(uid));
-    this.readonly = new Set([...ids, 'PPID']);
+    this.readonly = new Set(uid === undefined ? ['PPID'] : [...ids, 'PPID']);
     return this;
   }
 
@@ -81,11 +81,16 @@ export class State {
     this.vars.delete(name);
   }
 
+  /** An integer to bash: what it is given is an expression. */
+  private integer(name: string): boolean {
+    if (!this.computed.has(name)) return false;
+    return name === 'RANDOM' || (name === 'SECONDS' && this.numbers!.counted);
+  }
+
   /** The text of `name+=value`. */
   appended(name: string, value: string): string {
     const before = this.vars.get(name);
-    // An integer to bash.
-    if (name === 'RANDOM' && this.computed.has(name)) return `${before ?? 0} + (${value || 0})`;
+    if (this.integer(name)) return `${before ?? 0} + (${value || 0})`;
     return (before ?? '') + value;
   }
 
@@ -117,19 +122,19 @@ export class State {
   }
   private give(name: string, value: string): void {
     if (name === 'EPOCHSECONDS') return;
-    if (name === 'SECONDS') {
-      this.numbers!.count(value);
-      this.vars.set(name, value);
-      return;
-    }
+    const text = this.integer(name) ? this.sum(value) : value;
+    if (name === 'SECONDS') this.numbers!.count(text);
+    else this.numbers!.sow(BigInt(text));
+    this.vars.set(name, text);
+  }
+
+  private sum(value: string): string {
     try {
       const variables = {
         get: (from: string) => this.get(from),
         set: (to: string, text: string) => this.assign(to, text),
       };
-      const seed = evaluate(value, true, variables);
-      this.numbers!.sow(seed);
-      this.vars.set(name, String(seed));
+      return String(evaluate(value, true, variables));
     } catch (error) {
       throw error instanceof ArithmeticError ? new Unassignable(error.message) : error;
     }

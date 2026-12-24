@@ -109,10 +109,8 @@ const exportCommand: Builtin = (call, { bash }) => {
     }
     if (equals >= 0) {
       const value = operand.slice(equals + 1);
-      if (!assign(call, name, append ? state.appended(name, value) : value)) {
-        status = 1;
-        continue;
-      }
+      // One not assigned is exported all the same.
+      if (!assign(call, name, append ? state.appended(name, value) : value)) status = 1;
     }
     if (parsed.flags.has('n')) state.exported.delete(name);
     else {

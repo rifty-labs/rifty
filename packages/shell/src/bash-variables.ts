@@ -20,10 +20,13 @@ export class BashNumbers {
   private last = 0;
   private since = now();
   private from = 0n;
+  /** `SECONDS` was read: an integer to bash from then on, as `RANDOM` always is. */
+  counted = false;
 
   read(name: string): string {
     if (name === 'RANDOM') return String(this.random());
     if (name === 'EPOCHSECONDS') return String(now());
+    this.counted = true;
     return String(this.from + BigInt(now() - this.since));
   }
 
@@ -56,6 +59,7 @@ export class BashNumbers {
     const own = new BashNumbers();
     own.since = this.since;
     own.from = this.from;
+    own.counted = this.counted;
     return own;
   }
 }

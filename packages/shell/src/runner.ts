@@ -267,6 +267,7 @@ export class Runner {
         } catch (error) {
           if (!(error instanceof Unassignable)) throw error;
           this.report(own, command.words?.[0]?.at ?? 0, error.message);
+          if (state.errexit) throw new Exit(1);
           wrong = true;
           return false;
         }
@@ -477,7 +478,7 @@ export class Runner {
 
     // Each assignment sees the ones before it, a program in it too; a command's stay with it.
     const names = new Set<string>();
-    const scope = name === undefined ? state : state.clone(!forks);
+    const scope = name === undefined ? state : state.clone(true);
     if (scope !== state) {
       scope.inner = state.inner;
       // In dash the names assigned are the command's from then on.
@@ -491,6 +492,8 @@ export class Runner {
         const value = this.expansion.join(word, pieces, scope, true);
         if (scope !== state && scope.readonly.has(key!)) {
           this.report(redirected, at, `${key}: readonly variable`);
+          // Tested or not.
+          if (state.errexit) throw new Exit(1);
           continue;
         }
         if (scope !== state) scope.plain(key!);

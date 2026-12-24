@@ -30,8 +30,13 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **Bash's other own variables** (`$LINENO`, `$PPID`, `$SHLVL`, `$HOSTNAME`, `$BASH_VERSION`) are empty;
   in an expression, where that would be a wrong number, a named refusal (`shell.special-parameter`)
   when reached; `~+` and `~user` stay text. `differs-shell-variables`.
-- **`${RANDOM:0:2}`, `${RANDOM#1}`** take one number of a seed; bash takes three. `RANDOM=1+` ends the
-  line with bash's message; bash goes on.
+- **How many numbers of a seed** some forms take: `${RANDOM:0:2}`, `${RANDOM#1}`, `${RANDOM/1/x}` and
+  `${RANDOM^}` one, bash three; `RANDOM=7 cmd` and `export -n RANDOM` none, bash one.
+- **A wrong seed** (`RANDOM=1+`) ends the line with bash's message, in `export`, `read` and `for` it is
+  status 1; bash goes on. In a seed `LINENO` and, under `set -u`, an unset name are 0.
+- **An exported `RANDOM` or `SECONDS`**: a program gets the last number read, in bash sometimes an
+  earlier one; an inherited `EPOCHSECONDS` is not passed on. `RANDOM=7 export RANDOM` leaves an
+  ordinary variable, and `SECONDS+=5 cmd` gives `cmd` 5.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.
