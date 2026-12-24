@@ -780,3 +780,120 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     });
   }
 });
+
+describe('replica reads wait for what can change their answer (ADR-0643 §7)', () => {
+  beforeEach(() => {
+    vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A committed tree, then the spacing: the next write gathers. */
+  async function committed(): Promise<OpfsFsSync> {
+    const fs = new OpfsFsSync(root(), surface, { replica: replicaDisk({ autoOpen: true }).sink });
+    for (const dir of ['/d/e', '/p']) fs.mkdirSync(dir, { recursive: true });
+    for (const file of ['/d/x', '/d/e/g', '/p/f']) fs.writeFileSync(file, bytes(1));
+    await fs.flush();
+    return fs;
+  }
+
+  const cases: readonly [
+    string,
+    (fs: OpfsFsSync) => void,
+    readonly (readonly [path: string, children: boolean, waits: boolean])[],
+  ][] = [
+    ['a write', (fs) => fs.writeFileSync('/d/x', bytes(2)), [['/d/x', false, true]]],
+    ["a parent's rm -r", (fs) => fs.rmSync('/d', { recursive: true }), [['/d/x', false, true]]],
+    [
+      'a rename: both ends',
+      (fs) => fs.renameSync('/d/x', '/d/y'),
+      [
+        ['/d/x', false, true],
+        ['/d/y', false, true],
+      ],
+    ],
+    ["an ancestor's rename", (fs) => fs.renameSync('/p', '/q'), [['/q/f', false, true]]],
+    [
+      'a create directly inside: listing and mtime',
+      (fs) => fs.writeFileSync('/d/new', bytes(1)),
+      [
+        ['/d', true, true],
+        ['/d', false, false],
+      ],
+    ],
+    ['a remove directly inside', (fs) => fs.rmSync('/d/x'), [['/d', true, true]]],
+    ['a create directly inside /', (fs) => fs.writeFileSync('/new', bytes(1)), [['/', true, true]]],
+    // A grandchild changes neither its grandparent's listing nor its mtime.
+    ['a grandchild', (fs) => fs.writeFileSync('/d/e/g', bytes(2)), [['/d', true, false]]],
+    ['nothing', () => {}, [['/d/x', true, false]]],
+  ];
+
+  for (const [name, op, reads] of cases) {
+    it(`${name}: ${reads.map(([path, children, waits]) => `${path}${children ? ' (children)' : ''} ${waits ? 'waits' : 'does not'}`).join(', ')}`, async () => {
+      const fs = await committed();
+      op(fs);
+      const barriers = reads.map(([path, children]) => fs.readBarrier(path, children));
+      expect(barriers.map((barrier) => barrier !== undefined)).toEqual(reads.map(([, , w]) => w));
+      await Promise.all(barriers);
+      for (const [path, children] of reads) expect(fs.readBarrier(path, children)).toBeUndefined();
+    });
+  }
+
+  it('a directory read waits for a child in the next batch after the batch before it settles', async () => {
+    const disk = replicaDisk();
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    fs.mkdirSync('/d');
+    const first = disk.nextCommit();
+    fs.writeFileSync('/d/a', bytes(1));
+    void fs.flush();
+    await first; // /d and /d/a in flight
+    fs.writeFileSync('/d/b', bytes(2)); // behind it: the next batch
+    const second = disk.nextCommit();
+    disk.commits[0]?.open();
+    await second;
+    expect(disk.commits[1]?.paths).toContain('/d/b');
+    expect(disk.commits[1]?.paths).not.toContain('/d/a');
+    expect(fs.readBarrier('/d', true)).toBeDefined();
+    disk.commits[1]?.open();
+    await fs.flush();
+    expect(fs.readBarrier('/d', true)).toBeUndefined();
+  });
+
+  it("the installer's clean check: a directory with a pending direct child is not clean, a grandchild leaves it clean", async () => {
+    const fs = await committed();
+    expect(fs.isPersistenceClean('/d')).toBe(true);
+    fs.writeFileSync('/d/e/g', bytes(2));
+    expect(fs.isPersistenceClean('/d')).toBe(true);
+    fs.writeFileSync('/d/x', bytes(2));
+    expect(fs.isPersistenceClean('/d')).toBe(false);
+    await fs.flush();
+    expect(fs.isPersistenceClean('/d')).toBe(true);
+  });
+
+  it('a wedged commit releases a read at the report timeout, and the next read of it at once', async () => {
+    const disk = replicaDisk();
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink, ioReportTimeoutMs: 20 });
+    try {
+      const started = disk.nextCommit();
+      fs.writeFileSync('/w', bytes(1));
+      await fs.readBarrier('/w', false); // never opened: the report timeout releases it
+      await started;
+      expect(await settle(fs.readBarrier('/w', false) ?? Promise.resolve())).toBe('resolved');
+    } finally {
+      disk.commits[0]?.open();
+    }
+  });
+
+  it('a failed commit leaves the read as main leaves it: resolved, nothing pending after', async () => {
+    const disk = replicaDisk();
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    const started = disk.nextCommit();
+    fs.writeFileSync('/f', bytes(1));
+    const barrier = fs.readBarrier('/f', false);
+    await started;
+    disk.commits[0]?.fail(new Error('quota'));
+    await expect(barrier).resolves.toBeUndefined();
+    expect(fs.readBarrier('/f', false)).toBeUndefined();
+  });
+});
