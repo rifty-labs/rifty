@@ -487,7 +487,9 @@ function forwardStdin(source: ReadableSource | undefined, handle: StdioHandle): 
   };
   const input = ownForwardedStdin(pipe, stop);
   if (!source) {
-    input.end(); // 'ignore' is immediate EOF.
+    // 'ignore' is immediate EOF: a kernel pipe's `end()` waits for a turn of this loop.
+    if (handle.attachStdin) pipe.destroy();
+    else input.end();
     return;
   }
   handle.once('exit', stop);
@@ -545,8 +547,6 @@ export interface SpawnWorkerChildOptions {
   readonly terminal?: NodeEntryTerminalBootstrap;
   /** `args[0]` is a sh file (`$0` as spelled): the Worker runs it before any Node program. */
   readonly sh?: boolean;
-  /** For a caller blocked on this realm's answer, not for this realm's own program. */
-  readonly forCaller?: boolean;
   readonly cwd?: string;
   readonly env?: Record<string, string>;
   /** The fork's public IPC lane (`serialization`); `none` for a plain spawn. */

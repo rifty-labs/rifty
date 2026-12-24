@@ -200,9 +200,9 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
   });
 
   it.each([
-    { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM' },
-    { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', cascade: 'yes' },
-  ])('refuses a teardown kill without a boolean cascade bit', async (frame) => {
+    { kind: 'control:kill-tree', pid: 41 },
+    { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', extra: true },
+  ])('refuses a malformed teardown kill', async (frame) => {
     const ipc = new MessageChannel();
     installNodeProcessShim({
       ...spec(),
@@ -415,7 +415,6 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
       kind: 'control:kill-tree',
       pid: 987_654,
       signal: 'SIGTERM',
-      cascade: false,
     });
 
     await expect(tick()).resolves.toBeUndefined();
@@ -435,13 +434,13 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     };
     bindNodeProcessDescendantAuthority(process, authority);
 
-    ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', cascade: true });
-    ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 42, signal: 'SIGINT', cascade: false });
+    ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM' });
+    ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 42, signal: 'SIGINT' });
     await tick();
 
     expect(authority.kill.mock.calls).toEqual([
-      [41, 'SIGTERM', true],
-      [42, 'SIGINT', false],
+      [41, 'SIGTERM'],
+      [42, 'SIGINT'],
     ]);
     expect(authority.snapshot).not.toHaveBeenCalled();
     expect(() => bindNodeProcessDescendantAuthority(process, authority)).toThrow(
@@ -468,7 +467,7 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
       receive.call(
         ipc.port1,
         new MessageEvent('message', {
-          data: { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', cascade: false },
+          data: { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM' },
         }),
       ),
     ).toThrow('process control could not kill descendant PID 41');

@@ -1,3 +1,4 @@
+import { SIGNALS, type SignalName, signalName } from '@riftydev/io';
 import {
   MAX_CHUNKS,
   TOTAL_CHUNK_CEILING,
@@ -33,6 +34,10 @@ export interface WorkerStdioOutputReceiverEvents {
 export interface WorkerStdioOutputReceiver {
   /** What the child has committed so far is projected; `then` runs in that same step. */
   committedPrefix(then?: () => void): Promise<void>;
+  /** One write {@link admitThreadWrite} counted: `show` runs behind the child's first `behind` writes. */
+  acceptThreadWrite(behind: number, show: () => void): void;
+  /** The child's host has told all there is ({@link announceWorkerReport}). */
+  acceptLaneEnd(): void;
   acceptOrderFrame(frame: unknown): void;
   acceptControlSeal(frame: unknown): void;
   cut(targets: unknown): void;
@@ -62,7 +67,15 @@ const ATTESTATION_LO_INDEX = 5;
 // 1 once the child's finalizer posted its control seal: the exit message and the control port are
 // two channels with no order between them (#649), so the parent's drain waits for the seal.
 const CONTROL_SEALED_INDEX = 6;
-const WORD_COUNT = 7;
+// Writes of the child's threads its host has posted to the parent, on a channel of their own: neither
+// a later write of the child nor its end is shown before them.
+const THREAD_WRITES_INDEX = 7;
+// The number of the signal that ends the child, from the moment its host takes it.
+const SIGNAL_INDEX = 8;
+// 1: a report of an uncaught error of the child's is to come through its host, which ends its lane
+// behind it (`acceptLaneEnd`): the end waits for that.
+const REPORT_INDEX = 9;
+const WORD_COUNT = 10;
 
 interface AtomicsWaitAsyncResult {
   readonly async: boolean;
@@ -329,6 +342,35 @@ function snapshotTargets(access: WorkerOutputStateAccess): WorkerOutputTargets {
   return sealed === 1 ? { stdout, stderr, controlSealed: true } : { stdout, stderr };
 }
 
+/** The host's side of a thread's write, right before it posts it; returns the place in the output. */
+export function admitThreadWrite(state: WorkerOutputState): number {
+  const access = stateAccess(state);
+  if (outputPhase(access) !== PHASE_OPEN) throw new Error('Worker output is closed');
+  const { stdout, stderr } = snapshotTargets(access);
+  Atomics.add(access.words, THREAD_WRITES_INDEX, 1);
+  return stdout + stderr;
+}
+
+/** The host's side: `signal` ends the child, whatever exit of its own it still reports. */
+export function markSignalled(state: WorkerOutputState, signal: string): void {
+  stateAccess(state).store(SIGNAL_INDEX, SIGNALS[signal as SignalName]);
+}
+
+/** The parent's side of {@link markSignalled}. */
+export function signalledBy(state: WorkerOutputState): SignalName | undefined {
+  return signalName(stateAccess(state).load(SIGNAL_INDEX));
+}
+
+/** The hosted child's side: the browser reports an error of it that nothing caught. */
+export function announceWorkerReport(state: WorkerOutputState): void {
+  stateAccess(state).store(REPORT_INDEX, 1);
+}
+
+/** The parent's side of {@link announceWorkerReport}. */
+export function workerReportAnnounced(state: WorkerOutputState): boolean {
+  return stateAccess(state).load(REPORT_INDEX) === 1;
+}
+
 /** Control ports the child closed itself: a seal posted there never arrives, so none is recorded. */
 const closedControlPorts = new WeakSet<object>();
 
@@ -483,6 +525,10 @@ export function bindWorkerStdioOutputReceiver(
   let prefixes: { end: number; reached(): void; reject(error: Error): void }[] = [];
   let projecting = false;
   let controlSealSeen = false;
+  let threadWrites = 0;
+  let laneEnded = false;
+  const access = stateAccess(state);
+  const threadWriteOnItsWay = (): boolean => threadWrites !== access.load(THREAD_WRITES_INDEX);
 
   const isStopped = (): boolean => phase === 'failed' || phase === 'abandoned';
 
@@ -509,6 +555,8 @@ export function bindWorkerStdioOutputReceiver(
       paired.stdout < targets.stdout ||
       paired.stderr < targets.stderr ||
       nextOrder < total ||
+      threadWriteOnItsWay() ||
+      (!laneEnded && workerReportAnnounced(state)) ||
       (targets.controlSealed === true && !controlSealSeen)
     ) {
       return;
@@ -527,7 +575,10 @@ export function bindWorkerStdioOutputReceiver(
         // projected before the count was frozen remains visible, once.
         // A stop freezes the prefix before the asynchronous cut waiter resumes.
         const cutPrefix = targets ?? boundStateAccess.get(state)?.forced?.targets;
-        if (cutPrefix && nextOrder >= cutPrefix.stdout + cutPrefix.stderr) break;
+        const end = cutPrefix ? cutPrefix.stdout + cutPrefix.stderr : Number.POSITIVE_INFINITY;
+        while (prefixes[0] && nextOrder >= Math.min(prefixes[0].end, end))
+          prefixes.shift()?.reached();
+        if (nextOrder >= end || threadWriteOnItsWay()) break;
         const stream = witnesses[nextOrder];
         if (stream === undefined) break;
         const streamOrder = paired[stream];
@@ -538,7 +589,6 @@ export function bindWorkerStdioOutputReceiver(
         paired[stream] = streamOrder + 1;
         nextOrder++;
         events.onChunk(stream, bytes);
-        while (prefixes[0] && nextOrder >= prefixes[0].end) prefixes.shift()?.reached();
       }
     } finally {
       projecting = false;
@@ -607,6 +657,16 @@ export function bindWorkerStdioOutputReceiver(
         };
         prefixes.push({ end, reached, reject });
       });
+    },
+    acceptThreadWrite(behind, show) {
+      if (phase === 'drained' || isStopped()) return;
+      threadWrites = (threadWrites + 1) | 0;
+      prefixes.push({ end: behind, reached: show, reject: () => {} });
+      project();
+    },
+    acceptLaneEnd() {
+      laneEnded = true;
+      maybeDrain();
     },
     acceptOrderFrame(frame) {
       if (phase === 'failed' || phase === 'abandoned') return;

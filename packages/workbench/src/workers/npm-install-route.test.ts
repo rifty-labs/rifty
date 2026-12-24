@@ -5,7 +5,6 @@ import {
   type NpmProgramInstall,
   createNpmInstalls,
   installInOwner,
-  relayNpmInstall,
 } from './npm-install-route.ts';
 
 const request = { args: ['install', 'ms'], cwd: '/project/made', env: { A: '1' } };
@@ -124,17 +123,6 @@ describe('npm install from a program', () => {
     installs.handle({ ...start, cwd: '/other' }, { callerPid: 6 });
     gone.abort();
     expect([mine.stopped, other.stopped]).toEqual([['npm was stopped'], []]);
-  });
-
-  it('a process on the way stops the install of a child that is gone', () => {
-    const run = endless();
-    const installs = createNpmInstalls(run.install);
-    const relay = relayNpmInstall((message) => installs.handle(message));
-    const gone = new AbortController();
-    relay({ op: 'start', ...request }, { callerPid: 5, detached: gone.signal });
-    expect(run.stopped).toEqual([]);
-    gone.abort();
-    expect(run.stopped).toEqual(['npm was stopped']);
   });
 
   it('close waits until every install has unwound, a stopped one too', async () => {

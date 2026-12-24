@@ -39,7 +39,7 @@ import { deliverableSignal, unknownSignal } from './process-kill.ts';
 import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
-import { enqueueTick } from './process.ts';
+import { enqueueTick, riftyProcess } from './process.ts';
 
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
@@ -284,9 +284,10 @@ export class ChildProcess extends EventEmitter {
       behindChannel(() => reportClose(code, signal));
     });
     handle.on('peererror', (error) => {
-      inline(() =>
-        this.emitToOwner('error', error instanceof Error ? error : new Error(String(error))),
-      );
+      inline(() => {
+        this.emitToOwner('error', error instanceof Error ? error : new Error(String(error)));
+        settle(); // No 'exit' comes; 'close' does, unless a listener threw (Node).
+      });
     });
     if (ipc !== null) {
       this.connected = true;
@@ -314,7 +315,7 @@ export class ChildProcess extends EventEmitter {
                 this.inboundIpc.emit('childMessage', decodeNodeIpcMessage(payload, ipc)),
               );
             },
-            tick: (run) => enqueueTick(() => queued(run), []),
+            tick: (run) => enqueueTick(() => queued(run), [], this.#tickOwner),
             emitError: (error) => this.#emitHere('error', error),
           },
           args,
@@ -361,11 +362,16 @@ export class ChildProcess extends EventEmitter {
     this.#tick(() => (own ? this.#emitHere('disconnect') : this.emitToOwner('disconnect')));
   }
 
-  /** The parent's `nextTick`. */
+  /** The parent. Not `globalThis.process`: a guest can replace it, a bare host has one of its own. */
+  get #tickOwner(): { _exiting?: boolean } {
+    return (this.#receiver?.process ?? this.ownerBootstrap?.process ?? riftyProcess) as object;
+  }
+
+  /** Its `nextTick`. */
   readonly #tick = (run: () => void): void => {
     const deliver = this.#receiver?.deliverQueued;
-    if (!deliver) enqueueTick(run, []);
-    else if (readActiveNodeProcess() !== null) enqueueTick(() => deliver(run), []);
+    if (!deliver) enqueueTick(run, [], this.#tickOwner);
+    else if (readActiveNodeProcess() !== null) enqueueTick(() => deliver(run), [], this.#tickOwner);
     // A bare host's throw is the host's: it must not take the other ticks with it.
     else deferTick(() => deliver(run));
   };

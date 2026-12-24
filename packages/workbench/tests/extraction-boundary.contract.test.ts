@@ -425,7 +425,7 @@ describe('@riftydev/workbench extraction boundary', () => {
     // glue/install-stamp-contract.ts, the install stamp's contract.
     // 228 → 230: glue/npm-install-report.ts, what an install tells the terminal, out of npm-shell-command.ts;
     // workers/owner-package-inputs.ts, the project's own files, out of owner-package-state.ts.
-    // 230 → 231 (ADR-0595): workers/owner-child-commands.ts, the owner's child commands (out of
+    // 230 → 231 (ADR-0666): workers/owner-child-commands.ts, the owner's child commands (out of
     // workbench-owner-runtime.ts, ≤ 800).
     expect(packageProductionFiles).toHaveLength(231);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);

@@ -1,10 +1,9 @@
 /**
  * `npm install`, `ci` and `uninstall` of a guest's npm process: the owner installs, the process
- * prints and ends as npm does. Calls are short, the wait is the guest's own timer: a call blocks
- * every process between the guest and the owner, and the output has to pass through them.
+ * prints and ends as npm does. Calls are short, the wait is the guest's own timer: in a call it
+ * prints nothing and hears no signal.
  */
-import type { SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
-import { NPM_INSTALL, NPM_MOUNT } from '../glue/npm-entry.ts';
+import type { SyncRpcCallerContext } from '@riftydev/kernel';
 import { isNpmFailure, isSilent } from '../glue/npm-log.ts';
 
 export interface NpmInstallRequest {
@@ -41,7 +40,7 @@ interface Run {
   readonly stop: AbortController;
 }
 
-/** Sends one message to the owner, or to the process on the way to it. */
+/** Sends one message to the owner. */
 export type NpmInstallCall = (message: NpmInstallMessage) => unknown;
 
 /** Runs the installs; a caller that is gone, or a closed owner, stops its own. */
@@ -97,31 +96,6 @@ export function createNpmInstalls(install: NpmProgramInstall) {
       await Promise.all(working);
     },
   };
-}
-
-/** A process between the guest and the owner: its child's end stops the child's install. */
-export function relayNpmInstall(send: NpmInstallCall) {
-  return (raw: unknown, caller?: SyncRpcCallerContext): unknown => {
-    const call = raw as NpmInstallMessage;
-    const reply = send(call);
-    if (call.op === 'start') {
-      const { id } = reply as { id: number };
-      caller?.detached?.addEventListener('abort', () => void send({ op: 'drop', id }));
-    }
-    return reply;
-  };
-}
-
-/** npm's calls of this realm's children go on to the owner. */
-export function relayNpm(
-  dispatcher: SyncRpcDispatcher,
-  call: (method: string, request: unknown) => unknown,
-): void {
-  dispatcher.register(NPM_MOUNT, (request) => call(NPM_MOUNT, request));
-  dispatcher.register(
-    NPM_INSTALL,
-    relayNpmInstall((message) => call(NPM_INSTALL, message)),
-  );
 }
 
 const POLL_MS = 50;

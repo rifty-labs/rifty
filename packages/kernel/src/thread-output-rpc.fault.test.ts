@@ -3,9 +3,10 @@ import { type SyncRpcCallerContext, SyncRpcHandlers } from './ipc/sync-handlers.
 import { encodeBinaryRequest } from './ipc/sync-rpc.ts';
 import type { ProcessRecord } from './process-record.ts';
 import type { KernelProcessOutput } from './shared-globals.ts';
-import { processOutput, registerThreadOutput } from './thread-output-rpc.ts';
+import { outputBehind, processOutput, registerThreadOutput } from './thread-output-rpc.ts';
 import {
   type WorkerStdioOutputReceiver,
+  admitThreadWrite,
   bindWorkerStdioOutput,
   bindWorkerStdioOutputReceiver,
   createWorkerOutputState,
@@ -65,13 +66,9 @@ function thread(context: SyncRpcCallerContext = {}): {
   sizes: number[];
 } {
   registerThreadOutput(rpc, context, {
-    stdio: {
-      receiver,
-      project: (stream: string, bytes: Uint8Array) =>
-        shown.push(
-          `${stream} ${bytes.length > 99 ? bytes.length : new TextDecoder().decode(bytes)}`,
-        ),
-    },
+    writeOutput: outputBehind(receiver, (stream, bytes) => {
+      shown.push(`${stream} ${bytes.length > 99 ? bytes.length : new TextDecoder().decode(bytes)}`);
+    }),
   } as unknown as ProcessRecord);
   const replies: Promise<unknown>[] = [];
   const sizes: number[] = [];
@@ -129,6 +126,25 @@ it("a write that waits when its thread is terminated is not shown behind the cre
   lifetime.abort();
   await portsDelivered();
   expect(shown).toEqual(['stdout terminated']);
+});
+
+it('a write that comes by another channel stands where it was made, however late it comes', async () => {
+  main('1');
+  const behind = admitThreadWrite(state);
+  main('2');
+  await portsDelivered();
+  receiver.acceptThreadWrite(behind, () => shown.push('thread'));
+  expect(shown).toEqual(['stdout 1', 'thread', 'stdout 2']);
+});
+
+it('the output has not ended while such a write is on its way; none is taken after the end', async () => {
+  const behind = admitThreadWrite(state);
+  sealWorkerOutput(state);
+  receiver.cut(await cutWorkerOutput(state));
+  expect(shown).toEqual([]);
+  receiver.acceptThreadWrite(behind, () => shown.push('thread'));
+  expect(shown).toEqual(['thread', 'drained']);
+  expect(() => admitThreadWrite(state)).toThrow('closed');
 });
 
 it('a write larger than a request goes in parts that fit the ring; a caller that is no thread is refused', () => {

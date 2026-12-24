@@ -4,11 +4,10 @@
  * Scope: the loader is the rifty path under test. Default modes do not replace
  * global `process` or `Promise.prototype.then`. Stdin/TTY modes install
  * an isolated worker-style process and restore its exact descriptor in `finally`.
- * Promise/nextTick behavior stays in conformance's controlled patch scope. The
- * parity runner temporarily mirrors the Worker's tracked timer globals so detached timer
- * chains participate in the real keepalive drain. It otherwise focuses on
- * module-shape semantics: `node:path`, `node:buffer`, `node:util`,
- * `node:querystring`, `node:events`, `node:url`, etc.
+ * Promise/nextTick behavior stays in conformance's controlled patch scope. The parity runner
+ * temporarily mirrors the Worker's tracked timer globals so detached timer chains participate in the
+ * real keepalive drain. It otherwise focuses on module-shape semantics: `node:path`, `node:buffer`,
+ * `node:util`, `node:querystring`, `node:events`, `node:url`, etc.
  *
  * Console is replaced for the duration of the case, then restored.
  */

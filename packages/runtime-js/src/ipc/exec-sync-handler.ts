@@ -54,9 +54,7 @@ export type StartSyncNode = (
 ) => WorkerProcessHandle | Promise<WorkerProcessHandle>;
 
 const startHere: StartSyncNode = (command, args, options, ppid) => {
-  const handle = withChildParent(ppid, () =>
-    kernelWorkers().spawnChild(command, args, { ...options, forCaller: true }),
-  );
+  const handle = withChildParent(ppid, () => kernelWorkers().spawnChild(command, args, options));
   if (handle.kind !== 'worker') throw new Error(`${SYNC_CHILD}: expected a Worker`);
   return handle;
 };

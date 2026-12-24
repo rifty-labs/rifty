@@ -12,7 +12,7 @@
  * source), never globalThis.process.env.
  */
 import { registerBuiltins } from '@riftydev/io';
-import { getKernelDispatcher, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
+import { readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import {
@@ -28,9 +28,8 @@ import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { npmCommands } from '../glue/npm-entry.ts';
-import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
-import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
+import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { bootDevServer } from './dev-server-boot.ts';
 import { readDevServerChildConfig } from './dev-server-child-config.ts';
@@ -38,7 +37,6 @@ import type { DevServerHandle } from './dev-server-controller.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
-import { relayNpm } from './npm-install-route.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import {
   type KernelIpc,
@@ -95,15 +93,7 @@ async function bootstrapDevServerChild(): Promise<void> {
     // The realm's view: links followed in the guest namespace (ADR-0596).
     fs: syncMirror(),
   });
-  // A node-server child may spawn nested workers whose `fs.*` sync-RPC calls
-  // land on THIS realm's dispatcher. The child has no OPFS of its own
-  // (single-writer is the owner), so register the fs handlers backed by our own
-  // remote view: the child becomes a fs RELAY that forwards a nested worker's
-  // `fs.statOrNull`/reads to the owner store.
-  installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi), layout);
-  installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
   // As a node child's realm (ADR-0595): a config or plugin's `exec('git …')`, `exec('npm …')`.
-  relayNpm(getKernelDispatcher(), syncApi.call);
   installChildCommandExecutor(createShellChildCommands(npmCommands(() => c.nodeWorkerRuntime)));
 
   setProcessCwd(c.cfg.root);

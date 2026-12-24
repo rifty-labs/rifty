@@ -7,10 +7,10 @@ export const WORKER_INPUT_CAPACITY = 64 * 1024;
  */
 const typedSlice = Uint8Array.prototype.slice;
 const reflectApply = Reflect.apply;
-const copyOf = (bytes: Uint8Array, start: number, end: number): Uint8Array =>
+export const copyOf = (bytes: Uint8Array, start: number, end: number): Uint8Array =>
   reflectApply(typedSlice, bytes, [start, end]) as Uint8Array;
 
-function inputError(code: 'EBADF' | 'EPIPE'): Error & { code: string } {
+export function inputError(code: 'EBADF' | 'EPIPE'): Error & { code: string } {
   return Object.assign(new Error(`worker stdin: ${code}`), { code });
 }
 

@@ -44,7 +44,8 @@ type OwnerSyncSpawn = (
 const spawnOwnerSyncChild: OwnerSyncSpawn = (command, spec, parentPid) => {
   // The FIFO wait can outlive the caller. The kernel rejects a terminating parent,
   // but a retired PID is already absent from its table. PID 1 is the owner itself.
-  if (parentPid !== 1 && globalProcessManager.get(parentPid) === null) {
+  // A `spawn` child's handle is its parent's (ADR-0647): the ledger answers for it.
+  if (parentPid !== 1 && !globalProcessManager.snapshot().some(({ pid }) => pid === parentPid)) {
     throw new Error(`${command}: parent PID ${parentPid} has exited`);
   }
   const handle = globalProcessManager.spawnWorker(command, spec, parentPid, { cwd: spec.cwd });
