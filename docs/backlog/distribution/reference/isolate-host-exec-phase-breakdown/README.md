@@ -320,7 +320,9 @@ context with the worker's top-level-only code cache, profiled with `--cpu-prof`;
 3. `normalizePath`'s already-normal check without splitting the path; the memory VFS's walk over segments without an
    array: `require`'s `resolve`.
 4. The guest's UTF-8 decode reads an ASCII run of 64+ bytes in place (`String.fromCharCode` over a `Uint8Array` view of
-   the input) instead of copying it unit by unit: `require`'s `read` (module text).
+   the input) instead of copying it unit by unit: `require`'s `read` (module text). Decided once per input: only when
+   half or more of its first KiB (after a dropped BOM) lies in such runs; else main's per-byte copy (scanning short runs
+   is ~25 % slower in a fresh isolate). Known limit: an ASCII lead over a short-run body scans at step 4's cost.
 5. `templateIndex`'s path list and children lists are prototype-less plain arrays, not `NullArray`s (whose element
    stores V8 13.6 runs several times slower, #1425): the template-index row again. `exec-vm.mjs`, empty file, three
    interleaved pairs, n 11 each: `restoreLayered` 21.2 → 18.6 ms.
