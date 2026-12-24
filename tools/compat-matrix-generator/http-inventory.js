@@ -37,7 +37,7 @@ export const httpMatrix = {
     [
       'Raw writes on an HTTP message’s socket',
       '⚠️',
-      'On the server’s `req.socket` the bytes are the reply, also in `clientError` (parity `http/server-socket-reply`); an interim (1xx) head or a second reply on the connection is not delivered. On the client’s `http.socket.write` and `http.socket.end` throw `NotImplementedError`: write to the request. See `net/http-objects-stream-lifecycle`.',
+      'On the server’s `req.socket` the bytes are the reply, also in `clientError` (parity `http/server-socket-reply`); an interim (1xx) head or a second reply on the connection is not delivered. A bad `Content-Length`, or one beside `Transfer-Encoding`, is read as a browser reads it; Node’s client refuses it (`HPE_INVALID_*`). On the client’s `http.socket.write` and `http.socket.end` throw `NotImplementedError`: write to the request. See `net/http-objects-stream-lifecycle`.',
     ],
     ['Basic GET response', '✅', '`writeHead`, headers, status, body'],
     [
@@ -45,7 +45,11 @@ export const httpMatrix = {
       '✅',
       'Readable streaming request body, chunk boundaries, `drain`, and `end`',
     ],
-    ['204 / 304 null-body statuses', '✅', 'No invalid fetch `Response` body'],
+    [
+      '204 / 304 null-body statuses',
+      '✅',
+      'No invalid fetch `Response` body. A `205` given one arrives without it: `Response` refuses it',
+    ],
     ['Length-less bodied request framing', '✅', 'Adds Node-shaped body framing for body parsers'],
     [
       '`server.close()`',

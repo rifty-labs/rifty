@@ -61,10 +61,14 @@ const c: ParityCase = {
       for (const te of ['xchunked', 'chunked, gzip', 'gzip , Chunked']) await run('Transfer-Encoding: ' + te, (req) => {
         req.socket.end('HTTP/1.1 200 OK\\r\\nTransfer-Encoding: ' + te + '\\r\\n\\r\\n1;x=y\\r\\na\\r\\n0\\r\\n\\r\\n');
       });
-      for (const head of ['Content-Length: 3\\r\\nTransfer-Encoding: chunked', 'Content-Length: +3', 'Content-Length:', 'no colon', 'a b: c']) await run(head, (req, res, p) => {
+      for (const head of ['no colon', 'a b: c']) await run(head, (req, res, p) => {
         req.socket.on('close', () => p('closed'));
         req.socket.write('HTTP/1.1 200 OK\\r\\n' + head + '\\r\\n\\r\\nabc');
       });
+      await run('a status line in parts', (req) => {
+        req.socket.write('HTTP/1.1 2'); req.socket.write('0'); req.socket.end('1 Made\\r\\nContent-Length: 1\\r\\n\\r\\na');
+      });
+      await run('one request per connection', (req, res) => res.end('last'), { setup: (s) => { s.maxRequestsPerSocket = 1; }, headers: { connection: 'keep-alive' } });
       await run('a body like an interim head', (req, res) => { res.write('>'); res.end('HTTP/1.1 100 Continue'); });
       await run('a value keeps its no-break spaces', (req, res) => { res.setHeader('X-A', ' \u00a0a\u00a0 '); res.end(); });
       await run('whole raw reply, never ended', (req, res, p) => {

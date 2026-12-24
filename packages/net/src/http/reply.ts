@@ -10,7 +10,7 @@ export function connectionReset(): Error {
 
 /** One status per fetch exchange: an interim head has nowhere to go, and `Response` takes 200–599. */
 export function refuseHead(head: string): void {
-  const status = /^HTTP\/1\.1 (\d+)/.exec(head)?.[1];
+  const status = /^HTTP\/1\.1 (\d{3})/.exec(head)?.[1];
   if (!status || (Number(status) >= 200 && Number(status) < 600)) return;
   throw new NotImplementedError(
     `http.ServerResponse.${{ 100: 'writeContinue', 102: 'writeProcessing', 103: 'writeEarlyHints' }[status] ?? `status.${status}`}`,
@@ -177,29 +177,19 @@ export class Reply {
       this.#refuse(parseError('Invalid header token', 'HPE_INVALID_HEADER_TOKEN'));
       return;
     }
-    const length = headers.get('content-length');
-    const chunked = /(^|,)\s*chunked$/i.test(headers.get('transfer-encoding') ?? '');
-    if (length !== null && (chunked || !/^\d+$/.test(length))) {
-      this.#refuse(
-        chunked
-          ? parseError(
-              "Transfer-Encoding can't be present with Content-Length",
-              'HPE_INVALID_TRANSFER_ENCODING',
-            )
-          : parseError('Invalid character in Content-Length', 'HPE_INVALID_CONTENT_LENGTH'),
-      );
-      return;
-    }
     const none = this.#method === 'HEAD' || status === 204 || status === 304;
     // `Response` refuses a body on 205; the server may still frame one.
     this.#dropped = none || status === 205;
     const init = { status, statusText, headers };
     this.#answer.resolve(new Response(this.#dropped ? null : this.#body, init));
     if (none) this.#done();
-    else if (chunked) this.#framing = 'chunked';
+    // As a browser reads them: chunked wins, a bad length is none (Node's client refuses both).
+    else if (/(^|,)\s*chunked$/i.test(headers.get('transfer-encoding') ?? ''))
+      this.#framing = 'chunked';
     else {
       this.#framing = 'sized';
-      this.#left = length === null ? Number.POSITIVE_INFINITY : Number(length);
+      const length = Number.parseInt(headers.get('content-length') ?? '', 10);
+      this.#left = length >= 0 ? length : Number.POSITIVE_INFINITY;
       if (this.#left === 0) this.#done();
     }
   }

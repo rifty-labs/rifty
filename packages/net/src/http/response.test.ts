@@ -376,11 +376,35 @@ describe('a reply written by the program on req.socket', () => {
     expect(await (await reply).text()).toBe('abc0123456789');
   });
 
+  // The client may be a browser's preview, which never tells that it has left.
+  it('whole, closes the connection without end()', async () => {
+    const { socket, reply } = raw('');
+    const closed = new Promise<void>((resolve) => socket.on('close', () => resolve()));
+    const written = new Promise((resolve) => socket.write('2\r\nok\r\n0\r\n\r\n', resolve));
+    expect(await (await reply).text()).toBe('ok');
+    expect(await written).toBeFalsy();
+    await closed;
+  });
+
   // Live v24.16.0: the client reports HPE_INVALID_CHUNK_SIZE and the server's socket closes.
   it.each(['zz\r\nabc\r\n', '1\r\nab\r\n', '1\r\n0\r\n\r\n\r\n'])('refuses %j', async (bytes) => {
     const { socket, reply } = raw(bytes);
     await expect((await reply).text()).rejects.toMatchObject({ code: 'HPE_INVALID_CHUNK_SIZE' });
     expect(socket.destroyed).toBe(true);
+  });
+});
+
+// As Chromium reads live v24.16.0; Node's own client refuses them (HPE_INVALID_*).
+describe('ServerResponse — a length that does not frame the body', () => {
+  it.each([
+    [{ 'Transfer-Encoding': 'chunked', 'Content-Length': 5 }],
+    [{ 'Content-Length': Number.NaN }],
+    [{ 'Content-Length': '5, 5' }],
+  ])('%j', async (headers) => {
+    const res = served();
+    res.writeHead(200, headers);
+    res.end('hello');
+    expect(await (await replyOf(res)).text()).toBe('hello');
   });
 });
 
