@@ -371,6 +371,15 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
         .git('config', 'branch.main.merge', 'refs/heads/y'),
     [p('origin', 'main'), p()],
   ],
+  'push.default=upstream and a branch with two upstreams': [
+    (r) =>
+      r
+        .git('config', 'push.default', 'upstream')
+        .git('config', 'branch.main.remote', 'origin')
+        .git('config', 'branch.main.merge', 'refs/heads/x')
+        .git('config', '--add', 'branch.main.merge', 'refs/heads/y'),
+    [p('origin', 'main'), p()],
+  ],
   'remote.<name>.push has no say for a name of two refs': [
     (r) => r.git('tag', 'main').git('config', 'remote.origin.push', 'refs/heads/main:x'),
     [p('origin', 'main'), p('origin', 'heads/main'), p('origin', 'refs/heads/main')],
