@@ -7,7 +7,7 @@
  *   rifty's spawn makes a channel); Node refs a port while it has a `'message'` listener, rifty
  *   cannot count that (ADR-0447 gap).
  */
-import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
+import { loaderHold } from './event-loop-keepalive.ts';
 
 interface PendingImportsState {
   pending: number;
@@ -38,8 +38,7 @@ function sync(): void {
   const hold = (state.uncounted || state.shared) && state.pending > 0;
   if (hold === state.held) return;
   state.held = hold;
-  if (hold) keepaliveRef();
-  else keepaliveUnref();
+  loaderHold(hold);
 }
 
 /** An import starts: where `main` refed the loop. */
@@ -73,6 +72,11 @@ export function forgetSharedRealm(): void {
   if (!state.shared) return;
   state.shared = false;
   sync();
+}
+
+/** A source rifty cannot count (ADR-0447): it cannot know when Node's loop would end. */
+export function hasUncountedSource(): boolean {
+  return state.uncounted;
 }
 
 /** No top-level await markers here: no run reports an unsettled entry (ADR-0594 §7). */

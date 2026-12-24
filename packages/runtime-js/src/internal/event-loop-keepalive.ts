@@ -41,10 +41,6 @@ interface KeepaliveState {
   idleSince: number;
   /** The running timer callback's pass time (`enterTimerPass`); null outside one. */
   pass: number | null;
-  /** Host turns begun (`loopTurn`); the one the pending drain began in; the one `idleSince` waits for. */
-  turn: number;
-  entryTurn: number;
-  idleTurn: number;
   /** The pending drain's caller holds (`DrainOptions.hasRef`); null: no drain judges the loop. */
   holds: (() => boolean) | null;
   /** Due unref'd timers the idle loop did not run (`parkUntilLoopHeld`). */
@@ -101,9 +97,6 @@ function createKeepaliveState(): KeepaliveState {
         rejectionEvents: 0,
         idleSince: Number.NEGATIVE_INFINITY,
         pass: null,
-        turn: 0,
-        entryTurn: 0,
-        idleTurn: 0,
         holds: null,
         parked: [],
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
@@ -146,41 +139,50 @@ export function unref(): void {
 }
 
 /**
- * Node checks its loop is alive after a timers pass: a timer callback's own (its loop time), the one
- * ending a poll/check turn (when the turn ends), none after the entry (`uv_run` starts dead).
+ * rifty's loader hold (`pending-imports`), no handle of Node's: it neither revives parked timers nor
+ * marks an idle moment when it ends.
+ */
+export function loaderHold(hold: boolean): void {
+  const state = keepaliveState();
+  if (hold) state.refCount++;
+  else if (state.refCount > 0) state.refCount--;
+}
+
+/**
+ * A host promise's hold ends in rifty's reaction (`holdHostIo`): the guest's jobs behind it are still
+ * to run, so Node's pass time is unknown — nothing parks until a later release or the entry's end.
+ */
+export function unrefHostIo(): void {
+  const state = keepaliveState();
+  if (state.refCount > 0 && --state.refCount === 0) state.idleSince = Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Node checks its loop is alive after a timers pass: a timer callback's own (its loop time), or the
+ * one ending a poll/check turn, read after the callback that released (a host task would come after
+ * a Node host's due timers); jobs queued behind it are not counted
+ * (`backlog/runtime-js/unref-timer-release-pass`).
  */
 function idle(state: KeepaliveState): void {
   if (state.pass !== null) {
     state.idleSince = state.pass;
     return;
   }
-  const turn = state.turn;
-  state.idleTurn = turn;
-  // When the turn ends, read after the callback that released (a host task would come after a Node
-  // host's due timers); jobs queued behind this one are not counted
-  // (`backlog/runtime-js/unref-timer-release-pass`). The entry's: a drain begun in it.
-  const read = (): void => {
-    if (state.refCount !== 0 || state.idleTurn !== turn) return;
-    state.idleSince =
-      turn === state.entryTurn ? Number.NEGATIVE_INFINITY : mathTruncPrimordial(state.hostNow());
-  };
-  read();
-  state.hostQueueMicrotask(read);
+  const read = mathTruncPrimordial(state.hostNow());
+  state.idleSince = read;
+  state.hostQueueMicrotask(() => {
+    // Not if held again, re-idled, or the entry's end decided meanwhile.
+    if (state.refCount === 0 && state.idleSince === read)
+      state.idleSince = mathTruncPrimordial(state.hostNow());
+  });
 }
 
 /**
- * The entry's evaluation ends in this turn (a drain begins after it, or its promise settles):
- * Node's main script, after which a dead loop runs no timers pass.
+ * The entry's main script ended (a drain begun after it, or its promise settled): Node's loop starts
+ * only if the program holds something; else it runs no timers pass at all.
  */
 function entryEnds(state: KeepaliveState): void {
-  state.entryTurn = state.turn;
-  if (state.refCount === 0 && state.idleTurn === state.turn)
-    state.idleSince = Number.NEGATIVE_INFINITY;
-}
-
-/** A host turn begins (an immediate, an I/O completion): a release in it is no longer the entry's. */
-export function loopTurn(): void {
-  keepaliveState().turn++;
+  if (state.refCount === 0) state.idleSince = Number.NEGATIVE_INFINITY;
 }
 
 /** libuv's loop time, in ms: a timer callback's pass time at least (`setTimeout` in it counts from there). */
@@ -193,7 +195,6 @@ export function loopTime(): number {
 /** A timer callback runs (until `leaveTimerPass`): its pass's loop time, at least its due time. */
 export function enterTimerPass(due: number): void {
   const state = keepaliveState();
-  state.turn++;
   state.pass = mathMaxPrimordial(mathTruncPrimordial(state.hostNow()), due);
 }
 
@@ -513,7 +514,9 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   }
   const holds = (): boolean => opts.hasRef?.() === true;
   initialState.holds = holds;
-  entryEnds(initialState);
+  // Begun inside the entry, as after it: its jobs queued so far run first. A program entry decides
+  // again when it settles (`drainProgramEntry`).
+  initialState.hostQueueMicrotask(() => entryEnds(keepaliveState()));
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
   if (nodeEvalDrainLease !== null) initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
   const capMs = opts.capMs ?? DEFAULT_DRAIN_CAP_MS;
@@ -597,7 +600,6 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     };
     const tick = (): void => {
       const state = keepaliveState();
-      state.turn++;
       if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
         terminal = true;
         resolve();

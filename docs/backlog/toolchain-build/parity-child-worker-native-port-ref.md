@@ -36,6 +36,13 @@ Node: `PORT|native-ref=true`, `PORT|start`, `PORT|done`, `EXIT 0`. rifty (harnes
 change (manager, 2026-12-09). A `zlib.gzip` as the only pending work also exits early in this
 harness (`GZ|done 25` missing); fixed by zlib's own loop hold (PR #735, ADR-0594).
 
+Same root, #935 (#1498, 2026-12-24): a program that made a `MessageChannel` never parks an unref'd
+timer (`hasUncountedSource`, set by ADR-0447's constructor wrap), so
+`const {port1,port2}=new MessageChannel();port1.on('message',()=>{busy(10);port1.close()});setTimeout(()=>out('U'),1).unref();port2.postMessage(1)`
+runs `U` as Node in the product; in this harness ADR-0447 is not installed, the timer parks and
+rifty prints nothing. Unit row instead: `timers-unref-idle.test.ts` («a program that made a source
+rifty cannot count …»).
+
 ## Next
 
 Owner toolchain-build (parity runner). Trigger: the next program-parity case whose pending work

@@ -9,10 +9,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   awaitDrain,
   drainProgramEntry,
+  loaderHold,
   ref,
   resetKeepalive,
   unref,
 } from '../internal/event-loop-keepalive.ts';
+import { forgetUncountedSources, markUncountedSource } from '../internal/pending-imports.ts';
+import { holdHostIo } from './host-async-hold.ts';
 import {
   clearTimeout,
   queueIoCompletion,
@@ -58,6 +61,22 @@ describe('unref timers at an idle loop (#935)', () => {
       clearTimeout(timer);
     },
   );
+
+  it('a program that made a source rifty cannot count (ADR-0447): it runs during the confirmation, as before #935', async () => {
+    const ran: string[] = [];
+    markUncountedSource(); // `new MessageChannel()` in a realm with ADR-0447 installed
+    try {
+      (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
+      const { drained, tick } = drain();
+      tick();
+      await wait(20);
+      tick();
+      await drained;
+      expect(ran).toEqual(['U']);
+    } finally {
+      forgetUncountedSources();
+    }
+  });
 
   it('released in a later microtask of the task that armed it, past its due time: it never runs', async () => {
     const ran: string[] = [];
@@ -172,10 +191,15 @@ describe('unref timers at an idle loop (#935)', () => {
     },
   );
 
-  it.each(['a job after it ran', 'its last statement'] as const)(
+  it.each([
+    'a job after it ran',
+    'its last statement',
+    'its own handle, its last statement',
+  ] as const)(
     'a program entry loaded over later turns, its hold released in %s: it never runs',
     async (released) => {
-      // The shared realm's entry import holds the loop until a job after the evaluation (ADR-0594 §7).
+      // The shared realm's entry import holds the loop until a job after the evaluation (ADR-0594 §7):
+      // rifty's loader hold, no handle of Node's.
       const ran: string[] = [];
       const ticks: Array<() => void> = [];
       let evaluated!: () => void;
@@ -187,14 +211,17 @@ describe('unref timers at an idle loop (#935)', () => {
           scheduleMacrotask: (tick) => ticks.push(tick),
         },
       );
-      ref();
+      const own = released === 'its own handle, its last statement'; // a COI worker thread's
+      if (own) ref();
+      else loaderHold(true);
       ticks.shift()!(); // the drain's turn while the entry loads
       await wait(1);
       (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
       busy(20);
-      if (released === 'its last statement') unref();
+      if (released === 'its last statement') loaderHold(false);
+      if (own) unref();
       evaluated();
-      if (released === 'a job after it ran') queueMicrotask(unref);
+      if (released === 'a job after it ran') queueMicrotask(() => loaderHold(false));
       await wait(20);
       ticks.shift()!();
       ticks.shift()!();
@@ -203,19 +230,33 @@ describe('unref timers at an idle loop (#935)', () => {
     },
   );
 
-  it('released by a host callback after the entry, busy past its due time: it runs', async () => {
-    // Node's timers pass that ends the loop turn reads the time after the I/O callback (fs-busy-past-due).
-    await wait(30); // earlier rows' host timers fire first: no loop turn but the drain's below
+  it("released by a host callback before the drain's first turn, busy past its due time: it runs", async () => {
+    // Held when the entry ended: Node's loop started, and its pass after the callback runs it.
     const ran: string[] = [];
     const { drained, tick } = drain();
-    ref(); // a host operation, as fs.promises
-    tick(); // the drain's turn: held
+    ref(); // a host operation (a port, crypto.subtle, a Worker)
     hostSetTimeout(() => {
       busy(10);
       unref();
     }, 0); // first: the timer below comes due while it runs
     (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
     await wait(30);
+    expect(ran).toEqual(['U']);
+    tick();
+    tick();
+    await drained;
+  });
+
+  it("a host promise's hold ends, the guest's job behind it busy past its due time: it runs", async () => {
+    // rifty's reaction releases before the guest's: Node's pass time is unknown, so nothing parks.
+    const ran: string[] = [];
+    const { drained, tick } = drain();
+    const release = holdHostIo();
+    (setTimeout(() => ran.push('U'), 5) as unknown as { unref(): unknown }).unref();
+    void new Promise<void>((resolve) => hostSetTimeout(resolve, 0))
+      .then(release)
+      .then(() => busy(10));
+    await wait(40);
     expect(ran).toEqual(['U']);
     tick();
     tick();
@@ -280,11 +321,22 @@ describe('loop time of a timer pass (libuv: at least its due time, never back)',
     const ran: string[] = [];
     const { drained, tick } = drain();
     ref(); // a host operation the callback ends
-    setTimeout(() => {
-      ran.push('R');
-      queueMicrotask(unref);
-    }, 1);
-    (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
+    type Timer = { _idleStart: number; unref(): unknown };
+    const arm = (): [Timer, Timer] => [
+      setTimeout(() => {
+        ran.push('R');
+        queueMicrotask(unref);
+      }, 1) as unknown as Timer,
+      setTimeout(() => ran.push('U'), 1) as unknown as Timer,
+    ];
+    // Both armed in one ms: the same due, as the row says (a ms boundary between them is another case).
+    let [r, u] = arm();
+    while (r._idleStart !== u._idleStart) {
+      clearTimeout(r as never);
+      clearTimeout(u as never);
+      [r, u] = arm();
+    }
+    u.unref();
     await wait(20);
     expect(ran).toEqual(['R', 'U']);
     tick();

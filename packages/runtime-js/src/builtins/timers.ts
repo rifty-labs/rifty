@@ -14,10 +14,10 @@ import {
   leaveTimerPass,
   loopIdleSince,
   loopTime,
-  loopTurn,
   parkUntilLoopHeld,
 } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
+import { hasUncountedSource } from '../internal/pending-imports.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 
@@ -253,9 +253,18 @@ class Timeout {
     this.#due = stamp + ms; // Node's expiry
   }
 
-  /** Node runs an unref'd timer from a held loop only: due after the loop went idle, it waits (#935). */
+  /**
+   * Node runs an unref'd timer from a held loop only: due after the loop went idle, it waits (#935).
+   * Not where rifty cannot know when Node's loop ends (an uncounted port, ADR-0447): as before.
+   */
   #parks(): boolean {
-    if (this.#held || this.#scope.child || !this._onTimeout || isActiveProcessExiting())
+    if (
+      this.#held ||
+      this.#scope.child ||
+      !this._onTimeout ||
+      isActiveProcessExiting() ||
+      hasUncountedSource()
+    )
       return false;
     const idleSince = loopIdleSince();
     if (idleSince === null || this.#due <= idleSince) return false;
@@ -477,7 +486,6 @@ function runImmediateTurn(id: number): void {
   const item = immediates.get(id);
   if (item === undefined) return;
   immediates.delete(id);
-  loopTurn();
   keepaliveUnref();
   if (immediates.size === 0) unrefImmediateHost?.();
   // A dying process runs no later task (a host turn can come before its terminal lands).
@@ -520,7 +528,6 @@ if (ioChannel && ioPort) {
     const run = ioCompletions.get(event.data);
     if (run === undefined) return;
     ioCompletions.delete(event.data);
-    loopTurn();
     keepaliveUnref();
     if (ioCompletions.size === 0) ioPort.unref?.();
     run();
@@ -564,7 +571,6 @@ export function pollCallbackQueue(): (run: () => void) => void {
     keepaliveRef();
     postTask(
       () => {
-        loopTurn();
         keepaliveUnref();
         if (isActiveProcessExiting()) return;
         try {
