@@ -273,11 +273,8 @@ example, with semver 7.8.4 installed, a package script containing `semver 1.2.3`
 
 - `pnpm run <script>` exits 1 for every script: pnpm puts a `trap` command before it
   ([shell builtins](../../docs/backlog/shell/missing-posix-builtins.md)).
-- Its launchers use shell syntax rifty does not run yet
-  ([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)), so `pnpm exec`,
-  a direct `./node_modules/.bin/<name>`, `pnpm dlx` and `pnpx` exit 1.
-  `preferSymlinkedExecutables: true` in `pnpm-workspace.yaml`, set before installing
-  dependencies, fixes the first two only.
+- `pnpm dlx` and `pnpx` exit 1: pnpm gives the program `NODE_OPTIONS=--import=…`
+  (`node.option.--import`). `pnpm exec` and a direct `./node_modules/.bin/<name>` work.
 
 Other limits:
 

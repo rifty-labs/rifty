@@ -342,7 +342,7 @@ export function createWorkbenchProjectRuntime(
             controller: devServer,
             ctx: {
               ...ctx,
-              env: npmScriptEnv(ctx.env),
+              env: npmScriptEnv(ctx.env, namespace.toGuestPath(ctx.cwd)),
               cwd: namespace.toGuestPath(ctx.cwd),
               fileSystem: namespace.fileSystem,
               mutationGuard: namespace.mutationGuard,
@@ -351,7 +351,8 @@ export function createWorkbenchProjectRuntime(
           });
         }
         // A script line is npm's `sh -c` line.
-        const nested = makeShell(ctx.cwd, npmScriptEnv(ctx.env), ptySid, 'sh');
+        const env = npmScriptEnv(ctx.env, namespace.toGuestPath(ctx.cwd));
+        const nested = makeShell(ctx.cwd, env, ptySid, 'sh');
         const exit = await runNestedShellCommand(nested, command, ctx);
         if (devServer !== null) previews.publish();
         return exit;

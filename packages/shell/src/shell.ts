@@ -40,7 +40,7 @@ import {
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type BuiltinHost, lineBuiltin } from './line-builtins.ts';
-import { physicalCwd } from './program-dirs.ts';
+import { physicalCwd, programDirName } from './program-dirs.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import {
   DASH_KEYWORDS,
@@ -212,9 +212,10 @@ export class Shell {
     const exported = Object.keys(env);
     let cwd = normalizePath(options.cwd ?? '/');
     if (this.shName !== undefined) {
-      // dash keeps an inherited `PWD` that names the cwd; its programs get it either way.
+      // dash keeps an inherited `PWD` that names the cwd (getcwd's); its programs get it either way.
       const at = (path: string) => physicalCwd(this.activeFileSystem(), path);
-      if (env.PWD?.startsWith('/') && at(env.PWD) === at(cwd)) cwd = env.PWD;
+      cwd = at(cwd);
+      if (env.PWD?.startsWith('/') && at(env.PWD) === cwd) cwd = env.PWD;
       vars.push(['PWD', cwd]);
       exported.push('PWD');
     }
@@ -716,6 +717,7 @@ export class Shell {
         return resolution.spelled ?? name;
       },
       program: (path) =>
+        TEST.has(programDirName(path) ?? '') ||
         this.find(path, { state: this.state, search: undefined }).kind === 'registered',
     };
   }
@@ -762,7 +764,7 @@ const SPECIAL = new Set(
   '. : break continue eval exec exit export local return set shift unset'.split(' '),
 );
 
-/** Builtins `exec` finds as programs: they run as the builtin. */
+/** Builtins that are programs too: `exec` runs the builtin. */
 const TEST = new Set(['test', '[']);
 
 const searchOn = (path: string | undefined): Record<string, string> =>

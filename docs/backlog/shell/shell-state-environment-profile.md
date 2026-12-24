@@ -34,9 +34,9 @@ values.
 5. Define npm-run overlays such as `.bin` PATH prefix, `INIT_CWD`, lifecycle
    event values, and package metadata env only where verified. Done: the
    built-in npm's script env (`npmScriptEnv`: npm's HOME rule; table vs npm
-   11.21.3 in `workers/test-fixtures/npm-script-env-table.ts`). Pinned there: no
-   `.bin` PATH prefix; `PATH= npm run x` runs the line where npm's own `sh` spawn
-   fails (PATH = the prefix alone).
+   11.21.3 in `workers/test-fixtures/npm-script-env-table.ts`), the `.bin` PATH
+   prefix (without npm's `node-gyp-bin`). Pinned there: `PATH= npm run x` runs the
+   line where npm's own `sh` spawn fails (PATH = the prefix alone).
 6. Add shell unit tests and playground owner tests proving env survives PTY runs
    and reaches `node <file>`/npm scripts.
 

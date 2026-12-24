@@ -148,10 +148,6 @@ export type FileStart =
       readonly argv: readonly string[];
     };
 
-export function isRegularFile(fs: FsSync, path: string): boolean {
-  return pathKind(fs, path) === 'file';
-}
-
 /**
  * What `execve` meets at `path`: a file, something else (a directory: EACCES, which
  * shadows a program dir's program of that name), or nothing.

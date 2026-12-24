@@ -74,7 +74,7 @@ export function builtinCommands(
     wc,
     basename,
     dirname,
-    readlink,
+    readlink: readlink(resolveCommand),
     realpath,
     seq,
     sleep,

@@ -312,12 +312,15 @@ export function openDiagnostic(
   return `cannot create ${target}: ${absent ? 'Directory nonexistent' : reason}`;
 }
 
-/** The shell's descriptors once a compound with redirects ended: those `exec` changed in it, but its own. */
-export function afterGroup(shell: Fds, made: Fds, ended: Fds): Fds {
+/**
+ * The shell's descriptors once a command with `redirects` ended: those `exec` changed in it, but
+ * the ones it redirected itself (bash's `>&file`: 2 too, though it names 1).
+ */
+export function afterGroup(redirects: readonly Redirect[], shell: Fds, made: Fds, ended: Fds): Fds {
   const after = new Map(shell);
   for (const fd of new Set([...made.keys(), ...ended.keys()])) {
+    if (redirects.some((each) => each.fd === fd) || made.get(fd) !== shell.get(fd)) continue;
     const now = ended.get(fd);
-    if (now === made.get(fd) || made.get(fd) !== shell.get(fd)) continue;
     if (now) after.set(fd, now);
     else after.delete(fd);
   }

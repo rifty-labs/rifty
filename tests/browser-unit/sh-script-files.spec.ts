@@ -183,6 +183,8 @@ const EXECUTABLE = [
   `${APP}/node_modules/.bin/sd`,
   'real/dir/x.sh',
   'left.sh',
+  'log.sh',
+  'stay.sh',
   'programs.sh',
   '.husky/_/pre-commit',
 ];
@@ -233,6 +235,12 @@ exec node cli.cjs "$@"
   'ahead.cjs':
     "process.stdin.on('data', (b) => console.log('data ' + b)).on('end', () => console.log('end'));\n",
   'cli.cjs': "console.log(process.argv.slice(2), require('fs').readFileSync(0, 'utf8'));\n",
+  // `exec` with a redirect of its own: status and stdin are the program's.
+  'log.sh': '#!/bin/sh\nexec node three.cjs "$@" 2>&1\n',
+  'three.cjs':
+    "console.error(process.argv.slice(2), require('fs').readFileSync(0, 'utf8')); process.exit(3);\n",
+  'stay.sh': '#!/bin/sh\nexec node stay.cjs 2>stay.log\n',
+  'stay.cjs': "setInterval(() => {}, 1000); console.log('pids', process.pid, process.ppid);\n",
   'programs.sh': `#!/bin/sh
 set -e
 out=$(node -e 'console.log(process.argv.slice(1))' a "b c")
@@ -344,6 +352,7 @@ const LINES = [
   './short.sh <digits',
   // `exec` of node alone (its program on stdin), of a sh line; a `#!` line's option.
   './exec-bare.sh <script',
+  'printf piped | ./log.sh x "y z"; echo $?',
   './canonical.sh',
   './reach.sh',
   './option.sh',
@@ -494,6 +503,36 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     // The terminal's input after the exec: the script never read it, node does.
     const run = await terminalRun(page, 'tool i', 'typed\n');
     expect.soft(observed('tool i', run, '/home/project'), JSON.stringify(run)).toEqual(typed!);
+    // Stop ends the sh and the program its redirected `exec` runs.
+    const stopped = await page.evaluate(async (url) => {
+      const fixture = await import(/* @vite-ignore */ url);
+      const terminal = fixture.currentProject().terminals.open();
+      let out = '';
+      let up!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        up = resolve;
+      });
+      const detach = terminal.attach((chunk: string) => {
+        out += chunk;
+        if (/pids \d+ \d+/u.test(out)) up();
+      });
+      try {
+        const run = terminal.run('./stay.sh');
+        await ready;
+        const exit = await run.stop();
+        return { out, code: exit.code };
+      } finally {
+        detach();
+        await terminal.close();
+      }
+    }, sealedWorkbenchFixtureUrl);
+    expect.soft(stopped.code, JSON.stringify(stopped)).toBe(130);
+    const [, pid, ppid] = /pids (\d+) (\d+)/u.exec(stopped.out)!;
+    const left = await terminalRun(
+      page,
+      `node -e "for (const p of [${pid}, ${ppid}]) try { process.kill(p, 0); console.log('alive', p) } catch (e) { console.log(e.code) }"`,
+    );
+    expect.soft(left.stdout.replaceAll('\r\n', '\n'), JSON.stringify(left)).toBe('ESRCH\nESRCH\n');
     // No TypeError in place of the name, nothing of the file run (no `early`).
     const spawned = await terminalRun(page, 'node refused.cjs');
     const seen = JSON.parse(spawned.stdout) as Record<string, unknown>;

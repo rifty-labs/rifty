@@ -39,7 +39,6 @@ const CHARS: Readonly<Record<string, string>> = {
 };
 /** `[…]`, a `]` first in it a member, `[:name:]` whole. */
 const BRACKET = /^\[\^?\]?(?:\[([:.=]).*?\1\]|[^\]\n])*\]/su;
-const SPECIAL = { basic: '.*[]^$\\', extended: '.*[]^$\\+?(){}|' };
 
 /** Reads the `number`th script. */
 class Script {
@@ -118,7 +117,7 @@ class Script {
     return this.fail("unterminated `s' command", this.text.length);
   }
 
-  /** The text up to the delimiter; the escaped delimiter in it is that character. */
+  /** The text up to the delimiter; an escaped one in it is that character bare, special or not. */
   private pattern(delimiter: string): string {
     let out = '';
     let open = 0;
@@ -130,7 +129,7 @@ class Script {
         this.i += bracket.length;
         continue;
       }
-      const c = this.text[this.i++];
+      let c = this.text[this.i++];
       if (c === undefined || c === '\n') return this.unterminated();
       if (c === delimiter) {
         if (this.extended && open < 0)
@@ -138,18 +137,18 @@ class Script {
         return out;
       }
       if (c === '[' && delimiter !== '[') return this.unterminated();
-      if (c !== '\\') {
-        if (c === '(') open++;
-        if (c === ')' && open >= 0) open--;
-        out += c;
-        continue;
+      if (c === '\\') {
+        c = this.text[this.i++];
+        if (c === undefined) return this.unterminated();
+        if (c !== delimiter) {
+          if (/[cdox]/u.test(c)) gap('character-escape', this.text);
+          out += CHARS[c] ?? `\\${c}`;
+          continue;
+        }
       }
-      const next = this.text[this.i++];
-      if (next === undefined) return this.unterminated();
-      if (next === delimiter)
-        out += SPECIAL[this.extended ? 'extended' : 'basic'].includes(next) ? `\\${next}` : next;
-      else if (/[cdox]/u.test(next)) gap('character-escape', this.text);
-      else out += CHARS[next] ?? `\\${next}`;
+      if (c === '(') open++;
+      if (c === ')' && open >= 0) open--;
+      out += c;
     }
   }
 

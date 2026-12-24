@@ -1,1 +1,2 @@
 - A sh file's Worker runs the whole shell language and its programs on the process's own stdio; `exec node --option file` and `exec node` with a program on stdin run (were `child_process.sh.exec-node-option`, `child_process.sh.exec`).
+- The built-in npm puts every `node_modules/.bin` from the package's directory up before a script's `PATH`, as npm does: `sh -c 'tool'` and `./build.sh` in a script find installed programs.

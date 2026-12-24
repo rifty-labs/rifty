@@ -120,3 +120,6 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   prints `-v` and sets nothing.
 - **`> f/`** where `f` is a file writes it, 0 (bash `Is a directory`, 1); a file's mode (`0444`)
   refuses no write.
+- **`exec name` at the terminal** finds rifty's own command before `PATH` (`PATH=/none; exec echo x`
+  prints `x`, a `./uname` first on `PATH` is passed over), as a typed `name` does; bash's `exec`
+  reads `PATH` alone. A sh file's and a `sh -c` line's `exec` does too.

@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
+import { Shell } from '../src/shell.ts';
 import { shProcess } from './_sh-handoff.ts';
 
 /** Prints its arguments, all of stdin and `X`/`NODE_PATH`, exits 7. */
@@ -249,6 +250,20 @@ const rows: [name: string, source: string, args?: string[], input?: string][] = 
   ['exec xargs starts them all', 'exec xargs -n1 ./tool', [], 'one\ntwo\n'],
   ['exec a missing package manager', 'PATH=.; exec yarn build'],
   ['a bracket before CR', '[ -f tool ]\r\necho $?; [ a = a ]x; echo $?'],
+  // What a redirect of the call or the group named is its own, changed by it or not.
+  [
+    'exec in a call whose redirect changed nothing',
+    'exec 2>&1; q() { exec 2>/dev/null; ls nofile; }; q 2>&1; ls nofile >/dev/null; echo end',
+  ],
+  ['exec in a group on a copy', 'exec 3>&1; { exec 1>log; } 1>&3; echo hello; cat log >&2'],
+  ['exec on a closed descriptor', 'f() { exec 3>x; }; f 3>&-; echo a >&3; echo $?; cat x'],
+  ['exec in eval and .', "echo 'exec >o' >e; eval 'exec >o' >&2; . ./e >&2; echo here; cat o"],
+  ['the files of test and [', '[ -x /usr/bin/test ]; echo $?; [ -f "/usr/bin/[" ]; echo $?'],
+  // A program with redirects of its own `exec` gives its status, and reads the script's stdin.
+  ['exec node with a redirect', 'exec node t.cjs a 2>&1', [], 'piped\n'],
+  ['exec node to a file', '(exec node t.cjs a >o 2>&1); echo $?; cat o', [], 'piped\n'],
+  ['exec node from a file', 'echo f >i; exec node t.cjs a <i 2>log', [], 'piped\n'],
+  ['exec a sh file with a redirect', 'exec sh ./tool a 2>log'],
   ['a program of this machine followed', 'readlink -f "$(command -v node)" >/dev/null; echo $?'],
 ];
 
@@ -267,6 +282,25 @@ describe.runIf(process.platform === 'linux')('script files against dash', () => 
       });
       const env = { ...ENV, PWD: inherited.replace('{cwd}', cwd) };
       expect(await rifty(fs, cwd, [], '', env)).toEqual(dash(cwd, [], '', env));
+    },
+  );
+
+  // The cwd a caller spelled through a link is its directory's, `PWD` set or not.
+  it.each([undefined, '/wrong', '{cwd}/deep', '{cwd}/sub/inner'])(
+    'a cwd through a link, PWD %s',
+    async (inherited) => {
+      const { cwd, fs } = fixture(`linked cwd ${String(inherited).length}`, {
+        'sub/inner/up': ['#!/bin/sh\npwd; cd ..; pwd\n', 0o755],
+      });
+      const env = { ...ENV, ...(inherited && { PWD: inherited.replace('{cwd}', cwd) }) };
+      const run = spawnSync('/bin/dash', ['./up'], {
+        cwd: join(cwd, 'deep'),
+        env,
+        encoding: 'utf8',
+      });
+      const shell = new Shell({ cwd: join(cwd, 'deep'), env, shName: './up', fileSystem: fs });
+      const ran = await shell.run('pwd; cd ..; pwd');
+      expect([ran.exitCode, ran.stdout]).toEqual([run.status, run.stdout]);
     },
   );
 
@@ -387,6 +421,12 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       'echo 1\necho 2\nx=`echo a; echo b; PATH=/absent uname`',
       [127, '1\n2\n', './test.sh: 1: uname: not found\n'],
       [127, '1\n2\n', './test.sh: 2: uname: not found\n'],
+    ],
+    [
+      'a program `exec` ran with a redirect, ended by a signal',
+      "(exec node -e 'process.kill(process.pid)' >o); echo $?",
+      [0, '143\n', 'Terminated\n'],
+      [0, '143\n', ''],
     ],
     // The machine's files are not in rifty's file system: its programs and `/bin`, `/usr/bin` only.
     ['a machine directory', '[ -d /usr/sbin ]; echo $?', [0, '0\n', ''], [0, '1\n', '']],

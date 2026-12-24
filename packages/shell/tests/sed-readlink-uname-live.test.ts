@@ -85,6 +85,22 @@ describe.runIf(live)('as GNU', () => {
     "sed 's|/|\\||' two",
     "sed 's|x|a\\|b|' two",
     "sed 's.x\\.y._.' two",
+    // Its backslash gone, the delimiter is what it is to the expression.
+    "echo abc | sed -E 's|a\\|b|x|g'",
+    "echo 1.2.3 | sed 's.\\..-.g'",
+    "echo a+b aab | sed 's+a\\+b+x+g'",
+    "echo a+b aab | sed -E 's+a\\+b+x+g'",
+    "echo 'a*b aab' | sed 's*a\\*b*x*g'",
+    "echo 'a$ a' | sed 's$a\\$$x$'",
+    "echo '^a' | sed 's^\\^a^x^'",
+    "echo 'a^b' | sed 's^a\\^b^x^'",
+    "echo 'a?b b' | sed -E 's?a\\?b?x?g'",
+    "echo 'a{2} aa' | sed -E 's{a\\{2}{x{g'",
+    "echo 'a]' | sed 's]a\\]]x]'",
+    "echo 'a(b' | sed 's(a\\(b(x('",
+    "echo 'a)b' | sed -E 's)a\\)b)x)'; echo $?",
+    "echo 'a(b' | sed -E 's(a\\(b(x('; echo $?",
+    "echo '[a' | sed 's[\\[a[x['; echo $?",
     "sed -E 's/\\(a\\|b\\)\\+/_/' two",
     "sed 's/(a|b)+/_/' two",
     "sed -E 's/(b|c)+/_/g' one",
@@ -197,6 +213,12 @@ it("a program's path and a link that grows without end", async () => {
     '/usr/bin/sed\n/bin\n',
     '',
   ]);
+  expect(await run('readlink -e /usr/bin/sed /bin/node.no /usr/bin /bin/sh/; echo $?')).toEqual([
+    0,
+    '/usr/bin/sed\n/usr/bin\n1\n',
+    '',
+  ]);
+  expect((await run('readlink -f /bin/sh/'))[0]).toBe(1);
   expect(await run('realpath -m cycle')).toEqual([
     1,
     '',

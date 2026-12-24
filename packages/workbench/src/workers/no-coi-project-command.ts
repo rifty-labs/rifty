@@ -300,7 +300,11 @@ export async function runNoCoiProjectCommand(
             vfs: new SyncMirrorVfs(),
             runScript: (_name, command, ctx) =>
               // A script line is npm's `sh -c` line.
-              runNestedShellCommand(makeShell(ctx.cwd, npmScriptEnv(ctx.env), 'sh'), command, ctx),
+              runNestedShellCommand(
+                makeShell(ctx.cwd, npmScriptEnv(ctx.env, ctx.cwd), 'sh'),
+                command,
+                ctx,
+              ),
           },
           install === undefined
             ? undefined

@@ -23,14 +23,16 @@ code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell
   system. `[ -d /usr/sbin ]` is 1 (dash 0); `exec sh /bin/sh` cannot open it (dash reads the binary:
   a syntax error, 2).
 - **A program ended by a signal**: the status is dash's (143), its word on stderr (`Terminated`) is
-  not written. A program `exec` ran as a child (`exec node -e …`) and lost to a signal: 143, Linux
-  the signal itself.
+  not written. A program `exec` ran as a child (`exec node -e …`, `exec node app.js 2>&1`) and lost
+  to a signal: 143, Linux the signal itself.
 - **`command -v`** passes over a file whose `#!` interpreter is missing; dash prints it.
 - **An fd above 2 stays in the shell that opened it** (`sh -c 'echo x >&3' 3>&1`).
 - **Globs** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a character (dash a byte:
   `caf?.js` misses `café.js`), `echo .*` omits `.` and `..`.
-- **`exec node <option>`**, `exec node` with a program on stdin: a child of the sh, which ends with
-  it, not the sh's own process.
+- **`exec node <option>`**, `exec node` with a program on stdin, `exec` of a node or sh file with a
+  redirect of fd 0–2 in force (`exec node app.js >>log 2>&1`): a child of the sh, which ends with
+  it, not the sh's own process: `process.pid` is another. A redirect needs `Replaced` to carry the open descriptors into
+  the Worker's `process.stdin`/`stdout`/`stderr`.
 - **spawn's errors** (`ChildCommandLookup` carries ENOENT/EACCES only): through a file
   (`./tool/.`, `./node_modules/.bin/a/`) Node gives `ENOTDIR`, rifty `ENOENT`; a link loop (`./loop`) Node `ELOOP`, rifty
   `ENOENT`; a loop on `PATH` before a match (`PATH=lp:.`) Node `ELOOP`, rifty starts the match.
