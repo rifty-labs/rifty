@@ -16,6 +16,7 @@ import {
   primordials,
   retireEventEmitterListeners,
 } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   assertCloneable,
@@ -105,6 +106,8 @@ export class Worker extends EventEmitter {
   private readonly processContext: NodeProcessContextSnapshot | null;
   private readonly ownerProcess: unknown;
   private readonly ownerBootstrap: ReturnType<typeof readActiveNodeProcessBootstrap>;
+  /** Its events run in the async context it was made in. */
+  readonly #frame = asyncContext.c;
   private readonly launch: WorkerLaunch;
   /** ADR-0011 phase 2: the thread in its own `kernel.spawnWorker` realm; `null` = the same-realm fallback. */
   private readonly kernelThread: KernelThread | null;
@@ -362,7 +365,8 @@ export class Worker extends EventEmitter {
     if (!context || !parentPort || this.pendingParentMessages.length === 0) return;
     const pending = this.pendingParentMessages.splice(0);
     withSameRealmWorkerContextSync(context, () => {
-      for (const msg of pending) this.deliverSameRealmMessage(parentPort, msg);
+      for (const msg of pending)
+        runInFrame(null, this.deliverSameRealmMessage, this, [parentPort, msg]);
     });
   }
 
@@ -421,7 +425,7 @@ export class Worker extends EventEmitter {
       this.ownerBootstrap?.federated ?? false,
     );
     try {
-      return this.emit(event, ...args);
+      return runInFrame(this.#frame, this.emit, this, [event, ...args]) as boolean;
     } finally {
       setActiveNodeProcessBootstrap(
         previousBootstrap?.process ?? null,
