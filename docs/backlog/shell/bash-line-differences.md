@@ -31,13 +31,16 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   in an expression, where that would be a wrong number, a named refusal (`shell.special-parameter`)
   when reached; `~+` and `~user` stay text. `differs-shell-variables`.
 - **How many numbers of a seed** some forms take: `${RANDOM:0:2}`, `${RANDOM#1}`, `${RANDOM/1/x}` and
-  `${RANDOM^}` one, bash three; `export -n RANDOM` none, bash one.
-- **A wrong number** (`RANDOM=1+`; `SECONDS=1.5` once `$SECONDS` was read) ends the line with bash's
-  message, in `export`, `read` and `for` it is status 1; bash goes on. In a seed `LINENO` and, under
-  `set -u`, an unset name are 0.
-- **An exported `RANDOM`**: a program gets the last number read, in bash sometimes an earlier one; an
-  inherited `EPOCHSECONDS` is not passed on. `RANDOM=7 export RANDOM` leaves an ordinary variable, and
+  `${RANDOM^}` one, bash three; `RANDOM=7 cmd` and `export -n RANDOM` none, bash one.
+- **A wrong seed** (`RANDOM=1+`) ends the line with bash's message, in `export`, `read` and `for` it is
+  status 1; bash goes on. Under `set -u` an unset name in a seed is 0.
+- **`SECONDS+=5`** adds to the count; in bash to the last number read, and as text (`75`) while none
+  was. `SECONDS=2+3` is always 0; bash, once `$SECONDS` was read, evaluates it.
+- **An exported `RANDOM`**: which number a program gets is not always bash's; an inherited
+  `EPOCHSECONDS` is not passed on. `RANDOM=7 export RANDOM` leaves an ordinary variable, and
   `SECONDS+=5 cmd` gives `cmd` 5.
+- **`UID=3` under `set -e`** ends the line as any failed command does: not in `UID=3 cmd`, a `for`, or
+  left of `||`. bash always ends it.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.

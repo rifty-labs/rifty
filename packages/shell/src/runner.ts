@@ -267,7 +267,6 @@ export class Runner {
         } catch (error) {
           if (!(error instanceof Unassignable)) throw error;
           this.report(own, command.words?.[0]?.at ?? 0, error.message);
-          if (error.ends) throw new Exit(1);
           wrong = true;
           return false;
         }
@@ -324,7 +323,6 @@ export class Runner {
       const unassignable = error instanceof Unassignable;
       if (!unassignable && !(error instanceof ArithmeticError)) throw error;
       this.report(from.fds, from.at, `${unassignable ? '' : '((: '}${error.message}`);
-      if (unassignable && error.ends) throw new Exit(1);
       from.state.status = 1;
       return undefined;
     }
@@ -488,19 +486,15 @@ export class Runner {
     try {
       for (const word of command.assignments) {
         const [, key, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
+        // Its value is not read.
+        if (scope !== state && scope.readonly.has(key!)) {
+          this.report(redirected, at, `${key}: readonly variable`);
+          continue;
+        }
         const read = this.expansion.read(word, { ...from, state: scope, fds: redirected });
         const pieces = read instanceof Promise ? await read : read;
         const value = this.expansion.join(word, pieces, scope, true);
-        if (scope !== state && scope.readonly.has(key!)) {
-          this.report(redirected, at, `${key}: readonly variable`);
-          if (state.errexit) throw new Exit(1);
-          continue;
-        }
-        if (scope !== state) {
-          // bash reads the variable it hides.
-          scope.get(key!);
-          scope.plain(key!);
-        }
+        if (scope !== state) scope.plain(key!);
         names.add(key!);
         // In bash a special builtin's assignments are its own; in dash they stay.
         if (scope !== state && (this.bash || !special)) scope.exported.add(key!);

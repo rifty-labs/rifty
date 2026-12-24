@@ -5,6 +5,7 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
+import { refuseKept } from './bash-variables.ts';
 import type { Fds } from './fds.ts';
 import { type Field, expandGlob } from './glob-expand.ts';
 import { matches, replace, trim } from './pattern.ts';
@@ -43,11 +44,6 @@ type Piece =
     }
   /** `$@`, `$*`. */
   | { readonly quoted: boolean; readonly list: readonly string[]; readonly star: boolean };
-
-/** Numbers bash keeps itself and this shell does not, a value given to them or not. */
-const KEPT = /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|LINENO|PIPESTATUS|PPID|SRANDOM)$/u;
-/** Those it starts with, a line's own from then on; `UID` where the host names no account. */
-const GIVEN = /^(?:COLUMNS|E?UID|LINES|OPTIND|SHLVL)$/u;
 
 /** Reads parts, and waits where a substitution runs. */
 type Reader<T> = Generator<Promise<string>, T, string>;
@@ -114,15 +110,11 @@ export class Expansion {
     return evaluate(this.join(expression, pieces, from.state), this.bash, {
       get: (name) => {
         const value = this.value(name, from.state);
-        this.lacks(name, value);
+        if (this.bash) refuseKept(name, value);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
-      set: (name, value) => {
-        // bash reads what it assigns: `SECONDS` is an integer from here on.
-        from.state.get(name);
-        from.state.assign(name, value);
-      },
+      set: (name, value) => from.state.assign(name, value),
     });
   }
 
@@ -173,7 +165,7 @@ export class Expansion {
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     // `${COLUMNS:-80}` has its answer.
     const asks = op?.kind === 'default' && /^(?:COLUMNS|LINES)$/u.test(name);
-    if (from.sum && !list && !asks) this.lacks(name, value);
+    if (this.bash && from.sum && !list && !asks) refuseKept(name, value);
     if (op?.kind === 'default') {
       const text = list ? list.join(joint(name === '*')) : value;
       const set = list ? list.length > 0 : value !== undefined;
@@ -321,15 +313,6 @@ export class Expansion {
     // An unquoted first `#` or `%`, written or a variable's: the match is at that end.
     const [, anchor, body] = /^([#%]?)(.*)$/su.exec(pattern)!;
     return (text) => replace(text, body!, anchor as '' | '#' | '%', replacement);
-  }
-
-  /** Asked for in an expression: they would count as 0, or stand still. */
-  private lacks(name: string, value: string | undefined): void {
-    if (this.bash && (KEPT.test(name) || (value === undefined && GIVEN.test(name))))
-      throw new NotImplementedError(
-        'shell.special-parameter',
-        `\`${name}\`: bash keeps this variable itself, rifty does not yet — use a name of your own, or a node script`,
-      );
   }
 
   /** `undefined`: unset. */

@@ -1,7 +1,7 @@
 /** What a (sub)shell owns, and the ways a running program leaves its place. */
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
-import { BashNumbers, COMPUTED } from './bash-variables.ts';
+import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { ProcessExit } from './types.ts';
 
 /** `exit`, or an error that ends the (sub)shell. */
@@ -22,15 +22,7 @@ export class Jump {
 }
 
 /** An assignment the shell does not make; the message is its diagnostic. */
-export class Unassignable extends Error {
-  constructor(
-    message: string,
-    /** Tested or not: a readonly variable's under `set -e`. */
-    readonly ends = false,
-  ) {
-    super(message);
-  }
-}
+export class Unassignable extends Error {}
 
 export class State {
   exit: ProcessExit = { code: 0, signal: null };
@@ -66,7 +58,7 @@ export class State {
     this.computed = new Set(COMPUTED);
     this.numbers = new BashNumbers();
     // An inherited `SECONDS` goes on, an inherited `UID` is an ordinary variable.
-    this.numbers.give('SECONDS', this.vars.get('SECONDS') ?? '');
+    this.numbers.count(this.vars.get('SECONDS') ?? '');
     for (const name of ['RANDOM', 'EPOCHSECONDS']) this.vars.delete(name);
     const ids = ['UID', 'EUID'].filter((name) => !this.vars.has(name));
     if (uid !== undefined) for (const name of ids) this.vars.set(name, String(uid));
@@ -91,11 +83,12 @@ export class State {
 
   /** The text of `name+=value`. */
   appended(name: string, value: string): string {
-    if (!this.computed.has(name)) return (this.vars.get(name) ?? '') + value;
-    const before = this.numbers!.last.get(name);
-    return this.numbers!.integers.has(name)
-      ? `${before || 0} + (${value || 0})`
-      : (before ?? '') + value;
+    const before = this.vars.get(name);
+    if (!this.computed.has(name)) return (before ?? '') + value;
+    // Integers to bash.
+    return name === 'RANDOM'
+      ? `${before ?? 0} + (${value || 0})`
+      : String(BigInt(this.get(name)!) + (bashNumber(value) ?? 0n));
   }
 
   /** `$?`. */
@@ -117,7 +110,7 @@ export class State {
   }
   /** Here only: a command's own assignment. */
   set(name: string, value: string): void {
-    if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`, this.errexit);
+    if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
     if (this.computed.has(name)) this.give(name, value);
     else {
       this.vars.set(name, value);
@@ -126,18 +119,23 @@ export class State {
   }
   private give(name: string, value: string): void {
     if (name === 'EPOCHSECONDS') return;
-    const text = this.numbers!.integers.has(name) ? this.sum(value) : value;
-    this.numbers!.give(name, text);
-    this.vars.set(name, text);
-  }
-
-  private sum(value: string): string {
+    if (name === 'SECONDS') {
+      this.numbers!.count(value);
+      this.vars.set(name, value);
+      return;
+    }
     try {
       const variables = {
-        get: (from: string) => this.get(from),
+        get: (from: string) => {
+          const number = this.get(from);
+          refuseKept(from, number);
+          return number;
+        },
         set: (to: string, text: string) => this.assign(to, text),
       };
-      return String(evaluate(value, true, variables));
+      const seed = evaluate(value, true, variables);
+      this.numbers!.sow(seed);
+      this.vars.set(name, String(seed));
     } catch (error) {
       throw error instanceof ArithmeticError ? new Unassignable(error.message) : error;
     }
