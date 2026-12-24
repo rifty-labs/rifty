@@ -13,3 +13,5 @@ addEventListener('message', keep);
 await import('./workbench-kernel-asset.ts');
 removeEventListener('message', keep);
 for (const event of early) dispatchEvent(event);
+
+export {};

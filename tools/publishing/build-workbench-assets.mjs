@@ -157,10 +157,13 @@ export async function buildWorkbenchWorkerGraph({
   }
   // The kernel arrives by the start file's `import()` alone (workbench-kernel-start.ts).
   if (rawEntries['kernel-worker'] === WORKBENCH_WORKER_ENTRIES['kernel-worker']) {
-    const eager = eagerOutputs(workerResult.metafile, [
-      WORKBENCH_WORKER_ENTRIES['kernel-worker'].slice(2),
-    ]);
-    assert.equal(eager.size, 1, `Static import in the kernel Worker's start: ${[...eager]}`);
+    const start = rawEntries['kernel-worker'].slice(2);
+    const output = Object.values(workerResult.metafile.outputs).find((o) => o.entryPoint === start);
+    assert.deepEqual(
+      { inputs: Object.keys(output.inputs), imports: output.imports.map(({ kind }) => kind) },
+      { inputs: [start], imports: ['dynamic-import'] },
+      'The kernel Worker starts with more than its start file',
+    );
   }
   for (const [path, output] of Object.entries(workerResult.metafile.outputs)) {
     for (const edge of output.imports) {

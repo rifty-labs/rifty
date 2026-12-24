@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { type Page, type Route, expect, test } from '@playwright/test';
-import { bootOwner, closeOwner, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import { bootOwner, closeOwner, gotoHarness, removeOwnerPath, writeOwnerFile } from './fixtures.ts';
 import { runOwnerCommand } from './fixtures/message-port-ref-cases.ts';
 import { servePublishedAssets } from './fixtures/published-assets.ts';
 
@@ -48,20 +48,28 @@ for (const n of [1, 'two', 3]) worker.postMessage(n);
 port1.postMessage('through port');
 worker.once('message', (seen) => console.log(JSON.stringify(seen)));
 worker.on('exit', (code) => { console.log('exit', code); port1.close(); });`,
+  // At once, or when the page has seen the child ask for the kernel and wrote `go`.
+  'when.cjs': `const { existsSync } = require('node:fs');
+module.exports = (act) => {
+  if (process.argv[2] === 'at-once') return act();
+  const timer = setInterval(() => {
+    if (!existsSync('go')) return;
+    clearInterval(timer);
+    act();
+  }, 20);
+};`,
   'kill-process.cjs': `const child = require('node:child_process').spawn(process.execPath, ['child.cjs'], { stdio: 'pipe' });
 child.on('exit', (...end) => console.log('exit', ...end));
 child.on('close', (...end) => console.log('close', ...end));
-console.log(child.kill(process.argv[2]));`,
+require('./when.cjs')(() => console.log(child.kill(process.argv[3])));`,
   'kill-thread.cjs': `const worker = new (require('node:worker_threads').Worker)('./thread.cjs', { workerData: {} });
 worker.on('error', (error) => console.log('error', error.message));
 worker.on('exit', (code) => console.log('exit', code));
-worker.terminate().then((code) => console.log('terminated', code));`,
+require('./when.cjs')(() => worker.terminate().then((code) => console.log('terminated', code)));`,
   'exit-process.cjs': `require('node:child_process').spawn(process.execPath, ['child.cjs'], { stdio: 'pipe' });
-console.log('leaving');
-process.exit(7);`,
+require('./when.cjs')(() => { console.log('leaving'); process.exit(7); });`,
   'exit-thread.cjs': `new (require('node:worker_threads').Worker)('./thread.cjs', { workerData: {} });
-console.log('leaving');
-process.exit(7);`,
+require('./when.cjs')(() => { console.log('leaving'); process.exit(7); });`,
   'fail-process.cjs': `const child = require('node:child_process').spawn(process.execPath, ['child.cjs'], { stdio: 'pipe' });
 let text = '';
 child.stderr.on('data', (chunk) => { text += chunk; });
@@ -124,7 +132,7 @@ function kernelGate() {
   };
 }
 
-async function run(page: Page, line: string): Promise<{ exit: number | undefined; out: string }> {
+async function run(page: Page, line: string): Promise<{ exit: number | null; out: string }> {
   const result = await runOwnerCommand(page, line, 30_000);
   const out = stripVTControlCharacters(result.out).replaceAll('\r\n', '\n');
   expect(result.timedOut, `${line}: ${out}`).toBe(false);
@@ -154,6 +162,7 @@ test('what a parent does before the kernel is loaded ends as in Node, for a proc
   const workerAssets = await servePublishedAssets(page, gate.before);
   const dir = mkdtempSync(join(tmpdir(), 'kernel-start-'));
   for (const [name, text] of Object.entries(FILES)) writeFileSync(join(dir, name), text);
+  writeFileSync(join(dir, 'go'), '');
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'kernel-worker-start',
@@ -168,24 +177,31 @@ test('what a parent does before the kernel is loaded ends as in Node, for a proc
     const rows: readonly (readonly [Kernel, ...string[]])[] = [
       ['late', 'late-process.cjs'],
       ['late', 'late-thread.cjs'],
-      ['never', 'kill-process.cjs', 'SIGTERM'],
-      ['never', 'kill-process.cjs', 'SIGKILL'],
-      ['never', 'kill-thread.cjs'],
-      ['never', 'exit-process.cjs'],
-      ['never', 'exit-thread.cjs'],
+      ...['at-once', 'while-loading'].flatMap(
+        (when) =>
+          [
+            ['never', 'kill-process.cjs', when, 'SIGTERM'],
+            ['never', 'kill-process.cjs', when, 'SIGKILL'],
+            ['never', 'kill-thread.cjs', when],
+            ['never', 'exit-process.cjs', when],
+            ['never', 'exit-thread.cjs', when],
+          ] as const,
+      ),
     ];
     for (const [mode, ...args] of rows) {
       await test.step(`${mode}: ${args.join(' ')}`, async () => {
         // The program's own Worker is the first, its child the second.
         gate.arm(mode, 2);
         const running = run(page, `node ${args.join(' ')}`);
-        if (mode === 'late') {
+        if (args[1] !== 'at-once') {
           const early = await Promise.race([running, gate.reached()]);
           expect(early, 'the program ended before its child asked for the kernel').toBeUndefined();
-          gate.release();
+          if (mode === 'late') gate.release();
+          else await writeOwnerFile(page, '/scratch/go', '');
         }
         const got = await running;
         gate.disarm();
+        if (args[1] === 'while-loading') await removeOwnerPath(page, '/scratch/go');
         expect.soft(got, args.join(' ')).toEqual(ENDS[args[0] ?? ''] ?? node(dir, args));
         await expect
           .poll(() => page.workers().length, { message: args.join(' '), timeout: 10_000 })
