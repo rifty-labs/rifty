@@ -136,6 +136,7 @@ describe('ProcessManager.signal', () => {
       entry: { kind: 'source' as const, code: 'void 0;', sourceUrl: '/server.js' },
       argv: ['rifty', '/server.js'],
       env: {},
+      cwd: '/workspace',
     };
     expect(() => manager.spawnWorker('node', spec, job.pid, { replace: true })).toThrow();
     expect(manager.signal(job.pid, null)).toBe('ok');
