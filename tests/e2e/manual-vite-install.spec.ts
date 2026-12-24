@@ -13,23 +13,18 @@ import {
   expectViteDevServerReady,
   openShellTerminal,
   runTerminalLine,
-  terminalBuffer,
 } from './helpers/playground.ts';
 
-const enabled = process.env.RIFTY_E2E_MANUAL_VITE === '1';
 const HMR_EVENT_KEY = '__rifty_e2e_manual_vite_hmr';
 
-test.describe('manual Vite install path', () => {
-  test.skip(
-    !enabled,
-    'set RIFTY_E2E_MANUAL_VITE=1 to run; installs Vite through the browser terminal',
-  );
-
+// `npm install vite` with no lock resolves live metadata, which the lock lane refuses (ADR-0586):
+// nightly's live e2e runs it.
+test.describe('manual Vite install path', { tag: '@registry-nightly' }, () => {
   test('npm install vite + npm run dev gets real HMR in the preview iframe', async ({ page }) => {
     test.setTimeout(180_000);
     await bootProjectFiles(page);
 
-    await expect.poll(() => terminalBuffer(page), { timeout: 10_000 }).toContain('$ vite');
+    // The starter's dev server boots with no echoed line (generic dev lifecycle): its readiness.
     await expectViteDevServerReady(page, 5174, 60_000);
     const pill = page.locator('.rf-livepill');
     await page.locator('[data-testid="terminal"]').click();
@@ -47,9 +42,10 @@ test.describe('manual Vite install path', () => {
     await runTerminalLine(page, 'npm run dev');
     // Readiness = the LIVE pill / vite's own banner (expectViteDevServerReady);
     // no rifty-authored terminal marker exists anymore (generic dev lifecycle).
-    await expectViteDevServerReady(page, 5174, 60_000);
+    // `"dev": "vite"` names no port: Vite's default 5173, the starter's 5174 is stopped.
+    await expectViteDevServerReady(page, 5173, 60_000);
 
-    const previewFrame = page.frameLocator('iframe[title="Preview port 5174"]');
+    const previewFrame = page.frameLocator('iframe[title="Preview port 5173"]');
     const previewBody = previewFrame.locator('body');
     // ADR-0189: the generic preview-path injection (no vite wrapper plugin).
     await expect(previewFrame.locator('script[data-rifty-ws-bridge]')).toHaveCount(1, {
