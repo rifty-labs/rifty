@@ -209,7 +209,7 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
 
 for (const names of [
   ['order', 'patches', 'edits', 'nests', 'tool'],
-  ['bad', 'first', 'own', 'setting', 'sets', 'policy'],
+  ['bad', 'first', 'own', 'own-killed', 'setting', 'sets', 'policy'],
   ['optional'],
 ] as const)
   test(`install scripts run as with npm: ${names.join(', ')}`, async ({ page }) => {

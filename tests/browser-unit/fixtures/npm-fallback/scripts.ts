@@ -48,6 +48,9 @@ cp.exec(line, { cwd: 'npm-install', env: { ...process.env, npm_config_global: un
 });
 `;
 
+/** Ends by a signal no program can catch. */
+const KILL = 'node -p "process.kill(process.pid, \'SIGKILL\')"';
+
 interface Package {
   readonly manifest: Readonly<Record<string, unknown>>;
   readonly files?: Readonly<Record<string, string>>;
@@ -77,6 +80,7 @@ const PACKAGES: Readonly<Record<string, Package>> = {
     files: { 'fails.cjs': "console.error('complains'); process.exit(5);" },
   },
   missing: { manifest: { scripts: { postinstall: 'no-such-command --x' } } },
+  killed: { manifest: { scripts: { postinstall: KILL } } },
   maybe: {
     manifest: {
       bin: './bin.js',
@@ -194,7 +198,10 @@ const CASES = {
   },
   bad: {
     manifest: { dependencies: { needed: '1.0.0' }, scripts: { prepare: own } },
-    lines: ['install', 'install fails', 'install missing', 'install leaves', 'install'],
+    lines: [
+      ...['install', 'install fails', 'install missing', 'install killed', 'install leaves'],
+      'install',
+    ],
   },
   first: {
     manifest: { dependencies: { fails: '1.0.0' }, scripts: { prepare: own } },
@@ -212,6 +219,10 @@ const CASES = {
       dependencies: { needed: '1.0.0' },
       scripts: { prepare: 'echo says; exit 7', postprepare: own },
     },
+    lines: ['install'],
+  },
+  'own-killed': {
+    manifest: { dependencies: { needed: '1.0.0' }, scripts: { prepare: KILL } },
     lines: ['install'],
   },
   setting: {
@@ -287,10 +298,13 @@ const state = () => {
   };
 };
 const here = fs.realpathSync('.');
-/** Without the two npms' own words on an install and on their logs, a missing command as rifty's sh has it. */
+/**
+ * Without the two npms' own words on an install and on their logs, a missing command as rifty's sh has it,
+ * and no "Killed" of dash's: rifty's sh is silent (docs/backlog/shell/sh-executor-dash-differences.md).
+ */
 const said = (text) => text.replaceAll(here, '<here>').replace(/sh: 1: (.*): not found/, '$1: command not found')
   .split('\\n').filter((line) =>
-  line.trim() && !/^(?:npm: (?:WARNING: package.json changed|installing|installed|removing|removed|\\+|no dep)|added |up to date|changed |removed |found |npm error A complete log|npm error .*_logs)/.test(line));
+  line.trim() && !/^(?:(?:npm error )?Killed$|npm: (?:WARNING: package.json changed|installing|installed|removing|removed|\\+|no dep)|added |up to date|changed |removed |found |npm error A complete log|npm error .*_logs)/.test(line));
 (async () => {
   if (step === 'make') return make();
   if (step === 'state') return console.log('state ' + JSON.stringify(state()));

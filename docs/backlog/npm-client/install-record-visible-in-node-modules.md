@@ -17,6 +17,9 @@ directory>` and moves every entry of the `node_modules` made there. npm leaves
 (the guard keeps a program from writing a record), the tool prints "Failed to move" and goes on: the
 binding is in place, `require('unrs-resolver')` works.
 
+A project without packages gets a `node_modules` with the record and `.package-lock.json`; npm 11.21.3
+makes none.
+
 ## Next
 
 Either the record lives outside the tree, or a program does not see it. The guard's reason stays: a
