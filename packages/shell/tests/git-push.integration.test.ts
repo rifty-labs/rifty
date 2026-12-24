@@ -720,12 +720,11 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
         p(url),
       ],
     );
-    expect(rifty.said.map((run) => JSON.stringify([run.out, run.err])).join()).not.toMatch(
-      /secret/,
-    );
-    expect(rifty.said[0]?.err).toMatch(/^remote: got UP/);
-    expect(rifty.said[2]?.err).toContain('git push UP HEAD:<name-of-remote-branch>');
-    expect(rifty.said[5]?.err).toContain("You are pushing to remote 'UP'");
+    const said = rifty.said as { out: string; err: string }[];
+    expect(said.map(({ out, err }) => out + err).join()).not.toContain('secret');
+    expect(said[0]?.err).toMatch(/^remote: got UP/);
+    expect(said[2]?.err).toContain('git push UP HEAD:<name-of-remote-branch>');
+    expect(said[5]?.err).toContain("You are pushing to remote 'UP'");
   });
 
   it('names the hook git would have run, unless --no-verify', async () => {
