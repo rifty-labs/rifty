@@ -6,7 +6,7 @@ Date: 2026-12
 > TL;DR: io generates Node v24.16.0's `internal/{assert,errors,validators}` once
 > (`packages/io/src/internals/generated/`); the generated sets bind those ids to it (§5 lists the exceptions),
 > and a set that would carry its own does not generate. An `AbortError` is one class whoever throws it, and what a
-> program's start loads loses 13.6 KB gzip.
+> program's start loads loses 13.4 KB gzip.
 
 ## Context
 
@@ -38,8 +38,9 @@ copies of `internal/errors` in one realm. Node has one per environment, and a pr
    - the isolate guest's hand ports for its web classes (`node-errors.ts`, `node-encoding.ts`,
      `node-validators.ts`; ADR-0578, 0579): not generated sets, no `AbortError`. Its stream core, `events`,
      `readline` and `util` take the shared copy;
-   - `path.win32` and the legacy `url` API (ADR-0574): generated over hand-written validators, unchecked, so their
-     `ERR_INVALID_ARG_TYPE` is of another class than `events`'.
+   - `path.win32`, the legacy `url` API (ADR-0574) and `fs.glob`'s file: generated over hand-written validators
+     (`fs.glob` also a hand-written `assert`), unchecked, so their `ERR_INVALID_ARG_TYPE` is of another class than
+     `events`'.
 
 ## Consequences
 

@@ -10,7 +10,7 @@ code: [packages/runtime-js/src/builtins/groups]
 
 ## Context
 
-Manager decision 2026-12-24: after the one copy of Node's internals (ADR-0661, −13.6 KB) no more leaves now; back
+Manager decision 2026-12-24: after the one copy of Node's internals (ADR-0661, −13.4 KB) no more leaves now; back
 to it when less than 8 KB of the cap is free.
 
 Removable, KB gzip (1000 B), each alone, after ADR-0661, on `e6705c30e`:
