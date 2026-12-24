@@ -73,7 +73,6 @@ async function compare(file: string, testCase: ParityCase): Promise<CaseRun> {
     // while selecting/spawning or reading the real Node process.
     const installsProcess =
       testCase.patchesSharedRealm === true ||
-      testCase.kind === 'exec-sync' ||
       testCase.kind === 'worker-env' ||
       testCase.kind === 'child-worker' ||
       testCase.kind === 'tty-resize' ||

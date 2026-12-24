@@ -72,6 +72,29 @@ function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
   owned.set(port, channel);
 }
 
+const claiming = new Map<
+  number,
+  { readonly won: Promise<boolean>; readonly abandon: () => void }
+>();
+
+/** This realm has an open claim on `port`: another `listen` of it here is refused, as in Node. */
+export function isPortClaimed(port: number): boolean {
+  return claiming.has(port);
+}
+
+/** The server was closed before its claim settled: the port is free at once. */
+export function abandonClaim(port: number): void {
+  claiming.get(port)?.abandon();
+}
+
+/**
+ * Node binds inside `listen()`: a request made right after it finds the server. Here it waits
+ * for this realm's open claim. `false`: none is open, or it was lost.
+ */
+export async function claimWon(port: number): Promise<boolean> {
+  return (await claiming.get(port)?.won) ?? false;
+}
+
 /**
  * Broadcast a bind-claim for `port` and resolve `true` (won — this realm now
  * owns the port and answers future claims) or `false` (an existing owner denied,
@@ -86,12 +109,14 @@ export function claimPort(
   const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
   const myId = nextClaimId();
 
-  return new Promise<boolean>((resolve) => {
+  let abandon!: () => void;
+  const won = new Promise<boolean>((resolve) => {
     let settled = false;
 
     const finish = (won: boolean): void => {
       if (settled) return;
       settled = true;
+      claiming.delete(port);
       clearTimeout(timer);
       channel.removeEventListener('message', onMessage as EventListener);
       if (won)
@@ -110,6 +135,7 @@ export function claimPort(
       }
     };
 
+    abandon = () => finish(false);
     channel.addEventListener('message', onMessage as EventListener);
     const timer = setTimeout(() => finish(true), windowMs);
     channel.postMessage({
@@ -119,6 +145,8 @@ export function claimPort(
       id: myId,
     } satisfies PreviewPortFrame);
   });
+  claiming.set(port, { won, abandon });
+  return won;
 }
 
 /**

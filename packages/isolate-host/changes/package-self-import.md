@@ -1,0 +1,1 @@
+- Guest files: a package's own name inside it resolves through its `exports`, by `require` and `import`.

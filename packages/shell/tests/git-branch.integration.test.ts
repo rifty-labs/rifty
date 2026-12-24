@@ -363,6 +363,232 @@ it('digits, dots and comments in a config are read', async () => {
     await same(`branch ${line}`, setup);
 });
 
+/** `n`: seconds after the first commits, and its parents by name. All in one tree. */
+type Dated = Readonly<Record<string, readonly [n: number, ...parents: string[]]>>;
+/** Branches `topic`, with `main` upstream, and `main`, checked out; without the object of `lost`. */
+const history = (commits: Dated, topic: string, main: string, lost?: string) => (r: Repo) => {
+  const hash = (type: string, text: string): string => {
+    r.write('.git/new', text);
+    return native(r.dir, ['hash-object', '-t', type, '-w', '.git/new']).out.trim();
+  };
+  const [tree, ids] = [hash('tree', ''), new Map<string, string>()];
+  for (const [name, [n, ...parents]] of Object.entries(commits)) {
+    const who = `T <t@example.com> ${1600000000 + n} +0000`;
+    const over = parents.map((parent) => `parent ${ids.get(parent)}\n`).join('');
+    ids.set(
+      name,
+      hash('commit', `tree ${tree}\n${over}author ${who}\ncommitter ${who}\n\n${name}\n`),
+    );
+  }
+  const id = (name: string) => ids.get(name) as string;
+  r.rm('.git/new').git('checkout', '-q', '--detach');
+  r.git('branch', '-f', 'main', id(main)).git('branch', '-f', 'topic', id(topic));
+  r.git('checkout', '-q', 'main').git('config', 'branch.topic.remote', '.');
+  r.git('config', 'branch.topic.merge', 'refs/heads/main');
+  // The others would be compared with these too.
+  for (const name of ['main', 'old', 'side']) r.git('config', '--unset', `branch.${name}.merge`);
+  if (lost) r.rm(`.git/objects/${id(lost).slice(0, 2)}/${id(lost).slice(2)}`);
+};
+const roots = Object.fromEntries(
+  Array.from({ length: 19 }, (_, i) => [`r${i}`, [1000 + i] as const]),
+);
+const line = (from: string, first: number, count: number): Dated =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, i) => [
+      `${from}${i + 1}`,
+      [first + i, i ? `${from}${i}` : from] as const,
+    ]),
+  );
+const HISTORIES: Record<string, (r: Repo) => void> = {
+  'a merge of nineteen roots, topic in the first': history(
+    { a: [1], b: [2, 'a'], ...roots, m: [2000, 'b', ...Object.keys(roots)] },
+    'a',
+    'm',
+  ),
+  'a merge of nineteen roots, topic elsewhere': history(
+    { a: [1], b: [2, 'a'], x: [3, 'a'], ...roots, m: [2000, 'b', ...Object.keys(roots)] },
+    'x',
+    'm',
+  ),
+  'a clock an hour back on main': history(
+    { a: [1], x: [5000, 'a'], ...line('x', 1400, 12) },
+    'x',
+    'x12',
+  ),
+  'a clock an hour back on topic': history(
+    { a: [1], b: [5000, 'a'], ...line('b', 5001, 12), x: [1400, 'b'] },
+    'x',
+    'b12',
+  ),
+  'the first commit of topic from 1970': history(
+    { a: [1], b: [2, 'a'], x: [-1.5e9, 'b'], y: [9, 'x'] },
+    'y',
+    'b',
+  ),
+  'upstream is an annotated tag': (r) => {
+    history({ a: [1], b: [2, 'a'] }, 'b', 'a')(r);
+    r.git('tag', '-m', 'x', 'v1', 'topic').git('config', 'branch.topic.merge', 'refs/tags/v1');
+  },
+  'upstream is an annotated tag outside refs/tags': (r) => {
+    history({ a: [1], b: [2, 'a'] }, 'b', 'a')(r);
+    r.git('tag', '-m', 'x', 'v1', 'topic').git('update-ref', 'refs/keep/x', 'v1');
+    r.git('config', 'branch.topic.merge', 'refs/keep/x');
+  },
+  'a commit from the future under both': history(
+    { a: [1], f: [9e8, 'a'], ...line('f', 100, 9), x: [200, 'f'] },
+    'x',
+    'f9',
+  ),
+};
+it.each(Object.keys(HISTORIES))('%s: ahead, behind, merged', async (name) => {
+  for (const form of ['branch -vv', 'branch -d topic']) await same(form, HISTORIES[name]);
+});
+
+const apart = history({ a: [1], b: [2, 'a'] }, 'a', 'b');
+const shallow = (text: (oid: string) => string) => (r: Repo) => {
+  r.write('.git/shallow', text(native(r.dir, ['rev-parse', 'main']).out.trim()));
+};
+const CUT: Record<string, (r: Repo) => void> = {
+  'history ends at main': shallow((oid) => `${oid}\n`),
+  'the same, no line end': shallow((oid) => oid),
+  '.git/shallow is empty': shallow(() => ''),
+};
+it.each(Object.keys(CUT))('%s: ahead, behind, merged', async (name) => {
+  const setup = (r: Repo) => {
+    apart(r);
+    CUT[name]?.(r);
+  };
+  for (const form of ['branch -vv', 'branch -d topic']) await same(form, setup);
+});
+
+/** What makes git read a history otherwise, or could: whether a commit is lost is not guessed. */
+const packed = (change: (text: string) => string) => (r: Repo) => {
+  r.git('pack-refs', '--all');
+  r.write('.git/packed-refs', change(readFileSync(join(r.dir, '.git/packed-refs'), 'utf8')));
+};
+const STRANGE: Record<string, [names: string, change: (r: Repo) => void]> = {
+  'a replaced commit': ['refs/replace', (r) => r.git('replace', '--graft', 'main')],
+  'a replaced commit, packed': [
+    'refs/replace',
+    (r) => r.git('replace', '--graft', 'main').git('pack-refs', '--all'),
+  ],
+  'a packed replacement in capitals': [
+    'packed-refs',
+    (r) => {
+      r.git('replace', '--graft', 'main');
+      packed((text) => text.replace(/^\S+(?= refs\/replace)/m, (oid) => oid.toUpperCase()))(r);
+    },
+  ],
+  'a packed branch in capitals': [
+    'packed-refs',
+    packed((text) => text.replace(/^\S+(?= refs\/heads\/old)/m, (oid) => oid.toUpperCase())),
+  ],
+  grafts: ['info/grafts', (r) => r.write('.git/info/grafts', '')],
+  'a common directory': ['commondir', (r) => r.write('.git/commondir', '.\n')],
+  'shallow in capitals': ['shallow', shallow((oid) => oid.toUpperCase())],
+  'shallow with CRLF': ['shallow', shallow((oid) => `${oid}\r\n`)],
+  'shallow with an empty line': ['shallow', shallow((oid) => `${oid}\n\n`)],
+  'shallow with more in a line': ['shallow', shallow((oid) => `${'1'.repeat(40)}\r ${oid}\n`)],
+  'shallow is no list': ['shallow', shallow(() => 'garbage\r')],
+};
+it.each(Object.keys(STRANGE))('%s: refused, nothing changes', async (name) => {
+  const [names, change] = STRANGE[name] as (typeof STRANGE)[string];
+  const setup = (r: Repo) => {
+    apart(r);
+    r.git('checkout', '-q', '--detach', 'topic');
+    change(r);
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
+    const { rifty } = await both(setup, line);
+    expect(rifty.err).toContain(`git.history (what .git/${names}`);
+    expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
+  }
+});
+
+it('a replacement of a commit that is not in the way changes no answer', async () => {
+  // As `git filter-repo` 2.38 leaves them: the old commits, in no history now, for the new ones.
+  const setup = (r: Repo) => {
+    apart(r);
+    r.git('checkout', '-q', '--detach', 'topic');
+    r.git('update-ref', `refs/replace/${'1'.repeat(40)}`, 'main').git('pack-refs', '--all');
+    r.git('update-ref', `refs/replace/${'2'.repeat(40)}`, 'topic');
+  };
+  for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
+    const { git, rifty } = await both(setup, line);
+    expect(rifty).toEqual(git);
+  }
+});
+it.each<[string, (r: Repo) => void]>([
+  ['git replace', (r) => r.git('replace', '--graft', 'main')],
+  ['grafts', (r) => r.write('.git/info/grafts', '')],
+])('main~1 goes by the commits as stored: %s', async (_, change) => {
+  const setup = (r: Repo) => {
+    apart(r);
+    change(r);
+  };
+  const { git: before } = await both(apart, 'branch at main~1');
+  const { rifty } = await both(setup, 'branch at main~1');
+  const at = (refs: string) => /^.*refs\/heads\/at\b.*$/m.exec(refs)?.[0];
+  expect(at(before.refs)).toBeDefined();
+  expect([rifty.code, at(rifty.refs)]).toEqual([0, at(before.refs)]);
+});
+
+it('an upstream in .git/config.worktree: refused, nothing changes', async () => {
+  const setup = (r: Repo) => {
+    apart(r);
+    r.git('config', 'extensions.worktreeConfig', 'true');
+    r.git('config', '--worktree', 'branch.topic.merge', 'refs/heads/old');
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  for (const line of ['branch -vv', 'branch -d topic']) {
+    const { rifty } = await both(setup, line);
+    expect(rifty.err).toContain('config.worktree');
+    expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
+  }
+});
+
+const TORN: Record<string, [refused: string, setup: (r: Repo) => void]> = {
+  'the parent of topic, main on topic': ['-d', history({ e: [1], f: [2, 'e'] }, 'f', 'f', 'e')],
+  'the parent of topic, main over it': [
+    '-d -vv',
+    history({ e: [1], f: [2, 'e'], h: [3, 'f'] }, 'f', 'h', 'e'),
+  ],
+  'a commit between topic and main': [
+    '-d -vv',
+    history({ e: [1], f: [2, 'e'], l: [3, 'f'], h: [4, 'l'] }, 'f', 'h', 'l'),
+  ],
+  'a commit only topic has': [
+    '-d -vv',
+    history({ e: [1], l: [2, 'e'], f: [3, 'l'], h: [4, 'e'] }, 'f', 'h', 'l'),
+  ],
+  'a commit only main has, on a side': [
+    '-d -vv',
+    history({ e: [1], l: [2], f: [3, 'e'], h: [4, 'f', 'l'] }, 'f', 'h', 'l'),
+  ],
+  'where the two part': ['-d -vv', history({ e: [1], f: [2, 'e'], h: [3, 'e'] }, 'f', 'h', 'e')],
+  'the grandparent of topic, main over it': [
+    '',
+    history({ d: [1], e: [2, 'd'], f: [3, 'e'], h: [4, 'f'] }, 'f', 'h', 'd'),
+  ],
+  'one below where the two part': [
+    '-d -vv',
+    history({ d: [1], e: [2, 'd'], f: [3, 'e'], h: [4, 'e'] }, 'f', 'h', 'd'),
+  ],
+};
+it.each(Object.keys(TORN))('a lost commit, %s: refused where git refuses', async (name) => {
+  const [refused, setup] = TORN[name] as (typeof TORN)[string];
+  for (const option of ['-d', '-vv']) {
+    const { git, rifty } = await both(setup, `branch ${option}${option === '-d' ? ' topic' : ''}`);
+    if (refused.includes(option)) {
+      // git's text names the commit, isomorphic-git's the object: the branch stays all the same.
+      expect([option, git.code, rifty.code]).toEqual([option, 128, 128]);
+      expect([rifty.refs, rifty.out]).toEqual([git.refs, git.out]);
+      expect(rifty.refs).toContain('refs/heads/topic');
+    } else expect(byKey(plain(rifty))).toEqual(byKey(plain(git)));
+  }
+});
+
 it('the HEAD of another worktree follows a rename', async () => {
   const { native: host, rifty } = await played(elsewhere, ['branch -m side x/deep']);
   for (const at of [host, rifty]) {
@@ -409,6 +635,27 @@ it('a pack is read as often for forty branches as for one', async () => {
   for (const line of ['branch -avv', 'checkout main', 'branch -d old']) {
     expect([line, await reads(40, line)]).toEqual([line, await reads(1, line)]);
   }
+});
+
+it('a commit is read once for forty branches', async () => {
+  const dir = join(root, 'loose');
+  cpSync(base, dir, { recursive: true });
+  const r = new Repo(dir);
+  for (let i = 0; i < 40; i++) {
+    r.git('branch', `b${i}`, i % 2 ? 'old' : 'side').git('config', `branch.b${i}.remote`, '.');
+    r.git('config', `branch.b${i}.merge`, 'refs/heads/main');
+  }
+  installMemoryFs();
+  load(dir, '/r');
+  const read = vi.spyOn(syncMirror(), 'readFileBytesSync');
+  const { exitCode } = await new Shell({ cwd: '/r', env: ENV }).run('git branch -vv');
+  const objects = read.mock.calls.flatMap(([path]) =>
+    /objects\/[0-9a-f]{2}\//.test(path) ? [path] : [],
+  );
+  read.mockRestore();
+  expect(exitCode).toBe(0);
+  expect(objects.length).toBeGreaterThan(3);
+  expect(new Set(objects).size).toBe(objects.length);
 });
 
 it.each([

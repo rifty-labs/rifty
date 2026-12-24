@@ -24,7 +24,6 @@ import {
 import { NotImplementedError } from '@riftydev/io';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import {
-  VfsError,
   asyncVfs,
   guardVfsMutations,
   isAbsolute,
@@ -54,13 +53,16 @@ import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-erro
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { renderMergeError, renderNetworkError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
+import { parseRm, rmRefusal, unlinkTracked } from './_git-rm.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
-import { commandFileSystem, present } from './_shared.ts';
+import { commandFileSystem, lstatOrNull, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
+
+import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
@@ -131,11 +133,12 @@ function short(oid: string): string {
 
 /** Porcelain v1 per-file rows. TODO(backlog: shell/git-status-porcelain-untracked-dir-collapse) — native -unormal collapses untracked dirs. */
 function renderPorcelain(entries: readonly SupportedStatusEntry[]): string {
-  let out = '';
-  for (const e of entries) {
-    for (const xy of porcelainStatusLines(e.status)) out += `${xy} ${e.filepath}\n`;
-  }
-  return out;
+  const rows = entries.flatMap((e) =>
+    porcelainStatusLines(e.status).map((xy) => `${xy} ${e.filepath}\n`),
+  );
+  const untracked = (row: string): boolean => row.startsWith('??');
+  // git lists untracked files last.
+  return [...rows.filter((row) => !untracked(row)), ...rows.filter(untracked)].join('');
 }
 
 /** Human-readable default `git status` summary (not byte-exact git). */
@@ -202,11 +205,11 @@ async function stageStatusEntries(
   entries: readonly SupportedStatusEntry[],
   opts: { force?: boolean } = {},
 ): Promise<void> {
-  for (const e of entries) {
-    if (e.status === '111') continue;
-    if (e.status[1] === '0') await g.remove(e.filepath);
-    else await g.add(e.filepath, opts);
-  }
+  // `100` is out of the index already: `remove` would take the files staged under that name.
+  const changed = entries.filter((e) => e.status !== '111' && e.status !== '100');
+  for (const e of changed) if (e.status[1] === '0') await g.remove(e.filepath);
+  const there = changed.filter((e) => e.status[1] !== '0').map((e) => e.filepath);
+  if (there.length > 0) await g.add(there, opts);
 }
 
 /** Parsed `git commit`. `messages` is one entry per `-m` (git joins them as paragraphs). */
@@ -440,11 +443,12 @@ async function doAdd(
     return renderCheckoutError(e, ctx);
   }
 
-  // `-A`/`--all` with no pathspec → stage every change (incl. untracked,
-  // excl. .gitignore'd). With a pathspec, fall through to pathspec-scoped
-  // status staging below.
+  // `-A`/`--all` with no pathspec → stage every change (incl. untracked, and with
+  // `-f` ignored files, which status does not list). With a pathspec, fall through
+  // to pathspec-scoped status staging below.
   if (plan.all && pathspecs.length === 0) {
-    await stageStatusEntries(g, await strictStatus(g));
+    if (plan.force) await g.add('.', { force: true });
+    else await stageStatusEntries(g, await strictStatus(g));
     return 0;
   }
   // `git add -u` (no pathspec) → stage tracked modifications + deletions only.
@@ -459,15 +463,13 @@ async function doAdd(
     return 0;
   }
 
-  // Explicit pathspecs: ALL-OR-NOTHING (real git validates every pathspec before
-  // touching the index — a single miss stages nothing). A path absent from both
-  // the worktree and the index → `fatal: pathspec … did not match`. An untracked
-  // path matched only by .gitignore → refuse unless `-f` (real git). Ignored
-  // detection is via statusMatrix, which excludes .gitignore'd paths: a worktree
-  // path that is neither tracked NOR surfaced as a status change IS ignored.
+  // As git: a pathspec neither on the disk nor in the index is fatal before anything is staged;
+  // an ignored one is left out unless `-f`, and the exit code is 1. Ignored is a path on the disk
+  // that is not tracked and that the rules cover.
   const [tracked, changed] = await Promise.all([g.listFiles(), strictStatus(g)]);
-  const surfaced = (spec: string): boolean => changed.some((e) => pathspecMatch(e.filepath, spec));
   const resolved: { spec: string; exists: boolean }[] = [];
+  const covered = new Set(plan.force ? [] : await g.ignored(pathspecs));
+  const ignored: string[] = [];
   const namespace = commandFileSystem(ctx);
   for (const spec of pathspecs) {
     // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
@@ -481,11 +483,9 @@ async function doAdd(
       ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
       return 128;
     }
-    if (exists && !isTracked && !plan.force && !surfaced(spec)) {
-      ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
-      ctx.stderr.write(`${spec}\n`);
-      ctx.stderr.write('hint: Use -f if you really want to add them.\n');
-      return 1;
+    if (exists && !isTracked && covered.has(spec)) {
+      ignored.push(spec);
+      continue;
     }
     resolved.push({ spec, exists });
   }
@@ -495,15 +495,23 @@ async function doAdd(
   });
   await stageStatusEntries(g, toStage, { force: plan.force });
 
-  const stagedPaths = new Set(toStage.map((e) => e.filepath));
-  for (const { spec, exists } of resolved) {
-    if (!exists || plan.update) continue;
-    if (stagedPaths.has(spec) && !plan.force) continue;
-    if (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))) {
-      await g.add(spec, { force: plan.force });
-    }
+  const others = resolved.filter(
+    ({ spec, exists }) =>
+      exists &&
+      !plan.update &&
+      (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))),
+  );
+  if (others.length > 0) {
+    await g.add(
+      others.map(({ spec }) => spec),
+      { force: plan.force },
+    );
   }
-  return 0;
+  if (ignored.length === 0) return 0;
+  ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
+  ctx.stderr.write(`${[...new Set(ignored)].sort().join('\n')}\n`);
+  ctx.stderr.write('hint: Use -f if you really want to add them.\n');
+  return 1;
 }
 
 async function doCommit(
@@ -648,6 +656,8 @@ async function doLog(
   }
   if (pathspecArgs.length > 1)
     return renderCheckoutError(new NotImplementedError('git.log.multiple-pathspecs'), ctx);
+  if (pathspecArgs.some(hasGlobMeta))
+    return renderCheckoutError(new NotImplementedError('git.log.glob-pathspec'), ctx);
   if (refArgs.length > 1) return renderCheckoutError(new NotImplementedError('git.log.refs'), ctx);
   const unsupportedFormat = format === undefined ? undefined : unsupportedLogFormatToken(format);
   if (unsupportedFormat !== undefined) {
@@ -678,21 +688,13 @@ async function doLog(
   try {
     const ref = refArgs[0];
     const filepath = mappedPathspecs[0];
-    if (ref?.includes('..')) {
-      const [base, tip] = ref.split('..');
-      const include = await g.log({ ref: tip || 'HEAD', ...(filepath ? { filepath } : {}) });
-      const exclude = new Set(
-        (await g.log({ ref: base || 'HEAD', ...(filepath ? { filepath } : {}) })).map((e) => e.oid),
-      );
-      entries = include.filter((e) => !exclude.has(e.oid));
-      if (depth !== undefined) entries = entries.slice(0, depth);
-    } else {
-      entries = await g.log({
-        ...(ref ? { ref } : {}),
-        ...(depth !== undefined ? { depth } : {}),
-        ...(filepath ? { filepath } : {}),
-      });
-    }
+    const [not, tip] = ref?.includes('..') ? ref.split('..') : [undefined, ref];
+    entries = await g.log({
+      ref: tip || 'HEAD',
+      ...(not !== undefined ? { not: not || 'HEAD' } : {}),
+      ...(depth !== undefined ? { depth } : {}),
+      ...(filepath !== undefined ? { filepath } : {}),
+    });
   } catch (e) {
     // An UNBORN HEAD (no commit yet) is real git's `fatal: your current branch
     // '<b>' does not have any commits yet` (exit 128) — never the leaked iso-git
@@ -931,10 +933,14 @@ function renderLogEntries(
   }
 }
 
+/** Of a mapped pathspec: the caller's directory may stand before the `:`. */
+const isMagic = (pathspec: string): boolean => /(^|\/):/.test(pathspec) || hasGlobMeta(pathspec);
+
 async function doReset(
   g: Git,
   args: string[],
   ctx: CommandContext,
+  root: string,
   mapPathspec: PathspecMapper = identityPathspec,
 ): Promise<number> {
   let mode: 'soft' | 'mixed' | 'hard' = 'mixed';
@@ -1009,24 +1015,23 @@ async function doReset(
         return renderCheckoutError(new NotImplementedError('git.reset.path-source'), ctx);
       }
     }
-    const tracked = await g.listFiles();
-    const paths = new Set<string>();
-    for (const spec of pathspecs) {
-      const matches = tracked.filter((p) => pathspecMatch(p, spec));
-      if (matches.length === 0) {
-        ctx.stderr.write(
-          `fatal: ambiguous argument '${spec}': unknown revision or path not in the working tree.\n`,
-        );
-        return 128;
-      }
-      for (const p of matches) paths.add(p);
+    // git looks for the first alone, and on the disk.
+    const [first] = pathspecs as [string];
+    const guessed = dashDash === -1 && positionals.length === pathspecs.length && !isMagic(first);
+    if (guessed && !present(commandFileSystem(ctx), normalizePath(joinPath(root, first)))) {
+      return renderAmbiguousArgument(positionals[0] as string, ctx);
     }
-    for (const p of paths) await g.unstage(p);
-    return 0;
   }
 
   try {
-    await g.reset({ target, mode });
+    // A plain reset is one of every path: before the first commit there is no HEAD to move.
+    if (pathspecs.length === 0 && mode === 'mixed' && target === 'HEAD') pathspecs = ['.'];
+    if (pathspecs.length === 0) await g.reset({ target, mode });
+    else {
+      await g.unstage(pathspecs, (spec) => {
+        if (isMagic(spec)) throw new NotImplementedError('git.reset.pathspec-magic');
+      });
+    }
     if (mode === 'hard') {
       const head = (await g.log({ depth: 1 }))[0];
       if (head !== undefined) {
@@ -1034,9 +1039,10 @@ async function doReset(
         ctx.stdout.write(`HEAD is now at ${short(head.oid)} ${subject}\n`);
       }
     } else if (mode === 'mixed') {
-      const unstaged = (await strictStatus(g)).filter(
-        (e) => e.status[0] === '1' && e.status[1] !== e.status[2],
-      );
+      const unstaged = (await strictStatus(g))
+        .filter((e) => e.status[2] !== '0' && e.status[1] !== e.status[2])
+        // The status goes by directories: `d/e` before `d.txt`.
+        .sort((a, b) => (a.filepath < b.filepath ? -1 : 1));
       if (unstaged.length > 0) {
         ctx.stdout.write('Unstaged changes after reset:\n');
         for (const e of unstaged) {
@@ -1199,36 +1205,20 @@ async function doGitRm(
   root: string,
   mapPathspec: PathspecMapper = identityPathspec,
 ): Promise<number> {
-  let cached = false;
-  let force = false;
-  let recursive = false;
-  const specs: string[] = [];
+  let plan: ReturnType<typeof parseRm>;
+  let specs: string[];
   try {
-    for (const t of args.slice(1)) {
-      if (t === '--') continue;
-      if (t === '--cached') cached = true;
-      else if (t === '--force') {
-        force = true;
-      } else if (t === '--recursive') {
-        recursive = true;
-      } else if (t.startsWith('-') && !t.startsWith('--')) {
-        for (const c of t.slice(1)) {
-          if (c === 'f') force = true;
-          else if (c === 'r') recursive = true;
-          else return renderCheckoutError(new NotImplementedError(`git.rm.${c}`), ctx);
-        }
-      } else if (t.startsWith('-'))
-        return renderCheckoutError(new NotImplementedError(`git.rm.${t.replace(/^-+/, '')}`), ctx);
-      else specs.push(mapPathspec(t));
-    }
+    plan = parseRm(args);
+    specs = plan.rawSpecs.map(mapPathspec);
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }
+  const { cached, force, recursive } = plan;
   if (specs.length === 0)
     return renderCheckoutError(new NotImplementedError('git.rm.no-pathspec'), ctx);
   const tracked = await g.listFiles();
   const status = new Map((await strictStatus(g)).map((e) => [e.filepath, e.status]));
-  const removals = new Set<string>();
+  const matched = new Set<string>();
   for (const spec of specs) {
     const matches = tracked.filter((p) => pathspecMatch(p, spec));
     if (matches.length === 0) {
@@ -1240,19 +1230,23 @@ async function doGitRm(
       ctx.stderr.write(`fatal: not removing '${normalizedSpec}' recursively without -r\n`);
       return 128;
     }
-    if (!cached && !force) {
-      const modified = matches.filter((p) => {
-        const code = status.get(p);
-        return code !== '111' && code !== '022' && code !== '003';
-      });
-      if (modified.length > 0) {
-        ctx.stderr.write('error: the following file has local modifications:\n');
-        for (const p of modified) ctx.stderr.write(`    ${p}\n`);
-        ctx.stderr.write('(use --cached to keep the file, or -f to force removal)\n');
-        return 1;
-      }
-    }
-    for (const p of matches) removals.add(p);
+    for (const p of matches) matched.add(p);
+  }
+  const removals = [...matched].sort();
+  const disk = commandFileSystem(ctx);
+  for (const p of removals) {
+    // The status looks at no file through a link. git does, and takes any it finds for an edit.
+    const known = status.get(p);
+    if (known?.[1] === '0' && lstatOrNull(disk, joinPath(root, p))?.isDirectory === false)
+      status.set(p, `${known[0]}2${known[2]}` as SupportedStatusEntry['status']);
+  }
+  // Removal settles a conflict.
+  const unmerged = new Set(await g.unmergedPaths());
+  const guarded = removals.filter((p) => !unmerged.has(p));
+  const refusal = force ? '' : rmRefusal(guarded, status, cached);
+  if (refusal) {
+    ctx.stderr.write(refusal);
+    return 1;
   }
   try {
     await assertRepoPaths(ctx.assertPortablePaths, root, removals);
@@ -1261,13 +1255,7 @@ async function doGitRm(
     return 128;
   }
   for (const p of removals) {
-    if (!cached) {
-      try {
-        await vfs.rm(joinPath(root, p), { force: true });
-      } catch (e) {
-        if (!(e instanceof VfsError && e.code === 'ENOTDIR')) throw e;
-      }
-    }
+    if (!cached) await unlinkTracked(vfs, disk, root, p, ctx.cwd);
     await g.remove(p);
     ctx.stdout.write(`rm '${p}'\n`);
   }
@@ -2455,6 +2443,7 @@ const REPO_VERBS = new Set([
   'fetch',
   'pull',
   'push',
+  'rev-parse',
 ]);
 
 async function cloneWorktreeIntents(
@@ -2580,16 +2569,12 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     return mode === '--hard' ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
   }
   if (sub === 'rm') {
-    let cached = false;
-    const rawSpecs: string[] = [];
-    for (const arg of args.slice(1)) {
-      if (arg === '--' || arg === '--force' || arg === '--recursive') continue;
-      if (arg === '--cached') cached = true;
-      else if (arg.startsWith('-')) {
-        if ([...arg.slice(1)].some((flag) => flag !== 'f' && flag !== 'r')) return null;
-      } else rawSpecs.push(arg);
+    try {
+      const { cached, rawSpecs } = parseRm(args);
+      return rawSpecs.length > 0 ? { kind: 'rm', cached, rawSpecs } : null;
+    } catch {
+      return null;
     }
-    return rawSpecs.length > 0 ? { kind: 'rm', cached, rawSpecs } : null;
   }
   if (sub === 'mv') {
     const rawOperands: string[] = [];
@@ -2794,14 +2779,12 @@ async function runGit(
   prepared?: PreparedGitInvocation,
 ): Promise<number> {
   if (ctx.signal?.aborted) return 130;
-
   const sub = args[0];
   const vfs = commandVfs(ctx);
   if (!vfs) {
     ctx.stderr.write('git: no filesystem\n');
     return 128;
   }
-
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
     if (hasEmptyInitDir(args)) {
@@ -2818,7 +2801,6 @@ async function runGit(
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
     if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
   }
-
   // Every other known verb needs a repository. Real git verifies one governs the
   // cwd FIRST (else `fatal: not a git repository`) — we mirror that so a non-repo
   // never silently false-succeeds (e.g. `status` reporting a clean tree).
@@ -2882,7 +2864,7 @@ async function runGit(
       case 'config':
         return doConfig(g, args, ctx);
       case 'reset':
-        return doReset(g, args, ctx, mapPathspec);
+        return doReset(g, args, ctx, root, mapPathspec);
       case 'show':
         return doShow(g, args, ctx);
       case 'tag':
@@ -2905,6 +2887,8 @@ async function runGit(
         return doApply(args, portableCtx, vfs, root);
       case 'stash':
         return doStash(g, args, portableCtx, root);
+      case 'rev-parse':
+        return doRevParse(g, args, ctx, root, vfs);
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);

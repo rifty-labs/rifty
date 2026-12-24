@@ -3,21 +3,21 @@ import { SyncRpcDispatcher, createSabRing } from '@riftydev/kernel';
 import type { VfsMutationGuard } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
-import { createGuestLayout } from '../workers/guest-layout.ts';
+import { type GuestLayout, createGuestLayout } from '../workers/guest-layout.ts';
 import { ProjectTerminalFsSync } from '../workers/project-terminal-namespace.ts';
-import {
-  installSqliteOwner,
-  installSqliteRelay,
-  sqliteCall,
-  sqliteControl,
-} from './sqlite-owner.ts';
+import { installSqliteOwner, sqliteCall, sqliteControl } from './sqlite-owner.ts';
 
-function connect(dispatcher: SyncRpcDispatcher, canResume = () => true) {
+function connect(dispatcher: SyncRpcDispatcher, layout?: GuestLayout) {
   const { ring } = createSabRing();
-  const caller = dispatcher.attach(ring, { callerPid: 7, canResume });
+  const caller = dispatcher.attach(ring, { callerPid: 7 });
   const call = (method: string, payload: unknown) =>
     dispatcher.dispatch({ method, payload }, caller);
-  return { caller, control: sqliteControl(call), call, kill: () => dispatcher.detach(ring) };
+  return {
+    caller,
+    control: sqliteControl(call, layout),
+    call,
+    kill: () => dispatcher.detach(ring),
+  };
 }
 
 function setup(guard?: VfsMutationGuard) {
@@ -30,13 +30,11 @@ function setup(guard?: VfsMutationGuard) {
 const path = '/app.db';
 const open = { op: 'open', path, create: true, exclusive: false } as const;
 
-it('one table for direct and nested callers with the same pid, including failed upgrades', () => {
+it('one table for callers with the same pid, including failed upgrades', () => {
   const { owner } = setup();
   const a = connect(owner);
-  const relay = new SyncRpcDispatcher();
-  installSqliteRelay(relay, a.call);
-  const b = connect(relay);
-  const c = connect(relay);
+  const b = connect(owner);
+  const c = connect(owner);
   const x = a.control(open);
   const y = b.control(open);
   const z = c.control(open);
@@ -62,11 +60,11 @@ it('one table for direct and nested callers with the same pid, including failed 
   expect(() => a.control(lock(z, 4))).toThrow();
   const d = connect(owner);
   const u = d.control(open);
-  a.kill(); // The whole subtree disappears, including c's live reservation.
+  a.kill();
+  c.kill();
   expect(d.control(lock(u, 1))).toBe(0);
   expect(d.control(lock(u, 4))).toBe(0);
   d.kill();
-  relay.detachAll();
 });
 
 it('never truncates a racing creator and fences an open awaiting its mutation guard on worker death', async () => {
@@ -134,36 +132,12 @@ it('keeps EXCLUSIVE on the renamed inode and lets a replacement lock independent
   b.kill();
 });
 
-it('closes nested handles while the parent waits for descendants after an accepted kill', () => {
-  const { owner } = setup();
-  let live = true;
-  const parent = connect(owner, () => live);
-  const relay = new SyncRpcDispatcher();
-  installSqliteRelay(relay, parent.call);
-  const child = connect(relay);
-  const peer = connect(owner);
-  const id = child.control(open);
-  const other = peer.control(open);
-  const read = { op: 'lock', path, id: other, level: 1 } as const;
-  expect(child.control({ op: 'lock', path, id, level: 1 })).toBe(0);
-  expect(child.control({ op: 'lock', path, id, level: 4 })).toBe(0);
-  expect(peer.control(read)).toBe(5);
-  live = false;
-  expect(() => parent.control(open)).toThrow('SQLite caller has exited');
-  child.kill();
-  expect(peer.control(read)).toBe(0);
-  owner.detachAll();
-});
-
-it('maps nested dev-server handles through the same project and private mounts as fs', () => {
+it('maps handles through the same project and private mounts as fs', () => {
   const { owner, fs } = setup();
-  const server = connect(owner);
-  const relay = new SyncRpcDispatcher();
   const layout = createGuestLayout('/home/project', '/workspace/tree');
   const guest = new ProjectTerminalFsSync(fs, layout);
   fs.mkdirSync(layout.projectRoot, { recursive: true });
-  installSqliteRelay(relay, server.call, layout);
-  const child = connect(relay);
+  const child = connect(owner, layout);
   const peer = connect(owner);
   for (const [guestPath, ownerPath] of [
     ['/home/project/app.db', '/workspace/tree/app.db'],
@@ -232,17 +206,15 @@ it.each(['write', 'delete'] as const)('rechecks the inode after a delayed %s gua
   a.kill();
 });
 
-it('keeps each owner inode check and page transfer in a single request through a relay', () => {
+it('keeps each owner inode check and page transfer in a single request', () => {
   const { owner, fs } = setup();
   const layout = createGuestLayout('/home/project', '/workspace/tree');
   fs.mkdirSync(layout.projectRoot, { recursive: true });
   const path = '/home/project/app.db';
   const calls: string[] = [];
   const { ring } = createSabRing();
-  const caller = owner.attach(ring);
-  const relay = new SyncRpcDispatcher();
-  installSqliteRelay(
-    relay,
+  const caller = owner.attach(ring, { callerPid: 7 });
+  const control = sqliteControl(
     sqliteCall({
       call(method, payload) {
         calls.push(method);
@@ -255,15 +227,14 @@ it('keeps each owner inode check and page transfer in a single request through a
     }),
     layout,
   );
-  const a = connect(relay);
-  const id = a.control({ ...open, path });
+  const id = control({ ...open, path });
   calls.length = 0;
   const data = new Uint8Array(4096).fill(91);
-  expect(a.control({ op: 'write', path, id, data, offset: 4096 })).toBe(8192);
+  expect(control({ op: 'write', path, id, data, offset: 4096 })).toBe(8192);
   expect(calls).toEqual(['sqlite.file']);
-  expect(a.control({ op: 'read', path, id, length: 4096, offset: 4096 })).toEqual(data);
+  expect(control({ op: 'read', path, id, length: 4096, offset: 4096 })).toEqual(data);
   expect(calls).toEqual(['sqlite.file', 'sqlite.file']);
   expect(fs.readFileRangeSync('/workspace/tree/app.db', 4096, 4096)).toEqual(data);
-  a.kill();
+  owner.detach(ring);
   owner.detachAll();
 });

@@ -17,12 +17,10 @@ Workbench terminal, Chromium, 2026-12-23: `node -p "require('fs').existsSync(pro
 
 Same day, PR #1044 review; Node runs each:
 
-- typed `/usr/local/bin/rifty child.cjs`, or `sh -c` of it: 127, `No such file or directory`
+- typed `/usr/local/bin/rifty child.cjs`: 127, `No such file or directory`
   (`/usr/local/bin/node child.cjs` runs);
 - a file with `#!/usr/local/bin/rifty`: `bad interpreter`, through `spawn` `ENOENT`;
-- `exec "$1" ok.cjs` in a sh file given `process.execPath`: 127, `not found`;
-- ``execSync(`${process.execPath} child.cjs`)``: `EUNSUPPORTED`, the handler takes the word `node`
-  only and splits at spaces, so the quoted path needs more than a second accepted word.
+- `exec "$1" ok.cjs` in a sh file given `process.execPath`: 127, `not found`.
 
 No program of the 2026-12-23 ecosystem run stopped on it. Trigger: a program that stats
-`execPath` before starting it (`which`) or starts it by `execSync`, or the next machine-files unit.
+`execPath` before starting it (`which`), or the next machine-files unit.

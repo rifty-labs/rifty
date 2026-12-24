@@ -1,5 +1,7 @@
 import { Duplex, type Writable, type WritableOptions, deferTask } from '@riftydev/io';
 
+const HOST_SET_TIMEOUT = /* @__PURE__ */ globalThis.setTimeout.bind(globalThis);
+
 export function bindPortAsWritable(
   port: MessagePort,
   input?: { write(bytes: Uint8Array, done: (error?: Error | null) => void): void; end(): void },
@@ -38,13 +40,16 @@ export function bindPortAsWritable(
         cb(err instanceof Error ? err : new Error(String(err)));
       }
     },
+    // Node's `shutdown` is a later turn's of the loop: a process that blocks after `end()` holds the end.
     final(cb) {
-      try {
-        end();
-        cb();
-      } catch (err) {
-        cb(err instanceof Error ? err : new Error(String(err)));
-      }
+      HOST_SET_TIMEOUT(() => {
+        try {
+          end();
+          cb();
+        } catch (err) {
+          cb(err instanceof Error ? err : new Error(String(err)));
+        }
+      }, 0);
     },
   };
   const pipe = new Duplex({

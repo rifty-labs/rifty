@@ -48,11 +48,29 @@ Three children at a time. One at a time, the empty file: 750 in total, kernel bu
 Not measured: which modules of the kernel bundle take its 300–400 ms (compile or evaluate), no-COI,
 an idle box.
 
+## 2026-12-24: one start at a time, production build, Chromium 148
+
+Empty program, medians, ms; the "after" column is another run (16 starts, load average 40–50) than
+"before" (40 starts, load about 35), so compare shares; paired runs are in the PR.
+
+| segment, process | static imports | kernel behind `import()` |
+|---|---|---|
+| `spawn()` → Worker realm | 3 | 3 |
+| kernel graph: load and compile | 57 | 38 |
+| kernel graph: evaluate | 40 | 12 |
+| `process`, rings, handshake | 12 | 12 |
+| node entry: load and evaluate | 16 | 19 |
+| loader, file read, first line | 5 | 6 |
+
+Chromium caches no compiled code for a module Worker's static imports, only for `import()`; hence
+`tools/publishing/workbench-kernel-start.ts`. No gain in a private window (no code cache there).
+A typed `node x`, `sh -c 'node x'` and `npm run` each start one Worker and cost the same.
+
 ## Where the time could go away
 
 Existing items, now with a number: `kernel-worker-prewarm-pool` (its gate asked for this measurement;
 an upper bound of 240–700 ms per start), `lazy-builtin-registration-at-boot` (inside the 110–180 ms of
-the node entry), `loader-carry-resolved-module` (inside the 130–150 ms of file RPC). No owner yet:
+the node entry), `kernel-worker-graph-first-use` (at most about 50 ms), `loader-carry-resolved-module` (inside the 130–150 ms of file RPC). No owner yet:
 small modules in the transform store (210–240 ms), `quickjs.wasm` fetched by every Node process.
 
 ## Challenge

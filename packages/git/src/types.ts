@@ -38,7 +38,10 @@ export interface LogEntry {
 /** Options for `log()` history traversal. */
 export interface LogOptions {
   ref?: string;
+  /** Leaves out what this revision reaches: `git log <not>..<ref>`. */
+  not?: string;
   depth?: number;
+  /** A file or a directory. */
   filepath?: string;
 }
 
