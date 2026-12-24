@@ -3,15 +3,15 @@ area: vfs
 status: draft
 title: Persist OPFS atime/mtime across reloads (utimes side-table durability + cross-surface coherence)
 created: 2026-06-13
-why: utimes side-tables are in-memory only; touch/utimesSync timestamps vanish on reload (statSync falls back to mtime 0) and OpfsVfs vs OpfsFsSync side-tables diverge.
-user_story: As a dev who `touch`/`utimesSync`-es OPFS files and expects the mtime to survive a page reload, I want timestamps persisted, but today the side-table is in-memory only so after reload `statSync` reports mtime 0 (and the two OPFS surfaces disagree)
+why: utimes side-tables are in-memory only; touch/utimesSync timestamps vanish on reload (statSync falls back to the time the store was opened) and OpfsVfs vs OpfsFsSync side-tables diverge.
+user_story: As a dev who `touch`/`utimesSync`-es OPFS files and expects the mtime to survive a page reload, I want timestamps persisted, but today the side-table is in-memory only so after reload `statSync` reports the time of opening (and the two OPFS surfaces disagree)
 sources: [ADR-0029, ADR-0041, ROADMAP M4]
 code: [packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs.ts]
 ---
 
 ## Context
 
-OPFS exposes no native mtime mutation, so utimes lives in per-surface `times` Maps. OpfsFsSync.statSync defaults mtime to 0 and reads only the side-table; init() rehydrates the path index + content cache but never the `times` map. OpfsVfs keeps a second, independent side-table, so the two surfaces' mtimes diverge unless callers route both through one node:fs path. ADR-0029 explicitly flagged persisting in an OPFS metadata file as a follow-up; no existing vfs backlog item covers timestamp durability (opfs-persistence=content round-trip, opfs-lazy-content-preload=content memory, fs-sync-fd-api=fd API + content fsync). runtime-wasi/filestat-set-times is a distinct WASI-syscall-wiring concern.
+OPFS exposes no native mtime mutation, so utimes lives in per-surface `times` Maps. OpfsFsSync.statSync defaults mtime to the time of opening and reads only the side-table; init() rehydrates the path index + content cache but never the `times` map. OpfsVfs keeps a second, independent side-table, so the two surfaces' mtimes diverge unless callers route both through one node:fs path. ADR-0029 explicitly flagged persisting in an OPFS metadata file as a follow-up; no existing vfs backlog item covers timestamp durability (opfs-persistence=content round-trip, opfs-lazy-content-preload=content memory, fs-sync-fd-api=fd API + content fsync). runtime-wasi/filestat-set-times is a distinct WASI-syscall-wiring concern.
 
 ## Options or Next
 

@@ -10,13 +10,14 @@
 
 import type { KernelProcessSpec } from '@riftydev/kernel';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import {
   beginNodeEvalUnhandled,
   handleRealmUncaughtError,
   resetKeepalive,
 } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
+import { installConsole } from '../repl/console.ts';
 import { createRequire } from './module.ts';
 import { parseBinLauncherTarget, runNodeEntry } from './node-entry.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
@@ -317,21 +318,26 @@ describe('runNodeEntry', () => {
     const stdout: string[] = [];
     const stderr: string[] = [];
     const exits: number[] = [];
+    const proc = {
+      stdout: { write: (chunk: string) => stdout.push(chunk) },
+      stderr: { write: (chunk: string) => stderr.push(chunk) },
+      exit(code: number) {
+        exits.push(code);
+        throw Object.assign(new Error(`process.exit(${String(code)})`), {
+          code: 'RIFTY_PROCESS_EXIT',
+          exitCode: code,
+        });
+      },
+    };
     Object.defineProperty(globalThis, 'process', {
       configurable: true,
       writable: true,
-      value: {
-        stdout: { write: (chunk: string) => stdout.push(chunk) },
-        stderr: { write: (chunk: string) => stderr.push(chunk) },
-        exit(code: number) {
-          exits.push(code);
-          throw Object.assign(new Error(`process.exit(${String(code)})`), {
-            code: 'RIFTY_PROCESS_EXIT',
-            exitCode: code,
-          });
-        },
-      },
+      value: proc,
     });
+    // `-p` prints through the global console, installed as every host does (`node-entry-main`).
+    onTestFinished(
+      installConsole({ stdout: (t) => proc.stdout.write(t), stderr: (t) => proc.stderr.write(t) }),
+    );
 
     await runNodeEntry({
       kind: 'eval',
@@ -356,25 +362,29 @@ describe('runNodeEntry', () => {
     const printFailure = new Error('stdout failed');
     const stderr: string[] = [];
     const exits: number[] = [];
+    const proc = {
+      stdout: {
+        write(_chunk: string) {
+          throw printFailure;
+        },
+      },
+      stderr: { write: (chunk: string) => stderr.push(chunk) },
+      exit(code: number) {
+        exits.push(code);
+        throw Object.assign(new Error(`process.exit(${String(code)})`), {
+          code: 'RIFTY_PROCESS_EXIT',
+          exitCode: code,
+        });
+      },
+    };
     Object.defineProperty(globalThis, 'process', {
       configurable: true,
       writable: true,
-      value: {
-        stdout: {
-          write() {
-            throw printFailure;
-          },
-        },
-        stderr: { write: (chunk: string) => stderr.push(chunk) },
-        exit(code: number) {
-          exits.push(code);
-          throw Object.assign(new Error(`process.exit(${String(code)})`), {
-            code: 'RIFTY_PROCESS_EXIT',
-            exitCode: code,
-          });
-        },
-      },
+      value: proc,
     });
+    onTestFinished(
+      installConsole({ stdout: (t) => proc.stdout.write(t), stderr: (t) => proc.stderr.write(t) }),
+    );
 
     await runNodeEntry({
       kind: 'eval',
@@ -428,6 +438,9 @@ describe('runNodeEntry', () => {
       },
     };
     const proc = installNodeProcessShim(spec);
+    onTestFinished(
+      installConsole({ stdout: (t) => proc.stdout.write(t), stderr: (t) => proc.stderr.write(t) }),
+    );
     let competing: Promise<void> | undefined;
     proc.once('exit', () => {
       competing = Promise.resolve().then(() => {

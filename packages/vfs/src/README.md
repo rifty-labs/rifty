@@ -1,14 +1,9 @@
-# vfs owner
+# `@riftydev/vfs` source
 
-Virtual filesystem core: the in-memory tree (`memory.ts`, `memory-backend.ts`,
-`vfs-nodes.ts`), the synchronous `FsSync` contract and mirror (`fs-sync.ts`,
-`sync-mirror.ts`), symlink/mode/path/stat primitives (`links.ts`, `path.ts`,
-`stat-metadata.ts`, `errors.ts`, `interpreter-line.ts`), template-layered
-overlay (`layered-fs-sync.ts`), primordial-only tree traversal for guest-safe
-capture (`describe-tree.ts`), and OPFS persistence/preload/write-through storage
-(`opfs*.ts`, `boot.ts`, `mutation-intent.ts`, `storage-options.ts`).
+Belongs:
+- the interfaces (`types.ts`, `fs-sync.ts`), errors, path and stat vocabulary, `#!` reading;
+- stores: `memory*`, `vfs-nodes.ts`, `layered-fs-sync.ts`, primordial-only tree traversal (`describe-tree.ts`), `opfs*` (one write-through owner, `opfs-sync.ts`), and their selection (`boot.ts`, `opfs-storage.ts`);
+- the realm's view over a store: `sync-mirror.ts`, `links.ts` (the one follower of links, ADR-0596) and the Linux syscall answers `node:fs` and WASI share (`hard-link.ts`);
+- `mirror/`: a tree replicated to another realm.
 
-Node `node:fs` surface, file descriptors, and stream wrappers belong in
-`runtime-js`; snapshot binary codecs in `isolate-guest`; cross-realm sync-RPC
-transport in `io`/`kernel`; project catalog and durability lifecycle in
-`workbench`.
+Not: Node's argument checks and error text (`runtime-js/src/builtins/fs-*.ts`), WASI fds and rights (`runtime-wasi`), snapshot binary codecs (`isolate-guest`), git or npm layouts. A store never follows a link.

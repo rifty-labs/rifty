@@ -26,6 +26,21 @@ vm.runInNewContext('Object.prototype.toString.call(o)', { o: { [Symbol.toStringT
   Node "[object x]" · rifty "[object Object]"
 ```
 
+`node:crypto` is such an object too: Node's `crypto.constants` are read-only (main 806a0a49b, parity
+runner, Node v24.16.0, 2026-12-23; found in the Workbench terminal during PR #1080's review):
+
+```
+const vm = require('node:vm'), crypto = require('node:crypto');
+vm.runInNewContext("c.createHash('sha256').update('a').digest('hex')", { c: crypto })
+  Node ca978112ca1b… · rifty TypeError: Cannot assign to read only property 'OPENSSL_VERSION_NUMBER' of object '#<Object>'
+vm.runInNewContext('typeof c.createHash', { c: crypto })  → Node function · rifty the same TypeError
+vm.runInNewContext('o.a', { o: Object.freeze({ a: 1 }) }) → Node 1 · rifty TypeError … property 'a' …
+```
+
+The write-back fix alone does not make the first line work: with only `h = crypto.createHash` seeded,
+`h('sha256').update` is `undefined` in the context (Node: function), as every inherited method of a
+class instance (`typeof f().m` with `f: () => new A()`; #1079 records that gap).
+
 Code reading: post-run reconciliation `#sweepInto` (`membrane.ts`) assigns
 every own enumerable guest key back onto the host object, including unchanged
 non-writable ones (`process.release.name`, ADR-0345) → strict-mode TypeError.
@@ -36,7 +51,7 @@ mutation visibility, not write-back of read-only keys or brands). Compat ❌:
 
 ## Next
 
-Owner runtime-js. Trigger: a program seeding `process` (or any object with a
+Owner runtime-js. Trigger: a program seeding `process`, `crypto` (or any object with a
 read-only data property) into a vm context, or reading a seeded object's brand.
 Parity first under QuickJS: the calls above. May split at pickup: the
 read-only write-back throw and the brand loss are separate behaviors.

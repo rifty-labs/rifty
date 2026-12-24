@@ -5,14 +5,14 @@
  * chunk under the 1 MiB SAB ring (ADR-0084 #19): ADR-0365 read heads and
  * continuation replies are raw bytes (binary frame). ADR-0366 carries five
  * hot read/probe requests as binary path/range bodies; ADR-0576 §2's range write
- * is a binary body too; whole-file writes stay base64 JSON.
+ * and the whole-file write's chunks are binary bodies too.
  */
 
-/** Raw bytes per chunk. 256 KiB → ~342 KiB base64; + JSON framing < 1 MiB. */
+/** Raw bytes per chunk: one piece + its header and path fit the 1 MiB ring. */
 export const FS_RPC_CHUNK = 256 * 1024;
 const READ_HEAD_HEADER_BYTES = 8;
 const READ_RANGE_HEADER_BYTES = 16;
-const WRITE_RANGE_HEADER_BYTES = 12;
+const WRITE_HEADER_BYTES = 12;
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
@@ -117,52 +117,101 @@ export interface FsWriteRangeRequest {
   readonly data: Uint8Array;
 }
 
-/** ADR-0576 §2: f64LE position (-1 = `null`, the end) + u32LE path length + UTF-8 path + ≤ `FS_RPC_CHUNK` bytes. */
+export interface FsWriteChunkRequest {
+  readonly path: string;
+  /** The first piece creates or truncates, with `mode`; a later piece appends. */
+  readonly truncate: boolean;
+  readonly mode: number | undefined;
+  readonly data: Uint8Array;
+}
+
+/** A binary write body: f64LE head + u32LE path length + UTF-8 path + ≤ `FS_RPC_CHUNK` bytes. */
+function encodeWrite(path: string, data: Uint8Array, head: number): Uint8Array {
+  const pathBytes = UTF8_ENCODER.encode(path);
+  const payload = new Uint8Array(WRITE_HEADER_BYTES + pathBytes.byteLength + data.byteLength);
+  const view = new DataView(payload.buffer);
+  view.setFloat64(0, head, true);
+  view.setUint32(8, pathBytes.byteLength, true);
+  payload.set(pathBytes, WRITE_HEADER_BYTES);
+  payload.set(data, WRITE_HEADER_BYTES + pathBytes.byteLength);
+  return payload;
+}
+
+/** Validate a binary write body before the owner VFS is touched; `data` is a view of the payload. */
+function decodeWrite(payload: Uint8Array): {
+  readonly head: number;
+  readonly path: string;
+  readonly data: Uint8Array;
+} {
+  if (payload.byteLength < WRITE_HEADER_BYTES) {
+    throw new TypeError(
+      `fs binary write must contain a 12-byte header; got ${payload.byteLength} bytes`,
+    );
+  }
+  const view = new DataView(payload.buffer, payload.byteOffset, WRITE_HEADER_BYTES);
+  const dataStart = WRITE_HEADER_BYTES + view.getUint32(8, true);
+  if (dataStart > payload.byteLength) {
+    throw new TypeError('fs binary write path overruns its payload');
+  }
+  const data = payload.subarray(dataStart);
+  if (data.byteLength > FS_RPC_CHUNK) {
+    throw new TypeError(`fs binary write must not exceed FS_RPC_CHUNK (${FS_RPC_CHUNK})`);
+  }
+  let path: string;
+  try {
+    path = UTF8_DECODER.decode(payload.subarray(WRITE_HEADER_BYTES, dataStart));
+  } catch {
+    throw new TypeError('fs binary write path must be valid UTF-8');
+  }
+  return { head: view.getFloat64(0, true), path, data };
+}
+
+/** ADR-0576 §2: head = position, -1 = `null` (the end). */
 export function encodeFsWriteRangeRequest(
   path: string,
   data: Uint8Array,
   position: number | null,
 ): Uint8Array {
-  const pathBytes = UTF8_ENCODER.encode(path);
-  const payload = new Uint8Array(WRITE_RANGE_HEADER_BYTES + pathBytes.byteLength + data.byteLength);
-  const view = new DataView(payload.buffer);
-  view.setFloat64(0, position ?? -1, true);
-  view.setUint32(8, pathBytes.byteLength, true);
-  payload.set(pathBytes, WRITE_RANGE_HEADER_BYTES);
-  payload.set(data, WRITE_RANGE_HEADER_BYTES + pathBytes.byteLength);
-  return payload;
+  return encodeWrite(path, data, position ?? -1);
 }
 
-/** Validate a binary range write before the owner VFS is touched; `data` is a view of the payload. */
 export function decodeFsWriteRangeRequest(payload: Uint8Array): FsWriteRangeRequest {
-  if (payload.byteLength < WRITE_RANGE_HEADER_BYTES) {
-    throw new TypeError(
-      `fs binary range write must contain a 12-byte header; got ${payload.byteLength} bytes`,
-    );
-  }
-  const view = new DataView(payload.buffer, payload.byteOffset, WRITE_RANGE_HEADER_BYTES);
-  const at = view.getFloat64(0, true);
-  const pathLength = view.getUint32(8, true);
+  const { head: at, path, data } = decodeWrite(payload);
   if (at !== -1 && (!Number.isSafeInteger(at) || at < 0)) {
     throw new TypeError(
       `fs binary range write position must be -1 or a safe integer >= 0; got ${at}`,
     );
   }
-  const dataStart = WRITE_RANGE_HEADER_BYTES + pathLength;
-  if (dataStart > payload.byteLength) {
-    throw new TypeError('fs binary range write path overruns its payload');
-  }
-  const data = payload.subarray(dataStart);
-  if (data.byteLength > FS_RPC_CHUNK) {
-    throw new TypeError(`fs binary range write must not exceed FS_RPC_CHUNK (${FS_RPC_CHUNK})`);
-  }
-  let path: string;
-  try {
-    path = UTF8_DECODER.decode(payload.subarray(WRITE_RANGE_HEADER_BYTES, dataStart));
-  } catch {
-    throw new TypeError('fs binary range write path must be valid UTF-8');
-  }
   return { path, position: at === -1 ? null : at, data };
+}
+
+/**
+ * `fs.writeChunk`: head -1 = a later piece (appends); else the first piece's create mode, NaN = none.
+ * The path is a JSON string: a lone surrogate names the file the JSON requests (rename, rm) name.
+ */
+export function encodeFsWriteChunkRequest(
+  path: string,
+  data: Uint8Array,
+  first: boolean,
+  mode: number | undefined,
+): Uint8Array {
+  return encodeWrite(JSON.stringify(path), data, first ? (mode ?? Number.NaN) : -1);
+}
+
+export function decodeFsWriteChunkRequest(payload: Uint8Array): FsWriteChunkRequest {
+  const { head, path: text, data } = decodeWrite(payload);
+  if (head !== -1 && !Number.isNaN(head) && head >>> 0 !== head) {
+    throw new TypeError(`fs binary write chunk head must be -1, NaN or a uint32 mode; got ${head}`);
+  }
+  let path: unknown;
+  try {
+    path = JSON.parse(text);
+  } catch {
+    path = undefined;
+  }
+  if (typeof path !== 'string')
+    throw new TypeError('fs binary write chunk path must be a JSON string');
+  return { path, truncate: head !== -1, mode: head >= 0 ? head : undefined, data };
 }
 
 /** ADR-0365: encode total size + exact first chunk as one binary reply. */
@@ -201,7 +250,7 @@ export function decodeReadFileHead(value: unknown): FsReadHead {
   return { size, firstChunk };
 }
 
-/** Encode bytes to base64 (write requests; JSON-safe). */
+/** Encode bytes to base64 (JSON-safe). */
 export function bytesToBase64(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i] as number);

@@ -1,5 +1,6 @@
+import { format } from '@riftydev/io/internal';
 import { describe, expect, it } from 'vitest';
-import { formatArgs, formatNodeEvalPrintValue, inspect } from './inspect.ts';
+import { formatNodeEvalPrintValue, inspect } from './inspect.ts';
 
 describe('inspect', () => {
   it('formats primitives', () => {
@@ -16,8 +17,12 @@ describe('inspect', () => {
 
   it('formats negative zero as Node does (`-0`, also nested)', () => {
     // Node v24.16.0: `node -e "console.log(-0, [-0], {z: -0})"` → `-0 [ -0 ] { z: -0 }`
-    expect(formatArgs([-0, [-0], { z: -0 }])).toBe('-0 [ -0 ] { z: -0 }');
+    expect(format(-0, [-0], { z: -0 })).toBe('-0 [ -0 ] { z: -0 }');
     expect(inspect(0)).toBe('0');
+  });
+
+  it('a Map without its prototype does not throw', () => {
+    expect(() => inspect(Object.setPrototypeOf(new Map([[1, 2]]), null))).not.toThrow();
   });
 
   it('formats arrays', () => {
@@ -34,8 +39,8 @@ describe('inspect', () => {
     expect(inspect(o)).toBe("<ref *1> { name: 'root', self: [Circular *1] }");
   });
 
-  it('formatArgs passes strings through verbatim', () => {
-    expect(formatArgs(['hello', 1, { a: 1 }])).toBe('hello 1 { a: 1 }');
+  it("console.log's format passes strings through verbatim", () => {
+    expect(format('hello', 1, { a: 1 })).toBe('hello 1 { a: 1 }');
   });
 
   it('formats functions with name', () => {
@@ -56,7 +61,7 @@ describe('inspect', () => {
       'Error: print-nope\n    at eval ([eval]:1:16)\n    at /project/runtime-js/loader.ts:1:1';
     const originalStack = error.stack;
 
-    await expect(formatNodeEvalPrintValue(Promise.reject(error))).resolves.toBe(
+    await expect(formatNodeEvalPrintValue(Promise.reject(error), {})).resolves.toBe(
       'Promise {\n  <rejected> Error: print-nope\n      at [eval]:1:16\n}',
     );
     expect(error.stack).toBe(originalStack);
@@ -78,7 +83,7 @@ describe('inspect', () => {
     let pendingOutput: Promise<string>;
     let interceptedCalls: number;
     try {
-      pendingOutput = formatNodeEvalPrintValue(new Promise(() => {}));
+      pendingOutput = formatNodeEvalPrintValue(new Promise(() => {}), {});
       interceptedCalls = calls;
     } finally {
       Object.defineProperty(Promise, 'resolve', descriptor);

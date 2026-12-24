@@ -1,4 +1,4 @@
-import { normalizePreviewPrefix } from '@riftydev/io';
+import { normalizePreviewPrefix, validateGuestMaxCpus } from '@riftydev/io';
 import type { PtyPreview, PtyPreviewReq } from '../glue/pty-protocol.ts';
 import { assertPublicProjectRoot } from '../workers/guest-layout.ts';
 import {
@@ -73,6 +73,8 @@ export interface WorkbenchOwnerBootConfig {
   readonly publicProjectRoot?: string;
   /** Provisional. Serve original npm and npx from the matching same-origin asset. */
   readonly npmImageUrl?: string;
+  /** Guests see min(host logical cores, this); omission = 4 (ADR-0629). */
+  readonly maxCpus?: number;
   readonly playgroundUrlContext?: {
     readonly apiBaseUrl: string;
     readonly clientUrl: string;
@@ -132,6 +134,13 @@ export type WorkbenchOwnerToPageMessage =
       readonly projectToken: OwnerProjectToken;
       /** Owner-born cwd; page must not reproduce the private project layout. */
       readonly projectRoot: string;
+      /** The project opened without its packages; why, for the user (ADR-0635). */
+      readonly packageFailure?: string;
+    }
+  /** An install completed in a project opened with a `packageFailure`. */
+  | {
+      readonly type: 'workbench:project-packages-restored';
+      readonly projectToken: OwnerProjectToken;
     }
   | {
       readonly type: 'workbench:project-pty';
@@ -236,7 +245,13 @@ function inspectBootConfig(value: unknown): WorkbenchOwnerBootConfig {
     optionalKeys(
       config,
       ['deployment', 'packageAcquisition', 'storage'],
-      ['legacyWorkspacePrefix', 'publicProjectRoot', 'npmImageUrl', 'playgroundUrlContext'],
+      [
+        'legacyWorkspacePrefix',
+        'publicProjectRoot',
+        'npmImageUrl',
+        'maxCpus',
+        'playgroundUrlContext',
+      ],
     ),
     'owner boot config',
   );
@@ -347,6 +362,9 @@ function inspectBootConfig(value: unknown): WorkbenchOwnerBootConfig {
     ...(own(config, 'npmImageUrl')
       ? { npmImageUrl: absoluteHttpUrl(config.npmImageUrl, 'owner npm image URL') }
       : {}),
+    ...(own(config, 'maxCpus')
+      ? { maxCpus: validateGuestMaxCpus(config.maxCpus, 'owner boot maxCpus') }
+      : {}),
     ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     ...(playgroundUrlContext === undefined ? {} : { playgroundUrlContext }),
   });
@@ -372,12 +390,26 @@ export function inspectWorkbenchOwnerToPageMessage(value: unknown): WorkbenchOwn
       });
     }
     case 'workbench:project-opened': {
-      exact(message, ['type', 'opId', 'projectToken', 'projectRoot'], 'project-opened message');
+      exact(
+        message,
+        optionalKeys(message, ['type', 'opId', 'projectToken', 'projectRoot'], ['packageFailure']),
+        'project-opened message',
+      );
       return Object.freeze({
         type: message.type,
         opId: nonEmptyString(message.opId, 'project-opened opId'),
         projectToken: ownerProjectToken(message.projectToken),
         projectRoot: absoluteProjectRoot(message.projectRoot),
+        ...(own(message, 'packageFailure')
+          ? { packageFailure: nonEmptyString(message.packageFailure, 'project package failure') }
+          : {}),
+      });
+    }
+    case 'workbench:project-packages-restored': {
+      exact(message, ['type', 'projectToken'], 'project-packages-restored message');
+      return Object.freeze({
+        type: message.type,
+        projectToken: ownerProjectToken(message.projectToken),
       });
     }
     case 'workbench:project-pty': {

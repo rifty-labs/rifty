@@ -22,6 +22,15 @@ can report to the root. Other fs callback adapters, promise jobs and
 native await are outside the direct callback boundary. See `child-lifecycle-gaps`
 for stdin and disconnect ordering.
 
+### Console colours in a promise job
+
+Console colours read the active process's env (`tty-colors.ts` `colorProcess`), so a same-realm
+child's console in a promise job decides by its parent's (PR #995 review, parity runner vs Node
+24.16.0). Parent `process.env.FORCE_COLOR = '1'`, child spawned with `env: { FORCE_COLOR: '0' }`
+running `console.log(1); Promise.resolve().then(() => { console.log(2); console.error(3); })`:
+Node child stdout `1\n2\n`, stderr `3\n`; rifty `1\n\x1b[33m2\x1b[39m\n`, `\x1b[33m3\x1b[39m\n`
+(a `setTimeout` callback is the child's: plain). On main the console never coloured.
+
 ### Shell output in a same-realm child
 
 In a file child with captured stdout, run the following (`node child.cjs` on

@@ -474,6 +474,7 @@ function run(source: string): Promise<number | typeof NATURAL_EXIT> {
   return runToExit(() => {
     // `node -e` only: a file's realm has no builtin-module globals.
     installEvalBuiltinGlobals();
+    riftyProcess.argv = [riftyProcess.execPath];
     return runNodeEntry({
       kind: 'eval',
       vfs: syncMirror(),

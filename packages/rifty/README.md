@@ -163,11 +163,43 @@ await sandbox.restart({
 console.log(sandbox.capabilityReport);
 ```
 
+If the bin ends before it listens on `port`, `startBin` rejects at once with
+`SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
+printed, and the message ends with that stderr (a Node API rifty lacks that ended it: its
+`NotImplementedError`, with the same output). A bin that lives on without the port rejects after
+10 s, with the same `stdout` and `stderr` and the ports it does listen on. A start that fails once
+the bin was launched closes the Worker; files a bin wrote before it ended are kept if storage takes
+them within 10 s. Fix the files in
+`sandbox.restart({ preview, beforeStart: (fs) => fs.writeFile(…) })`, then call `startBin` again. A
+bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your own timeout and
+`restart`.
+
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
+
+### Files read on first use
+
+Two files are read by the first call that needs them, from beside the Worker's own:
+`zlib.wasm` (26 KB gzipped, the first compression) and `node-crypto.wasm` (0.7 MB gzipped, the first
+`node:crypto` key, signature, cipher or password hash). Vite's and webpack's builds emit them there. Another bundler: copy
+every `.wasm` of `@riftydev/runtime-js/dist` there, or set `globalThis.__RIFTY_ASSETS_URL` in the
+Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
+serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not
+affected):
+
+```js
+import '@riftydev/workbench/no-coi-toolchain-worker';
+import file from '@riftydev/runtime-js/zlib.wasm?url';
+if (file.endsWith('/zlib.wasm')) // the dev server; a build hashes the names and finds them itself
+  globalThis.__RIFTY_ASSETS_URL = new URL('.', new URL(file, location.href)).href;
+```
+
+Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es2022' } }`.
+Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs
+it; the error names the file, its URL and what to do.
 
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one
 literal native directory before preload; omission keeps existing origin-root
@@ -614,6 +646,12 @@ preview bridge. `restart` is explicit because an alive CPU-wedged Worker cannot
 self-report; it visibly reloads the supplied iframe and reports whether a
 public write lacked its flush acknowledgement. Threaded WASM still throws by
 named feature.
+
+Generic mode takes `maxCpus`: guest programs see `min(host logical cores, maxCpus)` CPUs
+(`os.availableParallelism()`, `os.cpus().length`, `navigator.hardwareConcurrency`), default 4.
+It caps, never inflates; any positive integer, anything else rejects before any effect.
+Toolchain mode refuses it: its realms report 1 CPU (no `worker_threads` there), and a project
+command's `navigator.hardwareConcurrency` stays the browser's. See ADR-0629.
 
 `createSandbox` degrades gracefully: OPFS init failure falls back to in-memory
 storage (`sandbox.vfs.reason`), and service-worker registration failure only

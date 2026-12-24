@@ -20,22 +20,31 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
-import { registerNodeEvalDrainLifecycle } from '../internal/event-loop-keepalive.ts';
+import {
+  drainProgramEntry,
+  registerNodeEvalDrainLifecycle,
+} from '../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import { forgetUncountedSources } from '../internal/pending-imports.ts';
+import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
+import type { EsmTransformStore } from '../module-loader/esm-transform-store.ts';
 import {
   type ModuleLoader,
+  type NodeEvalScriptRunner,
   createModuleLoader,
   createNodeEvalScriptRunner,
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
+import { isBrokenEsModule, parsesAsJavaScriptScript } from '../module-loader/node-eval-error.ts';
+import { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
-import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
+import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
+import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
+import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import { installPerformance } from './perf_hooks.ts';
 import {
@@ -51,6 +60,7 @@ import {
 
 const utf8 = new TextDecoder();
 const reflectApplyPrimordial = Reflect.apply;
+const PromisePrimordial = Promise;
 const reflectDefinePropertyPrimordial = Reflect.defineProperty;
 const reflectDeletePropertyPrimordial = Reflect.deleteProperty;
 
@@ -67,12 +77,17 @@ function publishMainModule(module: object): void {
 }
 
 interface NodeEvalTerminalProcess {
-  writeStdout(chunk: string): void;
+  /** `-p`: the global console's `log` once the script has run, called bare (Node's `internal/process/execution`). */
+  printer(): (value: unknown) => void;
+  /** The global console's options for stdout (a promise's `-p` line). */
+  printOptions(): InspectOptions;
   writeStderr(chunk: string): void;
   terminateFatal(reason: unknown): unknown;
 }
 
 function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
+  // Node's `require('internal/console/global')`: the console the program started with.
+  const programConsole = globalThis.console as unknown as { readonly log: unknown };
   const process = (
     globalThis as typeof globalThis & {
       process?: {
@@ -84,23 +99,23 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
   ).process;
   const stdout = process?.stdout;
   const stderr = process?.stderr;
-  const writeStdout = stdout?.write;
   const writeStderr = stderr?.write;
   const exit = process?.exit;
   if (
     process === undefined ||
     stdout === undefined ||
     stderr === undefined ||
-    typeof writeStdout !== 'function' ||
     typeof writeStderr !== 'function' ||
     typeof exit !== 'function'
   ) {
     throw new Error('node eval requires the active process stdout, stderr, and exit');
   }
   return {
-    writeStdout(chunk) {
-      reflectApplyPrimordial(writeStdout, stdout, [chunk]);
+    printer() {
+      const log = programConsole.log as (value: unknown) => void;
+      return (value) => reflectApplyPrimordial(log, undefined, [value]);
     },
+    printOptions: () => autoInspectOptions(stdout),
     writeStderr(chunk) {
       reflectApplyPrimordial(writeStderr, stderr, [chunk]);
     },
@@ -209,10 +224,16 @@ export interface RunNodeProgramEntryOptions {
   /** Loader factory seam (tests inject; production uses the real loader). */
   readonly createLoader?: (
     vfs: FsSync,
-    opts: { cwd: string; twinSubstitution?: TwinSubstitution },
+    opts: {
+      cwd: string;
+      twinSubstitution?: TwinSubstitution;
+      esmTransformStore?: EsmTransformStore;
+    },
   ) => ModuleLoader;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** The session's ESM transform store (ADR-0631); absent = every realm transforms alone. */
+  readonly esmTransformStore?: EsmTransformStore;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -220,13 +241,33 @@ export interface RunNodeEvalEntryOptions {
   readonly vfs: FsSync;
   readonly cwd: string;
   readonly source: string;
+  /** The program is what `process.stdin` delivers up to its end; `source` is ''. */
+  readonly fromStdin?: true;
   readonly print: boolean;
   readonly explicitCommonJs: boolean;
+  /**
+   * ES module source runs as one: by syntax, or by `--input-type`. Absent (the isolate host):
+   * the source has no ES modules, `import()` included.
+   */
+  readonly esModule?: 'detect' | 'always' | 'never';
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
 }
 
-export type RunNodeEntryOptions = RunNodeProgramEntryOptions | RunNodeEvalEntryOptions;
+/** A worker thread's `new Worker(source, { eval: true })` program. */
+export interface RunNodeWorkerEvalEntryOptions {
+  readonly kind: 'worker-eval';
+  readonly vfs: FsSync;
+  readonly cwd: string;
+  readonly source: string;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitution;
+}
+
+export type RunNodeEntryOptions =
+  | RunNodeProgramEntryOptions
+  | RunNodeEvalEntryOptions
+  | RunNodeWorkerEvalEntryOptions;
 
 function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | null {
   const candidates = [ns.__promise];
@@ -240,6 +281,36 @@ function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | nu
     if (typeof then === 'function') return candidate as PromiseLike<unknown>;
   }
   return null;
+}
+
+/** Node's `readStdin` (`internal/process/execution`): the program is fd 0 up to its end. */
+function readStdinProgram(): Promise<string> {
+  const { stdin } = globalThis.process;
+  return new PromisePrimordial((resolve, reject) => {
+    let source = '';
+    stdin.setEncoding('utf8');
+    stdin.on('data', (chunk) => {
+      source += chunk;
+    });
+    stdin.once('error', reject);
+    stdin.on('end', () => {
+      stdin.removeListener('error', reject);
+      resolve(source);
+    });
+  });
+}
+
+/**
+ * ADR-0445: Node delivers an entry's failure to `uncaughtException`; a handled one leaves the
+ * loop running. The fatal report prints the loader's error in Node's shape itself, frames
+ * included; the text-built stand-in is for hosts that print `err.stack`.
+ */
+function entryFailed(err: unknown, origin: UncaughtOrigin): void {
+  const printed = nodeFatalReportInstalled() ? err : asNodePrintedError(err);
+  const outcome = dispatchUncaughtException(printed, origin);
+  if (outcome.kind === 'handled') return;
+  if (outcome.kind === 'exited') throw outcome.signal;
+  throw terminateFatalToParent(printed) ?? printed;
 }
 
 /** Import the resolved Node entry (or a `.bin` launcher's target) via the loader. */
@@ -258,11 +329,29 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // `process`, its streams, or their methods. Late eval terminals are runtime
     // work and must not trust guest-mutated globals.
     const terminalProcess = captureNodeEvalTerminalProcess();
-    setFatalEvalSource(opts.source);
-    const preparation = prepareNodeEvalCompiler(opts.source);
+    const source = opts.fromStdin ? await readStdinProgram() : opts.source;
+    const name = opts.fromStdin ? '[stdin]' : '[eval]';
+    // Node's detection for eval source has no CommonJS wrapper: a script that redeclares
+    // `module` or `require` stays one.
+    const detect = opts.esModule === 'detect' && !parsesAsJavaScriptScript(source);
+    if (
+      opts.esModule === 'always' ||
+      (detect && detectJavaScriptKind(undefined, source, true) === 'esm')
+    ) {
+      return runNodeEvalModule(opts, source);
+    }
+    setFatalEvalSource(source);
+    const preparation = prepareNodeEvalCompiler(source);
     const compiler = preparation === undefined ? undefined : await preparation;
+    if (
+      detect &&
+      isBrokenEsModule(source) &&
+      !compiler?.requiresTypeScriptEvalContext(source, parsesAsJavaScriptScript)
+    ) {
+      return runNodeEvalModule(opts, source);
+    }
     setFatalEvalRejection((reason) =>
-      projectNodeEvalError(reason, opts.source, 'unhandled', compiler),
+      projectNodeEvalError(reason, source, 'unhandled', compiler, name),
     );
     let completion: unknown;
     let printCompletion = opts.print;
@@ -272,32 +361,37 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         cwd: opts.cwd,
         explicitCommonJs: opts.explicitCommonJs,
         compiler,
+        name,
+        imports: opts.esModule !== undefined,
         ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
-      }).run(opts.source);
+      }).run(source);
     } catch (error) {
       // ADR-0445: a listener-handled eval throw continues with no `-p` result.
       const outcome = dispatchUncaughtException(error, 'uncaughtException');
       if (outcome.kind === 'exited') throw outcome.signal;
       if (outcome.kind !== 'handled')
-        throw projectNodeEvalError(error, opts.source, 'sync', compiler);
+        throw projectNodeEvalError(error, source, 'sync', compiler, name);
       printCompletion = false;
     }
+    const print = printCompletion ? terminalProcess.printer() : undefined;
     registerNodeEvalDrainLifecycle({
       // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
       beforeExit: () => {
-        if (!printCompletion) return;
-        const now = formatNodeEvalPrintValueNow(completion);
-        if (now !== null) return void terminalProcess.writeStdout(`${now}\n`);
+        if (print === undefined) return;
+        if (!(completion instanceof PromisePrimordial)) return void print(completion);
+        const promise = completion;
         return (async () => {
-          terminalProcess.writeStdout(`${await formatNodeEvalPrintValue(completion)}\n`);
+          const options = terminalProcess.printOptions();
+          print(await formatNodeEvalPrintValue(promise, options));
         })();
       },
       projectUnhandled: (reason, origin) =>
         projectNodeEvalError(
           reason,
-          opts.source,
+          source,
           origin === 'uncaught-error' ? 'uncaught' : 'unhandled',
           compiler,
+          name,
         ),
       terminateUnhandled: (reason) => {
         terminalProcess.writeStderr(
@@ -317,10 +411,31 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     });
     return;
   }
-  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+  const loaderOptions = {
     cwd: opts.cwd,
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
-  });
+  };
+  const evalRunner =
+    opts.kind === 'worker-eval'
+      ? createNodeEvalScriptRunner({
+          ...loaderOptions,
+          vfs: opts.vfs,
+          name: WORKER_EVAL,
+          explicitCommonJs: false,
+          imports: true,
+          compiler: await prepareNodeEvalCompiler(opts.source),
+        })
+      : undefined;
+  const loader =
+    opts.kind === 'worker-eval'
+      ? (evalRunner as NodeEvalScriptRunner).loader
+      : (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+          ...loaderOptions,
+          // Not an eval Worker's: its source is at no path a guest can write (ADR-0631 §3).
+          ...(opts.esmTransformStore === undefined
+            ? {}
+            : { esmTransformStore: opts.esmTransformStore }),
+        });
   // Use the original resolution. Looking up a failed entry again can retry a download.
   let origin: UncaughtOrigin = 'uncaughtException';
   const onEsm = () => {
@@ -330,6 +445,16 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // ADR-0449 §5: `--require` preloads, in order, from the cwd, before the entry.
     for (const preload of nodeStartupOptions().preloads) {
       requirePreload(loader, preload, opts.cwd);
+    }
+    if (opts.kind === 'worker-eval') {
+      const { source } = opts;
+      if (
+        !parsesAsJavaScriptScript(source) &&
+        detectJavaScriptKind(undefined, source, true) === 'esm'
+      )
+        throw evalModuleGap();
+      (evalRunner as NodeEvalScriptRunner).run(source);
+      return;
     }
     if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {
       const shim = utf8.decode(linkView(opts.vfs).readFileBytesSync(opts.entryPath));
@@ -360,16 +485,32 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // on the child stderr instead of rifty's ModuleLoadError name + frames
     // (backlog/runtime-js/node-entry-miss-node-shape). All other throws are
     // re-raised unchanged.
-    // The fatal report prints the loader's error in Node's shape itself, frames
-    // included; the text-built stand-in is for hosts that print `err.stack`.
-    const printed = nodeFatalReportInstalled() ? err : asNodePrintedError(err);
-    // ADR-0445: Node delivers an entry throw to `uncaughtException`; a handled
-    // one leaves the loop running.
-    const outcome = dispatchUncaughtException(printed, origin);
-    if (outcome.kind === 'handled') return;
-    if (outcome.kind === 'exited') throw outcome.signal;
-    throw terminateFatalToParent(printed) ?? printed;
+    entryFailed(err, origin);
   }
+}
+
+/**
+ * ES module source: Node's entry evaluated by its ES module loader, so its loop drains from
+ * launch (ADR-0594: a stalled top-level await ends there); a shared realm waits for it (§7).
+ */
+async function runNodeEvalModule(opts: RunNodeEvalEntryOptions, source: string): Promise<void> {
+  if (opts.print) {
+    const stack = 'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input';
+    const error = new Error('--print cannot be used with ESM input');
+    return entryFailed(
+      Object.assign(error, { stack, code: 'ERR_EVAL_ESM_CANNOT_PRINT' }),
+      'uncaughtException',
+    );
+  }
+  const evaluation = createNodeEvalScriptRunner(opts)
+    .importModule(source)
+    .then(
+      () => {},
+      (error: unknown) => entryFailed(error, 'unhandledRejection'),
+    );
+  await (isSharedRealm()
+    ? evaluation
+    : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY }));
 }
 
 /** Node's `Module._preloadModules`: a miss names the synthetic `internal/preload` parent. */

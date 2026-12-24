@@ -1,4 +1,3 @@
-import { NotImplementedError } from '@riftydev/io';
 import { internalsShims } from '@riftydev/shadow-registry';
 import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
@@ -265,23 +264,6 @@ async function project(): Promise<MemoryVfs> {
   return vfs;
 }
 
-async function expectBinCollision(run: Promise<unknown>): Promise<NotImplementedError> {
-  let caught: unknown;
-  try {
-    await run;
-  } catch (error) {
-    caught = error;
-  }
-  expect.soft(caught).toBeInstanceOf(NotImplementedError);
-  expect
-    .soft((caught as NotImplementedError | undefined)?.feature)
-    .toBe('npm-client.bin-collision-reify');
-  if (!(caught instanceof NotImplementedError)) {
-    throw new Error('Expected npm-client.bin-collision-reify');
-  }
-  return caught;
-}
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -448,182 +430,107 @@ describe('shadow materialized-bin commit authority', () => {
     ['shadow-first', { esbuild: '^0.28.0', 'provider-z': '1.0.0' }],
     ['ordinary-first', { 'provider-z': '1.0.0', esbuild: '^0.28.0' }],
   ])(
-    '[fault: frozen-assumption] rejects current same-scope collision before effects (%s)',
+    '[fault: frozen-assumption] settles a materialized bin against an ordinary claimant in npm order (%s)',
     async (_name, dependencies) => {
       const rival = await registryEntry('provider-z', '1.0.0', {
         bin: { esbuild: 'bin/provider.js' },
         files: { 'bin/provider.js': 'throw new Error("provider-z");\n' },
       });
       const vfs = await project();
-      const reports: string[] = [];
+      const options = { vfs, cwd: '/project', registry: registry(rival), onSubstitution: () => {} };
 
-      const collision = await expectBinCollision(
-        install('fixture', '1.0.0', dependencies, {
-          vfs,
-          cwd: '/project',
-          registry: registry(rival),
-          onSubstitution: (line) => reports.push(line),
-        }),
-      );
-      expect(collision.message).toBe(
-        'Not implemented: npm-client.bin-collision-reify (invariant=claim-uniqueness claimSet=current nodeModulesDir=node_modules command=esbuild firstOwner=provider-z secondOwner=esbuild)',
-      );
-
-      expect.soft(reports).toEqual([]);
-      expect.soft(await vfs.exists('/project/node_modules')).toBe(false);
-      expect.soft(await vfs.exists('/project/package-lock.json')).toBe(false);
+      for (const _install of ['fresh', 'replay']) {
+        await install('fixture', '1.0.0', dependencies, options);
+        expect(await vfs.readFileText('/project/node_modules/.bin/esbuild')).toBe(
+          launcher('esbuild', 'bin/esbuild'),
+        );
+      }
     },
   );
 
-  it('[fault: observable-order] rejects a prior owner transition with zero new effects', async () => {
+  it('[fault: observable-order] hands the launcher over when its owner is replaced', async () => {
     const rival = await registryEntry('provider-z', '1.0.0', {
       bin: { esbuild: 'bin/provider.js' },
       files: { 'bin/provider.js': 'throw new Error("provider-z");\n' },
     });
     const vfs = await project();
-    const fixtureRegistry = registry(rival);
-    await install(
-      'fixture',
-      '1.0.0',
-      { 'provider-z': '1.0.0' },
-      { vfs, cwd: '/project', registry: fixtureRegistry },
-    );
-    const oldLock = await vfs.readFileText('/project/package-lock.json');
-    const reports: string[] = [];
-    const writes: string[] = [];
-    const writeFile = vfs.writeFile.bind(vfs);
-    vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
-      if (path.startsWith('/project/node_modules/') || path === '/project/package-lock.json') {
-        writes.push(path);
-      }
-      await writeFile(path, data);
-    });
+    const options = { vfs, cwd: '/project', registry: registry(rival), onSubstitution: () => {} };
+    const launcherText = () => vfs.readFileText('/project/node_modules/.bin/esbuild');
 
-    const collision = await expectBinCollision(
-      install(
-        'fixture',
-        '1.0.0',
-        { esbuild: '^0.28.0' },
-        {
-          vfs,
-          cwd: '/project',
-          registry: fixtureRegistry,
-          onSubstitution: (line) => reports.push(line),
-        },
-      ),
-    );
-    expect(collision.message).toBe(
-      'Not implemented: npm-client.bin-collision-reify (invariant=prior-owner-continuity nodeModulesDir=node_modules command=esbuild priorOwner=provider-z currentOwner=esbuild)',
-    );
-
-    expect.soft(reports).toEqual([]);
-    expect.soft(writes).toEqual([]);
-    expect.soft(await vfs.readFileText('/project/package-lock.json')).toBe(oldLock);
-    expect.soft(await vfs.exists('/project/node_modules/esbuild')).toBe(false);
-    expect(await vfs.readFileText('/project/node_modules/.bin/esbuild')).toBe(
-      launcher('provider-z', 'bin/provider.js'),
-    );
+    await install('fixture', '1.0.0', { 'provider-z': '1.0.0' }, options);
+    expect(await launcherText()).toBe(launcher('provider-z', 'bin/provider.js'));
+    await install('fixture', '1.0.0', { esbuild: '^0.28.0' }, options);
+    expect(await launcherText()).toBe(launcher('esbuild', 'bin/esbuild'));
   });
 
-  it('[fault: frozen-assumption] rejects a recorded prior duplicate with zero new effects', async () => {
+  it('[fault: corrupt-input] keeps the claimant a hand-edited lock leaves, whatever else that lock claims', async () => {
     const providerA = await registryEntry('provider-a', '1.0.0', {
       bin: { shared: 'bin/a.js' },
       files: { 'bin/a.js': 'throw new Error("provider-a");\n' },
     });
-    const providerZ = await registryEntry('provider-z', '1.0.0', {
-      bin: { providerZ: 'bin/z.js' },
-      files: { 'bin/z.js': 'throw new Error("provider-z");\n' },
-    });
     const vfs = await project();
-    const fixtureRegistry = registry(providerA, providerZ);
-    await install(
-      'fixture',
-      '1.0.0',
-      { 'provider-a': '1.0.0', 'provider-z': '1.0.0' },
-      { vfs, cwd: '/project', registry: fixtureRegistry },
-    );
+    const options = { vfs, cwd: '/project', registry: registry(providerA) };
+    await install('fixture', '1.0.0', { 'provider-a': '1.0.0' }, options);
     const lockPath = '/project/package-lock.json';
     const lockfile = JSON.parse(await vfs.readFileText(lockPath)) as {
-      packages: Record<string, { bin?: Record<string, string> }>;
+      packages: Record<string, object>;
     };
-    const priorProviderZ = lockfile.packages['node_modules/provider-z'];
-    if (!priorProviderZ) throw new Error('test setup: provider-z lock entry missing');
-    priorProviderZ.bin = { shared: 'bin/z.js' };
+    await vfs.mkdir('/.bin', { recursive: true });
+    await vfs.writeFile('/.bin/outside', 'kept');
+    lockfile.packages['node_modules/provider-z'] = {
+      version: '1.0.0',
+      bin: { shared: 'bin/z.js', gone: 'bin/z.js' },
+    };
+    lockfile.packages['node_modules/../../outside'] = { version: '1.0.0', bin: 'bin/z.js' };
     await vfs.writeFile(lockPath, JSON.stringify(lockfile));
-    const priorLock = await vfs.readFileText(lockPath);
-    const reports: string[] = [];
-    const writes: string[] = [];
-    const writeFile = vfs.writeFile.bind(vfs);
-    vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
-      if (path.startsWith('/project/node_modules/') || path === lockPath) writes.push(path);
-      await writeFile(path, data);
-    });
+    await vfs.writeFile('/project/node_modules/.bin/gone', 'stale');
 
-    const collision = await expectBinCollision(
-      install(
-        'fixture',
-        '1.0.0',
-        { 'provider-a': '1.0.0' },
-        {
-          vfs,
-          cwd: '/project',
-          registry: fixtureRegistry,
-          onSubstitution: (line) => reports.push(line),
-        },
-      ),
-    );
-    expect(collision.message).toBe(
-      'Not implemented: npm-client.bin-collision-reify (invariant=claim-uniqueness claimSet=prior nodeModulesDir=node_modules command=shared firstOwner=provider-a secondOwner=provider-z)',
-    );
+    // Another root request, so the lock is not replayed whole.
+    await install('fixture', '1.0.0', { 'provider-a': '^1.0.0' }, options);
 
-    expect.soft(reports).toEqual([]);
-    expect.soft(writes).toEqual([]);
-    expect.soft(await vfs.readFileText(lockPath)).toBe(priorLock);
+    const bins = await vfs.readdir('/project/node_modules/.bin');
+    expect(bins.map(({ name }) => name)).toEqual(['shared']);
     expect(await vfs.readFileText('/project/node_modules/.bin/shared')).toBe(
       launcher('provider-a', 'bin/a.js'),
     );
+    expect(await vfs.readFileText('/.bin/outside')).toBe('kept');
   });
 
-  it('[fault: provenance-lie][fault: sibling-drift] names an npm-recorded prior owner omitted by the current install', async () => {
+  it('[fault: provenance-lie][fault: sibling-drift] installs over an npm lock whose peer owned a launcher', async () => {
     const vfs = await project();
-    const lockPath = '/project/package-lock.json';
-    const priorLock = JSON.stringify(
-      {
+    await vfs.writeFile(
+      '/project/package-lock.json',
+      JSON.stringify({
         name: 'fixture',
         version: '1.0.0',
         lockfileVersion: 3,
         requires: true,
         packages: {
-          '': { version: '1.0.0' },
+          '': { version: '1.0.0', dependencies: { gone: '1.0.0' } },
           'node_modules/@grpc/proto-loader': {
             version: '0.8.0',
             peer: true,
-            bin: {
-              'proto-loader-gen-types': 'build/bin/proto-loader-gen-types.js',
-            },
+            bin: { 'proto-loader-gen-types': 'build/bin/proto-loader-gen-types.js' },
           },
         },
+      }),
+    );
+    await vfs.mkdir('/project/node_modules/.bin', { recursive: true });
+    await vfs.writeFile('/project/node_modules/.bin/proto-loader-gen-types', 'stale');
+
+    const { lockfile } = await install(
+      'fixture',
+      '1.0.0',
+      {},
+      {
+        vfs,
+        cwd: '/project',
+        registry: registry(),
       },
-      null,
-      2,
-    );
-    await vfs.writeFile(lockPath, priorLock);
-    const writes: string[] = [];
-    const writeFile = vfs.writeFile.bind(vfs);
-    vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
-      if (path.startsWith('/project/node_modules/') || path === lockPath) writes.push(path);
-      await writeFile(path, data);
-    });
-
-    const collision = await expectBinCollision(
-      install('fixture', '1.0.0', {}, { vfs, cwd: '/project', registry: registry() }),
     );
 
-    expect(collision.message).toBe(
-      'Not implemented: npm-client.bin-collision-reify (invariant=prior-owner-continuity nodeModulesDir=node_modules command=proto-loader-gen-types priorOwner=@grpc/proto-loader currentOwner=<none>)',
-    );
-    expect.soft(writes).toEqual([]);
-    expect(await vfs.readFileText(lockPath)).toBe(priorLock);
+    expect(Object.keys(lockfile.packages)).toEqual(['']);
+    expect(await vfs.readdir('/project/node_modules/.bin')).toEqual([]);
   });
 
   it('[fault: provenance-lie] excludes a unique acquired-twin command from disk, result, and acquisition lock entry', async () => {

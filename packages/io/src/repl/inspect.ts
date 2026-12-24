@@ -26,6 +26,7 @@ const reflectApplyPrimordial = Reflect.apply;
 const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
 const getPrototypeOfPrimordial = Object.getPrototypeOf;
 
+const SafeMap = primordials.SafeMap as MapConstructor;
 const datePrototype = Date.prototype;
 const objectPrototype = Object.prototype;
 const datePrimordialGetTime = Date.prototype.getTime;
@@ -221,7 +222,9 @@ function inspectValue(
   // `buffer.INSPECT_MAX_BYTES`. Checked before the generic Uint8Array/object
   // paths so a Buffer never falls through to a key dump.
   if (Buffer.isBuffer(value)) return formatBuffer(value as Uint8Array, depth, context, maxDepth);
-  if (value instanceof Map) return formatMap(value, depth, context, maxDepth);
+  // Node's `SafeMap` (a monitor's `percentiles`) is no `instanceof Map`.
+  if (value instanceof Map || value instanceof SafeMap)
+    return formatMap(value, depth, context, maxDepth);
   if (value instanceof Set) return formatSet(value, depth, context, maxDepth);
   if (Array.isArray(value)) return formatArray(value, depth, context, maxDepth);
   if (type === 'object') return formatObject(value as object, depth, context, maxDepth);
@@ -538,6 +541,18 @@ export function timeoutInspect(this: object, _: number, options: InspectOptions)
   return inspect(this, { ...options, depth: 0, customInspect: false });
 }
 
+const histogramHooks = new (primordials.SafeWeakSet as WeakSetConstructor)<object>();
+/** Node's own `Histogram.prototype[inspect.custom]`, called by the formatter; a guest's hook is not. */
+export function readHistogramHook(hook: object): void {
+  histogramHooks.add(hook);
+}
+/** The hook, two prototypes up from a histogram of either kind. */
+function isHistogram(proto: object): boolean {
+  const base = getPrototypeOfPrimordial(proto);
+  const hook = base && getOwnPropertyDescriptorPrimordial(base, customInspect)?.value;
+  return typeof hook === 'function' && histogramHooks.has(hook);
+}
+
 function formatObject(
   obj: object,
   depth: number,
@@ -547,7 +562,10 @@ function formatObject(
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
   const proto = getPrototypeOfPrimordial(obj);
-  if (proto && getOwnPropertyDescriptorPrimordial(proto, customInspect)?.value === timeoutInspect) {
+  const timeout =
+    proto !== null &&
+    getOwnPropertyDescriptorPrimordial(proto, customInspect)?.value === timeoutInspect;
+  if (timeout || (proto !== null && isHistogram(proto))) {
     const hook = context.customInspect && primordials.ReflectGet(obj, customInspect);
     if (typeof hook === 'function') {
       // With colours, Node's `getUserOptions` (`stylize` and `colors` too); without, main's object,
@@ -572,7 +590,7 @@ function formatObject(
       if (typeof result === 'string') return result;
       if (result !== obj) return inspectValue(result, depth, context, options.depth);
     }
-    if (depth === 0 && maxDepth === 0) {
+    if (timeout && depth === 0 && maxDepth === 0) {
       const s = context.stylize;
       const keys = dateKeys(obj);
       let body = '';
@@ -644,7 +662,8 @@ function formatMap(
     i += 1;
   }
   context.ancestors.delete(map);
-  return `${referencePrefix(map, context)}Map(${map.size}) { ${items.join(', ')} }`;
+  const name = map instanceof Map ? 'Map' : constructorNameOf(map);
+  return `${referencePrefix(map, context)}${name}(${map.size}) { ${items.join(', ')} }`;
 }
 
 function formatSet(
@@ -671,10 +690,6 @@ function formatSet(
   return `${referencePrefix(set, context)}Set(${set.size}) { ${items.join(', ')} }`;
 }
 
-export function formatArgs(args: readonly unknown[]): string {
-  return args.map((a) => (typeof a === 'string' ? a : inspect(a))).join(' ');
-}
-
 type PromiseSnapshot =
   | { readonly kind: 'pending' }
   | { readonly kind: 'fulfilled'; readonly value: unknown }
@@ -694,31 +709,29 @@ async function snapshotPromise(promise: Promise<unknown>): Promise<PromiseSnapsh
   return snapshot;
 }
 
-function formatNodeEvalRejectedReason(reason: unknown): string {
-  if (!(reason instanceof Error)) return inspect(reason);
+function formatNodeEvalRejectedReason(reason: unknown, options: InspectOptions): string {
+  if (!(reason instanceof Error)) return inspect(reason, options);
   const stack = reason.stack ?? `${reason.name}: ${reason.message}`;
   const title = stack.split('\n', 1)[0] ?? `${reason.name}: ${reason.message}`;
-  const frame = /(?:^|\n)\s+at (?:eval \()?\[eval\]:(\d+):(\d+)\)?(?:\n|$)/u.exec(stack);
-  if (frame === null) return inspect(reason);
-  return `${title}\n    at [eval]:${frame[1]}:${frame[2]}`;
+  const frame = /(?:^|\n)\s+at (?:eval \()?(\[(?:eval|stdin)\]:\d+:\d+)\)?(?:\n|$)/u.exec(stack);
+  if (frame === null) return inspect(reason, options);
+  return `${title}\n    at ${frame[1]}`;
 }
 
-const formatPrintPlain = (value: unknown): string =>
-  typeof value === 'string' ? value : inspect(value);
-
-/** `-p`'s line for a value read at once; null for a promise (its state needs a snapshot turn). */
-export function formatNodeEvalPrintValueNow(value: unknown): string | null {
-  return value instanceof PromiseConstructorPrimordial ? null : formatPrintPlain(value);
-}
-
-/** Node CLI `-p`'s deferred one-argument console formatting. */
-export async function formatNodeEvalPrintValue(value: unknown): Promise<string> {
-  if (!(value instanceof PromiseConstructorPrimordial)) return formatPrintPlain(value);
+/**
+ * Node CLI `-p`'s line for a promise, `options` the console's for stdout: Node's `log` reads its
+ * state at once, rifty in a snapshot turn. Any other value goes to the console's `log` itself.
+ */
+export async function formatNodeEvalPrintValue(
+  value: Promise<unknown>,
+  options: InspectOptions,
+): Promise<string> {
   const snapshot = await snapshotPromise(value);
-  if (snapshot.kind === 'pending') return 'Promise { <pending> }';
-  if (snapshot.kind === 'fulfilled') return `Promise { ${inspect(snapshot.value)} }`;
-  const reason = formatNodeEvalRejectedReason(snapshot.reason).replaceAll('\n', '\n  ');
-  return `Promise {\n  <rejected> ${reason}\n}`;
+  const s = options.colors ? stylizeWithColor : stylizeNoColor;
+  if (snapshot.kind === 'pending') return `Promise { ${s('<pending>', 'special')} }`;
+  if (snapshot.kind === 'fulfilled') return `Promise { ${inspect(snapshot.value, options)} }`;
+  const reason = formatNodeEvalRejectedReason(snapshot.reason, options).replaceAll('\n', '\n  ');
+  return `Promise {\n  ${s('<rejected>', 'special')} ${reason}\n}`;
 }
 
 inspect.colors = inspectColors;

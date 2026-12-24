@@ -28,14 +28,41 @@ export const WORKBENCH_WORKER_ENTRIES = Object.freeze({
  * Its own graph: no realm holds it beside the workers above, and a chunk shared with them would
  * bring their SharedArrayBuffer code (a chunk keeps a file whole).
  */
-const NO_COI_WORKER_ENTRIES = Object.freeze({
+export const NO_COI_WORKER_ENTRIES = Object.freeze({
   'no-coi-toolchain-worker': '@riftydev/workbench/no-coi-toolchain-worker',
 });
+
+/** The no-COI owner's start graph: the worker and the owner's start, before it asks for a program (ADR-0620). */
+export const NO_COI_START_ENTRIES = Object.freeze([
+  'no-coi-toolchain-worker',
+  'no-coi-toolchain-owner',
+]);
 
 export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'quickjs.wasm': requireRuntime.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'),
   'sql-wasm.wasm': requireNet.resolve('@riftydev/net/sql.wasm'),
+  // Beside every chunk: the module that reads it asks for its sibling (ADR-0640).
+  'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
+  'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
 });
+
+/** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */
+function eagerOutputs(metafile, entries) {
+  const pending = Object.entries(metafile.outputs)
+    .filter(([, output]) => entries.includes(output.entryPoint))
+    .map(([path]) => path);
+  assert.equal(pending.length, entries.length, `Missing entry in the worker graph: ${entries}`);
+  const visited = new Set();
+  while (pending.length > 0) {
+    const path = pending.pop();
+    if (visited.has(path)) continue;
+    visited.add(path);
+    for (const edge of metafile.outputs[path].imports) {
+      if (!edge.external && edge.kind !== 'dynamic-import') pending.push(edge.path);
+    }
+  }
+  return visited;
+}
 
 /**
  * Single production builder for the Workbench worker ESM splitting graph.
@@ -51,6 +78,7 @@ export async function buildWorkbenchWorkerGraph({
   minify = false,
   sourcemap = false,
   footer = LINK,
+  plugins = [],
 } = {}) {
   const rawEntries = {
     ...entries,
@@ -89,6 +117,7 @@ export async function buildWorkbenchWorkerGraph({
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
     ...(footer ? { footer: { js: footer } } : {}),
+    plugins,
     metafile: true,
     write: false,
   });
@@ -96,31 +125,32 @@ export async function buildWorkbenchWorkerGraph({
   // The no-COI entry boots through an import() of the owner's or the child's graph; the owner
   // asks for what runs a program from its start, beside opening.
   const bootEntries = rawEntries['no-coi-toolchain-worker']
-    ? [
-        'no-coi-toolchain-worker',
-        'no-coi-toolchain-owner',
-        'no-coi-owner-program',
-        'no-coi-child-entry',
-      ].map((name) => `packages/workbench/src/workers/${name}.ts`)
+    ? [...NO_COI_START_ENTRIES, 'no-coi-owner-program', 'no-coi-child-entry'].map(
+        (name) => `packages/workbench/src/workers/${name}.ts`,
+      )
     : [];
-  const eager = Object.entries(workerResult.metafile.outputs)
-    .filter(([, output]) => bootEntries.includes(output.entryPoint))
-    .map(([path]) => path);
-  assert.equal(eager.length, bootEntries.length, 'Missing no-COI boot entry in the worker graph');
-  const visited = new Set();
-  for (const path of eager) {
-    if (visited.has(path)) continue;
-    visited.add(path);
-    const output = workerResult.metafile.outputs[path];
+  for (const path of eagerOutputs(workerResult.metafile, bootEntries)) {
     assert(
-      !Object.keys(output.inputs).some((input) =>
+      !Object.keys(workerResult.metafile.outputs[path].inputs).some((input) =>
         /(?:typescript\/lib\/typescript|generated\/typescript-browser)\.js$/u.test(input),
       ),
       `Eager Workbench eval compiler: ${path}`,
     );
-    for (const edge of output.imports) {
-      if (!edge.external && edge.kind !== 'dynamic-import') eager.push(edge.path);
-    }
+  }
+  // Every Node process, script and worker thread starts this graph: the Shell with its commands
+  // and git load on a first `sh`, never with the program (child-commands.ts).
+  const nodeEntries = rawEntries['node-worker']
+    ? ['node-entry-bootstrap', 'node-entry-main'].map(
+        (name) => `packages/workbench/src/workers/${name}.ts`,
+      )
+    : [];
+  for (const path of eagerOutputs(workerResult.metafile, nodeEntries)) {
+    const leaked = Object.keys(workerResult.metafile.outputs[path].inputs).find((input) =>
+      /(?:^|\/)(?:packages\/shell\/src\/(?:shell\.ts|commands\/)|packages\/git\/|isomorphic-git\/)/u.test(
+        input,
+      ),
+    );
+    assert(leaked === undefined, `Eager Shell or git in the Node Worker: ${path} holds ${leaked}`);
   }
   for (const [path, output] of Object.entries(workerResult.metafile.outputs)) {
     for (const edge of output.imports) {

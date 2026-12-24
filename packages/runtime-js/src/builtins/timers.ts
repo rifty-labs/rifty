@@ -123,6 +123,12 @@ export function clearTimersSince(boundary: number): void {
   root.retire(boundary);
 }
 
+/** @internal — one key per process, a run of a reused realm too: what retires the timers it arms now. */
+export function timerOwner(): object {
+  const scope = sameRealmCallbacks()?.timers ?? root;
+  return scope.boundary ?? scope;
+}
+
 /** @internal — a watcher can add a new listener to a pre-invocation timer. */
 export function onTimerScopeDispose(handle: unknown, dispose: () => void): () => void {
   const timer = timeoutOf(handle);
@@ -488,6 +494,38 @@ export function queueIoCompletion(run: () => void): () => void {
   };
 }
 
+type PostTask = (run: () => void, options: { priority: 'user-blocking' }) => unknown;
+const scheduler = (globalThis as { scheduler?: { postTask?: PostTask } }).scheduler;
+const postTask = scheduler?.postTask?.bind(scheduler);
+
+/**
+ * @internal Queues callbacks of the poll phase: before every timer and immediate an earlier one left.
+ * Chromium runs a due timer between two messages, a `user-blocking` task before both. Elsewhere the
+ * immediates of now: a clock the program fakes later holds none back.
+ */
+export function pollCallbackQueue(): (run: () => void) => void {
+  if (!postTask) {
+    const { setImmediate } = globalThis;
+    return (run) => void setImmediate(run);
+  }
+  return (run) => {
+    keepaliveRef();
+    postTask(
+      () => {
+        keepaliveUnref();
+        if (isActiveProcessExiting()) return;
+        try {
+          run();
+        } catch (error) {
+          // A task's throw would be a rejection.
+          reportError(error);
+        }
+      },
+      { priority: 'user-blocking' },
+    );
+  };
+}
+
 export function clearImmediate(handle: ImmediateHandle | undefined): void {
   if (!handle) return;
   // Only a pending one: inside its own callback Node keeps `_onImmediate` until it returns.
@@ -606,6 +644,17 @@ export const timersPromises = {
     },
   },
 };
+
+const promisifyCustom = Symbol.for('nodejs.util.promisify.custom');
+/** Node: `util.promisify(setTimeout)` and `(setImmediate)` are `timers/promises`' own functions. */
+function definePromisified(timer: object, member: 'setTimeout' | 'setImmediate'): void {
+  Object.defineProperty(timer, promisifyCustom, {
+    enumerable: true,
+    get: () => timersPromises[member],
+  });
+}
+definePromisified(setTimeout, 'setTimeout');
+definePromisified(setImmediate, 'setImmediate');
 
 /** Install setImmediate / clearImmediate + keepalive-wrapped setTimeout/setInterval on globalThis. */
 export function installTimerGlobals(): void {

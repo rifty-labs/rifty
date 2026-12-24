@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
 /**
  * What a runtime Worker needs to run a program, beside its storage: Node's globals, the module
- * loader, the REPL. The generic worker takes it at start; the no-COI owner after opening.
+ * loader, the REPL, the global console. The generic worker takes it at start; the no-COI owner
+ * after opening.
  */
 import { installAbortSignalPatch } from '@riftydev/io';
 import { syncMirror } from '@riftydev/vfs/internal';
@@ -18,7 +19,9 @@ import { installSymbolDisposePolyfill } from './internal/symbol-dispose-polyfill
 import { setRuntimeWorkerModuleInvalidation } from './internal/worker-fs-composition.ts';
 import { publishRuntimeGlobal } from './internal/worker-globals.ts';
 import { createModuleLoader } from './module-loader/loader.ts';
+import { installRealmFunction } from './module-loader/realm-function.ts';
 import type { EvalRequest, EvalResult, WorkerMessage } from './protocol.ts';
+import { installConsole } from './repl/console.ts';
 import { evalInRepl } from './repl/eval.ts';
 import { inspect } from './repl/inspect.ts';
 import { captureNotImplemented, snapshotTelemetry } from './telemetry/divergence-sink.ts';
@@ -54,6 +57,7 @@ export function installRuntimeGlobals(fetch: NodeFetch): void {
 export function createRuntimeProgram(): RuntimeProgram {
   // `node:fs` reads `syncMirror()` live and the loader captures the same instance, so both see
   // the one OPFS (or memory) tree for this realm.
+  installRealmFunction();
   const loader = createModuleLoader(syncMirror(), { cwd: '/' });
   setRuntimeWorkerModuleInvalidation(() => loader.invalidate());
 
@@ -66,6 +70,14 @@ export function createRuntimeProgram(): RuntimeProgram {
   publishRuntimeGlobal('import', replImport);
   (self as unknown as { require: typeof replRequire }).require = replRequire;
   (self as unknown as { __riftyImport: typeof replImport }).__riftyImport = replImport;
+
+  // Node's global console over the realm's stdout/stderr messages: what runs a program, which
+  // ready never waits for (ADR-0620), installs it before the program's first line.
+  const post = (message: WorkerMessage) => self.postMessage(message);
+  installConsole({
+    stdout: (chunk) => post({ type: 'stdout', chunk }),
+    stderr: (chunk) => post({ type: 'stderr', chunk }),
+  });
 
   return {
     invalidate: () => loader.invalidate(),

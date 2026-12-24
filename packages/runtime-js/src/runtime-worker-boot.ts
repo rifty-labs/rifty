@@ -12,7 +12,7 @@
  *   - `ping` (responds with `pong`)
  */
 
-import { inheritPageHeapSizeLimit } from '@riftydev/io';
+import { inheritGuestMaxCpus, inheritPageHeapSizeLimit } from '@riftydev/io/internal/primitives';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs, syncMirror, syncStore } from '@riftydev/vfs/internal';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
@@ -24,7 +24,6 @@ import {
 import { composeRuntimeWorkerFs } from './internal/worker-fs-composition.ts';
 import { runtimeWorkerOptionsFromName } from './internal/worker-startup-options.ts';
 import type { EvalRequest, EvalResult, HostMessage, ToolchainWorkerMessage } from './protocol.ts';
-import { installConsole } from './repl/console.ts';
 import type { RuntimeProgram } from './runtime-program.ts';
 import {
   checkedRuntimeFsFlush,
@@ -88,6 +87,7 @@ export function bootRuntimeWorker(
   };
 } {
   const startup = runtimeWorkerOptionsFromName(self.name);
+  inheritGuestMaxCpus(startup.maxCpus);
   const selectedVmEngine = startup.vmEngine;
   if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 
@@ -118,15 +118,6 @@ export function bootRuntimeWorker(
   function post(msg: ToolchainWorkerMessage): void {
     self.postMessage(msg);
   }
-
-  const sink = {
-    stdout(chunk: string) {
-      post({ type: 'stdout', chunk });
-    },
-    stderr(chunk: string) {
-      post({ type: 'stderr', chunk });
-    },
-  };
 
   // Post a `diagnostic` telemetry snapshot only when it CHANGED since the last
   // post (T15) — keeps the cadence non-spammy. JSON identity is the cheap
@@ -223,7 +214,6 @@ export function bootRuntimeWorker(
 
     composeRuntimeWorkerFs();
     if ('create' in source) program = source.create();
-    installConsole(sink);
     return { backend, ...(reason === undefined ? {} : { reason }) };
   })();
 

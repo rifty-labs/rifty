@@ -53,6 +53,13 @@ export const SITES = [
     },
   },
   {
+    file: 'packages/runtime-js/src/node-crypto/load.ts',
+    site: 'sign / verify, scrypt / pbkdf2 / hkdf, generateKeyPair / generateKey, diffieHellman callbacks',
+    node: 'SignJob, ScryptJob, PBKDF2Job, HKDFJob, *KeyGenJob, DHBitsJob on the pool',
+    gates: 1,
+    unreachable: 'no node-crypto.wasm on the isolate host (ADR-0630); browser hosts only',
+  },
+  {
     file: 'packages/runtime-js/src/builtins/util.ts',
     site: 'callbackify callbacks',
     node: 'process.nextTick from the promise’s reaction',

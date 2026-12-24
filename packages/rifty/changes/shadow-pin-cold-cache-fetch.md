@@ -1,1 +1,0 @@
-- README: frozen snapshots on a cold shared cache now reinstall the kept lockfile by fetching the substituted pin's recorded tarball; the documented `EBROKENLOCK` text is the registry-cannot-serve-it case. ADR-0547 2026-12-07.

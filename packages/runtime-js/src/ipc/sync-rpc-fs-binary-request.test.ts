@@ -26,6 +26,18 @@ function rangePayload(path: string, offset: number, length: number): Uint8Array 
   return payload;
 }
 
+/** `fs.writeChunk`: f64LE head (-1 = a later piece; else the first, its mode, NaN = none) + u32LE path length + path as a JSON string + bytes. */
+function writeChunkPayload(path: string, head: number, data: Uint8Array): Uint8Array {
+  const pathBytes = pathPayload(JSON.stringify(path));
+  const payload = new Uint8Array(12 + pathBytes.length + data.length);
+  const view = new DataView(payload.buffer);
+  view.setFloat64(0, head, true);
+  view.setUint32(8, pathBytes.length, true);
+  payload.set(pathBytes, 12);
+  payload.set(data, 12 + pathBytes.length);
+  return payload;
+}
+
 function readHead(bytes: Uint8Array): Uint8Array {
   const first = bytes.subarray(0, FS_RPC_CHUNK);
   const reply = new Uint8Array(8 + first.length);
@@ -62,7 +74,7 @@ async function ownerExchange(
 }
 
 describe('ADR-0366 SyncRpcFsSync binary request route', () => {
-  it('uses binary for five hot methods and JSON for readdir plus every mutation', () => {
+  it('uses binary for five hot methods plus the chunked write, JSON for readdir and every other mutation', () => {
     const jsonCalls: Array<{ method: string; payload: unknown }> = [];
     const binaryCalls: BinaryCallRecord[] = [];
     const small = enc.encode('small');
@@ -82,6 +94,7 @@ describe('ADR-0366 SyncRpcFsSync binary request route', () => {
           return readHead(new TextDecoder().decode(payload) === '/small' ? small : large);
         }
         if (method === 'fs.readChunk') return large.subarray(FS_RPC_CHUNK);
+        if (method === 'fs.writeChunk') return null;
         throw new Error(`unexpected binary method ${method}`);
       },
     };
@@ -119,10 +132,13 @@ describe('ADR-0366 SyncRpcFsSync binary request route', () => {
         method: 'fs.readChunk',
         payload: rangePayload('/large', FS_RPC_CHUNK, 1),
       },
+      {
+        method: 'fs.writeChunk',
+        payload: writeChunkPayload('/write', Number.NaN, new Uint8Array(0)),
+      },
     ]);
     expect(jsonCalls.map(({ method }) => method)).toEqual([
       'fs.readdir',
-      'fs.writeChunk',
       'fs.mkdir',
       'fs.rm',
       'fs.rename',

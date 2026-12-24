@@ -88,6 +88,8 @@ export async function expressTable(
   page: Page,
   host: 'workbench' | 'workbench-ci' | 'sdk',
   run: (input: Awaited<ReturnType<typeof setup>> & { lockfile?: string }) => Promise<Result>,
+  /** How the guest runs `node serve.cjs`: Node's answer from the same. */
+  serveOn: 'pipes' | 'terminal' = 'pipes',
 ) {
   const responses = npmRecordings();
   const hits: { command: string; key: string }[] = [];
@@ -135,7 +137,7 @@ export async function expressTable(
       res.setHeader('content-length', body.length);
       req.on('end', () => res.end(body));
     },
-    async (dir, origin, node) => {
+    async (dir, origin, node, terminal) => {
       writeFileSync(join(dir, 'app/serve.cjs'), serve);
       writeFileSync(join(dir, 'inspect.cjs'), inspect);
       const input = await setup(page, dir);
@@ -159,8 +161,12 @@ export async function expressTable(
       const install = await oracle(
         replay ? ['ci', '--cache', join(dir, 'cold')] : ['install', 'express'],
       );
-      const answer = await node(['serve.cjs']);
-      expect(answer).toMatchObject({ stdout: '200 hello express\n', stderr: '' });
+      const answer = await (serveOn === 'terminal' ? terminal : node)(['serve.cjs']);
+      expect(answer).toMatchObject({
+        stdout:
+          serveOn === 'terminal' ? '\x1b[33m200\x1b[39m hello express\n' : '200 hello express\n',
+        stderr: '',
+      });
       // A no-op cannot pass as ci. Both projects start it with this extra file.
       if (host === 'sdk') writeFileSync(join(dir, 'app/node_modules/stale'), 'stale');
       const ci = host === 'sdk' ? await oracle(['ci']) : undefined;

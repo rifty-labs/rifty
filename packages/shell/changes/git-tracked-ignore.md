@@ -1,1 +1,0 @@
-- `git add`, `git add -u` and `git commit -a` stage tracked changes under ignored paths, including edits and deletions of files added before their first commit.

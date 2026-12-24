@@ -17,6 +17,7 @@ import {
   assertNonNegativeInteger,
   checkedSliceBounds,
   readPositionOf,
+  validatedReadBuffer,
   writePositionOf,
 } from './fs-read-arguments.ts';
 import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
@@ -337,20 +338,20 @@ export function closeSync(fd: number): void {
 
 export function readSync(
   fd: number,
-  buffer: Uint8Array,
+  buffer: ArrayBufferView,
   offset: number,
   length: number,
   position: ReadPosition,
 ): number;
-export function readSync(fd: number, buffer: Uint8Array, options?: FdReadOptions): number;
+export function readSync(fd: number, buffer: ArrayBufferView, options?: FdReadOptions): number;
 export function readSync(
   fd: number,
-  buffer: Uint8Array,
+  buffer: ArrayBufferView,
   offsetOrOptions: number | FdReadOptions = 0,
   length?: number,
   position?: ReadPosition,
 ): number {
-  if (!(buffer instanceof Uint8Array)) throw new TypeError('buffer must be a Uint8Array');
+  validatedReadBuffer(buffer);
   const offset =
     typeof offsetOrOptions === 'number' ? offsetOrOptions : (offsetOrOptions.offset ?? 0);
   const count =
@@ -375,7 +376,7 @@ export function readSync(
   const bytes = onFdFile(record, 'read', (path) =>
     syncMirror().readFileRangeSync(path, start, count),
   );
-  buffer.set(bytes, offset);
+  bytesOf(buffer, offset, bytes.byteLength).set(bytes);
   if (pos === null) record.position += bytes.byteLength;
   return bytes.byteLength;
 }

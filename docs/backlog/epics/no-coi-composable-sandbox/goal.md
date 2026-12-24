@@ -84,7 +84,8 @@ localhost apply took longer than install
 - I4. One implementation: the full sandbox is the same code composed with everything, and
   every existing no-COI spec passes on it unchanged.
 - I5. Using anything uncomposed, by any way in (a Node module, `npm run`, storage, a child
-  process, a preview), throws an error naming the capability to add. Importing an uncomposed Node
+  process, a preview), throws an error naming the capability to add. Where Node's own function
+  returns a promise, the error is that promise's rejection. Importing an uncomposed Node
   module still works; a member that is a function in Node can be read, and calling or constructing
   it throws naming the module, the member and the capability; any other member throws on read. No
   read of it yields a value Node would not give, bar (ADR-0621 §2) a function's source text and
@@ -140,6 +141,12 @@ evidence, not the user's full conversation; the facts below were checked against
     2026-12-18: «ок если что-то значительно экономит».
   - The set runs tools with `runBin`. `npm run <script>` needs the shell capability and is measured as
     its own line. User, 2026-12-18: «ок».
+- readline is a capability of its own (`readline`; in `main` since PR #998). Weak spot: a build
+  plugin that prompts in the terminal or calls `FileHandle.readLines()` fails on the frontend-build
+  set with an error naming the capability (user, 2026-12-23: «ок по всем пунктам»).
+- Node's fetch is a capability of its own (`fetch`, apart from `net`; in `main` since PR #983). Weak
+  spot: a plugin that downloads something fails on the set the same way (user, 2026-12-23: «ок по
+  всем пунктам»).
 - The scenario starts from a dependency snapshot; `npm install` is an optional capability, measured
   as its own route (user, 2026-12-18: «в сценарии install опционален. Хочется чтобы был минимальный
   размер при работе из снэпшота с зависимостями»).

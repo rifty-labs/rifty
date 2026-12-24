@@ -1,3 +1,0 @@
-- Share binary range write encoding with the Workbench SQLite file relay.
-- Export `FS_METHODS`, the names of the file relays.
-- Answer `fs.fsync` at once when the store has nothing to wait for.

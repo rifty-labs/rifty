@@ -37,6 +37,8 @@ export interface PlaygroundOwnerSessionToolLifecycle {
 
 export type WorkbenchOwnerHealthEvent =
   | Readonly<{ kind: 'storage-layout'; summary: string }>
+  /** The open project's packages; no `summary` = an install restored them (ADR-0635). */
+  | Readonly<{ kind: 'packages'; summary?: string }>
   | Readonly<{
       kind: 'fatal-invariant';
       summary: string;
@@ -101,6 +103,8 @@ export interface WorkbenchOwnerStartInput {
   readonly publicProjectRoot?: string;
   /** Provisional. Serve original npm and npx from the matching same-origin asset. */
   readonly npmImageUrl?: string;
+  /** Guests see min(host logical cores, this); omission = 4 (ADR-0629). */
+  readonly maxCpus?: number;
   /** First-party companion only; one immutable page URL snapshot for definition ingress. */
   readonly playgroundUrlContext?: {
     readonly apiBaseUrl: string;

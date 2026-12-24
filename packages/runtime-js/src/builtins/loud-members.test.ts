@@ -8,6 +8,9 @@
  * `child_process/pool-worker-loud-members`.
  */
 import { describe, expect, it } from 'vitest';
+import { spawn } from './child_process.ts';
+import { resetSyncMirror } from './fs-sync-mirror.ts';
+import { writeFileSync } from './fs.ts';
 import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from './index.ts';
 import { NodeProcess } from './process.ts';
 
@@ -45,20 +48,6 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expectNamedThrow(() => statfsSync('/tmp'), 'fs.statfsSync');
   });
 
-  // Symbolic links are real (parity: fs/symlink-basic); hard links stay a named gap.
-  it('fs hard-link members throw NotImplementedError (ADR-0596, ADR-0568)', async () => {
-    const fs = loadBuiltin('node:fs') as Record<string, unknown> & {
-      promises: Record<string, unknown>;
-    };
-    for (const name of ['linkSync', 'link'])
-      expectNamedThrow(() => member(fs, name)('a', 'b'), `fs.${name}`);
-    for (const name of ['link'])
-      await expect(member(fs.promises, name)('a', 'b')).rejects.toMatchObject({
-        name: 'NotImplementedError',
-        feature: `fs.${name}`,
-      });
-  });
-
   it('process.memoryUsage and its bound form throw NotImplementedError("process.memoryUsage")', () => {
     const process = loadBuiltin('node:process');
     const memoryUsage = member(process, 'memoryUsage');
@@ -71,6 +60,30 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
   it('process.memoryUsage.rss throws NotImplementedError("process.memoryUsage.rss")', () => {
     const rss = member(member(loadBuiltin('node:process'), 'memoryUsage'), 'rss');
     expectNamedThrow(() => rss(), 'process.memoryUsage.rss');
+  });
+
+  it('process.cpuUsage and v8.getHeapSpaceStatistics throw by name', () => {
+    expectNamedThrow(member(loadBuiltin('node:process'), 'cpuUsage'), 'process.cpuUsage');
+    expectNamedThrow(
+      member(loadBuiltin('node:v8'), 'getHeapSpaceStatistics'),
+      'v8.getHeapSpaceStatistics',
+    );
+  });
+
+  it('a same-realm child process carries them too', async () => {
+    writeFileSync(
+      '/loud.js',
+      `for (const key of ['memoryUsage', 'cpuUsage'])
+        try { process[key](); } catch (error) { process.stdout.write(error.message + ';'); }`,
+    );
+    const child = spawn('node', ['/loud.js']);
+    let stdout = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += String(chunk);
+    });
+    await new Promise((resolve) => child.once('close', resolve));
+    resetSyncMirror();
+    expect(stdout).toBe('Not implemented: process.memoryUsage;Not implemented: process.cpuUsage;');
   });
 
   it('a kernel-seeded NodeProcess carries the same loud member', () => {

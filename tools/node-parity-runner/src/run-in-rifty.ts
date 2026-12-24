@@ -33,7 +33,7 @@ import { workerOutputAttestation } from '../../../packages/kernel/src/worker-std
 import { refreshRuntimeJsProcessBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
 import type { NodeEntryBootstrapPayload } from '../../../packages/runtime-js/src/builtins/node-entry-url.ts';
 // vm-engine relative source imports (same `tools/`-harness precedent as
-// `formatArgs` below): `setVmEngineOverride` lets the runner reset the engine
+// `installConsole` below): `setVmEngineOverride` lets the runner reset the engine
 // selection between cases, and `ensureVmEngineReady` preloads the QuickJS WASM
 // module once so a case opting into the `quickjs` engine (via
 // `globalThis.__RIFTY_VM_ENGINE`) can run `vm.*` SYNCHRONOUSLY (the engine reads
@@ -45,7 +45,8 @@ import {
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { proxyIdentity } from '../../../packages/runtime-js/src/internal/proxy-identity.ts';
-import { formatArgs } from '../../../packages/runtime-js/src/repl/inspect.ts';
+import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
+import { installConsole } from '../../../packages/runtime-js/src/repl/console.ts';
 import {
   CaseDeadline,
   PhysicalWorkerClock,
@@ -499,7 +500,10 @@ function installSeededProcessMode(
         },
         stderr: {
           write: (bytes) => {
-            if (!keys?.killed()) stderr.port1.postMessage(bytes);
+            if (keys?.killed()) return;
+            // One terminal: both fds land in its transcript in write order, as Node's under a PTY.
+            if (tty) stdout.port1.postMessage(tapStdout(bytes));
+            else stderr.port1.postMessage(bytes);
           },
         },
         stdin: stdin.port1,
@@ -679,16 +683,19 @@ async function installHttpMode(): Promise<() => void> {
  * effecting forward import of `@riftydev/net/sqlite/register-builtins` plugs the
  * sql.js-backed `DatabaseSync` factory into the shared `@riftydev/io` builtin
  * registry so `require('node:sqlite')` resolves on the rifty side. It THEN
- * awaits `initSqliteEngine()` — the synchronous `DatabaseSync` constructor the
- * case `code` calls needs the WASM engine already brought up (the one async
- * step the otherwise-synchronous surface depends on, ADR-0065 D1). There is no
+ * brings the engine up from its bytes with `initSqliteEngineSync()`, as the
+ * Workbench does. There is no
  * teardown: the registry factory is process-wide and idempotent, and the engine
  * bring-up is memoised, so leaving both in place is correct across cases.
  */
 async function installSqliteMode(): Promise<void> {
   await import('@riftydev/net/sqlite/register-builtins');
-  const { initSqliteEngine } = await import('@riftydev/net/sqlite/engine');
-  await initSqliteEngine();
+  const { initSqliteEngineSync } = await import('@riftydev/net/sqlite/engine');
+  const { createRequire } = await import('node:module');
+  const { readFileSync } = await import('node:fs');
+  initSqliteEngineSync(
+    readFileSync(createRequire(import.meta.url).resolve('@riftydev/net/sql.wasm')),
+  );
 }
 
 /**
@@ -1641,6 +1648,8 @@ export async function runInRiftyInCurrentRealm(
     if (testCase.kind === 'http') cleanups.defer(await installHttpMode());
     if (testCase.composedWithoutNet) registerBuiltins([netAbsent]);
 
+    // As every realm rifty runs guests in (ADR-0641); a case that replaces `Function` restores it.
+    installRealmFunction();
     // `ts-esm` threads a real esbuild type-strip hook (ADR-0052) so `.ts`
     // resolves and its types are stripped before the AST ESM rewrite.
     const loader =
@@ -1815,43 +1824,19 @@ export async function runInRiftyInCurrentRealm(
     cleanups.defer(installCaseNetworkTransport());
 
     const captured: string[] = [];
-    const writeStdout = (...args: unknown[]) => {
-      const text = `${formatArgs(args)}\n`;
-      if (seededProcess) seededProcess.writeConsoleStdout(text);
-      else captured.push(tapStdoutText(text));
-    };
-    const writeStderr = (...args: unknown[]) => {
-      const text = `${formatArgs(args)}\n`;
-      if (seededProcess) seededProcess.writeConsoleStderr(text);
-      else captured.push(tapStdoutText(text));
-    };
-    const original = {
-      log: console.log,
-      info: console.info,
-      debug: console.debug,
-      warn: console.warn,
-      error: console.error,
-    };
-    cleanups.defer(() => {
-      console.log = original.log;
-    });
-    cleanups.defer(() => {
-      console.info = original.info;
-    });
-    cleanups.defer(() => {
-      console.debug = original.debug;
-    });
-    cleanups.defer(() => {
-      console.warn = original.warn;
-    });
-    cleanups.defer(() => {
-      console.error = original.error;
-    });
-    console.log = writeStdout;
-    console.info = writeStdout;
-    console.debug = writeStdout;
-    console.warn = writeStderr;
-    console.error = writeStderr;
+    // The program's global console as the Workbench bootstrap installs it (`installConsole`).
+    cleanups.defer(
+      installConsole({
+        stdout: (text) => {
+          if (seededProcess) seededProcess.writeConsoleStdout(text);
+          else captured.push(tapStdoutText(text));
+        },
+        stderr: (text) => {
+          if (seededProcess) seededProcess.writeConsoleStderr(text);
+          else captured.push(tapStdoutText(text));
+        },
+      }),
+    );
 
     // Native no-input uses fd 0 `ignore` (EOF). End physical mode's synthetic
     // parent stdin too, so inherited children never wait on a harness-only pipe.

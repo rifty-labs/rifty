@@ -37,6 +37,7 @@ export default defineConfig({
     'internal/worker-realm': 'src/worker-realm.ts',
     'internal/twin-substitution': 'src/module-loader/twin-substitution.ts',
     'internal/builtins/zlib': 'src/builtins/groups/zlib.ts',
+    'internal/builtins/readline': 'src/builtins/groups/readline.ts',
   },
   format: ['esm'],
   dts: true,
