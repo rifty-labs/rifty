@@ -6,6 +6,7 @@
 import { LayeredFsSync, MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { snapshotBudget, snapshotFs } from '../src/snapshot.ts';
+import { readUtf16 } from '../src/template-layer-encode.ts';
 import {
   type DescribedNode,
   decodeLayeredState,
@@ -227,6 +228,56 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     const started = performance.now();
     expect(refused(bytes, { maxBytes: 1 << 28 }, WIDE)).toBe('accepted');
     expect(performance.now() - started).toBeLessThan(1500);
+  });
+});
+
+describe('the UTF-16 decoder of paths and link targets (ADR-0626)', () => {
+  it('reads every code unit as Node does in a realm whose intrinsics were replaced after load', () => {
+    // Every unit once (lone surrogates too), then lengths around a chunk of 4 096, at an odd offset.
+    const text = Buffer.alloc(1 + 2 * 0x1_0000);
+    for (let i = 0; i < 0x1_0000; i++) text.writeUInt16LE(i, 1 + 2 * i);
+    const view = new DataView(text.buffer, text.byteOffset, text.byteLength);
+    const lengths = [0, 1, 2, 4095, 4096, 4097, 8192, 12_289, 0x1_0000];
+    const got = lengths.map(() => 'not read');
+
+    const value = () => {
+      throw new Error('a replaced intrinsic ran');
+    };
+    const slot = { get: value, set: value, configurable: true };
+    const replaced: { on: object; key: PropertyKey; to: PropertyDescriptor }[] = [
+      ...[0, 1, 4095].map((key) => ({ on: Array.prototype, key, to: slot })),
+      { on: Object.prototype, key: 2, to: slot },
+      ...['push', 'join', Symbol.iterator].map((key) => ({
+        on: Array.prototype,
+        key,
+        to: { value },
+      })),
+      { on: DataView.prototype, key: 'getUint16', to: { value } },
+      { on: String, key: 'fromCharCode', to: { value } },
+      { on: Reflect, key: 'apply', to: { value } },
+      { on: Object, key: 'setPrototypeOf', to: { value } },
+      { on: Function.prototype, key: 'call', to: { value } },
+      { on: Function.prototype, key: 'apply', to: { value } },
+    ];
+    const { defineProperty, getOwnPropertyDescriptor } = Object;
+    const was = replaced.map(({ on, key }) => getOwnPropertyDescriptor(on, key));
+    // Between the two loops nothing but the decoder runs: no iterator, no call through a prototype.
+    try {
+      for (let i = 0; i < replaced.length; i++) {
+        const { on, key, to } = replaced[i] as (typeof replaced)[number];
+        defineProperty(on, key, to);
+      }
+      for (let i = 0; i < lengths.length; i++) got[i] = readUtf16(view, 1, lengths[i] as number);
+    } finally {
+      for (let i = 0; i < replaced.length; i++) {
+        const { on, key } = replaced[i] as (typeof replaced)[number];
+        const old = was[i];
+        if (old === undefined) delete (on as Record<PropertyKey, unknown>)[key];
+        else defineProperty(on, key, old);
+      }
+    }
+    for (const [i, units] of lengths.entries())
+      expect(got[i] === text.toString('utf16le', 1, 1 + 2 * units), `${units} units`).toBe(true);
   });
 });
 
