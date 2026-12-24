@@ -812,7 +812,7 @@ console.log('end');`,
     name: 'an unhandled rejection after an awaited import',
     files: {
       // Held (still unhandled; Node exits 1 the same): subject is the delivery after an awaited
-      // import, not isolated-vm #589's weak record, which a young GC took here (#950); pinned in
+      // import, not isolated-vm #589's weak record, a young GC's likely loss here (#950); pinned in
       // `isolated-vm-589.test.ts` (backlog `isolate-host-unhandled-rejection-lost-to-gc`).
       'main.mjs': `await import('./a.mjs'); globalThis.__p = Promise.reject(new Error('u')); console.log('after');`,
       'a.mjs': '',
