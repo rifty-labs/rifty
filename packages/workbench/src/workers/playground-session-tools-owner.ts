@@ -1,5 +1,6 @@
 import type { GitIdentity, makeGit } from '@riftydev/git';
 import type { SpawnWorkerSpec } from '@riftydev/kernel';
+import { queuedRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { Vfs, VfsMutationIntent } from '@riftydev/vfs';
 import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
@@ -33,6 +34,7 @@ import {
   recoverOwnerPlaygroundArchiveTransaction,
   runPlaygroundArchivePublicOperation,
 } from './playground-archive-integration.ts';
+import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import { createScmRevisionReach, gitDirIndirect } from './scm-revision-reach.ts';
 import { type TsLspChildHandle, createTsLspOwnerRelay } from './ts-lsp-owner-relay.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
@@ -131,15 +133,19 @@ export async function createOwnerPlaygroundSessionTools(
     }
   };
 
+  const layout = createGuestLayout(
+    options.publicRoot,
+    options.projectRoot,
+    !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE,
+  );
+  // As the terminal's git and a program name it.
+  const repository = {
+    fileSystem: new ProjectTerminalFsSync(options.owner.authority, layout),
+    root: layout.publicRoot,
+  };
   const ts = createTsLspOwnerRelay({
     projectRoot: options.projectRoot,
-    guestMounts: linkMounts(
-      createGuestLayout(
-        options.publicRoot,
-        options.projectRoot,
-        !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE,
-      ),
-    ),
+    guestMounts: linkMounts(layout),
     workerUrl: options.tsWorkerUrl,
     nodeWorkerRuntimeEnv: options.nodeWorkerRuntimeEnv,
     packages: options.packages,
@@ -344,16 +350,25 @@ export async function createOwnerPlaygroundSessionTools(
   ): Promise<T> => {
     let priorTreeRevision = options.owner.authority.treeRevision;
     let finalTreeRevision = priorTreeRevision;
-    const result = await options.packages.mutations.guardedMutation(intents, async () => {
-      priorTreeRevision = options.owner.authority.treeRevision;
-      const value = await operation();
-      finalTreeRevision = options.owner.authority.treeRevision;
+    let recorded: Promise<void> | undefined;
+    const result = await queuedRepositoryTurn<T>(repository, async (admit) => {
+      const value = await options.packages.mutations.guardedMutation(intents, () =>
+        admit(async () => {
+          priorTreeRevision = options.owner.authority.treeRevision;
+          const value = await operation();
+          finalTreeRevision = options.owner.authority.treeRevision;
+          return value;
+        }),
+      );
+      // Before the queue's next entry; a failure is this operation's, below.
+      if (finalTreeRevision > priorTreeRevision) {
+        recorded = options.recordMutation?.('scm', finalTreeRevision);
+        recorded?.catch(() => {});
+      }
       return value;
     });
     try {
-      if (finalTreeRevision > priorTreeRevision) {
-        await options.recordMutation?.('scm', finalTreeRevision);
-      }
+      await recorded;
       await settleScmMutation();
     } finally {
       if (scmRefreshFailure !== null) {
