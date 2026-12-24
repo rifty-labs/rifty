@@ -693,10 +693,11 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
 
   return {
     async init() {
-      const dotgit = await gatedFs.stat(abs('.git')).catch(absentOnProbe);
-      if (dotgit !== false && dotgit.isFile()) {
+      const dotgit = joinPath(dir, '.git');
+      const found = await gatedFs.stat(dotgit).catch(absentOnProbe);
+      if (found !== false && found.isFile()) {
         // git leaves the repository the file names as it is. ENOENT without HEAD: it is none.
-        const pointer = (await gatedFs.readFile(joinPath(dir, '.git'), 'utf8')) as string;
+        const pointer = (await gatedFs.readFile(dotgit, 'utf8')) as string;
         await gatedFs.lstat(`${pointer.slice('gitdir: '.length)}/HEAD`);
         return;
       }

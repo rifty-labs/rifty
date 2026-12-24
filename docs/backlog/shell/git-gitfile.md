@@ -30,11 +30,10 @@ What it needs:
 
 In the outer repository, a submodule `lib` with an edited file (probe 2026-12-24, git 2.53):
 
-- `git reset --hard` drops `lib` from the index, status 0: the next commit deletes the submodule. git keeps it.
 - `git status --porcelain` and `git diff` do not name `lib`, git says ` M lib`.
 - `git stash` is refused as `git.stash.directory-replacement`, git leaves `lib` alone.
-- `git reset` and `git reset lib` do to the index what `reset --hard` does; `git mv lib lob` stages the files of `lib`
-  as files of the outer repository, git moves the submodule and edits `.gitmodules`.
+- `git mv lib lob` stages the files of `lib` as files of the outer repository, git moves the submodule and edits
+  `.gitmodules`.
 - `git add .` with an untracked linked worktree `wt` stages its files, git stages `wt` as a commit (160000) and warns;
   `git status` says `?? wt/a`, git `?? wt/`.
 
