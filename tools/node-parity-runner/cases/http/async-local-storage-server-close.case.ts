@@ -59,10 +59,11 @@ export default {
       await require('node:events').once(together, 'listening');
       for (const path of ['/', '/enter']) await get(together.address().port, path);
       together.close();
-      // A write whose turn ended before the end keeps its store, though the client reads later.
+      // A turn's writes that left before the end share the first one's store, though the client reads later.
       const early = http.createServer((q, s) => S.run('serve', () => {
         s.on('finish', () => console.log('finish', g()));
-        S.run('admin', () => s.write(Buffer.alloc(300000), () => console.log('write', g())));
+        S.run('admin', () => { for (let i = 0; i < 20; i++) s.write(Buffer.alloc(16384), () => console.log('write', g())); });
+        S.run('child', () => s.write(Buffer.alloc(80000), () => console.log('write', g())));
         setTimeout(() => S.run('last', () => s.end('y', () => console.log('end', g()))), 5);
       }));
       early.listen(0, '127.0.0.1', () => http.get({ host: '127.0.0.1', port: early.address().port, agent: false }, (m) => setTimeout(() => m.on('end', () => early.close()).resume(), 60)));
