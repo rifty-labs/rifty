@@ -135,6 +135,8 @@ export async function runNoCoiProjectCommand(
     let executionError: unknown;
     let executionFailed = false;
     const abort = () => {
+      // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
+      if (isNodeProcessExiting(riftyProcess)) return;
       try {
         riftyProcess.emit('SIGINT');
       } catch (error) {
