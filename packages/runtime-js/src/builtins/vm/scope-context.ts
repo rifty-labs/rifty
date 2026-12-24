@@ -62,8 +62,11 @@ export class ScopeContext {
   #initialising: readonly string[] = [];
   /** The next missing name is the operand of a `typeof`. */
   #typeof = false;
-  /** The next `eval` read is the engine's own, to start a script. */
-  #starting = false;
+  /**
+   * What the next read of `eval` is: the engine's own, to start a script, or the callee of a direct
+   * call (`given`: it got the realm's). Every other read gets the context's.
+   */
+  #eval: 'start' | 'callee' | 'given' | undefined;
 
   constructor(
     sandbox: object,
@@ -105,8 +108,14 @@ export class ScopeContext {
   }
 
   start<T>(run: () => T): T {
-    this.#starting = true;
-    return run();
+    const initialising = this.#initialising;
+    this.#initialising = [];
+    this.#eval = 'start';
+    try {
+      return run();
+    } finally {
+      this.#initialising = initialising;
+    }
   }
 
   #lookup(name: string): unknown {
@@ -161,7 +170,7 @@ export class ScopeContext {
     };
     return runtimeProxy(inner, {
       has: (_target, name) => name !== VM_CONTEXT && (name in sandbox || name in inner),
-      get: (_target, name) => this.#get(name),
+      get: (_target, name) => (name === 'eval' ? this.#readEval() : this.#get(name)),
       set: (_target, name, value, receiver) =>
         receiver === this.global
           ? this.#set(name, value)
@@ -200,28 +209,27 @@ export class ScopeContext {
         if (typeof name === 'symbol') return undefined;
         const operand = this.#typeof;
         this.#typeof = false;
-        if (name === 'eval') {
-          const starting = this.#starting;
-          this.#starting = false;
-          // The realm's `eval` itself makes a direct one; its argument was rewritten.
-          if (starting || this.#ownEval()) return hostEval;
-        }
-        const value = this.#lookup(name);
+        const value = name === 'eval' ? this.#readEval(true) : this.#lookup(name);
         if (value !== MISSING) return value;
         if (operand) return undefined;
         throw thrownBy(notDefined(name), handler.get as AnyFunction);
       },
-      set: (_target, name, value) => {
-        this.#assign(name as string, value);
-        return true;
-      },
+      set: (_target, name, value) => this.#assign(name as string, value),
       deleteProperty: (_target, name) => !(name in this.lexicals) && this.#delete(name),
     };
     return new Proxy(Object.create(null) as object, handler);
   }
 
-  #ownEval(): boolean {
-    return !('eval' in this.lexicals) && this.global.eval === this.#builtins.eval;
+  /** `eval` for a name (`scoped`) or a property of the global object, which a `with` may read. */
+  #readEval(scoped = false): unknown {
+    const use = this.#eval;
+    this.#eval = undefined;
+    if (use === 'start') return hostEval;
+    const value = scoped ? this.#lookup('eval') : this.#get('eval');
+    if (use !== 'callee' || value !== this.#builtins.eval) return value;
+    // The realm's `eval` itself makes a direct one; its argument was rewritten.
+    this.#eval = 'given';
+    return hostEval;
   }
 
   /** `$rvm`: the engine's side of the rewritten code. */
@@ -255,7 +263,7 @@ export class ScopeContext {
         if (!context.#assign(name, value, helper))
           throw thrownBy(
             new TypeError(
-              name in sandbox
+              getOwnPropertyDescriptor(context.inner, name)?.writable !== false
                 ? `Cannot redefine property: ${name}`
                 : `Cannot assign to read only property '${name}' of object '[object Object]'`,
             ),
@@ -280,25 +288,29 @@ export class ScopeContext {
       L(names: readonly string[]): void {
         context.#initialising = names;
       },
-      get E(): unknown {
-        const value = context.#lookup('eval');
-        if (value === MISSING) throw notDefined('eval');
-        return value;
+      /** Before `eval(`, with what `eval` is there: its next read is the callee. */
+      D(value: unknown): true {
+        context.#eval = value === context.#builtins.eval ? 'callee' : undefined;
+        return true;
       },
-      /** The argument of a direct `eval`. */
-      e(code: unknown, site: number, around: readonly string[] = []): unknown {
-        if (!context.#ownEval()) return code;
-        refuseStrings(context.#codeGeneration);
-        if (typeof code !== 'string') return code;
-        let source: ContextSource;
-        try {
-          const { source: text, mark } = rewriteScript(code, true);
-          source = rewriteDirectEval(text, site, [...around, ...Object.keys(lexicals)], mark);
-        } catch (error) {
-          throw unknownSyntax(code, error);
-        }
-        context.declare(source, true, around);
-        return source.code;
+      /** Right after the callee of `eval(` was read: what to do with its argument. */
+      e(site: number, around: readonly string[] = []): (code: unknown) => unknown {
+        const direct = context.#eval === 'given';
+        context.#eval = undefined;
+        return (code) => {
+          if (!direct) return code;
+          refuseStrings(context.#codeGeneration);
+          if (typeof code !== 'string') return code;
+          let source: ContextSource;
+          try {
+            const { source: text, mark } = rewriteScript(code, true);
+            source = rewriteDirectEval(text, site, [...around, ...Object.keys(lexicals)], mark);
+          } catch (error) {
+            throw unknownSyntax(code, error);
+          }
+          context.declare(source, true, around);
+          return source.code;
+        };
       },
       /**
        * The callee of a call: a value read off the scope object would get it as `this`. `optional`:
@@ -309,8 +321,6 @@ export class ScopeContext {
         const kept = typeof callee === 'function' || (optional && absent);
         return kept ? callee : notCallable(name);
       },
-      /** An `eval` read through the scope chain: the realm's own there is the context's. */
-      n: (value: unknown) => (value === hostEval ? context.#builtins.eval : value),
       /** A caught error. */
       m: restoreMessage,
       v(): void {

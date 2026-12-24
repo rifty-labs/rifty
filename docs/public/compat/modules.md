@@ -282,11 +282,13 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 | Behavior | Status | Notes |
 |---|---|---|
 | Scope, `var`/`let`/functions, `this`, direct and indirect `eval`, `Function`, the global object, live host objects | ✅ | Nothing of the host's global scope is visible, and nothing is written to it |
-| Frames of context scripts, `lineOffset` / `columnOffset`, `Function.prototype.toString` | ✅ | Node's lines, columns, names and text; a missing name is placed at itself where V8 may give its statement or the member (`return missing.x`: Node the `return`; `() => missing.x`: Node the `x`); a failing member of `this` in a sloppy function at the dot (`this.a.b`: Node the `b`), and so for a free name the engine cannot quote (message row below). A frame of `new Function` or indirect `eval` code names `node:vm` where Node has the calling file (`eval at <anonymous> (/a.js:1:1)`). Frames below the script are rifty's own; `CallSite.getPosition()` counts in the rewritten text |
+| Frames of context scripts, `lineOffset` / `columnOffset`, `Function.prototype.toString` | ✅ | Node's lines, columns, names and text; a missing name is placed at itself where V8 may give its statement or the member (`return missing.x`: Node the `return`; `() => missing.x`: Node the `x`); a failing member of `this` in a sloppy function at the dot (`this.a.b`: Node the `b`), and so for a free name the engine cannot quote (message row below). A frame of `new Function` or indirect `eval` code names `node:vm` where Node has the calling file (`eval at <anonymous> (/a.js:1:1)`). A function called on the global object is `Proxy.f` (`globalThis.f()`; Node `f`), the top level of `eval` code with a `sourceURL` of its own `Proxy.eval`; columns inside `eval` code count in the rewritten text. Frames below the script are rifty's own; `CallSite.getPosition()` counts in the rewritten text |
 | `import()` in a context script | ✅ | Rejects as Node without `--experimental-vm-modules`, which rifty lacks: `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING`, or `…_FLAG` with an `importModuleDynamically` function. That function is never called |
 | Built-in classes | ❌ | Shared with the host and between contexts, except `Function`, `Date`, `console`, `Math`, `JSON`, `Reflect`, `Atomics`, `Intl`, `WebAssembly`: `vm.runInNewContext('[]') instanceof Array` is `true` (Node `false`), `Array.prototype.x = 1` in one jest test file is there in the next one, and with `codeGeneration: { wasm: false }` `WebAssembly.Module.prototype.constructor` is not the context's `WebAssembly.Module` |
 | `f['const' + 'ructor']`, `const { constructor } = f`, `a?.f.constructor` | ❌ | The host's `Function`: code built with it runs in the host's global scope, and it is not `=== Function`. `f.constructor` and `f?.constructor` are the context's |
 | Strict write to an undeclared name by destructuring, a loop, inside a `with` or in `eval` code (`"use strict"; [q] = [1]`, `eval("q = 1")`, `with (o) { class { static { q = 1 } } }`) | ❌ | Creates the name (Node: `ReferenceError`) |
+| Strict `x++`, `x += 1` and destructuring to a read-only property | ⚠️ | `TypeError` with V8's text for a proxy (`'set' on proxy: trap returned falsish for property 'x'`; Node: `Cannot assign to read only property 'x' of object '[object Object]'`). `x = 1` has Node's |
+| `eval(…)` where `eval` is a parameter, a `let` or a property of a plain `with` object that holds the context's `eval` | ❌ | Runs as an indirect one: does not see the locals of its caller (Node: a direct one) |
 | `eval("undefined = 1")` | ❌ | `TypeError` (Node ignores it, as rifty does outside `eval`) |
 | `for (var i = 0 in o)` | ❌ | `SyntaxError` (Node runs it) |
 | `h()` inside `with (o) {}` when `h` is a host function not on `o` | ❌ | Called with the scope object as `this` (Node: `undefined`) |
@@ -302,6 +304,7 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 | Property descriptor of a declared `var` without a value | ❌ | `configurable: true` (Node `false`); `delete` refuses it, as Node |
 | `AsyncLocalStorage` after an `await` in a context script, its `eval` and `Function` text included | ✅ | As in a module, with a module's gaps (`node:async_hooks` row); parity `vm/rewrite-async-context` |
 | Syntax acorn does not know | ❌ | `NotImplementedError('vm.rewrite.syntax')` |
+| `eval("super()")` | ❌ | `SyntaxError` (Node runs it) |
 
 #### `node:vm` script offsets (ADR-0450)
 

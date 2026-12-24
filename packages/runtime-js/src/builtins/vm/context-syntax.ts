@@ -54,5 +54,10 @@ export function unknownSyntax(code: string, error: unknown, script?: Place): unk
     if (loc) place(refused, code, loc, script ?? { filename: '<anonymous_script>' });
     return refused;
   }
+  // Too deep for the parser.
+  if (!(error instanceof SyntaxError)) return error;
+  // The engine was asked inside a function, where it is allowed.
+  if (message.startsWith("'new.target'"))
+    return new SyntaxError('new.target expression is not allowed here');
   return new NotImplementedError('vm.rewrite.syntax', message);
 }

@@ -308,7 +308,7 @@ class Rewriter {
       this.#walk(value, place);
       return;
     }
-    this.#edits.insert(value.start, `{["${name}"]:`);
+    this.#edits.insert(value.start, name === '__proto__' ? '{["__proto__"]:' : `{${name}:`);
     this.#walk(value, place);
     this.#edits.insert(value.end, `}["${name}"]${END}`);
   }
@@ -347,18 +347,9 @@ class Rewriter {
     }
     const free = this.#free(name, place.scope);
     if (free === undefined) return;
-    if (name === 'eval') {
-      if (free === 'context') this.#edits.replace(node, `${PREFIX}.E`);
-      else {
-        // The scope chain may hold another, or the realm's own, which starts a direct `eval`.
-        this.#edits.insert(node.start, `${PREFIX}.n(`);
-        this.#edits.insert(node.end, `${END})`);
-      }
-      return;
-    }
-    // A name an enclosing `with` or `eval` may hold is found through the scope chain.
-    if (free !== 'context') return;
-    if (name === 'undefined') return;
+    // A name an enclosing `with` or `eval` may hold is found through the scope chain. So is `eval`,
+    // which strict code may not assign to as the quoted form does.
+    if (free !== 'context' || name === 'undefined' || name === 'eval') return;
     if (kind === 'g' && this.#newTargets.has(node))
       this.#edits.replace(node, `(${this.#helper('n', name)}())`, name);
     else
@@ -372,7 +363,7 @@ class Rewriter {
   #typeof(name: Identifier, node: AnyNode, place: Place): void {
     const free = this.#free(name.name, place.scope);
     if (free === undefined) return;
-    if (free === 'context' || name.name === 'eval') {
+    if (free === 'context' && name.name !== 'eval') {
       this.#identifier(name, place, 't');
       return;
     }
@@ -387,24 +378,31 @@ class Rewriter {
     else {
       const free = this.#free(callee.name, place.scope);
       const [first] = node.arguments;
-      if (callee.name === 'eval' && free !== undefined) {
-        // Stays a direct `eval`: `eval` itself is the engine's, by the scope proxy.
-        if (first && first.type !== 'SpreadElement' && !node.optional) {
-          this.#edits.evals = true;
-          let site = 0;
-          if (place.strict) site |= EvalSite.strict;
-          if (enclosingFunction(place.scope) || ((this.#site ?? 0) & EvalSite.inFunction) !== 0)
-            site |= EvalSite.inFunction;
-          if (place.sloppyThis) site |= EvalSite.sloppyThis;
-          this.#edits.insert(first.start, `${PREFIX}.e((`);
-          this.#walk(first, place);
-          this.#edits.insert(first.end, `${END}),${site}${this.#blocksAround(place)})`);
-          for (const argument of node.arguments.slice(1)) this.#walk(argument, place);
-          return;
-        }
-        this.#identifier(callee, place);
-      } else if (free === 'context') this.#identifier(callee, place, node.optional ? 'g' : 'c');
-      else if (free === 'eval') {
+      // Stays a direct `eval`: the record tells the scope proxy to give it the realm's.
+      if (
+        callee.name === 'eval' &&
+        free !== undefined &&
+        first &&
+        first.type !== 'SpreadElement' &&
+        !node.optional
+      ) {
+        this.#edits.evals = true;
+        let site = 0;
+        if (place.strict) site |= EvalSite.strict;
+        if (enclosingFunction(place.scope) || ((this.#site ?? 0) & EvalSite.inFunction) !== 0)
+          site |= EvalSite.inFunction;
+        if (place.sloppyThis) site |= EvalSite.sloppyThis;
+        this.#edits.insert(node.start, `(${PREFIX}.D(eval)?`);
+        this.#edits.insert(first.start, `${PREFIX}.e(${site}${this.#blocksAround(place)})(`);
+        this.#walk(first, place);
+        this.#edits.insert(first.end, `${END})`);
+        for (const argument of node.arguments.slice(1)) this.#walk(argument, place);
+        this.#edits.insert(node.end, `${END}:0)`);
+        return;
+      }
+      if (free === 'context' && callee.name !== 'eval')
+        this.#identifier(callee, place, node.optional ? 'g' : 'c');
+      else if (free === 'eval' || (free === 'context' && callee.name === 'eval')) {
         // Found on the scope object, the callee would get it as `this`.
         this.#edits.insert(callee.start, `${PREFIX}.k(`);
         this.#edits.insert(callee.end, `,"${callee.name}"${node.optional ? ',1' : ''}${END})`);
@@ -580,12 +578,7 @@ class Rewriter {
           return;
         }
         if (node.value.type !== 'Identifier') return;
-        if (node.value.name === 'eval' && this.#free('eval', place.scope) !== undefined) {
-          this.#edits.insert(node.start, `eval:${END}`);
-          this.#identifier(node.value, place);
-          return;
-        }
-        if (node.value.name === 'undefined') return;
+        if (node.value.name === 'undefined' || node.value.name === 'eval') return;
         if (this.#free(node.value.name, place.scope) !== 'context') return;
         this.#edits.insert(node.start, `${node.value.name}:`);
         this.#identifier(node.value, place, 'h');

@@ -584,11 +584,92 @@ describe('names of top-level functions and of functions put on `this`', () => {
         try { new A().run() } finally { delete Error.prepareStackTrace }`;
       return vm.runInNewContext(code, {});
     },
+    'a class and a constructor in a variable':
+      heads(`var F = function(){}; F.prototype.k = function(){ return new Error().stack }
+      const G = class { k(){ return new F().k() } }; let H; H = class { k(){ return new G().k() } }; new H().k()`),
+    'a circular structure of one':
+      'const F = function(){}; var o = new F; o.o = o; JSON.stringify(o)',
+    'a function named `__proto__`': 'q = (__proto__ = function(){}); q.name',
     'a circular structure': 'function Node1(){ this.self = this } JSON.stringify(new Node1)',
     'a read-only property':
       '"use strict"; function P(){} P.prototype = Object.freeze({ a: 1, constructor: P }); new P().a = 2',
     'a missing setter':
       '"use strict"; function P(){} Object.defineProperty(P.prototype, "x", { get(){} }); new P().x = 2',
+  });
+});
+
+describe('whose `eval` a call gets', () => {
+  sameAsNode({
+    'inside `with (globalThis)`': 'with (globalThis) { eval("typeof Object") }',
+    'there, with a local': '(function(){ var y = 2; with (globalThis) { return eval("y") } })()',
+    'there, declaring': '(function(){ with (globalThis) { eval("var y = 3") } return y })()',
+    'a `with` object of its own': 'with ({ eval: (text) => text + "!" }) eval("a + b")',
+    "the context's own":
+      'eval = (text) => text + "!"; [eval("a + b"), typeof eval, eval === globalThis.eval]',
+    'nested ones':
+      '(function(){ var a = 1; return eval("var b = 2; eval(\'var c = 3; [a, b, c].join()\')") })()',
+    'a call in its argument':
+      '(function(){ var a = 1; return eval([eval("a"), (0, eval)("typeof a")].join()) })()',
+    'logical assignment':
+      '[(eval ??= String) === eval, (eval ||= 1) === eval, (eval &&= eval) === eval]',
+    'its text':
+      '(function f(eval2){ with (eval2) return [eval("1"), eval, { eval }, typeof eval, eval?.("2")] }).toString()',
+    'taken away':
+      'delete globalThis.eval; [typeof eval, (() => { try { eval("1") } catch (e) { return e.message } })()]',
+  });
+});
+
+describe('writes that fail', () => {
+  const readOnly = 'Object.defineProperty(this, "limit", { value: 1 });';
+  const names = (vm: Vm, scripts: readonly string[]) => {
+    const context = vm.createContext({});
+    return scripts.map((code) => {
+      try {
+        return vm.runInContext(code, context);
+      } catch (error) {
+        return (error as Error).name;
+      }
+    });
+  };
+  sameAsNode({
+    'strict, to a read-only property': (vm) =>
+      ['limit++', 'limit += 2', '[limit] = [3]', 'for (limit of [1]);', 'eval("limit = 4")'].map(
+        (code) => names(vm, [readOnly, `"use strict"; ${code}`, 'limit']),
+      ),
+    'sloppy, to a read-only property': `${readOnly} [limit++, limit += 2, limit = 5, limit]`,
+    'its message': `"use strict"; ${readOnly} try { limit = 2 } catch (e) { e.message }`,
+    'to a `let` whose destructuring threw': (vm) => names(vm, ['let { x } = null', 'x = 1', 'x']),
+    'a script run by an initialiser': (vm) => {
+      const context = vm.createContext({
+        run: () => vm.runInContext('let { c } = { c: 3 }', context),
+      });
+      vm.runInContext('let { a, b } = (run(), { a: 1, b: 2 })', context);
+      return vm.runInContext('a + b + c', context);
+    },
+    '`new.target` outside a function': (vm) => [
+      names(vm, ['new.target', 'eval("new.target")', '(0, eval)("new.target")']),
+      vm.runInNewContext('try { eval("new.target") } catch (e) { e.message }', {}),
+      vm.runInNewContext('(function(){ return eval("typeof new.target") })()', {}),
+    ],
+  });
+});
+
+describe('sizes', () => {
+  it('blocks of a block with many names compile in linear time', { timeout: 2000 }, () => {
+    const lines = Array.from({ length: 20_000 }, (_, i) => `const v${i} = 1; if (v${i}) { }`);
+    expect(riftyVm.runInNewContext(`{ ${lines.join('\n')}\n v1 }`)).toBe(1);
+  });
+
+  it('code too deep for the parser is a RangeError', () => {
+    const deep = `${'('.repeat(100_000)}1${')'.repeat(100_000)}`;
+    expect(() => riftyVm.runInNewContext(deep)).toThrow(RangeError);
+  });
+});
+
+describe('source text of a long literal', () => {
+  it('is read in linear time', { timeout: 2000 }, () => {
+    const code = `(function(){ return String("${'a'.repeat(400_000)}") })`;
+    expect(riftyVm.runInNewContext(`${code}.toString()`)).toBe(code.slice(1, -1));
   });
 });
 
@@ -629,6 +710,11 @@ describe("the program's global", () => {
     '[1].map(function(){ this.x = 1; y = 2 }); "a".replace(/a/, function(){ this.z = 1 })',
     '(function(){ var self = this; with (self) { x = 1; var y = 2 } })(); delete this.Array',
     'Object.defineProperty(this, "x", { value: 1 }); Reflect.set(globalThis, "y", 2); Array = 1',
+    '(eval ??= String)("x = typeof process; var y = 1")',
+    '(eval ||= String)("x = typeof process; var y = 1"); (eval &&= eval)("this.z = 1")',
+    'with (globalThis) { eval("x = 1; var y = 2; this.z = 3"); (0, eval)("var w = 1"); (eval ??= 1)("var v = 1") }',
+    'eval; [eval][0]("var x = 1"); ({ eval }).eval("var y = 1"); (true ? eval : 0)("var z = 1"); eval`1`',
+    'try { with ({ get eval() { throw 1 } }) eval("1") } catch {} eval?.("var x = 1"); eval(...["var y = 1"])',
     'setTimeout2 = this; setTimeout2.x = 1; [x, y] = [1, 2]; for (z in { a: 1 }); y++',
   ];
   for (const code of writes)

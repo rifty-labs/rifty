@@ -53,7 +53,7 @@ export function hoistedNames(
   statements: readonly AnyNode[],
   strict: boolean,
   add: (name: string, kind: 'var' | 'function' | 'block', node: AnyNode) => void,
-  between?: ReadonlySet<string>,
+  between?: Pick<ReadonlySet<string>, 'has'>,
 ): void {
   for (const node of statements) {
     if (node.type === 'VariableDeclaration') {
@@ -65,8 +65,12 @@ export function hoistedNames(
       else if (!strict && isPlain(node) && !between.has(name)) add(name, 'block', node);
     } else if (node.type === 'LabeledStatement') hoistedNames([node.body], strict, add, between);
     else if (node.type !== 'ClassDeclaration' && node.type !== 'ExpressionStatement') {
-      const inner = new Set(between);
-      blockedNames(node, (name) => inner.add(name));
+      const own = new Set<string>();
+      blockedNames(node, (name) => own.add(name));
+      const inner =
+        between && own.size > 0
+          ? { has: (name: string) => own.has(name) || between.has(name) }
+          : (between ?? own);
       eachChild(node, (child) => {
         if (NESTED_STATEMENT.test(child.type)) hoistedNames([child], strict, add, inner);
       });

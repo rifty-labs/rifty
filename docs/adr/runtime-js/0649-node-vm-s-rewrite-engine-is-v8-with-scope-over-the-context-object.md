@@ -48,10 +48,10 @@ ADR-0142's "the rewrite engine is kept" now means this engine; ADR-0383 D2's deg
 
 | 3900 random programs, one to four scripts in a context | Differ, error texts ignored | Differ at all |
 |---|---|---|
-| this engine | 36 | 58 |
+| this engine | 32 | 52 |
 | QuickJS | 881, part of them a `var` without a value missing on the context object | 3872 |
 
-Of the 58, 54 are another error or its text (25 texts; 28 after a refused redeclaration or a failed `const`; 1 syntax
+Of the 52, 48 are another error or its text (19 texts; 28 after a refused redeclaration or a failed `const`; 1 syntax
 acorn refuses), 4 are silent: 3 strict writes to an undeclared name, 1 `delete` of a redeclared one. No script changed a
 property of the host's global, also in 7500 programs written to do so.
 3946 script files of 965 npm packages (the registry locks, jest 29.7, jsdom, happy-dom, vite-node) ran bare and as
