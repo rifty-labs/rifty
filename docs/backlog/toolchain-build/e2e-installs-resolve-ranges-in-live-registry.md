@@ -37,7 +37,7 @@ Some of them may already be closed: a committed lockfile (`npm-lock-replay`), a 
 (`tests/integration/fixtures/registry/**`), or exact transitive pins.
 
 - `tests/e2e/`: fullstack-demo, http-close-command-drain, m0-curious-first-15min,
-  npm-lock-replay, npm-override-bare-version,
+  manual-vite-install, npm-lock-replay, npm-override-bare-version,
   owner-shell-cowsay, owner-shell-prettier-eslint, owner-shell-responsive,
   owner-snapshot-restore-exec, preset-deep-link, react-vite-preset, storage-layout-notice,
   vitest-run, workspace-archive (`.spec.ts`)

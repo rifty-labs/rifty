@@ -149,6 +149,7 @@
     "[chromium-light] › m2-modules.spec.ts": 11.8,
     "[chromium-light] › m4-fs.spec.ts": 12.1,
     "[chromium-light] › m7-preview-sw.spec.ts": 28.3,
+    "[chromium-light] › manual-vite-install.spec.ts": 0,
     "[chromium-light] › markdown-ssg.spec.ts": 5.3,
     "[chromium-light] › node-command.spec.ts": 45.1,
     "[chromium-light] › owner-editor-write-exec-read.spec.ts": 10.1,
