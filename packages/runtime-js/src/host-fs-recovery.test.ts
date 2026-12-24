@@ -16,6 +16,7 @@ const base: ToolchainActivationState = {
     { path: '/p/lx', target: 'x' },
   ],
   modes: { '/p/x/cli.js': 0o755 },
+  times: { '/p/x/cli.js': [1, 2], '/p/x': [3, 4], '/p/lx': [5, 6] },
 };
 
 describe('recovery image: links and modes follow host fs operations (ADR-0596)', () => {
@@ -55,6 +56,20 @@ describe('recovery image: links and modes follow host fs operations (ADR-0596)',
       targetPath: '/p/nm',
     } as never);
     expect(moved?.links?.map((l) => l.path)).toEqual(['/p/lx', '/p/nm/.bin/x']);
+  });
+
+  it('times: a write is new, a rename keeps them, rm drops them', () => {
+    const before = Date.now();
+    const op = (o: object) => applyRecoveryFsOperation(base, o as never)?.times;
+    const written = op({ op: 'writeFile', path: '/p/x/cli.js', data: enc('B') });
+    expect(written?.['/p/x/cli.js']?.[1]).toBeGreaterThanOrEqual(before);
+    expect(written?.['/p/lx']).toEqual([5, 6]);
+    expect(op({ op: 'rename', sourcePath: '/p/x', targetPath: '/p/y' })).toEqual({
+      '/p/y/cli.js': [1, 2],
+      '/p/y': [3, 4],
+      '/p/lx': [5, 6],
+    });
+    expect(op({ op: 'rm', path: '/p/x' })).toEqual({ '/p/lx': [5, 6] });
   });
 
   it('a link target with `..` after a link in it resolves as the realm walks it', async () => {

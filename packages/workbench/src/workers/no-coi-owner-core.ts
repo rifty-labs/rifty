@@ -39,6 +39,7 @@ import {
   type ToolchainRecoveryState,
   type ToolchainRecoveryTree,
   applyRecoveryLinksAndModes,
+  applyRecoveryTimes,
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
 import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
@@ -375,6 +376,9 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       fs.writeFileSync(file.path, file.data);
     }
     applyRecoveryLinksAndModes(fs, state);
+    // Not a claim's own: its path is not this fs's to touch.
+    const times = Object.entries(state.times ?? {}).filter(([path]) => !path.endsWith(suffix));
+    applyRecoveryTimes(fs, times);
     await flushMirror();
     await installContext.fs.fence();
     for (const file of claims) {
@@ -382,6 +386,12 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
         mkdirTree: true,
       });
     }
+    // npm distrusts its hidden lockfile beside a newer `node_modules`.
+    const claimed = new Set(claims.map((file) => dirname(file.path)));
+    applyRecoveryTimes(
+      fs,
+      times.filter(([path]) => claimed.has(path)),
+    );
     await flushMirror();
   }
   // TODO(backlog: distribution/no-coi-activation-bindings-shrink): state.bindings is unused here.

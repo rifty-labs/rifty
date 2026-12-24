@@ -46,6 +46,7 @@ export function applyRecoveryFsOperation(
   let directories = [...(state.directories ?? [])];
   let links = [...(state.links ?? [])];
   let modes = Object.entries(state.modes ?? {});
+  let times = Object.entries(state.times ?? {});
   const linkMap = new Map(links.map((link) => [link.path, link.target]));
   // rm/rename act on the name: links before it are followed, the name itself is not.
   const named = (path: string): string =>
@@ -63,6 +64,10 @@ export function applyRecoveryFsOperation(
       path,
       data: typeof op.data === 'string' ? new TextEncoder().encode(op.data) : op.data,
     });
+    times = times.filter(([p]) => p !== path);
+    // The realm's own is this one, a message earlier.
+    const now = Date.now();
+    if (state.times !== undefined) times.push([path, [now, now]]);
     addParents(dirname(path));
   } else if (op.op === 'mkdir') addParents(through(linkMap, absolute(op.path)));
   else if (op.op === 'rm') {
@@ -72,6 +77,7 @@ export function applyRecoveryFsOperation(
     directories = directories.filter((dir) => !contains(path, dir));
     links = links.filter((link) => !contains(path, link.path));
     modes = modes.filter(([p]) => !contains(path, p));
+    times = times.filter(([p]) => !contains(path, p));
   } else if (op.op === 'rename') {
     const source = named(absolute(op.sourcePath));
     const target = named(absolute(op.targetPath));
@@ -92,9 +98,12 @@ export function applyRecoveryFsOperation(
     links = links
       .filter((link) => !contains(target, link.path) || contains(source, link.path))
       .map((link) => (contains(source, link.path) ? { ...link, path: moveTo(link.path) } : link));
-    modes = modes
-      .filter(([p]) => !contains(target, p) || contains(source, p))
-      .map(([p, m]) => [contains(source, p) ? moveTo(p) : p, m] as [string, number]);
+    const move = <T>(entries: [string, T][]): [string, T][] =>
+      entries
+        .filter(([p]) => !contains(target, p) || contains(source, p))
+        .map(([p, value]) => [contains(source, p) ? moveTo(p) : p, value]);
+    modes = move(modes);
+    times = move(times);
   }
   return Object.freeze({
     ...state,
@@ -106,5 +115,6 @@ export function applyRecoveryFsOperation(
     ...(state.modes === undefined && modes.length === 0
       ? {}
       : { modes: Object.freeze(Object.fromEntries(modes)) }),
+    ...(state.times === undefined ? {} : { times: Object.freeze(Object.fromEntries(times)) }),
   });
 }

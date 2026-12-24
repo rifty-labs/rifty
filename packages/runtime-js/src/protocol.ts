@@ -142,6 +142,8 @@ export interface ToolchainRecoveryLink {
   readonly target: string;
 }
 
+export type ToolchainRecoveryTimes = Readonly<Record<string, readonly [number, number]>>;
+
 export interface ToolchainActivationState {
   readonly cwd: string;
   readonly bindings: readonly ToolchainRuntimeBinding[];
@@ -152,6 +154,8 @@ export interface ToolchainActivationState {
   /** Additive: links (never followed) and each mode other than 0o644 / 0o755. */
   readonly links?: readonly ToolchainRecoveryLink[];
   readonly modes?: Readonly<Record<string, number>>;
+  /** Additive: `[atime, mtime]` in ms of each entry (a link's own); one absent here gets the restore's. */
+  readonly times?: ToolchainRecoveryTimes;
 }
 
 export interface ToolchainProjectOptions {

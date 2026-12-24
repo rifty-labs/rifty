@@ -84,6 +84,7 @@ export type {
   ToolchainRequest,
   ToolchainRecoveryFile,
   ToolchainRecoveryLink,
+  ToolchainRecoveryTimes,
   ToolchainResult,
   ToolchainResultValue,
   ToolchainRunBinRequest,
