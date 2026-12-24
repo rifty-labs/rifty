@@ -15,11 +15,13 @@ code: [packages/workbench/src/workers/workbench-owner-child-vfs.ts, packages/wor
   the terminal installed; since programs install too, one meets it by its own install.
 - Measured (Chromium, a registry that does not answer): `spawn('npm', ['install', …])`, then `writeFileSync`
   or `mkdirSync` 2.5 to 5 s later returns when the install gives up, about 40 s on. No write: no stall.
-- A program that stops an install through `sh -c` and writes in the same turn waits too: the npm process asks to
-  stop through the program that stands still. 1.5 s between the two, and all of `spawn`, `exec`, `shell: true`
-  stop at once, SIGTERM and SIGKILL.
-- `exec('npm install …', { timeout })` ends in time. A callback of it that writes a file at once meets the same wait.
-- #1240 and #1441 change who owns a child: a stop that does not pass through the parent ends this second case.
+- A write right after a cancel waits the same 40 s: the npm process asks to stop through the program that stands
+  still. Met by SIGTERM to a direct `spawn` without waiting for its end; and through a shell (`exec` with
+  `timeout`, `killSignal` or `AbortSignal`, `spawn` with `shell: true`) also by a write in the callback or in
+  `close`, which come in time. One turn of the event loop before the write (`setTimeout` 0) is enough. No wait
+  after the end of a direct `spawn`, SIGTERM or SIGKILL, nor after `execFile` with `timeout`.
+- A registry that answers: an install of 1.1 s, 46 writes beside it, the longest waited 36 ms.
+- #1240 and #1441 change who owns a child: a stop that does not pass through the parent ends the case of a cancel.
   Measure it again after them.
 - Without COI writes do not wait.
 

@@ -20,7 +20,7 @@ code: [packages/workbench/src/workers/npm-install-route.ts, packages/workbench/s
   refuses both as an unsupported flag.
 - A bare `npm install` without a `package.json`, typed or not: npm makes the directory of `--prefix` and an empty
   lock, then exits with 254 (ENOENT; 0 with `--ignore-scripts`). rifty makes neither; it says "no dependencies to
-  install", exit 0, and without COI exits with 1.
+  install", exit 0, and without COI exits with 1. With COI it also warns that `package.json` changed.
 - `--prefix` through a symlink: without COI `ELINK`, exit 1; with COI it installs and says that the install
   record is not saved. npm installs into the target.
 - `npm --prefix ms install ms` in a fresh directory: npm drops the word that is its own prefix and exits with

@@ -4,15 +4,23 @@ import type { AddressInfo } from 'node:net';
 import { SyncRpcDispatcher, createSabRing, encodeRequest } from '@riftydev/kernel';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildNpmImage } from '../../../../tools/publishing/npm-image.mjs';
 import { NPM_MOUNT } from './npm-process.ts';
 import { createProjectNpm, installNpmMount } from './owner-npm-image.ts';
 
 let server: Server;
 let hung: number;
+let asked: number;
+/** What the server says, download by download; past the list it never answers. */
+let answers: ('fails' | 'image')[];
 beforeEach(async () => {
   hung = 0;
-  // Never answers: a download that hangs.
-  server = createServer((request) => {
+  asked = 0;
+  answers = [];
+  server = createServer((request, response) => {
+    const answer = answers[asked++];
+    if (answer === 'image') return void response.end(buildNpmImage());
+    if (answer === 'fails') return void response.writeHead(500).end();
     hung++;
     request.on('close', () => hung--);
   });
@@ -68,4 +76,14 @@ it('two first commands share one download, and the one that waits can end alone'
   first.abort(new Error('first ended'));
   await expect(downloads).rejects.toThrow('first ended');
   await vi.waitFor(() => expect(hung).toBe(0));
+});
+
+it('after a failed download the next command makes one for all that wait', async () => {
+  answers = ['fails', 'image'];
+  const npm = projectNpm();
+  const prepare = () => npm.prepare(new AbortController().signal);
+  const [failed, ...rest] = await Promise.allSettled([prepare(), prepare(), prepare()]);
+  expect(failed.status).toBe('rejected');
+  expect(rest.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
+  expect(asked).toBe(2);
 });
