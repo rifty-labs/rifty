@@ -1352,10 +1352,8 @@ export class RiftyTerminal {
     }
     const line = this.buffer;
     this.clearSuggestion();
-    if (line.trim().length > 0) {
-      this.term.write('\r\n');
-      this.atLineStart = true;
-    }
+    this.term.write('\r\n');
+    this.atLineStart = true;
     const block = this.beginCommandBlock(line);
     this.buffer = '';
     this.cursorPos = 0;

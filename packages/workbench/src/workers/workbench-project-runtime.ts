@@ -345,6 +345,8 @@ export function createWorkbenchProjectRuntime(
             controller: devServer,
             ctx: {
               ...ctx,
+              // The job is npm's: the server is its child.
+              ...(ctx.process ? { process: { ...ctx.process, replace: false } } : {}),
               env: npmScriptEnv(ctx.env),
               cwd: namespace.toGuestPath(ctx.cwd),
               fileSystem: namespace.fileSystem,

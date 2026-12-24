@@ -56,6 +56,7 @@ export const LINES = [
   'wait -Z; echo $?; jobs -Z; echo $?; jobs; echo $?; jobs %4; echo $?',
   'kill 999999; echo $?; kill abc; echo $?; kill; echo $?; kill ""; echo $?; kill 0x1; echo $?; kill -9; echo $?',
   'kill -0 1; echo $?; kill 1; echo $?; kill -9 1 999999; echo $?',
+  'kill -V; echo $?; kill --version; echo $?',
   'kill -FOO 1; echo $?; kill -s; echo $?; kill -s BAD 1; echo $?; kill -TERM; echo $?; kill --; echo $?',
   'kill %1; echo $?; kill %; echo $?; kill %%; echo $?; kill %foo; echo $?; kill %+; echo $?',
   'kill -l; echo $?',
@@ -137,6 +138,7 @@ export const SESSIONS: readonly (readonly string[])[] = [
     ...['sleep 53 &', 'jobs', 'kill %-', gone('$q'), 'jobs'],
   ],
   ['(sleep 50 & kill $!)', 'echo $?', 'jobs', '{ sleep 50 & }', 'kill -9 %1; wait %1'],
+  ['false', '', 'echo $?'],
   ['f() { sleep 50; echo no; }', 'f &', 'jobs', 'kill %1', gone(), 'jobs'],
   [
     'f() { sleep 50 & return 3; }',

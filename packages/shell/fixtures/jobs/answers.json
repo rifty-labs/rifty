@@ -67,6 +67,11 @@
         "stdout": "1\n1\n1\n",
         "stderr": "bash: kill: (PID) - Operation not permitted\nbash: kill: (PID) - Operation not permitted\nbash: kill: (PID) - Operation not permitted\nbash: kill: (PID) - No such process\n"
       },
+      "kill -V; echo $?; kill --version; echo $?": {
+        "status": 0,
+        "stdout": "1\n1\n",
+        "stderr": "bash: kill: V: invalid signal specification\nbash: kill: -version: invalid signal specification\n"
+      },
       "kill -FOO 1; echo $?; kill -s; echo $?; kill -s BAD 1; echo $?; kill -TERM; echo $?; kill --; echo $?": {
         "status": 0,
         "stdout": "1\n1\n1\n2\n2\n",
@@ -336,6 +341,7 @@
       "sleep 0.02 &\nwhile kill -0 $! 2>/dev/null; do sleep 0.02; done\nsleep 50 &\njobs\nkill %%\nwhile kill -0 $! 2>/dev/null; do sleep 0.02; done\njobs": "[1] PID\n[1]+  Done                       sleep 0.02\n[1] PID\n[1]+  Running                    sleep 50 &\n[1]+  Terminated                 sleep 50\n",
       "sleep 50 &\nsleep 51 & p=$!\nsleep 52 & q=$!\nkill %2\nwhile kill -0 $p 2>/dev/null; do sleep 0.02; done\njobs\nsleep 53 &\njobs\nkill %-\nwhile kill -0 $q 2>/dev/null; do sleep 0.02; done\njobs": "[1] PID\n[2] PID\n[3] PID\n[2]-  Terminated                 sleep 51\n[1]-  Running                    sleep 50 &\n[3]+  Running                    sleep 52 &\n[4] PID\n[1]   Running                    sleep 50 &\n[3]-  Running                    sleep 52 &\n[4]+  Running                    sleep 53 &\n[3]-  Terminated                 sleep 52\n[1]-  Running                    sleep 50 &\n[4]+  Running                    sleep 53 &\n",
       "(sleep 50 & kill $!)\necho $?\njobs\n{ sleep 50 & }\nkill -9 %1; wait %1": "0\n[1] PID\n[1]+  Killed                     sleep 50\n",
+      "false\n\necho $?": "1\n",
       "f() { sleep 50; echo no; }\nf &\njobs\nkill %1\nwhile kill -0 $! 2>/dev/null; do sleep 0.02; done\njobs": "[1] PID\n[1]+  Running                    f &\n[1]+  Terminated                 f\n",
       "f() { sleep 50 & return 3; }\nf\necho $?\njobs\nkill $!\nwhile kill -0 $! 2>/dev/null; do sleep 0.02; done\nf; kill -9 %1; wait %1": "[1] PID\n3\n[1]+  Running                    sleep 50 &\n[1]+  Terminated                 sleep 50\n[1] PID\n[1]+  Killed                     sleep 50\n"
     }
@@ -407,6 +413,11 @@
         "status": 0,
         "stdout": "1\n1\n1\n",
         "stderr": "sh: kill: Operation not permitted\n\nsh: kill: Operation not permitted\n\nsh: kill: Operation not permitted\n\nsh: kill: No such process\n\n"
+      },
+      "kill -V; echo $?; kill --version; echo $?": {
+        "status": 0,
+        "stdout": "2\n2\n",
+        "stderr": "sh: kill: Illegal option -V\nsh: kill: Illegal option --\n"
       },
       "kill -FOO 1; echo $?; kill -s; echo $?; kill -s BAD 1; echo $?; kill -TERM; echo $?; kill --; echo $?": {
         "status": 0,

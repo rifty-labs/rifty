@@ -140,6 +140,53 @@ test('a function, `eval` or a file of several programs is one job, killed whole'
   expect(await run(page, 'node port.js FREE')).toContain('FREE');
 });
 
+test('npm run dev & of the project whose server the Workbench starts: as any other script', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'shell-jobs-server',
+    persistence: 'ephemeral',
+    plan: {
+      id: 'scratch',
+      starterId: 'shell-jobs-server',
+      templateId: 'shell-jobs-server',
+      kind: 'node-server',
+      port: 4100,
+      entryPath: '/server.js',
+      firstMaterialization: { kind: 'install' },
+      files: {
+        '/package.json': '{"name":"server","private":true}',
+        '/port.js': FILES['port.js'],
+        '/server.js': FILES['catch.js'].replace('process.exit(7)', 'process.exit(0)'),
+      },
+    },
+  });
+  const started = await typed(page, 'npm run dev &');
+  const pid = /^\[1\] (\d+)$/mu.exec(started)?.[1];
+  expect(pid, started).toBeDefined();
+  expect(await run(page, 'node port.js OPEN; ps')).toMatch(new RegExp(`^ *${pid} .* npm$`, 'mu'));
+  expect(await typed(page, 'kill %1')).not.toContain('No such');
+  // Enter, as a user waits for the notice.
+  let told = '';
+  await expect(async () => {
+    told += await typed(page, '');
+    expect(told).toContain('[1]+  Terminated                 npm run dev\n');
+  }).toPass();
+  expect(told).not.toContain('dev-server child');
+  for (const [signal, status] of [
+    ['TERM', 143],
+    ['KILL', 137],
+  ] as const) {
+    const out = await run(
+      page,
+      `npm run dev & node port.js OPEN; kill -${signal} $!; wait $!; echo "w=$?"; node port.js FREE`,
+    );
+    expect(out).toContain(`w=${status}\nFREE\n`);
+    expect(out).not.toContain('dev-server child');
+  }
+});
+
 test('`npm run <script> &` whose program ends by itself ends with its status', async ({ page }) => {
   await boot(page, 'hidden-empty');
   expect(await run(page, 'npm run file > out.txt & wait $!; echo "w=$?"')).toBe('w=0\n');

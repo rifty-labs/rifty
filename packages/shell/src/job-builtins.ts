@@ -100,9 +100,9 @@ const bashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number
   }
   const rest = args.slice(at);
   if (list) return listed(rest, fds, refused);
-  if (rest.length === 0) return usage();
   const number = given === undefined ? SIGNALS.SIGTERM : bashSignal(given);
   if (number === undefined) return refused(`${given}: invalid signal specification`);
+  if (rest.length === 0) return usage();
   let sent = false;
   for (const word of rest) {
     let pid: number;
