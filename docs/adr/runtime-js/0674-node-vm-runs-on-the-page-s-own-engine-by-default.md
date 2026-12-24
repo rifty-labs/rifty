@@ -27,8 +27,8 @@ Measured 2026-12-24 against Node v24.16.0:
    alias: as an option it throws, in the environment it is ignored, which gives the same engine.
 3. QuickJS stays, for programs that need separate built-in classes. It loads before a program that selected it; a
    program that sets the variable itself, after its start, finds it not loaded, as in the no-COI tier today.
-4. The one stderr line per process stays, without the word "opt-in".
-
+4. No stderr line, whoever chose the engine (replaces ADR-0649's point 6): programs and tests compare stderr, and Node
+   prints nothing. The shared classes are declared in compat, the README and here; telemetry still counts the runs.
 5. The generic worker's boot bundle still holds QuickJS's code: taking it out is a change of its own.
 
 ## Consequences
@@ -36,4 +36,4 @@ Measured 2026-12-24 against Node v24.16.0:
 - (+) jest, jsdom, happy-dom and code that changes the host's objects work with no setting; the isolate has contexts.
 - (−) `vm.runInNewContext('[]') instanceof Array` is `true` (Node `false`).
 - (−) A prototype patched in one jest test file is patched in the next file of the same worker process, and in jest itself.
-- (−) Every program that runs a context now prints the stderr line; Node prints nothing.
+- (−) Nothing tells a program's author at run time that the built-in classes are shared.

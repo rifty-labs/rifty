@@ -734,23 +734,12 @@ describe('node:vm QuickJS global-object fidelity (T13)', () => {
   });
 });
 
-// T15 — the `host` engine is LOUD. A sandbox run under the `host`
-// engine must emit ONE stderr warning per process AND record a divergence hit, so
-// the gap is never silent. The warning goes to `process.stderr.write` (real fd 2
-// in plain Node, the worker stderr bridge in the worker) — NOT `console.error` —
-// so it never pollutes parity STDOUT (the parity runner diffs stdout and only
-// intercepts console.*). resetTelemetry() in beforeEach re-arms the warnOnce gate.
-describe('node:vm `host` engine: loud, with telemetry wiring (T15)', () => {
-  const WARNING =
-    "[rifty] node:vm runs contexts in the page's own V8 (the 'host' engine). Known " +
-    'divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so ' +
-    'instanceof is true across contexts and a patched prototype is seen by all. See docs.\n';
-
+// Node prints nothing for a context, so rifty does not either (ADR-0674); telemetry counts the runs.
+describe('node:vm `host` engine: silent, with a telemetry hit', () => {
   let stderrSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     resetTelemetry();
-    setVmEngineOverride('host');
     stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   });
   afterEach(() => {
@@ -759,39 +748,21 @@ describe('node:vm `host` engine: loud, with telemetry wiring (T15)', () => {
     resetTelemetry();
   });
 
-  const warnCalls = (): string[] =>
-    stderrSpy.mock.calls.map((c) => String(c[0])).filter((s) => s.startsWith('[rifty] node:vm'));
-
-  it('emits the loud warning exactly once and records a divergence hit', () => {
+  it.each([undefined, 'host'] as const)('engine selected: %s', (selected) => {
+    setVmEngineOverride(selected);
     expect(vm.runInNewContext('1 + 1', {})).toBe(2);
-    // repeated runs (incl. Script + runInContext paths) must NOT re-warn
-    expect(vm.runInNewContext('2 + 2', {})).toBe(4);
-    const ctx = vm.createContext({ x: 1 });
-    expect(vm.runInContext('x + 1', ctx)).toBe(2);
+    expect(vm.runInContext('x + 1', vm.createContext({ x: 1 }))).toBe(2);
     expect(new vm.Script('3 + 3').runInContext(vm.createContext({}))).toBe(6);
-
-    const calls = warnCalls();
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toBe(WARNING);
-
-    const snap = snapshotTelemetry();
-    const entry = snap.find((e) => e.feature === 'vm.engine.host-active');
-    expect(entry).toBeDefined();
-    expect(entry?.kind).toBe('divergence');
-    // every sandbox RUN counts (4 runs above), but the warning only fires once
-    expect(entry?.count).toBe(4);
+    expect(stderrSpy).not.toHaveBeenCalled();
+    expect(snapshotTelemetry()).toEqual([
+      { feature: 'vm.engine.host-active', kind: 'divergence', count: 3 },
+    ]);
   });
 
-  it('does NOT warn when the quickjs engine is selected', () => {
+  it('no hit for `quickjs`, nor for a context nothing ran in', () => {
+    vm.createContext({ a: 1 });
     setVmEngineOverride('quickjs');
     expect(vm.runInNewContext('1 + 1', {})).toBe(2);
-    expect(warnCalls()).toHaveLength(0);
-    expect(snapshotTelemetry().some((e) => e.feature === 'vm.engine.host-active')).toBe(false);
-  });
-
-  it('does NOT warn for createContext alone (contextify is not a run)', () => {
-    vm.createContext({ a: 1 });
-    expect(warnCalls()).toHaveLength(0);
     expect(snapshotTelemetry()).toEqual([]);
   });
 });

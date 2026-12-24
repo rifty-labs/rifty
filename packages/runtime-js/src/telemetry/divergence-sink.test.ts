@@ -22,25 +22,11 @@ describe('divergence sink', () => {
     ]);
   });
 
-  it('warnOnce returns true only first time', () => {
-    expect(recordDivergence('x', { warnOnce: true })).toBe(true);
-    expect(recordDivergence('x', { warnOnce: true })).toBe(false);
-  });
-
-  it('resetTelemetry clears counts and warned-set', () => {
+  it('resetTelemetry clears counts', () => {
     recordNotImplemented('a');
-    recordDivergence('a', { warnOnce: true });
+    recordDivergence('a');
     resetTelemetry();
     expect(snapshotTelemetry()).toEqual([]);
-    // warned-set cleared too: warnOnce fires fresh after reset
-    expect(recordDivergence('a', { warnOnce: true })).toBe(true);
-  });
-
-  it('warnOnce is independent per feature', () => {
-    expect(recordDivergence('a', { warnOnce: true })).toBe(true);
-    expect(recordDivergence('b', { warnOnce: true })).toBe(true);
-    expect(recordDivergence('a', { warnOnce: true })).toBe(false);
-    expect(recordDivergence('b', { warnOnce: true })).toBe(false);
   });
 
   it('mixed kinds keep their own counts and ties break by insertion order', () => {
@@ -51,12 +37,6 @@ describe('divergence sink', () => {
       { feature: 'first', kind: 'not-implemented', count: 2 },
       { feature: 'second', kind: 'divergence', count: 1 },
     ]);
-  });
-
-  it('warnOnce still increments the hit count', () => {
-    recordDivergence('z', { warnOnce: true });
-    recordDivergence('z', { warnOnce: true });
-    expect(snapshotTelemetry()).toEqual([{ feature: 'z', kind: 'divergence', count: 2 }]);
   });
 });
 

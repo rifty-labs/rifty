@@ -23,28 +23,10 @@ import {
   isVmContext,
 } from './types.ts';
 
-/**
- * Select the engine for a SANDBOX RUN (`runInContext`/`runInNewContext`/
- * `Script.runIn*Context`). When it resolves to the `host` engine,
- * record a divergence hit and emit ONE loud stderr line per process/worker.
- *
- * Stderr path: `process.stderr.write` is available BOTH in the worker (rifty's
- * `process` → `console.error` → the worker stderr message bridge) and in plain
- * Node (conformance/parity → real fd 2). The parity runner diffs STDOUT and
- * only intercepts `console.*`, so the warning never leaks into parity stdout.
- *
- * NOT called from `createContext` (a contextify op, not a run) — the warning is
- * about EXECUTING under the divergent engine.
- */
+/** The engine of a run in a context; one that is not Node's in every way leaves a telemetry hit. */
 function selectEngineForRun(): ReturnType<typeof selectEngine> {
   const engine = selectEngine();
-  if (engine.name === 'host' && recordDivergence('vm.engine.host-active', { warnOnce: true })) {
-    process.stderr.write(
-      "[rifty] node:vm runs contexts in the page's own V8 (the 'host' engine). Known " +
-        'divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so ' +
-        'instanceof is true across contexts and a patched prototype is seen by all. See docs.\n',
-    );
-  }
+  if (engine.name === 'host') recordDivergence('vm.engine.host-active');
   return engine;
 }
 

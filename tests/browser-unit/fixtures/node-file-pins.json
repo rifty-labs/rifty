@@ -617,7 +617,7 @@
     },
     "stack-vm-contexts": {
       "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
-      "stderr": "[rifty] node:vm runs contexts in the page's own V8 (the 'host' engine). Known divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so instanceof is true across contexts and a patched prototype is seen by all. See docs.\n",
+      "stderr": "",
       "exitCode": 0
     },
     "throw-late-message": {
@@ -1429,7 +1429,7 @@
     "stack-realms": "node",
     "stack-vm-contexts": {
       "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
-      "stderr": "[rifty] node:vm runs contexts in the page's own V8 (the 'host' engine). Known divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so instanceof is true across contexts and a patched prototype is seen by all. See docs.\n",
+      "stderr": "",
       "exitCode": 0
     },
     "throw-late-message": {
@@ -2141,7 +2141,7 @@
     },
     "stack-vm-contexts": {
       "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
-      "stderr": "[rifty] node:vm runs contexts in the page's own V8 (the 'host' engine). Known divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so instanceof is true across contexts and a patched prototype is seen by all. See docs.\n",
+      "stderr": "",
       "exitCode": 0
     },
     "throw-late-message": {

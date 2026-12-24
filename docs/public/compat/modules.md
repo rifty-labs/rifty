@@ -164,7 +164,7 @@ default):
   non-configurable `var`/function bindings, pre-declared lexical intrinsics, writable `globalThis`,
   user `var eval`, `"use strict"` undeclared-write `ReferenceError`).
 - **`host` (default)** — context code runs in the host's own V8, each free name looked up in the
-  context (ADR-0649); emits ONE stderr line per process when used. Host objects are live, the speed is V8's. Its gaps: §`host` engine below.
+  context (ADR-0649). Host objects are live, the speed is V8's. Its gaps: §`host` engine below.
 
 jest 29.7.0 needs the `host` engine (no-COI toolchain: `tests/no-coi/no-coi-jest.spec.ts`; the other rows
 measured in Chromium on 2026-12-24):

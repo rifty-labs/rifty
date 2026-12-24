@@ -137,17 +137,12 @@ result.then(outcome => console.log('ABORT', log.join(','), stream.destroyed, out
   );
   await expectTerminalContains(page, 'VM_QUICKJS false', 30_000);
 
-  // 2. The default engine shares the built-in classes, with a one-time stderr warning (ADR-0674).
+  // 2. The default engine shares the built-in classes (ADR-0674).
   await runLineConfirmed(
     page,
     `node -e "const vm = require('vm'); console.log('VM_HOST', vm.runInNewContext('[]') instanceof Array)"`,
   );
   await expectTerminalContains(page, 'VM_HOST true', 30_000);
-  await expectTerminalContains(
-    page,
-    "[rifty] node:vm runs contexts in the page's own V8 (the 'host' engine)",
-    10_000,
-  );
 
   // 3. `NODE_DEBUG=x` reaches `util.debuglog('x').enabled` via the shared active process, matching Node.
   const nodeDebugOracle = execFileSync(
