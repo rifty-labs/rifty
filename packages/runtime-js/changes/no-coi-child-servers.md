@@ -1,1 +1,2 @@
 - `installNoCoiChildWorker` takes the program's ports as its third argument (`undefined`: an entry without net); a no-COI child has no 600 s limit on its event loop any more.
+- Removed `exitNodeProcessNaturally` (`@riftydev/runtime-js/internal`): every host ends with `exitNodeProcessAfterJobs`.

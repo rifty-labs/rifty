@@ -462,12 +462,6 @@ export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
   return naturalExitState(process).terminateAsIs(fallback, fallback === 1);
 }
 
-/** Natural exit once loop drained (Node `EmitProcessExitInternal`, then `exitCode ?? 0`). */
-export function exitNodeProcessNaturally(process: unknown): never {
-  beginNodeProcessNaturalExit(process);
-  return naturalExitState(process).terminateAsIs(0, false);
-}
-
 function naturalExitState(process: unknown): NodeProcessExitLike {
   const exit = exitStateOf(process);
   if (exit === null)

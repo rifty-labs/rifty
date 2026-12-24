@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import type { Page } from '@playwright/test';
+import { exitListenerJobCases } from '../browser-unit/fixtures/exit-listener-jobs-programs.ts';
 import { registryLock } from '../registry-locks/locks.ts';
 import { childServerFiles } from './fixtures/child-server-programs.ts';
 import { expect, test } from './fixtures/test.ts';
@@ -114,4 +115,17 @@ test('no-COI: npm run dev with concurrently: a server beside its client', async 
   const rifty = await onRifty(page, files, 'npm run dev', 'npm install');
   const plain = (run: Run) => ({ ...run, out: stripVTControlCharacters(run.out) });
   expect(plain(rifty)).toMatchObject({ ...plain(node), status: 'exited', coi: false });
+});
+
+test("no-COI: what a child's 'exit' listener queues, and a file a command's one writes", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const found = exitListenerJobCases.find((testCase) => testCase.name === 'spawn');
+  if (found === undefined) throw new Error('no spawn case');
+  const line = 'node spawn-jobs.cjs && node job-file.cjs && cat saved.txt';
+  const node = await onNode(found.files, line);
+  expect(node.out).toMatch(/L\|status 4[\s\S]*saved$/);
+  const rifty = await onRifty(page, found.files, line);
+  expect(rifty).toMatchObject({ ...node, status: 'exited', coi: false });
 });

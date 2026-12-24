@@ -31,11 +31,11 @@ import { registerNetBuiltins } from '../../../packages/net/src/register-builtins
 import { readNodeEntryBootstrap } from '../../../packages/runtime-js/src/builtins/node-entry-runtime-config.ts';
 import { configureNodeEntryWorker } from '../../../packages/runtime-js/src/builtins/node-entry-url.ts';
 import { runNodeEntry } from '../../../packages/runtime-js/src/builtins/node-entry.ts';
-import { exitNodeProcessNaturally } from '../../../packages/runtime-js/src/builtins/process-lifecycle-events.ts';
 import { installTimerGlobals } from '../../../packages/runtime-js/src/builtins/timers.ts';
 import {
   SyncRpcFsSync,
   drainProgramEntry,
+  exitNodeProcessAfterJobs,
   installConsole,
   installRuntimeJsFsHandlers,
 } from '../../../packages/runtime-js/src/index.ts';
@@ -146,7 +146,7 @@ hostPort.once('message', async (msg: WorkerInitMessage) => {
       if (thread) await entry;
       else {
         await drainProgramEntry(entry, { capMs: 30000 });
-        exitNodeProcessNaturally(globalThis.process);
+        await exitNodeProcessAfterJobs(globalThis.process);
       }
     },
     writeStderr(bytes) {

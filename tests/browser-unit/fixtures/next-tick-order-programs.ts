@@ -136,8 +136,7 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
     name: 'tick-in-exit-listener',
     direct: true,
     // The tick stats a relative path. Since PR #486 no host queues it (Node's `_exiting` rule); before,
-    // on the no-COI SDK it ran after the command and its throw failed it
-    // (distribution/no-coi-exit-listener-tick-crash, what is left there).
+    // on the no-COI SDK it ran after the command and its throw failed it.
     body: "process.on('exit', () => {\n  log('exit');\n  process.nextTick(() => {\n    log('tick-in-exit');\n    require('node:fs').statSync('.');\n    log('stat-ok');\n  });\n});\n",
     node: 'exit',
   },

@@ -1,1 +1,2 @@
 - No-COI: a child process with a listening server stays up until the server closes or a signal ends it, and answers the page and the other processes on its port, as in Node; a server in a project command's own process answers its children. `concurrently "node server.js" "node client.js"` works.
+- No-COI: what an `'exit'` listener queues runs before the process ends, as in Node: an `async` listener's last line, its files, its `exitCode` and its throw count, in a project command, its children, `runBin` and `startBin` before it listens.

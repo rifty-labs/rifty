@@ -1,1 +1,2 @@
 - Without cross-origin isolation, a server in a child process (`spawn('node', ['server.js'])`, `concurrently`) stays up and answers the other processes, as in Node; it ended right after `listen()`.
+- Without cross-origin isolation, an `async` `'exit'` listener's output, files, `exitCode` and throw are no longer lost, as in Node.

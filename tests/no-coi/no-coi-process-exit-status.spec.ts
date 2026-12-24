@@ -1,5 +1,6 @@
 import { type Page, expect, test } from '@playwright/test';
 import { callbackOracle, callbackThrow } from '../../packages/isolate-host/tests/zlib-scenario.ts';
+import { exitListenerJobCases } from '../browser-unit/fixtures/exit-listener-jobs-programs.ts';
 import {
   type ProcessLifecycleCase,
   exitingFlagCases,
@@ -142,13 +143,16 @@ const exitListenerTickAppend = program(
   `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => require('fs').appendFileSync('t', '1')));`,
 );
 
-// Declared (backlog distribution/no-coi-exit-listener-tick-crash): once a guest deleted `_exiting`
-// a tick an 'exit' listener queues is queued, as in Node, but runs after the command ended — its
-// output is lost (main the same).
-const DELETED_TICK = 'exiting-deleted-tick';
+// What an `'exit'` listener queues, in the command's own process; in a child:
+// `no-coi-child-servers.spec.ts`.
+const exitListenerJobs = exitListenerJobCases.slice(
+  0,
+  exitListenerJobCases.findIndex((testCase) => testCase.name === 'spawn'),
+);
 
 const commandCases: readonly ProcessLifecycleCase[] = [
-  ...exitingFlagCases.filter((testCase) => testCase.name !== DELETED_TICK),
+  ...exitingFlagCases,
+  ...exitListenerJobs,
   ...roundFourCases,
   ...poolExitCases,
   program(
@@ -207,6 +211,7 @@ const binCases: readonly ProcessLifecycleCase[] = [
   shared('exit-listener-timer'),
   unrefInterval,
   shared('fatal-rejection'),
+  ...exitListenerJobs.filter((testCase) => testCase.name !== 'eval'),
 ];
 
 /** Same program behind a `.bin` launcher, as npm links it (Node runs the shim). */
@@ -289,21 +294,6 @@ async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Pr
     },
   );
 }
-
-test(`declared: a tick queued after _exiting is deleted runs after the command: ${DELETED_TICK}`, async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  const testCase = shared(DELETED_TICK);
-  const oracle = await runLifecycleOracle(testCase);
-  const nodeRows = lifecycleRows(oracle.stdout);
-  expect(nodeRows).toContain('L|tick');
-  const observed = await runProjectCommand(page, testCase);
-  expect({ exit: observed.exit, rows: lifecycleRows(observed.stdout) }).toEqual({
-    exit: oracle.code,
-    rows: nodeRows.filter((row) => row !== 'L|tick'),
-  });
-});
 
 for (const testCase of commandCases) {
   test(`project command reports Node's status: ${testCase.name}`, async ({ page }) => {

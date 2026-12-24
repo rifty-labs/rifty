@@ -27,7 +27,6 @@ export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).
 export {
   beginNodeProcessNaturalExit,
-  exitNodeProcessNaturally,
   fatalReportText,
   installNodeFatalReport,
   fatalStatusAfterReport,

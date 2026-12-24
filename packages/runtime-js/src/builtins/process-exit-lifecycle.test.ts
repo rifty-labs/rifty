@@ -15,11 +15,12 @@ import {
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import {
+  beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   dispatchUnhandledRejection,
-  exitNodeProcessNaturally,
   forgetNodeProcessFatal,
   terminateFatal,
+  terminateNodeProcess,
 } from './process-lifecycle-events.ts';
 import { NodeProcess, resetNodeProcessExit, riftyProcess } from './process.ts';
 import { setTimeout as riftySetTimeout } from './timers.ts';
@@ -313,8 +314,10 @@ describe('process.exit re-entry (ADR-0445)', () => {
         const { process } = processWithControl(undefined, () => {
           seals++;
         });
-        if (end === 'natural')
-          expect(() => exitNodeProcessNaturally(process)).toThrow(exitSignal(0));
+        if (end === 'natural') {
+          beginNodeProcessNaturalExit(process);
+          expect(() => terminateNodeProcess(process, 0)).toThrow(exitSignal(0));
+        }
         if (end === 'listener threw') {
           process.once('exit', () => {
             throw new Error('called off');

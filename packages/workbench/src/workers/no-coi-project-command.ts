@@ -15,7 +15,7 @@ import {
   awaitDrain,
   captureNodeProcessGlobals,
   classifyNodeInvocation,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
@@ -192,7 +192,7 @@ export async function runNoCoiProjectCommand(
       // Natural exit (ADR-0445 rule 6): `'exit'` once, status `exitCode ?? 0`.
       let naturalExit: unknown;
       try {
-        exitNodeProcessNaturally(riftyProcess);
+        await exitNodeProcessAfterJobs(riftyProcess);
       } catch (error) {
         naturalExit = error;
       }
