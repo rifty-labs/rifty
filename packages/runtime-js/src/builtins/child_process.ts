@@ -28,6 +28,7 @@ import {
   NODE_REPL_GAP,
   type NodeInvocation,
   classifyNodeInvocation,
+  nodeInfoText,
 } from '../node-cli-invocation.ts';
 import { inspect } from '../repl/inspect.ts';
 import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts';
@@ -161,8 +162,9 @@ function spawnProcess(
     case 'eval':
       return spawnNodeEval(invocation, opts, stdio, ipc);
     case 'version':
+    case 'v8Options':
       return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
-        io.stdout.write(`${NODE_PROCESS_IDENTITY.version}\n`);
+        io.stdout.write(await nodeInfoText(invocation.kind));
         return { code: 0, signal: null };
       });
     case 'usageError':
