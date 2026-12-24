@@ -19,6 +19,7 @@ import {
 } from './child_process-terminal.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
+import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 
@@ -111,7 +112,14 @@ export function childCommandExecutor(): ChildCommandExecutor | null {
   return (globalThis as { [EXECUTOR]?: ChildCommandExecutor | null })[EXECUTOR] ?? null;
 }
 
-const ERRNO = { ENOENT: -2, ENOTDIR: -20, EACCES: -13 } as const;
+const ERRNO = {
+  ENOENT: -2,
+  EACCES: -13,
+  ENOTDIR: -20,
+  EPIPE: -32,
+  ENOBUFS: -105,
+  ETIMEDOUT: -110,
+} as const;
 
 /**
  * Whether a child can start in `cwd` (libuv's `chdir`): `null` when it can, `'ENOENT'`
@@ -127,7 +135,7 @@ export function cwdStartFailure(cwd: string): 'ENOENT' | 'ENOTDIR' | null {
   }
 }
 
-/** Node's error for a command that never became a process (`spawn` / `spawnSync`). */
+/** Node's error for a command that never became a process, or a `spawnSync` one libuv ended. */
 export function commandStartError(
   syscall: 'spawn' | 'spawnSync',
   file: string,
@@ -253,8 +261,11 @@ export interface HostCommandProcess {
   readonly stderr: Readable;
 }
 
-/** Run a found program as a kernel process of this realm, child of `ppid`. */
-export function startHostCommand(
+/**
+ * Run a found program as a kernel process of this realm, child of `ppid`: its output is the
+ * handle's `'stdout'`/`'stderr'` events, its fd 0 `stdin`, read on demand.
+ */
+export function startHostProcess(
   file: string,
   run: ChildCommandProgram,
   at: {
@@ -271,43 +282,28 @@ export function startHostCommand(
     stdio: ChildCommandStdio,
     terminal: ChildTerminal | undefined,
   ) => Promise<ChildCommandExit>,
-  programs: readonly string[],
+  stdin: ChildCommandStdinReader,
   terminal?: ChildTerminal,
-  inherited?: ChildCommandStdinReader,
-): HostCommandProcess {
-  const { Duplex, Writable } = processStreams(publicNodeProcess());
-  const stdout = createChildOutput(Duplex);
-  const stderr = createChildOutput(Duplex);
-  const queue = new StdinQueue(Writable);
+): ProcessHandle {
   const wiring: { handle?: ProcessHandle } = {};
   const handle = globalProcessManager.spawn(
     file,
     async (io) => {
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
-      const gone = new AbortController();
-      const end = (): void => {
-        queue.end();
-        gone.abort();
-      };
-      io.signal.addEventListener('abort', end, { once: true });
-      // An inherited fd 0 is the parent's, read on demand; otherwise this program's own pipe. A
-      // read without a signal is the program's own (its commands run in its process): killed, the
-      // read leaves and the bytes stay. A child's read carries the child's own end.
-      const stdin: ChildCommandStdinReader = inherited
-        ? { read: (signal, length) => inherited.read(signal ?? gone.signal, length) }
-        : queue;
       const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({
         cwd: at.cwd,
         env: at.env,
-        stdin,
+        // A read without a signal is the program's own (its commands run in its process): killed,
+        // the read leaves and the bytes stay. A child's read carries the child's own end.
+        stdin: { read: (signal, length) => stdin.read(signal ?? io.signal, length) },
         stdout: { write: (chunk) => io.write('stdout', chunk) },
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,
         spawn: (child, argv, found, stdio) =>
           spawnChild(own.pid, child, argv, found, stdio, host?.childTerminal(stdio)),
-        programs,
+        programs: [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
         ...host?.stdio,
       }).finally(() => host?.close());
       // A program reports a child's signal as the shell does: 128 + n.
@@ -317,6 +313,23 @@ export function startHostCommand(
     { ...nodeChildSpawnOptions(at.cwd, at.federated), childrenOutlive: true },
   );
   wiring.handle = handle;
+  return handle;
+}
+
+/** {@link startHostProcess} with pipes: its own fd 0 pipe, or the parent's `inherited` one. */
+export function startHostCommand(
+  file: string,
+  run: ChildCommandProgram,
+  at: Parameters<typeof startHostProcess>[2],
+  spawnChild: Parameters<typeof startHostProcess>[3],
+  terminal?: ChildTerminal,
+  inherited?: ChildCommandStdinReader,
+): HostCommandProcess {
+  const { Duplex, Writable } = processStreams(publicNodeProcess());
+  const stdout = createChildOutput(Duplex);
+  const stderr = createChildOutput(Duplex);
+  const queue = new StdinQueue(Writable);
+  const handle = startHostProcess(file, run, at, spawnChild, inherited ?? queue, terminal);
   handle.on(
     'stdout',
     bindFrame((chunk) => stdout.push(chunk)),

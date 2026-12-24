@@ -46,7 +46,8 @@ Rejected:
 ## Amendments
 
 - 2026-12-24: a program without a Worker (`sh`) dies of a signal alone (`SpawnOptions.childrenOutlive`):
-  its children's Workers belong to the realm that started it. Its `'exit'` comes at once, its `'close'`
-  with its last child's output, and its record stays till then, so what ends the tree still finds them.
+  the realm that started it started them too, and has their handles; their Workers are the host's
+  (ADR-0666), or that realm's own without COI. Its `'exit'` comes at once, its `'close'` with its last
+  child's output, and its record stays till then, so what ends the tree still finds them.
   `tree-kill` signals `sh` before its children's listeners end, or before the children themselves. A
-  node process still ends its descendants: its Worker hosts theirs.
+  node process still ends its descendants: theirs end with its Worker.

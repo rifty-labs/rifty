@@ -76,9 +76,8 @@ describe('child_process validated stdio + optional default-JSON IPC plan', () =>
       send(...args: unknown[]): boolean;
       channel: { ref(): void; unref(): void };
     };
-    expect(() => forkIpc.send({}, null)).toThrow(/child_process\.send\.arguments/);
-    expect(() => forkIpc.channel.ref()).toThrow(/child_process\.channel\.ref/);
-    expect(() => forkIpc.channel.unref()).toThrow(/child_process\.channel\.unref/);
+    expect(() => forkIpc.send({}, new Readable())).toThrow(/child_process\.send\.handle/);
+    expect([forkIpc.channel.ref(), forkIpc.channel.unref()]).toEqual([undefined, undefined]);
 
     const input = new Readable({ read() {} });
     const output = { write: (_chunk: unknown) => true };

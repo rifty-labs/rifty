@@ -21,7 +21,8 @@ reads the last file. Chromium Workbench, 2026-12-24, 12 runs each:
 | #1240 | 0 | 0 | 12 |
 
 A write over the 1 MiB ring goes as `fs.writeChunk` calls, the first truncates; the owner detaches the
-thread's ring between two of them. A process killed in such a write: not measured (Node can tear there too).
+thread's ring between two of them. A `spawn` child
+SIGKILLed in a 4 MB `writeFileSync`: torn in 19 of 20 here, whole in 20 of 20 in Node 24.16.0 (PR 1441 review).
 
 ## Question
 

@@ -125,6 +125,9 @@ head before the round (`94457ab44`, before PR #482 was merged). `main` `1368f9c9
 Before the round the guard saw nothing of this: on `cac356d64`, against `main` `9a49aba1c` and the 1926 cells without
 `settled`, 1229 = Node and 531 per-sink blockers (395 `task`, 136 `poison / terminal`).
 
+Since PR #1054 the 130 cells of the read-only `_exiting` TypeError are Node's (`#<process>`) and carry no pin; the tables
+are as measured before it.
+
 Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
 `#<process>`), and a `task` cell repeats one API across 12 places. 973 cells differ from Node at head, each pinned exactly
 with an owner (`exit-differential.ts`); 872 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 279,
