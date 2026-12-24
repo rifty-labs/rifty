@@ -38,6 +38,8 @@
  * generic and 35.8 off toolchain. Packed run in CI @7da29f8af: generic 1454503/465227,
  * toolchain start set 214273/72135, start set + runner 1604521/527157. Caps unchanged, the manager's
  * decision: PRs in work take most of the room; they go down in a PR of their own after those.
+ * 2026-12-25, start set + runner gzip only: 569000 → 575000 (measured + 1 %). Cause: Node's own `inspect.js` in place of
+ * rifty's printer, +9.65 KB gzip (ADR-0663). Packed run on main a931c291b + PR #1533: 569494.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -49,7 +51,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_830_000, gzip: 569_000 },
+  toolchain: { min: 1_830_000, gzip: 575_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */
