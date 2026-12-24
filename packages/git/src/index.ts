@@ -3,11 +3,19 @@ export {
   assertCorsReachable,
   assertSupportedTransport,
   BranchExistsError,
+  BranchNameError,
+  BranchRefusal,
+  CallerDirectoryError,
   CheckoutConflictError,
+  FileOrRemoteBranchError,
   isGitNotFound,
   mapGitNetworkError,
+  NotCommitError,
   PathspecError,
+  RemoteBranchAmbiguityError,
+  StartPointError,
   StashRefusal,
+  UnmergedIndexError,
 } from './errors.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';
@@ -28,6 +36,10 @@ export {
 } from './http-plugin.ts';
 export type {
   CheckoutInput,
+  BranchDeletion,
+  BranchEntry,
+  BranchInput,
+  BranchResult,
   CheckoutResult,
   CherryPickInput,
   CloneArgs,

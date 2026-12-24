@@ -1,12 +1,14 @@
 /** glibc `getopt_long` as GNU tools read argv: clusters, attached values, abbreviated long names, operands anywhere. */
 
 export interface OptionTable {
-  /** Option letters; `:` after one = it takes a value (`n:c:qv`). */
+  /** Option letters; `:` after one = it takes a value (`n:c:qv`), `::` = only one attached. */
   readonly short: string;
   /** Long name → its option's name; `:` after it = it takes a value, `::` = only as `--name=value`. */
   readonly long: Readonly<Record<string, string>>;
   /** What the tool prints between a usage error and its `--help` line. */
   readonly usage?: string;
+  /** Options end at the first operand: the rest is another command's line. */
+  readonly leading?: true;
 }
 
 /**
@@ -43,6 +45,10 @@ export function* getopt(
       return;
     }
     if (arg === '-' || !arg.startsWith('-')) {
+      if (table.leading) {
+        operands.push(...args.slice(i));
+        return;
+      }
       operands.push(arg);
       continue;
     }
@@ -84,7 +90,8 @@ export function* getopt(
       }
       const attached = letters.slice(k + 1).join('');
       const word = i;
-      const value = attached === '' ? args[++i] : attached;
+      const optional = table.short[at + 2] === ':';
+      const value = attached === '' && !optional ? args[++i] : attached;
       if (value === undefined) return yield fail(`option requires an argument -- '${name}'`);
       yield { name, value, word };
       break;

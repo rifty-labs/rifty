@@ -34,8 +34,8 @@ import {
   workerOutputAttestation,
 } from '../../../packages/kernel/src/worker-stdio-drain.ts';
 import { runNodeEntry } from '../../../packages/runtime-js/src/builtins/node-entry.ts';
-import { exitNodeProcessNaturally } from '../../../packages/runtime-js/src/builtins/process-lifecycle-events.ts';
 import {
+  exitNodeProcessAfterJobs,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   resetKeepalive,
@@ -351,7 +351,7 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
       ),
     postListening: (ports) => postNodeProcessListeningControl(proc, ports, launch.previewScope),
     exit: (...code) => nodeExit(...code),
-    exitNaturally: () => exitNodeProcessNaturally(proc),
+    exitNaturally: () => exitNodeProcessAfterJobs(proc),
   });
 }
 

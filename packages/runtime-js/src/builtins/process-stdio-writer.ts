@@ -242,6 +242,8 @@ export function installOutputStreams(
     Object.defineProperty(stream, OUTPUT_FD, { value: descriptor });
     Object.defineProperty(stream, TTY_STREAMS, { value: ttyClasses(DuplexClass) });
     stream.fd = writer.fd;
+    // `pipe()` does not end it (`getStdout`).
+    Object.assign(stream, { _isStdio: true });
     applyTtyShape(stream, writer.isTTY === true, {
       cols: writer.columns ?? 80,
       rows: writer.rows ?? 24,

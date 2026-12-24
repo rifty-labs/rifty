@@ -2,12 +2,12 @@
  * A prepared ESM transform's plan as text, for a transform store (`esm-transform-store.ts`):
  * everything `finishPreparation` needs but the body, which `renderEsmTransform` remakes from the
  * module's own source. A record is plain JSON; edits ride as tuples (`[start, end, text]`, a wrap
- * `[start, end, open, close]`), decided by `Object.hasOwn(edit, 'open')` as `applyEdits` decides.
+ * `[start, end, open, close]`, and `1` for its `value`), decided by `Object.hasOwn(edit, 'open')` as `applyEdits` decides.
  * `decodeEsmPlanRecord` checks every field's type and gives `null` for anything else: a record a
  * caller cannot use is a miss, never a throw.
  */
 import type { EsmTransformPlan, TransformHelperNames } from './esm-ast.ts';
-import type { EsmEdit } from './esm-edits.ts';
+import type { EsmEdit, EsmWrap } from './esm-edits.ts';
 
 /** `PreparedEsmTransform` without the rendered body. */
 export interface EsmPlanRecord {
@@ -15,7 +15,10 @@ export interface EsmPlanRecord {
   readonly functionHelper: string;
 }
 
-type EditTuple = readonly [number, number, string] | readonly [number, number, string, string];
+type EditTuple =
+  | readonly [number, number, string]
+  | readonly [number, number, string, string]
+  | readonly [number, number, string, string, 1];
 
 const HELPER_KEYS: readonly (keyof TransformHelperNames)[] = [
   'dynamicImport',
@@ -43,17 +46,12 @@ export function encodeEsmPlanRecord(record: EsmPlanRecord): string {
   const linked = plan.linkedExports;
   return jsonStringify([
     plan.producers.map((edits) =>
-      edits.map(
-        (edit): EditTuple =>
-          objectHasOwn(edit, 'open')
-            ? [
-                edit.start,
-                edit.end,
-                (edit as { open: string }).open,
-                (edit as { close: string }).close,
-              ]
-            : [edit.start, edit.end, (edit as { text: string }).text],
-      ),
+      edits.map((edit): EditTuple => {
+        if (!objectHasOwn(edit, 'open'))
+          return [edit.start, edit.end, (edit as { text: string }).text];
+        const { start, end, open, close, value } = edit as EsmWrap;
+        return value ? [start, end, open, close, 1] : [start, end, open, close];
+      }),
     ),
     plan.staticImports,
     plan.hasTopLevelAwait,
@@ -70,6 +68,7 @@ export function encodeEsmPlanRecord(record: EsmPlanRecord): string {
     plan.needsGeneratorInstantiation,
     HELPER_KEYS.map((key) => plan.helpers[key]),
     record.functionHelper,
+    plan.asyncContext ?? [],
   ]);
 }
 
@@ -103,6 +102,8 @@ function edits(value: unknown): EsmEdit[] | null {
     if (tuple.length === 3) out.push({ start: tuple[0], end: tuple[1], text: tuple[2] });
     else if (tuple.length === 4 && isString(tuple[3]))
       out.push({ start: tuple[0], end: tuple[1], open: tuple[2], close: tuple[3] });
+    else if (tuple.length === 5 && isString(tuple[3]) && tuple[4] === 1)
+      out.push({ start: tuple[0], end: tuple[1], open: tuple[2], close: tuple[3], value: true });
     else return null;
   }
   return out;
@@ -116,10 +117,19 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
   } catch {
     return null;
   }
-  if (!isArray(value) || value.length !== 8) return null;
-  const [rawProducers, rawImports, tla, rawLinked, instantiation, generator, rawHelpers, fn] =
-    value as unknown[];
-  if (!isArray(rawProducers) || rawProducers.length !== 4) return null;
+  if (!isArray(value) || value.length !== 9) return null;
+  const [
+    rawProducers,
+    rawImports,
+    tla,
+    rawLinked,
+    instantiation,
+    generator,
+    rawHelpers,
+    fn,
+    rawContext,
+  ] = value as unknown[];
+  if (!isArray(rawProducers) || rawProducers.length !== 5) return null;
   const producers: EsmEdit[][] = [];
   for (const raw of rawProducers) {
     const list = edits(raw);
@@ -128,9 +138,12 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
   }
   const staticImports = strings(rawImports);
   const helperValues = strings(rawHelpers, HELPER_KEYS.length);
+  const context = strings(rawContext);
   if (
     staticImports === null ||
     helperValues === null ||
+    context === null ||
+    (context.length !== 0 && context.length !== 2) ||
     typeof tla !== 'boolean' ||
     typeof generator !== 'boolean' ||
     !isString(instantiation) ||
@@ -165,6 +178,7 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
       producers,
       staticImports,
       hasTopLevelAwait: tla,
+      asyncContext: context.length === 0 ? undefined : (context as [string, string]),
       linkedExports: {
         explicitNames: new Set(explicit),
         localExports: local.map(([l, exported]) => ({ local: l!, exported: exported! })),

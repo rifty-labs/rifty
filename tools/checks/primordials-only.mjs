@@ -21,7 +21,7 @@
 // round 3, S2): a late destructuring (`const { slice } = s`), a computed member (`m['size']`), a
 // method handed on (`R(s.slice, s)`), `any`-typed access (`(realm as any).Object.keys`), coercions
 // by `+=`/`<`/`==`, `yield*`, dynamic dispatch through an uncaptured receiver property, and files
-// outside `FILES` (e.g. `process.nextTick`/`emitWarning`, `AsyncResource`, rifty's `util.inspect`
+// outside `FILES` (e.g. `process.nextTick`/`emitWarning`, rifty's `util.inspect`
 // — declared in `runtime-js/post-guest-paths-use-replaceable-intrinsics`). Runtime adversarial
 // suites (`sandbox-acceptance.test.ts`, `sandbox-faults.test.ts`, `snapshot-acceptance.test.ts`)
 // complement this gate by executing live guest attacks in real isolated-vm isolates.
@@ -35,7 +35,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const FILES = {
   'packages/io/src/abort-signal-patch.ts': ['captureHost'],
   'packages/io/src/node-event-target-symbols.ts': [],
-  'packages/io/src/events/bindings.ts': ['captureHost'],
+  'packages/io/src/events/bindings.ts': [],
+  'packages/io/src/internals/bindings.ts': ['captureHost'],
+  'packages/io/src/util/async-context.ts': ['holder', 'enqueue'],
   'packages/io/src/streams/node/bindings.ts': ['captureHost', 'sharedArrayBufferByteLength'],
   'packages/io/src/builtin-registry.ts': [],
   'packages/runtime-js/src/builtins/process-bootstrap-identity.ts': [],

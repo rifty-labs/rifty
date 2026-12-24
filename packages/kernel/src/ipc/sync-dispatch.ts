@@ -186,7 +186,8 @@ export class SyncRpcDispatcher extends SyncRpcHandlers {
 
   /** The backstop pass. During a synchronous wait only known transport relays may run inline. */
   pumpAttached(relays?: ReadonlySet<string>, deadline?: number): void {
-    for (const ring of [...this.attachments]) {
+    // The live set: a ring that a handler detaches meanwhile is not served.
+    for (const ring of this.attachments) {
       if (deadline !== undefined && performance.now() >= deadline) break;
       this.pumpOnce(ring, relays);
     }
@@ -197,7 +198,6 @@ export class SyncRpcDispatcher extends SyncRpcHandlers {
     const timer = hostSetInterval(() => {
       // Backstop: re-pump every ring to recover any missed notify / recursive-
       // attach window (and the sole liveness mechanism in busy-poll fallback).
-      // Snapshot so a handler that detaches its own ring doesn't trip the iterator.
       this.pumpAttached();
     }, this.pollIntervalMs);
     // Don't keep Node alive purely for the dispatcher; the kernel's exit path
