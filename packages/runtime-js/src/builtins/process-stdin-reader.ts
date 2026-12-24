@@ -454,13 +454,9 @@ export function makeStdinReader(
         deferPool(() => callback(badFd()));
         return;
       }
-      if (length === 0) {
-        deferPool(() => callback(null, new Uint8Array()));
-        return;
-      }
-      const empty = wouldBlock();
-      if (empty) {
-        deferPool(() => callback(empty));
+      const empty = length > 0 ? wouldBlock() : null;
+      if (length === 0 || empty) {
+        deferPool(() => callback(empty, empty ? undefined : new Uint8Array()));
         return;
       }
       reads.push({ length, held: true, callback });
