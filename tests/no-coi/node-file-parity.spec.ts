@@ -53,7 +53,6 @@ test('node <file> matches Node (no-COI SDK)', async ({ page }) => {
       });
       try {
         const results: { root: string; outcome: NodeFileOutcome }[] = [];
-        let version = '';
         for (const [index, program] of programs.entries()) {
           const projectRoot = roots[index] as string;
           await sandbox.fs.writeFile(`${projectRoot}/.keep`, '');
@@ -61,9 +60,6 @@ test('node <file> matches Node (no-COI SDK)', async ({ page }) => {
             await sandbox.fs.writeFile(`${projectRoot}/${path}`, content);
           }
           const project = sandbox.project({ root: projectRoot });
-          if (version === '') {
-            version = (await project.run('node -p process.version').completion).stdout.trim();
-          }
           const done = await project.run(`node ${program.line ?? program.argv.join(' ')}`)
             .completion;
           // `NodeFileProgram.witness`: read back after the run, appended as `withWitness` does.
@@ -80,7 +76,7 @@ test('node <file> matches Node (no-COI SDK)', async ({ page }) => {
             outcome: { stdout, stderr: done.stderr, exitCode: done.exitCode },
           });
         }
-        return { version, results };
+        return { results };
       } finally {
         sandbox.dispose();
       }
@@ -98,12 +94,12 @@ test('node <file> matches Node (no-COI SDK)', async ({ page }) => {
     if (oracle === undefined || result === undefined) throw new Error(`missing ${program.name}`);
     return {
       program,
-      expected: nodeFileExpected(oracle, observed.version),
+      expected: nodeFileExpected(oracle),
       actual: nodeFileNormalized(result.outcome, result.root),
     };
   });
   await test.info().attach('node-file', {
-    body: JSON.stringify({ node: process.version, rifty: observed.version, rows }, null, 2),
+    body: JSON.stringify({ node: process.version, rows }, null, 2),
     contentType: 'application/json',
   });
   nodeFileDump('no-COI', rows);

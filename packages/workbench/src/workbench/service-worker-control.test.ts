@@ -1,5 +1,6 @@
 import { getEventListeners } from 'node:events';
 import {
+  SW_CLAIM,
   SW_FRAME_VERSION,
   SW_PING,
   SW_PONG,
@@ -330,7 +331,7 @@ describe('rifty service-worker control proof', () => {
 describe('replacement before the first Worker', () => {
   class Replacement extends EventTarget {
     state = 'installing';
-    postMessage(): void {}
+    postMessage = vi.fn();
     become(state: string): void {
       this.state = state;
       this.dispatchEvent(new Event('statechange'));
@@ -402,6 +403,30 @@ describe('replacement before the first Worker', () => {
     expect(p.registration.update).not.toHaveBeenCalled();
   });
 
+  it('no controller beside an active service worker (hard reload): asks it for a claim, and lets a deploy take over', async () => {
+    const p = page({ controlled: false });
+    const active = new Replacement();
+    active.state = 'activated';
+    p.registration.active = active;
+    const next = new Replacement();
+    p.registration.update.mockImplementation(async () => {
+      p.registration.installing = next;
+    });
+    await p.start();
+    expect(active.postMessage.mock.calls).toEqual([
+      [{ type: SW_CLAIM, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION }, []],
+    ]);
+    p.container.controller = active as unknown as Worker;
+    p.container.emit('controllerchange');
+    await tick();
+    expect(p.settled()).toBe(false);
+    p.container.controller = next as unknown as Worker;
+    p.container.emit('controllerchange');
+    await tick();
+    expect(p.settled()).toBe(true);
+    expect(next.postMessage).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a page a service worker controls', true, 1],
     ['a page whose first open installed it', false, 0],
@@ -434,6 +459,7 @@ describe('replacement before the first Worker', () => {
     p.container.controller = active as unknown as Worker;
     await p.start();
     expect(p.settled()).toBe(true);
+    expect(active.postMessage).not.toHaveBeenCalled();
     expect(p.timers.pending).toBe(0);
     expect(getEventListeners(active, 'statechange')).toEqual([]);
   });

@@ -28,6 +28,7 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { sandboxRegistry } from './sandbox-registry.ts';
+import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
 import {
   PREVIEW_BASE,
   bootServiceWorker,
@@ -468,6 +469,7 @@ async function bootToolchainSandbox(
     detachCurrent();
     detachCurrent = current.on((event) => {
       if (event.type === 'exit' && event.reason === 'error') {
+        markCrashed(current);
         if (pendingWrites > 0) unflushedMarker = true;
         tearPreview?.();
         tearPreview = null;
@@ -479,12 +481,6 @@ async function bootToolchainSandbox(
 
   function assertLive(): void {
     if (disposed) throw new Error('Sandbox is disposed');
-  }
-
-  function restartBusyError(): Error {
-    const error = new Error('sandbox restart is already active');
-    error.name = 'SandboxRestartBusyError';
-    return error;
   }
 
   function assertOperable(): void {
@@ -601,10 +597,10 @@ async function bootToolchainSandbox(
     events.clear();
   }
 
-  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart });
+  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
 
   async function replaceWorker(
-    operation: { readonly restart: SandboxRestartOptions } | { readonly stop: true },
+    operation: { restart: SandboxRestartOptions; flush?: true } | { readonly stop: true },
   ): Promise<SandboxRestartReport> {
     assertLive();
     if (restarting) throw restartBusyError();
@@ -625,6 +621,8 @@ async function bootToolchainSandbox(
           throw new TypeError('sandbox restart beforeStart must be a function');
         }
         relaunch = { preview, beforeStart };
+        const flushed = operation.flush ? flushBeforeRestart(current) : true;
+        if (flushed !== true && !(await flushed)) unflushedMarker = true;
       } else {
         residentRequest = null;
       }
@@ -702,7 +700,7 @@ async function bootToolchainSandbox(
           }
           if (target !== current) return 'replaced';
           unflushedMarker = true;
-          await restart({ preview: { src: '' } });
+          await replaceWorker({ restart: { preview: { src: '' } } });
           return 'replaced';
         },
       });

@@ -1,0 +1,32 @@
+{
+  "files": 7959,
+  "analysed": 4543,
+  "analysisMs": {
+    "median": 2623.617257,
+    "min": 2273.0259990000004,
+    "max": 2888.0431310000004,
+    "n": 3
+  },
+  "packBytes": {
+    "without": 87709612,
+    "with": 88126546,
+    "grows": 416934
+  },
+  "growsByPackage": {
+    "pdf-lib": 18516,
+    "exceljs": 33684,
+    "docx": 2760,
+    "pptxgenjs": 1266,
+    "es-abstract": 237312,
+    "dayjs": 23632,
+    "async": 12576,
+    "jszip": 5940,
+    "bluebird": 4592,
+    "uuid": 3804,
+    "binary": 3456,
+    "unzipper": 3360,
+    "image-size": 2592,
+    "lazystream": 2592,
+    "165 others": 60852
+  }
+}

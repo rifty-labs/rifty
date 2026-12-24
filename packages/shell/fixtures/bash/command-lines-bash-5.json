@@ -2988,36 +2988,51 @@
       }
     },
     {
-      "id": "gap-parameter-default",
-      "command": "echo ${X:-d}",
+      "id": "syntax-count-short",
+      "command": "echo a; for ((i = 0; i < 2)); do :; done",
       "setup": {},
       "bash": {
-        "stdout": "d\n",
-        "stderr": "",
-        "exit": 0,
+        "stdout": "",
+        "stderr": "bash: syntax error: arithmetic expression required\nbash: syntax error: `((i = 0; i < 2))'\n",
+        "exit": 2,
         "files": {}
       }
     },
     {
-      "id": "gap-parameter-length",
-      "command": "X=abc; echo ${#X}",
+      "id": "syntax-count-long",
+      "command": "echo a; for ((;;;)); do :; done",
       "setup": {},
       "bash": {
-        "stdout": "3\n",
-        "stderr": "",
-        "exit": 0,
+        "stdout": "",
+        "stderr": "bash: syntax error: `;' unexpected\nbash: syntax error: `((;;;))'\n",
+        "exit": 2,
         "files": {}
       }
     },
     {
-      "id": "gap-arithmetic",
-      "command": "echo $((1 + 2))",
+      "id": "gap-parameter-indirect",
+      "command": "echo pre > pre.txt; echo ${!X}",
       "setup": {},
       "bash": {
-        "stdout": "3\n",
+        "stdout": "",
+        "stderr": "bash: X: invalid indirect expansion\n",
+        "exit": 1,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "gap-parameter-quote",
+      "command": "echo pre > pre.txt; echo ${X@Q}",
+      "setup": {},
+      "bash": {
+        "stdout": "\n",
         "stderr": "",
         "exit": 0,
-        "files": {}
+        "files": {
+          "pre.txt": "pre\n"
+        }
       }
     },
     {
@@ -3054,47 +3069,68 @@
       }
     },
     {
-      "id": "gap-export",
-      "command": "export X=1; echo $X",
+      "id": "gap-source",
+      "command": "echo X=1 > env.sh; . ./env.sh; echo $X",
       "setup": {},
       "bash": {
         "stdout": "1\n",
         "stderr": "",
         "exit": 0,
-        "files": {}
+        "files": {
+          "env.sh": "X=1\n"
+        }
       }
     },
     {
-      "id": "gap-test",
-      "command": "[ -d . ] && echo d",
-      "setup": {},
-      "bash": {
-        "stdout": "d\n",
-        "stderr": "",
-        "exit": 0,
-        "files": {}
-      }
-    },
-    {
-      "id": "gap-exit",
-      "command": "echo a; exit 3",
+      "id": "gap-command-builtin",
+      "command": "echo pre > pre.txt; command eval echo a",
       "setup": {},
       "bash": {
         "stdout": "a\n",
         "stderr": "",
-        "exit": 3,
-        "files": {}
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
       }
     },
     {
-      "id": "gap-set",
-      "command": "set -e; false; echo no",
+      "id": "gap-xtrace",
+      "command": "echo pre > pre.txt; set -ex; echo a",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "+ echo a\n",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "gap-export-list",
+      "command": "echo pre > pre.txt; export > /dev/null",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "gap-read-keys",
+      "command": "echo pre > pre.txt; read -n 1 x",
       "setup": {},
       "bash": {
         "stdout": "",
         "stderr": "",
         "exit": 1,
-        "files": {}
+        "files": {
+          "pre.txt": "pre\n"
+        }
       }
     },
     {
@@ -3125,17 +3161,6 @@
       }
     },
     {
-      "id": "gap-read",
-      "command": "echo x | read y",
-      "setup": {},
-      "bash": {
-        "stdout": "",
-        "stderr": "",
-        "exit": 0,
-        "files": {}
-      }
-    },
-    {
       "id": "gap-move-fd",
       "command": "ls nope 3>&2-",
       "setup": {},
@@ -3147,11 +3172,967 @@
       }
     },
     {
-      "id": "gap-ifs",
-      "command": "IFS=,; X=a,b; echo $X",
+      "id": "whole-counted-once",
+      "command": "cat > f <<EOF\n$((i += 1)) ${X:=a}\nEOF\ncat f; n=1; echo b > \"g$((n += 1))\"; echo $n",
       "setup": {},
       "bash": {
-        "stdout": "a b\n",
+        "stdout": "1 a\n2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "1 a\n",
+          "g2": "b\n"
+        }
+      }
+    },
+    {
+      "id": "whole-expansion-error",
+      "command": "cat > f <<EOF\n$((1 / 0))\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: 1 / 0: division by 0 (error token is \"0\")\n",
+        "exit": 1,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "whole-default",
+      "command": "cat > .env <<EOF\nPORT=${PORT:-3000} ${#HOME}\nEOF\ncat .env",
+      "setup": {},
+      "bash": {
+        "stdout": "PORT=3000 9\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".env": "PORT=3000 9\n"
+        }
+      }
+    },
+    {
+      "id": "parameter-default",
+      "command": "echo ${X:-d}",
+      "setup": {},
+      "bash": {
+        "stdout": "d\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "parameter-length",
+      "command": "X=abc; echo ${#X}",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "parameter-trim",
+      "command": "f=src/app.test.ts; echo \"${f##*/} ${f%.test.ts} ${f%%/*}\" ${f/app/lib}",
+      "setup": {},
+      "bash": {
+        "stdout": "app.test.ts src/app src src/lib.test.ts\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "parameter-required",
+      "command": ": ${X:?set X}; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: X: set X\n",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "parameter-bad",
+      "command": "echo ${X.y}; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: ${X.y}: bad substitution\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "arithmetic",
+      "command": "echo $((1 + 2))",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "arithmetic-count",
+      "command": "for ((i = 0; i < 3; i++)); do ((i == 1)) && continue; echo $i; done",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "arithmetic-error",
+      "command": "echo $((1 / 0)); echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: 1 / 0: division by 0 (error token is \"0\")\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "case-ends",
+      "command": "for x in a b c; do case $x in a) echo 1 ;& b) echo 2 ;;& [bc]) echo 3 ;; *) echo 4 ;; esac; done",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n2\n4\n2\n3\n3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "glob-class",
+      "command": "echo [[:upper:]]* [z-a]*",
+      "setup": {
+        "README.md": "",
+        "src": ""
+      },
+      "bash": {
+        "stdout": "README.md [z-a]*\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "README.md": "",
+          "src": ""
+        }
+      }
+    },
+    {
+      "id": "for-words",
+      "command": "X=\"a b\"; for f in $X \"$X\" {1..2} *.none; do echo \"<$f>\"; done; echo $f",
+      "setup": {},
+      "bash": {
+        "stdout": "<a>\n<b>\n<a b>\n<1>\n<2>\n<*.none>\n*.none\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "for-glob",
+      "command": "for f in src/*.ts; do [ -s \"$f\" ] && echo \"$f\"; done; echo $?",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "src/index.ts\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
+      "id": "for-lines",
+      "command": "for x\nin a \\\n b\ndo\necho $x\ndone | cat; for x in; do echo no; done; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "for-parameters",
+      "command": "set -- a \"b c\"; for x; do echo \"$x\"; done; for x do echo \"$x\"; done",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb c\na\nb c\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "for-redirect",
+      "command": "for i in a b; do echo $i; ls nope; done > out.txt 2>&1; cat out.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nls: cannot access 'nope': No such file or directory\nb\nls: cannot access 'nope': No such file or directory\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "out.txt": "a\nls: cannot access 'nope': No such file or directory\nb\nls: cannot access 'nope': No such file or directory\n"
+        }
+      }
+    },
+    {
+      "id": "for-subshell",
+      "command": "for d in a b; do mkdir $d; (cd $d && echo $d > name); done; cat */name",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "a/": "",
+          "a/name": "a\n",
+          "b/": "",
+          "b/name": "b\n"
+        }
+      }
+    },
+    {
+      "id": "for-nested",
+      "command": "for i in 1 2; do for j in a b c; do [ $j = b ] && continue 2; echo $i$j; done; done",
+      "setup": {},
+      "bash": {
+        "stdout": "1a\n2a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "for-break",
+      "command": "for i in 1 2 3; do for j in a b; do [ $i = 2 ] && break 2; echo $i$j; done; done; echo $i",
+      "setup": {},
+      "bash": {
+        "stdout": "1a\n1b\n2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "for-exit-status",
+      "command": "for i in 1 2; do false; done; echo $?; for i in 1; do false; break; done; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "for-exit",
+      "command": "for i in 1 2; do echo $i; exit 4; done; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 4,
+        "files": {}
+      }
+    },
+    {
+      "id": "for-syntax",
+      "command": "for x in a b do echo $x; done",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `done'\nbash: `for x in a b do echo $x; done'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "for-eof",
+      "command": "for x in a b; do echo $x",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error: unexpected end of file from `for' command on line 1\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "while-counter",
+      "command": "n=; while [ \"$n\" != xxx ]; do n=x$n; echo $n; done",
+      "setup": {},
+      "bash": {
+        "stdout": "x\nxx\nxxx\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "while-read-file",
+      "command": "printf 'a 1\\nb 2\\n' > f; while read -r k v; do echo \"$v:$k\"; done < f; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1:a\n2:b\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "a 1\nb 2\n"
+        }
+      }
+    },
+    {
+      "id": "while-read-pipe",
+      "command": "printf \"1\\n2\\n3\" | while read n || [ -n \"$n\" ]; do [ $n = 2 ] && continue; echo \"<$n>\"; done",
+      "setup": {},
+      "bash": {
+        "stdout": "<1>\n<3>\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "while-read-heredoc",
+      "command": "while IFS= read -r line; do echo \"[$line]\"; done <<EOF\n  a \\b\n\nc\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "[  a \\b]\n[]\n[c]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "while-read-nul",
+      "command": "printf 'a b\\0c\\0' | while IFS= read -r -d '' f; do echo \"<$f>\"; done",
+      "setup": {},
+      "bash": {
+        "stdout": "<a b>\n<c>\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "while-true-break",
+      "command": "while true; do echo a; break; done; while :; do exit 3; done; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 3,
+        "files": {}
+      }
+    },
+    {
+      "id": "while-pipeline-variables",
+      "command": "n=0; echo x | while read v; do n=1; done; echo $n",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "until-loop",
+      "command": "until [ -f f ]; do echo wait; touch f; done; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "wait\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "loop-control-outside",
+      "command": "break; echo $?; (continue; echo $?)",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n0\n",
+        "stderr": "bash: break: only meaningful in a `for', `while', or `until' loop\nbash: continue: only meaningful in a `for', `while', or `until' loop\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "loop-control-operands",
+      "command": "for i in 1 2; do break 0; done; echo $?; for i in 1 2; do echo $i; continue 9; done",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n1\n2\n",
+        "stderr": "bash: break: 0: loop count out of range\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "loop-control-subshell",
+      "command": "for i in 1 2; do x=$(echo a; break; echo b); echo \"$x\"; (break; echo in) 2>/dev/null; done",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nin\na\nin\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "test-files",
+      "command": "[ -d . ] && [ ! -e nope ] && test -f f -a -s f && echo ok; [ -f nope ]; echo $?",
+      "setup": {
+        "f": "x"
+      },
+      "bash": {
+        "stdout": "ok\n1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "x"
+        }
+      }
+    },
+    {
+      "id": "test-strings",
+      "command": "X=; [ -z \"$X\" ] && [ a = a ] && [ a == a ] && [ a != b ] && [ \"$X\" ] || echo empty",
+      "setup": {},
+      "bash": {
+        "stdout": "empty\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "test-numbers",
+      "command": "[ 2 -gt 1 ] && [ 010 -eq 10 ] && [ -1 -le 0 ] && [ \" 3 \" -ne 4 ]; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "test-errors",
+      "command": "[ a b ]; echo $?; [ $X = a ]; echo $?; [ a = a; echo $?; test a b c; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "2\n2\n2\n2\n",
+        "stderr": "bash: [: a: unary operator expected\nbash: [: =: unary operator expected\nbash: [: missing `]'\nbash: test: b: binary operator expected\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "test-unquoted",
+      "command": "X=\"a b\"; [ -n $X ]; echo $?; [ -n ]; echo $?; [ ]; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "2\n0\n1\n",
+        "stderr": "bash: [: a: binary operator expected\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "test-options",
+      "command": "set -o pipefail; [ -o pipefail ] && [ ! -o errexit ] && [ -v HOME ] && echo ok",
+      "setup": {},
+      "bash": {
+        "stdout": "ok\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "test-terminal",
+      "command": "[ -t 1 ] || echo no; [ -t 0 ] || echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "no\nno\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "export",
+      "command": "export X=1 Y; Y=2; Z=3; for n in X Y Z; do env | grep ^$n=; done",
+      "setup": {},
+      "bash": {
+        "stdout": "X=1\nY=2\n",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "export-value",
+      "command": "A=\"a  b\"; export B=$A C=~/x:~ D+=d; echo \"$B\" $C $D; export -n B; env | grep ^B=; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "a  b /home/web/x:/home/web d\n1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "export-bad-name",
+      "command": "export 1a=2 B=3; echo $? $B",
+      "setup": {},
+      "bash": {
+        "stdout": "1 3\n",
+        "stderr": "bash: export: `1a=2': not a valid identifier\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "export-option",
+      "command": "export -q; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "2\n",
+        "stderr": "bash: export: -q: invalid option\nexport: usage: export [-fn] [name[=value] ...] or export -p [-f]\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "export-substitution",
+      "command": "echo \"A=1 B=2\" > .env; export $(cat .env); env | grep \"^[AB]=\" | wc -l; export X=$(false); echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "2\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".env": "A=1 B=2\n"
+        }
+      }
+    },
+    {
+      "id": "export-subshell",
+      "command": "(export X=1; env | grep ^X=); env | grep ^X=; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "X=1\n1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "assign-not-exported",
+      "command": "X=1; env | grep ^X=; echo $?; HOME=/h; env | grep ^HOME=",
+      "setup": {},
+      "bash": {
+        "stdout": "1\nHOME=/h\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "unset",
+      "command": "export X=1; Y=2; unset X Y nope; echo \"[$X$Y]\" $?; env | grep ^X=",
+      "setup": {},
+      "bash": {
+        "stdout": "[] 0\n",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "exit",
+      "command": "echo a; exit 3; echo b",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 3,
+        "files": {}
+      }
+    },
+    {
+      "id": "exit-last-status",
+      "command": "false; exit",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "exit-in-subshell",
+      "command": "(exit 3); echo $?; echo a | exit 4; echo $?; x=$(exit 5); echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n4\n5\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "exit-operands",
+      "command": "(exit 256); echo $?; (exit -1); echo $?; exit 1 2; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n255\n",
+        "stderr": "bash: exit: too many arguments\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "exit-or",
+      "command": "cd nodir || exit 1; rm -rf x",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: cd: nodir: No such file or directory\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e",
+      "command": "set -e; false; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e-status",
+      "command": "set -e; nosuch 2>/dev/null; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e-tested",
+      "command": "set -e; false || true; ! true; if false; then :; fi; false && true; until true; do :; done; echo ok",
+      "setup": {},
+      "bash": {
+        "stdout": "ok\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e-group",
+      "command": "set -e; { false && true; }; echo a; (false && true); echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e-pipeline",
+      "command": "set -e; false | true; echo a; true | false; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e-inner-list",
+      "command": "set -e; { false; echo in; } || echo no; if (false; echo in); then echo y; fi",
+      "setup": {},
+      "bash": {
+        "stdout": "in\nin\ny\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e-loop",
+      "command": "set -e; for f in a b; do echo $f; [ $f = b ]; done; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e-assignment",
+      "command": "set -e; X=$(echo a; false; echo b); echo \"$X\"; X=$(false); echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e-redirect",
+      "command": "set -e; { echo a; } > nodir/x; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: nodir/x: No such file or directory\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-e-off",
+      "command": "set -e; set +e; false; set -o errexit; set +o errexit; false; echo ok",
+      "setup": {},
+      "bash": {
+        "stdout": "ok\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-u",
+      "command": "X=; set -u; echo \"[$X]\" $# \"$@\"; echo a; echo \"$NOPE\"; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "[] 0\na\n",
+        "stderr": "bash: NOPE: unbound variable\n",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-u-subshell",
+      "command": "set -u; (echo $X; echo no); echo $?; Y=$(echo $X); echo $?; set +u; echo \"[$X]\"",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n1\n[]\n",
+        "stderr": "bash: X: unbound variable\nbash: X: unbound variable\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-u-positional",
+      "command": "set -u; echo $1; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: $1: unbound variable\n",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-pipefail",
+      "command": "set -o pipefail; false | (exit 3) | true; echo $?; false | true || echo failed; ! false | true; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "3\nfailed\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-euo-pipefail",
+      "command": "set -euo pipefail; echo a; false | cat; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-a",
+      "command": "set -a; X=1; set +a; Y=1; env | grep \"^[XY]=\"",
+      "setup": {},
+      "bash": {
+        "stdout": "X=1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-f",
+      "command": "set -f; echo *; set +f; echo *",
+      "setup": {
+        "f": ""
+      },
+      "bash": {
+        "stdout": "*\nf\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "set-parameters",
+      "command": "set -- a \"b c\"; echo $# \"$2\"; set x; echo $1; set -- ; echo $#; set -e -- -z; echo $1",
+      "setup": {},
+      "bash": {
+        "stdout": "2 b c\nx\n0\n-z\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "set-wrong",
+      "command": "set -z; echo $?; set -o nope; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "2\n2\n",
+        "stderr": "bash: set: -z: invalid option\nset: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]\nbash: set: nope: invalid option name\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "read-rest",
+      "command": "printf 'a b  c \\nnext\\n' | { read x y; echo \"[$x][$y]\"; cat; }",
+      "setup": {},
+      "bash": {
+        "stdout": "[a][b  c]\nnext\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "read-backslash",
+      "command": "printf 'a\\\\ b\\\\\\nc d\\n' | { read x y; echo \"[$x][$y]\"; }",
+      "setup": {},
+      "bash": {
+        "stdout": "[a bc][d]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "read-ifs",
+      "command": "echo 'a:b::c:' | { IFS=: read x y z; echo \"$x|$y|$z\"; X='q r'; echo $X; }",
+      "setup": {},
+      "bash": {
+        "stdout": "a|b|:c:\nq r\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "read-reply",
+      "command": "echo '  a b ' | { read; echo \"[$REPLY]\"; }",
+      "setup": {},
+      "bash": {
+        "stdout": "[  a b ]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "read-end",
+      "command": "read x < /dev/null; echo \"$? [$x]\"; echo x | read y; echo \"$? [$y]\"",
+      "setup": {},
+      "bash": {
+        "stdout": "1 []\n0 []\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "read-errors",
+      "command": "echo a | read 1x; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: read: `1x': not a valid identifier\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "ifs",
+      "command": "IFS=,; X=a,,b,; for x in $X; do echo \"<$x>\"; done; set -- a b; echo \"$*\"; IFS=; echo $X",
+      "setup": {},
+      "bash": {
+        "stdout": "<a>\n<>\n<b>\na,b\na,,b,\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "command",
+      "command": "command echo a; command -v nosuch; echo $?; command -v cd >/dev/null && echo yes; command nosuch 2>/dev/null; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n1\nyes\n127\n",
         "stderr": "",
         "exit": 0,
         "files": {}
@@ -3401,6 +4382,143 @@
         "stdout": "1\n",
         "stderr": "",
         "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "program-for",
+      "command": "for f in src/*.js; do node \"$f\" || { echo \"bad $f\"; exit 2; }; done; echo done",
+      "setup": {
+        "src/a.js": "console.log(1);\n",
+        "src/b.js": "process.exit(5);\n",
+        "src/c.js": ""
+      },
+      "bash": {
+        "stdout": "1\nbad src/b.js\n",
+        "stderr": "",
+        "exit": 2,
+        "files": {
+          "src/": "",
+          "src/a.js": "console.log(1);\n",
+          "src/b.js": "process.exit(5);\n",
+          "src/c.js": ""
+        }
+      }
+    },
+    {
+      "id": "program-while-read",
+      "command": "node list.js | while IFS=, read -r name n; do [ \"$n\" -gt 1 ] && echo \"$name=$n\"; done",
+      "setup": {
+        "list.js": "console.log('a,1\\nb,2\\nc d,3');\n"
+      },
+      "bash": {
+        "stdout": "b=2\nc d=3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "list.js": "console.log('a,1\\nb,2\\nc d,3');\n"
+        }
+      }
+    },
+    {
+      "id": "program-retry",
+      "command": "for i in 1 2 3; do node try.js && break; echo \"retry $i\"; done; [ $i = 3 ] && echo ok",
+      "setup": {
+        "try.js": "const fs = require('fs');\nfs.appendFileSync('n', 'x');\nprocess.exit(fs.readFileSync('n').length < 3 ? 1 : 0);\n"
+      },
+      "bash": {
+        "stdout": "retry 1\nretry 2\nok\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "n": "xxx",
+          "try.js": "const fs = require('fs');\nfs.appendFileSync('n', 'x');\nprocess.exit(fs.readFileSync('n').length < 3 ? 1 : 0);\n"
+        }
+      }
+    },
+    {
+      "id": "program-set-e",
+      "command": "set -euo pipefail; node fail.js | cat; echo no",
+      "setup": {
+        "fail.js": "process.exit(3);\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 3,
+        "files": {
+          "fail.js": "process.exit(3);\n"
+        }
+      }
+    },
+    {
+      "id": "program-export",
+      "command": "export A=1; B=2; node -p \"process.env.A + '|' + process.env.B\"; unset A; node -p \"process.env.A\"",
+      "setup": {},
+      "bash": {
+        "stdout": "1|undefined\nundefined\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "program-npm-script",
+      "command": "(set -o pipefail; npm run build 2> /dev/null | tail -n 3; echo \"exit $?\")",
+      "setup": {
+        "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; [ -d dist ] && echo made; exit 3\"}}"
+      },
+      "bash": {
+        "stdout": "a\nb\nmade\nexit 3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "dist/": "",
+          "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; [ -d dist ] && echo made; exit 3\"}}"
+        }
+      }
+    },
+    {
+      "id": "program-expansions",
+      "command": "for f in src/*.test.js; do n=$((n + 1)); node -p \"process.argv[1]\" \"$n-$(basename \"${f%.test.js}\")\"; done; echo \"${n:-none}\"",
+      "setup": {
+        "src/a.test.js": "",
+        "src/b.test.js": ""
+      },
+      "bash": {
+        "stdout": "1-a\n2-b\n2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "src/": "",
+          "src/a.test.js": "",
+          "src/b.test.js": ""
+        }
+      }
+    },
+    {
+      "id": "program-npm-expansions",
+      "command": "MODE=ci npm run start 2> /dev/null | tail -n 2",
+      "setup": {
+        "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"start\":\"case \\\"${MODE:-dev}\\\" in ci|prod) export PORT=\\\"${PORT:-3000}\\\";; *) exit 9;; esac; node -p \\\"process.env.PORT\\\"; echo \\\"next $((PORT + 1))\\\"\"}}"
+      },
+      "bash": {
+        "stdout": "3000\nnext 3001\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"start\":\"case \\\"${MODE:-dev}\\\" in ci|prod) export PORT=\\\"${PORT:-3000}\\\";; *) exit 9;; esac; node -p \\\"process.env.PORT\\\"; echo \\\"next $((PORT + 1))\\\"\"}}"
+        }
+      }
+    },
+    {
+      "id": "program-own-numbers",
+      "command": "RANDOM=42; echo $RANDOM $((RANDOM % 6)); SECONDS=70; echo $((SECONDS / 60))m; [ \"$UID $EUID\" = \"$(node -p 'process.getuid() + \" \" + process.geteuid()')\" ]; echo $?; UID=3; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "17772 4\n1m\n0\n",
+        "stderr": "bash: UID: readonly variable\n",
+        "exit": 1,
         "files": {}
       }
     },

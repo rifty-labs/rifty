@@ -16,7 +16,7 @@ const N={
  runtimejs:['runtime-js','worker','Node-compatible JS runtime — CJS/ESM loader plus tested node: builtin subsets, driven in a Worker.'],
  runtimewasi:['runtime-wasi','worker','Raw WASI preview1 runner; createWasiProcess kernel-spawns a Worker with process-shaped stdio/exit.'],
  esbuild:['esbuild JS API','worker','esbuild@0.28 transform APIs via the registry-attested wasm adapter. The CLI/bin throws loudly.','warn'],
- vite:['vite dev server','worker','Exact Vite 7.3.6 dev + HMR; opt-in Vite 8 dev/build/preview uses Rolldown with HMR disabled.'],
+ vite:['vite dev server','worker','Exact Vite 7.3.6 dev + HMR; opt-in Vite 8 dev + HMR, build and preview on Rolldown.'],
  kernel:['kernel','worker','Process / scheduling / IPC core. Worker-as-process over SAB + Atomics. Node-API-agnostic.'],
  sab:['SAB ring + Atomics','worker','SharedArrayBuffer ring + Atomics.wait/notify — the synchronous cross-thread substrate.'],
  vfs:['virtual FS','worker','Memory + OPFS backends with sync mirrors; Workbench children reach the owner VFS through sync IPC.'],

@@ -74,8 +74,7 @@ interface Result {
   ci?: Install;
 }
 
-// Captured from the pinned npm CLI. Its npm-pick-manifest selects 12.2.3 on Node
-// 24.16.0 but 11.21.3 on rifty's v24.0.0 (ADR-0345). npm 12 needs ^24.15.0 on 24.
+// Captured from the pinned npm CLI: npm 12 admits Node ^24.15.0.
 const notice = `npm notice
 npm notice New major version of npm available! 11.21.3 -> 12.2.3
 npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
@@ -190,7 +189,7 @@ export async function expressTable(
         expect(duration(guest.command.stdout)).toEqual(duration(expected.command.stdout));
         // npm's cli/entry.js starts the update check but never awaits it.
         expect(allowedStderr).toContain(expected.command.stderr);
-        expect(guest.command.stderr).toBe('');
+        expect(allowedStderr).toContain(guest.command.stderr);
         expect(guest.inspect.exitCode, guest.inspect.stderr).toBe(0);
         expect(guest.inspect.stderr).toBe('');
         expect(JSON.parse(guest.inspect.stdout)).toEqual(expected.tree);
