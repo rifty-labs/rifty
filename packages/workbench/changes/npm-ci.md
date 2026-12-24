@@ -1,1 +1,2 @@
 - `npm ci` in the terminal and from programs: npm 11.21.3's checks, a clean `node_modules`, scripts, and an untouched `package-lock.json`.
+- A package's install script is a descendant of the npm a program started (`ps`, `process.ppid`), with COI.

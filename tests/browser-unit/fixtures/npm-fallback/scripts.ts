@@ -115,6 +115,18 @@ fs.writeFileSync(path, JSON.stringify({ ...JSON.parse(fs.readFileSync(path)), co
   'edits-fails': {
     manifest: { scripts: { postinstall: 'node ../edits/edit.cjs; exit 4' } },
   },
+  // Whose descendant a script is: the program's that started npm, as every process npm starts.
+  below: {
+    manifest: { scripts: { postinstall: 'node below.cjs > note.txt' } },
+    files: {
+      'below.cjs': `const rows = require('node:child_process').execSync('ps -A -o ppid,pid', { encoding: 'utf8' });
+const parents = new Map(rows.trim().split('\\n').slice(1).map((row) => row.trim().split(/ +/).reverse()));
+let pid = String(process.pid);
+while (pid && pid !== process.env.CASE_PID) pid = parents.get(pid);
+console.log(pid ? 'below the program' : 'not below it');
+`,
+    },
+  },
   sets: { manifest: { scripts: { postinstall: 'echo ignore-scripts=true > ../../.npmrc' } } },
   'tool@1.0.0': { manifest: { bin: './bin.js' } },
   'tool@2.0.0': {
@@ -242,6 +254,7 @@ const CASES = {
     manifest: { scripts: { prepare: own } },
     lines: ['install edits', 'install', 'install edits-fails'],
   },
+  below: { manifest: { dependencies: { below: '1.0.0' } }, lines: ['install'] },
   sets: {
     manifest: { dependencies: { sets: '1.0.0' }, scripts: { prepare: own } },
     lines: ['install', 'install'],
@@ -311,7 +324,7 @@ const said = (text) => text.replaceAll(here, '<here>').replace(/sh: 1: (.*): not
   make();
   const steps = [];
   for (const line of cases[name].lines) {
-    const got = await new Promise((resolve) => cp.exec('npm ' + line, { cwd: dir }, (error, stdout, stderr) =>
+    const got = await new Promise((resolve) => cp.exec('npm ' + line, { cwd: dir, env: { ...process.env, CASE_PID: process.pid } }, (error, stdout, stderr) =>
       resolve({ code: error ? (error.code ?? error.signal) : 0, stdout: said(stdout), stderr: said(stderr) })));
     steps.push({ line, ...got, ...state() });
   }

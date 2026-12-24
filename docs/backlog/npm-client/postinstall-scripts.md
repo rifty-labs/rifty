@@ -30,7 +30,7 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | the project's `predependencies`/`dependencies`/`postdependencies` | run when the tree changed | not run |
 | `npm install x &`, then `kill %1` while a package's script runs | `npm error signal SIGTERM`, status 1 | no report, status 143; undone as with npm |
 | Ctrl+C while a package's script runs | `npm error signal SIGINT`, status 1 | `npm: install failed: signal is aborted without reason`, status 130; undone as with npm |
-| scripts of an install a program starts | children of that npm: `ps`, `process.ppid`; a `SIGTERM` listener runs on `kill %1` | children of pid 1; ended with the install, the listener does not run (`npm-install-route.ts`: the call's `callerPid` is not passed on) |
+| scripts of an install a program starts, without COI | below that npm in the process tree | children of the owner: `npm-install-route.ts` gets no pid there |
 | the tab closes while a script runs | — | `node_modules/.<name>-<hash>` of a replaced package stays; of `npm install x` also `x`, as `*`, in package.json |
 
 A client older than this one installs such a package without its scripts and says nothing once Eddy

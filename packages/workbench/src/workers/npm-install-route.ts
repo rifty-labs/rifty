@@ -22,11 +22,12 @@ export type NpmInstallMessage =
   /** Stops it for a caller that is gone. */
   | { readonly op: 'drop'; readonly id: number };
 
-/** Runs one in the owner: its exit code, its output as it comes. */
+/** Runs one in the owner: its exit code, its output as it comes. `npm`: the program's npm process. */
 export type NpmProgramInstall = (
   request: NpmInstallRequest,
   write: (fd: 1 | 2, text: string) => void,
   signal: AbortSignal,
+  npm?: number,
 ) => Promise<number>;
 
 export interface Progress {
@@ -62,7 +63,7 @@ export function createNpmInstalls(install: NpmProgramInstall) {
         const stop = new AbortController();
         const run: Run = { output: [], stop };
         const write = (fd: 1 | 2, text: string) => void run.output.push([fd, text]);
-        const work: Promise<void> = install(call, write, stop.signal).then(
+        const work: Promise<void> = install(call, write, stop.signal, caller?.callerPid).then(
           (exit) => {
             run.exit = exit;
           },

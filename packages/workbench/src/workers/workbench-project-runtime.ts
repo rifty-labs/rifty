@@ -546,7 +546,7 @@ export function createWorkbenchProjectRuntime(
       : { observeOperation: options.observeNpmOperation }),
   });
 
-  const installForProgram: NpmProgramInstall = async ({ args, cwd, env }, write, signal) => {
+  const installForProgram: NpmProgramInstall = async ({ args, cwd, env }, write, signal, npm) => {
     const stdout = { write: (text: string) => write(1, text) };
     const stderr = { write: (text: string) => write(2, text) };
     try {
@@ -557,6 +557,8 @@ export function createWorkbenchProjectRuntime(
         stdout,
         stderr,
         signal,
+        // The scripts are its children.
+        ...(npm === undefined ? {} : { process: { pid: npm, replace: false } }),
       });
       return typeof exit === 'number' ? exit : (exit.code ?? 1);
     } catch (error) {
