@@ -23,6 +23,10 @@ file; the outer process sees the marker and kills the wrapper.
 `forwardWorkerStdio` copies the grandchild's output into the wrapper's own stdout, in the wrapper's
 realm. A SIGTERM waits up to 1 s for descendants to settle, which lets it through; a SIGKILL does not.
 
+The same line is lost if the wrapper, blocked while it was written, then calls `process.exit()` or
+throws before its loop has turned; Node shows it. A wrapper that is not blocked loses none: the child
+prints, then a file, a watch, a message or a signal ends the wrapper (6 programs × 12 runs, all shown).
+
 Its stdin the same, before #1441 too: a wrapper is given `z` on its pipe, starts a child with
 `stdio: 'inherit'` and blocks. In Node the child reads `z` at once; here when the wrapper's event loop
 runs again.
