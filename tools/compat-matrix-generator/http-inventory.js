@@ -4,7 +4,11 @@ export const httpMatrix = {
   title: 'Compatibility matrix — `node:http` / `node:https`',
   intro: 'Public claim surface for rifty HTTP servers and browser-local loopback.',
   rows: [
-    ['`http.createServer`', '✅', 'Request handler, `listen(port)`, registered port dispatch; what a request listener throws is the process’s uncaught error, as in Node (parity `process/throwing-callbacks`)'],
+    [
+      '`http.createServer`',
+      '✅',
+      'Request handler, `listen(port)`, registered port dispatch; what a request listener throws is the process’s uncaught error, as in Node (parity `process/throwing-callbacks`)',
+    ],
     [
       "`server.on('upgrade')` WebSocket",
       '⚠️',
