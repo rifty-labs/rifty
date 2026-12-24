@@ -1,5 +1,6 @@
 /** `git tag`, `git mv`, `git clone`'s line and what stands before the verb, beside the host's git. */
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
@@ -704,6 +705,30 @@ const TAKEN: Record<string, string[]> = {
     'pull -q origin main',
   ],
   'into a new repository, by hand': ['fetch -q', 'pull -q origin main'],
+  'one branch cloned, a branch without an upstream': ['checkout -q -b side', 'pull -q'],
+  'one branch cloned, a branch that follows another': [
+    'checkout -q -b side',
+    'config branch.side.remote origin',
+    'config branch.side.merge refs/heads/side',
+    'fetch -q',
+    'merge -q FETCH_HEAD',
+  ],
+  'into a new repository of one branch, its remote not origin': [
+    'config remote.up.fetch +refs/heads/main:refs/remotes/up/main',
+    // Else git makes `up/HEAD` too: docs/backlog/shell/git-fetch-other-forms.md.
+    'config remote.up.followRemoteHEAD never',
+    'config branch.main.remote up',
+    'config branch.main.merge refs/heads/main',
+    'fetch -q',
+    'merge -q FETCH_HEAD',
+  ],
+  'one branch asked for with --prune': ['fetch -q -p origin side'],
+  'an address asked with --prune': ['fetch -q -p UP side'],
+  'all asked with --prune': ['fetch -q -p'],
+  'an address, no branch named': ['fetch -q UP', 'merge -q FETCH_HEAD'],
+  'an address pulled': ['pull -q UP side'],
+  'into a new repository without a remote': ['remote remove origin', 'pull -q UP'],
+  'into a new repository, its only remote not origin': ['fetch -q'],
   'into a branch without a commit': [
     'fetch -q',
     'pull -q',
@@ -716,7 +741,7 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
     const at = `taken${Object.keys(TAKEN).indexOf(name)}`;
     const up = new Repo(join(root, at));
     up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
-    up.git('commit', '-qm', 'one').git('branch', 'side');
+    up.git('commit', '-qm', 'one').git('branch', 'side').git('branch', 'gone');
     const { server, port } = await startGitServer(root);
     try {
       const [host, back] = [join(root, `${at}-host`), join(root, `${at}-back`)];
@@ -726,8 +751,8 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
       const shell = new Shell({ cwd: '/r', env: ENV });
       // Each makes its own: what rifty's `clone` and `remote add` write is what `pull` goes by.
       const start = name.startsWith('into')
-        ? ['init -q -b main', 'remote add origin UP']
-        : ['clone -q UP .'];
+        ? ['init -q -b main', `remote add ${name.endsWith('not origin') ? 'up' : 'origin'} UP`]
+        : [`clone -q ${name.startsWith('one') ? '--single-branch ' : ''}UP .`];
       mkdirSync(host);
       for (const line of start) {
         new Repo(host).git(...line.replace('UP', file).split(' '));
@@ -738,7 +763,8 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
       up.git('checkout', '-q', 'side')
         .write('s', 's\n')
         .git('add', '.')
-        .git('commit', '-qm', 'side');
+        .git('commit', '-qm', 'side')
+        .git('branch', '-D', 'gone');
       up.git('checkout', '-q', 'main').write('a', '2\n').git('commit', '-qam', 'two');
       for (const line of lines) {
         const git = native(host, line.replace('UP', file).split(' '));
@@ -756,4 +782,38 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+});
+
+it.runIf(gitHttpBackendAvailable())('a fetch of one branch brings only what is new', async () => {
+  const up = new Repo(join(root, 'big'));
+  const big = randomBytes(300_000).toString('base64');
+  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+  up.git('commit', '-qm', 'one').write('big', big).git('add', '.').git('commit', '-qm', 'big');
+  up.git('branch', 'side');
+  const { server, port } = await startGitServer(root);
+  try {
+    const lines = [
+      'checkout --detach; git fetch origin side',
+      'checkout -b x HEAD~1; git pull origin main',
+    ];
+    for (const line of lines) {
+      installMemoryFs();
+      const shell = new Shell({ cwd: '/', env: ENV });
+      await shell.run(`git clone http://localhost:${port}/big/.git r`);
+      up.git('checkout', '-q', line.endsWith('side') ? 'side' : 'main');
+      up.write('new', line).git('add', '.').git('commit', '-qm', 'new');
+      const run = await shell.run(`cd r; git ${line}`);
+      expect(run.exitCode, run.stderr).toBe(0);
+      const packs = syncMirror().readdirSync('/r/.git/objects/pack');
+      const sizes = packs.map(
+        ({ name }) => syncMirror().statSync(`/r/.git/objects/pack/${name}`).size,
+      );
+      expect(
+        sizes.filter((size = 0) => size > 100_000),
+        line,
+      ).toHaveLength(1);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
