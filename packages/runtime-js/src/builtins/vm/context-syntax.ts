@@ -51,7 +51,8 @@ export function unknownSyntax(code: string, error: unknown, script?: Place): unk
   try {
     checkSyntax(code);
   } catch (refused) {
-    if (loc) place(refused, code, loc, script ?? { filename: '<anonymous_script>' });
+    // Node adds the head as an error leaves a script: one of `eval` may be caught in it.
+    if (loc && script) place(refused, code, loc, script);
     return refused;
   }
   // Too deep for the parser.

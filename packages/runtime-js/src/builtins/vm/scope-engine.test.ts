@@ -699,7 +699,11 @@ describe('the place of a syntax error', () => {
     ),
     'a script without a name': head((vm, code) => vm.runInNewContext(code, {})),
     'new Script': head((vm, code) => new vm.Script(code, { filename: '/a.js' })),
-    'direct eval': head((vm, code) => vm.runInNewContext('eval(code)', { code })),
+    'an `eval` whose error the script catches': head((vm, code) =>
+      vm.runInNewContext('try { eval(code) } catch (e) { e.stack.split("\\n    at")[0] }', {
+        code,
+      }),
+    ),
   });
 });
 
