@@ -46,26 +46,6 @@ export interface ContextSource {
   readonly columns: Int32Array;
 }
 
-/** A column (from 0) of `ContextSource.code` as the source's. */
-export function editedColumn(columns: Int32Array, line: number, column: number): number {
-  let low = 0;
-  let high = columns.length / 5;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    const at = columns[middle * 5] as number;
-    if (at < line || (at === line && (columns[middle * 5 + 1] as number) <= column))
-      low = middle + 1;
-    else high = middle;
-  }
-  const edit = (low - 1) * 5;
-  if (edit < 0 || columns[edit] !== line) return column;
-  const end = columns[edit + 2] as number;
-  // A call of a helper's result is placed at its parenthesis, a call of a name at the name.
-  return column <= end
-    ? (columns[edit + 3] as number)
-    : column - end + (columns[edit + 4] as number);
-}
-
 /** What the caller of a direct `eval` passes about the place of the call. */
 export const EvalSite = { strict: 1, inFunction: 2, sloppyThis: 4 } as const;
 
