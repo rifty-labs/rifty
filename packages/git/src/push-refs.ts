@@ -1,7 +1,7 @@
 /** `git push`: what each refspec names here and there, and what became of every ref. */
 import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
-import { PushRefusal, PushStopped, isGitNotFound } from './errors.ts';
+import { PushRefusal, PushStopped, isGitNotFound, withoutLogins } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { isRefName } from './ref-name.ts';
 import { clearRefDirectory } from './switch-ref.ts';
@@ -236,7 +236,7 @@ async function send(
       return { ...ref, status: 'rejected', reason: 'fetch first' };
     const reason = refusalOf(error, dst);
     if (reason === undefined) throw error;
-    return { ...ref, status: 'remote rejected', reason };
+    return { ...ref, status: 'remote rejected', reason: withoutLogins(reason, [url]) };
   }
   if (before !== undefined)
     await git.writeRef({ ...repo, ref: written, value: before, force: true });

@@ -172,7 +172,7 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
       ...(on.force ? { force: true } : {}),
       ...(on['dry-run'] ? { dryRun: true } : {}),
       onMessage: (line) => {
-        const text = line.trimEnd();
+        const text = withoutLogins(line.trimEnd(), [to.url]);
         ctx.stderr.write(`remote: ${text === '' ? '' : `${text}        `}\n`);
       },
     });

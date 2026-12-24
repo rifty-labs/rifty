@@ -1,6 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
-import { PushRefusal } from './errors.ts';
+import { PushRefusal, withoutLogins } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { places } from './push-refs.ts';
 import { settingsOf } from './repo-config.ts';
@@ -46,6 +46,7 @@ export async function pushTarget(
   const place = repository ?? ofCurrent('pushRemote') ?? config('remote.pushDefault') ?? fetches;
   if (place === '') throw new PushRefusal("bad repository ''");
   const remote = remotes.includes(place) ? place : undefined;
+  const shown = remote ?? withoutLogins(place, [place]);
   if (repository === undefined && remote === undefined && place === 'origin')
     throw new PushRefusal(NOWHERE);
 
@@ -69,21 +70,21 @@ export async function pushTarget(
       throw new PushRefusal(
         'You didn\'t specify any refspecs to push, and push.default is "nothing".',
       );
-    if (current === undefined) throw new PushRefusal(detached(place));
+    if (current === undefined) throw new PushRefusal(detached(shown));
     const branch = `refs/heads/${current}`;
     const [merge, another] = follows === undefined ? [] : upstreams(current);
     const setUpstream = merge === undefined && (await isSet('push.autoSetupRemote'));
     const same = { specs: [branch], ...(setUpstream ? { setUpstream } : {}) };
     const elsewhere = place !== fetches;
     if (how === 'current' || (elsewhere && !toUpstream)) return same;
-    if (elsewhere) throw new PushRefusal(notUpstream(place, current));
+    if (elsewhere) throw new PushRefusal(notUpstream(shown, current));
     if (another !== undefined)
       throw new PushRefusal(
         `The current branch ${current} has multiple upstream branches, refusing to push.`,
       );
-    if (merge === undefined && !setUpstream) throw new PushRefusal(noUpstream(place, current));
+    if (merge === undefined && !setUpstream) throw new PushRefusal(noUpstream(shown, current));
     if (merge === undefined || merge === branch) return same;
-    if (!toUpstream) throw new PushRefusal(otherName(place, merge));
+    if (!toUpstream) throw new PushRefusal(otherName(shown, merge));
     return { specs: [`${branch}:${merge}`] };
   };
   const refs =
@@ -115,11 +116,11 @@ export async function pushTarget(
 
   if (remote === undefined) {
     if (/[:/]/.test(place) || place.startsWith('.')) return { url: place, ...sent };
-    throw new PushRefusal(notRepository(place));
+    throw new PushRefusal(notRepository(shown));
   }
   const urls = all(`remote.${remote}.pushurl`);
   const [url, second] = urls.length > 0 ? urls : all(`remote.${remote}.url`);
-  if (url === undefined) throw new PushRefusal(notRepository(place));
+  if (url === undefined) throw new PushRefusal(notRepository(shown));
   if (second !== undefined) throw new NotImplementedError('git.push.remote.urls');
   return { url, remote, ...sent };
 }
