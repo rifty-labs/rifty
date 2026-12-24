@@ -77,6 +77,187 @@ if (isMainThread) {
 }
 `;
 
+/** A thread that ends (argv) while its creator is blocked, and a Worker its queued work asks for. */
+export const THREAD_STARTS_LATE = `const { Worker, isMainThread, workerData } = require('node:worker_threads');
+const fs = require('node:fs');
+if (isMainThread) {
+  const cell = new Int32Array(new SharedArrayBuffer(8));
+  const how = process.argv[2];
+  const thread = new Worker(__filename, { workerData: { cell, how } });
+  thread.on('error', (error) => console.log('error', error.message));
+  thread.on('exit', (code) => console.log('exit', code));
+  Atomics.wait(cell, 0, 0, 20_000);
+  Atomics.wait(cell, 1, 0, 3_000);
+  console.log('ended', cell[0], 'late thread ran', cell[1], fs.existsSync(how + '.txt'));
+} else if (workerData.late) {
+  fs.writeFileSync(workerData.how + '.txt', 'late');
+  Atomics.store(workerData.cell, 1, 1);
+  Atomics.notify(workerData.cell, 1);
+} else {
+  const { cell, how } = workerData;
+  const start = () => new Worker(__filename, { workerData: { cell, how, late: true } });
+  process.once('exit', () => {
+    Atomics.store(cell, 0, 1);
+    Atomics.notify(cell, 0);
+    if (how === 'return') queueMicrotask(start);
+  });
+  const end = () => {
+    if (how === 'return') { process.exitCode = 5; return; }
+    queueMicrotask(start);
+    if (how === 'throw') throw new Error('boom');
+    process.exit(7);
+  };
+  // rifty's exit() returns, and queued work runs, only in a realm that has had a child process.
+  if (how === 'exit') require('node:child_process').spawn(process.execPath, ['-e', '0']).on('close', end);
+  else setTimeout(end, 0);
+}
+`;
+
+/**
+ * Every way an end starts × depth × the main thread idle or blocked. main → 1 → 2 → 3, each thread
+ * ticking (with a sync `fs` call) in its cell. `node ends.cjs`: thread `at` ends by `how`; it and the
+ * ones below must stop, the ones above go on, and its creator gets its events. `node ends.cjs <how>
+ * <mode>`: the process ends, by its own hand or, after `up`, by the caller's.
+ */
+export const THREAD_ENDS = `const { Worker, isMainThread, workerData, parentPort } = require('node:worker_threads');
+const fs = require('node:fs');
+const GO = 4;
+const pause = new Int32Array(new SharedArrayBuffer(4));
+const start = (depth, plan) => new Worker(__filename, { workerData: { depth, plan } });
+if (!isMainThread) {
+  const { depth, plan } = workerData;
+  const { how, at, cell } = plan;
+  const child = depth < 3 ? start(depth + 1, plan) : undefined;
+  if (depth + 1 === at) child
+    .on('error', (error) => parentPort.postMessage('error ' + error.message))
+    .on('exit', (code) => parentPort.postMessage('exit ' + code));
+  const ticking = setInterval(() => {
+    fs.statSync(__filename);
+    Atomics.add(cell, depth, 1);
+    if (Atomics.load(cell, GO) === 0) return;
+    if (depth === at - 1 && how === 'terminate') { Atomics.store(cell, GO, 0); child.terminate(); }
+    if (depth !== at) return;
+    if (how === 'exit') process.exit(7);
+    if (how === 'throw') throw new Error('boom');
+    if (how === 'kill') process.kill(process.pid, 'SIGTERM');
+    if (how === 'return') { clearInterval(ticking); child.unref(); }
+  }, 5);
+} else {
+  // Blocked: no task of the main thread runs from the threads' start to the verdict.
+  const wait = (mode, ms) => mode === 'blocked'
+    ? void Atomics.wait(pause, 0, 0, ms) : new Promise((done) => setTimeout(done, ms));
+  const until = async (mode, seen) => {
+    for (const end = Date.now() + 20_000; Date.now() < end;) {
+      if (seen()) return true;
+      const step = wait(mode, 10);
+      if (step) await step;
+    }
+    return false;
+  };
+  const begin = (how, at) => {
+    const cell = new Int32Array(new SharedArrayBuffer(20));
+    return { cell, first: start(1, { how, at, cell }) };
+  };
+  const ticks = (cell) => [1, 2, 3].map((depth) => Atomics.load(cell, depth));
+  const one = async (how, at, mode) => {
+    const { cell, first } = begin(how, at);
+    const events = [];
+    const ended = new Promise((done) => {
+      const see = (event) => { events.push(event); if (event.startsWith('exit')) done(); };
+      if (at === 2) first.on('message', see);
+      else first.on('error', (error) => see('error ' + error.message)).on('exit', (code) => see('exit ' + code));
+    });
+    const up = until(mode, () => ticks(cell).every((n) => n > 0));
+    if (mode === 'idle') await up;
+    if (how === 'terminate' && at === 1) first.terminate();
+    else Atomics.store(cell, GO, 1);
+    let last = ticks(cell);
+    let since = Date.now();
+    const stopped = until(mode, () => {
+      const now = ticks(cell);
+      if (now.some((n, i) => i + 1 >= at && n !== last[i])) { last = now; since = Date.now(); }
+      return Date.now() - since > 400;
+    });
+    if (mode === 'idle') await stopped;
+    const then = ticks(cell);
+    const above = until(mode, () => ticks(cell).every((n, i) => i + 1 >= at || n > then[i]));
+    const verdict = [how, 'at', at, mode, 'stopped', await stopped, 'above go on', await above];
+    await ended;
+    await first.terminate();
+    console.log(...verdict, events.join(', '));
+  };
+  const [how, mode] = process.argv.slice(2);
+  if (how === undefined) (async () => {
+    for (const mode of ['idle', 'blocked'])
+      for (const at of [1, 2])
+        for (const how of ['return', 'throw', 'exit', 'terminate']) await one(how, at, mode);
+  })();
+  else {
+    const { cell, first } = begin(how, 1);
+    const end = () => {
+      fs.writeSync(1, 'up\\n');
+      if (how === 'kill') Atomics.store(cell, GO, 1);
+      if (mode === 'blocked') Atomics.wait(pause, 0, 0);
+      if (how === 'exit') process.exit(7);
+      if (how === 'throw') throw new Error('boom');
+      if (how === 'signal') process.kill(process.pid, 'SIGTERM');
+      if (how === 'return') first.unref();
+    };
+    const up = until(mode, () => ticks(cell).every((n) => n > 0));
+    if (mode === 'blocked') end();
+    else up.then(() => setTimeout(end));
+  }
+}
+`;
+
+/** `node refused.cjs <1|2> <idle|blocked>`: thread or nested thread `bad` does not start; main waits or not. */
+export const THREAD_REFUSED = `const { Worker, isMainThread, workerData, parentPort } = require('node:worker_threads');
+const [at, mode] = process.argv.slice(2);
+const { role, cell } = workerData ?? { role: 'main', cell: new Int32Array(new SharedArrayBuffer(4)) };
+const start = (role) => new Worker(__filename, { workerData: { role, cell } });
+const create = (say) => {
+  const good = start('good');
+  good.once('message', () => {
+    const events = [];
+    start('bad').on('error', (error) => events.push('error ' + error.message)).on('exit', (code) => {
+      good.once('message', (reply) => {
+        say([...events, 'exit ' + code, 'sibling ' + reply].join(', '));
+        good.terminate();
+      });
+      good.postMessage('pong');
+    });
+    if (isMainThread && mode === 'blocked') Atomics.wait(cell, 0, 0, 500);
+  });
+};
+if (role === 'good') parentPort.on('message', (message) => parentPort.postMessage(message)).postMessage('up');
+else if (role === 'creator') create((line) => {
+  parentPort.postMessage(line);
+  Atomics.store(cell, 0, 1);
+  Atomics.notify(cell, 0);
+});
+else if (role === 'main') {
+  if (at === '1') create(console.log);
+  else {
+    start('creator').on('message', (line) => console.log(line));
+    if (mode === 'blocked') console.log(Atomics.wait(cell, 0, 0, 20_000));
+  }
+}
+`;
+
+/**
+ * `node killer.cjs <signal> <mode>`: the process and its threads are ended by the parent, which lives on
+ * a second: one that ends at once can keep its own realm (backlog kernel/nested-worker-notice-drop-residuals).
+ */
+export const THREAD_ENDS_KILLER = `const { spawn } = require('node:child_process');
+const [signal, mode] = process.argv.slice(2);
+const child = spawn(process.execPath, ['ends.cjs', 'hold', mode], { stdio: ['ignore', 'pipe', 'inherit'] });
+child.stdout.once('data', () => child.kill(signal));
+child.on('close', (...outcome) => {
+  console.log(...outcome);
+  setTimeout(() => {}, 1_000);
+});
+`;
+
 export const workerThreadHostPrograms: readonly NodeFileProgram[] = [
   {
     name: 'worker-threads-wait-through-nested-workers',

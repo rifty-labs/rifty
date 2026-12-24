@@ -1,0 +1,1 @@
+- A `worker_threads` Worker of a project's dev server (`project.run()`) runs while the server waits for it in `Atomics.wait`, and reads the project's files at the project's paths (ADR-0647).

@@ -2,7 +2,7 @@
  * Install-time application of shadow-registry internals shims (ADR-0188).
  *
  * Data lives in `@riftydev/shadow-registry` (`internalsShims`, keyed by the
- * INSTALLED trigger package); this adapter owns the companion lockstep
+ * trigger package's registry name); this adapter owns the companion lockstep
  * contract and the file writes into each pinned copy's actual
  * install path (nested/hoisted-aware) — replacing the playground's boot-time
  * `/workspace`-rooted overlay. Runs on live resolve, lockfile replay, and the
@@ -18,10 +18,18 @@ import { matchesRange } from './semver.ts';
 /** Minimal pinned-package view the applier needs. */
 export interface ShimTargetPackage {
   readonly name: string;
+  /** The package behind an `npm:` alias: a shim is that package's, whatever its directory. */
+  readonly registryName?: string;
   readonly version: string;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
   /** Project-root-relative install path; absent → flat `node_modules/<name>`. */
   readonly installPath?: string;
+}
+
+/** A shim written into a sibling directory (`into`) belongs to the name rifty gave, not to an alias. */
+function shimOf({ name, registryName = name }: ShimTargetPackage): InternalsShim | undefined {
+  const shim = internalsShims[registryName];
+  return shim?.into !== undefined && registryName !== name ? undefined : shim;
 }
 
 /** User-facing name a shim substitutes (`esbuild` for the wasi-preview1 alias). */
@@ -35,12 +43,9 @@ function publicName(name: string, shim: InternalsShim): string {
  * packages without a registered shim, and for a version that ships no native
  * build (rollup before 4): there is nothing to replace.
  */
-export function assertShimSupported({
-  name,
-  version,
-  optionalDependencies = {},
-}: ShimTargetPackage): void {
-  const shim = internalsShims[name];
+export function assertShimSupported(pkg: ShimTargetPackage): void {
+  const { registryName: name = pkg.name, version, optionalDependencies = {} } = pkg;
+  const shim = shimOf(pkg);
   if (!shim || matchesRange(version, shim.range)) return;
   const native = (dependency: string) => dependency.startsWith(`@${name}/${name}-`);
   if (!shim.into && !Object.keys(optionalDependencies).some(native)) return;
@@ -55,7 +60,7 @@ export function assertShimSupported({
  * EXACTLY the trigger's version (the rollup ↔ @rollup/wasm-node AST buffer
  * layout is version-coupled). The dep walk injects these as extra visits;
  * they are NOT persisted as lockfile dep edges — replay re-derives them from
- * (name, version), keeping the lockfile format unchanged (ADR-0188).
+ * (registry name, version), keeping the lockfile format unchanged (ADR-0188).
  */
 export function companionRequestsFor(name: string, version: string): Record<string, string> {
   const shim = internalsShims[name];
@@ -86,7 +91,9 @@ export function assertShimCompanions(
 ): void {
   const installed = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
   for (const pkg of packages) {
-    for (const companion of Object.keys(companionRequestsFor(pkg.name, pkg.version))) {
+    for (const companion of Object.keys(
+      companionRequestsFor(pkg.registryName ?? pkg.name, pkg.version),
+    )) {
       // Fresh installs pin this by construction (the walk injects it); a replayed lockfile can
       // drift, and an optional companion can fail to download. Loud: "authoritative or error".
       if (installed.has(`${companion}@${pkg.version}`)) continue;
@@ -118,13 +125,23 @@ export async function applyInternalsShims(
   checkpoint: () => void = () => {},
 ): Promise<void> {
   assertShimCompanions(packages);
+  const installPaths = new Set(
+    packages.map((pkg) => pkg.installPath ?? `node_modules/${pkg.name}`),
+  );
   for (const pkg of packages) {
     checkpoint();
-    const shim = internalsShims[pkg.name];
+    const shim = shimOf(pkg);
     if (!shim) continue;
     assertShimSupported(pkg);
     if (!matchesRange(pkg.version, shim.range)) continue;
     const installPath = pkg.installPath ?? `node_modules/${pkg.name}`;
+    for (const companion of shim.companions ?? []) {
+      // The companion an update hoisted: its old copy, no longer in the tree, is found first.
+      const nested = `${installPath}/node_modules/${companion}`;
+      if (installPaths.has(nested)) continue;
+      await vfs.rm(joinPath(cwd, nested), { recursive: true, force: true });
+      checkpoint();
+    }
     const targetRel = shim.into ? aliasInstallPath(installPath, pkg.name, shim.into) : installPath;
     for (const [rel, content] of Object.entries(shim.files)) {
       checkpoint();
@@ -135,7 +152,7 @@ export async function applyInternalsShims(
       checkpoint();
     }
     report(
-      `npm: ${publicName(pkg.name, shim)}@${pkg.version} internals patched from shadow registry`,
+      `npm: ${publicName(pkg.registryName ?? pkg.name, shim)}@${pkg.version} internals patched from shadow registry`,
     );
   }
 }

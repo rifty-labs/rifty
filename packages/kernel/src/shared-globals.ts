@@ -111,8 +111,11 @@ export interface KernelProcessSpec {
   readonly sealOutput?: () => void;
   /** A hosted thread's second control lane: frames of the realm that serves its ring. */
   readonly hostControl?: MessagePort;
-  /** The realm that serves this one's ring constructs a Worker for it (`hosted-worker.ts`). */
-  readonly hostWorker?: (request: HostWorkerRequest) => void;
+  /**
+   * The realm that serves this one's ring constructs a Worker for it (`hosted-worker.ts`). `null`:
+   * this process or thread ended, end its Workers; its creator may be blocked and not say so.
+   */
+  readonly hostWorker?: (request: HostWorkerRequest | null) => void;
 }
 
 /** A Worker's whole init, built by its creator, for the host to construct and post. */

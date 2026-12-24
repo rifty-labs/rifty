@@ -141,6 +141,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
 | 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
 | 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
+| 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
+| 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
 
 ### runtime-wasi
@@ -551,6 +553,8 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0573 §2 «Inline bytes (base64)» | ADR-0640, note 2026-12-23 (§Corrections) | the isolate guest only; elsewhere `zlib.wasm` is a file the first operation reads |
+| 0630 §5 `__RIFTY_NODE_CRYPTO_WASM_URL` | ADR-0640 §2, 2026-12-23 | `__RIFTY_ASSETS_URL`, one directory for every such file |
 | 0620 §Consequences Hazard (K1) «an error made under a module's top-level frame has it re-parse that whole file» | note 2026-12-23 (§Corrections) | an `Error` constructed there: only while an inspector has `Runtime` enabled (Playwright measured); an uncaught throw, formatting its `.stack` or an engine error printing its call site there still re-parse; the end reason stays made at the first end |
 | 0631 §Decision 8, Consequences «worker_threads … as main» | 0647 / note 2026-12-23 (§Corrections) | a thread of a program the owner starts is a direct realm: it uses the store |
 | 0580 §Declared rows host `EventTarget` «(Node `10`)» | note 2026-12-23 (§Corrections) | an `AbortSignal` gives `0` in Node |
@@ -608,6 +612,7 @@ superseded.
 | 0326 advanced-IPC-serialization loud-gap + launch-plan `ipc: 'none' \| 'json'` clauses | 0448 / notes 2026-09-23, 2026-09-25 | fork `serialization: 'advanced'` rides the public lane as a native structured clone with Node's view/refusal rules; handles, callbacks/options, channel `ref()`/`unref()` stay gaps; launch plan `ipc` gains `'advanced'` |
 | 0416 active node-entry v4 version | 0448 / note 2026-09-23 | v5 carries program launch `ipc: 'advanced'`; SQLite absence semantics unchanged |
 | 0448 active node-entry v5 version | 0449 / note 2026-09-25 | v6 carries program and worker-thread `execArgv` (`-r`/`-C`/`--experimental-import-meta-resolve`); advanced IPC unchanged |
+| 0443 `process.memoryUsage` (+ `rss`) as a named-loud member; its rejected `performance.memory` row | 0639 / note 2026-12-23 | measured memory: the tab on a cross-origin isolated page, the isolate in the isolate host; a named throw elsewhere |
 | 0443 §2 "stay absent" clause | 0464 / note 2026-09-25 | a member a ❌-listed mode reaches first with a bare `TypeError` ships with Node's shape — real data or a named `NotImplementedError` (`vm.constants`, `http.Agent`) |
 | 0348 §2 link-only-placeholder clause | 0443 + 0464 / notes 2026-09-23, 2026-09-25 | an observed link/load-time edge whose real behavior rifty cannot supply ships as a named `NotImplementedError` member; 0464 adds a member a ❌-listed mode reaches first with a bare `TypeError` (`http.Agent`); called edges on the claimed path still need the real contract |
 | 0136 option-1 no-permanent-global-hook premise; Decision install/restore-on-raw-slot clause | 0450 / note 2026-09-25 | once an offset script ran the realm keeps ADR-0450's owned accessor; the window reads/writes the hook value through it and never deletes it; scoped TS remap unchanged |

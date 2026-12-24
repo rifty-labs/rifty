@@ -1,0 +1,1 @@
+- A Node program's `new Worker(source, { eval: true })` starts from the source its launch carries.

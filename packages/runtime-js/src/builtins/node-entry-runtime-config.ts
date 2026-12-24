@@ -72,6 +72,8 @@ export interface NodeEntryWorkerThreadLaunch {
   /** Inherited guest mount point of that project (ADR-0531). */
   readonly publicRoot?: string;
   readonly threadId: number;
+  /** The program of a `{ eval: true }` Worker, instead of a file. */
+  readonly source?: string;
   /** `structuredClone` of the parent's `workerData`; opaque here, never copied or frozen (Node). */
   readonly workerData?: unknown;
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
@@ -463,6 +465,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'remoteFsRoot',
         'publicRoot',
         'threadId',
+        'source',
         'workerData',
         'runtimeBindings',
         'execArgv',
@@ -476,6 +479,9 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       requiredOwnField(record, 'threadId', 'node-entry bootstrap launch'),
       'node-entry bootstrap launch.threadId',
     );
+    const source = optionalOwnField(record, 'source');
+    if (source !== undefined && typeof source !== 'string')
+      throw new TypeError('node-entry bootstrap launch.source must be a string');
     const workerData = optionalOwnField(record, 'workerData');
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     const execArgv = startupExecArgvValue(optionalOwnField(record, 'execArgv'));
@@ -485,6 +491,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),
       ...(publicRoot === undefined ? {} : { publicRoot }),
       threadId,
+      ...(source === undefined ? {} : { source }),
       ...(workerData === undefined ? {} : { workerData }),
       ...(runtimeBindings === undefined
         ? {}

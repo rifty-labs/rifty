@@ -107,7 +107,7 @@ async function bootstrapDevServerChild(): Promise<void> {
       cfg: c.cfg,
       previewScope: c.previewScope,
       publishSnapshot: () => send({ type: 'rifty:dev-snapshot' }),
-      log: (chunk) => proc.stdout.write(chunk),
+      log: (chunk, stream) => proc[stream].write(chunk),
     });
     send({
       type: 'rifty:dev-ready',

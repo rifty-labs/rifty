@@ -37,6 +37,8 @@ interface KernelMessage {
 
 interface ThreadStart {
   readonly script: string;
+  /** The program itself (`{ eval: true }`); `script` is then its name. */
+  readonly source?: string | undefined;
   readonly threadId: number;
   readonly env: Readonly<Record<string, string>>;
   readonly execArgv: readonly string[];
@@ -90,7 +92,8 @@ export class KernelThread {
       kind: 'worker-thread',
       remoteFs: true,
       threadId: thread.threadId,
-      // The spawn's init postMessage is its one hop: a SharedArrayBuffer stays shared.
+      ...(thread.source === undefined ? {} : { source: thread.source }),
+      // It travels by postMessage only (creator, host, thread): a SharedArrayBuffer stays shared.
       ...(workerData === undefined ? {} : { workerData }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
     });

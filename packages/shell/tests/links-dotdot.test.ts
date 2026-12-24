@@ -108,11 +108,7 @@ describe('writers land where the view puts `..` after a link', () => {
             else expect(dec.decode(view.readFileBytesSync(want.value))).toBe(content);
           } else {
             expect(got.exitCode).not.toBe(0);
-            // A redirect failure is the shell's loud EREDIRECT line, carrying the errno.
-            const text = name.endsWith('redirect')
-              ? want.code
-              : strerror(new VfsError(want.code as never, ''));
-            expect(got.stderr).toContain(text);
+            expect(got.stderr).toContain(strerror(new VfsError(want.code as never, '')));
           }
         });
 });

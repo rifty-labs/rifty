@@ -84,7 +84,7 @@ beforeEach(() => {
     cwd: '/workspace',
     stdio: { stdout: output, stderr: output, stdin: port1, ipc: port1 },
     hostWorker: (request) => {
-      requests.push(request);
+      if (request !== null) requests.push(request);
       hostWorker(request, threads, PLACE);
     },
   });
@@ -166,13 +166,42 @@ describe('a hosted worker_threads Worker', () => {
     expect(workers[1]?.spec).toMatchObject({ pid: 41, ppid: 7, relayed: false });
   });
 
-  it('a refusal of the host fails the thread with its reason', async () => {
+  it("a thread's own end ends the threads it started, its creator not asked", () => {
+    start();
+    const [outer] = workers as [HostRealmWorker];
+    outer.post({
+      host: { ...(requests[0] as HostWorkerRequest), events: new MessageChannel().port1 },
+    });
+    outer.post({ host: null });
+    expect([outer.terminated, workers[1]?.terminated]).toEqual([0, 1]);
+  });
+
+  it("a refusal of the host is the thread's 'peererror' with its reason; siblings live on", async () => {
+    const manager = new ProcessManager();
+    const identity = { pid: 41, ppid: 7 };
+    manager.spawnWorkerThread(spec, identity);
     setWorkerFactoryForTests(() => {
       throw new Error('no more Workers');
     });
-    const { ended, stderr } = start();
-    expect((await ended)[0]).toBe(1);
-    expect(stderr()).toContain('worker_threads host: Error: no more Workers');
-    await vi.waitFor(() => expect(threads.size).toBe(0));
+    const refused = manager.spawnWorkerThread(spec, identity);
+    const error = await new Promise((resolve) => refused.once('peererror', resolve));
+    expect(error).toMatchObject({ message: 'no more Workers' });
+    await vi.waitFor(() => expect(threads.size).toBe(1));
+    expect(workers[0]?.terminated).toBe(0);
+  });
+
+  it('a thread that fails takes no sibling with it', async () => {
+    const manager = new ProcessManager();
+    const identity = { pid: 41, ppid: 7 };
+    manager.spawnWorkerThread(spec, identity);
+    const failed = manager.spawnWorkerThread(spec, identity);
+    const ended = new Promise((resolve) => failed.once('exit', resolve));
+    workers[1]?.listeners.get('error')?.({
+      message: 'the Worker script did not load',
+      preventDefault() {},
+    } as unknown as MessageEvent);
+    expect(await ended).toBe(1);
+    await vi.waitFor(() => expect(threads.size).toBe(1));
+    expect(workers[0]?.terminated).toBe(0);
   });
 });

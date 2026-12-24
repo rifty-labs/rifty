@@ -13,10 +13,16 @@ code: [packages/kernel/src/hosted-worker.ts, packages/kernel/src/worker-process.
 Thread: `for (;;) Atomics.add(cell, 0, 1)`; the creator calls `terminate()` once the cell moves and
 samples it from `'exit'` on. Node 24.16.0: no change after `'exit'`. Chromium 148, two runs each:
 `'exit'` after 7–13 ms, the cell moves for 2001 and 2004 ms more on main, 1993 and 1990 ms with
-ADR-0647. A thread that yields stops at once (row `worker-threads-terminate-ends-nested-worker`).
+ADR-0647. A thread that yields stops before `'exit'` (row `worker-threads-terminate-ends-nested-worker`).
+
+An idle thread, 2026-12-24 (#1240 review): it waits in `Atomics.waitAsync`; the creator calls
+`terminate()`, then stores and notifies in the same task. The continuation ran in 11 and 12 of 15
+starts with ADR-0647, 0 of 15 on main and in Node; its `fs` write in none. The creator only posts the
+request; the host ends the Worker. After `await terminate()`: 0 of 15 everywhere.
 
 ## Question
 
 Hold `'exit'` until the realm is gone (no script-visible signal says so: ADR-0548 §Context), or cut
 the thread's shared memory writes some other way? Trigger: a program that reuses a buffer a
-terminated busy thread wrote to.
+terminated busy thread wrote to, or wakes a thread it has just terminated. For the idle thread: a
+synchronous request to the host, but a host that is blocked itself would then hold `terminate()`.
