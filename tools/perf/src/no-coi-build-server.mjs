@@ -40,22 +40,32 @@ function registryCache(upstream, dir) {
   };
 }
 
+/** Widest monotonic bracket around a wall-clock millisecond edge `wallOrigin` keeps: its error is half. */
+const EDGE_MS = 0.02;
+
 /**
- * The wall clock at `performance.now()` 0, read now, to the microsecond (at a millisecond's edge).
- * The page's `readyAt` is anchored to the wall clock as its document starts (Chromium); Node's
- * `performance.timeOrigin` as the process starts, minutes and scenarios before. Wall and monotonic
- * clocks drift apart (70 ms in one series on macOS): anchored per server, the two anchors are
- * seconds apart, not a `run`.
+ * The wall clock at `performance.now()` 0, read now at a millisecond's edge, within `EDGE_MS / 2`;
+ * an edge Node was off the CPU across is read again. The page's `readyAt` is anchored to the wall
+ * clock in its browser, launched per scenario; Node's `performance.timeOrigin` as the process starts,
+ * minutes and scenarios before. Wall and monotonic clocks drift apart (70 ms in one series on macOS):
+ * anchored per server, the two anchors are seconds apart, not a `run`.
  */
-function wallOrigin() {
-  const last = Date.now();
-  let now;
-  let wall;
-  do {
-    now = performance.now();
-    wall = Date.now();
-  } while (wall === last);
-  return wall - now;
+export function wallOrigin() {
+  for (let edges = 0; edges < 100; edges++) {
+    let from = performance.now();
+    const wall = Date.now();
+    let next;
+    for (;;) {
+      const at = performance.now();
+      next = Date.now();
+      if (next !== wall) break;
+      from = at;
+    }
+    // The wall reached `next` after `from` and before `to`.
+    const to = performance.now();
+    if (to - from <= EDGE_MS) return next - (from + to) / 2;
+  }
+  throw new Error(`no wall-clock edge read within ${EDGE_MS} ms in 100`);
 }
 
 /**

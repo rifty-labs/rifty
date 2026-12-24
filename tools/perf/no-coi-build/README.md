@@ -28,11 +28,12 @@ pnpm bench:no-coi-build pairs --base <tree> --head <tree> --storage <memory|opfs
 Node 24 and a browser from `pnpm install`. `run` rebuilds the packages itself.
 
 - **Bytes and `dist`** compare across machines and load: `min`, the file count per stage, source
-  groups and `dist` exactly; chunk names and `gzip` only per checkout. 2026-12-24, `run --runs 0`
-  of `a96a42ce5` from two checkouts: `min` equal, start set 302558 both; 10 of its 15 file names
-  differ; gzip 102284 / 102283 (page 20661 / 20663, worker 75205 / 75202), until built by up to 6. Across
-  trees, read `min`; gzip to a few bytes. `perf/no-coi-build-baseline.json` holds only them:
-  `run --runs 0 --out perf/no-coi-build-baseline.json`.
+  groups and `dist` exactly. esbuild's hashed file names, and with them `gzip`, differ between
+  checkouts of one source: 2026-12-24, `run --runs 0` of `8a317e5c0` and of a change outside the
+  bundle's inputs, two checkouts: 10 of the start set's 15 names differ, gzip until built +21 to +26 B;
+  names normalised, every bundled file is equal, gzip too. Across trees, read `min`; `gzip` to tens of
+  bytes. `perf/no-coi-build-baseline.json` holds only them: `run --runs 0 --out
+  perf/no-coi-build-baseline.json`.
 - **Times and memory** compare only between files from one machine and one session.
 
 ## "Not slower"
@@ -168,14 +169,15 @@ no-coi-bench-dist-rebuilt).
 - `bcae21346` (ADR-0640; `run --runs 0` on its parent and on it, this bench), until built, every
   scenario: JS −84.3 KB min / −35.8 gzip (`runtime-js/zlib-engine`'s inline wasm), non-JS +63.2 /
   +27.0 (`zlib.wasm`, worker), total −21.1 / −8.9; before ready unchanged.
-- 2026-12-24, the clock: before ready set the page's `readyAt` (the wall clock, anchored as its
-  document starts) against the server's `performance.timeOrigin + performance.now()`, anchored as
+- 2026-12-24, the clock: before ready set the page's `readyAt` (the wall clock, anchored in its
+  browser) against the server's `performance.timeOrigin + performance.now()`, anchored as
   Node started, a `run` earlier. Wall and monotonic clocks drift apart: 70 ms in one ordinary series
   on a macOS M2, where requests after ready were filed before it and the bench stopped (`not the
   traced run's rifty files startSet`); a smaller drift moves a request near ready silently. Each
-  scenario's server now anchors to the wall clock as it starts, to the microsecond, seconds before
-  the page. `run --runs 0` on `8a317e5c0` and on this change: `min`, file counts and order per stage,
-  groups and `dist` equal; names and gzip differ as between two checkouts of one commit.
+  scenario's server now anchors to the wall clock as it starts, within 0.01 ms (an edge read across
+  a time Node was off the CPU is read again), seconds before the page. `run --runs 0` on `8a317e5c0`
+  and on this change: `min`, file counts and order per stage, groups and `dist` equal; bundled files
+  equal but for hashed names.
 - 2026-12-24, sent by ready: a part is stamped as it is handed to the socket, no longer after the
   write returns. The page can get the bytes and reach ready before Node takes the stamp: CI run
   51596725663 counted a file ready awaited as after it; locally, on 2 cores, the stamp came up to
