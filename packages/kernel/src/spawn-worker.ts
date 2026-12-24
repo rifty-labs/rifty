@@ -321,7 +321,7 @@ export function spawnWithWorkerInput(
   // Named handlers let teardown remove traffic listeners while retaining the
   // guarded error boundary for events queued before physical termination.
   const onMessage = (ev: MessageEvent): void => {
-    const asked = ev.data as { host?: HostWorkerRequest; attestation?: unknown } | null;
+    const asked = ev.data as { host?: HostWorkerRequest | null; attestation?: unknown } | null;
     if (asked?.host !== undefined && asked.attestation === expectedExitAttestation()) {
       const admit = identity.admitThread;
       hostWorker(asked.host, hostedThreads, { pid, ppid, relayed: !syncRequestRoot, admit });

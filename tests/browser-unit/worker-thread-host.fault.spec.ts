@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { type Page, type Worker, expect, test } from '@playwright/test';
 import { registryLock } from '../registry-locks/locks.ts';
@@ -6,11 +10,17 @@ import {
   closeOwner,
   execLine,
   execLineKeys,
+  execLineOutcome,
   execLineUntil,
   gotoHarness,
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
+import {
+  THREAD_ENDS,
+  THREAD_ENDS_KILLER,
+  THREAD_REFUSED,
+} from './fixtures/worker-thread-host-programs.ts';
 
 // `worker_threads` Workers are the host's (ADR-0647), so the host must end every one of them: each
 // way a thread or its process ends, counted over the page's real Workers.
@@ -79,6 +89,8 @@ new Worker('./thread.cjs').on('message', (seen) => {
 `,
 };
 
+const soft = expect.configure({ soft: true });
+
 const extra = (page: Page, baseline: readonly Worker[]): number =>
   page.workers().filter((worker) => !baseline.includes(worker)).length;
 
@@ -129,6 +141,116 @@ test('the host keeps no Worker of a thread, however the thread or its process en
     await gone('stopped');
   } finally {
     await closeOwner(page);
+  }
+});
+
+/** Live Node: stdout and status of `node <argv>` over `files`. */
+function node(dir: string, argv: readonly string[]): { out: string; exit: number | null } {
+  const run = spawnSync(process.execPath, argv, { cwd: dir, encoding: 'utf8', timeout: 60_000 });
+  return { out: run.stdout, exit: run.signal === null ? run.status : null };
+}
+
+/** The realms of the Workbench refuse, or fail to load, the `nth` one from here on. */
+async function spoilWorker(
+  owners: readonly Worker[],
+  nth: number,
+  how: 'refused' | 'missing',
+): Promise<void> {
+  for (const worker of owners) {
+    await worker.evaluate(
+      ({ nth, how }) => {
+        const realm = globalThis as unknown as {
+          Worker?: typeof Worker;
+          realWorker?: typeof Worker;
+        };
+        realm.realWorker ??= realm.Worker;
+        const Real = realm.realWorker;
+        if (Real === undefined) return;
+        let created = 0;
+        realm.Worker = new Proxy(Real, {
+          construct(_, [url, options]: [string | URL, WorkerOptions?]) {
+            if (++created !== nth) return new Real(url, options);
+            if (how === 'refused') throw new Error('no more Workers');
+            return new Real('/no-such-worker.js', options);
+          },
+        });
+      },
+      { nth, how },
+    );
+  }
+}
+
+// ADR-0647 §4: who ends whom, now that a thread's creator does not hold its Worker. Each way an end
+// starts × the depth it starts at × the main thread idle or blocked in `Atomics.wait`, against live Node.
+test('every way a thread or its process ends, at each depth, main idle or blocked, is as in Node', async ({
+  page,
+}) => {
+  test.setTimeout(420_000);
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-thread-ends-'));
+  const files = {
+    'ends.cjs': THREAD_ENDS,
+    'killer.cjs': THREAD_ENDS_KILLER,
+    'refused.cjs': THREAD_REFUSED,
+  };
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-thread-ends',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    const install = await execLine(page, 'npm install');
+    expect(install.exit, install.out).toBe(0);
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(join(dir, name), text);
+      await writeOwnerFile(page, `/scratch/${name}`, text);
+    }
+    const baseline = page.workers();
+    const lines = (out: string) => stripVTControlCharacters(out).replaceAll('\r', '').trim();
+    const same = async (argv: readonly string[]) => {
+      const line = `node ${argv.join(' ')}`;
+      const expected = node(dir, argv);
+      const run = await execLineOutcome(page, line);
+      // Before a fatal report, which prints rifty's own frames.
+      soft(lines(run.out).startsWith(lines(expected.out)), `${line}\n${run.out}`).toBe(true);
+      soft(run.exit.code, line).toBe(expected.exit);
+      await soft.poll(() => extra(page, baseline), { message: line, timeout: 30_000 }).toBe(0);
+    };
+
+    await same(['ends.cjs']);
+    for (const how of ['return', 'throw', 'exit', 'signal', 'kill'])
+      await same(['ends.cjs', how, 'idle']);
+    await same(['ends.cjs', 'kill', 'blocked']);
+    for (const mode of ['idle', 'blocked']) {
+      for (const signal of ['SIGTERM', 'SIGKILL']) await same(['killer.cjs', signal, mode]);
+      const line = `node ends.cjs hold ${mode}`;
+      const interrupted = await execLineKeys(page, line, [{ after: 'up', key: '\x03' }]);
+      soft(interrupted.exit.code, `Ctrl-C ${mode}`).toBeNull();
+      await soft
+        .poll(() => extra(page, baseline), { message: `Ctrl-C ${mode}`, timeout: 30_000 })
+        .toBe(0);
+      await execLineUntil(page, line, 'up');
+      await soft
+        .poll(() => extra(page, baseline), { message: `stop ${mode}`, timeout: 30_000 })
+        .toBe(0);
+    }
+    // Node throws ERR_WORKER_INIT_FAILED from `new Worker()` (compat process.md): these are rifty's.
+    for (const at of [1, 2]) {
+      for (const mode of ['idle', 'blocked']) {
+        for (const how of ['refused', 'missing'] as const) {
+          // The program is the first Worker from here, then its threads.
+          await spoilWorker(baseline, at + 2, how);
+          const run = await execLine(page, `node refused.cjs ${at} ${mode}`);
+          const events = how === 'refused' ? 'error no more Workers, exit 1' : 'exit 1';
+          soft(lines(run.out), `${how} at ${at} ${mode}`).toContain(`${events}, sibling pong`);
+          if (at === 2 && mode === 'blocked') soft(lines(run.out)).toContain('ok');
+          await soft.poll(() => extra(page, baseline), { message: how, timeout: 30_000 }).toBe(0);
+        }
+      }
+    }
+  } finally {
+    await closeOwner(page);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

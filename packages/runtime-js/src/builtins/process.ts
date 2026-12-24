@@ -394,6 +394,7 @@ export class NodeProcess extends EventEmitter {
   #selfExitRequested: 'explicit' | 'other' | null = null;
   #awaitTermination: (() => never) | null = null;
   #sealOutput: (() => void) | null = null;
+  #hostWorker: KernelProcessSpec['hostWorker'];
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
@@ -485,6 +486,7 @@ export class NodeProcess extends EventEmitter {
       currentCwd = spec.cwd;
       this.#awaitTermination = spec.awaitTermination ?? null;
       this.#sealOutput = spec.sealOutput ?? null;
+      this.#hostWorker = spec.hostWorker;
       const terminal = processTerminalBootstrap(launch);
       this.#stdoutIsFile = terminal.stdoutIsFile === true;
       const size = { cols: terminal.cols, rows: terminal.rows };
@@ -694,6 +696,7 @@ export class NodeProcess extends EventEmitter {
       throw error;
     }
     if (explicit) this.#sealOutput?.();
+    this.#hostWorker?.(null);
   }
 
   #receiveControlFrame(value: unknown): IpcFrame | null {

@@ -75,14 +75,18 @@ export interface HostedThreadPlace {
 }
 
 /**
- * The host's side of one attested request. `siblings`: the ends of the threads that end with the
- * creator; this one joins until its own.
+ * The host's side of one attested request; `null`: the creator says its own end. `siblings`: the ends
+ * of the threads that end with the creator; this one joins until its own.
  */
 export function hostWorker(
-  request: HostWorkerRequest,
+  request: HostWorkerRequest | null,
   siblings: Set<() => void>,
   place: HostedThreadPlace,
 ): void {
+  if (request === null) {
+    for (const thread of [...siblings]) thread();
+    return;
+  }
   const { events } = request;
   const relay = (frame: Relayed): void => events.postMessage(frame);
   const threads = new Set<() => void>();
@@ -95,8 +99,8 @@ export function hostWorker(
   };
   siblings.add(end);
   events.onmessage = end;
+  const init = request.init as WorkerInitMessage;
   try {
-    const init = request.init as WorkerInitMessage;
     const { pid, ppid, relayed, admit } = place;
     const spec = { ...init.spec, pid, ppid, relayed };
     const control = new MessageChannel();
@@ -113,7 +117,7 @@ export function hostWorker(
     cleanups.push(() => control.port1.close());
     const attestation = workerOutputAttestation(spec.outputState);
     worker.addEventListener('message', (ev) => {
-      const frame = ev.data as { attestation?: unknown; host?: HostWorkerRequest } | null;
+      const frame = ev.data as { attestation?: unknown; host?: HostWorkerRequest | null } | null;
       // Guests share this channel: an unattested frame is theirs.
       if (frame?.attestation !== attestation || !siblings.has(end)) return;
       if (frame.host === undefined) relay({ type: 'message', data: frame });
@@ -133,7 +137,8 @@ export function hostWorker(
       [...request.transfer, control.port2],
     );
   } catch (error) {
-    relay({ type: 'error', message: `worker_threads host: ${String(error)}` });
+    const reason = error instanceof Error ? error.message : String(error);
+    init.spec.stdio.ipc.postMessage({ kind: 'control:peer-closing', reason } satisfies IpcFrame);
   }
 }
 

@@ -90,7 +90,7 @@ export class KernelThread {
       kind: 'worker-thread',
       remoteFs: true,
       threadId: thread.threadId,
-      // The spawn's init postMessage is its one hop: a SharedArrayBuffer stays shared.
+      // It travels by postMessage only (creator, host, thread): a SharedArrayBuffer stays shared.
       ...(workerData === undefined ? {} : { workerData }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
     });

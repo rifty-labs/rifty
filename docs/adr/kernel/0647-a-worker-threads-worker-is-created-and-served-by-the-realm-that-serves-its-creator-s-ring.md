@@ -29,12 +29,14 @@ creator yields, and its `fs` still needs the creator.
    process), `relayed` (ADR-0631) is the host's.
 4. End: `terminate()` and a finished thread are one message creator → host. The creator's own end,
    whatever its cause, ends its threads at the host with it, theirs included; a request that arrives
-   after that starts nothing. No termination notice crosses a guest realm (ADR-0548): a thread ended
+   after that starts nothing. A thread that ends itself (`exit()`, a throw, a drained loop) says so to
+   the host too, which ends the threads it started: its creator may be blocked and not relay it. No termination notice crosses a guest realm (ADR-0548): a thread ended
    in an `'exit'` listener is ended at once, not released to the realm's end.
 5. The host keeps an unpublished process record of the thread with a second control port into its
    realm: the root signals, ends and hears the ports of processes the thread spawned.
-6. A host that cannot construct the Worker answers with its error: the thread ends with exit code 1
-   and the reason on its stderr, as when the Worker script fails to load.
+6. A host that cannot construct the Worker answers with the reason: the creator gets `'error'`, then
+   `'exit'` 1, as from its own constructor before, its other threads untouched. Node throws from
+   `new Worker()`; a creator that waits without a bound is not told.
 7. A thread's launch carries the project's roots, as its host serves physical paths. The dev server's
    realm is no node entry and maps paths in its own relay, so it configures its threads' roots.
 

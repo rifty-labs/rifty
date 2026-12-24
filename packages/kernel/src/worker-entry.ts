@@ -240,10 +240,10 @@ function publishProcessSpec(
   const out: KernelProcessSpec = {
     awaitTermination: awaitWorkerTermination,
     hostWorker: (host) =>
-      postToParent({ host, attestation: workerOutputAttestation(spec.outputState) }, [
-        ...host.transfer,
-        host.events,
-      ]),
+      postToParent(
+        { host, attestation: workerOutputAttestation(spec.outputState) },
+        host === null ? [] : [...host.transfer, host.events],
+      ),
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);
     },

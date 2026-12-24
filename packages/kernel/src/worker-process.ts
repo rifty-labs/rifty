@@ -251,7 +251,9 @@ export function startWorkerProcess(
         } else if (frame.kind === 'control:tty-mode') {
           this.emit('control:tty-mode', frame.raw, frame.pid);
         } else if (frame.kind === 'control:peer-closing') {
-          this._peerClose(new Error(`Worker peer for PID ${String(pid)} closed unexpectedly`));
+          this._peerClose(
+            new Error(frame.reason ?? `Worker peer for PID ${String(pid)} closed unexpectedly`),
+          );
         } else if (frame.kind === 'control:caught-signals') {
           this.#caughtSignals = frame.mask;
         } else if (frame.kind === 'control:self-signal') {
@@ -642,7 +644,8 @@ export function startWorkerProcess(
           errors.push(error);
         }
       };
-      if (outcome.kind === 'exit' && outcome.cause === 'failure') {
+      // A thread shares its pid with its siblings: they are not its descendants.
+      if (published && outcome.kind === 'exit' && outcome.cause === 'failure') {
         attempt(() => manager.terminateDescendants(pid, 'SIGTERM'));
       }
       attempt(() => abortController.abort());
