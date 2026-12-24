@@ -681,19 +681,32 @@ describe('CI Node CLI eval oracle', () => {
 });
 
 describe('artifact downloads (issue #1432)', () => {
-  it('every workflow retries through the repo action, whose last attempt is the verdict', () => {
-    for (const file of readdirSync('.github/workflows')) {
-      const text = readFileSync(join('.github/workflows', file), 'utf8');
-      expect(text, file).not.toContain('uses: actions/download-artifact');
+  it('the gate and the deploy lane retry through the repo action, whose last attempt is the verdict', () => {
+    const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+    for (const [job, what] of [
+      ['ci-gate', 'pattern: test-ids-*'],
+      ['e2e-deploy', 'name: playground-dist'],
+    ] as const) {
+      const steps = jobBlock(workflow, job).split(/\n {6}- /u);
+      const downloads = steps.filter((step) => step.includes('/download-artifact'));
+      expect(downloads, job).toHaveLength(1);
+      expect(downloads[0], job).toContain('uses: ./.github/actions/download-artifact');
+      expect(downloads[0], job).toContain(what);
+      expect(downloads[0], job).not.toContain('continue-on-error');
     }
     const action = readFileSync('.github/actions/download-artifact/action.yml', 'utf8');
-    const attempts = action
-      .split(/\n {4}- /u)
-      .filter((step) => step.includes('uses: actions/download-artifact@'));
-    expect(attempts.map((step) => step.includes('continue-on-error: true'))).toEqual([
-      true,
-      true,
-      false,
+    const steps = action.split(/\n {4}- /u).slice(2);
+    const shape = steps.map((step) => ({
+      after: /if: steps\.(\w+)\.outcome == 'failure'/u.exec(step)?.[1],
+      does: step.includes('uses: actions/download-artifact@') ? 'download' : 'clean',
+      verdict: !step.includes('continue-on-error: true'),
+    }));
+    expect(shape).toEqual([
+      { after: undefined, does: 'download', verdict: false },
+      { after: 'first', does: 'clean', verdict: true },
+      { after: 'first', does: 'download', verdict: false },
+      { after: 'second', does: 'clean', verdict: true },
+      { after: 'second', does: 'download', verdict: true },
     ]);
   });
 });

@@ -22,7 +22,8 @@ afterAll(() => session.disconnect());
 
 /**
  * Blocks `run` runs, all together, and the most-run block of each function. V8 must report blocks in
- * each of `sources`, the files under test: a small count of code it does not see would say nothing.
+ * each of `sources`, the files under test, and in every function that ran: one compiled before the
+ * count was on hides its loops, and a small count would say nothing.
  */
 async function cost(sources: readonly string[], run: () => void) {
   await session.post('Profiler.takePreciseCoverage');
@@ -31,15 +32,18 @@ async function cost(sources: readonly string[], run: () => void) {
   const hottest: Record<string, number> = {};
   let blocks = 0;
   const seen = new Set<string>();
+  const blind: string[] = [];
   for (const { url, functions } of result)
     if (/\/packages\/(isolate-guest|vfs)\/src\//.test(url))
       for (const { functionName, ranges, isBlockCoverage } of functions) {
         if (isBlockCoverage) seen.add(url.slice(url.lastIndexOf('/') + 1));
+        else if (ranges.some(({ count }) => count > 0)) blind.push(functionName);
         for (const { count } of ranges) {
           blocks += count;
           hottest[functionName] = Math.max(hottest[functionName] ?? 0, count);
         }
       }
+  expect(blind).toEqual([]);
   expect([...seen]).toEqual(expect.arrayContaining([...sources]));
   return { blocks, hottest };
 }
@@ -72,7 +76,8 @@ const read = (index: Index, bytes: Uint8Array, options = BIG): string => {
   try {
     layer.decodeLayeredState(vfs, index, bytes, options);
   } catch (e) {
-    return (e as { code?: string }).code ?? String(e);
+    const { code, message } = e as { code?: string; message: string };
+    return code === 'ERR_FS_SNAPSHOT_CORRUPT' ? message : (code ?? String(e));
   }
   return 'accepted';
 };
@@ -111,7 +116,11 @@ describe('the cost of a layered state, in blocks of code run', () => {
     const { blocks } = await cost(READER, () => {
       answer = read(index, state, { maxBytes: 64 << 20 });
     });
-    expect(answer).toBe('ERR_FS_SNAPSHOT_CORRUPT');
+    // Read as far as the second row, and refused there.
+    const second = state.byteLength - 399_999 * one.byteLength;
+    expect(answer).toBe(
+      `ERR_FS_SNAPSHOT_CORRUPT: a second row of one template entry at byte ${second}`,
+    );
     expect(blocks).toBeLessThan(400); // seen: 119 to 168
   });
 

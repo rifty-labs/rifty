@@ -11,7 +11,7 @@ inputs:
     description: glob over artifact names; no match = nothing downloaded, the caller judges that
     default: ''
   path:
-    description: destination directory
+    description: destination directory; removed before a retry, which must not add to half a set
     required: true
 runs:
   using: composite
@@ -31,7 +31,9 @@ runs:
         path: ${{ inputs.path }}
     - if: steps.first.outcome == 'failure'
       shell: bash
-      run: sleep 10
+      env:
+        DEST: ${{ inputs.path }}
+      run: rm -rf -- "$DEST" && sleep 10
     - id: second
       if: steps.first.outcome == 'failure'
       continue-on-error: true
@@ -42,7 +44,9 @@ runs:
         path: ${{ inputs.path }}
     - if: steps.second.outcome == 'failure'
       shell: bash
-      run: sleep 30
+      env:
+        DEST: ${{ inputs.path }}
+      run: rm -rf -- "$DEST" && sleep 30
     - if: steps.second.outcome == 'failure'
       uses: actions/download-artifact@v4
       with:
