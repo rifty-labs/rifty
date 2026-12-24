@@ -128,8 +128,18 @@ export type CheckoutInput =
       /** Absolute directory of the caller: it stays when the switch empties it. */
       cwd?: string;
     }
-  | { op: 'restore'; pathspecs: string[]; source?: string; removeMissing?: false }
-  | { op: 'restore'; pathspecs: string[]; source: 'HEAD'; removeMissing: true };
+  | {
+      /** From the index, or from `source`: the index then takes its entries too. */
+      op: 'restore';
+      pathspecs: string[];
+      source?: string;
+      /** The index stays as it is. */
+      worktreeOnly?: boolean;
+      /** Tracked files that `source` does not have go. */
+      removeMissing?: boolean;
+      /** Absolute directory of the caller: it stays when the restore empties it. */
+      cwd?: string;
+    };
 
 /** Structured result of {@link Git.checkout} — the shell renders byte-exact git text from this. */
 export type CheckoutResult =
@@ -192,6 +202,8 @@ export type ResetMode = 'soft' | 'mixed' | 'hard';
 export interface ResetInput {
   target: string;
   mode: ResetMode;
+  /** Absolute directory of the caller: `hard` keeps it when it empties. */
+  cwd?: string;
 }
 
 /** Object data returned by `show()`-style reads. */

@@ -353,3 +353,33 @@ it('a restore takes files and index from one commit, whoever moves HEAD meanwhil
   expect(await vfs.readFileText('/repo/a')).toBe('new');
   expect(await linesFor(g, 'a')).toEqual(['M ']);
 });
+
+it.each([
+  ['a switch', false],
+  ['a forced switch', true],
+])('status shows what another worker writes during %s', async (_, force) => {
+  const { vfs } = await fresh();
+  const fs = gitFsOf(vfs);
+  const g = makeGit({ fs, dir: '/repo' });
+  for (const content of ['old', 'new']) {
+    for (const name of ['a', 'b']) {
+      await vfs.writeFile(`/repo/${name}`, content);
+      await g.add(name);
+    }
+    await g.commit({ message: content, author: AUTHOR, committer: AUTHOR });
+  }
+  const write = fs.promises.writeFile;
+  vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (path, ...rest) => {
+    await write(path, ...rest);
+    // `a` was stated by now, `b` was not.
+    if (path === '/repo/b') {
+      await vfs.writeFile('/repo/a', 'their a');
+      await vfs.writeFile('/repo/b', 'their b');
+    }
+  });
+  await g.checkout({ op: 'switch', ref: 'HEAD~1', detach: true, force });
+  for (const name of ['a', 'b']) {
+    expect(await vfs.readFileText(`/repo/${name}`)).toBe(`their ${name}`);
+    expect(await linesFor(g, name)).toEqual([' M']);
+  }
+});

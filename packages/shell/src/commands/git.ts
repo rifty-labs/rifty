@@ -311,6 +311,15 @@ async function doStatus(g: Git, args: string[], ctx: CommandContext): Promise<nu
   }
 }
 
+/** The path a mapped pathspec names, without the `/` at its end. */
+const pathOf = (spec: string): string => spec.replace(/\/+$/, '');
+
+/** lstat(2) finds `spec`; with `/` at its end, a directory. */
+function stands(fs: Parameters<typeof lstatOrNull>[0], root: string, spec: string): boolean {
+  const stat = lstatOrNull(fs, normalizePath(joinPath(root, spec)));
+  return stat !== null && (stat.isDirectory || !spec.endsWith('/'));
+}
+
 function renderAmbiguousArgument(arg: string, ctx: CommandContext): number {
   ctx.stderr.write(
     `fatal: ambiguous argument '${arg}': unknown revision or path not in the working tree.\n`,
@@ -473,7 +482,7 @@ async function doAdd(
   const namespace = commandFileSystem(ctx);
   for (const spec of pathspecs) {
     // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
-    const exists = present(namespace, normalizePath(joinPath(root, spec)));
+    const exists = stands(namespace, root, spec);
     const isTracked = tracked.some((p) => pathspecMatch(p, spec));
     if (plan.update && !isTracked) {
       ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
@@ -484,7 +493,7 @@ async function doAdd(
       return 128;
     }
     if (exists && !isTracked && covered.has(spec)) {
-      ignored.push(spec);
+      ignored.push(pathOf(spec));
       continue;
     }
     resolved.push({ spec, exists });
@@ -685,7 +694,7 @@ async function doLog(
   let entries: Awaited<ReturnType<Git['log']>>;
   try {
     const ref = refArgs[0];
-    const filepath = mappedPathspecs[0];
+    const filepath = mappedPathspecs[0] && pathOf(mappedPathspecs[0]);
     if (ref?.includes('..')) {
       const [base, tip] = ref.split('..');
       const include = await g.log({ ref: tip || 'HEAD', ...(filepath ? { filepath } : {}) });
@@ -1024,7 +1033,7 @@ async function doReset(
     // git looks for the first alone, and on the disk.
     const [first] = pathspecs as [string];
     const guessed = dashDash === -1 && positionals.length === pathspecs.length && !isMagic(first);
-    if (guessed && !present(commandFileSystem(ctx), normalizePath(joinPath(root, first)))) {
+    if (guessed && !stands(commandFileSystem(ctx), root, first)) {
       return renderAmbiguousArgument(positionals[0] as string, ctx);
     }
   }
@@ -1032,7 +1041,7 @@ async function doReset(
   try {
     // A plain reset is one of every path: before the first commit there is no HEAD to move.
     if (pathspecs.length === 0 && mode === 'mixed' && target === 'HEAD') pathspecs = ['.'];
-    if (pathspecs.length === 0) await g.reset({ target, mode });
+    if (pathspecs.length === 0) await g.reset({ target, mode, cwd: ctx.cwd });
     else {
       await g.unstage(pathspecs, (spec) => {
         if (isMagic(spec)) throw new NotImplementedError('git.reset.pathspec-magic');
@@ -1222,16 +1231,16 @@ async function doGitRm(
   const { cached, force, recursive } = plan;
   if (specs.length === 0)
     return renderCheckoutError(new NotImplementedError('git.rm.no-pathspec'), ctx);
-  const tracked = await g.listFiles();
+  const tracked = await g.listNamed();
   const status = new Map((await strictStatus(g)).map((e) => [e.filepath, e.status]));
   const matched = new Set<string>();
   for (const spec of specs) {
-    const matches = tracked.filter((p) => pathspecMatch(p, spec));
+    const matches = tracked.filter((p) => pathspecMatch(p, spec)).map(pathOf);
     if (matches.length === 0) {
       ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
       return 128;
     }
-    const normalizedSpec = spec.replace(/\/+$/, '') || spec;
+    const normalizedSpec = pathOf(spec);
     if (!recursive && matches.some((p) => p !== normalizedSpec)) {
       ctx.stderr.write(`fatal: not removing '${normalizedSpec}' recursively without -r\n`);
       return 128;
@@ -1260,11 +1269,17 @@ async function doGitRm(
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }
-  for (const p of removals) {
-    if (!cached) await unlinkTracked(vfs, disk, root, p, ctx.cwd);
-    await g.remove(p);
-    ctx.stdout.write(`rm '${p}'\n`);
+  for (const p of removals) ctx.stdout.write(`rm '${p}'\n`);
+  let removed = cached;
+  for (const p of cached ? [] : removals) {
+    const barred = await unlinkTracked(vfs, disk, root, p, ctx.cwd);
+    if (barred === undefined) removed = true;
+    else if (!removed) {
+      ctx.stderr.write(`fatal: git rm: '${p}': ${barred}\n`);
+      return 128;
+    }
   }
+  for (const p of removals) await g.remove(p);
   return 0;
 }
 
@@ -1295,8 +1310,8 @@ async function doGitMv(
   let src: string;
   let dst: string;
   try {
-    src = mapPathspec(rawSrc);
-    dst = mapPathspec(rawDst === '' ? '.' : rawDst);
+    src = pathOf(mapPathspec(rawSrc));
+    dst = pathOf(mapPathspec(rawDst === '' ? '.' : rawDst));
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }
@@ -1315,7 +1330,7 @@ async function doGitMv(
       .readdir(dstAbs)
       .then(() => true)
       .catch(() => false);
-    const srcName = src.replace(/\/+$/, '').split('/').pop() ?? src;
+    const srcName = src.split('/').pop() ?? src;
     const finalDst = dstIsDir ? normalizePath(joinPath(dst, srcName)) : dst;
     const finalDstAbs = dstIsDir ? normalizePath(joinPath(dstAbs, srcName)) : dstAbs;
     if (rawDst === '' && finalDstAbs === srcAbs) {
@@ -2785,7 +2800,7 @@ async function gitMutationPlan(
     if (rawSrc === '') return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     let operands: [string, string];
     try {
-      operands = [mapPathspec(rawSrc), mapPathspec(rawDst === '' ? '.' : rawDst)];
+      operands = [pathOf(mapPathspec(rawSrc)), pathOf(mapPathspec(rawDst === '' ? '.' : rawDst))];
     } catch {
       return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     }

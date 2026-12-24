@@ -18,6 +18,7 @@ export {
   StartPointError,
   StashRefusal,
   UnmergedIndexError,
+  UnmergedPathsError,
   withoutLogins,
 } from './errors.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';

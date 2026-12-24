@@ -65,26 +65,29 @@ export function rmRefusal(
   return text;
 }
 
-/** Deletes the file and the directories that empties, short of the caller's own. */
+/** Deletes the file and the directories that empties, short of the caller's own. Answers why it cannot. */
 export async function unlinkTracked(
   vfs: Vfs,
   disk: Pick<FsSync, 'lstatSync'>,
   root: string,
   path: string,
   cwd: string,
-): Promise<void> {
+): Promise<string | undefined> {
   try {
+    if (disk.lstatSync(joinPath(root, path)).isDirectory) return 'Is a directory';
     await vfs.rm(joinPath(root, path), { force: true });
     for (let at = dirname(path); at !== '.'; at = dirname(at)) {
       const directory = joinPath(root, at);
-      if (`${cwd}/`.startsWith(`${directory}/`)) return;
-      if (disk.lstatSync(directory).isSymbolicLink) return;
-      if ((await vfs.readdir(directory)).length > 0) return;
+      if (`${cwd}/`.startsWith(`${directory}/`)) return undefined;
+      if (disk.lstatSync(directory).isSymbolicLink) return undefined;
+      if ((await vfs.readdir(directory)).length > 0) return undefined;
       await vfs.rm(directory);
     }
   } catch (error) {
-    // Its directory is gone, a file or a link to itself; or a directory with other files has its place.
-    const gone = ['ENOENT', 'ENOTDIR', 'ELOOP', 'ENOTEMPTY'];
-    if (!(error instanceof VfsError && gone.includes(error.code))) throw error;
+    const code = error instanceof VfsError ? error.code : '';
+    if (code === 'ELOOP') return 'Too many levels of symbolic links';
+    // It is gone, or its directory is, or is a file; or a directory got a file meanwhile.
+    if (!['ENOENT', 'ENOTDIR', 'ENOTEMPTY'].includes(code)) throw error;
   }
+  return undefined;
 }

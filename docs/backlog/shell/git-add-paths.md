@@ -49,6 +49,7 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - A file that cannot be read among many, is gone or became a directory since the command began: git exits 128 and adds none, the builtin exits 1 and keeps the batches before it.
 - Two adds at once in a repository without an index yet: the entries of one are lost.
 - `d` is a file in the index and an ignored directory on the disk (rule `d/`): `git add d/a` exits 0 and adds nothing. The builtin exits 1 and calls `d/a` ignored.
-- `git add a/` where `a` is a file: git exits 128 (`did not match any files`), the builtin adds `a`.
+- `git log -- a/` where `a` is a file: git shows nothing, the builtin the commits of `a`.
+- `git add l/` where `l` is a link: git says `pathspec 'l/' is beyond a symbolic link`, the builtin `did not match any files`. Both exit 128. `git reset l/`: git exits 0, the builtin 128.
 - `e/f` is committed, then `e` is a link to itself. `git commit -a`: git keeps `e/f`, the builtin takes it out of the index.
   `git add e/g`: git exits 128 (`beyond a symbolic link`), the builtin 1 (`ELOOP`).

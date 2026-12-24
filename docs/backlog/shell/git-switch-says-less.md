@@ -19,6 +19,7 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | behind | `Your branch is behind 'origin/main' by 1 commit, and can be fast-forwarded.` + `  (use "git pull" to update your local branch)` | nothing |
 | upstream deleted | `Your branch is based on 'origin/main', but the upstream is gone.` + `  (use "git branch --unset-upstream" to fixup)` | nothing |
 | a carried-over file that became a link / got only another mode / has a non-ASCII name | `T`, `M`, the name quoted | `M`, no line, the name as is |
+| `git reset` lists a file that became a link / a directory | `T` | `M` / `D` |
 | leaving loose commits with `advice.detachedHead=false` / `core.abbrev=12` | no advice on `git branch`, 12 characters | the advice, 7 characters |
 | a new branch with `branch.autoSetupRebase=always` | `… by rebasing.`, `branch.<name>.rebase=true` | neither |
 | a new branch with `branch.autoSetupMerge=inherit` | stderr: `warning: asked to inherit tracking from …` | no warning; no upstream, as in git |

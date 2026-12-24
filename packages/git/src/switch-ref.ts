@@ -34,7 +34,7 @@ export interface SwitchRepo {
   readonly dir: string;
   resolveRevision(rev: string): Promise<string>;
   /** The host's word on every path of the two commits, before anything is written. */
-  preflight(refs: string[]): Promise<void>;
+  preflight(refs: string[], forced?: string): Promise<void>;
 }
 
 export const orAbsent = (error: unknown): undefined => {
@@ -106,7 +106,8 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   let kept: SwitchResult['kept'] = [];
   // Also when only refs move: a host may hold every write back until it has seen the paths. Its
   // refusal comes before git's own: moving a file out of the way would not help there.
-  await repo.preflight([from, to].filter((oid) => oid !== undefined));
+  const refs = [from, to].filter((oid) => oid !== undefined);
+  await repo.preflight(refs, force ? to : undefined);
   if (create) await clearRefDirectory(repo, ref);
   if (!inPlace && to !== undefined) {
     await switchTree({ fs, dir, from, to, force, cwd: insideOf(dir, input.cwd) });
