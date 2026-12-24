@@ -1,6 +1,6 @@
 /** `git tag`, `git mv`, `git clone`'s line and what stands before the verb, beside the host's git. */
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
@@ -697,6 +697,13 @@ const TAKEN: Record<string, string[]> = {
     'fetch -q origin nope',
     'merge FETCH_HEAD',
   ],
+  'a clone pulls at once': ['pull -q'],
+  'a branch taken from the server by its name follows it': ['switch -q side', 'pull -q'],
+  'a branch without an upstream pulls the one it names': [
+    'checkout -q -b local',
+    'pull -q origin main',
+  ],
+  'into a new repository, by hand': ['fetch -q', 'pull -q origin main'],
   'into a branch without a commit': [
     'fetch -q',
     'pull -q',
@@ -714,23 +721,25 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
     try {
       const [host, back] = [join(root, `${at}-host`), join(root, `${at}-back`)];
       const [file, http] = [`file://${root}/${at}/.git`, `http://localhost:${port}/${at}/.git`];
-      if (name.startsWith('into')) {
-        native(root, ['init', '-q', '-b', 'main', host]);
-        new Repo(host).git('remote', 'add', 'origin', file);
-      } else native(root, ['clone', '-q', file, host]);
-      new Repo(host).git('config', 'pull.rebase', 'false');
-      const config = join(host, '.git/config');
-      const text = readFileSync(config, 'utf8');
       installMemoryFs();
-      writeFileSync(config, text.replaceAll(file, http));
-      load(host, '/r');
-      writeFileSync(config, text);
+      syncMirror().mkdirSync('/r', { recursive: true });
+      const shell = new Shell({ cwd: '/r', env: ENV });
+      // Each makes its own: what rifty's `clone` and `remote add` write is what `pull` goes by.
+      const start = name.startsWith('into')
+        ? ['init -q -b main', 'remote add origin UP']
+        : ['clone -q UP .'];
+      mkdirSync(host);
+      for (const line of start) {
+        new Repo(host).git(...line.replace('UP', file).split(' '));
+        const run = await shell.run(`git ${line.replace(' -b main', '').replace('UP', http)}`);
+        expect(run.exitCode, `${line}: ${run.stderr}`).toBe(0);
+      }
+      new Repo(host).git('config', 'pull.rebase', 'false');
       up.git('checkout', '-q', 'side')
         .write('s', 's\n')
         .git('add', '.')
         .git('commit', '-qm', 'side');
       up.git('checkout', '-q', 'main').write('a', '2\n').git('commit', '-qam', 'two');
-      const shell = new Shell({ cwd: '/r', env: ENV });
       for (const line of lines) {
         const git = native(host, line.replace('UP', file).split(' '));
         const run = await shell.run(`git ${line.replace(' -q', '').replace('UP', http)}`);
