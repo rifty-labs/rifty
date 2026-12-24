@@ -14,3 +14,4 @@
 - `fetch({ url })` and `pull({ url })` move no `refs/remotes/`, and need no remote. Before, another repository's branch became `origin/<name>`.
 - `fetch({ prune: true })` with a branch named deletes no other `refs/remotes/`.
 - A `clone()` that fails leaves no `.git` it made, and with one branch it writes the files last.
+- `fetch({ pruneTags: true })` brings the server's tags; with `prune` it deletes those the server lacks. Before, it deleted all.

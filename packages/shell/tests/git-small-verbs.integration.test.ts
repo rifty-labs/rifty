@@ -733,6 +733,20 @@ const TAKEN: Record<string, string[]> = {
   'followed branch gone there, pulled': ['pull -q'],
   'one branch cloned, the followed one gone there': ['fetch -q -p'],
   'one branch cloned, the followed one gone there, pulled': ['pull -q'],
+  'one branch cloned, the current one follows another remote': [
+    'remote add fork UP',
+    'checkout -b own',
+    'config branch.own.remote fork',
+    'config branch.own.merge refs/heads/side',
+    'pull -q origin',
+  ],
+  'tags: --prune --prune-tags': ['tag local', 'fetch -q -p --prune-tags'],
+  'tags: --prune --prune-tags, by address': ['tag local', 'fetch -q -p --prune-tags UP'],
+  'tags: --prune --prune-tags beside a branch': [
+    'tag local',
+    'fetch -q -p --prune-tags origin side',
+  ],
+  'tags: --prune-tags alone': ['tag local', 'fetch -q --prune-tags'],
   'into a new repository, its only remote not origin': ['fetch -q'],
   'into a branch without a commit': [
     'fetch -q',
@@ -747,6 +761,8 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
     const up = new Repo(join(root, at));
     up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
     up.git('commit', '-qm', 'one').git('branch', 'side').git('branch', 'gone');
+    const tags = name.startsWith('tags');
+    if (tags) up.git('tag', 'kept').git('tag', 'dropped');
     const { server, port } = await startGitServer(root);
     try {
       const [host, back] = [join(root, `${at}-host`), join(root, `${at}-back`)];
@@ -775,6 +791,7 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
         .git('commit', '-qm', 'side')
         .git('branch', '-D', 'gone');
       up.git('checkout', '-q', 'main').write('a', '2\n').git('commit', '-qam', 'two');
+      if (tags) up.git('tag', '-d', 'dropped').git('tag', 'new');
       for (const line of lines) {
         const git = native(host, line.replace('UP', file).split(' '));
         const run = await shell.run(`git ${line.replace(' -q', '').replace('UP', http)}`);
@@ -793,36 +810,90 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
   });
 });
 
-it.runIf(gitHttpBackendAvailable())('a fetch of one branch brings only what is new', async () => {
-  const up = new Repo(join(root, 'big'));
-  const big = randomBytes(300_000).toString('base64');
-  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
-  up.git('commit', '-qm', 'one').write('big', big).git('add', '.').git('commit', '-qm', 'big');
-  up.git('branch', 'side');
-  const { server, port } = await startGitServer(root);
-  try {
-    const lines = [
-      'checkout --detach; git fetch origin side',
-      'checkout -b x HEAD~1; git pull origin main',
-    ];
-    for (const line of lines) {
+/** `here` in rifty, `there` on the server; then `asks`. `main` and `side` have 300 KB each. */
+const BROUGHT: Record<string, { here: string[]; there?: string[]; asks: string }> = {
+  'one branch, HEAD detached': {
+    here: ['git clone UP .', 'git checkout --detach'],
+    there: ['checkout -q side', 'commit -q --allow-empty -m new'],
+    asks: 'git fetch origin side',
+  },
+  'a branch that is behind': {
+    here: ['git clone UP .', 'git checkout -b x HEAD~1'],
+    there: ['commit -q --allow-empty -m new'],
+    asks: 'git pull origin main',
+  },
+  'one branch cloned, another followed': {
+    here: [
+      'git clone --single-branch UP .',
+      'git checkout -b side',
+      'git config branch.side.remote origin',
+      'git config branch.side.merge refs/heads/side',
+      'git pull',
+    ],
+    there: ['checkout -q side', 'commit -q --allow-empty -m new'],
+    asks: 'git fetch',
+  },
+  'this branch merged on the server': {
+    here: ['git clone UP .', 'git checkout side'],
+    there: ['merge -q --no-ff --no-edit side'],
+    asks: 'git fetch origin main',
+  },
+  'a branch on top of this one': {
+    here: ['git clone UP .', 'git checkout side'],
+    there: ['checkout -q -b stack side', 'commit -q --allow-empty -m new'],
+    asks: 'git fetch origin stack',
+  },
+  'another remote, a commit only here': {
+    here: ['git clone UP .', 'echo x > n', 'git add n', 'git commit -m n', 'git remote add up UP'],
+    there: ['commit -q --allow-empty -m new'],
+    asks: 'git fetch up main',
+  },
+  'no clone, a commit only here': {
+    here: [
+      ...['git init', 'git remote add origin UP', 'git pull origin main'],
+      ...['echo x > n', 'git add n', 'git commit -m n'],
+    ],
+    there: ['checkout -q -b stack', 'commit -q --allow-empty -m new'],
+    asks: 'git fetch origin stack',
+  },
+  'a fork that is behind': { here: ['git clone UP .'], asks: 'git fetch FORK main' },
+};
+it.runIf(gitHttpBackendAvailable()).each(Object.entries(BROUGHT))(
+  'a fetch brings only what is new: %s',
+  async (name, { here, there = [], asks }) => {
+    const at = `big${Object.keys(BROUGHT).indexOf(name)}`;
+    const up = new Repo(join(root, at));
+    const big = () => randomBytes(300_000).toString('base64');
+    up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+    up.git('commit', '-qm', 'one').write('big', big()).git('add', '.').git('commit', '-qm', 'big');
+    up.git('checkout', '-q', '-b', 'side').write('side', big()).git('add', '.');
+    up.git('commit', '-qm', 'side').git('checkout', '-q', 'main');
+    up.git('clone', '-q', '--bare', '.', `../${at}-fork`);
+    up.git('commit', '-q', '--allow-empty', '-m', 'after the fork');
+    const { server, port } = await startGitServer(root);
+    try {
       installMemoryFs();
-      const shell = new Shell({ cwd: '/', env: ENV });
-      await shell.run(`git clone http://localhost:${port}/big/.git r`);
-      up.git('checkout', '-q', line.endsWith('side') ? 'side' : 'main');
-      up.write('new', line).git('add', '.').git('commit', '-qm', 'new');
-      const run = await shell.run(`cd r; git ${line}`);
-      expect(run.exitCode, run.stderr).toBe(0);
-      const packs = syncMirror().readdirSync('/r/.git/objects/pack');
-      const sizes = packs.map(
-        ({ name }) => syncMirror().statSync(`/r/.git/objects/pack/${name}`).size,
-      );
-      expect(
-        sizes.filter((size = 0) => size > 100_000),
-        line,
-      ).toHaveLength(1);
+      syncMirror().mkdirSync('/r', { recursive: true });
+      const shell = new Shell({ cwd: '/r', env: ENV });
+      const run = async (line: string) => {
+        const url = `http://localhost:${port}/${at}`;
+        const { exitCode, stderr } = await shell.run(
+          line.replace('UP', `${url}/.git`).replace('FORK', `${url}-fork`),
+        );
+        expect(exitCode, `${line}: ${stderr}`).toBe(0);
+        const packs = syncMirror().existsSync('/r/.git/objects/pack')
+          ? syncMirror().readdirSync('/r/.git/objects/pack')
+          : [];
+        return packs
+          .map((pack) => syncMirror().statSync(`/r/.git/objects/pack/${pack.name}`).size ?? 0)
+          .reduce((all, size) => all + size, 0);
+      };
+      let had = 0;
+      for (const line of here) had = await run(line);
+      for (const line of there) up.git(...line.split(' '));
+      expect((await run(asks)) - had).toBeLessThan(100_000);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
+  },
+);

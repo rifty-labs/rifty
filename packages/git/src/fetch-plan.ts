@@ -24,13 +24,15 @@ interface Asked {
 interface Request {
   readonly remote: string;
   readonly remoteRef: string;
-  /** The one ref the server is told of when `singleBranch`. */
-  readonly ref: string;
   readonly singleBranch: boolean;
   readonly prune: boolean;
 }
 
 export interface FetchPlan {
+  /** Bring the tags. */
+  readonly tags: boolean;
+  /** Delete the tags the server has not. */
+  readonly dropTags: boolean;
   readonly main: Request;
   /** The branch a clone was made of, where `main` brings another. */
   readonly also: Request | undefined;
@@ -41,7 +43,10 @@ export interface FetchPlan {
 }
 
 export async function planFetch(repo: Repo, asked: Asked): Promise<FetchPlan> {
-  const { url, tags, prune, pruneTags } = asked;
+  const { url, prune } = asked;
+  // Beside a named branch git takes no notice of `--prune-tags`; alone it brings the tags.
+  const pruneTags = asked.pruneTags === true && (asked.remoteRef ?? asked.ref) === undefined;
+  const tags = asked.tags === true || pruneTags;
   const current = (await git.currentBranch(repo)) || undefined;
   const setting = async (key: string) =>
     current && getSetting(repo.fs, repo.dir, `branch.${current}.${key}`);
@@ -51,34 +56,30 @@ export async function planFetch(repo: Repo, asked: Asked): Promise<FetchPlan> {
   const own = only && `refs/heads/${only.branch}`;
 
   const named = asked.remoteRef ?? asked.ref ?? (url === undefined ? undefined : 'HEAD');
-  const upstream = remote === followed ? await setting('merge') : undefined;
-  const target = named ?? (upstream || own);
+  const merge = (await setting('merge')) || undefined;
+  const upstream = remote === followed ? merge : undefined;
+  // git merges a remote's only branch where the current one follows none at all.
+  const target = named ?? (merge ? upstream : own);
 
-  const request = async (remoteRef: string, singleBranch: boolean): Promise<Request> => {
-    const branch = remoteRef.replace(/^refs\/heads\//, '');
-    const tracking = remoteRef === own ? only?.tracking : undefined;
-    const ref = await firstThere(repo, [
-      tracking ?? `refs/remotes/${remote}/${branch}`,
-      `refs/remotes/${remote}/HEAD`,
-    ]);
+  const request = (remoteRef: string, singleBranch: boolean): Request => ({
+    remote: url === undefined || asked.remote ? remote : ADDRESS,
+    remoteRef,
+    singleBranch,
     // git prunes where the branches asked for go: beside a named one that is nowhere.
-    return {
-      remote: url === undefined || asked.remote ? remote : ADDRESS,
-      remoteRef,
-      ref,
-      singleBranch,
-      prune: named === undefined && prune === true,
-    };
-  };
+    prune: named === undefined && prune === true,
+  });
   // Told to bring one ref, isomorphic-git writes, and prunes, no other tag.
-  const alone = named === undefined ? only !== undefined && !tags : !(tags || pruneTags);
-  const also = named === undefined && own && own !== target ? await request(own, true) : undefined;
+  const alone = !tags && (named ?? own) !== undefined;
+  const also =
+    named === undefined && own && upstream && own !== upstream ? request(own, true) : undefined;
   return {
-    main: await request(target ?? 'HEAD', asked.singleBranch ?? alone),
+    main: request(target ?? own ?? 'HEAD', asked.singleBranch ?? alone),
     also,
+    tags,
+    dropTags: pruneTags && prune === true,
     otherwise:
       named === undefined && upstream && upstream !== own
-        ? (also ?? (await request('HEAD', false)))
+        ? (also ?? request('HEAD', false))
         : undefined,
     forMerge: target !== undefined,
   };
@@ -114,17 +115,4 @@ export function addressKeepsNoRefs(fs: GitFs): GitFs {
 async function defaultRemote(repo: Repo): Promise<string> {
   const [first, second] = await git.listRemotes(repo);
   return first && !second ? first.remote : 'origin';
-}
-
-/** The remote's own refs first: a commit made here tells the server nothing. */
-async function firstThere(repo: Repo, refs: string[]): Promise<string> {
-  for (const ref of refs) {
-    try {
-      await git.resolveRef({ ...repo, ref });
-      return ref;
-    } catch (error) {
-      if (!isGitNotFound(error)) throw error;
-    }
-  }
-  return 'HEAD';
 }

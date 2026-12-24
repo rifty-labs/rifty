@@ -36,6 +36,7 @@ import { addressKeepsNoRefs, isMissingThere, planFetch } from './fetch-plan.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
+import { tellsWhatIsHere } from './haves.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
@@ -44,6 +45,7 @@ import { moveEntry, unmergedFiles } from './move-entry.ts';
 import { followOneBranch, narrow } from './one-branch.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { pushRefs } from './push-refs.ts';
+import { dropTagsBut } from './refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, orAbsent, switchRef } from './switch-ref.ts';
@@ -201,15 +203,28 @@ export function makeGit(opts: MakeGitOptions): Git {
     gone?: string | undefined;
   }> => {
     const repo = { fs: carrier.fs, dir };
-    const { main, also, otherwise, ...plan } = await planFetch(repo, args);
-    const { url, depth, tags, pruneTags } = args;
+    const { main, also, otherwise, tags, dropTags, ...plan } = await planFetch(repo, args);
+    const { url, depth } = args;
     const to = addressKeepsNoRefs(carrier.fs) as unknown as FsClient;
-    const net = { fs: to, http, dir, corsProxy, onAuth, url, depth };
+    const net = {
+      fs: to,
+      http: tellsWhatIsHere(http, carrier.fs, dir),
+      dir,
+      corsProxy,
+      onAuth,
+      url,
+      depth,
+    };
     // A fetch that fails leaves nothing of the one before.
     await writeFetchHead(repo, '');
+    const from = url ?? (await git.getConfig({ fs, dir, path: `remote.${main.remote}.url` }));
+    if (dropTags && from !== undefined) {
+      const there = await serverRefs({ url: from, prefix: 'refs/tags/' });
+      await dropTagsBut(repo, new Set(there.map(({ ref }) => ref)));
+    }
     if (also) await git.fetch({ ...net, ...also });
     let gone: string | undefined;
-    const last = { ...net, tags, pruneTags };
+    const last = { ...net, tags };
     const { fetchHead, fetchHeadDescription } = await git
       .fetch({ ...last, ...main })
       .catch((error: unknown) => {
