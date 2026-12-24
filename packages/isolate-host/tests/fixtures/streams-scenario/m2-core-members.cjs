@@ -66,8 +66,10 @@ row('Duplex writableNeedDrain', async (L) =>
 row('fs.WriteStream writableNeedDrain', async (L) => {
   const ws = fs.createWriteStream(path.join(__dirname, 'm.out'), { highWaterMark: 4 });
   drain(ws, L);
-  await settle(20);
+  // end() before 'drain' cancels it: wait for the pool's writes, not a clock.
+  await new Promise((r) => ws.once('drain', r));
   ws.end();
+  await new Promise((r) => ws.on('close', r));
 });
 row('Symbol.asyncDispose / Symbol.dispose on each class prototype', async (L) => {
   const s = require('node:stream');

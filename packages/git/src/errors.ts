@@ -41,6 +41,21 @@ export class CheckoutConflictError extends Error {
   }
 }
 
+/** `merge` or `cherry-pick` would lose uncommitted work. Nothing was written, no ref moved. */
+export class MergeRefusedError extends Error {
+  constructor(
+    readonly verb: 'merge' | 'cherry-pick',
+    readonly fastForward: boolean,
+    /** Every staged path, where git wants an index equal to HEAD. */
+    readonly staged: readonly string[],
+    /** Else the files in the way. */
+    override readonly cause?: CheckoutConflictError,
+  ) {
+    super(`${verb} would overwrite local changes`);
+    this.name = 'MergeRefusedError';
+  }
+}
+
 /** `-f` would put a file where the caller stands, or drop one the index has there. */
 export class CallerDirectoryError extends Error {
   constructor(path: string) {
@@ -98,6 +113,14 @@ export class NotCommitError extends Error {
   constructor(oid: string, type: string) {
     super(`object ${oid} is a ${type}, not a commit`);
     this.name = 'NotCommitError';
+  }
+}
+
+/** A push git does not begin: where to, or what, is not clear. */
+export class PushRefusal extends Error {
+  constructor(message: string) {
+    super(`fatal: ${message}`);
+    this.name = 'PushRefusal';
   }
 }
 
