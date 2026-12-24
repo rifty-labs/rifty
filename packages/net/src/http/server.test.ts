@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
+import { dropPorts } from '../cross-realm/port-claim.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
@@ -468,6 +469,31 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     ws.close();
     wss.close();
     httpServer.close();
+  });
+
+  it('a killed program loses its port and its sockets, and hears neither', async () => {
+    const { WebSocketServer } = requireFromHere('ws') as { WebSocketServer: RealWsServerCtor };
+    const port = 4121;
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/ws' });
+    const heard: string[] = [];
+    server.on('close', () => heard.push('server'));
+    wss.on('connection', (socket) => socket.on('close', () => heard.push('socket')));
+    await listenOn(server, port);
+    const client = new BridgedWebSocket(`ws://localhost:${port}/ws`);
+    await new Promise((open) => client.addEventListener('open', open, { once: true }));
+
+    const closed = new Promise<number>((resolve) =>
+      client.addEventListener('close', (event) => resolve((event as CloseEvent).code)),
+    );
+    dropPorts();
+
+    expect(await closed).toBe(1006);
+    expect(listPorts()).toEqual([]);
+    expect(heard).toEqual([]);
+    const next = createServer();
+    await listenOn(next, port);
+    next.close();
   });
 
   it('accepts wss bridge opens as encrypted upgrade sockets', async () => {

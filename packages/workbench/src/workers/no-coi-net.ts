@@ -5,6 +5,7 @@
  */
 import {
   dispatchToPort,
+  dropPorts,
   installHttpRegistry,
   listPorts,
   serveCrossRealmPreview,
@@ -20,7 +21,7 @@ import {
 import { syncMirror } from '@riftydev/vfs/internal';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
-export const noCoiNet = { installHttpRegistry, listPorts, startBin };
+export const noCoiNet = { dropPorts, installHttpRegistry, listPorts, startBin };
 
 export type NoCoiNet = typeof noCoiNet;
 

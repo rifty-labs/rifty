@@ -1,0 +1,247 @@
+// Stop is Ctrl-C: a program that does not listen for SIGINT ends at once, as in Node, and the
+// project's files stay in memory storage, whatever the program was doing.
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { registryLock } from '../registry-locks/locks.ts';
+import { expect, test } from './fixtures/test.ts';
+
+const root = process.cwd().replaceAll('\\', '/');
+const MADE = "require('node:fs').writeFileSync('made.txt', 'by the program');";
+const SERVE =
+  "require('node:http').createServer((q, s) => s.end('hi')).listen(4581, () => console.log('up'));";
+
+interface Program {
+  readonly source: string;
+  readonly file?: string;
+  /** The program goes on after SIGINT: Node's side is killed. */
+  readonly outlives?: true;
+  /** Something of it cannot be ended in place: a new Worker gets the files. */
+  readonly replaced?: true;
+}
+const programs: Readonly<Record<string, Program>> = {
+  'a server': { source: `${MADE} ${SERVE}` },
+  'a server in a child': {
+    source: `${MADE} const child = require('node:child_process').spawn('node', ['-e', ${JSON.stringify(SERVE)}]);
+child.stdout.on('data', (d) => process.stdout.write(d));`,
+    replaced: true,
+  },
+  'a timer, no exit event': {
+    source: `${MADE} process.on('exit', () => console.log('exit')); setInterval(() => {}, 1000); console.log('up');`,
+  },
+  'an await that never settles': {
+    file: 'main.mjs',
+    source: `import fs from 'node:fs'; fs.writeFileSync('made.txt', 'by the program'); console.log('up'); await new Promise((r) => setInterval(() => {}, 1000));`,
+    replaced: true,
+  },
+  'a listener that closes the server': {
+    source: `${MADE} const server = require('node:http').createServer().listen(4581, () => console.log('up'));
+process.on('SIGINT', (...args) => { console.log(...args); server.close(() => console.log('closed')); });`,
+  },
+  'a listener that ignores it': {
+    source: `${MADE} process.on('SIGINT', () => console.log('no')); setInterval(() => {}, 1000); console.log('up');`,
+    outlives: true,
+    replaced: true,
+  },
+};
+
+/** Its stdout, and the file it made, once SIGINT ended it (or half a second later). */
+async function onNode(program: Program): Promise<{ out: string; made: string }> {
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-stop-'));
+  const file = program.file ?? 'main.cjs';
+  try {
+    await writeFile(join(cwd, file), program.source);
+    const child = spawn(process.execPath, [file], {
+      cwd,
+      stdio: ['ignore', 'pipe', 'inherit'],
+      detached: true,
+      env: { PATH: process.env.PATH, HOME: cwd },
+    });
+    // A terminal's Ctrl-C reaches the whole group.
+    const signal = (name: NodeJS.Signals) => process.kill(-(child.pid as number), name);
+    let out = '';
+    child.stdout.on('data', (chunk) => {
+      const before = out;
+      out += chunk;
+      if (before.includes('up') || !out.includes('up')) return;
+      signal('SIGINT');
+      if (program.outlives) setTimeout(() => signal('SIGKILL'), 500);
+    });
+    await new Promise((done) => child.on('exit', done));
+    return { out, made: await readFile(join(cwd, 'made.txt'), 'utf8') };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+for (const [name, program] of Object.entries(programs)) {
+  test(`no-COI Stop: ${name}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    const file = program.file ?? 'main.cjs';
+    const node = await onNode(program);
+    await page.goto('/no-coi-harness.html');
+    const rifty = await page.evaluate(
+      async ({ root, file, source }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        const project = sandbox.project({ root: '/app' });
+        await project.fs.writeFile(file, source);
+        await project.fs.writeFile('src/kept.txt', 'by the host');
+        const run = project.run(`node ${file}`);
+        const up = new Promise<void>((done) => {
+          let text = '';
+          run.onOutput(({ chunk }: { chunk: string }) => {
+            text += chunk;
+            if (text.includes('up')) done();
+          });
+        });
+        await Promise.race([up, run.completion]);
+        const from = performance.now();
+        const stopped = await run.stop();
+        const ms = performance.now() - from;
+        // The next command has the files, and the port again.
+        const next = await project.run(
+          `cat made.txt src/kept.txt && node -e "const s=require('node:http').createServer().listen(4581,()=>{console.log(' again');s.close()})"`,
+        ).completion;
+        sandbox.dispose();
+        return {
+          out: stopped.stdout,
+          status: stopped.status,
+          exitCode: stopped.exitCode,
+          effects: stopped.effects,
+          worker: stopped.worker,
+          ms,
+          next: next.stdout + next.stderr + (next.error?.message ?? ''),
+        };
+      },
+      { root, file, source: program.source },
+    );
+    expect(rifty).toMatchObject({
+      out: node.out,
+      status: 'cancelled',
+      exitCode: program.outlives ? null : 130,
+      effects: { applied: 'yes', persistence: 'memory' },
+      worker: program.replaced ? 'replaced' : 'retained',
+      next: `${node.made}by the host again\n`,
+    });
+    if (!program.replaced) expect(rifty.ms).toBeLessThan(500);
+  });
+}
+
+test('no-COI Stop: a thread stuck in a loop loses its own writes, not the project', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(async (root) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const sandbox = await createSandbox({
+      requireCrossOriginIsolation: false,
+      skipServiceWorker: true,
+      storage: { persistence: 'ephemeral' },
+      toolchain: {
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+      },
+    });
+    const project = sandbox.project({ root: '/app' });
+    await project.fs.writeFile('src/kept.txt', 'by the host');
+    // Its first command: the host has no image of the files from the Worker yet.
+    const run = project.run(
+      `node -e "require('fs').writeFileSync('made.txt','x');console.log('up');setTimeout(()=>{for(;;);},100)"`,
+    );
+    await new Promise<void>((done) => run.onOutput(() => done()));
+    await new Promise((done) => setTimeout(done, 300));
+    const { status, worker, effects } = await run.stop();
+    const kept = await project.fs.readFile('src/kept.txt', 'utf8');
+    const made = await project.fs.readFile('made.txt').then(
+      () => 'kept',
+      (error: { code?: string }) => error.code,
+    );
+    sandbox.dispose();
+    return { status, worker, applied: effects.applied, kept, made };
+  }, root);
+  expect(result).toEqual({
+    status: 'cancelled',
+    worker: 'replaced',
+    applied: 'unknown',
+    kept: 'by the host',
+    made: 'ENOENT',
+  });
+});
+
+test('no-COI Stop: npm run dev with Vite, an edit, Stop, npm run dev again', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(
+    async ({ root, lock }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          registryUrl: '/npm-registry',
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      await project.fs.writeFile(
+        'package.json',
+        JSON.stringify({
+          name: 'no-coi-dev-hmr',
+          private: true,
+          type: 'module',
+          scripts: { dev: 'vite --port 4582 --strictPort' },
+          devDependencies: { vite: '7.3.6' },
+        }),
+      );
+      if (lock !== undefined) await project.fs.writeFile('package-lock.json', lock);
+      await project.fs.writeFile('index.html', '<script type="module" src="/main.js"></script>');
+      // A plugin that writes, as a route generator does: nobody saved this file but the program.
+      await project.fs.writeFile(
+        'vite.config.js',
+        `import fs from 'node:fs';
+export default { plugins: [{ name: 'gen', configureServer() { fs.appendFileSync('/app/routes.gen.js', 'export {};'); } }] };`,
+      );
+      const installed = await project.run('npm install').completion;
+      if (installed.exitCode !== 0) throw new Error(installed.stderr);
+      const dev = async () => {
+        const run = project.run('npm run dev');
+        const ready = new Promise<void>((done) => {
+          let text = '';
+          run.onOutput(({ chunk }: { chunk: string }) => {
+            text += chunk;
+            if (text.includes('Local:')) done();
+          });
+        });
+        await Promise.race([ready, run.completion]);
+        const from = performance.now();
+        const { status, exitCode, effects, worker, stdout, stderr } = await run.stop();
+        const ms = performance.now() - from;
+        return { status, exitCode, effects, worker, stdout, stderr, ms };
+      };
+      const first = await dev();
+      const second = await dev();
+      const generated = await project.fs
+        .readFile('routes.gen.js', 'utf8')
+        .catch((error: Error) => error.message);
+      sandbox.dispose();
+      return { first, second, generated };
+    },
+    { root, lock: registryLock('nocoi-vite-7.3.6-dev') },
+  );
+  const stopped = { status: 'cancelled', exitCode: 130, effects: { applied: 'yes' } };
+  expect(result).toMatchObject({
+    first: stopped,
+    second: stopped,
+    generated: 'export {};export {};',
+  });
+});

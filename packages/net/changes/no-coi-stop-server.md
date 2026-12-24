@@ -1,0 +1,1 @@
+- `dropPorts()`: the servers of a killed program leave their ports, and their WebSocket peers see 1006.

@@ -160,6 +160,7 @@ const retirement = { afterFlush: false };
 let activeCommand: {
   id: number;
   controller: AbortController;
+  force(): void;
   allowedCommands?: readonly string[];
 } | null = null;
 
@@ -447,10 +448,15 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     if (loadCommand === undefined) throw refusal('command');
     const input = validateCommandInput(request.input);
     const controller = new AbortController();
+    let force = (): void => {};
+    const forced = new Promise<'forced'>((resolve) => {
+      force = () => resolve('forced');
+    });
     const imageUrl = noCoiNpmImageUrl();
     activeCommand = {
       id: request.id,
       controller,
+      force,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
     self.postMessage({ type: 'toolchain-command-started', id: request.id });
@@ -474,7 +480,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         projectContext.mount(npmMount(installContext.fs, image));
       }
       const { runNoCoiProjectCommand } = await commandChunk;
-      command = await runNoCoiProjectCommand(input, controller.signal, {
+      const running = runNoCoiProjectCommand(input, controller.signal, {
         fs: projectFs(),
         externalNpm: imageUrl !== undefined,
         retirement,
@@ -489,6 +495,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         flush: () => checkedRuntimeFsFlush(flushProject),
         effects: projectContext.effects,
         listPorts: net?.listPorts,
+        dropPorts: net?.dropPorts,
         async install(args, context, command) {
           if (composition.install === undefined) throw refusal('install');
           const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');
@@ -512,6 +519,23 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
           return 0;
         },
       });
+      const settled = await Promise.race([running, forced]);
+      // Its program outlived Stop: the files go to the next realm, the program ends with this one.
+      command =
+        settled !== 'forced'
+          ? settled
+          : {
+              status: 'cancelled',
+              exitCode: null,
+              effects: {
+                applied: projectContext.effects(),
+                persistence: await checkedRuntimeFsFlush(flushProject).catch(
+                  () => 'failed' as const,
+                ),
+              },
+              requiresTermination: true,
+              retire: true,
+            };
       if (command.requiresTermination) {
         unsettled = true;
         mustTerminate = true;
@@ -559,8 +583,12 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     return;
   }
   if (event.data?.type === 'toolchain-command-stop') {
-    if (activeCommand !== null && activeCommand.id === (event.data as { id?: unknown }).id)
-      activeCommand.controller.abort();
+    const { id, force } = event.data as { id?: unknown; force?: unknown };
+    if (activeCommand !== null && activeCommand.id === id) {
+      self.postMessage({ type: 'toolchain-command-stopping', id });
+      if (force === true) activeCommand.force();
+      else activeCommand.controller.abort();
+    }
     return;
   }
   if (event.data?.type !== 'toolchain') return;

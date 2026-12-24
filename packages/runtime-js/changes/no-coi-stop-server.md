@@ -1,0 +1,1 @@
+- No-COI toolchain host: a Worker answers a command's stop, and a forced one saves the files before the Worker is replaced.

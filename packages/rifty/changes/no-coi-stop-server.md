@@ -1,0 +1,2 @@
+- `project.run(...).stop()` ends a program without a SIGINT listener at once with 130, as Ctrl-C does in Node, and keeps the project's files in memory storage: a stopped `node server.js` no longer empties the project.
+- In memory storage a replaced Worker has what the host wrote before the first install or command.

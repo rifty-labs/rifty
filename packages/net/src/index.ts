@@ -69,6 +69,7 @@ export { getPreviewTransportError } from './cross-realm/preview-transport-error.
 // counterpart (mirrors the public `unregisterPort`); `claimPort` stays internal
 // to `listen`.
 export {
+  dropPorts,
   getDefaultClaimWindowMs,
   releasePort,
   setDefaultClaimWindowMs,

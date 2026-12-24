@@ -123,3 +123,12 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   (`[Array]` for an array), not Node's `inspect(value, { depth: -1 })`. Options follow Node:
   `signal: undefined` is no signal; `null`, `{}` or `{ encoding: null }` read
   bytes.
+- 2026-12-24 — §5: Stop is `process.kill(pid, 'SIGINT')`. No listener: Node's default action, the
+  process ends there with 130 (was: it drained on, and a server cost its Worker after a second, in
+  memory storage with every file). Its ports are dropped in place; a child or a pending
+  import/fetch retires the realm after the flush (ADR-0581's path). A program that outlives Stop:
+  the Worker answers each stop frame, the host's second one (`force`) makes it save the files and
+  settle the command, then it is replaced (bounds: 1 s to answer, 30 s to save, as `restart()`).
+  A Worker that does not answer is stuck in synchronous code: nothing in the realm can read its
+  memory storage, so its program's own writes go; an image at each command's start would cost every
+  command a copy of the tree. The host records its own memory writes from the first one.

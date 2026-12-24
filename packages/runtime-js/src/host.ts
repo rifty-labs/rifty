@@ -25,6 +25,7 @@ import {
 } from './internal/worker-startup-options.ts';
 import type {
   EvalResult,
+  FsOperation,
   FsRequest,
   FsResult,
   SerializedRuntimeError,
@@ -112,12 +113,14 @@ export interface RuntimeToolchain {
 
 export interface RuntimeCommandObserver {
   started(): void;
+  /** The Worker answered a stop. */
+  stopping(): void;
   output(chunk: string, stream: 'stdout' | 'stderr'): void;
 }
 
 export interface RuntimeCommandCall {
   readonly result: Promise<ToolchainCommandResult>;
-  stop(): void;
+  stop(force?: true): void;
 }
 
 export interface ToolchainRuntimeController extends RuntimeController {
@@ -208,6 +211,12 @@ function createRuntimeController(
   let startedAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
+  /** Memory starts empty: what the host writes before a first install or command is known too. */
+  const recordFsOperation = (operation: FsOperation): void => {
+    if (activationState === null && toolchainBackend === 'memory')
+      activationState = { cwd: '/', bindings: [], files: [], vfsBackend: 'memory' };
+    activationState = applyRecoveryFsOperation(activationState, operation);
+  };
 
   function toolchainHandshakeError(message: string): NotImplementedError {
     return new NotImplementedError('sandbox.toolchain.worker', message);
@@ -333,7 +342,7 @@ function createRuntimeController(
 
   const fs: RuntimeFs = createRuntimeFs(async (operation) => {
     const result = await requestFs({ ...operation, id: nextId++ });
-    if (result.ok) activationState = applyRecoveryFsOperation(activationState, operation);
+    if (result.ok) recordFsOperation(operation);
     return result;
   });
 
@@ -440,6 +449,11 @@ function createRuntimeController(
         case 'toolchain-command-started': {
           const entry = pendingRequests.get(msg.id);
           if (entry?.kind === 'toolchain') entry.observer?.started();
+          break;
+        }
+        case 'toolchain-command-stopping': {
+          const entry = pendingRequests.get(msg.id);
+          if (entry?.kind === 'toolchain') entry.observer?.stopping();
           break;
         }
         case 'toolchain-command-output': {
@@ -685,8 +699,7 @@ function createRuntimeController(
         if (!result.ok) throw deserializeError(result.error);
         if (result.value === undefined || !('fsResult' in result.value))
           throw new Error('Invalid project fs response');
-        if (result.value.fsResult.ok)
-          activationState = applyRecoveryFsOperation(activationState, scoped);
+        if (result.value.fsResult.ok) recordFsOperation(scoped);
         return result.value.fsResult;
       });
     },
@@ -708,8 +721,8 @@ function createRuntimeController(
       );
       return {
         result,
-        stop() {
-          send({ type: 'toolchain-command-stop', id });
+        stop(force) {
+          send({ type: 'toolchain-command-stop', id, ...(force ? { force } : {}) });
         },
       };
     },

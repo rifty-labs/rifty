@@ -23,6 +23,7 @@ import {
   addrInUseError,
   allocateEphemeralPort,
   isPortBound,
+  onRegistryChange,
   portRegistrationOwner,
   registerPort,
   unregisterPort,
@@ -74,7 +75,6 @@ export class HttpServer extends EventEmitter {
   private readonly handler: RequestListener;
   // An open socket keeps even a listener-only handler's exchange alive in Node.
   private readonly liveReplies = new Set<ServerResponse>();
-  private readonly upgradeChannels: BroadcastChannel[] = [];
   private readonly upgradeSockets: Map<string, WebSocketUpgradeSocket> = new Map();
 
   constructor(handler: RequestListener = () => {}) {
@@ -178,21 +178,16 @@ export class HttpServer extends EventEmitter {
   }
 
   close(cb?: () => void): this {
+    // Node tells it in the store of the last exchange to end; with one open, none here.
+    const frame = this.liveReplies.size + this.upgradeSockets.size > 0 ? null : asyncContext.c;
+    for (const socket of this.upgradeSockets.values()) socket.destroy();
+    this.upgradeSockets.clear();
     if (this.boundAddress !== null) {
       releasePort(this.boundAddress.port); // stop answering cross-realm claims (ADR-0186 D4)
       unregisterPort(this.boundAddress.port);
       this.boundAddress = null;
     }
     this.pendingPort = null;
-    // Node tells it in the store of the last exchange to end; with one open, none here.
-    const frame = this.liveReplies.size + this.upgradeSockets.size > 0 ? null : asyncContext.c;
-    for (const socket of this.upgradeSockets.values()) socket.destroy();
-    this.upgradeSockets.clear();
-    for (const channel of this.upgradeChannels) {
-      channel.removeEventListener('message', this.onWebSocketBridgeMessage);
-      channel.close();
-    }
-    this.upgradeChannels.length = 0;
     const closed = () => {
       this.emit('close');
       cb?.();
@@ -204,14 +199,26 @@ export class HttpServer extends EventEmitter {
   private listenForWebSocketUpgrades(port: number): void {
     if (typeof BroadcastChannel === 'undefined') return;
     const channel = openHostBroadcastChannel(portChannelNameForPort(port));
-    channel.addEventListener('message', this.onWebSocketBridgeMessage);
-    this.upgradeChannels.push(channel);
+    channel.addEventListener('message', (event) => this.onWebSocketBridgeMessage(channel, event));
+    const off = onRegistryChange((changed, action) => {
+      if (changed !== port || action !== 'unregister') return;
+      off();
+      // Any left were not closed by the program: it was killed (`dropPorts`).
+      for (const cid of this.upgradeSockets.keys())
+        channel.postMessage({
+          type: 'close',
+          cid,
+          code: 1006,
+          from: 'server',
+        } satisfies WebSocketBridgeFrame);
+      this.upgradeSockets.clear();
+      channel.close();
+    });
   }
 
-  private onWebSocketBridgeMessage = (event: MessageEvent): void => {
+  private onWebSocketBridgeMessage(channel: BroadcastChannel, event: MessageEvent): void {
     const frame = event.data as WebSocketBridgeFrame;
-    const channel = this.upgradeChannels.find((candidate) => candidate === event.currentTarget);
-    if (!channel || this.boundAddress === null) return;
+    if (this.boundAddress === null) return;
     if (frame.type === 'open') {
       this.acceptUpgradeOpenFrame(channel, frame);
       return;
@@ -225,7 +232,7 @@ export class HttpServer extends EventEmitter {
     if (frame.type === 'close' && frame.from === 'client') {
       socket._receiveBridgeClose(frame.code ?? 1000, frame.reason ?? '');
     }
-  };
+  }
 
   private acceptUpgradeOpenFrame(channel: BroadcastChannel, frame: WebSocketBridgeFrame): void {
     if (this.boundAddress === null) return;

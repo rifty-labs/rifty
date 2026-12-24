@@ -279,3 +279,6 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   of the parent's but a descendant's kill or signal. A task the browser delivers itself is not held (compat ⚠️). The parent is
   unchanged. No-COI hosts keep the request at the listeners' return
   (backlog `distribution/no-coi-exit-microtask-dropped`).
+- 2026-12-24 — §5: a no-COI command's terminal ends its listening ports in place; beside a child or a
+  pending import/fetch its status and files stand and the realm is replaced after the command
+  (ADR-0418, same date).

@@ -20,6 +20,7 @@ import { openHostBroadcastChannel } from '@riftydev/io';
  * bump (the `claim`/`claim-deny` frames are additive — ADR-0031).
  */
 
+import { listPorts, unregisterPort } from '../registry.ts';
 import { channelNameFor } from '../ws/channel.ts';
 import {
   PREVIEW_PORT_FRAME_VERSION,
@@ -132,6 +133,14 @@ export function releasePort(port: number): void {
   if (!channel) return;
   owned.delete(port);
   channel.close();
+}
+
+/** The program was killed and its realm lives on: its servers are gone, and none of its code hears it. */
+export function dropPorts(): void {
+  for (const port of listPorts()) {
+    releasePort(port);
+    unregisterPort(port);
+  }
 }
 
 /** Test-only: drop every owned-port answerer so module state doesn't leak between tests. */

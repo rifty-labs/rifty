@@ -1,0 +1,1 @@
+- No-COI project commands: Stop is Node's SIGINT default action, `exit()` beside a listening server reports its status, and files survive the Worker's replacement.
