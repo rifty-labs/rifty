@@ -1,9 +1,9 @@
+import { validateShellInput } from '@riftydev/shell';
 import type {
   TerminalCompleter,
   TerminalGhostSuggestionProvider,
   TerminalHistoryRecord,
   TerminalInputResult,
-  TerminalInputValidator,
   TerminalLineHighlighter,
   TerminalRawInput,
   TerminalRewriteRule,
@@ -39,7 +39,6 @@ export function BottomPanel(props: {
   commandItems?: () => readonly string[];
   highlighter?: TerminalLineHighlighter;
   ghostSuggestion?: TerminalGhostSuggestionProvider;
-  inputValidator?: TerminalInputValidator;
   rewriteRules?: () => readonly TerminalRewriteRule[];
   historyRecords?: () => readonly TerminalHistoryRecord[];
   onSignal?(id: string): void;
@@ -207,7 +206,7 @@ export function BottomPanel(props: {
                   commandItems={props.commandItems}
                   highlighter={props.highlighter}
                   ghostSuggestion={props.ghostSuggestion}
-                  inputValidator={props.inputValidator}
+                  inputValidator={validateShellInput}
                   rewriteRules={props.rewriteRules}
                   historyRecords={props.historyRecords}
                 />
