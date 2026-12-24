@@ -71,7 +71,11 @@ beforeAll(async () => {
     `#!/bin/sh\nexec '${process.execPath}' '${cli}' "$@"\n`,
   );
   await writeFile(join(scratch, 'bin/complain'), '#!/bin/sh\necho "$@" >&2\n');
-  for (const name of ['npm', 'complain']) await chmod(join(scratch, 'bin', name), 0o755);
+  await writeFile(
+    join(scratch, 'bin/show'),
+    `#!/bin/sh\nfor word; do printf '<%s>' "$word"; done; echo\n`,
+  );
+  for (const name of ['npm', 'complain', 'show']) await chmod(join(scratch, 'bin', name), 0o755);
   const packages = await Promise.all(
     [
       { name: 'plain', version: '1.0.0' },
@@ -156,6 +160,10 @@ async function rifty(
     shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
     shell.registerCommand('complain', async (args, ctx) => {
       ctx.stderr.write(`${args.join(' ')}\n`);
+      return 0;
+    });
+    shell.registerCommand('show', async (args, ctx) => {
+      ctx.stdout.write(`${args.map((word) => `<${word}>`).join('')}\n`);
       return 0;
     });
     return shell;
@@ -371,5 +379,53 @@ describe('npm loglevel', () => {
     const flag = await rifty('npm install --silent --no-such-flag', {});
     expect(flag).toMatchObject({ code: 1, stdout: '' });
     expect(flag.stderr).toContain("flag '--no-such-flag' not supported");
+  });
+});
+
+describe('the arguments of a script', () => {
+  const manifest = JSON.stringify({
+    name: 'app',
+    version: '1.0.0',
+    scripts: {
+      prex: 'show pre',
+      x: 'show x',
+      postx: 'show post',
+      ...Object.fromEntries(['test', 'start', 'stop', 'restart'].map((name) => [name, 'show it'])),
+    },
+  });
+  const x = (words: string) => `<banner>\n<pre>\n<banner>\n<x>${words}\n<banner>\n<post>\n`;
+  it.each([
+    ['npm run x foo', x('<foo>')],
+    ['npm run-script x foo bar', x('<foo><bar>')],
+    ["npm run x 'a b' c ''", x('<a b><c><>')],
+    [
+      `npm run x '$HOME' '*' "it's" 'a;b' '(e)' '#f' '~' 'g{h,i}' -`,
+      x("<$HOME><*><it's><a;b><(e)><#f><~><g{h,i}><->"),
+    ],
+    ['npm run x foo -- bar --baz -- -s', x('<foo><bar><--baz><--><-s>')],
+    // npm keeps the flags before `--` for itself, whether it knows them or not.
+    ['npm run x --nope', x('')],
+    ['npm run x foo --nope bar', x('<foo><bar>')],
+    ['npm run x --nope=1 foo', x('<foo>')],
+    ['npm run x --if-present foo', x('<foo>')],
+    ['npm run -s x foo', '<pre>\n<x><foo>\n<post>\n'],
+    ['npm run x --ignore-scripts foo', '<banner>\n<x><foo>\n'],
+    ['npm test file.js', '<banner>\n<it><file.js>\n'],
+    ["npm test --nope 'a b' -- --watch", '<banner>\n<it><a b><--watch>\n'],
+    ['npm start a b', '<banner>\n<it><a><b>\n'],
+    ['npm restart a', '<banner>\n<it><a>\n'],
+    ['npm stop a', '<banner>\n<it><a>\n'],
+  ])('%s', async (line, stdout) => {
+    const [node, ours] = await Promise.all([npm(line, { manifest }), rifty(line, { manifest })]);
+    expect(marked(node), node.stderr).toMatchObject({ code: 0, stdout });
+    expect(marked(ours), ours.stderr).toMatchObject({ code: 0, stdout, stderr: '' });
+  });
+
+  it('a flag that would run the script elsewhere is refused, not read as an argument', async () => {
+    for (const flag of ['--prefix sub', '--prefix=sub', '-C sub', '-w sub', '--workspace=sub']) {
+      const ours = await rifty(`npm run x ${flag}`, { manifest });
+      expect(ours).toMatchObject({ code: 1, stdout: '' });
+      expect(ours.stderr).toMatch(/^npm: flag '-[-a-zC]+' not supported for run\n$/);
+    }
   });
 });
