@@ -55,6 +55,17 @@ console.log(Object.getOwnPropertyDescriptor(F, 'prototype').value === F.prototyp
 F.prototype = { hi: () => 'replaced' };
 console.log(added, new F().hi(), new F() instanceof F, Object.keys(F.prototype).join(), Object.freeze(F).prototype.hi());
 console.log(typeof Object.freeze(vm.runInNewContext('(function G() {})')).prototype);
+const S = vm.runInNewContext('(function S() {})');
+const [one, two] = [new S(), new S()];
+one.own = 1;
+console.log(two.own, Object.keys(one).join(), 'own' in S.prototype);
+const heir = Object.create(vm.runInNewContext('({ a: 1, set b(v) { this.c = v } })'));
+heir.a = 2;
+console.log(Object.getPrototypeOf(heir).a, heir.a, Object.keys(heir).join());
+require('node:util').inherits(S, require('node:events'));
+const emitter = new S();
+emitter.on('ping', () => console.log('ping'));
+console.log(emitter.emit('ping'), emitter instanceof require('node:events'), new S().listenerCount('ping'));
 console.log(Object.keys(vm.runInNewContext('[1]')).join(), Object.keys(vm.runInNewContext('() => 1')).length);
 `,
   nodeDeclared: (stdout) =>

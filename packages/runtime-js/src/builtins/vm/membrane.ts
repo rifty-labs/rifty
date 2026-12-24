@@ -1037,7 +1037,7 @@ export class Membrane {
       this.#syncTargetWith(target, guest, () => this.#wrappedGuestProto(guest), key);
     };
 
-    const wrapper = this.#host.runtimeProxy(target, {
+    const wrapper: object = this.#host.runtimeProxy(target, {
       getPrototypeOf: () => this.#wrappedGuestProto(guest),
       get(_t, key) {
         if (typeof key === 'symbol' && !hasSymbolKey(key)) return undefined;
@@ -1064,7 +1064,24 @@ export class Membrane {
         syncTarget();
         return !Reflect.isExtensible(_t);
       },
-      set: (_t, key, value) => this.#reflectSet(guest, key, value),
+      setPrototypeOf: (_t, proto) =>
+        Scope.withScope((s) => {
+          const protoH = s.manage(this.marshalHostToGuest(proto));
+          return ctx.dump(s.manage(this.#callReflect('setProto', guest, protoH))) === true;
+        }),
+      // An object that only inherits from this one gets the property itself.
+      set: (_t, key, value, receiver) =>
+        receiver === wrapper
+          ? this.#reflectSet(guest, key, value)
+          : Reflect.set(
+              Object.create(
+                this.#wrappedGuestProto(guest),
+                hasOwn(key) ? { [key]: this.#reflectDescriptor(guest, key) ?? {} } : {},
+              ),
+              key,
+              value,
+              receiver,
+            ),
       deleteProperty: (_t, key) => this.#reflectDelete(guest, key),
       defineProperty: (_t, key, desc) => {
         const ok = this.#reflectDefine(guest, key, desc);

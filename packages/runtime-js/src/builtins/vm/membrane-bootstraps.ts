@@ -113,6 +113,7 @@ export const GENERIC_REBRAND_BOOTSTRAP = `
  *      OUT through the membrane); `present:false` if `key` is not an own prop.
  *   - `getProto` → the object's [[Prototype]] (a guest object or null) for the
  *      wrapper's `getPrototypeOf` (wrapped OUT → cross-realm proto chain).
+ *   - `setProto` → `Reflect.setPrototypeOf(target, key)` for `setPrototypeOf`.
  *   - `has` → `key in target` (walks the guest prototype chain) for `has`.
  *   - `isExtensible` → `Object.isExtensible(target)`.
  *   - `set` → `target[key] = arg` (host→guest write-through); returns whether the
@@ -138,6 +139,7 @@ export const REFLECT_BOOTSTRAP = `
           : { present: true, isAccessor: false, value: d.value, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable };
       }
       case 'getProto': return Object.getPrototypeOf(target);
+      case 'setProto': return Reflect.setPrototypeOf(target, key);
       case 'has': return (key in target);
       case 'isExtensible': return Object.isExtensible(target);
       // Reflect.set / Reflect.deleteProperty return the spec success boolean WITHOUT
