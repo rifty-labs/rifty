@@ -1,0 +1,17 @@
+A /tmp/claude-1000/-home-user--t3-worktrees-rifty-t3-isolate-exec-phase-b-a7301a83ace2266b/dc604534-b429-48be-8381-93a2412c4d78/scratchpad/build-main
+  registerTemplate: 628 [623–637] n 30
+  first exec (pdf, fresh worker): 653 [647–674] n 30
+  4 at once, wall: 838 [824–1062] n 90
+  4 at once, pdf: 466 [456–683] n 90
+  4 at once, xlsx: 838 [824–1062] n 90
+  4 at once, docx: 455 [443–675] n 90
+  4 at once, pptx: 489 [476–707] n 90
+B /tmp/claude-1000/-home-user--t3-worktrees-rifty-t3-isolate-exec-phase-b-a7301a83ace2266b/dc604534-b429-48be-8381-93a2412c4d78/scratchpad/build-head
+  registerTemplate: 3538 [3508–3587] n 30
+  first exec (pdf, fresh worker): 586 [575–632] n 30
+  4 at once, wall: 636 [610–843] n 90
+  4 at once, pdf: 406 [379–612] n 90
+  4 at once, xlsx: 636 [610–843] n 90
+  4 at once, docx: 350 [315–546] n 90
+  4 at once, pptx: 393 [364–596] n 90
+load1 min/max 1.4/2.9
