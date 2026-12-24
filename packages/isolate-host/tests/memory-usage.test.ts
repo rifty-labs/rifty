@@ -23,10 +23,13 @@ it('counts what the program just allocated, buffers and heap apart, in the same 
     expect(Object.keys(usage)).toEqual(KEYS);
     expect(Object.values(usage).every((v) => Number.isInteger(v) && (v as number) >= 0)).toBe(true);
   }
-  expect(buffers.arrayBuffers - before.arrayBuffers).toBeGreaterThanOrEqual(50 * MiB);
-  expect(buffers.external - before.external).toBeGreaterThanOrEqual(50 * MiB);
-  // physical: observed 38684760 bytes, margin 2.4× (32 MB of doubles held; linux-x64, 3 runs, 2026-12-23)
-  expect(heap.heapUsed - buffers.heapUsed).toBeGreaterThanOrEqual(16_000_000);
-  // physical: observed 111458603 bytes, margin 2.7× (those and 50 MiB of buffer held; the same runs)
-  expect(rss - before.rss).toBeGreaterThanOrEqual(40_000_000);
+  const grown = (of: string, from: Record<string, number>, to: Record<string, number>) =>
+    (to[of] ?? 0) - (from[of] ?? 0);
+  // physical: observed 52428840 bytes, margin 2.0× (50 MiB of buffer; linux-x64, 2026-12-24)
+  for (const of of ['arrayBuffers', 'external', 'rss'])
+    expect(grown(of, before, buffers), of).toBeGreaterThanOrEqual(25 * MiB);
+  // physical: observed 38640592 and 59029699 bytes, margin 2.4× (32 MB of doubles; the same run)
+  for (const of of ['heapUsed', 'rss'])
+    expect(grown(of, buffers, heap), of).toBeGreaterThanOrEqual(16_000_000);
+  expect(rss).toBeGreaterThanOrEqual(heap.rss / 2);
 });

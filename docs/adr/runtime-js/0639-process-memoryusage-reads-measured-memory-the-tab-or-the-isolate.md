@@ -50,7 +50,7 @@ of `SharedArrayBuffer`, 120 of wasm memory:
 - A program shorter than one measurement sees only the page's heap, then nothing better.
 - `heapUsed / heapTotal` is always 1 after a measurement. JSON shows `null` for the `NaN` fields; a
   formatter that refuses `NaN` (`pretty-bytes`) throws on them.
-- A refusal is known only once asked, so the first call there returns the page's heap, later ones throw.
+- A refusal is known only once asked, so the first call there returns the page's heap, calls after the refusal throw.
 
 ## Rejected
 

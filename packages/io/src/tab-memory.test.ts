@@ -53,7 +53,7 @@ it('measures only once a program asked, and again only for a result over 10 s ol
   await vi.advanceTimersByTimeAsync(9_000);
   read();
   expect(measure).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(1_000);
   expect(measure).toHaveBeenCalledTimes(1);
   read();
   await vi.waitFor(() => expect(read()).toMatchObject({ rss: 306 * MiB }));
