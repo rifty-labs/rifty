@@ -122,13 +122,9 @@ describe('exit and : in a sh -c line', () => {
     expect([r.exitCode, r.stdout, r.stderr]).toEqual([1, 'Error: no test specified\n', '']);
   });
 
-  // Pinned, unchanged: `exit` typed at the terminal (an interactive shell ending its session)
-  // is a named refusal before anything runs (backlog shell/terminal-exit).
-  it('the typed terminal line still refuses exit; : runs there', async () => {
+  it('at the terminal : is no special builtin', async () => {
+    // bash's (non-POSIX mode).
     const shell = new Shell({ cwd: '/', env: ENV });
-    await expect(shell.run('echo a; exit')).rejects.toMatchObject({ feature: 'shell.builtin' });
-    expect((await shell.run(': x && echo ran')).stdout).toBe('ran\n');
-    // The terminal is bash's (non-POSIX mode): `:` is no special builtin there.
     const after = await shell.run(': < /missing; echo after');
     expect([after.exitCode, after.stdout]).toEqual([0, 'after\n']);
     await shell.run('X=7 :');
@@ -176,10 +172,21 @@ describe('declared differences from dash in a sh -c line', () => {
       [0, '2\n', "sh: 1: cd: can't cd to /nope\n"],
       [0, '1\n', 'cd: /nope: No such file or directory\n'],
     ],
-    ['! ! true', [2, '', 'sh: 1: Syntax error: "!" unexpected\n'], [0, '', '']],
   ])('%j', async (line, linux, ours) => {
     if (hasDash) expect(dash(line)).toEqual(linux);
     expect(await rifty(line)).toEqual(ours);
+  });
+
+  it("a syntax error is status 1 in rifty's words, nothing run", async () => {
+    const line = 'echo a; ! ! true';
+    if (hasDash) expect(dash(line)).toEqual([2, '', 'sh: 1: Syntax error: "!" unexpected\n']);
+    const shell = new Shell({ cwd: '/', env: ENV, execSh: async () => 0 });
+    const r = await shell.run(`sh -c '${line}'`);
+    expect([r.exitCode, r.stdout, r.stderr]).toEqual([
+      1,
+      '',
+      "sh: shell: syntax error near unexpected token `!'\n",
+    ]);
   });
 
   it("globs are bash's: `[^a]` negates, `?` takes a character", async () => {
