@@ -191,8 +191,7 @@ it.each(
   expect({ ...mine, stdout: '' }).toEqual({ ...real, stdout: '' });
   expect(files()).toEqual(hostFiles());
   const lines = (status: { stdout: string }) => status.stdout.split('\n').sort();
-  expect(lines(await rifty('status', '--porcelain'))).toEqual(
-    lines(oracle('status', '--porcelain', '-uall')),
-  );
+  const status = ['status', '--porcelain', '-uall'];
+  expect(lines(await rifty(...status))).toEqual(lines(oracle(...status)));
   if (real.status !== 0) expect(state()).toEqual(before);
 });
