@@ -9,7 +9,12 @@
 import { StartPointError, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
-import { renderCheckoutOrFatal, renderSwitch, revisionExists } from './_git-checkout.ts';
+import {
+  commitExists,
+  renderCheckoutOrFatal,
+  renderSwitch,
+  revisionExists,
+} from './_git-checkout.ts';
 
 /**
  * The facade returned by {@link makeGit}. Its named interface (`Git`) is not on
@@ -134,7 +139,7 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
     // name that is neither a branch nor any ref is `fatal: invalid reference`.
     const branches = await g.listBranches();
     if (!branches.includes(plan.ref)) {
-      const isRef = await revisionExists(g, plan.ref);
+      const isRef = await commitExists(g, plan.ref);
       if (isRef) {
         ctx.stderr.write(`fatal: a branch is expected, got commit '${plan.ref}'\n`);
         return 128;

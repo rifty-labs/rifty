@@ -404,13 +404,20 @@ export async function revisionExists(g: Git, rev: string): Promise<boolean> {
     return true;
   } catch (e) {
     if (e instanceof NotImplementedError) throw e;
-    if (e instanceof NotCommitError) {
-      throw new Error(`Cannot switch branch to a non-commit '${rev}'`, { cause: e });
-    }
     throwIfStorageFailure(e);
     if (await hasResolvableRevisionBase(g, rev)) throw new RevisionArgumentError(rev);
     return false;
   }
+}
+
+/** The same for a target of a switch: a name that leads to a tree or a file refuses. */
+export async function commitExists(g: Git, rev: string): Promise<boolean> {
+  if (await revisionExists(g, rev)) return true;
+  await g.resolveRevision(rev).catch((cause: unknown) => {
+    if (!(cause instanceof NotCommitError)) return;
+    throw new Error(`Cannot switch branch to a non-commit '${rev}'`, { cause });
+  });
+  return false;
 }
 
 /**
@@ -572,7 +579,7 @@ export async function prepareCheckout(
     return { kind: 'switch', ref: name, force: plan.force, create: true, startPoint };
   };
   if (plan.kind === 'ref') {
-    const known = await revisionExists(g, plan.ref).catch((error: unknown) => {
+    const known = await commitExists(g, plan.ref).catch((error: unknown) => {
       if (error instanceof RevisionArgumentError) return false;
       throw error;
     });
@@ -590,7 +597,7 @@ export async function prepareCheckout(
   }
   if (positionals.length === 1) {
     const arg = positionals[0] as string;
-    if (await revisionExists(g, arg)) {
+    if (await commitExists(g, arg)) {
       return { kind: 'switch', ref: arg, force, create: false };
     }
     const pathspec = mapPathspec(arg);

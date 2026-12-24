@@ -512,7 +512,11 @@ const matrices = [
         '⚠️',
         'Correct tree selection: bare = index↔workdir tracked files, staged = tree↔index (unborn HEAD = empty tree), one ref = tree↔workdir with index-gated additions, two refs = tree↔tree. Pathspecs work with or without `--`; missing pathspecs yield an empty diff; trailing-slash directory pathspecs match descendants. `--name-only`, `--name-status`, and `--stat` are supported. Binary changes render `Binary files … differ`. Hunk body is structured LCS, NOT byte-exact git diff text',
       ],
-      ['`branch` / `listBranches` / `currentBranch` / `resolveRef`', '✅', 'Local refs'],
+      [
+        '`branch` / `listBranches` / `currentBranch` / `resolveRef`',
+        '⚠️',
+        "`git branch` lists local branches. With a name (`branch <name> [<start>]`, `-d`, `-m`, …) → `NotImplementedError('git.branch.<x>')` (exit 128); `git checkout -b <name> [<start>]` makes a branch (backlog `shell/git-branch-create-silently-ignored`)",
+      ],
       [
         '`checkout <branch>` / `-b`·`-B <name> [<start>]` / `<commit>` / `--detach [<commit>]` / `-f`',
         '⚠️',

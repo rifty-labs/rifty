@@ -202,7 +202,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
       // A branch `1234` comes before the commit whose id starts so.
       if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
-      return git.expandOid({ fs, dir, oid: ref });
+      return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
     });
   };
 

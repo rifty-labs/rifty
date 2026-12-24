@@ -838,6 +838,7 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
         .write('f', 'mine\n')
         .git('update-ref', 'refs/remotes/origin/f', 'other'),
   ],
+  'a short id in capitals': ['checkout 434466E'],
   'tracking off': ['checkout far', (r) => r.git('config', 'branch.autoSetupMerge', 'false')],
   'guessing off, switch': ['switch far', (r) => r.git('config', 'checkout.guess', 'false')],
   'a name nobody has': ['checkout nope'],
@@ -965,6 +966,22 @@ it.each<[string, string, (repo: Repo) => void]>([
     err: expect.stringMatching(/./),
   });
 });
+
+it.each(['branch rescue HEAD', 'branch -d other', 'branch -m other mine'])(
+  '%s is refused aloud and changes nothing',
+  async (form) => {
+    const { rifty } = await both((r) => detached(r, 1), form);
+    const { git: before } = await both((r) => detached(r, 1), 'rev-parse HEAD');
+    expect(rifty).toEqual({
+      ...before,
+      code: 128,
+      out: '',
+      err: expect.stringMatching(
+        /^Not implemented: git\.branch\.\w+ .*git checkout -b <name> \[<start>\]/,
+      ),
+    });
+  },
+);
 
 it('checkout ./same restores the file, whatever branch a remote has', async () => {
   const { git, rifty } = await both(
