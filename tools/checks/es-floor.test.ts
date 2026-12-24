@@ -167,6 +167,11 @@ describe('shipped ES2022 floor', () => {
     ).toContain('union');
   });
 
+  it("reads a script file as a function's body (ADR-0640)", () => {
+    expect(violations("'use strict';const { a } = host;return a.at(0);")).toEqual([]);
+    expect(violations('return host.list.toSorted();').join()).toContain('toSorted');
+  });
+
   it('accepts ES2022 syntax, library name tables and own with methods', () => {
     expect(
       violations(`

@@ -7,7 +7,6 @@ import { loadBuiltin, primordials } from '@riftydev/io';
 import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../../internal/posix-file-url.ts';
 import { Dirent, type Stats } from '../fs-stats.ts';
-import { basename, dirname, isAbsolute, join, resolve } from '../path.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { nodeGlobOver } from './from-file.ts';
 
@@ -62,7 +61,7 @@ function host() {
   const modules: Readonly<Record<string, unknown>> = {
     fs: current('fs', ['lstatSync', 'readdirSync', 'realpathSync', 'statSync']),
     'fs/promises': current('fs/promises', ['lstat', 'readdir', 'realpath', 'stat']),
-    path: { basename, dirname, isAbsolute, join, resolve },
+    path: current('path', ['basename', 'dirname', 'isAbsolute', 'join', 'resolve']),
     'internal/util': {
       kEmptyObject: Object.freeze({ __proto__: null }),
       isWindows: process.platform === 'win32',
