@@ -1,1 +1,0 @@
-- `WorkbenchOptions.maxCpus`: guests see `min(host logical cores, maxCpus)` CPUs, default 4 (was every host core), in programs, child processes and `worker_threads` Workers; invalid values reject before deployment effects. ADR-0629.

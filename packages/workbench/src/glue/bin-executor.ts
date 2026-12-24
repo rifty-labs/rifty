@@ -36,6 +36,7 @@ export interface BinSpawnRequest {
   readonly isTTY: boolean;
   /** fd 0 is the run's terminal (ADR-0619). */
   readonly stdinIsTTY?: boolean;
+  readonly stderrIsTTY?: boolean;
   readonly stdoutIsFile?: boolean;
   readonly cols?: number;
   readonly rows?: number;

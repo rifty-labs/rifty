@@ -8,6 +8,7 @@ export {
   assertProjectCommand,
   installNoCoiChildFsOwner,
   noCoiNpmImageUrl,
+  noCoiSandboxId,
   NO_COI_CHILD_NAME,
 } from '../ipc/no-coi-child-transport.ts';
 export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';
@@ -20,6 +21,7 @@ export { inspect } from '../repl/inspect.ts';
 export { format } from '../builtins/util.ts';
 export { openCommandHttp } from './command-http.ts';
 export { openCommandStdio } from './command-stdio.ts';
+export { awaitsStdin } from '../builtins/stdio-fd-source.ts';
 export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';
 // The runtime's own first terminal signal: identity, so a host cannot be fooled
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).
@@ -55,7 +57,7 @@ export {
 export { spawnToolchainRuntime } from '../host.ts';
 export { captureRuntimeStartupOptions } from './worker-startup-options.ts';
 export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
-export { markSharedRealm } from './pending-imports.ts';
+export { forgetSharedRealm, markSharedRealm } from './pending-imports.ts';
 export { isNodeProcessExiting, terminateFatal } from '../builtins/process-lifecycle-events.ts';
 export { createModuleLoaderWithBuiltinOverrides } from '../module-loader/loader.ts';
 export { captureNodeProcessGlobals, captureNodeProcessIdentity } from './node-process-globals.ts';
@@ -126,10 +128,22 @@ export {
 export { installEventLoopKeepalive } from './event-loop-keepalive.ts';
 export { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
+// ADR-0631: the session's ESM transform store, guest client and wire frames.
+export {
+  ESM_STORE_GET,
+  ESM_STORE_MIN_SOURCE,
+  ESM_STORE_PUT,
+  type EsmTransformStore,
+  createEsmTransformStoreClient,
+  decodeEsmStorePut,
+  encodeEsmStorePut,
+} from '../module-loader/esm-transform-store.ts';
+export { installRealmFunction } from '../module-loader/realm-function.ts';
 export {
   installChildCommandExecutor,
   lookupChildCommand,
 } from '../builtins/child_process-commands.ts';
+export { installEngineMemoryUsage } from '../builtins/memory-usage.ts';
 export { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 export { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
 export {

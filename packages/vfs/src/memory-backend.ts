@@ -11,9 +11,12 @@
  *
  * A link is a node; the backend never follows one (ADR-0596): a walk that meets a link mid-path,
  * or a following call on one, throws `ELINK` naming it — {@link LinkResolvingFsSync} follows.
+ *
+ * Every internal `DirNode.children` operation uses load-time primordial `Map` methods
+ * (`VFS_P.map*`) so guest code replacing `Map.prototype.*` cannot leak or forge live VFS
+ * nodes (ADR-0626).
  */
 import { VfsError, linkAt } from './errors.ts';
-import { assertReadRange } from './fs-sync.ts';
 import { dirnameNormalized, normalizeAbsolute, segments } from './path.ts';
 import {
   DEFAULT_DIR_MODE,
@@ -21,128 +24,66 @@ import {
   LINK_MODE,
   PERMISSION_BITS,
   type StatMetadata,
+  cloneStatMetadata,
   createStatMetadata,
 } from './stat-metadata.ts';
+import {
+  DirNode,
+  FileNode,
+  LinkNode,
+  type Node,
+  VFS_P,
+  type VfsDirentRecord,
+  isRealUint8Array,
+  readFileNodeBytes,
+} from './vfs-nodes.ts';
 
-// As at load: a guest in this realm that patches `Uint8Array` or `%TypedArray%.prototype` reaches no store byte.
-const { Uint8Array } = globalThis;
+export { DirNode, FileNode, LinkNode, type Node };
+
 const { apply } = Reflect;
-const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as object;
-const uncurry =
-  <A extends unknown[], R>(f: (this: Uint8Array, ...a: A) => R) =>
-  (self: Uint8Array, ...a: A): R =>
-    apply(f, self, a);
-const byteLength = uncurry(
-  Object.getOwnPropertyDescriptor(typedArray, 'byteLength')?.get as (this: Uint8Array) => number,
-);
-const setBytes = uncurry(
-  Uint8Array.prototype.set as (this: Uint8Array, a: Uint8Array, at?: number) => void,
-);
-const subarray = uncurry(Uint8Array.prototype.subarray);
+const encoder = new TextEncoder();
+const textEncodeFn = TextEncoder.prototype.encode;
+const utf8Encode = (s: string): Uint8Array => apply(textEncodeFn, encoder, [s]);
+const cmpCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const isFiniteNumber = Number.isFinite;
+/** Live wall clock when sane (honors fake timers in tests), falling back to load-time primordial. */
+const safeNow = (): number => {
+  try {
+    const t = Date.now();
+    if (typeof t === 'number' && isFiniteNumber(t)) return t;
+  } catch {
+    // Guest replaced Date.now with a throwing function: use load-time primordial.
+  }
+  return VFS_P.DateNow();
+};
 
-/**
- * A file. A range write (ADR-0576 §2) extends its bytes in place, in a backing with room, while nothing
- * outside the store holds them: reading {@link data} hands them out, and the next range write copies once.
- */
-export class FileNode {
-  readonly kind = 'file';
-  #data: Uint8Array;
-  /** `#data`'s backing (`#data` its prefix, zeros past it) while `#data` was never handed out. */
-  #room: Uint8Array | undefined;
-  constructor(
-    data: Uint8Array,
-    public mtime: number,
-    public atime: number,
-    public metadata: StatMetadata,
-    public mode: number,
+function assertEntryName(name: unknown): asserts name is string {
+  if (
+    typeof name !== 'string' ||
+    name === '' ||
+    name === '.' ||
+    name === '..' ||
+    VFS_P.strIndexOf(name, '/') !== -1
   ) {
-    this.#data = data;
-  }
-  /** The file's bytes, exactly; the caller may keep them. */
-  get data(): Uint8Array {
-    this.#room = undefined;
-    return this.#data;
-  }
-  get size(): number {
-    return byteLength(this.#data);
-  }
-  /** Bytes `[position, position + length)` clamped to EOF, a copy (nothing handed out). */
-  range(position: number, length: number): Uint8Array {
-    assertReadRange(position, length);
-    const size = byteLength(this.#data);
-    const start = Math.min(position, size);
-    const out = new Uint8Array(Math.min(size, start + length) - start);
-    setBytes(out, subarray(this.#data, start, start + byteLength(out)));
-    return out;
-  }
-  /** `pwrite`: `bytes` copied at `position` (`null`: the end), a gap zero-filled; the offset after them. */
-  write(bytes: Uint8Array, position: number | null): number {
-    const size = byteLength(this.#data);
-    const start = position ?? size;
-    // Linux: a write of no bytes changes nothing, not the size, not a time.
-    if (byteLength(bytes) === 0) return start;
-    const end = start + byteLength(bytes);
-    const next = Math.max(size, end);
-    let room = this.#room;
-    if (room === undefined || byteLength(room) < next) {
-      // Doubling: n appends copy O(n) bytes in all.
-      room = new Uint8Array(Math.max(next, size * 2));
-      setBytes(room, this.#data);
-    }
-    setBytes(room, bytes, start);
-    this.#data = subarray(room, 0, next);
-    this.#room = room;
-    const now = Date.now();
-    this.mtime = now <= this.mtime ? this.mtime + 1 : now;
-    this.metadata.ctime = now;
-    return end;
+    throw new VFS_P.TypeError('entry name must be a non-empty string without "/"');
   }
 }
-type Dirent = { name: string; isFile: boolean; isDirectory: boolean; isSymbolicLink: boolean };
-export type DirNode = {
-  kind: 'dir';
-  metadata: StatMetadata;
-  children: Map<string, Node>;
-  mtime: number;
-  atime: number;
-  mode: number;
-  /**
-   * Memoised sorted dirent list (perf audit 2026-06-05). Invalidated to `null`
-   * on ANY mutation of `children` (set/delete/clear) — incl. a child node being
-   * replaced (writeFile over an existing name), since each dirent's
-   * `isFile`/`isDirectory` is derived from the child node's kind. `null` = stale,
-   * rebuild on next read. The cached array is frozen (callers get `readonly[]`).
-   */
-  sortedDirents: readonly Dirent[] | null;
-};
-/** A symbolic link: its target text, verbatim; mode is always {@link LINK_MODE}. */
-export type LinkNode = {
-  kind: 'link';
-  target: string;
-  mtime: number;
-  atime: number;
-  metadata: StatMetadata;
-};
-export type Node = FileNode | DirNode | LinkNode;
-
-const encoder = new TextEncoder();
 
 function makeDir(mode = DEFAULT_DIR_MODE): DirNode {
-  const now = Date.now();
-  return {
-    kind: 'dir',
-    children: new Map(),
-    mtime: now,
-    atime: now,
-    mode: mode & PERMISSION_BITS,
-    sortedDirents: null,
-    metadata: createStatMetadata(now),
-  };
+  const now = safeNow();
+  return new DirNode(now, now, createStatMetadata(now), mode & PERMISSION_BITS);
 }
 
 function makeFile(data: Uint8Array, mode = DEFAULT_FILE_MODE): FileNode {
-  const now = Date.now();
+  if (!isRealUint8Array(data)) throw new VFS_P.TypeError('file data must be a Uint8Array');
+  const now = safeNow();
   return new FileNode(data, now, now, createStatMetadata(now), mode & PERMISSION_BITS);
+}
+
+function makeLink(target: string): LinkNode {
+  if (typeof target !== 'string') throw new VFS_P.TypeError('symlink target must be a string');
+  const now = safeNow();
+  return new LinkNode(target, now, now, createStatMetadata(now));
 }
 
 export interface MemoryStat {
@@ -167,10 +108,11 @@ export class MemoryBackend {
     const parts = segments(path);
     let node: Node = this.root;
     let at = '/';
-    for (const part of parts) {
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i] as string;
       if (node.kind === 'link') throw linkAt(at);
       if (node.kind !== 'dir') return null;
-      const next = node.children.get(part);
+      const next: Node | undefined = VFS_P.mapGet(node.children, part);
       if (!next) return null;
       node = next;
       at = join(at, part);
@@ -191,10 +133,11 @@ export class MemoryBackend {
     const parts = segments(path);
     let node: Node = this.root;
     let at = '/';
-    for (const part of parts) {
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i] as string;
       if (node.kind === 'link') throw linkAt(at);
       if (node.kind !== 'dir') throw new VfsError('ENOTDIR', reportPath);
-      const next = node.children.get(part);
+      const next: Node | undefined = VFS_P.mapGet(node.children, part);
       if (!next) return null;
       node = next;
       at = join(at, part);
@@ -216,8 +159,9 @@ export class MemoryBackend {
     if (parentNode?.kind === 'link') throw linkAt(parent);
     if (!parentNode) throw new VfsError('ENOENT', reportPath);
     if (parentNode.kind !== 'dir') throw new VfsError('ENOTDIR', reportPath);
-    const name = normalized.slice(parent === '/' ? 1 : parent.length + 1);
+    const name = VFS_P.strSlice(normalized, parent === '/' ? 1 : parent.length + 1);
     if (name === '') throw new VfsError('EINVAL', reportPath);
+    assertEntryName(name);
     return { dir: parentNode, name };
   }
 
@@ -238,13 +182,17 @@ export class MemoryBackend {
     const normalized = normalizeAbsolute(path);
     // Errors name the TARGET path, not the parent (Node parity: `open 'a/b/c'`).
     const { dir: parentNode, name } = this.parentOf(normalized, path);
-    const bytes = typeof data === 'string' ? encoder.encode(data) : data;
-    const existing = parentNode.children.get(name);
+    const bytes = typeof data === 'string' ? utf8Encode(data) : data;
+    const existing = VFS_P.mapGet(parentNode.children, name);
     if (existing?.kind === 'link') throw linkAt(normalized);
     if (existing && existing.kind === 'dir') throw new VfsError('EISDIR', path);
     const file = makeFile(bytes, mode);
     if (existing?.kind === 'file') {
-      file.metadata = { ...existing.metadata, ctime: file.mtime };
+      file.metadata = cloneStatMetadata(
+        existing.metadata.ino,
+        existing.metadata.birthtime,
+        file.mtime,
+      );
       file.atime = existing.atime;
       // An existing file keeps its mode (open(2) applies `mode` only on create).
       file.mode = existing.mode;
@@ -257,11 +205,12 @@ export class MemoryBackend {
     if (existing && existing.kind === 'file' && file.mtime <= existing.mtime) {
       file.mtime = existing.mtime + 1;
     }
-    parentNode.children.set(name, file);
+    assertEntryName(name);
+    VFS_P.mapSet(parentNode.children, name, file);
     // Replacing a child node (even same name) can flip its dirent kind, so
     // invalidate the dirent cache on every set (perf audit 2026-06-05).
     parentNode.sortedDirents = null;
-    parentNode.mtime = Date.now();
+    if (!existing) parentNode.mtime = safeNow();
   }
 
   /** ADR-0576 §2: an existing file only (`ENOENT`/`EISDIR`/`ENOTDIR`), never truncated. */
@@ -269,7 +218,7 @@ export class MemoryBackend {
     const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
     if (node.kind !== 'file') throw new VfsError('EISDIR', path);
-    return node.write(data, position);
+    return node.write(data, position, safeNow());
   }
 
   /** {@link FileNode.range} of an existing file. */
@@ -283,25 +232,35 @@ export class MemoryBackend {
   readdir(path: string): readonly string[] {
     // Names from the same memoised sorted dirent list (perf audit 2026-06-05) —
     // identical order to the prior `[...keys()].sort()`.
-    return this.readdirEntries(path).map((d) => d.name);
+    const entries = this.readdirEntries(path);
+    const out = new VFS_P.Array<string>(entries.length);
+    for (let i = 0; i < entries.length; i++) out[i] = (entries[i] as VfsDirentRecord).name;
+    return out;
   }
 
-  readdirEntries(path: string): readonly Dirent[] {
+  readdirEntries(path: string): readonly VfsDirentRecord[] {
     const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
     if (node.kind !== 'dir') throw new VfsError('ENOTDIR', path);
     if (node.sortedDirents !== null) return node.sortedDirents;
-    const out: Dirent[] = [];
-    for (const [name, child] of node.children) {
-      out.push({
+    const names = new VFS_P.NullArray<string>();
+    let len = 0;
+    VFS_P.mapForEach(node.children, (_child, name) => {
+      names[len++] = name;
+    });
+    VFS_P.arraySort(names, cmpCodeUnits);
+    const out = new VFS_P.Array<VfsDirentRecord>(len);
+    for (let i = 0; i < len; i++) {
+      const name = names[i] as string;
+      const child = VFS_P.mapGet(node.children, name) as Node;
+      out[i] = {
         name,
         isFile: child.kind === 'file',
         isDirectory: child.kind === 'dir',
         isSymbolicLink: child.kind === 'link',
-      });
+      };
     }
-    out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    const frozen = Object.freeze(out);
+    const frozen = VFS_P.ObjectFreeze(out);
     node.sortedDirents = frozen;
     return frozen;
   }
@@ -321,7 +280,8 @@ export class MemoryBackend {
       if (node.kind !== 'dir') throw new VfsError('ENOTDIR', path);
       const part = parts[i];
       if (part === undefined) continue;
-      const next = node.children.get(part);
+      assertEntryName(part);
+      const next: Node | undefined = VFS_P.mapGet(node.children, part);
       const last = i === parts.length - 1;
       if (!next) {
         if (!recursive && !last) {
@@ -329,9 +289,9 @@ export class MemoryBackend {
           throw new VfsError('ENOENT', path);
         }
         const newDir = makeDir(options.mode);
-        node.children.set(part, newDir);
+        VFS_P.mapSet(node.children, part, newDir);
         node.sortedDirents = null; // new child — invalidate dirent cache
-        node.mtime = Date.now();
+        node.mtime = safeNow();
         node = newDir;
         at = join(at, part);
         continue;
@@ -355,7 +315,7 @@ export class MemoryBackend {
     const normalized = normalizeAbsolute(path);
     if (normalized === '/') {
       if (recursive) {
-        this.root.children.clear();
+        VFS_P.mapClear(this.root.children);
         this.root.sortedDirents = null; // children cleared — invalidate
         return;
       }
@@ -372,13 +332,13 @@ export class MemoryBackend {
       throw new VfsError('ENOENT', path);
     }
     if (parentNode.kind !== 'dir') throw new VfsError('ENOTDIR', path);
-    const name = normalized.slice(parent === '/' ? 1 : parent.length + 1);
-    const target = parentNode.children.get(name);
+    const name = VFS_P.strSlice(normalized, parent === '/' ? 1 : parent.length + 1);
+    const target = VFS_P.mapGet(parentNode.children, name);
     if (!target) {
       if (force) return;
       throw new VfsError('ENOENT', path);
     }
-    if (target.kind === 'dir' && target.children.size > 0 && !recursive) {
+    if (target.kind === 'dir' && VFS_P.mapSize(target.children) > 0 && !recursive) {
       // Node's fs.rmSync throws `ENOTEMPTY: directory not empty, rmdir '...'`
       // here. Match that code so callers (WASI path_remove_directory, fs.rm
       // error-handling, npm-client install rollback) can branch on it
@@ -386,13 +346,21 @@ export class MemoryBackend {
       throw new VfsError('ENOTEMPTY', path, `ENOTEMPTY: directory not empty, rmdir '${path}'`);
     }
     // A link is removed itself, never what it names; a removed directory's links go with it.
-    parentNode.children.delete(name);
+    VFS_P.mapDelete(parentNode.children, name);
     parentNode.sortedDirents = null; // child removed — invalidate dirent cache
-    parentNode.mtime = Date.now();
+    parentNode.mtime = safeNow();
   }
 
   private statOf(node: Node): MemoryStat {
-    const common = { mtime: node.mtime, atime: node.atime, metadata: { ...node.metadata } };
+    const common = {
+      mtime: node.mtime,
+      atime: node.atime,
+      metadata: {
+        ino: node.metadata.ino,
+        birthtime: node.metadata.birthtime,
+        ctime: node.metadata.ctime,
+      },
+    };
     if (node.kind === 'file') {
       return {
         isFile: true,
@@ -409,14 +377,16 @@ export class MemoryBackend {
         isFile: false,
         isDirectory: false,
         isSymbolicLink: true,
-        size: encoder.encode(node.target).byteLength,
+        size: VFS_P.taByteLength(utf8Encode(node.target)),
         mode: LINK_MODE,
         nlink: 1,
         ...common,
       };
     }
     let dirs = 0;
-    for (const child of node.children.values()) if (child.kind === 'dir') dirs++;
+    VFS_P.mapForEach(node.children, (child) => {
+      if (child.kind === 'dir') dirs++;
+    });
     return {
       isFile: false,
       isDirectory: true,
@@ -448,27 +418,23 @@ export class MemoryBackend {
   }
 
   symlink(target: string, path: string): void {
+    if (typeof target !== 'string') throw new VFS_P.TypeError('symlink target must be a string');
     const normalized = normalizeAbsolute(path);
     if (normalized === '/') throw new VfsError('EEXIST', path);
     const { dir, name } = this.parentOf(normalized, path);
-    if (dir.children.has(name)) throw new VfsError('EEXIST', path);
-    const now = Date.now();
-    dir.children.set(name, {
-      kind: 'link',
-      target,
-      mtime: now,
-      atime: now,
-      metadata: createStatMetadata(now),
-    });
+    if (VFS_P.mapHas(dir.children, name)) throw new VfsError('EEXIST', path);
+    assertEntryName(name);
+    const link = makeLink(target);
+    VFS_P.mapSet(dir.children, name, link);
     dir.sortedDirents = null;
-    dir.mtime = now;
+    dir.mtime = link.mtime;
   }
 
   chmod(path: string, mode: number): void {
     const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
     node.mode = mode & PERMISSION_BITS;
-    node.metadata.ctime = Date.now();
+    node.metadata.ctime = safeNow();
   }
 
   utimes(path: string, atimeMs: number, mtimeMs: number, follow = true): void {
@@ -476,7 +442,7 @@ export class MemoryBackend {
     if (!node) throw new VfsError('ENOENT', path);
     node.atime = atimeMs;
     node.mtime = mtimeMs;
-    node.metadata.ctime = Date.now();
+    node.metadata.ctime = safeNow();
   }
 
   /** A snapshot restore (ADR-0567 §6): the four times verbatim; `ino` stays. Not followed. */
@@ -488,7 +454,7 @@ export class MemoryBackend {
     if (!node) throw new VfsError('ENOENT', path);
     node.mtime = stat.mtimeMs;
     node.atime = stat.atimeMs;
-    node.metadata = { ino: node.metadata.ino, birthtime: stat.birthtimeMs, ctime: stat.ctimeMs };
+    node.metadata = cloneStatMetadata(node.metadata.ino, stat.birthtimeMs, stat.ctimeMs);
   }
 
   /** The canonical path of a link-free walk (a link met is `ELINK`). */
@@ -509,7 +475,11 @@ export class MemoryBackend {
     if (dstNode && dstNode.kind === 'dir') throw new VfsError('EISDIR', dst);
     // writeFile validates dst's parent (ENOENT/ENOTDIR) and stamps mtime=now.
     // A copy so src and dst are independent buffers (never `.slice()`: a Buffer's is a view).
-    this.writeFile(d, new Uint8Array(node.data), node.mode);
+    const srcBytes = readFileNodeBytes(node);
+    const srcLen = VFS_P.taByteLength(srcBytes);
+    const copy = new VFS_P.Uint8Array(srcLen);
+    if (srcLen > 0) VFS_P.u8Set(copy, srcBytes);
+    this.writeFile(d, copy, node.mode);
     (this.resolve(d) as FileNode).mode = node.mode;
   }
 
@@ -534,10 +504,17 @@ export class MemoryBackend {
     // Guard against copying a dir into its own subtree (`cp -r a a`, `cp -r a
     // a/b`) — without it the recursion never terminates → stack overflow.
     // Matches `rename`'s into-subtree EINVAL.
-    if (d === s || d.startsWith(`${s}/`)) throw new VfsError('EINVAL', src);
+    if (d === s || VFS_P.strStartsWith(d, `${s}/`)) throw new VfsError('EINVAL', src);
     this.mkdir(d, { recursive: true, mode: node.mode });
     // Fail-fast: a child failure propagates; entries copied before remain.
-    for (const name of [...node.children.keys()].sort()) {
+    const names = new VFS_P.NullArray<string>();
+    let len = 0;
+    VFS_P.mapForEach(node.children, (_child, name) => {
+      names[len++] = name;
+    });
+    VFS_P.arraySort(names, cmpCodeUnits);
+    for (let i = 0; i < len; i++) {
+      const name = names[i] as string;
       this.cpRecursive(`${s}/${name}`, `${d}/${name}`, true);
     }
   }
@@ -550,31 +527,34 @@ export class MemoryBackend {
     const srcNode = this.resolveStrict(s, src);
     if (!srcNode) throw new VfsError('ENOENT', src);
     if (s === d) return;
-    if (srcNode.kind === 'dir' && d.startsWith(`${s}/`)) throw new VfsError('EINVAL', src);
+    if (srcNode.kind === 'dir' && VFS_P.strStartsWith(d, `${s}/`))
+      throw new VfsError('EINVAL', src);
     // The target an ancestor of the source (Linux's rename trap).
-    if (s.startsWith(`${d}/`)) throw new VfsError('ENOTEMPTY', dst);
+    if (VFS_P.strStartsWith(s, `${d}/`)) throw new VfsError('ENOTEMPTY', dst);
 
     const srcParentPath = dirnameNormalized(s);
     const srcParent = this.resolveStrict(srcParentPath, src);
     if (!srcParent || srcParent.kind !== 'dir') throw new VfsError('ENOENT', src);
-    const srcName = s.slice(srcParentPath === '/' ? 1 : srcParentPath.length + 1);
+    const srcName = VFS_P.strSlice(s, srcParentPath === '/' ? 1 : srcParentPath.length + 1);
 
     const { dir: dstParent, name: dstName } = this.parentOf(d, dst);
+    assertEntryName(dstName);
 
-    const dstNode = dstParent.children.get(dstName);
+    const dstNode = VFS_P.mapGet(dstParent.children, dstName);
     if (dstNode) {
       if (srcNode.kind !== 'dir' && dstNode.kind === 'dir') throw new VfsError('EISDIR', dst);
       if (srcNode.kind === 'dir' && dstNode.kind !== 'dir') throw new VfsError('ENOTDIR', dst);
-      if (dstNode.kind === 'dir' && dstNode.children.size > 0) throw new VfsError('ENOTEMPTY', dst);
-      dstParent.children.delete(dstName);
+      if (dstNode.kind === 'dir' && VFS_P.mapSize(dstNode.children) > 0)
+        throw new VfsError('ENOTEMPTY', dst);
+      VFS_P.mapDelete(dstParent.children, dstName);
       dstParent.sortedDirents = null;
     }
     // Move the live node reference — O(1) on the memory backend, mtime untouched.
-    srcParent.children.delete(srcName);
+    VFS_P.mapDelete(srcParent.children, srcName);
     srcParent.sortedDirents = null;
-    dstParent.children.set(dstName, srcNode);
+    VFS_P.mapSet(dstParent.children, dstName, srcNode);
     dstParent.sortedDirents = null;
-    const now = Date.now();
+    const now = safeNow();
     srcParent.mtime = now;
     dstParent.mtime = now;
   }

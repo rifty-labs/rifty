@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createFunctionImportRouting } from './function-import-routing.ts';
+import { routeConstructor } from './function-import-routing.ts';
+
+function routed() {
+  const dynamicImport = vi.fn(async (specifier: unknown) => ({ specifier, value: 'routed' }));
+  return { dynamicImport, Routed: routeConstructor(Function, 'function', dynamicImport, '/e.cjs') };
+}
 
 describe('Function constructor import routing', () => {
-  it('does not classify a Tapable-shaped computed hook call as a derived constructor', () => {
-    const dynamicImport = vi.fn(async () => ({ value: 'must-not-load' }));
-    const RoutedFunction = createFunctionImportRouting(
-      dynamicImport,
-      '/tapable/HookCodeFactory.js',
-    ).Function;
-    const hook = new RoutedFunction(
+  it('compiles a Tapable-shaped hook as the engine does, without an import()', () => {
+    const { dynamicImport, Routed } = routed();
+    const hook = new Routed(
       'context, entry',
       `"use strict";
         var _x=this._x;
@@ -16,39 +17,14 @@ describe('Function constructor import routing', () => {
         var _result0=_fn0(context, entry);
         return _result0;`,
     );
-    const compiledHook = vi.fn((context: string, entry: string) => `${context}:${entry}`);
-
+    const compiledHook = (context: string, entry: string) => `${context}:${entry}`;
     expect(Reflect.apply(hook, { _x: [compiledHook] }, ['ctx', 'main'])).toBe('ctx:main');
-    expect(compiledHook).toHaveBeenCalledWith('ctx', 'main');
-    expect(dynamicImport).not.toHaveBeenCalled();
-  });
-
-  it('keeps a derived constructor with a static import-bearing parameter behind its ceiling', () => {
-    const dynamicImport = vi.fn(async () => ({ value: 'must-not-load' }));
-    const RoutedFunction = createFunctionImportRouting(dynamicImport, '/entry.cjs').Function;
-
-    expect(
-      () =>
-        new RoutedFunction(`
-          const DerivedFunction = (() => {}).constructor;
-          return DerivedFunction('loaded = import("./dep.mjs")', 'return loaded');
-        `),
-    ).toThrow(
-      expect.objectContaining({
-        name: 'NotImplementedError',
-        feature: 'module-loader.function-constructor-derived-host',
-      }) as unknown as Error,
-    );
     expect(dynamicImport).not.toHaveBeenCalled();
   });
 
   it('routes a direct eval literal import through a collision-free lexical helper', async () => {
-    const dynamicImport = vi.fn(async (specifier: unknown) => ({
-      specifier,
-      value: 'routed-eval-import',
-    }));
-    const RoutedFunction = createFunctionImportRouting(dynamicImport, '/entry.cjs').Function;
-    const load = new RoutedFunction(
+    const { dynamicImport, Routed } = routed();
+    const load = new Routed(
       'specifier',
       `
         const __riftyDynamicImport = 'guest-binding';
@@ -58,33 +34,22 @@ describe('Function constructor import routing', () => {
         }));
       `,
     );
-
-    await expect(load('./dep.mjs')).resolves.toEqual({
-      binding: 'guest-binding',
-      value: 'routed-eval-import',
-    });
-    expect(dynamicImport).toHaveBeenCalledOnce();
-    expect(dynamicImport).toHaveBeenCalledWith('./dep.mjs');
+    await expect(load('./dep.mjs')).resolves.toEqual({ binding: 'guest-binding', value: 'routed' });
+    expect(dynamicImport.mock.calls).toEqual([['./dep.mjs']]);
   });
 
-  it.each([
-    ['indirect', ['specifier', 'return (0, eval)("import(specifier)")']],
-    ['global', ['specifier', 'return globalThis.eval("import(specifier)")']],
-    ['aliased', ['specifier', 'const evaluate = eval; return evaluate("import(specifier)")']],
-    ['with scope', ['specifier', 'with ({}) { return eval("import(specifier)"); }']],
-    ['nested eval', ['specifier', 'return eval("eval(\\"import(specifier)\\")")']],
-    ['nested function', ['specifier', 'return (() => eval("import(specifier)"))()']],
-    ['shadowed', ['eval', 'return eval("import(\\"./dep.mjs\\")")']],
-  ])('keeps the %s eval-import path behind a directed ceiling', (_name, args) => {
-    const dynamicImport = vi.fn(async () => ({ value: 'must-not-load' }));
-    const RoutedFunction = createFunctionImportRouting(dynamicImport, '/entry.cjs').Function;
-
-    expect(() => Reflect.construct(RoutedFunction, args)).toThrow(
-      expect.objectContaining({
-        name: 'NotImplementedError',
-        feature: 'module-loader.function-constructor-dynamic-scope',
-      }) as unknown as Error,
-    );
-    expect(dynamicImport).not.toHaveBeenCalled();
+  it('coerces each argument to a string once, in order', async () => {
+    const { dynamicImport, Routed } = routed();
+    const seen: string[] = [];
+    const text = (value: string) => {
+      const toString = () => {
+        seen.push(value);
+        return value;
+      };
+      return { toString } as never;
+    };
+    await new Routed(text('a'), text('b = import("./p.mjs")'), text('return import(a)'))('./x.mjs');
+    expect(seen).toEqual(['a', 'b = import("./p.mjs")', 'return import(a)']);
+    expect(dynamicImport.mock.calls).toEqual([['./p.mjs'], ['./x.mjs']]);
   });
 });

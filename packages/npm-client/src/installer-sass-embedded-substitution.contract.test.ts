@@ -23,7 +23,7 @@ import {
   officialArchiveFiles,
 } from './_test-fixtures/sass-embedded-substitution.ts';
 import { closureHashOf } from './closure-hash.ts';
-import { EDDY_BUNDLE_FORMAT, packEddyBundle } from './eddy-bundle.ts';
+import { EDDY_BUNDLE_FORMAT, bundleLockfile, packEddyBundle } from './eddy-bundle.ts';
 import { type InstallOptions, type InstallResult, install } from './installer.ts';
 import { shadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import type { Lockfile } from './linker.ts';
@@ -460,9 +460,10 @@ async function boundedSettlement<T>(operation: Promise<T>, label: string) {
 }
 
 async function eddyBundleFor(
-  lockfile: Lockfile,
+  resolved: Lockfile,
   entries: readonly RegistryEntry[],
 ): Promise<Uint8Array> {
+  const lockfile = bundleLockfile(resolved);
   const byUrl = new Map(entries.map((entry) => [entry.manifest.dist.tarball, entry]));
   const tarballs: Array<{
     readonly bytes: Uint8Array;
@@ -1688,6 +1689,21 @@ describe('sass-embedded acquisition/cache failure publication', () => {
       await expectExactMaterialization(seeded, vfs, result, registry, cache, reports);
     },
   );
+});
+
+// npm 11.21.3 over the same two manifests: `.bin/sass` → `../sass/sass.js`.
+it('[fault: provenance-lie] the twin asked for by its own name brings its command', async () => {
+  const fixture = await scopeFixture('root');
+  const registry = new SassFixtureRegistry(fixture.entries);
+  const vfs = await project();
+  const run = (dependencies: Record<string, string>) =>
+    installFixture({ dependencies }, vfs, registry, new LedgerTarballCache(), []);
+  await run(fixture.dependencies);
+  for (const _ of ['replaced', 'again']) {
+    const { lockfile } = await run({ [SASS_SOURCE]: SASS_SOURCE_VERSION });
+    expect(await vfs.readFileText(`${ROOT}/${fixture.binPath}`)).toContain('../sass/sass.js');
+    expect(lockfile.packages[fixture.sourcePath]?.bin).toEqual({ sass: 'sass.js' });
+  }
 });
 
 describe('sass-embedded facade/bin VFS fault publication', () => {

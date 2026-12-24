@@ -15,6 +15,7 @@ export {
   // container layout the client streams (no cross-package string drift).
   LOCKFILE_FILE,
   MANIFEST_FILE,
+  bundleLockfile,
   packEddyBundle,
   unpackEddyBundle,
   type EddyBundleContents,

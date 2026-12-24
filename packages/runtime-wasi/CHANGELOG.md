@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Take `@riftydev/vfs` values from `/internal`, which links no OPFS code: a no-COI owner without OPFS storage requests none.
+- Symbolic links (ADR-0596), as Node 24's `node:wasi` (uvwasi), checked against it live (`path-uvwasi.test.ts`): `path_filestat_get` honours `SYMLINK_FOLLOW` (filetype 7 for a link not followed), `fd_readdir` reports d_type 7, `path_readlink` returns the target (`ENOBUFS` when it fills `buf_len`), `path_symlink` creates a link (absolute target `EPERM`, empty `EINVAL`, a target climbing above its own start `ENOTCAPABLE`). `path_open` with `O_CREAT` on a directory (a link to one included) is `EISDIR`, with `O_EXCL` `EEXIST`, with `O_DIRECTORY` `EINVAL`, `O_TRUNC` on one `EISDIR` (was: a directory fd), `O_DIRECTORY` through a link loop `ELOOP`; a directory fd keeps its path as written. Paths collapse lexically (`..` after a link climbs its name) and must stay inside the base fd's directory: `..` above it or an absolute guest path is `ENOTCAPABLE` (was: `..` reached outside the preopen). With `SYMLINK_FOLLOW` a final link is followed by the call (≤ 31; an absolute or leaving target `ENOTCAPABLE`); without it `path_open` lets open(2) follow it (`O_CREAT|O_EXCL` on a link `EEXIST`, `O_CREAT` through a dangling one creates the target). A link before the final name is walked unchecked, as uvwasi leaves it to the kernel: not a sandbox, the realm's namespace bounds the guest; unlink/rmdir/rename act on the link itself.
+- `path_rename` is a rename (directories and links move), no longer a file read-write-delete.
+- `path_filestat_get` writes `nlink`/`size`/`mtim` at their preview1 offsets (size was written into `nlink`). `fd_readdir` dirents are 24 bytes (were 21: names landed 3 bytes early) and the last record is cut at the buffer's end, so a full buffer tells the guest to read on.
+- `WasiOptions.stdio` (`WasiStdio`): byte-exact guest stdio (ADR-0589) — `write(fd, bytes)` gets a copy of each stdout/stderr iovec and returns a WASI errno, `read(length)` feeds stdin (bytes, empty = EOF, or an errno). Replaces the `stdout`/`stderr`/`stdin` callbacks when given; those keep their contract.
+- `fd_read` on stdin pulls once, only while nothing is read yet, asking for all iovecs' capacity (POSIX `readv`: a multi-iovec read fills them from what is available).
+- Byte copies are explicit (`new Uint8Array`), never a receiver's `slice` (a Buffer's is a view, as Node's).
+- Manifest `repository`, `homepage` and `bugs` name `rifty-labs/rifty` (the repository moved there on 2026-12-06); npm provenance compares `repository` with the publishing repository.
 - WASM boot fetches through the host I/O boundary, independent of guest Node Fetch globals (ADR-0541).
 
 ### Added

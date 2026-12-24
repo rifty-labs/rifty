@@ -1,4 +1,4 @@
-import { inheritPageHeapSizeLimit } from '@riftydev/io';
+import { type PageMemory, inheritPageMemory } from '@riftydev/io';
 import {
   type KernelProcessSpec,
   type KernelSyncApi,
@@ -26,6 +26,7 @@ import {
   drainProgramEntry,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
+import { installRealmFunction } from '../module-loader/realm-function.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { nodeEvalEntryOptions } from '../node-cli-invocation.ts';
 import { installConsole } from '../repl/console.ts';
@@ -38,7 +39,7 @@ import { installNodeRuntime } from './node-runtime.ts';
 import { installRemoteSyncFs } from './sync-rpc-fs.ts';
 
 export interface NoCoiChildInit {
-  readonly pageHeapSizeLimit?: number;
+  readonly pageMemory?: PageMemory;
   readonly type: 'no-coi-child-init';
   readonly transport: NoCoiChildTransport;
   readonly pid: number;
@@ -137,7 +138,7 @@ export function installNoCoiChildWorker(
           }
         : {};
       publishKernelProcessSpec(spec);
-      inheritPageHeapSizeLimit(init.pageHeapSizeLimit);
+      inheritPageMemory(init.pageMemory);
       await installNodeRuntime(spec, fetch);
       const proc = (globalThis as unknown as { process: NodeProcess }).process;
       setActiveNodeProcessBootstrap(proc, true);
@@ -152,6 +153,7 @@ export function installNoCoiChildWorker(
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
+      installRealmFunction();
       if (init.eval !== undefined) {
         await runNodeEntry({
           ...nodeEvalEntryOptions(init.eval),

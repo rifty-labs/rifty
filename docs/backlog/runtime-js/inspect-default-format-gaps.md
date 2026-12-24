@@ -30,6 +30,9 @@ inspector cuts the string itself (`…'`, 206 chars). `Object.create(null)`
 The same cut reaches `console.table` cells since PR #995 (cells through inspect, as Node's
 `_inspect`): `table(['a'.repeat(120) + 'Z'])` Node shows the whole string, rifty ends it `…`.
 
+2026-12-23 (PR #1042 review): `console.log(Object.assign(Object.create(null), { a: 1 }))`: Node
+`[Object: null prototype] { a: 1 }`, rifty `{ a: 1 }`. Every `node:sqlite` row prints so.
+
 2026-11-24 (probe of the `%s` dispatch unit, PR #449, `util.format('%s', v)` = inspect at
 depth 0, parity-runner and isolate `runCode` vs `node -e` v24.16.0): `class T { get
 [Symbol.toStringTag]() { return 'Tag' } }` → Node `T [Tag] {}`, rifty `T {}`;

@@ -1,1 +1,0 @@
-- Tests only, no product change: the streams-scenario browser twin is 3 spec files (`tests/browser-unit/streams-scenario-{carrier,matrices,consumers}.spec.ts`); comments and the fixture README name them.

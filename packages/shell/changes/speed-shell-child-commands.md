@@ -1,1 +1,0 @@
-- `@riftydev/shell/child-commands` also exports `ShellCommandLifecycleError` and the `CommandContext` type (same class as the root export): a host that names them loads no `Shell`.

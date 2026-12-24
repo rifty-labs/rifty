@@ -175,12 +175,12 @@ const viteCommandMatrix = {
     [
       'Saved Vite 8 projects after the default moved to 8.4.1 (2026-12-09)',
       '⚠️',
-      "A Vite 8 playground project saved before 2026-12-09 still opens, edits kept, on its saved tree: Vite 8.0.16 with its runtime override and binding 1.0.3, so the park panic above; nothing tells the user that the starter moved (a saved snapshot project is matched by kind/id/template/port only, ADR-0394). A Vite 8 scratch from before 2026-12-09 (edited or not) stays on 8.0.16 and cannot be saved: Save compares it with the new starter's baseline and fails with `ProjectDefinitionMismatchError` (its message says the starter changed, the scratch and its edits stay and keep working, and Reset discards them); the edits stay in the scratch. Reset to starter… moves either to 8.4.1 and discards its edits; a copy can be kept first with the stopped project's Export (status bar) or Download workspace archive. A durable Workbench `projects.vite` project naming no Vite version, defined before 2026-12-09, does not open: `ProjectDefinitionMismatchError` says its definition changed and that resetting or deleting it discards its saved files; to keep it and 8.0.16, pass `viteVersion: '8.0.16'` plus the `/vite.config.js` earlier releases generated (only if the project brought no Vite config of its own: it was generated for no other): together they restore its earlier definition byte for byte, runtime override included. A project saved by 0.12.0 also needs its `package-lock.json` deleted while still on 0.12.0 (packages then resolve again, so versions may change): this release refuses that lock, whatever its Vite version (`lightningcss.md`, older catalog; the host sees only `PackageAcquisitionError: package install failed for <id>`), and once it has opened the storage 0.12.0 no longer can (`opfs.replica.mode`). A project naming no Vite that brings a lock pinning 8.0.16 installs 8.4.1 and rewrites the lock, as npm 11.17.0 does with the declared manifest.",
+      "A Vite 8 playground project saved before 2026-12-09 still opens, edits kept, on its saved tree: Vite 8.0.16 with its runtime override and binding 1.0.3, so the park panic above; nothing tells the user that the starter moved (a saved snapshot project is matched by kind/id/template/port only, ADR-0394). A Vite 8 scratch from before 2026-12-09 (edited or not) stays on 8.0.16 and cannot be saved: Save compares it with the new starter's baseline and fails with `ProjectDefinitionMismatchError` (its message says the starter changed, the scratch and its edits stay and keep working, and Reset discards them); the edits stay in the scratch. Reset to starter… moves either to 8.4.1 and discards its edits; a copy can be kept first with the stopped project's Export (status bar) or Download workspace archive. A durable Workbench `projects.vite` project naming no Vite version, defined before 2026-12-09, does not open: `ProjectDefinitionMismatchError` says its definition changed and that resetting or deleting it discards its saved files; to keep it and 8.0.16, pass `viteVersion: '8.0.16'` plus the `/vite.config.js` earlier releases generated (only if the project brought no Vite config of its own: it was generated for no other): together they restore its earlier definition byte for byte, runtime override included. A project saved by 0.12.0 whose definition matches opens on its files, whatever its Vite version; its lock is of an older catalog (`lightningcss.md`), so `workbench.health` names the command that restores its packages, `rm -f package-lock.json && npm install` (they resolve again, so versions may change; ADR-0635). Once this release has opened the storage, 0.12.0 no longer can (`opfs.replica.mode`). A project naming no Vite that brings a lock pinning 8.0.16 installs 8.4.1 and rewrites the lock, as npm 11.17.0 does with the declared manifest.",
     ],
     [
       'Project without a Vite config (`projects.vite()`, default Vite 8.4.1)',
       '⚠️',
-      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`). Vite 8.4.1 does not start a second time in one project (exit 1, `Found another Vite`), with or without a config: its lock outlives the stopped server and a page reload. Deleting `node_modules/.vite/lock` lets it start; Vite 7.3.6 has no such lock.',
+      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`).',
     ],
     [
       'Vite 8.4.1 esbuild isolation',
@@ -234,7 +234,7 @@ const matrices = [
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
     intro:
-      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation compiles Node's `deps/zlib` once per realm. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
+      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation reads `zlib.wasm` (Node's `deps/zlib`, 63 KB, a file beside the worker's own, ADR-0640) and compiles it once per realm; a host that does not serve it gets an error naming the file. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
     rows: [
       [
         '`gzip` / `gunzip`, `deflate` / `inflate`, `deflateRaw` / `inflateRaw`, `unzip`',
@@ -649,7 +649,22 @@ const matrices = [
         '❌',
         'Out of the current browser/VFS-backed subset — throw `NotImplementedError`; `am` needs a real mailbox engine, never a fake patch applier',
       ],
-      ['gc / repack / prune / reflog / bisect / blame / hooks', '❌', 'Out of the v1 subset'],
+      ['gc / repack / prune / reflog / bisect / blame', '❌', 'Out of the v1 subset'],
+      [
+        'Two writers at once',
+        '⚠️',
+        'The second waits for its turn, then runs; after 5 s of waiting for all writers before it, it is refused, status 128. Also between a program, the terminal and the Source Control panel. The terminal and the panel first wait for each other, and for an install, without a limit. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. A `.git` link pointed at another repository during the wait: the write goes there out of turn. `pull` holds the repository while the network answers, git does not. `fetch`, `push` and `apply` do not wait. Two `clone`s into one directory at once can both report success. `git-lock.fault.test.ts`, `git-writers.contract.test.ts`, browser spec `child-process-commands`',
+      ],
+      [
+        'A killed git (`kill()`, `timeout`, Ctrl-C)',
+        '⚠️',
+        'The process ends for its parent; the verb finishes its writes, and a push is still sent. The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
+      ],
+      [
+        'Hooks (`.git/hooks`, `core.hooksPath`, husky)',
+        '❌',
+        'Never run. A commit made or a push sent names on stderr each executable hook git would have run for it: `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. A push names `pre-push` only, not `reference-transaction`, which git also runs when a remote-tracking ref moves. Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).',
+      ],
     ],
     tests: [
       '`packages/git/tests/commit-sha-parity.test.ts`',
@@ -668,7 +683,7 @@ const matrices = [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',
       'Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.',
       'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`.',
-      'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, hooks, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',
+      'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',
     ],
   },
   esbuildMatrix,

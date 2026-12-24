@@ -69,6 +69,22 @@ describe('MemoryFsSync.describe', () => {
     expect(described(fs)).toHaveLength(1);
   });
 
+  it('describe() releases ADR-0576 #room so a later range write never mutates handed-out bytes', () => {
+    const { fsSync: fs } = createMemoryFs();
+    fs.writeFileSync('/f', new Uint8Array([1, 2]));
+    // First range write allocates #room (doubling backing).
+    fs.writeFileRangeSync('/f', new Uint8Array([3]), null);
+    let handed: Uint8Array | undefined;
+    fs.describe((node) => {
+      if (node.kind === 'file' && node.path === '/f') handed = node.bytes;
+    });
+    expect(Array.from(handed ?? [])).toEqual([1, 2, 3]);
+    // Subsequent in-place range write must copy first, leaving `handed` unchanged.
+    fs.writeFileRangeSync('/f', new Uint8Array([99]), 0);
+    expect(Array.from(handed ?? [])).toEqual([1, 2, 3]);
+    expect(Array.from(fs.readFileBytesSync('/f'))).toEqual([99, 2, 3]);
+  });
+
   it('reaches each node from its parent: no path-addressed backend call', () => {
     const { fsSync: fs } = createMemoryFs();
     fs.mkdirSync('/a/b/c', { recursive: true });
@@ -101,5 +117,25 @@ describe('MemoryFsSync.describe', () => {
     const got = described(fs);
     expect(got).toHaveLength(20_001);
     expect(got.every(([n, depth]) => n.path.length === (depth === 0 ? 1 : 2 * depth))).toBe(true);
+  });
+
+  it('refuses directory cycles and unbranded forged nodes (defense in depth, ADR-0626)', () => {
+    const { fsSync: fsCycle, backend: bCycle } = createMemoryFs();
+    fsCycle.mkdirSync('/a', {});
+    const dirA = bCycle.root.children.get('a');
+    expect(dirA?.kind).toBe('dir');
+    if (dirA?.kind === 'dir') dirA.children.set('loop', bCycle.root);
+    expect(() => described(fsCycle)).toThrow(TypeError);
+
+    const { fsSync: fsForged, backend: bForged } = createMemoryFs();
+    bForged.root.children.set('forged', {
+      kind: 'file',
+      data: new Uint8Array([1, 2, 3]),
+      mtime: 1,
+      atime: 1,
+      mode: 0o644,
+      metadata: { ino: 1, birthtime: 1, ctime: 1 },
+    } as never);
+    expect(() => described(fsForged)).toThrow(TypeError);
   });
 });

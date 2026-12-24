@@ -1,1 +1,0 @@
-- Console output and nested inspection show shallow `Timeout` handles, keeping sibling timers’ arguments private.
