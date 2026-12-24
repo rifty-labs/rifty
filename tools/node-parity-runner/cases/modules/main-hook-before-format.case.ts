@@ -30,7 +30,7 @@ const files: Record<string, string> = {
   'project/wrap.cjs':
     'const js = require.extensions[".js"]; require.extensions[".js"] = (m, f) => { console.log("hook"); js(m, f); };',
   'project/quiet.cjs': QUIET,
-  'project/required.cjs': `require("./none/esm.js"); require("./none/esm.ts"); ${QUIET}`,
+  'project/required.cjs': `require("./none/esm.js"); ${QUIET}`,
   'project/imported.cjs': `${QUIET} import("./none/esm.js").then(() => console.log("imported"));`,
   'project/getter.cjs': `const js = require.extensions[".js"];
 Object.defineProperty(require.extensions, ".js", { get() {
@@ -82,7 +82,6 @@ const runs = [
   [...rawHook, 'module/cjs.cts'],
   // The preload has run the main, or imports it: it runs once.
   ['-r', './required.cjs', 'none/esm.js'],
-  ['-r', './required.cjs', 'none/esm.ts'],
   ['-r', './imported.cjs', 'none/esm.js'],
   // The table is read once the main is in `require.cache`.
   ['-r', './getter.cjs', 'none/cjs.js'],

@@ -707,11 +707,10 @@ function createModuleLoaderCore(
       () => {
         const main = resolver.resolve(specifier, { fromFile: from, esm: true, main: true });
         // An ES module `.js` or extensionless main goes past its hook (compat `require.extensions`).
-        const asked = main.typescript || main.kind === 'unknown';
-        return asked &&
-          !takesEsmLoader(main) &&
-          !defaultRequiredEsm.has(main.id) &&
-          hasGuestHook(main.id, deps)
+        // One of an unknown extension the preload has run is refused, not run again.
+        const asked =
+          main.typescript || (main.kind === 'unknown' && !defaultRequiredEsm.has(main.id));
+        return asked && !takesEsmLoader(main) && hasGuestHook(main.id, deps)
           ? { ...main, kind: 'cjs', typescript: false }
           : main;
       },

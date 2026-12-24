@@ -32,11 +32,12 @@ to `import` (`loadESMFromCJS`).
 Asking the hook first for every main (PR #1224 at 01c87239b, narrowed after review) also needs, each
 seen worse than going past the hook:
 
-- a preload that has `require()`d the main as an ES module: Node runs it once, its load cache answers;
+- a preload that has `require()`d the main as an ES module: Node runs it once, its load cache answers.
+  A `.ts` main under a hook runs twice today;
 - a preload whose `import()` of the main is in flight: Node ends 0, rifty `CJS import did not produce a
   loaded record`, exit 1. A `.ts` main has this today;
-- the hook table read only once the main is in `require.cache` (an accessor on it). A `.ts` main reads
-  it before.
+- the hook table read only once the main is in `require.cache` (an accessor on it). A `.ts` main
+  and an ES module one of an unknown extension (`.tsx`) read it before.
 
 A `cli.foo` main (a `.ts` one under `--no-strip-types`) its `-r` preload has `require()`d as an ES module:
 rifty runs it there, then refuses the main (`ERR_UNKNOWN_FILE_EXTENSION`, exit 1); Node exits 0.
