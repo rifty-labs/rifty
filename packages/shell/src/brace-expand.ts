@@ -62,10 +62,8 @@ interface Group {
   readonly range?: readonly Item[][];
 }
 
-const beginsNumber = (items: readonly Item[], at: number): boolean => {
-  const digit = items[at] === '+' || items[at] === '-' ? items[at + 1] : items[at];
-  return typeof digit === 'string' && /\d/u.test(digit);
-};
+/** What bash takes for a range at first, and leaves as it stands when it is none. */
+const LIKE_RANGE = /^(?:[+-]?\d(?:(?!\.\.).)*\.\.[+-]?\d|[a-zA-Z]\.\.[a-zA-Z]\.)/su;
 
 /** The group that the `{` at `open` begins; `undefined` when that `{` is text. */
 function groupAt(items: readonly Item[], open: number, end: number): Group | undefined {
@@ -83,8 +81,8 @@ function groupAt(items: readonly Item[], open: number, end: number): Group | und
       const content = items.slice(open + 1, i);
       const range = sequence(content);
       if (range) return { close: i, commas, range };
-      const sides = content.findIndex((each, at) => each === '.' && content[at + 1] === '.');
-      if (!beginsNumber(content, 0) || !beginsNumber(content, sides + 2)) return undefined;
+      const text = content.map((each) => (typeof each === 'string' ? each : '\0')).join('');
+      if (!LIKE_RANGE.test(text)) return undefined;
       return { close: i, commas, range: [items.slice(open, i + 1)] };
     }
   }

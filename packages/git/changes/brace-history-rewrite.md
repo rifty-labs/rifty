@@ -5,4 +5,5 @@
 ### Fixed
 
 - `git branch -vv` and `git branch -d` count exactly whatever the dates of the commits are, and refuse, as git does, when a commit they need is lost.
-- `git checkout` away from a detached HEAD no longer lists commits a branch still has when commit dates run backwards; git itself may.
+- `git checkout` away from a detached HEAD no longer lists commits a branch still has when a clock was wrong by less than a week; git itself may.
+- `git branch -d` and `-vv` go by `git replace` and by a `.git/shallow` in capitals; a damaged `.git/shallow` is an error.

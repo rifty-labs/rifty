@@ -73,10 +73,25 @@ it.each([
   expect(await apart(from, other, again.read)).toEqual({ ahead, behind: between - ahead });
   expect(again.reads.length).toBeLessThanOrEqual(between + 1 + 40);
 });
-it('one date far back does not make it read the whole history', async () => {
-  const { reads, read } = history([...line(10_000), '-1 9990', '100000 10000']);
-  expect(await leftBehind('10001', ['9999'], read)).toEqual(['10001', '10000']);
-  expect(reads.length).toBeLessThanOrEqual(100);
+describe('beside an unrelated branch of 10,000 commits, a day apart', () => {
+  // 10000 <- 10001 <- 10002 is ours, 10001 is on a branch.
+  const day = 86_400;
+  const beside = (after: number, tip = 20) => [
+    ...Array.from({ length: 10_000 }, (_, i) => `${i * day}${i ? ` ${i - 1}` : ''}`),
+    ...['0', '10 10000', `${tip} 10001`].map((commit) => {
+      const [date, ...parents] = commit.split(' ');
+      return [Number(date) + (10_000 + after) * day, ...parents].join(' ');
+    }),
+  ];
+  it.each([
+    ['ended a month before', beside(30), 10],
+    ['ended a day before', beside(1), 20],
+    ['ended a month before, our tip dated 1970', beside(30, -10_030 * day), 10],
+  ])('%s: reads little', async (_, commits, most) => {
+    const { reads, read } = history(commits);
+    expect(await leftBehind('10002', ['9999', '10001'], read)).toEqual(['10002']);
+    expect(reads.length).toBeLessThanOrEqual(most);
+  });
 });
 
 describe('a merge of 40 roots holds the commit', () => {
@@ -103,6 +118,28 @@ it.each([10, 25])(
     expect(await apart('0', `${count}`, read)).toEqual({ ahead: 0, behind: count });
   },
 );
+
+it.each([
+  ['6 days', 6, []],
+  // One commit too many, never one too few.
+  ['a month', 30, ['0']],
+])('a clock %s ahead for the first commit', async (_, days, list) => {
+  const { read } = history(line(26, { 0: days * 86_400 }));
+  expect(await leftBehind('0', ['25'], read)).toEqual(list);
+  expect(await apart('0', '25', read)).toEqual({ ahead: 0, behind: 25 });
+  expect(await apart('25', '0', read)).toEqual({ ahead: 25, behind: 0 });
+});
+
+it('reads no further than a short unrelated branch goes', async () => {
+  // 10000 <- … <- 10049 is unrelated, as new as the last fifty of the line; 10050 is ours.
+  const short = Array.from(
+    { length: 50 },
+    (_, i) => `${99_500 + i * 10}${i ? ` ${9999 + i}` : ''}`,
+  );
+  const { reads, read } = history([...line(10_000), ...short, '100000 9999']);
+  expect(await leftBehind('10050', ['9999', '10049'], read)).toEqual(['10050']);
+  expect(reads.length).toBeLessThanOrEqual(110);
+});
 
 // 3 -> 2 -> 1 -> 0 and 4 -> 0.
 const torn = ['0', '10 0', '20 1', '30 2', '40 0'];

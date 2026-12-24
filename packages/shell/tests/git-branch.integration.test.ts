@@ -430,6 +430,30 @@ it.each(Object.keys(HISTORIES))('%s: ahead, behind, merged', async (name) => {
   for (const form of ['branch -vv', 'branch -d topic']) await same(form, HISTORIES[name]);
 });
 
+const apart = history({ a: [1], b: [2, 'a'] }, 'a', 'b');
+const shallow = (text: (oid: string) => string) => (r: Repo) => {
+  apart(r);
+  r.write('.git/shallow', text(native(r.dir, ['rev-parse', 'main']).out.trim()));
+};
+const CUT: Record<string, (r: Repo) => void> = {
+  'history ends at main': shallow((oid) => `${oid}\n`),
+  'the same in capitals, no line end': shallow((oid) => oid.toUpperCase()),
+  '.git/shallow is empty': shallow(() => ''),
+  '.git/shallow is no list': shallow(() => 'garbage\n'),
+  '.git/shallow has an empty line': shallow((oid) => `${oid}\n\n`),
+  'main is replaced by a commit without parents': (r) => {
+    apart(r);
+    r.git('replace', '--graft', 'main');
+  },
+  'topic is replaced by a commit main has not': (r) => {
+    apart(r);
+    r.git('replace', 'topic', 'side');
+  },
+};
+it.each(Object.keys(CUT))('%s: ahead, behind, merged', async (name) => {
+  for (const form of ['branch -vv', 'branch -d topic']) await same(form, CUT[name]);
+});
+
 const TORN: Record<string, [refused: string, setup: (r: Repo) => void]> = {
   'the parent of topic, main on topic': ['-d', history({ e: [1], f: [2, 'e'] }, 'f', 'f', 'e')],
   'the parent of topic, main over it': [
@@ -517,6 +541,27 @@ it('a pack is read as often for forty branches as for one', async () => {
   for (const line of ['branch -avv', 'checkout main', 'branch -d old']) {
     expect([line, await reads(40, line)]).toEqual([line, await reads(1, line)]);
   }
+});
+
+it('a commit is read once for forty branches', async () => {
+  const dir = join(root, 'loose');
+  cpSync(base, dir, { recursive: true });
+  const r = new Repo(dir);
+  for (let i = 0; i < 40; i++) {
+    r.git('branch', `b${i}`, i % 2 ? 'old' : 'side').git('config', `branch.b${i}.remote`, '.');
+    r.git('config', `branch.b${i}.merge`, 'refs/heads/main');
+  }
+  installMemoryFs();
+  load(dir, '/r');
+  const read = vi.spyOn(syncMirror(), 'readFileBytesSync');
+  const { exitCode } = await new Shell({ cwd: '/r', env: ENV }).run('git branch -vv');
+  const objects = read.mock.calls.flatMap(([path]) =>
+    /objects\/[0-9a-f]{2}\//.test(path) ? [path] : [],
+  );
+  read.mockRestore();
+  expect(exitCode).toBe(0);
+  expect(objects.length).toBeGreaterThan(3);
+  expect(new Set(objects).size).toBe(objects.length);
 });
 
 it.each([

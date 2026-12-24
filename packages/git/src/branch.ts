@@ -9,7 +9,7 @@ import { FileSystem } from 'isomorphic-git/models';
 import { BranchExistsError, BranchRefusal, NotCommitError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { aheadBehind, subjectOf } from './left-behind.ts';
+import { type History, aheadBehind, commitOf, subjectOf } from './left-behind.ts';
 import { type RefValue, readRefs, refDeleter, refsNamed, withoutEnd } from './refs.ts';
 import {
   type Repo,
@@ -204,7 +204,7 @@ async function remove(
     const deleted = at.target ?? at.oid;
     if (remote || force) return { name, deleted, warnings: [] };
     const within = async (oid: string) =>
-      (await aheadBehind({ fs, dir, cache }, at.oid, oid)).ahead === 0;
+      (await aheadBehind({ fs, dir, refs, cache }, at.oid, oid)).ahead === 0;
     const upstream = await upstreamOf(repo, name);
     const base = upstream && refs.get(upstream);
     const inHead = head !== undefined && (await within(head));
@@ -265,12 +265,8 @@ export async function listBranchEntries(
   { local, remote, verbose }: { local: boolean; remote: boolean; verbose?: boolean },
 ): Promise<BranchEntry[]> {
   const { fs, dir } = repo;
-  const cached = { fs, dir, cache: {} };
   const refs = await readRefs(repo);
-  const subject = async (oid: string) => {
-    const { commit } = await git.readCommit({ ...cached, oid });
-    return subjectOf(commit.message);
-  };
+  const cached: History = { fs, dir, refs, cache: {} };
   const entries: BranchEntry[] = [];
   const current = await currentOf(repo);
   if (local && current === undefined) {
@@ -301,7 +297,7 @@ export async function listBranchEntries(
     const apart = base && base !== entry.oid && (await aheadBehind(cached, entry.oid, base));
     entries[i] = {
       ...entry,
-      subject: await subject(entry.oid),
+      subject: subjectOf((await commitOf(cached, entry.oid)).message),
       upstream:
         ref === undefined
           ? undefined

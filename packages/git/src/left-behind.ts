@@ -3,12 +3,13 @@ import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type ReadCommit, apart, leftBehind } from './only-in.ts';
-import { readRefs } from './refs.ts';
+import { type RefValue, readRefs } from './refs.ts';
 import { gitdirOf } from './switch-tree.ts';
 
-interface History {
+export interface History {
   readonly fs: GitFs;
   readonly dir: string;
+  readonly refs: ReadonlyMap<string, RefValue>;
   readonly cache: { commits?: Map<string, CommitObject> };
 }
 
@@ -19,9 +20,10 @@ export async function commitsLeftBehind(
   to: string,
 ): Promise<{ oid: string; subject: string }[]> {
   // One parse of each pack.
-  const repo: History = { fs, dir, cache: {} };
+  const refs = await readRefs({ fs, dir });
+  const repo: History = { fs, dir, refs, cache: {} };
   const held = [to];
-  for (const { oid: named } of (await readRefs(repo)).values()) {
+  for (const { oid: named } of refs.values()) {
     let oid = named;
     let object = await git.readObject({ ...repo, oid });
     while (object.type === 'tag') {
@@ -37,33 +39,40 @@ export async function commitsLeftBehind(
 /** Commits whose parents were not fetched: git reads them as having none. */
 export async function shallowOf({ fs, dir }: { fs: GitFs; dir: string }): Promise<string> {
   const path = `${await gitdirOf(fs, dir)}/shallow`;
-  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
+  const text = String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
+  for (const line of text.match(/.*\n|.+$/g) ?? []) {
+    if (!/^[0-9a-f]{40}/i.test(line)) throw new Error(`bad shallow line: ${line}`);
+  }
+  return text.toLowerCase();
 }
 
 /** How many commits only `one` has, and how many only `other`. */
 export const aheadBehind = async (repo: History, one: string, other: string) =>
   apart(one, other, await reader(repo));
 
+/** Parsed once for all branches a list compares. */
+export async function commitOf(repo: History, oid: string): Promise<CommitObject> {
+  const { fs, dir, refs, cache } = repo;
+  cache.commits ??= new Map();
+  const known = cache.commits.get(oid);
+  if (known) return known;
+  // `git replace`: another commit stands for this one.
+  const at = refs.get(`refs/replace/${oid}`)?.oid ?? oid;
+  const { commit } = await git.readCommit({ fs, dir, cache, oid: at });
+  cache.commits.set(oid, commit);
+  return commit;
+}
+
 async function reader(repo: History): Promise<ReadCommit> {
   const shallow = await shallowOf(repo);
-  // Parsed once for all branches a list compares.
-  repo.cache.commits ??= new Map();
-  const { commits } = repo.cache;
   return async (oid, needed) => {
-    let commit = commits.get(oid);
-    if (!commit) {
-      try {
-        ({ commit } = await git.readCommit({ ...repo, oid }));
-      } catch (error) {
-        if (!needed && isGitNotFound(error)) return;
-        throw error;
-      }
-      commits.set(oid, commit);
+    try {
+      const { committer, parent } = await commitOf(repo, oid);
+      return { date: committer.timestamp, parents: shallow.includes(oid) ? [] : parent };
+    } catch (error) {
+      if (!needed && isGitNotFound(error)) return;
+      throw error;
     }
-    return {
-      date: commit.committer.timestamp,
-      parents: shallow.includes(oid) ? [] : commit.parent,
-    };
   };
 }
 
