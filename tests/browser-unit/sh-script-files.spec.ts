@@ -240,7 +240,8 @@ exec node cli.cjs "$@"
   'three.cjs':
     "console.error(process.argv.slice(2), require('fs').readFileSync(0, 'utf8')); process.exit(3);\n",
   'stay.sh': '#!/bin/sh\nexec node stay.cjs 2>stay.log\n',
-  'stay.cjs': "setInterval(() => {}, 1000); console.log('pids', process.pid, process.ppid);\n",
+  'stay.cjs':
+    "setInterval(() => {}, 1000); console.log('pids ' + process.pid + ' ' + process.ppid);\n",
   'programs.sh': `#!/bin/sh
 set -e
 out=$(node -e 'console.log(process.argv.slice(1))' a "b c")

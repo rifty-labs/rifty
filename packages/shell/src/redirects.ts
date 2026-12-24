@@ -22,6 +22,12 @@ export class RedirectFailed {
   constructor(readonly status?: number) {}
 }
 
+/** A command's descriptors, and the numbers its redirects changed: `2>&2` changes none. */
+interface Redirected {
+  readonly fds: Fds;
+  readonly changed: ReadonlySet<number>;
+}
+
 export class Redirects {
   private readonly bash: boolean;
   constructor(
@@ -41,12 +47,12 @@ export class Redirects {
     at = redirects[0]!.target.at,
     whole?: Uint8Array,
     forked?: State,
-  ): Promise<Fds> {
+  ): Promise<Redirected> {
     const own = new Map(fds);
     try {
-      await this.apply(redirects, own, state, fds, at, whole, forked);
+      const changed = await this.apply(redirects, own, state, fds, at, whole, forked);
       this.host.redirected?.(redirects, own);
-      return own;
+      return { fds: own, changed };
     } catch (error) {
       // A diagnostic can be in a file this list opened.
       if (error instanceof RedirectFailed) await this.settle(own, state);
@@ -54,7 +60,7 @@ export class Redirects {
     }
   }
 
-  /** The descriptors land in `own`. */
+  /** The descriptors land in `own`; the numbers changed. */
   async apply(
     redirects: readonly Redirect[],
     own: Map<number, Fd>,
@@ -63,7 +69,13 @@ export class Redirects {
     at: number,
     whole?: Uint8Array,
     forked?: State,
-  ): Promise<void> {
+  ): Promise<ReadonlySet<number>> {
+    const changed = new Set<number>();
+    const put = (fd: number, to?: Fd): void => {
+      changed.add(fd);
+      if (to) own.set(fd, to);
+      else own.delete(fd);
+    };
     const fail = (message: string): never => {
       this.report(own, at, message);
       throw new RedirectFailed();
@@ -99,22 +111,28 @@ export class Redirects {
         });
       if (op === '<<' || op === '<<<') {
         const text = await read(this.expansion.text(target, { state: forked ?? state, fds, at }));
-        own.set(fd, textFd(op === '<<' ? text : `${text}\n`));
+        put(fd, textFd(op === '<<' ? text : `${text}\n`));
         continue;
       }
       const word =
         names.get(redirect) ??
         (await read(this.target(target, { state: forked ?? state, fds, at }, fail)));
-      if (op !== '>&' && op !== '<&') own.set(fd, await open(op, word));
-      else if (word === '-') own.delete(fd);
+      if (op !== '>&' && op !== '<&') put(fd, await open(op, word));
+      else if (word === '-') put(fd);
       else if (/^\d+$/u.test(word)) {
-        own.set(fd, own.get(Number(word)) ?? fail(`${word}: Bad file descriptor`));
+        if (Number(word) === fd) continue;
+        const from = own.get(Number(word));
+        // dash closed `fd` by then: of `2>&9` it says nothing.
+        if (!from && !this.bash) put(fd);
+        put(fd, from ?? fail(`${word}: Bad file descriptor`));
       } else if (this.bash && op === '>&' && fd === 1) {
         // bash's other spelling of `&>word`.
         const both = await open('>', word);
-        own.set(1, both).set(2, both);
+        put(1, both);
+        put(2, both);
       } else fail(this.bash ? `${target.raw}: ambiguous redirect` : 'Syntax error: Bad fd number');
     }
+    return changed;
   }
 
   private async target(

@@ -21,7 +21,9 @@ code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell
   rifty the command word's.
 - **The machine's files**: only its programs and `/bin`, `/usr/bin` are in rifty's file
   system. `[ -d /usr/sbin ]` is 1 (dash 0); `exec sh /bin/sh` cannot open it (dash reads the binary:
-  a syntax error, 2).
+  a syntax error, 2). `readlink -e /usr/bin/test` finds nothing, `[ -x /usr/bin/test ]` is 0.
+- **`command exec 1>&- 3>&9`**, a later redirect failing: dash keeps the ones before it (fd 1 stays
+  closed), rifty and bash none.
 - **A program ended by a signal**: the status is dash's (143), its word on stderr (`Terminated`) is
   not written. A program `exec` ran as a child (`exec node -e …`, `exec node app.js 2>&1`) and lost
   to a signal: 143, Linux the signal itself.

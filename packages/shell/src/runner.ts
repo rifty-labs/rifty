@@ -10,16 +10,7 @@ import { expandBraces } from './brace-expand.ts';
 import { runsProgram } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
 import { Expansion, type Reading } from './expansion.ts';
-import {
-  type Fd,
-  type Fds,
-  afterGroup,
-  keep,
-  loneInput,
-  loneOutput,
-  pipe,
-  writerOf,
-} from './fds.ts';
+import { type Fd, type Fds, keep, loneInput, loneOutput, pipe, writerOf } from './fds.ts';
 import { RedirectFailed, Redirects } from './redirects.ts';
 import {
   type Command,
@@ -271,22 +262,29 @@ export class Runner {
     // A compound's redirects apply to all of it, its words too.
     const { redirects } = command;
     let own = fds;
+    let changed: ReadonlySet<number> | undefined;
     try {
       if (redirects.length > 0)
-        own = await this.redirects.open(redirects, state, fds, undefined, undefined, forked);
+        ({ fds: own, changed } = await this.redirects.open(
+          redirects,
+          state,
+          fds,
+          undefined,
+          undefined,
+          forked,
+        ));
     } catch (error) {
       if (!(error instanceof RedirectFailed)) throw error;
       state.status = error.status ?? (this.bash ? 1 : 2);
       return this.failed(state);
     }
     if (state.alone) state.inner = true;
-    const made = new Map(own);
     try {
       await this.compound(command, forked ?? state, own, main);
       if (forked) state.exit = forked.exit;
     } finally {
       // `{ exec > file; } 2> log`: the group takes back its own redirects only.
-      if (own !== fds) keep(fds, afterGroup(redirects, fds, made, own));
+      if (own !== fds) keep(fds, own, changed);
       await this.redirects.settle(own, state);
     }
   }
@@ -502,11 +500,14 @@ export class Runner {
       name === undefined
         ? command.redirects.some(({ fd }) => fd === 0)
         : !called && runsProgram(fields);
+    let changed: ReadonlySet<number> | undefined;
     const open = async (whole?: Uint8Array): Promise<Fds | undefined> => {
       const forked = this.bash && forks ? state.clone() : undefined;
       if (forked && name !== undefined) forked.inner = state.inner;
       try {
-        return await this.redirects.open(command.redirects, state, fds, at, whole, forked);
+        const own = await this.redirects.open(command.redirects, state, fds, at, whole, forked);
+        changed = own.changed;
+        return own.fds;
       } catch (error) {
         if (!(error instanceof RedirectFailed)) throw error;
         if (special && !this.bash) throw new Exit(2);
@@ -595,7 +596,6 @@ export class Runner {
       state.status = track.status;
       return;
     }
-    const made = new Map(redirected);
     try {
       if (whole) this.host.checkpoint?.();
       if (called) {
@@ -611,7 +611,7 @@ export class Runner {
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
     } finally {
       // So does a call, `eval` and `.`.
-      if (redirected !== fds) keep(fds, afterGroup(command.redirects, fds, made, redirected));
+      if (redirected !== fds) keep(fds, redirected, changed);
       await this.redirects.settle(redirected, state, name);
     }
   }
@@ -734,7 +734,7 @@ export class Runner {
       if (body.length === 0) own.status = 0;
       const inner = new Map(fds).set(1, output.output);
       if (!file) return this.list(body, own, inner, false);
-      const chunk = await (await this.redirects.open(file, own, inner)).get(0)?.reader?.read();
+      const chunk = await (await this.redirects.open(file, own, inner)).fds.get(0)?.reader?.read();
       if (chunk) output.output.writer!.write(chunk);
       own.status = 0;
     }, state).catch((error: unknown) => {
