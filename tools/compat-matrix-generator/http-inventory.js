@@ -55,7 +55,7 @@ export const httpMatrix = {
     [
       '`listen` on a bound port',
       '✅',
-      'Emits an async `error` `EADDRINUSE` (errno -98, syscall `listen`) — server not bound, no `listening`. Catches an intra-realm double-listen (ADR-0157) AND a cross-realm one (ADR-0186): a bind-claim broadcast over the per-port BroadcastChannel refuses a port a sibling Worker realm already owns',
+      'Emits an async `error` `EADDRINUSE` (errno -98, syscall `listen`) — server not bound, no `listening`. Catches an intra-realm double-listen (ADR-0157) AND a cross-realm one (ADR-0186): a bind-claim broadcast over the per-port BroadcastChannel refuses a port a sibling Worker realm already owns, unless that one computes (row Cross-realm `EADDRINUSE`)',
     ],
     [
       '`listen(0)` / `listen({ port: 0 })` ephemeral',
@@ -111,8 +111,8 @@ export const httpMatrix = {
     ],
     [
       'Cross-realm `EADDRINUSE` at `listen()`',
-      '✅',
-      'Two supervised-child realms cannot silently double-bind a port: `listen(port)` broadcasts a bind-claim on the per-port BroadcastChannel and the existing owner (or a lower-id concurrent claimant) wins, the loser gets Node-shaped `EADDRINUSE` (ADR-0186). Explicit ports only — ephemeral `listen(0)` and non-`listen` owners (the Vite preview) stay unclaimed',
+      '⚠️',
+      '`listen(port)` broadcasts a bind-claim on the per-port BroadcastChannel and the existing owner (or a lower-id concurrent claimant) wins, the loser gets Node-shaped `EADDRINUSE` (ADR-0186). An owner that computes through the 100 ms of the claim does not answer: both listen (backlog `net/listen-claim-window-busy-owner`). Explicit ports only — ephemeral `listen(0)` and non-`listen` owners (the Vite preview) stay unclaimed',
     ],
     [
       'External WebSocket client egress',

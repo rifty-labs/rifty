@@ -125,6 +125,8 @@ describe('cross-realm loopback client — ownership accept + refuse (ADR-0180)',
   });
 
   it('locks that refuse after the client left throw nowhere', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    cleanup.add(() => vi.useRealTimers());
     let refuse!: (error: Error) => void;
     const refusal = new Promise<never>((_resolve, reject) => {
       refuse = reject;
@@ -137,6 +139,7 @@ describe('cross-realm loopback client — ownership accept + refuse (ADR-0180)',
       { url: 'http://localhost:6014/', method: 'GET', headers: {}, body: null },
       { signal: gone.signal },
     );
+    vi.advanceTimersToNextTimer(); // The probe asks for the lock.
     gone.abort(new Error('left'));
     refuse(new TypeError('no locks here'));
     await expect(answer).rejects.toThrow('left');
