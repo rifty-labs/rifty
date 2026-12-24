@@ -1,6 +1,7 @@
 /** kill(2) over the process table: who a signal reaches, and what it does with no listener. */
 
 import { SIGNALS, type SignalName, deferTask, isSignalName } from '@riftydev/io';
+import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import type { ProcessRecord } from './process-record.ts';
 
 /** kill(2)'s answer. A signal of `null` is signal 0: the check alone. */
@@ -39,6 +40,8 @@ export interface SignalTable {
   end(record: ProcessRecord, signal: SignalName): void;
   /** Its worker_threads threads, which die with it. */
   threads(record: ProcessRecord): Iterable<ProcessRecord>;
+  /** The process, or the thread of one, that asks on its ring. */
+  caller(context: SyncRpcCallerContext): ProcessRecord | undefined;
 }
 
 /** What a signal does to the processes of one table. */
@@ -117,15 +120,29 @@ export class SignalDelivery {
   /** A process left the table: the last one a parent waited for may be gone. */
   retired(record: ProcessRecord): void {
     this.#waiting.delete(record);
-    if (this.#waiting.size === 0) return;
     // After the exit's own listeners.
-    deferTask(() => {
-      for (const [parent, { signal, caught }] of [...this.#waiting]) {
-        if (caught.some((child) => this.#table.isLive(child))) continue;
-        this.#waiting.delete(parent);
-        this.#table.end(parent, signal);
-      }
-    });
+    if (this.#waiting.size > 0) deferTask(() => this.#endWaiting());
+  }
+
+  /** `caller` blocks on a child whose output passes through it; the returned call: all of it has. */
+  relayedBy(caller: SyncRpcCallerContext): () => void {
+    const record = this.#table.caller(caller);
+    if (record) record.relays = true;
+    return () => {
+      if (record) record.relays = false;
+      this.#endWaiting();
+    };
+  }
+
+  #endWaiting(): void {
+    for (const [parent, { signal, caught }] of [...this.#waiting]) {
+      const relays = this.#descendants(parent)
+        .flatMap((record) => [record, ...this.#table.threads(record)])
+        .some((record) => record.relays);
+      if (relays || caught.some((child) => this.#table.isLive(child))) continue;
+      this.#waiting.delete(parent);
+      this.#table.end(parent, signal);
+    }
   }
 
   /** `root` last, each process after its descendants. */

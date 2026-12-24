@@ -227,6 +227,7 @@ class SyncChild {
   #handle: ProcessHandle | undefined;
   #settled: { readonly end: SyncChildEnd } | { readonly failure: unknown } | undefined;
   #wake = (): void => {};
+  readonly #relayed: () => void;
   readonly #request: SyncChildRequest;
 
   constructor(
@@ -236,6 +237,7 @@ class SyncChild {
     startNode: StartSyncNode,
   ) {
     this.#request = request;
+    this.#relayed = globalProcessManager.signals.relayedBy(caller);
     this.#run(input, caller, startNode).then(
       (end) => this.#settle({ end }),
       (failure: unknown) => this.#settle({ failure }),
@@ -265,7 +267,9 @@ class SyncChild {
       room -= bytes.length + CHUNK_HEAD;
     }
     this.#chunks.splice(0, taken);
-    if (this.#settled === undefined || this.#chunks.length > 0) return { chunks };
+    // Its end goes alone: a caller that asks for it has passed the output before it on.
+    if (this.#settled === undefined || chunks.length > 0) return { chunks };
+    this.#relayed();
     if ('failure' in this.#settled) throw this.#settled.failure;
     return { chunks, end: this.#settled.end };
   }

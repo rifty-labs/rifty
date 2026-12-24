@@ -438,10 +438,8 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
   const { port } = outside.address() as AddressInfo;
   const program = new URL('./fixtures/terminal-signals/wakes.cjs', import.meta.url);
   const children = ['child runs leaf', 'child stopped', 'child stops', 'leaf'];
-  const steps = [
-    { after: 'parent RD', key: CTRL_C },
-    { after: 'child stops', key: 'typed\r' },
-  ];
+  const dies = { after: 'parent RD', key: CTRL_C };
+  const steps = [dies, { after: 'child stops', key: 'typed\r' }];
   try {
     await writeOwnerFile(page, '/scratch/wakes.cjs', readFileSync(program, 'utf8'));
     await writeOwnerFile(page, '/scratch/outside.txt', `ws://127.0.0.1:${port}`);
@@ -458,10 +456,12 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
         { code: 0, signal: null },
       ],
     ] as const) {
-      // A second Ctrl-C would drop the line typed before it. Its echo: the terminal is not raw.
-      const again = over.length === 0 ? [{ after: 'child runs', key: CTRL_C }] : [];
+      // A second Ctrl-C while the child, which catches it, runs nothing that would die of it. Its
+      // echo: the terminal is not raw.
+      const again = over.length === 0 ? [{ after: 'child stops', key: CTRL_C }] : [];
+      const keys = again.length === 0 ? steps : [dies, ...again, { after: '^C', key: 'typed\r' }];
       sockets.length = 0;
-      const { out, exit } = await execLineKeys(page, run, [...steps, ...again]);
+      const { out, exit } = await execLineKeys(page, run, keys);
       // The one it opened alive, closed as it died: its child went on for a second and a half.
       expect.soft(sockets, run).toHaveLength(1);
       expect.soft(sockets[0]?.closed, run).toBeLessThan(Date.now() - 1_000);

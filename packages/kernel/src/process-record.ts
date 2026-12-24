@@ -65,6 +65,8 @@ export interface ProcessRecord {
   catchSignal?(signal: SignalName): boolean;
   /** It died of this signal; it stays in the table until the descendants that caught it are gone. */
   dyingOf?: SignalName;
+  /** Blocked on a child, it has output of that to pass on: `SignalDelivery.relayedBy`. */
+  relays?: boolean;
   /** Stops its program, wherever it runs. */
   announceDying?(signal: SignalName): void;
   fail(code: number): boolean;

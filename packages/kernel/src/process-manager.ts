@@ -129,6 +129,7 @@ export class ProcessManager {
     isLive: (record) => this.isLive(record),
     end: (record, signal) => this.killRecordTree(record, signal),
     threads: ({ pid }) => [...this.hiddenThreads].filter((thread) => thread.pid === pid),
+    caller: (context) => this.physicalRoutes.get(context),
   });
   /** What a Worker process asks of this manager (`worker-process.ts`). */
   private readonly workerTable: WorkerProcessTable = {
@@ -554,10 +555,8 @@ export class ProcessManager {
    */
   signalHosted(pid: number, signal: SignalName, dying?: true): void {
     const record = this.table.get(pid);
-    if (record !== undefined) {
-      if (dying) this.signals.dying(record, signal);
-      else this.signals.one(record, signal);
-    } else if (dying && isRealmProcess(pid)) guestDied();
+    if (record !== undefined) this.signals[dying ? 'dying' : 'one'](record, signal);
+    else if (dying && isRealmProcess(pid)) guestDied();
     else {
       // A no-COI realm's children report to the root past it: the process, if it lives, is below.
       for (const { handle } of this.table.values()) handle?.controlSignal?.(pid, signal, dying);

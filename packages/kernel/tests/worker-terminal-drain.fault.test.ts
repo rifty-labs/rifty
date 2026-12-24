@@ -1246,7 +1246,10 @@ describe('Worker terminal drain fault matrix', () => {
       if (end !== 'close') {
         expect(sealWorkerOutput(subject.init.spec.outputState)).toBe(true);
         const attestation = workerOutputAttestation(subject.init.spec.outputState);
-        worker.fire('message', end === 'exit' ? attestedExit(worker, 0) : { host: null, attestation });
+        worker.fire(
+          'message',
+          end === 'exit' ? attestedExit(worker, 0) : { host: null, attestation },
+        );
       } else {
         const target = { postMessage: vi.fn(), close: vi.fn() };
         installWorkerPeerCloseAttestation(target, subject.init.spec);

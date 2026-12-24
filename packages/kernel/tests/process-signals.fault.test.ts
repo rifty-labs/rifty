@@ -4,6 +4,7 @@ import type { SignalName } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getKernelDispatcher } from '../src/ipc/kernel-dispatcher.ts';
 import { SabRing, createSabRing } from '../src/ipc/sab-ring.ts';
+import type { SyncRpcCallerContext } from '../src/ipc/sync-handlers.ts';
 import { decodeReply, encodeRequest } from '../src/ipc/sync-rpc.ts';
 import { decodeIpcFrame } from '../src/process-control-frame.ts';
 import {
@@ -351,6 +352,36 @@ describe('ProcessManager.signal', () => {
     finish();
     await vi.waitFor(() => expect(sh.signalCode).toBe('SIGINT'));
     expect([server.exitCode, late.signalCode]).toEqual([0, 'SIGINT']);
+  });
+
+  it('a parent dead in a synchronous call ends once it has passed on what its child wrote last', async () => {
+    const manager = new ProcessManager();
+    const { worker, handle: parent, call } = spawnWorker(manager);
+    let passedOn!: () => void;
+    getKernelDispatcher().register('blocks', (_, caller) => {
+      passedOn = manager.signals.relayedBy(caller as SyncRpcCallerContext);
+      return null;
+    });
+    let finish!: () => void;
+    const child = manager.spawn(
+      'node',
+      (io) => {
+        io.onSignal(() => true);
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+      parent.pid,
+    );
+    await call('blocks', null);
+    expect(parent.signalTree('SIGINT')).toBe(true);
+    finish();
+    await vi.waitFor(() => expect(child.exitCode).toBe(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(worker.terminate).not.toHaveBeenCalled();
+    passedOn();
+    await vi.waitFor(() => expect(parent.signalCode).toBe('SIGINT'));
+    expect(worker.terminate).toHaveBeenCalled();
   });
 
   it("this realm's own process, told it is dead, is dead for whoever asks", async () => {
