@@ -723,6 +723,23 @@ const detached = (r: Repo, commits: number) => {
   for (let i = 1; i <= commits; i++) r.git('commit', '-q', '--allow-empty', '-m', `loose ${i}`);
   return r;
 };
+const oid = (r: Repo, rev: string) => native(r.dir, ['rev-parse', rev]).out.trim();
+/** A commit dated `at` seconds after the first one. */
+const commitAt = (r: Repo, at: number, ...parents: string[]): string => {
+  const who = `T <t@example.com> ${1600000000 + at} +0000`;
+  const lines = [`tree ${oid(r, 'other^{tree}')}`, ...parents.map((parent) => `parent ${parent}`)];
+  r.write(
+    '.git/new',
+    `${[...lines, `author ${who}`, `committer ${who}`, '', `at ${at}`].join('\n')}\n`,
+  );
+  const made = native(r.dir, ['hash-object', '-t', 'commit', '-w', '.git/new']).out.trim();
+  r.rm('.git/new');
+  return made;
+};
+const withoutObject = (r: Repo, id: string) =>
+  r.rm(`.git/objects/${id.slice(0, 2)}/${id.slice(2)}`);
+const unborn = (r: Repo, name: string) =>
+  r.git('checkout', '-q', '--orphan', name).git('rm', '-q', '-r', '-f', '.');
 const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
   'checkout of a branch only the remote has': ['checkout far'],
   'the same with --': ['checkout far --'],
@@ -752,7 +769,55 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
   'one loose commit': ['checkout main', (r) => detached(r, 1)],
   'one loose commit, switch': ['switch far', (r) => detached(r, 1)],
   'four loose commits': ['checkout -b n main', (r) => detached(r, 4)],
+  'five loose commits': ['checkout main', (r) => detached(r, 5)],
   'six loose commits': ['checkout main', (r) => detached(r, 6)],
+  // `git rebase` gives the commits it writes one second.
+  'back to a branch from below its tip, commits of one second': [
+    'checkout topic',
+    (r) => detached(r, 6).git('branch', 'topic').git('checkout', '-q', 'HEAD~3'),
+  ],
+  'a loose commit on a branch of one second': [
+    'checkout main',
+    (r) =>
+      detached(r, 10)
+        .git('branch', 'topic')
+        .git('checkout', '-q', 'HEAD~4')
+        .git('commit', '-q', '--allow-empty', '-m', 'mine'),
+  ],
+  'a loose commit whose parent an older-dated branch holds': [
+    'checkout main',
+    (r) => {
+      const held = commitAt(r, 500, commitAt(r, 10, oid(r, 'other')));
+      r.git('update-ref', 'refs/heads/older', commitAt(r, -900, held));
+      r.git('checkout', '-q', commitAt(r, 900, held));
+    },
+  ],
+  'loose commits of a merge': [
+    'checkout main',
+    (r) => {
+      const from = oid(r, 'other');
+      r.git('checkout', '-q', commitAt(r, 30, commitAt(r, 10, from), commitAt(r, 20, from)));
+    },
+  ],
+  'loose commits the reset branch held': [
+    'checkout -B n main',
+    (r) => detached(r, 2).git('branch', 'n'),
+  ],
+  'a loose commit beside a branch with a commit missing': [
+    'checkout main',
+    (r) => {
+      detached(r, 1);
+      const lost = commitAt(r, 10, oid(r, 'other'));
+      r.git('update-ref', 'refs/heads/torn', commitAt(r, 20, lost));
+      withoutObject(r, lost);
+    },
+  ],
+  'the unborn branch, which the remote has': ['checkout far', (r) => unborn(r, 'far')],
+  'the same, switch': ['switch far', (r) => unborn(r, 'far')],
+  'the same, -b': ['checkout -b far origin/far', (r) => unborn(r, 'far')],
+  'the same, -B': ['checkout -B far origin/far', (r) => unborn(r, 'far')],
+  'a path nobody has, a remote branch of the name': ['checkout ./far'],
+  'the same path, switch': ['switch ./far'],
   'back along loose commits': ['checkout HEAD~2', (r) => detached(r, 6)],
   'loose commits under a tag': [
     'checkout main',
@@ -762,12 +827,8 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
   'a loose commit whose parent was not fetched': [
     'checkout main',
     (r) => {
-      detached(r, 2);
-      const oid = (rev: string) => native(r.dir, ['rev-parse', rev]).out.trim();
-      const parent = oid('HEAD~1');
-      return r
-        .write('.git/shallow', `${oid('HEAD')}\n`)
-        .rm(`.git/objects/${parent.slice(0, 2)}/${parent.slice(2)}`);
+      const parent = oid(detached(r, 2), 'HEAD~1');
+      withoutObject(r.write('.git/shallow', `${oid(r, 'HEAD')}\n`), parent);
     },
   ],
   // `git fetch --prune` after the remote renamed its default branch.
@@ -785,6 +846,35 @@ it.each(Object.keys(REMOTE))('%s', async (name) => {
   const [form, setup = () => {}] = REMOTE[name] as (typeof REMOTE)[string];
   const { git, rifty } = await both(setup, form);
   expect(rifty).toEqual(git);
+});
+
+it('checkout ./same restores the file, whatever branch a remote has', async () => {
+  const { git, rifty } = await both(
+    (r) => r.git('update-ref', 'refs/remotes/origin/same', 'main').write('same', 'mine\n'),
+    'checkout ./same',
+  );
+  // git counts the paths on stderr; rifty restores in silence.
+  expect(git.err).toBe('Updated 1 path from the index\n');
+  expect({ ...rifty, err: git.err }).toEqual(git);
+});
+
+it.each<[string, (repo: Repo) => void]>([
+  [
+    'a branch that names no object',
+    (r) => detached(r, 1).write('.git/refs/heads/bad', `${'1'.repeat(40)}\n`),
+  ],
+  ['a loose commit whose parent is lost', (r) => withoutObject(detached(r, 2), oid(r, 'HEAD~1'))],
+])('from a detached HEAD, %s: refused as by git, and here the files stay', async (_, setup) => {
+  const { git, rifty } = await both(setup, 'checkout main');
+  const before = await both(setup, 'rev-parse HEAD');
+  expect({ code: rifty.code, out: rifty.out, head: rifty.head }).toEqual({
+    code: git.code,
+    out: git.out,
+    head: git.head,
+  });
+  expect(git.code).toBe(128);
+  const { refs, index, files, status } = before.git;
+  expect(rifty).toMatchObject({ refs, index, files, status });
 });
 
 it.each(['checkout far', 'switch far'])('%s, two remotes have it', async (form) => {

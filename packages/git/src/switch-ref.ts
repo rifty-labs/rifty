@@ -39,11 +39,9 @@ const orAbsent = (error: unknown): undefined => {
 };
 
 /** `git check-ref-format --branch`. */
-function assertBranchName(name: string): void {
+function isBranchName(name: string): boolean {
   const control = [...name].some((char) => char <= ' ' || char === '\x7f');
-  if (control || /^-|^HEAD$|^@$|(^|[/.])([/.]|$)|@\{|[~^:?*[\\]|\.lock(\/|$)/.test(name)) {
-    throw new BranchNameError(name);
-  }
+  return !control && !/^-|^HEAD$|^@$|(^|[/.])([/.]|$)|@\{|[~^:?*[\\]|\.lock(\/|$)/.test(name);
 }
 
 export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<SwitchResult> {
@@ -68,7 +66,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
       : await repo.resolveRevision(ref);
   }
   if (create) {
-    assertBranchName(ref);
+    if (!isBranchName(ref)) throw new BranchNameError(ref);
     if (exists && create !== 'reset') throw new BranchExistsError(ref);
     // git moves the files first and fails after; here nothing has moved.
     const inTheWay = branches.find((b) => b.startsWith(`${ref}/`) || ref.startsWith(`${b}/`));
@@ -82,6 +80,14 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
   const upstream =
     create && startPoint !== undefined ? await remoteBranch(repo, ref, startPoint) : null;
+
+  // Before the first write: a history it cannot read refuses the switch.
+  let left: SwitchResult['left'];
+  if (before === undefined && from !== undefined && to !== undefined && from !== to) {
+    const [was] = await git.log({ fs, dir, ref: from, depth: 1 });
+    const subject = subjectOf(was?.commit.message);
+    left = { oid: from, subject, behind: await commitsLeftBehind({ fs, dir }, from, to) };
+  }
 
   // `-b <name>` alone names the commit HEAD is on: git does not look at the files.
   const inPlace = create === true && startPoint === undefined && !force;
@@ -113,21 +119,16 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   }
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 
-  let left: SwitchResult['left'];
-  if (before === undefined && from !== undefined && to !== undefined && from !== to) {
-    const [was] = await git.log({ fs, dir, ref: from, depth: 1 });
-    const subject = subjectOf(was?.commit.message);
-    left = { oid: from, subject, behind: await commitsLeftBehind({ fs, dir }, from, to) };
-  }
-
   const after = await current();
+  // The first commit of the unborn branch HEAD names: to git no new branch.
+  const born = !exists && to !== undefined && ref === before;
   return {
     op: 'switch',
     target: after,
     oid: to,
     detached: after === undefined,
-    created: Boolean(create) && !exists,
-    reset: Boolean(create) && exists,
+    created: Boolean(create) && !exists && !born,
+    reset: Boolean(create) && (exists || (born && create === 'reset')),
     alreadyOn: after !== undefined && after === before,
     upstream: upstream ? `${upstream.remote}/${upstream.branch}` : undefined,
     kept,
@@ -147,6 +148,7 @@ export async function guessRemoteBranch(
   name: string,
   file?: string,
 ): Promise<string | undefined> {
+  if (!isBranchName(name)) return undefined;
   const config = async (path: string) => git.getConfig({ fs, dir, path });
   if (OFF.test(String(await config('checkout.guess')))) return undefined;
   const having: string[] = [];

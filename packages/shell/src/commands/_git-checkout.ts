@@ -216,7 +216,7 @@ export function renderSwitch(
   }
 }
 
-/** HEAD was detached and moved on: commits nothing else names are listed, four at most. */
+/** HEAD was detached and moved on: commits nothing else names are listed, as many as git lists. */
 function renderLeft(
   { oid, subject, behind }: NonNullable<Extract<CheckoutResult, { op: 'switch' }>['left']>,
   ctx: CommandContext,
@@ -226,9 +226,10 @@ function renderLeft(
     return;
   }
   const one = behind.length === 1;
-  const listed = behind.length > 4 ? behind.slice(0, 4) : behind;
+  // "1 more" would take the line of the commit itself.
+  const listed = behind.length > 5 ? behind.slice(0, 4) : behind;
   const lines = listed.map((commit) => `  ${commit.oid.slice(0, 7)} ${commit.subject}\n`);
-  if (behind.length > 4) lines.push(` ... and ${behind.length - 4} more.\n`);
+  if (behind.length > 5) lines.push(` ... and ${behind.length - 4} more.\n`);
   ctx.stderr.write(
     `Warning: you are leaving ${behind.length} commit${one ? '' : 's'} behind, not connected to
 any of your branches:
