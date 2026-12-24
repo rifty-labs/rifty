@@ -11,10 +11,6 @@ code: [packages/runtime-js/src/builtins/worker_threads.ts, packages/kernel/src/s
 
 ## Context
 
-2026-12-23, first package: `@babel/register` 8.1.8 does `new Worker`, `postMessage`, `Atomics.wait` without a
-bound, `receiveMessageOnPort` in one task at import. `npx babel-node file.js` (`@babel/node` 8.1.5, COI Workbench)
-hangs; Node prints the program's output. `@babel/node` 7.29.17 has no Worker and works.
-
 Kernel `worker_threads.Worker` = `globalProcessManager.spawnWorkerThread` →
 `spawnKernelWorker` → `new Worker` inside the creating guest realm. Four
 things then need that realm's thread to run:
