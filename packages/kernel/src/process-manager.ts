@@ -40,11 +40,9 @@ import type {
   WorkerProcessHandle,
 } from './process-handle.ts';
 import {
-  type PhysicalStdio,
   type ProcessFederationLease,
   type ProcessRecord,
   type WorkerProcessTable,
-  fenceWorker,
   throwCollectedErrors,
 } from './process-record.ts';
 import {
@@ -86,6 +84,8 @@ export interface SpawnOptions {
   cwd?: string;
   threadIdentity?: { readonly pid: number; readonly ppid: number };
   federated?: boolean;
+  /** Hosted here for a caller blocked on its ring: this realm outlives the child's exit (ADR-0548). */
+  forCaller?: boolean;
   /** The host's own process, not a guest's: a guest's signal gets EPERM. */
   hostOwned?: boolean;
   /** A host-managed Worker uses the existing process federation authority. */
@@ -142,7 +142,6 @@ export class ProcessManager {
   private readonly workerTable: WorkerProcessTable = {
     admit: (record) => this.admit(record),
     isLive: (record) => this.isLive(record),
-    callerRecord: (caller) => this.physicalRoutes.get(caller),
     realmEnding: () => this.realmEnding,
     killRecordTree: (record, signal) => this.killRecordTree(record, signal),
     signalRecord: (record, signal) => this.signalRecord(record, signal),
@@ -152,8 +151,6 @@ export class ProcessManager {
     retire: (record, emitters) => this.retire(record, emitters),
     finalize: (record, handle, emitters) => this.finalize(record, handle, emitters),
     finishSettlement: (record, errors, publish) => this.finishSettlement(record, errors, publish),
-    startWorker: (command, spec, ppid, options, inherited) =>
-      this.startWorker(command, spec, ppid, options, inherited),
   };
 
   spawn(
@@ -455,13 +452,17 @@ export class ProcessManager {
     return this.startWorker(command, spec, ppid, options);
   }
 
-  /** One child on the blocked caller's physical descriptors (`startInheritedWorker`). */
-  async spawnInheritedWorker(
+  /** The size of the terminal `caller` has, now and at each change: blocked, it cannot pass it on. */
+  watchCallerSize(
     caller: SyncRpcCallerContext,
-    command: string,
-    prepare: (entry: SpawnWorkerSpec['entry']) => Promise<SpawnWorkerSpec>,
-  ): Promise<Pick<WorkerProcessHandle, 'pid' | 'kill' | 'on' | 'off' | 'once'>> {
-    return this.workers().startInherited(this.workerTable, caller, command, prepare);
+    listener: (cols: number, rows: number) => void,
+  ): () => void {
+    const record = this.physicalRoutes.get(caller);
+    if (record) record.onResize = listener;
+    if (record?.terminalSize) listener(...record.terminalSize);
+    return () => {
+      if (record) record.onResize = undefined;
+    };
   }
 
   private workers(): NonNullable<typeof kernelWorker.processes> {
@@ -474,7 +475,6 @@ export class ProcessManager {
     spec: SpawnWorkerSpec,
     ppid: number,
     options: SpawnOptions,
-    inherited?: PhysicalStdio,
   ): WorkerProcessHandle {
     const thread = options.threadIdentity;
     if (thread === undefined) this.assertAdmitsChild(ppid);
@@ -489,7 +489,7 @@ export class ProcessManager {
       published: thread === undefined,
       hostOwned: options.hostOwned === true,
       federation,
-      ...(inherited === undefined ? {} : { inherited }),
+      forCaller: options.forCaller === true,
     });
   }
 
@@ -900,10 +900,9 @@ export class ProcessManager {
     if (!this.isLive(record)) return false;
     if (record.terminationRequested) {
       if (signal !== 'SIGKILL') return false;
-      const escalated = record.stdio?.child?.kill(signal) ?? false;
-      return (record.killPendingCut?.() ?? false) || escalated;
+      return record.killPendingCut?.() ?? false;
     }
-    fenceWorker(record);
+    record.terminationRequested = true;
     const errors: unknown[] = [];
     try {
       this.cancelPhysicalPendingReservations(record);

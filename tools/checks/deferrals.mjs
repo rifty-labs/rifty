@@ -100,17 +100,12 @@ export const ALLOWED = [
   [
     'packages/runtime-js/src/builtins/child_process-exec.ts',
     4,
-    'one message on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
+    'a message or a disconnect on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
   ],
   [
     'packages/runtime-js/src/builtins/child_process-child.ts',
-    2,
-    'a message or signal to another process in this realm: the receiver’s loop, not the sender’s',
-  ],
-  [
-    'packages/runtime-js/src/builtins/child_process.ts',
-    1,
-    'a disconnect to another process in this realm: the receiver’s loop, not the sender’s',
+    3,
+    'a message, signal or disconnect to another process in this realm: the receiver’s loop, not the sender’s',
   ],
   [
     'packages/runtime-js/src/builtins/diagnostics_channel.ts',
@@ -152,7 +147,6 @@ export const UNCLASSIFIED = {
   'packages/workbench/src/workbench/project-terminal.ts': 1,
   'packages/workbench/src/workers/no-coi-owner-core.ts': 1,
   'packages/workbench/src/workers/node-program-lifecycle.ts': 1,
-  'packages/workbench/src/workers/owner-child-node-executor.ts': 1,
   'packages/workbench/src/workers/playground-project-authority.ts': 1,
   'packages/workbench/src/workers/pty-server.ts': 1,
   'packages/workbench/src/workers/resident-node-entry.ts': 1,

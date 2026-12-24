@@ -2,6 +2,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
+import { invalidArgType } from '../internal/node-received.ts';
 import type { BufferedExecutionCallback } from './child_process-output.ts';
 import type { SpawnStdio } from './child_process-worker.ts';
 
@@ -60,7 +61,7 @@ export function normalizeExecFileArguments(
     resolvedCallback = argsOrOptions;
   } else if (argsOrOptions !== null && argsOrOptions !== undefined) {
     if (typeof argsOrOptions !== 'object') {
-      throw nodeExecFileTypeError('args', 'object', argsOrOptions);
+      throw invalidArgType('"args" argument', 'of type object', argsOrOptions);
     }
     validateExecFileOptions(argsOrOptions);
     options = argsOrOptions;
@@ -77,7 +78,7 @@ export function normalizeExecFileArguments(
 
   if (resolvedCallback !== null && resolvedCallback !== undefined) {
     if (typeof resolvedCallback !== 'function') {
-      throw nodeExecFileTypeError('callback', 'function', resolvedCallback);
+      throw invalidArgType('"callback" argument', 'of type function', resolvedCallback);
     }
   }
   return { args, options, callback: resolvedCallback };
@@ -85,12 +86,13 @@ export function normalizeExecFileArguments(
 
 export function validateExecFileOptions(value: unknown): asserts value is ExecFileOptions {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw nodeExecFileTypeError('options', 'object', value);
+    throw invalidArgType('"options" argument', 'of type object', value);
   }
 }
 
 export function validateExecFileString(value: unknown, name: string): asserts value is string {
-  if (typeof value !== 'string') throw nodeExecFileTypeError(name, 'string', value);
+  if (typeof value !== 'string')
+    throw invalidArgType(`"${name}" argument`, 'of type string', value);
   if (value.includes('\0')) {
     throw Object.assign(
       new TypeError(`The argument '${name}' must be a string without null bytes`),
@@ -103,10 +105,14 @@ export function validateExecFileString(value: unknown, name: string): asserts va
 
 export function validateExecFilePlatformOptions(options: ExecFileOptions): void {
   if (options.cwd !== undefined && options.cwd !== null && typeof options.cwd !== 'string') {
-    throw nodeExecFileTypeError('options.cwd', 'string', options.cwd);
+    throw invalidArgType(
+      '"options.cwd" property',
+      'of type string or an instance of Buffer or URL',
+      options.cwd,
+    );
   }
   if (options.env !== undefined && options.env !== null && typeof options.env !== 'object') {
-    throw nodeExecFileTypeError('options.env', 'object', options.env);
+    throw invalidArgType('"options.env" property', 'of type object', options.env);
   }
   for (const [name, value] of [
     ['argv0', options.argv0],
@@ -116,15 +122,6 @@ export function validateExecFilePlatformOptions(options: ExecFileOptions): void 
     if (value != null) throw new NotImplementedError(`child_process.execFile.${name}`);
   }
   if (options.signal === null) {
-    throw nodeExecFileTypeError('options.signal', 'AbortSignal', options.signal);
+    throw invalidArgType('"options.signal" property', 'an instance of AbortSignal', options.signal);
   }
-}
-
-export function nodeExecFileTypeError(name: string, expected: string, value: unknown): TypeError {
-  return Object.assign(
-    new TypeError(
-      `The "${name}" argument must be of type ${expected}. Received type ${typeof value}`,
-    ),
-    { code: 'ERR_INVALID_ARG_TYPE' },
-  );
 }

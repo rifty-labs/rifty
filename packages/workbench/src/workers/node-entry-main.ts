@@ -64,10 +64,7 @@ import {
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmNodePrograms } from '../glue/npm-entry.ts';
-import {
-  installInheritedNodeSpawn,
-  installOwnerSyncRuntimeHandlers,
-} from '../glue/owner-sync-runtime-handlers.ts';
+import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -154,7 +151,6 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       NPM_INSTALL,
       relayNpmInstall((message) => syncApi.call(NPM_INSTALL, message)),
     );
-    installInheritedNodeSpawn(getKernelDispatcher());
     esmTransformStore = guestEsmTransformStore(syncApi.call, syncApi.callBinary, {
       relayed: readKernelProcessSpec()?.relayed,
       ...(launch.remoteFsRoot === undefined ? {} : { remoteFsRoot: launch.remoteFsRoot }),
@@ -168,9 +164,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       launch.publicRoot,
       !!nodeWorkerRuntimeConfig.npmImageUrl,
     );
-    installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
-      getVfs: () => syncMirror(),
-    });
+    installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
   }
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);

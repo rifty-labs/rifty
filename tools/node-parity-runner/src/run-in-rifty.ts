@@ -2,7 +2,7 @@
  * Run case code through the rifty module loader and capture stdout.
  *
  * Scope: the loader is the rifty path under test. Default modes do not replace
- * global `process` or `Promise.prototype.then`. Stdin/TTY/exec-sync modes install
+ * global `process` or `Promise.prototype.then`. Stdin/TTY modes install
  * an isolated worker-style process and restore its exact descriptor in `finally`.
  * Promise/nextTick behavior stays in conformance's controlled patch scope. The
  * parity runner temporarily mirrors the Worker's tracked timer globals so detached timer
@@ -32,12 +32,8 @@ import type {
 import { workerOutputAttestation } from '../../../packages/kernel/src/worker-stdio-drain.ts';
 import { refreshRuntimeJsProcessBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
 import type { NodeEntryBootstrapPayload } from '../../../packages/runtime-js/src/builtins/node-entry-url.ts';
-// vm-engine relative source imports (same `tools/`-harness precedent as
-// `installConsole` below): `setVmEngineOverride` lets the runner reset the engine
-// selection between cases, and `ensureVmEngineReady` preloads the QuickJS WASM
-// module once so a case opting into the `quickjs` engine (via
-// `globalThis.__RIFTY_VM_ENGINE`) can run `vm.*` SYNCHRONOUSLY (the engine reads
-// `getQuickJsModuleSync()`). Both are memoised/idempotent — one-time cost.
+// The engine choice is reset between cases; QuickJS's WASM is loaded before a case that asks for it
+// (`globalThis.__RIFTY_VM_ENGINE`), whose `vm.*` calls are synchronous.
 import { setVmEngineOverride } from '../../../packages/runtime-js/src/builtins/vm/engine-config.ts';
 import { ensureVmEngineReady } from '../../../packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
 import {
@@ -1317,227 +1313,6 @@ async function runRiftyNodeCliEvalInvocation(
   });
 }
 
-/**
- * Install the opt-in `kind: 'exec-sync'` mode (ADR-0084 #23, ADR-0137).
- * Wires a real ring/dispatcher and publishes both v5 call operations. The
- * synchronous handler loader-runs CJS so byte replies, shebangs, relatives,
- * sibling reads, and error framing exercise the production seams against Node.
- *
- * Returns teardown for both published hooks and host capability stubs.
- */
-async function installExecSyncMode(): Promise<() => void> {
-  // Relative source imports (same `tools/`-harness precedent as `runWasi` above):
-  // kernel and the runtime-js loader are not workspace deps of the runner.
-  const {
-    KERNEL_SYNC_BINARY_CALL_KEY,
-    KERNEL_SYNC_CALL_KEY,
-    SabRing,
-    createSabRing,
-    getKernelWorkerUrl,
-    encodeBinaryRequest,
-    encodeRequest,
-    decodeReply,
-    SyncRpcDispatcher,
-    publishKernelSyncApi,
-    setKernelWorkerUrl,
-  } = await import('../../../packages/kernel/src/index.ts');
-  const { clearKernelWorkerUrl } = await import('../../../packages/kernel/src/spawn-worker.ts');
-  const { syncMirror } = await import(
-    '../../../packages/runtime-js/src/builtins/fs-sync-mirror.ts'
-  );
-  const { createModuleLoader } = await import(
-    '../../../packages/runtime-js/src/module-loader/loader.ts'
-  );
-  const { resetNodeProcessExit, riftyProcess } = await import(
-    '../../../packages/runtime-js/src/builtins/process.ts'
-  );
-  const { isAbsolute, joinPath, normalizePath } = await import('@riftydev/vfs');
-
-  // Capability stubs so runtime-js `execSync` takes the SAB branch. SAB +
-  // Atomics already exist in Node; only `crossOriginIsolated` is missing.
-  const g = globalThis as typeof globalThis & { crossOriginIsolated?: boolean };
-  // Untyped view for swapping the ambient `process` to `riftyProcess` during a
-  // child run (Node's `Process` type rejects the `NodeProcess` shim assignment).
-  const procHost = globalThis as { process?: unknown };
-  const previousCrossOriginDescriptor = Object.getOwnPropertyDescriptor(
-    globalThis,
-    'crossOriginIsolated',
-  );
-  const previousKernelWorkerUrl = getKernelWorkerUrl();
-  const previousGlobalProcessDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'process');
-  const previousRiftyEnv = riftyProcess.env;
-  const cleanups = new CleanupStack();
-  cleanups.defer(() =>
-    restoreGlobalDescriptor('crossOriginIsolated', previousCrossOriginDescriptor),
-  );
-  cleanups.defer(() => {
-    if (previousKernelWorkerUrl === null) clearKernelWorkerUrl();
-    else setKernelWorkerUrl(previousKernelWorkerUrl);
-  });
-  cleanups.defer(() => {
-    riftyProcess.env = previousRiftyEnv;
-  });
-  cleanups.defer(() => refreshRuntimeJsProcessBuiltin());
-  cleanups.defer(() => restoreGlobalDescriptor('process', previousGlobalProcessDescriptor));
-  let failure: unknown | typeof NO_FAILURE = NO_FAILURE;
-
-  try {
-    Object.defineProperty(g, 'crossOriginIsolated', { value: true, configurable: true });
-    setKernelWorkerUrl('parity://exec-sync');
-    riftyProcess.env = Object.create(null) as Record<string, string | undefined>;
-    Object.defineProperty(globalThis, 'process', {
-      value: riftyProcess,
-      configurable: true,
-      writable: true,
-      enumerable: previousGlobalProcessDescriptor?.enumerable ?? false,
-    });
-    refreshRuntimeJsProcessBuiltin();
-
-    /**
-     * Synchronous loader-run child runner (ADR-0137). Loads the CJS entry through
-     * the REAL rifty loader against the sync mirror — shebang stripped, relative
-     * `require` + sibling `fs.readFileSync` resolved — capturing the child's
-     * `process.stdout.write(...)` bytes verbatim (byte-exact, ADR-0084 #23). The
-     * loader reads the ambient global `process`; we install `riftyProcess` with a
-     * capturing `stdout` for the run (the Worker realm shape, scoped) and restore.
-     */
-    function runChildSync(
-      scriptPath: string,
-      cwd: string,
-      env: Readonly<Record<string, string>>,
-    ): {
-      stdout: Uint8Array;
-      exitCode: number;
-    } {
-      const chunks: Uint8Array[] = [];
-      const enc = new TextEncoder();
-      const capture = {
-        write(chunk: unknown): boolean {
-          if (chunk instanceof Uint8Array) chunks.push(new Uint8Array(chunk));
-          else chunks.push(enc.encode(String(chunk)));
-          return true;
-        },
-        isTTY: false,
-        fd: 1,
-      };
-      const prevGlobalProcess = procHost.process;
-      const prevStdout = riftyProcess.stdout;
-      const prevExitCode = riftyProcess.exitCode;
-      const prevEnv = riftyProcess.env;
-      const prevCwd = getProcessCwd();
-      (riftyProcess as { stdout: unknown }).stdout = capture;
-      resetNodeProcessExit(riftyProcess);
-      riftyProcess.env = { ...env };
-      setProcessCwd(cwd);
-      procHost.process = riftyProcess;
-      let exitCode = 0;
-      try {
-        const loader = createModuleLoader(syncMirror(), { cwd });
-        // Absolutize the entry against cwd (the loader treats bare `build.js` as a
-        // package specifier — Node-faithful), mirroring the handler's
-        // `resolveNodeEntry`; real Node runs the child in the case tmpdir cwd.
-        const entryAbs = normalizePath(
-          isAbsolute(scriptPath) ? scriptPath : joinPath(cwd, scriptPath),
-        );
-        loader.require(entryAbs, entryAbs);
-        exitCode = riftyProcess.exitCode ?? 0;
-      } catch {
-        exitCode = riftyProcess.exitCode || 1;
-      } finally {
-        procHost.process = prevGlobalProcess;
-        (riftyProcess as { stdout: unknown }).stdout = prevStdout;
-        resetNodeProcessExit(riftyProcess);
-        riftyProcess.exitCode = prevExitCode;
-        riftyProcess.env = prevEnv;
-        setProcessCwd(prevCwd);
-      }
-      let total = 0;
-      for (const c of chunks) total += c.byteLength;
-      const out = new Uint8Array(total);
-      let off = 0;
-      for (const c of chunks) {
-        out.set(c, off);
-        off += c.byteLength;
-      }
-      return { stdout: out, exitCode };
-    }
-
-    // Real dispatcher + ring + framing. The synchronous handler returns the
-    // child's stdout BYTES — the dispatcher emits a v2 binary frame (ADR-0084
-    // #23), so the value round-trips byte-exact.
-    const dispatcher = new SyncRpcDispatcher();
-    cleanups.defer(() => dispatcher.detachAll());
-    dispatcher.register('execSync', (rawPayload) => {
-      const payload = rawPayload as {
-        cmd: string;
-        opts?: { cwd?: string; env?: Readonly<Record<string, string>> };
-      };
-      const tokens = payload.cmd.split(/\s+/).filter(Boolean);
-      if (tokens[0] !== 'node' || tokens.length < 2) {
-        throw Object.assign(new Error(`execSync only supports 'node <script>': ${payload.cmd}`), {
-          code: 'EUNSUPPORTED',
-        });
-      }
-      const cwd = payload.opts?.cwd ?? '/';
-      const rawArg = tokens[1] ?? '';
-      const scriptPath = normalizePath(isAbsolute(rawArg) ? rawArg : joinPath(cwd, rawArg));
-      if (!syncMirror().existsSync(scriptPath)) {
-        throw Object.assign(new Error(`execSync: script not found: ${scriptPath}`), {
-          code: 'ENOENT',
-        });
-      }
-      const result = runChildSync(scriptPath, cwd, payload.opts?.env ?? {});
-      if (result.exitCode !== 0) {
-        throw Object.assign(new Error(`Command failed: ${payload.cmd}`), {
-          code: 'ECHILDFAILED',
-          exitCode: result.exitCode,
-        });
-      }
-      return result.stdout;
-    });
-
-    const { sab, ring } = createSabRing();
-    const dispatcherRing = SabRing.attach(sab);
-    dispatcher.attach(dispatcherRing);
-
-    const previousSyncCallDescriptor = Object.getOwnPropertyDescriptor(
-      globalThis,
-      KERNEL_SYNC_CALL_KEY,
-    );
-    const previousBinarySyncCallDescriptor = Object.getOwnPropertyDescriptor(
-      globalThis,
-      KERNEL_SYNC_BINARY_CALL_KEY,
-    );
-    cleanups.defer(() => restoreGlobalDescriptor(KERNEL_SYNC_CALL_KEY, previousSyncCallDescriptor));
-    cleanups.defer(() =>
-      restoreGlobalDescriptor(KERNEL_SYNC_BINARY_CALL_KEY, previousBinarySyncCallDescriptor),
-    );
-    const exchange = (method: string, request: Uint8Array): unknown => {
-      ring.writeRequest(request);
-      dispatcher.pumpOnce(dispatcherRing); // synchronous handler writes the reply now
-      const replyBytes = ring.waitReply(2000); // reply already present → returns immediately
-      const reply = decodeReply(replyBytes);
-      if (reply.ok) return reply.value;
-      const e = reply.error ?? { name: 'Error', message: 'unknown' };
-      const err = new Error(e.message);
-      err.name = e.name;
-      if (e.code !== undefined) (err as Error & { code?: string }).code = e.code;
-      throw err;
-    };
-    publishKernelSyncApi({
-      call: (method, payload) => exchange(method, encodeRequest({ method, payload })),
-      callBinary: (method, payload) => exchange(method, encodeBinaryRequest(method, payload)),
-    });
-
-    return () => cleanups.dispose();
-  } catch (error) {
-    failure = error;
-    throw error;
-  } finally {
-    if (failure !== NO_FAILURE) disposePreservingFailure(cleanups, failure);
-  }
-}
-
 function validateRunOptions(testCase: ParityCase, options: RunInRiftyOptions): void {
   for (const key of NODE_CLI_EVAL_ONLY_OPTIONS) {
     if (options[key] !== undefined && testCase.kind !== 'node-cli-eval') {
@@ -1665,14 +1440,6 @@ export async function runInRiftyInCurrentRealm(
     // the synchronous `DatabaseSync` constructor in the case `code` resolves and
     // has its WASM handle ready (ADR-0065). No teardown — see `installSqliteMode`.
     if (testCase.kind === 'sqlite') await installSqliteMode();
-
-    // Opt-in exec-sync mode (ADR-0084 #23): wire the real SAB binary-frame path so
-    // the case's `child_process.execSync` returns byte-exact stdout to diff against
-    // real Node. Teardown clears the published shim + host-capability stubs.
-    if (testCase.kind === 'exec-sync') {
-      const teardownExecSync = await installExecSyncMode();
-      cleanups.defer(teardownExecSync);
-    }
 
     if (testCase.kind === 'node-cli-eval') {
       const { getKernelDispatcher } = await import('../../../packages/kernel/src/index.ts');

@@ -265,6 +265,7 @@ describe('process.exit re-entry (ADR-0445)', () => {
     });
     for (const event of ['message', 'SIGUSR2', 'SIGWINCH', 'disconnect'])
       process.on(event, () => seen.push(event));
+    await tick(); // A channel is read from the program's first loop turn on, as in Node.
     await new Promise<void>((resolve) => {
       running = resolve;
       parentSends();
@@ -280,6 +281,27 @@ describe('process.exit re-entry (ADR-0445)', () => {
     await tick();
     expect(seen).toEqual([]);
     expect(frames.at(-1)).toEqual({ kind: 'control:self-exit', code: 0 });
+  });
+
+  it("a message and a disconnect that arrived before 'exit' do not reach a listener after it began", async () => {
+    const { process, send } = processWithControl();
+    const seen: string[] = [];
+    process.on('exit', () => seen.push('exit'));
+    const ended = new Promise<void>((resolve, reject) => {
+      process.on('SIGUSR2', () => {
+        // Both wait: Node reads the channel on loop turns only, and these listeners are new.
+        for (const event of ['message', 'disconnect']) process.on(event, () => seen.push(event));
+        expect(exitNodeProcessAfterJobs(process))
+          .rejects.toEqual(exitSignal(0))
+          .then(resolve, reject);
+      });
+    });
+    send({ kind: 'ipc:message', payload: 1 });
+    send({ kind: 'ipc:disconnect' });
+    send({ kind: 'control:signal', signal: 'SIGUSR2' });
+    await ended;
+    for (let i = 0; i < 3; i++) await tick();
+    expect(seen).toEqual(['exit']);
   });
 
   it("waits again for a rejection a job's rejection handler leaves", async () => {

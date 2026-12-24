@@ -24,6 +24,7 @@ import { physicalCwd } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { checkShFile, openShFile } from './sh-file.ts';
 import { type ShLine, parseShInvocation } from './sh-invocation.ts';
+import type { ShellOptions } from './shell.ts';
 import type { CommandContext, ProcessExit, ShellCommand } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 
@@ -47,6 +48,8 @@ export type {
 
 export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly assertCommand?: (name: string) => void;
+  /** Where the realm's writes need admission (the Workbench owner's): as the terminal shell's. */
+  readonly writes?: () => Pick<ShellOptions, 'mutationGuard' | 'assertPortablePaths'>;
 }
 
 /** A child's exit as the shell sees it: signals it cannot carry become `128 + n` (POSIX). */
@@ -85,7 +88,7 @@ function shellProgram(
   sh: ShLine | undefined,
   options: ShellChildCommandOptions,
 ) {
-  const { fileSystem, externalNpx, assertCommand } = options;
+  const { fileSystem, externalNpx, assertCommand, writes } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     const fs = fileSystem?.() ?? syncMirror();
     if (line === undefined) {
@@ -104,11 +107,14 @@ function shellProgram(
       (argv, ctx) =>
         runNode([entry, ...argv], ctx);
     const npxEntry = nodeProgram(nodePrograms, 'npx');
+    const admission = writes?.();
     const shell = new Shell({
       cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
       env: { ...io.env },
       // Always named: git has no filesystem in a child's realm otherwise.
       fileSystem: fs,
+      mutationGuard: admission?.mutationGuard,
+      assertPortablePaths: admission?.assertPortablePaths,
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).

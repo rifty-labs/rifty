@@ -24,10 +24,6 @@ import {
   ensureStarterInitialCommit,
 } from '../glue/git-initial-baseline.ts';
 import { NPM_INSTALL } from '../glue/npm-entry.ts';
-import {
-  installInheritedNodeSpawn,
-  installOwnerSyncRuntimeHandlers,
-} from '../glue/owner-sync-runtime-handlers.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { installSqliteOwner } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -53,7 +49,7 @@ import {
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createNpmInstalls } from './npm-install-route.ts';
-import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
+import { installOwnerChildCommands } from './owner-child-commands.ts';
 import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
@@ -503,7 +499,6 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     'twin.catalogue',
     async () => (await loadTwinDelivery()).BROWSER_TWINS,
   );
-  installInheritedNodeSpawn(getKernelDispatcher(), packageState.reserveChildAdmission);
   const childGuard = createWorkbenchOwnerChildVfsMutationGuard({
     activeProject: () =>
       activeProjectRoot === null || activeProjectVfs === null
@@ -511,14 +506,15 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         : { root: activeProjectRoot, vfs: activeProjectVfs },
   });
   installSqliteOwner(getKernelDispatcher(), () => terminalFs, childGuard);
-  installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => terminalFs, childGuard, {
-    getVfs: () => guestFileSystem(requireActiveProjectRoot()),
-    runWorker: createOwnerExecSyncRunner(
-      config.deployment.workers.node,
-      nodeWorkerRuntimeEnv,
-      () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
-      packageState.reserveChildAdmission,
-    ),
+  installOwnerChildCommands(getKernelDispatcher(), {
+    nodeEntryUrl: config.deployment.workers.node,
+    nodeWorkerRuntimeEnv,
+    roots: () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
+    reserveAdmission: packageState.reserveChildAdmission,
+    npm: npmImageUrl ? npmImageMode : undefined,
+    fileSystem: () => terminalFs,
+    mutationGuard: childGuard,
+    assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
   });
 
   if (closeAuthority === undefined) {
