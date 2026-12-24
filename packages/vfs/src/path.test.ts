@@ -29,13 +29,14 @@ describe('vfs/path', () => {
   // The fast path's dot-segment check reads no split: every absolute path over `a`, `.`, `/` up to
   // 7 characters answers as Node's `posix.normalize` (a trailing `/` dropped, as VFS paths are).
   it('normalizePath answers as posix.normalize over every short absolute path of a . /', () => {
+    let level = ['/'];
     const paths = ['/'];
-    for (let len = 1; len < 7; len++)
-      for (const p of paths.splice(0))
-        for (const c of ['a', '.', '/']) paths.push(p + c), paths.push(p);
+    for (let len = 1; len < 7; len++) {
+      level = level.flatMap((p) => ['a', '.', '/'].map((c) => p + c));
+      paths.push(...level);
+    }
     const seen = new Set<string>();
     for (const p of paths) {
-      if (seen.has(p)) continue;
       seen.add(p);
       const node = posix.normalize(p);
       expect([p, normalizePath(p)]).toEqual([

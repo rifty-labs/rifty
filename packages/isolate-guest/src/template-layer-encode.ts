@@ -459,8 +459,8 @@ export function readUtf16(bytes: Uint8Array, o: number, units: number): string {
     utf16Room = units;
   }
   const scratch = utf16Scratch;
-  for (let j = 0; j < units; j++, o += 2)
-    scratch[j] = (bytes[o] as number) | ((bytes[o + 1] as number) << 8);
+  for (let j = 0, at = o; j < units; j++, at += 2)
+    scratch[j] = (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
   let s = '';
   // A view by the captured constructor (`subarray` reads the species).
   for (let at = 0; at < units; at += 4096) {
