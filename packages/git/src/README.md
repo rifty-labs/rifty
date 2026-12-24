@@ -3,7 +3,7 @@
 Belongs: what a git command decides, reads and writes in a repository, by git's rules, behind `makeGit` (`git.ts`, `types.ts`).
 - isomorphic-git and its edges: `fs-adapter.ts`, `exact-read-failures.ts`, `http-plugin.ts`, `cors-proxy.ts`, `errors.ts`;
 - names and settings: `config-text.ts` (the grammar), `repo-config.ts`, `refs.ts`, `ref-name.ts`, `pathspec.ts`, `ignore-rules.ts`, `shallow.ts`;
-- index and worktree: `add.ts`, `status.ts`, `git-stash.ts`, `commit-refusal.ts`, `switch-ref.ts`, `switch-tree.ts` (moves the files for a checkout and a merge), `worktree-entry.ts`;
+- index and worktree: `add.ts`, `status.ts`, `reset-index.ts`, `git-stash.ts`, `stash-log.ts`, `commit-refusal.ts`, `switch-ref.ts`, `switch-tree.ts` (moves the files for a checkout and a merge), `worktree-entry.ts`;
 - branches and history: `branch.ts`, `left-behind.ts`;
 - other repositories: `git-push.ts` (where a push goes);
 - merge, each a user of the next: `merge.ts` (refusals, commit), `merge-base.ts`, `three-way.ts` (the files; writes nothing), `line-merge.ts`, `diff-lines.ts`, `shortest-edit.ts`. `line-diff.ts` is not of these: it prints `git diff`.
