@@ -587,7 +587,7 @@ export async function install(
       )
     : [];
   const record = await readTreeRecord(opts.vfs, opts.cwd, opts.keptTree === true);
-  const finished = await finishedPackages(
+  const { finished, anew } = await finishedPackages(
     opts.vfs,
     opts.cwd,
     record,
@@ -606,8 +606,7 @@ export async function install(
   const checkpoint = () => throwIfAborted(opts.signal);
   try {
     await dropTreeRecord(opts.vfs, opts.cwd);
-    if (toRun.length > 0)
-      changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink, bins.links);
+    if (toRun.length > 0) changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink, bins);
     // `beforeLink` has replaced the whole tree. And what a package that did not come needs, or
     // where its installed copy is, is not known: npm keeps those, so nothing goes in that run.
     if (!opts.replacesTree && notFetched === undefined)
@@ -622,6 +621,7 @@ export async function install(
         lockfile,
         preparedPackages,
         shadowPlan,
+        anew,
         checkpoint,
         changes?.discard ?? (scripts && ((path) => scripts.remove(joinPath(opts.cwd, path)))),
       );
@@ -658,6 +658,7 @@ export async function install(
           ...{ cwd: opts.cwd, lockfile, host: scripts!, removed },
           checkpoint,
         });
+      await changes!.retireCommands();
       const work = async () => {
         await run('preinstall');
         await linkBins();

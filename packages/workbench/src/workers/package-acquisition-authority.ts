@@ -674,7 +674,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         if (command.preflight && !(await command.preflight())) return;
         const project = resolveScheduledProject(command);
         this.#rememberProject(project);
-        await this.#runGuardedMutation([{ mode: 'demote', project }], command.mutate);
+        await this.#applyMutationTransitions([{ mode: 'demote', project }], true);
+        await command.mutate();
         return;
       }
       case 'reset': {
@@ -695,8 +696,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       }
       case 'guarded-mutation':
         if (command.preflight && !(await command.preflight())) return;
-        await this.#applyMutationTransitions(command.resolveTransitions());
-        await command.mutate((targets) => this.#applyMutationTransitions(targets));
+        await this.#applyMutationTransitions(command.resolveTransitions(), true);
+        await command.mutate((targets) => this.#applyMutationTransitions(targets, true));
         return;
       case 'project-switch':
         if (command.from) this.#rememberProject(command.from);
@@ -917,7 +918,11 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     return this.#resolveTreeGuards?.(normalizePath(root), this.knownProjects()) ?? [];
   }
 
-  async #applyMutationTransitions(rawTransitions: readonly PackageMutationTransition[]) {
+  /** `edits`: not an install; what they demote for is package.json, a tree they change they revoke. */
+  async #applyMutationTransitions(
+    rawTransitions: readonly PackageMutationTransition[],
+    edits = false,
+  ) {
     if (this.#adapter.originalNpm) return;
     const canonicalTransitions = rawTransitions.map((raw): PackageMutationTransition => {
       const root = normalizeSchedulingRoot(raw.mode === 'revoke' ? raw.root : raw.project.root);
@@ -962,17 +967,10 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       if (transition.mode === 'revoke') {
         await this.#stamps.revoke({ root: transition.root }, this.#stampTransition);
       } else {
-        await this.#stamps.demote(transition.project, this.#stampTransition);
+        const options = { ...this.#stampTransition, treeStays: edits };
+        await this.#stamps.demote(transition.project, options);
       }
     }
-  }
-
-  async #runGuardedMutation(
-    transitions: readonly PackageMutationTransition[],
-    mutate: () => Promise<void>,
-  ): Promise<void> {
-    await this.#applyMutationTransitions(transitions);
-    await mutate();
   }
 
   async #trustedProvenance(

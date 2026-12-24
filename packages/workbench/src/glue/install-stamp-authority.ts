@@ -10,6 +10,7 @@ import {
   lockfilePath,
   pendingInstallStamp,
   sha256Hex,
+  stampKeepsTree,
   stampTrusted,
   trustedInstallStamp,
 } from './install-stamp.ts';
@@ -48,7 +49,7 @@ export interface InstallStampClaim {
   readonly epoch: string;
   /** Exact prior on-disk claim owner, sampled before this demotion. */
   readonly priorSlug?: string;
-  /** That claim was trusted, for whatever manifest: storage has its whole tree. */
+  /** Storage has the whole tree that claim is of, whatever package.json says now. */
   readonly keptTree?: true;
 }
 
@@ -74,6 +75,11 @@ export interface InstallStampTransitionOptions {
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
 }
 
+export interface InstallStampDemoteOptions extends InstallStampTransitionOptions {
+  /** Only package.json is about to change: the tree stays as whole as it was. */
+  readonly treeStays?: boolean;
+}
+
 export interface ProjectSaveIdentity {
   readonly root: string;
   readonly slug: string;
@@ -97,7 +103,7 @@ export interface InstallStampAuthority {
   checkSync(input: InstallStampCheckInput): InstallStampCheck;
   demote(
     input: Pick<InstallStampIdentity, 'root' | 'slug'>,
-    options?: InstallStampTransitionOptions,
+    options?: InstallStampDemoteOptions,
   ): Promise<InstallStampClaim>;
   /** Remove only this authority's current pending marker before an acquisition
    * mutates its ancestor tree. State and epoch stay pending; promotion must
@@ -421,7 +427,7 @@ export function createInstallStampAuthority(options: {
 
   const demote = (
     rawInput: Pick<InstallStampIdentity, 'root' | 'slug'>,
-    options: InstallStampTransitionOptions = {},
+    options: InstallStampDemoteOptions = {},
   ): Promise<InstallStampClaim> => {
     const input = { ...rawInput, root: canonicalAuthorityRoot(rawInput.root) };
     const state = stateFor(input.root);
@@ -435,6 +441,7 @@ export function createInstallStampAuthority(options: {
     return enqueue(state, async () => {
       const prior = await readStamp(io, input.root);
       const trustedPrior = prior && stampTrusted(prior, runtimeTier) ? prior : null;
+      const keptTree = prior !== null && stampKeepsTree(prior, runtimeTier);
       const packageJsonText = await readDemotionManifest(io, input.root, prior);
       const installTreeExists = await directoryExists(io, installTreeDir(input.root));
       const dependencyTreeExists = prior !== null || installTreeExists;
@@ -480,19 +487,26 @@ export function createInstallStampAuthority(options: {
           await writeRawStamp(
             io,
             input.root,
-            pendingInstallStamp({ ...input, packageJsonText }, epoch, 0, runtimeTier),
+            pendingInstallStamp(
+              { ...input, packageJsonText },
+              epoch,
+              0,
+              runtimeTier,
+              keptTree && options.treeStays === true,
+            ),
             !installTreeExists,
           );
           wrotePending = true;
         } catch (error) {
-          if (!trustedPrior || !flush) throw error;
+          if (!keptTree || !flush) throw error;
           pendingWriteFailed = true;
           await removeAndProve('install-stamp pending claim write failed', error);
         }
       }
       if (state.epoch === epoch) state.materialized = wrotePending;
 
-      if (trustedPrior && flush && !pendingWriteFailed) {
+      // A mark storage may still have would vouch for the tree this claim is about to change.
+      if (keptTree && flush && !pendingWriteFailed) {
         let report: PersistFailureReport | undefined;
         try {
           report = await flush();
@@ -508,7 +522,7 @@ export function createInstallStampAuthority(options: {
         slug: input.slug,
         epoch,
         ...(prior ? { priorSlug: prior.slug } : {}),
-        ...(trustedPrior ? { keptTree: true as const } : {}),
+        ...(keptTree ? { keptTree: true as const } : {}),
       };
     });
   };

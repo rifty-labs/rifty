@@ -90,6 +90,29 @@ describe('turns of the installs of a no-COI command', () => {
     expect(turns.runsScripts('/app')).toBe(false);
   });
 
+  it('end them so also when one left running has scripts of its own', async () => {
+    const turns = createNoCoiInstallTurns();
+    const left = gate();
+    const order: string[] = [];
+    const outer = turns.take({ cwd: '/app', ...outside }, () =>
+      turns.during('/app', async () => {
+        void turns
+          .take({ cwd: '/app/node_modules/x', ...inScript }, () =>
+            turns.during('/app/node_modules/x', () => left.opened),
+          )
+          .then(() => order.push('left'));
+        await settle();
+      }),
+    );
+    void outer.then(() => order.push('outer'));
+    await settle();
+    await settle();
+    left.open();
+    await outer;
+    await settle();
+    expect(order).toEqual(['left', 'outer']);
+  });
+
   it('refuse an install of the project whose install runs the script', async () => {
     const turns = createNoCoiInstallTurns();
     await turns.take({ cwd: '/app', ...outside }, () =>

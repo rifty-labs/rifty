@@ -2671,6 +2671,29 @@ describe('package-acquisition authority', () => {
     await expect(vfs.readFileText(`${ROOT}/package-lock.json`)).resolves.toBe(
       '{"lockfileVersion":3}\n',
     );
+
+    // An edit of package.json, the editor's or a program's, leaves the tree whole.
+    const mutate = async () => {};
+    const transition = { mode: 'demote' as const, project: PROJECT };
+    for (const edit of [
+      { type: 'package-json-edit' as const, project: PROJECT, mutate },
+      { type: 'guarded-mutation' as const, resolveTransitions: () => [transition], mutate },
+    ]) {
+      await authority.quiesce();
+      await authority.dispatch(edit);
+      await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
+      expect(seen, edit.type).toMatchObject({ priorTrustedTree: false, keptTree: true });
+    }
+
+    // An install into the tree does not.
+    await authority.quiesce();
+    const nested = { ...PROJECT, projectId: 'nested', root: `${ROOT}/node_modules/vite` };
+    await authority.dispatch({
+      ...{ type: 'terminal-install', project: nested, argv: [] },
+      guardProjects: () => [PROJECT],
+    });
+    await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
+    expect(seen).toMatchObject({ priorTrustedTree: false, keptTree: false });
   });
 
   it('shares terminal session activity across normalized root aliases', async () => {

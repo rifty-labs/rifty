@@ -25,6 +25,8 @@ export async function removeReplacedPackages(
   next: Lockfile,
   installing: readonly PreparedInstallPackage[],
   shadowPlan: ShadowSubstitutionPlan,
+  /** Placed anew though name and version are there. */
+  anew: ReadonlySet<string>,
   checkpoint: () => void,
   discard: (path: string) => Promise<void> = (path) =>
     vfs.rm(joinPath(cwd, path), { recursive: true, force: true }),
@@ -40,31 +42,7 @@ export async function removeReplacedPackages(
     for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1))
       above.add(path.slice(0, end));
 
-  const listed = new Map<string, Map<string, VfsDirent>>();
-  /** `dir` is a directory that is there. */
-  const list = async (dir: string) => {
-    let entries = listed.get(dir);
-    if (entries === undefined) {
-      entries = new Map(
-        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
-      );
-      listed.set(dir, entries);
-    }
-    return entries;
-  };
-  /** The first link on the way to `path`, else `path` itself; undefined when nothing is there. */
-  const locate = async (path: string) => {
-    let at = '';
-    let entry: VfsDirent | undefined;
-    for (const name of path.split('/')) {
-      if (entry && !entry.isDirectory) return undefined;
-      entry = (await list(at)).get(name);
-      if (entry === undefined) return undefined;
-      at = joinPath(at, name);
-      if (entry.isSymbolicLink) break;
-    }
-    return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
-  };
+  const { listed, list, locate } = treeReader(vfs, cwd);
   const remove = async (path: string) => {
     checkpoint();
     await discard(path);
@@ -104,13 +82,43 @@ export async function removeReplacedPackages(
     } else if (!tree.has(path) || (goes && !found.directory)) {
       await remove(path);
     } else if (goes) {
-      if (!(await holds(path))) await clear(path);
+      if (anew.has(path) || !(await holds(path))) await clear(path);
       const modules = `${path}/node_modules`;
       if (!(await list(path)).get('node_modules')?.isDirectory) continue;
       for (const nested of await packagesIn(modules, list))
         if (!tree.has(nested)) await remove(nested);
     }
   }
+}
+
+/** What is on disk below `cwd`, each directory read once. */
+export function treeReader(vfs: Vfs, cwd: string) {
+  const listed = new Map<string, Map<string, VfsDirent>>();
+  /** `dir` is a directory that is there. */
+  const list = async (dir: string) => {
+    let entries = listed.get(dir);
+    if (entries === undefined) {
+      entries = new Map(
+        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
+      );
+      listed.set(dir, entries);
+    }
+    return entries;
+  };
+  /** The first link on the way to `path`, else `path` itself; undefined when nothing is there. */
+  const locate = async (path: string) => {
+    let at = '';
+    let entry: VfsDirent | undefined;
+    for (const name of path.split('/')) {
+      if (entry && !entry.isDirectory) return undefined;
+      entry = (await list(at)).get(name);
+      if (entry === undefined) return undefined;
+      at = joinPath(at, name);
+      if (entry.isSymbolicLink) break;
+    }
+    return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
+  };
+  return { listed, list, locate };
 }
 
 /** Whether `dir` is a copy of the package `files` make up, by name and version. */

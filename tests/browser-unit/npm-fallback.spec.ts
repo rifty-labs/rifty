@@ -5,6 +5,7 @@ import {
   bootOwner,
   closeOwner,
   execLine,
+  flushOwnerDurable,
   gotoHarness,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
@@ -20,7 +21,12 @@ import * as scripts from './fixtures/npm-fallback/scripts.ts';
 
 const registryOrigin = new URL(registryUpstream({})).origin;
 
-async function open(page: Page, image: () => Buffer | undefined, files = FILES) {
+async function open(
+  page: Page,
+  image: () => Buffer | undefined,
+  files = FILES,
+  persistence: 'ephemeral' | 'required' = 'ephemeral',
+) {
   let requests = 0;
   await gotoHarness(page);
   await page.context().route('**/assets/npm.bin', (route) => {
@@ -34,6 +40,7 @@ async function open(page: Page, image: () => Buffer | undefined, files = FILES) 
     registryOrigin,
     npmImageUrl: '/assets/npm.bin',
     npmImageMode: 'fallback',
+    persistence,
   });
   await page.evaluate(
     async ({ url, files }) => {
@@ -139,8 +146,9 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
 });
 
 for (const names of [
-  ['order', 'patches', 'edits', 'nests'],
-  ['bad', 'first', 'optional', 'own', 'setting', 'policy'],
+  ['order', 'patches', 'edits', 'nests', 'tool'],
+  ['bad', 'first', 'own', 'setting', 'sets', 'policy'],
+  ['optional'],
 ] as const)
   test(`install scripts run as with npm: ${names.join(', ')}`, async ({ page }) => {
     test.setTimeout(240_000);
@@ -173,6 +181,39 @@ test('install scripts of a typed npm run as those of a program’s', async ({ pa
         scripts.expectTyped({ exit, out, state: scripts.stateIn(state) }, native, '/home/project');
       }
     }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('what scripts and the user changed in packages outlives a reload and an edit of package.json', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await install.routeRegistry(page, scripts.answer);
+  const project = (version: string) => ({
+    'package.json': JSON.stringify({ name: 'app', version, dependencies: { patches: '1.0.0' } }),
+  });
+  const note = 'node_modules/needed/note.txt';
+  const first = await open(page, () => undefined, project('1.0.0'), 'required');
+  const { exit, out } = await first.line(`npm install && echo by hand >> ${note}`);
+  expect(exit, out).toBe(0);
+  await flushOwnerDurable(page);
+  await closeOwner(page);
+  await page.reload();
+  const { line } = await open(page, () => undefined, project('1.0.1'), 'required');
+  try {
+    const more = await line('npm install second');
+    expect(more.exit, more.out).toBe(0);
+    expect((await line(`cat ${note} && ls node_modules`)).out.split(/\s+/)).toEqual([
+      'patched',
+      'by',
+      'hand',
+      'needed',
+      'patches',
+      'second',
+      '',
+    ]);
   } finally {
     await closeOwner(page);
   }

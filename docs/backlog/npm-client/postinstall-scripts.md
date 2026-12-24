@@ -25,7 +25,9 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | an optional package failed in `preinstall`, and another has the same command | the other's command is linked | the command goes |
 | `node_modules` without `.package-lock.json`, the lock in place | no script runs again | they run again |
 | packages without a decision in `allowScripts` | warned of after the project's scripts | before them |
-| the tab closes while a script runs | — | `node_modules/.<name>-<hash>` of a replaced package stays |
+| a `bin` file that `install` or `postinstall` creates | no command, exit 0 | `ENOENT`, exit 1, as before this work |
+| the project's `predependencies`/`dependencies`/`postdependencies` | run when the tree changed | not run |
+| the tab closes while a script runs | — | `node_modules/.<name>-<hash>` of a replaced package stays; of `npm install x` also `x`, as `*`, in package.json |
 
 A client older than this one installs such a package without its scripts and says nothing once Eddy
 serves it: release the client first.

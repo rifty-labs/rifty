@@ -2,11 +2,14 @@
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import type { InstallScriptHost } from './install-scripts.ts';
-import type { PackageBinClaim, PreparedInstallPackage } from './linker.ts';
+import type { SettledPackageBins } from './installer-bin-claims.ts';
+import { type PreparedInstallPackage, packageBinPath } from './linker.ts';
 
 export interface TreeUndo {
   /** Moves a package, or an entry inside one, aside instead of removing it. */
   discard(path: string): Promise<void>;
+  /** The commands of what is replaced or removed go before any script runs, as in npm. */
+  retireCommands(): Promise<void>;
   undo(): Promise<void>;
   /** The install is done: what was moved aside goes. */
   done(): Promise<void>;
@@ -21,19 +24,19 @@ export async function treeUndo(
   cwd: string,
   host: Pick<InstallScriptHost, 'rename' | 'remove'>,
   incoming: readonly PreparedInstallPackage[],
-  bins: readonly PackageBinClaim[],
+  bins: SettledPackageBins,
 ): Promise<TreeUndo> {
   const at = (path: string) => joinPath(cwd, path);
   const remove = (path: string) => host.remove(at(path));
   const hadTree = await vfs.exists(at('node_modules'));
   const added: string[] = [];
+  const replaced = new Set<string>();
   for (const { relativePath } of incoming)
-    if (!(await vfs.exists(at(relativePath)))) added.push(relativePath);
+    if (await vfs.exists(at(relativePath))) replaced.add(relativePath);
+    else added.push(relativePath);
   const commands: (readonly [path: string, before: Uint8Array | null])[] = [];
-  for (const { nodeModulesDir, command } of bins) {
-    const path = `${nodeModulesDir}/.bin/${command}`;
+  for (const path of [...bins.links.map(packageBinPath), ...bins.removed])
     commands.push([path, (await vfs.exists(at(path))) ? await vfs.readFile(at(path)) : null]);
-  }
   const moved = new Map<string, string>();
   /** npm's place for what goes: `.name-hash` beside the package. */
   const asides = new Map<string, string>();
@@ -58,6 +61,12 @@ export async function treeUndo(
       }
       await host.rename(at(path), at(aside));
       moved.set(path, aside);
+    },
+    async retireCommands() {
+      const replacing = bins.links.filter(({ nodeModulesDir, owner }) =>
+        replaced.has(`${nodeModulesDir}/${owner}`),
+      );
+      for (const path of [...replacing.map(packageBinPath), ...bins.removed]) await remove(path);
     },
     async undo() {
       if (!hadTree) return remove('node_modules');

@@ -1249,6 +1249,36 @@ describe('npm-shell-command — package.json rollback on failed named install', 
     expect(await vfs.readFileText('/proj/package.json')).toBe(before);
   });
 
+  it('takes only its own change out of a package.json edited during it', async () => {
+    const own = { devDependencies: { kleur: '^4.0.0' }, dependencies: { ms: '^2.0.0' } };
+    for (const [line, before, after] of [
+      ['npm install debug kleur@4.1.5', own, own],
+      ['npm uninstall ms', own, own],
+      ['npm install debug', {}, {}],
+      ['npm install debug', null, {}],
+    ] as const) {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir('/proj', { recursive: true });
+      if (before) await vfs.writeFile('/proj/package.json', JSON.stringify(before));
+      const read = async () => JSON.parse(await vfs.readFileText('/proj/package.json'));
+      const install: InstallFn = async () => {
+        await vfs.writeFile(
+          '/proj/package.json',
+          JSON.stringify({ ...(await read()), by: 'user' }),
+        );
+        throw new Error('a script failed');
+      };
+      const shell = new Shell({ cwd: '/proj' });
+      shell.registerCommand(
+        'npm',
+        createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
+      );
+      expect((await runShell(shell, line)).exitCode).toBe(1);
+      const { name: _name, version: _version, private: _private, ...left } = await read();
+      expect(left, line).toEqual({ ...after, by: 'user' });
+    }
+  });
+
   it('removes the package.json the install itself created', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
@@ -2427,6 +2457,39 @@ describe('npm-shell-command — background durability with authority-held FIFO',
     ])
       await runShell(shell, line);
     expect(ignored).toEqual([true, false, false, true]);
+  });
+
+  it('takes `ignore-scripts` for the project’s scripts before an install script can change it', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/package.json', '{"scripts":{"prepare":"build"}}');
+    const install: InstallFn = async (options: string | InstallOptions) => {
+      const result = await installActual(options);
+      await vfs.writeFile('/proj/.npmrc', 'ignore-scripts=true\n');
+      return result;
+    };
+    const ran: string[] = [];
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({
+        ...{ vfs, registry: fixtureRegistry, install },
+        packageScripts: {
+          run: async () => ({ code: 0, signal: null, stdout: '', stderr: '' }),
+          rename: async () => {},
+          remove: async () => {},
+          toGuestPath: (path) => path,
+        },
+        runScript: async (name) => {
+          ran.push(name);
+          return 0;
+        },
+      }),
+    );
+    await runShell(shell, 'npm install');
+    expect(ran).toEqual(['prepare']);
+    await runShell(shell, 'npm install');
+    expect(ran).toEqual(['prepare']);
   });
 
   it('says that storage has the tree of the install before, also for another package.json', async () => {

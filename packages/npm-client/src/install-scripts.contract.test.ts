@@ -1,6 +1,7 @@
+import { MemoryVfs } from '@riftydev/vfs';
 /** Install scripts (ADR-0649) against what npm 11.21.3 does; the same cases over real npm and real
  * processes: `tests/browser-unit/fixtures/npm-fallback/scripts.ts`. */
-import { MemoryVfs } from '@riftydev/vfs';
+import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import {
   TAR_TRAILER,
@@ -104,7 +105,9 @@ const packages: Readonly<Record<string, Published>> = {
 };
 
 async function project(manifest: Record<string, unknown>) {
-  const vfs = new MemoryVfs();
+  const { vfs: store, fsSync } = createMemoryFs();
+  const links = new LinkResolvingFsSync(fsSync);
+  const vfs = new LinkResolvingVfs(store, links);
   await vfs.mkdir(CWD, { recursive: true });
   const write = (next: Record<string, unknown>) =>
     vfs.writeFile(
@@ -151,7 +154,8 @@ async function project(manifest: Record<string, unknown>) {
     await walk(CWD);
     return all;
   };
-  return { vfs, ran, envs, host, run, write, list, files };
+  const link = (target: string, path: string) => links.symlinkSync(target, `${CWD}/${path}`);
+  return { vfs, ran, envs, host, run, write, list, files, link };
 }
 
 describe('install scripts of packages', () => {
@@ -229,6 +233,62 @@ describe('install scripts of packages', () => {
     await p.vfs.rm(`${CWD}/node_modules/plain/x.js`);
     await p.run();
     expect(await plain()).toBe('');
+  });
+
+  it('run for a package placed anew where a link stands, which goes; its target stays', async () => {
+    const p = await project({ dependencies: { '@s/scoped': '1.0.0', writes: '1.0.0' } });
+    const registry = new Registry({ ...packages, '@s/scoped': { manifest: {} } });
+    await p.run({ registry });
+    for (const [name, moved] of [
+      ['writes', 'linked'],
+      ['@s', 'linked-scope'],
+    ] as const) {
+      await p.host.rename(`${CWD}/node_modules/${name}`, `${CWD}/${moved}`);
+      p.link(`../${moved}`, `node_modules/${name}`);
+    }
+    await p.run({ registry });
+    expect(p.ran).toHaveLength(2);
+    expect(await p.list(`${CWD}/node_modules`)).toEqual(['.package-lock.json', '@s', 'writes']);
+    const files = await p.files();
+    for (const dir of ['node_modules', 'linked'])
+      expect(files[`${CWD}/${dir}/writes/own.js`.replace('linked/writes', 'linked')]).toBe(
+        'written',
+      );
+    for (const dir of ['node_modules/@s', 'linked-scope'])
+      expect(files).toHaveProperty([`${CWD}/${dir}/scoped/package.json`]);
+  });
+
+  it('of a new version do not see the commands of the one it replaces', async () => {
+    const p = await project({ dependencies: { tool: '1.0.0' } });
+    const tool = (version: string, scripts = {}) =>
+      new Registry({
+        ...packages,
+        tool: {
+          manifest: { version, bin: { [`tool${version[0]}`]: 'x.js', tool: 'x.js' }, scripts },
+        },
+      });
+    await p.run({ registry: tool('1.0.0') });
+    const before = await p.files();
+    await p.write({ dependencies: { tool: '2.0.0' } });
+    const failed = p.run({ registry: tool('2.0.0', { preinstall: 'pre', install: 'fail' }) });
+    await expect(failed).rejects.toBeInstanceOf(InstallScriptError);
+    expect(p.ran).toEqual(['tool preinstall no bins', 'tool install bins']);
+    const { [`${CWD}/package.json`]: _now, ...after } = await p.files();
+    const { [`${CWD}/package.json`]: _then, ...expected } = before;
+    expect(after).toEqual(expected);
+  });
+
+  it('that fail leave as it was a package placed anew for its missing command', async () => {
+    const p = await project({ dependencies: { patcher: '1.0.0', plain: '1.0.0' } });
+    await p.run();
+    await p.vfs.rm(`${CWD}/node_modules/.bin/plain`);
+    const before = await p.files();
+    await p.write({ dependencies: { patcher: '1.0.0', plain: '1.0.0', maybe: '1.0.0' } });
+    await expect(p.run()).rejects.toBeInstanceOf(InstallScriptError);
+    const { [`${CWD}/package.json`]: _now, ...after } = await p.files();
+    const { [`${CWD}/package.json`]: _then, ...expected } = before;
+    expect(expected[`${CWD}/node_modules/plain/x.js`]).toBe('patched');
+    expect(after).toEqual(expected);
   });
 
   it('leave a record another session believes only of a tree storage has whole', async () => {

@@ -194,6 +194,24 @@ export function withAdditions(
   return { ...pkg, raw };
 }
 
+type Json = Readonly<Record<string, unknown>>;
+const isMap = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `edited` with what is still as the failed install wrote it (`ours`) back as it was `before`. */
+export function withoutOurChanges(edited: Json, ours: Json, before: Json): Json {
+  const result: Record<string, unknown> = { ...edited };
+  for (const key of new Set([...Object.keys(ours), ...Object.keys(before)])) {
+    const [now, our, was] = [edited[key], ours[key], before[key]];
+    if (JSON.stringify(now) === JSON.stringify(our)) {
+      if (was === undefined) delete result[key];
+      else result[key] = was;
+    } else if (isMap(now) && isMap(our))
+      result[key] = withoutOurChanges(now, our, isMap(was) ? was : {});
+  }
+  return result;
+}
+
 export function serializeProjectPackageJson(pkg: ProjectPackageJson): string {
   const raw = { ...pkg.raw };
   for (const field of DEPENDENCY_SECTIONS)

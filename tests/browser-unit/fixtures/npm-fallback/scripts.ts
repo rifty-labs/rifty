@@ -108,6 +108,14 @@ fs.writeFileSync(path, JSON.stringify({ ...JSON.parse(fs.readFileSync(path)), co
 `,
     },
   },
+  'edits-fails': {
+    manifest: { scripts: { postinstall: 'node ../edits/edit.cjs; exit 4' } },
+  },
+  sets: { manifest: { scripts: { postinstall: 'echo ignore-scripts=true > ../../.npmrc' } } },
+  'tool@1.0.0': { manifest: { bin: './bin.js' } },
+  'tool@2.0.0': {
+    manifest: { bin: './bin.js', scripts: { preinstall: 'test ! -e ../.bin/tool' } },
+  },
   // Leaves a project installed in itself.
   'nests@1.0.0': {
     manifest: {
@@ -219,7 +227,15 @@ const CASES = {
     },
     lines: ['install', 'install', 'install second'],
   },
-  edits: { manifest: { scripts: { prepare: own } }, lines: ['install edits', 'install'] },
+  edits: {
+    manifest: { scripts: { prepare: own } },
+    lines: ['install edits', 'install', 'install edits-fails'],
+  },
+  sets: {
+    manifest: { dependencies: { sets: '1.0.0' }, scripts: { prepare: own } },
+    lines: ['install', 'install'],
+  },
+  tool: { manifest: { dependencies: { tool: '1.0.0' } }, lines: ['install', 'install tool@2.0.0'] },
   nests: {
     manifest: { dependencies: { nests: '1.0.0' } },
     lines: ['install', 'install nests@2.0.0', 'install nests@1.0.0', 'uninstall nests'],

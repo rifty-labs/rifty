@@ -13,6 +13,7 @@ import {
   readPackageJson,
   serializeProjectPackageJson,
   withAdditions,
+  withoutOurChanges,
   writePackageJson,
 } from './npm-package-json.ts';
 import { type NpmInstallCommand, npmCommand } from './npm-scripts.ts';
@@ -662,15 +663,18 @@ export async function executeNpmInstallOperation(
     if (unreviewed && !ignoreScripts) log.warn(unreviewed);
     return { result, packageJsonText: packageJsonTextAtInstall };
   } catch (err) {
-    const currentManifest = await deps.vfs.readFileText(packageJsonPath).catch(() => null);
-    if (
-      pkgSpecs.length > 0 &&
-      (currentManifest === packageJsonTextAtInstall || currentManifest === intendedSave)
-    ) {
-      if (previousPackageJson) {
-        await deps.vfs.writeFile(packageJsonPath, previousPackageJson);
+    if (pkgSpecs.length > 0) {
+      const now = await deps.vfs.readFileText(packageJsonPath).catch(() => null);
+      if (now === packageJsonTextAtInstall || now === intendedSave) {
+        if (previousPackageJson) await deps.vfs.writeFile(packageJsonPath, previousPackageJson);
+        else await deps.vfs.rm(packageJsonPath, { force: true });
       } else {
-        await deps.vfs.rm(packageJsonPath, { force: true });
+        // A script, or the user meanwhile, changed it: that stays, as with npm.
+        const edited =
+          now === null ? null : await readPackageJson(deps.vfs, ctx.cwd).catch(() => null);
+        const ours = JSON.parse(packageJsonTextAtInstall ?? '{}');
+        const raw = edited && withoutOurChanges(edited.raw, ours, original.raw);
+        if (raw) await writePackageJson(deps.vfs, ctx.cwd, { ...edited, raw });
       }
     }
     throw err;

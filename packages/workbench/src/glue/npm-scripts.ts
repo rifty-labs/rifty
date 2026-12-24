@@ -172,11 +172,12 @@ async function installProject(
   deps: NpmScriptCommandDeps,
   install: NpmInstallHandler,
 ): Promise<ShellCommandResult> {
-  const installed = await install(args, ctx, 'install');
-  if (deps.relayed || shellCommandExitCode(installed) !== 0) return installed;
   const { ignoreScripts, rest } = takeIgnoreScripts(args);
+  // As npm, before a script can change it.
+  const ignored = await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts);
+  const installed = await install(args, ctx, 'install');
+  if (deps.relayed || ignored || shellCommandExitCode(installed) !== 0) return installed;
   if (joinFlagValues(rest).some((arg) => !arg.startsWith('-'))) return installed;
-  if (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) return installed;
   const log = npmLog(ctx);
   for (const event of PROJECT_SCRIPTS) {
     // npm reads it before each: a script may have changed it.

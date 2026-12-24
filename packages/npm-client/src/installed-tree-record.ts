@@ -6,7 +6,7 @@
  */
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
-import { holds } from './installed-tree-cleanup.ts';
+import { holds, treeReader } from './installed-tree-cleanup.ts';
 import type { Lockfile, LockfileEntry, PackageBinClaim, PreparedInstallPackage } from './linker.ts';
 
 const recordPath = (cwd: string) => joinPath(cwd, 'node_modules/.package-lock.json');
@@ -61,8 +61,8 @@ function isUnder(path: string, installed: ReadonlySet<string>): boolean {
   }
 }
 
-/** The packages of `incoming` the record says are finished, and disk still holds with their commands
- * (npm's `binsExist`). */
+/** The packages of `incoming` the record says are finished and disk still holds, not through a link;
+ * `anew`: npm replaces them all the same, for a command that is gone (`binsExist`). */
 export async function finishedPackages(
   vfs: Vfs,
   cwd: string,
@@ -70,10 +70,12 @@ export async function finishedPackages(
   incoming: readonly PreparedInstallPackage[],
   lockfile: Lockfile,
   bins: readonly PackageBinClaim[],
-): Promise<ReadonlySet<string>> {
+): Promise<{ readonly finished: ReadonlySet<string>; readonly anew: ReadonlySet<string> }> {
   const finished = new Set<string>();
-  if (record === null) return finished;
+  const anew = new Set<string>();
+  if (record === null) return { finished, anew };
   const recorded = recordedPackages(record);
+  const { locate } = treeReader(vfs, cwd);
   const without = new Set<string>();
   for (const { nodeModulesDir, command, owner, target } of bins)
     for (const path of [`.bin/${command}`, `${owner}/${target}`])
@@ -82,12 +84,14 @@ export async function finishedPackages(
   for (const { relativePath, package: pkg } of incoming) {
     const before = recorded[relativePath];
     const next = lockfile.packages[relativePath];
-    if (!before || !next || without.has(relativePath)) continue;
+    if (!before || !next) continue;
     if (before.version !== next.version) continue;
     if (before.name !== next.name || before.integrity !== next.integrity) continue;
-    if (await holds(vfs, joinPath(cwd, relativePath), pkg.files)) finished.add(relativePath);
+    if (!(await holds(vfs, joinPath(cwd, relativePath), pkg.files))) continue;
+    if ((await locate(relativePath))?.link) continue;
+    (without.has(relativePath) ? anew : finished).add(relativePath);
   }
-  return finished;
+  return { finished, anew };
 }
 
 function recordedPackages(text: string): Readonly<Record<string, LockfileEntry>> {

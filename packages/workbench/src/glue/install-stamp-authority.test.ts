@@ -380,6 +380,31 @@ describe.each(implementations)('install-stamp authority contract — %s', (_name
     }
   });
 
+  it('knows a tree that was trusted as whole until something may have changed it', async () => {
+    const h = makeHarness();
+    try {
+      await seed(h);
+      const input = { root: ROOT, slug: 'scratch' };
+      const first = authority(h);
+      const claim = await first.demote(input, { flush: h.flush });
+      await first.promote(
+        { ...input, packageJsonText: PACKAGE_JSON },
+        { epoch: claim.epoch, packages: 1, flush: h.flush },
+      );
+      const edit = { flush: h.flush, treeStays: true };
+      await first.demote(input, edit);
+      expect((await first.check(input)).status).toBe('pending');
+      // Another session: package.json is edited once more, then an install starts, twice.
+      const second = authority(h);
+      const kept = [];
+      for (const options of [edit, { flush: h.flush }, { flush: h.flush }])
+        kept.push((await second.demote(input, options)).keptTree);
+      expect(kept).toEqual([true, true, undefined]);
+    } finally {
+      h.dispose();
+    }
+  });
+
   it('materializes a pending fence when demoting a previously trusted tree', async () => {
     const h = makeHarness();
     try {
@@ -556,6 +581,37 @@ describe.each(implementations)('install-stamp authority contract — %s', (_name
 
       expect(result).toMatchObject({ status: 'refused', reason: 'claim-not-durable' });
       expect((await a.check({ root: ROOT, slug: 'scratch' })).status).toBe('pending');
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it('leaves no mark of a whole tree in storage when an install cannot replace it', async () => {
+    const h = makeHarness();
+    try {
+      await seed(h);
+      const input = { root: ROOT, slug: 'scratch' };
+      const a = authority(h);
+      const claim = await a.demote(input);
+      await a.promote({ ...input, packageJsonText: PACKAGE_JSON }, { ...claim, packages: 1 });
+      await a.demote(input, { treeStays: true });
+      const failed = { op: 'write' as const, path: installStampPath(ROOT), message: 'quota' };
+      const reports = [
+        { failures: [failed], total: 1 },
+        { failures: [], total: 0 },
+      ];
+      const flush = async () => reports.shift() as PersistFailureReport;
+      expect((await a.demote(input, { flush })).keptTree).toBe(true);
+      expect(reports).toEqual([]);
+      expect(await readInstallStamp(h.vfs, ROOT)).toBeNull();
+      // Neither can it be removed: the install does not start.
+      await a.promote(
+        { ...input, packageJsonText: PACKAGE_JSON },
+        { ...(await a.demote(input)), packages: 1 },
+      );
+      await a.demote(input, { treeStays: true });
+      const always = async () => ({ failures: [failed], total: 1 }) as PersistFailureReport;
+      await expect(a.demote(input, { flush: always })).rejects.toThrow('not durable');
     } finally {
       h.dispose();
     }
