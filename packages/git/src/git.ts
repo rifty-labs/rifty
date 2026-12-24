@@ -8,6 +8,7 @@
  * {@link mapGitNetworkError} (rethrown, never swallowed).
  */
 import { NotImplementedError } from '@riftydev/io';
+import { joinPath } from '@riftydev/vfs/internal';
 import git, {
   type FsClient,
   type HttpClient,
@@ -17,6 +18,7 @@ import git, {
   type WalkerEntry,
 } from 'isomorphic-git';
 import { addPath } from './add.ts';
+import { configValue, configWritten } from './config-text.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   PathspecError,
@@ -32,6 +34,7 @@ import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { switchRef } from './switch-ref.ts';
+import { gitdirOf } from './switch-tree.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -634,11 +637,14 @@ export function makeGit(opts: MakeGitOptions): Git {
         ...(amend ? { amend } : {}),
       });
     },
-    getConfig(path) {
-      return git.getConfig({ fs, dir, path });
+    async getConfig(path) {
+      const gitdir = await gitdirOf(carrier.fs, dir).catch(absentOnProbe);
+      if (gitdir === false) return undefined;
+      const text = await gatedFs.readFile(joinPath(gitdir, 'config'), 'utf8').catch(absentOnProbe);
+      return configValue(String(text || ''), path);
     },
     async setConfig(path, value) {
-      await git.setConfig({ fs, dir, path, value });
+      await git.setConfig({ fs, dir, ...configWritten(path, value) });
     },
     async unstage(filepath) {
       await git.resetIndex({ fs, dir, filepath });

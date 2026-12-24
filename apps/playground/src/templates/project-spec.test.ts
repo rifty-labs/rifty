@@ -113,6 +113,8 @@ describe('resolveBootstrapConfig', () => {
     expect(cfg.seedFiles['/workspace/.git/HEAD']).toBe('ref: refs/heads/main\n');
     expect(cfg.seedFiles['/workspace/.git/config']).toContain('repositoryformatversion = 0');
     expect(cfg.seedFiles['/workspace/.git/config']).toContain('bare = false');
+    // Names differ by case here, as `git init` finds: `true` lets stash overwrite a file git keeps.
+    expect(cfg.seedFiles['/workspace/.git/config']).toContain('ignorecase = false');
     expect(cfg.seedFiles['/workspace/.gitignore']).toContain('node_modules/');
     expect(cfg.seedFiles['/workspace/.gitignore']).toContain('dist/');
     expect(cfg.seedFiles['/workspace/.gitignore']).toContain('.rifty/');

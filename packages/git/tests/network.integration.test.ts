@@ -243,10 +243,12 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '' });
     const url = `http://127.0.0.1:${port}/repo.git`;
     await g.clone({ url, singleBranch: true });
-    // From the directory: the server runs in this process, which waits for git here.
-    execFileSync('git', ['clone', '-q', join(reposDir, 'repo.git'), 'case'], { cwd: workDir });
     const cwd = join(workDir, 'case');
-    const env = { ...process.env, ...FIXED };
+    // The host's own core.ignorecase stays out.
+    const alone = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+    const env = { ...process.env, ...FIXED, ...alone };
+    // From the directory: the server runs in this process, which waits for git here.
+    execFileSync('git', ['clone', '-q', join(reposDir, 'repo.git'), cwd], { env });
     const write = async (path: string, text: string) => {
       writeFileSync(join(cwd, path), text);
       await vfs.writeFile(`/c/${path}`, text);

@@ -3,6 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { configEntries } from '../src/config-text.ts';
+import { makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 /** `undefined`: git calls the text bad. */
 function native(config: string): string[] | undefined {
@@ -76,7 +78,45 @@ it('1000 random texts', () => {
   expect(good).toBeGreaterThan(300);
 }, 60_000);
 
-it('a value `git config` wrote here without escapes is read as written', () => {
+it('setConfig writes any value so that git and getConfig read it back', async () => {
+  const vfs = memoryVfs();
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
+  await g.init();
+  // No CR: isomorphic-git does not find a line with one when it is set again.
+  const pieces = ['a', ' ', '\\', '"', '#', ';', '\n', '\t', '=', '[x]', 'é', "'", '$&'];
+  let state = 7;
+  const below = (n: number): number => {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0;
+    return ((state ^ (state >>> 13)) >>> 0) % n;
+  };
+  const some = (from: readonly string[]) =>
+    Array.from({ length: below(5) }, () => from[below(from.length)]).join('');
+  const written = new Map<string, string>();
+  for (let i = 0; i < 300; i++) {
+    // No line break in a subsection: git has no way to write one.
+    const sub = some(['a', ' ', '\\', '"', '#', ']', '.', '$&']);
+    const key = below(2) ? `gui.${'abcdefgh'[below(8)]}` : `branch.x${sub}.description`;
+    const value = some(pieces);
+    await g.setConfig(key, value);
+    written.set(key, value);
+    expect(await g.getConfig(key), JSON.stringify({ key, value })).toBe(value);
+  }
+  const listed = native(await vfs.readFileText('/r/.git/config'));
+  for (const [key, value] of written) expect(listed, key).toContain(`${key}\n${value}`);
+});
+
+it('what stands at the end of the file ends there', () => {
+  for (const end of ['x = ping\\', 'x = "a" \\', '# c\\']) {
+    expect(rifty(`[a]\n${end}`), end).toEqual(native(`[a]\n${end}`));
+  }
+});
+
+it('a long run of blanks is passed once', () => {
+  // Looked at again from every blank it takes most of a minute, past the time a test has.
+  expect(configEntries(`[a]\nx =${' '.repeat(200_000)}b${' '.repeat(200_000)}c`)).toHaveLength(1);
+});
+
+it('a `\\` before no escape is kept, as older texts have it', () => {
   const [entry] = configEntries('[alias]\n\tx = a\\d');
   expect(entry?.value).toBe('a\\d');
 });

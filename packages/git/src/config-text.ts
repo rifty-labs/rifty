@@ -23,7 +23,7 @@ const ESCAPED: Readonly<Record<string, string>> = {
 
 function plain(written: string): string {
   return written
-    .replace(/[ \t\r]+$/, '')
+    .replace(/(?<![ \t\r])[ \t\r]+$/, '')
     .replace(/\\\n/g, '')
     .replace(/^[ \t\r]+/, '')
     .replace(/"|\\(.)/gs, (part, char?: string) => (char ? (ESCAPED[char] ?? part) : ''));
@@ -31,10 +31,11 @@ function plain(written: string): string {
 
 /**
  * Every setting, in the order of the file. Text git calls a bad config line is refused, but for a
- * `\` before another letter: `git config` here writes values without escapes.
+ * `\` before another letter: isomorphic-git writes the url of a remote without escapes.
  */
 export function configEntries(config: string): ConfigEntry[] {
-  const text = `${config.replace(/\r\n/g, '\n')}\n`;
+  // The second one ends a line that a `\` at the end of the file goes on with.
+  const text = `${config.replace(/\r\n/g, '\n')}\n\n`;
   const entries: ConfigEntry[] = [];
   let section = '';
   let subsection: string | undefined;
@@ -52,4 +53,37 @@ export function configEntries(config: string): ConfigEntry[] {
     }
   }
   return entries;
+}
+
+/** `section.sub.section.name` in its parts. */
+function keyParts(key: string): Omit<ConfigEntry, 'value'> {
+  const [first, last] = [key.indexOf('.'), key.lastIndexOf('.')];
+  return {
+    section: key.slice(0, first).toLowerCase(),
+    subsection: first === last ? undefined : key.slice(first + 1, last),
+    name: key.slice(last + 1).toLowerCase(),
+  };
+}
+
+/** What `git config --get` prints: the last value of `key`. */
+export function configValue(config: string, key: string): string | undefined {
+  const { section, subsection, name } = keyParts(key);
+  const same = (entry: ConfigEntry) =>
+    entry.section === section && entry.subsection === subsection && entry.name === name;
+  const found = configEntries(config).filter(same).at(-1);
+  return found && (found.value ?? '');
+}
+
+/** `key` and `value` as isomorphic-git has to put them down for git to read the same back. */
+export function configWritten(key: string, value: string): { path: string; value: string } {
+  const escape = (text: string) => text.replace(/[\\"]/g, '\\$&');
+  const { subsection } = keyParts(key);
+  const path =
+    subsection === undefined
+      ? key
+      : key.replace(`.${subsection}.`, () => `.${escape(subsection)}.`);
+  const text = escape(value).replace(/\n/g, '\\n').replace(/\t/g, '\\t');
+  // It puts quotes around a `#` or `;` itself.
+  const quoted = /^ | $|\r/.test(value) && !/[#;]/.test(value);
+  return { path, value: quoted ? `"${text}"` : text };
 }

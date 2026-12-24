@@ -42,6 +42,7 @@ async function pair() {
       status: expected,
       stderr: native.stderr,
     });
+    if (args[0] === 'config') expect(result.out()).toBe(native.stdout);
     if (args[1] === 'pop' && native.stdout.includes('The stash entry is kept')) {
       expect(result.out()).toContain(native.stdout.trimEnd().split('\n').at(-1));
     }
@@ -56,7 +57,7 @@ async function pair() {
     await run('add', '.');
     await run('commit', '-m', 'base');
   };
-  return { write, run, refuse, seed, disk, cwd, oracle };
+  return { write, run, compare, refuse, seed, disk, cwd, oracle };
 }
 
 it('stash refusals match Git for unborn HEAD and empty or out-of-range selectors', async () => {
@@ -206,6 +207,32 @@ it.each([
   await refuse(1, 'apply');
   await refuse(1, 'pop');
   expect(Buffer.from(disk.readFileBytesSync(`/r/${path}`)).toString()).toBe('mine');
+});
+
+it.each([
+  // Written over `ignorecase = true`: a bare `\\` at its end would join the two lines.
+  ['core.hooksPath', '.husky\\', '*\n!GONE', 1],
+  ['alias.co', '!f() {\n\tgit checkout "$@" # ; \n}; f', 'gone', 0],
+  ['gui.title', ' 5" x', 'gone', 0],
+  ['branch.ma"in.description', 'a\\"b ', 'gone', 0],
+] as const)('git config %s %j reads back and leaves the rest readable', async (...row) => {
+  const [key, value, rule, status] = row;
+  const { write, compare, run, seed, disk, cwd } = await pair();
+  await seed();
+  await run('config', 'core.ignorecase', 'true');
+  await run('config', key, value);
+  expect(await run('config', '--get', key)).toBe(`${value}\n`);
+  const text = Buffer.from(disk.readFileBytesSync('/r/.git/config'));
+  writeFileSync(join(cwd, '.git/config'), text);
+  expect(await run('config', '--get', key)).toBe(`${value}\n`);
+  write('gone', 'stashed');
+  await run('add', 'gone');
+  await run('stash', 'push');
+  write('.gitignore', `${rule}\n`);
+  write('gone', 'mine');
+  await compare(status, 'stash', 'pop');
+  const left = Buffer.from(disk.readFileBytesSync('/r/gone')).toString();
+  expect(left).toBe(status === 0 ? 'stashed' : 'mine');
 });
 
 it('pop keeps the file and the entry when it cannot read core.ignorecase', async () => {
