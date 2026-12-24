@@ -28,13 +28,13 @@ export async function npmConfigValue(
   return value === undefined ? undefined : { value, from: '.npmrc' };
 }
 
-/** `npm_config_<key>` in any case; an empty one is not set. */
+/** `npm_config_<key>` in any case, the last one wins; an empty one is not set. */
 export function npmEnvValue(
   env: Readonly<Record<string, string>> | undefined,
   key: string,
 ): string | undefined {
   const name = `npm_config_${key}`.replaceAll('-', '_');
-  return Object.entries(env ?? {}).find(
+  return Object.entries(env ?? {}).findLast(
     ([variable, value]) => variable.toLowerCase().replaceAll('-', '_') === name && value !== '',
   )?.[1];
 }

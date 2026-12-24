@@ -426,18 +426,29 @@ async function runPackageScript(
   const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
   const log = npmLog(ctx);
   const scriptName = args[0];
+  let packageScripts: Record<string, string>;
+  try {
+    packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
+  } catch (error) {
+    if (log.silent) return 1;
+    throw error;
+  }
   if (!scriptName) {
     // npm lists the scripts here, and lists nothing at this level.
     if (log.silent && (await deps.vfs.exists(`${ctx.cwd}/package.json`))) return 0;
     ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
     return 1;
   }
-  if (scriptName.startsWith('-')) {
-    ctx.stderr.write(`npm: flag '${scriptName}' not supported for run\n`);
+  const { flags, operands } = scriptWords(args.slice(1));
+  // Each would run the script in another directory, and the next word is its value.
+  const refused = scriptName.startsWith('-')
+    ? scriptName
+    : flags.find((flag) => /^(?:--prefix|-C|--workspace|-w)(?:=|$)/.test(flag));
+  if (refused !== undefined) {
+    ctx.stderr.write(`npm: flag '${refused.split('=')[0]}' not supported for run\n`);
     return 1;
   }
 
-  const packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
   const command = packageScripts[scriptName];
   if (!command) {
     log.error(`npm: missing script '${scriptName}'\n`);
@@ -451,7 +462,7 @@ async function runPackageScript(
   const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
   const scriptSteps = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
-    [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
+    [scriptName, appendScriptArguments(command, operands)],
     [`post${scriptName}`, hooks[`post${scriptName}`]],
   ].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   let result: ShellCommandResult = 0;
@@ -463,9 +474,15 @@ async function runPackageScript(
   return result;
 }
 
-function scriptForwardArgs(args: readonly string[]): readonly string[] {
-  const rest = args.slice(1);
-  return rest[0] === '--' ? rest.slice(1) : [];
+/** npm keeps the flags before `--`; the script gets the other words, and all after it. */
+function scriptWords(words: readonly string[]): { flags: string[]; operands: string[] } {
+  const end = words.includes('--') ? words.indexOf('--') : words.length;
+  const isFlag = (word: string) => word.startsWith('-') && word !== '-';
+  const own = words.slice(0, end);
+  return {
+    flags: own.filter(isFlag),
+    operands: [...own.filter((word) => !isFlag(word)), ...words.slice(end + 1)],
+  };
 }
 
 function appendScriptArguments(command: string, args: readonly string[]): string {
@@ -474,7 +491,7 @@ function appendScriptArguments(command: string, args: readonly string[]): string
 }
 
 function quoteShellWord(value: string): string {
-  if (value.length > 0 && !/[\s'"\\;&|<>$*?\[]/u.test(value)) return value;
+  if (/^[\w@%+=:,./-]+$/.test(value)) return value;
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
