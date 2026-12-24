@@ -302,6 +302,8 @@ describe('preview-panel-core', () => {
   it('extracts multi-segment numeric prefixes cleanly (e.g. /sandbox/42/p/5173/)', async () => {
     expect(previewPrefixFromUrl('/sandbox/42/p/5173/')).toBe('/sandbox/42/p/');
     expect(previewPrefixFromUrl('/sandbox/42/p/5173/sub/99', 5173)).toBe('/sandbox/42/p/');
+    expect(previewPrefixFromUrl('/sandbox/5173/p/5173/', 5173)).toBe('/sandbox/5173/p/');
+    expect(previewPrefixFromUrl('/sandbox/51734/p/5173/sub', 5173)).toBe('/sandbox/51734/p/');
 
     const controller = {
       postMessage(message: unknown, transfer: Transferable[]) {

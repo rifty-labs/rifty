@@ -4,7 +4,7 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
 
 ## Items
 
-1. `service-worker/preview-blocked-host-hang` — **implementation done — I1 premise rewording pending user decision** (`t3/preview-blocked-host-hang`, I1) —
+1. `service-worker/preview-blocked-host-hang` — **done (I1 closed per 2026-12-24 user ratification)** (`t3/preview-blocked-host-hang`, I1) —
    Hop trace on `a68b13edd` against real Node + Vite 7.3.6 (no `allowedHosts`):
    `HttpServer` → `serveCrossRealmPreview` → `bridgeCrossRealmPreview` → `routePreview`
    already relays Vite's `403` promptly without hanging (the July 2026 PR #112 stall
@@ -48,7 +48,7 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
 
 ## Open questions
 
-- I1 premise rewording pending user decision (`goal.md:22,37` — `synthesizePreviewUrl` uses `localhost:<port>`, which Vite allows naturally without `allowedHosts`).
+(none — I1 amendment ratified 2026-12-24; Slices 2 and 3 unblocked)
 
 ## Out of scope
 

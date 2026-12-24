@@ -73,12 +73,15 @@ export function previewPrefixFromUrl(url: string, port?: number): string {
     const pathname = new URL(url, 'http://localhost').pathname;
     if (port !== undefined) {
       const seg = `/${String(port)}`;
-      const idx = pathname.indexOf(seg);
-      if (
-        idx !== -1 &&
-        (pathname.length === idx + seg.length || pathname[idx + seg.length] === '/')
-      ) {
-        return normalizePreviewPrefix(pathname.slice(0, idx + 1));
+      let from = pathname.length;
+      while (from >= 0) {
+        const idx = pathname.lastIndexOf(seg, from);
+        if (idx === -1) break;
+        const end = idx + seg.length;
+        if (end === pathname.length || pathname[end] === '/') {
+          return normalizePreviewPrefix(pathname.slice(0, idx + 1));
+        }
+        from = idx - 1;
       }
     }
     const rootMatch = /^(.*\/)\d+\/?$/.exec(pathname);

@@ -595,5 +595,12 @@ describe('ServerResponse — statusMessage Node parity', () => {
     lazyEmpty.writeHead(200, objWithEmptyGetter);
     expect(emptyGetterCalled).toBe(false);
     expect(lazyEmpty.getHeaders()).toEqual({ a: '1', z: '2' });
+
+    const coercedBeforeReason = new ServerResponse();
+    coercedBeforeReason.statusCode = 403.7;
+    coercedBeforeReason.statusMessage = 'bad\nreason';
+    expect(codeOf(() => coercedBeforeReason.end('x'))).toBe('ERR_INVALID_CHAR');
+    expect(coercedBeforeReason.statusCode).toBe(403);
+    expect(coercedBeforeReason.headersSent).toBe(false);
   });
 });

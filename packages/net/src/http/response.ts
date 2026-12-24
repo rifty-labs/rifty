@@ -348,13 +348,13 @@ export class ServerResponse extends EventEmitter {
     const status = this._committedHead?.status ?? coerceStatusCode(this.statusCode);
     const statusText =
       this._committedHead?.statusText ?? (this.statusMessage || STATUS_CODES[status] || 'unknown');
-    if (!this._committedHead && INVALID_STATUS_MSG_RE.test(statusText)) {
-      throw Object.assign(new TypeError('Invalid character in statusMessage'), {
-        code: 'ERR_INVALID_CHAR',
-      });
-    }
     if (!this._committedHead) {
       this.statusCode = status;
+      if (INVALID_STATUS_MSG_RE.test(statusText)) {
+        throw Object.assign(new TypeError('Invalid character in statusMessage'), {
+          code: 'ERR_INVALID_CHAR',
+        });
+      }
       if (!this.statusMessage) this.statusMessage = statusText;
     }
     if (
