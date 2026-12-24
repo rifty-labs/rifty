@@ -27,6 +27,7 @@ import {
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
+import { npmCommands } from '../glue/npm-entry.ts';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
@@ -37,6 +38,7 @@ import type { DevServerHandle } from './dev-server-controller.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
+import { relayNpm } from './npm-install-route.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import {
   type KernelIpc,
@@ -80,7 +82,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   const layout =
     c.remoteFsRoot === undefined || c.publicRoot === undefined
       ? undefined
-      : createGuestLayout(c.publicRoot, c.remoteFsRoot);
+      : createGuestLayout(c.publicRoot, c.remoteFsRoot, !!c.nodeWorkerRuntime.npmImageUrl);
   const remoteFs = layout ? new ProjectTerminalFsSync(ownerRemoteFs, layout) : ownerRemoteFs;
   setSyncMirror(remoteFs);
   installSqliteFiles(sqliteCall(syncApi), c.remoteFsRoot, c.publicRoot);
@@ -100,10 +102,9 @@ async function bootstrapDevServerChild(): Promise<void> {
   // `fs.statOrNull`/reads to the owner store.
   installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi), layout);
   installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
-  // As a node child's realm (ADR-0595): a config or plugin's `exec('git …')`.
-  installChildCommandExecutor(
-    createShellChildCommands({ externalNpx: () => !!c.nodeWorkerRuntime.npmImageUrl }),
-  );
+  // As a node child's realm (ADR-0595): a config or plugin's `exec('git …')`, `exec('npm …')`.
+  relayNpm(getKernelDispatcher(), syncApi.call);
+  installChildCommandExecutor(createShellChildCommands(npmCommands(() => c.nodeWorkerRuntime)));
 
   setProcessCwd(c.cfg.root);
 

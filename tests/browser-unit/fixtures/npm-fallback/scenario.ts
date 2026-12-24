@@ -8,10 +8,23 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { extractNpm } from '../npm-express/oracle.ts';
 
+/** A synchronous start's answer as `exec`'s callback gets it. */
+export const CAPTURED = `const captured = (start, done) => {
+  let stdout;
+  try {
+    stdout = start();
+  } catch (error) {
+    return done({ code: error.status }, error.stdout, error.stderr);
+  }
+  done(null, stdout, '');
+};
+`;
+
 /** `node call.cjs <form> <word…> [+ <form> <word…>]…`: npm as programs start it, each after the one
  * before; prints what the caller got, a line each. */
 const CALL = `const cp = require('node:child_process');
-const call = (form, words) =>
+const piped = { stdio: 'pipe', encoding: 'utf8' };
+${CAPTURED}const call = (form, words) =>
   new Promise((resolve) => {
     const done = (error, stdout, stderr) =>
       resolve(JSON.stringify({ code: error ? (error.code ?? error.signal) : 0, stdout, stderr }));
@@ -22,12 +35,33 @@ const call = (form, words) =>
       cp.spawn('npm', words, { stdio: 'inherit' }).on('close', (code) => resolve('code ' + code));
     if (form === 'sync')
       resolve('status ' + cp.spawnSync('npm', words, { stdio: 'inherit' }).status);
+    if (form === 'execSync') captured(() => cp.execSync(['npm', ...words].join(' '), piped), done);
+    if (form === 'execFileSync') captured(() => cp.execFileSync('npm', words, piped), done);
   });
 (async () => {
   for (const line of process.argv.slice(2).join(' ').split(' + ')) {
     const [form, ...words] = line.split(' ');
     console.log(await call(form, words));
   }
+})();
+`;
+
+/** A server that answers with what npm told it, asked both ways. */
+export const SERVER = `const cp = require('node:child_process');
+const asked = { script: 'npm run hello --silent -- a', original: 'npm pkg get name', update: 'npm update' };
+const ask = {
+  exec: (line) => new Promise((resolve) => cp.exec(line, (error, stdout) => resolve(error ? error.code : stdout))),
+  execSync: (line) => {
+    try { return cp.execSync(line, { stdio: 'pipe', encoding: 'utf8' }); } catch (error) { return error.status; }
+  },
+};
+(async () => {
+  const told = {};
+  for (const form of ['exec', 'execSync']) {
+    told[form] = {};
+    for (const [name, line] of Object.entries(asked)) told[form][name] = await ask[form](line);
+  }
+  require('node:http').createServer((_, response) => response.end(JSON.stringify(told))).listen(3000);
 })();
 `;
 
@@ -52,6 +86,9 @@ export const FILES = {
     'update-notifier=false\nprogress=false\ncolor=false\nregistry=https://registry.example.test\n',
   'call.cjs': CALL,
 };
+
+/** COI only: what a program blocks on. */
+export const ORIGINAL_SYNC = ['execSync pkg get name version', 'execFileSync run', 'execSync nope'];
 
 export interface Call {
   readonly code: number | string;

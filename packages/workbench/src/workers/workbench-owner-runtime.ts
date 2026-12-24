@@ -511,7 +511,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     nodeWorkerRuntimeEnv,
     roots: () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
     reserveAdmission: packageState.reserveChildAdmission,
-    npm: npmImageUrl ? npmImageMode : undefined,
+    npm: config,
     fileSystem: () => terminalFs,
     mutationGuard: childGuard,
     assertPortablePaths: (paths) => authority.assertPortablePaths(paths),

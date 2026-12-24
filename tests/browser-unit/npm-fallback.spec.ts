@@ -14,7 +14,9 @@ import {
   type Call,
   FILES,
   ORIGINAL,
+  ORIGINAL_SYNC,
   PROJECT_BIN,
+  SERVER,
   onNode,
 } from './fixtures/npm-fallback/scenario.ts';
 import * as scripts from './fixtures/npm-fallback/scripts.ts';
@@ -67,12 +69,12 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
   // Some 40 processes and the image's build: 1.2 min on CI when each call was a program of its own,
   // over 2 on a machine with ten times more to run than cores.
   test.setTimeout(240_000);
-  const node = onNode([PROJECT_BIN, ...ORIGINAL]);
+  const node = onNode([PROJECT_BIN, ...ORIGINAL, ...ORIGINAL_SYNC]);
   const image = buildNpmImage();
   const { requests, line, calls } = await open(page, () => image);
   try {
     const own = ['run hello -- a b', 'run hello --silent -- a b', 'run fail', 'update'];
-    for (const form of ['exec', 'execFile']) {
+    for (const form of ['exec', 'execFile', 'execSync', 'execFileSync']) {
       const [hello, silent, fail, update] = await calls(own.map((words) => `${form} ${words}`));
       expect(hello).toMatchObject({ code: 0, stderr: '' });
       expect(hello!.stdout).toMatch(/\na,b\n$/);
@@ -91,7 +93,7 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     expect((await line('ls /usr/local/lib/node_modules')).out).toBe('');
     expect(requests()).toBe(0);
 
-    answers.push(...(await calls(ORIGINAL)));
+    answers.push(...(await calls([...ORIGINAL, ...ORIGINAL_SYNC])));
     expect(answers).toEqual(await node);
     expect(await line('npm pkg get name')).toEqual({ exit: 0, out: '"app"\n' });
     expect(await line('npx --version')).toEqual({ exit: 0, out: '11.21.3\n' });
@@ -102,6 +104,54 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     expect((await line('npm init -w packages/a -y')).exit).toBe(0);
     expect((await line('ls node_modules')).out).toMatch(/\btool\b/);
     expect(requests()).toBe(1);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// `npm run dev` of a server project: the server's own process is no `node <file>` child (ADR-0150).
+test('the dev server’s own process finds npm', async ({ page }) => {
+  const image = buildNpmImage();
+  await page.context().route('**/assets/npm.bin', (route) => route.fulfill({ body: image }));
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'npm-dev-server',
+    registryOrigin,
+    npmImageUrl: '/assets/npm.bin',
+    npmImageMode: 'fallback',
+    persistence: 'ephemeral',
+    plan: {
+      kind: 'node-server',
+      id: 'scratch',
+      starterId: 'npm-dev-server',
+      templateId: 'browser-unit:npm-dev-server',
+      files: {
+        '/package.json': FILES['package.json'],
+        '/.npmrc': FILES['.npmrc'],
+        '/server.cjs': SERVER,
+      },
+      firstMaterialization: { kind: 'install' },
+      entryPath: '/server.cjs',
+      port: 3000,
+    },
+  });
+  try {
+    const body = await page.evaluate(async (url) => {
+      const run = (await import(/* @vite-ignore */ url)).currentProject().run();
+      let output = '';
+      run.terminal.attach((chunk: string) => {
+        output += chunk;
+      });
+      const ended = run.exited.then((exit: unknown) => {
+        throw new Error(`dev server ended: ${JSON.stringify(exit)}\n${output}`);
+      });
+      const preview = await Promise.race([run.ready, ended]);
+      const text = await (await fetch(preview.url, { cache: 'no-store' })).text();
+      await run.close();
+      return text;
+    }, sealedWorkbenchFixtureUrl);
+    const answers = { script: 'a\n', original: '"app"\n', update: 1 };
+    expect(JSON.parse(body)).toEqual({ exec: answers, execSync: answers });
   } finally {
     await closeOwner(page);
   }
@@ -127,7 +177,7 @@ test('an image that does not come fails only the command that needs it', async (
 
 test('a program installs, reinstalls and uninstalls as with npm', async ({ page }) => {
   test.setTimeout(180_000);
-  const forms = ['exec', 'execFile', 'inherit'];
+  const forms = ['exec', 'execFile', 'execSync', 'inherit'];
   const exact = [
     'inner.cjs',
     'pair.cjs',

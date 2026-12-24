@@ -41,7 +41,6 @@ What Next needs of them, taking one out at a time:
 - `Invalid source map … findSourceMap is not a function` before every reported stack:
   `node-module-builtin-module-class`.
 - `next.config.ts` that imports a neighbour `./cfg.ts`: rifty runs no `.ts` file yet.
-- Next 15.5 asks `execSync('npm config get registry')`; `npm` does not start from a child process.
 
 ## Acceptance
 

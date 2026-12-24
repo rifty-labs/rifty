@@ -3,7 +3,8 @@
  * prints and ends as npm does. Calls are short, the wait is the guest's own timer: a call blocks
  * every process between the guest and the owner, and the output has to pass through them.
  */
-import type { SyncRpcCallerContext } from '@riftydev/kernel';
+import type { SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
+import { NPM_INSTALL, NPM_MOUNT } from '../glue/npm-entry.ts';
 import { isNpmFailure, isSilent } from '../glue/npm-log.ts';
 
 export interface NpmInstallRequest {
@@ -109,6 +110,18 @@ export function relayNpmInstall(send: NpmInstallCall) {
     }
     return reply;
   };
+}
+
+/** npm's calls of this realm's children go on to the owner. */
+export function relayNpm(
+  dispatcher: SyncRpcDispatcher,
+  call: (method: string, request: unknown) => unknown,
+): void {
+  dispatcher.register(NPM_MOUNT, (request) => call(NPM_MOUNT, request));
+  dispatcher.register(
+    NPM_INSTALL,
+    relayNpmInstall((message) => call(NPM_INSTALL, message)),
+  );
 }
 
 const POLL_MS = 50;

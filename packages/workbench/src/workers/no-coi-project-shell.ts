@@ -6,7 +6,7 @@ import {
   noCoiSandboxId,
 } from '@riftydev/runtime-js/internal';
 import { createShellChildCommands, setRepositoryLockScope } from '@riftydev/shell/child-commands';
-import { npmNodePrograms } from '../glue/npm-entry.ts';
+import { npmCommands } from '../glue/npm-entry.ts';
 
 /** The npm image is the only npm (`npmImageMode: 'replace'`). */
 export function originalNpm(): boolean {
@@ -19,8 +19,10 @@ export function installProjectShell(): void {
   installChildCommandExecutor(
     createShellChildCommands({
       assertCommand: (name) => assertProjectCommand(name),
-      externalNpx: originalNpm,
-      nodePrograms: () => (originalNpm() ? {} : npmNodePrograms(noCoiNpmFallback() !== undefined)),
+      ...npmCommands(() => ({
+        npmImageUrl: noCoiNpmImageUrl(),
+        npmImageMode: noCoiNpmFallback() === undefined ? 'replace' : 'fallback',
+      })),
     }),
   );
 }

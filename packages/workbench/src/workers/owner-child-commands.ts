@@ -3,8 +3,7 @@ import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import { installChildCommandExecutor } from '@riftydev/runtime-js/internal';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
-import { npmNodePrograms } from '../glue/npm-entry.ts';
-import type { NpmImageMode } from '../glue/npm-image-mode.ts';
+import { npmCommands } from '../glue/npm-entry.ts';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { type GuestRoots, createGuestLayout } from './guest-layout.ts';
 import type { ReserveOwnerChildAdmission } from './owner-child-admission.ts';
@@ -18,8 +17,7 @@ export function installOwnerChildCommands(
     readonly nodeWorkerRuntimeEnv: Readonly<Record<string, string>>;
     readonly roots: () => GuestRoots;
     readonly reserveAdmission: ReserveOwnerChildAdmission;
-    /** What the npm image answers; none without one. */
-    readonly npm: NpmImageMode | undefined;
+    readonly npm: ReturnType<Parameters<typeof npmCommands>[0]>;
     readonly fileSystem: () => FsSync;
     readonly mutationGuard: VfsMutationGuard;
     readonly assertPortablePaths: (paths: readonly string[]) => void;
@@ -40,19 +38,17 @@ export function installOwnerChildCommands(
   const guest = () => {
     const { publicRoot, remoteFsRoot } = roots();
     return createProjectTerminalNamespace({
-      layout: createGuestLayout(publicRoot, remoteFsRoot, npm !== undefined),
+      layout: createGuestLayout(publicRoot, remoteFsRoot, !!npm.npmImageUrl),
       fileSystem: fileSystem(),
       mutationGuard,
       assertPortablePaths,
     });
   };
-  const originalNpm = npm === 'replace';
   installChildCommandExecutor(
     createShellChildCommands({
       fileSystem: () => guest().fileSystem,
       writes: guest,
-      externalNpx: () => originalNpm,
-      ...(originalNpm ? {} : { nodePrograms: () => npmNodePrograms(npm === 'fallback') }),
+      ...npmCommands(() => npm),
     }),
   );
 }

@@ -63,7 +63,7 @@ import {
 } from '@riftydev/runtime-js/internal/twin-substitution';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmNodePrograms } from '../glue/npm-entry.ts';
+import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmCommands } from '../glue/npm-entry.ts';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
@@ -77,7 +77,7 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
-import { relayNpmInstall } from './npm-install-route.ts';
+import { relayNpm } from './npm-install-route.ts';
 import { enterNpm } from './npm-process.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
@@ -145,12 +145,9 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // receives project-logical paths, so only its resolver uses the scoped mirror.
     const options = nodeEntryTwins(syncApi.call, entryPath);
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
-    for (const method of ['twin.catalogue', 'twin.ensure', NPM_MOUNT])
+    for (const method of ['twin.catalogue', 'twin.ensure'])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
-    getKernelDispatcher().register(
-      NPM_INSTALL,
-      relayNpmInstall((message) => syncApi.call(NPM_INSTALL, message)),
-    );
+    relayNpm(getKernelDispatcher(), syncApi.call);
     esmTransformStore = guestEsmTransformStore(syncApi.call, syncApi.callBinary, {
       relayed: readKernelProcessSpec()?.relayed,
       ...(launch.remoteFsRoot === undefined ? {} : { remoteFsRoot: launch.remoteFsRoot }),
@@ -169,15 +166,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
-  const { npmImageUrl, npmImageMode } = nodeWorkerRuntimeConfig;
-  const npmFallback = !!npmImageUrl && npmImageMode === 'fallback';
-  const originalNpm = !!npmImageUrl && !npmFallback;
-  installChildCommandExecutor(
-    createShellChildCommands({
-      externalNpx: () => originalNpm,
-      ...(originalNpm ? {} : { nodePrograms: () => npmNodePrograms(npmFallback) }),
-    }),
-  );
+  installChildCommandExecutor(createShellChildCommands(npmCommands(() => nodeWorkerRuntimeConfig)));
 
   // ADR-0618: a sh file runs first; its `exec node <file>` continues as this same process.
   if (launch.kind === 'program' && launch.sh !== undefined) {
@@ -189,6 +178,9 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     startTtyMode(proc);
   }
 
+  const { npmImageUrl, npmImageMode } = nodeWorkerRuntimeConfig;
+  const npmFallback = !!npmImageUrl && npmImageMode === 'fallback';
+  const originalNpm = !!npmImageUrl && !npmFallback;
   if (launch.kind === 'program' && !originalNpm && isNpmEntry(requiredEntryPath(entryPath))) {
     const code = await enterNpm(requiredEntryPath(entryPath), proc, {
       install: (message) => readKernelSyncApi()!.call(NPM_INSTALL, message),

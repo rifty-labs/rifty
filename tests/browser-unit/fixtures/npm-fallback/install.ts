@@ -1,17 +1,19 @@
 /** A program that makes a project and installs in it, as `create-…` packages do. */
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { withNpm } from './scenario.ts';
+import { CAPTURED, withNpm } from './scenario.ts';
 
 /** `node make.cjs <form>`: prints, for each npm command, what its caller got and what it left. */
 const MAKE = `const cp = require('node:child_process');
 const fs = require('node:fs');
 const [form] = process.argv.slice(2);
-const npm = (words) => new Promise((resolve) => {
+${CAPTURED}const npm = (words) => new Promise((resolve) => {
   const done = (error, stdout, stderr) =>
     resolve({ code: error ? (error.code ?? error.signal) : 0, stderr, said: error ? undefined : stdout !== '' });
   if (form === 'exec') cp.exec(['npm', ...words].join(' '), done);
   if (form === 'execFile') cp.execFile('npm', words, done);
+  if (form === 'execSync')
+    captured(() => cp.execSync(['npm', ...words].join(' '), { stdio: 'pipe', encoding: 'utf8' }), done);
   if (form === 'inherit')
     cp.spawn('npm', words, { stdio: 'inherit', shell: true }).on('close', (code) => resolve({ code }));
 });

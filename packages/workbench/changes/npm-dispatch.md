@@ -1,2 +1,2 @@
 - `npmImageMode: 'fallback'`: rifty's npm keeps installing and running scripts, and the original npm 11.21.3 answers the commands it does not have (`ls`, `view`, `outdated`, `config`, `pkg`, `npm run` with no name, `npm create` …). The first of them downloads the image. Commands that change the tree behind rifty's record (`update`, `dedupe`, `prune`, `rebuild`, `link`, `audit fix`) are refused by name.
-- Programs find `npm`: `exec('npm run build')`, `spawn('npm', …)`, `npm_execpath` ran into ENOENT.
+- Programs find `npm`: `exec('npm run build')`, `spawn('npm', …)`, `npm_execpath`, with COI also `execSync('npm …')` and the process of a server project's `npm run dev`. Before, ENOENT.
