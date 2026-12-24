@@ -13,14 +13,8 @@ import { requestWithAgent } from './http/client.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { connectOptions, registryConnect } from './http/registry-socket.ts';
-import {
-  HttpServer as BaseHttpServer,
-  type RequestListener,
-  type ServerOptions,
-  assertSupportedServerOptions,
-} from './http/server.ts';
 import https from './https.ts';
-import net, { type HttpFramedSocket, Server as BaseNetServer } from './net.ts';
+import net, { type Server, inheritServer } from './net.ts';
 import { type PortRegistrationOwner, bindPortRegistrationOwner } from './registry.ts';
 
 export const netBuiltins: BuiltinGroup = {
@@ -28,16 +22,11 @@ export const netBuiltins: BuiltinGroup = {
     net: () => net,
     http: () => http,
     // `https` client `request`/`get` route over the page fetch (ADR-0181); the
-    // TLS server/socket surface (`createServer`/`Agent`/TLS opts) still throws —
+    // TLS server/socket surface (`createServer`/TLS opts) still throws —
     // ADR-0010 ceiling. Imports always resolve.
     https: () => https,
   },
   install() {
-    // Node's `http.Server` name (`[Server]` in a MaxListeners warning; the export stays `HttpServer`).
-    // Here, not beside the class: a top-level statement there keeps the class — and node:events with
-    // it — in every bundle that imports net (the SDK document entry's io budget).
-    Object.defineProperty(BaseHttpServer, 'name', { value: 'Server', configurable: true });
-
     registerHttpBuiltinFactory(guestHttpBuiltins);
     registerHttpExchange(exchangeHttp);
     registerHttpTls((...args) => {
@@ -127,45 +116,31 @@ class ResidentHttp {
   }
 }
 
+type ServerClass = (new (...args: never[]) => Server) & ((...args: never[]) => Server);
+
+/** `createServer` and `Server` whose instances bind their port for `owner`. */
+function ownedServer(Base: ServerClass, owner: PortRegistrationOwner): Namespace {
+  function Server(this: Server, ...args: never[]): Server | undefined {
+    if (!(this instanceof Server)) return new (Server as unknown as ServerClass)(...args);
+    Base.apply(this, args);
+    bindPortRegistrationOwner(this, owner);
+    return undefined;
+  }
+  inheritServer(Server, Base);
+  return {
+    createServer: (...args: never[]) => new (Server as unknown as ServerClass)(...args),
+    Server,
+  };
+}
+
 function createOwnedHttpBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {
-  class HttpServer extends BaseHttpServer {
-    constructor(handler?: RequestListener) {
-      super(handler);
-      bindPortRegistrationOwner(this, owner);
-    }
-  }
-  Object.defineProperty(HttpServer, 'name', {
-    value: BaseHttpServer.name,
-    configurable: true,
-  });
-  function createServer(
-    optionsOrHandler?: ServerOptions | RequestListener,
-    maybeHandler?: RequestListener,
-  ): HttpServer {
-    const handler = typeof optionsOrHandler === 'function' ? optionsOrHandler : maybeHandler;
-    if (typeof optionsOrHandler !== 'function') assertSupportedServerOptions(optionsOrHandler);
-    return new HttpServer(handler);
-  }
   // Descriptors, not values: `globalAgent` stays the module's accessor.
   const local = Object.defineProperties(new ResidentHttp(), Object.getOwnPropertyDescriptors(http));
-  return Object.assign(local, { createServer, Server: HttpServer });
+  return Object.assign(local, ownedServer(http.Server, owner));
 }
 
 function createOwnedNetBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {
-  class Server extends BaseNetServer {
-    constructor(handler?: (socket: HttpFramedSocket) => void) {
-      super(handler);
-      bindPortRegistrationOwner(this, owner);
-    }
-  }
-  Object.defineProperty(Server, 'name', {
-    value: BaseNetServer.name,
-    configurable: true,
-  });
-  function createServer(handler?: (socket: HttpFramedSocket) => void): Server {
-    return new Server(handler);
-  }
-  return { ...net, createServer, Server } as Record<string, unknown>;
+  return { ...net, ...ownedServer(net.Server, owner) };
 }
 
 /** Loader-local node:http/node:net modules carrying one causal bind owner. */

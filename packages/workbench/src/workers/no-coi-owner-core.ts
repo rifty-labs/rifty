@@ -332,6 +332,14 @@ async function startInstalledBin(
     const started = await net.startBin(
       input,
       await (await ownerTwins()).launch(input.cwd, input.binPath),
+      {
+        onOutput: (chunk, stream) => self.postMessage({ type: stream, chunk }),
+        // Its failure closes the Worker: what the bin wrote is saved first, as after a `runBin`.
+        saveWrites: () =>
+          flushMirror().catch((failure: Error) =>
+            self.postMessage({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
+          ),
+      },
     );
     residentPort = started.port;
     void started.completion.catch((error: unknown) => {
@@ -481,10 +489,11 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         flush: () => checkedRuntimeFsFlush(flushProject),
         effects: projectContext.effects,
         listPorts: net?.listPorts,
-        async install(args, context) {
+        portsHoldLoop: net?.portsHoldLoop,
+        async install(args, context, command) {
           if (composition.install === undefined) throw refusal('install');
           const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');
-          const parsed = parseNpmInstallRequest(args);
+          const parsed = parseNpmInstallRequest(args, command);
           if (parsed.status === 'rejected') {
             context.stderr.write(parsed.message);
             return 1;

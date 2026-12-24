@@ -1,13 +1,15 @@
 /**
- * One HTTP exchange with a sibling realm (ADR-0180, ADR-0633), both ends in this Node realm over the
+ * One HTTP exchange with a sibling realm (ADR-0180, ADR-0676), both ends in this Node realm over the
  * `BroadcastChannel` the playground uses. A realm's death: `tests/browser-unit/fetch-loopback.spec.ts` (Node
  * keeps the Web Locks of a terminated thread).
  */
 import { once } from 'node:events';
+import { setImmediate as turn } from 'node:timers/promises';
 import type { HttpExchangeRequest } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exchangeWithPort } from '../http/exchange.ts';
 import { serveSiblingRealms } from './loopback.ts';
+import { holdPort } from './realm-life.ts';
 
 const teardowns: (() => unknown)[] = [];
 afterEach(async () => {
@@ -130,20 +132,53 @@ describe('an exchange with a sibling realm', () => {
         },
         { highWaterMark: 0 },
       );
-    serve(6007, async () => new Response(endless()));
+    serve(6007, async ({ url }) => new Response(url.endsWith('/') ? endless() : 'other'));
     const response = await send(6007);
     const reader = response.body?.getReader();
     const { value } = (await reader?.read()) ?? {};
     expect([value?.byteLength, value?.[0]]).toEqual([chunk, 1]);
     // Another exchange goes by meanwhile: whatever the producer could send, it has.
-    for (let i = 0; i < 20; i++) await (await send(6007)).body?.cancel();
-    const others = 20 * 2;
-    expect(produced - others).toBeLessThanOrEqual(3);
+    for (let i = 0; i < 40; i++)
+      await (await send(6007, { url: 'http://localhost:6007/other' })).text();
+    // The window is 2.5 MiB, about what Node's kernel takes for a reader that is behind.
+    expect(produced).toBeGreaterThanOrEqual(20);
+    expect(produced).toBeLessThanOrEqual(22);
     await reader?.cancel();
   });
 });
 
 describe('an exchange that breaks', () => {
+  it('is reset when another realm took the port over: its server never saw the request', async () => {
+    const release = holdPort(6015); // Of a realm whose thread is busy: it answers nothing.
+    const channel = new BroadcastChannel('rifty:loopback-port:6015');
+    teardowns.push(() => channel.close());
+    const asked = once(channel, 'message');
+    const answer = send(6015);
+    await asked;
+    release();
+    serve(6015, async () => new Response('next'));
+    await expect(answer).rejects.toMatchObject({
+      message: 'read ECONNRESET',
+      code: 'ECONNRESET',
+      errno: -104,
+      syscall: 'read',
+    });
+  });
+
+  it('a host whose locks refuse fails the request and leaves no timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    teardowns.push(() => vi.useRealTimers());
+    const request = vi.spyOn(navigator.locks, 'request').mockImplementation(() => {
+      throw new TypeError('no locks here');
+    });
+    teardowns.push(() => request.mockRestore());
+    const answer = expect(send(6016)).rejects.toThrow('no locks here');
+    await turn();
+    await vi.advanceTimersByTimeAsync(500);
+    await answer;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("the client's abort before the answer is the server's", async () => {
     let served!: (signal: AbortSignal) => void;
     const signalled = new Promise<AbortSignal>((resolve) => {

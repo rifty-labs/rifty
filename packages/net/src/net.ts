@@ -18,13 +18,25 @@ import {
   EventEmitter,
   NotImplementedError,
   deferTask,
+  deferTick,
+  getDefaultHighWaterMark,
   isLoopbackHost,
+  primordials,
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
-import { claimPort, releasePort } from './cross-realm/port-claim.ts';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { autoSelectFamilyDefaults } from './auto-select-family.ts';
+import {
+  abandonClaim,
+  claimPort,
+  claimWon,
+  isPortClaimed,
+  releasePort,
+} from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
+import { invalidArgType, invalidArgValue, nodeError, received } from './http/client-headers.ts';
 import {
   DirectSocket,
   handleCompletion,
@@ -40,6 +52,8 @@ import { localServer } from './port-registrations.ts';
 import {
   addrInUseError,
   allocateEphemeralPort,
+  bridgeHold,
+  holdLoop,
   isPortBound,
   portRegistrationOwner,
   registerPort,
@@ -51,27 +65,21 @@ import { type AddressInfo, createVirtualAddressInfo } from './server-address.ts'
 // encode/decode is stateless, so a module singleton is byte-identical and
 // avoids per-call allocation.
 const UTF8_ENCODER = new TextEncoder();
-const UTF8_DECODER = new TextDecoder();
 
 export class HttpFramedSocket extends Duplex {
   remoteAddress = '127.0.0.1';
   localAddress = '127.0.0.1';
   remotePort = 0;
   localPort = 0;
-  private chunks: Uint8Array[] = [];
 
-  constructor(writable = true) {
-    const options = { allowHalfOpen: false, emitClose: false, writable };
+  constructor(writable = true, from: { allowHalfOpen?: boolean; highWaterMark?: number } = {}) {
+    const { allowHalfOpen = false, highWaterMark } = from;
+    const options = { allowHalfOpen, highWaterMark, emitClose: false, writable };
     super(options);
     this.read(0);
   }
 
   override _read(): void {}
-
-  override push(chunk: Uint8Array | null): boolean {
-    if (chunk && !this.destroyed) this.chunks.push(chunk);
-    return super.push(chunk);
-  }
 
   override _write(chunk: Uint8Array, _encoding: string, cb: (err?: Error) => void): void {
     // The collector keeps bytes after the caller can reuse its buffer.
@@ -99,10 +107,6 @@ export class HttpFramedSocket extends Duplex {
       'net.Socket.connect',
       'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
     );
-  }
-
-  collected(): Uint8Array {
-    return unpooledConcat(this.chunks);
   }
 }
 
@@ -141,150 +145,453 @@ export class Socket extends HttpFramedSocket {
   }
 }
 
-/**
- * Subset of Node's `net.ListenOptions` honoured by {@link Server.listen}. Only
- * `port` is read; `host`/`backlog`/`exclusive` are accepted-but-unused for
- * Node-shape parity (rifty is loopback-only — see `request.ts`). Mirrors the
- * `node:http` server's `ListenOptions` so `listen({ port: 0 })` is ephemeral on
- * both surfaces.
- */
-export interface NetListenOptions {
-  port?: number;
+/** What `listen` reads. The registry is loopback-only: `host`, `backlog` and `exclusive` change nothing. */
+export interface ListenOptions {
+  port?: number | string | null;
   host?: string;
+  path?: string;
   backlog?: number;
   exclusive?: boolean;
+  signal?: AbortSignal;
 }
 
-export class Server extends EventEmitter {
-  private boundAddress: AddressInfo | null = null;
-  private pendingPort: number | null = null;
-  private readonly connectionHandler?: (socket: HttpFramedSocket) => void;
+export type ServerOptions = Record<string, unknown>;
 
-  constructor(connectionHandler?: (socket: HttpFramedSocket) => void) {
-    super();
-    this.connectionHandler = connectionHandler;
+/** Answers one request of the port registry: `net.Server` frames it, `http.Server` runs an exchange. */
+export const serveRequest = Symbol('serveRequest');
+/** The server's port is routable (`true`) or was given up (`false`). */
+export const portChanged = Symbol('portChanged');
+
+/** Connections `'close'` waits for: those whose answer is not given. */
+const kHolding = Symbol('holding');
+/** Of the raw exchanges in flight. Only its end tells a raw reply is whole: `close()` waits for none. */
+const kFramed = Symbol('framed');
+
+type ServerEmitter = InstanceType<typeof EventEmitter>;
+
+/** Node's `net.Server`; `_handle`, `_connections` and `_unref` under Node's names. */
+export interface Server extends ServerEmitter {
+  _handle: { readonly port: number; bound: boolean } | null;
+  _connections: number;
+  [kHolding]: number;
+  [kFramed]: Set<() => void>;
+  _unref: boolean;
+  allowHalfOpen: boolean;
+  pauseOnConnect: boolean;
+  noDelay: boolean;
+  keepAlive: boolean;
+  keepAliveInitialDelay: number;
+  highWaterMark: number;
+  maxConnections?: number;
+  readonly listening: boolean;
+  listen(port?: unknown, hostnameOrCb?: unknown, backlogOrCb?: unknown, cb?: () => void): this;
+  listen(options: ListenOptions, cb?: () => void): this;
+  address(): AddressInfo | null;
+  close(cb?: (err?: Error) => void): this;
+  getConnections(cb: (err: Error | null, count: number) => void): this;
+  ref(): this;
+  unref(): this;
+  _emitCloseIfDrained(): void;
+  [serveRequest](request: Request): Promise<Response> | Response;
+  [portChanged]?(open: boolean): void;
+}
+
+export type ConnectionListener = (socket: HttpFramedSocket) => void;
+
+export interface ServerConstructor {
+  new (options?: ServerOptions | ConnectionListener | null, listener?: ConnectionListener): Server;
+  (options?: ServerOptions | ConnectionListener | null, listener?: ConnectionListener): Server;
+  readonly prototype: Server;
+}
+
+const isPipeName = (value: unknown): value is string =>
+  typeof value === 'string' && !(Number(value) >= 0);
+
+/** `net.js` `normalizeArgs`: options object, path, or positional port and host. */
+function listenOptions(args: readonly unknown[]): ListenOptions {
+  const [first, host] = args;
+  if (typeof first === 'object' && first !== null) return first;
+  if (isPipeName(first)) return { path: first };
+  if (args.length === 0) return {};
+  return { port: first as number, ...(typeof host === 'string' ? { host } : {}) };
+}
+
+function listenArgumentError(options: ListenOptions): Error {
+  const known = 'port' in options || 'path' in options;
+  return invalidArgValue(
+    `argument 'options' ${known ? 'is invalid' : 'must have the property "port" or "path"'}`,
+    options,
+  );
+}
+
+/** `internal/validators.js` `validatePort`, zero allowed. */
+function validatePort(port: number | string): number {
+  const value = Number(port);
+  if (value !== value >>> 0 || value > 0xffff || (typeof port === 'string' && !port.trim())) {
+    throw nodeError(
+      new RangeError(`options.port should be >= 0 and < 65536. ${received(port)}.`),
+      'ERR_SOCKET_BAD_PORT',
+    );
   }
+  return value;
+}
 
-  listen(port: number, hostnameOrCb?: string | (() => void), cb?: () => void): this;
-  listen(options: NetListenOptions, cb?: () => void): this;
-  listen(
-    portOrOptions: number | NetListenOptions,
-    hostnameOrCb?: string | (() => void),
-    cb?: () => void,
-  ): this {
-    // Accept Node's two `Server.listen` shapes: a bare number, or an options
-    // object (`listen({ port }, cb)`). Both extract a numeric port; host is
-    // ignored (loopback-only).
-    const requested = typeof portOrOptions === 'number' ? portOrOptions : (portOrOptions.port ?? 0);
-    const callback = (typeof hostnameOrCb === 'function' ? hostnameOrCb : cb) as
-      | (() => void)
-      | undefined;
-    // Port already bound in this realm → async `'error'` EADDRINUSE, like Node
-    // (server returned, no `'listening'`; ADR-0157 review C3). Port 0 = ephemeral,
-    // never collides — skip the check for it.
-    if (requested !== 0 && isPortBound(requested)) {
-      queueMicrotask(() => this.emit('error', addrInUseError('127.0.0.1', requested)));
-      return this;
+/** `net.js` `addServerAbortSignalOption` */
+function closeOnAbort(server: Server, signal: unknown): void {
+  if (signal === undefined) return;
+  if (!(signal instanceof AbortSignal))
+    throw invalidArgType('options.signal', 'an instance of AbortSignal', signal);
+  const onAborted = (): void => void server.close();
+  if (signal.aborted) {
+    deferTick(onAborted);
+    return;
+  }
+  signal.addEventListener('abort', onAborted, { once: true });
+  server.once('close', () => signal.removeEventListener('abort', onAborted));
+}
+
+/** Bind in the realm's port registry; another realm's owner of the port wins (ADR-0186). */
+function bind(server: Server, requested: number): void {
+  const refuse = (): void =>
+    void server.emit('error', addrInUseError('127.0.0.1', requested) as never);
+  if (requested !== 0 && isPortBound(requested)) return void deferTick(refuse);
+  // In Node the earlier `listen` has bound: its outcome comes first, and whoever waits for the port
+  // hears it before an unheard refusal ends the process.
+  if (isPortClaimed(requested)) {
+    void claimWon(requested)
+      .then(refuse)
+      .catch((err) =>
+        loopTask(() => {
+          throw err;
+        }),
+      );
+    return;
+  }
+  const handle = { port: requested || allocateEphemeralPort(isPortClaimed), bound: false };
+  server._handle = handle;
+  // In the async context `listen()` was called in, as Node's connection handles.
+  const serve = bindFrame((request: Request) => server[serveRequest](request));
+  const open = (): void => {
+    handle.bound = true;
+    registerPort(handle.port, serve, portRegistrationOwner(server), () => !server._unref);
+    server[portChanged]?.(true);
+  };
+  if (requested === 0) {
+    open();
+    deferTick(() => {
+      if (server._handle === handle) server.emit('listening');
+    });
+    return;
+  }
+  const claimed = (won: boolean): void => {
+    if (server._handle !== handle) {
+      if (won) releasePort(requested);
+    } else if (won) {
+      open();
+      server.emit('listening');
+    } else {
+      server._handle = null;
+      refuse();
     }
-    // `listen(0)` / `listen({ port: 0 })` allocates a virtual ephemeral port from
-    // the realm registry, exposed via `address().port` until close (no OS socket).
-    const register = (resolvedPort: number): void => {
-      this.boundAddress = createVirtualAddressInfo(resolvedPort);
-      const handler = async (request: Request): Promise<Response> => {
-        const socket = new HttpFramedSocket();
-        // Resolve from a 'response' event, else synthesise a Response from socket writes.
-        const response = new Promise<Response | Uint8Array[]>((resolve) => {
-          const writes: Uint8Array[] = [];
-          socket.on('write', (chunk) => writes.push(chunk as Uint8Array));
-          socket.once('response', (res) => resolve(res as Response));
-          // end(data) submitted its bytes even if destroy cancelled finish.
-          const settle = () => resolve(socket.writableEnded ? writes : []);
-          socket.once('finish', settle);
-          socket.once('close', settle);
-        });
-        this.emit('connection', socket);
-        this.connectionHandler?.(socket);
-        // Feed raw request bytes through the socket for the HTTP server to parse.
-        const headers: string[] = [];
-        for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
-        const body = new Uint8Array(await request.arrayBuffer());
-        const u = new URL(request.url);
-        const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
-        socket.push(UTF8_ENCODER.encode(head));
-        if (body.byteLength > 0) socket.push(body);
-        const result = await response;
-        peerEOF(socket);
-        return Array.isArray(result) ? framedReply(result) : result;
-      };
-      registerPort(resolvedPort, handler, portRegistrationOwner(this));
-    };
-    const resolvedPort = requested === 0 ? allocateEphemeralPort() : requested;
-    if (requested === 0) {
-      register(resolvedPort);
-      queueMicrotask(() => {
-        this.emit('listening');
-        callback?.();
+  };
+  // Out of the promise: what a listener throws is the program's `uncaughtException`.
+  void claimPort(requested).then((won) => deferTick(() => claimed(won)));
+}
+
+/** `'connection'`, then `next`: also after a listener that threw, which is uncaught first. */
+export function emitConnection(server: ServerEmitter, socket: Duplex, next: () => void): void {
+  try {
+    server.emit('connection', socket);
+  } catch (err) {
+    deferTick(() => {
+      throw err;
+    });
+    deferTick(next);
+    return;
+  }
+  next();
+}
+
+interface Connection {
+  /** Its peer is gone: it holds the process no longer. */
+  readonly release: () => void;
+  /** The program gave the whole answer: it holds neither `'close'` nor the process. */
+  readonly answered: () => void;
+  readonly close: () => void;
+}
+
+/**
+ * `net.js` `onconnection`: over `maxConnections` the connection is dropped. Else it is the
+ * server's, which it keeps from `'close'`, until `close`. It holds the process until `release`:
+ * in Node a socket that has read EOF and writes nothing no longer does.
+ */
+export function openConnection(server: Server, localPort: number): Connection {
+  if (server.maxConnections != null && server._connections >= server.maxConnections) {
+    const local = { localAddress: '127.0.0.1', localPort, localFamily: 'IPv4' };
+    const remote = { remoteAddress: '127.0.0.1', remotePort: 0, remoteFamily: 'IPv4' };
+    server.emit('drop', { ...local, ...remote } as never);
+    throw connResetException('socket hang up');
+  }
+  server._connections++;
+  server[kHolding]++;
+  const release = holdLoop();
+  let holds = true;
+  const answered = (): void => {
+    if (!holds) return;
+    holds = false;
+    release();
+    server[kHolding]--;
+    server._emitCloseIfDrained();
+  };
+  const close = (): void => {
+    server._connections--;
+    answered();
+  };
+  return { release, answered, close };
+}
+
+/** `util.inherits` with statics; bundlers rename a function, a program sees Node's name. */
+export function inheritServer(Server: { prototype: object }, Base: { prototype: object }): void {
+  Object.setPrototypeOf(Server.prototype, Base.prototype);
+  Object.setPrototypeOf(Server, Base);
+  Object.defineProperty(Server, 'name', { value: 'Server', configurable: true });
+}
+
+/** `net.js:1838`, a constructor function: `net.Server()` and `Server.call(this)` run as in Node. */
+function defineServer(): ServerConstructor {
+  function Server(
+    this: Server,
+    options?: ServerOptions | ConnectionListener | null,
+    connectionListener?: ConnectionListener,
+  ): Server | undefined {
+    if (!(this instanceof Server))
+      return new (Server as unknown as ServerConstructor)(options, connectionListener);
+    EventEmitter.call(this);
+    const listener = typeof options === 'function' ? options : connectionListener;
+    if (typeof options !== 'object' && typeof options !== 'function' && options !== undefined)
+      throw invalidArgType('options', 'of type object', options);
+    if (typeof listener === 'function') this.on('connection', listener as never);
+    const opts: ServerOptions = typeof options === 'function' ? {} : { ...options };
+    for (const key of ['keepAliveInitialDelay', 'highWaterMark']) {
+      if (opts[key] !== undefined && typeof opts[key] !== 'number')
+        throw invalidArgType(`options.${key}`, 'of type number', opts[key]);
+    }
+    for (const key of ['pauseOnConnect', 'blockList']) {
+      if (opts[key])
+        throw new NotImplementedError(
+          `net.createServer.options.${key}`,
+          'a connection is one HTTP-framed request from this browser, not a TCP peer',
+        );
+    }
+    const highWaterMark = opts.highWaterMark as number | undefined;
+    this._handle = null;
+    this._connections = 0;
+    this[kHolding] = 0;
+    this[kFramed] = new Set();
+    this._unref = false;
+    this.allowHalfOpen = Boolean(opts.allowHalfOpen);
+    this.pauseOnConnect = false;
+    this.noDelay = Boolean(opts.noDelay);
+    this.keepAlive = Boolean(opts.keepAlive);
+    this.keepAliveInitialDelay = ~~(Math.max(0, Number(opts.keepAliveInitialDelay ?? 0)) / 1000);
+    this.highWaterMark =
+      highWaterMark === undefined || highWaterMark < 0
+        ? getDefaultHighWaterMark(false)
+        : highWaterMark;
+    return undefined;
+  }
+  inheritServer(Server, EventEmitter);
+  const proto = Server.prototype as Server;
+
+  proto.listen = function listen(this: Server, ...args: unknown[]): Server {
+    const options = listenOptions(args);
+    const callback = args.at(-1);
+    if (this._handle) {
+      throw nodeError(
+        new Error('Listen method has been called more than once without closing.'),
+        'ERR_SERVER_ALREADY_LISTEN',
+      );
+    }
+    if (typeof callback === 'function') this.once('listening', callback as never);
+    for (const key of ['_handle', 'handle', 'fd'] as const) {
+      if ((options as ServerOptions)[key] != null)
+        throw new NotImplementedError(`net.Server.listen.${key}`, 'there is no OS socket to adopt');
+    }
+    closeOnAbort(this, options.signal);
+    const { port, path } = options;
+    if (
+      args.length === 0 ||
+      typeof args[0] === 'function' ||
+      (port === undefined && 'port' in options) ||
+      port === null
+    ) {
+      options.port = 0;
+      bind(this, 0);
+    } else if (typeof port === 'number' || typeof port === 'string') {
+      bind(this, validatePort(port));
+    } else if (isPipeName(path)) {
+      throw new NotImplementedError(
+        'net.Server.listen.path',
+        'the browser has no Unix sockets or named pipes; listen on a port',
+      );
+    } else throw listenArgumentError(options);
+    return this;
+  } as Server['listen'];
+
+  /** Node reads it from the handle; a port still being claimed (ADR-0186) is not listening yet. */
+  Object.defineProperty(proto, 'listening', {
+    configurable: true,
+    enumerable: true,
+    get(this: Server): boolean {
+      return this._handle?.bound ?? false;
+    },
+  });
+
+  proto.address = function address() {
+    return this._handle?.bound ? createVirtualAddressInfo(this._handle.port) : null;
+  };
+
+  proto.getConnections = function getConnections(cb) {
+    deferTick(() => cb(null, this._connections));
+    return this;
+  };
+
+  /** `'close'` waits for the connections in flight, as in Node. */
+  proto.close = function close(cb) {
+    const handle = this._handle;
+    if (typeof cb === 'function') {
+      const stopped = (): void =>
+        cb(nodeError(new Error('Server is not running.'), 'ERR_SERVER_NOT_RUNNING'));
+      this.once('close', handle ? (cb as () => void) : stopped);
+    }
+    for (const unhold of this[kFramed]) unhold();
+    this._handle = null;
+    if (handle && !handle.bound) abandonClaim(handle.port);
+    if (handle?.bound) {
+      releasePort(handle.port); // stop answering cross-realm claims (ADR-0186 D4)
+      unregisterPort(handle.port);
+      this[portChanged]?.(false);
+    }
+    // Node tells it as the last open connection closes, never in the closer's store: here in none.
+    const frame = this._connections > 0 ? null : asyncContext.c;
+    runInFrame(frame, this._emitCloseIfDrained, this, []);
+    return this;
+  };
+
+  proto._emitCloseIfDrained = function _emitCloseIfDrained() {
+    if (this._handle || this[kHolding] > 0) return;
+    deferTick(() => this.emit('close'));
+  };
+
+  proto.ref = function ref() {
+    this._unref = false;
+    return this;
+  };
+
+  proto.unref = function unref() {
+    this._unref = true;
+    return this;
+  };
+
+  Object.assign(proto, {
+    async [primordials.SymbolAsyncDispose](this: Server): Promise<void> {
+      if (!this._handle) return;
+      await new Promise<void>((resolve, reject) => {
+        this.close((err) => (err ? reject(err) : resolve()));
       });
-      return this;
-    }
-    this.pendingPort = resolvedPort;
-    void claimPort(resolvedPort).then((won) => {
-      if (this.pendingPort !== resolvedPort) {
-        if (won) releasePort(resolvedPort);
-        return;
-      }
-      this.pendingPort = null;
-      if (won) {
-        register(resolvedPort);
-        this.emit('listening');
-        callback?.();
-      } else {
-        this.emit('error', addrInUseError('127.0.0.1', resolvedPort));
-      }
-    });
-    return this;
-  }
+    },
+  });
 
-  address(): AddressInfo | null {
-    return this.boundAddress === null ? null : { ...this.boundAddress };
-  }
-
-  close(cb?: () => void): this {
-    if (this.boundAddress !== null) {
-      releasePort(this.boundAddress.port); // stop answering cross-realm claims (ADR-0186 D4)
-      unregisterPort(this.boundAddress.port);
-      this.boundAddress = null;
-    }
-    this.pendingPort = null;
-    queueMicrotask(() => {
-      this.emit('close');
-      cb?.();
+  proto[serveRequest] = async function serveFramed(this: Server, request) {
+    const connection = openConnection(this, this._handle?.port ?? 0);
+    const socket = new HttpFramedSocket(true, this);
+    const unhold = (): void => {
+      if (socket.writableEnded) return;
+      connection.answered();
+      bridgeHold.get(request)?.();
+    };
+    this[kFramed].add(unhold);
+    // Resolve from a 'response' event, else synthesise a Response from socket writes.
+    const response = new Promise<Response | Uint8Array[]>((resolve) => {
+      const writes: Uint8Array[] = [];
+      socket.on('write', (chunk) => writes.push(chunk as Uint8Array));
+      socket.once('response', (res) => resolve(res as Response));
+      // end(data) submitted its bytes even if destroy cancelled finish.
+      const settle = () => resolve(socket.writableEnded ? writes : []);
+      socket.once('finish', settle);
+      socket.once('close', settle);
     });
-    return this;
-  }
+    try {
+      await new Promise<void>((resolve) => emitConnection(this, socket, resolve));
+      // Feed raw request bytes through the socket for the HTTP server to parse.
+      const headers: string[] = [];
+      for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
+      const u = new URL(request.url);
+      const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
+      socket.push(UTF8_ENCODER.encode(head));
+      const upload = request.body?.getReader();
+      const over = new Promise<undefined>((resolve) => {
+        for (const event of ['finish', 'close']) socket.once(event, () => resolve(undefined));
+      });
+      let broke: unknown;
+      // A socket that is done hears no more.
+      const fed = (async () => {
+        try {
+          while (upload) {
+            const next = await Promise.race([upload.read(), over]);
+            if (!next || next.done) break;
+            if (next.value.byteLength > 0) socket.push(next.value);
+          }
+          const left = (): void => peerEOF(socket);
+          if (request.signal.aborted) left();
+          else request.signal.addEventListener('abort', left, { once: true });
+        } catch (err) {
+          // The client left in the middle of its upload.
+          broke = err;
+          peerEOF(socket);
+        }
+      })();
+      const reply = await response;
+      if (broke) throw broke;
+      void fed.then(() => peerEOF(socket));
+      return Array.isArray(reply) ? framedReply(reply) : reply;
+    } finally {
+      this[kFramed].delete(unhold);
+      connection.close();
+    }
+  };
+
+  return Server as unknown as ServerConstructor;
 }
+
+export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 
 /** Building a fetch response can throw. Keep it on the exchange's promise. */
-function framedReply(chunks: Uint8Array[]): Response {
+export function framedReply(chunks: Uint8Array[]): Response {
   const all = unpooledConcat(chunks);
   if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
-  const text = UTF8_DECODER.decode(all);
+  // One character per byte: the body stays bytes.
+  const text = all.toString('latin1');
   const sep = text.indexOf('\r\n\r\n');
   if (sep === -1) return new Response(all as unknown as BodyInit, { status: 200 });
   const lines = text.slice(0, sep).split('\r\n');
-  const status = Number((lines[0] ?? '').split(' ')[1] ?? 200);
+  const [, code = 200, ...reason] = (lines[0] ?? '').split(' ');
+  const status = Number(code);
   const headers = new Headers();
   for (const line of lines.slice(1)) {
     const colon = line.indexOf(':');
     if (colon === -1) continue;
-    headers.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+    headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
   }
-  const body = status === 204 || status === 205 || status === 304 ? null : text.slice(sep + 4);
-  return new Response(body, { status, headers });
+  const body = status === 204 || status === 205 || status === 304 ? null : all.subarray(sep + 4);
+  return new Response(body as BodyInit | null, { status, statusText: reason.join(' '), headers });
 }
 
-export function createServer(handler?: (socket: HttpFramedSocket) => void): Server {
-  return new Server(handler);
+export function createServer(
+  options?: ServerOptions | ConnectionListener | null,
+  connectionListener?: ConnectionListener,
+): Server {
+  return new Server(options, connectionListener);
 }
 
 export function connect(...args: unknown[]) {
@@ -345,7 +652,9 @@ export function connect(...args: unknown[]) {
 
 export const createConnection = connect;
 
-const net = {
+// A bundler takes a spread for a side effect and would keep all of net and io in the SDK's page entry.
+const net = /* @__PURE__ */ (() => ({
+  ...autoSelectFamilyDefaults,
   createServer,
   connect,
   createConnection,
@@ -355,5 +664,5 @@ const net = {
   Server,
   Socket,
   HttpFramedSocket,
-};
+}))();
 export default net;

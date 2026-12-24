@@ -1,6 +1,6 @@
 /**
  * Import before the guest install. A test's own server as the outside: a guest request to a loopback
- * host never leaves the project (ADR-0633). Node's host fetch keeps Node's dispatcher, whose global
+ * host never leaves the project (ADR-0676). Node's host fetch keeps Node's dispatcher, whose global
  * slot a guest install takes.
  */
 const nodeFetch = globalThis.fetch;

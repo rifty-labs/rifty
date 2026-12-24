@@ -72,6 +72,7 @@ import {
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import packageSelfImportCase from '../../../tools/node-parity-runner/cases/modules/package-self-import.case.ts';
 import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
@@ -90,6 +91,8 @@ import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 import { workerTerminateCutPrograms } from './worker-terminate-cut-programs.ts';
+import { workerThreadFdPrograms } from './worker-thread-fd-programs.ts';
+import { workerThreadHostPrograms } from './worker-thread-host-programs.ts';
 import { workerTransferListPrograms } from './worker-transfer-list-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
@@ -289,6 +292,41 @@ console.log(first.n, second.n, first === second, require.cache[key].exports === 
     argv: ['main.js'],
   },
   {
+    // `unrs-resolver` (jest's resolver) without its binding: the fallback package installs it, drops
+    // the still loading `index.js` from `require.cache` and requires it again.
+    name: 'require-cache-reload-while-loading',
+    files: {
+      'main.js': `const pkg = require('pkg');
+console.log(Object.keys(pkg).join(), typeof pkg.Resolver, pkg === require('pkg'));
+`,
+      'node_modules/pkg/package.json': '{"name":"pkg","main":"index.js"}',
+      'node_modules/pkg/index.js': `let binding = null;
+try {
+  binding = require('@pkg/binding');
+} catch (error) {
+  console.log(error.code);
+}
+if (!binding) binding = require('fallback')(require.resolve('./package.json'));
+module.exports = binding;
+module.exports.Resolver = binding.Resolver;
+`,
+      'node_modules/fallback/package.json': '{"name":"fallback","main":"index.js"}',
+      'node_modules/fallback/index.js': `const fs = require('fs');
+const path = require('path');
+module.exports = (manifest) => {
+  const root = path.dirname(manifest);
+  const target = path.join(root, 'node_modules/@pkg/binding');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'package.json'), '{"name":"@pkg/binding","main":"b.js"}');
+  fs.writeFileSync(path.join(target, 'b.js'), 'exports.Resolver = class Resolver {}; exports.sync = 1;');
+  delete require.cache[require.resolve(root)];
+  return require(root);
+};
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
     // The wrapper must not change what a file's start means (N3 class).
     name: 'first-line-html-close',
     files: {
@@ -363,6 +401,11 @@ console.log(JSON.stringify({
     name: 'esm-then-export',
     files: { 'main.mjs': thenExportCase.code, ...thenExportCase.setup?.files },
     argv: ['main.mjs'],
+  },
+  {
+    name: 'package-self-import',
+    files: { 'main.js': packageSelfImportCase.code, ...packageSelfImportCase.setup.files },
+    argv: ['main.js'],
   },
   // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` (`Module`)").
   {
@@ -692,6 +735,8 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
+  ...workerThreadHostPrograms,
+  ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
   ...exitOutputSealPrograms,
@@ -745,6 +790,32 @@ export const fatalPrograms: readonly NodeFileProgram[] = [
     files: {
       'main.js': "const n = 0;\nrequire('./lib/dep');\n",
       'lib/dep.js': "function f() {\n  throw new TypeError('bad thing');\n}\nf();\n",
+    },
+    argv: ['main.js'],
+  },
+  // The loader's insertions around an `await` (ADR-0636) are in neither the line, the caret nor the
+  // columns, and the engine's own message for the awaited value is the source's.
+  {
+    name: 'throw-after-await',
+    files: {
+      'main.js':
+        "const load = async () => {\n  const a = await 1; const b = await a; throw new Error('late ' + b);\n};\nload();\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'throw-after-await-module',
+    files: {
+      'main.mjs':
+        'const a = await 1; const run = async () => { await a; return (await a).missing(); };\nawait run();\n',
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'throw-in-awaited-executor',
+    files: {
+      'main.js':
+        "(async () => {\n  const done = await new Promise(() => { throw new RangeError('no'); });\n})();\n",
     },
     argv: ['main.js'],
   },
@@ -1228,18 +1299,16 @@ export async function runNodeFileOracle(
 
 /**
  * The one normalization: the oracle temp dir and the rifty project root both
- * read `<root>`. Two declared projections of the ORACLE only (goal
- * ADR-0571 Decision 2): (1) Node's own `node:*` source has no
+ * read `<root>`. One declared projection of the ORACLE only (goal
+ * ADR-0571 Decision 2): Node's own `node:*` source has no
  * rifty counterpart — its frames are deleted, a report header naming it
  * (`node:…:N`, source, caret, blank) is deleted, the `... N lines matching
  * cause stack trace ...` line the frames feed is deleted, and an inspect props
  * opener ` {` or comma on a deleted frame moves to the previous line; nothing else is
- * rewritten (a frameless result keeps its unbracketed header); (2) the trailer
- * names the runtime's own `process.version`.
+ * rewritten (a frameless result keeps its unbracketed header).
  */
 export function nodeFileExpected(
   oracle: NodeFileOutcome & { readonly root: string },
-  riftyVersion: string,
 ): NodeFileOutcome {
   const kept: string[] = [];
   const lines = oracle.stderr.split('\n');
@@ -1252,8 +1321,7 @@ export function nodeFileExpected(
     // inspect's props opener or list comma on the last frame line moves up a line.
     else if (internal[1] !== undefined) kept.push(`${kept.pop() ?? ''}${internal[1]}`);
   }
-  const stderr = kept.join('\n').replace(/^Node\.js v\d+\.\d+\.\d+$/mu, `Node.js ${riftyVersion}`);
-  return nodeFileNormalized({ ...oracle, stderr }, oracle.root);
+  return nodeFileNormalized({ ...oracle, stderr: kept.join('\n') }, oracle.root);
 }
 
 /**

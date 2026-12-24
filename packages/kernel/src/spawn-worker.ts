@@ -12,13 +12,22 @@
  * for the terminated Worker's lifetime to own an already-queued error event.
  */
 
-import { inheritedGuestMaxCpus, pageHeapSizeLimitForWorker } from '@riftydev/io';
-import { startInheritedWorker } from './inherited-worker.ts';
+import { inheritedGuestMaxCpus, pageMemoryForWorker } from '@riftydev/io';
+import { HostedInput } from './hosted-input.ts';
+import {
+  type HostedCreator,
+  type HostedWorker,
+  type HostedWorkers,
+  endHostedWorkers,
+  hostWorker,
+  requestHostedWorker,
+  serveHostedWorkers,
+} from './hosted-worker.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
-import { markWorkerSpawned } from './shared-globals.ts';
+import type { HostWorkerRequest } from './shared-globals.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerInitMessage,
@@ -87,8 +96,17 @@ export function setKernelWorkerUrl(url: string | URL): void {
   kernelWorker.url = url;
   kernelWorker.processes = {
     start: (table, launch) => startWorkerProcess(table, launch, spawnWithWorkerInput),
-    startInherited: startInheritedWorker,
   };
+}
+
+let vfsMirrors: readonly SharedArrayBuffer[] | undefined;
+
+/**
+ * Sets, once per realm, the VFS metadata mirrors every Worker spawned here inherits
+ * (ADR-0628). First call wins; no getter: the buffers leave only inside a spawn spec.
+ */
+export function inheritVfsMirrors(buffers: readonly SharedArrayBuffer[]): void {
+  if (vfsMirrors === undefined) vfsMirrors = Object.freeze([...buffers]);
 }
 
 /** Test-only: forget the configured URL. Not exported from the package. */
@@ -140,13 +158,11 @@ export interface SpawnWorkerResult {
    * from the combined message so the manager reports the fault only once.
    */
   onUncaughtError(cb: WorkerErrorListener): () => void;
-  /** Forcibly terminate the worker, also one released before. Idempotent. */
+  /** Forcibly terminate the worker. Idempotent. */
   terminate(): void;
-  /**
-   * Retire every rifty channel but leave the thread to the ending creator
-   * realm's own termination (ADR-0548). Shares terminate()'s idempotence.
-   */
-  release(): void;
+  /** The lane to the realm above that runs this Worker, where one does; its `stdin` frames' end. */
+  readonly hosted: HostedWorker | null;
+  readonly hostedInput?: HostedInput;
 }
 
 /**
@@ -164,18 +180,20 @@ export function spawnKernelWorker(
 
 export function spawnWithWorkerInput(
   spec: SpawnWorkerSpec,
-  identity: SpawnWorkerIdentity & { readonly directGuestChild?: boolean },
-  from?: SyncRpcCallerContext,
+  identity: SpawnWorkerIdentity & {
+    /** Run by the realm that serves this one, where there is one (`hosted-worker.ts`). */
+    readonly hosted?: 'thread' | 'child';
+    readonly place?: () => HostedCreator['place'];
+  },
   canResume?: () => boolean,
-): SpawnWorkerResult & { revokeInheritedInput?: () => void } {
+): SpawnWorkerResult {
   const { url } = kernelWorker;
   if (url === null) throw kernelWorkerNotConfigured();
 
   const { pid, ppid } = identity;
 
   let terminated = false;
-  let released = false;
-  let inputBinding: ReturnType<typeof registerWorkerInput> | undefined;
+  let stdin: { input: Pick<WorkerInput, 'write' | 'end' | 'attach'>; dispose(): void } | undefined;
   let ring: SabRing | null = null;
   let worker: WorkerLike | null = null;
   let dispatcher: SyncRpcDispatcher | null = null;
@@ -183,6 +201,9 @@ export function spawnWithWorkerInput(
   let ports: WorkerStdioPorts | null = null;
   let fullSpec: WorkerSpawnSpec | null = null;
   const acquiredFixedPorts: MessagePort[] = [];
+  const hostedWorkers: HostedWorkers = new Map();
+  let hosted: HostedWorker | null = null;
+  let hostedInput: HostedInput | undefined;
   const exitListeners: ((code: number) => void)[] = [];
   const messageErrorListeners: ((ev: MessageEvent) => void)[] = [];
   const uncaughtErrorListeners: WorkerErrorListener[] = [];
@@ -203,27 +224,16 @@ export function spawnWithWorkerInput(
   };
 
   /**
-   * Detach the dispatcher, terminate the worker unless `release`, and remove
+   * Detach the dispatcher, terminate the worker, and remove
    * non-error listeners. Idempotent. Subscriber arrays are cleared by callers
    * AFTER the final dispatch so waiters still receive their event.
    */
-  function tearDownWorker(release = false): void {
-    if (terminated) {
-      // Released by an exit the process then called off: the thread still ends (ADR-0548 Correction).
-      if (!release && released) {
-        released = false;
-        try {
-          worker?.terminate();
-        } catch {
-          /* the realm may already be gone */
-        }
-      }
-      return;
-    }
+  function tearDownWorker(): void {
+    if (terminated) return;
     terminated = true;
-    released = release;
+    endHostedWorkers(hostedWorkers);
     try {
-      inputBinding?.dispose();
+      stdin?.dispose();
     } catch {
       /* a terminal write callback cannot prevent resource teardown */
     }
@@ -236,7 +246,7 @@ export function spawnWithWorkerInput(
     }
     if (worker !== null) {
       try {
-        if (!release) worker.terminate();
+        worker.terminate();
       } catch {
         /* the realm may already be gone */
       }
@@ -286,6 +296,17 @@ export function spawnWithWorkerInput(
   // Named handlers let teardown remove traffic listeners while retaining the
   // guarded error boundary for events queued before physical termination.
   const onMessage = (ev: MessageEvent): void => {
+    const asked = ev.data as { host?: HostWorkerRequest | null; attestation?: unknown } | null;
+    if (asked?.host !== undefined && asked.attestation === expectedExitAttestation()) {
+      const place = identity.place?.();
+      hostWorker(asked.host, hostedWorkers, {
+        pid,
+        ppid,
+        context: callerContext as SyncRpcCallerContext,
+        ...(place && { place }),
+      });
+      return;
+    }
     const outputSeal = inspectOutputSeal();
     if (outputSeal.diagnostic.length > 0) {
       dispatchUncaughtError(outputSeal.diagnostic, false, { report: '' });
@@ -424,31 +445,40 @@ export function spawnWithWorkerInput(
       outputState: createWorkerOutputState(),
       syncRing: createdRing.sab,
       payloadCapacity,
+      ...(vfsMirrors?.length ? { vfsMirrors } : {}),
       pid,
       ppid,
       serve: spec.serve,
-      directGuestChild: identity.directGuestChild,
     };
 
-    markWorkerSpawned();
-    worker = makeKernelWorker(url);
+    hosted = identity.hosted ? requestHostedWorker(identity.hosted === 'child') : null;
     dispatcher = getKernelDispatcher();
-    callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
+    if (hosted === null) {
+      worker = makeKernelWorker(url);
+      callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
+      serveHostedWorkers(callerContext, hostedWorkers);
+    } else {
+      worker = hosted;
+      callerContext = Object.freeze({ callerPid: pid });
+    }
     if (spec.stdinMode === 'pull') {
-      inputBinding = registerWorkerInput(
-        dispatcher,
-        callerContext,
-        () => stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
-        from,
-      );
+      if (hosted === null) {
+        stdin = registerWorkerInput(dispatcher, callerContext, () =>
+          stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+        );
+      } else {
+        const input = new HostedInput(hosted.tell);
+        hostedInput = input;
+        stdin = { input, dispose: () => input.close() };
+      }
     }
 
     const init: WorkerInitMessage = { type: 'init', spec: fullSpec };
-    const pageHeapSizeLimit = pageHeapSizeLimitForWorker();
+    const pageMemory = pageMemoryForWorker();
     const maxCpus = inheritedGuestMaxCpus();
     const inherited = {
       ...init,
-      ...(pageHeapSizeLimit === undefined ? {} : { pageHeapSizeLimit }),
+      ...(pageMemory === undefined ? {} : { pageMemory }),
       ...(maxCpus === undefined ? {} : { maxCpus }),
     };
     worker.postMessage(inherited, [
@@ -483,11 +513,9 @@ export function spawnWithWorkerInput(
     worker,
     ports,
     spec: fullSpec,
-    ...(from
-      ? { revokeInheritedInput: inputBinding?.dispose }
-      : inputBinding === undefined
-        ? {}
-        : { stdinWriter: inputBinding.input }),
+    ...(stdin === undefined ? {} : { stdinWriter: stdin.input }),
+    hosted,
+    ...(hostedInput && { hostedInput }),
     dispatcher,
     callerContext,
     ring,
@@ -514,10 +542,6 @@ export function spawnWithWorkerInput(
     },
     terminate() {
       tearDownWorker();
-      clearSubscribers();
-    },
-    release() {
-      tearDownWorker(true);
       clearSubscribers();
     },
   };

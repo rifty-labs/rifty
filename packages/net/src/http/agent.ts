@@ -13,6 +13,7 @@ import {
   isLoopbackHost,
   loadBuiltin,
 } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { isIP } from '../ip-address.ts';
 import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
@@ -29,6 +30,8 @@ import {
 
 type Options = Record<string, unknown>;
 const kRequestOptions = Symbol('requestOptions');
+/** Node's `kRequestAsyncResource`: runs a queued request's part in the async context it was made in. */
+const kRequestScope = Symbol('requestAsyncResource');
 type Sockets = Record<string, AgentSocket[]>;
 
 /** The socket side the agent touches (`client-socket.ts`, or a guest's passed in). */
@@ -53,6 +56,7 @@ export interface AgentRequest {
   getHeader(name: string): unknown;
   onSocket(socket: AgentSocket | undefined, err?: Error): void;
   [kRequestOptions]?: Options | undefined;
+  [kRequestScope]?: ((run: () => void) => void) | undefined;
 }
 
 type Callback = (err: Error | null, s?: AgentSocket) => void;
@@ -119,6 +123,13 @@ function setRequestSocket(agent: AgentInstance, req: AgentRequest, socket: Agent
   socket.setTimeout(req.timeout);
 }
 
+function inScope(req: AgentRequest, run: () => void): void {
+  const scope = req[kRequestScope];
+  req[kRequestScope] = undefined;
+  if (scope) scope(run);
+  else run();
+}
+
 function hasCapacity(agent: AgentInstance, name: string): boolean {
   return (
     (agent.sockets[name]?.length ?? 0) < agent.maxSockets &&
@@ -144,13 +155,15 @@ function startNext(agent: AgentInstance, name: string, options: Options): void {
   req[kRequestOptions] = undefined;
   try {
     agent.createSocket(req, { ...next, [kRequest]: req }, (err, socket) => {
-      if (err) req.onSocket(undefined, err);
-      else setRequestSocket(agent, req, socket as AgentSocket);
+      inScope(req, () => {
+        if (err) req.onSocket(undefined, err);
+        else setRequestSocket(agent, req, socket as AgentSocket);
+      });
     });
   } catch (err) {
     if (!(err instanceof ConnectRefusal)) throw err;
     // A refused direct connect produced no socket to release the slot.
-    req.onSocket(undefined, err);
+    inScope(req, () => req.onSocket(undefined, err));
     deferTick(() => startNext(agent, name, options));
   }
 }
@@ -358,7 +371,7 @@ function defineAgent(): AgentConstructor {
           return;
         }
         const req = requests.shift() as AgentRequest;
-        setRequestSocket(this, req, socket);
+        inScope(req, () => setRequestSocket(this, req, socket));
         if (requests.length === 0) delete this.requests[name];
         return;
       }
@@ -415,7 +428,7 @@ function defineAgent(): AgentConstructor {
       // We are over limit so we'll add it to the queue.
       this.requests[name] ||= [];
       req[kRequestOptions] = options;
-      // rifty: no `kRequestAsyncResource` (`QueuedRequest`): an async scope captures no store here.
+      req[kRequestScope] = bindFrame((run: () => void) => run());
       this.requests[name].push(req);
     }
   };

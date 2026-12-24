@@ -1,7 +1,7 @@
 # Fetch owner
 
 `install.ts`: `nodeFetch`, the `fetch` part an entry hands in (ADR-0622): the generated undici classes as Node's globals. `../fetch-globals.ts` installs it, or io's `fetchAbsent`, with what every realm keeps (host fetch, web streams).
-`dispatcher.ts`: undici's fetch algorithm and dispatcher over `node:http`'s route, for the project's own servers and npm `undici` (ADR-0633).
+`dispatcher.ts`: undici's fetch algorithm and dispatcher over `node:http`'s route, for the project's own servers and npm `undici` (ADR-0676).
 `network.ts`: browser transport, explicit ceilings, one response body/ref.
 `platform.ts`: proxy identity, warning and USV bindings. Abort and finalization use Node stream state (ADR-0613).
 `@riftydev/io` host fetch: browser resource I/O across independently bundled entries.

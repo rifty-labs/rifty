@@ -17,7 +17,7 @@ import {
   type ToolchainRequest,
   awaitDrain,
   captureNodeProcessIdentity,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installEventLoopKeepalive,
   installHostAsyncKeepalive,
   installWebAssemblyStreamingCeilings,
@@ -100,7 +100,7 @@ async function runBin(
     openCommandStdio('host', (['stdout', 'stderr'] as const).filter(writable));
     if (writable('env')) riftyProcess.env = { ...riftyProcess.env };
     if (writable('execArgv')) riftyProcess.execArgv = [];
-    riftyProcess.argv = ['node', input.binPath, ...input.args];
+    riftyProcess.argv = [riftyProcess.execPath, input.binPath, ...input.args];
     resetNodeProcessExit(riftyProcess);
     setProcessCwd(input.cwd);
     invocation = openNoCoiInvocationScope();
@@ -113,8 +113,9 @@ async function runBin(
       twinSubstitution,
     });
     await awaitDrain({ capMs: 600_000 });
-    // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
-    exitNodeProcessNaturally(riftyProcess);
+    // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
+    // `exitCode ?? 0`; it rejects with its signal.
+    await exitNodeProcessAfterJobs(riftyProcess);
   } catch (error) {
     if (!invocation) throw error;
     const pendingRejection = takeUnhandledRejection();

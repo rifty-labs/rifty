@@ -19,24 +19,26 @@
  *
  *   - `createLockfileSource` — replays pins from a v3 lockfile entry,
  *     parent-aware walk-up for nested copies.
- *   - `createRegistrySource` — packument fetch + `pickBestVersion`,
+ *   - `createRegistrySource` — packument fetch + `pickPackumentVersion`,
  *     applies overrides per node.
  *
  * Covered edges replay exact pins; a missing root/policy frontier resolves from
  * metadata without discarding compatible retained subgraphs. `pinToPackage`
- * (installer-walk.ts) is the shared materialization seam. This module keeps
+ * (installer-pin-package.ts) is the shared materialization seam. This module keeps
  * only the `install` overloads and their orchestration.
  */
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
+import { removeReplacedPackages } from './installed-tree-cleanup.ts';
 import {
   installPackageBinSources,
-  lockfilePackageBinSources,
   packageLinkTargets,
+  settlePackageBins,
 } from './installer-bin-claims.ts';
 import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
 import {
@@ -47,7 +49,7 @@ import {
 } from './installer-lockfile-replay.ts';
 import { hasEffectiveTopLevelNameCollision, warnUnsatisfiedPeers } from './installer-peers.ts';
 import { normalizeInstallArgs } from './installer-request.ts';
-import { chooseSource } from './installer-sources.ts';
+import { chooseSource, resolveSubstitutedVersions } from './installer-sources.ts';
 import { type WalkAndPinResult, walkAndPin } from './installer-walk.ts';
 import { assertDirectShadowRecipeAdmissions } from './internal/shadow/admission.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
@@ -67,12 +69,11 @@ import {
   buildPreparedInstallLockfile,
   linkInstallPackageBins,
   linkInstallPackageFiles,
-  preflightPackageBins,
   preflightPackageInstallPaths,
 } from './linker.ts';
 import type { OverrideMap } from './overrides.ts';
 import type { Packument, RegistryClient } from './registry.ts';
-import { applyInternalsShims } from './shadow-shims.ts';
+import { applyInternalsShims, assertShimCompanions } from './shadow-shims.ts';
 import { type TarballCache, VfsTarballCache } from './tarball-cache.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 
@@ -101,6 +102,13 @@ export interface InstallOptions {
   signal?: AbortSignal;
   /** Named root requests to refresh; omitted keeps ordinary lockfile replay. */
   updateNames?: readonly string[];
+  /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
+  ignoreScripts?: boolean;
+  /**
+   * `npm uninstall`: the names that left package.json, and `node_modules` with it unless another
+   * package needs them. The project's scripts do not run, and no resolver re-picks what stays.
+   */
+  uninstall?: readonly string[];
   overrides?: OverrideMap;
   /** Cache of already-loaded packuments (lets multiple installs share). */
   packumentCache?: PackumentCacheLike;
@@ -126,6 +134,14 @@ export interface InstallOptions {
    * (ADR-0261); standalone clients may omit it.
    */
   assertPortablePaths?: (paths: readonly string[]) => void;
+  /**
+   * Called once when every package is resolved, fetched and checked, right before the first
+   * write to the tree: a host that replaces `node_modules` clears it here, so an install that
+   * cannot complete leaves the old tree (ADR-0635).
+   */
+  beforeLink?: () => void;
+  /** `beforeLink` clears `node_modules`: a shared command goes where a clean install puts it. */
+  replacesTree?: boolean;
   /**
    * Opt-in eddy fast path (ADR-0182). When set, and no covering lockfile
    * already gives the zero-network fast path, the client POSTs the dep-set to
@@ -223,6 +239,9 @@ export interface InstallResult {
   skippedOptionalDependencies?: Readonly<
     Record<string, { readonly name: string; readonly version: string } | null>
   >;
+  /** Named requests a baked substitute stands in for: the requested package's own version, which
+   * npm saves. */
+  substitutedVersions?: Readonly<Record<string, string>>;
   /** Retained for shape compat; always empty since M11 nests conflicts (ADR-0042). */
   conflicts: { name: string; firstVersion: string; secondVersion: string }[];
   /** Exact acquisition facts; ADR-0258. Never infer these from `source`. */
@@ -355,6 +374,9 @@ export async function install(
   let eddyFallbackCause: Error | undefined;
   if (
     opts.resolverUrl &&
+    // Eddy resolves without this option: it leaves out optional packages with install scripts.
+    opts.ignoreScripts !== true &&
+    opts.uninstall === undefined &&
     !(priorLockfile && opts.updateNames?.length) &&
     !directEffectiveNameCollision &&
     !existingLockfilePreemptsEddy(
@@ -419,13 +441,20 @@ export async function install(
           eddyFallbackCause ?? new Error(`Eddy acquisition failed: ${eddyFallbackReason}`),
           registryError,
         ],
-        'npm install failed after Eddy fallback',
+        `npm install failed after Eddy fallback: ${registryError.message}`,
       );
     }
     throw error;
   }
+  const substitutedVersions = await resolveSubstitutedVersions(
+    { ...dependencies, ...optionalDependencies },
+    rootName,
+    opts,
+  );
   throwIfAborted(opts.signal);
+  // A removal drops what the lock holds and nothing needs, also when no name was in package.json.
   const fullLockfileReplay =
+    opts.uninstall === undefined &&
     existingLockfile !== null &&
     plan.resolution() === 'lockfile' &&
     lockfileRootMatchesRequest(existingLockfile, rootLockfileDependencyMaps);
@@ -470,23 +499,21 @@ export async function install(
   warnUnsatisfiedPeers(packages);
   const preparedPackages = preflightPackageInstallPaths(packages);
   opts.assertPortablePaths?.(packageLinkTargets(opts.cwd, preparedPackages));
+  const shimTargets = packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg));
+  assertShimCompanions(
+    shimTargets,
+    (companion, version) =>
+      plan.resolution() !== 'lockfile' ||
+      Object.entries(existingLockfile?.packages ?? {}).some(
+        ([path, entry]) => path.endsWith(`node_modules/${companion}`) && entry.version === version,
+      ),
+  );
   const currentBinSources = installPackageBinSources(
     preparedPackages,
     shadowPlan,
     resolved.companionOnlyBinInstallPaths,
   );
-  const binClaims = preflightPackageBins(
-    currentBinSources,
-    lockfilePackageBinSources(
-      priorLockfile,
-      priorShadowPlan,
-      resolved.companionOnlyBinInstallPaths,
-      currentBinSources,
-      preparedPackages,
-    ),
-  );
-  // Unreached-entry gate AFTER the bin-claim preflight (continuity ceilings
-  // outrank the orphan refusal), BEFORE any mutation/linking/lock rewrite.
+  // Refuses BEFORE any mutation/linking/lock rewrite.
   if (fullLockfileReplay) {
     expandReplaySkipClosure(existingLockfile!, resolved.replayAccounting);
     assertLockfileReplayCoverage(
@@ -496,32 +523,6 @@ export async function install(
       existingShadowPlan!,
     );
   }
-  throwIfAborted(opts.signal);
-  try {
-    const checkpoint = () => throwIfAborted(opts.signal);
-    await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
-    await materializeRegistryShadowSubstitutions(
-      opts.vfs,
-      opts.cwd,
-      shadowPlan,
-      substitutions.line,
-      checkpoint,
-    );
-    await linkInstallPackageBins(opts.vfs, opts.cwd, binClaims, checkpoint);
-    // ADR-0188: install-time internals shims into the actual installed dirs —
-    // AFTER package files, aliases, and bins. Both paths (+ eddy).
-    await applyInternalsShims(
-      opts.vfs,
-      opts.cwd,
-      packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg)),
-      substitutions.line,
-      checkpoint,
-    );
-  } catch (error) {
-    throwIfAborted(opts.signal);
-    throw error;
-  }
-  throwIfAborted(opts.signal);
   const lockfile = buildPreparedInstallLockfile(
     rootName,
     normalizedRootVersion,
@@ -537,6 +538,67 @@ export async function install(
       resolved.replayAccounting.skippedLockfilePaths,
     );
   }
+  const { notFetched } = resolved;
+  if (opts.uninstall !== undefined && notFetched !== undefined) {
+    const { name, error } = notFetched;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw Object.assign(
+      new Error(
+        `optional package ${name} could not be fetched (${reason}), so it is not known what else is still needed. Nothing was changed. Try again when it can be fetched, or remove what asks for it too.`,
+      ),
+      { code: 'EOPTIONALNOTFETCHED' as const, packageName: name },
+    );
+  }
+  const bins = await settlePackageBins(
+    opts.replacesTree ? null : opts.vfs,
+    opts.cwd,
+    currentBinSources,
+    opts.replacesTree ? null : priorLockfile,
+    lockfile,
+    notFetched !== undefined,
+  );
+  throwIfAborted(opts.signal);
+  opts.beforeLink?.();
+  try {
+    const checkpoint = () => throwIfAborted(opts.signal);
+    // `beforeLink` has replaced the whole tree. And what a package that did not come needs, or
+    // where its installed copy is, is not known: npm keeps those, so nothing goes in that run.
+    if (!opts.replacesTree && notFetched === undefined)
+      await removeReplacedPackages(
+        opts.vfs,
+        opts.cwd,
+        // Without a lock only the names tell what the user removed.
+        {
+          ...Object.fromEntries((opts.uninstall ?? []).map((name) => [`node_modules/${name}`, {}])),
+          ...priorLockfile?.packages,
+        },
+        lockfile,
+        preparedPackages,
+        shadowPlan,
+        checkpoint,
+      );
+    await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
+    await materializeRegistryShadowSubstitutions(
+      opts.vfs,
+      opts.cwd,
+      shadowPlan,
+      substitutions.line,
+      checkpoint,
+    );
+    await linkInstallPackageBins(opts.vfs, opts.cwd, bins.links, checkpoint);
+    // ADR-0188: install-time internals shims into the actual installed dirs —
+    // AFTER package files, aliases, and bins. Both paths (+ eddy).
+    await applyInternalsShims(opts.vfs, opts.cwd, shimTargets, substitutions.line, checkpoint);
+    // Last: an install that fails above keeps every launcher it found.
+    for (const path of bins.removed) {
+      checkpoint();
+      await opts.vfs.rm(joinPath(opts.cwd, path), { force: true });
+    }
+  } catch (error) {
+    throwIfAborted(opts.signal);
+    throw error;
+  }
+  throwIfAborted(opts.signal);
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
   await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
@@ -548,6 +610,7 @@ export async function install(
     ...(Object.keys(resolved.skippedOptionalDependencies).length === 0
       ? {}
       : { skippedOptionalDependencies: resolved.skippedOptionalDependencies }),
+    ...(Object.keys(substitutedVersions).length === 0 ? {} : { substitutedVersions }),
     provenance: {
       resolution: plan.resolution(),
       packages: provenancePackages,

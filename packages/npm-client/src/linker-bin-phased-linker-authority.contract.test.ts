@@ -181,7 +181,7 @@ async function project(packages: readonly ResolvedPackage[]) {
   const vfs = new ProbeVfs();
   await vfs.mkdir('/project', { recursive: true });
   const prepared = linker.preflightPackageInstallPaths(packages);
-  const claims = structuredClone(linker.preflightPackageBins(prepared));
+  const claims = linker.groupPackageBinClaims(prepared).map(([first]) => structuredClone(first));
   for (const claim of claims) {
     vfs.targetPaths.add(targetPath('/project', claim));
     vfs.launcherPaths.add(launcherPath('/project', claim));
@@ -349,7 +349,9 @@ describe('package-bin phased linker authority', () => {
         expect(npmClientRoot).not.toHaveProperty('linkInstallPackageFiles');
         expect(npmClientRoot).not.toHaveProperty('linkInstallPackageBins');
         const prepared = linker.preflightPackageInstallPaths(packages);
-        const admittedClaims = structuredClone(linker.preflightPackageBins(prepared));
+        const admittedClaims = linker
+          .groupPackageBinClaims(prepared)
+          .map(([first]) => structuredClone(first));
         expect(admittedClaims).toEqual(claims);
         root.poisonRawAuthority();
         nested.poisonRawAuthority();

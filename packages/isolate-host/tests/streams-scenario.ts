@@ -97,7 +97,7 @@ export const MATRICES: readonly Program[] = [
   program(
     'm10-abort-order-leak',
     'abort order and leftover listeners',
-    'host-only getBuiltinModule listener counts',
+    'runtime-js/stream-core-abort-listeners-host-event-target',
   ),
   program('w1-fs-windows', 'fs streams between units (windows)'),
   program('b1-bindings', 'bindings: string_decoder, Buffer names, addAbortListener, writev/fsync'),

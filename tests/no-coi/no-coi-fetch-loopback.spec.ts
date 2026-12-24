@@ -1,7 +1,7 @@
 import { loopbackClients } from '../fixtures/loopback-clients.ts';
 import { expect, test } from './fixtures/test.ts';
 
-// No-COI project command: the twin of browser-unit/fetch-loopback (ADR-0633).
+// No-COI project command: the twin of browser-unit/fetch-loopback (ADR-0676).
 test('no-COI: SDKs reach servers of the project as in Node', async ({ page }) => {
   test.setTimeout(240_000);
   const root = process.cwd().replaceAll('\\', '/');

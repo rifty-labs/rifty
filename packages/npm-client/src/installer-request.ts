@@ -56,7 +56,11 @@ export async function normalizeInstallArgs(
     throw new TypeError('Eddy acquisition requires a registry');
 
   if (shouldReadPackageJson) {
-    const manifest = await readRootPackageJson(opts.vfs, opts.cwd);
+    const manifest = await readRootPackageJson(
+      opts.vfs,
+      opts.cwd,
+      opts.ignoreScripts === true || opts.uninstall !== undefined,
+    );
     rootName = rootName ?? manifest.name ?? 'root';
     normalizedRootVersion = normalizedRootVersion ?? manifest.version ?? '0.0.0';
     const rootDependencies = { ...manifest.dependencies };
@@ -110,6 +114,16 @@ export function selectRootDependencyEdges(maps: RootLockfileDependencyMaps): {
   return { dependencies, optionalDependencies };
 }
 
+/** npm: a name in both maps is optional (registry manifest and lock entry alike). */
+export function requiredDependencyEdges(
+  dependencies: Record<string, string> | undefined,
+  optionalDependencies: Record<string, string> | undefined,
+): Record<string, string> {
+  const required = { ...dependencies };
+  for (const name of Object.keys(optionalDependencies ?? {})) delete required[name];
+  return required;
+}
+
 function isInstallOptions(value: unknown): value is InstallOptions {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<InstallOptions>;
@@ -125,14 +139,18 @@ interface RootPackageJson {
   readonly overrides: OverrideMap;
 }
 
-async function readRootPackageJson(vfs: Vfs, cwd: string): Promise<RootPackageJson> {
+async function readRootPackageJson(
+  vfs: Vfs,
+  cwd: string,
+  ignoreScripts: boolean,
+): Promise<RootPackageJson> {
   const text = await vfs.readFileText(joinPath(cwd, 'package.json'));
   const parsed = JSON.parse(text) as unknown;
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`package.json at ${joinPath(cwd, 'package.json')} must be a JSON object`);
   }
   const raw = parsed as Record<string, unknown>;
-  assertNoLifecycleScripts(readStringRecord(raw, 'scripts'));
+  if (!ignoreScripts) assertNoLifecycleScripts(readStringRecord(raw, 'scripts'), 'the project');
   return {
     name: typeof raw.name === 'string' ? raw.name : undefined,
     version: typeof raw.version === 'string' ? raw.version : undefined,
@@ -237,15 +255,36 @@ function unsupportedOverrideTargetSpec(target: string): string | null {
 }
 
 const ROOT_LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare'] as const;
-export const REGISTRY_TARBALL_LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall'] as const;
+const REGISTRY_TARBALL_LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall'] as const;
 
-export function assertNoLifecycleScripts(
+/** npm's lock flag. Published tarballs are already prepared: `prepare` is no install script. */
+export function hasInstallScript(scripts: Record<string, string> | undefined): boolean {
+  return REGISTRY_TARBALL_LIFECYCLE_SCRIPTS.some((name) => scripts?.[name] !== undefined);
+}
+
+export function assertNoPackageInstallScripts(
   scripts: Record<string, string> | undefined,
+  owner: string,
+): void {
+  assertNoLifecycleScripts(scripts, owner, REGISTRY_TARBALL_LIFECYCLE_SCRIPTS);
+}
+
+function assertNoLifecycleScripts(
+  scripts: Record<string, string> | undefined,
+  owner: string,
   lifecycleScripts: readonly string[] = ROOT_LIFECYCLE_SCRIPTS,
 ): void {
   if (!scripts) return;
   for (const name of lifecycleScripts) {
     if (scripts[name] === undefined) continue;
-    throw new NotImplementedError(`npm-client.lifecycle.${name}`);
+    throw installScriptRefusal(owner, name);
   }
+}
+
+/** A lock entry says only that the package has one of the three: npm names the group `install`. */
+export function installScriptRefusal(owner: string, name = 'install'): NotImplementedError {
+  return new NotImplementedError(
+    `npm-client.lifecycle.${name}`,
+    `${owner} has an install script ("${name}"); --ignore-scripts installs without running it`,
+  );
 }

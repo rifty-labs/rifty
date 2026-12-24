@@ -42,3 +42,17 @@ second readiness generation or page-side guess would split that authority.
 - No new lifecycle authority: preview correlation is minted by the PTY actor.
 - The internal preview protocol grows two fields; producer and consumer sibling
   sweeps cover dev-server, installed-bin, and Node listening sources.
+
+## Decisions
+
+- 2026-12-23 — the pair travels with the line (`RunOptions.hostRun` → `CommandContext.hostRun`), not as the session's active run: a `cmd &` starts its child after the line ended, under its own run's identity.
+
+## Correction (2026-12)
+
+Routed HTTP proof accepts any real upstream HTTP response from the running guest
+server (`verifyPreviewUpstreamResponse` / `isPreviewUpstreamResponse`, including
+`403`/`404`/`500`/`502`/`503`) rather than requiring `response.ok` (`2xx`). Only
+`!(status >= 100)`, unverified/unresponsive SW refresh outcomes, and
+rifty-synthesized `502`/`503` responses carrying the active SW's proven
+per-SW-instance `transportErrorToken` (refreshed via `SW_PING` across SW idle
+restarts) fail routed HTTP proof.

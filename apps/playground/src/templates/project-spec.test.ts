@@ -84,8 +84,6 @@ describe('resolveBootstrapConfig', () => {
     // @rollup/wasm-node is no longer hand-pinned: the installer injects it as
     // rollup's same-version shadow-shim companion (ADR-0188).
     expect(cfg.installDeps).toEqual({ vite: '7.3.6' });
-    expect(cfg.seedFiles['/workspace/vite.config.js']).toContain('noDiscovery: true');
-    expect(cfg.seedFiles['/workspace/vite.config.js']).not.toContain('hmr: false');
 
     const pkg = JSON.parse(cfg.packageJson) as {
       dependencies: Record<string, string>;
@@ -113,6 +111,8 @@ describe('resolveBootstrapConfig', () => {
     expect(cfg.seedFiles['/workspace/.git/HEAD']).toBe('ref: refs/heads/main\n');
     expect(cfg.seedFiles['/workspace/.git/config']).toContain('repositoryformatversion = 0');
     expect(cfg.seedFiles['/workspace/.git/config']).toContain('bare = false');
+    // Names differ by case here, as `git init` finds: `true` lets stash overwrite a file git keeps.
+    expect(cfg.seedFiles['/workspace/.git/config']).toContain('ignorecase = false');
     expect(cfg.seedFiles['/workspace/.gitignore']).toContain('node_modules/');
     expect(cfg.seedFiles['/workspace/.gitignore']).toContain('dist/');
     expect(cfg.seedFiles['/workspace/.gitignore']).toContain('.rifty/');
@@ -173,7 +173,6 @@ describe('resolveBootstrapConfig', () => {
     expect(cfg.entryPath).toBe('/workspace/src/main.ts');
     expect(cfg.seedFiles['/workspace/index.html']).toContain('src="src/main.ts"');
     expect(cfg.seedFiles['/workspace/src/main.ts']).toBe(TYPESCRIPT_TEMPLATE.entry.content);
-    expect(cfg.seedFiles['/workspace/vite.config.js']).toContain('noDiscovery: true');
     expect(cfg.seedFiles['/workspace/tsconfig.json']).toContain('"strict": true');
     expect(cfg.seedFiles['/workspace/src/model.ts']).toContain('export interface Widget');
     expect(cfg.seedFiles['/workspace/node_modules/@rifty/example-types/index.d.ts']).toContain(
@@ -305,13 +304,15 @@ describe('vite8 opt-in preset', () => {
     expect(VITE8_TEMPLATE.bakedNodeModulesUrl).toBe('/snapshots/vite8-node-modules.json.gz');
     expect(VITE_TEMPLATE.bakedNodeModulesUrl).not.toBe(VITE8_TEMPLATE.bakedNodeModulesUrl);
   });
-
-  it('keeps HMR disabled for the Vite 8 Rolldown path (ADR-0161)', () => {
-    const cfg = resolveBootstrapConfig(VITE8_TEMPLATE, 5174, '/workspace');
-    expect(cfg.seedFiles['/workspace/vite.config.js']).toContain('server: { hmr: false }');
-    expect(cfg.seedFiles['/workspace/vite.config.js']).toContain('noDiscovery: true');
-  });
 });
+
+it.each([VITE_TEMPLATE, VITE8_TEMPLATE, TYPESCRIPT_TEMPLATE])(
+  'the $id starter seeds no Vite config, as `npm create vite`',
+  (template) => {
+    const { seedFiles } = resolveBootstrapConfig(template, 5174, '/workspace');
+    expect(Object.keys(seedFiles).filter((path) => path.includes('vite.config'))).toEqual([]);
+  },
+);
 
 describe('resolveBootstrapConfig (node-cli runtime)', () => {
   it('seeds entry + package.json + extraFiles and carries the cli discriminant', () => {

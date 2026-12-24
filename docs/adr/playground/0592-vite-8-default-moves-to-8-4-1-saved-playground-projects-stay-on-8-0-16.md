@@ -55,4 +55,20 @@ user; no notice or migration here.
   npm does with the declared manifest.
 - (=) 8.0.16 stays declared (compat `vite-command.md`); the gate builds it only in the two e2e rows above.
 - (=) Keeping a durable implicit-default project: `viteVersion: '8.0.16'` plus the generated
-  `/vite.config.js` (an explicit version generates none) give its earlier definition byte for byte.
+  `/vite.config.js` (only if the project brought no Vite config; see Corrections) give its earlier
+  definition byte for byte.
+
+## Corrections (active)
+
+- 2026-12-23 — `projects.vite()` generates no `/vite.config.js` any more. The generated
+  one's policy (`optimizeDeps.noDiscovery`, `hmr: false`) dates from 2026-06: Vite 8's discovery then held the
+  first request 30 s on the WASI binding, and its HMR socket was unproven. Both work on 8.4.1
+  (`tests/browser-unit/vite-without-config.spec.ts`), and it left any CommonJS dependency (React)
+  a blank page. Same unreleased step as the version move, so one identity change for embedders;
+  the definition recovery above is unchanged. The playground's `vite`, `vite8` and `typescript`
+  starters dropped the same config the same day; projects saved earlier keep their file.
+- 2026-12-23 — the recovery restores the definition only. A project saved by 0.12.0 carries a lock of
+  an older substitution catalog, refused at any Vite version (`EBROKENLOCK`, ADR-0543: no migration).
+  With its definition restored it opens on its files, and `rm -f package-lock.json && npm install` in
+  its terminal resolves its packages again (ADR-0635). Going back does not work: 0.12.0 cannot read
+  the storage this release wrote (`opfs.replica.mode`).

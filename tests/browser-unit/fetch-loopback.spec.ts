@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { loopbackClients } from '../fixtures/loopback-clients.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
-// COI Workbench terminal: SDKs call the project's own servers with `fetch` (ADR-0633).
+// COI Workbench terminal: SDKs call the project's own servers with `fetch` (ADR-0676).
 test('openai, anthropic, ai, trpc, mcp and undici reach servers of the project as in Node', async ({
   page,
 }) => {

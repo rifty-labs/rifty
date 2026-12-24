@@ -1,1 +1,0 @@
-- The dependency snapshot reader parses TAR headers byte by byte instead of decoding every field: same entries, same errors.

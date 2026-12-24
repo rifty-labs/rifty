@@ -31,7 +31,10 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
+import { physicalCwd } from '../program-dirs.ts';
+import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
+import { branchMayWrite, doBranch } from './_git-branch.ts';
 import {
   EmptyPathspecError,
   type PathspecMapper,
@@ -48,12 +51,18 @@ import {
 } from './_git-checkout.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
+import { warnSkippedHooks } from './_git-hooks.ts';
+import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
+import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
+import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
+
+import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
@@ -78,10 +87,10 @@ interface ShellGit {
   readonly assertPortablePaths?: PortablePathAssertion;
 }
 
-function makeShellGit(dir: string, ctx: CommandContext): ShellGit {
+function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx)): ShellGit {
   const hostAssertion = ctx.assertPortablePaths;
   if (hostAssertion === undefined) {
-    return { client: makeGit({ fs: gitFs(ctx), dir }) };
+    return { client: makeGit({ fs, dir }) };
   }
 
   let accepted: Set<string> | undefined;
@@ -98,7 +107,7 @@ function makeShellGit(dir: string, ctx: CommandContext): ShellGit {
     accepted = new Set(plan);
   };
   return {
-    client: makeGit({ fs: gitFs(ctx), dir, assertPortablePaths }),
+    client: makeGit({ fs, dir, assertPortablePaths }),
     assertPortablePaths,
   };
 }
@@ -499,7 +508,12 @@ async function doAdd(
   return 0;
 }
 
-async function doCommit(g: Git, args: string[], ctx: CommandContext): Promise<number> {
+async function doCommit(
+  g: Git,
+  args: string[],
+  ctx: CommandContext,
+  root: string,
+): Promise<number> {
   let plan: CommitPlan;
   try {
     plan = parseCommit(args);
@@ -553,6 +567,7 @@ async function doCommit(g: Git, args: string[], ctx: CommandContext): Promise<nu
     committer,
     ...(plan.amend ? { amend: true } : {}),
   });
+  await warnSkippedHooks(plan.amend ? 'amend' : 'commit', g, root, ctx);
   const branch = (await g.currentBranch()) ?? 'HEAD';
   // git's one-line summary shows only the first line of the message.
   const subject = message.split('\n', 1)[0] ?? '';
@@ -881,24 +896,6 @@ function renderDiffEntries(
       ctx.stdout.write(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n`);
       for (const line of h.lines) ctx.stdout.write(`${line}\n`);
     }
-  }
-}
-
-async function doBranch(g: Git, ctx: CommandContext): Promise<number> {
-  try {
-    const [branches, current] = await Promise.all([g.listBranches(), g.currentBranch()]);
-    for (const b of branches) {
-      ctx.stdout.write(`${b === current ? '* ' : '  '}${b}\n`);
-    }
-    return 0;
-  } catch (e) {
-    // Defense-in-depth (corrupt repo): map iso-git NotFoundError to fatal 128
-    // rather than leak it as the shell's generic exit-1.
-    if (isNotFound(e)) {
-      ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-      return 128;
-    }
-    throw e;
   }
 }
 
@@ -1369,14 +1366,14 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
     const author = await identityFrom(g, ctx.env);
-    const res = await g.merge({ theirs, author, committer: committerFrom(ctx.env, author) });
+    const committer = committerFrom(ctx.env, author);
+    const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
     else if (res.mergeCommit) ctx.stdout.write(`Merge made by the 'ort' strategy.\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -1398,14 +1395,14 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
     const newOid = await g.cherryPick({
       oid,
       committer: committerFrom(ctx.env, await identityFrom(g, ctx.env)),
+      cwd: ctx.cwd,
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
     const subject = (await g.log({ depth: 1 }))[0]?.message.split('\n', 1)[0] ?? '';
     ctx.stdout.write(`[${branch} ${short(newOid)}] ${subject}\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -1966,13 +1963,7 @@ function stashRefIndex(ref: string): number | undefined {
   return match?.[1] === undefined ? undefined : Number(match[1]);
 }
 
-async function doStash(
-  g: Git,
-  args: string[],
-  ctx: CommandContext,
-  vfs: Vfs,
-  root: string,
-): Promise<number> {
+async function doStash(g: Git, args: string[], ctx: CommandContext, root: string): Promise<number> {
   const first = args[1];
   const sub = first === undefined || first.startsWith('-') ? 'push' : first;
   const legacySave = sub === 'save';
@@ -2036,30 +2027,12 @@ async function doStash(
         .map(({ filepath }) => filepath);
       await assertRepoPaths(ctx.assertPortablePaths, root, tracked);
     }
-    const invoke = (): ReturnType<Git['stash']> =>
-      g.stash(op as Parameters<Git['stash']>[0], message, refIdx);
-    let result: Awaited<ReturnType<Git['stash']>>;
+    let client = g;
     if (op === 'push' || op === 'create') {
       const ident = await identityFrom(g, ctx.env);
-      const configPath = normalizePath(joinPath(root, '.git/config'));
-      const hadConfig = await vfs.exists(configPath);
-      const configBefore = hadConfig ? await vfs.readFile(configPath) : undefined;
-      try {
-        if ((await g.getConfig('user.name')) === undefined)
-          await g.setConfig('user.name', ident.name);
-        if ((await g.getConfig('user.email')) === undefined)
-          await g.setConfig('user.email', ident.email);
-        result = await invoke();
-      } finally {
-        if (configBefore !== undefined) {
-          await vfs.writeFile(configPath, configBefore);
-        } else if (!hadConfig) {
-          await vfs.rm(configPath, { force: true });
-        }
-      }
-    } else {
-      result = await invoke();
+      client = makeShellGit(root, ctx, withStashAuthor(gitFs(ctx), root, ident)).client;
     }
+    const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
     if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
     if (Array.isArray(result)) {
       for (const e of result) ctx.stdout.write(`stash@{${e.index}}: ${e.message}\n`);
@@ -2170,8 +2143,8 @@ function fetchRefspec(refspec: string): {
 
 function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delete?: boolean } {
   if (!refspec.includes(':')) return { ref: refspec };
-  const [ref, remoteRef] = refspec.split(':', 2) as [string, string];
-  if (remoteRef === '') throw new NotImplementedError('git.push.refspec');
+  const [ref, remoteRef, more] = refspec.split(':') as [string, string, string?];
+  if (remoteRef === '' || more !== undefined) throw new NotImplementedError('git.push.refspec');
   if (ref === '') return { remoteRef, delete: true };
   return { ref, remoteRef };
 }
@@ -2266,6 +2239,8 @@ async function doNetwork(
   let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean; delete?: boolean } = {};
   try {
     if (rawRefspec !== undefined) {
+      if (verb === 'pull' && rawRefspec.includes(':'))
+        throw new NotImplementedError('git.pull.refspec');
       refspec = verb === 'push' ? pushRefspec(rawRefspec) : fetchRefspec(rawRefspec);
     }
   } catch (e) {
@@ -2288,36 +2263,35 @@ async function doNetwork(
         await g.fetch(target);
         break;
       case 'pull':
-        await g.pull({ ...target, author: await identityFrom(g, ctx.env) });
+        await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
         break;
       case 'push': {
+        const forced = force ? { force: true } : {};
+        // `--tags` adds the tags to the ref named; alone it is all there is to send.
+        let sent: string[] = [];
+        if (!pushTags || rawRefspec !== undefined) {
+          sent = await g.push({
+            ...target,
+            ...(refspec.delete ? { delete: true } : {}),
+            ...forced,
+          });
+        }
         if (pushTags) {
           const tagNames = await g.listTags();
-          if (tagNames.length === 0) {
+          if (tagNames.length === 0 && rawRefspec === undefined) {
             await assertPushTagsRemoteReachable(g, target);
-            break;
           }
           for (const tag of tagNames) {
-            await g.push({
-              ...target,
-              ref: `refs/tags/${tag}`,
-              ...(force ? { force: true } : {}),
-            });
+            const ref = `refs/tags/${tag}`;
+            if (!sent.includes(ref)) await g.push({ ...target, ref, remoteRef: ref, ...forced });
           }
-          break;
         }
-        await g.push({
-          ...target,
-          ...(refspec.delete ? { delete: true } : {}),
-          ...(force ? { force: true } : {}),
-        });
         break;
       }
     }
     return 0;
   } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx, '');
   }
 }
 
@@ -2507,6 +2481,7 @@ const REPO_VERBS = new Set([
   'fetch',
   'pull',
   'push',
+  'rev-parse',
 ]);
 
 async function cloneWorktreeIntents(
@@ -2578,35 +2553,6 @@ type PreparedGitInvocation =
   | { readonly kind: 'restore'; readonly plan: PreparedRestorePlan }
   | { readonly kind: 'restore-error'; readonly error: unknown };
 
-function tagMayWrite(args: string[]): boolean {
-  let annotated = false;
-  let deleteMode = false;
-  let message: string | undefined;
-  const positionals: string[] = [];
-  for (let i = 1; i < args.length; i++) {
-    const token = args[i] as string;
-    if (token === '-a' || token === '--annotate' || token === '-f' || token === '--force') {
-      if (token === '-a' || token === '--annotate') annotated = true;
-    } else if (token === '-d' || token === '--delete') {
-      deleteMode = true;
-    } else if (token === '-m' || token === '--message') {
-      const next = args[++i];
-      if (next === undefined) return false;
-      annotated = true;
-      message = next;
-    } else if (token.startsWith('-m')) {
-      annotated = true;
-      message = token.slice(2);
-    } else if (token.startsWith('-')) {
-      return false;
-    } else {
-      positionals.push(token);
-    }
-  }
-  if (deleteMode) return positionals.length > 0;
-  return positionals.length > 0 && positionals.length <= 2 && (!annotated || message !== undefined);
-}
-
 function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   const sub = args[0];
   if (sub === undefined || !REPO_VERBS.has(sub)) return null;
@@ -2638,6 +2584,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     const positionals = args.slice(1).filter((arg) => !arg.startsWith('-'));
     return !get && positionals.length === 2 ? { kind: 'metadata', path: 'config' } : null;
   }
+  if (sub === 'branch') return branchMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'tag') return tagMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'remote') {
     if (args[1] === 'add' && args.length === 4) return { kind: 'metadata', path: 'git' };
@@ -2873,14 +2820,12 @@ async function runGit(
   prepared?: PreparedGitInvocation,
 ): Promise<number> {
   if (ctx.signal?.aborted) return 130;
-
   const sub = args[0];
   const vfs = commandVfs(ctx);
   if (!vfs) {
     ctx.stderr.write('git: no filesystem\n');
     return 128;
   }
-
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
     if (hasEmptyInitDir(args)) {
@@ -2897,7 +2842,6 @@ async function runGit(
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
     if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
   }
-
   // Every other known verb needs a repository. Real git verifies one governs the
   // cwd FIRST (else `fatal: not a git repository`) — we mirror that so a non-repo
   // never silently false-succeeds (e.g. `status` reporting a clean tree).
@@ -2910,6 +2854,13 @@ async function runGit(
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
     const shellGit = makeShellGit(root, ctx);
     const g = shellGit.client;
+    try {
+      // git reads the config before anything else: a line it cannot read stops every command here,
+      // not a commit half way.
+      await g.getConfig('core.bare');
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
+    }
     const portableCtx =
       shellGit.assertPortablePaths === undefined
         ? ctx
@@ -2920,14 +2871,13 @@ async function runGit(
       case 'add':
         return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':
-        return doCommit(g, args, ctx);
+        return doCommit(g, args, ctx, root);
       case 'log':
         return doLog(g, args, ctx, mapPathspec);
       case 'diff':
         return doDiff(g, args, ctx, mapPathspec);
       case 'branch':
-        // TODO(backlog: shell/git-branch-create-silently-ignored) — positional name dropped, lists instead of creating.
-        return doBranch(g, ctx);
+        return doBranch(g, args, ctx);
       case 'checkout':
         if (prepared?.kind === 'checkout-error') {
           return renderCheckoutOrFatal(prepared.error, ctx);
@@ -2977,11 +2927,17 @@ async function runGit(
       case 'apply':
         return doApply(args, portableCtx, vfs, root);
       case 'stash':
-        return doStash(g, args, portableCtx, vfs, root);
+        return doStash(g, args, portableCtx, root);
+      case 'rev-parse':
+        return doRevParse(g, args, ctx, root, vfs);
       case 'fetch':
       case 'pull':
-      case 'push':
         return doNetwork(g, sub, args, ctx);
+      case 'push': {
+        const status = await doNetwork(g, sub, args, ctx);
+        if (status === 0) await warnSkippedHooks('push', g, root, ctx);
+        return status;
+      }
     }
   }
 
@@ -3005,33 +2961,90 @@ function sameGitMutationPlan(a: GitMutationPlan, b: GitMutationPlan | null): boo
   );
 }
 
-export const git: ShellCommand = async (args, ctx) => {
-  if (ctx.signal?.aborted) return runGit(args, ctx);
-  if (!ctx.mutationGuard) return runGit(args, ctx);
+/** A verb that rewrites the index or the config; the others add objects and refs, or files only. */
+const writesAlone = (args: string[]): boolean =>
+  !['fetch', 'push', 'apply'].includes(args[0]!) && describeRepoMutation(args) !== null;
+
+export const git: ShellCommand = async (args, outer) => {
+  // getcwd's: after `cd link` the repository is the one that holds the link's target.
+  const cwd = physicalCwd(commandFileSystem(outer), outer.cwd);
+  const ctx = { ...outer, cwd };
   const vfs = commandVfs(ctx);
-  if (!vfs) return runGit(args, ctx);
-  const plan = await gitMutationPlan(args, ctx, vfs);
-  if (plan === null) return runGit(args, ctx);
-  if (plan.intents.length === 0) return runGit(args, ctx, plan.prepared);
-  return await guardVfsMutations(ctx.mutationGuard, plan.intents, async (preflight) => {
-    const revalidated = await gitMutationPlan(args, ctx, vfs);
-    if (revalidated === null || !sameGitMutationPlan(plan, revalidated)) {
-      const actualRepoRoot = revalidated?.expectedRepoRoot ?? null;
-      const rootDetail =
-        actualRepoRoot !== plan.expectedRepoRoot
-          ? `; repository root changed (expected ${plan.expectedRepoRoot ?? '<none>'}, found ${actualRepoRoot ?? '<none>'})`
-          : '';
-      ctx.stderr.write(
-        `fatal: mutation plan changed while waiting for mutation guard${rootDetail}\n`,
-      );
-      return 128;
-    }
-    if (!preflight) return runGit(args, ctx, revalidated.prepared);
-    const assertPortablePaths: PortablePathAssertion = async (paths) => {
-      await ctx.assertPortablePaths?.(paths);
-      ctx.signal?.throwIfAborted();
-      await preflight(paths);
+  if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);
+  try {
+    if (ctx.mutationGuard) return await guardedGit(args, ctx, vfs, ctx.mutationGuard);
+    const root = writesAlone(args) ? await findRepoRoot(vfs, ctx.cwd) : null;
+    if (root === null) return await runGit(args, ctx);
+    const verb = async () => {
+      const found = await findRepoRoot(vfs, ctx.cwd);
+      return found === root ? runGit(args, ctx) : anotherRepository(ctx, root, found);
     };
-    return runGit(args, { ...ctx, assertPortablePaths }, revalidated.prepared);
-  });
+    return await repositoryTurn(at(ctx, root), verb, ctx.signal);
+  } catch (error) {
+    if (ctx.signal?.aborted) return 130;
+    if (!(error instanceof RepositoryBusyError)) throw error;
+    ctx.stderr.write(`fatal: ${error.message}\n`);
+    return 128;
+  }
 };
+
+const at = (ctx: CommandContext, root: string) => ({ fileSystem: commandFileSystem(ctx), root });
+/** A nested `git init` during the wait: the turn held is not that repository's. */
+function anotherRepository(ctx: CommandContext, root: string, found: string | null): number {
+  ctx.stderr.write(
+    `fatal: repository root changed while another git process was writing (expected ${root}, found ${found ?? '<none>'})\n`,
+  );
+  return 128;
+}
+
+async function guardedGit(
+  args: string[],
+  ctx: CommandContext,
+  vfs: Vfs,
+  guard: NonNullable<CommandContext['mutationGuard']>,
+): Promise<number> {
+  let first = await gitMutationPlan(args, ctx, vfs);
+  const root = writesAlone(args) ? (first?.expectedRepoRoot ?? null) : null;
+  const enter = async <R>(
+    admit: (verb: () => Promise<number>) => Promise<number | R>,
+  ): Promise<number | R> => {
+    const plan = first ?? (await gitMutationPlan(args, ctx, vfs));
+    first = null; // entered again after a wait: planned anew
+    const found = plan?.expectedRepoRoot ?? null;
+    if (root !== null && found !== root) return anotherRepository(ctx, root, found);
+    if (plan === null || plan.intents.length === 0) return runGit(args, ctx, plan?.prepared);
+    return await guardVfsMutations(guard, plan.intents, (preflight) =>
+      admit(() => plannedGit(args, ctx, vfs, plan, preflight)),
+    );
+  };
+  if (root === null) return enter((verb) => verb());
+  return queuedRepositoryTurn(at(ctx, root), enter, ctx.signal);
+}
+
+async function plannedGit(
+  args: string[],
+  ctx: CommandContext,
+  vfs: Vfs,
+  plan: GitMutationPlan,
+  preflight: PortablePathAssertion | undefined,
+): Promise<number> {
+  const revalidated = await gitMutationPlan(args, ctx, vfs);
+  if (revalidated === null || !sameGitMutationPlan(plan, revalidated)) {
+    const actualRepoRoot = revalidated?.expectedRepoRoot ?? null;
+    const rootDetail =
+      actualRepoRoot !== plan.expectedRepoRoot
+        ? `; repository root changed (expected ${plan.expectedRepoRoot ?? '<none>'}, found ${actualRepoRoot ?? '<none>'})`
+        : '';
+    ctx.stderr.write(
+      `fatal: mutation plan changed while waiting for mutation guard${rootDetail}\n`,
+    );
+    return 128;
+  }
+  if (!preflight) return runGit(args, ctx, revalidated.prepared);
+  const assertPortablePaths: PortablePathAssertion = async (paths) => {
+    await ctx.assertPortablePaths?.(paths);
+    ctx.signal?.throwIfAborted();
+    await preflight(paths);
+  };
+  return runGit(args, { ...ctx, assertPortablePaths }, revalidated.prepared);
+}

@@ -1,7 +1,7 @@
 import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
 import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
-import { NotImplementedError, pageHeapSizeLimitForWorker } from '@riftydev/io';
+import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
 import { applyRecoveryFsOperation } from './host-fs-recovery.ts';
 import {
   projectFsOperation,
@@ -186,7 +186,7 @@ function createRuntimeController(
   const startupTimeoutMs = startup.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
   const handlers = new Set<(event: RuntimeEvent) => void>();
   let worker: Worker | null = null;
-  let pageHeapSizeLimit: number | undefined;
+  let pageMemory: PageMemory | undefined;
   let childWorkerUrl = opts.workerUrl;
   let nextId = 1;
   let ready = false;
@@ -251,8 +251,8 @@ function createRuntimeController(
   function send(message: ToolchainHostMessage): void {
     if (!worker) throw new Error('Runtime is not running');
     // An eval queued before ready must carry its own snapshot.
-    if (!ready && message.type === 'eval' && pageHeapSizeLimit !== undefined) {
-      worker.postMessage({ ...message, pageHeapSizeLimit });
+    if (!ready && message.type === 'eval' && pageMemory !== undefined) {
+      worker.postMessage({ ...message, pageMemory });
       return;
     }
     worker.postMessage(message);
@@ -340,7 +340,7 @@ function createRuntimeController(
   function start(): void {
     if (toolchainMode) startedAt = performance.now();
     const name = runtimeWorkerName(startup);
-    pageHeapSizeLimit = pageHeapSizeLimitForWorker();
+    pageMemory = pageMemoryForWorker();
     if (toolchainMode) {
       const base =
         typeof document !== 'undefined'
@@ -378,8 +378,7 @@ function createRuntimeController(
         case 'ready':
           // Dynamic imports can miss earlier messages (ADR-0383). This precedes
           // every request made through the ready controller on the same port.
-          if (pageHeapSizeLimit !== undefined)
-            peer.postMessage({ type: 'page-heap-limit', pageHeapSizeLimit });
+          if (pageMemory !== undefined) peer.postMessage({ type: 'page-memory', pageMemory });
           ready = true;
           if (opts.fixture) send({ type: 'load-fixture', files: opts.fixture });
           emit({ type: 'ready' });

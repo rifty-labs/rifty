@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
+import { assertCloneable } from '../internal/clone-marks.ts';
 import perfHooks, { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 
 describe('perf_hooks.PerformanceObserver', () => {
@@ -22,6 +23,24 @@ describe('perf_hooks.PerformanceObserver', () => {
       /perf_hooks\.PerformanceObserver\.observe/,
     );
   });
+});
+
+// Node clones both; the host would make a monitor `{}` without a word.
+it.each(['createHistogram', 'monitorEventLoopDelay'])(
+  'a message holding %s() is refused',
+  (create) => {
+    const histogram = Reflect.get(perfHooks, create)();
+    expect(() => assertCloneable({ histogram })).toThrow(
+      expect.objectContaining({ name: 'DataCloneError' }),
+    );
+  },
+);
+
+it('a mark or measure whose detail holds a monitor is refused', () => {
+  const detail = { delay: Reflect.get(perfHooks as object, 'monitorEventLoopDelay')() };
+  const refused = expect.objectContaining({ name: 'DataCloneError' });
+  expect(() => perfHooks.performance.mark('m', { detail })).toThrow(refused);
+  expect(() => perfHooks.performance.measure('m', { start: 0, detail })).toThrow(refused);
 });
 
 it('a refused native observation leaves resource observation usable', () => {
@@ -52,7 +71,7 @@ it('guest changes to event globals cannot break the next timeline', () => {
   const target = globalThis.EventTarget;
   try {
     Reflect.deleteProperty(globalThis, 'EventTarget');
-    const next = createPerfHooks(setImmediate, process);
+    const next = createPerfHooks(setImmediate, setInterval, process);
     expect(next.globals.performance).toBeInstanceOf(target);
   } finally {
     globalThis.EventTarget = target;
@@ -66,7 +85,7 @@ it.each(['get', 'set', 'value', 'writable', 'configurable', 'enumerable'])(
     const before = Object.getOwnPropertyDescriptor(Object.prototype, key);
     try {
       Object.defineProperty(Object.prototype, key, { value: 1, configurable: true });
-      const { globals } = createPerfHooks(setImmediate, process);
+      const { globals } = createPerfHooks(setImmediate, setInterval, process);
       publishPerformance(target, globals);
       target.performance.markResourceTiming({}, 'test', 'fetch', globalThis, '');
     } finally {

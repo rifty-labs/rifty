@@ -17,7 +17,7 @@ import {
   ensureProjectDependencies,
 } from '../glue/project-deps.test-fixture.ts';
 import { clearProjectTree } from '../glue/project-deps.ts';
-import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
+import { createOwnerSyncNodeStart } from './owner-child-node-executor.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import {
   type EnsurePackagesCommand,
@@ -278,6 +278,35 @@ describe('package-acquisition authority', () => {
     await expect(stamps.check({ root: ROOT, slug: PROJECT.slug })).resolves.toMatchObject({
       status: 'trusted',
     });
+  });
+
+  it('an open tells a refused lock from a sound one that only misses a download', async () => {
+    const failureFor = async (reason: string) => {
+      const vfs = await seededVfs();
+      const authority = createPackageAcquisitionAuthority({
+        stamps: createInstallStampAuthority({ vfs }),
+        adapter: adapterWith({
+          install: async () => {
+            throw Object.assign(new Error('the lock says no.'), { code: 'EBROKENLOCK', reason });
+          },
+        }),
+      });
+      const opened = await authority.dispatch({
+        type: 'activate-and-ensure',
+        register: () => ({ manifestChanged: false }),
+        from: () => null,
+        to: PROJECT,
+        packageJsonText: PACKAGE_JSON,
+      });
+      return 'failure' in opened ? opened.failure : undefined;
+    };
+
+    expect(await failureFor('shadow-lock-trace')).toMatch(
+      /^the lock says no\. In the terminal: rm -f package-lock\.json && npm install \(/,
+    );
+    expect(await failureFor('shadow-replay-cache-miss')).toMatch(
+      /^the lock says no\. In the terminal: npm install, once that is fixed\./,
+    );
   });
 
   it('returns exact existing identity and never reaches snapshot or installer', async () => {
@@ -2292,35 +2321,28 @@ describe('package-acquisition authority', () => {
     });
     await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
     installStarts = 0;
-    const setupFailure = new Error('child stdout binding failed after spawn');
-    const child = Object.assign(new EventEmitter(), {
-      stdout: {
-        on() {
-          throw setupFailure;
-        },
-      },
-      stderr: { on: vi.fn() },
-      terminate: vi.fn(),
-    });
-    const spawn = vi.fn(() => child);
-    const run = createOwnerExecSyncRunner(
+    const setupFailure = new Error('commit failed after spawn');
+    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+    const start = createOwnerSyncNodeStart(
       'https://example.invalid/node-entry.js',
       { RIFTY_KERNEL_WORKER_URL: 'https://example.invalid/kernel.js' },
       () => ({ remoteFsRoot: ROOT, publicRoot: '/' }),
-      (root) => authority.reserveChildAdmission(root),
-      spawn,
-    );
-    const running = run(
-      {
-        entryPath: '/src/child.mjs',
-        argv: ['rifty', '/src/child.mjs'],
-        env: {},
-        cwd: '/',
+      async (root) => {
+        const reservation = await authority.reserveChildAdmission(root);
+        return {
+          snapshot: reservation.snapshot,
+          abortBeforeSpawn: (error) => reservation.abortBeforeSpawn(error),
+          abortAfterChildSettlement: (error, exited) =>
+            reservation.abortAfterChildSettlement(error, exited),
+          commit() {
+            throw setupFailure;
+          },
+        };
       },
-      { parentPid: 42 },
+      () => child as never,
     );
-    await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
-    expect(child.terminate).toHaveBeenCalledOnce();
+    const running = start('node', ['/src/child.mjs'], { cwd: '/', env: {}, ipc: 'none' }, 42);
+    await vi.waitFor(() => expect(child.kill).toHaveBeenCalledOnce());
     let queuedSettled = false;
     const queued = authority
       .dispatch({ type: 'terminal-install', project: PROJECT, argv: [] })

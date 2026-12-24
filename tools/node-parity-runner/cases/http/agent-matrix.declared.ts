@@ -148,18 +148,6 @@ const RULES: readonly Rule[] = [
     feature: (id) => `node:https.Agent.${last(id)}`,
   },
   {
-    match: /^request\/loopback\/queue-als\/onSocket-sync$/,
-    verdict: 'declared',
-    why: "backlog runtime-js/async-local-storage-await-context: rifty's AsyncResource captures no AsyncLocalStorage store, so agent.ts does not transcribe QueuedRequest (Node runs the queued request's socket assignment in its original async scope)",
-    rifty: (node) => node.replace('onSocket=queued', 'onSocket=releasing'),
-  },
-  {
-    match: /^request\/loopback\/queue-als\/socket-event$/,
-    verdict: 'declared',
-    why: "backlog runtime-js/async-local-storage-await-context: rifty's AsyncLocalStorage loses its store across async continuations, and agent.ts does not transcribe QueuedRequest",
-    rifty: (node) => node.replaceAll('=queued', '=undefined'),
-  },
-  {
     match:
       /\/agent-option\/(host|port|socketPath|localAddress|lookup|family=6|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
     verdict: 'refused',

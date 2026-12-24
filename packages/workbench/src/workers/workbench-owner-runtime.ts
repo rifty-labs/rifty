@@ -7,18 +7,23 @@ import {
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
+import { inheritVfsMirrors } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
+import { freeRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import {
+  LinkResolvingFsSync,
+  mirrorBuffer,
+  mirrorSupported,
+  setSyncMirror,
+  syncStore,
+} from '@riftydev/vfs/internal';
 import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
 } from '../glue/git-initial-baseline.ts';
-import {
-  installInheritedNodeSpawn,
-  installOwnerSyncRuntimeHandlers,
-} from '../glue/owner-sync-runtime-handlers.ts';
+import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { installSqliteOwner } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -41,16 +46,14 @@ import {
   type ProjectMaterializer,
   createProjectMaterializer,
 } from '../workbench/project-materialization.ts';
-import {
-  DEFAULT_PUBLIC_PROJECT_ROOT,
-  createGuestLayout,
-  guestPrivateRoot,
-} from './guest-layout.ts';
-import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
-import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
+import { installOwnerChildCommands } from './owner-child-commands.ts';
+import { createOwnerSyncNodeStart } from './owner-child-node-executor.ts';
+import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
+import { createProjectNpm } from './owner-npm-image.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import {
@@ -76,6 +79,7 @@ import {
 } from './workbench-owner-controller.ts';
 import { installWorkbenchOwnerStorageAuthority } from './workbench-owner-storage.ts';
 import {
+  currentWorkbenchPackageConfig,
   workbenchFirstMaterializationPackageConfig,
   workbenchPackageConfig,
 } from './workbench-package-config.ts';
@@ -305,6 +309,9 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     ioReportTimeoutMs: config.deployment.ioReportTimeoutMs,
   });
   const storage = storageAuthority.snapshot;
+  // ADR-0628: the npm image's metadata mirror; made once, before any guest, every Worker inherits it.
+  const npmImageMirror = config.npmImageUrl && mirrorSupported() ? mirrorBuffer() : null;
+  inheritVfsMirrors(npmImageMirror === null ? [] : [npmImageMirror]);
   // Over the store (ADR-0596): guest-facing views get links unresolved; this realm's view follows.
   const ownerComposition: OwnerVfsAuthorityComposition = createOwnerVfsAuthorityComposition(
     syncStore(),
@@ -315,6 +322,11 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   const { npmImageUrl } = config;
   let activeProjectRoot: string | null = null;
   const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
+  const guestFileSystem = (projectRoot: string) =>
+    new ProjectTerminalFsSync(
+      terminalFs,
+      createGuestLayout(publicRoot, projectRoot, !!npmImageUrl),
+    );
   // A link the guest wrote is followed in the active project's guest namespace (ADR-0596 §2).
   const ownerLinks = new LinkResolvingFsSync(authority, {
     realm: ownerLinkRealm(() =>
@@ -350,10 +362,13 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     async () => assertCleanDurability(await authority.flush()),
   );
   let projectOpenOperation: string | undefined;
+  let packagesRestored = (): void => {};
+  // Packages and the manifest they come from are read through the user's links.
+  const packageFs = followingOwnerAuthority(authority, ownerLinks);
   const packageState = createOwnerPackageState({
     captureChildAdmission: () => controller.captureChildAdmission(),
     vfs: ownerVfs,
-    fsSync: followingOwnerAuthority(authority, ownerLinks),
+    fsSync: packageFs,
     installStampClaims,
     flush: () =>
       authority.flush({
@@ -364,7 +379,18 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       }),
     ...(config.playgroundUrlContext === undefined
       ? {}
-      : { finalizeFirstInstall: playgroundInitialInstallFinalizer(amendGeneratedBaseline) }),
+      : {
+          // While another git writes, the baseline stays without the lockfile, for good: a wait here
+          // would hold the queue that git's own writes go through.
+          finalizeFirstInstall: playgroundInitialInstallFinalizer((root, lockfile) =>
+            freeRepositoryTurn(
+              { fileSystem: guestFileSystem(root), root: publicRoot },
+              () => amendGeneratedBaseline(root, lockfile),
+              false,
+            ),
+          ),
+        }),
+    onPackagesRestored: () => packagesRestored(),
     nodeWorkerRuntimeEnv,
     log: (line) => globalThis.process.stdout.write(line),
     ...(acquisition.mode === 'snapshot-only'
@@ -390,9 +416,11 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       owner: projectStore,
       acquisition: {
         ensure: async (request) => {
-          const project = workbenchPackageConfig(request.definition, request.projectRoot, {
-            packageJsonBytes: authority.readFileBytesSync(`${request.projectRoot}/package.json`),
-          });
+          const project = currentWorkbenchPackageConfig(
+            request.definition,
+            request.projectRoot,
+            packageFs,
+          );
           // Original npm installs in the terminal at run time, as in the companion.
           return npmImageUrl
             ? packageState.activateAndEnsure({
@@ -467,7 +495,6 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     'twin.catalogue',
     async () => (await loadTwinDelivery()).BROWSER_TWINS,
   );
-  installInheritedNodeSpawn(getKernelDispatcher(), packageState.reserveChildAdmission);
   const childGuard = createWorkbenchOwnerChildVfsMutationGuard({
     activeProject: () =>
       activeProjectRoot === null || activeProjectVfs === null
@@ -475,19 +502,24 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         : { root: activeProjectRoot, vfs: activeProjectVfs },
   });
   installSqliteOwner(getKernelDispatcher(), () => terminalFs, childGuard);
-  installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => terminalFs, childGuard, {
-    getVfs: () =>
-      new ProjectTerminalFsSync(
-        terminalFs,
-        createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
-      ),
-    runWorker: createOwnerExecSyncRunner(
+  installOwnerSyncRuntimeHandlers(
+    getKernelDispatcher(),
+    () => terminalFs,
+    childGuard,
+    createOwnerSyncNodeStart(
       config.deployment.workers.node,
       nodeWorkerRuntimeEnv,
       () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
       packageState.reserveChildAdmission,
     ),
+  );
+  const guestMachine = () => ({
+    layout: createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
+    fileSystem: terminalFs,
+    mutationGuard: childGuard,
+    assertPortablePaths: (paths: readonly string[]) => authority.assertPortablePaths(paths),
   });
+  installOwnerChildCommands(guestMachine, !!npmImageUrl);
 
   if (closeAuthority === undefined) {
     throw new Error('Workbench owner close authority was not constructed');
@@ -502,26 +534,17 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         });
 
   function projectNpm(root: string, url: string) {
-    const base = guestPrivateRoot(root);
-    const mounted = createNoCoiProjectFs(authority);
-    return {
-      fs: mounted.fs,
+    return createProjectNpm({
+      authority,
+      root,
+      url,
       registry:
         acquisition.mode === 'registry'
           ? (acquisition.registryOrigin ?? acquisition.registryUrl)
           : undefined,
-      async prepare(signal: AbortSignal) {
-        if (mounted.imageMounted) return;
-        // The existing package FIFO serializes the first use across PTYs.
-        await packageState.prepareNpmImage(signal, async () => {
-          signal.throwIfAborted();
-          if (mounted.imageMounted) return;
-          const { fetchNpmImage, npmMount } = await import('./npm-image.ts');
-          const image = await fetchNpmImage(url, signal, base);
-          mounted.mount(npmMount(authority, image, base));
-        });
-      },
-    };
+      serialize: packageState.prepareNpmImage,
+      mirror: npmImageMirror,
+    });
   }
 
   const controller = createWorkbenchOwnerController({
@@ -537,11 +560,12 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       if (activeProjectRoot !== null) {
         throw new Error('Workbench owner already has an active project runtime');
       }
+      const npm = npmImageUrl ? projectNpm(projectRoot, npmImageUrl) : undefined;
       activeProjectRoot = projectRoot;
+      packagesRestored = () => input.emit({ type: 'packages-restored' });
       let runtime: ReturnType<typeof createWorkbenchProjectRuntime>;
       let projectVfs: ReturnType<typeof createWorkbenchProjectVfs>;
       try {
-        const npm = npmImageUrl ? projectNpm(projectRoot, npmImageUrl) : undefined;
         terminalFs = npm?.fs ?? authority;
         const composition = await createWorkbenchProjectComposition({
           createVfs: () =>
@@ -563,13 +587,12 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             createWorkbenchProjectRuntime({
               projectRoot,
               publicRoot,
-              packageConfig: workbenchPackageConfig(input.definition, projectRoot, {
-                packageJsonBytes:
-                  (input.materialized.acquisition as { kind?: string } | undefined)?.kind ===
-                  'saved'
-                    ? (input.definition.files['/package.json'] as Uint8Array)
-                    : authority.readFileBytesSync(`${projectRoot}/package.json`),
-              }),
+              packageConfig:
+                (input.materialized.acquisition as { kind?: string } | undefined)?.kind === 'saved'
+                  ? workbenchPackageConfig(input.definition, projectRoot, {
+                      packageJsonBytes: input.definition.files['/package.json'] as Uint8Array,
+                    })
+                  : currentWorkbenchPackageConfig(input.definition, projectRoot, packageFs),
               authority,
               npm,
               packageState,
@@ -599,6 +622,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         runtime = composition.runtime;
         projectVfs = composition.vfs;
       } catch (error) {
+        npm?.close();
         activeProjectRoot = null;
         throw error;
       }
@@ -645,6 +669,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
               failures.push(outcome.reason);
             }
           }
+          npm?.close();
           activeProjectRoot = null;
           if (failures.length === 1) throw failures[0];
           throw new AggregateError(
@@ -660,6 +685,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         authority,
         acquisition,
       );
+      const closeEsmTransformStore = installProjectEsmTransformStore(getKernelDispatcher());
       return Object.freeze({
         playgroundTools,
         handleFrame(message: Parameters<WorkbenchOwnerProjectRuntime['handleFrame']>[0]) {
@@ -669,6 +695,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         },
         async close() {
           const failures: unknown[] = [];
+          npm?.close();
+          closeEsmTransformStore();
           await closeTwins();
           if (playgroundTools !== undefined) {
             try {

@@ -1,10 +1,11 @@
 export {
   DEFAULT_CWD,
   ProcessManager,
-  formatProcessSnapshot,
   globalProcessManager,
   readRootProcessSnapshot,
 } from './process-manager.ts';
+export type { SignalOutcome } from './process-signals.ts';
+export { formatProcessSnapshot } from './process-snapshot.ts';
 export type { WorkerInputSource } from './worker-stdin.ts';
 export { type IpcFrame, decodeIpcFrame } from './process-control-frame.ts';
 export type {
@@ -109,13 +110,12 @@ export {
   type KernelEntryBootstrapEnvelope,
   type KernelProcessSpec,
   type KernelProcessStdioPorts,
+  type KernelProcessOutput,
   type KernelStdioOutputWriter,
   type KernelStdioInputReader,
   type KernelSyncApi,
   type KernelSyncBinaryCall,
   type KernelSyncCall,
-  hasSpawnedWorker,
-  markRealmExiting,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,

@@ -187,7 +187,7 @@ not found in JPEG` both sides, PDF equal.
   `ReferenceError: DOMMatrix is not defined` at load (`dist/pdf-parse/cjs/index.cjs:1:191957`); Node
   prints the text. Repro: `console.log(typeof process.getBuiltinModule('module').createRequire)` —
   Node `function`, guest `TypeError: process.getBuiltinModule is not a function`. Compat
-  `isolate-host.md` row "`process.getBuiltinModule`" ❌; owner `runtime-js/process-get-builtin-module`,
+  `isolate-host.md` row "`process.getBuiltinModule`" ❌; closed 2026-12-23,
   then `@napi-rs/canvas` itself (native, not a goal; `distribution/isolate-host-pdf-text-extraction`).
 - **D5** `xlsx-browser` — was `NotImplementedError: isolate-host.crypto.subtle` at `require`
   (`exceljs.min.js:22`, bundled crypto-browserify pbkdf2). Fixed by ADR-0625 (`crypto-subtle.test.ts`
@@ -344,9 +344,8 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   `7b59d368b` (`results-routes.json`, states 16–17, `results[].note`): `pdf-forms`, `pdf-forms-save`
   `= Node`; `diag-function-identity` differs from Node only in `read globalThis.Function`
   (`NotImplementedError('module-loader.cjs-global-function-assignment')`, Node `true`) — the declared
-  ceiling, owner `runtime-js/function-host-constructor-identity` (with
-  `runtime-js/function-constructor-passed-import-base` and `runtime-js/function-routed-construct-new-target`
-  for #619's other declared ceilings; compat `modules.md` §Known limitations).
+  ceiling then (gone with ADR-0641; `runtime-js/function-constructor-passed-import-base` stays
+  of #619's other declared ceilings; compat `modules.md` §Known limitations).
 
 **Declared loud**
 
@@ -365,7 +364,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   alone): passes `URLSearchParams`, stops at load with `ReferenceError: DOMMatrix is not defined`
   (`dist/pdf-parse/cjs/index.cjs:1:191957`) after pdf.js warns `Cannot access the require function:
   "TypeError: process.getBuiltinModule is not a function"`: its way to `@napi-rs/canvas` (Node's
-  `DOMMatrix`). Owners: `runtime-js/process-get-builtin-module` (RED parity row
+  `DOMMatrix`). Owners: `process.getBuiltinModule`, closed 2026-12-23 (parity row
   `process-getBuiltinModule-createRequire`, isolate-host `corpus.ts`), then the native package itself
   (0.1.80 ships no wasm32-wasi build: native modules are not a goal, `distribution/isolate-host-pdf-text-extraction`).
 - **D4** `xlsx-protect` — `crypto.createHash('sha512')` absent (`diag-repro`): `Hash algorithm
@@ -479,7 +478,7 @@ master + notes + hyperlink: equal to node.
 Same probe, that branch (guest `zlib`/`child_process`/`worker_threads` load with Node's shape;
 compression, process and worker use a named gap), `xlsx` only: `require('exceljs')` passes row 1;
 its next stop is `module-loader.cjs-global-function-assignment` at
-`es-abstract/2025/IsDetachedBuffer.js:22` (`new global[k](…)`, `runtime-js/cjs-global-function-assignment`).
+`es-abstract/2025/IsDetachedBuffer.js:22` (`new global[k](…)`; loads since ADR-0641).
 Past it (diagnostic patches of a copied `node_modules`, not a route): `require` of a `module-sync`
 ESM entry, `generator-function`/`async-function` → `URLConstructor` (since 2026-11-24 their CommonJS entry, `isolate-host/tests/require-esm.test.ts`),
 then row 8 (`process.umask`). With `origin/t3/process-umask` merged locally and both patched,

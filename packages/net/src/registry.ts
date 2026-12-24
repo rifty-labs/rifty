@@ -15,6 +15,7 @@
  */
 
 import { serveSiblingRealms } from './cross-realm/loopback.ts';
+import { markPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 import {
   type PortHandler,
   type PortRegistrationOwner,
@@ -23,6 +24,12 @@ import {
 } from './port-registrations.ts';
 
 export type { PortHandler, PortRegistrationOwner } from './port-registrations.ts';
+export {
+  bridgeHold,
+  connectionClosed,
+  holdLoop,
+  portsHoldLoop,
+} from './port-registrations.ts';
 
 const boundOwners = new WeakMap<object, PortRegistrationOwner>();
 const events = new EventTarget();
@@ -40,10 +47,12 @@ export function registerPort(
   port: number,
   handler: PortHandler,
   owner?: PortRegistrationOwner,
+  holdsLoop?: () => boolean,
 ): void {
   registrations.get(port)?.stop?.();
   registrations.set(port, {
     handler,
+    holdsLoop,
     ...(owner === undefined ? {} : { owner }),
     // A preview bridge leads to another realm's server: that realm answers.
     ...(kPreviewBridge in handler ? {} : { stop: serveSiblingRealms(port, handler) }),
@@ -107,15 +116,15 @@ const EPHEMERAL_MAX = 65535;
 /**
  * Allocate a free virtual ephemeral port for `listen(0)` (Node's "any free
  * port"). The registry is realm-local with no OS sockets, so this scans the
- * ephemeral range for the first port not currently registered: deterministic
+ * ephemeral range for the first port not registered nor `taken` (claimed): deterministic
  * from a clean registry, collision-free against live ports. Allocation does NOT
  * reserve — the caller (`server.listen`) registers the returned port
  * synchronously, before any other code can run, so two `listen(0)` calls get
  * distinct ports.
  */
-export function allocateEphemeralPort(): number {
+export function allocateEphemeralPort(taken: (port: number) => boolean = () => false): number {
   for (let port = EPHEMERAL_MIN; port <= EPHEMERAL_MAX; port++) {
-    if (!registrations.has(port)) return port;
+    if (!registrations.has(port) && !taken(port)) return port;
   }
   throw new Error('listen EADDRINUSE: no free virtual ephemeral port available');
 }
@@ -123,10 +132,13 @@ export function allocateEphemeralPort(): number {
 export async function dispatchToPort(port: number, request: Request): Promise<Response> {
   const handler = registrations.get(port)?.handler;
   if (!handler) {
-    return new Response(JSON.stringify({ error: 'no_listener', port }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return markPreviewTransportError(
+      new Response(JSON.stringify({ error: 'no_listener', port }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      'no-listener',
+    );
   }
   return handler(request);
 }

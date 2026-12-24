@@ -5,6 +5,7 @@ import {
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  RIFTY_ACCOUNT,
   type RunNodeEntryOptions,
   type SerializedRuntimeError,
   type ToolchainCommandInput,
@@ -14,9 +15,11 @@ import {
   awaitDrain,
   captureNodeProcessGlobals,
   classifyNodeInvocation,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installConsole,
   isNodeProcessExiting,
+  nodeEvalEntryOptions,
+  nodeInfoText,
   openCommandHttp,
   openCommandStdio,
   runNodeEntry,
@@ -27,7 +30,7 @@ import {
 import { type CommandContext, Shell, ShellCommandLifecycleError } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
 import { npmScriptEnv } from '../glue/npm-script-env.ts';
-import { createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
+import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
@@ -43,9 +46,15 @@ interface CommandHooks {
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
   flush(): Promise<'memory' | 'flushed'>;
   effects(): 'no' | 'yes' | 'unknown';
-  install?(args: readonly string[], context: CommandContext): Promise<number>;
+  install?(
+    args: readonly string[],
+    context: CommandContext,
+    command: NpmInstallCommand,
+  ): Promise<number>;
   /** The realm's listening ports; absent without net, where none can listen. */
   readonly listPorts?: () => readonly number[];
+  /** Whether one of them keeps the program running (`server.unref()`). */
+  readonly portsHoldLoop?: () => boolean;
 }
 
 function processExitCode(error: unknown): number | null {
@@ -128,6 +137,8 @@ export async function runNoCoiProjectCommand(
     let executionError: unknown;
     let executionFailed = false;
     const abort = () => {
+      // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
+      if (isNodeProcessExiting(riftyProcess)) return;
       try {
         riftyProcess.emit('SIGINT');
       } catch (error) {
@@ -138,7 +149,7 @@ export async function runNoCoiProjectCommand(
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
       riftyProcess.env = { ...ctx.env };
-      riftyProcess.argv = [...argv];
+      riftyProcess.argv = [riftyProcess.execPath, ...argv];
       riftyProcess.execArgv = [...execArgv];
       // ADR-0445: each invocation starts with an unset exitCode, not exiting.
       resetNodeProcessExit(riftyProcess);
@@ -161,7 +172,7 @@ export async function runNoCoiProjectCommand(
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: number | null = null;
       try {
-        await awaitDrain({ capMs: 600_000, hasRef: portOpen });
+        await awaitDrain({ capMs: 600_000, hasRef: hooks.portsHoldLoop });
       } catch (error) {
         endHttp?.();
         terminal = terminalExitCode(error, invocation, portOpen);
@@ -182,10 +193,11 @@ export async function runNoCoiProjectCommand(
           (executionError instanceof Error ? executionError : new Error(String(executionError)))
         );
       }
-      // Natural exit (ADR-0445 rule 6): `'exit'` once, status `exitCode ?? 0`.
+      // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued,
+      // then status `exitCode ?? 0`; the guest's output closes only after them.
       let naturalExit: unknown;
       try {
-        exitNodeProcessNaturally(riftyProcess);
+        await exitNodeProcessAfterJobs(riftyProcess);
       } catch (error) {
         naturalExit = error;
       }
@@ -228,7 +240,7 @@ export async function runNoCoiProjectCommand(
     if (ctx.signal?.aborted) return 130;
     const twinSubstitution = await hooks.prepareTwins?.(
       ctx.cwd,
-      entry.kind === 'eval' ? undefined : entry.entryPath,
+      'entryPath' in entry ? entry.entryPath : undefined,
     );
     if (ctx.signal?.aborted) return 130;
     const launch = twinSubstitution ? { ...entry, twinSubstitution } : entry;
@@ -238,6 +250,11 @@ export async function runNoCoiProjectCommand(
       (error: unknown) => ({ ok: false as const, error }),
     );
     const restored = requiresTermination ? null : restoreGlobals();
+    // An `unref()`ed server outlives its process here: only a new realm drops it.
+    if (!requiresTermination && portOpen()) {
+      retireRealm = true;
+      lostSlot ??= 'a server listening';
+    }
     // A process or Error slot that cannot go back: the program's status
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;
@@ -262,8 +279,10 @@ export async function runNoCoiProjectCommand(
       shName,
       cwd,
       env,
+      uid: RIFTY_ACCOUNT.uid,
       fileSystem: hooks.fs,
       allowBackground: false,
+      oneProcess: true,
       externalNpx: hooks.externalNpm,
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.
@@ -278,7 +297,7 @@ export async function runNoCoiProjectCommand(
             cwd: ctx.cwd,
             bin: entryPath.includes('/node_modules/.bin/'),
           },
-          ['node', entryPath, ...args],
+          [entryPath, ...args],
           [],
           ctx,
         ),
@@ -295,9 +314,9 @@ export async function runNoCoiProjectCommand(
           },
           install === undefined
             ? undefined
-            : async (args, context) => {
+            : async (args, context, command) => {
                 try {
-                  return await install(args, context);
+                  return await install(args, context, command);
                 } catch (error) {
                   if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
                     registryFailure = error;
@@ -309,58 +328,26 @@ export async function runNoCoiProjectCommand(
     shell.registerCommand('node', async (args, ctx) => {
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
-        case 'missing':
-          ctx.stderr.write('node: missing entry file\nUsage: node <file> [args]\n');
-          return 1;
         case 'version':
-          ctx.stdout.write(`${riftyProcess.version}\n`);
+        case 'v8Options':
+          ctx.stdout.write(await nodeInfoText(invocation.kind));
           return 0;
         case 'usageError':
           ctx.stderr.write(invocation.message);
           return 9;
-        case 'badOption':
-          ctx.stderr.write(`node: bad option: ${invocation.flag}\n`);
-          return 9;
-        case 'evalModulePrintError':
-          ctx.stderr.write(
-            'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
-          );
-          return 1;
-        case 'evalModule':
-          throw new NotImplementedError('workbench.node.eval-module-context');
-        case 'evalTypeScript':
-          throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-        case 'preloadContext':
-          throw new NotImplementedError('workbench.node.preload-context');
-        case 'printProgram':
-          throw new NotImplementedError('workbench.node.print-program-context');
         case 'eval':
           return executeNode(
-            {
-              kind: 'eval',
-              vfs: hooks.fs,
-              cwd: ctx.cwd,
-              source: invocation.source,
-              print: invocation.print,
-              explicitCommonJs: invocation.execArgv.includes('--input-type=commonjs'),
-            },
-            ['node', ...invocation.scriptArgs],
+            { ...nodeEvalEntryOptions(invocation), vfs: hooks.fs, cwd: ctx.cwd },
+            invocation.scriptArgs,
             invocation.execArgv,
             ctx,
           );
         case 'entry': {
-          if (invocation.execArgv !== undefined) {
-            throw new NotImplementedError('workbench.node.preload-context');
-          }
-          const entry = resolveNodeEntry(ctx.cwd, invocation.arg);
-          if (!entry.ok) {
-            ctx.stderr.write(entry.message);
-            return 1;
-          }
+          const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
           return executeNode(
-            { vfs: hooks.fs, entryPath: entry.path, cwd: ctx.cwd },
-            ['node', entry.path, ...invocation.scriptArgs],
-            [],
+            { vfs: hooks.fs, entryPath, cwd: ctx.cwd },
+            [entryPath, ...invocation.scriptArgs],
+            invocation.execArgv ?? [],
             ctx,
           );
         }

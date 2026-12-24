@@ -4,7 +4,7 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 /**
- * SDK clients of the project's own servers (ADR-0633): `node main.mjs own` serves in its process,
+ * SDK clients of the project's own servers (ADR-0676): `node main.mjs own` serves in its process,
  * `other` in a child it kills with an answer half sent. `<mode>.txt` is Node 24.16.0's output of
  * the same project (`npm ci` on the lock, then both commands).
  */

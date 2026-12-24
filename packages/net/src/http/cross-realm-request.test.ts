@@ -1,6 +1,6 @@
 /**
  * Integration: `http.request`/`http.get` reaching a server in ANOTHER Worker
- * realm (ADR-0180, ADR-0633). A loopback miss in this realm's port registry
+ * realm (ADR-0180, ADR-0676). A loopback miss in this realm's port registry
  * probes the per-port BroadcastChannel; a realm that owns the port (here a
  * `serveSiblingRealms`, as every bound port has) answers. Both ends share one Node realm over
  * BroadcastChannel — same primitive the playground uses page↔worker.

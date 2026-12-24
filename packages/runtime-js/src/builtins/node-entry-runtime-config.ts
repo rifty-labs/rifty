@@ -4,7 +4,6 @@ import {
   readKernelEntryBootstrap,
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
-import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
 
@@ -50,6 +49,8 @@ export interface NodeEntryProgramLaunch {
 export interface NodeEntryEvalLaunch {
   readonly kind: 'eval';
   readonly source: string;
+  /** The program is what the child's stdin delivers; `source` is ''. */
+  readonly fromStdin?: true;
   readonly print: boolean;
   readonly execArgv: readonly string[];
   readonly remoteFs: boolean;
@@ -70,6 +71,8 @@ export interface NodeEntryWorkerThreadLaunch {
   /** Inherited guest mount point of that project (ADR-0531). */
   readonly publicRoot?: string;
   readonly threadId: number;
+  /** The program of a `{ eval: true }` Worker, instead of a file. */
+  readonly source?: string;
   /** `structuredClone` of the parent's `workerData`; opaque here, never copied or frozen (Node). */
   readonly workerData?: unknown;
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
@@ -92,6 +95,16 @@ type NodeEntryWorkerEntry = Extract<WorkerEntryDescriptor, { readonly kind: 'url
 interface NodeEntryWorkerConfig {
   readonly url: string;
   readonly hostRuntime: Readonly<Record<string, string>> | null;
+  readonly projectRoots?: NodeEntryProjectRoots;
+}
+
+/**
+ * The project's roots for the threads and children of a realm that is no node entry itself (the dev
+ * server's): they read through its host (ADR-0647), which does not know its view.
+ */
+export interface NodeEntryProjectRoots {
+  readonly remoteFsRoot: string;
+  readonly publicRoot: string;
 }
 
 let nodeEntryWorkerConfig: NodeEntryWorkerConfig | null = null;
@@ -184,17 +197,6 @@ function stringArrayOwnField(
     }
   }
   return Object.freeze([...value]);
-}
-
-/** A launch's startup tokens: re-compiled, so a token no child can honour is a protocol error. */
-function startupExecArgvValue(value: unknown): readonly string[] | undefined {
-  if (value === undefined) return undefined;
-  try {
-    return compileNodeStartupOptions(value, 'child_process.fork').execArgv;
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new TypeError(`node-entry bootstrap launch.execArgv is not carriable: ${reason}`);
-  }
 }
 
 export function snapshotNodeEntryRuntimeBindings(
@@ -373,7 +375,9 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const previewScope = previewScopeValue(optionalOwnField(record, 'previewScope'));
     const terminal = optionalOwnField(record, 'terminal');
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
-    const execArgv = startupExecArgvValue(optionalOwnField(record, 'execArgv'));
+    const execArgv = Object.hasOwn(record, 'execArgv')
+      ? stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch')
+      : undefined;
     const sh = optionalOwnField(record, 'sh');
     if (sh !== undefined && (typeof sh !== 'string' || sh === '')) {
       throw new TypeError('node-entry bootstrap launch.sh must be a non-empty string');
@@ -401,6 +405,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       [
         'kind',
         'source',
+        'fromStdin',
         'print',
         'execArgv',
         'remoteFs',
@@ -413,6 +418,10 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       'node-entry bootstrap eval launch',
     );
     const source = stringOwnField(record, 'source', 'node-entry bootstrap launch');
+    const fromStdin = optionalOwnField(record, 'fromStdin');
+    if (fromStdin !== undefined && (fromStdin !== true || source !== '')) {
+      throw new TypeError("node-entry bootstrap launch.fromStdin must be true, with source ''");
+    }
     const print = booleanOwnField(record, 'print', 'node-entry bootstrap launch');
     const execArgv = stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch');
     const remoteFs = booleanOwnField(record, 'remoteFs', 'node-entry bootstrap launch');
@@ -424,6 +433,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     return Object.freeze({
       kind: 'eval',
       source,
+      ...(fromStdin === undefined ? {} : { fromStdin }),
       print,
       execArgv,
       remoteFs,
@@ -445,6 +455,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'remoteFsRoot',
         'publicRoot',
         'threadId',
+        'source',
         'workerData',
         'runtimeBindings',
         'execArgv',
@@ -458,15 +469,21 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       requiredOwnField(record, 'threadId', 'node-entry bootstrap launch'),
       'node-entry bootstrap launch.threadId',
     );
+    const source = optionalOwnField(record, 'source');
+    if (source !== undefined && typeof source !== 'string')
+      throw new TypeError('node-entry bootstrap launch.source must be a string');
     const workerData = optionalOwnField(record, 'workerData');
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
-    const execArgv = startupExecArgvValue(optionalOwnField(record, 'execArgv'));
+    const execArgv = Object.hasOwn(record, 'execArgv')
+      ? stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch')
+      : undefined;
     return Object.freeze({
       kind: 'worker-thread',
       remoteFs,
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),
       ...(publicRoot === undefined ? {} : { publicRoot }),
       threadId,
+      ...(source === undefined ? {} : { source }),
       ...(workerData === undefined ? {} : { workerData }),
       ...(runtimeBindings === undefined
         ? {}
@@ -546,6 +563,7 @@ export function buildConfiguredNodeEntryWorkerEntry(launch: NodeEntryLaunch): No
   }
   const nestedLaunch: NodeEntryLaunch = {
     ...launch,
+    ...(current === null ? config.projectRoots : {}),
     ...(inheritedRoot !== undefined && launch.remoteFs
       ? {
           remoteFsRoot: inheritedRoot,
@@ -587,10 +605,15 @@ export function readNodeEntryBootstrapIfPresent(): NodeEntryBootstrapPayload | n
 export function configureNodeEntryWorkerRuntime(
   url: string | URL,
   hostRuntime: Readonly<Record<string, string>>,
+  projectRoots?: NodeEntryProjectRoots,
 ): void {
   const nextUrl = snapshotUrl(url);
   const nextHostRuntime = snapshotHostRuntime(hostRuntime);
-  nodeEntryWorkerConfig = { url: nextUrl, hostRuntime: nextHostRuntime };
+  nodeEntryWorkerConfig = {
+    url: nextUrl,
+    hostRuntime: nextHostRuntime,
+    ...(projectRoots === undefined ? {} : { projectRoots }),
+  };
 }
 
 /** URL-only compatibility seam: a previous host snapshot is invalid now. */

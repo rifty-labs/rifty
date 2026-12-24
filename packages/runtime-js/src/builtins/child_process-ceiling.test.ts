@@ -9,7 +9,7 @@
  *   - the ripgrep tool -> the ripgrep BINARY
  * runtime-js alone (no host executor, ADR-0595) has no `git` and no `bash`, so
  * spawning either fails as Node fails on a machine without it (with the shell's
- * executor `git` is `child_process.spawn.shell-command`, `bash` still ENOENT):
+ * executor `git` runs, `bash` is still ENOENT):
  * an `'error'` with ENOENT, `'close'` with -2, nothing on stderr
  * (parity: cases/child_process/missing-command-error). It MUST NOT fake-succeed.
  *
@@ -115,12 +115,11 @@ describe('spawn ceiling (F09 / Q-2026-05-30-063) — impossible tools are walled
   });
 });
 
-// Node 24.16.0: `echo 1+2 | node -p` (also `-p ''`, `--print=`) prints 3 — the program
-// comes from stdin, which rifty's launcher does not read: a named refusal, never `undefined`.
-describe('node --print without a source', () => {
-  it.each([[['-p']], [['-p', '']], [['--print=']], [['-p', '--']], [['-p', '-']]])('%j', (args) => {
+// Node runs the program stdin delivers; a same-realm child has no eval launch: never a silent no-op.
+describe('a program on stdin without a Worker route', () => {
+  it.each([[[]], [['-']], [['-p']]])('%j', (args) => {
     expect(() => spawn('node', args)).toThrow(
-      expect.objectContaining({ feature: 'child_process.spawn.node-print-stdin' }),
+      expect.objectContaining({ feature: 'child_process.spawn.eval.same-realm' }),
     );
   });
 });

@@ -9,6 +9,8 @@ export interface ChildTerminalContext {
   readonly isTTY?: boolean;
   /** fd 0 is the run's terminal (`ctx.terminalInput`), ADR-0619. */
   readonly stdinIsTTY?: boolean;
+  /** fd 2 is the terminal; unsaid, it is where fd 0 or 1 is. */
+  readonly stderrIsTTY?: boolean;
   readonly stdoutIsFile?: boolean;
   readonly cols?: number;
   readonly rows?: number;
@@ -29,8 +31,7 @@ export function childTerminalBootstrap(ctx: ChildTerminalContext): NodeEntryTerm
     stdinIsTTY: ctx.stdinIsTTY === true,
     stdoutIsTTY: isTTY,
     ...(ctx.stdoutIsFile === undefined ? {} : { stdoutIsFile: ctx.stdoutIsFile }),
-    // The shell never redirects stderr: a stage on the terminal by fd 0 or 1 has fd 2 on it.
-    stderrIsTTY: isTTY || ctx.stdinIsTTY === true,
+    stderrIsTTY: ctx.stderrIsTTY ?? (isTTY || ctx.stdinIsTTY === true),
     cols: ctx.cols ?? 80,
     rows: ctx.rows ?? 24,
   };

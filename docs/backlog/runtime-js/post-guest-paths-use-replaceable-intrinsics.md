@@ -5,7 +5,7 @@ title: Runtime lifecycle work after guest code uses guest-replaceable intrinsics
 created: 2026-11-18
 why: The drain, keepalive and exit paths call `Map.prototype.get`, `Function.prototype.bind`, `Promise.prototype.constructor` and `process.emit` through the live globals, so guest code can change or hang its own run's outcome.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts]
+code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
 ---
 
 ## Context
@@ -111,12 +111,7 @@ the emitter (`exit()` under a replaced
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
 
-Sandbox capture path (PR #424 cross-review round 2): the end state is captured in the guest's
-realm after the run's status is out, through the codec's `DataView` writes and the FS walk, so a
-guest that replaced those intrinsics runs its own code there and can leave any tree the codec
-accepts (`setUint16` turning `a` into `b`: `/workspbce`, exit 0, no `stateRefused`) or hang the
-run (`timeout`, rolled back); its output there is dropped. That path is the goal unit
-`distribution/isolate-host-sandbox-capture-outside-guest-realm`.
+Sandbox capture path (PR #424 cross-review round 2): closed by ADR-0626 — end-state capture (plain and template-layered) now runs solely through load-time primordials over private VFS closure state (`tools/checks/primordials-only.mjs`) with error sealing across `isolated-vm`. Post-guest runtime lifecycle paths *before* capture remain in this item.
 
 Measured in the isolate host (ADR-0557) @ 2cbb37c50, each against `node -e`:
 `Map.prototype.get = () => { throw new Error('boom') }; console.log(1)` → the
@@ -354,6 +349,19 @@ fails (`exportNames.has is not a function`).
 `Memory#buffer` at a realm's first block: `WebAssembly.Module = function () { throw Error('x') }`,
 then `createHash('sha512').update(200 B)` throws `x`, Node the digest. Main read no wasm.
 
+**VFS metadata mirror** (ADR-0628, PR speed-vfs-mirror-meta): a COI guest that replaces `Worker.prototype.postMessage`
+before spawning reads the spawn spec, the mirror's `SharedArrayBuffer` included (as `syncRing`), and can write fake
+metadata its project's other Workers read; contents and mutations stay owner-checked.
+In-realm, without a spawn: a guest that replaces `Atomics.load` receives the mirror client's view over that buffer on
+its next metadata read, a replaced `Int32Array` the buffer itself once it has grown (`vfs/src/mirror/client.ts`
+`#section`); same reach.
+Its own answers (covered root: the npm image): the reader runs in the guest realm at call time — `Atomics.load`,
+`new Int32Array`/`Uint16Array`, `String.prototype.split`, `Array.prototype.push` read live, so a replacement changes or
+throws that guest's `stat`/`readdir`/`exists` there; every other `fs` call through the view runs
+`Function.prototype.apply` live (replaced: its writes throw). Node reads none; the owner's answers are unaffected.
+Polluted `Object.prototype`: with `Object.prototype.found` set, the reader takes a miss under the covered root for a hit
+(`client.ts` tests `'found' in` its walk result): `existsSync('<root>/missing')` `true`, the owner's and Node's `false`.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
@@ -380,7 +388,6 @@ the class came back four rounds running, so no more point captures there):
 
 | program | Node | rifty | main |
 |---|---|---|---|
-| `new EventEmitterAsyncResource({ name }).emit('x')`, `Function.prototype.apply` replaced | `false` | throws (`AsyncResource#runInAsyncScope`, live `fn.apply`) | no such class |
 | the listener past the limit, `Array.prototype.push` replaced | warns | `on()` throws (`process.emitWarning` → `nextTick`) | throws |
 | a captured rejection, `push` replaced from `emit` through the tick | `'error'` delivered | lost; `unhandledRejection` of the replacement's throw (SDK the same; Workbench: exit 1, no stdout, a fatal `guest push` from `node-program-lifecycle.ts`) | no `captureRejections` |
 | the listener past the limit, `Array.prototype.includes` replaced | throws (its inspect reads it live) | warns | warns |

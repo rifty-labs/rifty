@@ -4,7 +4,7 @@ status: draft
 title: Ctrl+C in the Workbench terminal runs a program's SIGINT handler, as on a Linux PTY
 created: 2026-12-18
 why: Node calls a `process.on('SIGINT')` handler and the program picks its own status; rifty ends the program (130) without calling it, so Vite, servers and CLIs that clean up on SIGINT skip their cleanup
-sources: [docs/adr/terminal/0619-owner-line-discipline-makes-terminal-stdin-a-node-tty.md, docs/backlog/runtime-js/process-self-signal-listener.md, docs/backlog/distribution/no-coi-stop-sigint-listener-status.md]
+sources: [docs/adr/terminal/0619-owner-line-discipline-makes-terminal-stdin-a-node-tty.md, docs/backlog/distribution/no-coi-stop-sigint-listener-status.md]
 code: [packages/shell/src/terminal-line-discipline.ts, packages/workbench/src/workers/pty-server.ts, packages/workbench/src/glue/run-foreground-child.ts, packages/runtime-js/src/builtins/process.ts]
 ---
 
@@ -25,10 +25,13 @@ until its next read returns (`owner.txt`; bash ends the whole pipeline).
 Main's page Ctrl+C (`pty:signal` → abort) behaves the same.
 
 The discipline's ISIG calls the run's abort; `runForegroundChild` kills the
-child. Catchable signals other than SIGUSR2 are not delivered to a guest
-(`#receiveSignal` throws `process.signal`). Same family:
-`runtime-js/process-self-signal-listener` (self `SIGUSR2`),
+child: `handle.kill`, a hard end. `handle.signal` delivers a catchable signal
+since 2026-12-23 (ADR-0634); the stop does not use it. Same family:
 `distribution/no-coi-stop-sigint-listener-status` (no-COI stop status).
+
+Seen with Vite 8.4.1: its SIGINT listener removes `node_modules/.vite/lock/*`;
+after a rifty stop the file stays. The next start clears it, its pid being gone
+(`tests/browser-unit/vite-restart-lock.spec.ts`).
 
 ### Process tree (#929, decision 176, 2026-12-19)
 
@@ -38,8 +41,9 @@ pinned as declared):
 
 | | output after the child's shape line | status |
 |---|---|---|
-| Node 24.16.0 under script(1) | `^C` | 130 |
-| rifty head (PR #929) | `^CP exit null SIGTERM isRaw=false` (through sh: `P exit 143 null`) | run.exited `signal: 'SIGTERM'` |
+| Node 24.16.0 under a PTY, 25 of 25, direct and through sh | `^C` | SIGINT (bash: 130) |
+| the same, the parent listening for SIGINT, 25 of 25 | `^CP exit null SIGINT isRaw=false` | 0 |
+| rifty | `^CP exit null SIGTERM isRaw=false` | run.exited `signal: 'SIGTERM'` |
 | rifty main a2b967d39 (child not a TTY there) | `^CP exit null SIGTERM isRaw=false` | run.exited `signal: 'SIGTERM'` |
 
 rifty ends the child first; the parent's `'exit'` listener runs and prints.

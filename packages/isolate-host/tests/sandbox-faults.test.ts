@@ -148,7 +148,7 @@ describe('state that cannot be kept', () => {
   });
 
   carrier(
-    'a guest that breaks the intrinsics its capture uses gets a result, not a rejection',
+    'a guest that breaks intrinsics still keeps its writes and gets a result, not a rejection',
     async () => {
       const sb = await createSandbox();
       try {
@@ -162,12 +162,92 @@ console.log('poisoned');`,
         );
         const r = await sb.exec('poison.js');
         expect(String(r.stdout).startsWith('poisoned\n')).toBe(true);
-        // Its own state only: refused (state of before) or kept — never a rejection.
+        expect(r.stateRefused).toBeUndefined();
         const names = (await sb.list()).map((e) => e.name);
-        expect(names).toContain('keep');
+        expect(names).toEqual(['keep', 'p', 'poison.js']);
         expect(String((await sb.exec('poison.js')).stdout).startsWith('poisoned\n')).toBe(true);
       } finally {
         await sb.destroy();
+      }
+    },
+  );
+
+  carrier(
+    'cap overflow, capture OOM, and timeout/memory rollback hold even with poisoned Error/DataView/RangeError',
+    async () => {
+      const poisonErrors = `
+        const hang = () => { for (;;) {} };
+        Error.prepareStackTrace = hang;
+        Object.defineProperty(Error.prototype, 'stack', { get: hang, set: hang, configurable: true });
+        Object.defineProperty(Error.prototype, 'message', { get: hang, set: hang, configurable: true });
+        Object.defineProperty(RangeError, Symbol.hasInstance, { value: hang, configurable: true });
+        DataView.prototype.setUint32 = hang;
+      `;
+      const sb = await createSandbox({ maxFsBytes: 64 * 1024 });
+      try {
+        await sb.writeFile('keep', 'k');
+        // Cap overflow with poisoned intrinsics: refused TOO_LARGE, state of before kept.
+        await sb.writeFile(
+          'over.js',
+          `require('fs').writeFileSync('big', Buffer.alloc(100 * 1024)); process.on('exit', () => { ${poisonErrors} });`,
+        );
+        expect(await sb.exec('over.js', { timeoutMs: 5000 })).toEqual({
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+          stateRefused: 'ERR_FS_SNAPSHOT_TOO_LARGE',
+        });
+        expect((await sb.list()).map((e) => e.name)).toEqual(['keep', 'over.js']);
+
+        // Timeout rollback with poisoned intrinsics: rolled back cleanly.
+        await sb.writeFile(
+          'timeout.js',
+          `require('fs').writeFileSync('partial', 'x'); ${poisonErrors} for (;;) {}`,
+        );
+        expect(await sb.exec('timeout.js', { timeoutMs: 1500 })).toMatchObject({
+          exitCode: null,
+          termination: 'timeout',
+        });
+        expect((await sb.list()).map((e) => e.name)).toEqual(['keep', 'over.js', 'timeout.js']);
+
+        // Memory rollback with poisoned intrinsics: rolled back cleanly.
+        await sb.writeFile(
+          'mem.js',
+          `require('fs').writeFileSync('partial', 'x'); ${poisonErrors} const a = []; for (;;) a.push({ x: Math.random(), s: 'y'.repeat(100) });`,
+        );
+        expect(await sb.exec('mem.js', { memoryLimitMb: 64, timeoutMs: 30_000 })).toMatchObject({
+          exitCode: null,
+          termination: 'memory',
+        });
+        expect((await sb.list()).map((e) => e.name)).toEqual([
+          'keep',
+          'mem.js',
+          'over.js',
+          'timeout.js',
+        ]);
+      } finally {
+        await sb.destroy();
+      }
+      // Capture OOM with poisoned Error/RangeError/DataView: refused CAPTURE cleanly, no hang.
+      const sbOom = await createSandbox();
+      try {
+        await sbOom.writeFile('keep', 'k');
+        await sbOom.writeFile(
+          'oom-capture.js',
+          `for (let i = 0; i < 3; i++) require('fs').writeFileSync('big' + i, Buffer.alloc(10 << 20, 1));
+process.on('exit', () => { ${poisonErrors} });`,
+        );
+        expect(
+          await sbOom.exec('oom-capture.js', { memoryLimitMb: 64, timeoutMs: 10_000 }),
+        ).toEqual({
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+          stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_CAPTURE',
+        });
+        expect((await sbOom.list()).map((e) => e.name)).toEqual(['keep', 'oom-capture.js']);
+      } finally {
+        await sbOom.destroy();
       }
     },
   );
@@ -407,12 +487,11 @@ describe('the isolate of a run ends with it', () => {
 });
 
 /**
- * The end state is authored by the guest. Whatever its realm makes of the
- * capture — bytes over the cap, not bytes, a throw, a hang — is that call's
- * result (`stateRefused`, or `timeout` for a hang), the state of before stays,
- * and a neighbour call on the same worker gets its exact result.
+ * End-state capture runs through load-time primordials over private closure state: guest code
+ * replacing `Uint8Array` or `DataView` cannot alter, fail, or hang the capture, and a neighbour
+ * call on the same worker gets its exact result.
  */
-describe('a guest-authored end state is judged as that call’s result', () => {
+describe('end-state capture resists guest intrinsic poisoning', () => {
   const POISON: Record<string, string> = {
     'over the cap': `const U = Uint8Array; globalThis.Uint8Array = new Proxy(U, { construct: (t, [n, ...r]) => typeof n === 'number' ? new U(n + 70000) : new U(n, ...r) });`,
     'not bytes': `const U = Uint8Array; globalThis.Uint8Array = new Proxy(U, { construct: (t, a) => (typeof a[0] === 'number' ? {} : new U(...a)) });`,
@@ -435,26 +514,14 @@ describe('a guest-authored end state is judged as that call’s result', () => {
         neighbour: unknown;
         shared: number;
         names: string[];
+        next: string;
       };
       expect(v.neighbour).toEqual({ stdout: 'n\n', stderr: '', exitCode: 0 });
       expect(v.shared).toBe(1);
-      expect(v.exec.stdout).toBe('ran\n');
-      expect(v.exec.rejected).toBeUndefined();
-      // The guest's own error text never reaches the host: the code is the trusted side's.
+      expect(v.exec).toEqual({ stdout: 'ran\n', stderr: '', exitCode: 0 });
       expect(JSON.stringify(v.exec)).not.toContain('evil');
-      // A codec whose capture resists the poison keeps the run's end state: honest too.
-      const kept = v.exec.exitCode === 0 && v.exec.stateRefused === undefined;
-      if (kept) expect(v.names).toEqual(['keep', 'new', 'p.js']);
-      else {
-        if (label === 'hangs')
-          expect(v.exec).toMatchObject({ exitCode: null, termination: 'timeout' });
-        else
-          expect(v.exec).toMatchObject({
-            exitCode: 0,
-            stateRefused: expect.stringMatching(/^ERR_/),
-          });
-        expect(v.names).toEqual(['keep', 'p.js']);
-      }
+      expect(v.names).toEqual(['keep', 'new', 'p.js']);
+      expect(v.next).toBe('ran\n');
     });
   }
 });
@@ -705,7 +772,8 @@ describe('every early end of a sandbox run carries its state fate (audit, manage
   // `import()` ends a run from inside the isolate (ADR-0557 gap): before, a sandbox run ended so
   // was read as a protocol violation and took its worker's neighbours with it.
   // rifty's loader serves `import()` written in a file (corpus rows); source compiled by
-  // `vm` reaches the isolate's native hook, the declared gap that ends the run.
+  // `vm` or through a passed `Function` reaches the isolate's native hook, the declared gap that
+  // ends the run.
   const FORMS: Record<string, Record<string, string>> = {
     'vm.runInThisContext': {
       'i.js':
@@ -715,6 +783,11 @@ describe('every early end of a sandbox run carries its state fate (audit, manage
     'vm in a timer': {
       'i.js':
         "require('fs').writeFileSync('w', '1'); setTimeout(() => require('vm').runInThisContext(\"import('./x.js')\"), 5)",
+      'x.js': 'module.exports = 7',
+    },
+    'a passed Function (ADR-0641)': {
+      'i.js':
+        "require('fs').writeFileSync('w', '1'); const F = Function; new F(\"return import('./x.js')\")()",
       'x.js': 'module.exports = 7',
     },
   };
@@ -1286,36 +1359,69 @@ describe('external review round 3 (manager 2026-11-23)', () => {
 });
 
 describe('a refused write leaves the state as it was, times included (Greptile, PR #419)', () => {
-  // The state's clock is this process's `Date.now()`. On the OS's, the refused writes come a whole
-  // run after every time `before` shows; one an hour on (supplied) cannot share a millisecond.
+  // The state's clock is the process's `Date.now()` captured at module load (ADR-0626). On the
+  // OS's, the refused writes come a whole run after every time `before` shows; on the supplied
+  // clock (installed via `--import` preload before `@riftydev/isolate-host` evaluates), the clock
+  // jumps +1 hour — proved by a control write observing the shifted mtime.
+  const CLOCK_PRELOAD = pathToFileURL(
+    fileURLToPath(new URL('./fixtures/clock-offset/preload.mjs', import.meta.url)),
+  ).href;
+
   carrier.each([
     ['the OS clock', 0],
     ['a clock an hour on', 3_600_000],
   ])(
     'overwrite, new file, new directories: the next run sees the same times (%s)',
     async (_, ahead) => {
-      const sb = await createSandbox({ maxFsBytes: 64 << 10 });
-      const now = Date.now;
-      try {
-        await sb.writeFile('d/f', 'old');
-        await sb.writeFile(
-          'st.js',
-          "const fs = require('fs'); console.log(JSON.stringify(process.argv.slice(2).map((p) => { const s = fs.statSync(p); return [p, s.mtimeMs, s.ctimeMs, s.atimeMs, s.birthtimeMs, s.size]; })), JSON.stringify(fs.readdirSync('d')))",
-        );
-        const seen = async () =>
-          (await sb.exec('st.js', { args: ['d', 'd/f', '/workspace'] })).stdout;
-        const before = await seen();
-        Date.now = () => now() + ahead;
-        const big = new Uint8Array(70 << 10);
-        for (const path of ['d/f', 'd/new', 'd/x/y/z', 'e/f'])
-          await expect(sb.writeFile(path, big)).rejects.toMatchObject({
-            code: 'ERR_ISOLATE_HOST_SANDBOX_FULL',
+      const { value } = await consumer(
+        `
+        const sb = await createSandbox({ maxFsBytes: 64 << 10 });
+        try {
+          await sb.writeFile('d/f', 'old');
+          await sb.writeFile(
+            'st.js',
+            "const fs = require('fs'); console.log(JSON.stringify(process.argv.slice(2).map((p) => { const s = fs.statSync(p); return [p, s.mtimeMs, s.ctimeMs, s.atimeMs, s.birthtimeMs, s.size]; })), JSON.stringify(fs.readdirSync('d')))",
+          );
+          const seen = async () =>
+            (await sb.exec('st.js', { args: ['d', 'd/f', '/workspace'] })).stdout;
+          const before = await seen();
+          const beforeMtime = JSON.parse(before.split(' ')[0])[1][1];
+          globalThis.__riftyClockAhead = ${ahead};
+          const big = new Uint8Array(70 << 10);
+          const codes = [];
+          for (const path of ['d/f', 'd/new', 'd/x/y/z', 'e/f']) {
+            try { await sb.writeFile(path, big); codes.push('ok'); }
+            catch (e) { codes.push(e && e.code); }
+          }
+          const afterRefused = await seen();
+          // Control write while offset is active: proves the supplied clock actually shifts VFS times.
+          await sb.writeFile('d/control', 'ok');
+          const controlOut = (await sb.exec('st.js', { args: ['d/control'] })).stdout;
+          const controlMtime = JSON.parse(controlOut.split(' ')[0])[0][1];
+          globalThis.__riftyClockAhead = 0;
+          out({
+            codes,
+            unchanged: afterRefused === before,
+            controlDelta: controlMtime - beforeMtime,
           });
-        Date.now = now;
-        expect(await seen()).toBe(before);
-      } finally {
-        Date.now = now;
-        await sb.destroy();
+        } finally {
+          await sb.destroy();
+        }`,
+        { flags: ahead > 0 ? ['--import', CLOCK_PRELOAD] : [] },
+      );
+      expect(value).toMatchObject({
+        codes: [
+          'ERR_ISOLATE_HOST_SANDBOX_FULL',
+          'ERR_ISOLATE_HOST_SANDBOX_FULL',
+          'ERR_ISOLATE_HOST_SANDBOX_FULL',
+          'ERR_ISOLATE_HOST_SANDBOX_FULL',
+        ],
+        unchanged: true,
+      });
+      if (ahead > 0) {
+        expect((value as { controlDelta: number }).controlDelta).toBeGreaterThanOrEqual(
+          ahead - 5_000,
+        );
       }
     },
   );

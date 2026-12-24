@@ -1,5 +1,5 @@
 /**
- * Undici's fetch algorithm and dispatcher (ADR-0633) over `node:http`'s transport (`httpExchange`): to
+ * Undici's fetch algorithm and dispatcher (ADR-0676) over `node:http`'s transport (`httpExchange`): to
  * a server of the project, or out through the browser. Undici keeps what a browser transport would
  * take over: the headers sent, redirects, content codings, streaming.
  */
@@ -75,7 +75,6 @@ class Exchange {
   readonly #owner: FetchCaller['owner'];
   readonly #processEnd: FetchCaller['end'];
   readonly #connection = new AbortController();
-  #uploading = false;
 
   constructor(errors: FetchAlgorithm['errors'], request: DispatchRequest, caller: FetchCaller) {
     this.#errors = errors;
@@ -107,8 +106,8 @@ class Exchange {
       });
       release();
       await this.#receive(answer);
-      // Answered before the upload ended: the connection goes.
-      if (this.#uploading) close();
+      // The connection goes with its exchange, an upload it did not wait for too.
+      close();
     } catch (error) {
       const reset = (error as { code?: unknown } | null)?.code === 'ECONNRESET';
       this.#fail(reset ? new this.#errors.SocketError('other side closed') : error);
@@ -152,10 +151,8 @@ class Exchange {
       written += chunk?.byteLength ?? 0;
       if (length !== null && (chunk === undefined ? written !== length : written > length))
         throw new this.#errors.RequestContentLengthMismatchError();
-      if (chunk === undefined || written === length) this.#uploading = false;
       return chunk;
     };
-    this.#uploading = true;
     let first = await next();
     if (first === undefined) return empty;
     const stream = new ReadableStream<Uint8Array>(

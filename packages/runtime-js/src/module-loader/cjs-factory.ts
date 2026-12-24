@@ -1,8 +1,13 @@
+import { setColumnShifts } from '../internal/error-stack-hook.ts';
+import { HostFunction } from '../internal/host-function.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 
 // biome-ignore lint/security/noGlobalEval: validated CJS function bodies need native source coordinates.
 const indirectEval = eval;
 const objectDefineProperty = Object.defineProperty;
+const reflectApply = Reflect.apply;
+const mapGet = Map.prototype.get;
+const mapSet = Map.prototype.set;
 type Factory = (...args: unknown[]) => unknown;
 /** Line-1 prefix length of the last shared-line factory compiled per filename. */
 const lineOnePrefix = new Map<string, number>();
@@ -12,7 +17,7 @@ const lineOnePrefix = new Map<string, number>();
  * source (the fatal report projects them back); undefined when not compiled.
  */
 export function cjsLineOnePrefix(filename: string): number | undefined {
-  return lineOnePrefix.get(filename);
+  return reflectApply(mapGet, lineOnePrefix, [filename]) as number | undefined;
 }
 
 /**
@@ -34,6 +39,15 @@ const NODE_WRAPPER = 'exports,require,module,__filename,__dirname';
 const NODE_PARAMS = NODE_WRAPPER.split(',');
 
 /**
+ * The source alone must be a function body (Node compileFunction): only then are its braces its
+ * own, so no `}` of it can close the wrapper and run a line outside it. A single-line `filename`
+ * is a line comment's text: the verdict is then the source's alone.
+ */
+export function assertCjsFunctionBody(source: string, filename: string): void {
+  new HostFunction(...NODE_PARAMS, `${source}\n//# sourceURL=${filename}`);
+}
+
+/**
  * Node's `compileFunction` wrapper keeps every source line where it is. The
  * anonymous indirect-eval prefix shares the source's first line, so every
  * line keeps its native number; only line 1 columns move by the prefix
@@ -47,27 +61,35 @@ export function compileCjsFactory(
   source: string,
   filename: string,
   childGlobal?: object,
+  shifts: readonly number[] = [],
+  bodyChecked = false,
 ): (...helperValues: unknown[]) => Factory {
   const sourceURL = `\n//# sourceURL=${filename}`;
-  // The source alone must be a function body (Node compileFunction): only
-  // then are its braces its own, so no `}` of it can close the wrapper and
-  // run a line outside it. The wrapper text is never part of this check.
-  new Function(...NODE_PARAMS, `${source}${sourceURL}`);
+  const multiline = /[\r\n\u2028\u2029]/.test(filename);
+  // The wrapper text is never part of this check. `bodyChecked`: the source passed it ahead.
+  if (!bodyChecked || multiline) assertCjsFunctionBody(source, filename);
   const body = asWrappedBody(source);
   // Child aliases are bound after the body so adding one costs no source columns.
   // V8 infers "eval" for the anonymous factory on the ordinary indirect-eval path.
-  const head = childGlobal ? 'this.eval=' : 'return ';
+  const head = childGlobal ? 'this.eval=' : 'return    '; // Same width: line-1 columns match.
   const tail = childGlobal ? `;let ${CHILD_GLOBALS}=this.globals;return this.eval;` : '';
   const wrapper = `${head}function(${NODE_WRAPPER}){`;
   const definition = `${wrapper}${body}\n}${tail}`;
   const prefix = `(function(${helpers.join(',')}){`;
-  const multiline = /[\r\n\u2028\u2029]/.test(filename);
   const outer = (
     multiline
-      ? new Function(...helpers, `${definition}${sourceURL}`)
+      ? new HostFunction(...helpers, `${definition}${sourceURL}`)
       : indirectEval(`${prefix}${definition}})${sourceURL}`)
   ) as (...helperValues: unknown[]) => Factory;
-  if (!multiline) lineOnePrefix.set(filename, prefix.length + wrapper.length);
+  if (!multiline) {
+    const prefixed = prefix.length + wrapper.length;
+    reflectApply(mapSet, lineOnePrefix, [filename, prefixed]);
+    // Line 1 alone starts behind the prefix.
+    setColumnShifts(
+      filename,
+      shifts.map((value, i) => (i % 3 === 1 && shifts[i - 1] === 1 ? value + prefixed : value)),
+    );
+  }
   return (...helperValues) => {
     const factory = childGlobal
       ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues)

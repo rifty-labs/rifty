@@ -1,11 +1,12 @@
 /**
- * One HTTP exchange between two realms of a project (ADR-0180, ADR-0633): the request goes out on the
+ * One HTTP exchange between two realms of a project (ADR-0180, ADR-0676): the request goes out on the
  * port's channel; the owner answers on the exchange's own channel, where every later frame goes.
- * Each side sends one body and receives one, so the body frames need no direction. A chunk goes
- * only on the reader's `pull`: the backpressure of both bodies.
+ * Each side sends one body and receives one, so the body frames need no direction. A sender is at
+ * most a window ahead of the reader's `pull`s: the backpressure of both bodies.
  */
 import { type HttpExchangeRequest, openHostBroadcastChannel } from '@riftydev/io';
-import type { PortHandler } from '../port-registrations.ts';
+import { type PortHandler, bridgeHold, connectionClosed, holdLoop } from '../port-registrations.ts';
+import { REALM, holdPort, holdRealm, onRealmDeath, watchPort } from './realm-life.ts';
 
 type HeaderPairs = readonly (readonly [string, string])[];
 
@@ -29,8 +30,8 @@ type ExchangeFrame =
       readonly headers: HeaderPairs;
       readonly body: boolean;
     }
-  /** Room for one more chunk; the first needs none (`accept` and `head` say its reader is there). */
-  | { readonly type: 'pull' }
+  /** The reader took so many bytes. */
+  | { readonly type: 'pull'; readonly bytes: number }
   | { readonly type: 'chunk'; readonly data: Uint8Array }
   | { readonly type: 'end' }
   /** The reader wants no more of this body; the exchange goes on. */
@@ -46,36 +47,27 @@ interface WireError {
 
 /** Bounds one structured clone, and what is in flight unread. */
 const MAX_CHUNK_BYTES = 64 * 1024;
-/** Frames a realm posted right before it died may still be on their way: another pipe than locks. */
-const LAST_FRAMES_MS = 100;
+/**
+ * Sent ahead of the reader, as Node's kernel takes about 2.6 MB for it: a program that gave a smaller
+ * answer is done, and its process may end.
+ */
+const WINDOW_BYTES = 2.5 * 1024 * 1024;
 /** Past any timer: only its hold on the event loop is used. */
 const NEVER_MS = 2 ** 31 - 1;
 
-/** The port's channel, and the lock its owner holds while it is bound. */
 const portName = (port: number): string => `rifty:loopback-port:${port}`;
+const exchangeName = (requestId: string): string => `rifty:loopback:${requestId}`;
 
 const randomId = (): string => Math.random().toString(36).slice(2);
 
-// A killed realm says nothing, but its Web Locks go: each realm in an exchange holds its own for
-// life, and the peer waits for it. Read now: a guest may replace `navigator`.
-const { navigator } = globalThis;
-const REALM = randomId();
-const realmLock = (realm: string): string => `rifty:realm:${realm}`;
-let held: Promise<void> | undefined;
-function holdRealmLock(): Promise<void> {
-  held ??= new Promise((resolve, reject) => {
-    navigator.locks
-      .request(realmLock(REALM), () => {
-        resolve();
-        return new Promise(() => {});
-      })
-      .catch(reject);
-  });
-  return held;
-}
-
 function hangUp(): Error {
   return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+}
+
+/** libuv's, of a connection its server never accepted. */
+function connectionReset(): Error {
+  const fields = { code: 'ECONNRESET', errno: -104, syscall: 'read' };
+  return Object.assign(new Error('read ECONNRESET'), fields);
 }
 
 function wireError(err: unknown): WireError {
@@ -105,12 +97,15 @@ class RealmExchange {
   /** A half not finished yet: this side's body, the peer's. */
   #sending: boolean;
   #receiving = true;
+  /** The server's connection, which can outlive both: a head went out alone. */
+  #serving: boolean;
   #source: ReadableStreamDefaultReader<Uint8Array> | undefined;
   #sink: ReadableStreamDefaultController<Uint8Array> | undefined;
+  /** The peer's chunks its reader has not asked for yet. */
+  readonly #inbox: Uint8Array[] = [];
   /** The reader waits for a chunk. */
   #arrived: (() => void) | undefined;
-  /** The peer may send a chunk: its first always. */
-  #granted = true;
+  /** Bytes the peer's reader has room for. */
   #credits = 0;
   #credited: (() => void) | undefined;
   onAccept: (() => void) | undefined;
@@ -127,10 +122,11 @@ class RealmExchange {
     lost: (err: Error) => void,
     socket?: SocketTimer,
   ) {
+    this.#serving = socket === undefined;
     this.#sending = sending;
     this.#lost = lost;
     this.#socket = socket;
-    this.#channel = openHostBroadcastChannel(`rifty:loopback:${requestId}`);
+    this.#channel = openHostBroadcastChannel(exchangeName(requestId));
     this.#channel.addEventListener('message', this.#onMessage);
   }
 
@@ -145,14 +141,16 @@ class RealmExchange {
 
   /** The peer's reader is there. */
   opened(peerRealm?: string): void {
-    this.#credits++;
+    this.#credits += WINDOW_BYTES;
     this.#credited?.();
-    if (peerRealm === undefined) return;
-    navigator.locks
-      .request(realmLock(peerRealm), { signal: this.#over.signal }, () => {
-        setTimeout(() => this.#end(hangUp()), LAST_FRAMES_MS);
-      })
-      .catch(() => {}); // Over first: the wait is aborted.
+    if (peerRealm !== undefined)
+      onRealmDeath(peerRealm, this.#over.signal, () => this.#end(hangUp()));
+  }
+
+  /** The server's connection closed. */
+  served(): void {
+    this.#serving = false;
+    this.#finish();
   }
 
   /** This side ends the connection. */
@@ -168,18 +166,30 @@ class RealmExchange {
         start: (controller) => {
           this.#sink = controller;
         },
-        pull: () => {
-          if (!this.#granted) this.post({ type: 'pull' });
-          this.#granted = true;
-          this.#hold(true);
-          return new Promise<void>((resolve) => {
-            this.#arrived = resolve;
-          });
+        pull: async () => {
+          while (this.#sink && this.#inbox.length === 0 && this.#receiving) {
+            this.#hold(true);
+            await new Promise<void>((resolve) => {
+              this.#arrived = resolve;
+            });
+          }
+          const chunk = this.#inbox.shift();
+          if (chunk) {
+            this.#hold(false);
+            this.post({ type: 'pull', bytes: chunk.byteLength });
+            this.#sink?.enqueue(chunk);
+          }
+          if (!this.#receiving && this.#inbox.length === 0) {
+            this.#sink?.close();
+            this.#sink = undefined;
+          }
         },
         cancel: () => {
           this.#sink = undefined;
+          this.#inbox.length = 0;
           this.#arrived?.();
-          cancelled();
+          // All of it is here: the peer sends no more.
+          if (this.#receiving) cancelled();
         },
       },
       new ByteLengthQueuingStrategy({ highWaterMark: MAX_CHUNK_BYTES }),
@@ -206,9 +216,9 @@ class RealmExchange {
         if (done) break;
         for (let offset = 0; offset < value.byteLength; offset += MAX_CHUNK_BYTES) {
           await this.#credit();
-          this.#credits--;
           // Exact copy: cloning a view sends its whole ArrayBuffer (a pooled Buffer: the slab).
           const data = new Uint8Array(value.subarray(offset, offset + MAX_CHUNK_BYTES));
+          this.#credits -= data.byteLength;
           this.post({ type: 'chunk', data });
         }
       }
@@ -242,14 +252,19 @@ class RealmExchange {
   }
 
   #finish(): void {
-    if (!this.#sending && !this.#receiving) this.#close();
+    if (!this.#sending && !this.#receiving && !this.#serving) this.#close();
     else this.#hold(this.#waiting);
   }
 
   #end(err: Error): void {
     if (this.#over.signal.aborted) return;
     this.#close();
-    this.#sink?.error(err);
+    // A body that is here in full is read to its end.
+    if (this.#receiving) {
+      this.#sink?.error(err);
+      this.#sink = undefined;
+      this.#inbox.length = 0;
+    }
     this.#arrived?.();
     this.#lost(err);
     this.#stopSending();
@@ -273,20 +288,16 @@ class RealmExchange {
         this.onHead?.(frame);
         break;
       case 'pull':
-        this.#credits++;
+        this.#credits += frame.bytes;
         this.#credited?.();
         break;
       case 'chunk':
-        this.#granted = false;
-        this.#hold(false);
-        this.#sink?.enqueue(frame.data);
+        if (this.#sink) this.#inbox.push(frame.data);
         this.#arrived?.();
         break;
       case 'end':
-        this.#sink?.close();
-        this.#sink = undefined;
-        this.#arrived?.();
         this.received();
+        this.#arrived?.();
         break;
       case 'stop':
         this.#stopSending();
@@ -302,24 +313,16 @@ class RealmExchange {
 export function serveSiblingRealms(port: number, handler: PortHandler): () => void {
   const channel = openHostBroadcastChannel(portName(port));
   channel.onmessage = ({ data }: MessageEvent<OpenFrame>) => void answer(data, handler);
-  const bound = new AbortController();
-  // Without Web Locks (the isolate, an insecure page) no realm asks for it.
-  void holdPort(port, bound.signal).catch(() => {});
+  const release = holdPort(port);
   return () => {
     channel.close();
-    bound.abort();
+    release();
   };
 }
 
-/** Says the port is bound when its realm cannot: a server busy in synchronous code. */
-async function holdPort(port: number, signal: AbortSignal): Promise<void> {
-  const unbound = new Promise<void>((resolve) => {
-    signal.addEventListener('abort', () => resolve());
-  });
-  await navigator.locks.request(portName(port), { signal }, () => unbound);
-}
-
 async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
+  // The process stays until the answer is out; past it the open connection holds what Node's does.
+  const out = holdLoop();
   const connection = new AbortController();
   const exchange = new RealmExchange(frame.requestId, true, (err) => connection.abort(err));
   // A server may answer an upload it stopped reading.
@@ -330,9 +333,6 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
       })
     : null;
   if (!frame.body) exchange.received();
-  await holdRealmLock();
-  exchange.post({ type: 'accept', realm: REALM });
-  exchange.opened(frame.realm);
   const init: RequestInit & { duplex: 'half' } = {
     method: frame.method,
     headers: frame.headers as [string, string][],
@@ -340,8 +340,14 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
     duplex: 'half',
     signal: connection.signal,
   };
+  let request: Request | undefined;
   try {
-    const response = await handler(new Request(frame.url, init));
+    await holdRealm();
+    exchange.post({ type: 'accept', realm: REALM });
+    exchange.opened(frame.realm);
+    request = new Request(frame.url, init);
+    bridgeHold.set(request, out);
+    const response = await handler(request);
     exchange.post({
       type: 'head',
       status: response.status,
@@ -352,12 +358,19 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
     await exchange.send(response.body);
   } catch (err) {
     exchange.reset(err);
+  } finally {
+    out();
+    // The client may leave until then.
+    await (request && connectionClosed.get(request));
+    exchange.served();
   }
 }
 
 /**
- * The client. No `accept` within `probeMs`, and the realm that held the port's lock at the request,
- * if any, let go of it: `refused`. A lost connection rejects, or errors the response's body.
+ * The client. Where no realm held the port as it asked, nor accepts within `probeMs` (one that has
+ * just begun to listen): `refused`. A realm that holds it is waited for without a clock, as a
+ * connection in the kernel's backlog is; one that lets go or dies before it accepts resets it.
+ * A lost connection rejects, or errors the response's body.
  */
 export async function requestSiblingRealm(
   port: number,
@@ -365,7 +378,7 @@ export async function requestSiblingRealm(
   probeMs: number,
   refused: Error,
 ): Promise<Response> {
-  await holdRealmLock();
+  await holdRealm();
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const requestId = randomId();
@@ -377,31 +390,38 @@ export async function requestSiblingRealm(
       accepted.abort();
       portChannel.close();
     };
+    let failed = false;
     const lost = (err: Error): void => {
+      failed = true;
       probed();
       reject(err);
     };
     const exchange = new RealmExchange(requestId, body !== null, lost, socket as SocketTimer);
-    exchange.over.addEventListener('abort', () => {
-      clearInterval(socket);
-      signal.removeEventListener('abort', abort);
-    });
-    const abort = (): void => exchange.reset(signal.reason);
-    signal.addEventListener('abort', abort);
-    // Asked for with the request: waits for the realm that holds the port now, not for one that binds
-    // it later and never hears this request.
-    const unowned = navigator.locks.request(
-      portName(port),
-      { mode: 'shared', signal: accepted.signal },
-      () => {},
-    );
-    unowned.catch(() => {}); // Accepted, or over, first.
+    exchange.over.addEventListener('abort', () => clearInterval(socket));
+    // After the answer too: the server's connection ends with the client's.
+    const abort = (): void => {
+      if (failed) return;
+      if (!exchange.over.aborted) {
+        exchange.reset(signal.reason);
+        return;
+      }
+      const late = openHostBroadcastChannel(exchangeName(requestId));
+      late.postMessage({ type: 'reset' } satisfies ExchangeFrame);
+      late.close();
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    // Asked for with the request: the realm that holds the port now, not one that binds it later and
+    // never hears this request.
+    const owner = watchPort(port, accepted.signal);
     const probe = setTimeout(() => {
-      unowned.then(
-        () => exchange.reset(refused),
-        () => {},
-      );
+      owner.held.then((held) => {
+        if (!held) exchange.reset(refused);
+      }, exchange.reset.bind(exchange));
     }, probeMs);
+    owner.left.then(
+      () => exchange.reset(connectionReset()),
+      () => {}, // Accepted, or over, first.
+    );
     exchange.onAccept = probed;
     exchange.onHead = (head) => {
       // A client that drops the response closes the connection.

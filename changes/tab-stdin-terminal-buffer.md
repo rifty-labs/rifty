@@ -1,1 +1,0 @@
-- Fixed a flaky foreground Tab test that read the terminal buffer before it showed the command's output (#783).

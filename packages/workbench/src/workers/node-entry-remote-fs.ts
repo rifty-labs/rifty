@@ -9,9 +9,10 @@ import type { TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
 import { browserTwinHooks } from '@riftydev/shadow-registry/runtime';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { createGuestLayout } from './guest-layout.ts';
+import { guestMirrorReads } from './guest-vfs-mirror.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 
-/** Install the guest view; return the unrooted relay used by nested sync-RPC children. */
+/** Install the guest view over the owner's store; return the store's client. */
 export function installNodeEntryRemoteFs(
   call: SyncCall,
   callBinary: SyncBinaryCall,
@@ -19,13 +20,16 @@ export function installNodeEntryRemoteFs(
   publicRoot?: string,
   originalNpm = false,
 ): SyncRpcFsSync {
-  const relay = installRemoteSyncFs(call, callBinary);
+  const client = installRemoteSyncFs(call, callBinary);
   if (remoteFsRoot !== undefined && publicRoot !== undefined) {
     setSyncMirror(
-      new ProjectTerminalFsSync(relay, createGuestLayout(publicRoot, remoteFsRoot, originalNpm)),
+      new ProjectTerminalFsSync(
+        guestMirrorReads(client),
+        createGuestLayout(publicRoot, remoteFsRoot, originalNpm),
+      ),
     );
   }
-  return relay;
+  return client;
 }
 
 function twinRoot(name: string, version: string) {

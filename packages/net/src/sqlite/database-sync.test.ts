@@ -27,8 +27,8 @@ import { initSqliteEngine } from './engine.ts';
  *     `_database_name` / `_origin_name` / `_decltype` exports). The prebuilt
  *     sql.js WASM is compiled WITHOUT that flag (it exposes only
  *     `sqlite3_column_name`), so the table/database/decltype fields are
- *     unavailable. Returning a partial shape would be a silent stub, so
- *     `columns()` throws `NotImplementedError('sqlite.StatementSync.columns')`.
+ *     unavailable: each is a getter that throws
+ *     `NotImplementedError('sqlite.StatementSync.columns.<field>')`.
  *
  * The engine must be brought up before constructing a `DatabaseSync` (the
  * synchronous-over-async-WASM bridge, ADR-0065 D1), so `beforeAll` awaits
@@ -71,19 +71,22 @@ describe('StatementSync no-silent-stubs throws (ADR-0065 D4)', () => {
     expect(stmt.get('a')).toEqual({ n: 5 });
   });
 
-  it('columns() throws NotImplementedError (prebuilt sql.js WASM lacks column metadata)', () => {
+  it('columns() names each column; its origin throws (prebuilt sql.js WASM lacks column metadata)', () => {
     db = new DatabaseSync(':memory:');
     db.exec('CREATE TABLE t (id TEXT PRIMARY KEY, n INTEGER NOT NULL);');
     const stmt = db.prepare('SELECT id, n FROM t');
 
+    const columns = stmt.columns();
+    expect(columns.map((column) => column.name)).toEqual(['id', 'n']);
+
     let thrown: unknown;
     try {
-      stmt.columns();
+      void columns[0]?.table;
     } catch (err) {
       thrown = err;
     }
     expect(thrown).toBeInstanceOf(NotImplementedError);
-    expect((thrown as NotImplementedError).feature).toBe('sqlite.StatementSync.columns');
+    expect((thrown as NotImplementedError).feature).toBe('sqlite.StatementSync.columns.table');
   });
 });
 

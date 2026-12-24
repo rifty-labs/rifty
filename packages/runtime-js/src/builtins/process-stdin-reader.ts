@@ -1,4 +1,5 @@
 import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
@@ -168,12 +169,11 @@ export function makeStdinReader(
     callback: (error: Error | null, bytes?: Uint8Array) => void;
   }> = [];
   const badFd = () => Object.assign(new Error('bad file descriptor'), { code: 'EBADF' });
+  // `ref()`/`unref()` move the stream's hold only; a waiting `fs.read(0)` holds until its callback.
+  const demanded = (): boolean =>
+    reads.some((read) => read.held) || (referenced && (pulling || handle.reading));
   const syncKeepalive = (): void => {
-    // `ref()`/`unref()` move the stream's hold only; a waiting `fs.read(0)` holds until its callback.
-    const shouldHold =
-      !closed &&
-      (pulling || (port !== undefined && !eofReceived)) &&
-      (reads.some((read) => read.held) || (referenced && (pulling || handle.reading)));
+    const shouldHold = !closed && (pulling || (port !== undefined && !eofReceived)) && demanded();
     if (shouldHold === keepaliveHeld) return;
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
@@ -385,6 +385,9 @@ export function makeStdinReader(
     get closed() {
       return closed;
     },
+    get awaited() {
+      return !closed && !eofReceived && demanded();
+    },
     readSync(length) {
       if (closed) throw badFd();
       if (length === 0) return new Uint8Array();
@@ -480,7 +483,8 @@ export function installInputStream(
     },
   } as ConstructorParameters<typeof Duplex>[0]);
   let delivering = false;
-  handle.sink = (chunk, error) => {
+  // In no request's async context, whoever resumes it: the process made it.
+  handle.sink = bindFrame<NonNullable<InputHandle['sink']>>((chunk, error) => {
     if (error) input.destroy(error);
     else if (chunk === null) {
       input.push(null);
@@ -493,7 +497,7 @@ export function installInputStream(
         delivering = false;
       }
     }
-  };
+  });
   stopStdinOnPause(
     input,
     target.nextTick,

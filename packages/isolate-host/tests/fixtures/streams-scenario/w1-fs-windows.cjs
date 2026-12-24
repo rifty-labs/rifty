@@ -71,7 +71,8 @@ row('ws.destroy(err) mid-pipe: error event on ws', async (L) => {
   ws.on('error', (e) => L.push(`ws error ${e2s(e)}`));
   rs.pipe(ws);
   rs.once('data', () => ws.destroy(Object.assign(new Error('x'), { code: 'EX' })));
-  await settle(50);
+  // 'close' follows the error: a clock would race the pool's close.
+  await new Promise((r) => ws.on('close', r));
 });
 row('late finished(ws) after close', async (L) => {
   const ws = fs.createWriteStream(out());

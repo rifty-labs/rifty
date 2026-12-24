@@ -13,7 +13,6 @@ import {
 import {
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_CALL_KEY,
-  markRealmExiting,
   publishKernelProcessSpec,
   publishKernelSyncApi,
 } from '../src/shared-globals.ts';
@@ -356,6 +355,26 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     channel.port2.close();
   });
 
+  it('reports the end of a host-managed Worker as its realm gone, not as a settle', async () => {
+    const calls: Array<{ method: string; payload: unknown }> = [];
+    publishJsonKernelSyncApi({
+      call(method, payload) {
+        calls.push({ method, payload });
+        return method === 'process.reserve' ? 41 : null;
+      },
+    });
+    const child = new ProcessManager().spawn('node', liveUntilKilled, 7, {
+      cwd: '/workspace',
+      federated: true,
+      remoteControl: { context: {}, kill: () => true, signal: () => true },
+    });
+
+    expect(child.kill('SIGTERM')).toBe(true);
+    await vi.waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({ method: 'process.peer-death', payload: { pid: 41 } }),
+    );
+  });
+
   it('rolls back a physical Worker synchronously when its federation commit is rejected', () => {
     const commitFailure = new Error('process.commit: PID 41 has no matching reservation');
     const calls: Array<{ method: string; payload: unknown }> = [];
@@ -566,9 +585,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     expect(manager.kill(pid, 'SIGTERM')).toBe(true);
     expect(manager.snapshot()).toContainEqual({ pid, ppid: owner.pid, command: 'node' });
     await vi.waitFor(() =>
-      expect(controls).toEqual([
-        { kind: 'control:kill-tree', pid, signal: 'SIGTERM', cascade: false },
-      ]),
+      expect(controls).toEqual([{ kind: 'control:kill-tree', pid, signal: 'SIGTERM' }]),
     );
 
     manager.settleRemoteProcess(pid, owner.pid, null, 'SIGTERM');
@@ -624,7 +641,6 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
         kind: 'control:kill-tree',
         pid,
         signal: 'SIGTERM',
-        cascade: true,
       }),
     );
     expect(owner.signalCode).toBeNull();
@@ -766,6 +782,39 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
       { pid, ports: [3000], previewScope: 'nodemon-run' },
       { pid, ports: [] },
     ]);
+    owner.kill();
+  });
+
+  it('leaves the child of an in-realm shell to its own end, which closes its port', async () => {
+    // `sh -c 'node server.cjs'`: the shell runs in the owner's realm and settles first.
+    const manager = new ProcessManager();
+    const worker = new BoundaryWorker();
+    setWorkerFactoryForTests(() => worker);
+    const owner = manager.spawnWorker('node', { ...workerSpec('node'), serve: true });
+    if (owner.kind !== 'worker') throw new Error('expected Worker owner');
+    const controls: ProcessListeningControl[] = [];
+    owner.onListeningControl((control) => controls.push(control));
+    installProcessFederation(manager);
+    const init = initOf(worker);
+    const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+    const spawn = async (command: string, ppid: number): Promise<number> => {
+      const payload = { command, ppid, cwd: '/workspace' };
+      const pid = Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+      await callProcessRpc(caller, 'process.commit', { pid });
+      return pid;
+    };
+    const shell = await spawn('sh', owner.pid);
+    const pid = await spawn('node', shell);
+    await callProcessRpc(caller, 'process.listening', { pid, ports: [3000], previewScope: 'run' });
+
+    await callProcessRpc(caller, 'process.settle', { pid: shell, code: null, signal: 'SIGTERM' });
+    expect(manager.signal(pid, null)).toBe('ok');
+    await callProcessRpc(caller, 'process.settle', { pid, code: null, signal: 'SIGTERM' });
+    expect(controls).toEqual([
+      { pid, ports: [3000], previewScope: 'run' },
+      { pid, ports: [] },
+    ]);
+    expect(manager.signal(pid, null)).toBe('ESRCH');
     owner.kill();
   });
 
@@ -923,222 +972,49 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     },
   );
 
-  it('relays multi-hop listening removal before retiring the forwarded route', async () => {
-    const relayed: Array<{ method: string; payload: unknown }> = [];
-    let reserveCount = 0;
-    publishJsonKernelSyncApi({
-      call(method, payload) {
-        relayed.push({ method, payload });
-        return method === 'process.reserve' ? (++reserveCount === 1 ? 7 : 41) : null;
-      },
-    });
+  it('waits for every postorder kill route before cutting its physical owner', async () => {
     const manager = new ProcessManager();
     const worker = new BoundaryWorker();
     setWorkerFactoryForTests(() => worker);
-    const owner = manager.spawnWorker('node', workerSpec('owner'), 1, { federated: true });
-    installProcessFederation(manager);
-    relayed.length = 0;
-    const init = initOf(worker);
-    const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
-
-    expect(
-      await callProcessRpc(caller, 'process.reserve', {
-        command: 'node',
-        ppid: owner.pid,
-        cwd: '/workspace',
-      }),
-    ).toEqual({ ok: true, value: 41 });
-    expect(await callProcessRpc(caller, 'process.commit', { pid: 41 })).toEqual({
-      ok: true,
-      value: null,
-    });
-    expect(
-      await callProcessRpc(caller, 'process.listening', {
-        pid: 41,
-        ports: [3000],
-        previewScope: 'nested-run',
-      }),
-    ).toEqual({ ok: true, value: null });
-    expect(
-      await callProcessRpc(caller, 'process.settle', {
-        pid: 41,
-        code: 0,
-        signal: null,
-      }),
-    ).toEqual({ ok: true, value: null });
-
-    expect(relayed).toEqual([
-      {
-        method: 'process.reserve',
-        payload: { command: 'node', ppid: owner.pid, cwd: '/workspace' },
-      },
-      { method: 'process.commit', payload: { pid: 41 } },
-      {
-        method: 'process.listening',
-        payload: { pid: 41, ports: [3000], previewScope: 'nested-run' },
-      },
-      { method: 'process.settle', payload: { pid: 41, code: 0, signal: null } },
-    ]);
-    expect(manager.kill(41)).toBe(false);
-    owner.kill();
-  });
-
-  it.each(['settle', 'peer-death'] as const)(
-    'releases a forwarded owner barrier after an upstream %s failure',
-    async (terminal) => {
-      let reserveCount = 0;
-      publishJsonKernelSyncApi({
-        call(method, payload) {
-          if (method === 'process.reserve') return ++reserveCount === 1 ? 7 : 41;
-          if (
-            method === `process.${terminal}` &&
-            (payload as { readonly pid?: number }).pid === 41
-          ) {
-            throw new Error(`injected upstream ${terminal} failure`);
-          }
-          return null;
-        },
-      });
-      const manager = new ProcessManager();
-      const worker = new BoundaryWorker();
-      setWorkerFactoryForTests(() => worker);
-      const owner = manager.spawnWorker('node', workerSpec('owner'), 1, { federated: true });
-      installProcessFederation(manager);
-      const init = initOf(worker);
-      const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
-      expect(
-        await callProcessRpc(caller, 'process.reserve', {
-          command: 'node',
-          ppid: owner.pid,
-          cwd: '/workspace',
-        }),
-      ).toEqual({ ok: true, value: 41 });
-      expect(await callProcessRpc(caller, 'process.commit', { pid: 41 })).toEqual({
-        ok: true,
-        value: null,
-      });
-
-      expect(owner.kill('SIGTERM')).toBe(true);
-      expect(owner.signalCode).toBeNull();
-      const reply = await callProcessRpc(
-        caller,
-        `process.${terminal}`,
-        terminal === 'settle'
-          ? { pid: 41, code: null, signal: 'SIGTERM' }
-          : { pid: 41, message: 'forwarded peer closed' },
-      );
-
-      expect(reply.ok).toBe(false);
-      expect(reply.error?.message).toMatch(
-        new RegExp(`injected upstream ${terminal} failure`, 'u'),
-      );
-      await vi.waitFor(() => expect(owner.signalCode).toBe('SIGTERM'));
-      expect(worker.terminate).toHaveBeenCalledTimes(1);
-      expect(manager.kill(41)).toBe(false);
-      expect(manager.snapshot()).toEqual([{ pid: 1, ppid: 0, command: 'rifty' }]);
-    },
-  );
-
-  it('drops a forwarded reservation after an upstream abort failure', async () => {
-    let reserveCount = 0;
-    publishJsonKernelSyncApi({
-      call(method, payload) {
-        if (method === 'process.reserve') return ++reserveCount === 1 ? 7 : 41;
-        if (method === 'process.abort' && (payload as { readonly pid?: number }).pid === 41) {
-          throw new Error('injected upstream abort failure');
-        }
-        return null;
-      },
-    });
-    const manager = new ProcessManager();
-    const worker = new BoundaryWorker();
-    setWorkerFactoryForTests(() => worker);
-    const owner = manager.spawnWorker('node', workerSpec('owner'), 1, { federated: true });
-    installProcessFederation(manager);
-    const init = initOf(worker);
-    const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
-    expect(
-      await callProcessRpc(caller, 'process.reserve', {
-        command: 'node',
-        ppid: owner.pid,
-        cwd: '/workspace',
-      }),
-    ).toEqual({ ok: true, value: 41 });
-    expect(manager.hasPendingRemoteProcess(41)).toBe(true);
-
-    const reply = await callProcessRpc(caller, 'process.abort', { pid: 41 });
-
-    expect(reply.ok).toBe(false);
-    expect(reply.error?.message).toMatch(/injected upstream abort failure/u);
-    expect(manager.hasPendingRemoteProcess(41)).toBe(false);
-    owner.kill();
-  });
-
-  it('waits for every postorder multi-hop kill route before cutting its physical owner', async () => {
-    const relayed: string[] = [];
-    publishJsonKernelSyncApi({
-      call(method) {
-        relayed.push(method);
-        return method === 'process.reserve' ? 7 : null;
-      },
-    });
-    const manager = new ProcessManager();
-    const worker = new BoundaryWorker();
-    setWorkerFactoryForTests(() => worker);
-    const owner = manager.spawnWorker('node', workerSpec('owner'), 1, { federated: true });
+    const owner = manager.spawnWorker('node', workerSpec('owner'));
     const controls = captureControls(worker);
 
-    manager.reserveForwardedProcess(41, 'node', owner.pid, '/workspace', owner.pid);
-    manager.commitRemoteProcess(41, owner.pid);
-    manager.reserveForwardedProcess(42, 'node', 41, '/workspace', owner.pid);
-    manager.commitRemoteProcess(42, owner.pid);
+    const child = manager.reserveRemoteProcess('node', owner.pid, '/workspace', owner.pid);
+    manager.commitRemoteProcess(child, owner.pid);
+    const grandchild = manager.reserveRemoteProcess('node', child, '/workspace', owner.pid);
+    manager.commitRemoteProcess(grandchild, owner.pid);
 
-    expect(manager.snapshot()).toEqual([
-      { pid: 1, ppid: 0, command: 'rifty' },
-      { pid: owner.pid, ppid: 1, command: 'node' },
-    ]);
-    expect(manager.get(41)).toBeNull();
     expect(owner.kill('SIGTERM')).toBe(true);
     expect(owner.kill('SIGTERM')).toBe(false);
     await vi.waitFor(() =>
       expect(controls).toEqual([
-        { kind: 'control:kill-tree', pid: 42, signal: 'SIGTERM', cascade: true },
-        { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', cascade: true },
+        { kind: 'control:kill-tree', pid: grandchild, signal: 'SIGTERM' },
+        { kind: 'control:kill-tree', pid: child, signal: 'SIGTERM' },
       ]),
     );
-    expect(manager.kill(42, 'SIGTERM')).toBe(true);
-    expect(manager.kill(41, 'SIGTERM')).toBe(true);
+    expect(manager.kill(grandchild, 'SIGTERM')).toBe(true);
+    expect(manager.kill(child, 'SIGTERM')).toBe(true);
     expect(controls).toEqual([
-      { kind: 'control:kill-tree', pid: 42, signal: 'SIGTERM', cascade: true },
-      { kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM', cascade: true },
+      { kind: 'control:kill-tree', pid: grandchild, signal: 'SIGTERM' },
+      { kind: 'control:kill-tree', pid: child, signal: 'SIGTERM' },
     ]);
     expect(owner.signalCode).toBeNull();
     expect(worker.terminate).not.toHaveBeenCalled();
 
-    manager.settleRemoteProcess(41, owner.pid, null, 'SIGTERM');
+    manager.settleRemoteProcess(child, owner.pid, null, 'SIGTERM');
     await Promise.resolve();
     expect(owner.signalCode).toBeNull();
-    manager.settleRemoteProcess(42, owner.pid, null, 'SIGTERM');
+    manager.settleRemoteProcess(grandchild, owner.pid, null, 'SIGTERM');
 
     await vi.waitFor(() => expect(owner.signalCode).toBe('SIGTERM'));
-    await vi.waitFor(() => expect(relayed.at(-1)).toBe('process.settle'));
     expect(worker.terminate).toHaveBeenCalledTimes(1);
   });
 
   it('cancels admitted reservations and rejects late commit or reserve after owner kill', async () => {
-    const upstream: Array<{ method: string; payload: unknown }> = [];
-    const reservedPids = [7, 41, 42];
-    publishJsonKernelSyncApi({
-      call(method, payload) {
-        upstream.push({ method, payload });
-        if (method === 'process.reserve') return reservedPids.shift();
-        return null;
-      },
-    });
     const manager = new ProcessManager();
     const worker = new BoundaryWorker();
     setWorkerFactoryForTests(() => worker);
-    const owner = manager.spawnWorker('node', workerSpec('owner'), 1, { federated: true });
+    const owner = manager.spawnWorker('node', workerSpec('owner'));
     installProcessFederation(manager);
     const init = initOf(worker);
     const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
@@ -1164,11 +1040,9 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
       ok: true,
       value: null,
     });
-    upstream.length = 0;
 
     expect(owner.kill('SIGTERM')).toBe(true);
-    expect(upstream).toContainEqual({ method: 'process.abort', payload: { pid: pending } });
-    const beforeLateAdmission = upstream.length;
+    expect(manager.hasPendingRemoteProcess(pending)).toBe(false);
     expect((await callProcessRpc(caller, 'process.commit', { pid: pending })).ok).toBe(false);
     expect(
       (
@@ -1179,7 +1053,6 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
         })
       ).ok,
     ).toBe(false);
-    expect(upstream).toHaveLength(beforeLateAdmission);
     expect(owner.signalCode).toBeNull();
 
     expect(
@@ -1192,8 +1065,13 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     await vi.waitFor(() => expect(owner.signalCode).toBe('SIGTERM'));
   });
 
-  it('fails loud but still retires a terminal owner without upstream authority', async () => {
-    publishJsonKernelSyncApi({ call: (method) => (method === 'process.reserve' ? 7 : null) });
+  it('fails loud but still retires a terminal owner whose upstream settle fails', async () => {
+    publishJsonKernelSyncApi({
+      call(method) {
+        if (method === 'process.settle') throw new Error(`${method}: injected upstream failure`);
+        return method === 'process.reserve' ? 7 : null;
+      },
+    });
     const manager = new ProcessManager();
     const worker = new BoundaryWorker();
     setWorkerFactoryForTests(() => worker);
@@ -1201,96 +1079,17 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     const events: string[] = [];
     owner.on('exit', (_code, signal) => events.push(`exit:${String(signal)}`));
     owner.on('close', (_code, signal) => events.push(`close:${String(signal)}`));
-    manager.reserveForwardedProcess(41, 'node', owner.pid, '/workspace', owner.pid);
-    manager.commitRemoteProcess(41, owner.pid);
-
-    Reflect.deleteProperty(globalThis, KERNEL_SYNC_CALL_KEY);
-    Reflect.deleteProperty(globalThis, '__riftyKernelSyncBinaryCall');
     const microtasks: (() => void)[] = [];
     vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => microtasks.push(task));
     expect(owner.kill()).toBe(true);
-    expect(sealWorkerOutput(initOf(worker).spec.outputState)).toBe(true);
-    worker.fire('message', attestedExit(worker, 0) as unknown as MessageEvent);
     const failure = drainCapturedMicrotasks(microtasks);
 
-    expect(String(failure)).toMatch(/process\.peer-death.*upstream authority/u);
+    expect(String(failure)).toMatch(/process\.settle.*injected upstream failure/u);
     expect(events).toEqual(['exit:SIGTERM', 'close:SIGTERM']);
     expect(owner.signalCode).toBe('SIGTERM');
     expect(manager.get(owner.pid)).toBeNull();
     expect(manager.list()).toEqual([]);
     expect(owner.kill()).toBe(false);
-  });
-
-  it('aggregates independent upstream teardown failures after local close', async () => {
-    let failUpstream = false;
-    publishJsonKernelSyncApi({
-      call(method) {
-        if (method === 'process.reserve') return 7;
-        if (failUpstream) throw new Error(`${method}: injected upstream failure`);
-        return null;
-      },
-    });
-    const manager = new ProcessManager();
-    const worker = new BoundaryWorker();
-    setWorkerFactoryForTests(() => worker);
-    const owner = manager.spawnWorker('node', workerSpec('owner'), 1, { federated: true });
-    let closes = 0;
-    owner.on('close', () => closes++);
-    manager.reserveForwardedProcess(41, 'node', owner.pid, '/workspace', owner.pid);
-    manager.commitRemoteProcess(41, owner.pid);
-    failUpstream = true;
-
-    const microtasks: (() => void)[] = [];
-    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => microtasks.push(task));
-    expect(owner.kill()).toBe(true);
-    expect(sealWorkerOutput(initOf(worker).spec.outputState)).toBe(true);
-    worker.fire('message', attestedExit(worker, 0) as unknown as MessageEvent);
-    const failure = drainCapturedMicrotasks(microtasks);
-
-    expect(failure).toBeInstanceOf(AggregateError);
-    expect((failure as AggregateError).errors.map((error) => String(error))).toEqual([
-      expect.stringMatching(/process\.peer-death.*injected upstream failure/u),
-      expect.stringMatching(/process\.settle.*injected upstream failure/u),
-    ]);
-    expect(closes).toBe(1);
-    expect(manager.list()).toEqual([]);
-  });
-
-  it('validates reserve/commit before upstream and aborts a rejected relayed PID', async () => {
-    const calls: Array<{ method: string; payload: unknown }> = [];
-    publishJsonKernelSyncApi({
-      call(method, payload) {
-        calls.push({ method, payload });
-        return method === 'process.reserve' ? 7 : null;
-      },
-    });
-    const manager = new ProcessManager();
-    setWorkerFactoryForTests(() => new BoundaryWorker());
-    const owner = manager.spawnWorker('node', workerSpec('owner'), 1, { federated: true });
-    calls.length = 0;
-    installProcessFederation(manager);
-
-    const rejected = await processRpc(
-      'process.reserve',
-      { command: 'node', ppid: 999, cwd: '/workspace' },
-      owner.pid,
-    );
-    expect(rejected).toMatchObject({ ok: false });
-    expect(calls).toEqual([]);
-    expect(
-      (
-        await processRpc(
-          'process.reserve',
-          { command: 'node', ppid: owner.pid, cwd: '/workspace' },
-          owner.pid,
-        )
-      ).ok,
-    ).toBe(false);
-    expect(calls.map(({ method }) => method)).toEqual(['process.reserve', 'process.abort']);
-    calls.length = 0;
-    expect((await processRpc('process.commit', { pid: 41 }, owner.pid)).ok).toBe(false);
-    expect(calls).toEqual([]);
-    owner.kill();
   });
 
   it('routes a worker-thread descendant through its exact trusted SAB attachment', async () => {
@@ -1327,7 +1126,6 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
         kind: 'control:kill-tree',
         pid: childPid,
         signal: 'SIGTERM',
-        cascade: false,
       }),
     );
     expect(thread.kill()).toBe(true);
@@ -1497,6 +1295,40 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     expect(manager.list()).toEqual([]);
   });
 
+  it.each(['process.peer-death', 'process.settle'] as const)(
+    'frees the PID of a child still starting when its parent ends by %s',
+    async (method) => {
+      const manager = new ProcessManager();
+      const worker = new BoundaryWorker();
+      setWorkerFactoryForTests(() => worker);
+      const owner = manager.spawnWorker('node', { ...workerSpec('node'), serve: true });
+      installProcessFederation(manager);
+      const init = initOf(worker);
+      const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+      const reserve = async (ppid: number): Promise<number> => {
+        const payload = { command: 'node', ppid, cwd: '/workspace' };
+        return Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+      };
+      const parent = await reserve(owner.pid);
+      await callProcessRpc(caller, 'process.commit', { pid: parent });
+      const starting = await reserve(parent);
+      const sibling = await reserve(owner.pid);
+      expect(manager.signal(starting, null)).toBe('ok');
+
+      // Nobody aborts the reservation: a parent that ended can no longer have a child committed.
+      const end =
+        method === 'process.settle'
+          ? { pid: parent, code: null, signal: 'SIGKILL' }
+          : { pid: parent, message: 'realm gone' };
+      expect((await callProcessRpc(caller, method, end)).ok).toBe(true);
+
+      expect(manager.signal(starting, null)).toBe('ESRCH');
+      expect((await callProcessRpc(caller, 'process.commit', { pid: starting })).ok).toBe(false);
+      expect(manager.signal(sibling, null)).toBe('ok');
+      owner.kill();
+    },
+  );
+
   it('returns a whole old or whole replacement table when snapshot races restart', async () => {
     const manager = new ProcessManager();
     const supervisor = manager.spawn('nodemon', liveUntilKilled);
@@ -1531,170 +1363,5 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
 
     replacementHandle.kill();
     supervisor.kill();
-  });
-});
-
-// Chromium drops a nested Worker's termination notice still queued when its
-// creating realm begins shutdown; that realm then never shuts down.
-describe('ProcessManager ending-realm cascade (ADR-0548)', () => {
-  beforeEach(() => {
-    setKernelWorkerUrl('https://example.invalid/kernel-worker.js');
-  });
-
-  afterEach(() => {
-    clearWorkerFactoryForTests();
-    clearKernelWorkerUrl();
-    clearKernelDispatcher();
-    vi.restoreAllMocks();
-  });
-
-  it('marks a route hosted below the kill root as ending with it', () => {
-    const manager = new ProcessManager();
-    const supervisor = manager.spawn('nodemon', liveUntilKilled);
-    setWorkerFactoryForTests(() => new BoundaryWorker());
-    const host = manager.spawnWorker(
-      'node',
-      { ...workerSpec('host'), serve: true },
-      supervisor.pid,
-    );
-    if (host.kind !== 'worker') throw new Error('expected Worker host');
-    const pid = manager.reserveRemoteProcess('node', host.pid, '/workspace', host.pid);
-    manager.commitRemoteProcess(pid, host.pid);
-    const controlKill = vi.spyOn(host, 'controlKill');
-
-    expect(supervisor.kill('SIGTERM')).toBe(true);
-
-    expect(controlKill).toHaveBeenCalledWith(pid, 'SIGTERM', true);
-  });
-
-  it('marks a route owned by a sibling worker thread of the killed process', async () => {
-    const processWorker = new BoundaryWorker();
-    const threadWorker = new BoundaryWorker();
-    const workers = [processWorker, threadWorker];
-    setWorkerFactoryForTests(() => workers.shift() ?? new BoundaryWorker());
-    const manager = new ProcessManager();
-    const process = manager.spawnWorker('node', workerSpec('process'));
-    manager.spawnWorkerThread(workerSpec('thread'), { pid: process.pid, ppid: process.ppid });
-    installProcessFederation(manager);
-    const threadInit = initOf(threadWorker);
-    const threadControls = captureControls(threadWorker);
-    const caller = SabRing.attach(threadInit.spec.syncRing, threadInit.spec.payloadCapacity);
-    const reserved = await callProcessRpc(caller, 'process.reserve', {
-      command: 'node',
-      ppid: process.pid,
-      cwd: '/workspace',
-    });
-    const childPid = Number(reserved.value);
-    await callProcessRpc(caller, 'process.commit', { pid: childPid });
-
-    expect(process.kill('SIGTERM')).toBe(true);
-
-    await vi.waitFor(() =>
-      expect(threadControls).toContainEqual({
-        kind: 'control:kill-tree',
-        pid: childPid,
-        signal: 'SIGTERM',
-        cascade: true,
-      }),
-    );
-  });
-
-  it('releases killed Workers once an ancestor kill ends the realm, and stays ending', () => {
-    const manager = new ProcessManager();
-    const workers: BoundaryWorker[] = [];
-    setWorkerFactoryForTests(() => {
-      const worker = new BoundaryWorker();
-      workers.push(worker);
-      return worker;
-    });
-    const first = manager.spawnWorker('node', { ...workerSpec('first'), serve: true });
-    const second = manager.spawnWorker('node', { ...workerSpec('second'), serve: true });
-    if (second.kind !== 'worker') throw new Error('expected Worker host');
-    const dispatcher = getKernelDispatcher();
-    const attached = dispatcher.getAttachmentCount();
-    const exits: unknown[] = [];
-    first.on('exit', (code, signal) => exits.push([code, signal]));
-
-    expect(manager.kill(first.pid, 'SIGTERM', true)).toBe(true);
-
-    expect(exits).toEqual([[null, 'SIGTERM']]);
-    expect(workers[0]?.terminate).not.toHaveBeenCalled();
-    expect(dispatcher.getAttachmentCount()).toBe(attached - 1);
-    expect(workers[0]?.listenerTypes()).toEqual(['error']);
-
-    const pid = manager.reserveRemoteProcess('node', second.pid, '/workspace', second.pid);
-    manager.commitRemoteProcess(pid, second.pid);
-    const controlKill = vi.spyOn(second, 'controlKill');
-    expect(manager.kill(pid, 'SIGTERM')).toBe(true);
-    expect(controlKill).toHaveBeenCalledWith(pid, 'SIGTERM', true);
-    manager.settleRemoteProcess(pid, second.pid, null, 'SIGTERM');
-
-    expect(second.kill('SIGKILL')).toBe(true);
-    expect(workers[1]?.terminate).not.toHaveBeenCalled();
-  });
-
-  // Correction 2026-12-09: `exit()`'s `'exit'` listeners end Workers (rolldown WASI ≥ 1.3.4).
-  it('releases Workers ended while the realm exits; an exit called off terminates them, a finished one too', async () => {
-    const manager = new ProcessManager();
-    const workers: BoundaryWorker[] = [];
-    setWorkerFactoryForTests(() => {
-      const worker = new BoundaryWorker();
-      workers.push(worker);
-      return worker;
-    });
-    const first = manager.spawnWorker('node', { ...workerSpec('first'), serve: true });
-    const second = manager.spawnWorker('node', { ...workerSpec('second'), serve: true });
-    const quiet = manager.spawnWorker('node', { ...workerSpec('quiet'), serve: true });
-    const exits: unknown[] = [];
-    quiet.on('exit', (code, signal) => exits.push([code, signal]));
-    // The exit is marked by another kernel copy of this realm (the kernel bundle's `process`).
-    vi.resetModules();
-    const other = await import('../src/shared-globals.ts');
-    try {
-      other.markRealmExiting(true);
-      expect(first.kill('SIGKILL')).toBe(true);
-      // `child.kill()`: a quiet child's SIGTERM drains and finishes its terminal inside the exit.
-      expect(quiet.kill('SIGTERM')).toBe(true);
-      expect(exits).toEqual([[null, 'SIGTERM']]);
-      expect(workers[0]?.terminate).not.toHaveBeenCalled();
-      expect(workers[2]?.terminate).not.toHaveBeenCalled();
-      expect(workers[0]?.listenerTypes()).toEqual(['error']);
-
-      other.markRealmExiting(false);
-      expect(workers[0]?.terminate).toHaveBeenCalledTimes(1);
-      expect(workers[2]?.terminate).toHaveBeenCalledTimes(1);
-      await new Promise((resolve) => first.once('exit', resolve));
-      expect(workers[0]?.terminate).toHaveBeenCalledTimes(1);
-      expect(second.kill('SIGKILL')).toBe(true);
-      expect(workers[1]?.terminate).toHaveBeenCalledTimes(1);
-    } finally {
-      other.markRealmExiting(false);
-    }
-  });
-
-  it('keeps an exit-released Worker released when an ancestor kill ends the realm before the call-off', async () => {
-    const manager = new ProcessManager();
-    const workers: BoundaryWorker[] = [];
-    setWorkerFactoryForTests(() => {
-      const worker = new BoundaryWorker();
-      workers.push(worker);
-      return worker;
-    });
-    const first = manager.spawnWorker('node', { ...workerSpec('first'), serve: true });
-    const second = manager.spawnWorker('node', { ...workerSpec('second'), serve: true });
-    try {
-      // The call-off and the terminal's finish (a task later, 'exit') each decide again.
-      const finished = new Promise((resolve) => first.once('exit', resolve));
-      markRealmExiting(true);
-      expect(first.kill('SIGKILL')).toBe(true);
-      expect(manager.kill(second.pid, 'SIGTERM', true)).toBe(true);
-
-      markRealmExiting(false);
-      await finished;
-      expect(workers[0]?.terminate).not.toHaveBeenCalled();
-      expect(workers[1]?.terminate).not.toHaveBeenCalled();
-    } finally {
-      markRealmExiting(false);
-    }
   });
 });

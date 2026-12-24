@@ -18,7 +18,7 @@ const requireNet = createRequire(resolve(root, 'packages/net/package.json'));
 
 export const WORKBENCH_WORKER_ENTRIES = Object.freeze({
   'owner-worker': '@riftydev/workbench/owner-worker',
-  'kernel-worker': './tools/publishing/workbench-kernel-asset.ts',
+  'kernel-worker': './tools/publishing/workbench-kernel-start.ts',
   'node-worker': '@riftydev/workbench/node-worker',
   'dev-server-worker': '@riftydev/workbench/dev-server-worker',
   'typescript-worker': '@riftydev/workbench/typescript-worker',
@@ -38,27 +38,13 @@ export const NO_COI_START_ENTRIES = Object.freeze([
   'no-coi-toolchain-owner',
 ]);
 
-/**
- * The generated esbuild runtime takes `NotImplementedError` from io's root, and its bytes are
- * install-artifact identity; here that one import resolves to io's primitives (the same binding),
- * so no realm splits io into one more file. The built assets thus resolve one specifier unlike the
- * source text. TODO(backlog: distribution/coi-realms-io-one-file-at-rebake): at the next identity
- * regeneration move the generator's template line and delete this.
- */
-const generatedRuntimeIoPrimitives = {
-  name: 'generated-esbuild-runtime-io-primitives',
-  setup(b) {
-    b.onResolve({ filter: /^@riftydev\/io$/ }, ({ importer, kind, resolveDir }) =>
-      importer.endsWith('tools/shadow-registry/src/runtime/generated/esbuild-runtime.js')
-        ? b.resolve('@riftydev/io/internal/primitives', { importer, kind, resolveDir })
-        : undefined,
-    );
-  },
-};
-
 export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'quickjs.wasm': requireRuntime.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'),
   'sql-wasm.wasm': requireNet.resolve('@riftydev/net/sql.wasm'),
+  // Beside every chunk: the module that reads it asks for its sibling (ADR-0640).
+  'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
+  'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
+  'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */
@@ -91,6 +77,8 @@ export async function buildWorkbenchWorkerGraph({
   entryNames,
   chunkNames,
   minify = false,
+  // Whitespace and comments only: every binding keeps its name.
+  minifyWhitespace = false,
   sourcemap = false,
   footer = LINK,
   plugins = [],
@@ -116,6 +104,7 @@ export async function buildWorkbenchWorkerGraph({
     bundle: true,
     splitting: true,
     minify,
+    ...(minifyWhitespace ? { minifyWhitespace } : {}),
     sourcemap,
     format: 'esm',
     platform: 'browser',
@@ -132,7 +121,7 @@ export async function buildWorkbenchWorkerGraph({
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
     ...(footer ? { footer: { js: footer } } : {}),
-    plugins: [generatedRuntimeIoPrimitives, ...plugins],
+    plugins,
     metafile: true,
     write: false,
   });
@@ -167,6 +156,16 @@ export async function buildWorkbenchWorkerGraph({
     );
     assert(leaked === undefined, `Eager Shell or git in the Node Worker: ${path} holds ${leaked}`);
   }
+  // The kernel arrives by the start file's `import()` alone (workbench-kernel-start.ts).
+  if (rawEntries['kernel-worker'] === WORKBENCH_WORKER_ENTRIES['kernel-worker']) {
+    const start = rawEntries['kernel-worker'].slice(2);
+    const output = Object.values(workerResult.metafile.outputs).find((o) => o.entryPoint === start);
+    assert.deepEqual(
+      { inputs: Object.keys(output.inputs), imports: output.imports.map(({ kind }) => kind) },
+      { inputs: [start], imports: ['dynamic-import'] },
+      'The kernel Worker starts with more than its start file',
+    );
+  }
   for (const [path, output] of Object.entries(workerResult.metafile.outputs)) {
     for (const edge of output.imports) {
       assert(!edge.external, `External Workbench asset import: ${path} -> ${edge.path}`);
@@ -194,12 +193,22 @@ export async function buildWorkbenchWorkerGraph({
   return { workerResult, entryOutputs, wasmSources: WORKBENCH_WASM_SOURCES };
 }
 
+/**
+ * The published worker graphs (COI, no-COI), whitespace-minified: hosts serve `dist/assets` as
+ * published and every guest process starts from it. Not `minify`: renamed bindings reach guests
+ * (`Stats` → `In`), and with `keepNames` renamed parameters and locals still show in `String(fn)`.
+ */
+export function buildPublishedWorkerGraphs(outdir = resolve(workbench, 'dist/assets')) {
+  return Promise.all([
+    buildWorkbenchWorkerGraph({ outdir, minifyWhitespace: true }),
+    buildWorkbenchWorkerGraph({ outdir, entries: NO_COI_WORKER_ENTRIES, minifyWhitespace: true }),
+  ]);
+}
+
 async function buildPublishedWorkbenchAssets() {
   const outdir = resolve(workbench, 'dist/assets');
-  const [{ workerResult }, { workerResult: noCoiResult }] = await Promise.all([
-    buildWorkbenchWorkerGraph({ outdir }),
-    buildWorkbenchWorkerGraph({ outdir, entries: NO_COI_WORKER_ENTRIES }),
-  ]);
+  const [{ workerResult }, { workerResult: noCoiResult }] =
+    await buildPublishedWorkerGraphs(outdir);
   // Workbench's native registration uses a classic Service Worker.
   const swResult = await build({
     absWorkingDir: root,

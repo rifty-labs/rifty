@@ -76,9 +76,8 @@ describe('child_process validated stdio + optional default-JSON IPC plan', () =>
       send(...args: unknown[]): boolean;
       channel: { ref(): void; unref(): void };
     };
-    expect(() => forkIpc.send({}, null)).toThrow(/child_process\.send\.arguments/);
-    expect(() => forkIpc.channel.ref()).toThrow(/child_process\.channel\.ref/);
-    expect(() => forkIpc.channel.unref()).toThrow(/child_process\.channel\.unref/);
+    expect(() => forkIpc.send({}, new Readable())).toThrow(/child_process\.send\.handle/);
+    expect([forkIpc.channel.ref(), forkIpc.channel.unref()]).toEqual([undefined, undefined]);
 
     const input = new Readable({ read() {} });
     const output = { write: (_chunk: unknown) => true };
@@ -164,6 +163,16 @@ describe('child_process finite ps/kill gap siblings', () => {
       expect(result.stderr).not.toMatch(/ENOENT/i);
     },
   );
+
+  it.each([
+    ['kill -USR2 1', /\(1\) - Operation not permitted/],
+    ['kill -USR2 2147483646', /\(2147483646\) - No such process/],
+  ])('%s fails as the signal does: status 1 and its reason', async (command, reason) => {
+    const result = await readExec(command);
+
+    expect(result.error?.code).toBe(1);
+    expect(result.stderr).toMatch(reason);
+  });
 
   it("a missing command under exec is the shell's 127, as Node", async () => {
     const result = await readExec('definitely-not-a-command');

@@ -1,1 +1,0 @@
-- COI node-file parity covers output at explicit exit, uncaught reports and SIGKILL. The physical parity Worker uses the same output seal as the browser kernel.

@@ -1,11 +1,14 @@
 /** Registered across the pre-entry and node-entry runtime bundle copies. */
 import { NotImplementedError } from '@riftydev/io';
+import type { KernelProcessOutput, KernelStdioOutputWriter } from '@riftydev/kernel';
 import type { NodeStdioWriter } from './process-stdio-writer.ts';
 import { TTY_FDS } from './tty-classes.ts';
 
 export const STDIN_FD = Symbol.for('rifty.runtime-js.stdin-fd.v1');
 export interface StdinFdSource {
   readonly closed: boolean;
+  /** Input not here yet is being read (Node's loop waits for it): the stream, or an `fs.read(0)`. */
+  readonly awaited: boolean;
   readSync(length: number): Uint8Array;
   read(length: number, callback: (error: Error | null, bytes?: Uint8Array) => void): void;
   close(): void;
@@ -19,6 +22,25 @@ export interface OutputFdSource {
   write(bytes: Uint8Array): void;
   close(): void;
 }
+/** An fd over the kernel's writer: open until closed. */
+export function outputFd(port: KernelStdioOutputWriter): OutputFdSource {
+  let closed = false;
+  const badFd = () => Object.assign(new Error('bad file descriptor'), { code: 'EBADF' });
+  return {
+    get closed() {
+      return closed;
+    },
+    write(bytes) {
+      if (closed) throw badFd();
+      port.write(new Uint8Array(bytes));
+    },
+    close() {
+      if (closed) throw badFd();
+      closed = true;
+    },
+  };
+}
+
 export interface ProcessFdSources {
   /** Bound by the active builtin bundle; invoked only on the first stdout access. */
   createFileStdout?: () => NodeStdioWriter;
@@ -34,8 +56,15 @@ interface Stdio {
   stderr: unknown;
 }
 
-/** Capture the host sources before guests can replace the stream properties. */
-export function captureProcessStdio(process: Stdio, streams = process): () => void {
+/**
+ * Capture the host sources before guests can replace the stream properties. `output`: a thread's
+ * fd 1/2 are its process's, not its own `process.stdout`/`stderr`.
+ */
+export function captureProcessStdio(
+  process: Stdio,
+  streams = process,
+  output?: KernelProcessOutput,
+): () => void {
   const before = Object.getOwnPropertyDescriptor(process, PROCESS_FDS);
   const input = streams.stdin as { [STDIN_FD]?: StdinFdSource; isTTY?: boolean } | undefined;
   const host =
@@ -47,14 +76,20 @@ export function captureProcessStdio(process: Stdio, streams = process): () => vo
   const sources: ProcessFdSources = {
     stdin: host ? host.stdin : input?.[STDIN_FD],
     stdinIsTTY: host ? host.stdinIsTTY : input?.isTTY === true,
-    stdout: stdout[OUTPUT_FD],
-    stderr: stderr[OUTPUT_FD],
+    stdout: output ? outputFd(output.stdout) : stdout[OUTPUT_FD],
+    stderr: output ? outputFd(output.stderr) : stderr[OUTPUT_FD],
   };
   Object.defineProperty(process, PROCESS_FDS, { value: sources, configurable: true });
   return () => {
     if (before) Object.defineProperty(process, PROCESS_FDS, before);
     else Reflect.deleteProperty(process, PROCESS_FDS);
   };
+}
+
+/** The process reads fd 0. The host's input holds no loop: whoever ends the process on it asks. */
+export function awaitsStdin(process: object): boolean {
+  const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
+  return fds?.stdin?.awaited === true;
 }
 
 /**

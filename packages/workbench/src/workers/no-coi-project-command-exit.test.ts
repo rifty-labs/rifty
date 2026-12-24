@@ -1,6 +1,12 @@
+import { setTimeout as hostTimeout } from 'node:timers';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
+import {
+  clearInterval,
+  setTimeout as realmTimeout,
+  setInterval,
+} from '@riftydev/runtime-js/builtins/timers';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import '@riftydev/runtime-js';
 
@@ -69,6 +75,24 @@ describe('no-COI command process terminal (ADR-0445)', () => {
     await run('sleep 0.05');
     expect(fs.existsSync('/project/late.txt')).toBe(false);
     expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next\n' });
+  });
+
+  it('a process.exit ends no other process of `xargs -P`, nor xargs', async () => {
+    const { run } = fixture({
+      '/project/busy.cjs':
+        'const end = Date.now() + 60; while (Date.now() < end); console.log(process.argv[2]); process.exit(0);',
+    });
+    // The worker's own globals: what a process leaves pending, its end clears.
+    const native = globalThis.setTimeout;
+    globalThis.setTimeout = realmTimeout as never;
+    try {
+      expect(await run('echo a b c d | xargs -n1 -P3 node busy.cjs')).toMatchObject({
+        exitCode: 0,
+        stdout: 'a\nb\nc\nd\n',
+      });
+    } finally {
+      globalThis.setTimeout = native;
+    }
   });
 
   it('ends the loop at process.exit before a 0 ms timer queued ahead of the drain', async () => {
@@ -189,6 +213,66 @@ throw e;`,
     );
     expect(result.stderr).toMatch(/\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\)\n/u);
   });
+
+  // Node v24.16.0: `L|exit 0 undefined`, `L|tick`, `L|job`, `L|await` (20/20); w.txt `job`; status 4.
+  it("runs the work its 'exit' listeners queue before the command ends, as Node", async () => {
+    const { fs, run } = fixture({
+      '/project/late.cjs': `const fs = require('node:fs');
+process.on('exit', (c) => console.log('L|exit', c, process.exitCode));
+delete process._exiting;
+process.on('exit', () => process.nextTick(() => console.log('L|tick')));
+process.on('exit', () => Promise.resolve().then(() => { console.log('L|job'); fs.writeFileSync('/project/w.txt', 'job'); }));
+process.on('exit', async () => { await null; console.log('L|await'); process.exitCode = 4; });`,
+      '/project/ok.cjs': "console.log('next', process.exitCode);",
+    });
+
+    expect(await run('node late.cjs')).toMatchObject({
+      status: 'exited',
+      exitCode: 4,
+      stdout: 'L|exit 0 undefined\nL|tick\nL|job\nL|await\n',
+    });
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/project/w.txt'))).toBe('job');
+    expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next undefined\n' });
+  });
+
+  // Node v24.16.0: a SIGINT while those jobs run reaches no listener (20/20: `L|exit`, `L|job`, 0).
+  it("a Stop while the 'exit' listeners' jobs run reaches no SIGINT listener, as Node", async () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/project', { recursive: true });
+    fs.loadFixture({
+      '/project/sig.cjs': `process.on('SIGINT', () => { console.log('L|sig'); require('node:fs').writeFileSync('/project/sig.txt', 'sig'); });
+process.on('exit', () => console.log('L|exit'));
+process.on('exit', async () => { await null; console.log('L|job'); });`,
+    });
+    setSyncMirror(fs);
+    Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
+    const controller = new AbortController();
+    const before = riftyProcess.rawListeners('SIGINT');
+    let stdout = '';
+    try {
+      await runNoCoiProjectCommand(
+        { project: { root: '/project' }, command: 'node sig.cjs', cwd: '/project', env: {} },
+        controller.signal,
+        {
+          fs,
+          flush: async () => 'memory',
+          effects: () => 'unknown',
+          onOutput(chunk, stream) {
+            if (stream !== 'stdout') return;
+            stdout += chunk;
+            // Host task ahead of the exit's own: the Stop lands while the jobs are pending.
+            if (chunk === 'L|exit\n') hostTimeout(() => controller.abort(), 0);
+          },
+        },
+      );
+      expect(controller.signal.aborted).toBe(true);
+      expect(stdout).toBe('L|exit\nL|job\n');
+      expect(fs.existsSync('/project/sig.txt')).toBe(false);
+    } finally {
+      riftyProcess.removeAllListeners('SIGINT');
+      for (const listener of before) riftyProcess.on('SIGINT', listener as () => void);
+    }
+  });
 });
 
 describe('no-COI zlib termination faults', () => {
@@ -205,5 +289,43 @@ describe('no-COI zlib termination faults', () => {
     expect(stopped).toMatchObject({ status: 'exited', exitCode, stdout: '' });
     expect(stopped.requiresTermination).toBeUndefined();
     expect(await run('node next.cjs')).toMatchObject({ exitCode: 0, stdout: 'next\n' });
+  });
+});
+
+describe('no-COI fs.watch across commands', () => {
+  const native = { setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval };
+  beforeAll(() => void Object.assign(globalThis, { setInterval, clearInterval }));
+  afterAll(() => void Object.assign(globalThis, native));
+  const WRITE = `require('node:timers').setTimeout(() => fs.appendFileSync('/project/f', 'x'), 10);`;
+  it.each([
+    // The catch keeps the exit signal from the test's host, whose timer it would escape.
+    // The next poll comes due before the exit is cleaned up.
+    [
+      'exited in its listener',
+      `fs.watch('/project/f', { interval: 2 }, () => {
+        try { process.exit(3); } catch {}
+        for (const end = Date.now() + 30; Date.now() < end; );
+      });`,
+      3,
+    ],
+    [
+      'ended while it watched',
+      "fs.watch('/project/f', { interval: 2, persistent: false }, () => {});",
+      0,
+    ],
+  ])('hears a write after a command that %s', async (_name, watching, exitCode) => {
+    const { run } = fixture({
+      '/project/f': '0',
+      '/project/first.cjs': `const fs = require('node:fs'); ${watching} ${WRITE}`,
+      '/project/second.cjs': `
+        const fs = require('node:fs');
+        const watcher = fs.watch('/project/f', { interval: 2 }, () => { console.log('heard'); watcher.close(); });
+        ${WRITE}
+      `,
+    });
+    for (let round = 0; round < 4; round++) {
+      expect(await run('node first.cjs')).toMatchObject({ status: 'exited', exitCode });
+      expect(await run('node second.cjs')).toMatchObject({ exitCode: 0, stdout: 'heard\n' });
+    }
   });
 });

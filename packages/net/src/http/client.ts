@@ -10,6 +10,7 @@
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
 import { isLoopbackHost } from '@riftydev/io';
+import { claimWon } from '../cross-realm/port-claim.ts';
 import { getHandler } from '../registry.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
@@ -114,9 +115,9 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 }
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
-  const route =
-    out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
+  let route = out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
+  if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out.url);
   const headers = headerRecord(out.headers);
   if (out.socket instanceof DirectSocket && headers.upgrade) {
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
