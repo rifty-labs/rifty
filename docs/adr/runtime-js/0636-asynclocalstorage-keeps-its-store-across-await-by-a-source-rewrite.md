@@ -100,8 +100,9 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
   `for await` +53 %. Loading a package again in a warm process, CPU: typescript 920 → 934 ms,
   undici 86 → 91, fastify 29 → 36, express and Inquirer no difference. Generic client bundle +SIZE.
 - (-) Async recursion overflows a third earlier (Chromium Worker: 4 550 → 3 026 calls of a bare
-  `return await f()`). An overflow must reject only where the program awaits it: a function proves room
-  for the helpers when it starts, before a call gives it a promise they could drop, and the helpers are
+  `return await f()`). An overflow must reject only where the program awaits it: nested more
+  than 32 deep, a function proves room for the helpers when it starts, before a call gives it a promise
+  they could drop, and the helpers are
   compiled at load, since a first call takes 40 KB of stack (parity `async_hooks/stack-overflow`).
 - (-) `Object.getOwnPropertyNames(globalThis)` shows `ª`.
 - (-) `Error.prepareStackTrace` is ADR-0450's accessor in every program with an `await`: a hook reads

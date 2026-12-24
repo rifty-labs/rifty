@@ -55,7 +55,11 @@ const hasInstance = primordials.FunctionPrototypeSymbolHasInstance as (
 // ours is inlined, and its arguments with it.
 const ROOM = new Array(96).fill(0);
 const nothing = getPrototypeOf(Function) as Callback;
-const room = (): unknown => apply(nothing, undefined, ROOM);
+/** Rewritten functions running inside one another; each puts its caller's number back. */
+let depth = 0;
+const enter = (): void => {
+  if (++depth > 32) apply(nothing, undefined, ROOM);
+};
 
 /**
  * A rewritten function's state, its `ªc`. `f` is `undefined`: running inside a caller's run, whose
@@ -64,8 +68,9 @@ const room = (): unknown => apply(nothing, undefined, ROOM);
  */
 class State {
   f: object | null | 0 | undefined = undefined;
+  depth = depth;
   constructor() {
-    room();
+    enter();
   }
   /** Where the function may go on after a suspension. */
   get r(): unknown {
@@ -129,14 +134,20 @@ function yielded(state: GeneratorState, value: unknown): void {
 function recover(state: State): void {
   if (state.f === undefined || state.f === 0) return;
   if (cell.n === 0) {
+    depth = 0;
     if ((state as GeneratorState).yields) resumedBy(state as GeneratorState);
     cell.c = state.f;
-  } else taken(state); // a generator, in its caller's frame
+  } else {
+    // a generator, in its caller's frame
+    state.depth = depth;
+    taken(state);
+  }
   (state as GeneratorState).yields = false;
   state.f = cell.n;
 }
 
 function park(state: State): void {
+  if (state.f === undefined) depth = state.depth;
   state.f = cell.c;
 }
 
@@ -148,7 +159,8 @@ function suspend(state: State): void {
 }
 
 function leave(state: State): void {
-  if (state.f !== undefined && cell.n === 0) cell.c = null;
+  if (state.f === undefined) depth = state.depth;
+  else if (cell.n === 0) cell.c = null;
 }
 
 /**
@@ -161,6 +173,7 @@ class Operand {
   constructor(value: unknown, state?: State, yields?: 1) {
     this.ª = cell.active ? inFrame(value) : value;
     if (state !== undefined) suspend(state);
+    else depth--;
     if (yields) yielded(state as GeneratorState, this.ª);
   }
 }
@@ -259,17 +272,20 @@ function invalid(text: string): TypeError {
 
 const holder = globalThis as { ª?: AsyncContextCell } & Record<string, unknown>;
 if (holder.ª === undefined) {
-  const value: AsyncContextCell = {
+  const value = {
+    // Not a getter of its own: V8 would no longer fold the reads of the other members.
+    __proto__: {
+      get v() {
+        enter();
+        return Operand;
+      },
+    },
     c: null,
     active: false,
     n: 0,
     s: State,
     g: GeneratorState,
     w: Operand,
-    get v() {
-      room();
-      return Operand;
-    },
     a: Resumed,
     i: iterate,
     t: carriedThen,
@@ -279,7 +295,7 @@ if (holder.ª === undefined) {
         this.ª = text;
       }
     },
-  };
+  } satisfies Omit<AsyncContextCell, 'v'> & { __proto__: object } as unknown as AsyncContextCell;
   // Defined before any program runs: a slot one added that cannot go would cost no-COI its Worker.
   defineProperty(holder, 'ª', { value });
 }
@@ -318,16 +334,16 @@ export function inFrame(value: unknown, at?: { f: object | null }): unknown {
 }
 
 // The engine compiles a helper at its first call, which takes 40 KB of stack: not in a deep recursion.
-{
-  cell.active = true;
+const warm = (): void => {
   const state = new GeneratorState();
-  new cell.v({}, state, 1);
+  new cell.w({}, state, 1);
   new Resumed(0, state);
+  inFrame({});
   const iterable = iterate([] as never, '', state) as Record<symbol, () => Iterator<unknown>>;
   iterable[SymbolIterator]?.().next();
-  cell.active = false;
   for (const name of ['r', 'p', 'k', 'x'] as const) state[name];
-}
+};
+warm();
 
 const enqueue = globalThis.queueMicrotask;
 let ending = false;
@@ -402,6 +418,7 @@ function carriedThen(then: Callback): Callback {
 export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
+  warm();
   const define = (target: object, name: string, value: unknown): void => {
     defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
   };
