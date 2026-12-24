@@ -9,7 +9,7 @@ const stringCharCodeAt = String.prototype.charCodeAt;
 const stringSlice = String.prototype.slice;
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
 
-function safeEndsWith(value: string, suffix: string): boolean {
+export function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
 }
 
@@ -216,4 +216,35 @@ function nodeExtname(filePath: string): string {
 /** Node `getFormatOfExtensionlessFile`: the WebAssembly magic `\0asm`. */
 function isWasmBinary(bytes: Uint8Array): boolean {
   return bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d;
+}
+
+/** The format Node's `.js` handler names to `_compile`; undefined: by the text's syntax. */
+export function formatOf({
+  id,
+  kind,
+  packageType,
+  typescript,
+}: ResolvedModule): string | undefined {
+  if (typescript) {
+    if (kind === 'typescript') return kind;
+    return kind === 'esm' ? 'module-typescript' : 'commonjs-typescript';
+  }
+  if (safeEndsWith(id, '.cjs')) return 'commonjs';
+  if (safeEndsWith(id, '.mjs')) return 'module';
+  if (!safeEndsWith(id, '.js')) return undefined;
+  return packageType === 'commonjs' || packageType === 'module' ? packageType : undefined;
+}
+
+/** `Module.runMain`: by name and package type alone, the ES module loader refuses an extension it does not know. */
+export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
+  if (kind === 'wasm') return true;
+  return packageType === 'module'
+    ? !safeEndsWith(id, '.cjs') && !safeEndsWith(id, '.cts')
+    : safeEndsWith(id, '.mjs') || safeEndsWith(id, '.mts');
+}
+
+/** A main whose hook gave ES module text, as Node's `import` then reads the file: no format for `.tsx`, `.jsx`. */
+export function importedMain(main: ResolvedModule): ResolvedModule {
+  const unknown = safeEndsWith(main.id, '.tsx') || safeEndsWith(main.id, '.jsx');
+  return unknown ? { ...main, kind: 'unknown' } : main;
 }
