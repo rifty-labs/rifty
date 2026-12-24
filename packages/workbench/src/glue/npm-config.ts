@@ -37,15 +37,15 @@ export async function npmConfigValue(
   return value === undefined ? undefined : { value, from: '.npmrc' };
 }
 
-/** `npm_config_<key>` in any case; an empty one is not set. */
+/** `npm_config_<key>` in any case, the last of them; an empty one is not set. */
 export function npmEnvValue(
   env: Readonly<Record<string, string>> | undefined,
   key: string,
 ): string | undefined {
   const name = `npm_config_${key}`.replaceAll('-', '_');
-  return Object.entries(env ?? {}).find(
-    ([variable, value]) => variable.toLowerCase().replaceAll('-', '_') === name && value !== '',
-  )?.[1];
+  return Object.entries(env ?? {})
+    .filter(([it, value]) => it.toLowerCase().replaceAll('-', '_') === name && value !== '')
+    .pop()?.[1];
 }
 
 export const npmIgnoreScripts = (vfs: Vfs, source: NpmConfigSource, flag?: boolean) =>
@@ -124,10 +124,11 @@ function npmrcValue(
   let result: string | undefined;
   for (const line of text.split(/[\r\n]+/u)) {
     if (/^\[[^\]]*\]\s*$/u.test(line)) break;
-    const [name = '', ...rest] = line.split('=');
+    const [left = '', ...rest] = line.split('=');
+    const name = expand(iniText(left), env);
     // `key[]=` makes a list, and any list is true.
-    if (isBoolean(key) && iniText(name) === `${key}[]`) return 'true';
-    if (iniText(name) === key) result = npmField(iniText(rest.join('=')), key, env);
+    if (isBoolean(key) && name === `${key}[]`) return 'true';
+    if (name === key) result = npmField(iniText(rest.join('=')), key, env);
   }
   return result;
 }

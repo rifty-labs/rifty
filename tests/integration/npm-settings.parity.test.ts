@@ -22,6 +22,7 @@ const VARIABLES = {
   SPACED: ' false ',
   UNDEFINED: 'undefined',
   HOST: 'own.test',
+  KEY: 'ignore-scripts',
 };
 let dir = '';
 beforeAll(() => {
@@ -104,6 +105,7 @@ it.each([
   'ignore-scripts',
   '"ignore-scripts" = false',
   'ignore-scripts[]=false',
+  '${KEY}=true',
   ';ignore-scripts=true',
   'ignore-scripts=true\nignore-scripts=false',
   '[section]\nignore-scripts=true',
@@ -171,4 +173,13 @@ it.each([
     force: is('force'),
   });
   expect(rest).toEqual(words);
+});
+
+it('of one setting in both cases, the last', async () => {
+  const [lower, upper] = ['npm_config_ignore_scripts', 'NPM_CONFIG_IGNORE_SCRIPTS'];
+  for (const env of [
+    { [lower]: 'false', [upper]: 'true' },
+    { [upper]: 'true', [lower]: 'false' },
+  ])
+    expect(await rifty('', env, [])).toEqual(await npm('', env, []));
 });
