@@ -352,23 +352,20 @@ class Run {
       this.say(`${name}: ${why}`);
       throw new Stop(denied ? 126 : 127);
     }
-    const child: Promise<void> = this.child(program, args)
-      .then((result) => {
-        this.ended.push([order, result]);
-        if (this.waiting) this.takeIn();
-      })
-      .catch((error: unknown) => {
-        this.thrown ??= { error };
-      })
-      .finally(() => this.running.delete(child));
+    const child = this.child(order, program, args).finally(() => this.running.delete(child));
     this.running.add(child);
   }
 
-  private async child(program: ShellCommand, args: string[]): Promise<ShellCommandResult> {
+  private async child(order: number, program: ShellCommand, args: string[]): Promise<void> {
     const { ctx, options } = this;
     const { terminalInput: _, ...rest } = ctx;
     const own = (options.file ?? '-') === '-' ? { ...rest, stdin: EMPTY } : ctx;
-    return program(args, own);
+    try {
+      this.ended.push([order, await program(args, own)]);
+      if (this.waiting) this.takeIn();
+    } catch (error) {
+      this.thrown ??= { error };
+    }
   }
 
   private takeIn(): void {

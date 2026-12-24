@@ -213,6 +213,34 @@ it('a command that cannot start is its status only when no other failed', async 
   }
 });
 
+it('starts nothing more once a command threw', async () => {
+  const thrown = new Error('broken');
+  for (const broken of [
+    () => {
+      throw thrown;
+    },
+    () => Promise.reject(thrown),
+    async () => {
+      throw thrown;
+    },
+  ])
+    for (const options of ['-P2 -I% job %', '-P2 -n1 job', '-P0 -n1 job']) {
+      const sh = shell();
+      const log: unknown[] = [];
+      sh.registerCommand('job', ([name]) => {
+        log.push(name);
+        return broken();
+      });
+      const run = await sh.run(`xargs ${options}`, { stdin: given('a\nb\n') });
+      expect([options, run.exitCode, run.stderr, log]).toEqual([
+        options,
+        1,
+        'xargs: broken\n',
+        ['a'],
+      ]);
+    }
+});
+
 it("what runs reads nothing, with `-a FILE` xargs' own input", async () => {
   const own = await shell().run('echo - > dash; xargs -a dash cat', { stdin: given('own\n') });
   expect(own.stdout).toBe('own\n');
