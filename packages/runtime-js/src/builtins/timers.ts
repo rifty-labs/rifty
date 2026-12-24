@@ -578,7 +578,7 @@ interface TimerPromiseOptions {
 // Each `new AbortError` where Node has it: its stack names the caller next.
 const rejected = (error: Error): Promise<never> => new Promise((_, reject) => reject(error));
 function setTimeoutPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): Promise<T> {
@@ -623,7 +623,7 @@ function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions =
 }
 
 async function* setIntervalPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): AsyncGenerator<T> {
@@ -650,6 +650,10 @@ export const timersPromises = {
     },
   },
 };
+
+for (const member of ['setTimeout', 'setImmediate', 'setInterval'] as const) {
+  Object.defineProperty(timersPromises[member], 'name', { value: member });
+}
 
 const promisifyCustom = Symbol.for('nodejs.util.promisify.custom');
 /** Node: `util.promisify(setTimeout)` and `(setImmediate)` are `timers/promises`' own functions. */

@@ -13,9 +13,10 @@ code: [packages/npm-client/src/eddy-fast-path.ts, packages/npm-client/src/eddy-r
 ## Context
 
 Found reviewing PR #667 (2026-12-08):
-- `existingLockfilePreemptsEddy` returns false when any edge is metadata-owned (new dependency, range drift). Probe: the npm 11.17 lock `npm-11-trigger-pin/esbuild-0.28.0-under-caret` with `{ esbuild: ^0.28.0 }` preempts Eddy; with `left-pad: ^1.3.0` added it does not.
+- `ProjectTree.keeps` (before ADR-0665 `existingLockfilePreemptsEddy`) is false when any edge is metadata-owned (new dependency, range drift). Probe: the npm 11.17 lock `npm-11-trigger-pin/esbuild-0.28.0-under-caret` with `{ esbuild: ^0.28.0 }` preempts Eddy; with `left-pad: ^1.3.0` added it does not.
 - `EddyRequestBody` carries package.json edges and overrides only, never the lock.
 - An adopted bundle's lockfile replaces the existing one (`installer.ts`: `existingLockfile = staged.lockfile`), so every pin is the resolver's fresh pick.
+- A lock that lacks an entry (damaged) is no covering lock either: Eddy is asked, and its bundle replaces the rest (ADR-0665).
 - PR #667 row "with an Eddy resolver configured, the pin still wins" (fresh bundle at 0.28.2, npm lock pinning 0.28.0) was red before #667 (installed 0.28.2). #667 covers only the lock whose sole metadata edge is a trigger pin.
 
 ADR-0182 targets the cold no-lockfile run; `installer.ts` runs Eddy whenever no covering lock exists (`installer-lockfile.test.ts` asserts the attempt on a drifted lock); no row asserts what an adopted bundle does to the lock's still-valid pins. `npm install <name>` sets `updateNames`, which skips Eddy when a lock exists; only a package.json edit plus bare `npm install` reaches it.

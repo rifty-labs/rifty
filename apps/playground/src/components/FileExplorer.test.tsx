@@ -77,6 +77,7 @@ describe('FileExplorer owner-routed file manager affordances', () => {
         root: '/workspace',
         visible: true,
         onOpenFile: () => {},
+        onOpenLater: () => () => {},
       }),
     );
 
@@ -97,6 +98,7 @@ describe('FileExplorer owner-routed file manager affordances', () => {
           ['/workspace/src/new.ts', '??'],
         ]),
         onOpenFile: () => {},
+        onOpenLater: () => () => {},
         onDownloadFile: () => {},
         onCompareFiles: () => {},
         onCompareWithHead: () => {},
@@ -129,6 +131,7 @@ describe('FileExplorer owner-routed file manager affordances', () => {
         // git 2.43: an untracked link is `?? lib`, as a file.
         gitStatus: new Map([['/workspace/lib', '??']]),
         onOpenFile: () => {},
+        onOpenLater: () => () => {},
         onDownloadFile: () => {},
       }),
     );
@@ -157,6 +160,7 @@ describe('FileExplorer owner-routed file manager affordances', () => {
           root: '/workspace',
         },
         onOpenFile: () => {},
+        onOpenLater: () => () => {},
       }),
     );
 
@@ -183,6 +187,7 @@ describe('FileExplorer owner-routed file manager affordances', () => {
           ['/workspace/src/new.ts', '??'],
         ]),
         onOpenFile: () => {},
+        onOpenLater: () => () => {},
       }),
     );
 

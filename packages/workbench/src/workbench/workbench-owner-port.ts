@@ -1,3 +1,4 @@
+import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import type {
   OwnerStorageConfig,
   OwnerStoragePersistence,
@@ -103,6 +104,7 @@ export interface WorkbenchOwnerStartInput {
   readonly publicProjectRoot?: string;
   /** Provisional. Serve original npm and npx from the matching same-origin asset. */
   readonly npmImageUrl?: string;
+  readonly npmImageMode?: NpmImageMode;
   /** Guests see min(host logical cores, this); omission = 4 (ADR-0629). */
   readonly maxCpus?: number;
   /** First-party companion only; one immutable page URL snapshot for definition ingress. */

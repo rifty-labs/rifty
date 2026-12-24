@@ -1344,16 +1344,26 @@ describe('external review round 3 (manager 2026-11-23)', () => {
     'a call that ends stopped frees its slot with its result: bursts stay on one warm worker',
     async () => {
       // The terminal frame and `gone` in one write: a separate `gone` chunk left the slot
-      // taken when the next burst was placed, and it spawned a cold worker.
-      const { value } = await consumer(`
+      // taken when the next burst was placed, and it spawned a cold worker. The one good reason for
+      // another: every worker before it retired (idle above 256 MiB, README §Security; on some
+      // machines after 60 calls).
+      const { value } = await consumer(`${FRAMES}
+      const { ChildProcess } = await import('node:child_process');
+      const all = () => [...channels.values()].flatMap((c) => c.frames);
+      const starts = [];
+      const spawn = ChildProcess.prototype.spawn;
+      ChildProcess.prototype.spawn = function (...a) {
+        starts.push({ before: starts.length, retired: all().filter((f) => f === 'retire:0').length });
+        return spawn.apply(this, a);
+      };
       await runCode('1');
-      const seen = new Set(children());
-      for (let b = 0; b < 50; b++) {
-        await Promise.all([0, 1, 2, 3].map(() => runCode('console.log(1)')));
-        for (const p of children()) seen.add(p);
-      }
-      out({ workers: seen.size });`);
-      expect(value).toEqual({ workers: 1 });
+      for (let b = 0; b < 50; b++) await Promise.all([0, 1, 2, 3].map(() => runCode('console.log(1)')));
+      out({
+        started: starts.length > 0,
+        tooEarly: starts.filter((s) => s.retired < s.before),
+        exits: all().filter((f) => f.startsWith('exit:')).length,
+      });`);
+      expect(value).toEqual({ started: true, tooEarly: [], exits: 201 });
     },
   );
 });

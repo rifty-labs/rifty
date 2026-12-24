@@ -133,6 +133,8 @@ async function operation(deps: OperationDeps) {
   const result = await executeNpmInstallOperation(parsed.request, ctx, deps, {
     sessionInstallActivity: false,
     priorTrustedTree: false,
+    duringScripts: (_plan, work) => work(),
+    revokeClaims: async () => {},
   });
   return { result, output };
 }

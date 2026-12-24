@@ -1,0 +1,2817 @@
+[
+  {
+    "name": "plain",
+    "steps": [
+      {
+        "type": "61620d",
+        "echo": "61620d0a",
+        "reads": ["61620a"]
+      }
+    ]
+  },
+  {
+    "name": "erase",
+    "steps": [
+      {
+        "type": "6162",
+        "echo": "6162",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "630d",
+        "echo": "630d0a",
+        "reads": ["61630a"]
+      }
+    ]
+  },
+  {
+    "name": "erase-empty",
+    "steps": [
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "1715",
+        "echo": "",
+        "reads": []
+      }
+    ]
+  },
+  {
+    "name": "nl",
+    "steps": [
+      {
+        "type": "61620a",
+        "echo": "61620d0a",
+        "reads": ["61620a"]
+      }
+    ]
+  },
+  {
+    "name": "eof-line",
+    "steps": [
+      {
+        "type": "7879",
+        "echo": "7879",
+        "reads": []
+      },
+      {
+        "type": "04",
+        "echo": "",
+        "reads": ["7879"]
+      },
+      {
+        "type": "04",
+        "echo": "",
+        "reads": [null]
+      }
+    ]
+  },
+  {
+    "name": "controls",
+    "steps": [
+      {
+        "type": "0107081b001f",
+        "echo": "5e415e475e485e5b5e405e5f",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "7f7f",
+        "echo": "082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0107080a"]
+      }
+    ]
+  },
+  {
+    "name": "c1-bytes",
+    "steps": [
+      {
+        "type": "c280c29f",
+        "echo": "c280c29f",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["c2800a"]
+      }
+    ]
+  },
+  {
+    "name": "quoted",
+    "steps": [
+      {
+        "type": "6116",
+        "echo": "615e08",
+        "reads": []
+      },
+      {
+        "type": "03",
+        "echo": "5e43",
+        "reads": []
+      },
+      {
+        "type": "160d",
+        "echo": "5e085e4d",
+        "reads": []
+      },
+      {
+        "type": "160a",
+        "echo": "5e085e4a",
+        "reads": []
+      },
+      {
+        "type": "167f",
+        "echo": "5e085e3f",
+        "reads": []
+      },
+      {
+        "type": "1616",
+        "echo": "5e085e56",
+        "reads": []
+      },
+      {
+        "type": "1604",
+        "echo": "5e085e44",
+        "reads": []
+      },
+      {
+        "type": "1609",
+        "echo": "5e0809",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808",
+        "reads": []
+      },
+      {
+        "type": "7f7f",
+        "echo": "082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "quote-start-stop",
+    "steps": [
+      {
+        "type": "16111613161a161c",
+        "echo": "5e085e515e085e535e085e5a5e085e5c",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["11131a1c0a"]
+      }
+    ]
+  },
+  {
+    "name": "quote-multibyte",
+    "steps": [
+      {
+        "type": "16c3a9",
+        "echo": "5e08c3a9",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "word",
+    "steps": [
+      {
+        "type": "666f6f206261722020",
+        "echo": "666f6f206261722020",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "word-punct",
+    "steps": [
+      {
+        "type": "612e622d2d635f6420",
+        "echo": "612e622d2d635f6420",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "word-latin",
+    "steps": [
+      {
+        "type": "636166c3a920c3bc626572",
+        "echo": "636166c3a920c3bc626572",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "word-cjk",
+    "steps": [
+      {
+        "type": "78e4b8ade6968720f09f9880f09f9880",
+        "echo": "78e4b8ade6968720f09f9880f09f9880",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "word-hebrew",
+    "steps": [
+      {
+        "type": "616220d790d791d792",
+        "echo": "616220d790d791d792",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "word-greek-math",
+    "steps": [
+      {
+        "type": "ceb1c397c3b7ceb2",
+        "echo": "ceb1c397c3b7ceb2",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "word-control",
+    "steps": [
+      {
+        "type": "6162016364",
+        "echo": "61625e416364",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "word-tab",
+    "steps": [
+      {
+        "type": "6162096364",
+        "echo": "6162096364",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "080808080808082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "kill",
+    "steps": [
+      {
+        "type": "61c3a9e4b8ad090162",
+        "echo": "61c3a9e4b8ad095e4162",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "0820080820080820080808080808082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "710d",
+        "echo": "710d0a",
+        "reads": ["710a"]
+      }
+    ]
+  },
+  {
+    "name": "reprint",
+    "steps": [
+      {
+        "type": "61096201",
+        "echo": "6109625e41",
+        "reads": []
+      },
+      {
+        "type": "12",
+        "echo": "5e520d0a6109625e41",
+        "reads": []
+      },
+      {
+        "type": "7f7f7f",
+        "echo": "08200808200808200808080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["610a"]
+      }
+    ]
+  },
+  {
+    "name": "reprint-empty",
+    "steps": [
+      {
+        "type": "12",
+        "echo": "5e520d0a",
+        "reads": []
+      },
+      {
+        "type": "780d",
+        "echo": "780d0a",
+        "reads": ["780a"]
+      }
+    ]
+  },
+  {
+    "name": "start",
+    "steps": [
+      {
+        "type": "6111620d",
+        "echo": "61620d0a",
+        "reads": ["61620a"]
+      }
+    ]
+  },
+  {
+    "name": "intr",
+    "steps": [
+      {
+        "type": "616263",
+        "echo": "616263",
+        "reads": []
+      },
+      {
+        "type": "03",
+        "echo": "5e43",
+        "reads": []
+      },
+      {
+        "type": "7a0d",
+        "echo": "7a0d0a",
+        "reads": ["7a0a"]
+      }
+    ]
+  },
+  {
+    "name": "intr-same-write",
+    "steps": [
+      {
+        "type": "61626303",
+        "echo": "5e43",
+        "reads": []
+      },
+      {
+        "type": "7a0d",
+        "echo": "7a0d0a",
+        "reads": ["7a0a"]
+      }
+    ]
+  },
+  {
+    "name": "intr-after-quote",
+    "steps": [
+      {
+        "type": "616216",
+        "echo": "61625e08",
+        "reads": []
+      },
+      {
+        "type": "03",
+        "echo": "5e43",
+        "reads": []
+      },
+      {
+        "type": "03",
+        "echo": "5e43",
+        "reads": []
+      },
+      {
+        "type": "7a0d",
+        "echo": "7a0d0a",
+        "reads": ["7a0a"]
+      }
+    ]
+  },
+  {
+    "name": "intr-tab",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "616209",
+        "echo": "616209",
+        "reads": []
+      },
+      {
+        "type": "03",
+        "echo": "5e43",
+        "reads": []
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "intr-same-write-tab",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "61626303",
+        "echo": "5e43",
+        "reads": []
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "stray-continuation",
+    "steps": [
+      {
+        "type": "80",
+        "echo": "80",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "61",
+        "echo": "61",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "6215",
+        "echo": "62082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["800a"]
+      }
+    ]
+  },
+  {
+    "name": "stray-then-word",
+    "steps": [
+      {
+        "type": "618041",
+        "echo": "618041",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "lead-only",
+    "steps": [
+      {
+        "type": "c3",
+        "echo": "c3",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "split-char",
+    "steps": [
+      {
+        "type": "e4",
+        "echo": "e4",
+        "reads": []
+      },
+      {
+        "type": "b8",
+        "echo": "b8",
+        "reads": []
+      },
+      {
+        "type": "ad",
+        "echo": "ad",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "many-continuations",
+    "steps": [
+      {
+        "type": "61c3a9a9a9",
+        "echo": "61c3a9a9a9",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "print-mid-line",
+    "steps": [
+      {
+        "type": "6162",
+        "echo": "6162",
+        "reads": []
+      },
+      {
+        "print": "0a78797a"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["61620a"]
+      }
+    ]
+  },
+  {
+    "name": "print-cr",
+    "steps": [
+      {
+        "type": "6162",
+        "echo": "6162",
+        "reads": []
+      },
+      {
+        "print": "0d"
+      },
+      {
+        "type": "096309",
+        "echo": "096309",
+        "reads": []
+      },
+      {
+        "type": "7f7f7f",
+        "echo": "08080808080808082008080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["61620a"]
+      }
+    ]
+  },
+  {
+    "name": "print-bs",
+    "steps": [
+      {
+        "print": "6162630808"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "print-colour",
+    "steps": [
+      {
+        "print": "1b5b33316d24201b5b306d"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "print-tab",
+    "steps": [
+      {
+        "print": "610962"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "print-utf8",
+    "steps": [
+      {
+        "print": "c3a9e4b8adf09f9880"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "print-bs-at-0",
+    "steps": [
+      {
+        "print": "0808"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "backspace-key",
+    "steps": [
+      {
+        "type": "616208",
+        "echo": "61625e48",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["61620a"]
+      }
+    ]
+  },
+  {
+    "name": "dirty-line-after-newline",
+    "steps": [
+      {
+        "type": "6162630d",
+        "echo": "6162630d0a",
+        "reads": ["6162630a"]
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  \\t",
+    "steps": [
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  a\\t",
+    "steps": [
+      {
+        "type": "6109",
+        "echo": "6109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  abcdefg\\t",
+    "steps": [
+      {
+        "type": "6162636465666709",
+        "echo": "6162636465666709",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  abcdefgh\\t",
+    "steps": [
+      {
+        "type": "616263646566676809",
+        "echo": "616263646566676809",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  \\t\\t",
+    "steps": [
+      {
+        "type": "0909",
+        "echo": "0909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  a\\tb\\t",
+    "steps": [
+      {
+        "type": "61096209",
+        "echo": "61096209",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "08080808080808082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  é\\t",
+    "steps": [
+      {
+        "type": "c3a909",
+        "echo": "c3a909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  中\\t",
+    "steps": [
+      {
+        "type": "e4b8ad09",
+        "echo": "e4b8ad09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  \\u0001\\t",
+    "steps": [
+      {
+        "type": "0109",
+        "echo": "5e4109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  \\u0001\\u0002\\u0003\\u0004\\t",
+    "steps": [
+      {
+        "type": "0102030409",
+        "echo": "5e4309",
+        "reads": [null]
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab  \\tabc\\t",
+    "steps": [
+      {
+        "type": "0961626309",
+        "echo": "0961626309",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "0820080820080808080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  \\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  a\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "6109",
+        "echo": "6109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  abcdefg\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "6162636465666709",
+        "echo": "6162636465666709",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  abcdefgh\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "616263646566676809",
+        "echo": "616263646566676809",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  \\t\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "0909",
+        "echo": "0909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  a\\tb\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "61096209",
+        "echo": "61096209",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "0808080808082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  é\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "c3a909",
+        "echo": "c3a909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  中\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "e4b8ad09",
+        "echo": "e4b8ad09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  \\u0001\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "0109",
+        "echo": "5e4109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  \\u0001\\u0002\\u0003\\u0004\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "0102030409",
+        "echo": "5e4309",
+        "reads": [null]
+      },
+      {
+        "type": "7f",
+        "echo": "08080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab $  \\tabc\\t",
+    "steps": [
+      {
+        "print": "2420"
+      },
+      {
+        "type": "0961626309",
+        "echo": "0961626309",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 \\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 a\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "6109",
+        "echo": "6109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 abcdefg\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "6162636465666709",
+        "echo": "6162636465666709",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 abcdefgh\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "616263646566676809",
+        "echo": "616263646566676809",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 \\t\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "0909",
+        "echo": "0909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 a\\tb\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "61096209",
+        "echo": "61096209",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "0808080808080808082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 é\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "c3a909",
+        "echo": "c3a909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 中\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "e4b8ad09",
+        "echo": "e4b8ad09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 \\u0001\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "0109",
+        "echo": "5e4109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 \\u0001\\u0002\\u0003\\u0004\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "0102030409",
+        "echo": "5e4309",
+        "reads": [null]
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 1234567 \\tabc\\t",
+    "steps": [
+      {
+        "print": "31323334353637"
+      },
+      {
+        "type": "0961626309",
+        "echo": "0961626309",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "08200808200808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 \\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 a\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "6109",
+        "echo": "6109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 abcdefg\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "6162636465666709",
+        "echo": "6162636465666709",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 abcdefgh\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "616263646566676809",
+        "echo": "616263646566676809",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 \\t\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "0909",
+        "echo": "0909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 a\\tb\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "61096209",
+        "echo": "61096209",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "08080808080808082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 é\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "c3a909",
+        "echo": "c3a909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 中\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "e4b8ad09",
+        "echo": "e4b8ad09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 \\u0001\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "0109",
+        "echo": "5e4109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 \\u0001\\u0002\\u0003\\u0004\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "0102030409",
+        "echo": "5e4309",
+        "reads": [null]
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab 12345678 \\tabc\\t",
+    "steps": [
+      {
+        "print": "3132333435363738"
+      },
+      {
+        "type": "0961626309",
+        "echo": "0961626309",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "0820080820080808080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc \\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc a\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "6109",
+        "echo": "6109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc abcdefg\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "6162636465666709",
+        "echo": "6162636465666709",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc abcdefgh\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "616263646566676809",
+        "echo": "616263646566676809",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "082008082008082008082008082008082008082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc \\t\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "0909",
+        "echo": "0909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc a\\tb\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "61096209",
+        "echo": "61096209",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "080808080808082008",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc é\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "c3a909",
+        "echo": "c3a909",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc 中\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "e4b8ad09",
+        "echo": "e4b8ad09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "080808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc \\u0001\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "0109",
+        "echo": "5e4109",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc \\u0001\\u0002\\u0003\\u0004\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "0102030409",
+        "echo": "5e4309",
+        "reads": [null]
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "tab ab\\tc \\tabc\\t",
+    "steps": [
+      {
+        "print": "61620963"
+      },
+      {
+        "type": "0961626309",
+        "echo": "0961626309",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "0808080808",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "082008",
+        "reads": []
+      },
+      {
+        "type": "15",
+        "echo": "08200808200808080808080808",
+        "reads": []
+      },
+      {
+        "type": "0d",
+        "echo": "0d0a",
+        "reads": ["0a"]
+      }
+    ]
+  },
+  {
+    "name": "program output between a typed key and a tab",
+    "steps": [
+      {
+        "print": "616263"
+      },
+      {
+        "type": "78",
+        "echo": "78",
+        "reads": []
+      },
+      {
+        "print": "0a"
+      },
+      {
+        "type": "09",
+        "echo": "09",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      }
+    ]
+  },
+  {
+    "name": "the last of three tabs erased",
+    "steps": [
+      {
+        "type": "616209616263097809",
+        "echo": "616209616263097809",
+        "reads": []
+      },
+      {
+        "type": "7f",
+        "echo": "08080808080808",
+        "reads": []
+      }
+    ]
+  },
+  {
+    "name": "a word by a byte of no letter",
+    "steps": [
+      {
+        "type": "61f7",
+        "echo": "61f7",
+        "reads": []
+      },
+      {
+        "type": "17",
+        "echo": "082008082008",
+        "reads": []
+      }
+    ]
+  }
+]

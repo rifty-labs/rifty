@@ -84,11 +84,7 @@ function defineLazyHeaders(
   });
 }
 
-/**
- * Node-compatible attachment surface for `req.socket`. Real TCP addresses and
- * teardown are not owned by the port-registry request object, but middleware
- * still attaches socket listeners (`on-finished` uses `error`/`close`).
- */
+/** What `req.socket` is to a message: a server's connection, an upgrade's, or a stand-in. */
 export interface IncomingMessageSocket extends EventEmitter {
   remoteAddress: string;
   localAddress: string;
@@ -98,13 +94,22 @@ export interface IncomingMessageSocket extends EventEmitter {
   writable: boolean;
   destroyed: boolean;
   destroy(err?: Error): this;
+  setTimeout(msecs: number, callback?: () => void): this;
 }
 
+/** A message that no server or client delivered: nothing is behind its socket. */
 class PortRegistrySocket extends HttpSocketStream implements IncomingMessageSocket {
   readonly remoteAddress = '127.0.0.1';
   readonly localAddress = '127.0.0.1';
   readonly remotePort = 0;
   readonly localPort = 0;
+
+  setTimeout(): never {
+    throw new NotImplementedError(
+      'http.IncomingMessage.setTimeout',
+      'a message built without its server or ClientRequest has no socket timer',
+    );
+  }
 
   override destroy(_err?: Error): this {
     throw new NotImplementedError(
@@ -118,16 +123,13 @@ export function makeSocket(): IncomingMessageSocket {
   return new PortRegistrySocket();
 }
 
+/** The request a transport delivered; a fetch `Request` is one. */
 export interface IncomingMessageInit {
   readonly method: string;
   readonly url: string;
   readonly headers?: HeadersInit;
   readonly body?: ReadableStream<Uint8Array> | null;
-  readonly socket?: IncomingMessageSocket;
-}
-
-function isIncomingMessageInit(value: Request | IncomingMessageInit): value is IncomingMessageInit {
-  return !(value instanceof Request);
+  readonly upgrade?: boolean;
 }
 
 /**
@@ -140,8 +142,8 @@ interface BodyHooks {
   readonly complete: () => void;
   // Undici's Request owns its abort controller, even after a detached upload's reply.
   readonly request?: Request | undefined;
-  /** Each chunk the transport delivered (the client's idle-timeout activity). */
-  readonly chunk?: () => void;
+  /** The transport delivered a chunk or the end (idle-timeout activity). `false`: the connection is gone. */
+  readonly arrived?: (() => boolean) | undefined;
   /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
   readonly failure?: (err: unknown) => Error | null;
 }
@@ -237,9 +239,13 @@ async function pipeBodyStream(
         onClose();
         throw responseAbortedError();
       }
+      if (hooks.arrived?.() === false) {
+        terminal = 'cancelled';
+        void reader.cancel().catch(() => {});
+        return;
+      }
       if (result.done) break;
       const { value } = result;
-      hooks.chunk?.();
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
@@ -273,13 +279,28 @@ async function pipeBodyStream(
   }
 }
 
-export const abortResponse = Symbol('abortResponse');
+/** What an arriving body tells its connection. */
+export interface UploadConnection {
+  /** Bytes or the end came. `false`: the connection is gone. */
+  readonly arrived: () => boolean;
+  /** The end came. */
+  readonly complete: () => void;
+  /** The upload broke off. */
+  readonly broke: () => void;
+}
+
+/** Fill a message with the request that arrived: Node's parser does it after construction. */
+export const receive = Symbol('receive');
 
 export class IncomingMessage extends Readable {
-  declare [abortResponse]?: (err: Error | null) => void;
+  declare [receive]: (
+    request: Request | IncomingMessageInit,
+    connection?: UploadConnection,
+  ) => void;
 
-  method: string;
-  url: string;
+  // Node's empty message, until a request is received.
+  method: string = null as never;
+  url = '';
   complete = false;
   /** Node: the connection was lost before the body completed. */
   aborted = false;
@@ -287,8 +308,12 @@ export class IncomingMessage extends Readable {
   // initializer, which would clobber the accessor at construction.
   declare headers: IncomingHeaders;
   declare rawHeaders: string[];
-  httpVersion = '1.1';
-  socket: IncomingMessageSocket = makeSocket();
+  httpVersion: string = null as never;
+  httpVersionMajor: number = null as never;
+  httpVersionMinor: number = null as never;
+  upgrade: boolean = null as never;
+  socket: IncomingMessageSocket;
+  client: IncomingMessageSocket;
   _consuming = false;
   _dumped = false;
   declare readonly _readableState: Readable['_readableState'] & {
@@ -306,43 +331,73 @@ export class IncomingMessage extends Readable {
   _destroy(err: Error | null, done: (error?: Error | null) => void): void {
     destroyIncoming(this, err, null, done);
     // pipeline's destroyer detaches the socket so its callback can still reply.
-    if (this.aborted && this.socket) this[abortResponse]?.(err);
+    if (this.aborted && this.socket && !this.socket.destroyed)
+      this.socket.destroy(err ?? undefined);
   }
-  constructor(request: Request | IncomingMessageInit) {
-    super({ objectMode: false });
+
+  /** Node's constructor takes the socket (a subclass or an adapter passes its own). */
+  constructor(source: IncomingMessageSocket | Request) {
+    const { readableHighWaterMark: highWaterMark } = (source ?? {}) as Partial<Readable>;
+    super({ objectMode: false, ...(highWaterMark === undefined ? {} : { highWaterMark }) });
     // _http_incoming: suppress speculative read(0) until actual demand.
     this._readableState.readingMore = true;
-    const init = isIncomingMessageInit(request)
-      ? request
-      : {
-          method: request.method,
-          url: request.url,
-          headers: request.headers,
-          body: request.body,
-        };
-    const u = new URL(init.url, 'http://localhost/');
-    this.method = init.method;
+    this.headers = {};
+    this.rawHeaders = [];
+    // As in ServerResponse, computed class keys would retain io in the SDK entry.
+    this[receive] = this.#receive;
+    const request = source instanceof Request ? source : undefined;
+    this.socket = this.client = request ? makeSocket() : (source as IncomingMessageSocket);
+    if (request) this.#receive(request);
+  }
+
+  get connection(): IncomingMessageSocket {
+    return this.socket;
+  }
+
+  set connection(socket: IncomingMessageSocket) {
+    this.socket = socket;
+  }
+
+  /** The connection's idle timeout, heard here while the request is still arriving. */
+  setTimeout(msecs: number, callback?: () => void): this {
+    if (callback) this.on('timeout', callback);
+    this.socket.setTimeout(msecs);
+    return this;
+  }
+
+  #receive(request: Request | IncomingMessageInit, connection?: UploadConnection): void {
+    const u = new URL(request.url, 'http://localhost/');
+    this.method = request.method;
     this.url = u.pathname + u.search;
-    if (init.socket) this.socket = init.socket;
+    this.httpVersion = '1.1';
+    this.httpVersionMajor = 1;
+    this.httpVersionMinor = 1;
+    this.upgrade = 'upgrade' in request && request.upgrade === true;
     // Node never delivers a bodied request with NEITHER content-length NOR
     // transfer-encoding, but fetch Requests rebuilt across the preview bridge
     // lose content-length (forbidden request header in browsers). Present the
     // honest equivalent — chunked (length unknown, body present) — so
     // typeis-style hasBody() checks (express.json) read the body.
-    let headers = new Headers(init.headers);
-    if (init.body && !headers.has('content-length') && !headers.has('transfer-encoding')) {
+    let headers = new Headers(request.headers);
+    if (request.body && !headers.has('content-length') && !headers.has('transfer-encoding')) {
       headers = new Headers(headers);
       headers.set('transfer-encoding', 'chunked');
     }
     defineLazyHeaders(this, headers, u.host);
-    void pipeBodyStream(init.body ?? null, this, {
+    void pipeBodyStream(request.body ?? null, this, {
       request: request instanceof Request ? request : undefined,
       complete: () => {
         this.complete = true;
+        connection?.complete();
       },
-      // The client's connection is gone (`_http_server.js` `abortIncoming`): the
-      // error is Node's `'aborted'` and reaches only a listener.
-      failure: responseAbortedError,
+      arrived: connection?.arrived,
+      // The client is gone: its connection ends and then this message (`_http_server.js`
+      // `abortIncoming`). The error is Node's `'aborted'` and reaches only a listener.
+      failure: () => {
+        if (!connection) return responseAbortedError();
+        connection.broke();
+        return null;
+      },
     });
   }
 }
@@ -449,7 +504,10 @@ export class IncomingMessageFromFetch extends Readable {
         this.complete = true;
         link?.complete();
       },
-      chunk: link ? () => link.activity() : undefined,
+      arrived: () => {
+        link?.activity();
+        return true;
+      },
       // The connection's end tears the response down (`socketOnEnd`); unlinked, it is ours.
       failure: link
         ? () => {
@@ -491,13 +549,7 @@ export class IncomingMessageFromFetch extends Readable {
     if (this.socket === null) {
       throw new TypeError("Cannot read properties of null (reading 'setTimeout')");
     }
-    if (!('setTimeout' in this.socket)) {
-      throw new NotImplementedError(
-        'http.IncomingMessage.setTimeout',
-        'a response built without its ClientRequest has no socket timer',
-      );
-    }
-    this.socket.setTimeout(msecs);
+    this.socket.setTimeout(msecs as number);
     return this;
   }
 

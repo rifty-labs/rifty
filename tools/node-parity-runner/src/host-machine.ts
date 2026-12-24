@@ -11,11 +11,13 @@ import {
   installRuntimeJsFsHandlers,
 } from '@riftydev/runtime-js';
 import { syncMirror } from '@riftydev/vfs';
-import { getKernelDispatcher } from '../../../packages/kernel/src/index.ts';
+import { getKernelDispatcher, globalProcessManager } from '../../../packages/kernel/src/index.ts';
 import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
 
 export function installHarnessHostMachine(): () => void {
-  installChildCommandExecutor(createShellChildCommands());
+  installChildCommandExecutor(
+    createShellChildCommands({ signal: (pid, signal) => globalProcessManager.signal(pid, signal) }),
+  );
   installEngineHeapStatistics(() => ({ ...getHeapStatistics() }));
   const { memoryUsage } = process;
   installEngineMemoryUsage(() => memoryUsage());

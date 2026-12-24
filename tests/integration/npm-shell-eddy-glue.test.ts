@@ -294,6 +294,31 @@ describe('npm shell command → REAL install → real eddy (stub-drift tripwire)
     });
   });
 
+  it('says what npm says of a project it cannot resolve, the resolver unreachable too', async () => {
+    const vfs = new MemoryVfs();
+    await seedProject(vfs);
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('resolver unreachable');
+    });
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createIntegrationNpmShellCommand({
+        vfs,
+        registry: makeRegistry(),
+        resolverUrl: 'https://eddy.invalid/resolve',
+        resolverClosureHash: () => 'a'.repeat(64),
+      }),
+    );
+    try {
+      const { exitCode, stderr } = await shell.run('npm install ms@^99.0.0');
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain('No matching version found for ms@^99.0.0');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('production npm adapter preserves both original causes when Eddy and registry fail', async () => {
     const eddyFailure = new Error('eddy connection refused');
     const registryFailure = new Error('registry unavailable');
