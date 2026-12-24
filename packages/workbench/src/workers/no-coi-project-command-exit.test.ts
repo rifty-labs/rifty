@@ -212,6 +212,27 @@ throw e;`,
     );
     expect(result.stderr).toMatch(/\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\)\n/u);
   });
+
+  // Node v24.16.0: `L|exit 0 undefined`, `L|tick`, `L|job`, `L|await` (20/20); w.txt `job`; status 4.
+  it("runs the work its 'exit' listeners queue before the command ends, as Node", async () => {
+    const { fs, run } = fixture({
+      '/project/late.cjs': `const fs = require('node:fs');
+process.on('exit', (c) => console.log('L|exit', c, process.exitCode));
+delete process._exiting;
+process.on('exit', () => process.nextTick(() => console.log('L|tick')));
+process.on('exit', () => Promise.resolve().then(() => { console.log('L|job'); fs.writeFileSync('/project/w.txt', 'job'); }));
+process.on('exit', async () => { await null; console.log('L|await'); process.exitCode = 4; });`,
+      '/project/ok.cjs': "console.log('next', process.exitCode);",
+    });
+
+    expect(await run('node late.cjs')).toMatchObject({
+      status: 'exited',
+      exitCode: 4,
+      stdout: 'L|exit 0 undefined\nL|tick\nL|job\nL|await\n',
+    });
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/project/w.txt'))).toBe('job');
+    expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next undefined\n' });
+  });
 });
 
 describe('no-COI zlib termination faults', () => {
