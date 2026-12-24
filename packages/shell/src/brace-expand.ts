@@ -1,6 +1,6 @@
 /**
  * bash brace expansion: `{a,b}`, `{1..5}`, before every other expansion. Syntactic: what is quoted
- * or expanded later is one opaque item. Follows bash's own scan (braces.c), malformed braces included.
+ * or expanded later is one opaque item. Malformed braces give what live bash gives.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Part, Word } from './script-tree.ts';
@@ -47,52 +47,85 @@ function parts(items: readonly Item[]): Part[] {
   return out;
 }
 
-/** The index of `wanted` outside nested braces, or -1. A `}` closes only a list or a range. */
-function find(items: readonly Item[], from: number, wanted: '{' | '}' | ','): number {
-  let level = 0;
-  let separated = wanted !== '}';
-  for (let i = from; i < items.length; i++) {
-    const c = items[i];
-    if (c === wanted && level === 0 && separated) {
-      const empty = c === '{' && i === 0 && (items.length === 1 || items[1] === '}');
-      if (!empty) return i;
-    } else if (c === '{') level++;
-    else if (c === '}' && level) level--;
-    else if (
-      level === 0 &&
-      (c === ',' || (c === '.' && items[i + 1] === '.' && items[i + 2] !== '}'))
-    )
-      separated = true;
+/** A stretch of the word, itself a word, and what follows it. */
+interface Rest {
+  readonly start: number;
+  readonly end: number;
+  readonly then?: Rest | undefined;
+}
+
+interface Group {
+  readonly close: number;
+  readonly commas: readonly number[];
+  readonly range?: readonly Item[][];
+}
+
+/** The group that the `{` at `open` begins; `undefined` when that `{` is text. */
+function groupAt(items: readonly Item[], open: number, end: number): Group | undefined {
+  const commas: number[] = [];
+  let dots = false;
+  let depth = 0;
+  for (let i = open + 1; i < end; i++) {
+    const item = items[i];
+    if (item === '{') depth++;
+    else if (depth > 0) depth -= item === '}' ? 1 : 0;
+    else if (item === ',') commas.push(i);
+    else if (item === '.') dots ||= items[i - 1] === '.' && items[i + 1] !== '}';
+    else if (item === '}' && commas.length > 0) return { close: i, commas };
+    else if (item === '}' && dots) {
+      const range = sequence(items.slice(open + 1, i));
+      return range && { close: i, commas, range };
+    }
   }
-  return -1;
+  return undefined;
 }
 
 function expand(items: readonly Item[]): Item[][] {
-  let open = find(items, 0, '{');
-  let close = -1;
-  while (open >= 0) {
-    close = find(items, open + 1, '}');
-    if (close >= 0) break;
-    open = find(items, open + 1, '{');
+  const words: Item[][] = [];
+  // By the place of the `{`: the words that share it share its group too.
+  const groups = new Map<number, Group | undefined>();
+  // The last one is the next to finish.
+  const begun: { word: Item[]; rest: Rest | undefined }[] = [
+    { word: [], rest: { start: 0, end: items.length } },
+  ];
+  for (let next = begun.pop(); next; next = begun.pop()) {
+    const { word, rest } = next;
+    if (!rest) {
+      words.push(word);
+      continue;
+    }
+    const { end, then } = rest;
+    let { start } = rest;
+    let at = start;
+    let group: Group | undefined;
+    for (; at < end; at++) {
+      const item = items[at]!;
+      if (item === '{') {
+        const emptyAtStart = at === start && at + 1 < end && items[at + 1] === '}';
+        if (!emptyAtStart) {
+          if (!groups.has(at)) groups.set(at, groupAt(items, at, end));
+          group = groups.get(at);
+          if (group) break;
+        }
+        start = at + 1;
+      }
+      word.push(item);
+    }
+    if (!group) {
+      begun.push({ word, rest: then });
+      continue;
+    }
+    const { close, commas, range } = group;
+    const after = { start: close + 1, end, then };
+    const choices = range
+      ? range.map((value) => ({ word: [...word, ...value], rest: after }))
+      : [at, ...commas].map((before, i) => ({
+          word: [...word],
+          rest: { start: before + 1, end: commas[i] ?? close, then: after },
+        }));
+    for (const choice of choices.reverse()) begun.push(choice);
   }
-  if (open < 0) return [[...items]];
-  const inner = items.slice(open + 1, close);
-  const middle = find(inner, 0, ',') >= 0 ? alternatives(inner) : sequence(inner);
-  // Neither: the brace is text, what follows it may still expand.
-  const head = items.slice(0, middle ? open : open + 1);
-  const tails = expand(items.slice(middle ? close + 1 : open + 1));
-  return (middle ?? [[]]).flatMap((each) => tails.map((tail) => [...head, ...each, ...tail]));
-}
-
-function alternatives(items: readonly Item[]): Item[][] {
-  const out: Item[][] = [];
-  let from = 0;
-  for (;;) {
-    const comma = find(items, from, ',');
-    for (const each of expand(items.slice(from, comma < 0 ? undefined : comma))) out.push(each);
-    if (comma < 0) return out;
-    from = comma + 1;
-  }
+  return words;
 }
 
 /** `x..y[..step]` over integers or single letters. */
