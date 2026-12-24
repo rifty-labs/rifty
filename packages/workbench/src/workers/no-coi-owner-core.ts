@@ -386,7 +386,7 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
         mkdirTree: true,
       });
     }
-    // npm distrusts its hidden lockfile beside a newer `node_modules`.
+    // Its claim, written into it, gave `node_modules` a new time.
     const claimed = new Set(claims.map((file) => dirname(file.path)));
     applyRecoveryTimes(
       fs,
