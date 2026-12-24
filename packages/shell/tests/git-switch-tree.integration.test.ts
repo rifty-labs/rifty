@@ -530,6 +530,44 @@ it.each<[string, (r: Repo) => void, cwd: string, err: string]>([
   expect(git.code).toBe(0);
   expect([rifty.code, rifty.head, rifty.err]).toEqual([1, 'ref: refs/heads/main\n', err]);
 });
+/** `lib`, a submodule with a changed file, on main and `same`; `moved` has another commit of it, `none` lacks it. */
+const submodule = (r: Repo) =>
+  r
+    .git('init', '-q', 'lib')
+    .write('lib/m', 'm\n')
+    .git('-C', 'lib', 'add', 'm')
+    .git('-C', 'lib', 'commit', '-qm', 'lib')
+    .git('branch', 'none')
+    .git('add', 'lib')
+    .git('commit', '-qm', 'submodule')
+    .git('branch', 'moved')
+    .git('checkout', '-q', '-b', 'same')
+    .write('f', 'three\n')
+    .git('commit', '-qam', 'f')
+    .git('checkout', '-q', 'moved')
+    .git('update-index', '--cacheinfo', `160000,${'1'.repeat(40)},lib`)
+    .git('commit', '-qm', 'moved')
+    .git('checkout', '-q', 'main')
+    .write('lib/m', 'mine\n');
+it.each(['same', 'moved', 'none'])('`submodule.recurse` does not stop checkout %s', async (to) => {
+  const recursing = (r: Repo) => submodule(r).git('config', 'submodule.recurse', 'true');
+  const { git, rifty: plain } = await both(submodule, `checkout ${to}`);
+  const { rifty } = await both(recursing, `checkout ${to}`);
+  // The index in `lib/.git` holds the time each repository was made.
+  const own = ({ files }: { files: string[] }) => files.filter((f) => !f.startsWith('lib/.git/'));
+  expect({ ...rifty, files: own(rifty) }).toEqual({
+    ...plain,
+    config: rifty.config,
+    files: own(plain),
+  });
+  expect([plain.code, plain.head, plain.index, own(plain)]).toEqual([
+    0,
+    `ref: refs/heads/${to}\n`,
+    git.index,
+    own(git),
+  ]);
+  expect(plain.files).toContain('lib/m mine\n');
+});
 it('`submodule.recurse`, a changed submodule in a directory that becomes a file: refused by name', async () => {
   const setup = (r: Repo) =>
     r
