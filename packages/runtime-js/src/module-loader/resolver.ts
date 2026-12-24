@@ -695,8 +695,7 @@ interface PackageJson {
 
 /**
  * Resolve a `#name` specifier against the nearest enclosing `package.json`'s
- * `imports` field. Walks up from `fromDir` to the first `package.json` (the spec
- * stops there — it defines the package scope). Reuses the `exports` conditions.
+ * `imports` field. Reuses the `exports` conditions.
  *
  * @returns absolute resolved path, or `null` if no match.
  */
@@ -707,47 +706,35 @@ function resolveImportsSpecifier(
   fromDir: string,
   esm: boolean,
 ): string | null {
-  let dir = fromDir;
-  while (true) {
-    const pkgJsonPath = joinPath(dir, 'package.json');
-    if (vfs.statSyncOrNull(pkgJsonPath)?.isFile) {
-      const pkg = readPackageJson(vfs, pkgCache, pkgJsonPath);
-      if (pkg.imports !== undefined) {
-        const resolved = resolveImports(pkg.imports, specifier, esm);
-        if (resolved !== null) {
-          // `imports` targets may be absolute, file-relative, or bare ("lodash").
-          if (resolved.startsWith('./') || resolved.startsWith('../')) {
-            return resolveExactPackageTarget(vfs, joinPath(dir, resolved));
-          }
-          if (isAbsolute(resolved)) {
-            return resolveExactPackageTarget(vfs, normalizePath(resolved));
-          }
-          // Bare specifier — recurse through the normal bare resolver.
-          return resolveBareSpecifier(vfs, pkgCache, resolved, dir, esm);
-        }
-      }
-      // First package.json found, no match — stop walking (Node spec).
-      return null;
-    }
-    if (dir === '/') return null;
-    const parent = dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
+  const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
+  if (scope === null) return null;
+  const { dir } = scope;
+  const { imports } = readPackageJson(vfs, pkgCache, joinPath(dir, 'package.json'));
+  const resolved = imports === undefined ? null : resolveImports(imports, specifier, esm);
+  if (resolved === null) return null;
+  // `imports` targets may be absolute, file-relative, or bare ("lodash").
+  if (resolved.startsWith('./') || resolved.startsWith('../')) {
+    return resolveExactPackageTarget(vfs, joinPath(dir, resolved));
   }
+  if (isAbsolute(resolved)) return resolveExactPackageTarget(vfs, normalizePath(resolved));
+  // Bare specifier — recurse through the normal bare resolver.
+  return resolveBareSpecifier(vfs, pkgCache, resolved, dir, esm);
 }
 
 function resolveImports(field: ExportsField, specifier: string, esm: boolean): string | null {
   if (field === null || typeof field !== 'object' || Array.isArray(field)) return null;
-  const obj = field as { [key: string]: ExportsField | null };
-  const direct = obj[specifier];
-  if (direct !== undefined) return resolveConditionTree(direct, esm);
-  const wildcard = findWildcard(obj, specifier);
-  // `undefined` = no pattern matched; `null` = most-specific pattern is a block.
-  // Both mean no resolution; only a real target resolves.
-  if (wildcard !== null && wildcard !== undefined) {
-    return resolveConditionTree(wildcard, esm);
-  }
-  return null;
+  return resolveMapKey(field as { [key: string]: ExportsField | null }, specifier, esm);
+}
+
+/** The target of `key`: its exact entry, else the best pattern; `null` = no entry, or a block (`null`). */
+function resolveMapKey(
+  obj: { [key: string]: ExportsField | null },
+  key: string,
+  esm: boolean,
+): string | null {
+  const direct = safeEndsWith(key, '/') ? undefined : obj[key];
+  const target = direct === undefined ? findWildcard(obj, key) : direct;
+  return target === undefined ? null : (resolveConditionTree(target, esm) ?? null);
 }
 
 function resolveExports(field: ExportsField, subpath: string, esm: boolean): string | null {
@@ -766,31 +753,22 @@ function resolveExports(field: ExportsField, subpath: string, esm: boolean): str
   const keys = Object.keys(obj);
   const hasSubpaths = keys.some((k) => k.startsWith('.'));
 
-  if (hasSubpaths) {
-    const direct = obj[subpath];
-    if (direct !== undefined) return resolveConditionTree(direct, esm);
-    const wildcard = findWildcard(obj, subpath);
-    // `undefined` = no pattern matched; `null` = most-specific pattern is a block
-    // (e.g. effect's `"./internal/*": null`) → caller throws
-    // ERR_PACKAGE_PATH_NOT_EXPORTED. Only a real target resolves.
-    if (wildcard !== null && wildcard !== undefined) {
-      return resolveConditionTree(wildcard, esm);
-    }
-    return null;
-  }
-
+  if (hasSubpaths) return resolveMapKey(obj, subpath, esm);
   if (subpath !== '.') return null;
-  return resolveConditionTree(field, esm);
+  return resolveConditionTree(field, esm) ?? null;
 }
 
-function resolveConditionTree(node: ExportsField, esm: boolean): string | null {
+/** `undefined` = no condition matched, the next one is tried; `null` = a block, nothing after it is. */
+function resolveConditionTree(node: ExportsField, esm: boolean): string | null | undefined {
   if (typeof node === 'string') return node;
   if (Array.isArray(node)) {
+    let last: null | undefined;
     for (const item of node) {
       const r = resolveConditionTree(item, esm);
-      if (r !== null) return r;
+      if (typeof r === 'string') return r;
+      if (r === null) last = null;
     }
-    return null;
+    return node.length === 0 ? null : last;
   }
   if (node === null || typeof node !== 'object') return null;
   const conditions = activeConditions(esm);
@@ -801,13 +779,10 @@ function resolveConditionTree(node: ExportsField, esm: boolean): string | null {
   for (const cond of Object.keys(conditional)) {
     if (!conditions.includes(cond)) continue;
     const sub = conditional[cond];
-    if (sub === null) return null;
-    if (sub !== undefined) {
-      const r = resolveConditionTree(sub, esm);
-      if (r !== null) return r;
-    }
+    const r = sub === undefined ? undefined : resolveConditionTree(sub, esm);
+    if (r !== undefined) return r;
   }
-  return null;
+  return undefined;
 }
 
 /**
@@ -837,9 +812,9 @@ function findWildcard(
     if (!key.includes('*')) continue;
     const [prefix, suffix] = key.split('*');
     if (prefix === undefined || suffix === undefined) continue;
-    // Matches when subpath carries prefix+suffix without overlap.
+    // Matches when subpath carries prefix+suffix and at least one character for `*`.
     if (
-      subpath.length >= prefix.length + suffix.length &&
+      subpath.length > prefix.length + suffix.length &&
       subpath.startsWith(prefix) &&
       safeEndsWith(subpath, suffix)
     ) {

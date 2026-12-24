@@ -1,6 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 const json = (value: unknown) => JSON.stringify(value);
+const NESTED_BLOCK = { node: { import: null, require: null }, default: './nested.cjs' };
 
 /** A package asked for by its own name from inside it: its `exports` answer before `node_modules`, for `require` and `import`. */
 export default {
@@ -17,8 +18,9 @@ const PLACES = {
   plain: ['plain', 'plain/main.cjs'],
   nothing: ['nothing', 'nothing/main.cjs'],
   slashed: ['a/b', 'a/b/c', 'a'],
+  blocked: ['blocked/open', 'blocked/shut', 'blocked/nested', '#open', '#shut', '#nested'],
   'app/node_modules/dep': ['dep', 'dep/more', 'app'],
-  'app/node_modules/.cache/x': ['app'],
+  'app/node_modules/.cache/x': ['app', '#self'],
   'app/node_modules/bare/lib': ['app', 'dep'],
   outside: ['app'],
 };
@@ -30,7 +32,7 @@ const PLACES = {
       let imported;
       try { const m = await load(id); imported = JSON.stringify(m.default); } catch (e) { imported = code(e); }
       let place;
-      try { place = resolve(id).replace(/^file:.*?\/(?=app|scoped|string|plain|nothing|slashed|outside)/, ''); } catch (e) { place = code(e); }
+      try { place = resolve(id).replace(/^file:.*?\/(?=app|scoped|string|plain|nothing|slashed|blocked|outside)/, ''); } catch (e) { place = code(e); }
       console.log(dir, id, '|', get(require, id), '|', imported, '|', place);
     }
   }
@@ -88,6 +90,15 @@ const PLACES = {
         exports: { '.': './main.cjs', './c': './main.cjs' },
       }),
       'slashed/main.cjs': "module.exports = 'slashed';",
+      // `null` blocks: neither the pattern beside it nor a later condition is tried.
+      'blocked/package.json': json({
+        name: 'blocked',
+        exports: { './*': './*.cjs', './shut': null, './nested': NESTED_BLOCK },
+        imports: { '#*': './*.cjs', '#shut': null, '#nested': NESTED_BLOCK },
+      }),
+      ...Object.fromEntries(
+        ['open', 'shut', 'nested'].map((n) => [`blocked/${n}.cjs`, `module.exports = '${n}';`]),
+      ),
       ...Object.fromEntries(
         [
           'app',
@@ -98,6 +109,7 @@ const PLACES = {
           'plain',
           'nothing',
           'slashed',
+          'blocked',
           'app/node_modules/dep',
           'app/node_modules/.cache/x',
           'app/node_modules/bare/lib',

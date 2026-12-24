@@ -53,6 +53,13 @@ Loud (throws where Node loads, or Node's error under another text):
   Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
   named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
   `runtime-js/esm-per-url-module-identity`.
+- `exports` targets (PR #1387 review, 2026-12-24, parity runner, installed package and own name alike;
+  same on `main`): `"ok.js"` (no `./`), `"../up.js"`, `"./node_modules/x.js"` load (Node
+  `ERR_INVALID_PACKAGE_TARGET`); `["bad","./ok.js"]` and `"./a%20b.js"` are `MODULE_NOT_FOUND` (Node
+  loads `ok.js`, `a b.js`); `{"node-addons":…,"default":…}` takes `default` (Node `node-addons`);
+  `exports: false` refuses (Node: as absent). `resolver.ts` `resolveExported`, `resolver-profile.ts`.
+- a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
+  `ERR_PACKAGE_IMPORT_NOT_DEFINED`.
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of

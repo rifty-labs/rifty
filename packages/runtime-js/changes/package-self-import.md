@@ -1,2 +1,3 @@
 - A package asked for by its own name from inside it (`require('app')`, `import 'app/feature'` within `app`) resolves through its own `exports`, before `node_modules`, as in Node; without `exports` it stays an installed package or nothing. Was `MODULE_NOT_FOUND`, or an installed copy.
-- An `exports` or `imports` key set to `null` blocks that exact path (`ERR_PACKAGE_PATH_NOT_EXPORTED`); it fell through to a matching wildcard.
+- `exports` and `imports` keys match as in Node: `null`, also under a condition, blocks (it fell through to a wildcard or to `default`); `*` stands for at least one character; a request ending in `/` takes no exact key.
+- `#name` inside `node_modules` no longer reads the `imports` of the package around `node_modules`.
