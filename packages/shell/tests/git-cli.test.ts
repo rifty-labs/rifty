@@ -2143,16 +2143,11 @@ it('network verbs accept single refspecs, tag flags, and shallow flags before tr
   await seedCommittedRepo();
   expect(await git(['tag', 'v1'], makeCtx({ cwd: '/repo', env: ENV }).ctx)).toBe(0);
 
-  const pushExtra = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['push', 'git@github.com:x/y.git', 'main', 'extra'], pushExtra.ctx)).toBe(128);
-  expect(pushExtra.err()).toContain('Not implemented: git.push.refspecs');
-
   const pushRefspec = makeCtx({ cwd: '/repo', env: ENV });
   expect(
     await git(['push', 'git@github.com:x/y.git', 'main:refs/heads/main'], pushRefspec.ctx),
   ).toBe(128);
   expect(pushRefspec.err()).toContain('Not implemented: git.transport.ssh');
-  expect(pushRefspec.err()).not.toContain('git.push.refspecs');
 
   const pushTags = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['push', '--tags', 'git@github.com:x/y.git'], pushTags.ctx)).toBe(128);

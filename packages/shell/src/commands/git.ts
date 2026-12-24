@@ -52,6 +52,7 @@ import {
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
+import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { unwrittenConfig } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
@@ -2142,29 +2143,9 @@ function fetchRefspec(refspec: string): {
   return { remoteRef, ref, singleBranch: true };
 }
 
-function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delete?: boolean } {
-  if (!refspec.includes(':')) return { ref: refspec };
-  const [ref, remoteRef, more] = refspec.split(':') as [string, string, string?];
-  if (remoteRef === '' || more !== undefined) throw new NotImplementedError('git.push.refspec');
-  if (ref === '') return { remoteRef, delete: true };
-  return { ref, remoteRef };
-}
-
-async function assertPushTagsRemoteReachable(
-  g: Git,
-  target: { url?: string; remote?: string },
-): Promise<void> {
-  const url =
-    target.url ??
-    (await g.listRemotes()).find((r) => r.remote === (target.remote ?? 'origin'))?.url;
-  if (url === undefined) throw new Error('No configured push destination.');
-  assertSupportedTransport(url);
-  await g.lsRemote({ url, forPush: true });
-}
-
 async function doNetwork(
   g: Git,
-  verb: 'fetch' | 'pull' | 'push',
+  verb: 'fetch' | 'pull',
   args: string[],
   ctx: CommandContext,
 ): Promise<number> {
@@ -2178,39 +2159,27 @@ async function doNetwork(
   let tags = false;
   let prune = false;
   let pruneTags = false;
-  let pushTags = false;
   const rest = args.slice(1);
   for (let i = 0; i < rest.length; i++) {
     const t = rest[i] as string;
     if (t === '-f' || t === '--force') {
       force = true;
     } else if (t === '--tags') {
-      if (verb === 'push') pushTags = true;
-      else if (verb === 'pull')
+      if (verb === 'pull')
         return renderCheckoutError(new NotImplementedError('git.pull.tags'), ctx);
-      else tags = true;
+      tags = true;
     } else if (t === '--prune' || t === '-p') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.prune'), ctx);
       prune = true;
     } else if (t === '--prune-tags') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.prune-tags'), ctx);
       pruneTags = true;
     } else if (t === '--depth') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.depth'), ctx);
       const raw = rest[++i];
       if (raw === undefined)
         return renderCheckoutError(new NotImplementedError(`git.${verb}.depth`), ctx);
       depth = Number(raw);
     } else if (t.startsWith('--depth=')) {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.depth'), ctx);
       depth = Number(t.slice('--depth='.length));
     } else if (t === '--single-branch') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.single-branch'), ctx);
       singleBranch = true;
     } else if (t.startsWith('-')) {
       return renderCheckoutError(
@@ -2221,8 +2190,7 @@ async function doNetwork(
       positionals.push(t);
     }
   }
-  if (force && verb !== 'push')
-    return renderCheckoutError(new NotImplementedError(`git.${verb}.force`), ctx);
+  if (force) return renderCheckoutError(new NotImplementedError(`git.${verb}.force`), ctx);
   if (depth !== undefined && (!Number.isFinite(depth) || depth < 1)) {
     return renderCheckoutError(new NotImplementedError(`git.${verb}.depth`), ctx);
   }
@@ -2237,10 +2205,10 @@ async function doNetwork(
   if (rawRefspec !== undefined && refspecHasWildcard(rawRefspec)) {
     return renderCheckoutError(new NotImplementedError(`git.${verb}.wildcard-refspec`), ctx);
   }
-  let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean; delete?: boolean } = {};
+  let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean } = {};
   try {
     if (rawRefspec !== undefined) {
-      refspec = verb === 'push' ? pushRefspec(rawRefspec) : fetchRefspec(rawRefspec);
+      refspec = fetchRefspec(rawRefspec);
     }
   } catch (e) {
     return renderCheckoutError(e, ctx);
@@ -2264,29 +2232,6 @@ async function doNetwork(
       case 'pull':
         await g.pull({ ...target, author: await identityFrom(g, ctx.env) });
         break;
-      case 'push': {
-        const forced = force ? { force: true } : {};
-        // `--tags` adds the tags to the ref named; alone it is all there is to send.
-        let sent: string[] = [];
-        if (!pushTags || rawRefspec !== undefined) {
-          sent = await g.push({
-            ...target,
-            ...(refspec.delete ? { delete: true } : {}),
-            ...forced,
-          });
-        }
-        if (pushTags) {
-          const tagNames = await g.listTags();
-          if (tagNames.length === 0 && rawRefspec === undefined) {
-            await assertPushTagsRemoteReachable(g, target);
-          }
-          for (const tag of tagNames) {
-            const ref = `refs/tags/${tag}`;
-            if (!sent.includes(ref)) await g.push({ ...target, ref, remoteRef: ref, ...forced });
-          }
-        }
-        break;
-      }
     }
     return 0;
   } catch (e) {
@@ -2925,11 +2870,8 @@ async function runGit(
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);
-      case 'push': {
-        const status = await doNetwork(g, sub, args, ctx);
-        if (status === 0) await warnSkippedHooks('push', g, root, ctx);
-        return status;
-      }
+      case 'push':
+        return doPush(g, args, ctx, root);
     }
   }
 

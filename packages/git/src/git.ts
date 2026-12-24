@@ -33,6 +33,7 @@ import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { pushRefs } from './push-refs.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
@@ -51,6 +52,9 @@ import type {
   MergeSummary,
   PullArgs,
   PushArgs,
+  PushChoice,
+  PushTarget,
+  PushedRef,
   RemoteEntry,
   ResetInput,
   ShowObject,
@@ -132,8 +136,10 @@ export interface Git {
   fetch(args?: FetchArgs): Promise<void>;
   /** Fetch + merge into the current branch (`url` optional → remote config). */
   pull(args: PullArgs & { author: GitIdentity }): Promise<void>;
-  /** Push to a remote (`url`/`remote` optional → config). Answers the refs written on the server. */
-  push(args?: PushArgs): Promise<string[]>;
+  /** Where `git push` goes and what it sends there. */
+  pushTarget(choice: PushChoice): Promise<PushTarget>;
+  /** Sends what the refspecs name; what became of each ref. */
+  push(args: PushArgs): Promise<PushedRef[]>;
 }
 
 export function makeGit(opts: MakeGitOptions): Git {
@@ -825,7 +831,8 @@ export function makeGit(opts: MakeGitOptions): Git {
           corsProxy,
           onAuth,
           ...(args.prefix ? { prefix: args.prefix } : {}),
-          ...(args.forPush ? { forPush: true } : {}),
+          // receive-pack has no v2: git then answers without the header v1 begins with.
+          ...(args.forPush ? { forPush: true, protocolVersion: 1 } : {}),
         });
       } catch (e) {
         mapGitNetworkError(e);
@@ -1016,28 +1023,14 @@ export function makeGit(opts: MakeGitOptions): Git {
         mapGitNetworkError(e);
       }
     },
-    async push(args = {}) {
-      if (args.url !== undefined) {
-        assertSupportedTransport(args.url);
-        assertCorsReachable(args.url, corsProxy);
-      }
-      try {
-        const { refs } = await git.push({
-          fs,
-          http,
-          dir,
-          url: args.url,
-          corsProxy,
-          ...(await pushTarget({ fs: carrier.fs, dir }, args)),
-          force: args.force,
-          delete: args.delete,
-          onAuth,
-        });
-        return Object.keys(refs);
-      } catch (e) {
-        mapGitNetworkError(e);
-      }
-    },
+    pushTarget: (choice) => pushTarget({ fs: carrier.fs, dir }, choice),
+    push: (args) =>
+      pushRefs({ fs: carrier.fs, dir }, args, {
+        lsRemote: (from) => api.lsRemote(from),
+        send: (one) =>
+          git.push({ fs, http, dir, corsProxy, onAuth, ...one }).catch(mapGitNetworkError),
+        resolveRevision,
+      }),
   };
   return guardSurface(api, carrier.guard);
 }

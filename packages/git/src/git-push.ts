@@ -1,136 +1,132 @@
 import { NotImplementedError } from '@riftydev/io';
-import git, { type PrePushCallback } from 'isomorphic-git';
-import { PushRefusal, isGitNotFound } from './errors.ts';
+import git from 'isomorphic-git';
+import { PushRefusal } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
-import type { PushArgs } from './types.ts';
+import type { PushChoice, PushTarget } from './types.ts';
 
 interface Repo {
   readonly fs: GitFs;
   readonly dir: string;
 }
 
+/** Also by a word git does not take for a yes or no: it stops there. */
+const isSet = (value = ''): boolean => !/^(false|no|off|0|)$/i.test(value);
+
+/** Whether a `remote.<name>.push` says where a name typed alone goes; `HEAD` as typed. */
+function maps(line: string, spec: string): boolean {
+  const [source = ''] = line.replace(/^\+/, '').split(':');
+  const names =
+    spec === 'HEAD' || spec.startsWith('refs/')
+      ? [spec]
+      : [`refs/heads/${spec}`, `refs/tags/${spec}`];
+  return !spec.includes(':') && (source.includes('*') || names.includes(source));
+}
+
 /**
- * What a push sends and where to, as git decides it. Left to itself isomorphic-git writes a branch
+ * Where `git push` goes and what it sends there. isomorphic-git, given a branch alone, writes one
  * that follows `origin/main` into `main` (`branch.<name>.merge`), and always takes `origin`.
  */
 export async function pushTarget(
   repo: Repo,
-  { url, remote, remoteRef, force, delete: gone, ...named }: PushArgs,
-): Promise<Pick<PushArgs, 'remote' | 'ref' | 'remoteRef'> & { onPrePush?: PrePushCallback }> {
+  { repository, specs = [], tags = false, followTags }: PushChoice,
+): Promise<PushTarget> {
   const config = (path: string): Promise<string | undefined> => git.getConfig({ ...repo, path });
   const all = (path: string): Promise<string[]> => git.getConfigAll({ ...repo, path });
   const current = (await git.currentBranch(repo)) || undefined;
   const ofCurrent = async (key: string) => current && (await config(`branch.${current}.${key}`));
+  const remotes = (await git.listRemotes(repo)).map(({ remote }) => remote);
+  const [only, more] = remotes;
   const follows = await ofCurrent('remote');
-  const to =
-    remote ??
+  const fetches = follows ?? (more === undefined ? only : undefined) ?? 'origin';
+  const place =
+    repository ??
     (await ofCurrent('pushRemote')) ??
     (await config('remote.pushDefault')) ??
-    follows ??
-    'origin';
-  if (to === '') throw new PushRefusal("bad repository ''");
-  if (url === undefined && isSet(await config(`remote.${to}.mirror`)))
-    throw new NotImplementedError('git.push.remote.mirror');
-  // A deletion reads nothing here; isomorphic-git wants a ref that is there.
-  if (gone) {
-    const name = remoteRef ?? named.ref;
-    const onPrePush: PrePushCallback = ({ remoteRef: { oid } }) => {
-      if (!isZero(oid) || name?.startsWith('refs/')) return true;
-      throw new PushRefusal(`unable to delete '${name}': remote ref does not exist`);
-    };
-    return { remote: to, ref: 'HEAD', remoteRef: name, onPrePush };
-  }
+    fetches;
+  if (place === '') throw new PushRefusal("bad repository ''");
+  const remote = remotes.includes(place) ? place : undefined;
+  if (repository === undefined && remote === undefined && place === 'origin')
+    throw new PushRefusal(NOWHERE);
 
   const how = (await config('push.default')) ?? 'simple';
   const toUpstream = how === 'upstream' || how === 'tracking';
-  const mapped = url === undefined ? await all(`remote.${to}.push`) : [];
-  const ref = named.ref ?? (remoteRef === undefined ? undefined : 'HEAD');
-  if (ref !== undefined) {
-    const source = ref === 'HEAD' && current ? `refs/heads/${current}` : await fullName(repo, ref);
-    if (remoteRef !== undefined) {
-      return { remote: to, ref: source, remoteRef, onPrePush: checked(remoteRef, force) };
-    }
-    if (!source.startsWith('refs/')) throw new PushRefusal(NOT_FULL);
-    if (mapped.some((spec) => maps(spec, ref === 'HEAD' ? ref : source)))
+  const named = specs.length > 0 || tags;
+  if (!toUpstream && !['simple', 'current', 'nothing'].includes(how))
+    if (how !== 'matching' || !named) throw new NotImplementedError(`git.push.default=${how}`);
+  if (remote !== undefined) {
+    if (isSet(await config(`remote.${remote}.mirror`)))
+      throw new NotImplementedError('git.push.remote.mirror');
+    const lines = await all(`remote.${remote}.push`);
+    if (
+      lines.length > 0 &&
+      (!named || lines.some((line) => specs.some((spec) => maps(line, spec))))
+    )
       throw new NotImplementedError('git.push.remote.push');
-    const [, branch] = (ref !== 'HEAD' && /^refs\/heads\/(.+)/.exec(source)) || [];
-    const merge = toUpstream && branch ? await all(`branch.${branch}.merge`) : [];
-    return { remote: to, ref: source, remoteRef: merge.length === 1 ? merge[0] : source };
   }
-  if (mapped.length > 0) throw new NotImplementedError('git.push.remote.push');
-  if (how === 'nothing') {
-    throw new PushRefusal(
-      'You didn\'t specify any refspecs to push, and push.default is "nothing".',
-    );
-  }
-  if (!toUpstream && how !== 'simple' && how !== 'current')
-    throw new NotImplementedError(`git.push.default=${how}`);
-  const place = url ?? to;
-  if (current === undefined) throw new PushRefusal(detached(place));
-  const own = `refs/heads/${current}`;
-  const elsewhere = place !== (follows ?? 'origin');
-  if (how === 'current' || (elsewhere && !toUpstream)) {
-    return { remote: to, ref: own, remoteRef: own };
-  }
-  if (elsewhere) throw new PushRefusal(notUpstream(place, current));
-  const [merge, another] = follows === undefined ? [] : await all(`branch.${current}.merge`);
-  if (another !== undefined) {
-    throw new PushRefusal(
-      `The current branch ${current} has multiple upstream branches, refusing to push.`,
-    );
-  }
-  if (merge === undefined) {
-    if (isSet(await config('push.autoSetupRemote')))
-      throw new NotImplementedError('git.push.autoSetupRemote');
-    throw new PushRefusal(noUpstream(place, current));
-  }
-  if (merge !== own && !toUpstream) throw new PushRefusal(otherName(place, merge));
-  return { remote: to, ref: own, remoteRef: merge };
-}
 
-/**
- * isomorphic-git takes the tag of a tag and a branch with one name, where git takes neither, and
- * `.git/config` for a branch `config`.
- */
-async function fullName(repo: Repo, ref: string): Promise<string> {
-  const named: string[] = [];
-  for (const full of [`refs/heads/${ref}`, `refs/tags/${ref}`]) {
-    const oid = await git.resolveRef({ ...repo, ref: full }).catch((error: unknown) => {
-      if (!isGitNotFound(error)) throw error;
-    });
-    if (oid) named.push(full);
-  }
-  if (named.length > 1) throw new PushRefusal(`src refspec ${ref} matches more than one`);
-  return named[0] ?? git.expandRef({ ...repo, ref });
-}
-
-/** The server has no such ref. */
-const isZero = (oid: string): boolean => /^0+$/.test(oid);
-
-/** Also by a word git does not take for a yes or no: it stops there. */
-const isSet = (value = ''): boolean => !/^(false|no|off|0|)$/i.test(value);
-
-/** Whether a `remote.<name>.push` says where `ref` goes. */
-function maps(spec: string, ref: string): boolean {
-  const [source = ''] = spec.replace(/^\+/, '').split(':');
-  return source.includes('*') || source === ref;
-}
-
-/** git's rules for the destination typed, once the server has said what it has. */
-const checked =
-  (typed: string, force = false): PrePushCallback =>
-  ({ localRef, remoteRef: { ref, oid } }) => {
-    const fresh = isZero(oid);
-    // isomorphic-git makes a branch of anything; git makes a tag of a tag, and asks for the rest.
-    if (fresh && !typed.startsWith('refs/') && !localRef.ref.startsWith('refs/heads/'))
-      throw new PushRefusal(NOT_FULL);
-    if (!fresh && !force && ref.startsWith('refs/tags/') && oid !== localRef.oid)
-      throw new PushRefusal(`'${ref}' already exists`);
-    return true;
+  const upstreams = (branch: string): Promise<string[]> => all(`branch.${branch}.merge`);
+  /** What git sends when nothing is named. */
+  const own = async (): Promise<Pick<PushTarget, 'specs' | 'setUpstream'>> => {
+    if (how === 'nothing')
+      throw new PushRefusal(
+        'You didn\'t specify any refspecs to push, and push.default is "nothing".',
+      );
+    if (current === undefined) throw new PushRefusal(detached(place));
+    const branch = `refs/heads/${current}`;
+    const [merge, another] = follows === undefined ? [] : await upstreams(current);
+    const setUpstream = merge === undefined && isSet(await config('push.autoSetupRemote'));
+    const same = { specs: [branch], ...(setUpstream ? { setUpstream } : {}) };
+    const elsewhere = place !== fetches;
+    if (how === 'current' || (elsewhere && !toUpstream)) return same;
+    if (elsewhere) throw new PushRefusal(notUpstream(place, current));
+    if (another !== undefined)
+      throw new PushRefusal(
+        `The current branch ${current} has multiple upstream branches, refusing to push.`,
+      );
+    if (merge === undefined && !setUpstream) throw new PushRefusal(noUpstream(place, current));
+    if (merge === undefined || merge === branch) return same;
+    if (!toUpstream) throw new PushRefusal(otherName(place, merge));
+    return { specs: [`${branch}:${merge}`] };
+  };
+  const branches = toUpstream ? await git.listBranches(repo) : [];
+  /** `push.default=upstream` holds for a branch named alone too, not for `HEAD` or `+<branch>`. */
+  const upstreamOf = async (spec: string): Promise<string> => {
+    const branch = spec.replace(/^refs\/heads\//, '');
+    const [merge, another] = branches.includes(branch) ? await upstreams(branch) : [];
+    return merge === undefined || another !== undefined ? spec : `${spec}:${merge}`;
+  };
+  const sent = {
+    ...(named ? { specs: await Promise.all(specs.map(upstreamOf)) } : await own()),
+    ...(tags ? { tags } : {}),
+    ...((followTags ?? isSet(await config('push.followTags'))) ? { followTags: true } : {}),
   };
 
-const NOT_FULL = `The destination you provided is not a full refname (i.e.,
-starting with "refs/").`;
+  if (remote === undefined) {
+    if (/[:/]/.test(place) || place.startsWith('.')) return { url: place, ...sent };
+    throw new PushRefusal(notRepository(place));
+  }
+  const urls = await all(`remote.${remote}.pushurl`);
+  const [url, second] = urls.length > 0 ? urls : await all(`remote.${remote}.url`);
+  if (url === undefined) throw new PushRefusal(notRepository(place));
+  if (second !== undefined) throw new NotImplementedError('git.push.remote.urls');
+  return { url, remote, ...sent };
+}
+
+const NOWHERE = `No configured push destination.
+Either specify the URL from the command-line or configure a remote repository using
+
+    git remote add <name> <url>
+
+and then push using the remote name
+
+    git push <name>
+`;
+
+const notRepository = (place: string): string => `'${place}' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.`;
 
 const detached = (remote: string): string => `You are not currently on a branch.
 To push the history leading to the current (detached HEAD)

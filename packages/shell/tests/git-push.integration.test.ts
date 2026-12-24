@@ -1,0 +1,428 @@
+/** `git push` beside the host's git: the same lines, and what both repositories then hold. */
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { installMemoryFs } from '@riftydev/vfs/internal';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+import { gitHttpBackend, gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
+import { ENV, Repo, base, load, native, root, save, state } from './_host-git.ts';
+
+const AVAILABLE = gitHttpBackendAvailable();
+if (!AVAILABLE) console.warn('[git push] SKIPPED: git-http-backend unavailable');
+
+let served: Awaited<ReturnType<typeof startGitServer>>;
+beforeAll(async () => {
+  served = await startGitServer(root);
+  const repo = new Repo(base);
+  repo.mkdir('.').git('init', '-q', '-b', 'main');
+  repo.write('a', '1\n').git('add', '.').git('commit', '-qm', 'one');
+  repo.git('tag', 'v1').git('tag', '-am', 'm', 'va');
+  repo.write('a', '2\n').git('commit', '-qam', 'two');
+  let last = 'main';
+  for (const n of ['1', '2']) {
+    last = native(base, ['commit-tree', '-p', last, '-m', n, 'main^{tree}']).out.trim();
+    repo.git('update-ref', `refs/next/${n}`, last);
+  }
+  repo.git('init', '-q', '--bare', '-b', 'main', '../up.git');
+  new Repo(join(root, 'up.git')).git('config', 'http.receivepack', 'true');
+});
+afterAll(() => new Promise<void>((resolve) => served.server.close(() => resolve())));
+
+const quote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
+const REFS = ['for-each-ref', '--format=%(refname) %(objectname)'];
+let serial = 0;
+
+/** `UP` in a line is the address of the remote `origin`. */
+async function both(setup: (r: Repo, up: Repo) => unknown, lines: readonly string[][]) {
+  const at = `p${serial++}`;
+  const dir = join(root, at);
+  const [host, back] = [join(dir, 'host'), join(dir, 'back')];
+  const [up, sink] = [join(dir, 'up.git'), join(dir, 'sink.git')];
+  cpSync(base, host, { recursive: true });
+  cpSync(join(root, 'up.git'), up, { recursive: true });
+  setup(new Repo(host).git('remote', 'add', 'origin', up), new Repo(up));
+  cpSync(up, sink, { recursive: true });
+  const url = `http://localhost:${served.port}/${at}/sink.git`;
+  installMemoryFs();
+  const config = join(host, '.git/config');
+  const text = readFileSync(config, 'utf8');
+  writeFileSync(config, text.replaceAll(up, url));
+  load(host, '/r');
+  writeFileSync(config, text);
+  const shell = new Shell({ cwd: '/r', env: ENV });
+  const said: Record<'git' | 'rifty', unknown[]> = { git: [], rifty: [] };
+  const plain = (value: string): string => value.replaceAll(up, 'UP').replaceAll(url, 'UP');
+  for (const line of lines) {
+    const to = (address: string) => line.map((arg) => arg.replace('UP', address));
+    const git = native(host, to(up));
+    // git prints its whole option table after the synopsis.
+    const err = git.err.replace(/\n\n {4}-[\s\S]*$/, '\n');
+    said.git.push({ line, code: git.code, out: plain(git.out), err: plain(err) });
+    const run = await shell.run(`git ${to(url).map(quote).join(' ')}`);
+    const [out, error] = [plain(run.stdout), plain(run.stderr)];
+    said.rifty.push({ line, code: run.exitCode, out, err: error });
+  }
+  save('/r', back);
+  writeFileSync(
+    join(back, '.git/config'),
+    readFileSync(join(back, '.git/config'), 'utf8').replaceAll(url, up),
+  );
+  // A key's place among the others says nothing.
+  const settled = (at: string) => {
+    const { config: text, ...rest } = state(at);
+    return { ...rest, config: text.split('\n').sort() };
+  };
+  const pair = {
+    git: { said: said.git, ...settled(host), there: native(up, REFS).out },
+    rifty: { said: said.rifty, ...settled(back), there: native(sink, REFS).out },
+  };
+  rmSync(dir, { recursive: true, force: true });
+  return pair;
+}
+
+const p = (...args: string[]): string[] => ['push', ...args];
+/** The branch goes one or two commits on: `refs/next/*` wait in the repository. */
+const [ONE, TWO] = ['1', '2'].map((n) => ['reset', '--soft', `refs/next/${n}`]) as [
+  string[],
+  string[],
+];
+const sent = (r: Repo): Repo => r.git('push', '-q', 'origin', 'main');
+/** A commit on the remote's `branch` that this repository has not. */
+const ahead = (up: Repo, branch = 'main'): unknown => {
+  const oid = native(up.dir, ['commit-tree', '-p', branch, '-m', 'theirs', `${branch}^{tree}`]);
+  return up.git('update-ref', `refs/heads/${branch}`, oid.out.trim());
+};
+
+const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string[][]]> = {
+  'a new branch, then the same again': [
+    (r) => r,
+    [p('origin', 'main'), p('origin', 'main'), p('-v', 'origin', 'main')],
+  ],
+  'a branch that moved on': [
+    (r) => sent(r),
+    [ONE, p('-v', 'origin', 'main'), TWO, p('origin', 'main')],
+  ],
+  '--porcelain': [
+    (r) => r,
+    [
+      p('origin', 'main', '--verbose', '--porcelain'),
+      p('--porcelain', 'origin', 'main'),
+      ONE,
+      p('--porcelain', 'origin', 'main', 'main:refs/heads/z', 'HEAD:y', 'v1', 'va'),
+      p('--porcelain', 'origin', ':z'),
+    ],
+  ],
+  'several refs: what the remote has first, by name': [
+    (r) => sent(r.git('branch', 'side')),
+    [p('origin', 'side', 'main', '-v'), ONE, p('origin', 'va', 'HEAD:new', 'main')],
+  ],
+  '--tags alone and beside a branch': [
+    (r) => r,
+    [p('origin', '--tags'), p('origin', '--tags', '-v'), p('origin', 'main', '--tags')],
+  ],
+  'a rewritten branch': [
+    (r) => sent(r).git('commit', '-q', '--amend', '-m', 'new'),
+    [
+      p('origin', 'main'),
+      p('--porcelain', '-v', 'origin', 'main'),
+      p('-q', 'origin', 'main'),
+      p('origin', 'main', 'main:other'),
+      p('-f', 'origin', 'main'),
+    ],
+  ],
+  'a rewritten branch, forced by +': [
+    (r) => sent(r).git('commit', '-q', '--amend', '-m', 'new'),
+    [p('origin', '+main', '--porcelain')],
+  ],
+  'a rewritten branch that is not checked out': [
+    (r) => sent(r).git('commit', '-q', '--amend', '-m', 'new').git('checkout', '-qb', 'side'),
+    [p('origin', 'main')],
+  ],
+  'the remote has more, not fetched': [
+    (r, up) => {
+      sent(r);
+      ahead(up);
+    },
+    [p('origin', 'main'), ONE, p('--porcelain', 'origin', 'main'), p('-f', 'origin', 'main')],
+  ],
+  'a tag that moved': [
+    (r) => r.git('push', '-q', 'origin', 'v1').git('tag', '-f', 'v1'),
+    [p('origin', 'v1'), p('origin', '--tags'), p('-f', 'origin', 'tag', 'v1')],
+  ],
+  deletions: [
+    (r) => r.git('push', '-q', 'origin', 'main', 'main:x', 'main:y', 'v1'),
+    [
+      p('origin', ':x'),
+      p('origin', '-d', 'y', 'nope'),
+      p('origin', '--delete', 'refs/heads/y', 'v1'),
+      p('--delete', 'origin'),
+      p('origin', '-d', 'a:b'),
+      p('origin', '-d', 'y', '--tags'),
+    ],
+  ],
+  '-u': [
+    (r) => r,
+    [
+      p('-u', 'origin', 'main'),
+      p('-u', 'origin', 'main', 'v1', '--porcelain'),
+      p('-u', '-q', 'origin', 'main:other'),
+      p(),
+      p('--dry-run', '-u', 'origin', 'main:third'),
+    ],
+  ],
+  '-u HEAD on another branch': [
+    (r) => r.git('checkout', '-qb', 'a/b'),
+    [p('-u', 'origin', 'HEAD')],
+  ],
+  'with no upstream': [(r) => sent(r), [p(), p('origin')]],
+  'with an upstream of another name': [
+    (r) =>
+      r
+        .git('push', '-q', '-u', 'origin', 'main')
+        .git('checkout', '-q', '-b', 'b', '--track', 'origin/main'),
+    [p()],
+  ],
+  'to a remote that is not the upstream': [
+    (r, up) => r.git('push', '-q', '-u', 'origin', 'main').git('remote', 'add', 'two', up.dir),
+    [ONE, p('two')],
+  ],
+  'the only remote is not origin': [
+    (r) => r.git('remote', 'rename', 'origin', 'up'),
+    [p(), p('up'), p('up', 'main')],
+  ],
+  'push.default=upstream': [
+    (r) =>
+      r
+        .git('push', '-q', '-u', 'origin', 'main')
+        .git('checkout', '-qb', 'f', '--track', 'origin/main')
+        .git('config', 'push.default', 'upstream'),
+    [
+      p('origin', 'HEAD'),
+      p('origin', '+f'),
+      p('origin', 'f:q'),
+      ONE,
+      p('origin', 'refs/heads/f'),
+      ['config', 'branch.v1.merge', 'refs/heads/main'],
+      p('origin', 'v1'),
+      TWO,
+      p(),
+      p('UP'),
+    ],
+  ],
+  '--follow-tags': [
+    (r) =>
+      r
+        .git('tag', '-am', 'n', 'nest', 'va')
+        .git('tag', '-am', 't', 'tree', 'main^{tree}')
+        .git('checkout', '-qb', 'side', 'refs/next/1')
+        .git('tag', '-am', 's', 'vs')
+        .git('checkout', '-q', 'main'),
+    [
+      p('-n', '--follow-tags', 'origin', 'main~1:refs/heads/x'),
+      p('--porcelain', '--follow-tags', 'origin', 'main', 'nest'),
+      p('--follow-tags', 'origin', 'main'),
+      p('-n', '--follow-tags', '--no-follow-tags', 'origin', 'side'),
+      p('-n', '--follow-tags', 'origin', ':main'),
+      ['config', 'push.followTags', 'true'],
+      p('-n', '--no-follow-tags', 'origin', 'side'),
+      p('origin', 'side'),
+    ],
+  ],
+  'one destination named twice, and a tag beside --tags': [
+    (r) => r,
+    [
+      p('origin', 'main:x', 'va:x'),
+      p('origin', 'main:refs/heads/x', 'main:refs/heads/x'),
+      p('origin', 'main:refs/tags/v1', '--tags'),
+      p('origin', ':refs/tags/v1', '--tags'),
+      p('--porcelain', 'origin', ':refs/heads/nowhere'),
+    ],
+  ],
+  '@ is HEAD, a tag goes to a tag, no repository': [
+    (r) => r,
+    [p('origin', '@'), p('origin', '@:q', 'v1:x'), p('', 'main')],
+  ],
+  'push.default=current, nothing and matching': [
+    (r) => r.git('checkout', '-qb', 'f'),
+    [
+      ['config', 'push.default', 'current'],
+      p(),
+      ['config', 'push.default', 'nothing'],
+      p(),
+      p('origin', 'f'),
+      ['config', 'push.default', 'matching'],
+      p('origin', 'main'),
+      p('--tags'),
+    ],
+  ],
+  'push.autoSetupRemote': [
+    (r) => r.git('config', 'push.autoSetupRemote', 'true').git('checkout', '-qb', 'f'),
+    [p('-n'), p('origin', 'f'), p(), ONE, p('origin')],
+  ],
+  'two upstreams': [
+    (r) =>
+      r
+        .git('push', '-q', '-u', 'origin', 'main')
+        .git('config', '--add', 'branch.main.merge', 'refs/heads/two'),
+    [p()],
+  ],
+  'the remote the branch or the configuration names for pushes': [
+    (r, up) =>
+      r
+        .git('remote', 'add', 'two', up.dir)
+        .git('remote', 'add', 'three', up.dir)
+        .git('config', 'remote.pushDefault', 'two'),
+    [p(), ['config', 'branch.main.pushRemote', 'three'], ONE, p()],
+  ],
+  'the address a remote has for pushes': [
+    (r, up) =>
+      r.git('config', 'remote.origin.url', '/x').git('config', 'remote.origin.pushurl', up.dir),
+    [p('origin', 'main')],
+  ],
+  'a detached HEAD': [
+    (r) => r.git('checkout', '-q', '--detach'),
+    [p(), p('origin', 'HEAD'), p('origin', 'HEAD:refs/heads/k')],
+  ],
+  'nowhere to push': [(r) => r.git('remote', 'remove', 'origin'), [p(), p('nowhere', 'main')]],
+  'an address': [
+    (r) => r.git('update-ref', 'refs/remotes/origin/old', 'main~1'),
+    [p('UP', 'main', 'main:refs/tags/t', 'main~1:refs/heads/old')],
+  ],
+  'an address no remote has': [
+    (r) =>
+      r
+        .git('update-ref', 'refs/remotes/origin/main', 'main~1')
+        .git('remote', 'rename', 'origin', 'x')
+        .git('config', 'remote.x.url', '/x'),
+    [p('UP', 'main', 'main:new')],
+  ],
+  '--dry-run': [
+    (r) => sent(r),
+    [ONE, p('--dry-run', 'origin', 'main', 'main:q'), p('-n', '-v', 'origin', 'v1')],
+  ],
+  'refspecs that name nothing or two things': [
+    (r) =>
+      r
+        .git('branch', 'same')
+        .git('tag', 'same')
+        .git('push', '-q', 'origin', 'main:refs/heads/t', 'main:refs/tags/t'),
+    [
+      p('origin', 'nope'),
+      p('origin', 'main', 'nope'),
+      p('origin', 'same'),
+      p('origin', 'main~1:t'),
+      p('origin', 'main~1:older'),
+      p('origin', 'main~1:refs/heads/older'),
+      p('origin', 'main:older'),
+      p('origin', ''),
+      p('origin', 'heads/main:zz'),
+    ],
+  ],
+  'what the remote refuses': [
+    (r, up) => {
+      sent(r);
+      up.git('config', 'receive.denyDeletes', 'true');
+      up.write('hooks/update', '#!/bin/sh\necho no thanks >&2\nexit 1\n').chmod(
+        'hooks/update',
+        0o755,
+      );
+    },
+    [p('origin', ':main'), p('--porcelain', 'origin', 'main:new', 'v1')],
+  ],
+  'options git does not have': [(r) => r, [p('--nope'), p('-Z')]],
+};
+
+describe.skipIf(!AVAILABLE)('git push beside git', () => {
+  for (const [name, [setup, lines]] of Object.entries(ROWS)) {
+    it(name, async () => {
+      const { git, rifty } = await both(setup, lines);
+      expect(rifty).toEqual(git);
+    });
+  }
+
+  it.each([
+    ['main', 'main -> main'],
+    ['+main', 'main -> main'],
+    [':main', 'main'],
+  ])(
+    '%s: what others push while the refs are read stays [fault: remote-moves]',
+    async (spec, row) => {
+      const dir = join(root, `race${serial++}`);
+      cpSync(join(root, 'up.git'), join(dir, 'up.git'), { recursive: true });
+      cpSync(base, join(dir, 'host'), { recursive: true });
+      const [up, host] = [new Repo(join(dir, 'up.git')), new Repo(join(dir, 'host'))];
+      host.git('push', '-q', up.dir, 'main').git(...ONE);
+      let asked = 0;
+      const { server, port } = await startGitServer(dir, (env) => {
+        if (env.REQUEST_METHOD === 'GET' && ++asked === 2) ahead(up);
+        return gitHttpBackend(env);
+      });
+      try {
+        installMemoryFs();
+        load(host.dir, '/r');
+        const shell = new Shell({ cwd: '/r', env: ENV });
+        const run = await shell.run(`git push http://localhost:${port}/up.git ${spec}`);
+        expect(asked).toBe(2);
+        expect([run.exitCode, run.stderr]).toEqual([
+          1,
+          expect.stringContaining(` ! [rejected]        ${row} (fetch first)\n`),
+        ]);
+        expect(native(up.dir, ['log', '-1', '--format=%s', 'main']).out).toBe('theirs\n');
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+  );
+
+  it.each([
+    [['push.default', 'matching'], p(), 'git.push.default=matching'],
+    [['push.default', 'odd'], p('origin', 'main'), 'git.push.default=odd'],
+    [['remote.origin.push', 'refs/heads/main:x'], p('origin', 'main'), 'git.push.remote.push'],
+    [['remote.origin.push', 'refs/heads/*:refs/x/*'], p('origin', 'HEAD'), 'git.push.remote.push'],
+    [['remote.origin.push', 'HEAD:x'], p(), 'git.push.remote.push'],
+    [['remote.origin.mirror', 'true'], p(), 'git.push.remote.mirror'],
+    [['--add', 'remote.origin.pushurl', '/y'], p('origin', 'main'), 'git.push.remote.urls'],
+  ])('%s: refused by name, nothing is sent', async (config, line, name) => {
+    const { rifty } = await both(
+      (r, up) => r.git('config', 'remote.origin.pushurl', up.dir).git('config', ...config),
+      [line],
+    );
+    expect(rifty.there).toBe('');
+    expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining(name) }]);
+  });
+
+  it('names the hook git would have run, unless --no-verify', async () => {
+    const { rifty } = await both(
+      (r) => r.write('.git/hooks/pre-push', '#!/bin/sh\n').chmod('.git/hooks/pre-push', 0o755),
+      [
+        p('-q', '--no-verify', 'origin', 'main:x'),
+        p('-q', '-n', 'origin', 'main'),
+        p('-q', 'origin', 'main'),
+      ],
+    );
+    expect(rifty.said).toMatchObject([
+      { code: 0, err: '' },
+      { code: 0, err: '' },
+      { code: 0, err: expect.stringContaining('skipped pre-push') },
+    ]);
+  });
+
+  it('what git has and rifty lacks is refused by name before anything is sent', async () => {
+    const options = ['--all', '--mirror', '--force-with-lease', '--atomic', '--prune'];
+    const { rifty } = await both(
+      (r) => r,
+      [
+        ...options.map((option) => p('origin', option)),
+        p('origin', 'refs/heads/*'),
+        p('origin', ':'),
+      ],
+    );
+    expect(rifty.there).toBe('');
+    expect(rifty.said).toMatchObject(
+      [...options.map((option) => option.slice(2)), 'wildcard-refspec', 'refspec'].map((what) => ({
+        code: 128,
+        err: expect.stringContaining(`git.push.${what}`),
+      })),
+    );
+  });
+});

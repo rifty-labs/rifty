@@ -26,6 +26,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
+import { GitUsageError } from './_git-options.ts';
 import { hasGlobMeta } from './_glob.ts';
 
 /**
@@ -309,6 +310,12 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
       `fatal: ${e.pathspec}: '${e.pathspec}' is outside repository at '${e.root}'\n`,
     );
     return 128;
+  }
+  if (e instanceof GitUsageError) {
+    const lead = e.exitCode === 128 ? 'fatal: ' : e.message.startsWith('usage:') ? '' : 'error: ';
+    ctx.stderr.write(`${lead}${e.message}${e.message.endsWith('\n') ? '' : '\n'}`);
+    ctx.stdout.write(e.usage);
+    return e.exitCode;
   }
   if (e instanceof EmptyPathspecError) {
     ctx.stderr.write(`fatal: ${e.message}\n`);

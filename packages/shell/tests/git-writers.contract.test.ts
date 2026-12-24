@@ -29,6 +29,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   clone: { apart: 'git clone http://localhost:1/r other' },
   fetch: { apart: 'git fetch origin' },
   push: { apart: 'git push origin main' },
+  pushTarget: 'reads',
   status: 'reads',
   log: 'reads',
   getConfig: 'reads',

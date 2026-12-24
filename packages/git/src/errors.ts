@@ -98,8 +98,12 @@ export class NotCommitError extends Error {
 
 /** A push git does not begin: where to, or what, is not clear. */
 export class PushRefusal extends Error {
-  constructor(message: string) {
-    super(`fatal: ${message}`);
+  constructor(
+    message: string,
+    /** git ends before it asks the remote. */
+    readonly fatal = true,
+  ) {
+    super(message);
     this.name = 'PushRefusal';
   }
 }
