@@ -31,7 +31,7 @@ flattened to an object, a server process's death unseen.
    the exchange's: no correlation ids in body frames. A sender is at most 2.5 MiB ahead of its
    reader's `pull`s, both directions: Node's kernel takes about that, and a process that gave a
    smaller answer ends without waiting for its reader (ADR-0644). Every bound port answers (`registerPort`), so a no-COI child's server is reachable
-   too; a listening server holds a no-COI child process, as it holds a COI one.
+   too while its process lives.
 4. **A dead realm.** A killed Worker says nothing; its Web Locks go (`realm-life.ts`, ADR-0644). Each
    realm in an exchange waits for its peer's: `ECONNRESET`. The server hears its client until its
    connection closed, also after the answer: a head can go out alone. A heartbeat was rejected: a realm in
