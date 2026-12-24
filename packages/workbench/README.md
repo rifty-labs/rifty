@@ -77,7 +77,9 @@ dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` REA
 copy every `.wasm` of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
 `globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
-`tools/publishing/workbench-kernel-asset.ts`, and
+`tools/publishing/workbench-kernel-asset.ts`,
+`tools/publishing/workbench-kernel-start.ts` (the published `kernel-worker.js`: it loads the
+kernel with `import()`, so Chromium keeps its compiled code between process starts), and
 `apps/playground/build/workbench-workers-plugin.ts` are the source examples
 (with `apps/playground/src/workers/quickjs-kernel-worker-host.ts` for unbundled
 Vite dev).
