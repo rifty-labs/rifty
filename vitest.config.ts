@@ -1,4 +1,3 @@
-import { tmpdir } from 'node:os';
 import { configDefaults, defineConfig } from 'vitest/config';
 import DurationSequencer from './tools/ci/vitest-duration-sequencer.ts';
 import { REGISTRY_VITEST_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
@@ -18,15 +17,8 @@ const reporters = [
 // The 3.6 MB generated compiler chunk (ADR-0381) is plain ESM: Node's native import (0.13 s
 // locally), not vite-node's transform (1.5 s locally, paid inside the first test that preloads
 // it: #600, 5 s timeout hit on a CI VM).
-// Nor a `.mjs` a test built in the temp dir: Vite transforms it in Vitest's main process, and every
-// fork's module load waits meanwhile (#1436: megabytes of worker bundles, a 5 s row timed out beside).
 const server = {
-  deps: {
-    external: [
-      /\/runtime-js\/src\/module-loader\/generated\/typescript-browser\.js$/,
-      new RegExp(`^${tmpdir().replace(/\W/g, '\\$&')}/.*\\.mjs$`),
-    ],
-  },
+  deps: { external: [/\/runtime-js\/src\/module-loader\/generated\/typescript-browser\.js$/] },
 };
 
 // `maxWorkers` and `sequence.sequencer` are root-only (vitest's `NonProjectOptions` /

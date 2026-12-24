@@ -84,7 +84,9 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
 
     try {
       // 1. Per-entry bundling (separate builds): each bundle carries its own @riftydev/io Buffer.
-      const sepDir = join(work, 'separate');
+      // Under node_modules: Node loads these megabytes, not Vite in Vitest's main process, where
+      // every fork's module load would wait (#1436, trap vitest-built-mjs-blocks-main).
+      const sepDir = join(work, 'node_modules/separate');
       await build({
         ...common,
         entryPoints: { host: hostSrc },
@@ -139,7 +141,6 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
       )) as {
         runNodeEntryBootstrap(): Promise<void>;
       };
-      // Loaded by Node, not transformed in Vitest's main process, where every fork waits (#1436).
       expect(types.isModuleNamespaceObject(sepHost)).toBe(true);
 
       const specKey = KERNEL_PROCESS_SPEC_KEY;
@@ -210,7 +211,7 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
       expect((tsLspError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
 
       // 2. One shared ESM splitting graph: host and child share one @riftydev/io Buffer chunk.
-      const sharedDir = join(work, 'shared');
+      const sharedDir = join(work, 'node_modules/shared');
       await build({
         ...common,
         splitting: true,
