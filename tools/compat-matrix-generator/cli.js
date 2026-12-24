@@ -506,6 +506,11 @@ const matrices = [
       ],
       ['`onAuth` (HTTPS Basic / PAT)', '✅', 'Injected token provider for private repos + push'],
       [
+        'Login in the address (`https://name:password@host/…`)',
+        '⚠️',
+        'Decoded and sent as git does, straight or through `corsProxy`, whose address never holds it; `.git/config` keeps the address as typed. rifty sends it at once, git only after a 401: with an outdated login git still reads a public repository, rifty stops at the 401. A half with encoded bytes that are no UTF-8 goes undecoded, and `%00` decoded; in git the other way round',
+      ],
+      [
         'Verb from a subdirectory of the repo',
         '✅',
         'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Output paths remain repo-root-relative like the existing porcelain surface',

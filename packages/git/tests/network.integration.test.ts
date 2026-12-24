@@ -16,11 +16,12 @@
  * The skip path never masks a real failure — it only triggers when the binary
  * is genuinely missing.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { type MemoryVfs, VfsError } from '@riftydev/vfs';
 // `nodeHttp`: real-TCP node http client. Different structural shape from
 // rifty's GitHttp plugin (it's isomorphic-git's stock client) — cast at the
@@ -97,9 +98,24 @@ function assertNoClaim(paths: readonly string[]): void {
  * the CGI's `Header: value` block (terminated by a blank line) off stdout into
  * real HTTP response headers/status before streaming the rest as the body.
  */
-function startGitServer(projectRoot: string): Promise<{ server: http.Server; port: number }> {
+function startGitServer(
+  projectRoot: string,
+  /** Every request; with it the server wants a login, any. */
+  asked?: { url: string; login: string | undefined }[],
+): Promise<{ server: http.Server; port: number }> {
   const server = http.createServer((req, res) => {
-    const u = new URL(req.url ?? '/', 'http://localhost');
+    // As a CORS proxy the server is asked for `/proxy/<host>/<path>`.
+    const u = new URL((req.url ?? '/').replace(/^\/proxy\/[^/]*/, ''), 'http://localhost');
+    if (asked) {
+      const basic = req.headers.authorization?.replace(/^Basic /, '');
+      const login = basic && Buffer.from(basic, 'base64').toString('latin1');
+      asked.push({ url: req.url ?? '', login });
+      if (login === undefined) {
+        req.resume();
+        res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"' }).end();
+        return;
+      }
+    }
     const cgi = spawn('git', ['http-backend'], {
       env: {
         ...process.env,
@@ -670,5 +686,58 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     await g.push({ url, remoteRef: 'x', delete: true });
     await g.fetch({ url });
     expect(await g.resolveRef('refs/remotes/origin/main')).toBe(mine);
+  });
+
+  it.each([
+    ['a mail as the name', 'user%40mail.com:secret'],
+    ['an encoded @ : and /', 'me:s%40e%3Ac%2Fr%20t'],
+    ['a second :', 'me:sec:ret:'],
+    ['letters beyond ASCII', 'me:п%D0%B0роль'],
+    ['a name alone', 'TOKEN'],
+    ['a password alone', ':secret'],
+  ])('the login of an address reaches the server as from git: %s', async (_, login) => {
+    const root = mkdtempSync(join(tmpdir(), 'rifty-git-login-'));
+    const asked: { url: string; login: string | undefined }[] = [];
+    const started = await startGitServer(root, asked);
+    const logins = () => new Set(asked.splice(0).flatMap((request) => request.login ?? []));
+    try {
+      execFileSync('git', ['clone', '--bare', workDir, 'repo.git'], { cwd: root });
+      execFileSync('git', ['config', 'http.receivepack', 'true'], { cwd: join(root, 'repo.git') });
+      const url = `http://${login}@127.0.0.1:${started.port}/repo.git`;
+      const env = { ...process.env, ...FIXED, HOME: root, GIT_CONFIG_NOSYSTEM: '1' };
+      // Asynchronous: the server is in this process.
+      const host = (cwd: string, ...args: string[]) =>
+        promisify(execFile)('git', args, { cwd, env: { ...env, GIT_TERMINAL_PROMPT: '0' } });
+      await host(root, 'clone', url, 'host');
+      const sent = logins();
+      expect(sent.size).toBe(1);
+
+      for (const corsProxy of ['', `http://127.0.0.1:${started.port}/proxy`]) {
+        const vfs = memoryVfs();
+        const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy });
+        await g.clone({ url });
+        expect(await g.getConfig('remote.origin.url')).toBe(url);
+        expect(await host(join(root, 'host'), 'config', 'remote.origin.url')).toMatchObject({
+          stdout: `${url}\n`,
+        });
+        await g.fetch({ remote: 'origin' });
+        await g.pull({ remote: 'origin', ref: 'main', author: AUTHOR });
+        await g.push({ remote: 'origin', ref: 'main', remoteRef: 'refs/heads/pushed' });
+        await g.lsRemote({ url });
+        const urls = asked.map((request) => request.url);
+        expect(urls.filter((path) => path.startsWith('/proxy/') !== (corsProxy !== ''))).toEqual(
+          [],
+        );
+        expect(
+          urls.filter((path) => !/^(\/proxy\/127\.0\.0\.1:\d+)?\/repo\.git\//.test(path)),
+        ).toEqual([]);
+        // None went without the login: rifty sends it at once, git after a 401.
+        expect(asked.every((request) => request.login !== undefined)).toBe(true);
+        expect(logins()).toEqual(sent);
+      }
+    } finally {
+      started.server.close();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
