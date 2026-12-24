@@ -140,6 +140,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
 | 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
 | 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
+| 0632 | One node command line, driven by Node's own option table; the child applies it |
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
