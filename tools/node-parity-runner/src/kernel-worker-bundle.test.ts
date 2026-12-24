@@ -10,12 +10,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { build } from 'esbuild';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   CJS_FROM_ESM_REFUSED,
   KERNEL_BUNDLE_OPTIONS,
   buildWorkerBundle,
   checkBundleInputs,
+  workerBundle,
 } from './kernel-worker-bundle.ts';
 import { runInRifty } from './run-in-rifty.ts';
 
@@ -61,6 +62,10 @@ const esbuildCjsFromEsm = (log: string): boolean =>
     );
 
 describe('kernel Worker bundle (#665)', () => {
+  // In no row's time.
+  beforeAll(async () => {
+    await workerBundle('case');
+  });
   // A full bundle build plus two Worker boots, one through tsx: 10.9 s locally at load ~6.
   it(
     'the bundle boots as the runner starts it, refusing no CommonJS; the entry refuses a preload (execArgv, quoted NODE_OPTIONS)',
@@ -134,6 +139,12 @@ describe('kernel Worker bundle (#665)', () => {
       expect(lines.filter((line) => line.includes('\tkernel'))).toEqual([]);
     },
   );
+
+  it("a case Worker's stacks name the source files, not the bundle", async () => {
+    const stack = await runInRifty({ code: 'console.log(new Error().stack)', stdin: [] });
+    expect(stack).toMatch(/packages\/runtime-js\/src\/module-loader\/cjs\.ts:\d+:\d+/);
+    expect(stack).not.toContain('case.mjs');
+  });
 
   it('a thread built with the bundle options refuses CommonJS imported from ESM, not CommonJS required', async () => {
     // The fixture's lazy `import()` is not a literal (left to Node's loader): built with
