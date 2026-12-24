@@ -33,6 +33,13 @@ const FILES = {
     require('child_process').execSync('kill ' + process.pid + '; sleep 0.2');
     console.log('after');
     if (process.argv[2]) setTimeout(() => {}, 5000);`,
+  // A child of a program, killed by its own command while a child of its own runs.
+  'nested.js': `require('child_process').spawn(process.execPath, ['middle.js'], { stdio: 'inherit' })
+      .on('exit', (code, signal) => console.log('middle ' + code + ' ' + signal));`,
+  'middle.js': `const { execSync, spawn } = require('child_process');
+    spawn(process.execPath, ['server.js']).stdout.once('data', () => {
+      try { execSync('kill -HUP ' + process.pid + '; sleep 0.2'); } finally { console.log('survived'); }
+    });`,
   'threads.js': `const { Worker } = require('worker_threads'); const { spawn } = require('child_process');
     new Worker('setInterval(() => {}, 1000)', { eval: true }).on('online', () =>
       spawn(process.execPath, ['server.js'], { stdio: 'inherit' }));`,
@@ -290,6 +297,10 @@ test('a job whose program has a thread and a child: its own commands signal, the
   // to do Node ends before it (backlog: node-eval-unref-timer-fires-during-drain).
   expect(await run(page, 'node self.js; echo "w=$?"')).toMatch(/w=143\n$/u);
   expect(await run(page, 'node self.js on; echo "w=$?"')).toMatch(/after\ncaught\nw=3\n$/u);
+
+  expect(await run(page, 'node nested.js; node port.js FREE')).toMatch(
+    /^middle null SIGHUP\nFREE\n$/u,
+  );
 
   for (const [start, signal, status] of [
     ['node threads.js', '', 143],
