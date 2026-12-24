@@ -376,7 +376,7 @@ jobs:
       - if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
       - name: Playground build of this run (build)
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/download-artifact
         with:
           name: playground-dist
           path: apps/playground/dist
@@ -623,10 +623,11 @@ jobs:
       - uses: actions/checkout@v4
       # Every shard's executed ids (tools/ci/run-shard.mjs, run-vitest-shard.mjs); none on a withheld run.
       # Bound: the step takes 1–2 s (9 of 10 candidates, 2026-12-07); once the action hung 175 s
-      # after «Download artifact has finished successfully» (job 146723191374). A trip here is
-      # the artifact service, not the PR: the gate step below does not run, `CI gate` is red.
+      # after «Download artifact has finished successfully» (job 146723191374). A trip here, or
+      # three failed attempts, is the artifact service, not the PR: the gate step below does not
+      # run, `CI gate` is red. The bound covers all attempts.
       - name: Download executed test ids
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/download-artifact # 3 attempts
         timeout-minutes: 5
         with:
           pattern: test-ids-*

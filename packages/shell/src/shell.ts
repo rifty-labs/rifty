@@ -18,6 +18,7 @@ import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
+import { xargsCmd } from './commands/xargs.ts';
 import { DEFAULT_PATH } from './executable-file.ts';
 import { Display, type Fd, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
 import { told } from './job-builtins.ts';
@@ -73,6 +74,8 @@ export interface ShellOptions {
   allowBackground?: boolean;
   /** The machine's processes: `&` adds to them, `kill` signals them. Absent: this shell's own jobs only. */
   processes?: ShellProcesses;
+  /** The host runs one process at a time, in one realm: `xargs -P` starts no second one. */
+  oneProcess?: boolean;
   /**
    * True: this Shell is `/bin/sh` (child_process `sh -c`) and finds a bare name
    * as dash's `execvp`: `PATH` only, past a file whose interpreter is absent.
@@ -208,6 +211,7 @@ export class Shell {
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
   private readonly allowBackground: boolean;
+  private readonly oneProcess: boolean;
   private readonly binSh: boolean;
   private readonly shName?: string;
   /** `$0`, and the name in the shell's own diagnostics. */
@@ -223,6 +227,7 @@ export class Shell {
     this.assertCommand = options.assertCommand;
     this.allowBackground = options.allowBackground ?? true;
     this.processes = options.processes ?? ownProcesses();
+    this.oneProcess = options.oneProcess ?? false;
     this.binSh = options.binSh ?? false;
     this.shName = options.shName;
     this.name = options.shName ?? 'bash';
@@ -266,7 +271,10 @@ export class Shell {
       execSh: this.execSh,
       assertCommand: this.assertCommand,
     };
-    this.commands.set('env', envCmd(programs)).set('find', findCmd(programs));
+    this.commands
+      .set('env', envCmd(programs))
+      .set('find', findCmd(programs))
+      .set('xargs', xargsCmd(programs, this.oneProcess));
     if (this.execSh) {
       const execSh = this.execSh;
       this.commands.set(
@@ -545,6 +553,7 @@ export class Shell {
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
       processes: this.processes,
+      oneProcess: this.oneProcess,
       binSh: this.binSh,
       externalNpx: !this.commands.has('npx'),
     });
