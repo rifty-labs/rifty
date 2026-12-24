@@ -1075,6 +1075,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           const { remote } = await pushTarget({ fs: carrier.fs, dir }, { ...named, delete: true });
           const { url } = await placeOf({ url: args.url, remote }, true);
           if (!url) throw new Error('No configured push destination.');
+          assertSupportedTransport(url);
+          assertCorsReachable(url, corsProxy);
           const to = { http, url, corsProxy, forPush: true, onAuth, onAuthFailure };
           await git.listServerRefs({ ...to, protocolVersion: 1 });
           return [];
