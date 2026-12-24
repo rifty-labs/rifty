@@ -65,6 +65,7 @@ import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, lstatOrNull, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
 
+import { GitUsageError } from './_git-options.ts';
 import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
@@ -1806,6 +1807,8 @@ function isUrlLike(s: string): boolean {
   );
 }
 
+const PULL = 'usage: git pull [<options>] [<repository> [<refspec>...]]\n';
+
 function refspecHasWildcard(refspec: string): boolean {
   return refspec.includes('*');
 }
@@ -1849,6 +1852,8 @@ async function doNetwork(
     } else if (t === '--prune' || t === '-p') {
       prune = true;
     } else if (t === '--prune-tags') {
+      if (verb === 'pull')
+        return renderCheckoutError(new GitUsageError(`unknown option \`prune-tags'\n${PULL}`), ctx);
       pruneTags = true;
     } else if (t === '--depth') {
       const raw = rest[++i];

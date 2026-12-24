@@ -13,7 +13,7 @@ interface Transport {
   readonly http: HttpClient;
   readonly corsProxy: string;
   readonly onAuth: AuthCallback | undefined;
-  serverRefs(args: { url: string; prefix: string }): Promise<{ ref: string }[]>;
+  serverRefs(args: { url: string; prefix: string }): Promise<{ ref: string; oid: string }[]>;
   /** Every address a text may name. */
   addresses(url: string | undefined): Promise<string[]>;
 }
@@ -44,20 +44,21 @@ export async function fetchFrom(
   };
   // A fetch that fails leaves nothing of the one before.
   await writeFetchHead(repo, '');
-  if (dropTags && url !== undefined) {
-    const there = await serverRefs({ url, prefix: 'refs/tags/' });
-    await dropTagsBut(repo, new Set(there.map(({ ref }) => ref)));
-  }
+  const there =
+    dropTags && url !== undefined ? await serverRefs({ url, prefix: 'refs/tags/' }) : undefined;
+  // Once the fetch is sure to succeed.
+  const settle =
+    there && (() => dropTagsBut(repo, new Map(there.map(({ ref, oid }) => [ref, oid]))));
   if (also) await fetchWhole(repo, { ...net, ...also });
   let gone: string | undefined;
-  const { fetchHead, fetchHeadDescription } = await fetchWhole(repo, {
-    ...net,
-    tags,
-    ...main,
-  }).catch((error: unknown) => {
+  const { fetchHead, fetchHeadDescription } = await fetchWhole(
+    repo,
+    { ...net, tags, ...main },
+    settle,
+  ).catch((error: unknown) => {
     if (!otherwise || !isMissingThere(error, main.remoteRef)) throw error;
     gone = main.remoteRef;
-    return fetchWhole(repo, { ...net, tags, ...otherwise });
+    return fetchWhole(repo, { ...net, tags, ...otherwise }, settle);
   });
   const forMerge = plan.forMerge && gone === undefined;
   // The address as git writes it: history is shared, a password in it would be too.

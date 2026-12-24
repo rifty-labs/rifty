@@ -14,7 +14,7 @@
 - `git clone --depth <n>` takes one branch and the tags of its commits. Before, it took the tip of every branch and every tag.
 - `git fetch` and `git pull` leave `FETCH_HEAD`: `git checkout -b side FETCH_HEAD` after `git fetch origin side`.
 - `git clone --single-branch` brings the tags of its history.
-- `git clone` of an empty repository is on `main` and follows it; before, on `master`. Its first `git pull` brings the files; before, `Could not find …`. A failed clone leaves no directory behind.
+- `git clone` of an empty repository is on `main` and follows it; before, on `master`. Its first `git pull` brings the files; before, `Could not find …`. A failed clone leaves no directory behind, also where only the tags of `--depth 1` break off.
 - `git mv` replaces a link to a directory, not a file behind it, and refuses a conflicted file.
 - `git tag` refuses signing that `tag.gpgSign` or `tag.forceSignAnnotated` asks for (before, the tag was unsigned), an object that is not there and a name beside a taken one (`v` and `v/1`).
 - `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` that name another repository are refused by name. Before, `git` wrote to the one it found.
@@ -26,5 +26,7 @@
 - `git fetch` and `git fetch -p` work where the server has deleted the branch the current one follows, and `-p` deletes its `origin/<name>`; `git pull` says so with git's text, exit code 1. Before, all three failed with `Could not find …`.
 - `git fetch --prune-tags` brings the server's tags, and deletes only the ones it lacks and only with `-p`. Before, it deleted every tag.
 - `git fetch` and `git pull` tell the server all that is here, so it sends only the rest.
-- `git fetch` and `git pull` that break off fail, exit code 128, and the next one brings what was lost. Before, half a pack stayed, and every later command failed; or the answer was 0 and the history had a hole.
+- `git fetch` and `git pull` that break off fail, exit code 128, and the next one brings what was lost. Before, half a pack stayed, and every later command failed; or the answer was 0 and the history had a hole. No ref moves and no tag goes before all is here.
+- `git pull` where `branch.<name>.merge` is set and `branch.<name>.remote` is not asks for a branch, as git does; `git pull --prune-tags` is an unknown option, as to git. Before, they merged another branch and deleted tags.
+- `git fetch -p` takes `dir` where `dir/x` was deleted. Before, `EISDIR`.
 - `git fetch` and `git pull` go to the only remote, also if it is not `origin`.
