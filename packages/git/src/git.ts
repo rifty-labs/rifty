@@ -93,6 +93,7 @@ import type {
   StatusEntry,
   TagInput,
 } from './types.ts';
+import { refusesBrokenLists } from './whole-lists.ts';
 import {
   type BlobRef,
   planWorktreeChanges,
@@ -225,7 +226,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   const gatedFs = carrier.fs.promises;
   // The network transport: http plugin, CORS proxy (D-004), and an onAuth bridge
   // from our narrowed GitAuthProvider to isomorphic-git's callback.
-  const { dir, http, corsProxy } = bound;
+  const { dir, corsProxy } = bound;
+  const http = refusesBrokenLists(bound.http);
   const repo = { fs: carrier.fs, dir };
   const onAuth = opts.onAuth
     ? (url: string): { username: string; password?: string } | undefined => opts.onAuth?.(url)

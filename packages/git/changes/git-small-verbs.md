@@ -15,3 +15,4 @@
 - `fetch({ prune: true })` with a branch named deletes no other `refs/remotes/`.
 - A `clone()` that fails leaves no `.git` it made, and with one branch it writes the files last.
 - `fetch({ pruneTags: true })` brings the server's tags; with `prune` it deletes those the server lacks. Before, it deleted all.
+- `fetch()`, `pull()`, `clone()`, `lsRemote()` and `push()` reject where the server's list of refs breaks off. Before, they took what came for all of it.

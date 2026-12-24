@@ -25,5 +25,13 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git fetch --tags origin side` | moves `origin/side` alone | `origin/main` too |
 | `git fetch`, the server's HEAD names another branch now | `origin/HEAD` stays | follows it |
 | `git push -u <url> main`, then `git pull` | pulls from the address | 128, `The function requires a "remote OR url" parameter …` |
+| `git fetch` in a clone of one branch, another one followed: two requests, the second breaks off | 128, `origin/*` stays | 128, `origin/main` has moved |
+| `git fetch -p --prune-tags`, a new annotated tag `dir` where `dir/x` was, its pack breaks off | 128 | 0, no `dir` until the next one |
+| `git fetch --tags`, a tag `v1` where an empty directory `refs/tags/v1` is left | brings `v1` | 0, no `v1`; `-p --prune-tags` brings it |
+| `git fetch` without `-p`, `dir/x` here and `dir` there, or the reverse | 1, the other refs move | 128 and none moves; 0 and both stay where they are packed |
+| `git pull` where the fetch fails | 1 | 128 |
+| `git ls-remote`, an annotated tag | a line `refs/tags/x^{}` too | without it |
+| a `.git` file whose path ends with a space, `fetch` breaks off (by the API; the shell takes no such file) | `origin/*` stays | it names what is not here |
+| a password in an address with three slashes, `http:///u:p@host/r`: advice and server's words of `git push` | shown | shown; with two slashes it is hidden |
 
 `planFetch` decides what is asked for.

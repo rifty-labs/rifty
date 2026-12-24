@@ -27,6 +27,7 @@
 - `git fetch --prune-tags` brings the server's tags, and deletes only the ones it lacks and only with `-p`. Before, it deleted every tag.
 - `git fetch` and `git pull` tell the server all that is here, so it sends only the rest.
 - `git fetch` and `git pull` that break off fail, exit code 128, and the next one brings what was lost. Before, half a pack stayed, and every later command failed; or the answer was 0 and the history had a hole. No ref moves and no tag goes before all is here.
+- A server's list of refs that breaks off fails `fetch`, `pull`, `clone`, `ls-remote` and `push`, exit code 128. Before, it was taken for the whole: `git fetch -p` deleted the `origin/<name>` in the rest and said 0.
 - `git pull` where `branch.<name>.merge` is set and `branch.<name>.remote` is not asks for a branch, as git does; `git pull --prune-tags` is an unknown option, as to git. Before, they merged another branch and deleted tags.
 - `git fetch -p` takes `dir` where `dir/x` was deleted. Before, `EISDIR`.
 - `git fetch` and `git pull` go to the only remote, also if it is not `origin`.
