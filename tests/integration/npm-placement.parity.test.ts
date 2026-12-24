@@ -79,8 +79,14 @@ const GRAPHS: Published = {
   inside: { '1.0.0': of({ plugin: '1.0.0', core: '1.0.0' }) },
   plugin: { '1.0.0': { peerDependencies: { core: '1.0.0' } } },
   core: { '1.0.0': of({ leaf: '1.0.0' }), '2.0.0': of({ leaf: '1.0.0' }) },
+  // `right` nests `mid` 1 beside its own `leaf` 1, and `mid` 1 needs the root's `leaf` 2.
+  left: { '1.0.0': of({ mid: '2.0.0', leaf: '2.0.0' }) },
+  right: { '1.0.0': of({ mid: '1.0.0', leaf: '1.0.0' }) },
+  mid: { '1.0.0': of({ leaf: '2.0.0' }), '2.0.0': {} },
   // `outer` brings `plugin`, whose peer 1 the project's own `core` 2 cannot be.
   outer: { '1.0.0': of({ plugin: '1.0.0' }) },
+  // `grows` 2 asks for a peer that `grows` 1 did not (prisma 6 to 8).
+  grows: { '1.0.0': {}, '2.0.0': { peerDependencies: { core: '1.0.0' } } },
   // `maybe` is optional, needs `gone`, and nobody has its tarball.
   needs: { '1.0.0': { ...of({ asks: '1.0.0' }), optionalDependencies: { maybe: '1.0.0' } } },
   asks: { '1.0.0': of({ maybe: '1.0.0' }) },
@@ -334,6 +340,7 @@ describe('small graphs land where npm puts them', () => {
     ['a cycle ends', [{ cc: '1.0.0' }]],
     ['a peer nobody else asks for is at the root, with what it needs', [{ plugin: '1.0.0' }]],
     ['so is the peer of a dependency', [{ outer: '1.0.0' }]],
+    ['so is one a new version asks for', [{ grows: '1.0.0' }, { grows: '2.0.0' }]],
     ['a package lands where its peer is the one it asks for', [{ peered: '1.0.0' }]],
     [
       "a peer the project's own copy cannot be nests with who asked",
@@ -350,6 +357,8 @@ describe('small graphs land where npm puts them', () => {
       [{ 'asks-tag': '1.0.0', 'asks-old': '1.0.0' }],
     ],
     ["`*` takes the project's alias of that name", [{ any: '1.0.0', old: 'npm:leaf@2.0.0' }]],
+    ['a copy nested beside another version of its dependency', [{ left: '1.0.0', right: '1.0.0' }]],
+    ['the same, the other way round in package.json', [{ right: '1.0.0', left: '1.0.0' }]],
     ['one-string `os` and `cpu`', [{ platforms: '1.0.0' }]],
   ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
 

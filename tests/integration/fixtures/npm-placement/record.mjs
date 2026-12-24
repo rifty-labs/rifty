@@ -34,6 +34,8 @@ function packument(name) {
 }
 
 async function select(name, range) {
+  const alias = /^npm:(.+)@([^@]+)$/.exec(range);
+  if (alias) return select(alias[1], alias[2]);
   const { versions } = await packument(name);
   const version = semver.maxSatisfying(Object.keys(versions), range, { loose: true });
   if (version === null) throw new Error(`${name}@${range}: no version`);
