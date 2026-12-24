@@ -265,7 +265,8 @@ test('every way a thread or its process ends, at each depth, main idle or blocke
 test('what a thread holds is free once its end is known, as in Node, and already in the task of terminate()', async ({
   page,
 }) => {
-  test.setTimeout(240_000);
+  // Up to 3.2 min in CI (#1240).
+  test.setTimeout(420_000);
   const dir = mkdtempSync(join(tmpdir(), 'rifty-thread-holds-'));
   const files = {
     'holds.cjs': THREAD_HOLDS,

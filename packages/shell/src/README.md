@@ -14,7 +14,7 @@ The shell language and what a line of it runs (ADR-0618).
 - **Finding a program**: `command-resolver.ts`, `exec-commands.ts`, `executable-file.ts`,
   `program-dirs.ts`, `child-commands.ts`.
 - **sh files**, narrower: `sh-file.ts`, `script-execution.ts`, `script-commands.ts`.
-- **The session**: `shell.ts`, `terminal-line-discipline.ts`, `language-service.ts`.
+- **The session**: `shell.ts`, `terminal-line-discipline.ts` (`cooked-input.ts`: what keys do), `language-service.ts`.
 
 Not here: `node`, `npm` and other programs a host registers; the terminal's screen (terminal);
 pipes, signals and processes (kernel, io).

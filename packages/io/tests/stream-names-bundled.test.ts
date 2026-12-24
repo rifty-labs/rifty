@@ -37,7 +37,8 @@ for (const [label, options] of [
   ['keepNames', { minify: true, keepNames: true }],
 ] as const) {
   it(`installed stream constructor names and descriptors equal Node after bundling (${label})`, async () => {
-    const outfile = join(dir, `${label}.mjs`);
+    // Under node_modules: Node loads it (trap vitest-built-mjs-blocks-main).
+    const outfile = join(dir, 'node_modules', `${label}.mjs`);
     await build({
       entryPoints: [entry],
       outfile,

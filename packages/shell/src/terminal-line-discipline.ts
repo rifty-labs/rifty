@@ -1,10 +1,9 @@
 /**
- * One terminal's line discipline (ADR-0619): Linux n_tty with a PTY's default
- * termios (ICANON ECHO ECHOE ECHOK ECHOCTL ECHOKE ISIG IEXTEN ICRNL IXON IUTF8,
- * OPOST ONLCR) when cooked, libuv's raw mode (all input flags off) when raw.
- * The cooked path ports n_tty byte for byte (`drivers/tty/n_tty.c`: receive,
- * eraser, echo, overflow); readers take bytes through {@link StdinReader.read}.
+ * One terminal's line discipline (ADR-0619): a Linux PTY's defaults with IUTF8 when cooked
+ * ({@link CookedInput}: what keys do), every byte passed when raw. This file holds the input
+ * until readers take it through {@link StdinReader.read}, and acks its writers.
  */
+import { type CookedAnswer, CookedInput } from './cooked-input.ts';
 import type { StdinReader } from './types.ts';
 
 export interface TerminalLineDisciplineHooks {
@@ -16,23 +15,9 @@ export interface TerminalLineDisciplineHooks {
   refuse(message: string): void;
 }
 
-const INTR = 0x03;
-const EOF = 0x04;
-const BS = 0x08;
-const TAB = 0x09;
-const NL = 0x0a;
-const CR = 0x0d;
-const START = 0x11;
-const REPRINT = 0x12;
 const STOP = 0x13;
-const KILL = 0x15;
-const LNEXT = 0x16;
-const WERASE = 0x17;
 const SUSP = 0x1a;
 const QUIT = 0x1c;
-const ERASE = 0x7f;
-/** n_tty's read buffer: a canonical line overflows past it (last byte replaced). */
-const N_TTY_BUF_SIZE = 4096;
 /**
  * Input held for the program, in slots (a byte, or the EOF mark a `^D` leaves),
  * released or still on the canonical line: past this a write is not acked until
@@ -48,6 +33,7 @@ const UNSUPPORTED: Readonly<Record<number, string>> = {
 };
 
 const NUL_BYTE = new Uint8Array(1);
+const NOTHING = new Uint8Array(0);
 
 function concat(parts: readonly Uint8Array[]): Uint8Array {
   if (parts.length === 1) return parts[0] as Uint8Array;
@@ -60,28 +46,7 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return bytes;
 }
 
-/** The kernel's ctype: only 0-31 and DEL are control (0x80-0x9f are not). */
-function iscntrl(byte: number): boolean {
-  return byte < 0x20 || byte === 0x7f;
-}
-
-/** IUTF8. */
-function isContinuation(byte: number): boolean {
-  return (byte & 0xc0) === 0x80;
-}
-
-/** WERASE word byte: the kernel's Latin-1 `isalnum`, or `_` (BSD ALTWERASE). */
-function isWordByte(byte: number): boolean {
-  return (
-    (byte >= 0x30 && byte <= 0x39) ||
-    (byte >= 0x41 && byte <= 0x5a) ||
-    (byte >= 0x61 && byte <= 0x7a) ||
-    byte === 0x5f ||
-    (byte >= 0xc0 && byte !== 0xd7 && byte !== 0xf7)
-  );
-}
-
-/** Released input; `eof`: a `^D` ended it (n_tty's EOF mark, one slot). */
+/** Released input; `eof`: a `^D` ended it (an EOF mark, one slot). */
 interface Released {
   readonly bytes: Uint8Array;
   readonly eof: boolean;
@@ -100,16 +65,7 @@ export class TerminalLineDiscipline implements StdinReader {
   #readySlots = 0;
   readonly #readers: Reader[] = [];
   readonly #waitingAcks: Array<(error?: Error) => void> = [];
-  /** The canonical line: n_tty's read buffer from `canon_head`. */
-  #line: number[] = [];
-  #lnext = false;
-  /** n_tty `column` / `canon_column`: the output column and where the line's echo began. */
-  #column = 0;
-  #canonColumn = 0;
-  /** Columns as of the last echo flushed: ISIG drops the echo not yet flushed. */
-  #flushedColumn = 0;
-  #flushedCanonColumn = 0;
-  #echoed: number[] = [];
+  readonly #cooked = new CookedInput();
   #ended = false;
   /** The input end's slot, held until a reader takes its EOF. */
   #endSlot = 0;
@@ -119,7 +75,7 @@ export class TerminalLineDiscipline implements StdinReader {
 
   /**
    * `typedAhead`: input typed before this run that the prompt left (bash after readline):
-   * n_tty at the ICANON-on switch makes pending input one line, unechoed (echoed when typed).
+   * one line for a cooked read, unechoed (echoed when typed).
    */
   constructor(hooks: TerminalLineDisciplineHooks, typedAhead?: Uint8Array) {
     this.#hooks = hooks;
@@ -133,22 +89,21 @@ export class TerminalLineDiscipline implements StdinReader {
     return this.#raw;
   }
 
-  /** Slots held for the program: released and unread, the canonical line, the input end. */
+  /** Slots held for the program: released and unread, the line being typed, the input end. */
   get unread(): number {
-    return this.#readySlots + this.#line.length + this.#endSlot;
+    return this.#readySlots + this.#cooked.pending + this.#endSlot;
   }
 
   /**
-   * `tty.ReadStream#setRawMode`. Leaving canonical mode releases the pending
-   * line. n_tty_set_termios on an ICANON change clears the line marks: unread
-   * input is one run of bytes, an EOF mark its NUL (`__DISABLED_CHAR`); back in
-   * canonical mode that run is one line, a trailing NUL dropped by the read.
+   * `tty.ReadStream#setRawMode`. Raw releases the line being typed. A switch joins unread
+   * input into one run of bytes, an EOF mark as NUL; back in cooked mode that run is one
+   * line, a trailing NUL dropped by the read (Node under a PTY).
    */
   setRaw(raw: boolean): void {
     if (raw === this.#raw) return;
     this.#raw = raw;
-    this.#lnext = false;
-    if (raw && this.#line.length > 0) this.#ready.push({ bytes: this.#takeLine(), eof: false });
+    const line = raw ? this.#cooked.take() : NOTHING;
+    if (line.length > 0) this.#ready.push({ bytes: line, eof: false });
     if (this.#ready.length === 0) return;
     const run = concat(
       this.#ready.map(({ bytes, eof }) => (eof ? concat([bytes, NUL_BYTE]) : bytes)),
@@ -159,11 +114,9 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#serve();
   }
 
-  /** Terminal output passed through, for the echo column (OPOST/ONLCR). */
+  /** Terminal output passed through: it moves the column typed keys start at. */
   noteOutput(text: string): void {
-    for (const byte of this.#encoder.encode(text)) this.#output(byte);
-    this.#flushedColumn = this.#column;
-    this.#flushedCanonColumn = this.#canonColumn;
+    this.#cooked.printed(this.#encoder.encode(text));
   }
 
   /**
@@ -177,16 +130,13 @@ export class TerminalLineDiscipline implements StdinReader {
     if (this.#raw) {
       if (data.length > 0) this.#release(new Uint8Array(data), false);
     } else {
-      for (const byte of data) {
-        // n_tty overflow: a full canonical line keeps taking bytes over its last one.
-        if (this.#line.length >= N_TTY_BUF_SIZE) this.#line.pop();
-        this.#receive(byte);
-        if (this.#aborted) {
-          ack(this.#aborted); // its own INTR ended the input
+      for (const answer of this.#cooked.type(data)) {
+        this.#act(answer);
+        if (this.#aborted && answer.kind !== 'echo') {
+          ack(this.#aborted); // its own INTR or QUIT ended the input
           return true;
         }
       }
-      this.#flushEcho();
     }
     this.#waitingAcks.push(ack);
     this.#settle();
@@ -203,7 +153,8 @@ export class TerminalLineDiscipline implements StdinReader {
       return;
     }
     if (!this.#ended) {
-      if (this.#line.length > 0) this.#release(this.#takeLine(), false);
+      const line = this.#cooked.take();
+      if (line.length > 0) this.#release(line, false);
       this.#endSlot = 1;
     }
     this.#ended = true;
@@ -213,18 +164,18 @@ export class TerminalLineDiscipline implements StdinReader {
   }
 
   /**
-   * Run end: what no reader took, as the next prompt reads it — n_tty's run at readline's
-   * ICANON-off switch (released lines, an EOF mark as NUL, the pending line; raw bytes as typed).
+   * Run end: what no reader took, as the next prompt reads it (bash's readline under a PTY):
+   * released lines, an EOF mark as NUL, the line being typed; raw bytes as typed.
    * Held writes are acked: their bytes are handed on.
    */
   takeUnread(): Uint8Array {
     const parts = this.#ready.map(({ bytes, eof }) => (eof ? concat([bytes, NUL_BYTE]) : bytes));
-    if (this.#line.length > 0) parts.push(this.#takeLine());
+    const line = this.#cooked.take();
+    if (line.length > 0) parts.push(line);
     this.#ready.length = 0;
     this.#readySlots = 0;
-    this.#lnext = false;
     this.#settle();
-    return parts.length === 0 ? new Uint8Array(0) : concat(parts).slice();
+    return parts.length === 0 ? NOTHING : concat(parts).slice();
   }
 
   abort(error: Error): void {
@@ -233,8 +184,7 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#ended = true;
     this.#ready.length = 0;
     this.#readySlots = 0;
-    this.#line = [];
-    this.#lnext = false;
+    this.#cooked.take();
     this.#endSlot = 0;
     for (const ack of this.#waitingAcks.splice(0)) ack(error);
     for (const reader of this.#readers.splice(0)) reader.deliver(null);
@@ -249,7 +199,7 @@ export class TerminalLineDiscipline implements StdinReader {
 
   /**
    * An aborted `signal` withdraws the read: no input goes to a reader that left.
-   * `length`: the reader's buffer (n_tty copies at most that; the rest stays for the next read).
+   * `length`: the reader's buffer (it takes at most that; the rest stays for the next read).
    */
   read(signal?: AbortSignal, length = READ_SIZE): Promise<Uint8Array | null> {
     return new Promise((resolve) => {
@@ -330,167 +280,27 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#serve();
   }
 
-  #takeLine(): Uint8Array {
-    const bytes = Uint8Array.from(this.#line);
-    this.#line = [];
-    return bytes;
-  }
-
-  /** n_tty `n_tty_receive_buf_standard` + `n_tty_receive_char_special`. */
-  #receive(byte: number): void {
-    if (this.#lnext) {
-      this.#lnext = false;
-      this.#store(byte);
-      return;
-    }
-    switch (byte) {
-      case START:
-        return; // IXON: output is never stopped, so START is consumed alone.
-      case STOP:
-        this.#flushEcho();
-        this.#hooks.refuse(`rifty: terminal ${UNSUPPORTED[byte]} is not supported\r\n`);
+  #act(answer: CookedAnswer): void {
+    switch (answer.kind) {
+      case 'echo':
+        this.#echo(answer.bytes);
         return;
-      case INTR:
-      case QUIT:
-        this.#signal(byte);
-        this.#hooks.signal(byte === INTR ? 'SIGINT' : 'SIGQUIT');
+      case 'input':
+        this.#release(answer.bytes, answer.ended);
         return;
-      case SUSP:
-        // No signal is sent, so typed input is kept.
-        this.#echoChar(byte);
-        this.#flushEcho();
-        this.#hooks.refuse(`rifty: terminal ${UNSUPPORTED[byte]} is not supported\r\n`);
+      case 'signal':
+        this.#echo(answer.echo);
+        this.#ready.length = 0;
+        this.#readySlots = 0;
+        this.#settle();
+        this.#hooks.signal(answer.key === QUIT ? 'SIGQUIT' : 'SIGINT');
         return;
-    }
-    const mapped = byte === CR ? NL : byte; // ICRNL
-    switch (mapped) {
-      case ERASE:
-      case WERASE:
-      case KILL:
-        this.#eraser(mapped);
-        return;
-      case LNEXT:
-        this.#lnext = true;
-        this.#echoRaw(0x5e); // '^'
-        this.#echoRaw(BS);
-        return;
-      case REPRINT:
-        this.#echoChar(REPRINT);
-        this.#echoRaw(NL);
-        for (const stored of this.#line) this.#echoChar(stored);
-        return;
-      case NL:
-        this.#echoRaw(NL);
-        this.#line.push(NL);
-        this.#release(this.#takeLine(), false);
-        return;
-      case EOF:
-        // n_tty stores an EOF mark after the line (one slot); a canonical read skips it.
-        this.#release(this.#takeLine(), true);
-        return;
-    }
-    this.#store(mapped);
-  }
-
-  /** n_tty `n_tty_receive_char`: echo (marking the line's first column), queue. */
-  #store(byte: number): void {
-    if (this.#line.length === 0) this.#canonColumn = this.#column;
-    this.#echoChar(byte);
-    this.#line.push(byte);
-  }
-
-  /** n_tty `isig` (no NOFLSH): drop unflushed echo and pending input, then echo. */
-  #signal(byte: number): void {
-    this.#echoed = [];
-    this.#column = this.#flushedColumn;
-    this.#canonColumn = this.#flushedCanonColumn;
-    this.#line = [];
-    this.#lnext = false;
-    this.#ready.length = 0;
-    this.#readySlots = 0;
-    this.#settle();
-    this.#echoChar(byte);
-    this.#flushEcho();
-  }
-
-  /** n_tty `eraser` with ECHO ECHOE ECHOK ECHOKE ECHOCTL IUTF8. */
-  #eraser(kind: number): void {
-    let seenAlnums = 0;
-    while (this.#line.length > 0) {
-      let head = this.#line.length;
-      let byte: number;
-      do {
-        head--;
-        byte = this.#line[head] as number;
-      } while (isContinuation(byte) && head > 0);
-      if (isContinuation(byte)) break; // never erase part of a character
-      if (kind === WERASE) {
-        if (isWordByte(byte)) seenAlnums++;
-        else if (seenAlnums > 0) break;
-      }
-      this.#line.length = head;
-      if (byte === TAB) this.#eraseTab();
-      else {
-        if (iscntrl(byte)) this.#echoBackspace();
-        this.#echoBackspace();
-      }
-      if (kind === ERASE) break;
+      case 'refused':
+        this.#hooks.refuse(`rifty: terminal ${UNSUPPORTED[answer.key]} is not supported\r\n`);
     }
   }
 
-  /** `echo_erase_tab`: back to the tab stop the columns before it imply. */
-  #eraseTab(): void {
-    let columns = 0;
-    let afterTab = false;
-    for (let at = this.#line.length - 1; at >= 0; at--) {
-      const byte = this.#line[at] as number;
-      if (byte === TAB) {
-        afterTab = true;
-        break;
-      }
-      if (iscntrl(byte)) columns += 2;
-      else if (!isContinuation(byte)) columns++;
-    }
-    if (!afterTab) columns += this.#canonColumn;
-    for (let n = 8 - (columns & 7); n > 0; n--) this.#echoRaw(BS);
-  }
-
-  #echoBackspace(): void {
-    this.#echoRaw(BS);
-    this.#echoRaw(0x20);
-    this.#echoRaw(BS);
-  }
-
-  /** `echo_char`: ECHOCTL shows a control byte as `^X`. */
-  #echoChar(byte: number): void {
-    if (iscntrl(byte) && byte !== TAB) {
-      this.#echoed.push(0x5e, byte ^ 0x40);
-      this.#column += 2;
-    } else this.#echoRaw(byte);
-  }
-
-  #echoRaw(byte: number): void {
-    if (byte === NL) this.#echoed.push(CR); // ONLCR
-    this.#echoed.push(byte);
-    this.#output(byte);
-  }
-
-  /** `do_output_char`'s column bookkeeping (OPOST ONLCR, no tab expansion). */
-  #output(byte: number): void {
-    if (byte === NL || byte === CR) {
-      this.#column = 0;
-      this.#canonColumn = 0;
-    } else if (byte === TAB) this.#column = (this.#column | 7) + 1;
-    else if (byte === BS) this.#column = Math.max(0, this.#column - 1);
-    else if (!iscntrl(byte) && !isContinuation(byte)) this.#column++;
-  }
-
-  #flushEcho(): void {
-    this.#flushedColumn = this.#column;
-    this.#flushedCanonColumn = this.#canonColumn;
-    if (this.#echoed.length === 0) return;
-    const bytes = Uint8Array.from(this.#echoed);
-    this.#echoed = [];
+  #echo(bytes: Uint8Array): void {
     // Streaming: a lead byte waits for its continuation, as the emulator does.
     const text = this.#decoder.decode(bytes, { stream: true });
     if (text) this.#hooks.echo(text);

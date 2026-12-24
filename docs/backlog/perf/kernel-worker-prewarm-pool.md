@@ -16,3 +16,8 @@ New runtime mechanism layered on spawnKernelWorker: pool state, SAB/port pre-all
 IRREVERSIBLE — rule4 (>100 LOC / >2 files). Does not supersede ADR-0011. GATE: build conditioned on measured spawn spike (inflection gate, CLAUDE.md). No decision subagent. PARKED until the gate fires.
 
 Measured 2026-12-23: `perf/node-process-start-segments.md` (285–750 ms per Node start by load, all but ~40 of it before anything program-specific).
+
+Measured 2026-12-24 (production build, 13 starts each, load average up to 69) over a kernel Worker whose graph is behind
+`import()`: one spare Worker takes a process from 193 to 96 ms and a thread from 200 to 91; idle it holds
+4.3–5.4 MB (PSS). A spare serves its own realm's starts only: the owner's (terminal lines), not a
+program's children.
