@@ -15,7 +15,7 @@ export const REQUIRE_CATEGORIES = [
   'detect', // detectJavaScriptKind: syntax detection of a type-less `.js` (a V8 compile)
   'helperNames', // cjsHelperNames: a scan of the source for free helper names
   'acornImport', // rewriteDynamicImports: acorn parse + walk when the text holds `import`
-  'acornFn', // the Function/eval routing walk, its acorn parse included (rewriteCjsFunctionConstructorReferences, functionConstructorEdits)
+  'acornFn', // the Function/eval routing walk, its acorn parse included (rewriteCjsFunctionConstructorReferences, functionConstructorEdits; since ADR-0641 the one routing pass: rewriteCjsSource, cjsRoutingEdits)
   'v8check', // compileCjsFactory's first `new Function(params, source)`: a syntax check
   'v8compile', // compileCjsFactory's indirect eval of the wrapper (the factory in use) + rest
   'exec', // the module's top-level code (its own time: nested requires are their own)
@@ -146,6 +146,11 @@ const CHECK_SITE = [
   'new Function(...NODE_PARAMS, `${source}${sourceURL}`);',
   '__rp.enter("v8check"); try { new Function(...NODE_PARAMS, `${source}${sourceURL}`); } finally { __rp.leave(); }',
 ];
+// Main since ADR-0641: the realm's own Function.
+const CHECK_SITE_HOST = [
+  'new HostFunction(...NODE_PARAMS, `${source}${sourceURL}`);',
+  '__rp.enter("v8check"); try { new HostFunction(...NODE_PARAMS, `${source}${sourceURL}`); } finally { __rp.leave(); }',
+];
 /** `[find, replace]`: `find` must occur exactly once; a list of them: exactly one of them must. */
 const SITES = [
   // The module's top-level code.
@@ -166,10 +171,10 @@ const SITES = [
       dirname(filename)
     ]);`,
   ],
-  // A guest require: resolve, builtin, read.
-  [
+  // A guest require: resolve, builtin, read (esbuild names the `from` binding per bundle).
+  ['from2', 'from3'].map((from) => [
     `      const req = ((specifier) => {
-        const target = resolver.resolvePath(specifier, { fromFile: from2, esm: false });
+        const target = resolver.resolvePath(specifier, { fromFile: ${from}, esm: false });
         if (target.kind === "builtin") return loadBuiltinForLoader(target.id);
         if (target.canonical && pendingMain?.id !== target.path) {
           const cached3 = tryLoadCachedCjs(target.path, registry, cjsCache, parent2);
@@ -178,7 +183,7 @@ const SITES = [
         return deps.loadSync(resolver.readResolved(target.path), parent2);
       });`,
     `      const req = ((specifier) => __rp.req(specifier, () => {
-        const target = __rp.span("resolve", resolver.resolvePath, resolver, [specifier, { fromFile: from2, esm: false }]);
+        const target = __rp.span("resolve", resolver.resolvePath, resolver, [specifier, { fromFile: ${from}, esm: false }]);
         if (target.kind === "builtin") return __rp.span("builtin", loadBuiltinForLoader, void 0, [target.id]);
         if (target.canonical && pendingMain?.id !== target.path) {
           const cached3 = tryLoadCachedCjs(target.path, registry, cjsCache, parent2);
@@ -186,7 +191,7 @@ const SITES = [
         }
         return deps.loadSync(__rp.span("readResolved", resolver.readResolved, resolver, [target.path]), parent2);
       }));`,
-  ],
+  ]),
   // Bytes of each module file read.
   [
     'const { bytes, path: filePath2 } = vfs.readFileReal(resolvedPath);',
@@ -225,7 +230,6 @@ const WRAPPED = {
   readResolvedModule: 'read',
   detectJavaScriptKind: 'detect',
   cjsHelperNames: 'helperNames',
-  rewriteDynamicImports: 'acornImport',
   compileCjsFactory: 'v8compile',
   compileCjsSource: 'loader',
   executeCjs: 'loader',
@@ -234,6 +238,10 @@ const WRAPPED = {
 };
 /** As {@link WRAPPED}, each in the builds that have it (base, or the template analysis' build). */
 const WRAPPED_IF_PRESENT = {
+  rewriteDynamicImports: 'acornImport',
+  // Main since ADR-0641: one routing pass (prefilter, acorn parse, walk), `acornFn` here.
+  rewriteCjsSource: 'acornFn',
+  cjsRoutingEdits: 'acornFn',
   rewriteCjsFunctionConstructorReferences: 'acornFn',
   functionConstructorEdits: 'acornFn',
   analysisOf: 'record',
@@ -256,7 +264,8 @@ export function instrumentGuest(source) {
   if (!source.startsWith(head))
     throw new Error('instrument: bundle does not start with "use strict"');
   let text = head + PRELUDE + source.slice(head.length);
-  const sites = text.includes(CHECK_SITE[0]) ? [CHECK_SITE, ...SITES] : SITES;
+  const check = [CHECK_SITE, CHECK_SITE_HOST].filter(([find]) => text.includes(find));
+  const sites = [...check, ...SITES];
   for (const site of sites) {
     const alternatives = Array.isArray(site[0]) ? site : [site];
     const found = alternatives.filter(([find]) => text.includes(find));

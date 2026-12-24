@@ -15,7 +15,8 @@ code: [packages/isolate-host/src/template.ts, packages/isolate-host/src/codec.ts
   38 MB for the four libraries) inside the synchronous decode of `registerTemplate` / the first
   `createSandbox({ template: bytes })`, on the consumer's event loop, once per artifact per process.
 - Measured (linux-x64 WSL2, i5-13600KF, Node 24.16.0, `pair.mjs` template-build line, median of 8
-  processes, load1 ~2): `registerTemplate` 553 → 4 163 ms; the analysis alone 3.0–3.9 s
+  processes, load1 ~2): `registerTemplate` 553 → 4 163 ms (2026-12-24, after main's ADR-0641, `edge-pair.mjs`, 30
+  processes: 557 → 3 463 ms); the analysis alone 3.0–3.9 s
   (`pack-cost.mjs`, n 3, load ~3); the longest event-loop gap 4.6–5.4 s at load ~6
   (`scripts/measure-edges.mjs`, row «`registerTemplate`, the four libraries»).
 - Declared: README §Sandbox template, Intake («about 5 s»), watched nightly by `measure-edges`.

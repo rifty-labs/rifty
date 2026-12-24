@@ -135,6 +135,8 @@ Product code untouched; nothing of it is patched on disk.
   `v8check` line, the factory call, guest `require`'s resolve / builtin / read, read bytes, restoreLayered's index /
   decode). `full` also wraps every method of the run's layered FS. Exclusive time per root (the outermost
   `require` from guest code) × category; record read once before capture (0.2 ms, its own row).
+  Main since ADR-0641: its routing pass `rewriteCjsSource` (head: `cjsRoutingEdits`) → `acornFn`, `new HostFunction`'s
+  check → `v8check`, the require site under either bundle name of `from`.
   On a build of this branch the same patches find the renamed sites (`functionConstructorEdits` → `acornFn`,
   `assertCjsFunctionBody` → `v8check`, the old or new `restoreLayered` text) and also wrap `analysisOf` (a record's
   decode → `record`); a site absent from the build (main has no record) is skipped, a present one still asserted once.
@@ -249,15 +251,51 @@ the modules' own top level — not split here.
 **Price** (the template build, once per artifact per consumer process, synchronous on its event loop):
 `registerTemplate` 553 → 4 163 ms (median of 8 processes each; B alone 3 665, the second hold); the analysis itself
 3.0–3.9 s (`pack-cost.mjs`, n 3); the pack 87 709 612 → 88 423 206 B (+713 594, +0.8 %: es-abstract 411 KB of it, exceljs
-57, pdf-lib 30, docx 4.9, pptxgenjs 1.5); `dist/codec.js` 105 → 396 KB. README §Sandbox template states «about 5 s»,
+57, pdf-lib 30, docx 4.9, pptxgenjs 1.5); `dist/codec.js` 105 → 396 KB (107 → 360 KB after main's ADR-0641; §Final pair: `registerTemplate` 557 → 3 463 ms). README §Sandbox template states «about 5 s»,
 watched by `scripts/measure-edges.mjs` (4.6–5.4 s event-loop gap here at load ~6).
+
+## Final pair: head `8ed98a511` vs main (2026-12-24)
+
+After main's one routing pass (ADR-0641) and the re-check. Main `71b278678` (no package source changed since `411d89a65`,
+the merged base; `guest.js` `e4b352e3…`) vs head `8ed98a511` (`df14dc67…`). One hold of `/tmp/rifty-heavy.lock`,
+`--max-load 20`: `pair.mjs --level light --rounds 5 --cycles 8` (blocks ABBA, load1 2.8–19.6, n 39 / 32 warm calls per
+row), then `edge-pair.mjs --n 30` (processes ABBA, public API, nothing hooked, load1 2.0–10.8). `instrument.mjs` finds
+main's routing pass (`rewriteCjsSource`, head's `cjsRoutingEdits`) as `acornFn` and `HostFunction`'s body check as
+`v8check`. Raw: `runs/pair-final-main-8ed98a511.{txt,json.gz}`, `runs/edge-main-8ed98a511.{txt,json.gz}`. Medians, ms:
+
+| row | e2e main → head | Δ | `require` main → head | Node `require` | source analysis main → head | `v8check` |
+|---|---:|---:|---:|---:|---:|---:|
+| empty | 114 → 118 | +4.8 | — | — | — | — |
+| require pdf-lib | 279 → 203 | −76 | 166 → 91 | 74 | 63 → 1 | 18 → 0 |
+| require exceljs | 604 → 402 | −202 | 491 → 291 | 196 | 179 → 4 | 56 → 0 |
+| require docx | 271 → 156 | −115 | 156 → 42 | 23 | 109 → 0 | 12 → 0 |
+| require pptxgenjs | 260 → 158 | −102 | 146 → 49 | 29 | 94 → 1 | 11 → 0 |
+| pdf (pdf-lib) | 302 → 232 | −71 | 166 → 94 | 73 | 63 → 1 | 19 → 0 |
+| xlsx (exceljs) | 647 → 443 | −205 | 493 → 283 | 183 | 180 → 4 | 56 → 0 |
+| docx (docx) | 311 → 189 | −122 | 158 → 38 | 23 | 111 → 0 | 12 → 0 |
+| pptx (pptxgenjs) | 315 → 249 | −66 | 147 → 50 | 30 | 94 → 0 | 11 → 0 |
+
+Main's own `require` fell since `e8016fffe` (above; another hold): 263 / 690 / 211 / 205 → 166 / 491 / 156 / 146, its
+routing pass among it. B, C, H take the rest of the analysis (63–180 → 0–4 ms) and the body check. pptx's e2e Δ (−66) trails its `require` Δ (−97):
+the document's own work, not split here.
+
+`edge-pair.mjs`, n 30 processes per build:
+
+| | main | head |
+|---|---:|---:|
+| `registerTemplate` (codec load included) | 557 [553–679] | 3 463 [3 438–3 793] |
+| first `exec` of a process (pdf; worker spawn, pack sent, run) | 618 [610–765] | 539 [532–627] |
+| 4 `exec`s at once (pdf, xlsx, docx, pptx; n 90), wall | 769 [748–1 090] | 564 [530–816] |
+| — each: pdf / xlsx / docx / pptx | 434 / 769 / 428 / 461 | 355 / 564 / 310 / 364 |
+
+`pair.mjs`'s template-build line, 8 processes: 566 → 3 625 ms.
 
 ## Not verified
 
 - macOS arm64 (the rerun this probe is for); any machine but this shared VM.
-- Concurrency: one `exec` at a time only.
+- Concurrency: 4 `exec`s at once only, e2e (§Final pair); not broken down.
 - The first exec of a sandbox / on a new worker: counted apart (cold), not broken down.
 - `exec`'s lazy-compile share and GC inside `exec` (V8 does not split them without a profiler).
 - Candidates D–G: bounds from this table, not built; D and E only by their throwaway probes. B, C, H: paired on this machine only, warm calls, one `exec` at a time.
-- The cold `exec` (a new worker) after B: not re-measured; nor `registerTemplate` on macOS / arm64 or a CI runner (measure-edges' nightly row is the first).
+- The cold `exec` (a new worker) after B: e2e only (§Final pair), not broken down; `registerTemplate` not on macOS / arm64 or a CI runner (measure-edges' nightly row is the first).
 - `library-*` tests and the whole suites of `packages/isolate-host` / runtime-js after B, C, H: CI's (locally the loader, template-layer and template-analysis files).
