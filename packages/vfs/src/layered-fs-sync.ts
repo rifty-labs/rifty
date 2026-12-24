@@ -17,15 +17,28 @@
  * untouched. `#dirty` only says where to look: a directory no mutating call has passed through
  * since it was materialized is untouched without a look. So a call that fails, or is undone,
  * leaves nothing behind, and reading never changes the state.
+ *
+ * Every internal `#origin`, `#lazy`, `#dirty`, `#bytes`, and `DirNode.children` operation uses
+ * load-time primordial `Map`/`WeakMap`/`WeakSet` methods (`VFS_P.*`) so guest code replacing
+ * prototype methods cannot leak or forge live VFS nodes (ADR-0626).
  */
+import {
+  type LayeredTreeState,
+  describeLayeredTree,
+  judgeLayered,
+  makeTemplateNode,
+  materializeLayeredDir,
+  untouchedLayeredDir,
+} from './describe-tree.ts';
 import type { FsSync, OpenFile } from './fs-sync.ts';
-import { type DirNode, FileNode, MemoryBackend, type Node, place } from './memory-backend.ts';
+import { type DirNode, MemoryBackend, type Node } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import { OpenNode } from './open-file/node.ts';
 import { normalizeAbsolute } from './path.ts';
-import { type FsStat, createStatMetadata } from './stat-metadata.ts';
+import type { FsStat } from './stat-metadata.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
 import type { VfsDirent } from './types.ts';
+import { VFS_P, place } from './vfs-nodes.ts';
 
 export interface EntryTimes {
   readonly mtimeMs: number;
@@ -77,86 +90,56 @@ export interface LayerRow {
 }
 
 const join = (d: string, n: string): string => (d === '/' ? `/${n}` : `${d}/${n}`);
-const parentOf = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/';
+const parentOf = (p: string): string => VFS_P.strSlice(p, 0, VFS_P.strLastIndexOf(p, '/')) || '/';
 const under = (p: string, root: string): boolean =>
-  p === root || p.startsWith(root === '/' ? '/' : `${root}/`);
+  p === root || VFS_P.strStartsWith(p, root === '/' ? '/' : `${root}/`);
 const timesOf = (e: EntryTimes): EntryTimes => ({
   mtimeMs: e.mtimeMs,
   atimeMs: e.atimeMs,
   ctimeMs: e.ctimeMs,
   birthtimeMs: e.birthtimeMs,
 });
-const nodeTimes = (n: Node): EntryTimes => ({
-  mtimeMs: n.mtime,
-  atimeMs: n.atime,
-  ctimeMs: n.metadata.ctime,
-  birthtimeMs: n.metadata.birthtime,
-});
-const hasTimes = (n: Node, e: TemplateEntry): boolean =>
-  n.mtime === e.mtimeMs &&
-  n.atime === e.atimeMs &&
-  n.metadata.ctime === e.ctimeMs &&
-  n.metadata.birthtime === e.birthtimeMs &&
-  (n.kind === 'link' ? n.target === e.link : n.mode === e.mode);
 
 export class LayeredFsSync implements FsSync {
   readonly #backend = new MemoryBackend();
   readonly #upper = new MemoryFsSync(this.#backend);
   readonly #lower: TemplateIndex;
   /** Directory node → the template directory it is. */
-  readonly #origin = new WeakMap<DirNode, string>();
+  readonly #origin = new VFS_P.WeakMap<DirNode, string>();
   /** Of these, the ones whose children are not materialized. */
-  readonly #lazy = new WeakSet<DirNode>();
+  readonly #lazy = new VFS_P.WeakSet<DirNode>();
   /** Directories a mutating call passed through since they were materialized. */
-  readonly #dirty = new WeakSet<DirNode>();
+  readonly #dirty = new VFS_P.WeakSet<DirNode>();
   /** A template file's bytes, by reference → that file. */
-  readonly #bytes = new WeakMap<Uint8Array, string>();
+  readonly #bytes = new VFS_P.WeakMap<Uint8Array, string>();
+  readonly #treeState: LayeredTreeState;
 
   /** A sandbox holding exactly the template (`/` its root); `fresh` false: an empty upper. */
   constructor(lower: TemplateIndex, fresh = true) {
     this.#lower = lower;
+    this.#treeState = VFS_P.ObjectFreeze({
+      __proto__: null,
+      root: this.#backend.root,
+      lower: this.#lower,
+      origin: this.#origin,
+      lazy: this.#lazy,
+      dirty: this.#dirty,
+      bytes: this.#bytes,
+    } as unknown as LayeredTreeState);
     const root = lower.get('/');
     if (!fresh || root === undefined) return;
-    this.#origin.set(this.#backend.root, '/');
-    this.#lazy.add(this.#backend.root);
+    VFS_P.weakMapSet(this.#origin, this.#backend.root, '/');
+    VFS_P.weakSetAdd(this.#lazy, this.#backend.root);
     this.#upper.restoreStatSync('/', timesOf(root));
   }
 
   /** The node a template entry enters the upper as. */
   #nodeOf(lowerPath: string, e: TemplateEntry): Node {
-    const own = {
-      mtime: e.mtimeMs,
-      atime: e.atimeMs,
-      metadata: {
-        ino: createStatMetadata(0).ino,
-        birthtime: e.birthtimeMs,
-        ctime: e.ctimeMs,
-      },
-    };
-    if (e.link !== undefined) return { kind: 'link', target: e.link, ...own };
-    if (!e.dir) {
-      this.#bytes.set(e.bytes, lowerPath);
-      return new FileNode(e.bytes, own.mtime, own.atime, own.metadata, e.mode);
-    }
-    const dir: DirNode = {
-      kind: 'dir',
-      children: new Map(),
-      sortedDirents: null,
-      mode: e.mode,
-      ...own,
-    };
-    this.#origin.set(dir, lowerPath);
-    this.#lazy.add(dir);
-    return dir;
+    return makeTemplateNode(lowerPath, e, this.#treeState);
   }
   /** Its children are there; the directory itself, its times included, is as it was. */
   #materialize(dir: DirNode): void {
-    if (!this.#lazy.delete(dir)) return;
-    const low = this.#origin.get(dir) as string;
-    for (const name of this.#lower.children(low)) {
-      const path = join(low, name);
-      place(dir, name, this.#nodeOf(path, this.#lower.get(path) as TemplateEntry));
-    }
+    materializeLayeredDir(dir, this.#treeState);
   }
   /** Every existing directory above `p` materialized, `/` always; each handed to `visit`. */
   #touch(p: string, visit?: (dir: DirNode) => void): void {
@@ -164,9 +147,9 @@ export class LayeredFsSync implements FsSync {
     for (let from = 1; ; ) {
       this.#materialize(dir);
       visit?.(dir);
-      const to = p.indexOf('/', from);
+      const to = VFS_P.strIndexOf(p, '/', from);
       if (to === -1) return;
-      const next = dir.children.get(p.slice(from, to));
+      const next = VFS_P.mapGet(dir.children, VFS_P.strSlice(p, from, to));
       if (next?.kind !== 'dir') return;
       dir = next;
       from = to + 1;
@@ -174,17 +157,24 @@ export class LayeredFsSync implements FsSync {
   }
   /** A mutating call at `p`: the directories above it, and `p` if it is one, are to be looked at. */
   #mark(p: string): void {
-    this.#touch(p, (dir) => this.#dirty.add(dir));
+    this.#touch(p, (dir) => {
+      VFS_P.weakSetAdd(this.#dirty, dir);
+    });
     const node = this.#backend.resolve(p);
-    if (node?.kind === 'dir') this.#dirty.add(node);
+    if (node?.kind === 'dir') VFS_P.weakSetAdd(this.#dirty, node);
   }
   /** Every directory at and below `node` materialized. */
   #tree(node: Node | null, mark: boolean): void {
-    const stack = node?.kind === 'dir' ? [node] : [];
-    for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
+    const stack = new VFS_P.NullArray<DirNode>();
+    let top = 0;
+    if (node?.kind === 'dir') stack[top++] = node;
+    while (top > 0) {
+      const n = stack[--top] as DirNode;
       this.#materialize(n);
-      if (mark) this.#dirty.add(n);
-      for (const c of n.children.values()) if (c.kind === 'dir') stack.push(c);
+      if (mark) VFS_P.weakSetAdd(this.#dirty, n);
+      VFS_P.mapForEach(n.children, (c) => {
+        if (c.kind === 'dir') stack[top++] = c;
+      });
     }
   }
   #at(path: string): string {
@@ -211,7 +201,7 @@ export class LayeredFsSync implements FsSync {
     // A write by handle passes no path: the directories above the file are looked at all the same.
     const mark = () => {
       for (let at: Node | undefined = node; at !== undefined; at = at.parent)
-        if (at.kind === 'dir') this.#dirty.add(at);
+        if (at.kind === 'dir') VFS_P.weakSetAdd(this.#dirty, at);
     };
     return new OpenNode(node, () => this.#backend.pathOf(node), mark);
   }
@@ -296,14 +286,26 @@ export class LayeredFsSync implements FsSync {
     // The source inside the destination: it grows while it is copied.
     if (under(s, d)) this.#tree(to, true);
     // A copy merges: the directories it writes into, found by its source, hold their real children.
-    const stack: (readonly [Node | null | undefined, Node | null | undefined])[] = [[from, to]];
-    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-      const [a, b] = next;
+    const stackA = new VFS_P.NullArray<Node | null | undefined>();
+    const stackB = new VFS_P.NullArray<Node | null | undefined>();
+    let top = 0;
+    stackA[top] = from;
+    stackB[top] = to;
+    top++;
+    while (top > 0) {
+      top--;
+      const a = stackA[top];
+      const b = stackB[top];
       if (b?.kind !== 'dir') continue;
       this.#materialize(b);
-      this.#dirty.add(b);
-      if (a?.kind === 'dir')
-        for (const [name, child] of a.children) stack.push([child, b.children.get(name)]);
+      VFS_P.weakSetAdd(this.#dirty, b);
+      if (a?.kind === 'dir') {
+        VFS_P.mapForEach(a.children, (child, name) => {
+          stackA[top] = child;
+          stackB[top] = VFS_P.mapGet(b.children, name);
+          top++;
+        });
+      }
     }
     this.#upper.cpSync(s, d, options);
   }
@@ -316,97 +318,35 @@ export class LayeredFsSync implements FsSync {
   }
 
   // ---- the state ----
-  #untouchedFile(n: Node): string | undefined {
-    if (n.kind !== 'file') return undefined;
-    const o = this.#bytes.get(n.data);
-    return o !== undefined && hasTimes(n, this.#lower.get(o) as TemplateEntry) ? o : undefined;
-  }
-  /** The template directory `n` still is, whole: clean, or judged so (`judged`, {@link #judge}). */
-  #untouchedDir(n: DirNode, judged: ReadonlyMap<DirNode, string>): string | undefined {
-    const o = this.#origin.get(n);
-    return o === undefined || o === '/' || this.#dirty.has(n) ? judged.get(n) : o;
-  }
-  /** Of the dirty directories the ones still their origin, children before parents (no recursion on depth). */
-  #judge(): ReadonlyMap<DirNode, string> {
-    const judged = new Map<DirNode, string>();
-    const dirs: DirNode[] = [this.#backend.root];
-    // Grows as it is walked: parents first; a clean template directory is not entered.
-    for (const n of dirs)
-      for (const c of n.children.values())
-        if (c.kind === 'dir' && (this.#dirty.has(c) || !this.#origin.has(c))) dirs.push(c);
-    for (let i = dirs.length - 1; i > 0; i--) {
-      const n = dirs[i] as DirNode;
-      const o = this.#origin.get(n);
-      if (o !== undefined && this.#isOrigin(n, o, judged)) judged.set(n, o);
-    }
-    return judged;
-  }
-  #isOrigin(n: DirNode, o: string, judged: ReadonlyMap<DirNode, string>): boolean {
-    if (!hasTimes(n, this.#lower.get(o) as TemplateEntry)) return false;
-    if (this.#lazy.has(n)) return true;
-    const names = this.#lower.children(o);
-    if (names.length !== n.children.size) return false;
-    return names.every((name) => {
-      const c = n.children.get(name);
-      if (c === undefined) return false;
-      const path = join(o, name);
-      if (c.kind === 'link') {
-        const e = this.#lower.get(path);
-        return e?.link !== undefined && hasTimes(c, e);
-      }
-      const own = c.kind === 'dir' ? this.#untouchedDir(c, judged) : this.#untouchedFile(c);
-      return own === path;
-    });
-  }
   /**
    * The state, pre-order, siblings by code unit (the rule above); `visit` gets each item. Enters
    * explicit directories, and looks into the dirty ones. A template file has one row: its bytes
    * held at a second place too (a guest's own `slice`) are that file's bytes there.
    */
   describe(visit: (node: DescribedNode, depth: number) => void): void {
-    const judged = this.#judge();
-    const named = new Set<string>();
-    const stack: (readonly [string, Node, number])[] = [['/', this.#backend.root, 0]];
-    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-      const [path, n, depth] = next;
-      if (n.kind === 'file') {
-        const times = nodeTimes(n);
-        const o = this.#untouchedFile(n);
-        if (o !== undefined && !named.has(o)) {
-          named.add(o);
-          visit({ kind: 'ref', path, origin: o, times }, depth);
-        } else visit({ kind: 'file', path, times, mode: n.mode, bytes: n.data }, depth);
-        continue;
-      }
-      if (n.kind === 'link') {
-        visit({ kind: 'link', path, times: nodeTimes(n), target: n.target }, depth);
-        continue;
-      }
-      const o = this.#untouchedDir(n, judged);
-      if (o !== undefined) {
-        visit({ kind: 'lazy', path, origin: o, times: nodeTimes(n) }, depth);
-        continue;
-      }
-      this.#materialize(n);
-      visit({ kind: 'dir', path, times: nodeTimes(n), mode: n.mode }, depth);
-      const names = [...n.children.keys()].sort();
-      for (let i = names.length - 1; i >= 0; i--) {
-        const name = names[i] as string;
-        stack.push([join(path, name), n.children.get(name) as Node, depth + 1]);
-      }
-    }
+    describeLayeredTree(this.#treeState, visit);
   }
   /** A run boundary, no file open: an untouched directory is lazy again, so what was only read is not held. */
   forgetReads(): void {
-    const judged = this.#judge();
-    const stack: DirNode[] = [this.#backend.root];
-    for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
-      if (n !== this.#backend.root && this.#untouchedDir(n, judged) !== undefined) {
-        n.children.clear();
+    const judged = judgeLayered(this.#treeState);
+    const stack = new VFS_P.NullArray<DirNode>();
+    let top = 0;
+    stack[top++] = this.#backend.root;
+    while (top > 0) {
+      const n = stack[--top] as DirNode;
+      if (
+        n !== this.#backend.root &&
+        untouchedLayeredDir(n, judged, this.#treeState) !== undefined
+      ) {
+        VFS_P.mapClear(n.children);
         n.sortedDirents = null;
-        this.#dirty.delete(n);
-        this.#lazy.add(n);
-      } else for (const c of n.children.values()) if (c.kind === 'dir') stack.push(c);
+        VFS_P.weakSetDelete(this.#dirty, n);
+        VFS_P.weakSetAdd(this.#lazy, n);
+      } else {
+        VFS_P.mapForEach(n.children, (c) => {
+          if (c.kind === 'dir') stack[top++] = c;
+        });
+      }
     }
   }
 
@@ -425,8 +365,10 @@ export class LayeredFsSync implements FsSync {
     const up = L.#upper;
     const paths = ['/'];
     const stack = ['/'];
-    for (let dir = stack.pop(); dir !== undefined; dir = stack.pop())
-      for (const d of explicit.readdirSync(dir)) {
+    for (let dir = stack.pop(); dir !== undefined; dir = stack.pop()) {
+      const entries = explicit.readdirSync(dir);
+      for (let i = 0; i < entries.length; i++) {
+        const d = entries[i] as VfsDirent;
         const p = join(dir, d.name);
         paths.push(p);
         if (d.isSymbolicLink) up.symlinkSync(explicit.readlinkSync(p), p);
@@ -435,13 +377,21 @@ export class LayeredFsSync implements FsSync {
           stack.push(p);
         } else up.writeFileSync(p, explicit.readFileBytesSync(p));
       }
-    for (const r of rows) {
+    }
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] as LayerRow;
       const parent = L.#backend.resolve(parentOf(r.path));
-      const name = r.path.slice(r.path.lastIndexOf('/') + 1);
-      if (parent?.kind !== 'dir' || L.#origin.has(parent) || parent.children.has(name)) return null;
+      const name = VFS_P.strSlice(r.path, VFS_P.strLastIndexOf(r.path, '/') + 1);
+      if (
+        parent?.kind !== 'dir' ||
+        VFS_P.weakMapHas(L.#origin, parent) ||
+        VFS_P.mapHas(parent.children, name)
+      )
+        return null;
       place(parent, name, L.#nodeOf(r.origin, lower.get(r.origin) as TemplateEntry));
     }
-    for (const p of paths) {
+    for (let i = 0; i < paths.length; i++) {
+      const p = paths[i] as string;
       const st = explicit.lstatSync(p);
       if (!st.isSymbolicLink) up.chmodSync(p, st.mode as number);
       up.restoreStatSync(p, {

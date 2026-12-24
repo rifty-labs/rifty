@@ -143,6 +143,7 @@ export {
   installChildCommandExecutor,
   lookupChildCommand,
 } from '../builtins/child_process-commands.ts';
+export { installEngineMemoryUsage } from '../builtins/memory-usage.ts';
 export { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 export { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
 export {

@@ -11,7 +11,7 @@
  */
 import { NotImplementedError, VfsError } from './errors.ts';
 import type { FsSync, OpenFile } from './fs-sync.ts';
-import { type AskedPath, dirnameNormalized, normalizeAbsolute } from './path.ts';
+import { type AskedPath, dirnameNormalized, normalizeAbsolute, splitSlashArray } from './path.ts';
 import { type FsStat, LINK_HOPS } from './stat-metadata.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
@@ -45,7 +45,7 @@ const pathRefusal = (error: unknown): boolean =>
 /** A `..` segment after a name: lexical collapse would skip a link the name may be. */
 function dotDotAfterName(path: string): boolean {
   let named = false;
-  for (const segment of path.split('/')) {
+  for (const segment of splitSlashArray(path)) {
     if (segment === '' || segment === '.') continue;
     if (segment === '..') {
       if (named) return true;
@@ -166,7 +166,7 @@ export class LinkResolvingFsSync implements FsSync {
     const dir = dirnameNormalized(link);
     const realm = this.#realm?.(dir) ?? null;
     if (realm === null) return { path: target.startsWith('/') ? target : join(dir, target), realm };
-    const segments = target.split('/').filter((s) => s !== '' && s !== '.');
+    const segments = splitSlashArray(target).filter((s) => s !== '' && s !== '.');
     let head = target.startsWith('/') ? '/' : realm.path;
     let at = 0;
     for (; segments[at] === '..'; at++) head = dirnameNormalized(head);
@@ -208,7 +208,7 @@ export class LinkResolvingFsSync implements FsSync {
    */
   canonical(path: string, follow: boolean, missingTail = false, walk: Walk = newWalk()): string {
     if (!path.startsWith('/')) normalizeAbsolute(path);
-    const pending = path.split('/').reverse();
+    const pending = splitSlashArray(path).reverse();
     let current = '/';
     // The namespace of a link followed: what it hides stays out of the walk from there on.
     let entered: LinkRealm | null = null;
@@ -257,11 +257,11 @@ export class LinkResolvingFsSync implements FsSync {
         const target = this.store.readlinkSync(next);
         let names: string[];
         if (this.#realm === undefined) {
-          names = target.split('/');
+          names = splitSlashArray(target);
           if (target.startsWith('/')) current = '/';
         } else {
           const followed = this.#targetIn(next, target);
-          names = followed.path.split('/');
+          names = splitSlashArray(followed.path);
           entered = followed.realm ?? entered;
           current = '/';
         }
@@ -284,7 +284,7 @@ export class LinkResolvingFsSync implements FsSync {
    */
   #collapse(path: string, walk: Walk): string {
     const names: string[] = [];
-    for (const segment of path.split('/')) {
+    for (const segment of splitSlashArray(path)) {
       if (segment === '' || segment === '.') continue;
       if (segment !== '..') {
         names.push(segment);
@@ -502,7 +502,7 @@ export class LinkResolvingFsSync implements FsSync {
   makeParents(asked: AskedPath, make: (dir: string) => void): void {
     const { entry } = asked;
     const cut = entry.lastIndexOf('/');
-    const names = (cut <= 0 ? '/' : entry.slice(0, cut)).split('/');
+    const names = splitSlashArray(cut <= 0 ? '/' : entry.slice(0, cut));
     const walk = newWalk();
     let dir = '/';
     let probed = false;

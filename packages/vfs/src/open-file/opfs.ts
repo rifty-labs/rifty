@@ -1,6 +1,6 @@
 import { VfsError } from '../errors.ts';
 import type { FsSync, OpenFile } from '../fs-sync.ts';
-import { type DirNode, FileNode } from '../memory-backend.ts';
+import { DirNode, FileNode } from '../memory-backend.ts';
 import type { IndexEntry } from '../opfs-preload.ts';
 import { OpenNode } from './node.ts';
 
@@ -56,9 +56,9 @@ export function unlinkEntry(
 ): void {
   if (entry.path === undefined) return;
   const { metadata, mode } = entry;
-  const node: FileNode | DirNode =
+  const node =
     entry.kind === 'dir'
-      ? { kind: 'dir', children: new Map(), sortedDirents: null, metadata, mode, atime, mtime }
+      ? new DirNode(mtime, atime, metadata, mode)
       : new FileNode(bytes as Uint8Array, mtime, atime, metadata, mode);
   entry.unlinked = new OpenNode(node, () => null);
 }
