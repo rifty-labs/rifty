@@ -59,16 +59,16 @@ the phase window above (signature and the local rates below), not observed in CI
 linux-x64 WSL, Node v24.16.0, isolated-vm 7.0.2, load 50–90, sandbox `exec`, 6 concurrent; prelude = escaping small objects
 allocated before the program, to move the phase; probe not kept):
 - #984, `node-events-suite` `test-eventemitter-asyncresource.js` (vendored; declared `AsyncResource#asyncId`): its three
-  async IIFEs reject unheld promises (`.then(common.mustCall())`): the declared throw, then two `AssertionError`s on the
-  inert `createHook`'s empty trace; none reported, Node's harness prints `Mismatched noop function calls…` to stdout at
-  `'exit'` and exits 1. Signature: exit 1, stdout `Mismatched…`, stderr `''`. At `memoryLimitMb` 64 (isolated-vm's own
-  young generation): 3 of 1000. Row untouched; cured only when the file passes: real ids and `createHook` tracking
-  (`runtime-js/async-hooks-silent-stubs`).
+  async IIFEs reject unheld promises (`.then(common.mustCall())`): the declared throw, then two `TypeError`s (the inert
+  `createHook().enable()` returns `undefined`, so `tracer.done()` reads `hook.disable` off it); none reported, Node's
+  harness prints `Mismatched noop function calls…` to stdout at `'exit'` and exits 1. Signature: exit 1, stdout
+  `Mismatched…`, stderr `''`. At `memoryLimitMb` 64 (isolated-vm's own young generation): 3 of 1000. Row untouched; cured
+  only when the file passes: real ids and `createHook` tracking (`runtime-js/async-hooks-silent-stubs`).
 - #950, `esm-files` «an unhandled rejection after an awaited import»: default limit 5 of ~7 600 (a full young-generation
   sweep: 3 of 5600, all in one prelude band, not every run there); at 64: 7 of 1000, its promise held 0 of 1000. The row
   holds it since (manager, 2026-12-24, Decisions).
 - #939, exit differential `pending:natural/task:zlibStreamWrite:rej [e]`: at 64 0 of 1000, held 0 of 1000 (smaller window);
-  the issue's probe 2 of 8501, a forced GC at the turn's end 5 of 5. Stays unheld (the cells' rule, 2026-12-06).
+  the issue's probe 2 of 8501, a forced GC at the turn's end 5 of 5. Stays unheld (manager, 2026-12-24, Decisions).
 History below: the cause and every earlier count.
 
 Cause found and removed for runs without allocation, 2026-11-30 (PR #486 round 6, linux-x64, Node v24.16.0, isolated-vm 7.0.2, load 1–4).
