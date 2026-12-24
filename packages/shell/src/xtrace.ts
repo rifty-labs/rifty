@@ -28,6 +28,9 @@ export function quoteWord(word: string): string {
 export const quoteAssignment = (name: string, value: string): string =>
   `${name}=${value === '' ? '' : quoteWord(value)}`;
 
+/** What refused a `PS4`: the shell that goes on traces no more. */
+export const refusedPrompts = new WeakSet<NotImplementedError>();
+
 export class Xtrace {
   private readonly bash: boolean;
   constructor(
@@ -42,7 +45,11 @@ export class Xtrace {
   async line(text: string, from: Reading): Promise<void> {
     const { state, fds } = from;
     if (!state.xtrace) return;
-    const [first = '', ...rest] = await this.prompt(state.vars.get('PS4') ?? '', from);
+    const prompt = this.prompt(state.vars.get('PS4') ?? '', from).catch((error: unknown) => {
+      if (error instanceof NotImplementedError) refusedPrompts.add(error);
+      throw error;
+    });
+    const [first = '', ...rest] = await prompt;
     const start = this.bash ? first.repeat(state.level) : first;
     writerOf(fds, 2).write(`${start}${rest.join('')}${text}\n`);
   }

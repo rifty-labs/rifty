@@ -523,6 +523,7 @@ class Parser extends WordSyntax {
     this.take();
     this.i++;
     const expression = (end: ';' | ')'): Word => {
+      while (/[ \t\n]/u.test(this.char)) this.i++;
       const read = this.word({ kind: 'arithmetic', quoted: true, stops: ';)' });
       if (!this.char) this.unterminated('missing ))', ')', read.at);
       if (this.char !== end)

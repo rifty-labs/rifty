@@ -304,7 +304,7 @@ export class Runner {
       else await this.list(command.otherwise, state, own, main);
     } else if (command.kind === 'for') {
       const words = command.words
-        ? (await this.words(command.words, state, own)).values()
+        ? (await this.words(command.words, { state, fds: own, at: command.at })).values()
         : state.params.values();
       let wrong = false;
       await this.loop(state, async () => {
@@ -462,7 +462,7 @@ export class Runner {
     main: boolean,
   ): Promise<void> {
     const track = { status: 0 };
-    const at = command.words[0]?.at ?? command.assignments[0]?.at ?? 0;
+    const at = command.assignments[0]?.at ?? command.words[0]?.at ?? 0;
     const from: Reading = { state, fds, at, track };
     const fields: string[] = [];
     // `export` takes its `name=value` operands as assignments: not split.
@@ -695,11 +695,10 @@ export class Runner {
   }
 
   /** The fields of a `for`'s words. */
-  private async words(words: readonly Word[], state: State, fds: Fds): Promise<string[]> {
+  private async words(words: readonly Word[], from: Reading): Promise<string[]> {
     const fields: string[] = [];
     for (const word of this.bash ? words.flatMap(expandBraces) : words)
-      for (const field of await this.expansion.split(word, { state, fds, at: word.at }))
-        fields.push(field);
+      for (const field of await this.expansion.split(word, from)) fields.push(field);
     return fields;
   }
 

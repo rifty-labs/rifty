@@ -23,8 +23,7 @@ function shell(options: ShellOptions = {}) {
   for (const [name, text] of Object.entries(fixture.files))
     fileSystem.writeFileSync(`/w/${name}`, enc.encode(text));
   const env = { PATH: '/usr/bin:/bin' };
-  const [execBin, execSh] = [async () => 0, async () => 0];
-  const sh = new Shell({ cwd: '/w', env, fileSystem, execBin, execSh, ...options });
+  const sh = new Shell({ cwd: '/w', env, fileSystem, execBin: async () => 0, ...options });
   sh.registerCommand('exits', async ([status]) => Number(status));
   return sh;
 }

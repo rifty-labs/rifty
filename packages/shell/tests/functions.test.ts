@@ -208,6 +208,16 @@ describe('a text that is no syntax', () => {
       feature: 'shell.prompt-escape',
     });
   });
+
+  it.each(["PS4='+\\t '; set -x; a=1", "set -x; PS4='+\\t '; (:)", "set -eux; PS4='$nope '; :"])(
+    'the lines after a refused `PS4` run, untraced: %s',
+    async (line) => {
+      const { sh } = shell();
+      await sh.run('a=kept');
+      await expect(sh.run(line)).rejects.toThrow('PS4');
+      expect(await sh.run('echo $a')).toMatchObject({ stdout: 'kept\n', stderr: '' });
+    },
+  );
 });
 
 // bash 5.3 live; CI's 5.2 puts the character itself between quotes.

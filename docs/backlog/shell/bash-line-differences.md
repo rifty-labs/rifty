@@ -37,6 +37,12 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   names the file `./lib`, bash `lib`.
 - **`$LINENO`** counts from 1 in every typed input, as `bash -c`; an interactive bash goes on counting.
   Inside backticks, a here-document and a `$(…)` of several lines it can be another line than bash's.
+  A seed that names it (`RANDOM=LINENO`) is `shell.special-parameter`; a program does not get an
+  exported one.
+- **`set -x`: what a command itself assigns** (`x=7 cmd`, in `sh -c` too) is not yet seen by its trace's
+  `PS4='$x '`; `export A=1 2> log` traces `A=1` outside the log.
+- **`local PWD` in a function that runs `cd`**: `$PWD` is the new directory after it, too; bash and dash
+  give the caller's back.
 - **`cd`'s diagnostics** name no shell, and in a file `.` reads neither the file nor the line; so in `sh -c`.
 - **`local x` of an exported variable**, without a value: a program does not get `x`; bash passes
   the outer value.
@@ -49,7 +55,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   in an expression, where that would be a wrong number, a named refusal (`shell.special-parameter`)
   when reached; `~+` and `~user` stay text. `differs-shell-variables`.
 - **How many numbers of a seed** some forms take: `${RANDOM:0:2}`, `${RANDOM#1}`, `${RANDOM/1/x}` and
-  `${RANDOM^}` one, bash three; `RANDOM=7 cmd`, `local RANDOM` and `export -n RANDOM` none, bash one. `RANDOM+=1` adds
+  `${RANDOM^}` one, bash three; `RANDOM=7 cmd` and `export -n RANDOM` none, bash one; `local RANDOM` none, bash four. `RANDOM+=1` adds
   to the seed or the number the shell itself read last, not to one read in `x=$RANDOM cmd` or
   `RANDOM=7 cmd`.
 - **A wrong seed** (`RANDOM=1+`) ends the line with bash's message, in `export`, `read` and `for` it is

@@ -40,6 +40,7 @@ import type {
   TerminalResizeSource,
   Writer,
 } from './types.ts';
+import { refusedPrompts } from './xtrace.ts';
 
 /**
  * Runs a resolved VFS Node entry and resolves its exit (ADR-0137/0362).
@@ -286,18 +287,15 @@ export class Shell {
     this.commands
       .set('env', envCmd(programs))
       .set('find', findCmd(programs))
-      .set('xargs', xargsCmd(programs, this.oneProcess));
-    if (this.execSh) {
-      const execSh = this.execSh;
-      this.commands.set(
+      .set('xargs', xargsCmd(programs, this.oneProcess))
+      .set(
         'sh',
         shCmd(
-          execSh,
+          this.execSh,
           () => this.activeFileSystem(),
           (line, sh, ctx) => this.runShLine(line, sh, ctx),
         ),
       );
-    }
     if (!options.externalNpx)
       this.commands.set(
         'npx',
@@ -430,6 +428,8 @@ export class Shell {
       }
       display.flush();
       state.status = 1;
+      // Else every later line is refused, `set +x` too.
+      if (error instanceof NotImplementedError && refusedPrompts.has(error)) state.xtrace = false;
       throw error;
     } finally {
       abort.cleanup();

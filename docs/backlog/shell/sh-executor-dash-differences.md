@@ -30,18 +30,14 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
   `Permission denied` or skips it. `[ -x ]` reads the bit.
 - **An empty substitution**: `false; x=$(); echo $?` prints 0 in dash, 1 in rifty (the
   status before it).
-- **A line number inside backticks**: dash counts from the backtick body (`1:`); rifty counts
-  from the file (`4:`).
+- **A line number inside backticks**: dash counts from the backtick body (`1:`); rifty names
+  a line of the file, not always the command's.
 - **The machine's files**: only its programs and `/bin`, `/usr/bin` are in rifty's file
   system. `[ -e /dev/null ]` and `[ -d /usr/sbin ]` are 1 (dash 0); `exec sh /bin/sh` cannot open
   it (dash reads the binary: a syntax error, 2).
 - **spawn's errors** (`ChildCommandLookup` carries ENOENT/EACCES only): through a file
   (`./tool/.`, `./node_modules/.bin/a/`) Node gives `ENOTDIR`, rifty `ENOENT`; a link loop (`./loop`) Node `ELOOP`, rifty
   `ENOENT`; a loop on `PATH` before a match (`PATH=lp:.`) Node `ELOOP`, rifty starts the match.
-- **A diagnostic after a line continuation names the command's line** (`x=7 \⏎exit bad`,
-  `x=7 \⏎exec ./absent`): dash names the line the simple command starts on (`./test.sh: 2: …`),
-  rifty the command word's (`3`). Main's too, for `exec` (PR t3/sh-line-exit review). Pinned
-  `script-execution.test.ts` «a line number after a line continuation».
 - **`sh -c` without a line** (`spawn('/usr/bin/sh', ['-c'])`): dash `/usr/bin/sh: 0: -c requires
   an argument`, rifty `sh: 0: …` (main's too).
 - **A file gone between the lookup and the open**: rifty rejects with the path's `ENOENT`

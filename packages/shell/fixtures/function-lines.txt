@@ -27,6 +27,7 @@ f() { local x=*; echo "$x"; local y=$x; echo "$y"; }; f
 f() { local "$1"; echo $v; }; f v=5; echo "[$v]"
 f() { local IFS=,; set -- $1; echo $1 $2; }; f a,b; x="c d"; echo $x
 f() { local a=1; unset a; echo "[$a]"; a=2; }; a=0; f; echo $a
+f() { local X=1; g; echo "$X"; }; g() { local a=g; h; echo $a; }; h() { local a=h; unset X; echo "$a $X"; }; X=0 a=0; f; echo $a $X
 f() { local a=1; export a; env | grep ^a=; }; f; env | grep ^a=; echo $?
 export a=1; f() { local a=2; env | grep ^a=; }; f; env | grep ^a=
 f() { local a=1; (local b=2; echo $a$b); echo $(echo $a) "[$b]"; echo $a | cat; }; f
@@ -140,6 +141,8 @@ set -x; echo é '~' a=b '#' '{' '!' a#b x~ 'a,b' 'a:b' = % @ '^' ']' '[' a-b 'a;
 set -x; X=1; X="a b" Y=2; X=1 echo hi; X+=2; X+=3 true; Y=; Z=$(echo b) W=$(echo c); echo $(echo $(echo d))
 set -x; for i in 1 "b c"; do :; done; for i; do :; done; case "$i" in b*) echo y;; esac; [ -f f ] && echo y
 i=0; set -x; ((i+1)); for ((i=0;i<1;i++)); do :; done; for ((;;)); do break; done
+set -x; for ((i=0; i<2; i++)); do :; done; for (( i=0 ; i<1 ; i++ )); do :; done; ((  i  ))
+X=1 \⏎ echo $LINENO; for i in \⏎ $LINENO; do echo $i; done
 echo 'A=1; B="x y"' > e.sh; set -x; . ./e.sh; eval 'eval "echo z"'; export C="c d" D=1
 set -x; f() { local a="b c" d; return 2; }; X=1 f; $NOPE; $NOPE echo a; > o; X=1 > o
 PS4='$(echo p) '; set -x; echo a; unset PS4; echo b
