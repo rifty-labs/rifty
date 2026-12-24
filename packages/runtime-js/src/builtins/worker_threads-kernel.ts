@@ -67,6 +67,14 @@ const POST = 'worker_threads.Worker.postMessage';
 /** Before a guest may replace `crypto`. */
 const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto);
 
+function oneEndStays(transfer: readonly Transferable[]): void {
+  if (transfer.some((item) => partedPort(item, transfer)))
+    throw new NotImplementedError(
+      'worker_threads.Worker.transferList.MessagePort',
+      "the pair's other end is not known to be in this thread (it moved, or came from another): neither thread would hear that the other ended",
+    );
+}
+
 export class KernelThread {
   /** ADR-0449 §1: Node's stdout/stderr streams. */
   readonly stdio: WorkerStdio;
@@ -90,22 +98,23 @@ export class KernelThread {
   takeWorkerData(value: unknown, transferList: unknown, source?: string): void {
     const transfer = readConstructorTransferList(transferList);
     // `make-synchronous`: its creator waits next, for a thread that cannot start.
-    if (source !== undefined && transfer.some(keptPeer) && isModuleSource(source))
+    if (
+      source !== undefined &&
+      transfer.some((item) => keptPeer(item)?.fresh) &&
+      isModuleSource(source)
+    )
       throw evalModuleGap();
-    if (transfer.some((item) => partedPort(item, transfer)))
-      throw new NotImplementedError(
-        'worker_threads.Worker.transferList.MessagePort',
-        "the pair's other end is not in this thread: neither would hear that the other's thread ended",
-      );
+    oneEndStays(transfer);
     if (value === undefined && transfer.length === 0) return;
     this.workerData = cloneAtCall(value, transfer, 'worker_threads.Worker.workerData');
+    // Again after the clone: a getter of the data may have posted on the port, closed or moved its peer.
+    oneEndStays(transfer);
     this.ports = this.workerData.transfer.flatMap((port, i) => {
-      // After the clone: a getter of the data may have posted on the port, or closed its peer.
       const peer = keptPeer(transfer[i] as object);
-      const log = peer && createPortLog();
-      if (!log) return [];
+      if (peer === undefined) return [];
+      const log = peer.fresh ? createPortLog() : null;
       const link = { log, closed: `rifty.port.closed.${randomUUID?.()}` };
-      messagePortSync()?.keep(peer, link);
+      messagePortSync()?.keep(peer.port, link);
       return [{ port: port as MessagePort, ...link }];
     });
   }

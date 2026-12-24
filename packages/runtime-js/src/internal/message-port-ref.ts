@@ -26,6 +26,13 @@ interface PortRecord {
   peer: PortRecord;
 }
 
+/** The other end of a pair made here, which stays here. */
+export interface KeptPeer {
+  readonly port: MessagePort;
+  /** All it hears will come from the thread the moved end goes to. */
+  readonly fresh: boolean;
+}
+
 interface MessagePortRefState {
   readonly channel: typeof MessageChannel;
   /** The realm's `structuredClone` with this module's transfer bookkeeping, as installed. */
@@ -33,7 +40,7 @@ interface MessagePortRefState {
   readonly owner: (port: object) => SameRealmCallbacks | undefined;
   /** A port closed by its own `close()`, or a recorded port moved away. */
   readonly detached: (port: object) => boolean;
-  readonly peer: (port: object) => MessagePort | undefined;
+  readonly peer: (port: object) => KeptPeer | undefined;
   readonly parted: (item: object, list: readonly object[]) => boolean;
   readonly sync: MessagePortSync;
 }
@@ -205,12 +212,11 @@ export function messagePortOwner(port: object) {
   return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
 }
 
-/** The other end of a pair made here, if it stays here and hears the thread `port` moves into alone. */
-export function keptPeer(port: object): MessagePort | undefined {
+export function keptPeer(port: object): KeptPeer | undefined {
   return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.peer(port);
 }
 
-/** A port whose pair has no other end here, or none once `list` moves. */
+/** A port whose pair is not known to have its other end here, or has none once `list` moves. */
 export function partedPort(item: object, list: readonly object[]): boolean {
   return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.parted(item, list) === true;
 }
@@ -337,6 +343,14 @@ export function installMessagePortReference(
     return result;
   });
 
+  const staysHere = (item: unknown): void => {
+    if (isObject(item) && sync.kept(item))
+      throw new NotImplementedError(
+        'MessagePort.transfer.kept',
+        "its pair's other end went into a Worker by the constructor's transferList: neither thread would hear that the other ended",
+      );
+  };
+
   /**
    * One transfer check for every entry point that moves a port. A referenced
    * pair is refused before anything detaches; recorded ports that really moved
@@ -353,12 +367,7 @@ export function installMessagePortReference(
       const synced: object[] = [];
       for (let i = 0; i < read.list.length; i++) {
         const item = read.list[i];
-        // `structuredClone` keeps it here.
-        if (sequenceOverload && isObject(item) && sync.kept(item))
-          throw new NotImplementedError(
-            'MessagePort.transfer.kept',
-            "its pair's other end went into a Worker by the constructor's transferList: neither thread would hear that the other ended",
-          );
+        if (sequenceOverload) staysHere(item); // `structuredClone` keeps it here
         if (isObject(item) && sync.leaving(item)) setOwn(synced, synced.length, item);
         const record = records.get(read.list[i] as object);
         if (record === undefined) continue;
@@ -410,6 +419,7 @@ export function installMessagePortReference(
     if (outbox === undefined || args.length === 0) return apply(native, receiver, args);
     // One clone for both ways: a getter runs once, and what the port refuses is never recorded.
     const list = outbox.transferList(args[1], receiver as object);
+    for (let i = 0; i < list.length; i++) staysHere(list[i]);
     let sent: { value: unknown; transfer: unknown[] };
     try {
       sent = cloneTransferring({ value: args[0], transfer: list }, list) as typeof sent;
@@ -455,9 +465,9 @@ export function installMessagePortReference(
       owner: (port) => records.get(port)?.owner,
       peer: (port) => {
         const record = records.get(port);
-        return record === undefined || record.posted || record.peer.moved || record.peer.closed
+        return record === undefined || record.peer.moved || record.peer.closed
           ? undefined
-          : record.peer.port;
+          : { port: record.peer.port, fresh: !record.posted };
       },
       parted: (item, list) => {
         if (!(item instanceof Port)) return false;

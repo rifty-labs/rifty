@@ -130,7 +130,10 @@ if (what === 'kinds') {
 if (what === 'unread') for (let i = 0; i < 5; i++) port.postMessage(new Uint8Array(14e6).fill(i));
 if (what === 'own') { try { port.postMessage(String(receiveMessageOnPort(parentPort))); } catch (e) { port.postMessage(e.message); }
   const { Worker } = require('node:worker_threads');
-  try { new Worker('', { eval: true, workerData: port, transferList: [port] }); } catch (e) { port.postMessage(e.feature); } }
+  try { new Worker('', { eval: true, workerData: port, transferList: [port] }); } catch (e) { port.postMessage(e.feature); }
+  const { port1, port2 } = new MessageChannel();
+  new Worker('', { eval: true, workerData: port2, transferList: [port2] });
+  try { port.postMessage(7, [port1]); } catch (e) { port.postMessage(e.feature); } }
 Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);
 `;
 
@@ -160,7 +163,7 @@ const rest = async ({ port, end }) => {
   attempt('a pair that stays here', () => kind(receiveMessageOnPort(port1)?.message));
   port1.close();
   let t = start('own');
-  console.log("the thread's own port", t.read(), 'to a thread of its own', t.read());
+  console.log("the thread's own port", t.read(), 'to a thread of its own', t.read(), 'an end it kept, posted here', t.read());
   await rest(t);
   t = start('kinds');
   attempt('first', t.read);
@@ -175,8 +178,9 @@ const rest = async ({ port, end }) => {
   const ways = {
     constructor: (port) => new Worker(ECHO, { eval: true, workerData: port, transferList: [port] }),
     postMessage(port, idle) { idle.postMessage(port, [port]); return idle; },
+    'constructor after a post'(port) { port.postMessage('before'); return ways.constructor(port); },
   };
-  for (const [one, other] of [['constructor', 'constructor'], ['postMessage', 'constructor'], ['constructor', 'postMessage']]) {
+  for (const [one, other] of [['constructor after a post', 'postMessage'], ['constructor', 'constructor'], ['postMessage', 'constructor'], ['constructor', 'postMessage']]) {
     const { port1, port2 } = new MessageChannel();
     const idle = new Worker(ECHO, { eval: true });
     const first = ways[one](port2, idle);
@@ -187,6 +191,19 @@ const rest = async ({ port, end }) => {
     }
     await Promise.all([first.terminate(), idle.terminate()]);
   }
+  attempt('one end by a getter of the other', () => {
+    const { port1, port2 } = new MessageChannel();
+    const idle = new Worker(ECHO, { eval: true });
+    idle.unref();
+    new Worker('', { eval: true, workerData: { port: port2, get x() { idle.postMessage(port1, [port1]); return 1; } }, transferList: [port2] }).unref();
+    return 'go';
+  });
+  attempt('an end structuredClone moved, then the other', () => {
+    const { port1, port2 } = new MessageChannel();
+    structuredClone(port1, { transfer: [port1] });
+    new Worker('', { eval: true, workerData: port2, transferList: [port2] }).unref();
+    return 'goes';
+  });
   attempt('both ends to one Worker', () => {
     const { port1, port2 } = new MessageChannel();
     new Worker('', { eval: true, workerData: [port1, port2], transferList: [port1, port2] }).unref();
@@ -233,7 +250,7 @@ if (what === 'passes on') {
 }
 if (what === 'unref, held') port.once('message', () => setTimeout(() => { port.on('message', (m) => { const end = Date.now() + 5; while (Date.now() < end); port.postMessage(m); }); port.unref(); }, 100));
 if (what === 'echo') { port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); }
-if (what === undefined) require('node:worker_threads').parentPort.once('message', ({ port }) => { port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); setTimeout(() => {}, 500); });
+if (what === undefined) require('node:worker_threads').parentPort.once('message', ({ port }) => { port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); setTimeout(() => {}, 1500); });
 if (what === 'getter') { port.postMessage('after'); up(); }
 if (what === 'lists') {
   for (const list of [5, { transfer: 5 }, { transfer: null }, 'x', [port], [{}]]) {
@@ -333,15 +350,18 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
       port1.close();
     }
   }
-  for (const how of ['constructor', 'postMessage']) {
+  for (const how of ['constructor', 'constructor after a post', 'postMessage']) {
     // One end stays, the other goes to a thread: piscina, tinypool, synckit.
     const { port1, port2 } = new MessageChannel();
-    const given = how === 'constructor';
+    const given = how !== 'postMessage';
+    if (how.endsWith('post')) port2.postMessage('before');
     const worker = new Worker('./w.cjs', given ? { workerData: { port: port2, what: 'echo' }, transferList: [port2] } : { workerData: {} });
     if (!given) worker.postMessage({ port: port2 }, [port2]);
+    const answers = [];
+    port1.on('message', (v) => answers.push(v));
+    await turn(400); // nothing but its listener holds the thread
     port1.postMessage('hi');
-    const answer = new Promise((done) => port1.once('message', done));
-    console.log('one end by', how, await answer, await new Promise((done) => worker.on('exit', done)));
+    console.log('one end by', how, await new Promise((done) => worker.on('exit', done)), await turn(), answers);
   }
   {
     const t = start('passes on');

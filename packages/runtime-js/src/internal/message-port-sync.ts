@@ -35,7 +35,8 @@ interface Outbox {
 
 /** What `new Worker` sends beside a port it moves. */
 export interface PortLink {
-  readonly log: SharedArrayBuffer;
+  /** `null`: the port had posted before, so counts would not match; the kept end only listens. */
+  readonly log: SharedArrayBuffer | null;
   /** The kept end's last message, never shown: it closed. Only the two ends know it. */
   readonly closed: string;
 }
@@ -50,7 +51,6 @@ export interface PortRealm {
 
 interface Inbox {
   readonly reader: PortLogReader;
-  readonly closed: string;
   /** `'message'` events this port received since the log exists. */
   delivered: number;
 }
@@ -77,6 +77,8 @@ interface PortState {
   readonly held: MessageEvent[];
   /** Turns posted for them. */
   due: number;
+  /** The kept end of such a pair: its last message. */
+  kept: string | null;
   inbox: Inbox | null;
   /** In the thread: what its kept end's `close()` looks like, and what it does. */
   end: { readonly closed: string; release(): void } | null;
@@ -135,6 +137,7 @@ export function installMessagePortSync(
       added: [],
       held: [],
       due: 0,
+      kept: null,
       inbox: null,
       end: null,
     };
@@ -301,10 +304,13 @@ export function installMessagePortSync(
 
   return {
     keep(port, { log, closed }) {
-      stateOf(port).inbox = { reader: new PortLogReader(log), closed, delivered: 0 };
+      const state = stateOf(port);
+      state.kept = closed;
+      if (log !== null) state.inbox = { reader: new PortLogReader(log), delivered: 0 };
     },
     adopt(port, { log, closed }, codec) {
       stateOf(port).end = { closed, release: realm.own(port) };
+      if (log === null) return;
       const writer = new PortLogWriter(log);
       outboxes.set(port, {
         record: (clone) => writer.append(codec.encode(clone)),
@@ -313,7 +319,7 @@ export function installMessagePortSync(
         end: () => writer.end(),
       });
     },
-    kept: (port) => Boolean(states.get(port)?.inbox) && !realm.detached(port),
+    kept: (port) => Boolean(states.get(port)?.kept) && !realm.detached(port),
     outbox: (port) => outboxes.get(port),
     receive(port) {
       const state = states.get(port);
@@ -348,7 +354,7 @@ export function installMessagePortSync(
           'MessagePort.transfer.read',
           'messages taken off this port, or held since its last listener left, cannot move with it',
         );
-      return Boolean(inbox) || outboxes.has(port);
+      return Boolean(state?.kept || state?.end);
     },
     moved(port) {
       states.get(port)?.inbox?.reader.close();
@@ -357,10 +363,10 @@ export function installMessagePortSync(
       outboxes.delete(port);
     },
     closing(port) {
-      const inbox = states.get(port)?.inbox;
-      if (inbox && !realm.detached(port)) {
-        if (!inbox.reader.closed) postMessage.call(port as MessagePort, inbox.closed);
-        inbox.reader.close();
+      const state = states.get(port);
+      if (state?.kept && !realm.detached(port)) {
+        if (!state.inbox?.reader.closed) postMessage.call(port as MessagePort, state.kept);
+        state.inbox?.reader.close();
       }
       outboxes.delete(port);
       // Node closes on a later turn: what is unread can be read until then.
