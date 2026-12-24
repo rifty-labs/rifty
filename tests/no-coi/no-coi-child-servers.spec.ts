@@ -25,7 +25,12 @@ async function onNode(files: Record<string, string>, line: string, install?: str
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-child-servers-'));
   const run = (command: string, timeout: number) =>
     new Promise<Run>((done) => {
-      const env = { NO_COLOR: '1', HOME: cwd, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
+      const env = {
+        NO_COLOR: '1',
+        HOME: cwd,
+        PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+        npm_config_update_notifier: 'false',
+      };
       execFile('/bin/sh', ['-c', command], { cwd, timeout, env }, (error, out, err) =>
         done({ code: error ? ((error.code as unknown as number) ?? null) : 0, out, err }),
       );
@@ -82,7 +87,7 @@ async function onRifty(
   return result;
 }
 
-for (const entry of ['spawn', 'close', 'net', 'fork', 'parent-server']) {
+for (const entry of ['spawn', 'close', 'net', 'fork', 'exit', 'parent-server']) {
   test(`no-COI: a server and its client in two processes, ${entry}.cjs`, async ({ page }) => {
     test.setTimeout(120_000);
     const node = await onNode(childServerFiles, `node ${entry}.cjs`);
@@ -109,7 +114,7 @@ test('no-COI: npm run dev with concurrently: a server beside its client', async 
     }),
     ...(lock === undefined ? {} : { 'package-lock.json': lock }),
   };
-  const npm = `npm ${lock === undefined ? 'install' : 'ci'} --no-audit --no-fund --no-update-notifier --registry ${baseURL}/npm-registry/`;
+  const npm = `npm ${lock === undefined ? 'install' : 'ci'} --no-audit --no-fund --registry ${baseURL}/npm-registry/`;
   const node = await onNode(files, 'npm run dev', npm);
   expect(node.out).toContain('from /client');
   const rifty = await onRifty(page, files, 'npm run dev', 'npm install');

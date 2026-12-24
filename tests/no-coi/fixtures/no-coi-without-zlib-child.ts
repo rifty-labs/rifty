@@ -25,8 +25,8 @@ registerBuiltins([
   netBuiltins,
 ]);
 installProjectShell();
-const ports = { serve: serveProgramPorts, holdLoop: portsHoldLoop };
-installNoCoiChildWorker(installHttpRegistry, nodeFetch, ports, async (call, cwd, entry) => {
+serveProgramPorts();
+installNoCoiChildWorker(installHttpRegistry, nodeFetch, portsHoldLoop, async (call, cwd, entry) => {
   const { invocationTwins } = await import(
     '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
   );

@@ -27,16 +27,21 @@ export function startNoCoiChild(): void {
     netBuiltins,
   ]);
   installProjectShell();
-  const ports = { serve: serveProgramPorts, holdLoop: portsHoldLoop };
-  installNoCoiChildWorker(installHttpRegistry, nodeFetch, ports, async (call, cwd, entry) => {
-    const { invocationTwins } = await import('./no-coi-twin-rules.ts');
-    return invocationTwins((name, version) => {
-      let request: unknown = { cwd, entry, name, version };
-      for (;;) {
-        const reply = call('twin.prepare', request) as PreparedTwins | number;
-        if (typeof reply !== 'number') return reply;
-        request = reply;
-      }
-    });
-  });
+  serveProgramPorts();
+  installNoCoiChildWorker(
+    installHttpRegistry,
+    nodeFetch,
+    portsHoldLoop,
+    async (call, cwd, entry) => {
+      const { invocationTwins } = await import('./no-coi-twin-rules.ts');
+      return invocationTwins((name, version) => {
+        let request: unknown = { cwd, entry, name, version };
+        for (;;) {
+          const reply = call('twin.prepare', request) as PreparedTwins | number;
+          if (typeof reply !== 'number') return reply;
+          request = reply;
+        }
+      });
+    },
+  );
 }

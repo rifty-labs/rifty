@@ -413,7 +413,7 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 210 → 212: glue/npm-log.ts, npm's `loglevel`; glue/npm-config.ts, where the environment and `.npmrc` set it.
     // 212 → 213: glue/npm-uninstall.ts, what `npm uninstall` takes out of package.json.
     // 213 → 214: glue/npm-script-arguments.ts, the words of `npm run <script>`, out of the ratcheted npm-shell-command.ts.
-    // 214 → 215: workers/no-coi-served-ports.ts, a no-COI realm's ports for the page and the other processes.
+    // 214 → 215: workers/no-coi-served-ports.ts, a no-COI realm's ports for the project's other processes.
     expect(packageProductionFiles).toHaveLength(215);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });

@@ -15,6 +15,8 @@ import {
  */
 export interface NoCoiInvocationScope {
   clearTimers(): void;
+  /** Ends the processes it started: each releases its hold of the loop before this returns. */
+  killChildren(): void;
   end(): void;
 }
 
@@ -28,15 +30,19 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
     riftyProcess.stdout,
     riftyProcess.stderr,
   ].map(captureEventEmitterListenerScope);
+  const killChildren = (): void => {
+    for (const child of globalProcessManager.snapshot()) {
+      if (child.ppid === riftyProcess.pid && !priorChildren.has(child.pid))
+        globalProcessManager.kill(child.pid);
+    }
+  };
   return {
     clearTimers: () => clearTimersSince(timerBoundary),
+    killChildren,
     end() {
       endEnvironment();
       for (const retire of listenerScopes) retire();
-      for (const child of globalProcessManager.snapshot()) {
-        if (child.ppid === riftyProcess.pid && !priorChildren.has(child.pid))
-          globalProcessManager.kill(child.pid);
-      }
+      killChildren();
       clearTimersSince(timerBoundary);
     },
   };

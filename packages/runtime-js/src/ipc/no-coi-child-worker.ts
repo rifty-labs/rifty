@@ -59,22 +59,14 @@ export interface NoCoiChildInit {
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
-/** The program's listening ports, net's. */
-export interface NoCoiChildPorts {
-  /** Every port the program opens answers other processes, until the process ends. */
-  serve(): void;
-  /** A listening server keeps the process. */
-  holdLoop(): boolean;
-}
-
 /**
- * Each entry states its parts (ADR-0622): `installRegistry` and `ports`, net's or `undefined` (an
- * entry without net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
+ * Each entry states its parts (ADR-0622): `installRegistry` and `portsHoldLoop`, net's or `undefined`
+ * (an entry without net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export function installNoCoiChildWorker(
   installRegistry: ((config: string) => void) | undefined,
   fetch: NodeFetch,
-  ports: NoCoiChildPorts | undefined,
+  portsHoldLoop: (() => boolean) | undefined,
   prepareTwins?: (
     call: KernelSyncApi['call'],
     cwd: string,
@@ -147,7 +139,6 @@ export function installNoCoiChildWorker(
           }
         : {};
       publishKernelProcessSpec(spec);
-      ports?.serve();
       inheritPageMemory(init.pageMemory);
       await installNodeRuntime(spec, fetch);
       const proc = (globalThis as unknown as { process: NodeProcess }).process;
@@ -165,7 +156,7 @@ export function installNoCoiChildWorker(
       });
       installRealmFunction();
       // No cap, as a kernel child: a server or a watcher runs until it is stopped.
-      const drain = { capMs: Number.POSITIVE_INFINITY, hasRef: ports?.holdLoop };
+      const drain = { capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop };
       if (init.eval !== undefined) {
         await runNodeEntry({
           ...nodeEvalEntryOptions(init.eval),

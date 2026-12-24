@@ -50,8 +50,8 @@ export const httpMatrix = {
     ],
     [
       '`listen(0)` / `listen({ port: 0 })` ephemeral',
-      '✅',
-      'Allocates a free virtual port from the realm registry; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned)',
+      '⚠️',
+      'Allocates a free virtual port from the realm registry; `address().port` reflects it until `close()`; distinct per concurrent server of one process (parity-pinned). Two processes can get the same port, and both then handle a request to it (ADR-0186 D5, `backlog/net/listen-zero-one-port-in-two-processes`)',
     ],
     [
       '`http.Server.address()` / `net.Server.address()`',
@@ -108,7 +108,7 @@ export const httpMatrix = {
     [
       'A server in a child process, no-COI SDK',
       '⚠️',
-      'As in the COI Workbench: the child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project and the page reach the port, the project command\'s own process included. `concurrently -k -s first "node server.js" "node client.js"` runs as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`). `server.close()` while a reply to another process is in flight loses that reply, on COI too (`backlog/net/server-close-reply-in-flight`)',
+      'The child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project reaches the port; a server in the project command\'s own process answers its children too. `npm run dev` with `concurrently -k -s first "node server.js" "node client.js"` ends as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`). Not Node: the page has no preview of these ports, only of the one `startBin` returns (`backlog/distribution/no-coi-command-port-preview`); `concurrently -k` ends the server without its `SIGTERM` listener (its `tree-kill` asks a `ps` form rifty refuses, process.md «PID/PPID tree»). On COI too: `server.close()` while a reply to another process is in flight loses that reply (`backlog/net/server-close-reply-in-flight`); a server killed during a request answers 502 after 30 s, Node `ECONNRESET` at once (`backlog/net/server-killed-mid-request`)',
     ],
     [
       'External WebSocket client egress',

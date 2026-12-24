@@ -56,6 +56,15 @@ let rest = '';`,
   ),
   'fork.cjs': `${parent(4574, "fork('./fork-server.js', [], { silent: true })", '')}
 child.on('message', async (m) => { console.log(m, await ask('/fork')); child.send('stop'); });`,
+  // `exit()` beside a child that still serves; on Node the child follows its closed channel.
+  'left-server.js': `require('node:http').createServer((q, s) => s.end('from ' + q.url))
+  .listen(4576, () => process.send('ready'));
+process.on('disconnect', () => process.exit());`,
+  'exit.cjs': `${ask(4576)}
+require('node:child_process').fork('./left-server.js').on('message', async () => {
+  console.log(await ask('/exit'));
+  process.exit(3);
+});`,
   // The server is the parent's, the child asks.
   'parent-server.cjs': `const http = require('node:http');
 const server = http.createServer((q, s) => s.end('from ' + q.url));
