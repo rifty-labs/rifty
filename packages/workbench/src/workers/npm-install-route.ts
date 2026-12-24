@@ -1,5 +1,5 @@
 /**
- * `npm install` and `uninstall` of a guest's npm process: the owner installs, the process
+ * `npm install`, `ci` and `uninstall` of a guest's npm process: the owner installs, the process
  * prints and ends as npm does. Calls are short, the wait is the guest's own timer: a call blocks
  * every process between the guest and the owner, and the output has to pass through them.
  */

@@ -19,7 +19,15 @@ import { readPackageJsonScripts } from './npm-package-json.ts';
 import type { NpmShellCommandDeps } from './npm-shell-command.ts';
 import { UNINSTALL_ALIASES } from './npm-uninstall.ts';
 
-export type NpmInstallCommand = 'install' | 'uninstall';
+export type NpmInstallCommand = 'install' | 'ci' | 'uninstall';
+/** npm's names for `ci` (`npm help ci`). */
+const CI_ALIASES: ReadonlySet<string> = new Set([
+  'ci',
+  'clean-install',
+  'ic',
+  'install-clean',
+  'isntall-clean',
+]);
 export type NpmInstallHandler = (
   args: string[],
   ctx: CommandContext,
@@ -88,10 +96,12 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
       );
     }
     const isUninstall = UNINSTALL_ALIASES.has(sub);
-    if (isUninstall || sub === 'install' || sub === 'i' || sub === 'add') {
+    const isCi = CI_ALIASES.has(sub);
+    if (isUninstall || isCi || sub === 'install' || sub === 'i' || sub === 'add') {
       try {
         if (isUninstall) return await install(args.slice(1), await asNpm('uninstall'), 'uninstall');
-        return await installProject(args.slice(1), await asNpm('install'), deps, install);
+        const command = isCi ? 'ci' : 'install';
+        return await installProject(args.slice(1), await asNpm(command), deps, install, command);
       } catch (error) {
         if (npmLog(ctx).silent && isNpmFailure(error)) return 1;
         throw error;
@@ -116,6 +126,7 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
  *  (no fake separate `i`/`add` commands) so the list stays honest. */
 const NPM_COMMANDS: ReadonlyArray<{ usage: string; summary: string }> = [
   { usage: 'npm install [<pkg>…]', summary: 'install dependencies (aliases: i, add)' },
+  { usage: 'npm ci', summary: 'install what package-lock.json says (alias: clean-install)' },
   { usage: 'npm uninstall <pkg>…', summary: 'remove dependencies (aliases: rm, remove, un, r)' },
   { usage: 'npm run <script>', summary: 'run a package.json script' },
   { usage: 'npm test', summary: 'run the "test" script' },
@@ -171,11 +182,13 @@ async function installProject(
   ctx: CommandContext,
   deps: NpmScriptCommandDeps,
   install: NpmInstallHandler,
+  command: 'install' | 'ci',
 ): Promise<ShellCommandResult> {
-  const installed = await install(args, ctx, 'install');
+  const installed = await install(args, ctx, command);
   if (deps.relayed || shellCommandExitCode(installed) !== 0) return installed;
   const { ignoreScripts, rest } = takeIgnoreScripts(args);
-  if (joinFlagValues(rest).some((arg) => !arg.startsWith('-'))) return installed;
+  const named = command === 'install' && joinFlagValues(rest).some((arg) => !arg.startsWith('-'));
+  if (named) return installed;
   if (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) return installed;
   const log = npmLog(ctx);
   for (const event of PROJECT_SCRIPTS) {

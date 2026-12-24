@@ -1,7 +1,8 @@
 /**
  * npm's record of the finished tree, `node_modules/.package-lock.json`: which packages are there as
  * their install scripts left them. Absent from the first change of a tree to the end of its
- * install, so an interrupted one proves nothing.
+ * install, so an interrupted one proves nothing. `rifty`, npm's own field besides: what stands in for
+ * which package. After `npm ci` no other file says it.
  */
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
@@ -30,13 +31,14 @@ export async function writeTreeRecord(
   lockfile: Lockfile,
   installed: ReadonlySet<string>,
 ): Promise<void> {
-  const { name, version, lockfileVersion, requires } = lockfile;
+  const { name, version, lockfileVersion, requires, rifty } = lockfile;
   const packages = Object.entries(lockfile.packages).filter(
     ([path, entry]) => installed.has(path) || (entry.inBundle && isUnder(path, installed)),
   );
   const record = {
     ...{ name, version, lockfileVersion, requires },
     packages: Object.fromEntries(packages),
+    ...(rifty !== undefined && { rifty }),
   };
   await restoreTreeRecord(vfs, cwd, `${JSON.stringify(record, null, 2)}\n`);
 }

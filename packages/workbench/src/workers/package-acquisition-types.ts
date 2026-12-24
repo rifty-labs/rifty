@@ -10,6 +10,7 @@ import type {
   ProjectSaveRebindResult,
 } from '../glue/install-stamp-authority.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
+import type { NpmInstallCommand } from '../glue/npm-scripts.ts';
 import type { PackageResetPreparation } from '../glue/package-mutation-executor.ts';
 import type {
   ProjectAcquisitionPlan,
@@ -90,7 +91,7 @@ export interface TerminalInstallCommand {
   readonly guardProjects?: () => readonly PackageAcquisitionProject[];
   readonly argv: readonly string[];
   /** The npm command `argv` belongs to; omitted = `install`. */
-  readonly command?: 'install' | 'uninstall';
+  readonly command?: NpmInstallCommand;
   /** Present for the real npm shell adapter; authority tests may omit it. */
   readonly context?: CommandContext;
   /** Starts the packages' install scripts, as the shell of this command does. */

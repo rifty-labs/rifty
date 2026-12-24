@@ -1,5 +1,6 @@
 import { accessNativeReplica, encoded } from '../browser-unit/fixtures/opfs-storage-namespace.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
+import { routeNpmsOwnLock } from '../registry-locks/npm-lock.ts';
 import { nativeReplicaTree } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
@@ -23,11 +24,11 @@ async function invoke<T = unknown>(
     { url: pageFixtureUrl, method, args },
   );
 }
-async function boot(page: Page): Promise<void> {
+async function boot(page: Page, registryUrl?: string): Promise<void> {
   const response = await page.goto('/no-coi-harness.html');
   expect(response?.headers()['cross-origin-opener-policy']).toBeUndefined();
   expect(response?.headers()['cross-origin-embedder-policy']).toBeUndefined();
-  expect(await invoke(page, 'boot', [workerFixtureUrl])).toEqual({
+  expect(await invoke(page, 'boot', [workerFixtureUrl, registryUrl])).toEqual({
     coi: false,
     openType: 'function',
   });
@@ -157,6 +158,27 @@ test('full page warm-open activates Vite and preserves dependency edits until ex
   expect(await invoke(page, 'read', [deletedPath])).toBe(deleted);
   expect(await invoke(page, 'read', [`${root}/source.txt`])).toBe('source edit');
   expect(await invoke(page, 'build', [root])).toMatchObject({ exitCode: 0 });
+  await invoke(page, 'dispose');
+});
+
+test('npm ci leaves npm’s own lock as it is, and Vite builds after a page load', async ({
+  page,
+}) => {
+  const lock = await routeNpmsOwnLock(page, 'nocoi-warm-open-vite');
+  await boot(page, '/npm-registry');
+  await seed(page, true);
+  await invoke(page, 'write', [`${root}/package-lock.json`, lock]);
+  const ci = await invoke<{ exitCode: number; output: string }>(page, 'run', [
+    root,
+    'npm ci --ignore-scripts',
+  ]);
+  expect(ci.exitCode, ci.output).toBe(0);
+  expect(await invoke(page, 'read', [`${root}/package-lock.json`])).toBe(lock);
+  await reopen(page);
+  await invoke(page, 'open', [root]);
+  const built = await invoke<{ exitCode: number; output: string }>(page, 'build', [root]);
+  expect(built.exitCode, built.output).toBe(0);
+  expect(await invoke(page, 'read', [`${root}/package-lock.json`])).toBe(lock);
   await invoke(page, 'dispose');
 });
 

@@ -52,6 +52,8 @@ export interface IdealTreeRequest {
 
 export interface Npm {
   idealTree(locks: LockTexts, request?: IdealTreeRequest): Promise<ArboristNode>;
+  /** The tree of a lock alone. */
+  lockedTree(lock: string): Promise<ArboristNode>;
   /** One version of a package, as npm reads its manifest. */
   manifest(name: string, version: string): Promise<NpmManifest>;
   /** From now on Arborist reads this version without those optional dependencies. */
@@ -104,22 +106,25 @@ export function createNpm(host: NpmHost): Npm {
     },
     hostProcess(host, (conflict) => npm.eresolve.explain(conflict, PLAIN, 2)),
   ) as ArboristModules;
+  const arboristOver = (lock: string | null) => {
+    overlay.set(joinPath(cwd, 'package-lock.json'), lock);
+    return new npm.Arborist({
+      path: cwd,
+      registry,
+      nodeVersion: NODE_VERSION,
+      npmVersion: NPM_VERSION,
+      ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
+      ...host.options,
+      packumentCache: new Map(), // pacote's; the registry client has its own
+    });
+  };
   return {
+    lockedTree: (lock) => arboristOver(lock).loadVirtual(),
     async idealTree({ lock, record }, { add, rm, prune = true } = {}) {
-      overlay.set(joinPath(cwd, 'package-lock.json'), lock);
       if (record !== undefined)
         overlay.set(joinPath(cwd, 'node_modules/.package-lock.json'), record);
-      const arborist = new npm.Arborist({
-        path: cwd,
-        registry,
-        nodeVersion: NODE_VERSION,
-        npmVersion: NPM_VERSION,
-        ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
-        ...host.options,
-        packumentCache: new Map(), // pacote's; the registry client has its own
-      });
       try {
-        return await arborist.buildIdealTree({
+        return await arboristOver(lock).buildIdealTree({
           ...(add && { add: [...add] }),
           ...(rm && { rm: [...rm] }),
           prune,

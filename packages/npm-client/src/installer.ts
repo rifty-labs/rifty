@@ -15,6 +15,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
+import { assertFrozenLockfile } from './frozen-lockfile.ts';
 import type { NpmTreeOptions } from './ideal-tree.ts';
 import { type Dropped, createDownloads } from './install-packages.ts';
 import {
@@ -101,6 +102,11 @@ export interface InstallOptions {
    * package needs them. The project's scripts do not run, and no resolver re-picks what stays.
    */
   uninstall?: readonly string[];
+  /**
+   * `npm ci`: exactly what package-lock.json says, else `EUSAGE` before anything changes.
+   * `node_modules` is replaced whole, the lock is not written, Eddy and `updateNames` play no part.
+   */
+  frozenLockfile?: boolean;
   overrides?: OverrideMap;
   /** Cache of already-loaded packuments (lets multiple installs share). */
   packumentCache?: PackumentCacheLike;
@@ -324,7 +330,9 @@ export async function install(
   );
   const { openProject } = await import('./project-tree.ts');
   const project = openProject(request);
+  const isFrozen = opts.frozenLockfile === true;
   const priorLockfile = await readExistingLockfile(opts.vfs, opts.cwd);
+  if (isFrozen) await assertFrozenLockfile(opts.vfs, opts.cwd, priorLockfile);
   let existingLockfile = priorLockfile;
 
   // ADR-0182 opt-in fast path: when a resolver is configured AND no covering
@@ -345,6 +353,7 @@ export async function install(
     opts.resolverUrl &&
     opts.uninstall === undefined &&
     opts.npmOptions === undefined &&
+    !isFrozen &&
     !(priorLockfile && (opts.updateNames?.length || (await project.keeps(priorLockfile))))
   ) {
     const staged = await tryEddyFastPath(
@@ -376,13 +385,14 @@ export async function install(
       console.warn(`install onPackage hook threw for ${event.name}@${event.version}: ${reason}`);
     }
   });
-  const record = await readTreeRecord(opts.vfs, opts.cwd);
+  const replacesTree = isFrozen || opts.replacesTree === true;
+  const record = isFrozen ? null : await readTreeRecord(opts.vfs, opts.cwd);
   let resolved: ResolvedProject;
   try {
     resolved = await project.resolve(
-      { lock: existingLockfile, record: parseRecord(record) },
+      { lock: existingLockfile, record: parseRecord(record), frozen: isFrozen },
       downloads,
-      source !== 'eddy',
+      source !== 'eddy' && !isFrozen,
     );
   } catch (error) {
     await downloads.settled();
@@ -427,14 +437,16 @@ export async function install(
   opts.assertPortablePaths?.(packageLinkTargets(opts.cwd, preparedPackages));
   const currentBinSources = installPackageBinSources(preparedPackages, shadowPlan);
   const bins = await settlePackageBins(
-    opts.replacesTree ? null : opts.vfs,
+    replacesTree ? null : opts.vfs,
     opts.cwd,
     currentBinSources,
-    opts.replacesTree ? null : priorLockfile,
+    replacesTree ? null : priorLockfile,
     lockfile,
   );
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
+  if (isFrozen)
+    await opts.vfs.rm(joinPath(opts.cwd, 'node_modules'), { recursive: true, force: true });
   const { scripts } = opts;
   const scripted = scripts
     ? scriptedPackages(
@@ -466,8 +478,7 @@ export async function install(
     if (record !== null) await dropTreeRecord(opts.vfs, opts.cwd);
     if (toRun.length > 0)
       changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink, bins.links);
-    // `beforeLink` has replaced the whole tree.
-    if (!opts.replacesTree)
+    if (!replacesTree)
       await removeReplacedPackages(
         opts.vfs,
         opts.cwd,
@@ -535,19 +546,19 @@ export async function install(
   } catch (error) {
     if (changes !== undefined) {
       await changes.undo();
-      if (record !== null) await restoreTreeRecord(opts.vfs, opts.cwd, record);
+      if (record !== null && !replacesTree) await restoreTreeRecord(opts.vfs, opts.cwd, record);
     }
     throwIfAborted(opts.signal);
     throw error;
   }
   throwIfAborted(opts.signal);
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
+  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   await changes?.done();
   const installedPackages = preparedPackages.filter(
     ({ relativePath }) => !removed.has(relativePath),
   );
-  if (scripts)
+  if (scripts || isFrozen)
     await writeTreeRecord(
       opts.vfs,
       opts.cwd,

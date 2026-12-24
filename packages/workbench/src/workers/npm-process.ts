@@ -11,7 +11,7 @@ import type { NpmInstallCall } from './npm-install-route.ts';
 export interface NpmProcessHost {
   /** Mounts the npm image, once per project; absent without one. */
   readonly mount?: () => void;
-  /** The owner's answers to `npm install` and `uninstall`. */
+  /** The owner's answers to `npm install`, `ci` and `uninstall`. */
   readonly install: NpmInstallCall;
 }
 
