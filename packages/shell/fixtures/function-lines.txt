@@ -113,7 +113,6 @@ set -u; PS4='$nope '; set -x; (echo a); x=$(echo c); echo $x
 PS4='$((i += 1))$((1/0)) '; set -x; echo a; echo $i
 command -v cd; cd d; cd - | grep -c '/'; cd /; cd - > /dev/null; pwd -P | grep -c '/d$'
 cd l; pwd -P | grep -c '/d$'; pwd | grep -c '/l$'; cd ..; cd -P l; pwd | grep -c '/d$'; cd -P /; cd - | grep -c '/d$'
-f() { local -; set -f; local -; set -u; }; f; echo ?; echo "$nope"
 ## bash
 f() { return -1; }; f; echo $?; f() { return abc; }; f; echo "st $?"
 return 3; echo $?; (return 3; echo a); echo $?
@@ -179,6 +178,7 @@ OLDPWD=d; cd -; pwd | grep -c '/d$'; OLDPWD=../d/.; cd -P -; OLDPWD=; cd -; echo
 printf 'echo "$BASH_SOURCE"\n' > d/lib; PATH=d/; . lib; cd d; PATH=:/nope; . lib
 PS4='$(false)+ '; set -x; for x in a; do echo $?; done
 ## dash
+f() { local -; set -f; local -; set -u; }; f; echo ?; echo "$nope"
 f() { return 256; }; f; echo $?
 f() { return -1; }; f; echo no
 f() { return 1 2; }; f; echo $?
