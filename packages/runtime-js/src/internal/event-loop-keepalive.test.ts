@@ -5,8 +5,6 @@ import {
   awaitDrain,
   beginNodeEvalExplicitExit,
   beginNodeEvalUnhandled,
-  installUnhandledErrorTrap,
-  installUnhandledRejectionTrap,
   recordRejection,
   ref,
   registerNodeEvalDrainLifecycle,
@@ -14,6 +12,7 @@ import {
   resetKeepalive,
   unref,
 } from './event-loop-keepalive.ts';
+import { installUnhandledErrorTrap, installUnhandledRejectionTrap } from './realm-error-traps.ts';
 
 afterEach(() => {
   resetKeepalive();

@@ -11,11 +11,8 @@
 import type { KernelProcessSpec } from '@riftydev/kernel';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
-import {
-  beginNodeEvalUnhandled,
-  handleRealmUncaughtError,
-  resetKeepalive,
-} from '../internal/event-loop-keepalive.ts';
+import { beginNodeEvalUnhandled, resetKeepalive } from '../internal/event-loop-keepalive.ts';
+import { handleRealmUncaughtError } from '../internal/realm-error-traps.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { installConsole } from '../repl/console.ts';
 import { createRequire } from './module.ts';

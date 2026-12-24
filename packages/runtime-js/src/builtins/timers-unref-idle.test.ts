@@ -17,10 +17,8 @@ import { clearTimeout, setImmediate, setInterval, setTimeout } from './timers.ts
 
 const hostSetTimeout = globalThis.setTimeout;
 const wait = (ms: number) => new Promise<void>((resolve) => hostSetTimeout(resolve, ms));
-const busy = (ms: number) => {
-  const end = Date.now() + ms;
-  while (Date.now() < end);
-};
+/** The thread busy for `ms`: the program's own work, past a timer's due time. */
+const busy = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 afterEach(() => resetKeepalive());
 

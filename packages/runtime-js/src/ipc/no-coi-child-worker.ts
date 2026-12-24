@@ -21,11 +21,8 @@ import { exitNodeProcessNaturally } from '../builtins/process-lifecycle-events.t
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
 import { setVmEngineOverride } from '../builtins/vm/engine-name.ts';
-import {
-  awaitDrain,
-  drainProgramEntry,
-  installEventLoopKeepalive,
-} from '../internal/event-loop-keepalive.ts';
+import { awaitDrain, drainProgramEntry } from '../internal/event-loop-keepalive.ts';
+import { installEventLoopKeepalive } from '../internal/realm-error-traps.ts';
 import { installRealmFunction } from '../module-loader/realm-function.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { nodeEvalEntryOptions } from '../node-cli-invocation.ts';

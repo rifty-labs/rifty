@@ -54,6 +54,7 @@ describe('an unref timer from a file program on the shared realm (#935)', () => 
   });
 
   it('no work, 20 runs: it never runs', async () => {
-    for (let i = 0; i < 20; i++) expect(await run(PRELUDE)).toEqual({ exitCode: 0, escaped: false });
+    for (let i = 0; i < 20; i++)
+      expect(await run(PRELUDE)).toEqual({ exitCode: 0, escaped: false });
   });
 });

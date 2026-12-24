@@ -36,10 +36,12 @@ import {
 import { runNodeEntry } from '../../../packages/runtime-js/src/builtins/node-entry.ts';
 import {
   exitNodeProcessAfterJobs,
-  handleRealmUncaughtError,
-  handleRealmUnhandledRejection,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
+import {
+  handleRealmUncaughtError,
+  handleRealmUnhandledRejection,
+} from '../../../packages/runtime-js/src/internal/realm-error-traps.ts';
 import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
 import { runNodeProgramLifecycle } from '../../../packages/workbench/src/workers/node-program-lifecycle.ts';
