@@ -44,3 +44,10 @@ A module that deletes itself from `require.cache` while loading and then `import
 (Node v24.16.0): `delete require.cache[__filename]; exports.p = import('./self.cjs')` — Node runs the
 file again and gives the second run's exports; rifty the first run's. `require` in the same place runs
 it again.
+A static import on the way (`p.cjs` deletes itself, `require('./p.mjs')`, which imports `p.cjs`): Node
+runs the file again; rifty throws `Cannot require() ES Module … in a cycle`.
+
+A static import after the file was loaded again (Node v24.16.0; the same before the
+delete-while-loading fix): `await import('./x.cjs')`, `delete require.cache[file]`, `require('./x.cjs')`, then
+an ES module with `import x from './x.cjs'` — Node the first run's exports and namespace (one module per
+URL); rifty the second run's. A second `import()` gives the first in both.

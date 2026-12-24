@@ -167,17 +167,14 @@ export function createCjsInteropAuthority(options: {
   ): Record<string, unknown> {
     const exports = execute() as Record<string, unknown>;
     let record = cjsRecord(resolved.id);
-    if (
-      record?.state === 'loaded' &&
-      record.kind !== 'esm' &&
-      !Object.is(record.exports, exports)
-    ) {
-      // A guest dropped the loading module from `require.cache` and required the file again.
+    if (!record || !Object.is(record.exports, exports)) {
+      // A guest dropped the loading module from `require.cache` and required the file again:
+      // the registry holds that later run, or nothing when it threw.
       record = createModuleRecord(resolved.id, resolved.kind);
       record.exports = exports;
       record.state = 'loaded';
     }
-    if (!record || record.state !== 'loaded' || record.kind === 'esm') {
+    if (record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
     return cjsNamespaceFor(record, primedNamespaces.get(resolved.id), knownNames(resolved));

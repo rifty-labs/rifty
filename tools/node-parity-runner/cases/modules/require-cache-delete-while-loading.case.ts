@@ -72,6 +72,15 @@ export default {
           exports.inner = require('./static.cjs').run;
         }
       `,
+      // The second run throws, the first one catches it and finishes.
+      'inner-throws.cjs': `
+        globalThis.innerRuns = (globalThis.innerRuns ?? 0) + 1;
+        exports.run = globalThis.innerRuns;
+        if (exports.run > 1) throw new Error('inner failed');
+        delete require.cache[__filename];
+        try { require('./inner-throws.cjs'); } catch (error) { exports.caught = error.message; }
+      `,
+      'assigned.cjs': 'exports.real = true;',
       'required.cjs': `
         globalThis.requiredRuns = (globalThis.requiredRuns ?? 0) + 1;
         exports.run = globalThis.requiredRuns;
@@ -107,6 +116,9 @@ export default {
       console.log('import', text(first.default), first.run, require('./imported.cjs').run);
       console.log('import', (await import('./imported.cjs')) === first);
       console.log('static', text((await import('./static.mjs')).default), require('./static.cjs').run);
+      console.log('inner throws', text((await import('./inner-throws.cjs')).default));
+      require.cache[require.resolve('./assigned.cjs')] = { exports: { assigned: true } };
+      console.log('assigned', text((await import('./assigned.cjs')).default));
       console.log('require first', require('./required.cjs').run, (await import('./required.cjs')).run);
     })();
   `,
