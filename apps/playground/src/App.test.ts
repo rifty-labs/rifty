@@ -12,6 +12,10 @@ const appSource = readFileSync(
   fileURLToPath(new URL('./adapters/playground-app.tsx', import.meta.url)),
   'utf8',
 );
+const editorPaneSource = readFileSync(
+  fileURLToPath(new URL('./components/EditorPane.tsx', import.meta.url)),
+  'utf8',
+);
 const streamsCompatSrc = readFileSync(
   fileURLToPath(new URL('../../../docs/public/compat/streams.md', import.meta.url)),
   'utf8',
@@ -57,7 +61,7 @@ describe('App semantic companion boundary', () => {
 
 describe('App client-only semantic bindings', () => {
   it('keeps Monaco lazy until a project session is bound', () => {
-    expect(appSource).toContain('const EditorHost = lazy(() =>');
+    expect(editorPaneSource).toContain('const EditorHost = lazy(() =>');
     expect(appSource).toContain(
       'const mirror = createPlaygroundProjectMirror(context.session.files)',
     );
@@ -114,7 +118,7 @@ describe('App user-visible safety and honesty', () => {
   });
 
   it('closes only the active editor tab on Cmd/Ctrl+W', () => {
-    expect(appSource).toContain('editorApi?.closeActiveTab()');
+    expect(appSource).toContain('bound()?.editorTabs.closeActive()');
   });
 
   it('prompts before unload for unproved durability or dirty memory-backed state', () => {

@@ -13,20 +13,18 @@
  */
 import { basename } from '@riftydev/vfs';
 import * as monaco from 'monaco-editor';
-import { createSignal, untrack } from 'solid-js';
+import { untrack } from 'solid-js';
 import { type DirtyGutterChange, dirtyGutterChanges } from '../glue/dirty-gutter.ts';
 import { classifyOpen } from '../glue/editor-open.ts';
 import {
-  type EditorTab,
   type TabKind,
-  closeTab,
   initialTabs,
-  nextActiveAfterClose,
   openDiffTab,
   openFileTab,
   setDirty,
 } from '../glue/editor-tabs.ts';
 import { looksBinary } from '../glue/fs-ops.ts';
+import { NO_ACTIVE_TAB_ID, titleForFilePath as titleUnder } from './editor-tab-state.ts';
 
 import type {
   EditorApi,
@@ -76,7 +74,6 @@ function languageForPath(path: string): string {
 }
 
 const dec = new TextDecoder();
-const NO_ACTIVE_TAB_ID = '__no_active__';
 
 function riftyGitOriginalUri(path: string, ref: string): monaco.Uri {
   return monaco.Uri.from({
@@ -344,22 +341,11 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     });
   }
 
-  const [tabs, setTabs] = createSignal<EditorTab[]>(initialTabs());
-  const [activeId, setActiveId] = createSignal<string>(NO_ACTIVE_TAB_ID);
+  const { tabs, setTabs, activeId, setActiveId, remove: closeVisibleTab } = props.tabState;
   // Plain derived function, not createMemo: solid SERVER memos compute once and
   // freeze (node vitest), while callers' effects still track the signal reads.
   const activeTabKind = (): TabKind | undefined =>
     tabs().find((tab) => tab.id === activeId())?.kind;
-
-  function closeVisibleTab(id: string): void {
-    const before = tabs();
-    const next = nextActiveAfterClose(before, id, activeId());
-    const after = closeTab(before, id);
-    setTabs(after);
-    setActiveId(
-      next && after.some((tab) => tab.id === next) ? next : (after[0]?.id ?? NO_ACTIVE_TAB_ID),
-    );
-  }
 
   function normalizeTreeRoot(path: string): string {
     return path !== '/' && path.endsWith('/') ? path.slice(0, -1) : path;
@@ -888,10 +874,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     for (const id of matchingIds) closeFile(id, { flushPending: false });
   }
 
-  function titleForFilePath(path: string): string {
-    const root = props.root();
-    return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : basename(path);
-  }
+  const titleForFilePath = (path: string): string => titleUnder(props.root(), path);
 
   function disposeAllOpenModels(): void {
     discardAllWriteStates();
@@ -916,7 +899,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
 
   // Dedup key for the reactive initial-files effect. Session-scoped (not effect-
   // local) so the imperative openInitialFiles path shares it — see openInitialFiles.
-  let initialFilesKey = '';
+  let initialFilesKey = props.tabState.initialFiles.join('\0');
   function resetOpenFileTabs(paths: readonly string[]): void {
     const uniquePaths = [...new Set(paths)];
     disposeAllOpenModels();
@@ -1142,18 +1125,25 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
       if (options?.isNewFile === true) return true;
       return canOpenExistingModel(path);
     },
-    closeActiveTab() {
-      const id = activeId();
-      if (id === NO_ACTIVE_TAB_ID) return false; // no active editor tab to close
-      closeFile(id); // id === path for a file tab; flushes its pending write first
-      return true;
-    },
   };
+
+  props.tabState.attachEditor(closeFile);
+  /** Models for the tabs opened while Monaco was loading; one the user closed meanwhile stays closed. */
+  function openTabsInEditor(): void {
+    for (const { id } of tabs()) {
+      openFile(id, { activate: false });
+      // Its file is gone: no tab without a model.
+      if (!models.has(id)) closeVisibleTab(id);
+    }
+    for (const path of props.tabState.awaited)
+      openFile(path, { activate: activeId() === NO_ACTIVE_TAB_ID }, 'if-empty');
+  }
 
   /** Publish the imperative API only after preset tabs exist. Registration may
    *  synchronously drain user opens queued while Monaco was mounting; hydrating
    *  afterwards would reset those freshly opened tabs. */
   function registerHydratedApi(registerApi: (api: EditorApi) => void): void {
+    openTabsInEditor();
     handleInitialFilesChanged();
     registerApi(api);
   }

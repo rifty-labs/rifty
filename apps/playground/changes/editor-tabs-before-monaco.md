@@ -1,0 +1,1 @@
+- A starter's file tabs appear with the project, before the editor itself has loaded, and can be switched and closed at once: on a slow network the pane was empty until the editor's code arrived.

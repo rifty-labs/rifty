@@ -14,12 +14,13 @@ import type {
   PlaygroundWorkbench,
 } from '@riftydev/workbench/playground';
 import type * as monaco from 'monaco-editor';
-import { Show, createEffect, createMemo, createSignal, lazy, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { type BootResult, isCrossOriginIsolated, swErrorBannerMessage } from '../boot.ts';
 import { BottomPanel } from '../components/BottomPanel.tsx';
 import { CapabilitiesPanel } from '../components/CapabilitiesPanel.tsx';
 import { CommandPalette, type PaletteItem } from '../components/CommandPalette.tsx';
 import { DegradedBanner } from '../components/DegradedBanner.tsx';
+import { EditorPane } from '../components/EditorPane.tsx';
 import { FileExplorer, type FileExplorerMutations } from '../components/FileExplorer.tsx';
 import { Launcher } from '../components/Launcher.tsx';
 import { PreviewPanel, type PreviewPanelTarget } from '../components/PreviewPanel.tsx';
@@ -32,6 +33,7 @@ import { Splitter } from '../components/Splitter.tsx';
 import { StatusBar } from '../components/StatusBar.tsx';
 import type { TerminalDims, TerminalModeHint } from '../components/TerminalPanel.tsx';
 import type { EditorApi, EditorOpenFileOptions } from '../components/editor-host-core.ts';
+import { type EditorTabState, createEditorTabState } from '../components/editor-tab-state.ts';
 import { Icon } from '../components/icons.tsx';
 import { DELETE_GRACE_MS } from '../glue/app-project-store.ts';
 import { resetBrowserSandboxState } from '../glue/browser-sandbox-reset.ts';
@@ -116,10 +118,6 @@ import type { PlaygroundTsDevHooksHandle } from './playground-ts-dev-hooks.ts';
 import { useLayout } from './useLayout.ts';
 import { useMode } from './useMode.ts';
 
-const EditorHost = lazy(() =>
-  import('../components/EditorHost.tsx').then((module) => ({ default: module.EditorHost })),
-);
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -152,6 +150,7 @@ interface BoundProject {
   readonly context: PlaygroundAppProjectContext;
   readonly mirror: PlaygroundProjectMirror;
   readonly documents: PlaygroundDocumentWriter;
+  readonly editorTabs: EditorTabState;
   readonly terminal: PlaygroundTerminalUi;
   readonly typescriptBootReady: Promise<void>;
   readonly mutations: FileExplorerMutations;
@@ -379,12 +378,6 @@ export function App(props: AppProps) {
     return map;
   });
 
-  const initialEditorFiles = createMemo<readonly string[]>(() => {
-    const current = bound();
-    if (current === undefined) return [];
-    return initialEditorFilesForPreset(presetForId(current.context.plan.starterId), '/');
-  });
-
   function releaseEditorBinding(): void {
     editorBindingEpoch += 1;
     editorDocumentUnsubscribe?.();
@@ -576,6 +569,11 @@ export function App(props: AppProps) {
         context,
         mirror,
         documents,
+        editorTabs: createEditorTabState(
+          initialEditorFilesForPreset(presetForId(context.plan.starterId), '/'),
+          '/',
+          mirror,
+        ),
         terminal,
         typescriptBootReady,
         mutations,
@@ -1403,7 +1401,7 @@ export function App(props: AppProps) {
       } else if (
         (event.metaKey || event.ctrlKey) &&
         (event.key.toLowerCase() === 'w' || event.code === 'KeyW') &&
-        editorApi?.closeActiveTab()
+        bound()?.editorTabs.closeActive()
       ) {
         event.preventDefault();
         event.stopPropagation();
@@ -1623,8 +1621,9 @@ export function App(props: AppProps) {
               <div class="rf-editorslot">
                 <Show when={bound()} keyed>
                   {(project) => (
-                    <EditorHost
-                      initialEditorFiles={initialEditorFiles}
+                    <EditorPane
+                      tabState={project.editorTabs}
+                      initialEditorFiles={() => project.editorTabs.initialFiles}
                       root={() => '/'}
                       vfs={project.mirror}
                       registerApi={(api) => bindEditor(api, project)}

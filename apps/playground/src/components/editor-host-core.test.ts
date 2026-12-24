@@ -23,6 +23,7 @@ import {
   type EditorHostSurface,
   createEditorHostCore,
 } from './editor-host-core.ts';
+import { createEditorTabState } from './editor-tab-state.ts';
 
 const enc = new TextEncoder();
 
@@ -164,6 +165,8 @@ function fakeSurface(): FakeSurface {
 }
 
 interface HarnessOptions {
+  /** Files whose tabs were there before the editor loaded. */
+  readonly startFiles?: readonly string[];
   readonly files?: Record<string, string>;
   readonly root?: string;
   /** false → snapshot vfs without `subscribe` (no frames can ever arrive). */
@@ -179,7 +182,7 @@ const liveCores: Pick<EditorHostCore, 'teardownPendingWork' | 'teardownModels'>[
 
 function createHarness(opts: HarnessOptions = {}) {
   const vfs = fakeVfs(opts.files ?? {}, { frames: opts.frames ?? true });
-  const [initialFiles, setInitialFiles] = createSignal<readonly string[]>([]);
+  const [initialFiles, setInitialFiles] = createSignal<readonly string[]>(opts.startFiles ?? []);
   const [root, setRoot] = createSignal(opts.root ?? '/p');
   const [gitStatus, setGitStatus] = createSignal<ReadonlyMap<string, string>>(new Map());
   const errors: string[] = [];
@@ -192,7 +195,9 @@ function createHarness(opts: HarnessOptions = {}) {
     return Promise.resolve(opts.gitOriginals?.[input.path] ?? '');
   };
   const surface = fakeSurface();
+  const tabState = createEditorTabState(opts.startFiles, opts.root ?? '/p', vfs.target);
   const props: EditorHostProps = {
+    tabState,
     initialEditorFiles: initialFiles,
     root,
     vfs: vfs.target,
@@ -211,6 +216,7 @@ function createHarness(opts: HarnessOptions = {}) {
   liveCores.push(core);
   return {
     core,
+    tabState,
     vfs,
     surface,
     errors,
@@ -312,6 +318,96 @@ describe('editor-host-core initial tabs', () => {
     expect(h.core.tabs().map((tab) => tab.id)).toEqual(['/p/second.ts', '/p/late.ts']);
     expect(mustModel(h.core, '/p/late.ts').getValue()).toBe('late');
     expect(h.core.activeId()).toBe('/p/second.ts');
+  });
+});
+
+describe('editor-host-core tabs opened before the editor loaded', () => {
+  const files = { '/p/a.ts': 'aaa', '/p/b.ts': 'bbb', '/p/c.ts': 'ccc' };
+  /** The project is open, its tabs are there; the core is what the editor's chunk brings. */
+  function beforeEditor() {
+    const vfs = fakeVfs(files);
+    const tabState = createEditorTabState(
+      ['/p/a.ts', '/p/late.ts', '/p/b.ts', '/p/c.ts'],
+      '/p',
+      vfs.target,
+    );
+    return {
+      vfs,
+      tabState,
+      ids: () => tabState.tabs().map((tab) => tab.id),
+      load() {
+        const surface = fakeSurface();
+        const core = createEditorHostCore(
+          {
+            tabState,
+            initialEditorFiles: () => tabState.initialFiles,
+            root: () => '/p',
+            vfs: vfs.target,
+            registerApi: () => {},
+            onActive: () => {},
+          },
+          surface.host,
+        );
+        liveCores.push(core);
+        core.registerHydratedApi(() => {});
+        core.syncActiveEditor();
+        return { core, surface };
+      },
+    };
+  }
+
+  it('has a tab for each readable initial file, the first one active', () => {
+    const { ids, tabState } = beforeEditor();
+    expect(ids()).toEqual(['/p/a.ts', '/p/b.ts', '/p/c.ts']);
+    expect(tabState.tabs().map((tab) => tab.title)).toEqual(['a.ts', 'b.ts', 'c.ts']);
+    expect(tabState.activeId()).toBe('/p/a.ts');
+  });
+
+  it('a tab picked meanwhile is the one the editor shows', () => {
+    const { ids, tabState, load } = beforeEditor();
+    tabState.setActiveId('/p/b.ts');
+    const { core, surface } = load();
+    expect(ids()).toEqual(['/p/a.ts', '/p/b.ts', '/p/c.ts']);
+    expect(surface.editorModel()).toBe(mustModel(core, '/p/b.ts'));
+    expect(surface.editorModel()?.getValue()).toBe('bbb');
+  });
+
+  it('a tab closed meanwhile stays closed, also after the next snapshot frame', () => {
+    const { ids, tabState, vfs, load } = beforeEditor();
+    tabState.close('/p/a.ts');
+    expect(tabState.activeId()).toBe('/p/b.ts');
+    const { core, surface } = load();
+    core.handleInitialFilesChanged();
+    vfs.publishFrame();
+    expect(ids()).toEqual(['/p/b.ts', '/p/c.ts']);
+    expect(core.modelForPath('/p/a.ts')).toBeUndefined();
+    expect(surface.editorModel()).toBe(mustModel(core, '/p/b.ts'));
+  });
+
+  it('all closed meanwhile: the editor opens empty', () => {
+    const { ids, tabState, load } = beforeEditor();
+    for (const id of ids()) tabState.close(id);
+    expect(tabState.closeActive()).toBe(false);
+    expect(load().surface.editorModel()).toBeNull();
+    expect(ids()).toEqual([]);
+  });
+
+  it('an initial file that had no bytes yet opens on its frame, without taking the active tab', () => {
+    const { ids, tabState, vfs, load } = beforeEditor();
+    load();
+    vfs.seed('/p/late.ts', 'late');
+    vfs.publishFrame();
+    expect(ids()).toEqual(['/p/a.ts', '/p/b.ts', '/p/c.ts', '/p/late.ts']);
+    expect(tabState.activeId()).toBe('/p/a.ts');
+  });
+
+  it('once loaded, a close from the strip publishes the pending edit', async () => {
+    const h = createHarness({ files, startFiles: ['/p/a.ts'] });
+    h.core.registerHydratedApi(() => {});
+    mustModel(h.core, '/p/a.ts').setValue('edited');
+    h.tabState.close('/p/a.ts');
+    await settle();
+    expect(h.written).toEqual([{ path: '/p/a.ts', content: 'edited' }]);
   });
 });
 
@@ -963,16 +1059,16 @@ describe('editor-host-core root switch', () => {
 });
 
 describe('editor-host-core session guards', () => {
-  it('closeActiveTab returns false when no editor tab is active', () => {
+  it('closeActive returns false when no editor tab is active', () => {
     const h = createHarness({});
-    expect(h.core.api.closeActiveTab()).toBe(false);
+    expect(h.tabState.closeActive()).toBe(false);
   });
 
-  it('closeActiveTab closes the active tab, flushes its pending edit, and empties the editor', async () => {
+  it('closeActive closes the active tab, flushes its pending edit, and empties the editor', async () => {
     const h = createHarness({ files: { '/p/a.ts': 'v0' } });
     h.core.api.openFile('/p/a.ts');
     mustModel(h.core, '/p/a.ts').setValue('v1');
-    expect(h.core.api.closeActiveTab()).toBe(true);
+    expect(h.tabState.closeActive()).toBe(true);
     expect(h.core.tabs()).toEqual([]);
     await settle();
     expect(h.written).toEqual([{ path: '/p/a.ts', content: 'v1' }]); // Cmd+W must not lose the edit

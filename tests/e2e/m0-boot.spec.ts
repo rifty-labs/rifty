@@ -183,6 +183,41 @@ test.describe('M0 — Foundation', () => {
     });
   });
 
+  test('starter tabs work while the editor chunk is held; the editor opens what they show', async ({
+    page,
+  }) => {
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/EditorHost.tsx*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/');
+    await pickStarter(page, 'project-files');
+
+    const tabs = page.locator('[role="tablist"][aria-label="Open editors"] [role="tab"]');
+    const labels = tabs.locator('.rf-tab__label');
+    await expect(labels).toHaveText([
+      'main.js',
+      'project-summary.js',
+      'project.json',
+      'workspace.css',
+    ]);
+    await expect(editorTab(page, 'main.js')).toHaveAttribute('aria-selected', 'true');
+    await editorTab(page, 'project.json').click();
+    await page.getByRole('button', { name: 'Close main.js', exact: true }).click();
+    await expect(labels).toHaveText(['project-summary.js', 'project.json', 'workspace.css']);
+    expect(await page.locator('[data-testid="editor"]').count()).toBe(0);
+
+    release();
+    const editorLines = page.locator('[data-testid="editor"] .view-lines').first();
+    await expect(editorLines).toContainText('"name"', { timeout: 60_000 });
+    await expect(labels).toHaveText(['project-summary.js', 'project.json', 'workspace.css']);
+    await expect(editorTab(page, 'project.json')).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('non-TypeScript starter does not report missing TypeScript in Problems', async ({
     page,
   }) => {
