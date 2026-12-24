@@ -109,7 +109,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   await repo.preflight([from, to].filter((oid) => oid !== undefined));
   if (create) await clearRefDirectory(repo, ref);
   if (!inPlace && to !== undefined) {
-    await switchTree({ fs, dir, from, to, force, cwd: insideOf(dir, input.cwd) });
+    await switchTree({ fs, dir, from, to, force, cwd: insideOf(dir, input.cwd), recurses: true });
   }
 
   const symbolic = (create || exists) && !detach;

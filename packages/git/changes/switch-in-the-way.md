@@ -6,4 +6,4 @@
 
 - A switch refused for a changed file in a directory that becomes a file no longer names the caller's directory as well: git gives one reason.
 - An empty `.git` directory in a directory that becomes a file no longer refuses the switch, as in git.
-- With `submodule.recurse`, a switch that puts a file in the place of a directory with a submodule in it is refused by name (exit 128): it deleted changes in the submodule, where git refuses.
+- With `submodule.recurse`, a switch that puts a file in the place of a submodule with files, or of a directory over it, is refused by name (exit 128): it deleted changes in the submodule, where git refuses.

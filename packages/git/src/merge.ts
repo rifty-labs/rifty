@@ -52,7 +52,8 @@ async function advance(
   const staged = fastForward ? [] : await stagedChanges(fs, dir);
   if (staged.length > 0) throw new MergeRefusedError(verb, fastForward, staged);
   const from = await git.resolveRef({ fs, dir, ref: 'HEAD' });
-  await switchTree({ fs, dir, from, to, force: false, cwd: insideOf(dir, cwd) }).catch((cause) => {
+  const move = { fs, dir, from, to, force: false, cwd: insideOf(dir, cwd), recurses: false };
+  await switchTree(move).catch((cause) => {
     if (!(cause instanceof CheckoutConflictError)) throw cause;
     throw new MergeRefusedError(verb, fastForward, [], cause);
   });

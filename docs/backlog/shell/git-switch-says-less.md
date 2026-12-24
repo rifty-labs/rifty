@@ -30,6 +30,8 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | two changed files `d/x`, `d/y` in a directory that becomes the file `d` | refusal names `d/x` | names both |
 | `d/x` there staged, then edited again | one block of local changes | the block twice |
 | `git rm --cached d/x`, then the untracked file `d` in place of the directory | `d` would be overwritten | overwritten, and once more as removed |
+| `submodule.recurse=true` in `~/.gitconfig` (no global config is read), a changed submodule in a directory that becomes a file | refused, the change stays | switches, the change is gone |
+| `submodule.recurse = " 0"` or an empty directory alone in that submodule | switches | `git.submodule.recurse` |
 
 `git status` has the upstream lines too. Contract sketch: one count of commits on each side for both
 commands; RED rows go into the table test beside git.

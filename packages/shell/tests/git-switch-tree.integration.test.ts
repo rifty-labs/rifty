@@ -584,36 +584,75 @@ const RECURSE: readonly [config: string, on: boolean][] = [
   ['[submodule]\n\trecurse =\toff\n', false],
   ['[submodule]\n\trecurse = 0x0\n', false],
 ];
+const changedSubmodule = (config: string) => (r: Repo) => {
+  r.git('init', '-q', 'fd/in')
+    .write('fd/in/m', 'm\n')
+    .git('-C', 'fd/in', 'add', 'm')
+    .git('-C', 'fd/in', 'commit', '-qm', 'in')
+    .git('add', 'fd/in')
+    .git('commit', '-qm', 'submodule')
+    .git('config', '-f', '.gitmodules', 'submodule.fd/in.path', 'fd/in')
+    .git('config', '-f', '.gitmodules', 'submodule.fd/in.url', './in')
+    .git('add', '.gitmodules')
+    .git('commit', '-qm', 'gitmodules')
+    .git('submodule', '-q', 'absorbgitdirs')
+    .git('config', 'submodule.fd/in.active', 'true')
+    .write('.git/more', '[submodule]\n\trecurse = true\n')
+    .write('fd/in/m', 'mine\n');
+  const path = join(r.dir, '.git/config');
+  writeFileSync(path, readFileSync(path, 'utf8') + config);
+};
 it.each(RECURSE)(
   'a changed submodule in a directory that becomes a file, %j: recursing %s',
   async (config, on) => {
-    const setup = (r: Repo) => {
-      r.git('init', '-q', 'fd/in')
-        .write('fd/in/m', 'm\n')
-        .git('-C', 'fd/in', 'add', 'm')
-        .git('-C', 'fd/in', 'commit', '-qm', 'in')
-        .git('add', 'fd/in')
-        .git('commit', '-qm', 'submodule')
-        .git('config', '-f', '.gitmodules', 'submodule.fd/in.path', 'fd/in')
-        .git('config', '-f', '.gitmodules', 'submodule.fd/in.url', './in')
-        .git('add', '.gitmodules')
-        .git('commit', '-qm', 'gitmodules')
-        .git('submodule', '-q', 'absorbgitdirs')
-        .git('config', 'submodule.fd/in.active', 'true')
-        .write('.git/more', '[submodule]\n\trecurse = true\n')
-        .write('fd/in/m', 'mine\n');
-      const path = join(r.dir, '.git/config');
-      writeFileSync(path, readFileSync(path, 'utf8') + config);
-    };
+    const setup = changedSubmodule(config);
     const { git, rifty } = await both(setup, 'checkout other');
     expect(git.code).toBe(on ? 1 : 0);
     // git also warns that it did not empty the submodule, and leaves nothing of it.
     const err = on
-      ? 'Not implemented: git.submodule.recurse (a file takes the place of a directory over fd/in)\n'
+      ? 'Not implemented: git.submodule.recurse (a file takes the place of the submodule fd/in)\n'
       : "Switched to branch 'other'\n";
     expect(rifty).toEqual({ ...git, code: on ? 128 : 0, err });
   },
 );
+it.each<[string, git: number, rifty: number, change: (r: Repo) => void]>([
+  ['with a staged change', 1, 128, (r) => r.git('-C', 'lib', 'add', 'm')],
+  // The price: git would go on.
+  ['with a change', 0, 128, () => {}],
+  ['clean', 0, 128, (r) => r.git('-C', 'lib', 'checkout', '-q', 'm')],
+  ['not checked out', 0, 0, (r) => r.rm('lib').mkdir('lib')],
+])('`submodule.recurse`, a submodule %s that becomes a file', async (_, gits, riftys, change) => {
+  const setup = (r: Repo) => {
+    submodule(r)
+      .git('config', 'submodule.recurse', 'true')
+      .git('config', '-f', '.gitmodules', 'submodule.lib.path', 'lib')
+      .git('config', '-f', '.gitmodules', 'submodule.lib.url', './lib')
+      .git('config', 'submodule.lib.active', 'true');
+    const { out } = native(r.dir, ['rev-parse', 'main:f']);
+    r.git('checkout', '-q', '--detach');
+    r.git('update-index', '--force-remove', 'lib');
+    r.git('update-index', '--add', '--cacheinfo', `100644,${out.trim()},lib`);
+    r.git('commit', '-qm', 'file').git('branch', 'file').git('reset', '-q', '--mixed', 'main');
+    r.git('checkout', '-q', 'main');
+    change(r);
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  const { git, rifty } = await both(setup, 'checkout file');
+  expect([git.code, rifty.code]).toEqual([gits, riftys]);
+  const own = ({ files }: { files: string[] }) => files.filter((f) => !f.startsWith('lib/.git/'));
+  const end = riftys === 0 ? git : before;
+  expect([rifty.head, rifty.index, own(rifty)]).toEqual([end.head, end.index, own(end)]);
+});
+it('`submodule.recurse` says nothing to a merge', async () => {
+  const setup = (r: Repo) => {
+    changedSubmodule('[submodule]\n\trecurse = true\n')(r);
+    const { out } = native(r.dir, ['commit-tree', 'other^{tree}', '-p', 'main', '-m', 'next']);
+    r.git('branch', 'next', out.trim());
+  };
+  const { git, rifty } = await both(setup, 'merge next');
+  expect([git.code, rifty.code]).toEqual([0, 0]);
+  expect([rifty.refs, rifty.index, rifty.files]).toEqual([git.refs, git.index, git.files]);
+});
 it('a changed file in a directory that becomes a file, the caller in it, beside fd-b: another reason than git', async () => {
   const setup = (r: Repo) => r.write('fd-b', 'b\n').git('add', 'fd-b').write('fd/x', 'mine\n');
   const { git, rifty } = await both(setup, 'checkout other', 'fd');

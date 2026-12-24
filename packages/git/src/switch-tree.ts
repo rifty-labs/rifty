@@ -50,6 +50,8 @@ export interface SwitchTreeInput {
   readonly force: boolean;
   /** Repo-relative directory of the caller: git keeps it when it empties. */
   readonly cwd: string | undefined;
+  /** git heeds `submodule.recurse`: in a switch, not in a merge. */
+  readonly recurses: boolean;
 }
 
 type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
@@ -259,10 +261,11 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       ?.filter((p) => !parentsOf(p).some((at) => taken.includes(at)));
     if (seen) refused.set('changed', seen);
     if (refused.size > 0) throw new CheckoutConflictError(refused);
-    // `submodule.recurse`: git looks for changes in a submodule before a file takes the place of a directory over it.
-    for (const [path, { mode }] of staged) {
+    // `submodule.recurse`: git looks for changes in a submodule before a file takes its place, or that
+    // of a directory over it. Here it is not looked into.
+    for (const [path, { mode }] of input.recurses ? staged : []) {
       if (mode !== GITLINK) continue;
-      const taken = parentsOf(path).some((over) => {
+      const taken = [path, ...parentsOf(path)].some((over) => {
         const to = changes.get(over)?.to;
         return to && to.mode !== GITLINK;
       });
@@ -272,7 +275,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       if (await recursesInto(io, gitdir))
         throw new NotImplementedError(
           'git.submodule.recurse',
-          `a file takes the place of a directory over ${path}`,
+          `a file takes the place of the submodule ${path}`,
         );
     }
   }
