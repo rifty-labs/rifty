@@ -30,7 +30,7 @@ Facts (2026-12-07, main + PR t3/isolate-host-url-legacy-bound):
 
 Steps bounded so far (no job is): `CI gate` «Download executed test ids», 5 min — first bounded
 on a hang seen in CI (the action held 175 s after its download finished, job 146723191374; a trip
-is the artifact service, not the PR); `unit-and-conformance` host-load step, 10 min; `e2e-chromium`
+is the artifact service, not the PR; it covers the step's three attempts, #1432); `unit-and-conformance` host-load step, 10 min; `e2e-chromium`
 packed step, 28 min (≥2× its ~820 s on EPYC 7763).
 
 Not measured: a test-file hang observed in CI; the merge queue's own limit on a candidate's checks.

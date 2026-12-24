@@ -680,6 +680,24 @@ describe('CI Node CLI eval oracle', () => {
   });
 });
 
+describe('artifact downloads (issue #1432)', () => {
+  it('every workflow retries through the repo action, whose last attempt is the verdict', () => {
+    for (const file of readdirSync('.github/workflows')) {
+      const text = readFileSync(join('.github/workflows', file), 'utf8');
+      expect(text, file).not.toContain('uses: actions/download-artifact');
+    }
+    const action = readFileSync('.github/actions/download-artifact/action.yml', 'utf8');
+    const attempts = action
+      .split(/\n {4}- /u)
+      .filter((step) => step.includes('uses: actions/download-artifact@'));
+    expect(attempts.map((step) => step.includes('continue-on-error: true'))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+});
+
 describe('Netlify previews', () => {
   it('build only for a ready, code-affecting PR; push deploys always', () => {
     const netlify = readFileSync('.github/workflows/netlify.yml', 'utf8');
