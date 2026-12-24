@@ -226,6 +226,18 @@ export const KERNEL_BUNDLE_OPTIONS: Readonly<BuildOptions> = {
 const NAME_HELPER = '__defProp(target,"name",{value,configurable:true})';
 const NAME_HELPER_OWN = '__defProp(target,"name",{__proto__:null,value,configurable:true})';
 
+/**
+ * The inline map without `names`: Node puts the name found there in place of a frame's own, and
+ * code reads the frame (`agent-base` looks for net's `node:https:request`).
+ */
+function withoutMapNames(code: string): string {
+  const mark = 'sourceMappingURL=data:application/json;base64,';
+  const at = code.lastIndexOf(mark) + mark.length;
+  const map = JSON.parse(Buffer.from(code.slice(at), 'base64').toString('utf8')) as object;
+  const bare = JSON.stringify({ ...map, names: [] });
+  return `${code.slice(0, at)}${Buffer.from(bare).toString('base64')}\n`;
+}
+
 export async function buildWorkerBundle(
   name: BundleName,
   outdir: string,
@@ -254,7 +266,7 @@ export async function buildWorkerBundle(
   if (code.length !== 2) throw new Error(`${name} worker bundle: esbuild's name helper not found`);
   const file = join(outdir, `${name}.mjs`);
   mkdirSync(outdir, { recursive: true });
-  writeFileSync(file, code.join(NAME_HELPER_OWN));
+  writeFileSync(file, withoutMapNames(code.join(NAME_HELPER_OWN)));
   return pathToFileURL(file);
 }
 

@@ -140,10 +140,11 @@ describe('kernel Worker bundle (#665)', () => {
     },
   );
 
-  it("a case Worker's stacks name the source files, not the bundle", async () => {
+  it("a case Worker's stacks name the source files and each frame's own function", async () => {
     const stack = await runInRifty({ code: 'console.log(new Error().stack)', stdin: [] });
     expect(stack).toMatch(/packages\/runtime-js\/src\/module-loader\/cjs\.ts:\d+:\d+/);
     expect(stack).not.toContain('case.mjs');
+    expect(stack).toMatch(/at Object\.defaultJsExtension \(/);
   });
 
   it('a thread built with the bundle options refuses CommonJS imported from ESM, not CommonJS required', async () => {
