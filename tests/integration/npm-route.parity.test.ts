@@ -164,6 +164,8 @@ describe('who answers', () => {
     ['run dev --silent', ['run', 'dev', '--silent']],
     ['--loglevel error run dev', ['run', '--loglevel', 'error', 'dev']],
     ['test -s -- -s', ['test', '-s', '--', '-s']],
+    ['run lint src test -- --fix', ['run', 'lint', 'src', 'test', '--', '--fix']],
+    ['test unit', ['test', 'unit']],
     ['--silent --prefix web install', ['--prefix', 'web', 'install', '--silent']],
     ['--loglevel=error run --prefix=web dev', ['--prefix=web', 'run', '--loglevel=error', 'dev']],
   ])('rifty: npm %s', (line, args) => {
@@ -177,6 +179,7 @@ describe('who answers', () => {
     ['run'],
     ['run -s'],
     ['run dev --if-present'],
+    ['run dev --port 1'],
     ['ls --all'],
     ['config get registry'],
     ['init -y'],

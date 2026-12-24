@@ -12,6 +12,7 @@ import {
   NPM_TEXT_OPTIONS,
   NPM_VALUE_OPTIONS,
 } from './npm-names.ts';
+import { scriptWords } from './npm-script-arguments.ts';
 
 export type NpmRoute =
   /** `args`: `--prefix` if only log level options came before it, the command by its name, the other words in order. */
@@ -167,15 +168,15 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
 }
 
 /**
- * A script by its name, `-- <its arguments>`: what rifty's runner reads as npm does. `npm run`
- * without a name lists the scripts; other options and operands are the original's.
+ * A script by its name and the words for it: what rifty's runner reads as npm does. `npm run`
+ * without a name lists the scripts; other options are the original's.
  */
 function plainScript(command: string, words: readonly string[]): boolean {
   const { rest } = takeIgnoreScripts(takeLogLevel(words).rest);
   const named = command === 'run' ? rest.slice(1) : rest;
   return (
     (command !== 'run' || (rest[0] !== undefined && !rest[0].startsWith('-'))) &&
-    (named.length === 0 || named[0] === '--')
+    scriptWords(named).flags.length === 0
   );
 }
 

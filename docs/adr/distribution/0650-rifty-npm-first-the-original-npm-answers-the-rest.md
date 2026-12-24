@@ -18,7 +18,7 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
 
 - **One table** (`glue/npm-route.ts`) over npm's own reading of its arguments (nopt, aliases,
   abbreviations; compared to the vendored npm by `npm-route.parity.test.ts`):
-  - rifty: `install`, `uninstall`; a script by its name with `-- <arguments>`;
+  - rifty: `install`, `uninstall`; a script by its name, with its arguments;
   - refused by name, with the way out: what changes the tree rifty keeps the record of (`ci`,
     `update`, `dedupe`, `prune`, `rebuild`, `link`, `audit fix`, `init --workspace` …). The original would drop the substitutes;
   - the original: the rest, a script with other options (`--if-present`) included.
