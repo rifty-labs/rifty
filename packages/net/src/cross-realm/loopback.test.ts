@@ -8,7 +8,7 @@ import { setImmediate as turn } from 'node:timers/promises';
 import type { HttpExchangeRequest } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exchangeWithPort } from '../http/exchange.ts';
-import { serveSiblingRealms } from './loopback.ts';
+import { portName, serveSiblingRealms } from './loopback.ts';
 import { holdPort } from './realm-life.ts';
 
 const teardowns: (() => unknown)[] = [];
@@ -150,7 +150,7 @@ describe('an exchange with a sibling realm', () => {
 describe('an exchange that breaks', () => {
   it('is reset when another realm took the port over: its server never saw the request', async () => {
     const release = holdPort(6015); // Of a realm whose thread is busy: it answers nothing.
-    const channel = new BroadcastChannel('rifty:loopback-port:6015');
+    const channel = new BroadcastChannel(portName(6015));
     teardowns.push(() => channel.close());
     const asked = once(channel, 'message');
     const answer = send(6015);

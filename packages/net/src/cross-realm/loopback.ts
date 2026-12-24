@@ -6,6 +6,7 @@
  */
 import { type HttpExchangeRequest, openHostBroadcastChannel } from '@riftydev/io';
 import { type PortHandler, bridgeHold, connectionClosed, holdLoop } from '../port-registrations.ts';
+import { channelNameFor } from '../ws/channel.ts';
 import {
   LAST_FRAMES_MS,
   REALM,
@@ -68,7 +69,8 @@ const MAX_CHUNK_BYTES = 64 * 1024;
  */
 const WINDOW_BYTES = 2.5 * 1024 * 1024;
 
-const portName = (port: number): string => `rifty:loopback-port:${port}`;
+export const portName = (port: number): string =>
+  channelNameFor(`ws://loopback-port.local:${port}/__rifty_loopback`);
 const exchangeName = (requestId: string): string => `rifty:loopback:${requestId}`;
 
 const randomId = (): string => Math.random().toString(36).slice(2);
