@@ -204,6 +204,21 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     (r) => edits(r),
     [x('--author', 'A <a@b> c'), x('-a', '--author', '<>')],
   ],
+  'a message of sign-offs alone is empty': [
+    (r) => edits(r).write('m', 'Signed-off-by: A <a@b>\n\nSigned-off-by: B\n'),
+    [
+      c('-a', '-m', 'Signed-off-by: A <a@b>'),
+      c('-aF', 'm'),
+      c('--amend', '-m', 'Signed-off-by: A <a@b>'),
+      c('--allow-empty', '-m', 'Signed-off-by:'),
+      c('--allow-empty', '-m', 'signed-off-by: A'),
+      c('-am', 'Signed-off-by: A\nx'),
+    ],
+  ],
+  'an author with a no-break space at the end': [
+    (r) => edits(r),
+    [x('--author', 'A\u00a0<a@b>'), x('-a', '--author', ' \t A \t <a@b>')],
+  ],
   'a path with nothing new, other changes staged': [
     (r) => edits(r).git('checkout', '-q', 'a').write('new', '1\n').git('add', 'new'),
     [x('a'), ['status', '-s'], x('a', '--allow-empty')],
@@ -594,6 +609,23 @@ it('a name in the index that is not UTF-8 is refused, not changed', async () => 
   expect([rifty.refs, rifty.index]).toEqual([before.git.refs, before.git.index]);
 });
 
+it('names in the last commit that are not UTF-8 are refused by path, not made one', async () => {
+  const named = (names: string[]) => (r: Repo) => {
+    const oid = native(r.dir, ['rev-parse', 'HEAD:a']).out.trim();
+    const list = names.map((name) => `100644 ${oid}\t${name}\0`).join('');
+    execFileSync('git', ['update-index', '-z', '--index-info'], {
+      cwd: r.dir,
+      input: Buffer.from(list, 'latin1'),
+    });
+    r.git('commit', '-qm', 'names').git('read-tree', 'HEAD~').write('b', '3\n');
+  };
+  const { rifty } = await both(named(['f\xfe', 'f\xff']), [x('b')]);
+  expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining('git.tree.name') }]);
+  // U+FFFD itself is a name.
+  const { git, rifty: kept } = await both(named(['f\xef\xbf\xbd']), [x('b')]);
+  expect(kept).toEqual(git);
+});
+
 it('an encoding of the configuration that is not UTF-8 is refused', async () => {
   for (const [name, code] of [
     ['ISO-8859-1', 128],
@@ -640,22 +672,30 @@ it('a repository rifty made keeps the executable bit', async () => {
 });
 
 it('a commit made whose last steps fail says so', async () => {
-  installMemoryFs();
-  load(base, '/r');
-  const fs = syncMirror();
-  fs.writeFileSync('/r/a', new TextEncoder().encode('3\n'));
-  const real = fs.renameSync;
-  fs.renameSync = (from) => {
-    throw new VfsError('EIO', from);
-  };
-  const run = await new Shell({ cwd: '/r', env: ENV }).run('git commit -qam x');
-  fs.renameSync = real;
-  expect(run.exitCode).toBe(1);
-  const to = join(root, 'half');
-  save('/r', to);
-  const [oid, subject] = native(to, ['log', '-1', '--format=%H %s']).out.trim().split(' ');
-  expect(subject).toBe('x');
-  expect(run.stderr).toContain(`the commit ${oid} is made`);
+  const fs = () => syncMirror() as unknown as Record<string, (...args: unknown[]) => unknown>;
+  for (const verb of ['renameSync', 'readFileBytesSync']) {
+    installMemoryFs();
+    load(base, '/r');
+    syncMirror().writeFileSync('/r/a', new TextEncoder().encode('3\n'));
+    const [real, write] = [fs()[verb], fs().writeFileSync];
+    let moved = false;
+    fs().writeFileSync = function (path, ...rest) {
+      moved ||= path === '/r/.git/refs/heads/main';
+      return write?.call(this, path, ...rest);
+    };
+    fs()[verb] = function (path, ...rest) {
+      if (moved) throw new VfsError('EIO', String(path));
+      return real?.call(this, path, ...rest);
+    };
+    const run = await new Shell({ cwd: '/r', env: ENV }).run('git commit -qam x');
+    fs()[verb] = real as () => unknown;
+    expect(run.exitCode, verb).toBe(1);
+    const to = join(root, `half-${verb}`);
+    save('/r', to);
+    const [oid, subject] = native(to, ['log', '-1', '--format=%H %s']).out.trim().split(' ');
+    expect(subject, verb).toBe('x');
+    expect(run.stderr, verb).toContain(`the commit ${oid} is made`);
+  }
 });
 
 it('a commit.cleanup of the configuration rifty lacks is refused', async () => {

@@ -47,7 +47,7 @@ import {
   renderRevisionAndPathAmbiguity,
   revisionExists,
 } from './_git-checkout.ts';
-import { doCommit, parseCommit } from './_git-commit.ts';
+import { commitMayWrite, doCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
@@ -2387,14 +2387,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
       return null;
     }
   }
-  if (sub === 'commit') {
-    try {
-      parseCommit(args);
-      return { kind: 'metadata', path: 'git' };
-    } catch {
-      return null;
-    }
-  }
+  if (sub === 'commit') return commitMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'fetch' || sub === 'push') return { kind: 'metadata', path: 'git' };
   if (sub === 'config') {
     const get = args.includes('--get');

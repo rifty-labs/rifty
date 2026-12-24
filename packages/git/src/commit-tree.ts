@@ -61,6 +61,10 @@ async function treeWith(
   leaves: ReadonlyMap<string, Leaf | undefined>,
 ): Promise<string | undefined> {
   const before = base === undefined ? [] : (await git.readTree({ ...repo, oid: base })).tree;
+  // Names that are not UTF-8 are read with U+FFFD: written back they are others, or two are one.
+  const odd = before.some(({ path }) => path.includes('\uFFFD'));
+  if (odd && (await git.writeTree({ ...repo, tree: before })) !== base)
+    throw new NotImplementedError('git.tree.name');
   const entries = new Map<string, TreeEntry>(before.map((entry) => [entry.path, entry]));
   const below = new Map<string, Map<string, Leaf | undefined>>();
   for (const [path, leaf] of leaves) {
@@ -246,6 +250,10 @@ export async function nextCommit(
   };
 }
 
+/** The branch has moved: the caller must not take the failure for one of the commit. */
+export const madeBut = (oid: string, error: unknown): Error =>
+  new Error(`the commit ${oid} is made, what follows it failed: ${error}`, { cause: error });
+
 /** What git takes away after a commit: the state of a revert or a merge that ended with it. */
 const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MERGE'];
 
@@ -262,7 +270,7 @@ export async function makeCommit(
   const repo = { fs, dir };
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
-  const [file, beside] = [joinPath(gitdir, 'index'), joinPath(gitdir, 'index.next')];
+  const [file, beside] = [joinPath(gitdir, 'index'), joinPath(gitdir, 'index.rifty')];
   const branch = await git.currentBranch({ ...repo, fullname: true });
   const oid = await git.writeCommit({ ...repo, commit: { ...words, tree, parent: parents } });
   try {
@@ -276,9 +284,7 @@ export async function makeCommit(
     if (index) await io.rename(beside, file);
     for (const state of ENDED) await io.unlink(joinPath(gitdir, state)).catch(absentOnProbe);
   } catch (error) {
-    throw new Error(`the commit ${oid} is made, what follows it failed: ${error}`, {
-      cause: error,
-    });
+    throw madeBut(oid, error);
   }
   return oid;
 }

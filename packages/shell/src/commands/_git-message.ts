@@ -6,3 +6,7 @@ export function tidy(message: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .replace(/^\n+|\n+$/g, '');
 }
+
+/** git counts a tidied message of `Signed-off-by: …` lines alone as none. */
+export const isEmptyMessage = (tidied: string): boolean =>
+  /^(?:Signed-off-by: .+(?:\n+|$))*$/.test(tidied);

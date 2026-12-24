@@ -7,6 +7,7 @@ import {
   cleanIdent,
   commitRefusal,
   isGitStatusMatrixCode,
+  madeBut,
   type makeGit,
   pathspecMatch,
   requireSupportedStatusEntries,
@@ -17,7 +18,7 @@ import { type PathspecMapper, renderCheckoutError } from './_git-checkout.ts';
 import { storageFailureOr } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { authorFrom, committerFrom, formatDate } from './_git-identity.ts';
-import { tidy } from './_git-message.ts';
+import { isEmptyMessage, tidy } from './_git-message.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 import { quotePath } from './_git-quote.ts';
 import { hasGlobMeta } from './_glob.ts';
@@ -129,6 +130,16 @@ export function parseCommit(args: readonly string[]): CommitPlan {
     throw new GitUsageError('No paths with --include/--only does not make sense.', 128);
   if (values.file !== undefined && messages.length > 0) throw clash('-m', '-F');
   return { on, messages, operands, ...values };
+}
+
+/** Not a line that is refused as it is read. */
+export function commitMayWrite(args: readonly string[]): boolean {
+  try {
+    parseCommit(args);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** git keeps other encodings and says so. */
@@ -253,7 +264,8 @@ async function commit(
     return mapPathspec(operand);
   });
   const [, name = '', email] = /^([^<]*)<([^>]*)>/.exec(plan.author ?? '') ?? [];
-  const named = email === undefined ? undefined : { name: name.trim(), email };
+  const named =
+    email === undefined ? undefined : { name: name.replace(/^[ \t]+|[ \t]+$/g, ''), email };
   // Else git looks through the history for one like it.
   if (plan.author !== undefined && named === undefined)
     throw lacking(COMMIT, 'author', plan.author);
@@ -303,7 +315,7 @@ async function commit(
     return 1;
   }
   // Hooks: `prepare-commit-msg`, `commit-msg`.
-  if (message === '') {
+  if (isEmptyMessage(message)) {
     ctx.stderr.write(`${EMPTY_COMMIT_MESSAGE_ERROR}\n`);
     return 1;
   }
@@ -313,8 +325,12 @@ async function commit(
   }
   const oid = await g.makeCommit(next, { message, author, committer });
   // Hook: `post-commit`.
-  await warnSkippedHooks(amend ? 'amend' : 'commit', g, root, ctx, on.verify);
-  if (!on.quiet) ctx.stdout.write(await summary(g, oid, amend));
+  try {
+    await warnSkippedHooks(amend ? 'amend' : 'commit', g, root, ctx, on.verify);
+    if (!on.quiet) ctx.stdout.write(await summary(g, oid, amend));
+  } catch (error) {
+    throw madeBut(oid, error);
+  }
   return 0;
 }
 
