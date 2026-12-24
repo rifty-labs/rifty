@@ -179,6 +179,7 @@ function state(dir: string) {
   const read = (...args: string[]) => native(dir, args).out;
   return {
     head: readFileSync(join(dir, '.git/HEAD'), 'utf8'),
+    config: read('config', '--local', '--list'),
     refs: read('for-each-ref', '--format=%(refname) %(objectname) %(upstream)'),
     index: read('ls-files', '-s'),
     status: read('status', '--short', '-uall', '--ignored'),
@@ -756,6 +757,52 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
     (r) => twoRemotes(r).git('config', 'checkout.defaultRemote', 'up'),
   ],
   'guessing off': ['checkout far', (r) => r.git('config', 'checkout.guess', 'false')],
+  'guessing set to nothing': ['checkout far', (r) => r.git('config', 'checkout.guess', '')],
+  'guessing set to no boolean': [
+    'checkout -f far',
+    (r) => r.write('f', 'mine\n').git('config', 'checkout.guess', 'oops'),
+  ],
+  'tracking set to no boolean': [
+    'checkout -f far',
+    (r) => r.write('f', 'mine\n').git('config', 'branch.autoSetupMerge', 'oops'),
+  ],
+  'a remote that fetches one branch': [
+    'checkout -f far',
+    (r) =>
+      r
+        .write('f', 'mine\n')
+        .git('config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main'),
+  ],
+  'a remote that fetches one branch, this one': [
+    'checkout far',
+    (r) => r.git('config', 'remote.origin.fetch', '+refs/heads/far:refs/remotes/origin/far'),
+  ],
+  'a remote that keeps its branches elsewhere': [
+    'checkout far',
+    (r) =>
+      r
+        .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/its/*')
+        .git('update-ref', 'refs/its/far', 'other'),
+  ],
+  'a file a remote keeps under another name': [
+    'checkout f',
+    (r) =>
+      r
+        .write('f', 'mine\n')
+        .git('config', 'remote.origin.fetch', '+refs/heads/f:refs/remotes/origin/far'),
+  ],
+  'one remote named as the start of another': [
+    'checkout b/far',
+    (r) =>
+      r
+        .git('config', 'remote.a.url', 'http://127.0.0.1:1/a')
+        .git('config', 'remote.a.fetch', '+refs/heads/*:refs/remotes/a/*')
+        .git('update-ref', 'refs/remotes/a/b/far', 'other'),
+  ],
+  'a branch named as a short id, there already': [
+    'checkout 1234',
+    (r) => r.git('update-ref', 'refs/remotes/origin/1234', 'main').git('branch', '1234', 'other'),
+  ],
   'tracking off': ['checkout far', (r) => r.git('config', 'branch.autoSetupMerge', 'false')],
   'guessing off, switch': ['switch far', (r) => r.git('config', 'checkout.guess', 'false')],
   'a name nobody has': ['checkout nope'],
@@ -766,6 +813,7 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
   'from a detached HEAD': ['checkout main', (r) => detached(r, 0)],
   'from a detached HEAD to its own commit': ['checkout other', (r) => detached(r, 0)],
   'from a detached HEAD to another commit': ['checkout main~0', (r) => detached(r, 0)],
+  'from a detached HEAD to the commit it is on': ['checkout HEAD~0', (r) => detached(r, 0)],
   'one loose commit': ['checkout main', (r) => detached(r, 1)],
   'one loose commit, switch': ['switch far', (r) => detached(r, 1)],
   'four loose commits': ['checkout -b n main', (r) => detached(r, 4)],
@@ -846,6 +894,22 @@ it.each(Object.keys(REMOTE))('%s', async (name) => {
   const [form, setup = () => {}] = REMOTE[name] as (typeof REMOTE)[string];
   const { git, rifty } = await both(setup, form);
   expect(rifty).toEqual(git);
+});
+
+it('checkout -f of a tag of a tree changes nothing, whatever branch a remote has', async () => {
+  const { git, rifty } = await both(
+    (r) => r.git('tag', 'far', 'HEAD^{tree}').write('f', 'mine\n'),
+    'checkout -f far',
+  );
+  expect(git).toMatchObject({
+    code: 128,
+    err: "fatal: Cannot switch branch to a non-commit 'far'\n",
+  });
+  expect(rifty).toEqual({
+    ...git,
+    code: 1,
+    err: "error: pathspec 'far' did not match any file(s) known to git\n",
+  });
 });
 
 it('checkout ./same restores the file, whatever branch a remote has', async () => {

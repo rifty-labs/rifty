@@ -189,7 +189,7 @@ export function renderSwitch(
   if (res.left) renderLeft(res.left, ctx);
   if (res.detached) {
     const headLine = `HEAD is now at ${res.oid?.slice(0, 7)} ${res.headSubject}\n`;
-    if (detachedStyle === 'switch' || res.left) {
+    if (detachedStyle === 'switch' || res.left || res.previousRef === res.oid) {
       // Asked for with `--detach`, or detached already: no advisory block.
       ctx.stderr.write(headLine);
       return;

@@ -19,6 +19,10 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | behind | `Your branch is behind 'origin/main' by 1 commit, and can be fast-forwarded.` + `  (use "git pull" to update your local branch)` | nothing |
 | upstream deleted | `Your branch is based on 'origin/main', but the upstream is gone.` + `  (use "git branch --unset-upstream" to fixup)` | nothing |
 | a carried-over file that became a link / got only another mode / has a non-ASCII name | `T`, `M`, the name quoted | `M`, no line, the name as is |
+| leaving loose commits with `advice.detachedHead=false` / `core.abbrev=12` / a subject on two lines | no advice on `git branch`, 12 characters, the lines joined | the advice, 7 characters, the first line |
+| a new branch with `branch.autoSetupRebase=always` | `… by rebasing.`, `branch.<name>.rebase=true` | neither |
+| a new branch with `branch.autoSetupMerge=inherit` | stderr: `warning: asked to inherit tracking from …` | no warning; no upstream, as in git |
+| `switch <name> --` | switches | `Not implemented: git.switch.` |
 | `checkout -f` on an unborn branch | `fatal: You are on a branch yet to be born` | `fatal: Could not find refs/heads/<name>.` |
 
 `git status` has the upstream lines too. Contract sketch: one count of commits on each side for both

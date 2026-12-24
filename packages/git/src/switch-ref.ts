@@ -113,9 +113,10 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
     await git.writeRef({ fs, dir, ref: 'HEAD', value: to as string, force: true });
   }
   if (upstream) {
-    await git.setConfig({ fs, dir, path: `branch.${ref}.remote`, value: upstream.remote });
     const merge = `refs/heads/${upstream.branch}`;
+    // A new key goes to the top of its section: git has `remote` there.
     await git.setConfig({ fs, dir, path: `branch.${ref}.merge`, value: merge });
+    await git.setConfig({ fs, dir, path: `branch.${ref}.remote`, value: upstream.remote });
   }
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 
@@ -140,30 +141,66 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
 
 const subjectOf = (message = ''): string => message.split('\n', 1)[0] as string;
 
-/** git's spellings of a false config value. */
-const OFF = /^(false|no|off|0)$/i;
+type Repo = Pick<SwitchRepo, 'fs' | 'dir'>;
+
+const configOf = async ({ fs, dir }: Repo, path: string): Promise<string | undefined> => {
+  const value: unknown = await git.getConfig({ fs, dir, path });
+  return value === undefined ? undefined : String(value);
+};
+
+/** `git_config_bool`. */
+function isOn(path: string, value: string): boolean {
+  if (/^(true|yes|on)$/i.test(value)) return true;
+  if (/^(false|no|off|)$/i.test(value)) return false;
+  if (/^[-+]?\d+$/.test(value)) return Number(value) !== 0;
+  throw new Error(`bad boolean config value '${value}' for '${path.toLowerCase()}'`);
+}
+
+/** Where a refspec `[+]from:to` puts a ref; nothing for a ref it does not name. */
+function mapRef(from: string, to: string, ref: string): string | undefined {
+  const [head, tail] = from.split('*') as [string, string?];
+  if (tail === undefined) return from === ref ? to : undefined;
+  if (ref.length <= head.length + tail.length) return undefined;
+  if (!ref.startsWith(head) || !ref.endsWith(tail)) return undefined;
+  return to.replace('*', () => ref.slice(head.length, ref.length - tail.length));
+}
+
+/** What each remote fetches: its branches and the refs they are kept at. */
+async function fetched({ fs, dir }: Repo) {
+  const specs: { remote: string; branch: string; kept: string }[] = [];
+  for (const { remote } of await git.listRemotes({ fs, dir })) {
+    for (const spec of await git.getConfigAll({ fs, dir, path: `remote.${remote}.fetch` })) {
+      const [branch, kept] = String(spec).replace(/^\+/, '').split(':');
+      if (branch && kept) specs.push({ remote, branch, kept });
+    }
+  }
+  return specs;
+}
 
 export async function guessRemoteBranch(
-  { fs, dir }: { fs: GitFs; dir: string },
+  repo: Repo,
   name: string,
   file?: string,
 ): Promise<string | undefined> {
+  const { fs, dir } = repo;
   if (!isBranchName(name)) return undefined;
-  const config = async (path: string) => git.getConfig({ fs, dir, path });
-  if (OFF.test(String(await config('checkout.guess')))) return undefined;
-  const having: string[] = [];
-  for (const { remote } of await git.listRemotes({ fs, dir })) {
-    const ref = `refs/remotes/${remote}/${name}`;
-    if (await git.resolveRef({ fs, dir, ref }).catch(orAbsent)) having.push(remote);
+  if (!isOn('checkout.guess', (await configOf(repo, 'checkout.guess')) ?? 'true')) return undefined;
+  // A tag of a tree or a file: the name is taken, though it names no commit.
+  if (await git.resolveRef({ fs, dir, ref: `refs/tags/${name}` }).catch(orAbsent)) return undefined;
+  const having = new Map<string, string>();
+  for (const { remote, branch, kept } of await fetched(repo)) {
+    const ref = mapRef(branch, kept, `refs/heads/${name}`);
+    if (!ref || having.has(remote)) continue;
+    if (await git.resolveRef({ fs, dir, ref }).catch(orAbsent)) having.set(remote, ref);
   }
-  const preferred = await config('checkout.defaultRemote');
-  const remote = having.length > 1 ? having.find((each) => each === preferred) : having[0];
-  if (having.length === 0) return undefined;
-  if (remote === undefined) throw new RemoteBranchAmbiguityError(name, having);
+  if (having.size === 0) return undefined;
+  const preferred = (await configOf(repo, 'checkout.defaultRemote')) ?? '';
+  const [only] = having.size > 1 ? [having.get(preferred)] : having.values();
+  if (only === undefined) throw new RemoteBranchAmbiguityError(name, [...having.keys()]);
   if (file !== undefined && (await fs.promises.lstat(`${dir}/${file}`).catch(absentOnProbe))) {
     throw new FileOrRemoteBranchError(name);
   }
-  return `refs/remotes/${remote}/${name}`;
+  return only;
 }
 
 /** A deleted branch `x/y` leaves an empty directory where a branch `x` goes. */
@@ -181,17 +218,21 @@ async function clearRefDirectory({ fs, dir }: SwitchRepo, name: string): Promise
 /** The configured remote's branch a start point names: the new branch follows it. */
 async function remoteBranch({ fs, dir }: SwitchRepo, name: string, start: string) {
   if (/[~^]|@\{/.test(start)) return null;
-  const setup = String(await git.getConfig({ fs, dir, path: 'branch.autoSetupMerge' }));
-  if (OFF.test(setup)) return null;
+  const setting = 'branch.autoSetupMerge';
+  const setup = (await configOf({ fs, dir }, setting)) ?? 'true';
+  // `inherit` copies the upstream of the start point, and a remote branch has none.
+  if (setup === 'inherit') return null;
+  if (!['always', 'simple'].includes(setup) && !isOn(setting, setup)) return null;
   let full = await git.expandRef({ fs, dir, ref: start }).catch(orAbsent);
   if (full?.startsWith('refs/remotes/') && full.endsWith('/HEAD')) {
     full = await git.resolveRef({ fs, dir, ref: full, depth: 2 });
   }
-  for (const { remote } of await git.listRemotes({ fs, dir })) {
-    const prefix = `refs/remotes/${remote}/`;
-    if (!full?.startsWith(prefix)) continue;
-    const branch = full.slice(prefix.length);
-    return setup === 'simple' && branch !== name ? null : { remote, branch };
+  if (full === undefined) return null;
+  for (const { remote, branch, kept } of await fetched({ fs, dir })) {
+    const source = mapRef(kept, branch, full);
+    if (!source?.startsWith('refs/heads/')) continue;
+    const short = source.slice('refs/heads/'.length);
+    return setup === 'simple' && short !== name ? null : { remote, branch: short };
   }
   return null;
 }

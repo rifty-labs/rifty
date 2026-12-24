@@ -22,6 +22,7 @@ import {
   PathspecError,
   assertCorsReachable,
   assertSupportedTransport,
+  isGitNotFound,
   mapGitNetworkError,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
@@ -197,10 +198,11 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    if (/^[0-9a-f]{4,39}$/i.test(ref)) {
+    return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
+      // A branch `1234` comes before the commit whose id starts so.
+      if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
       return git.expandOid({ fs, dir, oid: ref });
-    }
-    return git.resolveRef({ fs, dir, ref });
+    });
   };
 
   const peelTag = async (oid: string): Promise<{ oid: string; type: string }> => {
