@@ -37,6 +37,7 @@ declare const self: DedicatedWorkerGlobalScope;
 // that barrel's re-exports put what runs a program in its importer's start graph (ADR-0620).
 export {
   installNoCoiChildFsOwner,
+  noCoiCallerEnded,
   noCoiNpmFallback,
   noCoiNpmImageUrl,
   noCoiSandboxId,

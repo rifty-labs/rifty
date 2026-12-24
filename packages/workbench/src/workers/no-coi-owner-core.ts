@@ -26,6 +26,7 @@ import {
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
   invalidateRuntimeWorkerModules,
+  noCoiCallerEnded,
   noCoiNpmFallback,
   noCoiNpmImageUrl,
   releaseSandboxToolchainResidentTransition,
@@ -689,9 +690,10 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     await mountNpm(url, activeCommand.controller.signal);
     return null;
   });
-  getKernelHandlers().register(NPM_INSTALL, (call, caller) => {
+  getKernelHandlers().register(NPM_INSTALL, (call) => {
     if (activeCommand === null) throw new Error('npm: no command is running');
-    return activeCommand.installs.handle(call, caller);
+    const detached = noCoiCallerEnded((call as { caller: string }).caller);
+    return activeCommand.installs.handle(call, { detached });
   });
   closeToolchainWorker = installToolchainCloseSignal();
   setRuntimeWorkerFsComposition(() => {

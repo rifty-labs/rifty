@@ -47,7 +47,7 @@ fs.writeFileSync('package.json', '{"name":"stopped","version":"1.0.0"}');
 const child = cp.spawn(process.execPath, [process.env.NPM_CLI ?? '/usr/local/lib/node_modules/npm/bin/npm-cli.js', 'install', 'never-answered'], { stdio: 'ignore' });
 setTimeout(() => child.kill(signal), 3000);
 child.on('close', async (code, by) => {
-  // rifty saves the package first; a killed npm (in no-COI any signal kills) puts it back a moment later.
+  // rifty saves the package first; a killed npm puts it back a moment later.
   const same = () => fs.readFileSync('package.json', 'utf8') === '{"name":"stopped","version":"1.0.0"}';
   for (let i = 0; i < 40 && !same(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
   const untouched = same();
@@ -84,6 +84,17 @@ setTimeout(() => {
     first.kill('SIGKILL');
   });
 }, 1500);
+`;
+
+/** While an install waits for its registry, a command the original npm answers; then the install is stopped. */
+const BESIDE = `const cp = require('node:child_process');
+const child = cp.spawn('npm', ['install', 'never-answered'], { stdio: 'ignore' });
+let asked;
+setTimeout(() => cp.execFile('npm', ['pkg', 'get', 'name'], (error, stdout) => {
+  asked = [error ? error.code : 0, stdout];
+  child.kill('SIGTERM');
+}), 1500);
+child.on('close', (code, by) => console.log(JSON.stringify({ code, by, asked })));
 `;
 
 /** Two installs at once, each in its directory. */
@@ -126,6 +137,7 @@ export const FILES = {
     scripts: { make: 'node make.cjs inherit' },
   }),
   '.npmrc': 'update-notifier=false\nprogress=false\ncolor=false\naudit=false\nfund=false\n',
+  'beside.cjs': BESIDE,
   'inner.cjs': INNER,
   'make.cjs': MAKE,
   'pair.cjs': PAIR,

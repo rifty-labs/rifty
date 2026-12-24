@@ -18,7 +18,7 @@ export interface ProjectNpmOptions {
   readonly url: string;
   readonly registry: string | undefined;
   readonly mode?: NpmImageMode;
-  /** Serializes the first use across PTYs (the package FIFO). */
+  /** `replace`: serializes the first use across PTYs (the package FIFO). */
   readonly serialize: (signal: AbortSignal, mount: () => Promise<void>) => Promise<unknown>;
   /** Made at owner start, inherited by every Worker; `null` without growable shared memory. */
   readonly mirror: SharedArrayBuffer | null;
@@ -40,7 +40,7 @@ export function createProjectNpm(options: ProjectNpmOptions) {
     mode,
     async prepare(signal: AbortSignal) {
       if (full) return;
-      await options.serialize(signal, async () => {
+      const mount = async () => {
         signal.throwIfAborted();
         if (closed) throw new Error('npm image: project closed');
         if (full) return;
@@ -50,13 +50,16 @@ export function createProjectNpm(options: ProjectNpmOptions) {
           base,
           replace ? undefined : { registry: options.registry ?? null },
         );
+        if (full) return;
         mounted.mount(npmMount(authority, image, base, replace));
         full = true;
         // Nothing writes the image after this: its only holder is the mount, which refuses writes.
         if (mirror === null || closed) return;
         publisher = new ShmMirrorPublisher(image, { buffer: mirror });
         publisher.cover(`${base}${NPM_IMAGE_MIRROR_ROOT}`);
-      });
+      };
+      // Beside rifty's npm it waits for no install: the program that started one may be who asks.
+      await (replace ? options.serialize(signal, mount) : mount());
     },
     /** Project close or failed open: guests ask the owner from the next call on. */
     close() {

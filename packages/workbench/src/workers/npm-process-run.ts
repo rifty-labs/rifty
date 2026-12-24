@@ -1,7 +1,6 @@
 /** rifty's own npm inside the npm process of a guest: its scripts start as npm starts them. */
 import { loadBuiltin } from '@riftydev/io';
 import type { ProcessExit } from '@riftydev/shell';
-import { npmEnvValue } from '../glue/npm-config.ts';
 import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import { createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -58,13 +57,8 @@ export async function runNpmHere(
       vfs: new SyncMirrorVfs(),
       runScript: (_name, line, ctx) => runLine(line, ctx.cwd, npmScriptEnv(ctx.env), proc),
     },
-    (specs, ctx, command) => {
-      // Said even when it is the default: the owner reads the project's `.npmrc` again.
-      const env = npmEnvValue(ctx.env, 'loglevel')
-        ? ctx.env
-        : { ...ctx.env, npm_config_loglevel: 'notice' };
-      return installInOwner({ args: [command, ...specs], cwd: ctx.cwd, env }, proc, owner);
-    },
+    (specs, ctx, command) =>
+      installInOwner({ args: [command, ...specs], cwd: ctx.cwd, env: ctx.env }, proc, owner),
   );
   const exit = await npm([...args], {
     cwd: proc.cwd(),

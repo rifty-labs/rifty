@@ -51,25 +51,52 @@ interface ChildCaller {
   callerPid: number;
   /** Ends with the child, as on a kernel ring (SyncRpcCallerContext). */
   readonly detached: AbortSignal;
+}
+
+interface Caller {
+  /** The kernel finds the Worker a call came by through this object: those under a child call as it. */
+  readonly context: ChildCaller;
+  readonly ended: AbortSignal;
   end(): void;
 }
 
-const callers = new Map<string, ChildCaller>();
+const callers = new Map<string, Caller>();
 
 /** `within`: the process that started it, whose end ends it too. */
-function admitCaller(token: string, callerPid: number, within?: AbortSignal): ChildCaller {
+function admitCaller(token: string, within?: Caller): Caller {
   const lifetime = new AbortController();
-  const caller: ChildCaller = {
-    callerPid,
-    detached: lifetime.signal,
+  const caller: Caller = {
+    context: within?.context ?? { callerPid: 0, detached: lifetime.signal },
+    ended: lifetime.signal,
     end() {
       callers.delete(token);
       lifetime.abort();
     },
   };
   callers.set(token, caller);
-  within?.addEventListener('abort', caller.end, { once: true, signal: lifetime.signal });
+  within?.ended.addEventListener('abort', caller.end, { once: true, signal: lifetime.signal });
   return caller;
+}
+
+function liveCaller(token: string): Caller {
+  const caller = callers.get(token);
+  if (caller === undefined) throw new Error('child filesystem route is no longer live');
+  return caller;
+}
+
+function callerOf(endpoint: string): string {
+  // `globalThis.`: no free `URL` in a bundle that also holds a class named `URL` (builtins/url.ts).
+  return new globalThis.URL(endpoint).searchParams.get('caller')!;
+}
+
+/** This child, for {@link noCoiCallerEnded}. */
+export function noCoiCaller(): string {
+  return callerOf(noCoiChildTransport().endpoint);
+}
+
+/** In the owner: ends with that very process, where a call's `detached` ends with the child above it. */
+export function noCoiCallerEnded(caller: string): AbortSignal {
+  return liveCaller(caller).ended;
 }
 
 /** A child tells the owner of each process it starts, and of its end. */
@@ -83,24 +110,24 @@ export function openNoCoiChildRoute(inherited: boolean): {
 } {
   const base = noCoiChildTransport();
   const token = crypto.randomUUID();
-  // `globalThis.`: no free `URL` in a bundle that also holds a class named `URL` (builtins/url.ts).
+  // `globalThis.`: see `callerOf`.
   const endpoint = new globalThis.URL(base.endpoint);
   endpoint.searchParams.set('caller', token);
-  const context = admitCaller(token, 0);
+  const { context, end } = admitCaller(token);
   if (!inherited)
     return {
       transport: { ...base, endpoint: endpoint.href, allowedCommands: ownerCommands?.() },
       context,
-      close: context.end,
+      close: end,
     };
   const tell = tellOwner;
   if (tell === undefined) throw new Error('a no-COI child has no route to its owner');
-  tell(CHILD_CALLER, { token });
+  tell(CHILD_CALLER, { token, within: noCoiCaller() });
   return {
     transport: { ...base, endpoint: endpoint.href },
     context,
     close: () => {
-      context.end();
+      end();
       tell(CHILD_CALLER, { token, ended: true });
     },
   };
@@ -171,10 +198,10 @@ export function installNoCoiChildFsOwner(
     });
     const handlers = getKernelHandlers();
     installRuntimeJsFsHandlers(handlers, syncMirror);
-    handlers.register(CHILD_CALLER, (raw, parent) => {
-      const { token, ended } = raw as { token: string; ended?: true };
-      if (ended) callers.get(token)?.end();
-      else admitCaller(token, parent?.callerPid ?? 0, parent?.detached);
+    handlers.register(CHILD_CALLER, (raw) => {
+      const call = raw as { token: string; within: string } | { token: string; ended: true };
+      if ('ended' in call) callers.get(call.token)?.end();
+      else admitCaller(call.token, liveCaller(call.within));
       return null;
     });
     port.onmessage = async (request: MessageEvent) => {
@@ -183,10 +210,9 @@ export function installNoCoiChildFsOwner(
       try {
         if (!(request.data?.bytes instanceof Uint8Array))
           throw new TypeError('child FS request must be bytes');
-        const caller = callers.get(request.data.caller);
-        if (caller === undefined) throw new Error('child filesystem route is no longer live');
+        const { context } = liveCaller(request.data.caller);
         const decoded = decodeRequest(request.data.bytes);
-        const value = await handlers.dispatch(decoded, caller);
+        const value = await handlers.dispatch(decoded, context);
         reply.postMessage(
           value instanceof Uint8Array ? encodeBinaryReply(value) : encodeReply({ ok: true, value }),
         );
@@ -202,7 +228,7 @@ export function installNoCoiChildFsOwner(
 /** Native synchronous XHR blocks only this child Worker; the owner stays async. */
 export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
   const NativeXHR = XMLHttpRequest;
-  // `globalThis.`: see `openNoCoiChildRoute`.
+  // `globalThis.`: see `callerOf`.
   const marked = new globalThis.URL(endpoint).searchParams.get('answers') === 'marked';
   const exchange = (bytes: Uint8Array): unknown => {
     const xhr = new NativeXHR();

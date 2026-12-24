@@ -114,11 +114,16 @@ describe('a process a child started', () => {
     );
     const first = owner.openNoCoiChildRoute(false);
     const signals: AbortSignal[] = [];
-    getKernelHandlers().register('seen', (_call, caller) => void signals.push(caller!.detached!));
+    const routes: unknown[] = [];
+    getKernelHandlers().register('seen', (call, route) => {
+      signals.push(owner.noCoiCallerEnded(call as string));
+      routes.push(route);
+    });
+    const callerOf = (endpoint: string) => new URL(endpoint).searchParams.get('caller')!;
     const ask = (endpoint: string, method: string, payload: unknown) =>
       port1.onmessage!.call(port1, {
         data: {
-          caller: new URL(endpoint).searchParams.get('caller'),
+          caller: callerOf(endpoint),
           bytes: encodeRequest({ method, payload }),
         },
         ports: [new MessageChannel().port1],
@@ -128,7 +133,10 @@ describe('a process a child started', () => {
       return null;
     });
     const [killed, left] = [child.openNoCoiChildRoute(true), child.openNoCoiChildRoute(true)];
-    for (const { transport } of [first, killed, left]) await ask(transport.endpoint, 'seen', {});
+    for (const { endpoint } of [first.transport, killed.transport, left.transport])
+      await ask(endpoint, 'seen', callerOf(endpoint));
+    // The kernel's signals go down by this very object: one for the child and those under it.
+    expect(routes.map((route) => route === first.context)).toEqual([true, true, true]);
     const aborted = () => signals.map((signal) => signal.aborted);
     expect(aborted()).toEqual([false, false, false]);
     killed.close();

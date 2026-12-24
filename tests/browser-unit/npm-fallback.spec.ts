@@ -143,3 +143,17 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
     await closeOwner(page);
   }
 });
+
+test('an install that runs does not hold the first command of the original npm', async ({
+  page,
+}) => {
+  const node = install.onNode(['beside.cjs']);
+  const image = buildNpmImage();
+  await install.routeRegistry(page);
+  const { line } = await open(page, () => image, install.FILES);
+  try {
+    expect([(await line('node beside.cjs')).out]).toEqual(await node);
+  } finally {
+    await closeOwner(page);
+  }
+});

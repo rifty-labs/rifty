@@ -16,6 +16,9 @@ code: [packages/workbench/src/workers/npm-install-route.ts, packages/workbench/s
   terminal; the npm process of a program has read `exit` and ended. Read in the code, not run.
 - `npm install --force false ms`, `--prefer-offline true ms`: npm 11.21.3 installs `ms` alone (nopt: a flag
   takes a following `true` or `false`); rifty takes the word as a package and fails with 404.
+- `npm install ms -C=third`, and `--prefix` given twice: npm 11.21.3 takes `third`, and the last one; rifty
+  refuses both as an unsupported flag.
+- `npm install --prefix none` with nothing to install and no such directory: npm exits with 254, rifty with 1.
 
 ## Next
 

@@ -1,7 +1,11 @@
 import { registerBuiltins } from '@riftydev/io';
 import { installHttpRegistry } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
-import { installNoCoiChildWorker, noCoiNpmImageUrl } from '@riftydev/runtime-js/internal';
+import {
+  installNoCoiChildWorker,
+  noCoiCaller,
+  noCoiNpmImageUrl,
+} from '@riftydev/runtime-js/internal';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
 import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
@@ -46,7 +50,7 @@ export function startNoCoiChild(): void {
       if (originalNpm()) return Promise.resolve(undefined);
       const mount = () => void call(NPM_MOUNT, {});
       return enterNpm(entry, globalThis.process, {
-        install: (message) => call(NPM_INSTALL, message),
+        install: (message) => call(NPM_INSTALL, { ...message, caller: noCoiCaller() }),
         ...(noCoiNpmImageUrl() === undefined ? {} : { mount }),
       });
     },

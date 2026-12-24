@@ -535,7 +535,7 @@ Set `toolchain: { workerUrl, registryUrl }` when creating the sandbox to allow
 project/agent `npm install [<pkg>…]`. The captured endpoint survives restart;
 `toolchain.registryConnected` is a readonly configuration fact, not a probe.
 The command uses the same installer/claims/activation as host toolchain.install.
-It needs the opened project's package.json; registry semver/tag specs and
+Given packages, it makes a package.json that is not there; registry semver/tag specs and
 `-D`/`--save-dev`, `-E`/`--save-exact`, `-S`/`--save`, `--prefer-online` are supported.
 Manifest/lock dependency maps save resolved npm ranges; failed acquisition restores
 our manifest edit. Concurrent edits remain intact and cannot certify an install.
@@ -543,7 +543,8 @@ our manifest edit. Concurrent edits remain intact and cannot certify an install.
 Omitting the connection is valid: shell install fails before install writes/fetch
 with `sandboxErrorKind(outcome.error) === 'registry-missing'`. Existing dependencies
 remain usable. Per-call host `install({ registryUrl })` does not connect later shell
-calls. Install shares command busy/Stop and project readonly policy; no queue.
+calls. Install shares command busy/Stop and project readonly policy; installs that programs
+of one command start go one at a time.
 Unsupported specs, flags and lifecycle scripts retain their existing loud errors.
 
 ### Agent files and commands without COI

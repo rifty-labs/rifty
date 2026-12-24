@@ -413,6 +413,23 @@ describe('npm-shell-command — happy path', () => {
     expect(shell.cwd).toBe('/proj/src');
   });
 
+  it('installs nothing in a --prefix that is not there: fails as npm does, and does not make it', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const shell = new Shell({ cwd: '/proj' });
+    const { install } = makeRealInstall();
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
+    );
+    const result = await runShell(shell, 'npm --prefix none install');
+    expect(result.exitCode).toBe(1);
+    expect(result.rec.stderr.join('')).toContain(
+      "ENOENT: no such file or directory, open '/proj/none/package.json'",
+    );
+    expect(await vfs.exists('/proj/none')).toBe(false);
+  });
+
   it('installs at an explicit relative --prefix without changing shell cwd', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/src', { recursive: true });
