@@ -85,6 +85,7 @@ function assign({ state, report }: Call, name: string, value: string): boolean {
   } catch (error) {
     if (!(error instanceof Unassignable)) throw error;
     report(error.message);
+    if (error.ends) throw new Exit(1);
     return false;
   }
 }

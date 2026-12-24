@@ -40,15 +40,6 @@ function bash(line: string, env: Record<string, string> = {}) {
   }
 }
 
-/** In one second of the clock (bash's can lag by a tick): else again. */
-async function still<T>(run: () => T | Promise<T>): Promise<T> {
-  for (;;) {
-    const start = Math.floor((Date.now() - 20) / 1000);
-    const result = await run();
-    if (Math.floor(Date.now() / 1000) === start) return result;
-  }
-}
-
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -72,6 +63,7 @@ const SEEDED = [
   'RANDOM=5 env | grep ^RANDOM=',
   'x=$RANDOM env > f; grep ^x= f; y=$RANDOM z=$RANDOM cat < f | grep ^x; echo $RANDOM',
   'x=$((RANDOM = 7)) cat < /dev/null; echo $RANDOM',
+  'x=$RANDOM true; RANDOM+=1; echo $RANDOM; RANDOM=7 true; echo $RANDOM',
   'export RANDOM; env | grep ^RANDOM=; echo $RANDOM',
   'export RANDOM=7; env | grep ^RANDOM=; echo $RANDOM',
   'read RANDOM <<< 7; echo $RANDOM',
@@ -101,7 +93,14 @@ const REST = [
   'export UID=3 z=1; env | grep "^UID="; echo $UID',
   'set -e; UID=3 echo ran; echo after',
   'set -e; UID=3 true || echo b; echo after',
-  'set -e; for UID in 1; do echo in; done || echo b; echo after',
+  ...[
+    'for UID in 1; do echo in; done',
+    'export UID=3',
+    'read UID <<< 3',
+    '((UID++))',
+    'for ((UID = 1; ; )); do break; done',
+    'unset UID',
+  ].map((refused) => `set -e; ${refused} || echo b; echo after`),
   'unset x UID y; echo after $?',
   'unset PPID EUID; echo after $?',
   ': $((UID = 3)); echo after',
@@ -117,39 +116,50 @@ const REST = [
   ': ${UID:=3} ${UID:?no}; echo $?',
 ];
 
-// The numbers asked for are given, not counted.
+// Recorded on bash 5.2.37 and 5.3: live, a second can pass in between.
 const COUNTED = [
-  'SECONDS=0; echo $SECONDS',
-  'SECONDS=70; echo ${SECONDS}s $((SECONDS / 60))m ${#SECONDS}',
-  ...['abc', '""', '-3', '2+3', '0x10', '010', "' 7 '", '+5', '1.5', '5x'].map(
-    (value) => `SECONDS=${value}; echo $SECONDS`,
-  ),
-  'SECONDS=9223372036854775808; echo $SECONDS',
-  'SECONDS=7; (echo $SECONDS; SECONDS=9; echo $SECONDS); echo $SECONDS',
-  'SECONDS=7; echo $((SECONDS += 3)) $SECONDS $((SECONDS++)) $SECONDS',
-  'SECONDS=7; SECONDS+=1; echo $SECONDS',
-  'SECONDS=7; SECONDS=1 true; echo $SECONDS',
-  // An integer from its first reading on.
-  'SECONDS=7; x=$SECONDS; SECONDS+=5; echo $SECONDS; SECONDS=2+3; echo $SECONDS',
-  'SECONDS=7; (x=$SECONDS); SECONDS+=5; echo $SECONDS',
-  'SECONDS=7; export SECONDS; env | grep ^SECONDS=',
-  'SECONDS=3; read SECONDS <<< 8; echo $SECONDS',
-  'unset SECONDS; echo "[$SECONDS]"; SECONDS=5; echo $SECONDS',
-  'EPOCHSECONDS=5; echo $? $((EPOCHSECONDS > 1000)) ${#EPOCHSECONDS}',
-  'unset EPOCHSECONDS; echo "[$EPOCHSECONDS]"; EPOCHSECONDS=5; echo $EPOCHSECONDS',
-];
+  ['SECONDS=0; echo $SECONDS', '0\n'],
+  ['SECONDS=70; echo ${SECONDS}s $((SECONDS / 60))m ${#SECONDS}', '70s 1m 2\n'],
+  ['SECONDS=abc; echo $SECONDS', '0\n'],
+  ['SECONDS=""; echo $SECONDS', '0\n'],
+  ['SECONDS=-3; echo $SECONDS', '-3\n'],
+  ['SECONDS=2+3; echo $SECONDS', '0\n'],
+  ['SECONDS=0x10; echo $SECONDS', '0\n'],
+  ['SECONDS=010; echo $SECONDS', '10\n'],
+  ["SECONDS=' 7 '; echo $SECONDS", '7\n'],
+  ['SECONDS=+5; echo $SECONDS', '5\n'],
+  ['SECONDS=1.5; echo $SECONDS', '0\n'],
+  ['SECONDS=5x; echo $SECONDS', '0\n'],
+  ['SECONDS=9223372036854775808; echo $SECONDS', '0\n'],
+  ['SECONDS=7; (echo $SECONDS; SECONDS=9; echo $SECONDS); echo $SECONDS', '7\n9\n7\n'],
+  ['SECONDS=7; echo $((SECONDS += 3)) $SECONDS $((SECONDS++)) $SECONDS', '10 10 10 11\n'],
+  ['SECONDS=7; SECONDS+=1; echo $SECONDS', '71\n'],
+  ['SECONDS=7; SECONDS=1 true; echo $SECONDS', '7\n'],
+  ['SECONDS=7; x=$SECONDS; SECONDS+=5; echo $SECONDS; SECONDS=2+3; echo $SECONDS', '12\n5\n'],
+  ['SECONDS=7; (x=$SECONDS); SECONDS+=5; echo $SECONDS', '75\n'],
+  ['SECONDS=010; echo $SECONDS; SECONDS+=5; echo $SECONDS', '10\n15\n'],
+  ['((SECONDS = 7)); SECONDS+=5; echo $SECONDS', '12\n'],
+  ['SECONDS=7; SECONDS=1 true; SECONDS+=5; echo $SECONDS', '12\n'],
+  ['SECONDS=7; export SECONDS; env | grep ^SECONDS=', 'SECONDS=7\n'],
+  ['SECONDS=3; read SECONDS <<< 8; echo $SECONDS', '8\n'],
+  ['unset SECONDS; echo "[$SECONDS]"; SECONDS=5; echo $SECONDS', '[]\n5\n'],
+  ['EPOCHSECONDS=5; echo $? $((EPOCHSECONDS > 1000)) ${#EPOCHSECONDS}', '0 1 10\n'],
+  ['unset EPOCHSECONDS; echo "[$EPOCHSECONDS]"; EPOCHSECONDS=5; echo $EPOCHSECONDS', '[]\n5\n'],
+] as const;
 
 describe('the numbers bash keeps itself, as live bash 5', () => {
   it.each([...SEEDED.map((line) => `RANDOM=42; ${line}`), ...REST])('%s', async (line) => {
     expect(await typed(line)).toEqual(bash(line));
   });
 
-  it.each(COUNTED)('%s', async (line) => {
-    expect(await still(() => typed(line))).toEqual(await still(() => bash(line)));
+  it.each(COUNTED)('%s', async (line, stdout) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    expect(await typed(line)).toEqual({ stdout, stderr: '', status: 0 });
   });
 
   it('a here-document read for a lone `> file` takes no number of the shell', async () => {
-    const line = 'RANDOM=42; cat > f <<X\n$RANDOM\nX\necho $RANDOM; echo $RANDOM > f; cat f';
+    const line =
+      'RANDOM=42; SECONDS=7; cat > f <<X\n$RANDOM $SECONDS\nX\necho $RANDOM; echo $RANDOM > f; cat f; SECONDS+=5; echo $((SECONDS > 60))';
     expect(await typed(line, {}, true)).toEqual(bash(line));
   });
 
@@ -164,8 +174,8 @@ describe('the numbers bash keeps itself, as live bash 5', () => {
   it('what is inherited: SECONDS goes on, UID stays, the others do not', async () => {
     const env = { SECONDS: '100', UID: '77', EUID: '9', RANDOM: '5', EPOCHSECONDS: '3' };
     const line =
-      'echo $SECONDS $UID $EUID $((EPOCHSECONDS > 1000)); env | grep -c ^RANDOM=5; UID=3; echo no';
-    expect(await still(() => typed(line, env))).toEqual(await still(() => bash(line, env)));
+      'echo $((SECONDS >= 100 && SECONDS < 200)) $UID $EUID $((EPOCHSECONDS > 1000)); env | grep -c ^RANDOM=5; UID=3; echo no';
+    expect(await typed(line, env)).toEqual(bash(line, env));
   });
 
   // Measured on bash 5.3 with `sleep 1.1`: 1 and 8, `env` keeps the number of the `export`.
@@ -181,6 +191,17 @@ describe('the numbers bash keeps itself, as live bash 5', () => {
     vi.setSystemTime(12_500);
     const out = await shell.run('env | grep ^SECONDS=; echo $SECONDS; env | grep ^SECONDS=');
     expect(out.stdout).toBe('SECONDS=7\n8\nSECONDS=7\n');
+  });
+
+  it('`SECONDS+=` goes from the last number read, not from the clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 10_000 });
+    const shell = new Shell({ cwd: '/', env: ENV, fileSystem: new MemoryFsSync() });
+    await shell.run('SECONDS=7');
+    vi.setSystemTime(11_000);
+    await shell.run('x=$SECONDS');
+    vi.setSystemTime(12_000);
+    // Live bash with `sleep 1` twice.
+    expect((await shell.run('SECONDS+=5; echo $SECONDS')).stdout).toBe('13\n');
   });
 
   it('no seed: other numbers each time, in a subshell too', async () => {

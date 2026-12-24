@@ -118,7 +118,11 @@ export class Expansion {
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
-      set: (name, value) => from.state.assign(name, value),
+      set: (name, value) => {
+        // bash reads what it assigns: `SECONDS` is an integer from here on.
+        from.state.get(name);
+        from.state.assign(name, value);
+      },
     });
   }
 

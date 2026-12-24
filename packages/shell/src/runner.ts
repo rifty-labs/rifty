@@ -267,7 +267,7 @@ export class Runner {
         } catch (error) {
           if (!(error instanceof Unassignable)) throw error;
           this.report(own, command.words?.[0]?.at ?? 0, error.message);
-          if (state.errexit) throw new Exit(1);
+          if (error.ends) throw new Exit(1);
           wrong = true;
           return false;
         }
@@ -324,6 +324,7 @@ export class Runner {
       const unassignable = error instanceof Unassignable;
       if (!unassignable && !(error instanceof ArithmeticError)) throw error;
       this.report(from.fds, from.at, `${unassignable ? '' : '((: '}${error.message}`);
+      if (unassignable && error.ends) throw new Exit(1);
       from.state.status = 1;
       return undefined;
     }
@@ -492,11 +493,14 @@ export class Runner {
         const value = this.expansion.join(word, pieces, scope, true);
         if (scope !== state && scope.readonly.has(key!)) {
           this.report(redirected, at, `${key}: readonly variable`);
-          // Tested or not.
           if (state.errexit) throw new Exit(1);
           continue;
         }
-        if (scope !== state) scope.plain(key!);
+        if (scope !== state) {
+          // bash reads the variable it hides.
+          scope.get(key!);
+          scope.plain(key!);
+        }
         names.add(key!);
         // In bash a special builtin's assignments are its own; in dash they stay.
         if (scope !== state && (this.bash || !special)) scope.exported.add(key!);
@@ -556,7 +560,8 @@ export class Runner {
     at: number,
   ): Promise<Uint8Array | undefined> {
     const own = new Map(this.root);
-    await this.apply(input, own, state, own, at);
+    // Read again in its turn, that time for good.
+    await this.apply(input, own, state.clone(), own, at);
     const out = pipe();
     const err = pipe();
     const call = callOn(own.set(1, out.output).set(2, err.output));

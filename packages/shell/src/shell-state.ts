@@ -22,7 +22,15 @@ export class Jump {
 }
 
 /** An assignment the shell does not make; the message is its diagnostic. */
-export class Unassignable extends Error {}
+export class Unassignable extends Error {
+  constructor(
+    message: string,
+    /** Tested or not: a readonly variable's under `set -e`. */
+    readonly ends = false,
+  ) {
+    super(message);
+  }
+}
 
 export class State {
   exit: ProcessExit = { code: 0, signal: null };
@@ -58,7 +66,7 @@ export class State {
     this.computed = new Set(COMPUTED);
     this.numbers = new BashNumbers();
     // An inherited `SECONDS` goes on, an inherited `UID` is an ordinary variable.
-    this.numbers.count(this.vars.get('SECONDS') ?? '');
+    this.numbers.give('SECONDS', this.vars.get('SECONDS') ?? '');
     for (const name of ['RANDOM', 'EPOCHSECONDS']) this.vars.delete(name);
     const ids = ['UID', 'EUID'].filter((name) => !this.vars.has(name));
     if (uid !== undefined) for (const name of ids) this.vars.set(name, String(uid));
@@ -81,17 +89,13 @@ export class State {
     this.vars.delete(name);
   }
 
-  /** An integer to bash: what it is given is an expression. */
-  private integer(name: string): boolean {
-    if (!this.computed.has(name)) return false;
-    return name === 'RANDOM' || (name === 'SECONDS' && this.numbers!.counted);
-  }
-
   /** The text of `name+=value`. */
   appended(name: string, value: string): string {
-    const before = this.vars.get(name);
-    if (this.integer(name)) return `${before ?? 0} + (${value || 0})`;
-    return (before ?? '') + value;
+    if (!this.computed.has(name)) return (this.vars.get(name) ?? '') + value;
+    const before = this.numbers!.last.get(name);
+    return this.numbers!.integers.has(name)
+      ? `${before || 0} + (${value || 0})`
+      : (before ?? '') + value;
   }
 
   /** `$?`. */
@@ -113,7 +117,7 @@ export class State {
   }
   /** Here only: a command's own assignment. */
   set(name: string, value: string): void {
-    if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
+    if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`, this.errexit);
     if (this.computed.has(name)) this.give(name, value);
     else {
       this.vars.set(name, value);
@@ -122,9 +126,8 @@ export class State {
   }
   private give(name: string, value: string): void {
     if (name === 'EPOCHSECONDS') return;
-    const text = this.integer(name) ? this.sum(value) : value;
-    if (name === 'SECONDS') this.numbers!.count(text);
-    else this.numbers!.sow(BigInt(text));
+    const text = this.numbers!.integers.has(name) ? this.sum(value) : value;
+    this.numbers!.give(name, text);
     this.vars.set(name, text);
   }
 

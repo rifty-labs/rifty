@@ -248,9 +248,7 @@ export class Display {
 const repeatable = (word: Word, nounset: boolean): boolean =>
   word.parts.every((part) => {
     if (part.kind !== 'parameter') return part.kind === 'literal';
-    const { name, op } = part;
-    // Another number each time.
-    if (name === 'RANDOM') return false;
+    const { op } = part;
     if (op?.kind === 'default') return '-+'.includes(op.test) && repeatable(op.word, nounset);
     // Under `set -u` it can end the line, the file opened.
     if (nounset) return false;

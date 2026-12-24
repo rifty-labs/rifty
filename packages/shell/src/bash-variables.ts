@@ -17,41 +17,44 @@ const now = (): number => Math.floor(Date.now() / 1000);
 export class BashNumbers {
   /** Of the generator, 32 bits; bash's own steps (Park and Miller), so a seed gives its numbers. */
   private seed = Math.floor(Math.random() * 2 ** 32);
-  private last = 0;
+  private drawn = 0;
   private since = now();
   private from = 0n;
-  /** `SECONDS` was read: an integer to bash from then on, as `RANDOM` always is. */
-  counted = false;
+  /** What each gave or was given last: `+=` adds to it. */
+  readonly last = new Map<string, string>();
+  /** An integer to bash, given an expression; `SECONDS` from the first time it is read. */
+  readonly integers = new Set(['RANDOM']);
 
   read(name: string): string {
-    if (name === 'RANDOM') return String(this.random());
     if (name === 'EPOCHSECONDS') return String(now());
-    this.counted = true;
-    return String(this.from + BigInt(now() - this.since));
+    this.integers.add(name);
+    const value = name === 'RANDOM' ? this.random() : this.from + BigInt(now() - this.since);
+    this.last.set(name, String(value));
+    return String(value);
   }
 
   private random(): number {
-    const { last } = this;
+    const before = this.drawn;
     // Never the same number twice.
-    while (this.last === last) {
+    while (this.drawn === before) {
       const seed = this.seed || 123_459_876;
       const next = 16_807 * (seed % 127_773) - 2_836 * Math.floor(seed / 127_773);
       this.seed = next < 0 ? next + 0x7fff_ffff : next;
-      this.last = ((this.seed >>> 16) ^ (this.seed & 0xffff)) & 0x7fff;
+      this.drawn = ((this.seed >>> 16) ^ (this.seed & 0xffff)) & 0x7fff;
     }
-    return this.last;
+    return this.drawn;
   }
 
-  /** `RANDOM=n`. */
-  sow(n: bigint): void {
-    this.seed = Number(BigInt.asUintN(32, n));
-    this.last = 0;
-  }
-
-  /** `SECONDS=value`. */
-  count(value: string): void {
-    this.from = bashNumber(value) ?? 0n;
-    this.since = now();
+  /** `RANDOM=n`, `SECONDS=text`. */
+  give(name: string, text: string): void {
+    this.last.set(name, text);
+    if (name === 'RANDOM') {
+      this.seed = Number(BigInt.asUintN(32, BigInt(text)));
+      this.drawn = 0;
+    } else {
+      this.from = bashNumber(text) ?? 0n;
+      this.since = now();
+    }
   }
 
   /** A subshell's: random numbers of its own. */
@@ -59,7 +62,8 @@ export class BashNumbers {
     const own = new BashNumbers();
     own.since = this.since;
     own.from = this.from;
-    own.counted = this.counted;
+    for (const [name, text] of this.last) own.last.set(name, text);
+    for (const name of this.integers) own.integers.add(name);
     return own;
   }
 }
