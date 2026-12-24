@@ -91,7 +91,10 @@ export async function settlePackageBins(
   prior: Lockfile | null,
   next: Lockfile,
 ): Promise<SettledPackageBins> {
+  const known = prior && namesAskedFor(prior);
   const isUnchanged = async (claim: PackageBinClaim): Promise<boolean> => {
+    // A stand-in nobody had asked for: npm would not have had it.
+    if (known && !known.has(claim.owner)) return false;
     const path = `${claim.nodeModulesDir}/${claim.owner}`;
     const before = prior?.packages[path];
     const after = next.packages[path];
@@ -127,6 +130,19 @@ export async function settlePackageBins(
     .map(packageBinPath)
     .filter((path) => !claimed.has(path));
   return { links, removed: [...new Set(removed)] };
+}
+
+function namesAskedFor({ packages }: Lockfile): ReadonlySet<string> {
+  return new Set(
+    Object.values(packages).flatMap((entry) =>
+      [
+        entry.dependencies,
+        entry.devDependencies,
+        entry.optionalDependencies,
+        entry.peerDependencies,
+      ].flatMap((asked) => Object.keys(asked ?? {})),
+    ),
+  );
 }
 
 async function textIfExists(vfs: Vfs | null, path: string): Promise<string | null> {

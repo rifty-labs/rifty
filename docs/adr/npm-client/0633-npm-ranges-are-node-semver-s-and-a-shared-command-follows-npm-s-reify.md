@@ -34,7 +34,9 @@ Oracle: npm 11.21.3 / Node 24.16.0,
   ties and clean trees go to the first path in English locale order.
   Changed = other version or integrity than the prior lock, or another version (or
   none) in its directory. Both: a lock may come from another checkout, a removed
-  package's directory stays on disk.
+  package's directory stays on disk. A stand-in (`esbuild-wasm`,
+  `@rollup/wasm-node`) nobody had asked for counts as added when somebody does: npm
+  did not have it.
 - A launcher the prior lock names and no installed package claims is deleted, last.
 - Divergences. When a claimant goes, npm also drops the launcher and links a
   survivor on its next install, the first by path; rifty links at once, and the
@@ -42,8 +44,7 @@ Oracle: npm 11.21.3 / Node 24.16.0,
   launcher, or of a deleted holder, as changed; rifty only a package whose own
   directory is gone. A launcher that the lock of this install does not name (lock
   replaced or deleted) stays. A directory a removal left behind counts as installed
-  once a restored lock names it. Asked for beside its host, a companion
-  (`@rollup/wasm-node` with `rollup`) does not take the host's command. In a tree
+  once a restored lock names it. In a tree
   real npm wrote, the link is known by the text behind it: claimants whose files are
   equal (two `typescript` versions, one under an alias) go by path order.
 - rifty's lock entry for a substitution's twin (`esbuild-wasm`, `sass`) has no `bin`.

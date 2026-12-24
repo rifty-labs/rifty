@@ -5,3 +5,4 @@
 - **Breaking:** a tree npm closes with a link is refused (`npm-client.linked-package`).
 - **Breaking:** removed `buildLockfile`, `resolveOverride` and `ResolvedOverrideTarget`. New: `jsonLayout`, `serializeWithLayout`, `JsonLayout`.
 - New `InstallOptions.npmOptions`: npm's `legacyPeerDeps`, `strictPeerDeps` and `force`.
+- `esbuild-wasm` installed beside `esbuild`, and `@rollup/wasm-node` beside `rollup`, take the shared command, as in npm.

@@ -336,6 +336,23 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.onPackagesRestored).not.toHaveBeenCalled();
   });
 
+  it.each(['npm install', 'npm install ms', 'npm install -D ms', 'npm uninstall vite'])(
+    '%s over a lock 0.12.0 wrote: says what to do and changes no file',
+    async (command) => {
+      const project = await savedProject();
+      project.write('/package.json', manifest({ vite: '7.3.6' }));
+      project.write('/package-lock.json', savedBy('7.3.6'));
+      const before = project.tree();
+
+      const { exitCode, stderr } = await project.shell.run(command);
+      await project.state.quiesce();
+
+      expect(exitCode).toBe(1);
+      expect(stderr).toMatch(/earlier-rifty.*package-lock\.json.*: delete it and run npm install/);
+      expect(project.tree()).toEqual(before);
+    },
+  );
+
   it('storage that cannot take the claim: opens, says so, writes nothing', async () => {
     const project = await savedProject();
     const wanted = manifest({ kleur: '4.1.5', ms: '2.0.0' });

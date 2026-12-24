@@ -434,6 +434,29 @@ it('an unchanged reinstall removes nothing', async () => {
   expect(rm.mock.calls.filter(([path]) => !path.includes('/.bin/'))).toEqual([]);
 });
 
+it.each<[string, readonly Dependencies[]]>([
+  ['asked for beside it', [{}, { 'esbuild-wasm': '0.28.0' }]],
+  ['asked for, installed again', [{}, { 'esbuild-wasm': '0.28.0' }, { 'esbuild-wasm': '0.28.0' }]],
+  ['asked for and dropped', [{}, { 'esbuild-wasm': '0.28.0' }, {}, {}]],
+  ['asked for from the start', [{ 'esbuild-wasm': '0.28.0' }]],
+])("the command esbuild and its stand-in esbuild-wasm, %s: npm's owner", async (_, steps) => {
+  const owners = async (project: Project) => {
+    // esbuild's own script fails here.
+    await project.write('.npmrc', 'ignore-scripts=true');
+    for (const step of steps) await project.install({ esbuild: '0.28.0', ...step });
+    const launcher = await project.read('node_modules/.bin/esbuild');
+    const bins = { esbuild: 'only-in-0.28.0.js', 'esbuild-wasm': 'bin/esbuild' };
+    const isOwner = async ([name, bin]: [string, string]) =>
+      launcher.includes(`'../${name}/`) ||
+      launcher === (await project.read(`node_modules/${name}/${bin}`).catch(() => null));
+    const found = await Promise.all(Object.entries(bins).map(isOwner));
+    return Object.keys(bins).filter((_name, index) => found[index]);
+  };
+  const npm = await owners(await npmProject());
+  expect(npm).toHaveLength(1);
+  expect(await owners(await riftyProject())).toEqual(npm);
+});
+
 it('a new version keeps the nested copy both versions need, and nothing else', async () => {
   const { npm, rifty } = await both(async (project) => {
     await project.install({ host: '1.0.0', dep: '3.0.0' });

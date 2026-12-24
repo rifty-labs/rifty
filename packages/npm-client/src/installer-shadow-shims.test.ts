@@ -337,6 +337,18 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(ordinary.lockfile.packages['node_modules/@rollup/wasm-node']?.bin).toEqual(ROLLUP_BIN);
   });
 
+  // npm 11.21.3, two packages with one command: the first by path, or the one it did not have before.
+  it.each<[string, readonly Record<string, string>[]]>([
+    ['together', [{ rollup: '4.62.2', '@rollup/wasm-node': '4.62.2' }]],
+    ['later', [{ rollup: '4.62.2' }, { rollup: '4.62.2', '@rollup/wasm-node': '4.62.2' }]],
+  ])('a companion the project asks for %s takes the command', async (_, steps) => {
+    const vfs = new MemoryVfs();
+    for (const step of steps) await installFixture(await claimDb(), step, vfs);
+    expect(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(
+      launcher('@rollup/wasm-node'),
+    );
+  });
+
   it.each([
     ['auto then required', { auto: '1.0.0', ordinary: '1.0.0' }, false],
     ['required then auto', { ordinary: '1.0.0', auto: '1.0.0' }, false],
