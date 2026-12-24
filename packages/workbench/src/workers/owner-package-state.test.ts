@@ -312,27 +312,30 @@ it('admits a known nested root with no bindings when its node_modules lacks an i
   nested.commit();
 });
 
-it('classifies first dependency arrival separately from user package manifest/lock edits', async () => {
-  const { authority, amendGeneratedBaseline, recordMutation, shell } = await packageMutationHarness(
-    'owner-package-mutation-classification-test',
-    { realInstall: true },
-  );
+it.each(['npm install', 'npm --silent install', 'npm install --quiet'])(
+  '%s: classifies first dependency arrival separately from user package manifest/lock edits',
+  async (line) => {
+    const { authority, amendGeneratedBaseline, recordMutation, shell } =
+      await packageMutationHarness(`owner-package-mutation-classification-test-${line}`, {
+        realInstall: true,
+      });
 
-  expect((await shell.run('npm install')).exitCode).toBe(0);
-  expect(recordMutation).toHaveBeenCalledWith('dependency', expect.any(Number));
-  expect(amendGeneratedBaseline).toHaveBeenCalledWith(
-    ROOT,
-    authority.readFileBytesSync(`${ROOT}/package-lock.json`),
-  );
+    expect((await shell.run(line)).exitCode).toBe(0);
+    expect(recordMutation).toHaveBeenCalledWith('dependency', expect.any(Number));
+    expect(amendGeneratedBaseline).toHaveBeenCalledWith(
+      ROOT,
+      authority.readFileBytesSync(`${ROOT}/package-lock.json`),
+    );
 
-  recordMutation.mockClear();
-  expect((await shell.run('npm install ms@2.0.0 --save-exact')).exitCode).toBe(0);
-  expect(recordMutation.mock.calls.map(([kind]) => kind)).toEqual([
-    'package-manifest',
-    'package-lock',
-  ]);
-  expect(amendGeneratedBaseline).toHaveBeenCalledTimes(1);
-});
+    recordMutation.mockClear();
+    expect((await shell.run('npm install ms@2.0.0 --save-exact')).exitCode).toBe(0);
+    expect(recordMutation.mock.calls.map(([kind]) => kind)).toEqual([
+      'package-manifest',
+      'package-lock',
+    ]);
+    expect(amendGeneratedBaseline).toHaveBeenCalledTimes(1);
+  },
+);
 
 // Fault class: concurrent-same-key. Baseline-fold provenance belongs to the
 // exact terminal invocation, not a shared project key another waiter can clear.

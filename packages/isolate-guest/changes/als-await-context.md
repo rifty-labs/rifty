@@ -1,0 +1,2 @@
+- `AsyncLocalStorage` keeps its store across `await`, promises, timers and I/O callbacks as in Node.
+- Template pack v4: a module's packed analysis holds the `AsyncLocalStorage` rewrite and its columns; `templateIndex` refuses a v3 pack.

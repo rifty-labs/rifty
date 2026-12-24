@@ -134,6 +134,21 @@ describe('ESM transform store (ADR-0631)', () => {
     expect(o.counts).toMatchObject({ hits: 1, misses: 1, admits: 1, served: 1 });
   }, 60_000);
 
+  it('a record carries the async context rewrite, a source with its name in it too', async () => {
+    const text = [
+      `const pad = '${'x'.repeat(70_000)}';`,
+      'const ª = 2; await 1;',
+      'const where = async () => { await 1; await ª; return new Error("x").stack.split("\\n")[1]; };',
+      'export const report = await where();',
+    ].join('\n');
+    const data = { files: at(P, { 'm.mjs': text }), entries: [`${P}/m.mjs`] };
+    const o = owner();
+    const first = await o.child(data);
+    expect(first[0]).toMatchObject({ report: expect.stringMatching(/m\.mjs:\d+:54\)/) });
+    expect(await o.child(data)).toEqual(first);
+    expect(o.counts).toMatchObject({ hits: 1, admits: 1, served: 1 });
+  }, 60_000);
+
   it('a module that fails to transform throws as main, every time; nothing is stored', async () => {
     const data = { files: at(P, program()), entries: [`${P}/bad.mjs`, `${P}/throws.mjs`] };
     const main = await child(data);

@@ -36,9 +36,11 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
+import { parseNpmAlias } from './npm-alias.ts';
 import { isSubstituteInPlace, resolveEffectivePackageRequest } from './overrides.ts';
-import { type Packument, type VersionManifest, pickPackumentVersion } from './registry.ts';
+import { type Packument, pickPackumentVersion } from './registry.ts';
 import { matchesRange } from './semver.ts';
+import { manifestIntegrity } from './tarball-integrity.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 export interface SourcePlan {
@@ -106,8 +108,8 @@ function createIncrementalSource(
 
   return {
     source: {
-      hasLockEntry(name, ctx): boolean {
-        return locked.hasLockEntry?.(name, ctx) ?? false;
+      hasLockedPeer(name, range, ctx): boolean {
+        return locked.hasLockedPeer?.(name, range, ctx) ?? false;
       },
       prefetch(name, range, ctx): void {
         // Advisory warm-up only: resolve owns every error in its boundary
@@ -151,8 +153,14 @@ function createLockfileSource(
 ): ResolutionSource {
   const embeddedSources = registryShadowEmbeddedSourcesFromLockfile(lockfile, shadowPlan);
   return {
-    hasLockEntry(name, ctx): boolean {
-      return pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath) !== undefined;
+    hasLockedPeer(name, range, ctx): boolean {
+      const hit = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath);
+      if (hit === undefined) return false;
+      const parent = lockfile.packages[ctx.parentLockfilePath];
+      if (!parent?.peerDependenciesMeta?.[name]?.optional) return true;
+      // A copy the peer does not accept is not its own; after a removal npm keeps no copy for it.
+      const wanted = parseNpmAlias(range)?.range ?? range;
+      return opts.uninstall === undefined && matchesRange(hit.entry.version, wanted);
     },
     async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
       // Apply the same retained redirect/user override as live resolution
@@ -299,6 +307,7 @@ function createLockfileSource(
         dependencies,
         bin: entry.bin,
         peerDependencies,
+        peerDependenciesMeta: entry.peerDependenciesMeta,
         optionalDependencies,
         ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
         ...(cpu === undefined ? {} : { cpu }),
@@ -592,6 +601,7 @@ function createRegistrySource(
           shadowProjection === undefined
             ? manifest.peerDependencies
             : { ...shadowProjection.peerDependencies },
+        peerDependenciesMeta: manifest.peerDependenciesMeta,
         optionalDependencies:
           shadowProjection === undefined
             ? (manifest.optionalDependencies ?? {})
@@ -648,20 +658,4 @@ export async function resolveSubstitutedVersions(
     versions[name] = version;
   }
   return versions;
-}
-
-/**
- * npm metadata's SHA-1 shasum is an acquisition proof when SRI is absent. pacote
- * (`registry.js`) selects `dist.integrity ? … : dist.shasum ? … : null` by truthiness:
- * an empty/null SRI never disarms a declared shasum, an empty shasum declares nothing.
- */
-function manifestIntegrity(manifest: VersionManifest, name: string): string | undefined {
-  if (manifest.dist.integrity) return manifest.dist.integrity;
-  const shasum = manifest.dist.shasum;
-  if (!shasum) return undefined;
-  if (typeof shasum !== 'string' || !/^[a-f\d]{40}$/i.test(shasum)) {
-    throw new TypeError(`Invalid SHA-1 shasum for ${name}@${manifest.version}`);
-  }
-  const bytes = Uint8Array.from(shasum.match(/../g)!, (pair) => Number.parseInt(pair, 16));
-  return `sha1-${btoa(String.fromCharCode(...bytes))}`;
 }

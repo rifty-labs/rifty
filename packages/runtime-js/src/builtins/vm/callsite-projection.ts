@@ -54,13 +54,81 @@ const NumberPrototypeToString = Number.prototype.toString;
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const HEX_RE = /^[0-9A-F]+$/;
 
+/** `[line, column, moved right by]…` of one script, in order: a line's first entry starts its shift. */
+export type ColumnShifts = Int32Array;
+/** Scripts the loader rewrote, by `sourceURL`; a later load of the same file replaces its table. */
+export type ShiftedScripts = Map<string, ColumnShifts>;
+const MapPrototypeGet = Map.prototype.get;
+
+function sourceColumn(
+  shifts: ColumnShifts,
+  line: number | null,
+  column: number | null,
+): number | null {
+  if (typeof line !== 'number' || typeof column !== 'number') return column;
+  let low = 0;
+  let high = shifts.length / 3;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const at = shifts[mid * 3] as number;
+    if (at < line || (at === line && (shifts[mid * 3 + 1] as number) <= column)) low = mid + 1;
+    else high = mid;
+  }
+  const own =
+    low > 0 && shifts[(low - 1) * 3] === line
+      ? column - (shifts[(low - 1) * 3 + 2] as number)
+      : column;
+  if (shifts[low * 3] !== line) return own;
+  // Inside inserted text: the source it stands before.
+  const next = (shifts[low * 3 + 1] as number) - (shifts[low * 3 + 2] as number);
+  return own < next ? own : next;
+}
+
+function shiftedHandler(shifts: ColumnShifts, url: string): ProxyHandler<CallSiteLike> {
+  return {
+    get(target, key) {
+      switch (key) {
+        case 'getColumnNumber':
+          return () => sourceColumn(shifts, target.getLineNumber(), target.getColumnNumber());
+        case 'getEnclosingColumnNumber':
+          return () =>
+            sourceColumn(
+              shifts,
+              target.getEnclosingLineNumber(),
+              target.getEnclosingColumnNumber(),
+            );
+        case 'toString':
+          return () => {
+            const text = StringCtor(target.toString());
+            const line = target.getLineNumber();
+            const at = `${url}:${line}:`;
+            const raw = `${at}${target.getColumnNumber()}`;
+            const from = apply(StringPrototypeLastIndexOf, text, [raw]) as number;
+            if (from < 0) return text;
+            const column = sourceColumn(shifts, line, target.getColumnNumber());
+            return `${apply(StringPrototypeSlice, text, [0, from])}${at}${column}${apply(StringPrototypeSlice, text, [from + raw.length])}`;
+          };
+      }
+      return targetMember(target, key);
+    },
+  };
+}
+
+// CallSite natives check their receiver: bind them to the real CallSite.
+function targetMember(target: CallSiteLike, key: PropertyKey): unknown {
+  const value: unknown = ReflectGet(target, key, target);
+  return typeof value === 'function' && key !== 'constructor'
+    ? apply(FunctionPrototypeBind, value, [target])
+    : value;
+}
+
 /** A trace with every offset-identity CallSite handed out as its projection. */
-export function projectTrace(trace: unknown): unknown {
+export function projectTrace(trace: unknown, shifted?: ShiftedScripts): unknown {
   if (!ArrayIsArray(trace)) return trace;
   let projected: unknown[] | undefined;
   for (let index = 0; index < trace.length; index++) {
     const site: unknown = trace[index];
-    const next = projectCallSite(site);
+    const next = projectCallSite(site, shifted);
     if (next === site) continue;
     projected ??= copyTrace(trace);
     projected[index] = next;
@@ -82,7 +150,7 @@ function copyTrace(trace: readonly unknown[]): unknown[] {
   return copy;
 }
 
-function projectCallSite(site: unknown): unknown {
+function projectCallSite(site: unknown, shifted: ShiftedScripts | undefined): unknown {
   if (
     typeof site !== 'object' ||
     site === null ||
@@ -91,9 +159,13 @@ function projectCallSite(site: unknown): unknown {
     return site;
   const callSite = site as CallSiteLike;
   if (typeof callSite.getScriptNameOrSourceURL !== 'function') return site;
-  const identity = parseIdentity(callSite.getScriptNameOrSourceURL());
-  if (!identity) return site;
-  const proxy = runtimeProxy(callSite, projectionHandler(identity));
+  const url = callSite.getScriptNameOrSourceURL();
+  const identity = parseIdentity(url);
+  const shifts = shifted && (apply(MapPrototypeGet, shifted, [url]) as ColumnShifts | undefined);
+  if (identity === undefined && shifts === undefined) return site;
+  let proxy = callSite;
+  if (shifts !== undefined) proxy = runtimeProxy(proxy, shiftedHandler(shifts, url as string));
+  if (identity !== undefined) proxy = runtimeProxy(proxy, projectionHandler(identity));
   apply(WeakSetPrototypeAdd, projectedSites, [proxy]);
   return proxy;
 }
@@ -123,11 +195,7 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
         case 'toString':
           return () => projectedToString(identity, target);
       }
-      const value: unknown = ReflectGet(target, key, target);
-      // CallSite natives check their receiver: bind them to the real CallSite.
-      return typeof value === 'function' && key !== 'constructor'
-        ? apply(FunctionPrototypeBind, value, [target])
-        : value;
+      return targetMember(target, key);
     },
   };
 }

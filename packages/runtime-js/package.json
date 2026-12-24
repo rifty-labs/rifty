@@ -55,7 +55,8 @@
     "./internal/builtins/zlib": "./src/builtins/groups/zlib.ts",
     "./internal/builtins/readline": "./src/builtins/groups/readline.ts",
     "./node-crypto.wasm": "./src/node-crypto/generated/node-crypto.wasm",
-    "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm"
+    "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm",
+    "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -197,7 +198,8 @@
         "import": "./dist/internal/builtins/readline.js"
       },
       "./node-crypto.wasm": "./dist/node-crypto.wasm",
-      "./zlib.wasm": "./dist/zlib.wasm"
+      "./zlib.wasm": "./dist/zlib.wasm",
+      "./node-glob.js": "./dist/node-glob.js"
     }
   },
   "scripts": {

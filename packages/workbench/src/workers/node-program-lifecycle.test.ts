@@ -43,7 +43,7 @@ async function settle(times = 8): Promise<void> {
 }
 
 describe('runNodeProgramLifecycle', () => {
-  // ADR-0445 rule 6: a natural exit is the runtime's own (`exitNodeProcessNaturally`:
+  // ADR-0445 rule 6: a natural exit is the runtime's own (`exitNodeProcessAfterJobs`:
   // 'exit' whatever a guest wrote to `_exiting`, then `exitCode ?? 0`), never `exit()`.
   // Status proof: browser-unit `natural-exit-code`, parity `exit-lifecycle-child`.
   it('script (no listen): drains then exits naturally', async () => {

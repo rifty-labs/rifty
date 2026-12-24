@@ -120,7 +120,11 @@ function getBundledRunner(): string {
     external: ['@exodus/bytes/*', 'esbuild', 'isolated-vm', 'ws', 'undici'],
   });
   // Beside the bundle that reads them, as every host serves them (ADR-0640).
-  for (const file of ['node-crypto/generated/node-crypto.wasm', 'zlib-engine/generated/zlib.wasm'])
+  for (const file of [
+    'node-crypto/generated/node-crypto.wasm',
+    'zlib-engine/generated/zlib.wasm',
+    'builtins/node-glob/generated/node-glob.js',
+  ])
     copyFileSync(
       join(repo, 'packages/runtime-js/src', file),
       join(bundledRunnerDir, basename(file)),
@@ -265,7 +269,7 @@ function runInNode(
   const dir = mkdtempSync(join(tmpdir(), 'bso-node-'));
   writeFileSync(join(dir, 'main.cjs'), scriptText);
   const fullArgs = outFileName ? [...args, `--out=${outFileName}`] : [...args];
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['main.cjs', ...fullArgs], {
       cwd: dir,
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
@@ -275,12 +279,15 @@ function runInNode(
     child.stdout.on('data', (d) => {
       out += d;
     });
-    child.stderr.resume();
+    let err = '';
+    child.stderr.on('data', (d) => {
+      err += d;
+    });
     child.stdin.end();
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
     }, timeoutMs);
-    child.on('close', () => {
+    child.on('close', (code, signal) => {
       clearTimeout(killTimer);
       if (outFileName) {
         try {
@@ -288,7 +295,11 @@ function runInNode(
         } catch {}
       }
       rmSync(dir, { recursive: true, force: true });
-      resolve(out);
+      if (code === 0 && out !== '') resolve(out);
+      else
+        reject(
+          new Error(`Node column: exit ${code}, signal ${signal}, stdout ${out.length}\n${err}`),
+        );
     });
   });
 }

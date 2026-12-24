@@ -619,6 +619,13 @@ describe('modes and links in the pack and the state (ADR-0596)', () => {
     new DataView(v1.buffer).setUint32(8, 1, true);
     expect(refused(v1, BIG, LINKED)).toBe('ERR_FS_SNAPSHOT_VERSION');
   });
+
+  it('refuses a pack of version 3: its records hold no context wraps, so a module would lose its store', () => {
+    const v3 = PACK.slice();
+    expect(new DataView(v3.buffer).getUint32(8, true)).toBe(4);
+    new DataView(v3.buffer).setUint32(8, 3, true);
+    expect(() => templateIndex(v3)).toThrow('templateIndex: pack version');
+  });
 });
 
 // `readUtf16` decodes through one scratch it reuses: a path or link target past a chunk (4 096

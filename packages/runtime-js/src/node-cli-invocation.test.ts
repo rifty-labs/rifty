@@ -118,6 +118,23 @@ describe('classifyNodeInvocation', () => {
     expect(classifyNodeInvocation(['--version'])).toEqual({ kind: 'version' });
   });
 
+  it("Node's order, whatever the line's: a refusal, --run, --version, --completion-bash, --v8-options, --help", () => {
+    const line = (...args: string[]) => classifyNodeInvocation(args);
+    expect(line('--version', '--bogus')).toEqual(badOption('--bogus'));
+    expect(() => line('--version', '--run', 'x')).toThrow('node.option.--run');
+    expect(line('--v8-options', '--completion-bash', '-v')).toEqual({ kind: 'version' });
+    expect(() => line('--v8-options', '--completion-bash')).toThrow('--completion-bash');
+    expect(line('-h', '--v8-options', '--import', './a.mjs')).toEqual({ kind: 'v8Options' });
+    expect(() => line('--help', '--import', './a.mjs')).toThrow('node.option.--import');
+    expect(line('-r', './a.js', '-h', 'b.js')).toMatchObject({
+      kind: 'eval',
+      execArgv: ['-r', './a.js', '-h'],
+      scriptArgs: ['b.js'],
+    });
+    expect(line('--help', '--no-help', 'b.js')).toMatchObject({ kind: 'entry', arg: 'b.js' });
+    expect(line('b.js', '--help')).toMatchObject({ kind: 'entry', scriptArgs: ['--help'] });
+  });
+
   it('-e/--eval carry exact source, execArgv, terminator, and entryless script args', () => {
     expect(classifyNodeInvocation(['-e', 'console.log(1)'])).toEqual({
       kind: 'eval',
