@@ -57,12 +57,9 @@ function capturePrimordials() {
   const uncurry = <T, A extends unknown[], R>(fn: (this: T, ...args: A) => R) =>
     bind.call(call, fn) as (self: T, ...args: A) => R;
   const TypedArrayPrototype = ObjectGetPrototypeOf(NativeUint8Array.prototype) as object;
-  const slotOf =
-    (on: object) =>
-    <R>(key: PropertyKey) =>
-      uncurry(ObjectGetOwnPropertyDescriptor(on, key)?.get as (this: unknown) => R);
-  const taSlot = slotOf(TypedArrayPrototype);
-  const dvSlot = slotOf(NativeDataView.prototype);
+  const slot = <R>(on: object, key: PropertyKey) =>
+    uncurry(ObjectGetOwnPropertyDescriptor(on, key)?.get as (this: unknown) => R);
+  const taSlot = <R>(key: PropertyKey) => slot<R>(TypedArrayPrototype, key);
   class NullArray<T> extends NativeArray<T> {}
   ObjectSetPrototypeOf(NullArray.prototype, null);
   ObjectFreeze(NullArray.prototype);
@@ -94,8 +91,8 @@ function capturePrimordials() {
         cmp: (a: string, b: string) => number,
       ) => string[],
     ),
-    dvBuffer: dvSlot<ArrayBufferLike>('buffer'),
-    dvByteOffset: dvSlot<number>('byteOffset'),
+    dvBuffer: slot<ArrayBufferLike>(NativeDataView.prototype, 'buffer'),
+    dvByteOffset: slot<number>(NativeDataView.prototype, 'byteOffset'),
     dvGetFloat64: uncurry(NativeDataView.prototype.getFloat64),
     dvGetUint16: uncurry(NativeDataView.prototype.getUint16),
     dvGetUint32: uncurry(NativeDataView.prototype.getUint32),
@@ -463,7 +460,6 @@ export function packTemplate(given: readonly PackEntry[]): Uint8Array {
 
 /** Scratch code units for {@link readUtf16}: one view per string, never a per-unit array. */
 let utf16Scratch = new P.Uint16Array(1024);
-let utf16Room = 1024;
 
 /** UTF-16 code units (little-endian) at byte `o` of `view` as a string, in chunks (no spread of a long path). */
 export function readUtf16(view: DataView, o: number, units: number): string {
@@ -471,10 +467,7 @@ export function readUtf16(view: DataView, o: number, units: number): string {
   // The view's bounds checked at both ends as `getUint16` would, before the scratch grows; then its bytes, several times faster.
   P.dvGetUint16(view, o, true);
   P.dvGetUint16(view, o + 2 * units - 2, true);
-  if (units > utf16Room) {
-    utf16Scratch = new P.Uint16Array(units);
-    utf16Room = units;
-  }
+  if (2 * units > P.taByteLength(utf16Scratch)) utf16Scratch = new P.Uint16Array(units);
   const bytes = new P.Uint8Array(P.dvBuffer(view), P.dvByteOffset(view) + o, 2 * units);
   for (let j = 0, at = 0; j < units; j++, at += 2)
     utf16Scratch[j] = (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
@@ -489,9 +482,7 @@ export function readUtf16(view: DataView, o: number, units: number): string {
 }
 
 /** An array with no prototype: a guest's `Array.prototype` setters miss its stores. Not a `NullArray`: V8 13.6 writes its elements several times slower. */
-function bare<T>(): T[] {
-  return P.ObjectSetPrototypeOf([], null) as T[];
-}
+const bare = <T>(): T[] => P.ObjectSetPrototypeOf([], null) as T[];
 
 /**
  * The index of a pack its own consumer built. File bytes are views into `pack` built via the
