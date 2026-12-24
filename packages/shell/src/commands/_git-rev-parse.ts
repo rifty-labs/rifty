@@ -83,8 +83,7 @@ async function revParse(
   const show = async (arg: string): Promise<boolean> => {
     if (UNRESOLVED.test(arg)) throw new NotImplementedError('git.rev-parse.revision');
     const name = arg.replace(/^@(?=$|[~^])/, 'HEAD');
-    // A tag's own object, not the commit it names; `HEAD~1` and a short id are no refs.
-    const oid = (await known(g.resolveRef(name))) ?? (await known(g.resolveRevision(name)));
+    const oid = await known(g.resolveObjectRevision(name));
     if (oid === undefined) return false;
     const shown = abbrevRef ? await shortRef(g, name) : oid.slice(0, length);
     if (shown !== '') print(shown);

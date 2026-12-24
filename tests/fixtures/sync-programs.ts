@@ -59,6 +59,53 @@ if (isMainThread) {
     parentPort.postMessage(name + ' ' + said);
   }
 }`,
+  // The process loads child_process while its thread waits for a child it answers.
+  'late-require.cjs': `
+const { Worker, isMainThread, parentPort } = require('node:worker_threads');
+const fs = require('node:fs');
+if (isMainThread) {
+  const poll = setInterval(() => {
+    if (!fs.existsSync('ready')) return;
+    clearInterval(poll);
+    require('node:child_process');
+    fs.writeFileSync('go', '');
+  }, 20);
+  new Worker(__filename).on('message', (line) => console.log(line));
+} else {
+  let said;
+  try {
+    const { status, stdout } = require('node:child_process').spawnSync('node', ['writer.cjs']);
+    said = status + ' ' + stdout.length;
+  } catch (e) { said = 'THROW ' + e.message; }
+  parentPort.postMessage(said);
+}`,
+  // A Web Lock lives as long as its Worker: Node ends the child with the call.
+  'locked.cjs': `
+const { Worker, isMainThread } = require('node:worker_threads');
+if (process.argv[2] === 'leaf') {
+  const hold = setInterval(() => {}, 1000);
+  navigator.locks.request('sync-child', () => {
+    console.log('locked');
+    clearInterval(hold);
+    return new Promise(() => {});
+  });
+} else if (isMainThread && process.argv[2] === 'thread') {
+  new Worker(__filename);
+} else {
+  const child = require('node:child_process').spawnSync('node', [__filename, 'leaf']);
+  setTimeout(async () => {
+    const { held } = await navigator.locks.query();
+    console.log(child.stdout + ' ' + child.status + ' ' + held.some(({ name }) => name === 'sync-child'));
+  }, 250);
+}`,
+  'writer.cjs': `
+const fs = require('node:fs');
+fs.writeFileSync('ready', '');
+const poll = setInterval(() => {
+  if (!fs.existsSync('go')) return;
+  clearInterval(poll);
+  process.stdout.write('a'.repeat(400000));
+}, 20);`,
   'outer.cjs': `
 try {
   require('node:child_process').execSync('node fail.cjs', { stdio: 'pipe', env: process.env });

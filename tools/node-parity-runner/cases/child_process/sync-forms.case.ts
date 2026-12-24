@@ -60,6 +60,7 @@ row('exec-stderr', () => cp.execSync('node err.cjs; exit 4'));
 row('exec-stderr-ok', () => cp.execSync('node err.cjs'));
 row('exec-missing', () => { try { cp.execSync('nope_x', { stdio: 'pipe' }); } catch (e) { return [e.status, e.code]; } });
 row('file-code', () => cp.execFileSync('node', ['-e', 'process.stderr.write("E");process.exitCode=2'], { stdio: 'pipe' }));
+row('file-code-bom', () => cp.execFileSync('node', ['-e', 'process.stderr.write("\\ufeffE");process.exitCode=2'], { stdio: 'pipe' }));
 row('spawn-code', () => cp.spawnSync('node', ['-e', 'process.exit(3)']));
 row('spawn-signal', () => cp.spawnSync('node', ['-e', 'process.kill(process.pid,"SIGTERM");' + wait]));
 
@@ -121,6 +122,6 @@ row('nul-file', () => cp.spawnSync('a\\0b'));
       },
     },
     stderr: true,
-    expectedPhysicalWorkers: 23,
+    expectedPhysicalWorkers: 24,
   },
 );

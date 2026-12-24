@@ -36,6 +36,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   listBranches: 'reads',
   resolveRef: 'reads',
   resolveRevision: 'reads',
+  resolveObjectRevision: 'reads',
   hashBlob: 'reads',
   listFiles: 'reads',
   statusSkips: 'reads',

@@ -103,6 +103,8 @@ it('rev-parse answers as git does', async () => {
   // An annotated tag is its own object.
   const tag = await both('git rev-parse v1');
   expect(tag.ours[1]).toMatch(/^[0-9a-f]{40}\n$/);
+  const id = String(tag.ours[1]);
+  expect((await shell.run(`git rev-parse --verify ${id.slice(0, 8)}`)).stdout).toBe(id);
   await both('git checkout HEAD~1');
   await same('--abbrev-ref HEAD');
 

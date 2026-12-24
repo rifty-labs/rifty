@@ -42,7 +42,7 @@ export function spawnWorkerChild(
         serve: true,
       },
       parent.pid,
-      nodeChildSpawnOptions(cwd, parent.federated),
+      { ...nodeChildSpawnOptions(cwd, parent.federated), forCaller: options.forCaller },
     );
   }
   const plan = buildChildExecutionPlan(parent.cwd, options.cwd, args[0]);
@@ -68,10 +68,8 @@ export function spawnWorkerChild(
     cwd: plan.cwd,
     serve: true,
   };
-  return globalProcessManager.spawnWorker(
-    command,
-    spec,
-    parent.pid,
-    nodeChildSpawnOptions(plan.cwd, parent.federated),
-  );
+  return globalProcessManager.spawnWorker(command, spec, parent.pid, {
+    ...nodeChildSpawnOptions(plan.cwd, parent.federated),
+    forCaller: options.forCaller,
+  });
 }

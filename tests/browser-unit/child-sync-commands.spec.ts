@@ -51,12 +51,20 @@ test('a program and its child run commands synchronously as Node does', async ({
 });
 
 test('a worker_threads thread runs commands synchronously as Node does', async ({ page }) => {
-  const expected = nodeSyncOutput('thread.cjs');
   await boot(page);
   try {
-    const { exit, out } = await execLine(page, 'node thread.cjs');
-    expect(exit, out).toBe(0);
-    expect(lines(out)).toBe(expected);
+    const idle = page.workers().length;
+    for (const entry of ['thread.cjs', 'late-require.cjs']) {
+      const { exit, out } = await execLine(page, `node ${entry}`);
+      expect(exit, `${entry}\n${out}`).toBe(0);
+      expect(lines(out), entry).toBe(nodeSyncOutput(entry));
+      await expect.poll(() => page.workers().length, { timeout: 10_000 }).toBe(idle);
+    }
+    // A finished child's Worker is gone while the program that waited for it runs on.
+    for (const entry of ['locked.cjs', 'locked.cjs thread']) {
+      const { exit, out } = await execLine(page, `node ${entry}`);
+      expect([exit, lines(out)], entry).toEqual([0, 'locked\n 0 false\n']);
+    }
   } finally {
     await closeOwner(page);
   }

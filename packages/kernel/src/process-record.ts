@@ -41,14 +41,6 @@ export interface ProcessRecord {
   peerFail(error: Error): boolean;
 }
 
-/** `pid` runs in a Worker this realm started, or under one: that Worker's program, not this realm's. */
-export function runsUnderWorker(table: ReadonlyMap<number, ProcessRecord>, pid: number): boolean {
-  let record = table.get(pid);
-  while (record !== undefined && record.physicalRoute === undefined)
-    record = table.get(record.ppid);
-  return record !== undefined;
-}
-
 export interface ProcessFederationLease {
   readonly pid: number;
   commit(): void;
@@ -90,6 +82,5 @@ export interface WorkerProcessLaunch {
   readonly published: boolean;
   readonly hostOwned: boolean;
   readonly federation: ProcessFederationLease | null;
-  /** This realm's own program asked for it, not one it answers for. */
-  readonly ownChild: boolean;
+  readonly forCaller: boolean;
 }

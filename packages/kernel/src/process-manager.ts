@@ -42,7 +42,6 @@ import {
   type ProcessFederationLease,
   type ProcessRecord,
   type WorkerProcessTable,
-  runsUnderWorker,
   throwCollectedErrors,
 } from './process-record.ts';
 import {
@@ -84,6 +83,8 @@ export interface SpawnOptions {
   cwd?: string;
   threadIdentity?: { readonly pid: number; readonly ppid: number };
   federated?: boolean;
+  /** Hosted here for a caller blocked on its ring: this realm outlives the child's exit (ADR-0548). */
+  forCaller?: boolean;
   /** The host's own process, not a guest's: a guest's signal gets EPERM. */
   hostOwned?: boolean;
   /** A host-managed Worker uses the existing process federation authority. */
@@ -487,7 +488,7 @@ export class ProcessManager {
       published: thread === undefined,
       hostOwned: options.hostOwned === true,
       federation,
-      ownChild: !runsUnderWorker(this.table, ppid),
+      forCaller: options.forCaller === true,
     });
   }
 

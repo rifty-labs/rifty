@@ -54,7 +54,9 @@ export type StartSyncNode = (
 ) => WorkerProcessHandle | Promise<WorkerProcessHandle>;
 
 const startHere: StartSyncNode = (command, args, options, ppid) => {
-  const handle = withChildParent(ppid, () => kernelWorkers().spawnChild(command, args, options));
+  const handle = withChildParent(ppid, () =>
+    kernelWorkers().spawnChild(command, args, { ...options, forCaller: true }),
+  );
   if (handle.kind !== 'worker') throw new Error(`${SYNC_CHILD}: expected a Worker`);
   return handle;
 };
@@ -358,10 +360,13 @@ class SyncChild {
   }
 }
 
+// The realm's, not a handler's: a first `require('child_process')` registers another one while a
+// thread's call may be half answered.
+const inputs = new WeakMap<SyncRpcCallerContext, Uint8Array[]>();
+const running = new WeakMap<SyncRpcCallerContext, SyncChild>();
+
 /** The handler itself, for a realm that registers it before it holds this code. */
 export function syncChildHandler(startNode: StartSyncNode = startHere): SyncRpcHandler {
-  const inputs = new WeakMap<SyncRpcCallerContext, Uint8Array[]>();
-  const running = new WeakMap<SyncRpcCallerContext, SyncChild>();
   return async (payload, caller) => {
     if (caller === undefined) throw new Error(`${SYNC_CHILD}: missing caller`);
     if (payload instanceof Uint8Array) {
