@@ -53,7 +53,6 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { doRevParse } from './_git-rev-parse.ts';
 import { unwrittenConfig } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
@@ -61,6 +60,8 @@ import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
+
+import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
