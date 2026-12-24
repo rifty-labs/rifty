@@ -87,7 +87,7 @@ async function onRifty(
   return result;
 }
 
-for (const entry of ['spawn', 'close', 'net', 'fork', 'exit', 'parent-server', 'html']) {
+for (const entry of ['spawn', 'close', 'net', 'fork', 'exit', 'parent-server', 'html', 'deep']) {
   test(`no-COI: a server and its client in two processes, ${entry}.cjs`, async ({ page }) => {
     test.setTimeout(120_000);
     const node = await onNode(childServerFiles, `node ${entry}.cjs`);

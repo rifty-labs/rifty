@@ -83,6 +83,34 @@ child.stdout.once('data', () => {
   });
 });
 child.on('close', (code, signal) => console.log('child ended', code, signal));`,
+  // A server two processes down. A killed one's port is free once its `'close'` comes: its parent
+  // binds it there, and again, with no retry.
+  'middle.js': `${ask(4579)}
+const { spawn } = require('node:child_process');
+const rounds = 5;
+const round = (n) => {
+  const child = spawn('node', ['deep-server.js']);
+  child.stderr.pipe(process.stderr);
+  child.stdout.once('data', async () => {
+    console.log(n, await ask('/middle')); process.send(n);
+    process.once('message', () => child.kill(n % 2 ? 'SIGTERM' : 'SIGKILL'));
+  });
+  child.on('close', (code, signal) => {
+    const again = http.createServer();
+    again.on('error', (e) => { console.log(n, signal, e.code); process.exit(1); });
+    again.listen(4579, () => again.close(() => {
+      console.log(n, signal, 'free');
+      if (n < rounds) round(n + 1); else process.disconnect();
+    }));
+  });
+};
+round(1);`,
+  'deep-server.js': `require('node:http').createServer((q, s) => s.end('from ' + q.url))
+  .listen(4579, () => console.log('listening'));`,
+  'deep.cjs': `${ask(4579)}
+const middle = require('node:child_process').fork('./middle.js');
+middle.on('message', async (n) => { console.log(n, await ask('/top')); middle.send('kill'); });
+middle.on('close', (code) => console.log('middle ended', code));`,
   // The server is the parent's, the child asks.
   'parent-server.cjs': `const http = require('node:http');
 const server = http.createServer((q, s) => s.end('from ' + q.url));
