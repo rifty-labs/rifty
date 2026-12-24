@@ -434,8 +434,21 @@ export class ProcessManager {
     spec: SpawnWorkerSpec,
     ppid = 1,
     options: SpawnOptions = {},
-  ): ProcessHandle {
-    return this.startWorker(command, spec, ppid, options);
+  ): WorkerProcessHandle {
+    const thread = options.threadIdentity;
+    if (thread === undefined) this.assertAdmitsChild(ppid);
+    const workers = this.workers();
+    const { cwd, federation, pid } = this.identify(command, ppid, options, spec.cwd);
+    return workers.start(this.workerTable, {
+      command,
+      spec: { ...spec, cwd },
+      pid,
+      ppid: thread?.ppid ?? ppid,
+      treeParentPid: ppid,
+      published: thread === undefined,
+      hostOwned: options.hostOwned === true,
+      federation,
+    });
   }
 
   /** The size of the terminal `caller` has, now and at each change: blocked, it cannot pass it on. */
@@ -454,28 +467,6 @@ export class ProcessManager {
   private workers(): NonNullable<typeof kernelWorker.processes> {
     if (kernelWorker.processes === null) throw kernelWorkerNotConfigured();
     return kernelWorker.processes;
-  }
-
-  private startWorker(
-    command: string,
-    spec: SpawnWorkerSpec,
-    ppid: number,
-    options: SpawnOptions,
-  ): WorkerProcessHandle {
-    const thread = options.threadIdentity;
-    if (thread === undefined) this.assertAdmitsChild(ppid);
-    const workers = this.workers();
-    const { cwd, federation, pid } = this.identify(command, ppid, options, spec.cwd);
-    return workers.start(this.workerTable, {
-      command,
-      spec: { ...spec, cwd },
-      pid,
-      ppid: thread?.ppid ?? ppid,
-      treeParentPid: ppid,
-      published: thread === undefined,
-      hostOwned: options.hostOwned === true,
-      federation,
-    });
   }
 
   /**
@@ -556,7 +547,7 @@ export class ProcessManager {
     if (!this.isLive(record)) return false;
     // Ending already, as a process not reaped yet: the signal is sent, nothing is left to run it.
     if (record.terminationRequested && signal !== 'SIGKILL') return true;
-    if (record.remoteOwnerPid === undefined || record.route !== undefined) {
+    if (record.remoteOwnerPid === undefined || record.hosted) {
       deliverSignal(record, signal, (end) => this.killRecordTree(record, end));
       return true;
     }
@@ -598,7 +589,12 @@ export class ProcessManager {
     return pid;
   }
 
-  commitRemoteProcess(pid: number, ownerPid: number, ownerRoute?: SyncRpcCallerContext): void {
+  commitRemoteProcess(
+    pid: number,
+    ownerPid: number,
+    ownerRoute?: SyncRpcCallerContext,
+    hosted = false,
+  ): void {
     // Its host started it first: the request to host it says the same.
     if (this.sameRoute(this.table.get(pid), ownerPid, ownerRoute, true)) return;
     const pending = this.pendingRemote.get(pid);
@@ -619,6 +615,7 @@ export class ProcessManager {
       upstreamAuthority: false,
       remoteOwnerPid: ownerPid,
       ...(ownerRoute === undefined ? {} : { remoteOwnerRoute: ownerRoute }),
+      hosted,
       remoteListening: false,
       command,
       hostOwned: false,
@@ -640,8 +637,9 @@ export class ProcessManager {
         (killRequested && (signal !== 'SIGKILL' || killRequested === signal))
       )
         return false;
-      const route = this.physicalOwnerHandle(ownerPid, ownerRoute);
-      if (!route?.controlKill?.(pid, signal)) return false;
+      if (hosted) record.signalCode = signal;
+      else if (!this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlKill?.(pid, signal))
+        return false;
       record.terminationRequested = true;
       killRequested = signal;
       return true;
@@ -680,12 +678,11 @@ export class ProcessManager {
 
   private hostedProcess(pid: number, creator: SyncRpcCallerContext): ProcessRecord | null {
     try {
-      this.commitRemoteProcess(pid, creator.callerPid ?? 1, creator);
+      this.commitRemoteProcess(pid, creator.callerPid ?? 1, creator, true);
     } catch {
       return null;
     }
-    const record = this.table.get(pid);
-    return record === undefined || record.terminationRequested ? null : record;
+    return this.table.get(pid) ?? null;
   }
 
   /** What a process says its listeners take, before it runs on. */
@@ -1064,10 +1061,11 @@ export function installProcessFederation(manager: ProcessManager): void {
     return manager.reserveRemoteProcess(command, ppid, cwd, ownerPid, ownerRoute);
   });
   handlers.register(PROCESS_COMMIT_RPC, (payload, context) => {
-    const record = rpcRecord(payload, ['pid'], PROCESS_COMMIT_RPC);
+    const hosted = (payload as { hosted?: unknown } | null)?.hosted === true;
+    const record = rpcRecord(payload, hosted ? ['pid', 'hosted'] : ['pid'], PROCESS_COMMIT_RPC);
     const pid = positivePid(record.pid, 'process.commit pid');
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_COMMIT_RPC);
-    manager.commitRemoteProcess(pid, ownerPid, ownerRoute);
+    manager.commitRemoteProcess(pid, ownerPid, ownerRoute, hosted);
     return null;
   });
   handlers.register(PROCESS_ABORT_RPC, (payload, context) => {

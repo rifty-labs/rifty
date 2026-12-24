@@ -38,9 +38,9 @@ export function reserveProcessFederation(
   let state: 'reserved' | 'committed' | 'closed' = 'reserved';
   return {
     pid,
-    commit() {
+    commit(hosted = false) {
       if (state !== 'reserved') return;
-      upstream.call(PROCESS_COMMIT_RPC, { pid });
+      upstream.call(PROCESS_COMMIT_RPC, hosted ? { pid, hosted } : { pid });
       state = 'committed';
     },
     abort() {

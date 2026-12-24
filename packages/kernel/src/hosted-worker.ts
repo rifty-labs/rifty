@@ -30,6 +30,7 @@ import { copyOf } from './worker-stdin.ts';
 import {
   type WorkerOutputState,
   admitThreadWrite,
+  markSignalled,
   workerOutputAttestation,
 } from './worker-stdio-drain.ts';
 
@@ -114,8 +115,8 @@ export function requestHostedWorker(child: boolean): HostedWorker | null {
     postMessage(init, transfer = []) {
       host({ id, init, transfer, events: port2, child });
     },
+    // The host closes the lane behind its last frame: a thread's write it counted is still to come.
     terminate() {
-      port1.close();
       callRequiredUpstream(END_HOSTED_WORKER_RPC, id);
     },
     addEventListener(type, listener) {
@@ -149,7 +150,6 @@ export interface HostedCreator {
   readonly place?: { readonly table: WorkerProcessTable; readonly record: ProcessRecord };
 }
 
-/**
 /**
  * The host's side of one attested request; `null`: the creator says its own end. `siblings`: the
  * creator's Workers, which end with it.
@@ -197,7 +197,9 @@ export function hostWorker(
       if (place === undefined) throw new Error('spawn: this host keeps no process table');
       // Its creator is ending, or ended it before this came: nothing to start.
       process = place.table.hostedProcess(init.spec.pid, creator.context) ?? undefined;
-      if (process === undefined) {
+      if (process === undefined || process.terminationRequested) {
+        // A signal came first: its parent settles it, as one killed while it ran.
+        if (process?.signalCode) tell({ type: 'killed', signal: process.signalCode });
         end();
         return;
       }
@@ -249,20 +251,35 @@ export function hostWorker(
       context,
       ...(place && process ? { place: { table: place.table, record: process } } : {}),
     };
+    /** It ended by itself; a signal it took before is still its end. */
+    const endChild = (say?: () => void): void => {
+      if (!live || process?.killPendingCut?.()) return;
+      // Not reaped yet: a signal changes nothing now.
+      if (process) process.terminationRequested = true;
+      say?.();
+      end();
+    };
     const attestation = workerOutputAttestation(spec.outputState);
     worker.addEventListener('message', (ev) => {
-      const frame = ev.data as { attestation?: unknown; host?: HostWorkerRequest | null } | null;
+      const frame = ev.data as {
+        attestation?: unknown;
+        type?: unknown;
+        host?: HostWorkerRequest | null;
+      } | null;
       // Guests share this channel: an unattested frame is theirs.
       if (frame?.attestation !== attestation || !live) return;
+      const ended = frame.type === 'exit' || frame.host === null;
       if (frame.host === undefined) tell({ type: 'message', data: frame });
+      else if (!child || frame.host !== null) hostWorker(frame.host, workers, self);
       // A process that ended holds nothing (a file lock), its parent blocked or not.
-      else if (frame.host === null && child) end();
-      else hostWorker(frame.host, workers, self);
+      if (child && ended) endChild();
     });
     worker.addEventListener('error', (ev) => {
       ev.preventDefault();
       const { message, filename, lineno } = ev as unknown as ErrorEvent;
       tell({ type: 'error', message, filename, lineno });
+      // Uncaught, so its end; the thread may be stopped inside a write, which the parent then releases.
+      if (child) endChild(() => tell({ type: 'killed', signal: 'SIGKILL' }));
     });
     worker.addEventListener('messageerror', () => tell({ type: 'messageerror' }));
     worker.postMessage({ ...init, spec } satisfies WorkerInitMessage, [
@@ -313,6 +330,7 @@ function takeProcess(
   record.terminate = (signal, afterDescendants) => {
     if (kill !== null || !table.isLive(record)) return false;
     record.terminationRequested = true;
+    markSignalled(worker.output, signal);
     let killed = false;
     kill = () => {
       if (killed) return;

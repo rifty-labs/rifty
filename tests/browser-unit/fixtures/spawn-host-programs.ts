@@ -81,6 +81,14 @@ const roles = {
     const rows = {
       exited: async () => { await ended(child('holds', { stdio: 'ignore' }, 'exit')); return reads(0); },
       drained: async () => { await ended(child('holds', { stdio: 'ignore' }, 'drain')); return reads(0); },
+      // Ended by itself while this process is blocked, in each way Node has.
+      ...Object.fromEntries(['SIGTERM', 'SIGKILL', 'throws'].map((how) => [how, async () => {
+        const c = child('holds', { stdio: 'ignore' }, how);
+        until(() => read('holding'));
+        fs.rmSync('holding');
+        const said = reads(3000);
+        return said + ' ' + await new Promise((resolve) => c.once('exit', (...end) => resolve(end)));
+      }])),
       killed: async () => {
         const c = child('holds', piped, 'stay');
         await new Promise((resolve) => c.stdout.once('data', resolve));
@@ -114,11 +122,41 @@ const roles = {
     held.exec('PRAGMA cache_size=2; BEGIN IMMEDIATE; UPDATE t SET pad=randomblob(3500)');
     if (arg === 'exit') process.exit(0);
     if (arg === 'late') { fs.writeFileSync('holding', 'yes'); setTimeout(() => process.exit(0), 300); }
+    if (arg === 'throws') { fs.writeFileSync('holding', 'yes'); throw new Error('expected'); }
+    if (arg.startsWith('SIG')) { fs.writeFileSync('holding', 'yes'); process.kill(process.pid, arg); }
     if (arg === 'stay') { say('up'); setInterval(() => {}, 1e6); }
   },
   reader() { until(() => read('holding')); fs.rmSync('holding'); say(reads(3000)); },
   born() { fs.writeFileSync('born', 'ran'); },
   naps() { pause(500); },
+  // Its thread's lines are out when it kills itself, its parent blocked: none is lost, 'close' comes.
+  async suicides() {
+    for (const signal of ['SIGTERM', 'SIGKILL']) {
+      const c = child('suicide', piped, signal);
+      let text = '';
+      c.stdout.on('data', (chunk) => { text += chunk; });
+      until(() => read('written'));
+      fs.rmSync('written');
+      pause(300);
+      say(await new Promise((resolve) => c.once('close', (...end) => resolve(text.length + ' ' + end))));
+    }
+  },
+  suicide() {
+    new Worker("const fs = require('fs'); for (let i = 0; i < 100; i++) fs.writeSync(1, 'x'); require('worker_threads').parentPort.postMessage('')", { eval: true })
+      .once('message', () => { fs.writeFileSync('written', 'yes'); process.kill(process.pid, arg); });
+  },
+  // A runner that exits with its child: the signal it is sent is its end all the same.
+  async wrapped() {
+    for (const signal of ['SIGTERM', 'SIGKILL']) {
+      const c = child('exits7', piped);
+      await new Promise((resolve) => c.stdout.once('data', resolve));
+      c.kill(signal);
+      say(await new Promise((resolve) => c.once('exit', (...end) => resolve(String(end)))));
+    }
+  },
+  exits7() { child('kept', { stdio: ['pipe', 'inherit', 'inherit'] }).once('exit', () => process.exit(7)); },
+  // Node ends a child, not its children: this one goes with its parent's pipe.
+  kept() { say('up'); process.stdin.on('end', () => process.exit()).resume(); },
   tree() {
     const depth = Number(arg || 1);
     if (depth === 4) { say('leaf'); process.exit(5); }

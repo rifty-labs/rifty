@@ -1,3 +1,4 @@
+import { SIGNALS, type SignalName, signalName } from '@riftydev/io';
 import {
   MAX_CHUNKS,
   TOTAL_CHUNK_CEILING,
@@ -67,7 +68,9 @@ const CONTROL_SEALED_INDEX = 6;
 // Writes of the child's threads its host has posted to the parent, on a channel of their own: neither
 // a later write of the child nor its end is shown before them.
 const THREAD_WRITES_INDEX = 7;
-const WORD_COUNT = 8;
+// The number of the signal that ends the child, from the moment its host takes it.
+const SIGNAL_INDEX = 8;
+const WORD_COUNT = 9;
 
 interface AtomicsWaitAsyncResult {
   readonly async: boolean;
@@ -341,6 +344,16 @@ export function admitThreadWrite(state: WorkerOutputState): number {
   const { stdout, stderr } = snapshotTargets(access);
   Atomics.add(access.words, THREAD_WRITES_INDEX, 1);
   return stdout + stderr;
+}
+
+/** The host's side: `signal` ends the child, whatever exit of its own it still reports. */
+export function markSignalled(state: WorkerOutputState, signal: string): void {
+  stateAccess(state).store(SIGNAL_INDEX, SIGNALS[signal as SignalName]);
+}
+
+/** The parent's side of {@link markSignalled}. */
+export function signalledBy(state: WorkerOutputState): SignalName | undefined {
+  return signalName(stateAccess(state).load(SIGNAL_INDEX));
 }
 
 /** Control ports the child closed itself: a seal posted there never arrives, so none is recorded. */

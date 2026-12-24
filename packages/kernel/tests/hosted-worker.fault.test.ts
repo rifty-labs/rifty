@@ -374,6 +374,71 @@ describe('a hosted child process', () => {
     await vi.waitFor(() => expect(root.signal(handle.pid, null)).toBe('ESRCH'));
   });
 
+  it('an entry that throws ends it, its parent not asked; the parent settles it', async () => {
+    const { handle, realm } = spawn();
+    const exited = new Promise((resolve) => handle.once('exit', resolve));
+    sealWorkerOutput(realm.spec.outputState);
+    realm.post({ type: 'exit', code: 1 });
+    expect(realm.terminated).toBe(1);
+    expect(await exited).toBe(1);
+  });
+
+  it('an uncaught error ends it, its parent not asked, a write cut short or not', async () => {
+    const { handle, realm } = spawn();
+    let text = '';
+    handle.stderr().on('data', (chunk) => {
+      text += new TextDecoder().decode(chunk as Uint8Array);
+    });
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    // Its thread runs on until it is stopped: here, inside a write.
+    new Int32Array(realm.spec.outputState)[1] = 1;
+    realm.listeners.get('error')?.({
+      message: 'Uncaught Error: boom',
+      preventDefault() {},
+    } as unknown as MessageEvent);
+    expect(realm.terminated).toBe(1);
+    expect(await closed).toEqual([1, null]);
+    expect(text).toBe('Uncaught Error: boom\n');
+  });
+
+  it('a signal that overtakes its start: it never runs, and its parent takes that signal', async () => {
+    const own = readKernelProcessSpec() as KernelProcessSpec;
+    const late: (HostWorkerRequest | null)[] = [];
+    publishKernelProcessSpec({ ...own, hostWorker: (request) => void late.push(request) });
+    const { handle } = spawn();
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    expect(handle.signal('SIGTERM')).toBe(true);
+    for (const request of late) own.hostWorker?.(request);
+    expect(workers).toHaveLength(1);
+    expect(await closed).toEqual([null, 'SIGTERM']);
+    await vi.waitFor(() => expect(root.signal(handle.pid, null)).toBe('ESRCH'));
+  });
+
+  it("a signal it took stays its end, though it exits with its own child's end meanwhile", async () => {
+    const { handle, realm } = spawn();
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    const reserve = { ppid: handle.pid, command: 'node', cwd: '/workspace' };
+    await ask(realm, 'process.commit', { pid: await ask(realm, 'process.reserve', reserve) });
+    expect(root.signal(handle.pid, 'SIGTERM')).toBe('ok');
+    expect(realm.terminated).toBe(0);
+    // Told of its child's end, a wrapper exits with it.
+    sealWorkerOutput(realm.spec.outputState);
+    realm.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code: 7 });
+    realm.post({ host: null });
+    expect(realm.terminated).toBe(1);
+    expect(await closed).toEqual([null, 'SIGTERM']);
+  });
+
+  it('a signal after its own end, its parent not reached yet, changes nothing', async () => {
+    const { handle, realm } = spawn();
+    const exited = new Promise((resolve) => handle.once('exit', (...outcome) => resolve(outcome)));
+    sealWorkerOutput(realm.spec.outputState);
+    realm.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code: 3 });
+    realm.post({ host: null });
+    expect(handle.signal('SIGTERM')).toBe(true);
+    expect(await exited).toEqual([3, null]);
+  });
+
   it("its parent's end ends it", async () => {
     const { handle, realm } = spawn();
     program.kill('SIGKILL');
@@ -500,6 +565,13 @@ describe('a hosted child process', () => {
       expect(child.signal('SIGKILL')).toBe(true);
       await new Promise((resolve) => child.once('close', resolve));
       expect(text).toBe('hihi');
+    });
+
+    it("its parent's own SIGKILL waits for a line on its way", async () => {
+      print();
+      expect(child.kill('SIGKILL')).toBe(true);
+      await new Promise((resolve) => child.once('close', resolve));
+      expect(text).toBe('hi');
     });
 
     it('its write after the output of its process has ended gets no reply', async () => {

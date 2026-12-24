@@ -25,10 +25,12 @@ kill, 38 of 45 after `process.exit()`.
 2. A signal is the host's: it terminates the Worker, or posts to the child's control port if the child
    caught it (`process.caught-signals`, a sync request, so the mask is there before the listener's
    code goes on). The parent is told and settles the child, as wait(2): until then the pid is taken.
+   A signal it sends itself goes the same way. A signal that ends it is its end from then on: the output
+   state keeps it, and an exit it still reports (a wrapper's, with its child) does not count.
 3. fd 0: the pipe is the host's, filled by the parent's frames. A write completes in its call while the
    parent has room: 64 KiB sent and not yet in the pipe, and 64 KiB in it. A terminal behind it is read
    on the child's demand only.
-4. A process says its own end to the host, which ends its Worker and those it had started, children and
+4. A process says its own end to the host (an uncaught error of its Worker says it too), which ends its Worker and those it had started, children and
    threads, then: what it held (a SQLite lock) is free though its parent is blocked. A thread's child
    ends with the thread (`backlog/kernel/process-started-by-a-thread-ends-with-it`).
 5. What a thread of the child writes to fd 1/2 (`kernel.process-output`) goes from the host to the parent

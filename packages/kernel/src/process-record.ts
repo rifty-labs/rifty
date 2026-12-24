@@ -38,6 +38,8 @@ export interface ProcessRecord {
   physicalRoute?: SyncRpcCallerContext;
   readonly remoteOwnerPid?: number;
   readonly remoteOwnerRoute?: SyncRpcCallerContext;
+  /** Its host starts it: a signal before that ends it here, no Worker started. */
+  hosted?: boolean;
   remoteListening: boolean;
   readonly command: string;
   /** Not a guest's: no guest may signal it. */
@@ -65,7 +67,8 @@ export interface ProcessRecord {
 
 export interface ProcessFederationLease {
   readonly pid: number;
-  commit(): void;
+  /** `hosted`: its Worker is the host's to start; the request for it may come later. */
+  commit(hosted?: boolean): void;
   abort(): void;
   settle(code: number | null, signal: string | null): void;
   peerDeath(error: Error): void;
@@ -86,7 +89,7 @@ export interface WorkerProcessTable {
   signalRecord(record: ProcessRecord, signal: SignalName): boolean;
   /** kill(2), answered by the root ledger. */
   signal(pid: number, signal: SignalName): SignalOutcome;
-  /** The process reserved for a child of `creator`; `null`: ended before it started. */
+  /** The process reserved for a child of `creator`; `null`: its creator is ending. */
   hostedProcess(pid: number, creator: SyncRpcCallerContext): ProcessRecord | null;
   failRecord(record: ProcessRecord, code: number): boolean;
   terminateDescendants(pid: number, signal: string): void;

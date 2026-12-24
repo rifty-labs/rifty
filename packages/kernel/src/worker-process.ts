@@ -36,6 +36,7 @@ import {
   cutWorkerOutput,
   isWorkerOutputChildSealed,
   releaseWorkerOutputWriter,
+  signalledBy,
 } from './worker-stdio-drain.ts';
 
 type SpawnWorkerRealm = typeof spawnWithWorkerInput;
@@ -445,7 +446,9 @@ export function startWorkerProcess(
       if (!manager.isLive(record) || this.#terminalFinishing) return false;
       if (this.#terminalOutcome !== null) return false;
       record.terminationRequested = true;
-      this.#terminalOutcome = outcome;
+      // It took the signal before this exit: a wrapper exits with its child, which got it too.
+      const signal = outcome.kind === 'exit' && signalledBy(spawnResult.spec.outputState);
+      this.#terminalOutcome = signal ? { kind: 'signal', signal } : outcome;
       return true;
     }
     _workerError(message: string, invalidOutput?: { readonly report: string }): void {
@@ -688,7 +691,7 @@ export function startWorkerProcess(
   record.peerFail = (error) => handle._peerFail(error);
   manager.admit(record);
   try {
-    federation?.commit();
+    federation?.commit(hosted !== null);
   } catch (error) {
     const errors: unknown[] = [error];
     const attempt = (operation: () => unknown): void => {

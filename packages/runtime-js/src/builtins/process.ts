@@ -534,6 +534,7 @@ export class NodeProcess extends EventEmitter {
     process: this,
     isThread: () => this.#workerThread,
     post: (frame) => this.#postControl(frame),
+    hosted: () => this.#hostWorker !== undefined,
     caught: (mask) => {
       if (this.#catchSignals) this.#catchSignals(mask);
       else this.#postControl({ kind: 'control:caught-signals', mask });
@@ -542,6 +543,7 @@ export class NodeProcess extends EventEmitter {
     end: (status) => this.#exit.reallyExit(status),
     park: () => {
       this.#sealOutput?.();
+      this.#hostWorker?.(null);
       this.#awaitTermination?.();
     },
   });
