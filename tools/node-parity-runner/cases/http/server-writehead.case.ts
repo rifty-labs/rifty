@@ -7,7 +7,8 @@ import type { ParityCase } from '../../src/types.ts';
  *    flat array headers, nested [[k, v], ...] pair arrays (direct vs progressive),
  *  - progressive header store semantics: setHeader+removeHeader+writeHead, case-insensitive
  *    object replacement (`{ X: 'a', x: 'b' }`), empty key skip in progressive object & array vs
- *    throw in direct, `{ q: ['a', undefined] }` allowed in progressive vs throw in direct,
+ *    throw in direct, `{ q: ['a', undefined] }` allowed in progressive vs throw in direct (object, flat
+ *    list, pairs; nothing sent, the handler answers 500),
  *    flat-array delete+set key order,
  *  - exact Node 24 incremental validation & error precedence before headersSent = true
  *    (ERR_HTTP_INVALID_STATUS_CODE, progressive header errors before statusMessage check,
@@ -29,6 +30,7 @@ const c: ParityCase = {
     'prog-edges:rm={"y":2}|case={"a":"0","x":"b"}|arr-empty={"a":"0","z":"1"}|arr-undef=a, undefined|{"a":"0","q":["a",null]}|order=["y","x"]|ctor=abc|{"a":"0","constructor":"abc"}|twopass=ERR_INVALID_ARG_TYPE:{}|ERR_INVALID_CHAR:{}|emptygetter=false:{"a":"1","z":"2"}|nested=ERR_INVALID_ARG_TYPE:ERR_INVALID_ARG_VALUE|direct-empty=ERR_INVALID_HTTP_TOKEN|direct-case=a, b',
     'validate:ERR_HTTP_INVALID_STATUS_CODE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_HTTP_TOKEN|ERR_HTTP_INVALID_HEADER_VALUE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_ARG_TYPE|ERR_INVALID_ARG_VALUE|{"x-ok":"1","y":2}|false',
     'precedence:prog=ERR_INVALID_HTTP_TOKEN|direct=ERR_INVALID_CHAR|implicit=403|Forbidden|ERR_INVALID_CHAR:ERR_INVALID_CHAR:y|implicit-status=403|Forbidden|ERR_HTTP_INVALID_STATUS_CODE:false:ok',
+    'elements:500|Failed|none|ERR_HTTP_INVALID_HEADER_VALUE:false|ERR_HTTP_INVALID_HEADER_VALUE:false|ERR_HTTP_INVALID_HEADER_VALUE:false|ERR_INVALID_CHAR:false',
     'commit:403||ERR_HTTP_HEADERS_SENT',
     'destroy:flush=200:ECONNRESET|noflush=req:ECONNRESET',
   ].join('\n'),
@@ -227,6 +229,17 @@ const c: ParityCase = {
           res.end(c1 + ':' + String(sent) + ':ok');
           break;
         }
+        case '/elements': {
+          const bad = ['a=1', undefined], codes = [];
+          for (const h of [{ 'set-cookie': bad }, ['set-cookie', bad], [['set-cookie', bad]], { q: ['a', 'b\\nc'] }]) {
+            let code = 'OK';
+            try { res.writeHead(403, 'Blocked request', h); } catch (e) { code = e.code; }
+            codes.push(code + ':' + res.headersSent);
+          }
+          if (!res.headersSent) res.writeHead(500, 'Failed');
+          res.end(codes.join('|'));
+          break;
+        }
         case '/commit': {
           res.writeHead(403, '');
           let second = 'OK';
@@ -307,6 +320,9 @@ const c: ParityCase = {
         'implicit=' + [imp.status, imp.msg, imp.body].join('|'),
         'implicit-status=' + [impSt.status, impSt.msg, impSt.body].join('|'),
       ].join('|'));
+
+      const el = await req(port, '/elements');
+      console.log('elements:' + [el.status, el.msg, el.headers['set-cookie'] ?? 'none', el.body].join('|'));
 
       const commit = await req(port, '/commit');
       console.log('commit:' + [commit.status, commit.msg, commit.body].join('|'));

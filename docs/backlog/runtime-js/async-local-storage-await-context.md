@@ -20,8 +20,9 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
   `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` and write callbacks of an
   HTTP message whose buffer was full (Node: the first writer's);
 - `dns.lookup` calls back inside the call: an `enterWith` there stays for the caller;
-- `'close'` of a server closed while an answer is still being written, or of a raw `net.Server` with a
-  connection open (Node: the store of the last one to end).
+- `'close'` of a server closed while a connection is open: an answer being written or just given, an
+  upgraded socket, one of a raw `net.Server` (Node: the store of the last one to end);
+- an HTTP upgrade's `'connection'` and `'upgrade'` (Node: the server's `listen()`, the client's request).
 
 Limits of the rewrite:
 

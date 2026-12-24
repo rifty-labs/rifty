@@ -471,8 +471,8 @@ function defineServer(): ServerConstructor {
       unregisterPort(handle.port);
       this[portChanged]?.(false);
     }
-    // Over a raw exchange in flight, which Node waits for and tells it in: no store.
-    const frame = this[kFramed].size > 0 ? null : asyncContext.c;
+    // Node tells it as the last open connection closes, never in the closer's store: here in none.
+    const frame = this._connections > 0 ? null : asyncContext.c;
     runInFrame(frame, this._emitCloseIfDrained, this, []);
     return this;
   };

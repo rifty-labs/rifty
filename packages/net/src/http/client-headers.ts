@@ -81,13 +81,13 @@ export function headersSent(verb: 'set' | 'remove' | 'append' | 'write'): Error 
   );
 }
 
-function validateName(name: unknown): asserts name is string {
+export function validateName(name: unknown): asserts name is string {
   if (typeof name !== 'string' || !name || !TOKEN.test(name)) {
     throw invalidHttpToken('Header name', name);
   }
 }
 
-function validateValue(name: string, value: unknown): void {
+export function validateValue(name: string, value: unknown): void {
   if (value === undefined) {
     throw nodeError(
       new TypeError(`Invalid value "undefined" for header "${name}"`),
@@ -100,12 +100,6 @@ function validateValue(name: string, value: unknown): void {
       'ERR_INVALID_CHAR',
     );
   }
-}
-
-/** What `_storeHeader` checks of headers given to `writeHead` alone. */
-export function validateHeader(name: unknown, value: unknown): void {
-  validateName(name);
-  validateValue(name, value);
 }
 
 export function validateReason(reason: string): void {

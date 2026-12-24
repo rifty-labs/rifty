@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// `server.close()` by one request while another is open: Node tells it in the store of the last one
-// to end, rifty in none; never in the closer's. With nothing open, the closer's.
+// `server.close()` while a connection is open: Node tells it in the store of the last one to end;
+// never in the closer's, even when every answer has been given. With nothing open, the closer's.
 export default {
   kind: 'http',
   patchesSharedRealm: true,
@@ -21,6 +21,15 @@ export default {
       await get(server.address().port, '/a');
       const idle = http.createServer();
       idle.listen(0, '127.0.0.1', () => S.run('idle', () => idle.close(() => console.log(g()))));
+      for (const head of [undefined, { 'Content-Length': 1 }]) {
+        const given = http.createServer((q, s) => S.run('serve', () => {
+          if (head) s.writeHead(200, head);
+          s.end('x');
+          S.run('admin', () => given.close(() => console.log('answer given, the closer', g() === 'admin')));
+        }));
+        given.listen(0, '127.0.0.1', () => get(given.address().port, '/'));
+        await require('node:events').once(given, 'close');
+      }
       const raw = require('node:net').createServer((k) => k.on('data', () => {
         S.run('/b', () => raw.close(() => { console.log('net, the closer', g() === '/b'); }));
         setTimeout(() => k.end('HTTP/1.1 200 OK\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n'), 5);

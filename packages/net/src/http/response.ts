@@ -17,8 +17,9 @@ import {
   invalidArgType,
   invalidArgValue,
   nodeError,
-  validateHeader,
+  validateName,
   validateReason,
+  validateValue,
 } from './client-headers.ts';
 import { responseTick } from './client-socket.ts';
 import { type IncomingMessage, dumpUnreadRequest, responseAbortedError } from './request.ts';
@@ -305,9 +306,7 @@ export class ServerResponse extends EventEmitter {
     const from = headers ?? (typeof reason === 'string' ? undefined : reason);
     if (!this.#headers.used) {
       validateReason(this.statusMessage ?? '');
-      const given = headerPairs(from);
-      for (const [name, value] of given) validateHeader(name, value);
-      this.#storeHead(given);
+      this.#storeHead(headerPairs(from), true);
       return this;
     }
     // They replace the ones set before; a list keeps its own duplicates.
@@ -329,15 +328,20 @@ export class ServerResponse extends EventEmitter {
     this.writeHead(this.statusCode);
   }
 
-  /** `_http_outgoing.js` `_storeHeader` */
-  #storeHead(pairs: readonly (readonly [string, HeaderValue])[]): void {
+  /** `_http_outgoing.js` `_storeHeader`; `validate`: no `setHeader` has checked them. */
+  #storeHead(pairs: readonly (readonly [string, HeaderValue])[], validate = false): void {
     const statusText = this.statusMessage ?? '';
     validateReason(statusText);
     const headers = new Headers();
     for (const [name, value] of pairs) {
-      if (!Array.isArray(value)) headers.append(name, String(value));
-      else if (this.#uniqueHeaders?.has(name.toLowerCase())) headers.set(name, value.join('; '));
-      else for (const item of value) headers.append(name, String(item));
+      if (validate) validateName(name);
+      let lines: readonly unknown[] = [value];
+      if (Array.isArray(value))
+        lines = this.#uniqueHeaders?.has(name.toLowerCase()) ? [value.join('; ')] : value;
+      for (const line of lines) {
+        if (validate) validateValue(name, line);
+        headers.append(name, String(line));
+      }
     }
     // Null-body statuses (RFC 9110: 204/205/304; fetch spec list incl. 1xx): the Response
     // constructor throws on any body, and Node sends none.
