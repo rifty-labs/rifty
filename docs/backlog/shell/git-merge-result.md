@@ -38,6 +38,8 @@ The message of `merge side~1`: git says `Merge branch 'side' (early part)`, rift
 Renames: `shell/git-merge-renames`. Conflict state itself (markers, `MERGE_HEAD`, `--abort`, `--continue`):
 `shell/git-state-workflows-reflog-conflicts-patches`.
 
+A boolean setting written `0x0` or `0k` (`core.warnAmbiguousRefs`, `checkout.guess`) is refused as a bad value; git takes it.
+
 `checkout -b` and `switch -c` with a start: a disk that fails midway leaves a new branch, and the error does not say so
 (`git branch` does; seen with the judge of `git-branch.fault.test.ts`).
 
