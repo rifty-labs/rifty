@@ -52,6 +52,7 @@ export class Reply {
   #whole = false;
   /** Bytes of the body so far. */
   #given = 0;
+  #broken: Error | undefined;
   #ready: ((err?: Error) => void) | undefined;
 
   constructor(method: string, highWaterMark: number, hooks: ReplyHooks) {
@@ -66,7 +67,9 @@ export class Reply {
         },
         // A pull also runs on start and when only some room opened.
         pull: (controller) => {
-          if (controller.desiredSize === limit) this.settle();
+          if (controller.desiredSize !== limit) return;
+          if (this.#broken) controller.error(this.#broken);
+          else this.settle();
         },
         cancel: () => {
           this.#framing = 'done';
@@ -142,7 +145,9 @@ export class Reply {
   #fail(err: Error): void {
     this.#framing = 'done';
     this.#answer.reject(err);
-    this.#controller.error(err);
+    // The reader first gets what was sent.
+    if (this.#controller.desiredSize === this.#limit) this.#controller.error(err);
+    else this.#broken = err;
   }
 
   /** What the client's parser refuses ends the connection from its side. */

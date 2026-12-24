@@ -10,6 +10,7 @@ const c: ParityCase = {
   drainCapMs: 20_000,
   code: `
     const http = require('node:http');
+    const { Readable, pipeline } = require('node:stream');
     const run = async (name, handler, { options = {}, setup = () => {}, method = 'GET', headers = {}, send = (req) => req.end() } = {}) => {
       const log = [];
       const p = (x) => log.push(x);
@@ -20,7 +21,7 @@ const c: ParityCase = {
         const req = http.request({ port: server.address().port, agent: false, method, headers }, (res) => {
           let body = '';
           const { date, ...rest } = res.headers;
-          res.on('data', (c) => (body += c)).on('error', (e) => ok('body ' + e.code));
+          res.on('data', (c) => (body += c)).on('error', (e) => ok('body ' + JSON.stringify(body) + ' ' + e.code));
           res.on('end', () => ok([res.statusCode, res.statusMessage, JSON.stringify(Object.entries(rest).sort()), date !== undefined, JSON.stringify(body)].join(' ')));
         });
         req.on('error', (e) => ok(e.code));
@@ -45,6 +46,9 @@ const c: ParityCase = {
       await run('205', (req, res) => { res.statusCode = 205; res.end(); });
       await run('no hints', (req, res) => { res.writeEarlyHints({}); res.end('plain'); });
       await run('short body', (req, res) => { res.setHeader('Connection', 'close'); res.setHeader('Content-Length', 5); res.end('abc'); });
+      await run('source fails', (req, res) => {
+        pipeline(Readable.from((async function* () { yield 'abc'; throw new Error('gone'); })()), res, () => {});
+      });
       await run('raw reply', (req, res, p) => {
         req.socket.on('close', () => p('closed'));
         p(req.socket.write('HTTP/1.1 202 Raw\\r\\nX-A: 1\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\n3\\r\\nab'));

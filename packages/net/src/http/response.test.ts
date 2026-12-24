@@ -115,6 +115,8 @@ describe('ServerResponse — response body pressure', () => {
     const reader = (await reply).body!.getReader();
     const closed = new Promise<void>((resolve) => res.once('close', () => resolve()));
     res.destroy(boom);
+    // Live v24.16.0: the client gets the 65536 bytes that were sent, then the error.
+    expect((await reader.read()).value?.length).toBe(65536);
     await expect(reader.read()).rejects.toMatchObject({ code: 'ECONNRESET' });
     await closed;
     expect(errors).toEqual([expect.objectContaining({ code: 'ECANCELED' })]);

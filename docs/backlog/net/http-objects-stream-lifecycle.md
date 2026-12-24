@@ -117,11 +117,8 @@ Node also emits the `HPE_*` error on the request, here only the response fails.
 After `res.destroy(); res.write('x', cb)`, an unread request emits
 `aborted` before `cb(ERR_STREAM_DESTROYED)` here and after it on Node.
 
-A reply cut before its framing says it is whole (`Content-Length: 10`, `end('abc')`; a source that
-fails right after a chunk): Node's client gets `abc`, then `ECONNRESET`; here the error drops what the
-client had not read yet (a web stream's `error()`). Bytes read a turn earlier arrive on both.
 The server publishes `http.server.response.created` on `diagnostics_channel`, not
-`http.server.request.start` and `http.server.response.finish` (both 2026-12-25, PR #1065 review).
+`http.server.request.start` and `http.server.response.finish` (2026-12-25, PR #1065 review).
 
 Registry client listener exceptions (2026-12-17, #847, 852ac6b).
 A caller parsing HTTP bytes in a flowing `data` listener throws. The registry
