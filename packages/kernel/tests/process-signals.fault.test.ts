@@ -126,6 +126,23 @@ describe('ProcessManager.signal', () => {
     expect(manager.signal(job.pid, null)).toBe('ESRCH');
   });
 
+  it('`replace` whose Worker does not start leaves the process it was, as a failed execve', () => {
+    const manager = new ProcessManager();
+    const job = manager.spawn('node', untilKilled);
+    setWorkerFactoryForTests(() => {
+      throw new Error('no worker');
+    });
+    const spec = {
+      entry: { kind: 'source' as const, code: 'void 0;', sourceUrl: '/server.js' },
+      argv: ['rifty', '/server.js'],
+      env: {},
+    };
+    expect(() => manager.spawnWorker('node', spec, job.pid, { replace: true })).toThrow();
+    expect(manager.signal(job.pid, null)).toBe('ok');
+    expect(manager.signal(job.pid, 'SIGTERM')).toBe('ok');
+    expect(job.signalCode).toBe('SIGTERM');
+  });
+
   it('runs a listener, else the default action; SIGKILL is never caught', async () => {
     const manager = new ProcessManager();
     const got: SignalName[] = [];

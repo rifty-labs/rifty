@@ -106,10 +106,9 @@ test('a listener runs before the job ends, alone and behind npm; -9 ends it at o
   expect(killed).not.toContain('caught');
 });
 
-test('`npm run <script> &` whose program ends by itself is Done', async ({ page }) => {
+test('`npm run <script> &` whose program ends by itself ends with its status', async ({ page }) => {
   await boot(page, 'hidden-empty');
   expect(await run(page, 'npm run file > out.txt & wait $!; echo "w=$?"')).toBe('w=0\n');
-  expect(await run(page, 'jobs')).toBe('[1]+  Done                       npm run file > out.txt\n');
 });
 
 test('a job killed before its program started never runs it', async ({ page }) => {

@@ -478,7 +478,6 @@ export class ProcessManager {
     const workers = this.workers();
     const replaced = options.replace ? this.table.get(parent) : undefined;
     const ppid = replaced?.ppid ?? parent;
-    if (replaced) this.table.delete(parent);
     const { cwd, federation, pid } = this.identify(command, ppid, options, spec.cwd);
     return workers.start(this.workerTable, {
       command,
