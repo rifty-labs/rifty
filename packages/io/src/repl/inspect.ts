@@ -6,7 +6,7 @@
 
 import { Buffer, getInspectMaxBytes } from '../buffer.ts';
 import { primordials } from '../primordials/node-primordials.ts';
-import { isDate } from '../util/util-types.ts';
+import { isDate, isNativeError, isRegExp } from '../util/util-types.ts';
 import { type Stylize, colorTables, markStackFrames } from './inspect-colors.ts';
 
 // rifty's historical default nesting cap. Node's own default is 2; matching that
@@ -206,7 +206,10 @@ function inspectValue(
   if (type === 'symbol') return s((value as symbol).toString(), 'symbol');
   if (type === 'function')
     return s(formatFunction(value as (...args: unknown[]) => unknown), 'special');
-  if (value instanceof Error) return formatError(value, context);
+  // First: every `instanceof` below walks a `node:vm` array's prototypes through its engine.
+  if (Array.isArray(value)) return formatArray(value, depth, context, maxDepth);
+  // By slot, as Node: a `node:vm` context's `Error`/`RegExp` is no `instanceof` this realm's.
+  if (isNativeError(value) || value instanceof Error) return formatError(value, context);
   const date = isDate(value);
   if (
     date ||
@@ -215,7 +218,7 @@ function inspectValue(
   ) {
     return formatDate(value as object, date, depth, context, maxDepth);
   }
-  if (value instanceof RegExp)
+  if (isRegExp(value) || value instanceof RegExp)
     return s(reflectApplyPrimordial(regExpPrimordialToString, value, []), 'regexp');
   if (value instanceof Promise) return `Promise { ${s('<pending>', 'special')} }`;
   // Buffer renders as Node's `<Buffer 01 02 …>` hex, truncated at the live
@@ -226,7 +229,6 @@ function inspectValue(
   if (value instanceof Map || value instanceof SafeMap)
     return formatMap(value, depth, context, maxDepth);
   if (value instanceof Set) return formatSet(value, depth, context, maxDepth);
-  if (Array.isArray(value)) return formatArray(value, depth, context, maxDepth);
   if (type === 'object') return formatObject(value as object, depth, context, maxDepth);
   return String(value);
 }

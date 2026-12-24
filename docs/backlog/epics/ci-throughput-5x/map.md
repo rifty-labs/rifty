@@ -207,7 +207,7 @@ Product bugs load reveals (R5), owned in their areas → I2:
 - `distribution/isolate-host-unhandled-rejection-lost-to-gc` (async-wasm `.then(throw)` rows; isolated-vm#589,
   declared; user 2026-12-06: split the tests, no fork, no upstream PR — `t3/rejection-rows-hold-promise`)
 - next-tick exit-listener races: `runtime-js/next-tick-order-as-node`,
-  `distribution/no-coi-exit-listener-tick-crash`; with 14. #614 closed: in kernel children (COI
+  `distribution/no-coi-exit-listener-tick-crash` (closed 2026-12-24); with 14. #614 closed: in kernel children (COI
   Workbench, `node -e`) `exit()` never returns, so work queued before it does not run. Stays: no-COI,
   isolate, `-p` with a promise value, fatals, and a kernel child that ever created a nested Worker
   (it unwinds: ADR-0548) — `runtime-js/node-eval-work-queued-at-exit-runs`

@@ -16,7 +16,6 @@ import { createEffect, onCleanup, onMount } from 'solid-js';
 import { MONO_FONT_STACK } from '../glue/fonts.ts';
 // Side-effect: wires MonacoEnvironment.getWorker before the first editor.
 import '../glue/monaco-env.ts';
-import { EditorTabs } from './EditorTabs.tsx';
 import { type EditorHostProps, createEditorHostCore } from './editor-host-core.ts';
 
 export type {
@@ -227,29 +226,18 @@ export function EditorHost(props: EditorHostProps) {
   });
 
   return (
-    <div class="rf-editorhost rf-card">
-      <EditorTabs
-        tabs={core.tabs()}
-        activeId={core.activeId()}
-        onSelect={(id) => core.setActiveId(id)}
-        onClose={core.closeFile}
-        previewUrl={props.previewUrl?.()}
-        onOpenPreviewTab={props.onOpenPreviewTab}
-        persistenceAtRisk={props.persistenceAtRisk?.()}
+    <div class="rf-editor__surface">
+      <div
+        ref={container}
+        class="rf-editor"
+        data-testid="editor"
+        data-active={core.activeTabKind() !== 'diff'}
       />
-      <div class="rf-editor__surface">
-        <div
-          ref={container}
-          class="rf-editor"
-          data-testid="editor"
-          data-active={core.activeTabKind() !== 'diff'}
-        />
-        <div
-          ref={diffContainer}
-          class="rf-diff-editor"
-          data-active={core.activeTabKind() === 'diff'}
-        />
-      </div>
+      <div
+        ref={diffContainer}
+        class="rf-diff-editor"
+        data-active={core.activeTabKind() === 'diff'}
+      />
     </div>
   );
 }
