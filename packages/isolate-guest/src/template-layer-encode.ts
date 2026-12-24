@@ -48,6 +48,7 @@ function capturePrimordials() {
     String: { fromCharCode: StringFromCharCode },
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
+    Uint16Array: NativeUint16Array,
     WeakMap: NativeWeakMap,
   } = globalThis;
   const call = Function.prototype.call;
@@ -79,6 +80,7 @@ function capturePrimordials() {
     StringFromCharCode,
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
+    Uint16Array: NativeUint16Array,
     WeakMap: NativeWeakMap,
     arraySort: uncurry(
       NativeArray.prototype.sort as (
@@ -446,20 +448,27 @@ export function packTemplate(given: readonly PackEntry[]): Uint8Array {
   return out;
 }
 
-/** UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
-export function readUtf16(view: DataView, o: number, units: number): string {
-  let s = '';
-  const chunk = new P.NullArray<number>();
-  let n = 0;
-  for (let i = 0; i < units; i++) {
-    chunk[n++] = P.dvGetUint16(view, o + 2 * i, true);
-    if (n === 4096) {
-      s += P.reflectApply(P.StringFromCharCode, undefined, chunk) as string;
-      chunk.length = 0;
-      n = 0;
-    }
+/** Scratch code units for {@link readUtf16}: one view per string, never a per-unit array. */
+let utf16Scratch = new P.Uint16Array(1024);
+let utf16Room = 1024;
+
+/** UTF-16 code units (little-endian) at byte `o` of `bytes` as a string, in chunks (no spread of a long path). */
+export function readUtf16(bytes: Uint8Array, o: number, units: number): string {
+  if (units > utf16Room) {
+    utf16Scratch = new P.Uint16Array(units);
+    utf16Room = units;
   }
-  return n === 0 ? s : s + (P.reflectApply(P.StringFromCharCode, undefined, chunk) as string);
+  const scratch = utf16Scratch;
+  for (let j = 0; j < units; j++, o += 2)
+    scratch[j] = (bytes[o] as number) | ((bytes[o + 1] as number) << 8);
+  let s = '';
+  // A view by the captured constructor (`subarray` reads the species).
+  for (let at = 0; at < units; at += 4096) {
+    const n = units - at < 4096 ? units - at : 4096;
+    const part = new P.Uint16Array(P.taBuffer(scratch), 2 * at, n) as unknown as number[];
+    s += P.reflectApply(P.StringFromCharCode, undefined, part) as string;
+  }
+  return s;
 }
 
 /**
@@ -494,7 +503,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     o += 2;
     const units = P.dvGetUint32(view, o, true);
     o += 4;
-    paths[n] = readUtf16(view, o, units);
+    paths[n] = readUtf16(pack, o, units);
     o += 2 * units;
     const ni = n * 6;
     nums[ni] = P.dvGetFloat64(view, o, true);
@@ -532,7 +541,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
             dir,
             empty,
             0o777,
-            readUtf16(view, data + a, b),
+            readUtf16(pack, data + a, b),
             mtimeMs,
             atimeMs,
             ctimeMs,
