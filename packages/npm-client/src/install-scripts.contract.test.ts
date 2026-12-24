@@ -131,6 +131,8 @@ async function project(manifest: Record<string, unknown>) {
     async rename(from, to) {
       // MemoryVfs renames nothing: copied and removed.
       const copy = async (at: string, next: string): Promise<void> => {
+        if (links.lstatSync(at).isSymbolicLink)
+          return links.symlinkSync(links.readlinkSync(at), next);
         if (!(await vfs.stat(at)).isDirectory) return vfs.writeFile(next, await vfs.readFile(at));
         await vfs.mkdir(next, { recursive: true });
         for (const { name } of await vfs.readdir(at))
@@ -156,7 +158,8 @@ async function project(manifest: Record<string, unknown>) {
     return all;
   };
   const link = (target: string, path: string) => links.symlinkSync(target, `${CWD}/${path}`);
-  return { vfs, ran, envs, host, run, write, list, files, link };
+  const linked = (path: string) => links.readlinkSync(`${CWD}/${path}`);
+  return { vfs, ran, envs, host, run, write, list, files, link, linked };
 }
 
 describe('install scripts of packages', () => {
@@ -403,6 +406,17 @@ describe('install scripts of packages', () => {
     const { [`${CWD}/package.json`]: _now, ...after } = await p.files();
     const { [`${CWD}/package.json`]: _then, ...expected } = before;
     expect(after).toEqual(expected);
+  });
+
+  it('that fail bring back a link to nothing where a package or a command goes', async () => {
+    const p = await project({ dependencies: { crate: '1.0.0', plain: '1.0.0' } });
+    await p.vfs.mkdir(`${CWD}/node_modules/.bin`, { recursive: true });
+    p.link('../gone', 'node_modules/plain');
+    p.link('../gone/x.js', 'node_modules/.bin/plain');
+    await expect(p.run()).rejects.toBeInstanceOf(InstallScriptError);
+    expect(p.linked('node_modules/plain')).toBe('../gone');
+    expect(p.linked('node_modules/.bin/plain')).toBe('../gone/x.js');
+    expect(await p.list(`${CWD}/node_modules`)).toEqual(['.bin', 'plain']);
   });
 
   it('of the first install leave no node_modules and no lock when they fail', async () => {

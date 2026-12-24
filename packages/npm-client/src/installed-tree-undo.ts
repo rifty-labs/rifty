@@ -32,10 +32,17 @@ export async function treeUndo(
   const at = (path: string) => joinPath(cwd, path);
   const remove = (path: string) => host.remove(at(path));
   const hadTree = await vfs.exists(at('node_modules'));
+  const names = async (dir: string) => (await vfs.readdir(at(dir))).map(({ name }) => name);
+  /** `exists` follows a link: one to nothing is there too. */
+  const isThere = async (path: string) => {
+    if (await vfs.exists(at(path))) return true;
+    const slash = path.lastIndexOf('/');
+    return (await names(path.slice(0, slash)).catch(() => [])).includes(path.slice(slash + 1));
+  };
   /** Every place the install takes, in order: where what stood there is now, null for nothing. */
   const moves: (readonly [path: string, aside: string | null])[] = [];
   for (const { relativePath } of incoming)
-    if (!(await vfs.exists(at(relativePath)))) moves.push([relativePath, null]);
+    if (!(await isThere(relativePath))) moves.push([relativePath, null]);
   const trash: string[] = [];
   /** npm's place for what goes: `.name-hash` beside it. */
   const newAside = (path: string) => {
@@ -49,7 +56,6 @@ export async function treeUndo(
   const asides = new Map<string, string>();
   /** What was in a directory some of whose entries went. */
   const emptied = new Map<string, ReadonlySet<string>>();
-  const names = async (dir: string) => (await vfs.readdir(at(dir))).map(({ name }) => name);
   const move = async (path: string, aside: string) => {
     await host.rename(at(path), at(aside));
     moves.push([path, aside]);
@@ -65,7 +71,7 @@ export async function treeUndo(
     }
   };
   const vacate = async (path: string) => {
-    if (await vfs.exists(at(path))) await move(path, newAside(path));
+    if (await isThere(path)) await move(path, newAside(path));
     else moves.push([path, null]);
   };
   return {

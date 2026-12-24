@@ -391,8 +391,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           request.type === 'terminal-install' ? request.command : undefined,
         );
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
-        const { root } = request.project;
-        const config = configs.get(configKey(root, request.project.slug));
+        const { root, slug } = request.project;
+        const config = configs.get(configKey(root, slug));
         const scripts = request.type === 'terminal-install' ? request.scripts : undefined;
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
@@ -414,12 +414,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 // At an open `prepareEnsure` has done this, without the user's files.
                 if (request.type === 'ensure' || !config.fromScratch || !info.fullInstall) return;
                 if (normalizePath(ctx.cwd) !== normalizePath(request.project.root)) return;
-                if (info.priorTrustedTree) return;
-                if (info.priorSessionSlug === request.project.slug) return;
+                if (info.priorTrustedTree || info.priorSessionSlug === slug) return;
                 const manifestIsForeign =
-                  (info.priorSessionSlug !== undefined &&
-                    info.priorSessionSlug !== request.project.slug) ||
-                  (info.priorSlug !== undefined && info.priorSlug !== request.project.slug);
+                  (info.priorSessionSlug ?? slug) !== slug || (info.priorSlug ?? slug) !== slug;
+                // npm's record of this project's tree still holds (ADR-0649).
+                const record = `${root}/node_modules/.package-lock.json`;
+                if (execution.keptTree && !manifestIsForeign && options.fsSync.existsSync(record))
+                  return;
                 staleTrees.add(root);
                 prepareProjectInstallTree(options.fsSync, request.project.root, {
                   keepTree: true,
