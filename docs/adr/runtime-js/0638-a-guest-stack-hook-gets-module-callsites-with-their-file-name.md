@@ -32,8 +32,9 @@ cannot tell V8's read from a guest's.
    wrapper and for a nameless function), CommonJS columns, and `toString()` made of them. The rest is
    V8's CallSite.
 4. The default stack text stays V8's, and the isolate's fatal report corrects it. The report cannot
-   tell from a finished text who wrote it, so the hook's owner remembers each error a guest's hook
-   formatted (`isHookFormatted`) and the report leaves that text's places alone.
+   tell from a finished text who wrote it, so the hook's owner keeps the last 64 texts guest hooks
+   wrote (`isHookText`) and the report leaves the places in those alone. By the text, not the error:
+   isolated-vm hands the report a copy of a rejection's error, and programs copy `stack` themselves.
 
 ## Alternatives
 
@@ -60,9 +61,10 @@ cannot tell V8's read from a guest's.
   gets V8's CallSites. So does one put there with `Object.defineProperty`, and every hook set after
   it while the slot is a guest's accessor (`error-callsites`).
 - (-) After `delete Error.prepareStackTrace` a hook gets V8's CallSites until the next such module.
-- (-) A hook's text copied to another error reads as V8's to the fatal report.
+- (-) A hook's text older than the last 64 reads as V8's to the fatal report.
 - (-) The default text of a frame in a path with whitespace reads `my%20app` (before: no path at all).
 - Guard: parity `modules/callsite-file-names`, `modules/callsite-spaced-path-and-slot`,
   `modules/ts-stack-remap-spaced-path`; node-file rows `stack-callsite-shape`, `stack-guest-hooks`,
   `stack-callsite-text`, `throw-spaced-path`, `throw-line-one-hook-text`, `throw-line-one-callsites`,
-  `throw-source-map-support` on three hosts; Chromium `e2e/callsites`, `no-coi/no-coi-callsites`.
+  `throw-source-map-support`, `reject-line-one-source-map-support`, `throw-line-one-hook-copied` on
+  three hosts; parity `worker_threads/eval-callsite`; Chromium `e2e/callsites`, `no-coi/no-coi-callsites`.

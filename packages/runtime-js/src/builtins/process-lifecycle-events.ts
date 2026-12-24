@@ -4,6 +4,7 @@
  * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
+import { isHookText, rememberHookText } from '../internal/error-stack-hook.ts';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
@@ -776,7 +777,12 @@ function beforeInspector(error: unknown): void {
   const enhance = (error as Record<symbol, unknown>)[kEnhanceStackBeforeInspector];
   if (typeof enhance !== 'function') return;
   try {
-    (error as { stack?: unknown }).stack = (enhance as () => unknown)();
+    const owned = error as { stack?: unknown };
+    const { stack } = owned;
+    const enhanced = (enhance as () => unknown)();
+    if (typeof stack === 'string' && typeof enhanced === 'string' && isHookText(stack))
+      rememberHookText(enhanced);
+    owned.stack = enhanced;
   } catch {
     // Node: enhancing only; a failure leaves the stack.
   }

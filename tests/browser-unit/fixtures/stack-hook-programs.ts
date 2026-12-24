@@ -64,10 +64,15 @@ function packageFiles(name: string, files: readonly string[], from = import.meta
 /** stackback@0.0.2 (vitest → why-is-node-running): chains `Error.prepareStackTrace || its own`. */
 const stackback = packageFiles('stackback', ['package.json', 'index.js', 'formatstack.js']);
 const callsites = packageFiles('callsites', ['package.json', 'index.js']);
-const besideSourceMapSupport = createRequire(import.meta.url).resolve('source-map-support');
+// An alias: by its own name pnpm hoists it, and the build puts it into TypeScript's worker.
+const sourceMapSupportPath = createRequire(import.meta.url).resolve('source-map-support-fixture');
 const sourceMapSupport = {
-  ...packageFiles('source-map-support', ['package.json', 'source-map-support.js']),
-  ...packageFiles('buffer-from', ['package.json', 'index.js'], besideSourceMapSupport),
+  ...packageFiles(
+    'source-map-support',
+    ['package.json', 'source-map-support.js'],
+    sourceMapSupportPath,
+  ),
+  ...packageFiles('buffer-from', ['package.json', 'index.js'], sourceMapSupportPath),
   ...packageFiles(
     'source-map',
     [
@@ -76,7 +81,7 @@ const sourceMapSupport = {
       ...['array-set', 'base64', 'base64-vlq', 'binary-search', 'mapping-list', 'quick-sort'],
       ...['source-map-consumer', 'source-map-generator', 'source-node', 'util'],
     ].map((file) => (file.includes('.') ? file : `lib/${file}.js`)),
-    besideSourceMapSupport,
+    sourceMapSupportPath,
   ),
 };
 
@@ -443,10 +448,59 @@ fail();
     argv: ['main.js'],
   },
   {
+    // A hook wrote the first text; `captureStackTrace` makes V8 write another.
+    name: 'throw-line-one-recaptured',
+    files: {
+      ...stackback,
+      'main.js':
+        "const e = new Error('fail'); require('stackback')(e); Error.captureStackTrace(e); throw e;\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    // The isolate's report gets a copy of a rejection's error.
+    name: 'reject-line-one-source-map-support',
+    files: {
+      ...sourceMapSupport,
+      'main.js':
+        "require('source-map-support').install({ handleUncaughtExceptions: false }); async function main() { await 0; throw new Error('async one line'); } main();\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    // One hook's text in another error.
+    name: 'throw-line-one-hook-copied',
+    files: {
+      'main.js': `Error.prepareStackTrace = (e, s) => e + s.slice(0, 2).map((c) => '\\n    at ' + c).join(''); const fail = () => { throw new Error('inner'); }; try { fail(); } catch (e) { const outer = new Error(e.message); outer.stack = e.stack; throw outer; }
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // `emit` adds its own frames to the hook's text.
+    name: 'throw-line-one-hook-emitted',
+    files: {
+      'main.js': `Error.prepareStackTrace = (e, s) => e + s.slice(0, 2).map((c) => '\\n    at ' + c).join(''); const { EventEmitter } = require('events'); const fail = () => new Error('emitted'); new EventEmitter().emit('error', fail());
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // The hook adds a mark behind each frame; one is of a function made from a string.
+    name: 'throw-annotated-frames',
+    files: {
+      'main.js': `Error.prepareStackTrace = (err, sites) => err + sites.slice(0, 2).map((s) => '\\n    at ' + s + ' [app]').join('');
+function start() { new Function('throw new Error("fail")')(); }
+start();
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
     // `toString()` as Node writes it: the place in the source, a nameless function without a name.
     name: 'stack-callsite-text',
     files: {
-      'main.js': `const { sep } = require('path'); const text = () => { const prev = Error.prepareStackTrace; Error.prepareStackTrace = (_, s) => s; const [, site] = new Error().stack; Error.prepareStackTrace = prev; return String(site).replace(__dirname + sep, ''); }; class Box { constructor() { this.t = text(); } get() { return text(); } } const o = { run: () => text(), go() { return text(); }, 'a.b'() { return text(); } }; console.log([text(), (() => text())(), [0].map(function () { return text(); })[0], new (class { constructor() { this.t = text(); } })().t, new Box().t, new Box().get(), o.run(), o.go(), o['a.b'](), (function eval_() { return text(); })()].join('\\n')); (async () => { await 0; return text(); })().then(console.log);
+      'main.js': `const { sep } = require('path'); const text = () => { const prev = Error.prepareStackTrace; Error.prepareStackTrace = (_, s) => s; const [, site] = new Error().stack; Error.prepareStackTrace = prev; return String(site).replace(__dirname + sep, ''); }; class Box { constructor() { this.t = text(); } get() { return text(); } } const o = { run: () => text(), go() { return text(); }, 'a.b'() { return text(); } }; console.log([text(), (() => text())(), [0].map(function () { return text(); })[0], new (class { constructor() { this.t = text(); } })().t, new Box().t, new Box().get(), o.run(), o.go(), o['a.b'](), (function eval_() { return text(); })(), new (class Expr { eval() { return text(); } })().eval()].join('\\n')); (async () => { await 0; return text(); })().then(console.log);
 require('./my app (1)/lib.js')(text);
 `,
       'my app (1)/lib.js': 'module.exports = (text) => { console.log(text()); };\n',

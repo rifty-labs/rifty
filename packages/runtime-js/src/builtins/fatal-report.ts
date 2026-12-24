@@ -14,7 +14,7 @@
  */
 import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
-import { cjsLineOnePrefix, isHookFormatted, moduleFileOf } from '../internal/error-stack-hook.ts';
+import { cjsLineOnePrefix, isHookText, moduleFileOf } from '../internal/error-stack-hook.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
 import { inspect, inspectForReport } from '../repl/inspect.ts';
 import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';
@@ -125,6 +125,12 @@ function frameKind(frame: string): FrameKind {
   }
 }
 
+/** `frameKind` of a line a guest's hook wrote, in whatever form: only rifty's own places are known. */
+function writtenKind(line: string): FrameKind {
+  if (/(?:rifty-isolate-guest\.js|<isolated-vm>)(?::\d|\)|$)/u.test(line)) return 'runtime';
+  return /\((?:<anonymous>|native|index \d+)\)/u.test(line) ? 'builtin' : 'user';
+}
+
 /** The stack with rifty-runtime frames dropped; a builtin frame stays when guest code called it. */
 /** Text after a frame's closing `)` (or its bare `file:line:col`), with balanced parens. */
 function frameTail(line: string): string {
@@ -158,13 +164,14 @@ function guestStack(
   // prop, `[errors]`, an object holding an error).
   // A nested error's last frame may end in a comma before the next property
   // or ` {` before the error's own properties. Keep that suffix even if the frame goes.
-  const lines = asWritten ? stack.split('\n') : stack.split('\n').map(withFileName);
+  const lines = stack.split('\n').map(asWritten ? withoutRuntimeOrigin : withFileName);
   const suffixes = lines.map((line) => (!asWritten && FRAME.test(line) ? frameTail(line) : ''));
   for (let i = 0; i < lines.length; i += 1) {
     const suffix = suffixes[i] as string;
     if (suffix !== '') lines[i] = (lines[i] as string).slice(0, -suffix.length);
   }
-  const kinds = lines.map((line) => (FRAME.test(line) ? frameKind(line) : null));
+  const kindOf = asWritten ? writtenKind : frameKind;
+  const kinds = lines.map((line) => (FRAME.test(line) ? kindOf(line) : null));
   const out: string[] = [];
   const frames: string[] = [];
   for (let i = 0; i < lines.length; i += 1) {
@@ -199,21 +206,24 @@ function guestStack(
 
 const EVAL_NAMED = /^(\s+at )(async )?(new )?(?:([^\s()]+)\.)?eval(?: \[as ([^\]]+)\])? \((.*)\)$/u;
 
+/** rifty's Function routing is the origin V8 records for `new Function`: not a guest place. */
+function withoutRuntimeOrigin(line: string): string {
+  if (!line.includes('(eval at ')) return line;
+  // A module compiled from a string records its eval origin without a position.
+  return line.replace(/eval at ([^\s(),]+) \(([^()]+)\)/gu, (whole, name: string, at: string) =>
+    frameKind(`    at x (${/:\d+:\d+$/u.test(at) ? at : `${at}:1:1`})`) === 'runtime'
+      ? `eval at ${name}`
+      : whole,
+  );
+}
+
 /**
  * A CJS factory frame as Node's `compileFunction` script shows it: line 1
  * columns without the shared-line prefix, and V8's `eval` name for an
  * anonymous function of eval-compiled code removed (Node: no name).
  */
 function asNodeFrame(frame: string): string {
-  if (frame.includes('(eval at ')) {
-    // rifty's Function routing is the origin V8 records: not a guest place.
-    // A module compiled from a string records its eval origin without a position.
-    return frame.replace(/eval at ([^\s(),]+) \(([^()]+)\)/gu, (whole, name: string, at: string) =>
-      frameKind(`    at x (${/:\d+:\d+$/u.test(at) ? at : `${at}:1:1`})`) === 'runtime'
-        ? `eval at ${name}`
-        : whole,
-    );
-  }
+  if (frame.includes('(eval at ')) return withoutRuntimeOrigin(frame);
   const location = frameLocation(frame);
   const prefix =
     location === null
@@ -424,7 +434,7 @@ const protectFrames = (text: string) => text.replace(/\n(?=\s+at )/gu, `\n${mess
 
 /** The stack of an error inside an inspected value; one a guest's hook wrote is kept as written. */
 function hookedStack(error: object, stack: string): string {
-  if (!isHookFormatted(error)) return stack;
+  if (!isHookText(stack)) return stack;
   return protectFrames(guestStack(protectMessage(stack, error), true).text);
 }
 
@@ -452,11 +462,9 @@ function improveStack(stack: string, error: object): string {
 
 /** Node `formatError` + `reduceToSingleString`; accessors read as `[Getter]`, never run. */
 function inspectError(error: object, indent: number, state: InspectState, depth: number): string {
-  const text = protectMessage(
-    stackOf(error) ?? (reflectApply(errorToString, error, []) as string),
-    error,
-  );
-  const hooked = isHookFormatted(error);
+  const stack = stackOf(error) ?? (reflectApply(errorToString, error, []) as string);
+  const text = protectMessage(stack, error);
+  const hooked = isHookText(stack);
   const raw = hooked ? guestStack(text, true).text : text;
   const shaped = nodeShapedLoaderError(error);
   state.ancestors.push(error);
@@ -556,5 +564,5 @@ export function formatFatalStack(error: unknown): string | null {
   const stack = stackOf(error);
   return stack === null
     ? null
-    : `${unmark(guestStack(protectMessage(stack, error), isHookFormatted(error)).text)}\n${FATAL_TRAILER}`;
+    : `${unmark(guestStack(protectMessage(stack, error), isHookText(stack)).text)}\n${FATAL_TRAILER}`;
 }

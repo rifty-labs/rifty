@@ -10,6 +10,7 @@ import { runtimeProxy } from '../../internal/proxy-identity.ts';
 interface CallSiteLike {
   getScriptNameOrSourceURL(): unknown;
   getFunctionName(): string | null;
+  getMethodName(): string | null;
   isEval(): boolean;
   getLineNumber(): number | null;
   getColumnNumber(): number | null;
@@ -173,8 +174,7 @@ function moduleHandler(frames: ModuleFrames): ProxyHandler<CallSiteLike> {
         case 'getFunctionName':
           return () => {
             const name = target.getFunctionName();
-            // The wrapper's own name, and V8's for a nameless function of an eval script.
-            return name === 'Object.<anonymous>' || name === 'eval' ? null : name;
+            return name === 'Object.<anonymous>' || isNameless(target) ? null : name;
           };
         case 'getColumnNumber':
           return () =>
@@ -194,6 +194,11 @@ function moduleHandler(frames: ModuleFrames): ProxyHandler<CallSiteLike> {
   };
 }
 
+/** V8 names a nameless function of an eval script `eval`; a method so called is itself. */
+function isNameless(target: CallSiteLike): boolean {
+  return target.getFunctionName() === 'eval' && target.getMethodName() !== 'eval';
+}
+
 /** Native serialization at the source's place, without V8's `eval` for a nameless function. */
 function moduleToString(file: string, lineOnePrefix: number, target: CallSiteLike): string {
   const text = StringCtor(target.toString());
@@ -204,10 +209,9 @@ function moduleToString(file: string, lineOnePrefix: number, target: CallSiteLik
   if (at < 0) return text;
   const place = `${file}:${line}:${shiftColumn(-lineOnePrefix, line, column)}`;
   const head = apply(StringPrototypeSlice, text, [0, at]) as string;
-  const named =
-    target.getFunctionName() === 'eval'
-      ? (apply(RegExpPrototypeExec, EVAL_HEAD, [head]) as RegExpExecArray | null)
-      : null;
+  const named = isNameless(target)
+    ? (apply(RegExpPrototypeExec, EVAL_HEAD, [head]) as RegExpExecArray | null)
+    : null;
   if (!named) return `${head}${place}${apply(StringPrototypeSlice, text, [at + raw.length])}`;
   const type = named[3];
   const nameless = `${named[2] ?? ''}${type === undefined ? '' : `${type}.`}${named[4] ?? '<anonymous>'}`;

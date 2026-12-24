@@ -14,7 +14,7 @@
  * A module whose source assigns `prepareStackTrace` installs the same accessor, so a
  * guest hook gets the frames of loader-compiled modules as Node's: a file name, no
  * `eval` ({@link nameModuleFrames}). The default text is not touched, so the fatal report must
- * know whose text it reads: {@link isHookFormatted}.
+ * know whose text it reads: {@link isHookText}.
  *
  * Realm-wide, not module-wide: a production realm can load two bundles with a
  * copy of this module each (kernel worker + node-entry); the first copy's owner
@@ -33,6 +33,9 @@ import {
 
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
+/** How many of the last hook texts the owner keeps. */
+const HOOK_TEXTS = 64;
+
 interface StackHookOwner {
   readonly install: () => void;
   readonly format: (error: object, trace: readonly unknown[]) => string;
@@ -42,7 +45,8 @@ interface StackHookOwner {
   readonly putBack: (value: unknown) => boolean;
   readonly nameModule: (url: string, frames: ModuleFrames, source: string) => void;
   readonly modules: (url: string) => ModuleFrames | undefined;
-  readonly hookFormatted: (error: object) => boolean;
+  readonly rememberHookText: (text: string) => void;
+  readonly isHookText: (stack: string) => boolean;
 }
 
 const owner: StackHookOwner =
@@ -115,9 +119,17 @@ export function cjsLineOnePrefix(filename: string): number | undefined {
   return owner.modules(sourceURLOf(filename))?.lineOnePrefix;
 }
 
-/** Whether a hook got `error`'s projected CallSites: its text holds the source's places already. */
-export function isHookFormatted(error: object): boolean {
-  return owner.hookFormatted(error);
+/**
+ * Whether a guest's hook wrote `stack` (one of the last {@link HOOK_TEXTS}): it holds the source's
+ * places already. By the text, as the error may be a copy: a rejection's in the isolate, `structuredClone`.
+ */
+export function isHookText(stack: string): boolean {
+  return owner.isHookText(stack);
+}
+
+/** `text` is a hook's text with more of its frames added. */
+export function rememberHookText(text: string): void {
+  owner.rememberHookText(text);
 }
 
 /**
@@ -152,6 +164,23 @@ function createOwner(): StackHookOwner {
   const modules = (url: string) =>
     apply(MapPrototypeGet, moduleFrames, [url]) as ModuleFrames | undefined;
 
+  /** The last texts of guest hooks, a ring: own elements, so no guest setter or iterator is met. */
+  const hookTexts: string[] = [];
+  let nextHookText = 0;
+  const forgetHookTexts = () => {
+    for (let i = 0; i < HOOK_TEXTS; i++)
+      defineProperty(hookTexts, i, {
+        __proto__: null,
+        value: '',
+        writable: true,
+        configurable: true,
+      } as PropertyDescriptor);
+  };
+  forgetHookTexts();
+  const rememberHookText = (text: string) => {
+    hookTexts[nextHookText] = text;
+    nextHookText = (nextHookText + 1) % HOOK_TEXTS;
+  };
   /** Set by the first offset script; only offset identities are projected. */
   let projecting = false;
 
@@ -189,7 +218,6 @@ function createOwner(): StackHookOwner {
   /** Unwrapped value the guest last assigned (`undefined`: the default). */
   let assigned: unknown;
   const wrapperOf = new WeakMap<object, StackHook>();
-  const formatted = new WeakMap<object, true>();
   const hookOf = new WeakMap<object, unknown>();
 
   const getPrepareStackTrace = (): unknown =>
@@ -222,9 +250,9 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-        if (typeof error === 'object' && error !== null)
-          apply(WeakMapPrototypeSet, formatted, [error, true]);
-        return apply(hook, this, [error, projecting ? projectTrace(trace, modules) : trace]);
+        const text = apply(hook, this, [error, projecting ? projectTrace(trace, modules) : trace]);
+        if (typeof text === 'string') rememberHookText(text);
+        return text;
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
@@ -273,13 +301,18 @@ function createOwner(): StackHookOwner {
       if (!isAccessorInstalled()) {
         // Gone with its program: nothing reads that program's hook any more.
         assigned = undefined;
+        forgetHookTexts();
         return false;
       }
       ErrorCtor.prepareStackTrace = value;
       return assigned === unwrap(value);
     },
     modules,
-    hookFormatted: (error) => apply(WeakMapPrototypeHas, formatted, [error]) as boolean,
+    rememberHookText,
+    isHookText(stack) {
+      for (let i = 0; i < HOOK_TEXTS; i++) if (stack !== '' && hookTexts[i] === stack) return true;
+      return false;
+    },
     nameModule(url, frames, source) {
       apply(MapPrototypeSet, moduleFrames, [url, frames]);
       if (!apply(RegExpPrototypeExec, ASSIGNS_HOOK, [source])) return;
