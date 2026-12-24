@@ -15,6 +15,50 @@ const reads = (timeout) => {
   try { return db.prepare('PRAGMA integrity_check').get().integrity_check; } catch (error) { return error.message; } finally { db.close(); }
 };
 const piped = { stdio: ['pipe', 'pipe', 'inherit'] };
+// What a child held (a SQLite lock) is free once it ended.
+async function locks(names) {
+  const { DatabaseSync } = require('node:sqlite');
+  const table = new DatabaseSync('held.db');
+  table.exec('CREATE TABLE t(v, pad); WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v+1 FROM n WHERE v<20) INSERT INTO t SELECT v, zeroblob(3500) FROM n');
+  table.close();
+  const ended = (c) => new Promise((resolve) => c.once('exit', resolve));
+  const rows = {
+    exited: async () => { await ended(child('holds', { stdio: 'ignore' }, 'exit')); return reads(0); },
+    drained: async () => { await ended(child('holds', { stdio: 'ignore' }, 'drain')); return reads(0); },
+    // Ended by itself while this process is blocked, in each way Node has.
+    ...Object.fromEntries(['SIGTERM', 'SIGKILL', 'throws'].map((how) => [how, async () => {
+      const c = child('holds', { stdio: 'ignore' }, how);
+      until(() => read('holding'));
+      fs.rmSync('holding');
+      const said = reads(3000);
+      return said + ' ' + await new Promise((resolve) => c.once('exit', (...end) => resolve(end)));
+    }])),
+    killed: async () => {
+      const c = child('holds', piped, 'stay');
+      await new Promise((resolve) => c.stdout.once('data', resolve));
+      c.kill('SIGKILL');
+      return reads(1000);
+    },
+    blocked: async () => {
+      const c = child('holds', { stdio: 'ignore' }, 'late');
+      const said = spawnSync(process.execPath, [__filename, 'reader'], { encoding: 'utf8' }).stdout.trim();
+      await ended(c);
+      return said;
+    },
+    unborn: async () => {
+      const c = child('born', { stdio: 'ignore' });
+      c.kill('SIGKILL');
+      spawnSync(process.execPath, [__filename, 'naps']);
+      await ended(c);
+      return read('born') || 'never ran';
+    },
+  };
+  for (const name of names) {
+    const seen = [];
+    for (let i = 0; i < 5; i++) seen.push(await rows[name]());
+    say(name + ' ' + seen);
+  }
+}
 const roles = {
   idle() { say('up'); setInterval(() => {}, 1e6); },
   // A child killed, then its parent ends at once.
@@ -75,49 +119,8 @@ const roles = {
   asks() { say(until(() => read('ended')) + ' ' + read('ended')); },
   // What a child held (a database lock) is free once it ended, however that was; one killed before
   // it started never runs. Each reader asks at once, synchronously.
-  async locks() {
-    const { DatabaseSync } = require('node:sqlite');
-    const table = new DatabaseSync('held.db');
-    table.exec('CREATE TABLE t(v, pad); WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v+1 FROM n WHERE v<20) INSERT INTO t SELECT v, zeroblob(3500) FROM n');
-    table.close();
-    const ended = (c) => new Promise((resolve) => c.once('exit', resolve));
-    const rows = {
-      exited: async () => { await ended(child('holds', { stdio: 'ignore' }, 'exit')); return reads(0); },
-      drained: async () => { await ended(child('holds', { stdio: 'ignore' }, 'drain')); return reads(0); },
-      // Ended by itself while this process is blocked, in each way Node has.
-      ...Object.fromEntries(['SIGTERM', 'SIGKILL', 'throws'].map((how) => [how, async () => {
-        const c = child('holds', { stdio: 'ignore' }, how);
-        until(() => read('holding'));
-        fs.rmSync('holding');
-        const said = reads(3000);
-        return said + ' ' + await new Promise((resolve) => c.once('exit', (...end) => resolve(end)));
-      }])),
-      killed: async () => {
-        const c = child('holds', piped, 'stay');
-        await new Promise((resolve) => c.stdout.once('data', resolve));
-        c.kill('SIGKILL');
-        return reads(1000);
-      },
-      blocked: async () => {
-        const c = child('holds', { stdio: 'ignore' }, 'late');
-        const said = spawnSync(process.execPath, [__filename, 'reader'], { encoding: 'utf8' }).stdout.trim();
-        await ended(c);
-        return said;
-      },
-      unborn: async () => {
-        const c = child('born', { stdio: 'ignore' });
-        c.kill('SIGKILL');
-        spawnSync(process.execPath, [__filename, 'naps']);
-        await ended(c);
-        return read('born') || 'never ran';
-      },
-    };
-    for (const [name, row] of Object.entries(rows)) {
-      const seen = [];
-      for (let i = 0; i < 5; i++) seen.push(await row());
-      say(name + ' ' + seen);
-    }
-  },
+  locks: () => locks(['exited', 'drained', 'killed', 'blocked', 'unborn']),
+  cuts: () => locks(['SIGTERM', 'SIGKILL', 'throws']),
   holds() {
     const { DatabaseSync } = require('node:sqlite');
     globalThis.held = new DatabaseSync('held.db');
