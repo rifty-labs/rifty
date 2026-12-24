@@ -8,6 +8,7 @@
  * {@link mapGitNetworkError} (rethrown, never swallowed).
  */
 import { NotImplementedError } from '@riftydev/io';
+import { joinPath } from '@riftydev/vfs/internal';
 import git, {
   type FsClient,
   type ServerRef,
@@ -693,14 +694,15 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
 
   return {
     async init() {
-      // ENOTDIR can mean a gitdir: pointer to an existing config.
-      const fresh = await gatedFs.lstat(abs('.git/config')).then(
-        () => false,
-        (error: unknown) => {
-          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true;
-          return absentOnProbe(error);
-        },
-      );
+      const dotgit = joinPath(dir, '.git');
+      const found = await gatedFs.stat(dotgit).catch(absentOnProbe);
+      if (found !== false && found.isFile()) {
+        // git leaves the repository the file names as it is. ENOENT without HEAD: it is none.
+        const pointer = (await gatedFs.readFile(dotgit, 'utf8')) as string;
+        await gatedFs.lstat(`${pointer.slice('gitdir: '.length)}/HEAD`);
+        return;
+      }
+      const fresh = (await gatedFs.lstat(`${dotgit}/config`).catch(absentOnProbe)) === false;
       await git.init({ fs, dir, defaultBranch: 'main' });
       if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
     },
