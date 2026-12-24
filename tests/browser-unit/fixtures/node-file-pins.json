@@ -1579,6 +1579,7 @@
       "stderr": "",
       "exitCode": 0
     },
+    "worker-threads-wait-on-eval-worker": "node",
     "worker-threads-wait-on-starting-worker": "node",
     "worker-threads-wait-while-worker-reads": "node",
     "worker-threads-wait-while-worker-computes": "node",

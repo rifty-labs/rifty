@@ -1,0 +1,6 @@
+{
+  "node": "v24.16.0",
+  "sources": {
+    "lib/v8.js": "ed24392fbc14a67d065dedb839b975719c262f03a3b2bcf2c6aeb278a05e700d"
+  }
+}

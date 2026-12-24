@@ -23,7 +23,10 @@ export function recordShadowSubstitutionPlanForInstallResult(
   for (const parent of result.packages) {
     const parentPath = parent.installPath ?? `node_modules/${parent.name}`;
     for (const [name, version] of Object.entries(
-      companionRequestsFor(parent.name, parent.version),
+      companionRequestsFor(
+        result.lockfile.packages[parentPath]?.name ?? parent.name,
+        parent.version,
+      ),
     )) {
       const hit = pinnedEntryForParent(result.lockfile, name, parentPath);
       if (hit?.entry.version === version && companionOnlyInstallPaths.has(hit.installPath)) {

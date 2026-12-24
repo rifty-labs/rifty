@@ -52,6 +52,14 @@ const COMPUTE_THEN_WAKE = wakeAfterCreatorWaits(`  let sum = 0;
   for (let i = 0; i < 1_000_000; i++) sum += i;
   const done = sum > 0;`);
 
+const WAIT_ON_EVAL_WORKER = `const { Worker } = require('node:worker_threads');
+const cell = new Int32Array(new SharedArrayBuffer(4));
+new Worker("const { workerData: cell } = require('node:worker_threads');" +
+  "Atomics.store(cell, 0, require('node:fs').readFileSync('main.js').length); Atomics.notify(cell, 0);",
+{ eval: true, workerData: cell });
+console.log(Atomics.wait(cell, 0, 0, ${String(WAIT_MS)}), Atomics.load(cell, 0) > 0);
+`;
+
 const waitWhileWorkerRuns = (
   script: string,
 ): string => `const { Worker } = require('node:worker_threads');
@@ -69,6 +77,12 @@ worker.once('message', () => {
 `;
 
 export const workerSyncWaitPrograms: readonly NodeFileProgram[] = [
+  {
+    name: 'worker-threads-wait-on-eval-worker',
+    files: { 'main.js': WAIT_ON_EVAL_WORKER },
+    argv: ['main.js'],
+    nodeStdout: 'ok true\n',
+  },
   {
     // The waiter blocks in the task that starts the Worker.
     name: 'worker-threads-wait-on-starting-worker',
