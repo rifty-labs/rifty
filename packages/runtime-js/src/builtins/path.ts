@@ -4,6 +4,7 @@
  */
 import { normalizePath, isAbsolute as vfsIsAbsolute } from '@riftydev/vfs/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
+import { matchGlobPattern } from './node-glob/index.ts';
 import { win32 as nodeWin32 } from './path-node/bindings.ts';
 import { getProcessCwd } from './process.ts';
 
@@ -245,6 +246,11 @@ export function toNamespacedPath(p: string): string {
   return p;
 }
 
+/** Reads `node-glob.js` at the first call (`node-glob/`). */
+export function matchesGlob(path: string, pattern: string): boolean {
+  return matchGlobPattern(path, pattern, false);
+}
+
 export const posix = {
   sep,
   delimiter,
@@ -259,6 +265,7 @@ export const posix = {
   parse,
   format,
   toNamespacedPath,
+  matchesGlob,
 };
 
 // Node's `path.win32` object (generated from Node's `lib/path.js`); its `posix` is this module's.
@@ -279,6 +286,7 @@ const path = {
   parse,
   format,
   toNamespacedPath,
+  matchesGlob,
   posix,
   win32,
 };

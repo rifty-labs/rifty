@@ -35,7 +35,7 @@ const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
 // Owners (backlog items and ADR-0557's ceilings).
 const TICK = 'runtime-js/next-tick-order-as-node';
 const INSPECT = 'runtime-js/inspect-default-format-gaps';
-const IDENTITY = 'runtime-js/process-versions-node-honesty';
+const IDENTITY = 'runtime-js/process-argv0-in-warning-hint';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
 const INTRINSICS = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 const REPORT =
@@ -85,7 +85,7 @@ const row = (owner: string, name: string, node: string, rifty: string): Pin => (
 
 const at = (o: { exit: string; stderr: string; stdout: string }): Observation => ({
   exit: o.exit,
-  // Node's version line, the last of a fatal report: the guest names its own version.
+  // The report's last line, whose version the pins leave out.
   stderr: stderrWithoutFrames(o.stderr).replace(/^Node\.js v\d+\.\d+\.\d+$/m, 'Node.js <version>'),
   stdout: o.stdout.split('\n'),
   files: [],
@@ -377,7 +377,7 @@ const held = (code: string): string =>
   code.replace(/^(\s*)\(async \(\) => \{/m, '$1globalThis.__held = (async () => {');
 describe('every parity cases/stream case', async () => {
   const names = readdirSync(CASES).filter((n) => n.endsWith('.case.ts') && !NOT_RUN.includes(n));
-  it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([74, 1]));
+  it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([75, 1]));
   const cases = await Promise.all(
     names.map(
       async (name) =>

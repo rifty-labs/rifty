@@ -957,24 +957,24 @@ const FileHandleOperations = (handle) => {
     },
     close: (fd, cb) => {
       handle[kUnref]();
-      PromisePrototypeThen(handle.close(),
+      \u00AA.t(PromisePrototypeThen)(handle.close(),
                            () => cb(), cb);
     },
     fsync: (fd, cb) => {
-      PromisePrototypeThen(handle.sync(), () => cb(), cb);
+      \u00AA.t(PromisePrototypeThen)(handle.sync(), () => cb(), cb);
     },
     read: (fd, buf, offset, length, pos, cb) => {
-      PromisePrototypeThen(handle.read(buf, offset, length, pos),
+      \u00AA.t(PromisePrototypeThen)(handle.read(buf, offset, length, pos),
                            (r) => cb(null, r.bytesRead, r.buffer),
                            (err) => cb(err, 0, buf));
     },
     write: (fd, buf, offset, length, pos, cb) => {
-      PromisePrototypeThen(handle.write(buf, offset, length, pos),
+      \u00AA.t(PromisePrototypeThen)(handle.write(buf, offset, length, pos),
                            (r) => cb(null, r.bytesWritten, r.buffer),
                            (err) => cb(err, 0, buf));
     },
     writev: (fd, buffers, pos, cb) => {
-      PromisePrototypeThen(handle.writev(buffers, pos),
+      \u00AA.t(PromisePrototypeThen)(handle.writev(buffers, pos),
                            (r) => cb(null, r.bytesWritten, r.buffers),
                            (err) => cb(err, 0, buffers));
     },
@@ -1755,25 +1755,25 @@ module.exports = function compose(...streams) {
       const writable = isTransformStream(head) ? head.writable : head;
       const writer = writable.getWriter();
 
-      d._write = async function(chunk, encoding, callback) {
+      d._write = async function(chunk, encoding, callback) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
         try {
-          await writer.ready;
+          new(\u00AA.a)(await new(\u00AA.w)( writer.ready,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
           writer.write(chunk).catch(() => {});
           callback();
-        } catch (err) {
+        } catch (err) {\u00AAc.r;
           callback(err);
         }
-      };
+      }finally{\u00AAc.x}};
 
-      d._final = async function(callback) {
+      d._final = async function(callback) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
         try {
-          await writer.ready;
+          new(\u00AA.a)(await new(\u00AA.w)( writer.ready,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
           writer.close().catch(() => {});
           onfinish = callback;
-        } catch (err) {
+        } catch (err) {\u00AAc.r;
           callback(err);
         }
-      };
+      }finally{\u00AAc.x}};
     }
 
     const toRead = isTransformStream(tail) ? tail.readable : tail;
@@ -1817,10 +1817,10 @@ module.exports = function compose(...streams) {
     } else if (isWebStream(tail)) {
       const readable = isTransformStream(tail) ? tail.readable : tail;
       const reader = readable.getReader();
-      d._read = async function() {
+      d._read = async function() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
         while (true) {
           try {
-            const { value, done } = await reader.read();
+            const { value, done } = new(\u00AA.a)(await new(\u00AA.w)( reader.read(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
 
             if (!d.push(value)) {
               return;
@@ -1830,11 +1830,11 @@ module.exports = function compose(...streams) {
               d.push(null);
               return;
             }
-          } catch {
+          } catch {\u00AAc.r;
             return;
           }
         }
-      };
+      }finally{\u00AAc.x}};
     }
   }
 
@@ -2558,14 +2558,14 @@ module.exports = function duplexify(body, name) {
         readable: false,
         write,
         final(cb) {
-          final(async () => {
+          final(async () => {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
             try {
-              await promise;
+              new(\u00AA.a)(await new(\u00AA.w)( promise,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
               process.nextTick(cb, null);
-            } catch (err) {
+            } catch (err) {\u00AAc.r;
               process.nextTick(cb, err);
             }
-          });
+          }finally{\u00AAc.x}});
         },
         destroy,
       });
@@ -2647,19 +2647,19 @@ function fromAsyncGen(fn) {
   let { promise, resolve } = PromiseWithResolvers();
   const ac = new AbortController();
   const signal = ac.signal;
-  const value = fn(async function*() {
+  const value = fn(async function*() {const \u00AAc=new \u00AA.g;try{/*\u00AA*/
     while (true) {
       const _promise = promise;
       promise = null;
-      const { chunk, done, cb } = await _promise;
+      const { chunk, done, cb } = new(\u00AA.a)(await new(\u00AA.w)( _promise,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       process.nextTick(cb);
       if (done) return;
       if (signal.aborted)
         throw new AbortError(undefined, { cause: signal.reason });
       ({ promise, resolve } = PromiseWithResolvers());
-      yield chunk;
+      new(\u00AA.a)(yield new(\u00AA.w)( chunk,\u00AAc,1).\u00AA,\u00AAc)?.\u00AA;
     }
-  }(), { signal });
+  }finally{\u00AAc.x}}(), { signal });
 
   return {
     value,
@@ -3221,7 +3221,7 @@ function eosWeb(stream, options, callback) {
       process.nextTick(() => callback.apply(stream, args));
     }
   };
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     stream[kIsClosedPromise].promise,
     resolverFn,
     resolverFn,
@@ -3331,7 +3331,7 @@ function from(Readable, iterable, opts) {
   readable._destroy = function(error, cb) {
     originalDestroy.call(this, error, (destroyError) => {
       const combinedError = destroyError || error;
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         close(combinedError),
         // nextTick is here in case cb throws
         () => process.nextTick(cb, combinedError),
@@ -3343,21 +3343,21 @@ function from(Readable, iterable, opts) {
     });
   };
 
-  async function close(error) {
+  async function close(error) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     const hadError = (error !== undefined) && (error !== null);
     const hasThrow = typeof iterator.throw === 'function';
     if (hadError && hasThrow) {
-      const { value, done } = await iterator.throw(error);
-      await value;
+      const { value, done } = new(\u00AA.a)(await new(\u00AA.w)( iterator.throw(error),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+      new(\u00AA.a)(await new(\u00AA.w)( value,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       if (done) {
         return;
       }
     }
     if (typeof iterator.return === 'function') {
-      const { value } = await iterator.return();
-      await value;
+      const { value } = new(\u00AA.a)(await new(\u00AA.w)( iterator.return(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+      new(\u00AA.a)(await new(\u00AA.w)( value,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     }
-  }
+  }finally{\u00AAc.x}}
 
   // There are a lot of duplication here, it's done on purpose for performance
   // reasons - avoid await when not needed.
@@ -3394,11 +3394,11 @@ function from(Readable, iterable, opts) {
     }
   }
 
-  async function changeToAsyncValues(value) {
+  async function changeToAsyncValues(value) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     isAsyncValues = true;
 
     try {
-      const res = await value;
+      const res = new(\u00AA.a)(await new(\u00AA.w)( value,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
 
       if (res === null) {
         reading = false;
@@ -3411,12 +3411,12 @@ function from(Readable, iterable, opts) {
       }
 
       reading = false;
-    } catch (err) {
+    } catch (err) {\u00AAc.r;
       readable.destroy(err);
     }
-  }
+  }finally{\u00AAc.x}}
 
-  async function nextSyncWithAsyncValues() {
+  async function nextSyncWithAsyncValues() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     for (;;) {
       try {
         const { value, done } = iterator.next();
@@ -3428,7 +3428,7 @@ function from(Readable, iterable, opts) {
 
         const res = (value &&
           typeof value.then === 'function') ?
-          await value :
+          new(\u00AA.a)(await new(\u00AA.w)( value,\u00AAc).\u00AA,\u00AAc)?.\u00AA :
           value;
 
         if (res === null) {
@@ -3441,17 +3441,17 @@ function from(Readable, iterable, opts) {
         }
 
         reading = false;
-      } catch (err) {
+      } catch (err) {\u00AAc.r;
         readable.destroy(err);
       }
       break;
     }
-  }
+  }finally{\u00AAc.x}}
 
-  async function nextAsync() {
+  async function nextAsync() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     for (;;) {
       try {
-        const { value, done } = await iterator.next();
+        const { value, done } = new(\u00AA.a)(await new(\u00AA.w)( iterator.next(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
 
         if (done) {
           readable.push(null);
@@ -3468,12 +3468,12 @@ function from(Readable, iterable, opts) {
         }
 
         reading = false;
-      } catch (err) {
+      } catch (err) {\u00AAc.r;
         readable.destroy(err);
       }
       break;
     }
-  }
+  }finally{\u00AAc.x}}
   return readable;
 }
 
@@ -3670,7 +3670,7 @@ function map(fn, options) {
 
   highWaterMark += concurrency;
 
-  return async function* map() {
+  return async function* map() {const \u00AAc=new \u00AA.g;try{/*\u00AA*/
     const signal = AbortSignal.any([options?.signal].filter(Boolean));
     const stream = this;
     const queue = [];
@@ -3703,9 +3703,9 @@ function map(fn, options) {
       }
     }
 
-    async function pump() {
+    async function pump() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
       try {
-        for await (let val of stream) {
+        {/*\u00AA*/try{/*\u00AA*/for await (let val of  \u00AA.i(stream,"stream is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
           if (done) {
             return;
           }
@@ -3728,7 +3728,7 @@ function map(fn, options) {
 
           cnt += 1;
 
-          PromisePrototypeThen(val, afterItemProcessed, onCatch);
+          \u00AA.t(PromisePrototypeThen)(val, afterItemProcessed, onCatch);
 
           queue.push(val);
           if (next) {
@@ -3737,31 +3737,31 @@ function map(fn, options) {
           }
 
           if (!done && (queue.length >= highWaterMark || cnt >= concurrency)) {
-            await new Promise((resolve) => {
+            new(\u00AA.a)(await new(\u00AA.w)( new Promise((resolve) => {
               resume = resolve;
-            });
+            }),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
           }
-        }
+        }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
         queue.push(kEof);
-      } catch (err) {
+      } catch (err) {\u00AAc.r;
         const val = PromiseReject(err);
-        PromisePrototypeThen(val, afterItemProcessed, onCatch);
+        \u00AA.t(PromisePrototypeThen)(val, afterItemProcessed, onCatch);
         queue.push(val);
-      } finally {
+      } finally {\u00AAc.r;
         done = true;
         if (next) {
           next();
           next = null;
         }
       }
-    }
+    }finally{\u00AAc.x}}
 
     pump();
 
     try {
       while (true) {
         while (queue.length > 0) {
-          const val = await queue[0];
+          const val = new(\u00AA.a)(await new(\u00AA.w)( queue[0],\u00AAc).\u00AA,\u00AAc)?.\u00AA;
 
           if (val === kEof) {
             return;
@@ -3772,67 +3772,67 @@ function map(fn, options) {
           }
 
           if (val !== kEmpty) {
-            yield val;
+            new(\u00AA.a)(yield new(\u00AA.w)( val,\u00AAc,1).\u00AA,\u00AAc)?.\u00AA;
           }
 
           queue.shift();
           maybeResume();
         }
 
-        await new Promise((resolve) => {
+        new(\u00AA.a)(await new(\u00AA.w)( new Promise((resolve) => {
           next = resolve;
-        });
+        }),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       }
-    } finally {
+    } finally {\u00AAc.r;
       done = true;
       if (resume) {
         resume();
         resume = null;
       }
     }
-  }.call(this);
+  }finally{\u00AAc.x}}.call(this);
 }
 
-async function some(fn, options = undefined) {
-  for await (const unused of filter.call(this, fn, options)) {
+async function some(fn, options = undefined) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
+  {/*\u00AA*/try{/*\u00AA*/for await (const unused of  \u00AA.i(filter.call(this, fn, options),"filter.call(...) is not a function or its return value is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
     return true;
-  }
+  }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
   return false;
-}
+}finally{\u00AAc.x}}
 
-async function every(fn, options = undefined) {
+async function every(fn, options = undefined) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   validateFunction(fn, 'fn');
   // https://en.wikipedia.org/wiki/De_Morgan%27s_laws
-  return !(await some.call(this, async (...args) => {
-    return !(await fn(...args));
-  }, options));
-}
+  return !(new(\u00AA.a)(await new(\u00AA.w)( some.call(this, async (...args) => {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
+    return !(new(\u00AA.a)(await new(\u00AA.w)( fn(...args),\u00AAc).\u00AA,\u00AAc)?.\u00AA);
+  }finally{\u00AAc.x}}, options),\u00AAc).\u00AA,\u00AAc)?.\u00AA);
+}finally{\u00AAc.x}}
 
-async function find(fn, options) {
-  for await (const result of filter.call(this, fn, options)) {
-    return result;
-  }
-  return undefined;
-}
+async function find(fn, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
+  {/*\u00AA*/try{/*\u00AA*/for await (const result of  \u00AA.i(filter.call(this, fn, options),"filter.call(...) is not a function or its return value is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+    return new(\u00AA.w)( result).\u00AA;
+  }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+  return new(\u00AA.w)( undefined).\u00AA;
+}finally{\u00AAc.x}}
 
-async function forEach(fn, options) {
+async function forEach(fn, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   validateFunction(fn, 'fn');
-  async function forEachFn(value, options) {
-    await fn(value, options);
-    return kEmpty;
-  }
+  async function forEachFn(value, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
+    new(\u00AA.a)(await new(\u00AA.w)( fn(value, options),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+    return new(\u00AA.w)( kEmpty).\u00AA;
+  }finally{\u00AAc.x}}
   // eslint-disable-next-line no-unused-vars
-  for await (const unused of map.call(this, forEachFn, options));
-}
+  {/*\u00AA*/try{/*\u00AA*/for await (const unused of  \u00AA.i(map.call(this, forEachFn, options),"map.call(...) is not a function or its return value is not async iterable",\u00AAc)){/*\u00AA*/\u00AAc.r;try{;}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+}finally{\u00AAc.x}}
 
 function filter(fn, options) {
   validateFunction(fn, 'fn');
-  async function filterFn(value, options) {
-    if (await fn(value, options)) {
-      return value;
+  async function filterFn(value, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
+    if (new(\u00AA.a)(await new(\u00AA.w)( fn(value, options),\u00AAc).\u00AA,\u00AAc)?.\u00AA) {
+      return new(\u00AA.w)( value).\u00AA;
     }
-    return kEmpty;
-  }
+    return new(\u00AA.w)( kEmpty).\u00AA;
+  }finally{\u00AAc.x}}
   return map.call(this, filterFn, options);
 }
 
@@ -3845,7 +3845,7 @@ class ReduceAwareErrMissingArgs extends ERR_MISSING_ARGS {
   }
 }
 
-async function reduce(reducer, initialValue, options) {
+async function reduce(reducer, initialValue, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   validateFunction(reducer, 'reducer');
   if (options != null) {
     validateObject(options, 'options');
@@ -3858,7 +3858,7 @@ async function reduce(reducer, initialValue, options) {
   if (options?.signal?.aborted) {
     const err = new AbortError(undefined, { cause: options.signal.reason });
     this.once('error', () => {}); // The error is already propagated
-    await finished(this.destroy(err));
+    new(\u00AA.a)(await new(\u00AA.w)( finished(this.destroy(err)),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     throw err;
   }
   const ac = new AbortController();
@@ -3869,7 +3869,7 @@ async function reduce(reducer, initialValue, options) {
   }
   let gotAnyItemFromStream = false;
   try {
-    for await (const value of this) {
+    {/*\u00AA*/try{/*\u00AA*/for await (const value of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
       gotAnyItemFromStream = true;
       if (options?.signal?.aborted) {
         throw new AbortError();
@@ -3878,19 +3878,19 @@ async function reduce(reducer, initialValue, options) {
         initialValue = value;
         hasInitialValue = true;
       } else {
-        initialValue = await reducer(initialValue, value, { signal });
+        initialValue = new(\u00AA.a)(await new(\u00AA.w)( reducer(initialValue, value, { signal }),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       }
-    }
+    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
     if (!gotAnyItemFromStream && !hasInitialValue) {
       throw new ReduceAwareErrMissingArgs();
     }
-  } finally {
+  } finally {\u00AAc.r;
     ac.abort();
   }
-  return initialValue;
-}
+  return new(\u00AA.w)( initialValue).\u00AA;
+}finally{\u00AAc.x}}
 
-async function toArray(options) {
+async function toArray(options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   if (options != null) {
     validateObject(options, 'options');
   }
@@ -3899,22 +3899,22 @@ async function toArray(options) {
   }
 
   const result = [];
-  for await (const val of this) {
+  {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
     if (options?.signal?.aborted) {
       throw new AbortError(undefined, { cause: options.signal.reason });
     }
     ArrayPrototypePush(result, val);
-  }
-  return result;
-}
+  }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+  return new(\u00AA.w)( result).\u00AA;
+}finally{\u00AAc.x}}
 
 function flatMap(fn, options) {
   const values = map.call(this, fn, options);
-  return async function* flatMap() {
-    for await (const val of values) {
-      yield* val;
-    }
-  }.call(this);
+  return async function* flatMap() {const \u00AAc=new \u00AA.g;try{/*\u00AA*/
+    {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(values,"values is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+      new(\u00AA.a)(yield*  \u00AA.i(val,"undefined is not a function",\u00AAc,1),\u00AAc)?.\u00AA;
+    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+  }finally{\u00AAc.x}}.call(this);
 }
 
 function toIntegerOrInfinity(number) {
@@ -3939,19 +3939,19 @@ function drop(number, options = undefined) {
   }
 
   number = toIntegerOrInfinity(number);
-  return async function* drop() {
+  return async function* drop() {const \u00AAc=new \u00AA.g;try{/*\u00AA*/
     if (options?.signal?.aborted) {
       throw new AbortError();
     }
-    for await (const val of this) {
+    {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
       if (options?.signal?.aborted) {
         throw new AbortError();
       }
       if (number-- <= 0) {
-        yield val;
+        new(\u00AA.a)(yield new(\u00AA.w)( val,\u00AAc,1).\u00AA,\u00AAc)?.\u00AA;
       }
-    }
-  }.call(this);
+    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+  }finally{\u00AAc.x}}.call(this);
 }
 
 function take(number, options = undefined) {
@@ -3963,24 +3963,24 @@ function take(number, options = undefined) {
   }
 
   number = toIntegerOrInfinity(number);
-  return async function* take() {
+  return async function* take() {const \u00AAc=new \u00AA.g;try{/*\u00AA*/
     if (options?.signal?.aborted) {
       throw new AbortError();
     }
-    for await (const val of this) {
+    {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
       if (options?.signal?.aborted) {
         throw new AbortError();
       }
       if (number-- > 0) {
-        yield val;
+        new(\u00AA.a)(yield new(\u00AA.w)( val,\u00AAc,1).\u00AA,\u00AAc)?.\u00AA;
       }
 
       // Don't get another item from iterator in case we reached the end
       if (number <= 0) {
         return;
       }
-    }
-  }.call(this);
+    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+  }finally{\u00AAc.x}}.call(this);
 }
 
 module.exports.streamReturningOperators = {
@@ -4141,12 +4141,12 @@ function makeAsyncIterable(val) {
     'val', ['Readable', 'Iterable', 'AsyncIterable'], val);
 }
 
-async function* fromReadable(val) {
+async function* fromReadable(val) {const \u00AAc=new \u00AA.g;try{/*\u00AA*/
   Readable ??= require('internal/streams/readable');
-  yield* Readable.prototype[SymbolAsyncIterator].call(val);
-}
+  new(\u00AA.a)(yield*  \u00AA.i(Readable.prototype[SymbolAsyncIterator].call(val),"yield* (intermediate value) is not async iterable",\u00AAc,1),\u00AAc)?.\u00AA;
+}finally{\u00AAc.x}}
 
-async function pumpToNode(iterable, writable, finish, { end }) {
+async function pumpToNode(iterable, writable, finish, { end }) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   let error;
   let onresolve = null;
 
@@ -4181,57 +4181,57 @@ async function pumpToNode(iterable, writable, finish, { end }) {
 
   try {
     if (writable.writableNeedDrain) {
-      await wait();
+      new(\u00AA.a)(await new(\u00AA.w)( wait(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     }
 
-    for await (const chunk of iterable) {
+    {/*\u00AA*/try{/*\u00AA*/for await (const chunk of  \u00AA.i(iterable,"iterable is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
       if (!writable.write(chunk)) {
-        await wait();
+        new(\u00AA.a)(await new(\u00AA.w)( wait(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       }
-    }
+    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
 
     if (end) {
       writable.end();
-      await wait();
+      new(\u00AA.a)(await new(\u00AA.w)( wait(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     }
 
     finish();
-  } catch (err) {
+  } catch (err) {\u00AAc.r;
     finish(error !== err ? aggregateTwoErrors(error, err) : err);
-  } finally {
+  } finally {\u00AAc.r;
     cleanup();
     writable.off('drain', resume);
   }
-}
+}finally{\u00AAc.x}}
 
-async function pumpToWeb(readable, writable, finish, { end }) {
+async function pumpToWeb(readable, writable, finish, { end }) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   if (isTransformStream(writable)) {
     writable = writable.writable;
   }
   // https://streams.spec.whatwg.org/#example-manual-write-with-backpressure
   const writer = writable.getWriter();
   try {
-    for await (const chunk of readable) {
-      await writer.ready;
+    {/*\u00AA*/try{/*\u00AA*/for await (const chunk of  \u00AA.i(readable,"readable is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+      new(\u00AA.a)(await new(\u00AA.w)( writer.ready,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       writer.write(chunk).catch(() => {});
-    }
+    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
 
-    await writer.ready;
+    new(\u00AA.a)(await new(\u00AA.w)( writer.ready,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
 
     if (end) {
-      await writer.close();
+      new(\u00AA.a)(await new(\u00AA.w)( writer.close(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     }
 
     finish();
-  } catch (err) {
+  } catch (err) {\u00AAc.r;
     try {
-      await writer.abort(err);
+      new(\u00AA.a)(await new(\u00AA.w)( writer.abort(err),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       finish(err);
-    } catch (err) {
+    } catch (err) {\u00AAc.r;
       finish(err);
     }
   }
-}
+}finally{\u00AAc.x}}
 
 function pipeline(...streams) {
   return pipelineImpl(streams, once(popCallback(streams)));
@@ -4902,14 +4902,14 @@ Readable.prototype[EE.captureRejectionSymbol] = function(err) {
   this.destroy(err);
 };
 
-Readable.prototype[SymbolAsyncDispose] = async function() {
+Readable.prototype[SymbolAsyncDispose] = async function() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   let error;
   if (!this.destroyed) {
     error = this.readableEnded ? null : new AbortError();
     this.destroy(error);
   }
-  await new Promise((resolve, reject) => eos(this, (err) => (err && err !== error ? reject(err) : resolve(null))));
-};
+  new(\u00AA.a)(await new(\u00AA.w)( new Promise((resolve, reject) => eos(this, (err) => (err && err !== error ? reject(err) : resolve(null)))),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+}finally{\u00AAc.x}};
 
 // Manually shove something into the read() buffer.
 // This returns true if the highWaterMark has not been hit yet,
@@ -5898,7 +5898,7 @@ function streamToAsyncIterator(stream, options) {
   return iter;
 }
 
-async function* createAsyncIterator(stream, options) {
+async function* createAsyncIterator(stream, options) {const \u00AAc=new \u00AA.g;try{/*\u00AA*/
   let callback = nop;
 
   function next(resolve) {
@@ -5923,19 +5923,19 @@ async function* createAsyncIterator(stream, options) {
     while (true) {
       const chunk = stream.destroyed ? null : stream.read();
       if (chunk !== null) {
-        yield chunk;
+        new(\u00AA.a)(yield new(\u00AA.w)( chunk,\u00AAc,1).\u00AA,\u00AAc)?.\u00AA;
       } else if (error) {
         throw error;
       } else if (error === null) {
         return;
       } else {
-        await new Promise(next);
+        new(\u00AA.a)(await new(\u00AA.w)( new Promise(next),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       }
     }
-  } catch (err) {
+  } catch (err) {\u00AAc.r;
     error = aggregateTwoErrors(error, err);
     throw error;
-  } finally {
+  } finally {\u00AAc.r;
     if (
       (error || options?.destroyOnReturn !== false) &&
       (error === undefined || stream._readableState.autoDestroy)
@@ -5946,7 +5946,7 @@ async function* createAsyncIterator(stream, options) {
       cleanup();
     }
   }
-}
+}finally{\u00AAc.x}}
 
 let composeImpl;
 
@@ -8107,16 +8107,16 @@ Writable.toWeb = function(streamWritable) {
   return lazyWebStreams().newWritableStreamFromStreamWritable(streamWritable);
 };
 
-Writable.prototype[SymbolAsyncDispose] = async function() {
+Writable.prototype[SymbolAsyncDispose] = async function() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   let error;
   if (!this.destroyed) {
     error = this.writableFinished ? null : new AbortError();
     this.destroy(error);
   }
-  await new Promise((resolve, reject) =>
+  new(\u00AA.a)(await new(\u00AA.w)( new Promise((resolve, reject) =>
     eos(this, (err) => (err && err.name !== 'AbortError' ? reject(err) : resolve(null))),
-  );
-};
+  ),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+}finally{\u00AAc.x}};
 
 },
 "internal/url": function (exports, require, module, process, internalBinding, primordials) {
@@ -8881,10 +8881,10 @@ function newStreamWritableFromWritableStream(writableStream, options = kEmptyObj
         }
       }
 
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         writer.ready,
         () => {
-          return PromisePrototypeThen(
+          return \u00AA.t(PromisePrototypeThen)(
             SafePromiseAllReturnVoid(
               chunks,
               (data) => writer.write(data.chunk)),
@@ -8918,10 +8918,10 @@ function newStreamWritableFromWritableStream(writableStream, options = kEmptyObj
         }
       }
 
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         writer.ready,
         () => {
-          return PromisePrototypeThen(
+          return \u00AA.t(PromisePrototypeThen)(
             writer.write(chunk),
             done,
             done);
@@ -8945,12 +8945,12 @@ function newStreamWritableFromWritableStream(writableStream, options = kEmptyObj
 
       if (!closed) {
         if (error != null) {
-          PromisePrototypeThen(
+          \u00AA.t(PromisePrototypeThen)(
             writer.abort(error),
             done,
             done);
         } else {
-          PromisePrototypeThen(
+          \u00AA.t(PromisePrototypeThen)(
             writer.close(),
             done,
             done);
@@ -8976,7 +8976,7 @@ function newStreamWritableFromWritableStream(writableStream, options = kEmptyObj
       }
 
       if (!closed) {
-        PromisePrototypeThen(
+        \u00AA.t(PromisePrototypeThen)(
           writer.close(),
           done,
           done);
@@ -8984,7 +8984,7 @@ function newStreamWritableFromWritableStream(writableStream, options = kEmptyObj
     },
   });
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     writer.closed,
     () => {
       // If the WritableStream closes before the stream.Writable has been
@@ -9154,7 +9154,7 @@ function newStreamReadableFromReadableStream(readableStream, options = kEmptyObj
     signal,
 
     read() {
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         reader.read(),
         (chunk) => {
           if (chunk.done) {
@@ -9182,7 +9182,7 @@ function newStreamReadableFromReadableStream(readableStream, options = kEmptyObj
       }
 
       if (!closed) {
-        PromisePrototypeThen(
+        \u00AA.t(PromisePrototypeThen)(
           reader.cancel(error),
           done,
           done);
@@ -9192,7 +9192,7 @@ function newStreamReadableFromReadableStream(readableStream, options = kEmptyObj
     },
   });
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     reader.closed,
     () => {
       closed = true;
@@ -9342,10 +9342,10 @@ function newStreamDuplexFromReadableWritablePair(pair = kEmptyObject, options = 
         }
       }
 
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         writer.ready,
         () => {
-          return PromisePrototypeThen(
+          return \u00AA.t(PromisePrototypeThen)(
             SafePromiseAllReturnVoid(
               chunks,
               (data) => writer.write(data.chunk)),
@@ -9379,10 +9379,10 @@ function newStreamDuplexFromReadableWritablePair(pair = kEmptyObject, options = 
         }
       }
 
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         writer.ready,
         () => {
-          return PromisePrototypeThen(
+          return \u00AA.t(PromisePrototypeThen)(
             writer.write(chunk),
             done,
             done);
@@ -9405,7 +9405,7 @@ function newStreamDuplexFromReadableWritablePair(pair = kEmptyObject, options = 
       }
 
       if (!writableClosed) {
-        PromisePrototypeThen(
+        \u00AA.t(PromisePrototypeThen)(
           writer.close(),
           done,
           done);
@@ -9413,7 +9413,7 @@ function newStreamDuplexFromReadableWritablePair(pair = kEmptyObject, options = 
     },
 
     read() {
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         reader.read(),
         (chunk) => {
           if (chunk.done) {
@@ -9439,18 +9439,18 @@ function newStreamDuplexFromReadableWritablePair(pair = kEmptyObject, options = 
         }
       }
 
-      async function closeWriter() {
+      async function closeWriter() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
         if (!writableClosed)
-          await writer.abort(error);
-      }
+          new(\u00AA.a)(await new(\u00AA.w)( writer.abort(error),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+      }finally{\u00AAc.x}}
 
-      async function closeReader() {
+      async function closeReader() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
         if (!readableClosed)
-          await reader.cancel(error);
-      }
+          new(\u00AA.a)(await new(\u00AA.w)( reader.cancel(error),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+      }finally{\u00AAc.x}}
 
       if (!writableClosed || !readableClosed) {
-        PromisePrototypeThen(
+        \u00AA.t(PromisePrototypeThen)(
           SafePromiseAllReturnVoid([
             closeWriter(),
             closeReader(),
@@ -9464,7 +9464,7 @@ function newStreamDuplexFromReadableWritablePair(pair = kEmptyObject, options = 
     },
   });
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     writer.closed,
     () => {
       writableClosed = true;
@@ -9477,7 +9477,7 @@ function newStreamDuplexFromReadableWritablePair(pair = kEmptyObject, options = 
       destroy(duplex, error);
     });
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     reader.closed,
     () => {
       readableClosed = true;
@@ -9549,7 +9549,7 @@ function newWritableStreamFromStreamBase(streamBase, strategy) {
   return new WritableStream({
     write(chunk, controller) {
       current = current !== undefined ?
-        PromisePrototypeThen(
+        \u00AA.t(PromisePrototypeThen)(
           current,
           () => doWrite(chunk, controller),
           (error) => controller.error(error)) :

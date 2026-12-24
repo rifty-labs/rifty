@@ -110,11 +110,21 @@ no-coi-bench-dist-rebuilt).
 ## What a number is
 
 - **Sandbox**: `consumer/` (page, worker, service worker) bundled by esbuild, minified, from the
-  packages' `dist/` through `publishConfig.exports`, as an embedder's bundler would. Checked
+  packages' `dist/` through `publishConfig.exports`, as an embedder's bundler would. esbuild does not
+  emit `new URL('./file', import.meta.url)`: the files a program's first use reads (ADR-0640) are
+  placed as `packages/rifty/README.md` tells such a host, every `.wasm` of `@riftydev/runtime-js/dist`
+  beside the Worker's files (`/worker/`), `application/wasm`, `no-cache`. Checked
   2026-12-17 against packed and installed tarballs: rifty's own files are the same. npm packages are
   the workspace's versions; a fresh `npm install` takes the newest in range (that day: −26 KB of the
   worker's 5.75 MB emitted).
-- **Bytes**: files the server sent, from its log, in one traced run per scenario. `gzip` is what is
+- **Bytes**: files the server sent, from its log, in one traced run per scenario: every rifty file,
+  whatever its type, in the stage it is fetched in. `JS` is the bundle's chunks, `non-JS` the runtime
+  files (`zlib.wasm` read by the build's first compression counts until built); `total` both. Before
+  schema 4 the server sent JS only (any other path failed the run): an older file reads as all JS.
+  A non-JS file's `min` is its size, its source group `file:<name>`. Across `bcae21346` (ADR-0640;
+  `run --runs 0` on its parent and on it, this bench), until built, every scenario: JS −84.3 KB min /
+  −35.8 gzip (`runtime-js/zlib-engine`'s inline wasm), non-JS +63.2 / +27.0 (`zlib.wasm`, worker),
+  total −21.1 / −8.9; before ready unchanged. `gzip` is what is
   sent. A file belongs to the realm that runs it, one the worker and the child share to the worker;
   `child loads` is everything the child evaluates, most of it from the HTTP cache. `startSet` is what
   ready waits for: the requests that arrived before `createSandbox()` resolved, by the clock, less the
@@ -143,9 +153,9 @@ no-coi-bench-dist-rebuilt).
   metadata stays as first fetched; delete the cache on both sides or on neither.
 - **Memory**: after a full GC, `jsHeap` = live JS objects, `backing` = ArrayBuffers (file contents)
   and strings V8 keeps outside the heap. Page and worker only. Between the steps, not the peak inside them.
-- **Result file**: schema 2 (`scenarios`, `snapshot`: its id, profile, encoding, bytes). `report`
-  reads a schema 1 file (install route only) as the `install` rows; a scenario only one file has is
-  named, not compared.
+- **Result file**: schema 4 (`scenarios`, `snapshot`: its id, profile, encoding, bytes; per stage
+  `js` and `nonJs` beside `total`). `report` reads a schema 1 file (install route only) as the
+  `install` rows; a scenario only one file has is named, not compared.
 - **dist**: every run's files against `npm ci && vite build` in this Node, byte for byte. The
   report names every file that differs, and the esbuild of each side: the lockfile's in Node, its
   substitute in rifty. Runs that differ from each other, in `dist` or in the rifty files fetched in

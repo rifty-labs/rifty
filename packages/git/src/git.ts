@@ -19,9 +19,11 @@ import git, {
 import { addPath } from './add.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
+  NotCommitError,
   PathspecError,
   assertCorsReachable,
   assertSupportedTransport,
+  isGitNotFound,
   mapGitNetworkError,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
@@ -32,7 +34,7 @@ import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
-import { switchRef } from './switch-ref.ts';
+import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -104,6 +106,11 @@ export interface Git {
   listFiles(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
+  /**
+   * The start point `checkout <name>` takes from the one remote that has the branch, by
+   * `checkout.guess` and `checkout.defaultRemote`; `file` is a repo path that may mean instead.
+   */
+  guessRemoteBranch(name: string, file?: string): Promise<string | undefined>;
   /** Switch branch / detach HEAD, or restore worktree paths. See {@link CheckoutInput}. */
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
@@ -193,10 +200,11 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    if (/^[0-9a-f]{4,39}$/i.test(ref)) {
-      return git.expandOid({ fs, dir, oid: ref });
-    }
-    return git.resolveRef({ fs, dir, ref });
+    return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
+      // A branch `1234` comes before the commit whose id starts so.
+      if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
+      return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
+    });
   };
 
   const peelTag = async (oid: string): Promise<{ oid: string; type: string }> => {
@@ -215,7 +223,7 @@ export function makeGit(opts: MakeGitOptions): Git {
   const peelTagToCommit = async (oid: string): Promise<string> => {
     const peeled = await peelTag(oid);
     if (peeled.type !== 'commit') {
-      throw new Error(`object ${peeled.oid} is a ${peeled.type}, not a commit`);
+      throw new NotCommitError(peeled.oid, peeled.type);
     }
     return peeled.oid;
   };
@@ -673,6 +681,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     listFiles: () => git.listFiles({ fs, dir }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
+    guessRemoteBranch: (name, file) => guessRemoteBranch({ fs: carrier.fs, dir }, name, file),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') {
         const preflight = preflightTreeUnion;

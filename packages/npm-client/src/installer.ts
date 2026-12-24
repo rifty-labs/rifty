@@ -34,6 +34,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
+import { removeReplacedPackages } from './installed-tree-cleanup.ts';
 import {
   installPackageBinSources,
   packageLinkTargets,
@@ -103,6 +104,11 @@ export interface InstallOptions {
   updateNames?: readonly string[];
   /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
   ignoreScripts?: boolean;
+  /**
+   * `npm uninstall`: the names that left package.json, and `node_modules` with it unless another
+   * package needs them. The project's scripts do not run, and no resolver re-picks what stays.
+   */
+  uninstall?: readonly string[];
   overrides?: OverrideMap;
   /** Cache of already-loaded packuments (lets multiple installs share). */
   packumentCache?: PackumentCacheLike;
@@ -370,6 +376,7 @@ export async function install(
     opts.resolverUrl &&
     // Eddy resolves without this option: it leaves out optional packages with install scripts.
     opts.ignoreScripts !== true &&
+    opts.uninstall === undefined &&
     !(priorLockfile && opts.updateNames?.length) &&
     !directEffectiveNameCollision &&
     !existingLockfilePreemptsEddy(
@@ -445,7 +452,9 @@ export async function install(
     opts,
   );
   throwIfAborted(opts.signal);
+  // A removal drops what the lock holds and nothing needs, also when no name was in package.json.
   const fullLockfileReplay =
+    opts.uninstall === undefined &&
     existingLockfile !== null &&
     plan.resolution() === 'lockfile' &&
     lockfileRootMatchesRequest(existingLockfile, rootLockfileDependencyMaps);
@@ -529,17 +538,45 @@ export async function install(
       resolved.replayAccounting.skippedLockfilePaths,
     );
   }
+  const { notFetched } = resolved;
+  if (opts.uninstall !== undefined && notFetched !== undefined) {
+    const { name, error } = notFetched;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw Object.assign(
+      new Error(
+        `optional package ${name} could not be fetched (${reason}), so it is not known what else is still needed. Nothing was changed. Try again when it can be fetched, or remove what asks for it too.`,
+      ),
+      { code: 'EOPTIONALNOTFETCHED' as const, packageName: name },
+    );
+  }
   const bins = await settlePackageBins(
     opts.replacesTree ? null : opts.vfs,
     opts.cwd,
     currentBinSources,
     opts.replacesTree ? null : priorLockfile,
     lockfile,
+    notFetched !== undefined,
   );
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
+    // `beforeLink` has replaced the whole tree. And what a package that did not come needs, or
+    // where its installed copy is, is not known: npm keeps those, so nothing goes in that run.
+    if (!opts.replacesTree && notFetched === undefined)
+      await removeReplacedPackages(
+        opts.vfs,
+        opts.cwd,
+        // Without a lock only the names tell what the user removed.
+        {
+          ...Object.fromEntries((opts.uninstall ?? []).map((name) => [`node_modules/${name}`, {}])),
+          ...priorLockfile?.packages,
+        },
+        lockfile,
+        preparedPackages,
+        shadowPlan,
+        checkpoint,
+      );
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,

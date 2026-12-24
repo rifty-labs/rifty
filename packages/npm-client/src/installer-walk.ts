@@ -16,6 +16,7 @@ import {
   type LockfileReplayAccounting,
   type OptionalEdge,
   createLockfileReplayAccounting,
+  isNotFetched,
   recordReplayReached,
   recordReplaySkippedError,
   recordReplaySkippedPin,
@@ -57,6 +58,7 @@ export type PinnedPackage = NormalizedResolvedPackage & {
   resolved?: string;
   integrity?: string;
   peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   optionalDependencies?: Record<string, string>;
   hasInstallScript?: true;
   cpu?: string[];
@@ -70,6 +72,8 @@ export interface WalkAndPinResult {
     Record<string, { readonly name: string; readonly version: string } | null>
   >;
   readonly companionOnlyBinInstallPaths: ReadonlySet<string>;
+  /** The first optional edge the install goes on without because the package did not come. */
+  readonly notFetched: { readonly name: string; readonly error: unknown } | undefined;
   readonly replayAccounting: LockfileReplayAccounting;
 }
 
@@ -88,6 +92,7 @@ export interface ResolvedPin {
   readonly dependencies: Record<string, string>;
   readonly bin?: PackageBin;
   readonly peerDependencies?: Record<string, string>;
+  readonly peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   /** Optional edges (lock entry or manifest). The writer re-emits them on every
    * origin: a recorded optional subtree must stay reachable through its
    * parent's edges or the replay coverage gate refuses the written lock. */
@@ -152,7 +157,8 @@ export interface ResolutionSource {
     onSelection?: (selected: Pick<ResolvedPin, 'name' | 'version'>) => void,
   ): Promise<ResolvedPin>;
   prefetch?(name: string, range: string | null, ctx: ResolveContext): void;
-  hasLockEntry?(name: string, ctx: ResolveContext): boolean;
+  /** The lock holds this peer of `ctx`'s package, and the install follows it. */
+  hasLockedPeer?(name: string, range: string, ctx: ResolveContext): boolean;
 }
 
 export type LockfileReuseDecision =
@@ -293,6 +299,7 @@ export async function walkAndPin(
   const skippedOptionalDependencies: Record<string, { name: string; version: string } | null> =
     Object.create(null);
   const replayAccounting = createLockfileReplayAccounting();
+  let notFetched: WalkAndPinResult['notFetched'];
   /** Install paths already scheduled this walk (synchronous path-level dedup,
    * replaces `pinned.has` since `pinned` is now populated at the await site). */
   const scheduled = new Map<
@@ -518,9 +525,9 @@ export async function walkAndPin(
     }
 
     await visitDependencies(pin, childContext, optional);
-    if (pin.origin === 'lockfile' && source.hasLockEntry) {
+    if (pin.origin === 'lockfile' && source.hasLockedPeer) {
       for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
-        if (source.hasLockEntry(peerName, childContext)) {
+        if (source.hasLockedPeer(peerName, peerRange, childContext)) {
           await visit(peerName, peerRange, childContext, optional, true, undefined, true);
         }
       }
@@ -548,8 +555,13 @@ export async function walkAndPin(
     } catch (err) {
       throwIfAborted(fetchCtx.signal);
       recordReplaySkippedError(replayAccounting, err);
-      warnOptional(desc, err);
+      skipOptional(desc, err);
     }
+  }
+
+  function skipOptional(edge: OptionalEdge, error: unknown): void {
+    warnOptional(edge, error);
+    if (isNotFetched(error)) notFetched ??= { name: edge.depName, error };
   }
 
   async function visitDependencies(
@@ -622,7 +634,7 @@ export async function walkAndPin(
           ? { name: selected.name, version: selected.version }
           : null;
         recordReplaySkippedError(replayAccounting, error);
-        warnOptional(desc, error);
+        skipOptional(desc, error);
       }
     }
 
@@ -666,7 +678,7 @@ export async function walkAndPin(
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure !== null) {
         recordReplaySkippedPin(replayAccounting, task.pin);
-        warnOptional(optionalFailure, outcome.reason);
+        skipOptional(optionalFailure, outcome.reason);
         continue;
       }
       throw outcome.reason;
@@ -679,7 +691,7 @@ export async function walkAndPin(
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure === null) throw error;
       recordReplaySkippedPin(replayAccounting, task.pin);
-      warnOptional(optionalFailure, error);
+      skipOptional(optionalFailure, error);
     }
   }
   const companionOnlyBinInstallPaths = new Set<string>();
@@ -692,6 +704,7 @@ export async function walkAndPin(
     packages: pinned,
     skippedOptionalDependencies,
     companionOnlyBinInstallPaths,
+    notFetched,
     replayAccounting,
   };
 }

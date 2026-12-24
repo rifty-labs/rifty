@@ -14,6 +14,8 @@
  *   and called per call with that process as receiver, as Node's events reads its `process`. A
  *   realm where runtime-js never registered one runs no guest code (host-side emitters only): there
  *   a warning goes to the host console in Node's text and `nextTick` to the host microtask queue.
+ * - `async_context_frame` (V8's continuation-preserved embedder data): the realm's frame cell
+ *   (`../util/async-context.ts`), so `AsyncLocalStorage` and `AsyncResource` are Node's own over it.
  * - `util` (`inspect`, `format`, read by `internal/util/inspect`'s prelude): rifty's, captured by
  *   {@link bindNodeEventsUtil} when runtime-js registers its builtins, before guest code; a guest's
  *   later `util.inspect = …` reaches no message (Node's internal inspect is not the public slot).
@@ -30,6 +32,7 @@
 import { loadBuiltin, readBuiltinUncached } from '../builtin-registry.ts';
 import { kIsNodeError } from '../errors.ts';
 import { type Primordials, primordials } from '../primordials/node-primordials.ts';
+import { asyncContext, enterFrame } from '../util/async-context.ts';
 import createNodeEvents from './generated/node-events.js';
 
 type Fn = (...args: unknown[]) => unknown;
@@ -222,6 +225,30 @@ const hostEventTarget = (host: Host): NodeEventTarget => ({
   kResistStopPropagation: hostResistSymbol ?? P().Symbol('kResistStopPropagation'),
 });
 
+/**
+ * What `AsyncResource` reads of Node's `internal/async_hooks` where no hook is enabled (rifty has no
+ * `createHook`, backlog runtime-js/async-hooks-silent-stubs). Its ids are never shown:
+ * `asyncId()`/`triggerAsyncId()` throw by name (`util/async-resource.ts`).
+ */
+const asyncHooksBinding = (): Mod => {
+  const no = (): boolean => false;
+  const nothing = (): void => {};
+  const id = (): number => 0;
+  return {
+    symbols: {
+      async_id_symbol: P().Symbol('asyncId'),
+      trigger_async_id_symbol: P().Symbol('triggerAsyncId'),
+    },
+    newAsyncId: id,
+    getDefaultTriggerAsyncId: id,
+    emitBefore: nothing,
+    emitDestroy: nothing,
+    hasAsyncIdStack: no,
+    initHooksExist: no,
+    destroyHooksExist: no,
+  };
+};
+
 type Kind = 'captured' | 'registry' | 'rifty';
 interface Entry {
   readonly kind: Kind;
@@ -230,8 +257,8 @@ interface Entry {
 /** `require(id)` of an id outside the generated set (the generator's `BINDINGS`). */
 export const BINDING_TABLE: Readonly<Record<string, Entry>> = {
   __proto__: null,
-  async_hooks: { kind: 'registry', make: () => rifty('async_hooks') },
   buffer: { kind: 'registry', make: () => rifty('buffer') },
+  'internal/async_hooks': { kind: 'rifty', make: () => asyncHooksBinding() },
   'internal/event_target': {
     kind: 'rifty',
     make: (host: Host) => {
@@ -243,6 +270,18 @@ export const BINDING_TABLE: Readonly<Record<string, Entry>> = {
   'internal/process/task_queues': {
     kind: 'captured',
     make: (host: Host) => ({ queueMicrotask: host.queueMicrotask }),
+  },
+  'internal/options': {
+    kind: 'rifty',
+    make: () => ({
+      getOptionValue: (name: string) =>
+        name === '--async-context-frame' ? true : fail(`node-events: no option ${name}`),
+    }),
+  },
+  // Read by `deprecate` for `useEmitSync` callers only; `AsyncResource#bind` is not one.
+  'internal/process/warning': {
+    kind: 'rifty',
+    make: () => ({ emitWarningSync: () => fail('node-events: no emitWarningSync') }),
   },
   // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
   'internal/v8/startup_snapshot': {
@@ -258,8 +297,17 @@ export const BINDING_TABLE: Readonly<Record<string, Entry>> = {
 export const boundIds = (): string[] => P().ArrayPrototypeSort(P().ObjectKeys(BINDING_TABLE));
 
 type Table = Readonly<Record<string, (host: Host) => unknown>>;
-function internalBinding(id: string): never {
-  return fail(`node-events: no internalBinding ${id}`);
+/** V8's continuation-preserved embedder data: the realm's frame cell. */
+const contextFrameBinding = {
+  getContinuationPreservedEmbedderData: (): object | null => asyncContext.c,
+  setContinuationPreservedEmbedderData: (frame: object | null | undefined): void => {
+    enterFrame(frame ?? null);
+  },
+};
+function internalBinding(id: string): unknown {
+  return id === 'async_context_frame'
+    ? contextFrameBinding
+    : fail(`node-events: no internalBinding ${id}`);
 }
 
 /** What a set was created with (the bindings test holds `primordials` to io's one). */
@@ -318,10 +366,16 @@ export const nodeShapeMode = (): symbol | undefined => shapeMode;
 
 /**
  * A module of this copy's set another Node-source set shares by identity: `kFirstEventParam` is a
- * module-local `Symbol` that `events.on` checks; `addAbortListener` is events' own.
+ * module-local `Symbol` that `events.on` checks; `addAbortListener` is events' own. Or one that is
+ * `node:async_hooks`' (`util/async-resource.ts`).
  */
 export function nodeEventsShared(
-  id: 'internal/events/symbols' | 'internal/events/abort_listener',
+  id:
+    | 'async_hooks'
+    | 'internal/async_context_frame'
+    | 'internal/async_local_storage/async_context_frame'
+    | 'internal/events/abort_listener'
+    | 'internal/events/symbols',
 ): Readonly<Mod> {
   return nodeEventsSet().load(id) as Readonly<Mod>;
 }

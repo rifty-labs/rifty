@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, readdirSync } from 'node:fs';
+import { copyFileSync } from 'node:fs';
 import { build } from 'esbuild';
 import { measureClientBundles } from './measure-bundles.mjs';
 
@@ -39,7 +39,7 @@ await build({
 
 // The README's step for a bundler that does not emit them: the files read on first use (ADR-0640).
 const files = new URL('./', import.meta.resolve('@riftydev/runtime-js'));
-for (const name of readdirSync(files).filter((file) => file.endsWith('.wasm')))
+for (const name of ['zlib.wasm', 'node-crypto.wasm', 'node-glob.js'])
   copyFileSync(new URL(name, files), `dist/${name}`);
 
 const report = await measureClientBundles();

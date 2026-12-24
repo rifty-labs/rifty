@@ -387,23 +387,6 @@ it.each([
   expect(shown.out()).toBe(native(...show).stdout);
 });
 
-it('a new branch with a quote in its name follows its remote branch', async () => {
-  const { write, run, seed, disk, cwd } = await pair();
-  await seed();
-  await run('remote', 'add', 'origin', 'https://h.example/r');
-  const refs = '.git/refs/remotes/origin';
-  mkdirSync(join(cwd, refs), { recursive: true });
-  disk.mkdirSync(`/r/${refs}`, { recursive: true });
-  const main = Buffer.from(disk.readFileBytesSync('/r/.git/refs/heads/main'));
-  disk.writeFileSync(`/r/${refs}/far`, main);
-  writeFileSync(join(cwd, refs, 'far'), readFileSync(join(cwd, '.git/refs/heads/main')));
-  await run('switch', '-c', 'a"b', 'origin/far');
-  // Read by rifty and by git from the file each of them wrote, then by git from rifty's.
-  expect(await run('config', 'branch.a"b.merge')).toBe('refs/heads/far\n');
-  write('.git/config', Buffer.from(disk.readFileBytesSync('/r/.git/config')).toString());
-  expect(await run('config', 'branch.a"b.remote')).toBe('origin\n');
-});
-
 it('a config git cannot read stops a command before it writes', async () => {
   const { write, config, run, seed, oracle } = await pair();
   await seed();

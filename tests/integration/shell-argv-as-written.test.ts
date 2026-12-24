@@ -168,8 +168,8 @@ const PROBES: readonly Probe[] = [
 /**
  * Declared, rifty's reading pinned next to the live one (compat shell.md ⚠️, backlog
  * shell/sh-executor-dash-differences): spawn's errors are ENOENT/EACCES only (Node ENOTDIR); the
- * terminal reports a file as a directory as bash does (dash 127 `not found`); rifty's node is
- * v24.0.0 (`process-identity.ts`). Not here: E4 spawn and typed (`node ../up.cjs` from a linked cwd: runtime-js joins it with the
+ * terminal reports a file as a directory as bash does (dash 127 `not found`).
+ * Not here: E4 spawn and typed (`node ../up.cjs` from a linked cwd: runtime-js joins it with the
  * logical cwd, same backlog, pinned runtime-js/src/internal/node-entry-path.test.ts); E3 typed (the
  * Workbench hands a regular file in `.bin` to its launcher, `runtime-js.bin-launcher`, pinned
  * runtime-js/src/builtins/node-entry.test.ts).
@@ -177,7 +177,6 @@ const PROBES: readonly Probe[] = [
 const DECLARED: Readonly<Record<string, Cell>> = {
   'C3/spawn': { status: 'ENOENT', out: '', err: '' },
   'C3/typed': { status: 126, out: '', err: './node_modules/.bin/a/: Not a directory' },
-  'K1/spawn': { status: 0, out: 'v24.0.0\n', err: '' },
 };
 
 type Cell = { readonly status: number | string | null; readonly out: string; readonly err: string };

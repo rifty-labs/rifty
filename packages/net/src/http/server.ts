@@ -16,8 +16,10 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { claimPort, releasePort } from '../cross-realm/port-claim.ts';
 import {
+  type PortHandler,
   addrInUseError,
   allocateEphemeralPort,
   isPortBound,
@@ -118,9 +120,10 @@ export class HttpServer extends EventEmitter {
       return this;
     }
     // `listen(0)` allocates a virtual ephemeral registry port exposed by `address()`.
+    // Requests run in the async context `listen()` was called in, as Node's connection handles.
     const register = (port: number): void => {
       this.boundAddress = createVirtualAddressInfo(port);
-      const handler = (request: Request) => {
+      const handler = bindFrame(((request: Request) => {
         if (isWebSocketUpgradeRequest(request)) {
           return new Response('WebSocket upgrade requires the rifty WebSocket bridge transport', {
             status: 400,
@@ -139,7 +142,7 @@ export class HttpServer extends EventEmitter {
           throw err;
         }
         return res.toResponse();
-      };
+      }) as never) as PortHandler;
       registerPort(port, handler, portRegistrationOwner(this));
       this.listenForWebSocketUpgrades(port);
     };
@@ -181,6 +184,8 @@ export class HttpServer extends EventEmitter {
       this.boundAddress = null;
     }
     this.pendingPort = null;
+    // Node tells it in the store of the last exchange to end; with one open, none here.
+    const frame = this.liveReplies.size + this.upgradeSockets.size > 0 ? null : asyncContext.c;
     for (const socket of this.upgradeSockets.values()) socket.destroy();
     this.upgradeSockets.clear();
     for (const channel of this.upgradeChannels) {
@@ -188,10 +193,11 @@ export class HttpServer extends EventEmitter {
       channel.close();
     }
     this.upgradeChannels.length = 0;
-    queueMicrotask(() => {
+    const closed = () => {
       this.emit('close');
       cb?.();
-    });
+    };
+    runInFrame(frame, queueMicrotask, undefined, [closed]);
     return this;
   }
 
