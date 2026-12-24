@@ -1,4 +1,4 @@
 - `InstallOptions.frozenLockfile`: `npm ci`. Installs exactly what `package-lock.json` says and replaces `node_modules`; a missing lock, or one out of sync with `package.json`, rejects with `EUSAGE` and npm's text before anything changes. The lock is not written.
 - `node_modules/.package-lock.json` also names what stands in for which installed package (field `rifty`); a reopened project reads it there.
-- A lock entry with `integrity` and no `resolved` (`omit-lockfile-registry-resolved`) keeps what it says; the registry's dependencies and integrity replaced it.
+- A lock entry with `integrity` and no `resolved` (`omit-lockfile-registry-resolved`) keeps what it says; the registry's dependencies and integrity replaced it. Under `npm ci` one without either keeps what it says too.
 - A package the last install recorded and the new tree lacks leaves `node_modules` also when the lock does not name it.

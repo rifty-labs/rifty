@@ -484,12 +484,16 @@ it("the project's own script that fails ends it with that code and leaves the pa
   expect(ours.own).toEqual(real.own);
 });
 
-it("a lock without addresses: the packages and edges are the lock's, not the registry's", async () => {
+it.each([
+  ['addresses', []],
+  ['addresses and integrity', ['integrity']],
+])("a lock without %s: the packages and edges are the lock's", async (_, without) => {
   const fields = { dependencies: { host: '1.0.0' } };
   const files = await locked(fields, fields, '--omit-lockfile-registry-resolved');
   const lock = JSON.parse(files['package-lock.json']!);
   // As a registry whose metadata now says more than it did when the lock was made.
-  Reflect.deleteProperty(lock.packages['node_modules/host'], 'dependencies');
+  for (const field of ['dependencies', ...without])
+    Reflect.deleteProperty(lock.packages['node_modules/host'], field);
   Reflect.deleteProperty(lock.packages, 'node_modules/plain');
   const project = { ...files, 'package-lock.json': JSON.stringify(lock) };
   const [real, ours] = [await npm(project, 'npm ci'), await rifty(project, 'npm ci')];

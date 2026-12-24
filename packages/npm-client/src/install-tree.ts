@@ -82,7 +82,7 @@ export async function resolveInstallTree(
   for (;;) {
     const lock = root.meta.commit() as Lockfile;
     const placed = placedPackages(root);
-    const bare = await fillBareEntries(npm, lock, placed);
+    const bare = await fillBareEntries(npm, lock, placed, prior.frozen);
     const { twins, missing } = addTwins(
       lock,
       policy,
@@ -253,6 +253,7 @@ async function fillBareEntries(
   npm: Npm,
   lock: Lockfile,
   placed: readonly ArboristNode[],
+  frozen = false,
 ): Promise<boolean> {
   const bare = placed.filter(({ resolved, isLink }) => !resolved && !isLink);
   const filled = await Promise.all(
@@ -265,10 +266,9 @@ async function fillBareEntries(
       if (!manifest) return false;
       const entry = lock.packages[location];
       lock.packages[location] = {
-        // One with an integrity is a lock's, without the address alone: what it says stands.
-        ...(entry?.integrity
-          ? entry
-          : { ...lockEntry(manifest, location), integrity: manifest._integrity }),
+        integrity: manifest._integrity,
+        // What a lock says stands. `npm ci` has no other source; else one with an integrity is a lock's.
+        ...(entry && (frozen || entry.integrity) ? entry : lockEntry(manifest, location)),
         resolved: manifest._resolved!,
       };
       return true;
