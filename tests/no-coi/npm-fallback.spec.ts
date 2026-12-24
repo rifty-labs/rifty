@@ -4,6 +4,7 @@ import {
   type Call,
   FILES,
   ORIGINAL,
+  PROJECT_BIN,
   onNode,
 } from '../browser-unit/fixtures/npm-fallback/scenario.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
@@ -87,7 +88,7 @@ const said = (result: Result): Call => {
 };
 
 test('a program finds npm: scripts are rifty’s, what it lacks the image’s', async ({ page }) => {
-  const node = onNode(ORIGINAL);
+  const node = onNode([PROJECT_BIN, ...ORIGINAL]);
   const image = buildNpmImage();
   const own = [
     'node call.cjs exec run hello -- a b',
@@ -101,6 +102,7 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     'node call.cjs execFile run hello --silent -- a b',
     'node call.cjs exec ci',
     'npm ci',
+    `node call.cjs ${PROJECT_BIN}`,
   ];
   const original = [
     ...ORIGINAL.map((line) => `node call.cjs ${line}`),
@@ -109,8 +111,20 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     'npx -c "node call.cjs execpath install ms"',
   ];
   const { results } = await runLines(page, [...own, ...original], () => image);
-  const [exec, execFile, fail, update, install, inherit, typed, refused, silent, ci, typedCi] =
-    results;
+  const [
+    exec,
+    execFile,
+    fail,
+    update,
+    install,
+    inherit,
+    typed,
+    refused,
+    silent,
+    ci,
+    typedCi,
+    projectBin,
+  ] = results;
   for (const ran of [exec!, execFile!].map(said)) {
     expect(ran).toMatchObject({ code: 0, stderr: '' });
     expect(ran.stdout).toMatch(/\na,b\n$/);
@@ -133,7 +147,7 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
   expect(results[own.length + ORIGINAL.length]!.fetched).toBe(1);
 
   const answers = results.slice(own.length);
-  expect(answers.slice(0, ORIGINAL.length).map(said)).toEqual(await node);
+  expect([projectBin!, ...answers.slice(0, ORIGINAL.length)].map(said)).toEqual(await node);
   const [pkg, npx, execpath] = answers.slice(ORIGINAL.length);
   expect(pkg).toMatchObject({ exitCode: 0, stdout: '"app"\n', stderr: '' });
   expect(npx).toMatchObject({ exitCode: 0, stdout: '11.21.3\n', stderr: '' });

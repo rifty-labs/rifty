@@ -20,14 +20,16 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
   abbreviations; compared to the vendored npm by `npm-route.parity.test.ts`):
   - rifty: `install`, `uninstall`; a script by its name with `-- <arguments>`;
   - refused by name, with the way out: what changes the tree rifty keeps the record of (`ci`,
-    `update`, `dedupe`, `prune`, `rebuild`, `link`, `audit fix` …). The original would drop the substitutes;
+    `update`, `dedupe`, `prune`, `rebuild`, `link`, `audit fix`, `init --workspace` …). The original would drop the substitutes;
   - the original: the rest, a script with other options (`--if-present`) included.
 - **`npm` in a guest is `node <npm-cli.js>`**: by name on PATH, in `sh -c`, by `npm_execpath`. The
   process asks the table on entry. So it has a pid, stdio, signals and a cwd as any program has, and
   no second way to start a command exists.
 - **The image comes late.** The owner mounts it on the first need (sync RPC `npm.mount` from a
-  guest). A failed fetch fails that command, exit 1; the others work, the next need tries again.
-- **`npx`** stays rifty's for a bin of the project; other forms are the original npx.
+  guest). A failed fetch fails that command, exit 1; the others work, the next need tries again. A command
+  that ends takes its fetch with it.
+- **`npx`**, typed or in `sh -c`, stays rifty's for a bin of the project; other forms, and `npx`
+  started by name (`execFile('npx')`), are the original npx.
 - `install` and `uninstall` started by a program are refused by name until they are routed to the
   owner: `backlog/npm-client/npm-install-from-a-program`.
 - `npm ci` moves to rifty's side when its installer keeps npm's lock as npm does.
