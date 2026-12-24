@@ -55,7 +55,7 @@ export interface ResolvedModule {
 export interface ModuleAnalysis {
   /** {@link detectSyntax} of its text (a `.js`). */
   readonly syntax?: 'cjs' | 'esm';
-  /** `compileCjsSource`'s, not in a child realm; absent where it throws. */
+  /** `compileCjsSource`'s; absent where it throws. */
   readonly cjs?: CjsAnalysis;
 }
 /** The analysis of the very bytes object a read returned, if computed ahead. */

@@ -12,10 +12,10 @@ import { detectSyntax } from './resolver-profile.ts';
 export type { ModuleAnalysis } from './resolved-module-read.ts';
 
 /**
- * What reading `bytes` and compiling them as CommonJS (not in a child realm) compute: the syntax
- * detection of a `.js`; the CommonJS analysis unless it or the function-body check of its text
- * throws (the loader then throws its own error, naming the file) — so a record also stands for
- * that check (`compileCjsFactory`'s `bodyChecked`). Undefined: neither.
+ * What reading `bytes` and compiling them as CommonJS compute: the syntax detection of a `.js`;
+ * the CommonJS analysis unless it or the function-body check of its text throws (the loader then
+ * throws its own error, naming the file) — so a record also stands for that check
+ * (`compileCjsFactory`'s `bodyChecked`). Undefined: neither.
  */
 export function analyzeModule(path: string, bytes: Uint8Array): ModuleAnalysis | undefined {
   const js = path.endsWith('.js');

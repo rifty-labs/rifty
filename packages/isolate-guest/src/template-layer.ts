@@ -135,7 +135,7 @@ const ownCost = (path: string, size: number | null, link?: string): number =>
 
 /**
  * A file's analysis as packed text (UTF-16): a JSON array of the syntax (`''` none), the helper
- * names, the import edits and the function edits (each `null` none; an edit as start, end, text).
+ * names and the routing edits (each `null` none; an edit as start, end, text).
  */
 function analysisText(a: ModuleAnalysis | undefined): string {
   if (a === undefined) return '';

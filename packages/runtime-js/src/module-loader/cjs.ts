@@ -218,7 +218,7 @@ export function compileCjsSource(
   ) => void;
 
   // A record (ADR-0572 Corrections 2026-12-21) also stands for the factory's body check.
-  const known = deps.childGlobal ? undefined : deps.precomputedCjs?.(sourceText);
+  const known = deps.precomputedCjs?.(sourceText);
   const analysis = known ?? analyzeCjsSource(sourceText, filename);
   const { helpers } = analysis;
   const source = analyzedCjsSource(sourceText, analysis);

@@ -134,6 +134,70 @@ describe('precomputed module analysis', () => {
     expect(thrown(recorded)).toBe(own);
   });
 
+  it('compiles the twin text of a substituted entry, not the record of the bytes read', () => {
+    // An installed lightningcss alias entry runs its twin text (`lightningcss-twin.ts`).
+    const alias = "module.exports = require('lightningcss-wasm');\n";
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/node_modules/lightningcss/package.json': JSON.stringify({
+        name: 'lightningcss',
+        version: '1.30.1',
+        type: 'module',
+        main: './index.cjs',
+        module: './index.mjs',
+      }),
+      '/work/node_modules/lightningcss/index.cjs': alias,
+    });
+    const bytes = vfs.readFileBytesSync('/work/node_modules/lightningcss/index.cjs');
+    // Unlike any real record: it makes the module export `from record`.
+    const record: ModuleAnalysis = {
+      cjs: {
+        helpers: cjsHelperNames(alias),
+        edits: [{ start: 0, end: 0, text: "module.exports = 'from record'; return;\n" }],
+      },
+    };
+    const outcome = (loader: ReturnType<typeof createModuleLoader>) => {
+      try {
+        return String(loader.require('lightningcss', '/work/main.js'));
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    const own = outcome(createModuleLoader(vfs, { cwd: '/work' }));
+    expect(own).not.toBe('from record');
+    const recorded = createModuleLoader(vfs, {
+      cwd: '/work',
+      precomputedAnalysis: (b) => (b === bytes ? record : undefined),
+    });
+    expect(outcome(recorded)).toBe(own);
+  });
+
+  it('checks the body of a recorded module whose file name holds a line break, as without a record', () => {
+    // A multiline name's lines after the first are code in the check (`compileCjsFactory`): its
+    // verdict is no longer the text's alone, so a record (checked under another name) stands for none.
+    // Node v24.16.0 loads this file (`object`); main's check refuses it (issue #674).
+    const vfs = new MemoryFsSync();
+    vfs.mkdirSync('/work', { recursive: true });
+    const path = '/work/a\nlet exports;x.js';
+    vfs.writeFileSync(path, new TextEncoder().encode("module.exports = typeof import('node:path');\n"));
+    const bytes = vfs.readFileBytesSync(path);
+    const record = analyzeModule(path, bytes);
+    expect(record?.cjs?.edits).toHaveLength(1);
+    const outcome = (loader: ReturnType<typeof createModuleLoader>) => {
+      try {
+        return String(loader.require(path, '/work/main.js'));
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    const own = outcome(createModuleLoader(vfs, { cwd: '/work' }));
+    const recorded = createModuleLoader(vfs, {
+      cwd: '/work',
+      precomputedAnalysis: (b) => (b === bytes ? record : undefined),
+    });
+    expect(outcome(recorded)).toBe(own);
+  });
+
   it('takes the syntax detection of the record: a CommonJS verdict for ES module text', () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({ '/work/esm.js': 'export default 1;\n' });
