@@ -4,7 +4,7 @@
  * event loop, whichever file added it. Only events the browser delivers in a task of their own:
  * `dispatchEvent` (`isTrusted` false) and an `AbortSignal`'s `abort` run inside their caller's turn.
  */
-import { closeTurn, openTurn, runtimeProxy, turnMustWait } from '@riftydev/io/internal';
+import { closeTurn, openTurn, runtimeProxy, turnEvents, turnMustWait } from '@riftydev/io/internal';
 
 type NativeMethod = (...args: unknown[]) => unknown;
 type Handler = (this: unknown, event: Event) => unknown;
@@ -71,7 +71,8 @@ function wrapHandlers(owner: object): void {
       set: runtimeProxy(set, {
         apply(native, target, args) {
           const listener = args[0];
-          if (typeof listener !== 'function') return apply(native, target, args);
+          if (typeof listener !== 'function' || turnEvents.opensOwnTurn.has(target as object))
+            return apply(native, target, args);
           const run = asTurn(listener);
           apply(native, target, [run]);
           assigned.set(target as object, { listener, run });
@@ -81,8 +82,10 @@ function wrapHandlers(owner: object): void {
   }
 }
 
-/** Once per realm, before its first listener that must be a turn. */
+/** Before the realm's first listener that must be a turn. */
 export function installTurnEvents(): void {
+  if (turnEvents.installed) return;
+  turnEvents.installed = true;
   wrapMethod(EventTarget.prototype, 'addEventListener', (native, target, args) =>
     args[0] !== 'abort' && !(target === globalThis && OWN.has(args[0])) && isListener(args[1])
       ? apply(native, target, [args[0], asTurn(args[1]), ...args.slice(2)])

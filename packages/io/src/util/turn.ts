@@ -28,6 +28,8 @@ interface Turns {
   hopping: boolean;
   deferring: boolean;
   readonly deferred: Run[];
+  /** The browser events' one way in: put in once, however many bundles ask. */
+  readonly events: { installed: boolean; readonly opensOwnTurn: WeakSet<object> };
 }
 
 // Realm-wide: a production realm loads several bundles, each with a copy of this module.
@@ -39,8 +41,11 @@ const turns: Turns = realm[KEY] ?? {
   hopping: false,
   deferring: false,
   deferred: [],
+  events: { installed: false, opensOwnTurn: new WeakSet() },
 };
 if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: turns });
+/** `opensOwnTurn`: a port of rifty's whose handler does, where a guest can read its stack. */
+export const turnEvents = turns.events;
 const postTask = realm.scheduler?.postTask?.bind(realm.scheduler);
 
 /** The realm's tick queue. False: this realm has no hop, the queue schedules itself. */

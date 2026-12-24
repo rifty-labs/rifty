@@ -16,7 +16,7 @@ Node (`lib/internal/process/task_queues.js`, `src/api/callback.cc`): ticks run w
 3. **rifty's own steps**: timers, immediates, pool and task completions (`deferPool`, `deferTask`), callbacks (`runNodeCallback`), the CommonJS main and `node -e` open a turn; `deferTick` queues on the tick queue. Where rifty calls a guest from the continuation of its own `await` (http, net, a child's end) the site opens the turn itself.
 4. **Why (3) has no single entry**: a continuation of rifty's `await` and a promise job of the program look the same from outside, and Node treats them differently (`t,p` against `p,t`). Guard: `loop-entries` (node-file rows, both hosts) runs every entry and also goes red when a rifty frame emits to a guest listener with no turn open. It sees only the events it causes. No helper can be made the only way to a guest: a guest listener is reached by the same `emit` on the same emitter that rifty's own listeners, ticks and turns use, and most of those calls already have a turn open. So a new call from an `await` continuation is noticed only by adding its event to `loop-entries.cjs`; a site that needs a turn uses `runTurn`.
 5. **A turn that finds ticks waiting** runs behind them, in order, each closed before the next (`next-tick-turn.test.ts`).
-6. **Stacks**: `openTurn` … `closeTurn` in the function itself, not a wrapper, where a guest can read the stack, so no frame is added to a guest's own error.
+6. **Stacks**: `openTurn` … `closeTurn` in the function itself, not a wrapper, where a guest can read the stack, so no frame is added to a guest's own error. `setImmediate`'s own port is left out of (2) for that (`opensOwnTurn`).
 7. **No `scheduler.postTask`**: the order before this ADR, compat ⚠️; no second mechanism.
 
 ## Consequences

@@ -1,2 +1,3 @@
 - `process.nextTick` runs in Node's order in Chromium: a tick queued in a promise job, after an `await` or in an ES module's top level waits until the promise jobs are done. `Promise.prototype.then` is the engine's own there.
-- A `MessagePort`'s `onmessage` handler and an http, net or child process listener close their turn as in Node.
+- A `MessagePort`'s handlers and listeners and an http, net or child process listener close their turn as in Node.
+- `dns.lookup` calls back in a later turn, and once when the callback throws (it called back inside the call).

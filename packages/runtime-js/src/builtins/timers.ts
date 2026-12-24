@@ -5,6 +5,7 @@ import {
   installedProxyIdentity,
   openTurn,
   timeoutInspect,
+  turnEvents,
   turnMustWait,
 } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
@@ -450,6 +451,7 @@ function runImmediateTurn(id: number): void {
 }
 
 if (channel) {
+  turnEvents.opensOwnTurn.add(channel.port1);
   channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
   unrefImmediateHost?.();
 }

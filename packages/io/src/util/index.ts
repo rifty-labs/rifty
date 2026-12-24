@@ -15,6 +15,7 @@ export {
   openTurn,
   runTurn,
   tickQueued,
+  turnEvents,
   turnMustWait,
 } from './turn.ts';
 export { StringDecoder, default as stringDecoderModule } from './string_decoder.ts';

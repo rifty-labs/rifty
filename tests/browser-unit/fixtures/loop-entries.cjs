@@ -3,6 +3,7 @@
 // A new event rifty emits after an `await` of its own is noticed only if a step here causes it (ADR-0664).
 const path = require('node:path');
 const wanted = process.argv.slice(2);
+const { workerData } = require('node:worker_threads');
 const processes = wanted.includes('processes');
 const seen = {};
 const pair = (name) => {
@@ -189,7 +190,7 @@ if (processes) {
       child.send('go');
     },
     worker: (done) => {
-      const worker = new Worker(__filename, { argv: ['in-thread'] });
+      const worker = new Worker(__filename, { workerData: 'in-thread' });
       worker.on('online', () => pair('worker online'));
       worker.on('message', (order) => {
         seen['message in a thread'] = [order];
@@ -207,7 +208,7 @@ const reply = (inbox, send) =>
   });
 
 if (wanted.includes('in-child')) reply(process, (order) => process.send(order));
-else if (wanted.includes('in-thread')) {
+else if (workerData === 'in-thread') {
   const { parentPort } = require('node:worker_threads');
   reply(parentPort, (order) => parentPort.postMessage(order));
 } else {
