@@ -135,8 +135,8 @@ import {
   OWN_KEYS_BOOTSTRAP,
   REFLECT_BOOTSTRAP,
 } from './membrane-bootstraps.ts';
-import { setOnHeir, standInConstructor } from './membrane-heirs.ts';
 import type { MembraneHost } from './membrane-host.ts';
+import { standInConstructor } from './membrane-stand-in.ts';
 import { guestProxyIdentity } from './proxy-identity.ts';
 
 /** Host TypedArray constructors keyed by `Object.prototype.toString` brand tag. */
@@ -998,10 +998,11 @@ export class Membrane {
   #wrapObject(handle: QuickJSHandle, id: number): unknown {
     const ctx = this.#ctx;
     const target: Record<PropertyKey, unknown> = {};
-    // biome-ignore lint/style/useConst: the tracked dup the traps read, assigned once the Proxy exists.
+    // `guest` is the tracked dup the traps read; assigned after the Proxy exists
+    // (traps only fire post-construction, so the late binding is safe). Must be
+    // `let` — declared before the Proxy, captured by the traps, assigned below.
+    // biome-ignore lint/style/useConst: late-bound across the trap closure — see above.
     let guest!: QuickJSHandle;
-    // What the host set as this object's prototype: the guest has a copy (enumerable, of that moment).
-    let hostProto: object | null = null;
 
     const ownStringKeys = () => this.#ownKeys(guest, 'names', ctx.getString);
     // Own SYMBOL keys marshalled OUT to host symbols (for `ownKeys` /
@@ -1036,15 +1037,13 @@ export class Membrane {
       this.#syncTargetWith(target, guest, () => this.#wrappedGuestProto(guest), key);
     };
 
-    const wrapper: object = this.#host.runtimeProxy(target, {
+    const wrapper = this.#host.runtimeProxy(target, {
       getPrototypeOf: () => this.#wrappedGuestProto(guest),
-      get(_t, key, receiver) {
-        if (hostProto !== null && !hasOwn(key)) return Reflect.get(hostProto, key, receiver);
+      get(_t, key) {
         if (typeof key === 'symbol' && !hasSymbolKey(key)) return undefined;
         return readProp(key);
       },
-      has: (_t, key) =>
-        this.#reflectHas(guest, key) || (hostProto !== null && Reflect.has(hostProto, key)),
+      has: (_t, key) => this.#reflectHas(guest, key),
       ownKeys() {
         return [...ownStringKeys(), ...ownSymbolKeys()];
       },
@@ -1065,18 +1064,7 @@ export class Membrane {
         syncTarget();
         return !Reflect.isExtensible(_t);
       },
-      setPrototypeOf: (_t, proto) =>
-        Scope.withScope((s) => {
-          const protoH = s.manage(this.marshalHostToGuest(proto));
-          const set = ctx.dump(s.manage(this.#callReflect('setProto', guest, protoH))) === true;
-          if (set) hostProto = proto;
-          return set;
-        }),
-      set: (_t, key, value, receiver) => {
-        if (hostProto !== null && !hasOwn(key)) return Reflect.set(hostProto, key, value, receiver);
-        const onHeir = receiver === wrapper ? undefined : setOnHeir(wrapper, key, value, receiver);
-        return onHeir ?? this.#reflectSet(guest, key, value);
-      },
+      set: (_t, key, value) => this.#reflectSet(guest, key, value),
       deleteProperty: (_t, key) => this.#reflectDelete(guest, key),
       defineProperty: (_t, key, desc) => {
         const ok = this.#reflectDefine(guest, key, desc);
@@ -1401,26 +1389,15 @@ export class Membrane {
     // and redefine the thunk's own `name`/`length` (both configurable on a fn) so
     // the Proxy surfaces them. Done BEFORE the Proxy so the wrapper is final.
     this.#copyFnNameLength(handle, thunk);
-    // The thunk's `prototype` is the guest's (`value instanceof wrapper` meets the one `value`'s
-    // chain holds) until the host assigns or freezes its own.
-    let shown: unknown = thunk.prototype;
-    const syncPrototype = (key: string | symbol): void => {
-      if (key !== 'prototype' || thunk.prototype !== shown) return;
-      const prototype = this.#guestProp(guest, key);
-      if (Reflect.set(thunk, key, prototype)) shown = prototype;
-    };
+    // `prototype` stays the thunk's own: the context's, given to the host objects `new wrapper()`
+    // makes, would hold the context (compat, `vm-host-new-of-context-function`).
     const wrapper = this.#host.runtimeProxy(thunk, {
       getPrototypeOf: () => this.#wrappedGuestProto(guest),
-      get: (t, key, r) => {
-        syncPrototype(key);
-        return key === 'constructor' && !Object.hasOwn(t, key)
+      get: (t, key, r) =>
+        key === 'constructor' && !Object.hasOwn(t, key)
           ? this.#guestProp(guest, key)
-          : Reflect.get(t, key, r);
-      },
-      getOwnPropertyDescriptor: (t, key) => {
-        syncPrototype(key);
-        return this.#ownDescriptor(t, guest, key);
-      },
+          : Reflect.get(t, key, r),
+      getOwnPropertyDescriptor: (t, key) => this.#ownDescriptor(t, guest, key),
     });
     // dup+track the guest handle (and record the OUT round-trip) via the shared
     // leak-safe path. While the host HOLDS the wrapper (e.g. `stored = cb`), the

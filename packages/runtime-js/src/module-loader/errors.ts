@@ -51,7 +51,9 @@ export class ModuleLoadError extends Error {
     if (internal) {
       // The realm's stack hook heads the stack `Error [CODE]: …` on its first read (ADR-0581).
       hidden(kIsNodeError, true);
-      hidden('toString', () => `${this.name} [${code}]: ${this.message}`);
+      hidden('toString', function (this: Error) {
+        return `${this.name} [${code}]: ${this.message}`;
+      });
     }
     this.code = code;
     hidden('specifier', specifier);

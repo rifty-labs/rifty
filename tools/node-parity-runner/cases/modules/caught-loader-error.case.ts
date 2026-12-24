@@ -18,6 +18,7 @@ const c: ParityCase = {
       e.message = 'late: ' + e.message;
       if (e.requireStack) console.log(e.stack.split('\\n')[0]);
       console.log(String(e).split(':')[0], '|', Object.getOwnPropertyDescriptor(e, 'stack') !== undefined);
+      console.log(String(Object.assign(Object.create(e), { message: 'wrapped' })));
       console.log(JSON.stringify(Object.keys(JSON.parse(JSON.stringify(e)))));
     };
     for (const id of ['./nope', 'nope', 'nope/deep.js', './tla.mjs', './cycle.mjs']) {

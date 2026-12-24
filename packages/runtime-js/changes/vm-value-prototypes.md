@@ -1,3 +1,2 @@
 - An error `require()` throws for a missing module, `ERR_PACKAGE_PATH_NOT_EXPORTED` (with Node's text) and `ERR_REQUIRE_*` is Node's plain `Error`: no `ModuleLoadError` class name, no `specifier`/`importer` keys in a log.
 - Values of a `node:vm` context keep their class: `Object.getPrototypeOf(v)` and `v.constructor.name` answer for arrays, functions, `Date`, `RegExp`, typed arrays and errors, `console.log` prints a context's `Date`, `Error` and `RegExp` as Node (were `{}`), and an error's `stack` starts with `Error: …`.
-- An object that inherits from a `node:vm` object gets the properties assigned to it (they went to the context's object), and `Object.setPrototypeOf` of a context's object takes effect.
