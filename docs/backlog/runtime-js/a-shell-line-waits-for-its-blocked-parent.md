@@ -23,8 +23,8 @@ waits up to 15 s for the server's file.
 
 `cat > file` through a shell likewise: Node writes it, rifty after the block. Not of ADR-0666: the line
 is interpreted by the parent's realm (`spawnHostProgram`, ADR-0595). Every command
-but `node` takes that route: `touch`, `cp` and `git init` did nothing while their parent blocked for 5 s. An
-installed `npm` is a `node` child.
+but `node` and a shell file (`sh run.sh`, a Worker: ADR-0618) takes that route: `touch`, `cp` and `git init`
+did nothing while their parent blocked for 5 s. An installed `npm` is a `node` child.
 
 ## Direction
 
