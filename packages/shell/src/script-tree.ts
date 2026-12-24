@@ -70,6 +70,9 @@ export interface Source {
 export type Join = ';' | '&&' | '||';
 export type Program = { join: Join; stages: Command[]; negate?: boolean }[];
 
+/** bash's names of where a command stands; `[0]` of one is the name's own value. */
+export const PLACE = /^(BASH_SOURCE|FUNCNAME|LINENO)(?:\[0\])?$/u;
+
 /** A word's text when no part needs expansion; `undefined` otherwise. */
 export function literalText(word: Word): string | undefined {
   let text = '';

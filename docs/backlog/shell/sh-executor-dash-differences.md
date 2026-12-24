@@ -72,3 +72,5 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **Globs in a `sh -c` or npm line** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a
   character (dash a byte: `caf?.js` misses `café.js`). Pinned `sh-line-exit.test.ts` «declared
   differences».
+- **`$(…)` in `PS4`** (`sh -c`) runs; dash 0.5.12 itself fails to read it (`Syntax error: end of file
+  unexpected`) and prints `PS4` as written.

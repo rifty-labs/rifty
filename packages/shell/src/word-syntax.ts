@@ -1,6 +1,13 @@
 /** The words of script-syntax.ts: quotes, `$…` in all its forms, backticks; and what a parse error says. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import type { Dialect, Part, Program, Redirect, Word } from './script-tree.ts';
+import {
+  type Dialect,
+  PLACE,
+  type Part,
+  type Program,
+  type Redirect,
+  type Word,
+} from './script-tree.ts';
 
 /** A line's refusals: the feature named, and what to do meanwhile. */
 const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string]>> = {
@@ -303,18 +310,19 @@ export abstract class WordSyntax {
     const bash = this.dialect === 'bash';
     const rest = this.source.slice(this.i);
     if (bash && /^[ \t\n|]/u.test(rest)) this.lacks(start, 'parameter');
-    if (bash && /^#[a-zA-Z_]\w*\[/u.test(rest)) this.lacks(start, 'array');
+    const sized = /^#([a-zA-Z_]\w*\[[^\]]*\]?)/u.exec(rest)?.[1];
+    if (bash && sized && !PLACE.test(sized)) this.lacks(start, 'array');
     // `${#x}`; not `${#}`, `${#-x}`.
     const from = this.i;
     let name = '';
     if (this.char === '#') {
       this.i++;
-      name = this.lexeme(NAME);
+      name = this.parameterName();
     }
     const length = name !== '' && this.char === '}';
     if (!length) {
       this.i = from;
-      name = this.lexeme(NAME);
+      name = this.parameterName();
     }
     if (bash && name === '!' && /[\w@*#]/u.test(this.char)) this.lacks(start, 'parameter');
     if (bash && name && this.char === '[') this.lacks(start, 'array');
@@ -324,9 +332,18 @@ export abstract class WordSyntax {
       this.close(start);
       return { kind: 'bad', raw: this.source.slice(start, this.i), quoted };
     }
+    if (op?.kind === 'default' && op.test === '=' && name.endsWith(']')) this.lacks(start, 'array');
     this.close(start);
     this.special(name, this.source.slice(start, this.i), start);
     return { kind: 'parameter', name, quoted, ...(op ? { op } : {}) };
+  }
+  private parameterName(): string {
+    const name = this.lexeme(NAME);
+    const first = `${name}[0]`;
+    if (this.dialect !== 'bash' || !PLACE.test(first) || !this.source.startsWith('[0]', this.i))
+      return name;
+    this.i += 3;
+    return first;
   }
   private close(start: number): void {
     if (this.char !== '}') this.unterminated('missing }', '}', start);

@@ -82,8 +82,8 @@ export function parseLine(
 }
 
 /** `PS4`: text with expansions, read each time it is printed. */
-export function parsePrompt(text: string, dialect: Dialect): Word {
-  return new Parser(text, '', 0, dialect).expansions(text);
+export function parsePrompt(text: string, { dialect, background }: LineOptions): Word {
+  return new Parser(text, '', 0, dialect, background).expansions(text);
 }
 
 /** What a typed line is so far: `commands` are the offsets of its command names. */

@@ -1,5 +1,5 @@
 # Lines of functions, `eval`, `.` and `set -x` that control-flow-live.test.ts compares with live bash
-# and dash; `⏎` is a newline in a line. `f` holds `x`, `g` the lines 1 and 2.
+# and dash; `⏎` is a newline in a line. `f` holds `x`, `g` the lines 1 and 2; `l` is a link to `d`.
 ## both
 f() { echo "in $1 $#"; }; f a "b c"; echo "out $# $1"
 f() { echo hi; return 3; echo no; }; f; echo $?
@@ -106,6 +106,13 @@ set -u -x; echo a; echo $NOPE
 i=0; PS4='+$((i=i+1)) '; set -x; echo a; echo b; echo "$i"
 mkdir -p node_modules/.bin; echo 'echo x' > node_modules/.bin/own; command -p own 2>/dev/null; echo $?
 OLDPWD=$PWD/d cd - > /dev/null; pwd | grep -c '/d$'
+printf 'false; echo s; return 4\n' > e; set -e; if . ./e; then echo y; else echo n $?; fi
+g=1; f() { g; echo "f $?"; }; g() { local g=2; (unset g); echo $g; }; f
+PS4='${nope?bad} '; set -x; echo a; X=1 echo $?; f() { echo in; }; f; y=2; echo $y
+set -u; PS4='$nope '; set -x; (echo a); x=$(echo c); echo $x
+PS4='$((i += 1))$((1/0)) '; set -x; echo a; echo $i
+command -v cd; cd d; cd - | grep -c '/'; cd /; cd - > /dev/null; pwd -P | grep -c '/d$'
+cd l; pwd -P | grep -c '/d$'; pwd | grep -c '/l$'; cd ..; cd -P l; pwd | grep -c '/d$'; cd -P /; cd - | grep -c '/d$'
 ## bash
 f() { return -1; }; f; echo $?; f() { return abc; }; f; echo "st $?"
 return 3; echo $?; (return 3; echo a); echo $?
@@ -150,6 +157,28 @@ printf 'x=1\n\necho "b\n\n' > e; . ./e; echo $?; eval 'fi'; echo $?
 i=0; PS4='+$((i=i+1)) $LINENO '; set -x; echo a; f() {⏎ echo b⏎}; f; for x in 1; do :; done; false; set +x; echo "$? $i"
 PS4='+ ${BASH_SOURCE}:$LINENO:$FUNCNAME: '; printf 'echo a\nf() {\n echo b\n}\nf\n' > e; set -x; . ./e
 f() { local a=1; local f; unset f; unset a; }; f; f; echo $?
+f() { local g; h; }; h() { local z; unset g; }; g() { echo G; }; f; g
+f() { local g; g; g; }; g() { echo G; unset g; }; f; g
+X=0; h() { unset X; echo "h ${X-u}"; }; f() { local X=2; h; echo "f ${X-u}"; h; X=5; }; f; echo "${X-u}"
+export X=0; h() { unset X; env | grep ^X=; }; f() { local X=2; h; }; f; (f; unset X); env | grep ^X=
+X=0; k() { unset X; unset X; echo "k ${X-u}"; }; h() { local X=3; k; echo "h ${X-u}"; }; f() { local X=2; h; echo "f ${X-u}"; }; f; echo $X
+X=0; f() { unset X; echo "f ${X-u}"; X=5; }; X=1 f; echo $X; f() { unset X; local X; echo "${X-u}"; }; X=1 f; echo $X
+X=0; f() { local X; echo "${X-u}"; unset X; echo "${X-u}"; X=3; }; X=1 f; echo $X; g() { local X; echo "g ${X-u}"; }; f() { g; }; X=1 f; echo $X
+X=0; X=7 command eval 'unset X; echo ${X-u}'; echo $X; X=7 command eval 'local X; echo ${X-u}' 2>/dev/null; echo $X
+X=0; f() { X=2 g; echo "f ${X-u}"; }; g() { unset X; echo "g ${X-u}"; }; X=1 f; echo $X
+X=0; X=7 eval 'unset X; echo "e ${X-u}"'; echo $X; X=7 eval 'unset X; X=8'; echo $X; X=7 eval 'unset X; unset X'; echo "${X-u}"
+X=0; f() { X=7 eval 'local X; echo "${X-u}"'; echo "${X-u}"; X=7 eval 'local X=3 Y=4'; echo "$X $Y"; }; f; echo "$X[$Y]"
+X() { echo fn; }; f() { unset X; X; unset X; X; }; X=1 f; echo "${X-u}"
+f() { [ -v FUNCNAME ]; echo $?; [ -v BASH_SOURCE ]; echo $?; }; f; [ -v FUNCNAME ]; echo $?; [ -v LINENO ]; echo $?; [ -v BASH_SOURCE ]; echo $?
+printf 'echo "${BASH_SOURCE[0]} ${BASH_SOURCE[0]%%/*} ${BASH_SOURCE[0]##*/}"\necho "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd | grep -c /d$)"\n' > d/lib; . d/lib; f() { echo "${FUNCNAME[0]} ${#FUNCNAME[0]} ${LINENO[0]:0:1}"; }; f; echo "[${FUNCNAME[0]:-main}] [${BASH_SOURCE[0]}]"
+echo "${FUNCNAME[0]?bad}"; echo no
+set -u; echo "${FUNCNAME[0]}"; echo no
+set -eu; PS4='$nope '; set -x; echo a; echo b
+set -e; PS4='${nope?bad} '; set -x; echo a; echo b
+set -e; PS4='$((1/0)) '; set -x; echo a; echo b
+printf 'cat <<E\nx\n' > e; . ./e; printf 'echo a\ncat <<E\nx' > e; . ./e
+OLDPWD=d; cd -; pwd | grep -c '/d$'; OLDPWD=../d/.; cd -P -; OLDPWD=; cd -; echo $?
+printf 'echo "$BASH_SOURCE"\n' > d/lib; PATH=d/; . lib; cd d; PATH=:/nope; . lib
 ## dash
 f() { return 256; }; f; echo $?
 f() { return -1; }; f; echo no
@@ -171,5 +200,17 @@ echo a⏎eval '⏎export 1a'; echo no
 set -x; echo a "b c" '' "it's"; X="a b" Y=2; X=1 echo $(echo c); for i in 1; do :; done; > o; X=1 > o
 set -x; [ 1 = 1 ]; f() { local a="b c"; return 2; }; X=1 f
 printf 'echo a\n\nqqqqqqqqq\nf() { qqqqqqqqq2; }\nf\n' > e; . ./e; f
-## bash 5.3
-set -x; echo "tab	x" "nl⏎x" "it's	x" > /dev/null; X="a	b"
+printf 'false; echo s; return 4\n' > e; set -e; . ./e || echo no; echo no
+printf 'return 3\n' > e; set -e; . ./e || echo no; echo no
+printf 'false; echo s\n' > e; set -e; ! . ./e; echo no
+printf 'false; echo s\n' > e; set -e; f() { . ./e; echo f; }; f || echo no; echo no
+printf 'false; echo s\n' > e; set -e; (. ./e; echo q) || echo "or $?"; eval 'false; echo ev' || echo no
+f() { local -; set -e; return 1; }; f; echo no
+set -e; f() { return 1; }; f || echo or; if f; then echo no; else echo el; fi; f; echo no
+printf 'export 1a\n' > e; . ./e; echo no
+printf '[ a -eq 1 ]\nlocal x\n' > e; . ./e; echo no
+printf '\nshift 9\n' > e; . ./e; echo no
+printf '. ./nope\n' > e; . ./e; echo no
+printf 'eval "echo \\${x?bad}"\n' > e; . ./e; echo no
+eval 'nosuch_a'; f() { nosuch_b; : > no/x; }; eval f; eval 'export 1a'; echo no
+printf 'eval nosuch_a\nnosuch_b\n' > e; eval '. ./e; nosuch_c'; f() { x=${x?bad}; }; eval 'eval f'; echo no

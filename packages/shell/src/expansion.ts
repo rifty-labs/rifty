@@ -8,7 +8,14 @@ import { ArithmeticError, evaluate } from './arithmetic.ts';
 import type { Fds } from './fds.ts';
 import { type Field, expandGlob } from './glob-expand.ts';
 import { matches, replace, trim } from './pattern.ts';
-import type { Dialect, ParameterOp, Part, Program, Word } from './script-tree.ts';
+import {
+  type Dialect,
+  PLACE,
+  type ParameterOp,
+  type Part,
+  type Program,
+  type Word,
+} from './script-tree.ts';
 import type { State } from './shell-state.ts';
 
 /** Where a word stands. */
@@ -29,10 +36,10 @@ export interface ExpansionHost {
   readonly name: string;
   readonly fs: FsSync;
   /** bash's `$LINENO`, `$FUNCNAME`, `$BASH_SOURCE`, whatever was assigned to them. */
-  place(name: string, from: Reading): string | undefined;
+  place(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined;
   substitute(body: Program, from: Reading): Promise<string>;
-  /** Writes the diagnostic; the line ends. */
-  fail(message: string, status: number, from: Reading): never;
+  /** Writes the diagnostic; the line ends, the shell too where it `ends`. */
+  fail(message: string, status: number, from: Reading, ends?: boolean): never;
 }
 
 /** What one part of a word read. */
@@ -49,8 +56,6 @@ type Piece =
 /** Numbers bash keeps itself, a value given to them or not. */
 const KEPT =
   /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|EPOCHSECONDS|E?UID|PIPESTATUS|PPID|S?RANDOM|SECONDS)$/u;
-/** Where a command stands. */
-const PLACE = /^(?:BASH_SOURCE|FUNCNAME|LINENO)$/u;
 /** Those it starts with, a line's own from then on. */
 const GIVEN = /^(?:COLUMNS|LINES|OPTIND|SHLVL)$/u;
 
@@ -160,7 +165,7 @@ export class Expansion {
       else if (part.kind === 'arithmetic')
         pieces.push({ quoted, text: String(yield* this.number(part.expression, from)) });
       else if (part.kind === 'bad')
-        this.host.fail(
+        this.wrong(
           this.bash ? `${part.raw}: bad substitution` : 'Bad substitution',
           this.bash ? 1 : 2,
           from,
@@ -251,9 +256,9 @@ export class Expansion {
     from: Reading,
   ): Reader<string> {
     const fixed = test === '=' && !/^[a-zA-Z_]/u.test(name);
-    if (fixed && this.bash) this.host.fail(`$${name}: cannot assign in this way`, 1, from);
+    if (fixed && this.bash) this.wrong(`$${name}: cannot assign in this way`, 1, from);
     const pieces = yield* this.operand(word, false, from);
-    if (fixed) this.host.fail(`${name}: bad variable name`, 2, from);
+    if (fixed) this.wrong(`${name}: bad variable name`, 2, from);
     const text = this.join(word, pieces, from.state);
     if (test === '=') {
       from.state.assign(name, text);
@@ -264,7 +269,7 @@ export class Expansion {
         ? 'parameter null or not set'
         : 'parameter not set or null'
       : 'parameter not set';
-    return this.host.fail(
+    return this.wrong(
       `${name}: ${word.parts.length > 0 ? text : why}`,
       this.unsetStatus(from.state),
       from,
@@ -335,9 +340,10 @@ export class Expansion {
   }
 
   /** `undefined`: unset. */
-  private value(name: string, from: Reading): string | undefined {
+  value(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined {
     const { state } = from;
-    if (this.bash && PLACE.test(name)) return this.host.place(name, from);
+    const [, place] = (this.bash && PLACE.exec(name)) || [];
+    if (place) return this.host.place(place, from);
     if (name === '?') return String(state.status);
     if (name === '#') return String(state.params.length);
     if (/^0+$/u.test(name)) return this.host.name;
@@ -350,7 +356,11 @@ export class Expansion {
   private unset(name: string, from: Reading, plain = false): never {
     const positional = plain && this.bash && /^\d/u.test(name) ? '$' : '';
     const why = this.bash ? 'unbound variable' : 'parameter not set';
-    return this.host.fail(`${positional}${name}: ${why}`, this.unsetStatus(from.state), from);
+    return this.wrong(`${positional}${name}: ${why}`, this.unsetStatus(from.state), from);
+  }
+  /** Under `set -e` bash itself ends at these, not at a wrong number. */
+  private wrong(message: string, status: number, from: Reading): never {
+    return this.host.fail(message, status, from, this.bash && from.state.errexit);
   }
   private unsetStatus(state: State): number {
     return this.bash ? (state.inner || state.errexit ? 1 : 127) : 2;

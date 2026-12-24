@@ -72,7 +72,8 @@ export const cd =
     };
     const moved = (path: string): number => {
       shell.move(path, ctx);
-      if (back) ctx.stdout.write(`${path}\n`);
+      // bash: `$OLDPWD` as it is.
+      if (back) ctx.stdout.write(`${bash ? target : path}\n`);
       return 0;
     };
     if (physical) {

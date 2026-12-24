@@ -161,12 +161,29 @@ describe('a text that is no syntax', () => {
     'declare -a a=(x y)',
     'readonly a=(x)',
     'f() { local a[0]=x; }; f',
+    'f() { echo "${FUNCNAME[1]}"; }; f',
+    'echo "${#FUNCNAME[@]}"',
+    'echo "${FUNCNAME[0]:=x}"',
   ])('an array is, before anything runs: %s', async (line) => {
     const { sh, fileSystem } = shell();
     await expect(sh.run(`echo w > /w/ran; ${line}`)).rejects.toMatchObject({
       feature: 'shell.array',
     });
     expect(fileSystem.existsSync('/w/ran')).toBe(false);
+  });
+
+  it('a `+` option of `local` is, before anything runs', async () => {
+    const { sh, fileSystem } = shell();
+    const run = sh.run('echo w > /w/ran; f() { local +x a; }; f');
+    await expect(run).rejects.toMatchObject({ feature: 'shell.builtin-option' });
+    expect(fileSystem.existsSync('/w/ran')).toBe(false);
+  });
+
+  it('a job in `PS4` is, where the host has none', async () => {
+    const { sh } = shell({ allowBackground: false });
+    await expect(sh.run("PS4='$(echo a &) '; set -x; echo b")).rejects.toMatchObject({
+      feature: 'shell.background',
+    });
   });
 
   it("a prompt's escapes in `PS4` are", async () => {

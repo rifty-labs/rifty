@@ -25,16 +25,16 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **A syntax error in `eval`'s or `.`'s text**: none of its lines run; bash runs those before it.
 - **`. file x`** gives the file's `$1`… back after it, also where the file did `set -- …` (bash keeps
   the file's then).
-- **`unset x` in a function called from the one whose `local x` it is** leaves it unset; bash shows
-  the variable outside.
-- **`X=1 f` where `f` unsets or sets `X`** after an `unset X`: inside it is unset, and outside `X` is what
-  it was; bash shows the outer one there and keeps what `f` gave it.
+- **A `PS4` that is no syntax** (`${x`, `$(x`) is told of in rifty's words, and `set -e` goes on; bash
+  says `bad substitution` and ends, or runs what it can of `$(x`.
+- **`local X` under `X=1 eval …` or `X=1 . file`** in a function, then `unset X` there: the variable
+  outside shows; to bash it is unset.
 - **`$LINENO`** counts from 1 in every typed input, as `bash -c`; an interactive bash goes on counting.
   Inside backticks, a here-document and a `$(…)` of several lines it can be another line than bash's.
 - **`cd`'s diagnostics** name no shell, and in a file `.` reads neither the file nor the line; so in `sh -c`.
 - **`local x` of an exported variable**, without a value: a program does not get `x`; bash passes
   the outer value.
-- **`PWD` and `OLDPWD`** expand, but a program's environment has neither. `differs-exported-pwd`.
+- **`PWD` and `OLDPWD`** expand, `PWD` after an `unset` too, but a program's environment has neither. `differs-exported-pwd`.
 - **`> /dev/stdout`** (and `/dev/fd/N`) shares the open file; Linux opens it again, truncated.
   `differs-dev-stdout-reopens`.
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).

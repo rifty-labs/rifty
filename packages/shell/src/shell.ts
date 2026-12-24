@@ -25,7 +25,7 @@ import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type BuiltinHost, lineBuiltin } from './line-builtins.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import { KEYWORDS } from './script-commands.ts';
-import { type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
+import { type LineOptions, RESERVED_WORDS, parseLine, parsePrompt } from './script-syntax.ts';
 import type { Command, Source } from './script-tree.ts';
 import { runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
@@ -424,8 +424,11 @@ export class Shell {
   }
 
   private parse({ text, file }: Source): ReturnType<typeof parseLine> {
-    const dialect: LineOptions['dialect'] = this.shName === undefined ? 'bash' : 'sh';
-    return parseLine(text, { dialect, background: this.allowBackground, file });
+    return parseLine(text, { ...this.syntax, file });
+  }
+  private get syntax(): LineOptions {
+    const dialect = this.shName === undefined ? 'bash' : 'sh';
+    return { dialect, background: this.allowBackground };
   }
 
   /** What `name` is to this command. */
@@ -444,6 +447,7 @@ export class Shell {
       dialect: this.shName === undefined ? 'bash' : 'sh',
       name: this.name,
       parse: (source) => this.parse(source),
+      parsePrompt: (text) => parsePrompt(text, this.syntax),
       fs: this.activeFileSystem(),
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
       special: (name) => SPECIAL.has(name),
@@ -603,12 +607,7 @@ export class Shell {
       const host = this.builtinHost(scope, bash);
       // dash: a special builtin's own assignments stay.
       if (!bash && SPECIAL.has(cmd)) return builtin(call, host);
-      const takeBack = state.lend(call.assigned);
-      try {
-        return await builtin(call, host);
-      } finally {
-        takeBack();
-      }
+      return state.lend(call.assigned, () => builtin(call, host));
     }
     const { options, signal } = scope;
     const stdin = fds.get(0);

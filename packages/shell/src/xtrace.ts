@@ -2,8 +2,8 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Expansion, Reading } from './expansion.ts';
 import { writerOf } from './fds.ts';
-import { parsePrompt } from './script-syntax.ts';
-import type { Dialect } from './script-tree.ts';
+import type { Dialect, Word } from './script-tree.ts';
+import { Exit } from './shell-state.ts';
 
 const ESCAPES = new Map([
   ...[...'abtnvfr'].map((letter, i) => ['\x07\b\t\n\v\f\r'[i]!, `\\${letter}`] as const),
@@ -33,6 +33,7 @@ export class Xtrace {
   constructor(
     private readonly dialect: Dialect,
     private readonly expansion: Expansion,
+    private readonly parse: (text: string, from: Reading) => Word,
   ) {
     this.bash = dialect === 'bash';
   }
@@ -47,7 +48,7 @@ export class Xtrace {
   }
 
   /** Expanded in the shell itself: `$((i += 1))` counts. */
-  private async prompt(text: string, { state, fds, at }: Reading): Promise<string> {
+  private async prompt(text: string, from: Reading): Promise<string> {
     if (!/[$`\\]/u.test(text)) return text;
     // bash reads them as a prompt's.
     const escapes = this.bash ? [...text.matchAll(/\\(.)/gsu)] : [];
@@ -57,12 +58,17 @@ export class Xtrace {
         'shell.prompt-escape',
         `PS4 \`${escape[0]}\`: a prompt's escapes are not supported yet — write $PWD or $(date +%T)`,
       );
-    const { exit, nounset } = state;
-    Object.assign(state, { xtrace: false, nounset: false });
+    const { state, fds, at } = from;
+    const { exit } = state;
+    state.xtrace = false;
     try {
-      return await this.expansion.text(parsePrompt(text, this.dialect), { state, fds, at });
+      return await this.expansion.text(this.parse(text, from), { state, fds, at });
+    } catch (error) {
+      // It is told of; the command runs all the same.
+      if (error instanceof Exit && !error.ends) return text;
+      throw error;
     } finally {
-      Object.assign(state, { xtrace: true, nounset, exit });
+      Object.assign(state, { xtrace: true, exit });
     }
   }
 
