@@ -459,7 +459,7 @@ export function beginNodeProcessNaturalExit(process: unknown): void {
 
 /** End a drain-only host's process with `exitCode ?? fallback` without re-emitting `'exit'`. */
 export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
-  return naturalExitState(process).terminateAsIs(fallback, true);
+  return naturalExitState(process).terminateAsIs(fallback, fallback === 1);
 }
 
 /** Natural exit once loop drained (Node `EmitProcessExitInternal`, then `exitCode ?? 0`). */

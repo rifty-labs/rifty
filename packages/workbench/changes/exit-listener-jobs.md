@@ -1,1 +1,1 @@
-- What an `async` `'exit'` listener does after its first `await` is no longer lost at a natural exit (COI): its output, its files, its `process.exitCode` and its throw are the process's, as in Node.
+- What an `async` `'exit'` listener does after its first `await` is no longer lost at a natural exit (COI): its output, its files, its `process.exitCode` and its throw are the process's, as in Node. Once `'exit'` began, what a thread, a child, a signal or the terminal brings no longer reaches a listener.

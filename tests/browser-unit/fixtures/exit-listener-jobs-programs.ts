@@ -135,7 +135,7 @@ process.on('exit', async () => {
     },
     nodeArgv: ['thread-jobs.cjs'],
   },
-  // What a thread, a child or a signal brings once `'exit'` began never reaches a listener.
+  // What a thread, a child or a caught signal brings once `'exit'` began never reaches a listener.
   // A forked child's messages: `channel.unref()` is a gap, so that child holds its parent.
   {
     name: 'late-events',
@@ -148,7 +148,6 @@ const cell = new Int32Array(new SharedArrayBuffer(4));
 (async () => {
   const w = new Worker('./late-thread.cjs'); w.on('message', seen('thread message'));
   const c = spawn('node', ['late-child.cjs']); c.stdout.on('data', seen('child output'));
-  process.on('SIGUSR2', seen('signal'));
   await new Promise((ready) => w.once('message', ready)); await new Promise((ready) => c.stdout.once('data', ready));
   await sleep(50);
   w.unref(); c.unref(); for (const pipe of c.stdio) pipe.unref();
@@ -160,8 +159,24 @@ const cell = new Int32Array(new SharedArrayBuffer(4));
 })();`,
       'late-thread.cjs': `const { parentPort } = require('node:worker_threads');
 setInterval(() => parentPort.postMessage(1), 5); parentPort.on('message', () => console.log('L|late thread output'));`,
-      'late-child.cjs': `setInterval(() => { console.log('child'); process.kill(process.ppid, 'SIGUSR2'); }, 5);`,
+      'late-child.cjs': `setInterval(() => console.log('child'), 5);`,
     },
     nodeArgv: ['late-events.cjs'],
+  },
+  {
+    name: 'late-signal',
+    files: {
+      'late-signal.cjs': `const c = require('node:child_process').spawn('node', ['late-signal-child.cjs']);
+let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stdout.once('data', () => c.kill('SIGUSR2'));
+c.on('close', (code) => { console.log(out.trim()); console.log('L|status', code); });`,
+      'late-signal-child.cjs': `let ended = false;
+process.on('SIGUSR2', () => { if (ended) { console.log('L|late signal'); process.exitCode = 9; } });
+process.on('exit', async () => {
+  ended = true; console.log('L|exit');
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+  await null; console.log('L|end');
+});`,
+    },
+    nodeArgv: ['late-signal.cjs'],
   },
 ];
