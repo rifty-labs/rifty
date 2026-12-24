@@ -249,6 +249,8 @@ jobs:
 
       - name: Smoke landing PR preview
         if: github.event_name == 'pull_request'
+        # Bounds what the script's 120 s wait does not: a 200's body read, the og image fetch.
+        timeout-minutes: 5
         env:
           LANDING_URL: https://landing-pr-${{ github.event.pull_request.number }}--${{ env.NETLIFY_LANDING_SITE_NAME }}.netlify.app
         run: pnpm exec tsx apps/landing/tools/smoke-landing.ts "$LANDING_URL" preview
@@ -268,4 +270,6 @@ jobs:
 
       - name: Smoke landing production
         if: github.event_name == 'push'
+        # The script makes one attempt with no limit of its own: the step bounds it.
+        timeout-minutes: 5
         run: pnpm exec tsx apps/landing/tools/smoke-landing.ts "https://${NETLIFY_LANDING_SITE_NAME}.netlify.app" production
