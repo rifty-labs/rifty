@@ -317,7 +317,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       for (const above of parentsOf(path)) {
         if (index.has({ filepath: above })) index.delete({ filepath: above });
       }
-      index.insert({ filepath: path, oid, stats: { ...(await io.lstat(abs(path))), mode } });
+      index.insert({ filepath: path, oid, stats: { ...((await at(path)).stat as Stat), mode } });
     }
   });
 }
