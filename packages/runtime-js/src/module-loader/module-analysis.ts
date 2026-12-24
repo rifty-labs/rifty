@@ -25,7 +25,7 @@ export function analyzeModule(path: string, bytes: Uint8Array): ModuleAnalysis |
   let analysis: ModuleAnalysis['cjs'];
   try {
     analysis = analyzeCjsSource(cjs, path);
-    assertCjsFunctionBody(analyzedCjsSource(cjs, analysis), '/m.js');
+    assertCjsFunctionBody(analyzedCjsSource(cjs, analysis).source, '/m.js');
   } catch {
     analysis = undefined;
   }

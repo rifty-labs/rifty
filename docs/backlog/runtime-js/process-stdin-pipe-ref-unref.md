@@ -16,7 +16,7 @@ the child prints `s.constructor.name, typeof s.ref, typeof s.unref` for `s = pro
 | host | result |
 |---|---|
 | Node v24.16.0, 3 of 3 | `Socket function function` |
-| Workbench COI, main `cd5678e83`, 3 of 3 | `Duplex undefined undefined` |
+| Workbench COI, main `cd5678e83`, 3 of 3; after #1240, 5 of 5 | `Duplex undefined undefined` |
 
 On a terminal both exist and move the stream's hold (`tty-classes.ts`, parity `process/tty-stdin-ref`), and the reader
 under both keeps that hold already (`process-stdin-reader.ts`). In Node a stdin from a file or `/dev/null` is an

@@ -69,6 +69,33 @@ export class StartPointError extends Error {
   }
 }
 
+/** `checkout <name>` where several remotes have the branch. */
+export class RemoteBranchAmbiguityError extends Error {
+  constructor(
+    readonly branch: string,
+    readonly remotes: readonly string[],
+  ) {
+    super(`'${branch}' matched multiple (${remotes.length}) remote tracking branches`);
+    this.name = 'RemoteBranchAmbiguityError';
+  }
+}
+
+/** `checkout <name>` where a remote has the branch and the disk a file of that name. */
+export class FileOrRemoteBranchError extends Error {
+  constructor(name: string) {
+    super(`'${name}' could be both a local file and a tracking branch.`);
+    this.name = 'FileOrRemoteBranchError';
+  }
+}
+
+/** A revision that names a tree or a file. */
+export class NotCommitError extends Error {
+  constructor(oid: string, type: string) {
+    super(`object ${oid} is a ${type}, not a commit`);
+    this.name = 'NotCommitError';
+  }
+}
+
 /** A name git takes for no branch. */
 export class BranchNameError extends Error {
   constructor(readonly branch: string) {

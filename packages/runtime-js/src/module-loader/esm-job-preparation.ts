@@ -1,3 +1,4 @@
+import { setColumnShifts } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
@@ -121,6 +122,9 @@ function compileEsmFactory(
   globals: string[],
 ): EsmFactory {
   const helper = transformed.helpers;
+  const [open, close] = transformed.asyncContext ?? ['', ''];
+  const head = `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody} yield;\n`;
+  setBodyShifts(resolved.id, head, transformed.columnShifts);
   try {
     return new HostFunction(
       helper.dynamicImport,
@@ -137,7 +141,7 @@ function compileEsmFactory(
       functionHelper,
       helper.topLevelAwait,
       ...globals,
-      `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody} yield;\n${transformed.body}\n})();\n//# sourceURL=${resolved.id}`,
+      `${head}${transformed.body}\n${close}})();\n//# sourceURL=${resolved.id}`,
     ) as EsmFactory;
   } catch (error) {
     const message = (error as Error).message ?? String(error);
@@ -164,6 +168,11 @@ function compileDirectEsmFactory(
   globals: string[],
 ): EsmDirectFactory {
   const helper = transformed.helpers;
+  const [open, close] = transformed.asyncContext ?? ['', ''];
+  const head = `const ${helper.runtimeObject} = Object; return (async function () {
+const ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody}
+`;
+  setBodyShifts(resolved.id, head, transformed.columnShifts);
   try {
     return new HostFunction(
       helper.dynamicImport,
@@ -180,10 +189,8 @@ function compileDirectEsmFactory(
       functionHelper,
       helper.topLevelAwait,
       ...globals,
-      `const ${helper.runtimeObject} = Object; return (async function () {
-const ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody}
-${transformed.body}
-})();
+      `${head}${transformed.body}
+${close}})();
 //# sourceURL=${resolved.id}`,
     ) as EsmDirectFactory;
   } catch (error) {
@@ -195,6 +202,15 @@ ${transformed.body}
       resolved.id,
     );
   }
+}
+
+/** The constructor puts two lines before its text; `head` ends the line before the body. */
+function setBodyShifts(url: string, head: string, shifts: readonly number[]): void {
+  const before = head.split('\n').length + 1;
+  setColumnShifts(
+    url,
+    shifts.map((value, i) => (i % 3 === 0 ? value + before : value)),
+  );
 }
 
 function snippetForBody(body: string, line: number, _col: number): string {
