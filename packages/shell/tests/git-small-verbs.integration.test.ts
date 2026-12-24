@@ -296,6 +296,9 @@ it('what git has and rifty lacks is refused by name', async () => {
     'mv -k a x': 'git.mv.k',
     'clone -b main http://localhost:1/r x': 'git.clone.branch',
     'clone --bare http://localhost:1/r x': 'git.clone.bare',
+    'clone --config=remote.o.url=http://u:secret@h/r http://localhost:1/r x': 'git.clone.config',
+    'clone -cremote.o.url=http://u:secret@h/r http://localhost:1/r x': 'git.clone.config',
+    '--config-env=a.b=secret status': 'git.config-env',
     '-c a.b=1 status': 'git.c',
     '--git-dir=.git status': 'git.git-dir',
     '-p status': 'git.p',
@@ -304,6 +307,7 @@ it('what git has and rifty lacks is refused by name', async () => {
   })) {
     const run = await shell.run(`git ${line}`);
     expect([line, run.exitCode, run.stdout], run.stderr).toEqual([line, 128, '']);
+    expect(run.stderr).not.toContain('secret');
     expect(run.stderr).toMatch(
       new RegExp(`Not implemented: ${name.replaceAll('.', '\\.')}(?![\\w-])`),
     );

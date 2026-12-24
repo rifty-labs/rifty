@@ -40,7 +40,8 @@ export function globalOptions(
       if (to === undefined) throw new GitUsageError(`no directory given for '-C' option\n${USAGE}`);
       cwd = enter(to, cwd, fs);
     } else if (!NEEDLESS.has(option)) {
-      if (LACKING.test(option)) throw new NotImplementedError(`git.${option.replace(/^-+/, '')}`);
+      if (LACKING.test(option))
+        throw new NotImplementedError(`git.${option.replace(/^-+|=.*/gs, '')}`);
       throw new GitUsageError(`unknown option: ${option}\n${USAGE}`);
     }
   }
