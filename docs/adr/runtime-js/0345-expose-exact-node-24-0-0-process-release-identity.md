@@ -67,8 +67,8 @@ Sass facade would leave every other Node consumer with the same runtime gap.
 - 2026-12-23 — the claimed release is **v24.16.0**, not v24.0.0 (manager decision; the user may
   overturn it). Everything else rifty claims is that Node: the parity oracle and every shipped lib
   source (ADR-0573–0580). 24.0.0 was a second, older claim, and packages acted on it: of the 4348
-  installed by the 2026-12-23 ecosystem surveys, 204 exclude 24.0.0 in `engines` and admit 24.16.0
-  (Babel 8, Angular 22, Nuxt 4, jsdom 31, tsup 9, Prisma 8, npm 12's own), and tsx, Sentry,
+  installed by a scan of the 2026-12-23 ecosystem surveys (275 of the 295 cases), 204 exclude 24.0.0
+  in `engines` and admit 24.16.0 (Babel 8, Angular 22, Nuxt 4, jsdom 31, tsup 9, Prisma 8, npm 12's own), and tsx, Sentry,
   import-in-the-middle and alchemy pick their module-hook API by it.
   - One constant (`machine-identity.ts`) for every host, isolate guest included: `version`,
     `versions`, `release` with `lts: 'Krypton'` and the v24.16.0 URLs, key order as Node.
@@ -77,9 +77,10 @@ Sass facade would leave every other Node consumer with the same runtime gap.
     its build (`13.6.233.17-node.49`), because the engine is the host's, not that build. core-js picks
     polyfills by it (13.6 → "136"); Chromium 148 is newer, so it understates, never promises
     a missing feature there. The other 26 keys stay absent: `modules`/`napi` would advertise
-    native addons rifty cannot load, and it does not run `uv`, `undici` and the like. `openssl` 3.5.6
-    is here since ADR-0630, but not in the isolate guest, and this constant answers for every host:
-    its key is `runtime-js/process-versions-dependency-keys`.
+    native addons rifty cannot load, and it does not run `uv`, `nghttp2` and the like. Some are here
+    on some hosts only, or in part: `openssl` 3.5.6 not in the isolate guest (ADR-0630), `ada` 3.4.4
+    only there (ADR-0590), of `undici` 7.25.0 its fetch classes (ADR-0541). This constant answers for
+    every host: their keys are `runtime-js/process-versions-dependency-keys`.
   - `platform`, `arch`, `argv0` unchanged (ADR-0026, ADR-0601). A claimed version moves this constant
     too (`toolchain-build/claimed-node-version-move`). A member Node 24.16.0 has and rifty lacks
     stays a loud throw; the version makes no promise about it.
