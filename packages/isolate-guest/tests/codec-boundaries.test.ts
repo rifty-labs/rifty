@@ -131,8 +131,8 @@ describe('seeded UTF-8 flush boundaries vs Node', () => {
   });
 });
 
-// Runs are scanned only for an input whose first KiB (after a dropped BOM) is under 1 in 16 non-ASCII:
-// the choice is made once per input. Both sides of it, and the shapes above behind an ASCII first KiB.
+// Runs are scanned only for an input whose first KiB (after a dropped BOM) is half or more in ASCII runs
+// of 64 and up: the choice is made once per input. Both sides of it, and the shapes above behind an ASCII first KiB.
 describe('UTF-8 decode on both sides of its per-input choice vs Node', () => {
   const PROBE = 1024;
   function agree(bytes: Uint8Array, label: string): void {
@@ -163,8 +163,14 @@ describe('UTF-8 decode on both sides of its per-input choice vs Node', () => {
   };
   const ascii = (n: number) => new Uint8Array(n).fill(0x61);
 
-  it('a first KiB with 63, 64 or 65 non-ASCII bytes, its edge cut by a sequence or moved by a BOM', () => {
-    for (const high of [62, 63, 64, 65])
+  it('a first KiB with 511, 512 or 513 bytes in long ASCII runs, its edge cut by a sequence or moved by a BOM', () => {
+    // Runs of 63 between lone continuation bytes: none of them long.
+    const shortRuns = (n: number) => {
+      const bytes = ascii(n);
+      for (let k = 0; k < n; k += 64) bytes[k] = 0x80;
+      return bytes;
+    };
+    for (const long of [63, 64, 65, 511, 512, 513])
       for (const bom of [false, true])
         for (const cut of [0, 1, 2, 3])
           for (const rest of [
@@ -172,14 +178,25 @@ describe('UTF-8 decode on both sides of its per-input choice vs Node', () => {
             concat(encoder.encode('é'.repeat(FLUSH - 10)), ascii(20), [0xf0, 0x9f, 0x98, 0x80]),
             concat(ascii(63), [0xed, 0xa0, 0x80], ascii(64), [0xe2, 0x82]),
           ]) {
-            // `high` lone continuation bytes spread over the window; a 4-byte sequence straddles its end.
-            const head = ascii(PROBE);
-            for (let k = 0; k < high; k++) head[k * 15] = 0x80;
+            // A run of `long`, then short runs; a 4-byte sequence straddles the window's end.
+            const head = concat(ascii(long), shortRuns(PROBE - long));
             const lead = concat(bom ? [0xef, 0xbb, 0xbf] : [], head.subarray(0, PROBE - cut));
-            const bytes = concat(lead, [0xf0, 0x9f, 0x98, 0x80].slice(0, 4), rest);
-            agree(bytes, `high=${high} bom=${bom} cut=${cut} rest=${rest.length}`);
+            const bytes = concat(lead, [0xf0, 0x9f, 0x98, 0x80], rest);
+            agree(bytes, `long=${long} bom=${bom} cut=${cut} rest=${rest.length}`);
           }
-    for (const n of [0, 1, 15, 16, 17, 31, 32, 33, PROBE - 1, PROBE, PROBE + 1])
+    // A long run that starts inside the window and ends past it; leads unlike their bodies.
+    for (const inside of [1, 40, 63, 64, 65])
+      agree(
+        concat(shortRuns(PROBE - inside), ascii(inside + 5000), [0xc3, 0xa9]),
+        `inside=${inside}`,
+      );
+    agree(encoder.encode(`${'x'.repeat(45)}я`.repeat(2000)), 'runs of 45');
+    agree(encoder.encode(`${'x'.repeat(2048)}${'Привет, мир. 42; '.repeat(3000)}`), 'ASCII lead');
+    agree(
+      encoder.encode(`${'Привет, мир. 42; '.repeat(80)}${'x'.repeat(70_000)}é`),
+      'Cyrillic lead',
+    );
+    for (const n of [0, 1, 15, 16, 17, 63, 64, 65, 127, 128, 129, PROBE - 1, PROBE, PROBE + 1])
       for (const high of [0, 1, 2, 3]) {
         const bytes = ascii(n);
         for (let k = 0; k < high && k < n; k++) bytes[n - 1 - 8 * k] = 0xc3;
