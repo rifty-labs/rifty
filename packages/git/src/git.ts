@@ -19,10 +19,10 @@ import git, {
 import { addPath } from './add.ts';
 import { changeBranch, listBranchEntries } from './branch.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
+import { createTag } from './create-tag.ts';
 import {
   NotCommitError,
   PathspecError,
-  TagRefusal,
   assertCorsReachable,
   assertSupportedTransport,
   isGitNotFound,
@@ -34,10 +34,11 @@ import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
+import { moveEntry, unmergedFiles } from './move-entry.ts';
 import { followOneBranch, onlyBranch } from './one-branch.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
-import { assertTagName, guessRemoteBranch, switchRef } from './switch-ref.ts';
+import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
   BranchEntry,
   BranchInput,
@@ -116,6 +117,8 @@ export interface Git {
   listFiles(): Promise<string[]>;
   /** `git mv`'s part in the index: the staged entry under its new name, whatever the file holds. */
   move(from: string, to: string): Promise<void>;
+  /** Paths whose merge conflict the index still holds. */
+  unmergedFiles(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
   /**
@@ -140,7 +143,7 @@ export interface Git {
   cherryPick(input: CherryPickInput): Promise<string>;
   stash(op: StashOp, message?: string, refIdx?: number): Promise<string | StashEntry[] | undefined>;
   /** Clone a smart-HTTP remote into `dir`. ssh/git/… → NotImplementedError. */
-  clone(args: CloneArgs): Promise<void>;
+  clone(args: CloneArgs): Promise<{ empty: boolean }>;
   /** Fetch from a remote (`url` optional → remote config). */
   fetch(args?: FetchArgs): Promise<void>;
   /** Fetch + merge into the current branch (`url` optional → remote config). */
@@ -698,13 +701,8 @@ export function makeGit(opts: MakeGitOptions): Git {
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
-    async move(from, to) {
-      const entry = (await allStageBlobs()).find(({ filepath }) => filepath === from);
-      if (entry === undefined) throw new Error(`${from} is not in the index`);
-      const { oid, mode } = entry;
-      await git.updateIndex({ fs, dir, filepath: to, add: true, oid, mode });
-      await git.remove({ fs, dir, filepath: from });
-    },
+    unmergedFiles: () => unmergedFiles({ fs: carrier.fs, dir }),
+    move: (from, to) => moveEntry({ fs: carrier.fs, dir }, from, to),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     branches: (which) => listBranchEntries({ fs: carrier.fs, dir }, which),
     branch: (input) => changeBranch({ fs: carrier.fs, dir, resolveRevision }, input),
@@ -806,41 +804,8 @@ export function makeGit(opts: MakeGitOptions): Git {
     listTags() {
       return git.listTags({ fs, dir });
     },
-    async createTag(input) {
-      const { name, object: rev = 'HEAD' } = input;
-      const object = await resolveObjectRevision(rev).catch((error: unknown) => {
-        if (error instanceof NotImplementedError) throw error;
-        throw new TagRefusal(`Failed to resolve '${rev}' as a valid ref.`);
-      });
-      assertTagName(name);
-      const ref = `refs/tags/${name}`;
-      if (!input.force && (await git.listTags({ fs, dir })).includes(name))
-        throw new TagRefusal(`tag '${name}' already exists`);
-      if (input.annotated) {
-        if (input.message === undefined) {
-          throw new NotImplementedError('git.tag.editor', 'annotated tag message requires editor');
-        }
-        await git.annotatedTag({
-          fs,
-          dir,
-          ref,
-          message: input.message,
-          object,
-          ...(input.tagger ? { tagger: input.tagger } : {}),
-          ...(input.force ? { force: true } : {}),
-        });
-        const { type } = await git.readObject({ fs, dir, oid: object, format: 'content' });
-        return { nested: type === 'tag' };
-      }
-      await git.tag({
-        fs,
-        dir,
-        ref,
-        object,
-        ...(input.force ? { force: true } : {}),
-      });
-      return { nested: false };
-    },
+    createTag: (input) =>
+      createTag({ fs, gitdirFs: carrier.fs, dir, resolveObjectRevision }, input),
     deleteTag(name) {
       return git.deleteTag({ fs, dir, ref: `refs/tags/${name}` });
     },
@@ -946,6 +911,8 @@ export function makeGit(opts: MakeGitOptions): Git {
         .then(() => true, absentOnProbe);
       try {
         const splitCheckout = opts.assertPortablePaths !== undefined && args.noCheckout !== true;
+        // The name an empty repository leaves unsaid; `git.clone` keeps the repository it finds.
+        await git.init({ fs, dir, defaultBranch: 'main' });
         await git.clone({
           fs,
           http,
@@ -959,6 +926,17 @@ export function makeGit(opts: MakeGitOptions): Git {
           noCheckout: splitCheckout ? true : args.noCheckout,
           onAuth,
         });
+        const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch((error: unknown) => {
+          if (!isGitNotFound(error)) throw error;
+        });
+        if (
+          head === undefined &&
+          (await git.listBranches({ fs, dir, remote: 'origin' })).length === 0
+        ) {
+          const upstream = { remote: 'origin', branch: 'main' };
+          await (await follow({ fs: carrier.fs, dir }, 'main', upstream))();
+          return { empty: true };
+        }
         if (args.singleBranch)
           await followOneBranch(
             { fs: carrier.fs, dir },
@@ -971,6 +949,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           await preflightTreeUnion([checkoutRef]);
           await git.checkout({ fs, dir, ref: checkoutRef });
         }
+        return { empty: false };
       } catch (e) {
         if (opts.assertPortablePaths !== undefined && args.noCheckout !== true && !gitdirExisted) {
           await removeTree(abs('.git')).catch(() => undefined);

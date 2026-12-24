@@ -64,10 +64,14 @@ export function assertFree(name: string, branches: readonly string[], mayExist =
 }
 
 /** `a` and `a/b` cannot both be there: git's words for the one in the way. */
-export function blockedBy(name: string, branches: readonly string[]): string | undefined {
-  const inTheWay = branches.find((b) => b.startsWith(`${name}/`) || name.startsWith(`${b}/`));
+export function blockedBy(
+  name: string,
+  taken: readonly string[],
+  under = 'refs/heads',
+): string | undefined {
+  const inTheWay = taken.find((b) => b.startsWith(`${name}/`) || name.startsWith(`${b}/`));
   if (inTheWay === undefined) return undefined;
-  return `'refs/heads/${inTheWay}' exists; cannot create 'refs/heads/${name}'`;
+  return `'${under}/${inTheWay}' exists; cannot create '${under}/${name}'`;
 }
 
 export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<SwitchResult> {
@@ -246,8 +250,12 @@ export async function guessRemoteBranch(
 }
 
 /** A deleted branch `x/y` leaves an empty directory where a branch `x` goes. */
-export async function clearRefDirectory({ fs, dir }: Repo, name: string): Promise<void> {
-  await clearDirectory(fs, joinPath(await gitdirOf(fs, dir), 'refs/heads', name));
+export async function clearRefDirectory(
+  { fs, dir }: Repo,
+  name: string,
+  under = 'refs/heads',
+): Promise<void> {
+  await clearDirectory(fs, joinPath(await gitdirOf(fs, dir), under, name));
 }
 
 /** Takes out a directory that holds only empty ones. */

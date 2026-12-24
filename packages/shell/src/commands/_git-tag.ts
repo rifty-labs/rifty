@@ -54,17 +54,21 @@ type TagPlan =
       readonly object?: string;
       readonly message?: string;
       readonly force: boolean;
+      /** Unless `tag.gpgSign` is overruled. */
+      readonly sign: boolean;
     };
 
 function parseTag(args: readonly string[]): TagPlan {
   const { options, operands } = parseOptions(TAG, args.slice(1));
   const on = { delete: false, annotate: false, force: false };
   let messages: string[] | undefined;
+  let sign = true;
   for (const { name, value = '' } of options) {
     const bare = name.replace(/^no-/, '');
     if (Object.hasOwn(on, bare)) on[bare as keyof typeof on] = bare === name;
     else if (name === 'message') messages = [...(messages ?? []), value];
-    else if (name !== 'no-sign' && name !== 'no-column') throw lacking(TAG, name);
+    else if (name === 'no-sign') sign = false;
+    else if (name !== 'no-column') throw lacking(TAG, name);
   }
   const making = on.annotate || on.force || messages !== undefined;
   if (making && (on.delete || operands.length === 0)) throw new GitUsageError(TAG.usage);
@@ -77,6 +81,7 @@ function parseTag(args: readonly string[]): TagPlan {
     kind: 'create',
     name,
     force: on.force,
+    sign,
     ...(object === undefined ? {} : { object }),
     ...(messages === undefined
       ? {}
@@ -96,10 +101,12 @@ export function tagMayWrite(args: readonly string[]): boolean {
 
 async function create(
   g: Git,
-  { name, object, message, force }: Extract<TagPlan, { kind: 'create' }>,
+  { name, object, message, force, sign }: Extract<TagPlan, { kind: 'create' }>,
   { stdout, stderr }: CommandContext,
   tagger: () => Promise<GitIdentity>,
 ): Promise<number> {
+  if (sign && /^(true|yes|on|[1-9]\d*)$/i.test((await g.getConfig('tag.gpgSign')) ?? ''))
+    throw lacking(TAG, 'gpgSign');
   const oid = () => g.resolveRef(`refs/tags/${name}`);
   const old = (await g.listTags()).includes(name) ? await oid() : undefined;
   const { nested } = await g.createTag({
@@ -108,7 +115,7 @@ async function create(
     ...(object === undefined ? {} : { object }),
     ...(message === undefined ? {} : { annotated: true, message, tagger: await tagger() }),
   });
-  if (nested)
+  if (nested && !/^(false|no|off|0)$/i.test((await g.getConfig('advice.nestedTag')) ?? ''))
     stderr.write(
       [
         'You have created a nested tag. The object referred to by your new tag is',
@@ -140,12 +147,20 @@ export async function doTag(
       return 0;
     }
     let status = 0;
-    for (const name of plan.names) {
-      if (!tags.includes(name)) {
-        ctx.stderr.write(`error: tag '${name}' not found.\n`);
-        status = 1;
-        continue;
-      }
+    const found = plan.names.filter((name) => {
+      if (tags.includes(name)) return true;
+      ctx.stderr.write(`error: tag '${name}' not found.\n`);
+      status = 1;
+      return false;
+    });
+    const twice = found.find((name, i) => found.indexOf(name) !== i);
+    if (twice !== undefined) {
+      ctx.stderr.write(
+        `error: could not delete references: multiple updates for ref 'refs/tags/${twice}' not allowed\n`,
+      );
+      return 1;
+    }
+    for (const name of found) {
       const oid = await g.resolveRef(`refs/tags/${name}`);
       await g.deleteTag(name);
       ctx.stdout.write(`Deleted tag '${name}' (was ${oid.slice(0, 7)})\n`);

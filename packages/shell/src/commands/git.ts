@@ -31,7 +31,7 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
-import { physicalCwd } from '../program-dirs.ts';
+import { lstat, physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { branchMayWrite, doBranch } from './_git-branch.ts';
@@ -49,10 +49,10 @@ import {
   renderRevisionAndPathAmbiguity,
   revisionExists,
 } from './_git-checkout.ts';
-import { parseClone } from './_git-clone.ts';
+import { cloneDestination, doClone, parseClone } from './_git-clone.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
-import { GIT_VERSION, globalOptions } from './_git-global.ts';
+import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { doMv, parseMv } from './_git-mv.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
@@ -2163,89 +2163,6 @@ async function doNetwork(
   }
 }
 
-/**
- * Repo name from a clone URL: last path segment, trailing slashes + `.git`
- * stripped. Falls back to the URL host when the path segment is empty (e.g.
- * `https://host/.git`) so the destination is never an empty string (real git).
- */
-function basenameFromUrl(url: string): string {
-  const trimmed = url.replace(/\/+$/, '');
-  const seg = trimmed.slice(trimmed.lastIndexOf('/') + 1).replace(/\.git$/, '');
-  if (seg) return seg;
-  try {
-    return new URL(url).hostname || 'repo';
-  } catch {
-    return 'repo';
-  }
-}
-
-/**
- * Resolve `git clone <url> [<dir>]`'s destination. `display` is the name as git
- * reports it (the `<dir>` arg verbatim, else the url basename); `target` is the
- * absolute VFS path (relative `<dir>`/basename joined onto `cwd`). Exported for
- * unit coverage.
- */
-export function cloneDestination(
-  url: string,
-  arg: string | undefined,
-  cwd: string,
-): { display: string; target: string } {
-  const display = arg ?? basenameFromUrl(url);
-  const target = isAbsolute(display)
-    ? normalizePath(display)
-    : normalizePath(joinPath(cwd, display));
-  return { display, target };
-}
-
-/**
- * `git clone <url> [<dir>]` — clone into a NEW subdirectory (the url basename, or
- * the explicit `<dir>`), NOT the cwd; refuses a non-empty destination with git's
- * exact `fatal: destination path ... already exists` (exit 128). Unsupported
- * transports / CORS / network errors surface loud (exit 128), never a fake success.
- */
-async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<number> {
-  let plan: ReturnType<typeof parseClone>;
-  try {
-    plan = parseClone(args);
-  } catch (error) {
-    return renderCheckoutError(error, ctx);
-  }
-  const { url, dir, depth, singleBranch, noTags, quiet } = plan;
-  if (dir === '') {
-    ctx.stderr.write("fatal: could not create work tree dir '': No such file or directory\n");
-    return 128;
-  }
-  const { display, target } = cloneDestination(url, dir, ctx.cwd);
-  try {
-    // Real git's order: the destination-exists guard fires BEFORE transport
-    // handling, so an ssh url + a non-empty dest reports the dest fatal (not the
-    // transport ceiling).
-    if (await vfs.exists(target)) {
-      const entries = await vfs.readdir(target);
-      if (entries.length > 0) {
-        ctx.stderr.write(
-          `fatal: destination path '${display}' already exists and is not an empty directory.\n`,
-        );
-        return 128;
-      }
-    }
-    assertSupportedTransport(url); // ssh/git/… → loud, before any "Cloning into".
-    await vfs.mkdir(target, { recursive: true });
-    if (!quiet) ctx.stderr.write(`Cloning into '${display}'...\n`);
-    const g = makeShellGit(target, ctx).client;
-    await g.clone({
-      url,
-      ...(depth !== undefined ? { depth } : {}),
-      ...(singleBranch ? { singleBranch } : {}),
-      ...(noTags ? { noTags } : {}),
-    });
-    return 0;
-  } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
-  }
-}
-
 /** Parent path of an absolute, normalized VFS path (`/a/b` → `/a`, `/a` → `/`). */
 function parentDir(p: string): string {
   const i = p.lastIndexOf('/');
@@ -2616,10 +2533,15 @@ async function gitMutationPlan(
     const [source, target] = operands;
     const sourcePath = mappedRepoPath(physicalRoot, source);
     const requestedTarget = mappedRepoPath(physicalRoot, target);
-    const targetIsDirectory = await vfs
-      .readdir(requestedTarget)
-      .then(() => true)
-      .catch(() => false);
+    const linked =
+      !rawDst?.endsWith('/') &&
+      lstat(commandFileSystem(ctx), requestedTarget)?.isSymbolicLink === true;
+    const targetIsDirectory =
+      !linked &&
+      (await vfs
+        .readdir(requestedTarget)
+        .then(() => true)
+        .catch(() => false));
     const targetPath = targetIsDirectory
       ? normalizePath(joinPath(requestedTarget, source.split('/').pop() ?? source))
       : requestedTarget;
@@ -2656,7 +2578,7 @@ async function runGit(
     ctx.stdout.write('Initialized empty Git repository\n');
     return 0;
   }
-  if (sub === 'clone') return doClone(vfs, args, ctx);
+  if (sub === 'clone') return doClone(vfs, args, ctx, (dir) => makeShellGit(dir, ctx).client);
   if (sub === 'ls-remote') {
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
     if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
@@ -2670,6 +2592,11 @@ async function runGit(
     if (root === null) {
       ctx.stderr.write('fatal: not a git repository (or any of the parent directories): .git\n');
       return 128;
+    }
+    try {
+      refuseOtherRepository(ctx.env, ctx.cwd, root);
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
     }
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
     const shellGit = makeShellGit(root, ctx);
@@ -2790,10 +2717,12 @@ export const git: ShellCommand = async (line, outer) => {
   }
   const ctx = { ...outer, cwd };
   if (args[0] === 'version') {
-    if (args.includes('--build-options'))
-      return renderCheckoutError(new NotImplementedError('git.version.build-options'), ctx);
-    ctx.stdout.write(`git version ${GIT_VERSION}\n`);
-    return 0;
+    try {
+      ctx.stdout.write(version(args.slice(1)));
+      return 0;
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
+    }
   }
   const vfs = commandVfs(ctx);
   if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);

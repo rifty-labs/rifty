@@ -6,8 +6,8 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
-import { physicalCwd } from '../program-dirs.ts';
-import { GitUsageError } from './_git-options.ts';
+import { reach } from '../program-dirs.ts';
+import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 import { strerror } from './_shared.ts';
 
 /** The git whose text and codes rifty's are compared with. */
@@ -35,7 +35,7 @@ export function globalOptions(
   let cwd = start;
   for (let option = args[0]; option?.startsWith('-'); option = args[0]) {
     args.shift();
-    if (option === '-v' || option === '--version') return { args: ['version'], cwd };
+    if (option === '-v' || option === '--version') return { args: ['version', ...args], cwd };
     if (option === '-C') {
       const to = args.shift();
       if (to === undefined) throw new GitUsageError(`no directory given for '-C' option\n${USAGE}`);
@@ -49,13 +49,40 @@ export function globalOptions(
 }
 
 function enter(to: string, cwd: string, fs: LinkResolvingFsSync): string {
-  const path = isAbsolute(to) ? normalizePath(to) : joinPath(cwd, to);
-  let why = 'Not a directory';
-  try {
-    if (fs.statSync(path).isDirectory) return physicalCwd(fs, path);
-  } catch (error) {
-    if (!(error instanceof VfsError)) throw error;
-    why = strerror(error);
-  }
+  if (to === '') return cwd;
+  const found = reach(fs, cwd, to);
+  if (found.kind === 'dir') return found.path;
+  const code = found.kind === 'missing' ? found.code : 'ENOTDIR';
+  const why = strerror(new VfsError(code, `${code}: chdir '${to}'`));
   throw new GitUsageError(`cannot change to '${to}': ${why}`, 128);
+}
+
+const VERSION: VerbOptions = {
+  verb: 'version',
+  usage: 'usage: git version [--build-options]\n',
+  names: { 'build-options': '' },
+};
+
+export function version(args: readonly string[]): string {
+  if (parseOptions(VERSION, args).options.some(({ name }) => name === 'build-options'))
+    throw lacking(VERSION, 'build-options');
+  return `git version ${GIT_VERSION}\n`;
+}
+
+/** The environment names another repository, worktree or index than the ones git finds from `cwd`. */
+export function refuseOtherRepository(
+  env: Readonly<Record<string, string>>,
+  cwd: string,
+  root: string,
+): void {
+  for (const [name, own] of Object.entries({
+    GIT_DIR: '.git',
+    GIT_WORK_TREE: '',
+    GIT_INDEX_FILE: '.git/index',
+  })) {
+    const to = env[name];
+    if (to === undefined) continue;
+    const path = normalizePath(isAbsolute(to) ? to : joinPath(cwd, to));
+    if (path !== normalizePath(joinPath(root, own))) throw new NotImplementedError(`git.${name}`);
+  }
 }

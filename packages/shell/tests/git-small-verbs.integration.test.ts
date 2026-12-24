@@ -67,6 +67,32 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     (r) => r.git('tag', 'v1').git('branch', 'side'),
     [t('-d', 'nope', 'v1', 'noted'), t('-d'), t('--delete', 'side'), t()],
   ],
+  'tag: a name twice, beside a taken one, an object that is not there': [
+    (r) => r.git('tag', 'v/1').git('tag', 'n').git('pack-refs', '--all'),
+    [
+      t('-d', 'noted', 'noted'),
+      t('-d', 'n', 'nope', 'n'),
+      t('v'),
+      t('-f', 'v'),
+      t('n/1'),
+      t('n2', '1'.repeat(40)),
+      t('-f', 'n', '1'.repeat(40)),
+      t('-m', 'x', 'n2', '1'.repeat(40)),
+      t(),
+    ],
+  ],
+  'tag: a name whose directory is empty': [
+    (r) => r.git('tag', 'v/1/2'),
+    [t('-d', 'v/1/2'), t('v'), t()],
+  ],
+  'tag: no advice when it is off': [
+    (r) => r.git('config', 'advice.nestedTag', 'false'),
+    [t('-m', 'x', 'over', 'noted')],
+  ],
+  'tag: signing overruled': [
+    (r) => r.git('config', 'tag.gpgSign', 'true'),
+    [t('--no-sign', 'v'), t('--no-sign', '-m', 'x', 'w'), t()],
+  ],
   'tag: no commit yet': [(r) => r.git('checkout', '-q', '--orphan', 'z'), [t('v1'), t()]],
   mv: [
     same,
@@ -88,16 +114,42 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     same,
     [mv('-f', 'a', 'un'), mv('-vf', 'un', 'b'), mv('-f', 'b', 'q'), mv('-f', 'q', 'q')],
   ],
+  'mv and a link to a directory': [
+    (r) => r.write('d/e/a', 'mine\n').link('d/e', 'ld').link('nope', 'dl').git('add', 'ld', 'dl'),
+    [mv('a', 'ld'), mv('a', 'ld/'), mv('a', 'dl/'), mv('-f', 'a', 'ld'), mv('-f', 'b', 'dl')],
+  ],
+  'mv behind a link': [
+    (r) => r.write('d/e/a', 'old\n').link('d/e', 'ld').git('add', 'ld'),
+    [mv('-f', 'a', 'ld/')],
+  ],
+  'mv of a conflicted file': [
+    (r) =>
+      r
+        .git('checkout', '-qb', 'o')
+        .write('a', 'o\n')
+        .git('commit', '-qam', 'o')
+        .git('checkout', '-q', 'main')
+        .write('a', 'm\n')
+        .git('commit', '-qam', 'm')
+        .fails('merge', 'o'),
+    [mv('a', 'z'), mv('-n', 'a', 'z'), mv('-f', 'a', 'b'), mv('a', 'b'), mv('-f', 'b', 'a')],
+  ],
+  'mv where the index has what the disk has not': [
+    (r) => r.write('z/c', 'z\n').write('y', 'y\n').git('add', 'z', 'y').rm('z').rm('y'),
+    [mv('a', 'z')],
+  ],
+  'mv of a directory that git does not have': [
+    (r) => r.write('ud/x', 'x\n').mkdir('empty'),
+    [mv('ud', 'z'), mv('empty', 'z')],
+  ],
   'mv: refusals': [
     (r) => r.mkdir('e/a'),
     [
       mv('-f', 'a', 'e'),
       mv('d', 'd/x'),
       mv('d', 'd'),
-      mv('a', 'no/b'),
       mv('a', 'no/'),
       mv('a', 'b/'),
-      mv('a', 'b/c'),
       mv('un', 'x'),
       mv('nope', 'a'),
       mv('nope', 'd'),
@@ -125,7 +177,26 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       ['clone', '--depth'],
       ['clone', '--depth', '0', 'http://localhost:1/a'],
       ['clone', '--depth=-1', 'http://localhost:1/a'],
+      ['clone', '-q', '--depth=1junk', 'http://localhost:1/a', 'n'],
       ['clone', '-q', '--', 'http://localhost:1/a', 'd'],
+    ],
+  ],
+  '-C goes where the system goes': [
+    (r) => r.link('d/e', 'link').write('d/f', '').git('add', 'd/f'),
+    [
+      ['-C', 'link/..', 'mv', 'a', 'z'],
+      ['-C', 'link/..', 'mv', '-v', 'f', 'z'],
+      ['-C', 'nope/..', 'tag'],
+      ['-C', 'a/..', 'tag'],
+      ['-C', 'a/', 'tag'],
+    ],
+  ],
+  'the version takes no other option': [
+    same,
+    [
+      ['--version', '--no-pager'],
+      ['--version', '-C', 'nope'],
+      ['version', '--bogus'],
     ],
   ],
   'before the verb': [
@@ -157,6 +228,21 @@ describe('beside git', () => {
   }
 });
 
+it('mv to where no directory is', async () => {
+  const { git, rifty } = await session(same, [mv('a', 'no/b'), mv('a', 'b/c')]);
+  const errors = (side: typeof git) => side.said.map((said) => (said as { err: string }).err);
+  expect(errors(rifty)).toEqual([
+    "fatal: renaming 'a' failed: No such file or directory\n",
+    "fatal: renaming 'a' failed: Not a directory\n",
+  ]);
+  // Newer gits say it in other words.
+  const wordless = (side: typeof git) => ({
+    ...side,
+    said: side.said.map((said) => ({ ...(said as object), err: '' })),
+  });
+  expect(wordless(rifty)).toEqual(wordless(git));
+});
+
 it('the version, wherever it is asked', async () => {
   const VERSION = 'git version 2.53.0\n';
   installMemoryFs();
@@ -172,6 +258,7 @@ it('what git has and rifty lacks is refused by name', async () => {
   installMemoryFs();
   load(base, '/r');
   const shell = new Shell({ cwd: '/r', env: ENV });
+  await shell.run('echo f > q; git add q; rm q; mkdir q');
   for (const [line, name] of Object.entries({
     'tag -a v': 'git.tag.editor',
     'tag -s v': 'git.tag.sign',
@@ -186,6 +273,7 @@ it('what git has and rifty lacks is refused by name', async () => {
     'tag v\u00a0': 'git.tag.name',
     'mv a b d': 'git.mv.args',
     'mv d x': 'git.mv.directory',
+    'mv q x': 'git.mv.directory',
     'mv -k a x': 'git.mv.k',
     'clone -b main http://localhost:1/r x': 'git.clone.branch',
     'clone --bare http://localhost:1/r x': 'git.clone.bare',
@@ -193,6 +281,7 @@ it('what git has and rifty lacks is refused by name', async () => {
     '--git-dir=.git status': 'git.git-dir',
     '-p status': 'git.p',
     'version --build-options': 'git.version.build-options',
+    '--version --build-options': 'git.version.build-options',
   })) {
     const run = await shell.run(`git ${line}`);
     expect([line, run.exitCode, run.stdout], run.stderr).toEqual([line, 128, '']);
@@ -200,7 +289,37 @@ it('what git has and rifty lacks is refused by name', async () => {
       new RegExp(`Not implemented: ${name.replaceAll('.', '\\.')}(?![\\w-])`),
     );
   }
-  expect((await shell.run('git tag; git status --short')).stdout).toBe('noted\n?? un\n');
+  await shell.run('git config tag.gpgSign true');
+  expect(await shell.run('git tag -m x v')).toMatchObject({
+    exitCode: 128,
+    stderr: expect.stringContaining('Not implemented: git.tag.gpgSign'),
+  });
+  expect((await shell.run('git tag; git status --short')).stdout).toBe('noted\nAD q\n?? un\n');
+});
+
+it('a repository the environment names is not passed over', async () => {
+  installMemoryFs();
+  load(base, '/r');
+  const run = async (line: string, env: Record<string, string>, cwd = '/r') => {
+    const { exitCode, stderr } = await new Shell({ cwd, env: { ...ENV, ...env } }).run(
+      `git ${line}`,
+    );
+    return [exitCode, stderr];
+  };
+  expect(await run('init', {}, '/r/d')).toEqual([0, '']);
+  for (const [name, value] of Object.entries({
+    GIT_DIR: '../.git',
+    GIT_WORK_TREE: '..',
+    GIT_INDEX_FILE: '/tmp/index',
+  })) {
+    const [code, err] = await run('tag v', { [name]: value }, '/r/d');
+    expect([code, err]).toEqual([128, expect.stringContaining(`Not implemented: git.${name}`)]);
+  }
+  // The one that git finds here anyway.
+  const own = { GIT_DIR: '.git', GIT_WORK_TREE: '/r', GIT_INDEX_FILE: '.git/index' };
+  expect(await run('tag v', own)).toEqual([0, '']);
+  const { stdout } = await new Shell({ cwd: '/r', env: ENV }).run('git tag; git -C d tag');
+  expect(stdout).toBe('noted\nv\n');
 });
 
 it('clone -q says no more than what went wrong', async () => {
@@ -212,6 +331,37 @@ it('clone -q says no more than what went wrong', async () => {
   ];
   expect(told.stderr).toBe(`Cloning into 'x'...\n${quiet.stderr}`);
   expect(quiet.exitCode).toBe(128);
+  // A directory it made goes, one that was there stays.
+  await shell.run('mkdir y');
+  await shell.run('git clone -q http://localhost:1/a y');
+  expect((await shell.run('ls')).stdout).toBe('y\n');
+});
+
+it.runIf(gitHttpBackendAvailable())('a clone of an empty repository is on main', async () => {
+  const up = new Repo(join(root, 'empty'));
+  up.mkdir('.').git('init', '-q', '-b', 'main');
+  const { server, port } = await startGitServer(root);
+  try {
+    for (const [n, options] of [[], ['--depth', '1']].entries()) {
+      const url = `http://localhost:${port}/empty/.git`;
+      const host = join(root, `empty-host${n}`);
+      const git = native(root, ['clone', '-q', ...options, `file://${up.dir}`, host]);
+      installMemoryFs();
+      const shell = new Shell({ cwd: '/', env: ENV });
+      const run = await shell.run(`git clone -q ${options.join(' ')} ${url} r`);
+      expect([run.exitCode, run.stdout, run.stderr]).toEqual([git.code, git.out, git.err]);
+      const back = join(root, `empty-back${n}`);
+      save('/r', back);
+      const says = (dir: string) => [
+        native(dir, ['status', '-sb']).out,
+        native(dir, ['config', '--get-regexp', '^branch']).out,
+      ];
+      // With one branch git writes no `remote.origin.fetch` here.
+      if (n === 0) expect(says(back)).toEqual(says(host));
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 const ASKED = [

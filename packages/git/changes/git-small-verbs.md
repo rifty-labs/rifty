@@ -1,10 +1,11 @@
 ### Added
 
-- `move()` renames an entry of the index.
+- `move()` renames an entry of the index in one write; `unmergedFiles()` lists the conflicts it holds.
 
 ### Changed
 
-- `createTag()` answers whether it tagged a tag, resolves revisions and throws `TagRefusal`.
+- `createTag()` answers whether it tagged a tag, resolves revisions and throws `TagRefusal`, also for an object that is not there and a name another tag blocks.
+- `clone()` answers whether the repository is empty; such a clone is on `main`, not on `master`.
 
 ### Fixed
 

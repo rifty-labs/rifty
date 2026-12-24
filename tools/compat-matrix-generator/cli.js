@@ -495,8 +495,8 @@ const matrices = [
       ],
       [
         'Author identity from config',
-        '✅',
-        '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x',
+        '⚠️',
+        '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x. A date in `GIT_AUTHOR_DATE` / `GIT_COMMITTER_DATE` counts only as bare seconds, any other form is dropped for the current time; the committer falls back to `GIT_AUTHOR_*` before the config (backlog `shell/git-identity-dates`)',
       ],
       [
         '`status --porcelain`',
@@ -561,7 +561,7 @@ const matrices = [
       [
         '`tag` list / lightweight / annotated / delete',
         '⚠️',
-        "Lines, codes and refs compared with git 2.53 on the same repository. The object of a tag with an empty message has a newline more than git's, so another id. No editor: `-a` without `-m` is refused. `-s`, `-F`, `-n`, `-l`, `--sort`, `--contains`, `--merged`, `--points-at` and `--format` → `NotImplementedError('git.tag.<x>')`",
+        "Lines, codes and refs compared with git 2.53 on the same repository. The object of a tag with an empty message has a newline more than git's, so another id. No editor: `-a` without `-m` is refused. `-s`, `-F`, `-n`, `-l`, `--sort`, `--contains`, `--merged`, `--points-at`, `--format` and `tag.gpgSign=true` → `NotImplementedError('git.tag.<x>')`",
       ],
       [
         '`remote` list / `-v` / add / remove / `ls-remote <url|remote>`',
@@ -607,7 +607,7 @@ const matrices = [
       [
         '`git --version`, `-C <dir>`, `--no-pager`; `mv -v`, `mv -n`, `clone -q`; a verb from a subdirectory of the repo',
         '⚠️',
-        "`git version 2.53.0`, the git whose text and codes rifty's are compared with. `-c`, `--git-dir`, `--work-tree`, `-p` and others → `NotImplementedError('git.<x>')`. A wrong line of `tag`, `mv` or `clone` is refused with git's text and code. `clone --depth` takes one branch, as git does; an annotated tag of a one-branch clone is two requests of its own. `mv` leaves what is not staged unstaged; several sources and `-k`, `clone -b`, `--bare`, `-o` and others → `NotImplementedError('git.<verb>.<x>')`. " +
+        "`git version 2.53.0`, the git whose text and codes rifty's are compared with. `-c`, `--git-dir`, `--work-tree`, `-p` and others → `NotImplementedError('git.<x>')`. A wrong line of `tag`, `mv` or `clone` is refused with git's text and code. `clone --depth` takes one branch, as git does; an annotated tag of a one-branch clone is two requests of its own. A clone of an empty repository is on `main`, whatever the server calls its branch. A server whose HEAD is detached at a tag: the clone fails. `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` that name another repository than the one found → `NotImplementedError('git.GIT_DIR')`. `mv` leaves what is not staged unstaged; several sources and `-k`, `clone -b`, `--bare`, `-o` and others → `NotImplementedError('git.<verb>.<x>')`. " +
           'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Output paths remain repo-root-relative like the existing porcelain surface',
       ],
       [

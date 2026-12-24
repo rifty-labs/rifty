@@ -1,4 +1,11 @@
+import { assertSupportedTransport, type makeGit } from '@riftydev/git';
+import type { Vfs } from '@riftydev/vfs';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import type { CommandContext } from '../types.ts';
+import { renderCheckoutError } from './_git-checkout.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
+
+type Git = ReturnType<typeof makeGit>;
 
 const CLONE: VerbOptions = {
   verb: 'clone',
@@ -64,8 +71,10 @@ export function parseClone(args: readonly string[]): ClonePlan {
     const bare = name.replace(/^no-/, '');
     if (bare === 'single-branch' || Object.hasOwn(on, bare)) on[bare] = bare === name;
     else if (name === 'depth') {
-      depth = Number.parseInt(value, 10);
-      if (!(depth > 0)) throw new GitUsageError(`depth ${value} is not a positive number`, 128);
+      if (!/^-?\d+$/.test(value))
+        throw new GitUsageError(`transport: invalid depth option '${value}'`, 128);
+      depth = Number(value);
+      if (depth <= 0) throw new GitUsageError(`depth ${value} is not a positive number`, 128);
     } else throw lacking(CLONE, name);
   }
   const [url, dir, more] = operands;
@@ -80,4 +89,96 @@ export function parseClone(args: readonly string[]): ClonePlan {
     ...(dir === undefined ? {} : { dir }),
     ...(depth === undefined ? {} : { depth }),
   };
+}
+
+/**
+ * Repo name from a clone URL: last path segment, trailing slashes + `.git`
+ * stripped. Falls back to the URL host when the path segment is empty (e.g.
+ * `https://host/.git`) so the destination is never an empty string (real git).
+ */
+function basenameFromUrl(url: string): string {
+  const trimmed = url.replace(/\/+$/, '');
+  const seg = trimmed.slice(trimmed.lastIndexOf('/') + 1).replace(/\.git$/, '');
+  if (seg) return seg;
+  try {
+    return new URL(url).hostname || 'repo';
+  } catch {
+    return 'repo';
+  }
+}
+
+/**
+ * Resolve `git clone <url> [<dir>]`'s destination. `display` is the name as git
+ * reports it (the `<dir>` arg verbatim, else the url basename); `target` is the
+ * absolute VFS path (relative `<dir>`/basename joined onto `cwd`). Exported for
+ * unit coverage.
+ */
+export function cloneDestination(
+  url: string,
+  arg: string | undefined,
+  cwd: string,
+): { display: string; target: string } {
+  const display = arg ?? basenameFromUrl(url);
+  const target = isAbsolute(display)
+    ? normalizePath(display)
+    : normalizePath(joinPath(cwd, display));
+  return { display, target };
+}
+
+/**
+ * `git clone <url> [<dir>]` — clone into a NEW subdirectory (the url basename, or
+ * the explicit `<dir>`), NOT the cwd; refuses a non-empty destination with git's
+ * exact `fatal: destination path ... already exists` (exit 128). Unsupported
+ * transports / CORS / network errors surface loud (exit 128), never a fake success.
+ */
+export async function doClone(
+  vfs: Vfs,
+  args: readonly string[],
+  ctx: CommandContext,
+  gitAt: (dir: string) => Git,
+): Promise<number> {
+  let plan: ReturnType<typeof parseClone>;
+  try {
+    plan = parseClone(args);
+  } catch (error) {
+    return renderCheckoutError(error, ctx);
+  }
+  const { url, dir, depth, singleBranch, noTags, quiet } = plan;
+  if (dir === '') {
+    ctx.stderr.write("fatal: could not create work tree dir '': No such file or directory\n");
+    return 128;
+  }
+  const { display, target } = cloneDestination(url, dir, ctx.cwd);
+  let made = false;
+  try {
+    // Real git's order: the destination-exists guard fires BEFORE transport
+    // handling, so an ssh url + a non-empty dest reports the dest fatal (not the
+    // transport ceiling).
+    const stands = await vfs.exists(target);
+    if (stands) {
+      const entries = await vfs.readdir(target);
+      if (entries.length > 0) {
+        ctx.stderr.write(
+          `fatal: destination path '${display}' already exists and is not an empty directory.\n`,
+        );
+        return 128;
+      }
+    }
+    assertSupportedTransport(url); // ssh/git/… → loud, before any "Cloning into".
+    await vfs.mkdir(target, { recursive: true });
+    made = !stands;
+    if (!quiet) ctx.stderr.write(`Cloning into '${display}'...\n`);
+    const { empty } = await gitAt(target).clone({
+      url,
+      ...(depth !== undefined ? { depth } : {}),
+      ...(singleBranch ? { singleBranch } : {}),
+      ...(noTags ? { noTags } : {}),
+    });
+    if (empty) ctx.stderr.write('warning: You appear to have cloned an empty repository.\n');
+    return 0;
+  } catch (e) {
+    if (made) await vfs.rm(target, { recursive: true, force: true }).catch(() => undefined);
+    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
+    return 128;
+  }
 }

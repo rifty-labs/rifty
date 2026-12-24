@@ -1,5 +1,6 @@
 import type { makeGit } from '@riftydev/git';
 import { VfsError, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { lstat } from '../program-dirs.ts';
 import type { CommandContext } from '../types.ts';
 import {
   OutsideRepoPathspecError,
@@ -60,7 +61,8 @@ export async function doMv(
     };
     const source = from === '' ? '' : mapPathspec(from);
     const typed = to === '' ? '.' : mapPathspec(to);
-    const into = isDirectory(typed);
+    const linked = !to.endsWith('/') && lstat(fs, at(typed))?.isSymbolicLink === true;
+    const into = !linked && isDirectory(typed);
     const target =
       into && source !== ''
         ? normalizePath(`/${typed}/${source.split('/').pop()}`).slice(1)
@@ -75,13 +77,16 @@ export async function doMv(
     if (source === target || target.startsWith(`${source}/`))
       throw refuse('can not move directory into itself');
     const tracked = await g.listFiles();
-    if (!tracked.includes(source)) {
-      if (tracked.some((path) => path.startsWith(`${source}/`))) throw lacking(MV, 'directory');
-      throw refuse('not under version control');
+    if (lstat(fs, at(source))?.isDirectory) {
+      if (tracked.some((path) => path === source || path.startsWith(`${source}/`)))
+        throw lacking(MV, 'directory');
+      throw refuse('source directory is empty');
     }
+    if (!tracked.includes(source)) throw refuse('not under version control');
+    if ((await g.unmergedFiles()).includes(source)) throw refuse('conflicted');
     if (present(fs, at(target))) {
       if (!on.force) throw refuse('destination exists');
-      if (isDirectory(target)) throw refuse('Cannot overwrite');
+      if (!linked && isDirectory(target)) throw refuse('Cannot overwrite');
       if (on.verbose) ctx.stderr.write(`warning: overwriting '${target}'\n`);
     }
     if (on['dry-run'] || on.verbose) ctx.stdout.write(`Renaming ${source} to ${target}\n`);

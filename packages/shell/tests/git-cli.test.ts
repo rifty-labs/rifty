@@ -10,7 +10,8 @@
 import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { cloneDestination, git } from '../src/commands/git.ts';
+import { cloneDestination } from '../src/commands/_git-clone.ts';
+import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
 
 /** Fixed identity + dates → reproducible oids. */
