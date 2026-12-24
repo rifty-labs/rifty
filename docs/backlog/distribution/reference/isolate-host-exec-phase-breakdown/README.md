@@ -316,8 +316,10 @@ context with the worker's top-level-only code cache, profiled with `--cpu-prof`;
    stores V8 13.6 runs several times slower, #1425): the template-index row again. `exec-vm.mjs`, empty file, three
    interleaved pairs, n 11 each: `restoreLayered` 21.2 → 18.6 ms.
 
-**Paired** (`pair.mjs --level light --rounds 5 --cycles 6 --max-load 20`, main vs head, one hold with the memory rows):
-pending — `/tmp/rifty-heavy.lock` held by other tracks' series; queued.
+**Paired** (`pair.mjs --level light --rounds 5 --cycles 6 --max-load 20`, main vs head, one hold with the memory rows;
+`pair-deltas.mjs`: per cycle B − A of the two back-to-back blocks, by phase — each step owns a phase: 2 the top-level,
+1 + 5 the template index, 3 `resolve`, 4 `read`; the row `mixed text (main)`, 423 KB of Cyrillic with short ASCII runs,
+watches step 4's slow side): pending — `/tmp/rifty-heavy.lock` held by other tracks' series; queued.
 
 **Memory**: pending (same hold: `runCode` / `exec` floor at 1 MiB steps, guest `heapUsed` after set-up, the least
 `memoryLimitMb` over the template).
