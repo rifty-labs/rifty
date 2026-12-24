@@ -179,7 +179,10 @@ describe('precomputed module analysis', () => {
     const vfs = new MemoryFsSync();
     vfs.mkdirSync('/work', { recursive: true });
     const path = '/work/a\nlet exports;x.js';
-    vfs.writeFileSync(path, new TextEncoder().encode("module.exports = typeof import('node:path');\n"));
+    vfs.writeFileSync(
+      path,
+      new TextEncoder().encode("module.exports = typeof import('node:path');\n"),
+    );
     const bytes = vfs.readFileBytesSync(path);
     const record = analyzeModule(path, bytes);
     expect(record?.cjs?.edits).toHaveLength(1);
