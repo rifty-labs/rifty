@@ -387,7 +387,7 @@ const matrices = [
       [
         '`.gitignore` honored',
         '⚠️',
-        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. Nested negation can still expose an ignored file in status or skip a re-included file in add (backlog `shell/git-ignore-pruning`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
+        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. `.gitignore` files and `.git/info/exclude` are matched as git 2.53 matches them (compared over random rules and trees); `core.excludesFile` and `~/.config/git/ignore` are not read. `core.ignorecase` is read from `.git/config` alone, without its `[include]`s (backlog `shell/git-ignore-matching`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
       ],
       [
         'Repository guard',
@@ -395,19 +395,19 @@ const matrices = [
         'Every verb but `init`/`clone` verifies a VALID repo governs the cwd first — real git discovery (walking up) requiring `.git/HEAD`, so a bare/empty/partial `.git` is rejected. NON-repo → `fatal: not a git repository (or any of the parent directories): .git` (exit 128) — never a silent false-success',
       ],
       [
-        '`commit` / `commit -a` / `commit --amend`',
-        '✅',
-        "Canonical git objects — **identical 40-hex SHA-1 to real git** for identical inputs (author+committer identity/timestamp/tz explicit); parity-pinned. `-a`/`-am` stage tracked modifications+deletions (`git add -u`); repeated `-m` join as paragraphs; an empty `-m ''` → `Aborting commit due to empty commit message.` (exit 1). REFUSES an empty commit (real git exit 1, `nothing to commit…`), never fabricates one. Unknown `commit` flag → `NotImplementedError('git.commit.<flag>')` (exit 128). `--amend` replaces HEAD (reuses prior message when no `-m`)",
+        '`commit` / `-m` / `-F` / `-a` / `-q` / `--amend` / `--allow-empty` / `--author` / `-i`·`-o` / `<path…>`',
+        '⚠️',
+        "Canonical git objects: **the 40-hex SHA-1 of real git** for the same inputs. Output, refusals, index and commits compared with git 2.53 and 2.56 on the same repository; with nothing to commit rifty prints the last line of git's status. `<path…>` commits those files as they are on the disk and leaves the staged rest staged. A refused or failed commit leaves the index as it was; one that is made and fails after that says so. Hooks do not run, a skipped one is named; `-n` skips `pre-commit` and `commit-msg` as in git. Without `-m` or `-F` there is no editor: `--amend` keeps the message, a new commit is refused. ⚠️ In the summary a rename is a deletion and an addition, and ` rewrite …` is not named; the line counts are those of a shortest edit, git counted a little more in 45 of 5000 changed files of this repository. A submodule at another commit is not seen. `--dry-run`, `-s`, `-e`, `--date`, `-c`/`-C`, `--fixup`/`--squash`, `--reset-author`, `--trailer`, `-v`, `-p`, `--short`/`--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic, messages, file names and an `i18n.commitEncoding` that are not UTF-8, `commit.cleanup` `strip`/`verbatim` and an unfinished merge or cherry-pick are refused by name (backlog `shell/git-commit-other-forms`).",
       ],
       [
         'Author identity from config',
         '✅',
-        '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x',
+        '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x. The committer and the tagger likewise from `GIT_COMMITTER_*`, `committer.*`, `user.*`. `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`: the forms of `git help commit` (`<seconds> <zone>`, ISO 8601, RFC 2822, `YYYY.MM.DD`, `MM/DD/YYYY`, `DD.MM.YYYY`), compared with git 2.53; other spellings, `EST` and `10:04 PM` among them, are refused as invalid where git guesses. Names and addresses are tidied as in git; an empty name is refused. The local zone is UTC',
       ],
       [
         '`status` / `-s` / `--porcelain` / `-b` / `-z` / `-u[no|normal|all]` / `<path…>`',
         '⚠️',
-        'Text compared with git 2.53 on the same repository: the long form, short rows, quoted names (`core.quotePath`), new directories as `dir/` (`status.showUntrackedFiles`), the branch with its upstream and ahead/behind. A staged rename is shown as a deletion and an addition; a detached HEAD is named by its commit (no reflog). A conflict left by another git shows as `MM`, a file replaced by a link as `M`, and a repository inside is listed by its files with `-uall`, not at all when it has none. `--porcelain=v2`, `--ignored`, `-v`, `-M`, `--show-stash`, `--column`, `--no-ahead-behind` and pathspecs with globs or magic are refused by name (backlog `shell/git-status-other-forms`). Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
+        'Text compared with git 2.53 on the same repository: the long form, short rows, quoted names (`core.quotePath`), new directories as `dir/` (`status.showUntrackedFiles`), the branch with its upstream and ahead/behind. A staged rename is shown as a deletion and an addition; a detached HEAD is named by its commit (no reflog). A conflict left by another git shows as `MM`, a file replaced by a link as `M`, and a repository inside is listed by its files with `-uall`, not at all when it has none. `--porcelain=v2`, `--ignored`, `-v`, `-M`, `--show-stash`, `--column`, `--no-ahead-behind` and pathspecs with globs or magic are refused by name (backlog `shell/git-status-other-forms`). A mode-only change is not listed.',
       ],
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',
@@ -457,7 +457,7 @@ const matrices = [
       [
         '`reset <path>` / `reset --soft|--mixed|--hard <rev>`',
         '✅',
-        'Path reset (`reset [HEAD] -- <path>`) unstages without touching the worktree; tree reset moves HEAD with real soft/mixed/hard index/worktree semantics, including hard-reset removal of tracked paths absent from the target tree, mixed-reset `Unstaged changes after reset:` output, and the hard-reset `HEAD is now at …` stdout summary. Annotated commit tags peel before ref writes; non-commit tag targets are rejected before moving HEAD. Mode+pathspec forms (`reset --hard <path>`) loud-throw until non-HEAD path resets are implemented. Parent arithmetic (`HEAD~1`, `main^`, `HEAD^0`) supported; reflog/peel revspecs stay loud ceilings',
+        'Path reset (`reset [HEAD] -- <path>`) unstages without touching the worktree, also a path only HEAD has; pathspec magic and globs that no file is named like loud-throw; tree reset moves HEAD with real soft/mixed/hard index/worktree semantics, including hard-reset removal of tracked paths absent from the target tree, mixed-reset `Unstaged changes after reset:` output, and the hard-reset `HEAD is now at …` stdout summary. Annotated commit tags peel before ref writes; non-commit tag targets are rejected before moving HEAD. Mode+pathspec forms (`reset --hard <path>`) loud-throw until non-HEAD path resets are implemented. Parent arithmetic (`HEAD~1`, `main^`, `HEAD^0`) supported; reflog/peel revspecs stay loud ceilings',
       ],
       [
         '`show <rev>` / `show <rev>:<path>`',
@@ -466,8 +466,13 @@ const matrices = [
       ],
       [
         '`tag` list / lightweight / annotated / delete',
-        '✅',
-        'Local tag refs via isomorphic-git (`tag`, `annotatedTag`, `deleteTag`); GPG signing is a loud ceiling',
+        '⚠️',
+        "Lines, codes and refs compared with git 2.53 on the same repository. The object of a tag with an empty message has a newline more than git's, so another id. No editor: `-a` without `-m` is refused. `-s`, `-F`, `-n`, `-l`, `--sort`, `--contains`, `--merged`, `--points-at`, `--format` and signing asked for by `tag.gpgSign` or `tag.forceSignAnnotated` → `NotImplementedError('git.tag.<x>')`",
+      ],
+      [
+        '`rev-parse <rev…>` / `--short[=<n>]` / `--verify` / `--abbrev-ref` / `--show-toplevel` and the other path answers',
+        '⚠️',
+        'As git 2.53.0, messages and statuses included: revisions, `--quiet`, `--git-dir`, `--absolute-git-dir`, `--git-common-dir`, `--is-inside-work-tree`, `--show-prefix`, `--show-cdup` (`packages/shell/tests/git-rev-parse.test.ts` compares with live git). A short id is 7 digits even where git needs more to tell two apart. Refused by name, 128: other options, `@{…}`, `^{…}`, `<rev>:<path>`, ranges, `^<rev>`, a path instead of a revision, a cwd inside `.git`.',
       ],
       [
         '`remote` list / `-v` / add / remove / `ls-remote <url|remote>`',
@@ -477,7 +482,7 @@ const matrices = [
       [
         '`merge` / `cherry-pick` / `stash`',
         '⚠️',
-        'Clean fast-forward and non-fast-forward merge, clean cherry-pick. Stash push/create/list/pop/apply/drop supports tracked files, including ignored paths, executable bits, symlinks and `stash@{n}` selection. Fallback identity is temporary. Earlier isomorphic-git stashes use their original reader with its mode and ignore limitations. Unrecognized formats and native stashes with an untracked-files parent are refused. For new stashes, apply and pop refuse same-path conflicts, exact rename/delete conflicts and same-file text merges before writing, without conflict markers. Renames with edits can miss conflicts (backlog `shell/git-state-workflows-reflog-conflicts-patches`). Push rejects directory/file replacements. Empty parents can remain and pop refuses nonempty directories even with ignored children (backlog `shell/git-stash-directories`). Over an untracked file apply and pop need `core.ignorecase` from `.git/config`: `[include]` in it is not followed (backlog `shell/git-ignore-matching`), an unusual value (`+1`) or a bad line is refused, status 128. A failed push or drop can leave the reflog and ref inconsistent (backlog `shell/git-stash-drop-read-failure`). Refusal messages and exit codes follow Git 2.43. Git 2.56 uses 128 instead of 1 for an unborn HEAD, an empty stash or an overwrite refusal. Status summaries on stdout differ. Unsupported flags and extra merge/cherry-pick operands fail before mutation. No `stash --index`, `-u`, `--include-untracked`, `--all`, push pathspecs, `stash show -p`, `merge --continue`, custom strategies or conflict index state',
+        'Clean fast-forward and non-fast-forward merge, clean cherry-pick. Stash push/create/list/pop/apply/drop supports tracked files, including ignored paths, executable bits, symlinks and `stash@{n}` selection. Fallback identity is temporary. Earlier isomorphic-git stashes use their original reader with its mode and ignore limitations. Host git lists, pops and drops the stashes made here; the lines of `logs/refs/stash` it could not read, from earlier versions, are put right by the next `git stash` command here other than `list` and `clear`. Host `git gc` before that empties the list. Of an earlier stash with staged edits host `pop` can fail with `could not restore untracked files from stash` and keep it. In a SHA-256 repository only `list` and `clear` work (`git.object-format.sha256`). Unrecognized formats and native stashes with an untracked-files parent are refused. For new stashes, apply and pop refuse same-path conflicts, exact rename/delete conflicts and same-file text merges before writing, without conflict markers. Renames with edits can miss conflicts (backlog `shell/git-state-workflows-reflog-conflicts-patches`). Push rejects directory/file replacements. Empty parents can remain and pop refuses nonempty directories even with ignored children (backlog `shell/git-stash-directories`). Over an untracked file apply and pop need `core.ignorecase` from `.git/config`: `[include]` in it is not followed (backlog `shell/git-ignore-matching`), an unusual value (`+1`) or a bad line is refused, status 128. A failed push or drop can leave the reflog and ref inconsistent (backlog `shell/git-stash-drop-read-failure`). Refusal messages and exit codes follow Git 2.43. Git 2.56 uses 128 instead of 1 for an unborn HEAD, an empty stash or an overwrite refusal. Status summaries on stdout differ. Unsupported flags and extra merge/cherry-pick operands fail before mutation. No `stash --index`, `-u`, `--include-untracked`, `--all`, push pathspecs, `stash show -p`, `merge --continue`, custom strategies or conflict index state',
       ],
       [
         '`revert <commit>`',
@@ -492,7 +497,7 @@ const matrices = [
       [
         '`rm` / `mv`',
         '⚠️',
-        "`rm` refuses modified tracked files unless forced, treats `-r` as recursion (not force), validates all pathspecs before mutation, and prints `rm '<path>'` on success. `mv` refuses untracked sources before mutation, moves files into existing directories, and refuses destination overwrite unless forced; `mv <dir>` is still `NotImplementedError('git.mv.directory')`. Both update VFS and index together for tracked files",
+        "`rm` refuses staged and changed files unless forced, in git's words, also a staged file whose directory was moved and is now a link to its new place (git's `rm --cached` takes that one), and settles a conflict without a refusal, treats `-r` as recursion (not force), validates all pathspecs before mutation, and prints `rm '<path>'` on success. `mv` refuses untracked sources before mutation, moves files into existing directories, and refuses destination overwrite unless forced; `mv <dir>` is still `NotImplementedError('git.mv.directory')`. Both update VFS and index together for tracked files",
       ],
       [
         '`config <key>` / `config <key> <value>`',
@@ -501,8 +506,8 @@ const matrices = [
       ],
       [
         '`clone <url> [<dir>]` / `fetch [<remote>]` / `pull [<remote> <ref>]` / `push [<remote> <ref>]` (smart HTTP)',
-        '✅',
-        'Over rifty `node:http` egress; real `git http-backend` clone integration-tested (canonical objects end-to-end). `clone` writes a NEW subdirectory (url basename or explicit `<dir>`), not the cwd; no URL exits 129 with usage; a non-empty destination is refused (`fatal: destination path … already exists…`, exit 128). `fetch`/`pull`/`push` accept a remote NAME (`git push origin main`) resolved from config — not mistaken for a URL transport; `clone`/`fetch` parse `--depth` and `--single-branch`; `clone` parses `--no-tags`; `fetch` parses single `src:dst` refspecs plus `--tags`/`--prune`/`--prune-tags`; `push` parses single `src:dst`, delete refspecs, and `--tags`; multi/wildcard refspecs stay loud ceilings',
+        '⚠️',
+        'Over rifty `node:http` egress; real `git http-backend` clone integration-tested (canonical objects end-to-end). `clone` writes a NEW subdirectory (url basename or explicit `<dir>`), not the cwd; no URL exits 129 with usage; a non-empty destination is refused (`fatal: destination path … already exists…`, exit 128). `fetch`/`pull`/`push` accept a remote NAME (`git push origin main`) resolved from config — not mistaken for a URL transport; `clone`/`fetch` parse `--depth` and `--single-branch`; `clone` parses `--no-tags`; `fetch` parses single `src:dst` refspecs plus `--tags`/`--prune`/`--prune-tags`; without `--tags` it brings no new tags, and `src:dst` makes no local branch (backlog `shell/git-fetch-tags`); `FETCH_HEAD` holds the one branch asked for; multi/wildcard refspecs stay loud ceilings; `push`: see Limitations',
       ],
       [
         '`corsProxy`',
@@ -511,9 +516,10 @@ const matrices = [
       ],
       ['`onAuth` (HTTPS Basic / PAT)', '✅', 'Injected token provider for private repos + push'],
       [
-        'Verb from a subdirectory of the repo',
-        '✅',
-        'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Output paths remain repo-root-relative like the existing porcelain surface',
+        '`git --version`, `-C <dir>`, `--no-pager`; `mv -v`, `mv -n`, `clone -q`; a verb from a subdirectory of the repo',
+        '⚠️',
+        "`git version 2.53.0`, the git whose text and codes rifty's are compared with. `-c`, `--git-dir`, `--work-tree`, `-p` and others → `NotImplementedError('git.<x>')`. A wrong line of `tag`, `mv` or `clone` is refused with git's text and code. `clone --depth` takes one branch, as git does; an annotated tag of a one-branch clone is two requests of its own. A clone of an empty repository is on `main`, whatever the server calls its branch. A server whose HEAD is detached at a tag: the clone fails. `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` that name another repository than the one found → `NotImplementedError('git.GIT_DIR')`. `mv` leaves what is not staged unstaged; several sources and `-k`, `clone -b`, `--bare`, `-o` and others → `NotImplementedError('git.<verb>.<x>')`. " +
+          'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Output paths remain repo-root-relative like the existing porcelain surface',
       ],
       [
         'Shallow `depth` / `singleBranch` / tag flags',
@@ -538,7 +544,7 @@ const matrices = [
       [
         'Executable bit (`100755`) & symlinks',
         '⚠️',
-        'As git (ADR-0596): owner x → `100755`, a link → `120000` (blob = target), checkout/reset write links and 0o755, a worktree link is never descended; tree SHA-1s match git 2.43 (`packages/git/tests/modes-links.test.ts`). `status`/`diff` do not report a mode-only change — `backlog/vfs/git-vfs-fidelity-exec-symlink-attributes`',
+        'As git (ADR-0596): owner x → `100755`, a link → `120000` (blob = target), checkout/reset write links and 0o755, a worktree link is never descended, but for a file `commit <path>` names behind it; tree SHA-1s match git 2.43 (`packages/git/tests/modes-links.test.ts`). `status`/`diff` do not report a mode-only change — `backlog/vfs/git-vfs-fidelity-exec-symlink-attributes`',
       ],
       [
         'CRLF / `.gitattributes` / clean-smudge filters',
@@ -597,9 +603,9 @@ const matrices = [
     ],
     limitations: [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',
-      "Where a `push` goes: as git 2.53, refs compared on `git http-backend`: a name goes to the same name, `HEAD` to that of the current branch; without a name by `push.default` (`simple` when unset), so an upstream of another name, or none, is refused with git's text. The remote: `branch.<name>.pushRemote`, `remote.pushDefault`, `branch.<name>.remote`, `origin`. Refused by name: `-u`, `push.default=matching`, `push.autoSetupRemote`, `remote.<name>.mirror`, a `remote.<name>.push` that covers the branch. `push origin v1:x`, where git makes the tag `x`, needs `v1:refs/tags/x`. Not read: `push.followTags`, a second `url` of a remote, `insteadOf` (backlog `shell/git-push-other-forms`).",
+      '`push [-u] [-f] [-n] [-d] [-q] [-v] [--tags] [--porcelain] [<remote> [<refspec>…]]`: rows, verdicts, advice, codes and both repositories compared with git 2.53 on `git http-backend`. Follows `remote.<name>.push` and `push.default` (`simple` when unset). One request for each ref, git sends one for all: `pre-receive` runs for each. Each request names the commit the ref was seen at: one that arrived in between is not overwritten, with `-f` too. A failure on the way ends with 128 after the rows of what arrived. The name and password of an address are left out of all it says, also where git shows them: in its advice and in what the server says. Refused by name: `--all`, `--mirror`, `--follow-tags` and `push.followTags`, `--force-with-lease`, `--atomic`, `--prune`, wildcard refspecs (in `remote.<name>.push` too), `push.default=matching`, `remote.<name>.mirror`, a remote with several addresses. Not read: `insteadOf`, a `remote.<name>.fetch` of its own for the tracking refs (backlog `shell/git-push-other-forms`).',
       'Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.',
-      'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`.',
+      'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`, and `git rm` does not refuse it.',
       'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',
     ],
   },

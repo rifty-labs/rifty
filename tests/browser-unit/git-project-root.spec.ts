@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createSecureServer } from 'node:http2';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -12,80 +11,17 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
+import { GIT_TEST, gitServer } from './git-server.ts';
 
 const claim = 'node_modules/.rifty-install-stamp.json';
-// Chromium streams upload-pack POSTs over HTTP/2. Route the test host to Git's CGI on loopback.
-test.use({
-  launchOptions: { args: ['--host-resolver-rules=MAP git.test 127.0.0.1', '--no-proxy-server'] },
-  ignoreHTTPSErrors: true,
-});
-function upstream(home: string) {
-  const key = join(home, 'git.key');
-  const cert = join(home, 'git.crt');
-  execFileSync(
-    'openssl',
-    [
-      'req',
-      '-x509',
-      '-newkey',
-      'rsa:2048',
-      '-nodes',
-      '-subj',
-      '/CN=git.test',
-      '-keyout',
-      key,
-      '-out',
-      cert,
-      '-days',
-      '1',
-    ],
-    { stdio: 'pipe' },
-  );
-  return createSecureServer(
-    { key: readFileSync(key), cert: readFileSync(cert) },
-    async (req, res) => {
-      const url = new URL(req.url, 'https://git.test');
-      res.setHeader('access-control-allow-origin', '*');
-      res.setHeader('access-control-allow-headers', '*');
-      res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
-      if (req.method === 'OPTIONS') return res.end();
-      if (!['/upstream.git/info/refs', '/upstream.git/git-upload-pack'].includes(url.pathname)) {
-        res.statusCode = 404;
-        return res.end();
-      }
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(chunk);
-      const input = Buffer.concat(chunks);
-      const response = execFileSync('git', ['http-backend'], {
-        input,
-        env: {
-          PATH: process.env.PATH,
-          HOME: home,
-          GIT_CONFIG_NOSYSTEM: '1',
-          GIT_PROJECT_ROOT: home,
-          GIT_HTTP_EXPORT_ALL: '1',
-          PATH_INFO: url.pathname,
-          QUERY_STRING: url.search.slice(1),
-          REQUEST_METHOD: req.method,
-          CONTENT_TYPE: req.headers['content-type'] ?? '',
-          CONTENT_LENGTH: String(input.length),
-        },
-      });
-      const split = response.indexOf('\r\n\r\n');
-      const type = /Content-Type: ([^\r\n]+)/i.exec(response.subarray(0, split).toString())?.[1];
-      if (type) res.setHeader('content-type', type);
-      res.end(response.subarray(split + 4));
-    },
-  );
-}
-
+test.use(GIT_TEST);
 for (const template of ['hidden-empty', 'typescript'] as const) {
   test(`Git changes files at the project mount without replacing it (${template})`, async ({
     page,
   }) => {
     const home = mkdtempSync(join(tmpdir(), 'rifty-git-mount-'));
     const cwd = join(home, 'repo');
-    const server = upstream(home);
+    const server = gitServer(home);
     const env = {
       HOME: home,
       PATH: process.env.PATH,
@@ -186,6 +122,13 @@ console.log(JSON.stringify([fs.existsSync('node_modules'),fs.existsSync(claim)?f
       expect(modules).toBe(template === 'typescript');
       expect(!!stamp).toBe(modules);
       await run(`git remote add origin ${remote}`);
+      for (const line of [
+        'tag v1 HEAD',
+        'mv -v tool moved',
+        '-C . mv -v -- moved tool',
+        'tag -d v1',
+      ])
+        expect(await run(`git ${line}`), line).toBe(git(...line.split(' ')));
       const compare = async (command: string) => {
         git(...command.split(' '));
         await run(`git ${command}`);
@@ -209,6 +152,10 @@ console.log(JSON.stringify([fs.existsSync('node_modules'),fs.existsSync(claim)?f
       for (const op of ['apply', 'pop']) {
         await dirty();
         await compare('stash push -m edit');
+        // The line git reads: without `<>` it passes over the stash.
+        expect(await run('cat .git/logs/refs/stash')).toMatch(
+          / <[^<>]+> \d+ [+-]\d{4}\tOn main: edit$/,
+        );
         await compare(`stash ${op}`);
         await compare('reset --hard HEAD');
       }

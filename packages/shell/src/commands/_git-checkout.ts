@@ -9,10 +9,14 @@
 import {
   BranchExistsError,
   BranchNameError,
+  BrokenBranchError,
   CallerDirectoryError,
   CheckoutConflictError,
   type CheckoutResult,
+  DateFormatError,
   FileOrRemoteBranchError,
+  IdentError,
+  NoCommitCheckedOutError,
   NotCommitError,
   PathspecError,
   RemoteBranchAmbiguityError,
@@ -290,12 +294,28 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     return 128;
   }
   if (e instanceof GitUsageError) {
-    const lead = e.exitCode === 128 ? 'fatal: ' : e.message.startsWith('usage:') ? '' : 'error: ';
-    ctx.stderr.write(`${lead}${e.message.trimEnd()}\n`);
+    const lead =
+      e.exitCode === 128
+        ? 'fatal: '
+        : /^(usage|fatal|unknown option): |^no dir/.test(e.message)
+          ? ''
+          : 'error: ';
+    ctx.stderr.write(`${lead}${e.message}${e.message.endsWith('\n') ? '' : '\n'}`);
     return e.exitCode;
   }
-  if (e instanceof EmptyPathspecError) {
+  if (
+    e instanceof EmptyPathspecError ||
+    e instanceof DateFormatError ||
+    e instanceof IdentError ||
+    e instanceof BrokenBranchError
+  ) {
     ctx.stderr.write(`fatal: ${e.message}\n`);
+    return 128;
+  }
+  if (e instanceof NoCommitCheckedOutError) {
+    ctx.stderr.write(
+      `error: ${e.message}\nerror: unable to index file '${e.filepath}'\nfatal: updating files failed\n`,
+    );
     return 128;
   }
   if (e instanceof RevisionArgumentError) {

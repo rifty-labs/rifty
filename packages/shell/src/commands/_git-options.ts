@@ -25,14 +25,14 @@ export interface ParsedOptions {
   readonly operands: string[];
 }
 
-/** An option git has and rifty lacks. */
-export const lacking = ({ verb }: VerbOptions, name: string, value?: string): Error =>
-  new NotImplementedError(`git.${verb}.${name}${value === undefined ? '' : `=${value}`}`);
+/** An option git has and rifty lacks. Its value is not repeated: it may hold a password. */
+export const lacking = ({ verb }: VerbOptions, name: string): Error =>
+  new NotImplementedError(`git.${verb}.${name}`);
 
-/** git's `parse_options`: clusters, attached values, `--no-`, unique prefixes. */
+/** A line as git reads one: clusters, attached values, `--no-`, unique prefixes. */
 export function parseOptions(verb: VerbOptions, args: readonly string[]): ParsedOptions {
   const { names, usage } = verb;
-  const long = Object.keys(names).flatMap((name) => [name, `no-${name}`]);
+  const long = [...new Set(Object.keys(names).flatMap((name) => [name, `no-${name}`]))];
   const kindOf = (name: string): string => names[name]?.replace(/^\w/, '') ?? '';
   const options: { name: string; value?: string }[] = [];
   const operands: string[] = [];
@@ -46,7 +46,11 @@ export function parseOptions(verb: VerbOptions, args: readonly string[]): Parsed
       operands.push(arg);
     } else if (arg.startsWith('--')) {
       const [, typed = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(arg) ?? [];
-      const [name, other] = long.filter((option) => option.startsWith(typed));
+      const fits = long.includes(typed)
+        ? [typed]
+        : long.filter((option) => option.startsWith(typed));
+      // The two git names, most often.
+      const [name, other] = fits.slice(-2);
       if (name === undefined) throw new GitUsageError(`unknown option \`${typed}'\n${usage}`);
       if (other !== undefined) {
         throw new GitUsageError(
@@ -63,9 +67,20 @@ export function parseOptions(verb: VerbOptions, args: readonly string[]): Parsed
       }
       options.push({ name, ...(given === undefined ? {} : { value: given }) });
     } else {
+      const lettered = (letter: string) =>
+        Object.keys(names).find((key) => names[key]?.startsWith(letter));
+      const word = arg.slice(1);
+      // `-amend`, not `-a -m end`; a first letter that takes a value takes the rest.
+      if (
+        word.length > 2 &&
+        kindOf(lettered(word.charAt(0)) ?? '') === '' &&
+        long.some((option) => option.startsWith(word))
+      ) {
+        throw new GitUsageError(`did you mean \`--${word}\` (with two dashes)?`);
+      }
       for (let i = 1; i < arg.length; i++) {
         const letter = arg[i] as string;
-        const name = Object.keys(names).find((key) => names[key]?.startsWith(letter));
+        const name = lettered(letter);
         if (name === undefined || !/\w/.test(letter)) {
           throw new GitUsageError(`unknown switch \`${letter}'\n${usage}`);
         }

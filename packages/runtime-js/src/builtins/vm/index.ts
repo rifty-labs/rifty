@@ -178,9 +178,6 @@ function normalizeOptions(options?: VmOptions): ScriptOptions {
 }
 
 function assertSupportedRunOptions(options: RunningScriptOptions, feature: string): void {
-  if (options.displayErrors !== undefined) {
-    throw new NotImplementedError(`${feature}.displayErrors`);
-  }
   if (options.timeout !== undefined) {
     throw new NotImplementedError(`${feature}.timeout`);
   }
@@ -193,6 +190,17 @@ function assertSupportedRunOptions(options: RunningScriptOptions, feature: strin
   if (options.contextExtensions !== undefined && options.contextExtensions.length > 0) {
     throw new NotImplementedError(`${feature}.contextExtensions`);
   }
+}
+
+/**
+ * Node takes it where a script runs; `Script`'s constructor and `compileFunction` ignore it. rifty
+ * decorates no stack either way (compat ❌ default `displayErrors` decoration).
+ */
+function validateDisplayErrors({ displayErrors }: RunningScriptOptions): void {
+  if (displayErrors === undefined || typeof displayErrors === 'boolean') return;
+  throw invalidArgumentType(
+    `The "options.displayErrors" property must be of type boolean. Received ${describeInvalidType(displayErrors)}`,
+  );
 }
 
 function assertSupportedScriptOptions(options: ScriptOptions, feature: string): void {
@@ -234,6 +242,12 @@ function validateInt32(value: unknown, name: string): void {
   if (value < -2147483648 || value > 2147483647) {
     throw outOfRange(name, '>= -2147483648 && <= 2147483647', value);
   }
+}
+
+function assertRunOptions(options: VmOptions | undefined, feature: string): void {
+  const normalized = normalizeOptions(options);
+  assertSupportedRunOptions(normalized, feature);
+  validateDisplayErrors(normalized);
 }
 
 function assertSupportedCompileOptions(options: CompileFunctionOptions): void {
@@ -386,6 +400,7 @@ export function isContext(value: unknown): boolean {
 export function runInThisContext(code: string, options?: VmOptions): unknown {
   const normalized = normalizeOptions(options);
   assertSupportedScriptOptions(normalized, 'vm.runInThisContext');
+  validateDisplayErrors(normalized);
   return runScriptInThisContext(
     asSource(code),
     normalized.filename,
@@ -402,6 +417,7 @@ export function runInContext(
   assertContextified(contextifiedObject);
   const normalized = normalizeOptions(options);
   assertSupportedScriptOptions(normalized, 'vm.runInContext');
+  validateDisplayErrors(normalized);
   assertNoOffsets(normalized, 'vm.runInContext');
   return selectEngineForRun().runInContext(
     asSource(code),
@@ -449,7 +465,7 @@ export class Script {
   }
 
   runInThisContext(options?: VmOptions): unknown {
-    assertSupportedRunOptions(normalizeOptions(options), 'vm.runInThisContext');
+    assertRunOptions(options, 'vm.runInThisContext');
     return runScriptInThisContext(this.#code, this.#filename, this.#lineOffset, this.#columnOffset);
   }
 
@@ -463,7 +479,7 @@ export class Script {
 
   runInContext(contextifiedObject: Record<string, unknown>, options?: VmOptions): unknown {
     assertContextified(contextifiedObject);
-    assertSupportedRunOptions(normalizeOptions(options), 'vm.Script');
+    assertRunOptions(options, 'vm.Script');
     this.#assertNoOffsets();
     return selectEngineForRun().runCompiled(
       this.#getCompiled(),
@@ -475,7 +491,7 @@ export class Script {
     if (contextObject === null) {
       throw new TypeError('The "object" argument must be of type object. Received null');
     }
-    assertSupportedRunOptions(normalizeOptions(options), 'vm.Script');
+    assertRunOptions(options, 'vm.Script');
     const context = createContext(contextObject === undefined ? {} : contextObject);
     this.#assertNoOffsets();
     return selectEngineForRun().runCompiled(this.#getCompiled(), context as ContextObject);

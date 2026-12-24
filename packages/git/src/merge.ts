@@ -5,8 +5,9 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git, { Errors } from 'isomorphic-git';
-import { CheckoutConflictError, MergeRefusedError } from './errors.ts';
+import { CheckoutConflictError, MergeRefusedError, NotCommitError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { orAbsent } from './switch-ref.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import type { CherryPickInput, MergeInput, MergeSummary } from './types.ts';
 
@@ -32,6 +33,17 @@ export async function mergeRef(
   return { oid, alreadyMerged, fastForward, mergeCommit };
 }
 
+/** Into a branch that has no commit yet. git refuses the object of a tag there. */
+export async function firstPull(
+  repo: MergeRepo,
+  oid: string,
+  cwd: string | undefined,
+): Promise<void> {
+  const { type } = await git.readObject({ fs: repo.fs, dir: repo.dir, oid, format: 'content' });
+  if (type !== 'commit') throw new NotCommitError(oid, type);
+  await advance(repo, 'merge', oid, true, cwd);
+}
+
 export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promise<string> {
   const { fs, dir } = repo;
   const { oid, committer, cwd } = input;
@@ -51,7 +63,7 @@ async function advance(
 ): Promise<void> {
   const staged = fastForward ? [] : await stagedChanges(fs, dir);
   if (staged.length > 0) throw new MergeRefusedError(verb, fastForward, staged);
-  const from = await git.resolveRef({ fs, dir, ref: 'HEAD' });
+  const from = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
   await switchTree({ fs, dir, from, to, force: false, cwd: insideOf(dir, cwd) }).catch((cause) => {
     if (!(cause instanceof CheckoutConflictError)) throw cause;
     throw new MergeRefusedError(verb, fastForward, [], cause);

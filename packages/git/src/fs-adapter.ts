@@ -55,6 +55,7 @@ export interface GitFs {
     readlink(p: string): Promise<string>;
     symlink(target: string, p: string): Promise<void>;
     chmod(p: string, mode: number): Promise<void>;
+    rename(from: string, to: string): Promise<void>;
   };
 }
 
@@ -154,6 +155,7 @@ export function vfsToGitFs(fs: FsSync): GitFs {
       readlink: (p) => later(() => fs.readlinkSync(p)),
       symlink: (target, p) => later(() => fs.symlinkSync(target, p)),
       chmod: (p, mode) => later(() => fs.chmodSync(p, mode)),
+      rename: (from, to) => later(() => fs.renameSync(from, to)),
     },
   };
 }
@@ -184,6 +186,7 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
     if ((await inner.lstat(path)).isSymbolicLink()) return '';
     return inner.readFile(path, 'utf8');
   };
+  // Read only by isomorphic-git's pop of its own older stash; everything else asks `IgnoreRules`.
   // GitIgnoreManager reapplies info/exclude in every subdirectory. Feed those rules
   // once at root scope, below the root .gitignore, even if that file is absent or a link.
   const rootRules = async () => {
@@ -225,6 +228,7 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
       readlink: (p) => inner.readlink(p),
       symlink: (target, p) => inner.symlink(target, p),
       chmod: (p, mode) => inner.chmod(p, mode),
+      rename: (from, to) => inner.rename(from, to),
     },
   };
 }

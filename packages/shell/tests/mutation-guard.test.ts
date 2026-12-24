@@ -1,5 +1,5 @@
 import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
-import { asyncVfs, normalizePath } from '@riftydev/vfs';
+import { asyncVfs, normalizePath, syncMirror } from '@riftydev/vfs';
 import {
   MemoryFsSync,
   installMemoryFs,
@@ -222,6 +222,40 @@ describe('Shell VFS mutation guard', () => {
     expect((await shell.run('touch /project/background &')).exitCode).toBe(0);
     await shell.dispose();
     expect(batches).toEqual([[{ kind: 'write', path: '/project/background' }]]);
+  });
+
+  it.each([
+    ['../a', '', '/repo/d/a'],
+    ['../a', '.', '/repo/d/a'],
+    ['../a', 'e', '/repo/d/e/a'],
+    ['-f ../a', '../ld', '/repo/ld'],
+    ['../a', '../ld/', '/repo/ld/a'],
+    ['../ld/f', '../z', null],
+    ['-n ../a', '../z', null],
+    ['f', '', null],
+  ])('a git move writes where its plan says: %s to "%s"', async (from, to, targetPath) => {
+    installMemoryFs();
+    const fs = syncMirror();
+    fs.mkdirSync('/repo/d/e', { recursive: true });
+    for (const file of ['/repo/a', '/repo/d/f', '/repo/d/e/g'])
+      fs.writeFileSync(file, enc.encode(file));
+    fs.symlinkSync('/repo/d/e', '/repo/ld');
+    const batches: VfsMutationIntent[][] = [];
+    const shell = guardedShell(recordingGuard(batches), '/repo');
+    expect((await shell.run('git init; git add .; cd d')).exitCode).toBe(0);
+    batches.length = 0;
+    const { exitCode } = await shell.run(`git mv ${from} "${to}"`);
+    const renames = batches.flat().filter(({ kind }) => kind === 'rename');
+    if (targetPath === null) {
+      expect(fs.existsSync('/repo/a') && fs.existsSync('/repo/d/f')).toBe(true);
+      if (renames.length > 0) expect(exitCode).not.toBe(0);
+    } else {
+      expect([exitCode, renames]).toEqual([
+        0,
+        [{ kind: 'rename', sourcePath: '/repo/a', targetPath }],
+      ]);
+      expect(dec.decode(fs.readFileBytesSync(targetPath))).toBe('/repo/a');
+    }
   });
 
   it('guards git worktree moves once with the semantic rename paths', async () => {

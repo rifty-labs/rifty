@@ -20,13 +20,12 @@ setting a section of its own, so both read it. isomorphic-git still reads by its
 - `branch.autoSetupMerge`, `checkout.guess`, `checkout.defaultRemote` and `remote.<name>.fetch` in
   `switch-ref.ts`;
 - `credential.<url>.username` in fetch and push;
-- `remote.*`, `branch.*` and `http.corsProxy` in fetch, pull and push;
+- `remote.*`, `branch.*` and `http.corsProxy` in fetch and pull;
 - the author in `stash()` of the package: a `\` in `user.name` is doubled (the shell passes it).
 
 It also writes by itself in `clone` and `remote add` (a `"` in a name or url makes the config
-unreadable) and the upstream of a new branch (a `"` in its name is refused; `main.merge` goes under
-`branch.main`; a config git cannot read refuses it in the shell only, not in the
-package). The author of a commit, merge, cherry-pick and tag is passed.
+unreadable). An upstream is written by git's grammar, but refused for a branch with a `"` in its name,
+and for `main.merge` beside `main`: isomorphic-git would not read it back. The author of a commit, merge, cherry-pick and tag is passed.
 
 Rare, found in review: `branch.autoSetupMerge =` (empty) is `false` for git and sets tracking here;
 an invalid boolean (`core.autocrlf = x`) makes git refuse every command and passes here,

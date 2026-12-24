@@ -75,7 +75,7 @@ function parseStatus(args: readonly string[], mapPathspec: PathspecMapper): Stat
     else if (name === 'untracked-files') untracked = untrackedMode(value ?? 'all');
     else if (name === 'no-untracked-files') untracked = undefined;
     else if (name === 'porcelain') {
-      if (value === 'v2' || value === '2') throw lacking(STATUS, name, value);
+      if (value === 'v2' || value === '2') throw lacking(STATUS, 'porcelain=v2');
       if (value !== undefined && value !== 'v1' && value !== '1')
         throw new GitUsageError(`unsupported porcelain version '${value}'`, 128);
       format = 'porcelain';

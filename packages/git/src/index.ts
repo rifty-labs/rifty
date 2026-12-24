@@ -5,6 +5,7 @@ export {
   BranchExistsError,
   BranchNameError,
   BranchRefusal,
+  TagRefusal,
   CallerDirectoryError,
   CheckoutConflictError,
   FileOrRemoteBranchError,
@@ -13,12 +14,27 @@ export {
   MergeRefusedError,
   NotCommitError,
   PathspecError,
+  PullTargetError,
   PushRefusal,
+  PushStopped,
   RemoteBranchAmbiguityError,
   StartPointError,
   StashRefusal,
+  BrokenBranchError,
+  NoCommitCheckedOutError,
   UnmergedIndexError,
+  withoutLogins,
 } from './errors.ts';
+export { DateFormatError, type GitDate, parseDate } from './date.ts';
+export { IdentError, cleanIdent } from './ident.ts';
+export type {
+  CommitWords,
+  FileStat,
+  NextCommit,
+  NextCommitInput,
+  TakenFile,
+} from './commit-tree.ts';
+export { madeBut } from './commit-tree.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';
 export { makeGit } from './git.ts';
@@ -60,6 +76,9 @@ export type {
   MergeSummary,
   PullArgs,
   PushArgs,
+  PushChoice,
+  PushTarget,
+  PushedRef,
   RemoteEntry,
   ResetInput,
   ResetMode,

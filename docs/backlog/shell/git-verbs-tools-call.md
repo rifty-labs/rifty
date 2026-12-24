@@ -13,7 +13,8 @@ code: [packages/shell/src/commands/git.ts]
 Evidence §git verbs. A flag git has and rifty lacks must refuse by name, in every verb. Then the
 missing verbs.
 
-An option git itself does not have is answered with git's words and 129 in `status` and `init`
+An option git itself does not have is answered with git's words and 129 in `status`, `init`,
+`commit`, `tag`, `mv`, `clone`, `push` and before the verb
 (`_git-options.ts`); the other verbs refuse it by name with 128.
 
 git is no file on `PATH`, so a tool that looks for the file first misses it: `npm version patch`

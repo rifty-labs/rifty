@@ -38,7 +38,7 @@ function plain(written: string): string {
 
 /**
  * Text git calls a bad config line is refused, but for a `\` before another letter: isomorphic-git
- * writes the url of a remote without escapes.
+ * before 1.45 wrote the url of a remote without escapes.
  */
 function configItems(config: string): ConfigItem[] {
   // The second one ends a line that a `\` at the end of the file goes on with.
@@ -49,7 +49,11 @@ function configItems(config: string): ConfigItem[] {
   for (let start = 0; start < text.length; start = ITEM.lastIndex) {
     ITEM.lastIndex = start;
     const item = ITEM.exec(text);
-    if (!item) throw new NotImplementedError('git.config', text.slice(start).split(/\r?\n/, 1)[0]);
+    // By its number, as git: the address in it may have a password.
+    if (!item) {
+      const line = text.slice(0, start).split('\n').length;
+      throw new NotImplementedError('git.config', `bad config line ${line} in file .git/config`);
+    }
     const [, header, inner, name, written] = item;
     if (header !== undefined) {
       section = header.toLowerCase();
@@ -113,6 +117,15 @@ function itemsOf(config: string, key: string) {
   return { setting, header, last: inSection.at(-1) };
 }
 
+/** What `git config --get-all` prints. */
+export function configValues(config: string, key: string): string[] {
+  const { section, subsection, name } = keyParts(key);
+  const at = sectionOf({ section, subsection });
+  return configEntries(config)
+    .filter((entry) => sectionOf(entry) === at && entry.name === name.toLowerCase())
+    .map(({ value }) => value ?? '');
+}
+
 /** What `git config --get` prints: the last value of `key`; `bare` for a name without `=`. */
 export function configValue(config: string, key: string, bare = ''): string | undefined {
   const { setting } = itemsOf(config, key);
@@ -130,8 +143,8 @@ export function configWith(config: string, key: string, value: string): string {
 
   let text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
   const { setting, header, last } = itemsOf(text, key);
-  // isomorphic-git reads by itself too, and knows only a header alone on its line. Another one stays as
-  // it is, or settings it did not see till now would count; the new one goes under a header of its own.
+  // A header with more on its line stays as it is: isomorphic-git before 1.45 did not see its settings.
+  // The new one goes under a header of its own.
   const start = header && text.lastIndexOf('\n', header.start - 1) + 1;
   const alone = header && text.slice(start).split('\n', 1)[0]?.trim();
   if (last && alone && /^\[[a-z\d.-]+( "([^"\\]|\\.)*")?\]$/i.test(alone)) {
