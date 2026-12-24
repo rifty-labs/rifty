@@ -59,7 +59,7 @@ function live(path: string, bytes: Uint8Array) {
   const syntax = path.endsWith('.js') ? detectJavaScriptKind(undefined, compiled, true) : undefined;
   let analysis: CjsAnalysis | undefined;
   try {
-    analysis = analyzeCjsSource(cjs, path, false);
+    analysis = analyzeCjsSource(cjs, path);
     assertCjsFunctionBody(analyzedCjsSource(cjs, analysis), path);
   } catch {
     analysis = undefined;
@@ -102,7 +102,8 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       expect(differ).toEqual([]);
       // The rows that tell records apart: rewritten texts, ES module verdicts, analyses that throw.
       expect(counts.modules).toBe(4543);
-      expect(counts.rewritten).toBeGreaterThanOrEqual(50);
+      // One routing pass (ADR-0641): only `Function`, `import()` and `eval` sites are edited.
+      expect(counts.rewritten).toBe(33);
       expect(counts.esm).toBeGreaterThan(300);
       expect(counts.none).toBeGreaterThan(300);
     },
@@ -142,7 +143,7 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       const index = await indexOf();
       const main = '/node_modules/pptxgenjs/dist/pptxgen.cjs.js';
       // The record of the original rewrites its `import()`s: applied to another text it breaks it.
-      expect(index.analysis(files(index).get(main) as Uint8Array)?.cjs?.imports?.length).toBe(3);
+      expect(index.analysis(files(index).get(main) as Uint8Array)?.cjs?.edits?.length).toBe(3);
       const sb = await createSandbox({ template: await identity() });
       await sb.writeFile(
         '/workspace/main.js',

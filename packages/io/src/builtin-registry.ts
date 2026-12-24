@@ -141,6 +141,15 @@ export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
   createHttpBuiltins = factory;
 }
 
+/**
+ * Base's `FileHandle.readLines` takes readline's internal `Interface` from here: the readline group
+ * registers it, its absence a refusal naming the capability (ADR-0621).
+ */
+export let readLinesInterface: (() => new (options: object) => object) | undefined;
+export function registerReadLines(get: NonNullable<typeof readLinesInterface>): void {
+  readLinesInterface = get;
+}
+
 // Observe only a synchronous call to the built-in resolver for this name.
 let resolvingHost: string | undefined;
 export function noteDnsLookup(host: string): void {

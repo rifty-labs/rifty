@@ -1,1 +1,0 @@
-- Keep HTTP and HTTPS module state and `createRequire` bound to the guest loader, including retained references across entries.

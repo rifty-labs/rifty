@@ -118,6 +118,43 @@ test.describe('M1 - terminal shell', () => {
     expect(await terminalBuffer(page)).not.toContain('[worker ready]');
   });
 
+  test('the lines agents type to trim output run: head -N, tail -N, echo "---"', async ({
+    page,
+  }) => {
+    await bootProjectFiles(page);
+    await expectDefaultViteReady(page);
+    await openShellTerminal(page);
+
+    await runTerminalLine(page, 'seq 1 40 | head -7 | tail -2; echo "---"; seq 1 40 | tail -1');
+
+    await expectTerminalContains(page, /\n6\s+7\s+---\s+40\s+>/u);
+  });
+
+  test('the lines agents type to search run: grep and find as GNU', async ({ page }) => {
+    await bootProjectFiles(page);
+    await expectDefaultViteReady(page);
+    await openShellTerminal(page);
+
+    await runTerminalLine(page, 'mkdir -p g/node_modules');
+    await runTerminalLine(page, 'echo "const a = foo(1);" > g/a.ts');
+    await runTerminalLine(page, 'cp g/a.ts g/node_modules/b.ts');
+    await runTerminalLine(
+      page,
+      'grep -rnE "foo\\(|bar" g --include="*.ts" --exclude-dir=node_modules; seq 1 12 | grep -B1 "^5\\|2$"',
+    );
+
+    await expectTerminalContains(
+      page,
+      /\ng\/a\.ts:1:const a = foo\(1\);\s+1\s+2\s+--\s+4\s+5\s+--\s+11\s+12\s+>/u,
+    );
+
+    await runTerminalLine(
+      page,
+      'find g -name node_modules -prune -o -type f -exec grep -l foo {} \\;; find . -type d -mtime +0; find g -type d',
+    );
+    await expectTerminalContains(page, /\ng\/a\.ts\s+g\s+g\/node_modules\s+>/u);
+  });
+
   test('new terminal receives keyboard focus immediately', async ({ page }) => {
     await bootProjectFiles(page);
     await expectDefaultViteReady(page);

@@ -909,7 +909,7 @@ describe('npm-shell-command — happy path', () => {
     expect(await vfs.exists('/proj/node_modules/@types/estree/index.d.ts')).toBe(true);
   });
 
-  it('defaults a spec without `@range` to "latest"', async () => {
+  it('defaults a spec without `@range` to "*"', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
     const { install, calls } = makeRealInstall();
@@ -921,7 +921,7 @@ describe('npm-shell-command — happy path', () => {
     );
 
     await runShell(shell, 'npm install express');
-    expect(calls[0]?.deps).toEqual({ express: 'latest' });
+    expect(calls[0]?.deps).toEqual({ express: '*' });
   });
 
   it('rejects non-registry CLI specs before they reach the registry installer', async () => {

@@ -1,0 +1,1 @@
+- `runCode`'s `process.argv` is `[process.execPath]`, as `node -e` without arguments (was `['rifty', 'repl']`).

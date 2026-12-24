@@ -24,11 +24,47 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > unhandled rejection (unit `absent-builtins-node.test.ts`, every global against Node's;
 > `no-coi-uncomposed-module.spec.ts`).
 
+> Amended 2026-12-23 (goal I5's async clause, user's decision 2026-12-23): where Node's call gives a
+> promise, the refusal is that promise's rejection, never a throw at the call (§2 table "call", "new").
+> Flag 16 is no longer globals only: the generator's `PROMISE_FUNCTIONS` (was `PROMISE_GLOBALS`) lists
+> by path Node's plain functions whose call gives a promise past its argument checks, read from Node
+> 24.16's docs and `lib/`: `child_process.exec` and `execFile` `[util.promisify.custom]`,
+> `vm.measureMemory`, `sqlite.backup`, global `fetch` (async ones by shape, flag 8:
+> `worker_threads.postMessageToThread`). None in today's groups gives its own promise for some
+> arguments only (`vm.runInContext('p')` returns the script's value). Kept by hand, checked at each
+> run: a function native or whose source names a promise, listed
+> neither there nor in `NO_PROMISE_FUNCTIONS` (sqlite's and worker_threads' natives: constructors
+> whose call throws, `moveMessagePortToContext`), fails the generator, as does a listed path it no
+> longer meets; blind spot: a JS function returning a helper's promise without the word (Node's
+> `fetch`) is caught only by reading. Stand-in: an async arrow's promise at call and `new` (the
+> realm's, whatever a guest makes `Promise`; `fetchAbsent`'s captured `Promise.reject` gone; made
+> only for those, no closure for the rest). Node's `exec`/`execFile` custom promise has `child`
+> (flag 32, read from its source): the stand-in's promise has a `child` whose read throws by name.
+> Known differences of that `child` (both paths): an accessor, getter only (Node: a data property
+> holding the `ChildProcess`), so a spread, `JSON.stringify` or `Object.assign` from the promise
+> throws by name, a write throws an unnamed `TypeError` in strict code and is dropped in sloppy;
+> `Object.keys`, `'child' in p` as Node's; Node's `util.inspect` prints `[Getter]`, by default
+> without running it.
+> `util.promisify` (rifty's, as Node's): a custom slot is returned, so `promisify(exec)` with
+> `child_process` absent rejects; the generic wrapper calls inside its promise, so a throwing stand-in
+> rejects (`promisify(gzip)`), while a rejecting one's rejection goes unhandled and the wrapper never
+> settles (`promisify(vm.measureMemory)`; Node: TypeError, `measureMemory`'s options check). Composed
+> `child_process` on a set without the shell: rifty's `[util.promisify.custom]` of `execFile` and `exec` takes a
+> launch's `NotImplementedError` (the shell's absence; also rifty's own `killSignal` gap and
+> `execFile`'s `uid`/`gid`/`argv0`, options Node refuses at the call among them: an unknown `killSignal`, `uid:
+> 'abc'`) as its rejection, its `child` a getter throwing it (Node's always set); rifty's other
+> argument errors still throw. Rows: unit `absent-builtins-node.test.ts` (each
+> listed function's promise checked on live Node), `absent-builtins.test.ts`,
+> `absent-function-import.test.ts`, conformance `child_process.test.ts`; no-COI
+> `no-coi-uncomposed-module.spec.ts` (`vm.measureMemory()` on the frontend-build set; there
+> without the shell, `promisify(execFile)`, `promisify(exec)`).
+
 > TL;DR: an entry that leaves a builtin group out lists its absence group (`netAbsent`, …,
 > `@riftydev/io`): its modules import by every way Node allows, link Node 24.16's export names, are
 > in Node's builtin lists; a member that is a function in Node reads as a stand-in with Node's shape,
 > every other member throws on read, and every use (call, `new`, read of a non-function) throws
-> `NotImplementedError` naming module, member and the capability to add. Names and function shapes
+> `NotImplementedError` naming module, member and the capability to add (where Node's call gives a
+> promise, that promise rejects with it: amendment 2026-12-23). Names and function shapes
 > are generated from live Node; only an entry that leaves a group out ships them.
 
 ## Context
@@ -64,8 +100,8 @@ speculative export table, names from the runtime object).
      | identity across reads and ways in; an alias | equal |
      | `util.promisify` (rifty's): `promisify(gzip)` a function; `exec`/`execFile` give their `[util.promisify.custom]` | equal |
      | `({}) instanceof f` | equal (`false`; TypeError where Node's has no `prototype`) |
-     | call | throws, the gap named `<module>.<member>`, an alias's by Node's first name for it (`net.Stream` → `net.Socket`); Node's class: TypeError. Node's async function (`worker_threads.postMessageToThread`): an async stand-in (`util.types.isAsyncFunction`, `[[Prototype]]` as Node's), its call a promise rejected by name, as an async function throws |
-     | `new`, `Reflect.construct` | throws by name where Node's constructs; TypeError where it does not, as Node |
+     | call | throws, the gap named `<module>.<member>`, an alias's by Node's first name for it (`net.Stream` → `net.Socket`); Node's class: TypeError. Node's async function (`worker_threads.postMessageToThread`): an async stand-in (`util.types.isAsyncFunction`, `[[Prototype]]` as Node's), its call a promise rejected by name, as an async function throws; Node's plain function whose call gives a promise: a promise rejected by name (amendment 2026-12-23) |
+     | `new`, `Reflect.construct` | throws by name where Node's constructs; TypeError where it does not, as Node; Node's call gives a promise: that promise, rejected (amendment 2026-12-23) |
      | `prototype` (an object in Node), so `extends` and an `Object.create(f.prototype)` | its read throws `<module>.<member>.prototype`; so does a write (Node's function's `prototype` is writable) |
      | own statics: a function (`[util.promisify.custom]`, `isBlockList`, `withoutStackTrace`) | a stand-in, by this rule |
      | own statics: any other value (`Agent.defaultMaxSockets`, `WebSocket.OPEN`, natives' `arguments`/`caller`) | its read throws `<module>.<member>.<static>` |

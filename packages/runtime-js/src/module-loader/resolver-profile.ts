@@ -1,9 +1,9 @@
 import { primordials } from '@riftydev/io';
 import { parse as acornParse } from 'acorn';
+import { HostFunction } from '../internal/host-function.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 
 const { ObjectPrototypeIsPrototypeOf, StringPrototypeSlice } = primordials;
-const FunctionConstructor = Function;
 const evalErrorPrototype = EvalError.prototype;
 const CJS_WRAPPER_PARAMS = 'exports,require,module,__filename,__dirname';
 
@@ -99,7 +99,7 @@ export function detectSyntax(source: string): 'cjs' | 'esm' {
   return !parsesAsCommonJs(source) && parsesWithAcorn(source, 'module') ? 'esm' : 'cjs';
 }
 
-function stripLeadingHashbang(source: string): string {
+export function stripLeadingHashbang(source: string): string {
   if (source.length < 2 || source[0] !== '#' || source[1] !== '!') return source;
   for (let i = 2; i < source.length; i += 1) {
     const ch = source[i];
@@ -115,7 +115,7 @@ function parsesAsCommonJs(source: string): boolean {
   try {
     // Compile only. A tagged template keeps equal-length edits out of V8's eval cache.
     // A fresh line ends comments and a declaration cannot complete a dangling if or label.
-    new FunctionConstructor(CJS_WRAPPER_PARAMS, `${body}\nconst {} = String.raw\`\`;`);
+    new HostFunction(CJS_WRAPPER_PARAMS, `${body}\nconst {} = String.raw\`\`;`);
     return true;
   } catch (error) {
     if (!ObjectPrototypeIsPrototypeOf(evalErrorPrototype, error)) return false;

@@ -1,3 +1,4 @@
+import { inheritGuestMaxCpus } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   KERNEL_ENTRY_BOOTSTRAP_KEY,
@@ -42,6 +43,7 @@ function makeSpec(entry: WorkerEntryDescriptor): WorkerSpawnSpec {
     syncRing: new SharedArrayBuffer(64),
     pid: 2,
     ppid: 1,
+    relayed: false,
   };
 }
 
@@ -110,6 +112,21 @@ describe('entry-scoped bootstrap envelope', () => {
     expect(result.spec).not.toHaveProperty('pageHeapSizeLimit');
     expectTypeOf<WorkerSpawnSpec>().not.toHaveProperty('pageHeapSizeLimit');
     result.terminate();
+  });
+
+  // ADR-0629: a child inherits its parent realm's guest CPU cap; none leaves the default.
+  it('forwards the realm guest CPU cap beside the spec, only once one is set', () => {
+    const entry: WorkerEntryDescriptor = { kind: 'url', url: 'https://example.invalid/entry.js' };
+    const spawn = () =>
+      spawnKernelWorker({ entry, argv: [], env: {}, cwd: '/' }, { pid: 42, ppid: 7 });
+    const first = spawn();
+    expect(worker?.posted[0]?.message).not.toHaveProperty('maxCpus');
+    first.terminate();
+    inheritGuestMaxCpus(3);
+    const second = spawn();
+    expect(worker?.posted[0]?.message).toMatchObject({ type: 'init', maxCpus: 3 });
+    expect(second.spec).not.toHaveProperty('maxCpus');
+    second.terminate();
   });
 
   it('publishes and reads the exact envelope as a non-enumerable shared global', () => {

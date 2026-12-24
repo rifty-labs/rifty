@@ -31,13 +31,13 @@
   },
   "addAbortSignal crypto.Hash": {
     "node": "same=true [error ABORT_ERR; close]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "addAbortSignal crypto.Hmac": {
     "node": "same=true [error ABORT_ERR; close]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "addAbortSignal fs.ReadStream": {
     "node": "same=true [error ABORT_ERR; close]",
@@ -146,13 +146,13 @@
   },
   "compose crypto.Hash": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=true readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "compose crypto.Hmac": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=true readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "compose fs.ReadStream": {
     "node": "same=false readable=true writable=false false/true",
@@ -261,13 +261,13 @@
   },
   "composeEnd crypto.Hash": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeEnd crypto.Hmac": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeEnd fs.ReadStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
@@ -376,13 +376,13 @@
   },
   "composeFinished crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeFinished crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeFinished fs.ReadStream": {
     "node": "does not settle",
@@ -491,13 +491,13 @@
   },
   "composeInto crypto.Hash": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeInto crypto.Hmac": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeInto fs.ReadStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",
@@ -607,13 +607,13 @@
   },
   "composeIntoEnd crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeIntoEnd crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeIntoEnd fs.ReadStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",
@@ -722,13 +722,13 @@
   },
   "composeOutOf crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeOutOf crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeOutOf fs.ReadStream": {
     "node": "ended \"hello\"",
@@ -837,13 +837,13 @@
   },
   "composeRead crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeRead crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeRead fs.ReadStream": {
     "node": "ended \"hello\"",
@@ -952,13 +952,13 @@
   },
   "composeWrite crypto.Hash": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeWrite crypto.Hmac": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeWrite fs.ReadStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
@@ -1067,13 +1067,13 @@
   },
   "finished crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finished crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finished fs.ReadStream": {
     "node": "does not settle",
@@ -1182,13 +1182,13 @@
   },
   "finishedOnFinish crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finishedOnFinish crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finishedOnFinish fs.ReadStream": {
     "node": "does not settle",
@@ -1297,13 +1297,13 @@
   },
   "forAwait crypto.Hash": {
     "node": "does not settle",
-    "today": "threw TypeError",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "forAwait crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw TypeError",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "forAwait fs.ReadStream": {
     "node": "ended \"hello\"",
@@ -1412,13 +1412,13 @@
   },
   "from crypto.Hash": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=true readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "from crypto.Hmac": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=true readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "from fs.ReadStream": {
     "node": "same=false readable=true writable=false false/true",
@@ -1527,13 +1527,13 @@
   },
   "fromEnd crypto.Hash": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromEnd crypto.Hmac": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromEnd fs.ReadStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
@@ -1642,13 +1642,13 @@
   },
   "fromRead crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromRead crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromRead fs.ReadStream": {
     "node": "ended \"hello\"",
@@ -1757,13 +1757,13 @@
   },
   "pairRead crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INTERNAL_ASSERTION",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairRead crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INTERNAL_ASSERTION",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairRead fs.ReadStream": {
     "node": "ended \"hello\" [error ABORT_ERR]",
@@ -1872,13 +1872,13 @@
   },
   "pairWritable crypto.Hash": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INTERNAL_ASSERTION",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWritable crypto.Hmac": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INTERNAL_ASSERTION",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWritable fs.ReadStream": {
     "node": "same=false readable=true writable=false false/true",
@@ -1987,13 +1987,13 @@
   },
   "pairWrite crypto.Hash": {
     "node": "cb null",
-    "today": "threw ERR_INTERNAL_ASSERTION",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWrite crypto.Hmac": {
     "node": "cb null",
-    "today": "threw ERR_INTERNAL_ASSERTION",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWrite fs.ReadStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END; uncaught ERR_STREAM_WRITE_AFTER_END]",
@@ -2102,13 +2102,13 @@
   },
   "pipeFrom crypto.Hash": {
     "node": "does not settle",
-    "today": "threw TypeError",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeFrom crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw TypeError",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeFrom fs.ReadStream": {
     "node": "sink finished",
@@ -2217,13 +2217,13 @@
   },
   "pipeInto crypto.Hash": {
     "node": "source ended",
-    "today": "threw TypeError",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "source ended",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeInto crypto.Hmac": {
     "node": "source ended",
-    "today": "threw TypeError",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "source ended",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeInto fs.ReadStream": {
     "node": "source ended [uncaught TypeError]",
@@ -2332,13 +2332,13 @@
   },
   "pipelineFrom crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineFrom crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineFrom fs.ReadStream": {
     "node": "cb undefined",
@@ -2447,13 +2447,13 @@
   },
   "pipelineInto crypto.Hash": {
     "node": "cb undefined",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineInto crypto.Hmac": {
     "node": "cb undefined",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineInto fs.ReadStream": {
     "node": "cb TypeError [uncaught TypeError]",
@@ -2562,13 +2562,13 @@
   },
   "predicates crypto.Hash": {
     "node": "true,true,false,false",
-    "today": ",,false,false",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "true,true,false,false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "predicates crypto.Hmac": {
     "node": "true,true,false,false",
-    "today": ",,false,false",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "true,true,false,false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "predicates fs.ReadStream": {
     "node": "true,,false,false",
@@ -2677,13 +2677,13 @@
   },
   "readableFrom crypto.Hash": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableFrom crypto.Hmac": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableFrom fs.ReadStream": {
     "node": "ended \"hello\"",
@@ -2792,13 +2792,13 @@
   },
   "readableToWeb crypto.Hash": {
     "node": "[object ReadableStream]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "[object ReadableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableToWeb crypto.Hmac": {
     "node": "[object ReadableStream]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "[object ReadableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableToWeb fs.ReadStream": {
     "node": "[object ReadableStream]",
@@ -2907,13 +2907,13 @@
   },
   "writableToWeb crypto.Hash": {
     "node": "[object WritableStream]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "[object WritableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "writableToWeb crypto.Hmac": {
     "node": "[object WritableStream]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/crypto-hash-not-transform"
+    "today": "[object WritableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "writableToWeb fs.ReadStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",

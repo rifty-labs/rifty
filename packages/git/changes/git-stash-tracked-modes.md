@@ -1,1 +1,0 @@
-- Stash preserves executable bits, symlinks and tracked changes under ignored paths. Push publishes both saved trees before resetting the worktree. Apply and pop check for collisions before writing.

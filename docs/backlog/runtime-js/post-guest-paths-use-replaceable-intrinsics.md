@@ -5,7 +5,7 @@ title: Runtime lifecycle work after guest code uses guest-replaceable intrinsics
 created: 2026-11-18
 why: The drain, keepalive and exit paths call `Map.prototype.get`, `Function.prototype.bind`, `Promise.prototype.constructor` and `process.emit` through the live globals, so guest code can change or hang its own run's outcome.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts]
+code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
 ---
 
 ## Context
@@ -347,6 +347,26 @@ JSON after guest code deletes WeakMap.prototype.has / .get`). Still live, all on
 Node itself is not immune: with `Set.prototype.has` deleted its own `import()` of a CommonJS file
 fails (`exportNames.has is not a function`).
 
+**Shell and git evaluate at a first `sh`** (PR #1001 review r1, 2026-12-22, code read): the Node Worker no longer loads `Shell`, its commands, `packages/git` and isomorphic-git's deps (`get-intrinsic`, `call-bind`, `buffer@6`) at start, only when the guest first runs `sh` (`exec`, `execSync`, a `.sh` file); a guest that replaced intrinsics before that hands them to those modules' load-time captures. Declared, no fix.
+
+**sha512/sha384 wasm core** (PR #1005, 2026-12-22, Node v24.16.0; isolate `runCode`):
+`crypto-sha512.ts` captures `globalThis.WebAssembly` at load and reads `.Module`/`.Instance`/
+`Memory#buffer` at a realm's first block: `WebAssembly.Module = function () { throw Error('x') }`,
+then `createHash('sha512').update(200 B)` throws `x`, Node the digest. Main read no wasm.
+
+**VFS metadata mirror** (ADR-0628, PR speed-vfs-mirror-meta): a COI guest that replaces `Worker.prototype.postMessage`
+before spawning reads the spawn spec, the mirror's `SharedArrayBuffer` included (as `syncRing`), and can write fake
+metadata its project's other Workers read; contents and mutations stay owner-checked.
+In-realm, without a spawn: a guest that replaces `Atomics.load` receives the mirror client's view over that buffer on
+its next metadata read, a replaced `Int32Array` the buffer itself once it has grown (`vfs/src/mirror/client.ts`
+`#section`); same reach.
+Its own answers (covered root: the npm image): the reader runs in the guest realm at call time — `Atomics.load`,
+`new Int32Array`/`Uint16Array`, `String.prototype.split`, `Array.prototype.push` read live, so a replacement changes or
+throws that guest's `stat`/`readdir`/`exists` there; every other `fs` call through the view runs
+`Function.prototype.apply` live (replaced: its writes throw). Node reads none; the owner's answers are unaffected.
+Polluted `Object.prototype`: with `Object.prototype.found` set, the reader takes a miss under the covered root for a hit
+(`client.ts` tests `'found' in` its walk result): `existsSync('<root>/missing')` `true`, the owner's and Node's `false`.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
@@ -403,3 +423,5 @@ finally { delete Object.prototype.prepared; }
 Isolate, unit 9-i (2026-12-01): `p1` runs its `fs.ReadStream` there too; 15 rows differ, each loud: the three of io's `Buffer`, and rifty's
 `fs` and store reading `Array.prototype.slice`, `Map.prototype.get/set/delete`, `Math.min`, `Number.isInteger`, `Promise.prototype.then`,
 `String.prototype.endsWith/includes/slice/split/startsWith` live (`Map.prototype.get`/`delete`, the fd table in a callback's turn, end the run).
+
+A child's whole-file write (`fs.writeChunk` binary, PR #1002, not measured): the request reads `JSON.stringify` (the path), `TextEncoder.prototype.encode`, `DataView.prototype.setFloat64`/`setUint32` and `%TypedArray%.prototype.set` live (was `JSON.stringify`, `String.fromCharCode`, `btoa`); relayed, the parent's decode reads `JSON.parse` too; a guest replacement after load changes or fails the child's `writeFileSync`, Node's write reads none.

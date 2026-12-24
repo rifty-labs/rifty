@@ -6,7 +6,9 @@
 import { NotImplementedError } from '@riftydev/io';
 import { AsyncResource } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
+import { getHeapSpaceStatistics } from './loud-members.ts';
 import { getHeapStatistics } from './v8-heap-statistics.ts';
+import { createSerdes } from './v8-serdes/index.ts';
 
 function loudProxy(name: string): Record<string, unknown> {
   return runtimeProxy(
@@ -24,15 +26,11 @@ function loudProxy(name: string): Record<string, unknown> {
   );
 }
 
-export const v8 = {
-  getHeapStatistics,
-  serialize(_value: unknown): never {
-    throw new NotImplementedError('v8.serialize');
-  },
-  deserialize(_buf: Uint8Array): never {
-    throw new NotImplementedError('v8.deserialize');
-  },
-};
+let v8: Record<string, unknown> | undefined;
+export function v8Module(): Record<string, unknown> {
+  v8 ??= { getHeapStatistics, getHeapSpaceStatistics, ...createSerdes() };
+  return v8;
+}
 
 export const async_hooks = {
   createHook(_handlers: unknown): { enable(): void; disable(): void } {
@@ -93,7 +91,6 @@ export const async_hooks = {
     }
   },
 };
-export const inspector = loudProxy('inspector');
 export const repl = loudProxy('repl');
 export const punycode = loudProxy('punycode');
 export const sys = loudProxy('sys');
@@ -118,8 +115,16 @@ function refusedModule(
   return module;
 }
 
-export const inspectorPromises = refusedModule(
-  'inspector/promises',
-  ['open', 'close', 'url', 'waitForDebugger', 'Session'],
-  ['console', 'Network', 'NetworkResources', 'DOMStorage'],
-);
+/** Node's module, with Node's `url()` answer when no inspector listens: rifty has none to open. */
+const refusedInspector = (id: string) =>
+  Object.assign(
+    refusedModule(
+      id,
+      ['open', 'close', 'url', 'waitForDebugger', 'Session'],
+      ['console', 'Network', 'NetworkResources', 'DOMStorage'],
+    ),
+    { url },
+  );
+function url(): undefined {}
+export const inspector = refusedInspector('inspector');
+export const inspectorPromises = refusedInspector('inspector/promises');

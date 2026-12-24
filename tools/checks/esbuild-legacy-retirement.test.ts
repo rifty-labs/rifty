@@ -214,13 +214,15 @@ describe('esbuild carrier retirement', () => {
     );
   });
 
-  it('admits only exact copied QuickJS and SQLite binaries', () => {
+  it('admits only exact copied QuickJS, SQLite, node-crypto and zlib binaries', () => {
     for (const [name, source] of [
       [
         'quickjs.wasm',
         '../../packages/runtime-js/node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm',
       ],
       ['sql-wasm.wasm', '../../packages/net/vendor/sql-wasm.wasm'],
+      ['node-crypto.wasm', '../../packages/runtime-js/src/node-crypto/generated/node-crypto.wasm'],
+      ['zlib.wasm', '../../packages/runtime-js/src/zlib-engine/generated/zlib.wasm'],
     ] as const) {
       const bytes = readFileSync(new URL(source, import.meta.url));
       expect(assetViolations(name, bytes)).toEqual([]);
@@ -277,22 +279,13 @@ describe('esbuild carrier retirement', () => {
     );
   });
 
-  it('admits only the pinned zlib module in a Workbench asset', () => {
+  it('rejects zlib.wasm inlined into a Workbench asset: it ships as a file (ADR-0640)', () => {
     const source = readFileSync(
       new URL('../../packages/runtime-js/src/zlib-engine/generated/zlib-wasm.js', import.meta.url),
-      'utf8',
     );
-    const literal = source.match(/AGFzbQ[A-Za-z0-9+/]*={0,2}/u)?.[0];
-    if (!literal) throw new Error('missing zlib wasm');
-    expect(assetViolations('engine.js', Buffer.from(source))).toEqual([]);
-    for (const bad of [
-      source.replace(literal, `${literal.slice(0, 10)}X${literal.slice(11)}`),
-      `${source}"AGFzbQEAAAA="`,
-    ]) {
-      expect(assetViolations('engine.js', Buffer.from(bad))).toContainEqual(
-        expect.stringContaining('inline WebAssembly base64 prefix'),
-      );
-    }
+    expect(assetViolations('engine.js', source)).toContainEqual(
+      expect.stringContaining('inline WebAssembly base64 prefix'),
+    );
   });
 
   it('keeps the deletion inventory finite', () => {

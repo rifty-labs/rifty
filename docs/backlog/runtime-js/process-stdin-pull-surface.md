@@ -18,7 +18,7 @@ child-worker mode: parent `spawn(process.execPath, ['echo.js'])` then `child.std
 
 `NodeStdinEmitter` throws for `pipe`, `read`, `on('readable')`, `[Symbol.asyncIterator]`
 (compat process.md row «Flowing stdin»: loud gaps), on every host (`stream-core-consumer-guard-rows` row C14).
-Flowing `on('data')` works. Dedup: `node-stdin-program` (`node -`), `process-stdin-no-input-never-ends`,
+Flowing `on('data')` works. Dedup: `process-stdin-no-input-never-ends`,
 `child-stdin-destroy-no-eof` — none covers the pull surface; `stream-core-node-sources` pins «`process.stdin`'s
 pull APIs» with no owner, and `epics/node-streams-as-in-node/map.md` §Out of scope names `process.stdin` as a
 next-goal candidate — this item is that gap's record.

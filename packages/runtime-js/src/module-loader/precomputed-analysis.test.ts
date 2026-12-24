@@ -16,8 +16,8 @@ const at = TEXT.indexOf('from file');
 /** A record whose rewrite turns the file's string into `from record`. */
 const RECORD: ModuleAnalysis = {
   cjs: {
-    helpers: cjsHelperNames(TEXT, false),
-    functions: [{ start: at, end: at + 'from file'.length, text: 'from record' }],
+    helpers: cjsHelperNames(TEXT),
+    edits: [{ start: at, end: at + 'from file'.length, text: 'from record' }],
   },
 };
 
@@ -100,7 +100,7 @@ describe('precomputed module analysis', () => {
       [bang, analyzeModule('/work/bang.cjs', bang)],
     ]);
     // Each rewrites its `import`: an edit placed by another text would break it.
-    for (const record of records.values()) expect(record?.cjs?.imports).toHaveLength(1);
+    for (const record of records.values()) expect(record?.cjs?.edits).toHaveLength(1);
     const loader = createModuleLoader(vfs, {
       cwd: '/work',
       precomputedAnalysis: (b) => records.get(b),

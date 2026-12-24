@@ -1,1 +1,0 @@
-- Load CommonJS modules with getter-only `module.exports`, including Undici’s HTTP parser. Respect registry socket ref/unref while fetching.

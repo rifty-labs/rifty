@@ -24,7 +24,7 @@ export function analyzeModule(path: string, bytes: Uint8Array): ModuleAnalysis |
   const syntax = js ? detectSyntax(compiled) : undefined;
   let analysis: ModuleAnalysis['cjs'];
   try {
-    analysis = analyzeCjsSource(cjs, path, false);
+    analysis = analyzeCjsSource(cjs, path);
     assertCjsFunctionBody(analyzedCjsSource(cjs, analysis), '/m.js');
   } catch {
     analysis = undefined;

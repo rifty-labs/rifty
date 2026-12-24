@@ -1,5 +1,5 @@
 import { type ReadFileHeadSource, readFileHeadReplyOf } from '@riftydev/runtime-js/internal';
-import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell';
+import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell/child-commands';
 import type { FsStat, FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { LinkResolvingFsSync, linkView, retainOwner } from '@riftydev/vfs/internal';
@@ -11,6 +11,7 @@ import {
   guestPrivateRoot,
   guestText,
   ownerToGuestPath,
+  projectReserved,
   resolveGuestPath,
 } from './guest-layout.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
@@ -79,9 +80,7 @@ function assertNoCollision(layout: GuestLayout, inner: FsSync, mount: GuestMount
 /** The project's top-level `.rifty` stays reserved (ADR-0280), wherever the project is mounted. */
 function assertNotReserved(resolved: GuestResolution, guestPath: string): void {
   if (resolved.kind !== 'mount' || resolved.mount.area !== 'project') return;
-  const relative =
-    resolved.mount.guest === '/' ? guestPath : guestPath.slice(resolved.mount.guest.length);
-  if (relative === '/.rifty' || relative.startsWith('/.rifty/')) {
+  if (projectReserved(resolved.mount, guestPath)) {
     throw new TypeError(`Invalid project path: ${guestPath}`);
   }
 }

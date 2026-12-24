@@ -28,13 +28,13 @@ apps/playground/dist                              # publish dir
 `pnpm build` builds all libraries then the playground (`vite build`). Output
 includes the hashed worker chunks (`kernel-worker-*.js`, `owner-worker-*.js`,
 `node-worker-*.js`, `dev-server-worker-*.js`, `typescript-worker-*.js`, plus
-their shared `chunk-*.js` modules and sibling `quickjs.wasm`), emitted through
+their shared `chunk-*.js` modules and siblings `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`), emitted through
 the shared Workbench esbuild splitting graph (`buildWorkbenchWorkerGraph`) via
 the playground's build plugin so `?worker&url` entries share one runtime per
-realm (ADR-0073). `quickjs.wasm` is unhashed: `netlify.toml` and
+realm (ADR-0073). The `.wasm` files are unhashed: `netlify.toml` and
 `apps/playground/public/_headers` set no `Cache-Control: immutable`, so Netlify
-revalidates it on deploy; other hosts must not apply `immutable` caching to
-unhashed `quickjs.wasm`. A deployed REPL crashing with `[worker error] undefined`
+revalidates them on deploy; other hosts must not apply `immutable` caching to
+them. A deployed REPL crashing with `[worker error] undefined`
 means that bundling regressed.
 
 ## Deploy

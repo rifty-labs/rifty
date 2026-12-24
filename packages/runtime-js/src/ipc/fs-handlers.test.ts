@@ -3,13 +3,22 @@ import {
   SyncRpcDispatcher,
   createSabRing,
   decodeReply,
-  encodeRequest,
+  encodeBinaryRequest,
 } from '@riftydev/kernel';
 import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
-import { FS_METHODS, FS_RPC_CHUNK, bytesToBase64 } from './fs-rpc-protocol.ts';
+import {
+  FS_METHODS,
+  FS_RPC_CHUNK,
+  decodeFsWriteChunkRequest,
+  encodeFsWriteChunkRequest,
+} from './fs-rpc-protocol.ts';
+
+/** An `fs.writeChunk` piece (the first, else a later one) as the owner handler receives it. */
+const firstChunk = (path: string, bytes: Uint8Array, first = true) =>
+  decodeFsWriteChunkRequest(encodeFsWriteChunkRequest(path, bytes, first, undefined));
 
 /** Collect registered handlers into a map by driving a fake dispatcher. */
 function handlersOf(vfs: MemoryFsSync, guard?: VfsMutationGuard) {
@@ -26,12 +35,9 @@ describe('installRuntimeJsFsHandlers', () => {
   it('serves stat/exists/write/read round-trip', async () => {
     const vfs = new MemoryFsSync();
     const t = handlersOf(vfs);
-    const write = t.get(FS_METHODS.writeChunk)!({
-      path: '/a.txt',
-      b64: bytesToBase64(new TextEncoder().encode('hi')),
-      offset: 0,
-      truncate: true,
-    });
+    const write = t.get(FS_METHODS.writeChunk)!(
+      firstChunk('/a.txt', new TextEncoder().encode('hi')),
+    );
     expect(write).toBeNull();
     expect(await t.get(FS_METHODS.exists)!({ path: '/a.txt' })).toBe(true);
     expect(((await t.get(FS_METHODS.stat)!({ path: '/a.txt' })) as { size?: number }).size).toBe(2);
@@ -46,12 +52,9 @@ describe('installRuntimeJsFsHandlers', () => {
   it('readChunk returns a ranged slice and empty at EOF', async () => {
     const vfs = new MemoryFsSync();
     const big = new Uint8Array(FS_RPC_CHUNK + 10).fill(7);
-    await handlersOf(vfs).get(FS_METHODS.writeChunk)!({
-      path: '/b.bin',
-      b64: bytesToBase64(big),
-      offset: 0,
-      truncate: true,
-    });
+    const write = handlersOf(vfs).get(FS_METHODS.writeChunk)!;
+    await write(firstChunk('/b.bin', big.subarray(0, FS_RPC_CHUNK)));
+    await write(firstChunk('/b.bin', big.subarray(FS_RPC_CHUNK), false));
     const t = handlersOf(vfs);
     const c0 = (await t.get(FS_METHODS.readChunk)!({
       path: '/b.bin',
@@ -96,12 +99,7 @@ describe('installRuntimeJsFsHandlers', () => {
     });
 
     expect(
-      handlers.get(FS_METHODS.writeChunk)!({
-        path: '/written.txt',
-        b64: bytesToBase64(new Uint8Array([5])),
-        offset: 0,
-        truncate: true,
-      }),
+      handlers.get(FS_METHODS.writeChunk)!(firstChunk('/written.txt', new Uint8Array([5]))),
     ).toBeNull();
     expect(handlers.get(FS_METHODS.mkdir)!({ path: '/made', recursive: false })).toBeNull();
     expect(
@@ -148,15 +146,10 @@ describe('installRuntimeJsFsHandlers', () => {
     const { sab, ring } = createSabRing({ payloadCapacity: 512 });
     const caller = SabRing.attach(sab, 512);
     caller.writeRequest(
-      encodeRequest({
-        method: FS_METHODS.writeChunk,
-        payload: {
-          path: '/guarded.txt',
-          b64: bytesToBase64(new Uint8Array([7])),
-          offset: 0,
-          truncate: true,
-        },
-      }),
+      encodeBinaryRequest(
+        FS_METHODS.writeChunk,
+        encodeFsWriteChunkRequest('/guarded.txt', new Uint8Array([7]), true, undefined),
+      ),
     );
 
     dispatcher.pumpOnce(ring);

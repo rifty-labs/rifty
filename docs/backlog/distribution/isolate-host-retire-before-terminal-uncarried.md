@@ -25,6 +25,13 @@ isolate ended and its own RSS reads over the line with no arriving request to ex
 `memory, gone, retire` after a heap limit). Retire before the terminal frame stays the rule when the read is over the line by an
 arriving request alone; that case is still uncarried.
 
+2026-12-23 (PR #1035): the subtle-pending `retire` in `cancel()` (`child/main.ts`, sent before `dispose()`) is uncarried too.
+`report()` also sends `retire` before the terminal frame while a host job is pending, so a mutant deleting the `cancel()` one leaves
+`crypto-subtle` "shared-worker neighbour isolation…" green (`retire:0, exit:2, gone:2` either way; scratch copy of the row on a
+mutated `dist/child.js`, 2/2); deleting both reds it (`retire:0` absent, the probe joins the old worker). The `cancel()` one is
+earlier (before `dispose()`, not after the unwind: a call placed between lands beside the job still on libuv) and the only immediate one
+for a run that never unwinds (a builtin ignoring termination; else retired `STUCK_GRACE_MS` later): either is the open carrier.
+
 ## Challenge
 
 challenge: 2026-11-19 — finding capture; no premise critic (README §Challenge)

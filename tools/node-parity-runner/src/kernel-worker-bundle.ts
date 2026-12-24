@@ -57,6 +57,9 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
   'pkg:@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.mjs': 'import.meta.url',
   // `createRequire(import.meta.url).resolve('@riftydev/net/sql.wasm')` from packages/net (Node branch).
   'packages/net/src/sqlite/engine.ts': 'import.meta.url',
+  // `new URL('./node-crypto.wasm', import.meta.url)` — the wasm beside it.
+  'packages/runtime-js/src/node-crypto/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/zlib-engine/generated/asset-url.ts': 'import.meta.url',
   // CommonJS glue: `typeof __filename`, `__dirname + '/'` locate sql-wasm.wasm.
   'pkg:sql.js/dist/sql-wasm.js': '__dirname/__filename',
 };
@@ -67,6 +70,9 @@ const LOCATION_INERT: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/ipc/node-runtime.ts': 'import.meta.resolve: in a comment',
   'packages/runtime-js/src/module-loader/import-meta-resolve-parent.ts':
     'import.meta.resolve: in a comment and a string',
+  // ADR-0631: the transform code's identity in the store key, not a location; bundled it names the
+  // bundle, which is that code.
+  'packages/runtime-js/src/module-loader/esm-transform-store.ts': 'import.meta.url: code identity',
 };
 
 /** Non-builtin externals the bundle may load at runtime, each with why it is no CJS-from-ESM. */

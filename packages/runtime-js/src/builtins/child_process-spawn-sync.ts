@@ -149,7 +149,6 @@ export function spawnSync(
     const launch = readNodeEntryBootstrapIfPresent()?.launch;
     if (
       invocation.kind === 'entry' &&
-      invocation.arg !== '-' &&
       api &&
       isSabIpcSupported() &&
       launch?.remoteFsRoot &&

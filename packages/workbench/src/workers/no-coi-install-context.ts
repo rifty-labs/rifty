@@ -1,4 +1,4 @@
-import { bindHostFetch } from '@riftydev/io';
+import { bindHostFetch } from '@riftydev/io/internal/primitives';
 import { asyncVfs } from '@riftydev/vfs/internal';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';

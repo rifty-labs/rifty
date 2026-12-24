@@ -22,7 +22,8 @@ export interface CheckedDepSnapshot {
     readonly files: readonly SnapshotFile[];
   };
   readonly nodeModules: {
-    readonly version: 1;
+    /** 2: the tree has permission bits or links (ADR-0596). */
+    readonly version: 1 | 2;
     readonly root: string;
     readonly files: readonly SnapshotFile[];
   };
@@ -94,7 +95,7 @@ function parseSnapshot(json: string, label: string): CheckedDepSnapshot {
         file.encoding === 'base64' &&
         typeof file.content === 'string',
     ) ||
-    snapshot.nodeModules?.version !== 1 ||
+    (snapshot.nodeModules?.version !== 1 && snapshot.nodeModules?.version !== 2) ||
     typeof snapshot.nodeModules.root !== 'string' ||
     !Array.isArray(files) ||
     !files.every(

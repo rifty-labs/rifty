@@ -42,6 +42,7 @@ export const SOURCE_LANES = new Set([
   'check:third-party-notices',
   'check:arch',
   'zlib-wasm:rebuild',
+  'node-crypto:rebuild',
   'test:run',
   'test:parity',
 ]);
@@ -301,6 +302,7 @@ export const STAGES = {
     'check:url-legacy-drift',
     'check:node-path-drift',
     'check:zlib-wasm-drift',
+    'check:node-crypto-drift',
     'check:node-encoding-drift',
     'check:node-blob-drift',
     'check:node-url-drift',
@@ -308,6 +310,7 @@ export const STAGES = {
     'check:node-streams-drift',
     'check:node-events-drift',
     'check:node-perf-drift',
+    'check:node-serdes-drift',
     'check:node-primordials-drift',
     'check:node-comparisons-drift',
     'check:primordials-only',
@@ -326,6 +329,7 @@ export const STAGES = {
     'check:file-size',
     'check:install-stamp-writers',
     'check:runtime-adapter-boundary', // ADR-0308
+    'check:no-coi-start-streams', // ADR-0620: sources only, in memory
     // manifest rules, no build: an `unshipped` mark names a docs/backlog unit (a process file)
     'check:third-party-manifest',
     'refs:check',
@@ -341,6 +345,7 @@ export const STAGES = {
     'check:sync-sha256-cores',
     'backlog:check',
     'zlib-wasm:rebuild', // ADR-0573: the pinned toolchain rebuilds the committed zlib.wasm bytes
+    'node-crypto:rebuild', // ADR-0630: the same toolchain, node-crypto.wasm
   ],
   test: ['test:run', 'test:parity'],
 };
@@ -368,6 +373,7 @@ export const PROCESS_BLIND = new Set([
   'check:url-legacy-drift',
   'check:node-path-drift',
   'check:zlib-wasm-drift',
+  'check:node-crypto-drift',
   'check:node-encoding-drift',
   'check:node-blob-drift',
   'check:node-url-drift',
@@ -375,6 +381,7 @@ export const PROCESS_BLIND = new Set([
   'check:node-streams-drift',
   'check:node-events-drift',
   'check:node-perf-drift',
+  'check:node-serdes-drift',
   'check:node-primordials-drift',
   'check:node-comparisons-drift',
   'check:primordials-only',
@@ -393,6 +400,7 @@ export const PROCESS_BLIND = new Set([
   'check:file-size',
   'check:install-stamp-writers',
   'check:runtime-adapter-boundary',
+  'check:no-coi-start-streams',
   'build:libs',
   'build:playground',
   'check:es-floor',
@@ -402,6 +410,7 @@ export const PROCESS_BLIND = new Set([
   'check:arch',
   'check:sync-sha256-cores',
   'zlib-wasm:rebuild',
+  'node-crypto:rebuild',
 ]);
 
 /** @type {Task[]} */

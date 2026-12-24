@@ -1,6 +1,12 @@
 // ADR-0621: an absence group fills only names no group has; a composed module always wins.
-import { expect, it } from 'vitest';
-import { childProcessAbsent, netAbsent, wasiAbsent } from './absent-builtins.ts';
+import { expect, it, vi } from 'vitest';
+import {
+  childProcessAbsent,
+  netAbsent,
+  sqliteAbsent,
+  vmAbsent,
+  wasiAbsent,
+} from './absent-builtins.ts';
 import {
   type BuiltinGroup,
   connectHttpTls,
@@ -36,6 +42,27 @@ it("names net on base's tls.connect, net's route, when no group registered it", 
   expect(() => connectHttpTls?.(443, 'example.invalid')).toThrow(
     "Not implemented: tls.connect (node:net is not in this sandbox: add the 'net' capability)",
   );
+});
+
+it("names readline on base's FileHandle.readLines, readline's route, and gives way to the group in either order", async () => {
+  const refusal =
+    "Not implemented: FileHandle.readLines (node:readline is not in this sandbox: add the 'readline' capability)";
+  const Interface = class {};
+  // Absence first, then the group's registration: the group's.
+  vi.resetModules();
+  let registry = await import('./builtin-registry.ts');
+  let absent = await import('./absent-builtins.ts');
+  registry.registerBuiltins([absent.readlineAbsent]);
+  expect(() => registry.readLinesInterface?.()).toThrow(refusal);
+  registry.registerReadLines(() => Interface);
+  expect(registry.readLinesInterface?.()).toBe(Interface);
+  // The group first: its absence listed after replaces nothing.
+  vi.resetModules();
+  registry = await import('./builtin-registry.ts');
+  absent = await import('./absent-builtins.ts');
+  registry.registerReadLines(() => Interface);
+  registry.registerBuiltins([absent.readlineAbsent]);
+  expect(registry.readLinesInterface?.()).toBe(Interface);
 });
 
 it('builds Node’s names with the guest’s array iterator replaced before the first load', () => {
@@ -165,6 +192,51 @@ it('throws by name on use while a guest-installed `Object.prototype.get` / `set`
       }
       expect(thrown, key).toBeInstanceOf(NotImplementedError);
       expect((thrown as NotImplementedError).feature, key).toBe(feature);
+    }
+  }
+});
+
+it("a function whose call gives a promise in Node rejects by name at call and `new`, by the realm's Promise", async () => {
+  const custom = Symbol.for('nodejs.util.promisify.custom');
+  const load = (group: BuiltinGroup, module: string) =>
+    (group.builtins[module] as () => Record<string, Record<symbol, unknown>>)();
+  const childProcess = load(childProcessAbsent, 'child_process');
+  const uses = [
+    ['vm.measureMemory', load(vmAbsent, 'vm').measureMemory, 'vm'],
+    ['sqlite.backup', load(sqliteAbsent, 'sqlite').backup, 'sqlite'],
+    [
+      'child_process.exec[Symbol(nodejs.util.promisify.custom)]',
+      childProcess.exec?.[custom],
+      'child-process',
+    ],
+    [
+      'child_process.execFile[Symbol(nodejs.util.promisify.custom)]',
+      childProcess.execFile?.[custom],
+      'child-process',
+    ],
+  ] as const;
+  const intrinsic = Promise;
+  for (const [feature, fn, capability] of uses) {
+    const why = `node:${feature.split('.')[0]} is not in this sandbox: add the '${capability}' capability`;
+    const f = fn as (...args: unknown[]) => Promise<unknown>;
+    // A guest's `Promise` replaced before the call changes nothing.
+    let called: unknown;
+    let made: unknown;
+    globalThis.Promise = (() => {}) as unknown as PromiseConstructor;
+    try {
+      called = f();
+      made = new (f as unknown as new () => unknown)();
+    } finally {
+      globalThis.Promise = intrinsic;
+    }
+    for (const promise of [called, made]) {
+      expect(promise, feature).toBeInstanceOf(intrinsic);
+      await expect(promise, feature).rejects.toThrow(`Not implemented: ${feature} (${why})`);
+      // Node's `exec` promise carries its `child`: a read of it throws by name too.
+      const child = () => (promise as { child?: unknown }).child;
+      if (capability === 'child-process')
+        expect(child, feature).toThrow(`Not implemented: ${feature}`);
+      else expect(child(), feature).toBeUndefined();
     }
   }
 });

@@ -68,7 +68,12 @@ const SPEC = {
     dropExports: ['./streams/node'],
     // Node's lib/zlib.js on a core, for the zlib group only: no entry the core's importers load
     // holds it, so it never shares their files (ADR-0616).
-    addExports: { './internal/zlib': './src/streams/zlib.ts' },
+    addExports: {
+      './internal/zlib': './src/streams/zlib.ts',
+      // The root less its stream stack: the no-COI owner's start graph, apart from the stream core,
+      // which comes with what runs a program (ADR-0620).
+      './internal/primitives': './src/primitives.ts',
+    },
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },
     keywords: ['stream', 'buffer', 'eventemitter'],
@@ -86,7 +91,12 @@ const SPEC = {
   },
   '@riftydev/kernel': {
     dir: 'packages/kernel',
-    addExports: { './internal': './src/internal/index.ts' },
+    addExports: {
+      './internal': './src/internal/index.ts',
+      // Handler table + codecs: the no-COI owner's start graph, apart from ProcessManager and
+      // Worker stdio, which come with what runs a program (ADR-0620).
+      './internal/rpc': './src/rpc-handlers.ts',
+    },
     sideEffects: ['./dist/worker-entry.js'],
     keywords: ['kernel', 'worker', 'ipc', 'sharedarraybuffer'],
   },
@@ -110,7 +120,19 @@ const SPEC = {
     sideEffects: ['./dist/index.js', './dist/worker.js'],
     removeDeps: ['acorn-walk'], // declared but never imported (ADR-0070 D6)
     // Source-only entry for the isolate bundle. Browser zlib imports the same engine directly.
-    dropExports: ['./zlib-engine'],
+    dropExports: ['./zlib-engine', './node-crypto.wasm', './zlib.wasm'],
+    // Beside the module that asks for it, in src and in dist (ADR-0640).
+    assetExports: {
+      './node-crypto.wasm': {
+        dev: './src/node-crypto/generated/node-crypto.wasm',
+        published: './dist/node-crypto.wasm',
+      },
+      './zlib.wasm': {
+        dev: './src/zlib-engine/generated/zlib.wasm',
+        published: './dist/zlib.wasm',
+      },
+    },
+    build: 'tsup && node ../../tools/publishing/copy-runtime-files.mjs',
     // execSync handler seam (ipc/exec-sync-handler): a host realm that owns the
     // dispatcher (calls spawnWorker) registers the 'execSync' handler here so
     // kernel-spawned guests run execSync end-to-end (e.g. the COI-Worker e2e
@@ -124,6 +146,7 @@ const SPEC = {
       // subpath each, so what a list leaves out is out of the entry's graph, not up to tree shaking.
       './internal/builtins/base': './src/builtins/groups/base.ts',
       './internal/builtins/child-process': './src/builtins/groups/child-process.ts',
+      './internal/builtins/readline': './src/builtins/groups/readline.ts',
       './internal/builtins/vm': './src/builtins/groups/vm.ts',
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
       './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',
@@ -307,7 +330,8 @@ function buildExportsAndEntries(orig, spec) {
   for (const [key, val] of Object.entries(devExports)) {
     if (spec.dropExports?.includes(key)) continue;
     // A built asset (`./dist/…`) is a build output, never a tsup input (tsup cleans dist).
-    if (spec.assetExports?.[key]?.startsWith('./dist/')) continue;
+    const asset = spec.assetExports?.[key];
+    if (typeof asset === 'string' && asset.startsWith('./dist/')) continue;
     const distKey = key === '.' ? 'index' : key.replace(/^\.\//, '');
     entries[distKey] = val.replace(/^\.\//, '');
     pubExports[key] = { types: `./dist/${distKey}.d.ts`, import: `./dist/${distKey}.js` };
@@ -315,11 +339,11 @@ function buildExportsAndEntries(orig, spec) {
   // assetExports: dev + published static-asset subpaths that are NOT JS entries
   // (no tsup bundling, no .d.ts) — e.g. a vendored JSON the consumer fetches by
   // URL. Same committed path in dev and the published tarball (the file is listed
-  // in `files`). Added to both export maps AFTER the JS entries so it never
-  // becomes a tsup entry.
+  // in `files`), unless the build copies it: `{ dev, published }`. Added to both
+  // export maps AFTER the JS entries so it never becomes a tsup entry.
   for (const [key, val] of Object.entries(spec.assetExports ?? {})) {
-    devExports[key] = val;
-    pubExports[key] = val;
+    devExports[key] = val.dev ?? val;
+    pubExports[key] = val.published ?? val;
   }
   return { devExports, pubExports, entries };
 }

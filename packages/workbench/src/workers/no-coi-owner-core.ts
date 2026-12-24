@@ -1,11 +1,11 @@
-import { getKernelHandlers } from '@riftydev/kernel/internal';
+import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
 import type { CommandContext } from '@riftydev/shell';
 import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 /// <reference lib="webworker" />
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type {
   SerializedRuntimeError,
   ToolchainActivationState,
@@ -332,6 +332,14 @@ async function startInstalledBin(
     const started = await net.startBin(
       input,
       await (await ownerTwins()).launch(input.cwd, input.binPath),
+      {
+        onOutput: (chunk, stream) => self.postMessage({ type: stream, chunk }),
+        // Its failure closes the Worker: what the bin wrote is saved first, as after a `runBin`.
+        saveWrites: () =>
+          flushMirror().catch((failure: Error) =>
+            self.postMessage({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
+          ),
+      },
     );
     residentPort = started.port;
     void started.completion.catch((error: unknown) => {

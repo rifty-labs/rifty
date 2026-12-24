@@ -1,0 +1,1 @@
+- The terminal continues an unfinished line on Enter (open quote, list, `if`, group, here-document) and keeps the lines of a paste.

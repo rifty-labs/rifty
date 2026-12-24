@@ -5,7 +5,7 @@
  * install state.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import type { InstallOptions } from './installer.ts';
@@ -108,6 +108,16 @@ export function selectRootDependencyEdges(maps: RootLockfileDependencyMaps): {
     else delete dependencies[name];
   }
   return { dependencies, optionalDependencies };
+}
+
+/** npm: a name in both maps is optional. */
+export function requiredDependencyEdges(
+  dependencies: Record<string, string> | undefined,
+  optionalDependencies: Record<string, string> | undefined,
+): Record<string, string> {
+  const required = { ...dependencies };
+  for (const name of Object.keys(optionalDependencies ?? {})) delete required[name];
+  return required;
 }
 
 function isInstallOptions(value: unknown): value is InstallOptions {

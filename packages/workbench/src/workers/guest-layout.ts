@@ -10,6 +10,8 @@ export const DEFAULT_PUBLIC_PROJECT_ROOT = '/home/project';
 export const TWIN_PREFIX = '.twin+';
 export const GUEST_TMP = '/tmp';
 export const GUEST_HOME = '/home/rifty';
+/** The npm image's guest root: read-only (`owner-npm-image.ts`). */
+export const NPM_IMAGE_ROOT = '/usr/local/lib/node_modules/npm';
 
 export type GuestArea = 'project' | 'tmp' | 'home' | 'twin' | 'local';
 
@@ -163,4 +165,27 @@ export function guestText(layout: GuestLayout, text: string): string {
     result = result.replaceAll(mount.owner, mount.guest === '/' ? '' : mount.guest);
   }
   return result;
+}
+
+/**
+ * Whether a guest of this layout can write `path` itself: inside a project (not its reserved
+ * `.rifty`), `/tmp`, home or `/usr/local` mount, not under the npm image. Twin mounts are added
+ * per realm, never here.
+ */
+export function guestCanWrite(layout: GuestLayout, path: string): boolean {
+  let resolved: GuestResolution;
+  try {
+    resolved = resolveGuestPath(layout, path);
+  } catch {
+    return false;
+  }
+  if (resolved.kind !== 'mount' || normalizePath(path) !== path) return false;
+  if (resolved.mount.area === 'project') return !projectReserved(resolved.mount, path);
+  return !(resolved.mount.area === 'local' && contains(NPM_IMAGE_ROOT, path));
+}
+
+/** In the project's top-level `.rifty` (ADR-0280; twins mount there), wherever the project is mounted. */
+export function projectReserved(mount: GuestMount, path: string): boolean {
+  const relative = mount.guest === '/' ? path : path.slice(mount.guest.length);
+  return relative === '/.rifty' || relative.startsWith('/.rifty/');
 }

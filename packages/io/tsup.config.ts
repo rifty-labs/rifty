@@ -9,6 +9,7 @@ export default defineConfig({
     errors: 'src/errors.ts',
     internal: 'src/util/index.ts',
     'internal/zlib': 'src/streams/zlib.ts',
+    'internal/primitives': 'src/primitives.ts',
     'stream-host': 'src/streams/host.ts',
   },
   format: ['esm'],

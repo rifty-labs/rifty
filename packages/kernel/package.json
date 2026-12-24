@@ -22,7 +22,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./worker-entry": "./src/worker-entry.ts",
-    "./internal": "./src/internal/index.ts"
+    "./internal": "./src/internal/index.ts",
+    "./internal/rpc": "./src/rpc-handlers.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -42,6 +43,10 @@
       "./internal": {
         "types": "./dist/internal.d.ts",
         "import": "./dist/internal.js"
+      },
+      "./internal/rpc": {
+        "types": "./dist/internal/rpc.d.ts",
+        "import": "./dist/internal/rpc.js"
       }
     }
   },

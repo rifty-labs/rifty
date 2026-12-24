@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 /**
  * The frontend-build set's no-COI toolchain (epic no-coi-composable-sandbox, map item 5): base +
- * child processes + zlib + threads. Its owner is the core (`no-coi-owner-core.ts`) with the set's own composition
+ * child processes + zlib + threads (readline left out: `readlineAbsent`). Its owner is the core (`no-coi-owner-core.ts`) with the set's own composition
  * (ADR-0622): its program module (`no-coi-frontend-build-program.ts`) and its child module
  * (`no-coi-frontend-build-child.ts`), which the owner caches, so that module's imports count in
  * the owner's rows. Later PRs of the item 5 cut change here:
@@ -20,7 +20,8 @@ declare const self: DedicatedWorkerGlobalScope;
 // Before any import, so the realm's Resource Timing buffer holds every request it makes: the dev
 // server serves one module per source file, past the default 250 entries.
 performance.setResourceTimingBufferSize(1_000_000);
-// Fetched beside the module that lists it: no request waits for another.
+// Fetched beside the module that lists it: no request waits for another. io's root, as the program and
+// child modules import it: the absences come with what runs a program, never in the start graph.
 const zlib =
   new URL(self.location.href).searchParams.get('zlib') === 'none'
     ? async () => (await import('../../../packages/io/src/index.ts')).zlibAbsent

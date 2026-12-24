@@ -8,6 +8,7 @@ export default defineConfig({
     index: 'src/index.ts',
     'worker-entry': 'src/worker-entry.ts',
     internal: 'src/internal/index.ts',
+    'internal/rpc': 'src/rpc-handlers.ts',
   },
   format: ['esm'],
   dts: true,

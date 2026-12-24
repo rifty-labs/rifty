@@ -1,6 +1,7 @@
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
+import { clearInterval, setInterval } from '@riftydev/runtime-js/builtins/timers';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import '@riftydev/runtime-js';
 
@@ -205,5 +206,43 @@ describe('no-COI zlib termination faults', () => {
     expect(stopped).toMatchObject({ status: 'exited', exitCode, stdout: '' });
     expect(stopped.requiresTermination).toBeUndefined();
     expect(await run('node next.cjs')).toMatchObject({ exitCode: 0, stdout: 'next\n' });
+  });
+});
+
+describe('no-COI fs.watch across commands', () => {
+  const native = { setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval };
+  beforeAll(() => void Object.assign(globalThis, { setInterval, clearInterval }));
+  afterAll(() => void Object.assign(globalThis, native));
+  const WRITE = `require('node:timers').setTimeout(() => fs.appendFileSync('/project/f', 'x'), 10);`;
+  it.each([
+    // The catch keeps the exit signal from the test's host, whose timer it would escape.
+    // The next poll comes due before the exit is cleaned up.
+    [
+      'exited in its listener',
+      `fs.watch('/project/f', { interval: 2 }, () => {
+        try { process.exit(3); } catch {}
+        for (const end = Date.now() + 30; Date.now() < end; );
+      });`,
+      3,
+    ],
+    [
+      'ended while it watched',
+      "fs.watch('/project/f', { interval: 2, persistent: false }, () => {});",
+      0,
+    ],
+  ])('hears a write after a command that %s', async (_name, watching, exitCode) => {
+    const { run } = fixture({
+      '/project/f': '0',
+      '/project/first.cjs': `const fs = require('node:fs'); ${watching} ${WRITE}`,
+      '/project/second.cjs': `
+        const fs = require('node:fs');
+        const watcher = fs.watch('/project/f', { interval: 2 }, () => { console.log('heard'); watcher.close(); });
+        ${WRITE}
+      `,
+    });
+    for (let round = 0; round < 4; round++) {
+      expect(await run('node first.cjs')).toMatchObject({ status: 'exited', exitCode });
+      expect(await run('node second.cjs')).toMatchObject({ exitCode: 0, stdout: 'heard\n' });
+    }
   });
 });

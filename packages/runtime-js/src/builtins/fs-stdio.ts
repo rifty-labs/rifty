@@ -4,6 +4,7 @@ import { checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
 import { Stats } from './fs-stats.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
+import { bytesOf } from './view-bytes.ts';
 
 import {
   PROCESS_FDS,
@@ -31,7 +32,7 @@ export function closeStdin(): void {
   assertInput('close').close();
 }
 export function readStdinSync(
-  buffer: Uint8Array,
+  buffer: ArrayBufferView,
   offset: number,
   length: number,
   position: number | null,
@@ -39,16 +40,16 @@ export function readStdinSync(
   const source = assertInput('read');
   if (position !== null) throw fsError('ESPIPE', undefined, 'read');
   const bytes = source.readSync(length);
-  buffer.set(bytes, offset);
+  bytesOf(buffer, offset, bytes.length).set(bytes);
   return bytes.length;
 }
 export function readStdin(
-  buffer: Uint8Array,
+  buffer: ArrayBufferView,
   options: { offset?: number; length?: number; position?: number | bigint | null },
-  callback: (error: NodeJS.ErrnoException | null, count?: number, buffer?: Uint8Array) => void,
+  callback: (error: NodeJS.ErrnoException | null, count?: number, buffer?: ArrayBufferView) => void,
 ): void {
   const offset = options.offset ?? 0;
-  const length = options.length ?? buffer.length - offset;
+  const length = options.length ?? buffer.byteLength - offset;
   checkedSliceBounds(buffer, offset, length);
   const source = assertInput('read');
   if (readPositionOf(options.position, length) !== null) throw fsError('ESPIPE', undefined, 'read');
@@ -57,7 +58,7 @@ export function readStdin(
       runNodeCallback(callback, error);
       return;
     }
-    buffer.set(bytes!, offset);
+    bytesOf(buffer, offset, bytes!.length).set(bytes!);
     runNodeCallback(callback, null, bytes!.length, buffer);
   });
 }

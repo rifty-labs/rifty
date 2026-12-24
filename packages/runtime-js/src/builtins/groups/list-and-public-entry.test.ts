@@ -1,9 +1,16 @@
-import { listBuiltins, loadBuiltin, registerBuiltin, registerBuiltins } from '@riftydev/io';
+import {
+  listBuiltins,
+  loadBuiltin,
+  readLinesInterface,
+  registerBuiltin,
+  registerBuiltins,
+} from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { groupHooks } from '../../internal/group-hooks.ts';
 import { baseBuiltins } from './base.ts';
 import { childProcessBuiltins } from './child-process.ts';
+import { readlineBuiltins } from './readline.ts';
 import { vmBuiltins } from './vm.ts';
 import { wasiBuiltins } from './wasi.ts';
 import { workerThreadsBuiltins } from './worker-threads.ts';
@@ -14,6 +21,7 @@ it("keeps a host's modules when a public entry loads into a realm with a list", 
     baseBuiltins,
     childProcessBuiltins,
     workerThreadsBuiltins,
+    readlineBuiltins,
     vmBuiltins,
     wasiBuiltins,
     zlibBuiltins,
@@ -22,6 +30,8 @@ it("keeps a host's modules when a public entry loads into a realm with a list", 
   const { loadQuickjs, zlib } = groupHooks;
   expect(loadQuickjs).toBeDefined();
   expect(zlib).toBeDefined();
+  const readLines = readLinesInterface;
+  expect(readLines).toBeDefined();
   const own = Object.fromEntries(names.map((name) => [name, { own: name }]));
   for (const name of names) registerBuiltin(name, () => own[name]);
 
@@ -33,4 +43,5 @@ it("keeps a host's modules when a public entry loads into a realm with a list", 
   for (const name of names) expect(loadBuiltin(name), name).toBe(own[name]);
   expect(groupHooks.loadQuickjs).toBe(loadQuickjs);
   expect(groupHooks.zlib).toBe(zlib);
+  expect(readLinesInterface).toBe(readLines);
 });

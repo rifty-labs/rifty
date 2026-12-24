@@ -8,7 +8,7 @@
  * `DataView`, `Map`, `String.fromCharCode`), so it runs in the bare isolate and in the consumer.
  * The reader trusts no state: one taken after guest code ran comes from the guest's realm.
  */
-import type { ModuleAnalysis } from '@riftydev/runtime-js/internal/module-analysis';
+import type { ModuleAnalysis } from '@riftydev/runtime-js/internal';
 import {
   BLOB_FRAME,
   type Entry,
@@ -145,8 +145,7 @@ function analysisText(a: ModuleAnalysis | undefined): string {
   return JSON.stringify([
     a.syntax ?? '',
     cjs === undefined ? null : cjs.helpers,
-    edits(cjs?.imports),
-    edits(cjs?.functions),
+    edits(cjs?.edits),
   ]);
 }
 
@@ -175,21 +174,15 @@ const editsOf = (flat: readonly (number | string)[] | null): Edits | undefined =
 function analysisOf(text: string): ModuleAnalysis {
   const record = jsonParse(text) as [
     '' | 'cjs' | 'esm',
-    string[] | null,
-    (number | string)[] | null,
+    [string, string] | null,
     (number | string)[] | null,
   ];
   const syntax = record[0];
   const helpers = record[1];
-  const imports = record[2];
-  const functions = record[3];
   return {
     __proto__: null,
     syntax: syntax === '' ? undefined : syntax,
-    cjs:
-      helpers === null
-        ? undefined
-        : { __proto__: null, helpers, imports: editsOf(imports), functions: editsOf(functions) },
+    cjs: helpers === null ? undefined : { __proto__: null, helpers, edits: editsOf(record[2]) },
   } as ModuleAnalysis;
 }
 

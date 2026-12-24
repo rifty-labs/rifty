@@ -207,6 +207,7 @@ export function createOwnerExecSyncRunner(
 export interface OwnerNodeEvalExecution {
   readonly kind: 'eval';
   readonly source: string;
+  readonly fromStdin?: true;
   readonly print: boolean;
   readonly execArgv: readonly string[];
 }
@@ -228,13 +229,21 @@ export function buildNodeChildSpawnSpec(
   runtimeBindings: readonly NodeEntryRuntimeBinding[] = [],
   stdoutIsFile?: boolean,
   stdinIsTTY = false,
+  stderrIsTTY?: boolean,
 ): SpawnWorkerSpec {
   const projectedBindings = projectOwnerChildRuntimeBindings(runtimeBindings, guestRoots);
   const common = {
     remoteFs: true,
     ...(guestRoots ?? {}),
     ...(previewScope === undefined ? {} : { previewScope }),
-    terminal: childTerminalBootstrap({ isTTY: tty, stdinIsTTY, cols, rows, stdoutIsFile }),
+    terminal: childTerminalBootstrap({
+      isTTY: tty,
+      stdinIsTTY,
+      stderrIsTTY,
+      cols,
+      rows,
+      stdoutIsFile,
+    }),
     runtimeBindings: projectedBindings,
   } as const;
   const launch: NodeEntryLaunch =
@@ -246,10 +255,7 @@ export function buildNodeChildSpawnSpec(
           nodeServe: true,
         }
       : {
-          kind: 'eval',
-          source: execution.source,
-          print: execution.print,
-          execArgv: execution.execArgv,
+          ...execution,
           ...common,
         };
   const workerEntry = buildNodeEntryWorkerEntry(nodeEntryUrl, nodeWorkerRuntimeEnv, launch);
@@ -339,6 +345,7 @@ export function createOwnerChildNodeExecutor(
           reservation.snapshot.runtimeBindings,
           ctx.stdoutIsFile,
           ctx.terminalInput !== undefined,
+          ctx.stderrIsTTY,
         ),
       );
     } catch (error) {
