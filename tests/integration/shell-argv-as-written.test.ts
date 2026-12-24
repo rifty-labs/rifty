@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
-import { NotImplementedError } from '../../packages/io/src/index.ts';
 import { NODE_PROCESS_IDENTITY } from '../../packages/runtime-js/src/builtins/process-identity.ts';
 import { buildChildExecutionPlan } from '../../packages/runtime-js/src/internal/node-entry-path.ts';
 import { classifyNodeInvocation } from '../../packages/runtime-js/src/node-cli-invocation.ts';
@@ -160,7 +159,7 @@ const PROBES: readonly Probe[] = [
     file: 'chainsh',
     args: ['./tool', 'x'],
   },
-  { id: 'M5', routes: ['spawn', 'typed'], path: P, file: './nw', args: ['x'] },
+  { id: 'M5', routes: ALL, path: P, file: './nw', args: ['x'] },
   { id: 'L1', routes: ALL, file: './envdeep', args: [] },
   // An `-S` option's operand is not node's script (R1, #938 review): node's own parse finds it.
   { id: 'N1', routes: ['spawn', 'typed'], dir: 'lnk', file: '../app.cjs', args: [] },
@@ -169,23 +168,15 @@ const PROBES: readonly Probe[] = [
 /**
  * Declared, rifty's reading pinned next to the live one (compat shell.md ⚠️, backlog
  * shell/sh-executor-dash-differences): spawn's errors are ENOENT/EACCES only (Node ENOTDIR); the
- * terminal reports a file as a directory as bash does (dash 127 `not found`); node options other than `-r`/`-C` are refused by name
- * (`child_process.spawn.node-option`, compat process.md); the terminal host's node keeps its named
- * gaps for any node option (`workbench.node.preload-context`, `bad option`; M5/N1 typed). Not here: E4 spawn and typed (`node ../up.cjs` from a linked cwd: runtime-js joins it with the
+ * terminal reports a file as a directory as bash does (dash 127 `not found`).
+ * Not here: E4 spawn and typed (`node ../up.cjs` from a linked cwd: runtime-js joins it with the
  * logical cwd, same backlog, pinned runtime-js/src/internal/node-entry-path.test.ts); E3 typed (the
  * Workbench hands a regular file in `.bin` to its launcher, `runtime-js.bin-launcher`, pinned
- * runtime-js/src/builtins/node-entry.test.ts); M5 exec (`exec node <option>`, refused by name).
+ * runtime-js/src/builtins/node-entry.test.ts).
  */
 const DECLARED: Readonly<Record<string, Cell>> = {
   'C3/spawn': { status: 'ENOENT', out: '', err: '' },
   'C3/typed': { status: 126, out: '', err: './node_modules/.bin/a/: Not a directory' },
-  'M5/spawn': { status: 'refused: badOption', out: '', err: '' },
-  'M5/typed': { status: 9, out: '', err: 'node: bad option: --no-warnings' },
-  'N1/typed': {
-    status: 1,
-    out: '',
-    err: '../app.cjs: Not implemented: workbench.node.preload-context',
-  },
 };
 
 type Cell = { readonly status: number | string | null; readonly out: string; readonly err: string };
@@ -233,21 +224,9 @@ function runNode(argv: readonly string[], cwd: string): [number | null, string, 
   });
   return [r.status, r.stdout, r.stderr];
 }
-/** A node argv runtime-js's launcher refuses by name (`child_process.spawn.node-option` …). */
+/** A node argv no probe has: no file to run. */
 class Refused extends Error {}
 const node = (argv: readonly string[], cwd: string): Cell => cell(...runNode(argv, cwd));
-/**
- * The terminal host's node (the Workbench's `node` command): runtime-js's parse, node options its
- * named gaps — pinned on the real host, workbench-project-runtime.test.ts «typed node file with
- * node options in its #! line».
- */
-function hosted(argv: readonly string[], cwd: string): Cell {
-  const invocation = classifyNodeInvocation(argv);
-  if (invocation.kind === 'badOption') return cell(9, '', `node: bad option: ${invocation.flag}`);
-  if (invocation.kind === 'entry' && invocation.execArgv !== undefined)
-    throw new NotImplementedError('workbench.node.preload-context');
-  return node(argv, cwd);
-}
 
 /** A sh process from `zero`, each `exec` taken as the Worker takes it (node: its physical cwd). */
 async function shProcess(
@@ -317,7 +296,7 @@ async function rifty(p: Probe, route: Route): Promise<Cell> {
     },
   });
   shell.registerCommand('node', async (argv, ctx) => {
-    const r = hosted(argv, ctx.cwd);
+    const r = node(argv, ctx.cwd);
     out.write(r.out);
     err.write(r.err);
     return r.status as number;

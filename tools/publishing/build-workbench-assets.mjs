@@ -76,6 +76,8 @@ export async function buildWorkbenchWorkerGraph({
   entryNames,
   chunkNames,
   minify = false,
+  // Whitespace and comments only: every binding keeps its name.
+  minifyWhitespace = false,
   sourcemap = false,
   footer = LINK,
   plugins = [],
@@ -101,6 +103,7 @@ export async function buildWorkbenchWorkerGraph({
     bundle: true,
     splitting: true,
     minify,
+    ...(minifyWhitespace ? { minifyWhitespace } : {}),
     sourcemap,
     format: 'esm',
     platform: 'browser',
@@ -179,12 +182,22 @@ export async function buildWorkbenchWorkerGraph({
   return { workerResult, entryOutputs, wasmSources: WORKBENCH_WASM_SOURCES };
 }
 
+/**
+ * The published worker graphs (COI, no-COI), whitespace-minified: hosts serve `dist/assets` as
+ * published and every guest process starts from it. Not `minify`: renamed bindings reach guests
+ * (`Stats` → `In`), and with `keepNames` renamed parameters and locals still show in `String(fn)`.
+ */
+export function buildPublishedWorkerGraphs(outdir = resolve(workbench, 'dist/assets')) {
+  return Promise.all([
+    buildWorkbenchWorkerGraph({ outdir, minifyWhitespace: true }),
+    buildWorkbenchWorkerGraph({ outdir, entries: NO_COI_WORKER_ENTRIES, minifyWhitespace: true }),
+  ]);
+}
+
 async function buildPublishedWorkbenchAssets() {
   const outdir = resolve(workbench, 'dist/assets');
-  const [{ workerResult }, { workerResult: noCoiResult }] = await Promise.all([
-    buildWorkbenchWorkerGraph({ outdir }),
-    buildWorkbenchWorkerGraph({ outdir, entries: NO_COI_WORKER_ENTRIES }),
-  ]);
+  const [{ workerResult }, { workerResult: noCoiResult }] =
+    await buildPublishedWorkerGraphs(outdir);
   // Workbench's native registration uses a classic Service Worker.
   const swResult = await build({
     absWorkingDir: root,

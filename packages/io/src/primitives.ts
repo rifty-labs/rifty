@@ -30,6 +30,7 @@ export {
   unpooledConcat,
   unpooledCopy,
   unpooledFromString,
+  unpooledWrap,
 } from './buffer.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export { transcode } from './buffer-transcode.ts';
@@ -111,10 +112,12 @@ export {
   validateGuestMaxCpus,
 } from './guest-max-cpus.ts';
 export {
-  inheritPageHeapSizeLimit,
-  inheritedPageHeapSizeLimit,
-  pageHeapSizeLimitForWorker,
-} from './host-heap-limit.ts';
+  type PageMemory,
+  inheritPageMemory,
+  inheritedPageMemory,
+  pageMemoryForWorker,
+} from './page-memory.ts';
+export { type TabMemory, readTabMemory } from './tab-memory.ts';
 export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,
