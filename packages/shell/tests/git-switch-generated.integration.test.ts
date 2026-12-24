@@ -254,7 +254,8 @@ function build(dir: string, state: State): void {
         return `M ${mode} inline ${path}\n${data(text)}`;
       })
       .join('')}\n`;
-  const blobs = LEAVES.map((leaf) => `blob\n${data(split(leaf)[1])}`).join('');
+  const staged = [...index.values()].filter((leaf) => leaf !== LINK);
+  const blobs = [...LEAVES, ...staged].map((leaf) => `blob\n${data(split(leaf)[1])}`).join('');
   const refs = 'reset refs/heads/n\nfrom refs/heads/main\n\n';
   must(
     dir,
