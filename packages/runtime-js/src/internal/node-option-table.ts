@@ -101,8 +101,8 @@ const NAMES: Record<NodeOptionType, string> = {
     force-node-api-uncaught-exceptions-policy. watch-preserve-output insecure-http-parser
     tls-max-v1.2 tls-min-v1.2 pending-deprecation report-uncaught-exception
     test-udp-no-try-send! expose-internals! experimental-inspector-network-resource! debug!
-    build-snapshot! print!* interactive! test-force-exit! inspect-brk-node! help!^
-    experimental-network-inspection! test! completion-bash!^ v8-options!^
+    build-snapshot! print!* interactive! test-force-exit! inspect-brk-node! help!^*
+    experimental-network-inspection! test! completion-bash!^ v8-options!^*
     experimental-test-module-mocks! experimental-test-coverage! prof-process!
     test-update-snapshots! experimental-default-config-file! check!*
     experimental-worker-inspection! experimental-storage-inspection! version!^* debug-brk!`,

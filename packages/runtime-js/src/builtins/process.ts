@@ -27,6 +27,7 @@ import {
   ref as refEventLoop,
   unref as unrefEventLoop,
 } from '../internal/event-loop-keepalive.ts';
+import { allowedNodeEnvironmentFlags } from '../internal/node-environment-flags.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -57,7 +58,7 @@ import { chdirTarget } from './process-chdir.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
-import { ProcessSignals } from './process-kill.ts';
+import { ProcessSignals, admittedFrame } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -101,11 +102,9 @@ let drainHead = 0;
 let promisePatched = false;
 
 /**
- * Per-Worker cwd cell (ADR-0019), a snapshot of the active `ProcessRecord.cwd`.
- * Realm-local module state: one process realm per Worker, so the cell is the
- * single source of truth read by `cwd()`/`getProcessCwd()` and written by
- * `chdir`/`setProcessCwd` AND seeded from `spec.cwd` at construction.
- * Default `/workspace` matches the runtime VFS bootstrap convention.
+ * The cwd cell (ADR-0019): a snapshot of the active `ProcessRecord.cwd`, one per Worker as its
+ * process is. Read by `cwd()`/`getProcessCwd()`, written by `chdir`/`setProcessCwd`, seeded from
+ * `spec.cwd` at construction. `/workspace` is the runtime VFS bootstrap's.
  */
 let currentCwd = '/workspace';
 
@@ -375,6 +374,7 @@ export class NodeProcess extends EventEmitter {
   memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
   loadEnvFile = envFileLoader(this);
+  allowedNodeEnvironmentFlags = allowedNodeEnvironmentFlags;
   getuid = getuid; // The account os.userInfo() reports (account.ts).
   geteuid = geteuid;
   getgid = getgid;
@@ -698,7 +698,7 @@ export class NodeProcess extends EventEmitter {
 
   #receiveControlFrame(value: unknown): IpcFrame | null {
     try {
-      return decodeIpcFrame(value);
+      return admittedFrame(decodeIpcFrame(value), this.#exit.exiting);
     } catch {
       this.#rejectControlFrame();
       return null;

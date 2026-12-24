@@ -101,6 +101,14 @@ export function emitSignal(process: SignalEmitter, signal: SignalName): void {
   for (const name of signalNames(signal)) process.emit(name, name, SIGNALS[name]);
 }
 
+/** Node's stopped loop brings an exiting process nothing; a descendant's signal or kill still passes. */
+export function admittedFrame(frame: IpcFrame, exiting: boolean): IpcFrame | null {
+  const forDescendant =
+    frame.kind === 'control:kill-tree' ||
+    (frame.kind === 'control:signal' && frame.pid !== undefined);
+  return exiting && !forDescendant ? null : frame;
+}
+
 export interface ProcessSignalsHost {
   readonly process: SignalEmitter & {
     readonly pid: number;

@@ -103,6 +103,8 @@
     "check:node-transferable-drift": "node tools/publishing/generate-node-transferable.mjs --check",
     "node-readline:generate": "node tools/publishing/generate-node-readline.mjs --write",
     "node-builtin-exports:generate": "node tools/publishing/generate-node-builtin-exports.mjs --write",
+    "node-cli-info:generate": "node tools/publishing/generate-node-cli-info.mjs --write",
+    "check:node-cli-info-drift": "node tools/publishing/generate-node-cli-info.mjs --check",
     "check:node-builtin-exports-drift": "node tools/publishing/generate-node-builtin-exports.mjs --check",
     "check:node-readline-drift": "node tools/publishing/generate-node-readline.mjs --check",
     "ada-wasm:generate": "node tools/publishing/generate-ada-wasm.mjs --write",
