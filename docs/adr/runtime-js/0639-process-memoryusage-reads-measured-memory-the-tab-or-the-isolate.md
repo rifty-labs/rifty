@@ -35,8 +35,12 @@ of `SharedArrayBuffer`, 120 of wasm memory:
 2. **Fields.** `rss` = all measured bytes; `heapUsed` = the `JavaScript` part, buffers and wasm
    included; `heapTotal` = `heapUsed` (the committed heap is not reported); `external` and
    `arrayBuffers` = `NaN` (not reported apart; `0` would deny buffers that exist).
-3. **Before the first result** (10–20 s): the page's own heap, a lower bound that corrects itself.
-4. **No measurement, no number.** Not cross-origin isolated, not Chromium, or the browser refuses:
+3. **Before the first result** (10–20 s), **and always where an isolated page's browser refuses to
+   measure** (no site isolation): the page's own heap, without the programs' Workers. The first corrects
+   itself, the second never does; it is read again on demand, as a measurement is. Not a throw: a
+   call that never throws in Node loses the program's own error handling (vitest 4's `vmThreads` and
+   `vmForks` pools wait forever), and the first call has already given that number.
+4. **No measurement, no number.** Not cross-origin isolated, or not Chromium:
    `NotImplementedError` naming the reason. The page's own heap is not used there: it never
    follows the program. Temporary for no-COI: the user has not decided that case; the source is one
    function, `readTabMemory`.
@@ -50,7 +54,7 @@ of `SharedArrayBuffer`, 120 of wasm memory:
 - A program shorter than one measurement sees only the page's heap, then nothing better.
 - `heapUsed / heapTotal` is always 1 after a measurement. JSON shows `null` for the `NaN` fields; a
   formatter that refuses `NaN` (`pretty-bytes`) throws on them.
-- A refusal is known only once asked, so the first call there returns the page's heap, calls after the refusal throw.
+- Where the browser refuses, nothing in the result tells the page's heap from a measurement; compat says so.
 
 ## Rejected
 

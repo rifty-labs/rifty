@@ -60,10 +60,19 @@ it('measures only once a program asked, and again only for a result over 10 s ol
   expect(measure).toHaveBeenCalledTimes(2);
 });
 
-it('a browser that refuses to measure leaves no number standing for the tab', async () => {
-  const { read } = await page(() => Promise.reject(new DOMException('no', 'SecurityError')));
+it('a browser that refuses to measure: the page’s own heap stands, read again, never a refusal', async () => {
+  const measure = vi.fn(() => Promise.reject(new DOMException('no', 'SecurityError')));
+  const { read, memory } = await page(measure);
+  expect(read()).toEqual({ rss: 8 * MiB, heapTotal: 8 * MiB, heapUsed: 3 * MiB });
+  await vi.waitFor(() => expect(measure).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read()).toEqual({ rss: 8 * MiB, heapTotal: 8 * MiB, heapUsed: 3 * MiB });
+  memory.usedJSHeapSize = 5 * MiB;
+  await vi.advanceTimersByTimeAsync(10_000);
   read();
-  await vi.waitFor(() => expect(read()).toMatch(/refused to measure the tab.*site isolation/));
+  await vi.waitFor(() =>
+    expect(read()).toEqual({ rss: 8 * MiB, heapTotal: 8 * MiB, heapUsed: 5 * MiB }),
+  );
 });
 
 it('a page that is not cross-origin isolated shares no reading, its own heap included', async () => {

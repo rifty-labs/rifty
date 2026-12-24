@@ -32,7 +32,6 @@ const FRESH_MS = 10_000;
 // (the next one is written beside the one readers may be taking).
 const ASKED = 0;
 const CURRENT = 1;
-const REFUSED = -1;
 const PAGE_HEAP = 0;
 const CELL_BYTES = 8;
 const FIELDS = 3;
@@ -84,33 +83,31 @@ async function serve(tab: TabMemoryBuffer, performance: PagePerformance): Promis
     try {
       measured = await performance.measureUserAgentSpecificMemory?.();
     } catch {
-      // No site isolation: this browser never measures the tab.
+      // No site isolation: this browser never measures the tab, the page's own heap stands.
     }
-    if (measured === undefined) {
-      Atomics.store(cells, CURRENT, REFUSED);
-      return;
+    if (measured !== undefined) {
+      // Live bytes right after a GC; the committed heap is not reported, so it is at least the used one.
+      let heap = 0;
+      for (const { bytes, types } of measured.breakdown)
+        if (types.includes('JavaScript')) heap += bytes;
+      const next = Atomics.load(cells, CURRENT) === 1 ? 2 : 1;
+      readingAt(tab, next).set([measured.bytes, heap, heap]);
+      Atomics.store(cells, CURRENT, next);
     }
-    // Live bytes right after a GC; the committed heap is not reported, so it is at least the used one.
-    let heap = 0;
-    for (const { bytes, types } of measured.breakdown)
-      if (types.includes('JavaScript')) heap += bytes;
-    const next = Atomics.load(cells, CURRENT) === 1 ? 2 : 1;
-    readingAt(tab, next).set([measured.bytes, heap, heap]);
-    Atomics.store(cells, CURRENT, next);
     await new Promise((resolve) => setTimeout(resolve, FRESH_MS));
     Atomics.store(cells, ASKED, 0);
   }
 }
 
-/** The last reading (the page's own heap until the first measurement), or why there is none. */
+/**
+ * The last measurement, or why there is none. Until the first one, and always where the browser
+ * refuses: the page's own heap, without the programs' Workers.
+ */
 export function readTabMemory(tab: TabMemoryBuffer | undefined): TabMemory | string {
   if (tab === undefined)
     return 'only Chromium measures a tab, and only from a cross-origin isolated page: serve the page with COOP and COEP headers';
   const cells = cellsOf(tab);
-  const current = Atomics.load(cells, CURRENT);
-  if (current === REFUSED)
-    return 'the browser refused to measure the tab: Chromium does it only with site isolation';
   if (Atomics.compareExchange(cells, ASKED, 0, 1) === 0) Atomics.notify(cells, ASKED);
-  const [rss = 0, heapTotal = 0, heapUsed = 0] = readingAt(tab, current);
+  const [rss = 0, heapTotal = 0, heapUsed = 0] = readingAt(tab, Atomics.load(cells, CURRENT));
   return { rss, heapTotal, heapUsed };
 }
