@@ -1,4 +1,4 @@
-import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
+import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { clearTimeout, setTimeout } from '@riftydev/runtime-js/builtins/timers';
 import { RIFTY_ACCOUNT, type ToolchainCommandInput } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
@@ -12,6 +12,10 @@ import {
 import '@riftydev/runtime-js';
 
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
+/** The keepalive's host timer: the drain's turns. */
+const keepalive = (
+  globalThis as unknown as Record<symbol, { hostSetTimeout: typeof globalThis.setTimeout }>
+)[Symbol.for('rifty.runtime-js.event-loop-keepalive.v1')]!;
 const decoder = new TextDecoder();
 
 afterEach(() => {
@@ -25,6 +29,9 @@ function fixture(files: Record<string, string> = {}) {
   fs.loadFixture(files);
   setSyncMirror(fs);
   Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
+  // The realm's active process, as the no-COI worker's `installRuntimeGlobals` makes it: an entry
+  // throw is fatal there (no timer runs after it), not left to the drain (#935).
+  installProcessGlobals();
   const run = async (
     command: string,
     options: Partial<ToolchainCommandInput> = {},
@@ -230,7 +237,6 @@ describe('no-COI invocation command', () => {
   it.each([
     ['setTimeout', ''],
     ['setInterval', ''],
-    ['setTimeout', "throw new Error('entry failed')"],
   ])('does not let unref %s effects escape after entry %s', async (timerMethod, ending) => {
     const { fs, run } = fixture({
       '/project/unref.cjs': `
@@ -246,6 +252,34 @@ describe('no-COI invocation command', () => {
       status: 'exited',
       exitCode: ending === '' ? 0 : 1,
     });
+    expect(fs.existsSync('/project/escaped.txt')).toBe(false);
+    await run('sleep 0.05');
+    expect(fs.existsSync('/project/escaped.txt')).toBe(false);
+  });
+
+  it("does not let an unref setTimeout's effect escape after an entry throw, the drain's turns 30 ms apart", async () => {
+    // The drain's host timer delayed (a supplied moment): the 20 ms timer comes due while a drain
+    // would still confirm idleness, so only the throw's own end keeps it in: Node exits inside
+    // TriggerUncaughtException and runs no timer (#935).
+    const { fs, run } = fixture({
+      '/project/unref.cjs': `
+        const timers = require('node:timers');
+        const timer = timers.setTimeout(() => {
+          timers.clearInterval(timer);
+          require('node:fs').writeFileSync('/project/escaped.txt', 'late');
+        }, 20).unref();
+        throw new Error('entry failed')
+      `,
+    });
+    const host = keepalive.hostSetTimeout;
+    const real = globalThis.setTimeout.bind(globalThis);
+    keepalive.hostSetTimeout = ((tick: () => void, ms?: number) =>
+      real(tick, (ms ?? 0) + 30)) as typeof globalThis.setTimeout;
+    try {
+      expect(await run('node unref.cjs')).toMatchObject({ status: 'exited', exitCode: 1 });
+    } finally {
+      keepalive.hostSetTimeout = host;
+    }
     expect(fs.existsSync('/project/escaped.txt')).toBe(false);
     await run('sleep 0.05');
     expect(fs.existsSync('/project/escaped.txt')).toBe(false);
