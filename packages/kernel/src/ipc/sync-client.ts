@@ -15,7 +15,7 @@ import { RingTimeoutError, type SabRing } from './sab-ring.ts';
 import { type SyncRpcReply, decodeReply, encodeBinaryRequest, encodeRequest } from './sync-rpc.ts';
 
 /** An `ask`ed realm that has not answered by then is busy: a live one answers well within it. */
-const ANSWER_MS = 50;
+export const ANSWER_MS = 50;
 
 /** Options accepted by {@link SyncRpcClient}. */
 export interface SyncRpcClientOptions {

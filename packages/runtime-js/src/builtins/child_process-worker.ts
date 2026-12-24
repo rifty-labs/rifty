@@ -489,9 +489,12 @@ function forwardStdin(source: ReadableSource | undefined, handle: StdioHandle): 
   };
   const input = ownForwardedStdin(pipe, stop);
   if (!source) {
-    // 'ignore' is /dev/null: immediate EOF, and a poll refuses it as a file.
-    handle.attachStdin?.({ read: async () => null, ready: () => 'file' }, () => {});
-    input.end();
+    // 'ignore' is /dev/null: a poll refuses it as a file, a read is EOF at once (a kernel pipe's
+    // `end()` waits for a turn of this loop).
+    if (handle.attachStdin) {
+      handle.attachStdin({ read: async () => null, file: true }, () => {});
+      pipe.destroy();
+    } else input.end();
     return;
   }
   handle.once('exit', stop);

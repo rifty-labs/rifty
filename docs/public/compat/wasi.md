@@ -108,10 +108,12 @@ row against it live. One behaviour for `node:wasi` and `runWasi` (shared syscall
 
 Not as Node (backlog `runtime-wasi/wasi-stdin-poll-not-node`):
 
-- ⚠️ Input held by a parent that computes is not there yet: a clock wins over it, where Node's pipe
-  already has it. A clock under 50 ms can also lose to input that arrives after it, within those 50 ms.
+- ⚠️ A child's poll of its parent's own fd 0 (`'inherit'`, also through a shell) asks the parent. While
+  that computes, what its fd 0 holds is not there yet and a clock wins over it, where Node's pipe
+  already has it; a clock under 50 ms can also lose to input that arrives after it, within those 50 ms.
+  What a parent wrote to `child.stdin` is there, whatever the parent does.
 - ⚠️ After a poll fd 0 is non-blocking, as in Node: a read that would wait is `EAGAIN` (parity
-  `wasi/poll-stdin-owner`). While a parent computes, that read, `fs.read` included, waits for it first.
+  `wasi/poll-stdin-owner`). Of an inherited fd 0 that read, `fs.read` included, first waits for a parent that computes.
 - ⚠️ `O_NONBLOCK` on stdin set or cleared by the guest (`fcntl`) is accepted and changes no read: one
   waits before a poll and is `EAGAIN` after it, whatever the flag. In Node the flag decides. Every Go
   program sets it at start (`tsc` 7 too): here it reads its stdin and its goroutines stop meanwhile;
@@ -134,5 +136,5 @@ Node's `stdin`/`stdout`/`stderr` are host fd numbers (default 0/1/2). Parity:
 | Host fd > 2 (e.g. `stdout: fs.openSync(…)`) | ❌ | `NotImplementedError('wasi.WASI.options.<name>')` at construction; Node writes to that fd (backlog `runtime-wasi/node-wasi-stdio-fd-routing`) |
 | A stdio fd mapped to the other end (`stdin: 1`, `stdout: 0`) | ⚠️ | Guest gets `EBADF` (rifty's stdin is read-only, stdout/stderr write-only); Node follows the host fd — a socketpair reads/writes both ways, a pipe gives `EBADF` |
 | Guest stdin read in a process without synchronous stdin (isolate `exec`, SDK `run`, a no-COI or same-realm child) | ⚠️ | EOF. Right where the process has no stdin — isolate and SDK take none, a child spawned with stdin `'ignore'` (Node: `/dev/null` or an empty pipe, EOF; isolate-host corpus row `wasi-guest-stdio-no-stdin`, parity `wasi/same-realm-child-stdin`). Wrong where a no-COI or same-realm child's parent writes `child.stdin`: that stdin arrives only asynchronously, the realm cannot tell it from none, and the guest does not see it (Node reads it; backlog `runtime-js/process-stdin-no-input-never-ends`). `fs.readSync(0)` there stays `NotImplementedError('fs.readSync.stdin')` / `('fs.stdin')`. A COI child (kernel pull stdin) reads its bytes, then EOF; stdin `'ignore'`: EOF at once |
-| WASI inside a `worker_threads` thread | ⚠️ | Guest fd 1/2 reach the process's stdout/stderr through the thread's own streams, so a `Worker` built with `stdout: true` / `stderr: true` captures them; Node writes them to the host fd, past the capture (backlog `runtime-js/worker-thread-fd-writes-bypass-capture`) |
+| WASI inside a `worker_threads` thread | ✅ | Guest fd 1/2 are the process's, past the thread's own streams: a `Worker` built with `stdout: true` / `stderr: true` captures nothing of them (browser row `worker-thread-fd-wasi-past-captured-streams`) |
 | `ExperimentalWarning` on `require('node:wasi')` | ❌ | Not emitted (backlog `runtime-js/wasi-experimental-warning`) |

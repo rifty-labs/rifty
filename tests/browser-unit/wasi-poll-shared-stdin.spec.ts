@@ -30,6 +30,24 @@ const FILES: Readonly<Record<string, string>> = {
     const { spawn } = require('node:child_process');
     spawn('sh', ['-c', 'node ready.cjs'], { stdio: ['pipe', 'inherit', 'inherit'] })
       .stdin.end(process.argv[2]);`,
+  // Its parent waits for it without a turn of its loop: a poll and every call after it still answer.
+  'blocked.cjs': `
+    const { spawn } = require('node:child_process');
+    const fs = require('node:fs');
+    fs.rmSync('done', { force: true });
+    const child = spawn(process.execPath, ['held.cjs', process.argv[2]], { stdio: [process.argv[2], 'inherit', 'inherit'] });
+    if (process.argv[3]) child.stdin.end(process.argv[3]);
+    const until = Date.now() + 20000;
+    while (!fs.existsSync('done') && Date.now() < until);
+    fs.writeSync(1, 'held ' + fs.readFileSync('done', 'utf8') + '\\n');`,
+  'held.cjs': `${WASI_POLL_JS}
+    const fs = require('node:fs');
+    poll([{ clock: 1, ms: 300 }]);
+    const row = [poll([{ read: 0 }, { clock: 1, ms: 200 }])];
+    // A read of its parent's own fd 0 is its parent's to answer (compat: Polling stdin).
+    if (process.argv[2] !== 'inherit') row.push(readStdin());
+    fs.writeFileSync('part', JSON.stringify(row));
+    fs.renameSync('part', 'done');`,
   'parent.cjs': `
     const { spawn, spawnSync } = require('node:child_process');
     const fs = require('node:fs');
@@ -50,6 +68,12 @@ const LINES = [
   'printf abcdef | node parent.cjs sync',
   'printf abcdef | node parent.cjs sh',
   "printf abcdef | sh -c 'node child.cjs; cat'",
+];
+const BLOCKED = [
+  'node blocked.cjs pipe abcdef | cat',
+  'node blocked.cjs pipe | cat',
+  'node blocked.cjs ignore | cat',
+  'sleep 5 | node blocked.cjs inherit | cat',
 ];
 /** What a poll says of each kind of stdin: a pipe, a file and `/dev/null` (epoll refuses them). */
 const READY = [
@@ -77,9 +101,10 @@ test('a wasi poll of a shared stdin leaves what it did not read, as Node', async
       await writeOwnerFile(page, `/scratch/${name}`, text);
     }
     const env = { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}` };
-    for (const line of [...LINES, ...READY]) {
+    for (const line of [...LINES, ...READY, ...BLOCKED]) {
       const out = execFileSync('sh', ['-c', line], { cwd: dir, env, encoding: 'utf8' });
-      expect(out, line).toMatch(READY.includes(line) ? /^\[/u : /^child \[1,0,1\] a\n/u);
+      if (BLOCKED.includes(line)) expect(out, line).toMatch(/^held \[/u);
+      else expect(out, line).toMatch(READY.includes(line) ? /^\[/u : /^child \[1,0,1\] a\n/u);
       expect.soft(await execLine(page, line), line).toEqual({ exit: 0, out });
     }
   } finally {

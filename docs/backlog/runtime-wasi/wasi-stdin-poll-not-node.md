@@ -11,8 +11,8 @@ code: [packages/runtime-wasi/src/syscalls/poll.ts, packages/kernel/src/ipc/sync-
 ## Context
 
 A child asks its parent over the sync ring what a read would find; the parent answers between its own
-turns. Node asks the kernel. Measured 2026-12-24, Node v24.16.0 beside rifty (parity runner, kernel
-Workers), wasi-libc guests under `node:wasi`:
+turns. Node asks the kernel. In the COI product (ADR-0666) the host holds `child.stdin` and answers for
+it at once: the first two rows are then an inherited fd 0's only. Measured 2026-12-24, Node v24.16.0 beside rifty (parity runner, kernel Workers, no host), wasi-libc guests under `node:wasi`:
 
 - A parent computing for 900 ms after its child's poll timed out: the child's next read, non-blocking
   since the poll, takes 901 ms (`EAGAIN` at once in Node); JS `fs.read(0)` after the poll blocks its caller as long.

@@ -18,7 +18,9 @@ export const INHERIT_STDIN = Symbol.for('rifty.runtime-js.process-stdin-inherit.
 export interface InheritedStdin {
   read(signal: AbortSignal, length: number): Promise<Uint8Array | null>;
   /** What a read would find now; nothing moves. */
-  ready?(): StdinState;
+  ready?(): StdinState | Promise<StdinState>;
+  /** It is one (`/dev/null`): a poll refuses it. */
+  readonly file?: true;
 }
 
 export function inheritedStdin(source: unknown): InheritedStdin | undefined {

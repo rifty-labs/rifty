@@ -30,7 +30,7 @@ export interface StdinReader {
    */
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
   /** What a read would find now, taking nothing. Absent: a program that polls this input fails loudly. */
-  ready?(): StdinState;
+  ready?(): StdinState | Promise<StdinState>;
 }
 
 /** The terminal behind a stage's stdin (ADR-0619): its termios raw/cooked flag. */

@@ -1,4 +1,4 @@
-import { Duplex } from '@riftydev/io';
+import { Duplex, type StdinState } from '@riftydev/io';
 import { WorkerInput } from '@riftydev/kernel/internal';
 import { installInputStream, makeStdinReader } from '@riftydev/runtime-js/internal';
 import { TerminalLineDiscipline } from '@riftydev/shell';
@@ -40,7 +40,7 @@ function guestOnTerminal({ installed = true } = {}) {
       unwants++;
       input.unwant();
     },
-    ready: () => input.ready(),
+    ready: () => input.ready() as StdinState,
     close: () => input.close(),
   });
   const proc = { stdin: reader.stdin as unknown, nextTick: (fn: () => void) => queueMicrotask(fn) };
