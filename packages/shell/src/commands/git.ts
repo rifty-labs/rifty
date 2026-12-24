@@ -34,7 +34,7 @@ import {
 import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
-import { doBranch } from './_git-branch.ts';
+import { branchMayWrite, doBranch } from './_git-branch.ts';
 import {
   EmptyPathspecError,
   type PathspecMapper,
@@ -54,7 +54,7 @@ import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-erro
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { unwrittenConfig } from './_git-stash-config.ts';
+import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
@@ -2028,11 +2028,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
     let client = g;
     if (op === 'push' || op === 'create') {
       const ident = await identityFrom(g, ctx.env);
-      client = makeShellGit(root, ctx, unwrittenConfig(gitFs(ctx), root)).client;
-      if ((await g.getConfig('user.name')) === undefined)
-        await client.setConfig('user.name', ident.name);
-      if ((await g.getConfig('user.email')) === undefined)
-        await client.setConfig('user.email', ident.email);
+      client = makeShellGit(root, ctx, withStashAuthor(gitFs(ctx), root, ident)).client;
     }
     const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
     if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
@@ -2145,8 +2141,8 @@ function fetchRefspec(refspec: string): {
 
 function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delete?: boolean } {
   if (!refspec.includes(':')) return { ref: refspec };
-  const [ref, remoteRef] = refspec.split(':', 2) as [string, string];
-  if (remoteRef === '') throw new NotImplementedError('git.push.refspec');
+  const [ref, remoteRef, more] = refspec.split(':') as [string, string, string?];
+  if (remoteRef === '' || more !== undefined) throw new NotImplementedError('git.push.refspec');
   if (ref === '') return { remoteRef, delete: true };
   return { ref, remoteRef };
 }
@@ -2268,26 +2264,26 @@ async function doNetwork(
         await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
         break;
       case 'push': {
+        const forced = force ? { force: true } : {};
+        // `--tags` adds the tags to the ref named; alone it is all there is to send.
+        let sent: string[] = [];
+        if (!pushTags || rawRefspec !== undefined) {
+          sent = await g.push({
+            ...target,
+            ...(refspec.delete ? { delete: true } : {}),
+            ...forced,
+          });
+        }
         if (pushTags) {
           const tagNames = await g.listTags();
-          if (tagNames.length === 0) {
+          if (tagNames.length === 0 && rawRefspec === undefined) {
             await assertPushTagsRemoteReachable(g, target);
-            break;
           }
           for (const tag of tagNames) {
-            await g.push({
-              ...target,
-              ref: `refs/tags/${tag}`,
-              ...(force ? { force: true } : {}),
-            });
+            const ref = `refs/tags/${tag}`;
+            if (!sent.includes(ref)) await g.push({ ...target, ref, remoteRef: ref, ...forced });
           }
-          break;
         }
-        await g.push({
-          ...target,
-          ...(refspec.delete ? { delete: true } : {}),
-          ...(force ? { force: true } : {}),
-        });
         break;
       }
     }
@@ -2585,6 +2581,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     const positionals = args.slice(1).filter((arg) => !arg.startsWith('-'));
     return !get && positionals.length === 2 ? { kind: 'metadata', path: 'config' } : null;
   }
+  if (sub === 'branch') return branchMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'tag') return tagMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'remote') {
     if (args[1] === 'add' && args.length === 4) return { kind: 'metadata', path: 'git' };
@@ -2857,6 +2854,13 @@ async function runGit(
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
     const shellGit = makeShellGit(root, ctx);
     const g = shellGit.client;
+    try {
+      // git reads the config before anything else: a line it cannot read stops every command here,
+      // not a commit half way.
+      await g.getConfig('core.bare');
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
+    }
     const portableCtx =
       shellGit.assertPortablePaths === undefined
         ? ctx

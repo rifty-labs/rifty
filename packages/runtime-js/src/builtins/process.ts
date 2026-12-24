@@ -4,12 +4,9 @@
  * Kernel pre-entry constructs one spec-seeded NodeProcess (argv/env/stdio/IPC);
  * the REPL uses `riftyProcess`. No later global process swap.
  *
- * `nextTick` is queued via `queueMicrotask`. To match Node's ordering (nextTick
- * always wins over `Promise.then`), `patchPromiseForNextTick` patches
- * `Promise.prototype.then` in the realm so every then-callback drains pending
- * nextTicks before firing — gated to Node workers at the pre-entry seam (WASI
- * realms leave `then` native).
- * Code that captured the original `.then` before our patch bypasses the drain.
+ * `nextTick` is queued via `queueMicrotask`. Node runs ticks before `Promise.then` callbacks, so
+ * `patchPromiseForNextTick` makes every then-callback drain them first: in Node workers only, at
+ * the pre-entry seam (WASI realms leave `then` native). A `.then` captured earlier bypasses it.
  */
 import type { SignalName } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
@@ -64,11 +61,14 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
-  isActiveProcessNodeExiting,
   isRiftyProcessExit,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
-import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
+import {
+  defineHostBridge,
+  defineNodeProcessIdentity,
+  defineNodeProcessRelease,
+} from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
 import { type NodeStdin, makeStdinReader, markTty, shapeStdinTty } from './process-stdin-reader.ts';
 import {
@@ -135,51 +135,54 @@ function installProcessExitErrorTrap(): void {
 const reflectApply = Reflect.apply;
 
 function drainNextTicks(): void {
-  // `.length` read each time: a tick queued by a tick runs in this drain.
-  while (drainHead < nextTickQueue.length) {
-    const item = nextTickQueue[drainHead++];
-    if (!item) continue;
-    try {
-      // Node calls a tick callback plainly: its frame has no receiver name.
-      runInFrame(item.frame, item.fn, undefined, item.args);
-    } catch (err) {
-      // Guest code can replace globalThis.process, but not the installed lifecycle.
-      const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
-      const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
-      if (outcome.kind === 'handled') continue;
-      // ADR-0445: the process is terminating — later ticks never run. An exit()
-      // already sent its request; a fatal error goes to the realm terminal path
-      // without a second dispatch.
-      nextTickQueue.length = 0;
-      drainHead = 0;
-      if (outcome.kind !== 'exited') rethrowUndispatched(err);
-      return;
+  const { c: frame } = asyncContext;
+  try {
+    // `.length` read each time: a tick queued by a tick runs in this drain.
+    while (drainHead < nextTickQueue.length) {
+      const item = nextTickQueue[drainHead++] as Tick;
+      asyncContext.c = item.frame;
+      try {
+        // Node calls a tick callback plainly: its frame has no receiver name.
+        reflectApply(item.fn, undefined, item.args);
+      } catch (err) {
+        // Guest code can replace globalThis.process, but not the installed lifecycle.
+        const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
+        const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
+        if (outcome.kind === 'handled') continue;
+        // ADR-0445: the process is terminating, later ticks never run. An exit() already sent its
+        // request; a fatal error goes to the realm terminal path without a second dispatch.
+        nextTickQueue.length = 0;
+        if (outcome.kind !== 'exited') rethrowUndispatched(err);
+      }
     }
+    // Fully drained: the next nextTick sees length 0->1 and schedules a drain again.
+    nextTickQueue.length = 0;
+    drainHead = 0;
+  } finally {
+    asyncContext.c = frame;
   }
-  // Fully drained: the next nextTick sees length 0->1 and schedules a drain again.
-  nextTickQueue.length = 0;
-  drainHead = 0;
 }
 
 function ensureDrainScheduled(): void {
-  if (nextTickQueue.length === 1) {
-    queueMicrotask(drainNextTicks);
-  }
+  if (nextTickQueue.length === 1) queueMicrotask(drainNextTicks);
 }
 
-function nextTick(this: unknown, fn: (...args: unknown[]) => void, ...args: unknown[]): void {
-  enqueueTick(fn, args, this instanceof NodeProcess ? this : undefined);
+/** `owner`'s, whatever object it is called on (jest gives a test file a copy of `process`). */
+function nextTickOf(owner: { _exiting?: boolean }) {
+  return function nextTick(fn: Callback, ...args: unknown[]): void {
+    enqueueTick(fn, args, owner);
+  };
 }
 
 export function enqueueTick(
   fn: (...args: unknown[]) => void,
   args: unknown[],
-  owner?: { _exiting?: boolean },
+  owner: { _exiting?: boolean },
   invoke?: (run: () => void) => void,
 ): void {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (owner ? owner._exiting : isActiveProcessNodeExiting()) return;
+  if (owner._exiting) return;
   const frame = asyncContext.c;
   nextTickQueue.push(
     invoke
@@ -364,7 +367,7 @@ export class NodeProcess extends EventEmitter {
   stdout: NodeStdioWriter;
   stderr: NodeStdioWriter;
   stdin: NodeStdin;
-  nextTick = nextTick;
+  nextTick = nextTickOf(this);
   cwd = cwd;
   chdir = chdir;
   hrtime = hrtime;
@@ -393,6 +396,7 @@ export class NodeProcess extends EventEmitter {
   #selfExitRequested: 'explicit' | 'other' | null = null;
   #awaitTermination: (() => never) | null = null;
   #sealOutput: (() => void) | null = null;
+  #hostWorker: KernelProcessSpec['hostWorker'];
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
@@ -413,6 +417,7 @@ export class NodeProcess extends EventEmitter {
 
   constructor(spec?: KernelProcessSpec) {
     super();
+    const { nextTick } = this;
     Object.defineProperty(this, 'exitCode', {
       get: (): number | undefined => this.#exitCode,
       set: (v: unknown): void => {
@@ -425,21 +430,19 @@ export class NodeProcess extends EventEmitter {
     defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
     defineNodeProcessIdentity(this);
-    Object.defineProperty(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, {
-      value: (terminal: unknown): void => this.#applyTerminalBootstrap(terminal),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-    Object.defineProperty(this, NODE_PROCESS_LISTENING_CONTROL, {
-      value: (ports: unknown, previewScope: unknown): void =>
+    defineHostBridge(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, (terminal: unknown): void =>
+      this.#applyTerminalBootstrap(terminal),
+    );
+    defineHostBridge(
+      this,
+      NODE_PROCESS_LISTENING_CONTROL,
+      (ports: unknown, previewScope: unknown): void =>
         this.#postListeningControl(ports, previewScope),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-    Object.defineProperty(this, NODE_PROCESS_WORKER_IPC, {
-      value: (): NodeProcessWorkerIpc => ({
+    );
+    defineHostBridge(
+      this,
+      NODE_PROCESS_WORKER_IPC,
+      (): NodeProcessWorkerIpc => ({
         send: (message, transfer) => this.#sendWorkerMessage(message, transfer),
         onMessage: (listener) => {
           this.#workerMessageListeners.add(listener);
@@ -454,23 +457,16 @@ export class NodeProcess extends EventEmitter {
           return () => this.#workerMessageListeners.delete(listener);
         },
       }),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-    Object.defineProperty(this, NODE_PROCESS_DESCENDANT_AUTHORITY, {
-      value: (authority: unknown): void => this.#bindDescendantAuthority(authority),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-    Object.defineProperty(this, NODE_PROCESS_BOOTSTRAP_IDENTITY, {
-      value: (): { readonly pid: number; readonly ppid: number } | null =>
+    );
+    defineHostBridge(this, NODE_PROCESS_DESCENDANT_AUTHORITY, (authority: unknown): void =>
+      this.#bindDescendantAuthority(authority),
+    );
+    defineHostBridge(
+      this,
+      NODE_PROCESS_BOOTSTRAP_IDENTITY,
+      (): { readonly pid: number; readonly ppid: number } | null =>
         readNodeProcessBootstrapIdentity(this),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
+    );
     if (spec) {
       attachNodeProcessBootstrapIdentity(this, spec);
       installProcessExitErrorTrap();
@@ -485,6 +481,7 @@ export class NodeProcess extends EventEmitter {
       currentCwd = spec.cwd;
       this.#awaitTermination = spec.awaitTermination ?? null;
       this.#sealOutput = spec.sealOutput ?? null;
+      this.#hostWorker = spec.hostWorker;
       const terminal = processTerminalBootstrap(launch);
       this.#stdoutIsFile = terminal.stdoutIsFile === true;
       const size = { cols: terminal.cols, rows: terminal.rows };
@@ -500,6 +497,7 @@ export class NodeProcess extends EventEmitter {
         this.#wireControl(spec.stdio.ipc);
       } else if (launch?.kind === 'worker-thread') {
         this.#wireWorkerIpc(spec.stdio.ipc);
+        if (spec.hostControl) this.#wireControl(spec.hostControl, true);
       } else {
         this.#publicIpc = true;
         const ipc = launch?.kind === 'program' ? launch.ipc : undefined;
@@ -623,13 +621,11 @@ export class NodeProcess extends EventEmitter {
     };
   }
 
-  /** Control-only lane for a plain spawn: no public process.send/disconnect. */
-  #wireControl(port: MessagePort): void {
-    this.#ipcPort = port;
-    port.onmessage = (event: MessageEvent): void => {
-      const frame = this.#receiveControlFrame(event.data);
-      if (frame !== null) this.#receiveProcessControl(frame);
-    };
+  /** Control-only lane (a plain spawn's, or a thread's `host`): no public process.send/disconnect. */
+  #wireControl(port: MessagePort, host = false): void {
+    if (!host) this.#ipcPort = port;
+    port.onmessage = (event: MessageEvent): void =>
+      this.#receiveProcessControl(this.#receiveControlFrame(event.data));
     port.start();
   }
 
@@ -660,7 +656,8 @@ export class NodeProcess extends EventEmitter {
     return true;
   }
 
-  #receiveProcessControl(frame: IpcFrame): void {
+  #receiveProcessControl(frame: IpcFrame | null): void {
+    if (frame === null) return;
     if (frame.kind === 'ipc:tty-resize') this.#resizeTty(frame.cols, frame.rows);
     else if (frame.kind === 'control:kill-tree')
       this.#killDescendant(frame.pid, frame.signal, frame.cascade);
@@ -694,6 +691,7 @@ export class NodeProcess extends EventEmitter {
       throw error;
     }
     if (explicit) this.#sealOutput?.();
+    this.#hostWorker?.(null);
   }
 
   #receiveControlFrame(value: unknown): IpcFrame | null {

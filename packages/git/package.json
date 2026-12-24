@@ -43,7 +43,6 @@
     "@riftydev/io": "workspace:*",
     "@riftydev/net": "workspace:*",
     "@riftydev/vfs": "workspace:*",
-    "ignore": "7.0.5",
     "isomorphic-git": "^1.38.5"
   }
 }

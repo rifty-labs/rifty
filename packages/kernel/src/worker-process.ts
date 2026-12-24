@@ -8,6 +8,7 @@ import type { Readable, SignalName, Writable } from '@riftydev/io';
 import { retireEventEmitterListeners } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import { createChildOutput } from './child-output.ts';
+import { admitHostedThread } from './hosted-worker.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
 import type {
@@ -19,7 +20,9 @@ import {
   type ProcessRecord,
   type WorkerProcessLaunch,
   type WorkerProcessTable,
+  type WorkerTerminalOutcome,
   fenceWorker,
+  ownerEndedReason,
   throwCollectedErrors,
 } from './process-record.ts';
 import { signalBit } from './process-signals.ts';
@@ -38,16 +41,6 @@ import {
 } from './worker-stdio-drain.ts';
 
 type SpawnWorkerRealm = typeof spawnWithWorkerInput;
-
-type WorkerTerminalOutcome =
-  | {
-      readonly kind: 'exit';
-      readonly code: number;
-      readonly cause: 'natural' | 'failure';
-      readonly error?: Error;
-    }
-  | { readonly kind: 'signal'; readonly signal: string }
-  | { readonly kind: 'peererror'; readonly error: Error };
 
 /**
  * How long an ordered kill waits for its federated descendants' settlement
@@ -76,6 +69,8 @@ export function startWorkerProcess(
         // Only a guest that created its own child can exit on its close and
         // drop the notice. A sync caller's creator hosts its child (ADR-0548).
         directGuestChild: published && federation !== null && !inherited,
+        thread: !published,
+        admitThread: (...thread) => admitHostedThread(manager, record, ...thread),
       },
       inherited?.context,
       () => !record.terminationRequested,
@@ -251,7 +246,9 @@ export function startWorkerProcess(
         } else if (frame.kind === 'control:tty-mode') {
           this.emit('control:tty-mode', frame.raw, frame.pid);
         } else if (frame.kind === 'control:peer-closing') {
-          this._peerClose(new Error(`Worker peer for PID ${String(pid)} closed unexpectedly`));
+          this._peerClose(
+            new Error(frame.reason ?? `Worker peer for PID ${String(pid)} closed unexpectedly`),
+          );
         } else if (frame.kind === 'control:caught-signals') {
           this.#caughtSignals = frame.mask;
         } else if (frame.kind === 'control:self-signal') {
@@ -642,26 +639,13 @@ export function startWorkerProcess(
           errors.push(error);
         }
       };
-      if (outcome.kind === 'exit' && outcome.cause === 'failure') {
+      // A thread shares its pid with its siblings: they are not its descendants.
+      if (published && outcome.kind === 'exit' && outcome.cause === 'failure') {
         attempt(() => manager.terminateDescendants(pid, 'SIGTERM'));
       }
       attempt(() => abortController.abort());
       attempt(endWorker);
-      const reason =
-        outcome.kind === 'peererror'
-          ? outcome.error
-          : outcome.kind === 'exit' && outcome.error !== undefined
-            ? outcome.error
-            : new Error(
-                `Worker owner PID ${String(pid)} ${
-                  outcome.kind === 'signal'
-                    ? 'terminated'
-                    : outcome.cause === 'failure'
-                      ? 'failed'
-                      : 'exited'
-                }`,
-              );
-      attempt(() => manager.retireOwnerDescendants(record, reason));
+      attempt(() => manager.retireOwnerDescendants(record, ownerEndedReason(pid, outcome)));
       attempt(() => this._closeOutputPorts());
       attempt(() => this._signalEof());
       attempt(() => this._closeControl());

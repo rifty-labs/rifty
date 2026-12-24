@@ -657,7 +657,7 @@ export class OpfsFsSync implements FsSync {
     if (!replica || !last) throw new Error('Invalid replica batch');
     try {
       const records = this.captureReplicaRecords(operations);
-      const result = await replica.commit(operations, records, () =>
+      const result = await replica.commit(operations, records, this.ledger.failures.size > 0, () =>
         [...this.index.keys()]
           .sort((a, b) => a.length - b.length || a.localeCompare(b))
           .map((path) => this.replicaImage(path)),

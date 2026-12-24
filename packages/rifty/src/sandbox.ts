@@ -33,6 +33,7 @@ import {
   PREVIEW_BASE,
   bootServiceWorker,
   connectChildBridge,
+  isHardReloaded,
   mountToolchainPreview,
   previewCapability,
   previewRefusal,
@@ -188,6 +189,7 @@ export interface Sandbox {
 export interface ToolchainSandbox extends Sandbox {
   project(options: SandboxProjectOptions): SandboxProject;
   readonly toolchain: SandboxToolchain;
+  /** Of a live sandbox, as of the read: a Service Worker may take the page over after the opening. */
   readonly capabilityReport: SandboxCapabilityReport;
   restart(options: SandboxRestartOptions): Promise<SandboxRestartReport>;
   /** Replace the Worker without relaunching its resident; host owns the preview element. */
@@ -260,8 +262,8 @@ export const COI_REQUIRED_MESSAGE =
  *
  * Boot order is load-bearing and matches the playground: COI must hold before
  * any SAB-backed IPC, and the VFS surface must exist before the first `fs.*`.
- * Toolchain mode starts its Worker while the service worker registers, unless
- * `workerUrl` is a `blob:`; the opening settles after both.
+ * Toolchain mode starts its Worker while the service worker registers; after it
+ * for a `blob:` `workerUrl` and on a hard-reloaded page. The opening settles after both.
  * Degradations are non-fatal and surfaced on the result — VFS init failure
  * falls back to memory (`vfs.reason`), SW registration failure sets `swError`.
  *
@@ -337,10 +339,13 @@ async function bootSandbox(
     });
     const workerUrl = String(options.toolchain.workerUrl);
     const registry = sandboxRegistry(options.toolchain);
+    const lookup = isHardReloaded(options);
+    const hardReloaded = lookup && (await lookup);
     // Both start now: neither needs the other before `toolchainReady`. The opening settles after both.
     const serviceWorker = bootServiceWorker(options, deps.registerSw, logger);
     // Firefox: a `blob:` Worker and its children never reach a Service Worker that came later.
-    if (workerUrl.startsWith('blob:')) await serviceWorker;
+    // Chromium may lose the script of a Worker asked for while a deploy takes the page (ADR-0642).
+    if (hardReloaded || workerUrl.startsWith('blob:')) await serviceWorker;
     return bootToolchainSandbox(
       {
         ...startup,
@@ -710,31 +715,33 @@ async function bootToolchainSandbox(
     },
     capabilities: options.capabilities,
     toolchain,
-    capabilityReport: freezeDeep({
-      ...TOOLCHAIN_CAPABILITY_REPORT,
-      features: [
-        ...TOOLCHAIN_CAPABILITY_REPORT.features.map((feature) =>
-          feature.feature.startsWith('child_process.spawn') && childBridge === null
-            ? {
-                feature: feature.feature,
-                status: 'throwing' as const,
-                error: {
-                  name: 'NotImplementedError' as const,
-                  feature: 'child_process.spawn.service-worker',
-                },
-              }
-            : previewCapability(sw, feature),
-        ),
-        options.vmEngine === 'quickjs'
-          ? { feature: 'node:vm', status: 'working' as const }
-          : {
-              feature: 'node:vm',
-              status: 'degraded' as const,
-              warning:
-                "rewrite engine: direct eval can reach the host, host globals are visible, and cross-realm instanceof differs; select vmEngine: 'quickjs' for a real realm",
-            },
-      ],
-    }),
+    get capabilityReport() {
+      return freezeDeep({
+        ...TOOLCHAIN_CAPABILITY_REPORT,
+        features: [
+          ...TOOLCHAIN_CAPABILITY_REPORT.features.map((feature) =>
+            feature.feature.startsWith('child_process.spawn') && childBridge === null
+              ? {
+                  feature: feature.feature,
+                  status: 'throwing' as const,
+                  error: {
+                    name: 'NotImplementedError' as const,
+                    feature: 'child_process.spawn.service-worker',
+                  },
+                }
+              : previewCapability(sw, feature),
+          ),
+          options.vmEngine === 'quickjs'
+            ? { feature: 'node:vm', status: 'working' as const }
+            : {
+                feature: 'node:vm',
+                status: 'degraded' as const,
+                warning:
+                  "rewrite engine: direct eval can reach the host, host globals are visible, and cross-realm instanceof differs; select vmEngine: 'quickjs' for a real realm",
+              },
+        ],
+      });
+    },
     ...(sw.swError === undefined ? {} : { swError: sw.swError }),
     restart,
     stopResident() {

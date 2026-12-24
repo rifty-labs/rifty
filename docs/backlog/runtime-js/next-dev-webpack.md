@@ -29,15 +29,15 @@ What Next needs of them, taking one out at a time:
 | #1056 | `GET /` is 500: `AsyncLocalStorage.snapshot is not a function` |
 | #1040 | not run without it; Next starts its server with `--enable-source-maps`, which main refuses |
 | #1054 | exits: `TypeError: args is not iterable`, `fork(path, options)` |
-| #1059, its `require.resolve` `options.paths` only | page and edit work |
+| #1059 | its `require.resolve` `options.paths` alone: page and edit work; all of it: `next.config.ts` does not load |
 
 #1024 and #1026 are on main.
 
 ## Left after the merges
 
 - False `uncached data in generateViewport()` / `generateMetadata()`: `next-tick-order-as-node`.
-- `⨯ unhandledRejection` for `process.memoryUsage` and `v8.getHeapStatistics().used_heap_size`: no reading to
-  give, the user decides.
+- `⨯ unhandledRejection` for `process.memoryUsage` and `v8.getHeapStatistics().used_heap_size`: only without
+  cross-origin isolation, where nothing measures them and the user has not decided (ADR-0639 §4); with it both answer.
 - `Invalid source map … findSourceMap is not a function` before every reported stack:
   `node-module-builtin-module-class`.
 - `next.config.ts` that imports a neighbour `./cfg.ts`: rifty runs no `.ts` file yet.

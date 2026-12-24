@@ -1,12 +1,8 @@
 import git, { type CommitObject } from 'isomorphic-git';
-import { GitRefManager } from 'isomorphic-git/managers';
-import { FileSystem } from 'isomorphic-git/models';
 import { isGitNotFound } from './errors.ts';
-import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { isRefName } from './ref-name.ts';
+import { readRefs } from './refs.ts';
 import { shallowCommits } from './shallow.ts';
-import { gitdirOf } from './switch-tree.ts';
 
 interface Seen {
   readonly oid: string;
@@ -18,20 +14,41 @@ interface Seen {
 /** git's `SLOP`: held commits read past the last loose one, for dates that run backwards. */
 const SLOP = 5;
 
-/**
- * Commits reachable from `from` and neither from `to` nor from any ref, newest first. As in git's
- * `limit_list` the walk goes by commit date and stops a little below the oldest loose commit, so
- * it does not read the whole history.
- */
+/** Commits reachable from `from` and neither from `to` nor from any ref, newest first. */
 export async function commitsLeftBehind(
-  repo: { fs: GitFs; dir: string },
+  { fs, dir }: { fs: GitFs; dir: string },
   from: string,
   to: string,
 ): Promise<{ oid: string; subject: string }[]> {
-  const args = { ...repo, cache: {} };
-  const io = repo.fs.promises;
-  const gitdir = await gitdirOf(repo.fs, repo.dir);
+  // One parse of each pack.
+  const repo = { fs, dir, cache: {} };
+  const held = [to];
+  for (const { oid: named } of (await readRefs(repo)).values()) {
+    let oid = named;
+    let object = await git.readObject({ ...repo, oid });
+    while (object.type === 'tag') {
+      oid = (object.object as { object: string }).object;
+      object = await git.readObject({ ...repo, oid });
+    }
+    if (object.type === 'commit') held.push(oid);
+  }
+  return commitsOnlyIn(repo, from, held);
+}
+
+/**
+ * Commits reachable from `from` and from none of `others`, newest first. As in git's `limit_list`
+ * the walk goes by commit date and stops a little below the oldest commit found, so it does not
+ * read the whole history.
+ */
+export async function commitsOnlyIn(
+  repo: { fs: GitFs; dir: string; cache: { commits?: Map<string, CommitObject> } },
+  from: string,
+  others: readonly string[],
+): Promise<{ oid: string; subject: string }[]> {
   const shallow = await shallowCommits(repo);
+  // Parsed once for all branches a list compares.
+  repo.cache.commits ??= new Map();
+  const { commits } = repo.cache;
   const seen = new Map<string, Seen>();
   const queue: Seen[] = [];
   const parentsOf = ({ oid, commit }: Seen) => (shallow.has(oid) ? [] : commit.parent);
@@ -50,7 +67,8 @@ export async function commitsLeftBehind(
   const visit = async (oid: string, held: boolean): Promise<void> => {
     let at = seen.get(oid);
     if (!at) {
-      const { commit } = await git.readCommit({ ...args, oid });
+      const commit = commits.get(oid) ?? (await git.readCommit({ ...repo, oid })).commit;
+      commits.set(oid, commit);
       at = { oid, commit, held: false };
       seen.set(oid, at);
       const date = dateOf(at);
@@ -59,30 +77,7 @@ export async function commitsLeftBehind(
     }
     if (held) hold(at);
   };
-  await visit(to, true);
-  // `git.resolveRef` reads the whole of packed-refs for each ref: only for symbolic ones.
-  const packed = await GitRefManager.packedRefs({ fs: new FileSystem(repo.fs), gitdir });
-  for (const name of await git.listRefs({ ...repo, filepath: 'refs' })) {
-    // A lock, a `.DS_Store`, the commit packed-refs notes under a tag (`v1^{}`).
-    if (!isRefName(name)) continue;
-    const ref = `refs/${name}`;
-    const file = await io.readFile(`${gitdir}/${ref}`, 'utf8').catch(absentOnProbe);
-    let oid = String(file || packed.get(ref) || '').trim();
-    if (oid.startsWith('ref: ')) {
-      oid = await git.resolveRef({ ...repo, ref }).catch((error: unknown) => {
-        if (isGitNotFound(error)) return '';
-        throw error;
-      });
-    }
-    // `origin/HEAD` of a branch the remote no longer has.
-    if (oid === '') continue;
-    let object = await git.readObject({ ...args, oid });
-    while (object.type === 'tag') {
-      oid = (object.object as { object: string }).object;
-      object = await git.readObject({ ...args, oid });
-    }
-    if (object.type === 'commit') await visit(oid, true);
-  }
+  for (const oid of others) await visit(oid, true);
   await visit(from, false);
   const loose: Seen[] = [];
   let slop = SLOP;
@@ -101,7 +96,15 @@ export async function commitsLeftBehind(
   }
   return loose
     .filter(({ held }) => !held)
-    .map(({ oid, commit }) => ({ oid, subject: commit.message.split('\n', 1)[0] as string }));
+    .map(({ oid, commit }) => ({ oid, subject: subjectOf(commit.message) }));
 }
+
+/** git's one-line form of a message: its first paragraph. */
+export const subjectOf = (message = ''): string =>
+  (message.trimStart().split(/\n[^\S\n]*\n/, 1)[0] as string)
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join(' ')
+    .trimEnd();
 
 const dateOf = ({ commit }: Seen): number => commit.committer.timestamp;

@@ -16,6 +16,7 @@ import git, {
   type WalkerEntry,
 } from 'isomorphic-git';
 import { addPath } from './add.ts';
+import { changeBranch, listBranchEntries } from './branch.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   NotCommitError,
@@ -27,15 +28,20 @@ import {
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
+import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { shallowCommits } from './shallow.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
+  BranchEntry,
+  BranchInput,
+  BranchResult,
   CheckoutInput,
   CheckoutResult,
   CherryPickInput,
@@ -99,6 +105,10 @@ export interface Git {
   unstage(filepath: string): Promise<void>;
   currentBranch(): Promise<string | undefined>;
   listBranches(): Promise<string[]>;
+  /** Branches as `git branch` lists them; `verbose` compares each with its upstream. */
+  branches(which: { local: boolean; remote: boolean; verbose?: boolean }): Promise<BranchEntry[]>;
+  /** Make, rename or delete a branch; HEAD follows a rename. */
+  branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
   resolveRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
@@ -132,8 +142,8 @@ export interface Git {
   fetch(args?: FetchArgs): Promise<void>;
   /** Fetch + merge into the current branch (`url` optional → remote config). */
   pull(args: PullArgs & { author: GitIdentity }): Promise<void>;
-  /** Push refs to a remote (`url`/`remote` optional → remote config). */
-  push(args?: PushArgs): Promise<void>;
+  /** Push to a remote (`url`/`remote` optional → config). Answers the refs written on the server. */
+  push(args?: PushArgs): Promise<string[]>;
 }
 
 export function makeGit(opts: MakeGitOptions): Git {
@@ -242,6 +252,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     const firstMarker = rev.search(/[~^]/);
     if (firstMarker === -1) return peelTagToCommit(await resolvePlain(rev));
     let oid = await peelTagToCommit(await resolvePlain(rev.slice(0, firstMarker)));
+    const parentsOf = async (at: string) => (await readCommit(at)).parents;
     let i = firstMarker;
     while (i < rev.length) {
       const op = rev[i];
@@ -254,19 +265,17 @@ export function makeGit(opts: MakeGitOptions): Git {
       if (digits === '' && i < rev.length && /[{}:A-Za-z_/-]/.test(rev[i] as string)) {
         throw new NotImplementedError('git.revspec.syntax', `unsupported revspec: ${rev}`);
       }
-      const commit = await readCommit(oid);
       if (op === '~') {
         const n = digits === '' ? 1 : Number(digits);
         for (let step = 0; step < n; step++) {
-          const c = step === 0 ? commit : await readCommit(oid);
-          const parent = c.parents[0];
+          const [parent] = await parentsOf(oid);
           if (parent === undefined) throw new Error(`revision ${rev} has no parent`);
           oid = parent;
         }
       } else if (op === '^') {
         if (digits !== '' && Number(digits) === 0) continue;
         const parentIndex = digits === '' ? 0 : Number(digits) - 1;
-        const parent = commit.parents[parentIndex];
+        const parent = (await parentsOf(oid))[parentIndex];
         if (parent === undefined)
           throw new Error(`revision ${rev} has no parent ${parentIndex + 1}`);
         oid = parent;
@@ -656,10 +665,10 @@ export function makeGit(opts: MakeGitOptions): Git {
       });
     },
     getConfig(path) {
-      return git.getConfig({ fs, dir, path });
+      return getSetting(carrier.fs, dir, path);
     },
-    async setConfig(path, value) {
-      await git.setConfig({ fs, dir, path, value });
+    setConfig(path, value) {
+      return setSetting(carrier.fs, dir, path, value);
     },
     async unstage(filepath) {
       await git.resetIndex({ fs, dir, filepath });
@@ -693,6 +702,8 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     listFiles: () => git.listFiles({ fs, dir }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
+    branches: (which) => listBranchEntries({ fs: carrier.fs, dir }, which),
+    branch: (input) => changeBranch({ fs: carrier.fs, dir, resolveRevision }, input),
     guessRemoteBranch: (name, file) => guessRemoteBranch({ fs: carrier.fs, dir }, name, file),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') {
@@ -825,7 +836,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       return git.addRemote({ fs, dir, remote, url });
     },
     deleteRemote(remote) {
-      return git.deleteRemote({ fs, dir, remote });
+      return removeRemote(carrier.fs, dir, remote);
     },
     async lsRemote(args) {
       assertSupportedTransport(args.url);
@@ -902,6 +913,9 @@ export function makeGit(opts: MakeGitOptions): Git {
           noCheckout: splitCheckout ? true : args.noCheckout,
           onAuth,
         });
+        // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
+        if (!gitdirExisted)
+          await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
         if (splitCheckout) {
           const checkoutRef =
             (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));
@@ -975,19 +989,18 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        await git.push({
+        const { refs } = await git.push({
           fs,
           http,
           dir,
           url: args.url,
           corsProxy,
-          remote: args.remote,
-          ref: args.ref,
-          remoteRef: args.remoteRef,
+          ...(await pushTarget({ fs: carrier.fs, dir }, args)),
           force: args.force,
           delete: args.delete,
           onAuth,
         });
+        return Object.keys(refs);
       } catch (e) {
         mapGitNetworkError(e);
       }

@@ -238,6 +238,39 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await g.resolveRef('HEAD')).toBe(expectedSha);
   });
 
+  it('pop in a clone keeps a file a rule names in another case', async () => {
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '' });
+    const url = `http://127.0.0.1:${port}/repo.git`;
+    await g.clone({ url, singleBranch: true });
+    const cwd = join(workDir, 'case');
+    // The host's own core.ignorecase stays out.
+    const alone = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+    const env = { ...process.env, ...FIXED, ...alone };
+    // From the directory: the server runs in this process, which waits for git here.
+    execFileSync('git', ['clone', '-q', join(reposDir, 'repo.git'), cwd], { env });
+    const write = async (path: string, text: string) => {
+      writeFileSync(join(cwd, path), text);
+      await vfs.writeFile(`/c/${path}`, text);
+    };
+    await g.setConfig('user.name', AUTHOR.name);
+    await g.setConfig('user.email', AUTHOR.email);
+    await write('todo', 'stashed');
+    execFileSync('git', ['add', 'todo'], { cwd, env });
+    execFileSync('git', ['stash'], { cwd, env });
+    await g.add('todo');
+    await g.stash('push');
+    await write('.gitignore', 'TODO\n');
+    await write('todo', 'mine');
+
+    const refusal = 'untracked working tree files would be overwritten';
+    expect(() => execFileSync('git', ['stash', 'pop'], { cwd, env, stdio: 'pipe' })).toThrow(
+      refusal,
+    );
+    await expect(g.stash('pop')).rejects.toThrow(refusal);
+    expect(await vfs.readFileText('/c/todo')).toBe('mine');
+  });
+
   it('rejects a real clone target before writing its earlier ordinary file', async () => {
     const vfs = memoryVfs();
     const g = makeGit({

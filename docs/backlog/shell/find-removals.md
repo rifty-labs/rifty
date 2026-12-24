@@ -25,7 +25,7 @@ entries against GNU (`fixtures/find/removals.*`, `replaced.*`). What it removed 
 - An argument GNU rejects: `-type f,f`; still open, `-mtime +-99999999999999999999` (overflow).
 
 Until then the way out is `find … -print0 | xargs -0r rm` (`rm -rf` for directories): the walk is over before anything goes.
-`find … -exec sh -c '… "$1"' _ {} \;` names `xargs -0r sh …`, which is refused until parameters after `sh -c` land (#1322).
+`find … -exec sh -c '… "$1"' _ {} \;`: `find … -print0 | xargs -0r -n1 sh -c '… "$1"' _`.
 
 ## Next
 

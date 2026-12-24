@@ -252,3 +252,37 @@ export interface StashEntry {
   index: number;
   message: string;
 }
+
+export type BranchInput =
+  | { op: 'create'; name: string; start?: string; force?: boolean }
+  /** `from` is the current branch unless named. */
+  | { op: 'rename'; from?: string; to: string; force?: boolean }
+  /** `remote`: remote-tracking branches, by `<remote>/<name>`. */
+  | { op: 'delete'; names: readonly string[]; remote?: boolean; force?: boolean };
+
+export interface BranchDeletion {
+  name: string;
+  /** The commit it was at, or the ref a symbolic one named. */
+  deleted?: string;
+  /** Why it stays; `unmerged`: force deletes it. */
+  refusal?: { message: string; unmerged: boolean };
+  warnings: string[];
+}
+
+export interface BranchResult {
+  /** What a new branch follows, as `<remote>/<name>`. */
+  upstream?: string;
+  /** One for each name, in their order. */
+  deletions?: BranchDeletion[];
+}
+
+export interface BranchEntry {
+  kind: 'detached' | 'local' | 'remote';
+  name: string;
+  oid: string;
+  current: boolean;
+  /** The ref a symbolic one names. */
+  target?: string;
+  subject?: string;
+  upstream?: { name: string; gone: boolean; ahead: number; behind: number };
+}

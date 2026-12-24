@@ -4,6 +4,7 @@ export {
   assertSupportedTransport,
   BranchExistsError,
   BranchNameError,
+  BranchRefusal,
   CallerDirectoryError,
   CheckoutConflictError,
   FileOrRemoteBranchError,
@@ -12,6 +13,7 @@ export {
   MergeRefusedError,
   NotCommitError,
   PathspecError,
+  PushRefusal,
   RemoteBranchAmbiguityError,
   StartPointError,
   StashRefusal,
@@ -36,6 +38,10 @@ export {
 } from './http-plugin.ts';
 export type {
   CheckoutInput,
+  BranchDeletion,
+  BranchEntry,
+  BranchInput,
+  BranchResult,
   CheckoutResult,
   CherryPickInput,
   CloneArgs,
