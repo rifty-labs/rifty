@@ -29,6 +29,19 @@ happy-dom window is `TypeError: not a function`.
 
 happy-dom 21.0.4 fills its window with the first form (`VMGlobalPropertyScript.js`): its built-in constructors and functions.
 
+A context's function read by the host loses its own non-enumerable members (2026-12-24, parity-runner and
+Chromium; an object keeps them: `Math.max`, `JSON.parse`):
+
+```js
+const g = vm.runInContext('this', vm.createContext());
+typeof g.Symbol.for;                                              // Node 'function' · rifty 'undefined'
+typeof g.Date.now;                                                // the same; Object.keys, Array.isArray, Promise.resolve too
+typeof vm.runInNewContext('class A { static s() {} }; A').s;      // the same
+```
+
+jest 29.7.0 stops here in the Workbench once #1054 and #1059 are in: `jest-util/installCommonGlobals.js:74` calls
+`global.Symbol.for` of the test's context (`TypeError: undefined is not a function`, every test file fails).
+
 Why: the engine copies `Object.keys` in and the global's enumerable keys out. An assignment of a
 built-in to its own name changes nothing on the guest global, so the copy out cannot see it. Node has
 interceptors on the global. An accessor per built-in would see the write, but slows each lookup of
@@ -36,5 +49,5 @@ interceptors on the global. An accessor per built-in would see the write, but sl
 
 ## Next
 
-Owner runtime-js (vm). Trigger: a program that runs scripts in a happy-dom window or reads
-`window.<constructor>`.
+Owner runtime-js (vm). Trigger: jest in the Workbench; a program that runs scripts in a
+happy-dom window or reads `window.<constructor>`.
