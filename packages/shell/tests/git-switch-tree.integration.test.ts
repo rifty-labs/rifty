@@ -819,13 +819,6 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
         .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/gone/*')
         .git('config', '--add', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'),
   ],
-  'a remote with a line git cannot read': [
-    'checkout -f far',
-    (r) =>
-      r
-        .write('f', 'mine\n')
-        .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/far'),
-  ],
   'a tag of a tree': [
     'checkout -f far',
     (r) => r.git('tag', 'far', 'HEAD^{tree}').write('f', 'mine\n'),
@@ -965,6 +958,46 @@ it.each<[string, string, (repo: Repo) => void]>([
     out: '',
     err: expect.stringMatching(/./),
   });
+});
+
+it.each([
+  '+refs/heads/*:refs/remotes/origin/far',
+  '+refs/heads/far:refs/remotes/origin/*',
+  '+refs/heads/*',
+  '+refs/heads/*/*:refs/remotes/origin/*/*',
+  '+refs/heads/*:refs/remotes/origin/*:x',
+  '+refs/heads/a..b:refs/remotes/origin/far',
+])('a fetch line git cannot read, %s: refused as by git, the files stay', async (line) => {
+  for (const form of ['checkout -f far', 'checkout f', 'switch far']) {
+    const { git, rifty } = await both(
+      (r) => r.write('f', 'mine\n').git('config', '--add', 'remote.origin.fetch', line),
+      form,
+    );
+    expect(git.err, form).toBe(`fatal: invalid refspec '${line}'\n`);
+    expect(rifty, form).toEqual(git);
+  }
+});
+
+it('a branch a ^ line leaves out is refused by name; other names go as in git', async () => {
+  const without = (r: Repo) =>
+    r.write('f', 'mine\n').git('config', '--add', 'remote.origin.fetch', '^refs/heads/fa*');
+  const { rifty } = await both(without, 'checkout -f far');
+  const { git: before } = await both(without, 'rev-parse HEAD');
+  expect(rifty).toEqual({
+    ...before,
+    code: 128,
+    out: '',
+    err: expect.stringMatching(/^Not implemented: git\.fetch\.negative-refspec .*'far'/),
+  });
+  const near = await both(
+    (r) =>
+      without(r)
+        .rm('f')
+        .git('checkout', '-q', 'f')
+        .git('update-ref', 'refs/remotes/origin/near', 'main'),
+    'checkout near',
+  );
+  expect(near.rifty).toEqual(near.git);
 });
 
 it.each(['branch rescue HEAD', 'branch -d other', 'branch -m other mine'])(

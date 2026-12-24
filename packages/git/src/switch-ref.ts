@@ -165,18 +165,39 @@ function mapRef(from: string, to: string, ref: string): string | undefined {
   return to.replace('*', () => ref.slice(head.length, ref.length - tail.length));
 }
 
-/** What each remote fetches: its branches and the refs they are kept at. */
+/**
+ * What each remote fetches: its branches and the refs they are kept at. A line is read whole or the
+ * command stops: a guess from half of a line would pick a branch git does not.
+ */
 async function fetched({ fs, dir }: Repo) {
-  const specs: { remote: string; branch: string; kept: string }[] = [];
+  const specs: { remote: string; branch: string; kept: string; not: boolean }[] = [];
   for (const { remote } of await git.listRemotes({ fs, dir })) {
-    for (const spec of await git.getConfigAll({ fs, dir, path: `remote.${remote}.fetch` })) {
-      const [branch, kept] = String(spec).replace(/^\+/, '').split(':');
-      if (!branch || !kept) continue;
-      if (branch.includes('*') !== kept.includes('*')) throw new Error(`invalid refspec '${spec}'`);
-      specs.push({ remote, branch, kept });
+    for (const line of await git.getConfigAll({ fs, dir, path: `remote.${remote}.fetch` })) {
+      const spec = String(line);
+      const not = spec.startsWith('^');
+      const [branch = '', kept = '', ...rest] = spec.replace(/^[+^]/, '').split(':');
+      const stars = [branch, kept].map((side) => side.split('*').length - 1);
+      const named = [branch, kept].every((s) => !s || isRefName(`x/${s.replace('*', 'x')}`));
+      const paired = not ? kept === '' : stars[0] === stars[1];
+      if (rest.length > 0 || !named || !paired || (stars[0] as number) > 1) {
+        throw new Error(`invalid refspec '${spec}'`);
+      }
+      specs.push({ remote, branch, kept, not });
     }
   }
   return specs;
+}
+
+/** A line `^refs/heads/x` takes a branch out again: rifty does not follow it, and says so. */
+function assertNotLeftOut(
+  specs: Awaited<ReturnType<typeof fetched>>,
+  remote: string,
+  name: string,
+) {
+  const ref = `refs/heads/${name}`;
+  if (specs.some((at) => at.not && at.remote === remote && mapRef(at.branch, ref, ref))) {
+    throw new NotImplementedError('git.fetch.negative-refspec', `'${name}' of ${remote}`);
+  }
 }
 
 export async function guessRemoteBranch(
@@ -188,8 +209,9 @@ export async function guessRemoteBranch(
   if (!isRefName(name)) return undefined;
   if (!isOn('checkout.guess', (await configOf(repo, 'checkout.guess')) ?? 'true')) return undefined;
   const having = new Map<string, string>();
-  for (const { remote, branch, kept } of await fetched(repo)) {
-    const ref = mapRef(branch, kept, `refs/heads/${name}`);
+  const specs = await fetched(repo);
+  for (const { remote, branch, kept } of specs) {
+    const ref = kept && mapRef(branch, kept, `refs/heads/${name}`);
     // Of a remote's lines the first that names the branch counts.
     if (ref && !having.has(remote)) having.set(remote, ref);
   }
@@ -203,6 +225,7 @@ export async function guessRemoteBranch(
   if (file !== undefined && (await fs.promises.lstat(`${dir}/${file}`).catch(absentOnProbe))) {
     throw new FileOrRemoteBranchError(name);
   }
+  for (const remote of having.keys()) assertNotLeftOut(specs, remote, name);
   return only;
 }
 
@@ -231,10 +254,12 @@ async function remoteBranch({ fs, dir }: SwitchRepo, name: string, start: string
     full = await git.resolveRef({ fs, dir, ref: full, depth: 2 });
   }
   if (full === undefined) return null;
-  for (const { remote, branch, kept } of await fetched({ fs, dir })) {
-    const source = mapRef(kept, branch, full);
+  const specs = await fetched({ fs, dir });
+  for (const { remote, branch, kept } of specs) {
+    const source = kept && mapRef(kept, branch, full);
     if (!source?.startsWith('refs/heads/')) continue;
     const short = source.slice('refs/heads/'.length);
+    assertNotLeftOut(specs, remote, short);
     return setup === 'simple' && short !== name ? null : { remote, branch: short };
   }
   return null;
