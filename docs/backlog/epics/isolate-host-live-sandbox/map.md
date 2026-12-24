@@ -2,9 +2,7 @@
 
 ## Items
 
-1. `distribution/isolate-host-sandbox-capture-outside-guest-realm` — this goal's again since
-   2026-11-25 (the template goal's simple form rewrites no capture); this goal closes when it lands
-   (or the user narrows I1).
+None — `distribution/isolate-host-sandbox-capture-outside-guest-realm` landed via ADR-0626 (primordial-isolated end-state capture over private VFS closure state with error sealing and static `primordials-only.mjs` gate); close pending closing review.
 
 ## Open questions
 
