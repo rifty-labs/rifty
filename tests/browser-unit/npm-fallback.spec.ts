@@ -209,7 +209,7 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
 
 for (const names of [
   ['order', 'patches', 'edits', 'nests', 'tool'],
-  ['bad', 'first', 'own', 'own-killed', 'setting', 'sets', 'policy'],
+  ['bad', 'first', 'own', 'own-killed', 'setting', 'sets', 'policy', 'below'],
   ['optional'],
 ] as const)
   test(`install scripts run as with npm: ${names.join(', ')}`, async ({ page }) => {
@@ -227,6 +227,19 @@ for (const names of [
       await closeOwner(page);
     }
   });
+
+test('a killed npm takes the script it runs with it: no word of that in what the script writes', async ({
+  page,
+}) => {
+  const node = scripts.linesOnNode(['kill-npm.cjs']);
+  await install.routeRegistry(page, scripts.answer);
+  const { line } = await open(page, () => undefined, scripts.FILES);
+  try {
+    expect([scripts.stateIn((await line('node kill-npm.cjs')).out)]).toEqual(await node);
+  } finally {
+    await closeOwner(page);
+  }
+});
 
 test('install scripts of a typed npm run as those of a program’s', async ({ page }) => {
   test.setTimeout(240_000);

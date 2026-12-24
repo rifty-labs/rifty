@@ -28,6 +28,9 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | packages without a decision in `allowScripts` | warned of after the project's scripts | before them |
 | a `bin` file that `install` or `postinstall` creates | no command, exit 0 | `ENOENT`, exit 1, as before this work |
 | the project's `predependencies`/`dependencies`/`postdependencies` | run when the tree changed | not run |
+| `npm install x &`, then `kill %1` while a package's script runs | `npm error signal SIGTERM`, status 1 | no report, status 143; undone as with npm |
+| scripts of an install a program starts, without COI | below that npm in the process tree | children of the owner: `npm-install-route.ts` gets no pid there |
+| `process.ppid` of a script, with COI | npm's `sh`: a signal there ends that `sh` alone | npm, a script line's `sh` is not a process: a signal there ends the install |
 | the tab closes while a script runs | — | `node_modules/.<name>-<hash>` of a replaced package stays; of `npm install x` also `x`, as `*`, in package.json |
 
 A client older than this one installs such a package without its scripts and says nothing once Eddy
