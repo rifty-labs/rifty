@@ -296,12 +296,14 @@ export async function listBranchEntries(
   }
   if (!verbose) return entries;
   return Promise.all(
-    entries.map(async (entry) => ({
-      ...entry,
-      subject: await subject(entry.oid),
-      upstream:
-        entry.kind === 'local' ? await standingOf(cached, refs, entry.name, true) : undefined,
-    })),
+    entries.map(async (entry) => {
+      const upstream = entry.kind === 'local' ? await upstreamOf(repo, entry.name) : undefined;
+      return {
+        ...entry,
+        subject: await subject(entry.oid),
+        upstream: upstream ? await standingOf(cached, refs, entry.name, upstream) : undefined,
+      };
+    }),
   );
 }
 
@@ -311,18 +313,17 @@ export async function branchUpstream(
   name: string,
 ): Promise<BranchUpstream | undefined> {
   // An `[include]` does not stop `git status`. TODO(backlog: shell/git-status-other-forms)
-  return standingOf({ ...repo, cache: {} }, await readRefs(repo), name, false);
+  const upstream = await upstreamOf(repo, name, false);
+  if (upstream === undefined) return undefined;
+  return standingOf({ ...repo, cache: {} }, await readRefs(repo), name, upstream);
 }
 
 async function standingOf(
   cached: Repo & { cache: object },
   refs: ReadonlyMap<string, RefValue>,
   branch: string,
-  included: boolean,
-): Promise<BranchUpstream | undefined> {
-  const { fs, dir } = cached;
-  const upstream = await upstreamOf({ fs, dir }, branch, included);
-  if (upstream === undefined) return undefined;
+  upstream: string,
+): Promise<BranchUpstream> {
   const short = upstream.replace(/^refs\/(heads|remotes)\//, '');
   const name = refsNamed(refs, short).length > 1 ? upstream.slice('refs/'.length) : short;
   const [own, base] = [refs.get(`${HEADS}${branch}`)?.oid, refs.get(upstream)?.oid];

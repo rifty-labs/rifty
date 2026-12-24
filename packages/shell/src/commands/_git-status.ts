@@ -47,8 +47,9 @@ const AS_ASKED = ['ahead-behind', 'no-renames', 'ignore-submodules'];
 
 /** git's reading of a yes or no in `.git/config`, undefined for another word. */
 function yes(value: string): boolean | undefined {
-  if (/^(true|yes|on|1)$/i.test(value)) return true;
-  return /^(false|no|off|0)$/i.test(value) ? false : undefined;
+  if (/^[-+]?\d+$/.test(value)) return Number(value) !== 0;
+  if (/^(true|yes|on)$/i.test(value)) return true;
+  return /^(false|no|off|)$/i.test(value) ? false : undefined;
 }
 
 function untrackedMode(value: string): string {
@@ -304,7 +305,12 @@ export async function doStatus(
     const untracked = plan.untracked ?? configured;
     const rows = await statusRows(g, specs, untracked === 'all');
     if (untracked === 'no') rows.untracked.length = 0;
-    const high = yes((await g.getConfig('core.quotePath')) ?? 'true') !== false;
+    const quoting = (await g.getConfig('core.quotePath')) ?? 'true';
+    const high = yes(quoting);
+    if (high === undefined) {
+      const why = `bad boolean config value '${quoting}' for 'core.quotepath'`;
+      throw new GitUsageError(why, 128);
+    }
     const from = format === 'porcelain' ? '.' : mapPathspec('.');
     const name = (path: string): string => quotePath(relative(from, path), high);
     if (format === 'long') {

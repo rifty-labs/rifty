@@ -61,6 +61,11 @@ const STATES: Record<string, (r: Repo) => unknown> = {
     r.write('u/x', '1\n').git('config', 'status.showUntrackedFiles', 'no'),
   'status.showUntrackedFiles=false': (r) =>
     r.write('u/x', '1\n').git('config', 'status.showUntrackedFiles', 'false'),
+  'status.showUntrackedFiles=2': (r) =>
+    r.write('u/x', '1\n').git('config', 'status.showUntrackedFiles', '2'),
+  'core.quotePath with no word': (r) => names(r).git('config', 'core.quotePath', ''),
+  'core.quotePath with a word git does not have': (r) =>
+    names(r).git('config', 'core.quotePath', 'wat'),
   'an unstaged edit alone': (r) => r.write('a', '2\n'),
   'staged alone': (r) => r.write('a', '2\n').git('add', 'a'),
   'out of the index, still on the disk': (r) => r.git('rm', '-rq', '--cached', 'd'),
@@ -250,7 +255,7 @@ describe('git init', () => {
   ])('in %s: git init %s', async (where, form) => {
     for (const { git, rifty } of await inits(where, `init ${form}`)) expect(rifty).toEqual(git);
   });
-  it.each(['', '-b other', '-q'])('again: git init %s', async (form) => {
+  it.each(['', '-b other', '-b a..b', '-q'])('again: git init %s', async (form) => {
     const lines = ['init -q -b trunk', `init ${form}`.trimEnd()];
     for (const { git, rifty } of await inits('.', ...lines)) expect(rifty).toEqual(git);
   });

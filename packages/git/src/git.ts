@@ -621,7 +621,6 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const api: Git = {
     async init(branch = 'main') {
-      assertNewName(branch);
       // ENOTDIR can mean a gitdir: pointer to an existing config.
       const fresh = await gatedFs.lstat(abs('.git/config')).then(
         () => false,
@@ -630,6 +629,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           return absentOnProbe(error);
         },
       );
+      if (fresh) assertNewName(branch);
       await git.init({ fs, dir, defaultBranch: branch });
       if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
       return { fresh };
