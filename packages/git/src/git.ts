@@ -1077,12 +1077,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           (await followsRemote({ fs: carrier.fs, dir }, remote));
         const { fetchHead, description } = await fetchFrom(from, forMerge);
         if (!forMerge) {
-          const remotes = await git.listRemotes({ fs, dir });
-          throw new PullTargetError(
-            ref,
-            remote,
-            remotes.length === 1 ? remotes[0]?.remote : undefined,
-          );
+          throw new PullTargetError(ref, remote, await git.listRemotes({ fs, dir }));
         }
         if (fetchHead === null) throw new Error('git pull fetched no head');
         const unborn = !(await git.currentBranch({ fs, dir, test: true }));

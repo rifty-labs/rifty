@@ -246,17 +246,14 @@ async function follow(
     const local = src === 'HEAD' ? here : /^refs\/heads\/(.*)$/.exec(src ?? '')?.[1];
     const there = /^refs\/heads\/(.*)$/.exec(dst)?.[1];
     if (local === undefined || there === undefined) continue;
-    const from = remote ?? url;
+    const from = remote ?? shown(url);
     if (on['dry-run']) {
       ctx.stdout.write(`Would set upstream of '${local}' to '${there}' of '${from}'\n`);
       continue;
     }
-    const write = () => g.setUpstream(local, { remote: from, branch: there });
+    const write = () => g.setUpstream(local, { remote: remote ?? url, branch: there });
     await repositoryTurn({ fileSystem: commandFileSystem(ctx), root }, write, ctx.signal);
-    if (!on.quiet)
-      ctx.stdout.write(
-        `branch '${local}' set up to track '${remote === undefined ? dst : `${remote}/${there}`}'.\n`,
-      );
+    if (!on.quiet) ctx.stdout.write(`branch '${local}' set up to track '${from}/${there}'.\n`);
   }
 }
 

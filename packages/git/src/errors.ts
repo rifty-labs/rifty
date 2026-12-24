@@ -274,7 +274,8 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
 
 /** `git pull` that names no branch, where the current one follows none of that remote. */
 export class PullTargetError extends Error {
-  constructor(branch: string, remote: string | undefined, only = '<remote>') {
+  constructor(branch: string, remote: string | undefined, remotes: { remote: string }[]) {
+    const [only, more] = remotes;
     super(
       remote === undefined
         ? `There is no tracking information for the current branch.
@@ -285,7 +286,7 @@ See git-pull(1) for details.
 
 If you wish to set tracking information for this branch you can do so with:
 
-    git branch --set-upstream-to=${only}/<branch> ${branch}
+    git branch --set-upstream-to=${more ? '<remote>' : (only?.remote ?? '<remote>')}/<branch> ${branch}
 
 `
         : `You asked to pull from the remote '${remote}', but did not specify

@@ -175,13 +175,33 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
       p('--dry-run', '-u', 'origin', 'main:third'),
     ],
   ],
+  '-u to an address': [
+    (r) => r.git('remote', 'remove', 'origin'),
+    [p('-u', 'UP', 'main'), p('-n', '-u', 'UP', 'main')],
+  ],
   '-u HEAD on another branch': [
     (r) => r.git('checkout', '-qb', 'a/b'),
     [p('-u', 'origin', 'HEAD')],
   ],
   '-u for branches whose names read as keys of another': [
     (r) => r.git('branch', 'main.remote').git('branch', 'main.merge'),
-    [p('-u', 'origin', 'main', 'main.remote', 'main.merge')],
+    [p('-u', 'origin', 'main', 'main.remote', 'main.merge'), p(), p('-n', '-v')],
+  ],
+  'a branch named as a key of another does not send it elsewhere': [
+    (r, up) =>
+      r
+        .git('remote', 'add', 'fork', up.dir)
+        .git('config', 'push.default', 'current')
+        .git('config', 'branch.main.remote', 'fork')
+        .git('config', 'branch.main.remote.remote', 'origin'),
+    [p('--porcelain', '-v')],
+  ],
+  'the object of a tag on a branch the remote has': [
+    (r) =>
+      r
+        .git('push', '-q', 'origin', 'v1:refs/heads/x')
+        .git('commit', '-q', '--allow-empty', '-m', 'on'),
+    [p('origin', 'main', 'va:refs/heads/x')],
   ],
   'with no upstream': [(r) => sent(r), [p(), p('origin')]],
   'with an upstream of another name': [
@@ -558,13 +578,16 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
 
   it('every ref is judged before the first one goes', async () => {
     const { rifty } = await both(
-      (r) => r.git('push', '-q', 'origin', 'main:a', 'main:b').git('tag', '-am', 'n', 'v2', 'main'),
+      (r) =>
+        r
+          .git('push', '-q', 'origin', 'main:a', 'main:b')
+          .git('tag', '-am', 'n', 'v2', 'main^{tree}'),
       [ONE, p('-u', 'origin', 'main:a', 'v2:b')],
     );
     expect(rifty.said[1]).toMatchObject({
       code: 128,
       out: '',
-      err: expect.stringContaining('tag'),
+      err: expect.stringContaining('tree'),
     });
     const [a, b] = rifty.there.split('\n').map((line) => line.split(' ')[1]);
     expect(a).toBe(b);

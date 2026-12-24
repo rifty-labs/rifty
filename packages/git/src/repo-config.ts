@@ -1,6 +1,6 @@
 /** `.git/config` of a repository, read and written by git's grammar ({@link configValue}). */
 import { joinPath } from '@riftydev/vfs/internal';
-import { configValue, configWith, configWithout } from './config-text.ts';
+import { configValue, configValues, configWith, configWithout } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { gitdirOf } from './switch-tree.ts';
@@ -14,6 +14,12 @@ async function configFile(fs: GitFs, dir: string): Promise<{ path: string; text:
 export async function getSetting(fs: GitFs, dir: string, key: string): Promise<string | undefined> {
   const file = await configFile(fs, dir).catch(absentOnProbe);
   return file ? configValue(file.text, key) : undefined;
+}
+
+/** All values of a key, in order; the file is read once. */
+export async function settingsOf(fs: GitFs, dir: string): Promise<(key: string) => string[]> {
+  const { text } = await configFile(fs, dir);
+  return (key) => configValues(text, key);
 }
 
 /** Reads the config; the result writes the settings at once. */
