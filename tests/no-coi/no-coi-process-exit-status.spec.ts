@@ -1,6 +1,6 @@
 import { type Page, expect, test } from '@playwright/test';
 import { callbackOracle, callbackThrow } from '../../packages/isolate-host/tests/zlib-scenario.ts';
-import { exitListenerJobCases } from '../browser-unit/fixtures/exit-listener-jobs-programs.ts';
+import { exitListenerJobSingleCases } from '../browser-unit/fixtures/exit-listener-jobs-programs.ts';
 import {
   type ProcessLifecycleCase,
   exitingFlagCases,
@@ -143,20 +143,19 @@ const exitListenerTickAppend = program(
   `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => require('fs').appendFileSync('t', '1')));`,
 );
 
-// What an `'exit'` listener queues, in the command's own process; in a child:
-// `no-coi-child-servers.spec.ts`.
-// Not `throws`: any callback's throw crashes the toolchain Worker
-// (`distribution/no-coi-command-unhandled-rejection-exit`).
-const exitListenerJobs = exitListenerJobCases
-  .slice(
-    0,
-    exitListenerJobCases.findIndex((testCase) => testCase.name === 'spawn'),
-  )
-  .filter((testCase) => testCase.name !== 'throws');
+// Declared (draft distribution/no-coi-command-unhandled-rejection-exit): a no-listener throw from
+// a job an 'exit' listener queued crashes the toolchain Worker, as every no-listener async throw
+// there; the job's output is Node's.
+const JOB_THROWS = 'job-throws';
+const exitListenerJobs = exitListenerJobSingleCases.map((testCase) => ({
+  ...testCase,
+  name: `job-${testCase.name}`,
+}));
 
 const commandCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases,
-  ...exitListenerJobs,
+  // The jobs an `'exit'` listener queues run before the command ends, as in Node.
+  ...exitListenerJobs.filter((testCase) => testCase.name !== JOB_THROWS),
   ...roundFourCases,
   ...poolExitCases,
   program(
@@ -215,7 +214,10 @@ const binCases: readonly ProcessLifecycleCase[] = [
   shared('exit-listener-timer'),
   unrefInterval,
   shared('fatal-rejection'),
-  ...exitListenerJobs.filter((testCase) => testCase.name !== 'eval'),
+  shared('exiting-deleted-tick'),
+  ...exitListenerJobs.filter(
+    (testCase) => testCase.name !== JOB_THROWS && testCase.line === undefined,
+  ),
 ];
 
 /** Same program behind a `.bin` launcher, as npm links it (Node runs the shim). */
@@ -298,6 +300,27 @@ async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Pr
     },
   );
 }
+
+test(`declared: a no-listener throw in an 'exit' listener's job crashes the worker: ${JOB_THROWS}`, async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const testCase = exitListenerJobs.find((candidate) => candidate.name === JOB_THROWS);
+  if (testCase?.fatal === undefined) throw new Error(`missing case ${JOB_THROWS}`);
+  const oracle = await runLifecycleOracle(testCase);
+  expect(oracle.stderr).toContain(testCase.fatal);
+  expect(oracle.code).toBe(1);
+  const observed = await runProjectCommand(page, testCase);
+  expect({
+    exit: observed.exit,
+    rows: lifecycleRows(observed.stdout),
+    stderr: observed.stderr,
+  }).toEqual({
+    exit: null,
+    rows: lifecycleRows(oracle.stdout),
+    stderr: '',
+  });
+});
 
 for (const testCase of commandCases) {
   test(`project command reports Node's status: ${testCase.name}`, async ({ page }) => {

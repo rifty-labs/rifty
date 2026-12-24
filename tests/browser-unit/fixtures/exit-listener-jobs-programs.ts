@@ -75,7 +75,8 @@ const row = (name, code, out, err) => {
   console.log('L|' + name, code, JSON.stringify(out.split('\\n').filter((l) => l.startsWith('L|'))), seen, file);
 };`;
 
-export const exitListenerJobCases: readonly ProcessLifecycleCase[] = [
+/** One process per case, no child: what a no-COI project command runs too. */
+export const exitListenerJobSingleCases: readonly ProcessLifecycleCase[] = [
   ...direct,
   {
     name: 'eval',
@@ -86,6 +87,10 @@ export const exitListenerJobCases: readonly ProcessLifecycleCase[] = [
     ],
     line: `node -e "process.on('exit',async()=>{await 0;process.exitCode=4;console.log('L|eval')})"`,
   },
+];
+
+export const exitListenerJobCases: readonly ProcessLifecycleCase[] = [
+  ...exitListenerJobSingleCases,
   {
     name: 'spawn',
     files: {

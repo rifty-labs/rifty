@@ -114,7 +114,8 @@ async function runBin(
       twinSubstitution,
     });
     await awaitDrain({ capMs: 600_000 });
-    // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
+    // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
+    // `exitCode ?? 0`; it rejects with its signal.
     await exitNodeProcessAfterJobs(riftyProcess);
   } catch (error) {
     if (!invocation) throw error;
