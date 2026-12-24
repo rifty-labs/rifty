@@ -28,6 +28,7 @@ interface Turns {
   hopping: boolean;
   deferring: boolean;
   readonly deferred: Run[];
+  readonly postTask: PostTask | undefined;
   /** The browser events' one way in: put in once, however many bundles ask. */
   readonly events: { installed: boolean; readonly opensOwnTurn: WeakSet<object> };
 }
@@ -41,16 +42,18 @@ const turns: Turns = realm[KEY] ?? {
   hopping: false,
   deferring: false,
   deferred: [],
+  // A page runs no guest: the one that embeds the SDK keeps its listeners and its microtasks.
+  // Once per realm: a program may define a `document` later.
+  postTask: 'document' in realm ? undefined : realm.scheduler?.postTask?.bind(realm.scheduler),
   events: { installed: false, opensOwnTurn: new WeakSet() },
 };
 if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: turns });
 /** `opensOwnTurn`: a port of rifty's whose handler does, where a guest can read its stack. */
 export const turnEvents = turns.events;
-const postTask = realm.scheduler?.postTask?.bind(realm.scheduler);
 
 /** The realm's tick queue. False: this realm has no hop, the queue schedules itself. */
 export function installTickQueue(queue: TickQueue): boolean {
-  if (postTask === undefined) return false;
+  if (turns.postTask === undefined) return false;
   turns.queues.push(queue);
   return true;
 }
@@ -77,7 +80,7 @@ export function queueTurn(run: Run): void {
 function hop(run: Run): void {
   const loop = turns.queues[0]!;
   loop.hold();
-  postTask!(
+  turns.postTask!(
     () => {
       loop.release();
       try {

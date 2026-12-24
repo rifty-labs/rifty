@@ -1,29 +1,49 @@
 /**
  * The realm's one way in for browser events (`io` `util/turn.ts`): a listener a program or rifty
  * itself puts on a port, a channel, a Worker, a socket or the global scope runs as a turn of the
- * event loop, whichever file added it. Only events the browser delivers in a task of their own:
- * `dispatchEvent` (`isTrusted` false) and an `AbortSignal`'s `abort` run inside their caller's turn.
+ * event loop, whichever file added it. Only events the browser delivers in a task of their own
+ * (`isDelivered`).
  */
 import { closeTurn, openTurn, runtimeProxy, turnEvents, turnMustWait } from '@riftydev/io/internal';
 
 type NativeMethod = (...args: unknown[]) => unknown;
 type Handler = (this: unknown, event: Event) => unknown;
 /**
- * Not wrapped: an `abort` runs inside its caller's turn; the global scope's error traps
- * (`event-loop-keepalive.ts`) answer before they return and open their turn themselves.
+ * Not wrapped: the global scope's error traps (`event-loop-keepalive.ts`) answer before they return
+ * and open their turn themselves.
  */
 const OWN = new Set<unknown>(['error', 'unhandledrejection']);
-const SOURCES = ['MessagePort', 'BroadcastChannel', 'Worker', 'WebSocket', 'EventSource'] as const;
+const SOURCES = [
+  'MessagePort',
+  'BroadcastChannel',
+  'Worker',
+  'WebSocket',
+  'EventSource',
+  'AbortSignal',
+] as const;
 
 const { apply } = Reflect;
+// A program may replace the global one; the browser's reasons are of this one.
+const { DOMException } = globalThis;
 const turns = new WeakMap<object, Handler>();
+
+/**
+ * `dispatchEvent` and `AbortController#abort` run their listeners inside the caller's turn; an
+ * `AbortSignal.timeout()`, alone or in an `AbortSignal.any()`, ends in a task: its reason tells.
+ */
+function isDelivered({ isTrusted, type, target }: Event): boolean {
+  if (!isTrusted || type !== 'abort') return isTrusted;
+  const reason: unknown = (target as AbortSignal | null)?.reason;
+  return reason instanceof DOMException && reason.name === 'TimeoutError';
+}
 
 function asTurn(listener: object): Handler {
   const known = turns.get(listener);
   if (known !== undefined) return known;
   const run: Handler = function (event) {
-    if (event.isTrusted && turnMustWait(() => apply(run, this, [event]))) return;
-    const turn = event.isTrusted && openTurn();
+    const delivered = isDelivered(event);
+    if (delivered && turnMustWait(() => apply(run, this, [event]))) return;
+    const turn = delivered && openTurn();
     let returned = false;
     try {
       const result =
@@ -40,8 +60,19 @@ function asTurn(listener: object): Handler {
   return run;
 }
 
-const isListener = (value: unknown): value is object =>
-  typeof value === 'function' || (typeof value === 'object' && value !== null);
+/** The arguments of `addEventListener` or `removeEventListener`, with the listener's turn for it. */
+function withTurn(
+  target: unknown,
+  args: unknown[],
+  turnOf: (listener: object) => Handler | undefined,
+): unknown[] {
+  const [type, listener, ...rest] = args;
+  if (target === globalThis && OWN.has(type)) return args;
+  if (typeof listener !== 'function' && (typeof listener !== 'object' || listener === null))
+    return args;
+  const run = turnOf(listener);
+  return run === undefined ? args : [type, run, ...rest];
+}
 
 function wrapMethod(
   owner: object,
@@ -87,16 +118,16 @@ export function installTurnEvents(): void {
   if (turnEvents.installed) return;
   turnEvents.installed = true;
   wrapMethod(EventTarget.prototype, 'addEventListener', (native, target, args) =>
-    args[0] !== 'abort' && !(target === globalThis && OWN.has(args[0])) && isListener(args[1])
-      ? apply(native, target, [args[0], asTurn(args[1]), ...args.slice(2)])
-      : apply(native, target, args),
+    apply(native, target, withTurn(target, args, asTurn)),
   );
-  wrapMethod(EventTarget.prototype, 'removeEventListener', (native, target, args) => {
-    const run = isListener(args[1]) ? turns.get(args[1]) : undefined;
-    if (run !== undefined) apply(native, target, [args[0], run, ...args.slice(2)]);
-    // Added before this module came: under its own identity.
-    return apply(native, target, args);
-  });
+  // Not known: added before this module came, under its own identity.
+  wrapMethod(EventTarget.prototype, 'removeEventListener', (native, target, args) =>
+    apply(
+      native,
+      target,
+      withTurn(target, args, (listener) => turns.get(listener)),
+    ),
+  );
   for (const name of SOURCES) {
     const source = (globalThis as unknown as Record<string, { prototype: object } | undefined>)[
       name

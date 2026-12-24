@@ -55,6 +55,7 @@ let steps = {
   },
   immediate: (done) => setImmediate(done),
   'fs.readFile': (done) => fs.readFile(file, done),
+  'fs.exists': (done) => fs.exists(file, done),
   'fs.readdir': (done) => fs.readdir(__dirname, done),
   'fs.open': (done) =>
     fs.open(file, (_, fd) => {
@@ -134,6 +135,25 @@ let steps = {
       pair('net listening');
       server.close(done);
     });
+  },
+  'net connection': (done) => {
+    const server = require('node:net').createServer((socket) => {
+      pair('net connection');
+      socket.on('data', () => {
+        pair('net data');
+        socket.end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+      });
+    });
+    server.listen(0, () => {
+      http.get({ port: server.address().port }, (response) => {
+        response.resume();
+        server.close(done);
+      });
+    });
+  },
+  'abort timeout': (done) => AbortSignal.timeout(1).addEventListener('abort', done),
+  'onabort timeout': (done) => {
+    AbortSignal.timeout(1).onabort = done;
   },
   'port onmessage': (done) => {
     const { port1, port2 } = new MessageChannel();

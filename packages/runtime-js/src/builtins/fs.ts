@@ -946,7 +946,8 @@ function exists(path: unknown, cb: unknown): void {
     done(false);
     return;
   }
-  ioTurn(() => existsSync(p)).then(done, () => done(false));
+  const answer = (found: boolean): void => runNodeCallback(done, found);
+  ioTurn(() => existsSync(p)).then(answer, () => answer(false));
 }
 Object.defineProperty(exists, Symbol.for('nodejs.util.promisify.custom'), {
   value: function exists(path: unknown): Promise<boolean> {

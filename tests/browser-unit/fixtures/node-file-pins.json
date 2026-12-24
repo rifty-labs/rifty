@@ -732,6 +732,7 @@
       "stderr": "",
       "exitCode": 0
     },
+    "next-tick-server-events": "node",
     "loop-entries": "node"
   },
   "COI": {
@@ -1593,6 +1594,7 @@
       "stderr": "",
       "exitCode": 0
     },
+    "next-tick-server-events": "node",
     "loop-entries": "node",
     "loop-entries-processes": "node"
   },

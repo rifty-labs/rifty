@@ -228,6 +228,20 @@ const source = (name: string): string => {
 const recorded = (p: NextTickOrderProgram): string =>
   `${p.direct ? p.node.split(',').join('\n') : p.node}\n${p.nodeWitness === undefined ? '' : `witness=${p.nodeWitness}\n`}`;
 
+/** A server's events are ticks in Node: they keep their place among the program's own. */
+const SERVER_EVENTS = `const log = [];
+const servers = ['node:http', 'node:net'].map((id) => require(id).createServer());
+const step = (run) => new Promise((next) => { run(); process.nextTick(() => log.push('tick')); setTimeout(next, 20); });
+(async () => {
+  for (const server of servers) {
+    await step(() => server.listen(0, () => log.push('listening')));
+    await step(() => server.close(() => log.push('close')));
+  }
+  console.log(log.join());
+  process.exit(0);
+})();
+`;
+
 const LOOP_ENTRIES = readFileSync(new URL('./loop-entries.cjs', import.meta.url), 'utf8');
 
 /** `node main.js` rows of the node-file carrier (Workbench, SDK): `next-tick-<name>`. */
@@ -244,6 +258,12 @@ export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
     files: { 'main.mjs': NEXT_TICK_ESM_TOP },
     argv: ['main.mjs'],
     nodeStdout: 'p,t\n',
+  },
+  {
+    name: 'next-tick-server-events',
+    files: { 'main.js': SERVER_EVENTS },
+    argv: ['main.js'],
+    nodeStdout: 'listening,tick,close,tick,listening,tick,close,tick\n',
   },
   { name: 'loop-entries', files: { 'loop-entries.cjs': LOOP_ENTRIES }, argv: ['loop-entries.cjs'] },
 ];
