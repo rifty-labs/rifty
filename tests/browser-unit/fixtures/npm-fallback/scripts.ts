@@ -115,16 +115,24 @@ fs.writeFileSync(path, JSON.stringify({ ...JSON.parse(fs.readFileSync(path)), co
   'edits-fails': {
     manifest: { scripts: { postinstall: 'node ../edits/edit.cjs; exit 4' } },
   },
-  // Whose descendant a script is: the program's that started npm, as every process npm starts.
+  // Whose descendant a script is: of the npm its program started.
   below: {
     manifest: { scripts: { postinstall: 'node below.cjs > note.txt' } },
     files: {
       'below.cjs': `const rows = require('node:child_process').execSync('ps -A -o ppid,pid', { encoding: 'utf8' });
 const parents = new Map(rows.trim().split('\\n').slice(1).map((row) => row.trim().split(/ +/).reverse()));
+const npm = require('node:fs').readFileSync(process.env.npm_config_local_prefix + '/npm.pid', 'utf8');
 let pid = String(process.pid);
-while (pid && pid !== process.env.CASE_PID) pid = parents.get(pid);
-console.log(pid ? 'below the program' : 'not below it');
+while (pid && pid !== npm) pid = parents.get(pid);
+console.log(pid ? 'below its npm' : 'not below it');
 `,
+    },
+  },
+  stays: {
+    manifest: { scripts: { postinstall: 'node stays.cjs 2>../../errors' } },
+    files: {
+      'stays.cjs':
+        "require('node:fs').writeFileSync('../../started', ''); setTimeout(() => {}, 3000);",
     },
   },
   sets: { manifest: { scripts: { postinstall: 'echo ignore-scripts=true > ../../.npmrc' } } },
@@ -324,18 +332,38 @@ const said = (text) => text.replaceAll(here, '<here>').replace(/sh: 1: (.*): not
   make();
   const steps = [];
   for (const line of cases[name].lines) {
-    const got = await new Promise((resolve) => cp.exec('npm ' + line, { cwd: dir, env: { ...process.env, CASE_PID: process.pid } }, (error, stdout, stderr) =>
-      resolve({ code: error ? (error.code ?? error.signal) : 0, stdout: said(stdout), stderr: said(stderr) })));
+    const got = await new Promise((resolve) => {
+      const npm = cp.exec('npm ' + line, { cwd: dir }, (error, stdout, stderr) =>
+        resolve({ code: error ? (error.code ?? error.signal) : 0, stdout: said(stdout), stderr: said(stderr) }));
+      fs.writeFileSync(dir + '/npm.pid', String(npm.pid));
+    });
     steps.push({ line, ...got, ...state() });
   }
   console.log('state ' + JSON.stringify(steps));
 })();
 `;
 
+/** Kills npm while a package's script runs: what the script's own `2>` holds a second later. */
+const KILL_NPM = `const cp = require('node:child_process');
+const fs = require('node:fs');
+fs.mkdirSync('killed');
+process.chdir('killed');
+fs.writeFileSync('package.json', '{}');
+const npm = cp.spawn(process.execPath, [process.env.NPM_CLI ?? '/usr/local/lib/node_modules/npm/bin/npm-cli.js', 'install', 'stays'], { stdio: 'ignore' });
+const look = setInterval(() => {
+  if (!fs.existsSync('started')) return;
+  clearInterval(look);
+  npm.kill('SIGKILL');
+}, 20);
+npm.on('exit', (code, by) => setTimeout(() =>
+  console.log('state ' + JSON.stringify({ code, by, errors: fs.readFileSync('errors', 'utf8') })), 1000));
+`;
+
 export const FILES = {
   'package.json': '{"name":"around","version":"1.0.0"}',
   'cases.json': JSON.stringify(CASES),
   'case.cjs': CASE,
+  'kill-npm.cjs': KILL_NPM,
   'log.cjs': LOG,
 };
 
@@ -366,8 +394,11 @@ export function expectTyped(
   expect(typed.state, line).toEqual(state);
 }
 
-/** `case.cjs run` of each on Node 24.16.0 with npm 11.21.3. */
-export const onNode = (names: readonly Case[]): Promise<Step[][]> =>
+/** What each prints on Node 24.16.0 with npm 11.21.3. */
+export const linesOnNode = (lines: readonly string[]) =>
   withNpm(FILES, answer, (node) =>
-    Promise.all(names.map(async (name) => stateIn((await node(['case.cjs', 'run', name])).stdout))),
+    Promise.all(lines.map(async (line) => stateIn((await node(line.split(' '))).stdout))),
   );
+
+export const onNode = (names: readonly Case[]): Promise<Step[][]> =>
+  linesOnNode(names.map((name) => `case.cjs run ${name}`));

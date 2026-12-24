@@ -228,6 +228,19 @@ for (const names of [
     }
   });
 
+test('a killed npm takes the script it runs with it: no word of that in what the script writes', async ({
+  page,
+}) => {
+  const node = scripts.linesOnNode(['kill-npm.cjs']);
+  await install.routeRegistry(page, scripts.answer);
+  const { line } = await open(page, () => undefined, scripts.FILES);
+  try {
+    expect([scripts.stateIn((await line('node kill-npm.cjs')).out)]).toEqual(await node);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('install scripts of a typed npm run as those of a program’s', async ({ page }) => {
   test.setTimeout(240_000);
   const names = ['order', 'bad'] as const;
