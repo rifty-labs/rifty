@@ -121,7 +121,10 @@ no-coi-bench-dist-rebuilt).
   whatever its type, in the stage it is fetched in. `JS` is the bundle's chunks, `non-JS` the runtime
   files (`zlib.wasm` read by the build's first compression counts until built); `total` both. Before
   schema 4 the server sent JS only (any other path failed the run): an older file reads as all JS.
-  A non-JS file's `min` is its size, its source group `file:<name>`. `gzip` is what is
+  A non-JS file's `min` is its size, its source group `file:<name>`. Across `bcae21346` (ADR-0640;
+  `run --runs 0` on its parent and on it, this bench), until built, every scenario: JS −84.3 KB min /
+  −35.8 gzip (`runtime-js/zlib-engine`'s inline wasm), non-JS +63.2 / +27.0 (`zlib.wasm`, worker),
+  total −21.1 / −8.9; before ready unchanged. `gzip` is what is
   sent. A file belongs to the realm that runs it, one the worker and the child share to the worker;
   `child loads` is everything the child evaluates, most of it from the HTTP cache. `startSet` is what
   ready waits for: the requests that arrived before `createSandbox()` resolved, by the clock, less the
