@@ -334,3 +334,51 @@ describe('source text, errors and stacks', () => {
     },
   );
 });
+
+describe('names and members either side has, enumerable or not', () => {
+  type Global = Record<string, never> & {
+    Symbol: SymbolConstructor;
+    Date: DateConstructor;
+    Object: ObjectConstructor;
+  };
+  const globalOf = (vm: Vm): Global => vm.runInContext('this', vm.createContext());
+  sameAsNode({
+    'a built-in assigned to its own name is on the object': (vm) => {
+      const window = vm.createContext({});
+      vm.runInContext('this.Array = globalThis.Array', window);
+      return Object.keys(window);
+    },
+    'a non-enumerable property and a class method are names': (vm) => {
+      const hidden = vm.createContext(Object.defineProperty({}, 'h', { value: 4 }));
+      const instance = vm.createContext(
+        new (class {
+          m() {}
+        })(),
+      );
+      return [vm.runInContext('typeof h', hidden), vm.runInContext('typeof m', instance)];
+    },
+    'the host reads static members': (vm) => {
+      const global = globalOf(vm);
+      return [
+        typeof global.Object.keys,
+        typeof global.Date.now.bind(global.Date)(),
+        typeof vm.runInNewContext('class A { static s() {} }; A').s,
+      ];
+    },
+    // What jest-util's installCommonGlobals does with a test environment's global.
+    'Symbol.for is one registry': (vm) => {
+      const context = vm.createContext();
+      const global: Global = vm.runInContext('this', context);
+      const key = global.Symbol.for('jest-native-now');
+      Object.defineProperties(global, {
+        [key]: { value: () => 1 },
+        'jest-symbol-do-not-touch': { value: global.Symbol },
+      });
+      return [
+        key === Symbol.for('jest-native-now'),
+        vm.runInContext("globalThis[Symbol.for('jest-native-now')]()", context),
+        vm.runInContext("typeof globalThis['jest-symbol-do-not-touch'].for", context),
+      ];
+    },
+  });
+});
