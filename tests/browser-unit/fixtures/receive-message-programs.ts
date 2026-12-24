@@ -128,13 +128,15 @@ if (what === 'kinds') {
   port.postMessage(new SharedArrayBuffer(2));
 }
 if (what === 'unread') for (let i = 0; i < 5; i++) port.postMessage(new Uint8Array(14e6).fill(i));
-if (what === 'own') { try { port.postMessage(String(receiveMessageOnPort(parentPort))); } catch (e) { port.postMessage(e.message); } }
+if (what === 'own') { try { port.postMessage(String(receiveMessageOnPort(parentPort))); } catch (e) { port.postMessage(e.message); }
+  const { Worker } = require('node:worker_threads');
+  try { new Worker('', { eval: true, workerData: port, transferList: [port] }); } catch (e) { port.postMessage(e.feature); } }
 Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);
 `;
 
 const REFUSED_MAIN = `const { MessageChannel, Worker, receiveMessageOnPort } = require('node:worker_threads');
 const attempt = (name, call) => {
-  try { console.log(name, call()); } catch (e) { console.log(name, e.name, e.feature); }
+  try { console.log(name, call()); return true; } catch (e) { console.log(name, e.name, e.feature); }
 };
 const kind = (m) => (m instanceof Uint8Array ? 'bytes ' + m[0] : m?.inner ? 'port' : m instanceof SharedArrayBuffer ? 'shared ' + m.byteLength : m);
 const start = (what) => {
@@ -158,7 +160,7 @@ const rest = async ({ port, end }) => {
   attempt('a pair that stays here', () => kind(receiveMessageOnPort(port1)?.message));
   port1.close();
   let t = start('own');
-  console.log("the thread's own port", t.read());
+  console.log("the thread's own port", t.read(), 'to a thread of its own', t.read());
   await rest(t);
   t = start('kinds');
   attempt('first', t.read);
@@ -168,6 +170,28 @@ const rest = async ({ port, end }) => {
   t = start('unread');
   for (let i = 0; i < 5; i++) attempt('14 MB no. ' + i, t.read);
   console.log('events', await rest(t));
+  // Two ends to two Workers: neither would hear that the other ended.
+  const ECHO = "const { workerData, parentPort } = require('node:worker_threads'); const use = (port) => port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); if (workerData) use(workerData); else parentPort.on('message', use);";
+  const ways = {
+    constructor: (port) => new Worker(ECHO, { eval: true, workerData: port, transferList: [port] }),
+    postMessage(port, idle) { idle.postMessage(port, [port]); return idle; },
+  };
+  for (const [one, other] of [['constructor', 'constructor'], ['postMessage', 'constructor'], ['constructor', 'postMessage']]) {
+    const { port1, port2 } = new MessageChannel();
+    const idle = new Worker(ECHO, { eval: true });
+    const first = ways[one](port2, idle);
+    const goes = attempt('one end by ' + one + ', the other by ' + other, () => { ways[other](port1, idle).unref(); return 'goes'; });
+    if (!goes && one === 'constructor') { // the refused end stays as it was
+      port1.postMessage('hi');
+      console.log(await new Promise((done) => port1.once('message', done)));
+    }
+    await Promise.all([first.terminate(), idle.terminate()]);
+  }
+  attempt('both ends to one Worker', () => {
+    const { port1, port2 } = new MessageChannel();
+    new Worker('', { eval: true, workerData: [port1, port2], transferList: [port1, port2] }).unref();
+    return 'go';
+  });
   attempt('emit', () => new MessageChannel().port1.emit('x'));
   attempt('an ES module in an eval Worker', () => {
     const { port1, port2 } = new MessageChannel();
@@ -207,7 +231,9 @@ if (what === 'passes on') {
   const third = new Worker("require('node:worker_threads').parentPort.once('message', (port) => { port.onmessage = ({ data }) => console.log('third got', data); port.postMessage('hello'); port.unref(); setTimeout(() => {}, 300); })", { eval: true });
   third.postMessage(port, [port]);
 }
-if (what === 'replaced') { port.onmessage = () => {}; port.unref(); port.onmessage = answer; }
+if (what === 'unref, held') port.once('message', () => setTimeout(() => { port.on('message', (m) => port.postMessage(m)); port.unref(); }, 100));
+if (what === 'echo') { port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); }
+if (what === undefined) require('node:worker_threads').parentPort.once('message', ({ port }) => { port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); setTimeout(() => {}, 500); });
 if (what === 'getter') { port.postMessage('after'); up(); }
 if (what === 'lists') {
   for (const list of [5, { transfer: 5 }, { transfer: null }, 'x', [port], [{}]]) {
@@ -265,6 +291,8 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
   await both('once, then once', async (p) => { p.once('message', f); await turn(); p.once('message', g); });
   await both('aborted', (p) => { const stop = new AbortController(); p.addEventListener('message', f, { signal: stop.signal }); stop.abort(); });
   await both('off, the other stays', async (p) => { p.addEventListener('message', g); p.on('message', f); p.off('message', f); });
+  await both('onmessage replaced by a listener', (p) => { p.on('message', (v) => { if (v === 2) p.onmessage = g; }); p.onmessage = f; });
+  await both('onmessage replaced keeps its place', (p) => { p.onmessage = () => seen.push('never'); p.addEventListener('message', g); p.onmessage = f; });
   await here('once, then on and close', async (p, _closes) => { p.once('message', f); await turn(); p.on('message', g); p.close(); });
   {
     // Held messages: one a turn, a synchronous read first, new ones behind them, ports kept.
@@ -284,11 +312,43 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
     console.log(await t.end, seen.join());
   }
   {
+    // Held messages come before what their listeners start.
+    const begin = {
+      immediate: (go) => setImmediate(go),
+      timeout: (go) => { setTimeout(go, 0); const end = Date.now() + 5; while (Date.now() < end); },
+      message: (go) => go(),
+    };
+    for (const [name, later] of Object.entries(begin)) {
+      seen = [];
+      const { port1, port2 } = new MessageChannel();
+      port1.once('message', f);
+      for (let i = 1; i < 5; i++) port2.postMessage(i);
+      await turn();
+      port1.on('message', (v) => {
+        f(v);
+        if (v === 2) later(() => { seen.push(name); port2.postMessage('new'); });
+      });
+      await turn();
+      console.log('held, then', seen.join());
+      port1.close();
+    }
+  }
+  for (const how of ['constructor', 'postMessage']) {
+    // One end stays, the other goes to a thread: piscina, tinypool, synckit.
+    const { port1, port2 } = new MessageChannel();
+    const given = how === 'constructor';
+    const worker = new Worker('./w.cjs', given ? { workerData: { port: port2, what: 'echo' }, transferList: [port2] } : { workerData: {} });
+    if (!given) worker.postMessage({ port: port2 }, [port2]);
+    port1.postMessage('hi');
+    const answer = new Promise((done) => port1.once('message', done));
+    console.log('one end by', how, await answer, await new Promise((done) => worker.on('exit', done)));
+  }
+  {
     const t = start('passes on');
     t.port.on('message', (v) => { console.log('by the third thread:', v); t.port.close(); });
     console.log(await t.end);
   }
-  for (const what of ['onmessage', 'addEventListener', 'one left', 'replaced']) {
+  for (const what of ['onmessage', 'addEventListener', 'one left']) {
     const t = start(what);
     await turn(500);
     const answers = [];
@@ -297,7 +357,13 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
     console.log('thread:', what, answers, await t.end);
   }
   console.log('thread: removed', await start('removed').end);
-  let t = start('onmessage');
+  // Held messages do not keep a thread whose port is unref'd, however many come.
+  let t = start('unref, held');
+  t.port.on('message', (v) => t.port.postMessage(v));
+  for (let i = 1; i < 21; i++) t.port.postMessage(i);
+  console.log('thread: unref, held', await Promise.race([t.end, turn(4000).then(() => 'still runs')]));
+  await t.worker.terminate();
+  t = start('onmessage');
   t.port.postMessage(4);
   t.wait(0);
   console.log('read', read(t.port));

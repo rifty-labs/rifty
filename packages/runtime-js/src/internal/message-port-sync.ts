@@ -8,7 +8,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
+import { pollCallbackQueue } from '../builtins/timers.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { invalidArgType } from './node-received.ts';
 
@@ -75,8 +75,8 @@ interface PortState {
   readonly added: Added[];
   /** Messages that arrived while nobody listened, for the next listener or synchronous read. */
   readonly held: MessageEvent[];
-  /** The first of them has its turn coming. */
-  due: boolean;
+  /** Turns posted for them. */
+  due: number;
   inbox: Inbox | null;
   /** In the thread: what its kept end's `close()` looks like, and what it does. */
   end: { readonly closed: string; release(): void } | null;
@@ -89,6 +89,8 @@ export interface MessagePortSync {
   adopt(port: MessagePort, link: PortLink, codec: PortMessageCodec): void;
   /** `null`: nothing unread. */
   receive(port: MessagePort): { readonly bytes: Uint8Array } | { readonly value: unknown } | null;
+  /** A port `keep` took, not closed or moved. */
+  kept(port: object): boolean;
   /** A port `adopt` took. */
   outbox(port: object): Outbox | undefined;
   /** Before a transfer of `port`; `true` = `moved` wants to know that it happened. */
@@ -132,7 +134,7 @@ export function installMessagePortSync(
     const created: PortState = {
       added: [],
       held: [],
-      due: false,
+      due: 0,
       inbox: null,
       end: null,
     };
@@ -157,34 +159,29 @@ export function installMessagePortSync(
       if (listened(port, created) && created.held.length === 0) return;
       event.stopImmediatePropagation();
       created.held.push(event as MessageEvent);
+      if (listened(port, created)) replay(port, created);
     };
     addEventListener.call(port, 'message', arrive, { capture: true });
     states.set(port, created);
     return created;
   };
 
-  const turns = new MessageChannel();
-  const waiting: (() => void)[] = [];
-  turns.port1.onmessage = () => waiting.shift()?.();
+  const turn = pollCallbackQueue();
 
   /** The messages a stopped port held, each in a task of its own, while somebody listens. */
   const replay = (port: MessagePort, state: PortState): void => {
-    if (state.due || state.held.length === 0) return;
-    state.due = true;
-    keepaliveRef();
-    waiting.push(() => {
-      state.due = false;
-      keepaliveUnref();
-      if (realm.detached(port) || !listened(port, state)) return;
-      const held = state.held.shift();
-      if (held !== undefined)
-        dispatchEvent.call(
-          port,
-          new MessageEvent('message', { data: held.data, ports: [...held.ports] }),
-        );
-      replay(port, state);
-    });
-    turns.port2.postMessage(null);
+    const holds = state.end === null; // in a thread its listener holds the port, or was told not to
+    for (; state.due < state.held.length; state.due += 1)
+      turn(() => {
+        state.due -= 1;
+        if (realm.detached(port) || !listened(port, state)) return;
+        const held = state.held.shift();
+        if (held !== undefined)
+          dispatchEvent.call(
+            port,
+            new MessageEvent('message', { data: held.data, ports: [...held.ports] }),
+          );
+      }, holds);
   };
 
   /** Runs `change`; the first `'message'` listener starts the port, in a thread it holds it too. */
@@ -298,8 +295,6 @@ export function installMessagePortSync(
     ...onmessage,
     set(this: MessagePort, value: unknown) {
       const state = stateOf(this);
-      // Node replaces a handler in two steps: the port is referenced again.
-      changing(this, state, () => onmessage.set.call(this, null));
       changing(this, state, () => onmessage.set.call(this, value));
     },
   });
@@ -318,6 +313,7 @@ export function installMessagePortSync(
         end: () => writer.end(),
       });
     },
+    kept: (port) => Boolean(states.get(port)?.inbox) && !realm.detached(port),
     outbox: (port) => outboxes.get(port),
     receive(port) {
       const state = states.get(port);

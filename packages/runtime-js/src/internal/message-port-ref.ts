@@ -34,6 +34,7 @@ interface MessagePortRefState {
   /** A port closed by its own `close()`, or a recorded port moved away. */
   readonly detached: (port: object) => boolean;
   readonly peer: (port: object) => MessagePort | undefined;
+  readonly parted: (item: object, list: readonly object[]) => boolean;
   readonly sync: MessagePortSync;
 }
 
@@ -209,6 +210,11 @@ export function keptPeer(port: object): MessagePort | undefined {
   return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.peer(port);
 }
 
+/** A port whose pair has no other end here, or none once `list` moves. */
+export function partedPort(item: object, list: readonly object[]): boolean {
+  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.parted(item, list) === true;
+}
+
 /** The realm's synchronous reads (`message-port-sync.ts`); absent on a host with Node's own ports. */
 export function messagePortSync(): MessagePortSync | undefined {
   return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.sync;
@@ -347,6 +353,12 @@ export function installMessagePortReference(
       const synced: object[] = [];
       for (let i = 0; i < read.list.length; i++) {
         const item = read.list[i];
+        // `structuredClone` keeps it here.
+        if (sequenceOverload && isObject(item) && sync.kept(item))
+          throw new NotImplementedError(
+            'MessagePort.transfer.kept',
+            "its pair's other end went into a Worker by the constructor's transferList: neither thread would hear that the other ended",
+          );
         if (isObject(item) && sync.leaving(item)) setOwn(synced, synced.length, item);
         const record = records.get(read.list[i] as object);
         if (record === undefined) continue;
@@ -446,6 +458,12 @@ export function installMessagePortReference(
         return record === undefined || record.posted || record.peer.moved || record.peer.closed
           ? undefined
           : record.peer.port;
+      },
+      parted: (item, list) => {
+        if (!(item instanceof Port)) return false;
+        const peer = records.get(item)?.peer;
+        // One that came by `adopt` is its own peer here.
+        return peer === undefined || peer.moved || list.includes(peer.port);
       },
       sync,
     } satisfies MessagePortRefState,

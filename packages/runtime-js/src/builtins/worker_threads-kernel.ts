@@ -13,7 +13,12 @@ import {
 } from '@riftydev/kernel';
 import { assertCloneable } from '../internal/clone-marks.ts';
 import { createPortLog } from '../internal/message-port-log.ts';
-import { cloneTransferring, keptPeer, messagePortSync } from '../internal/message-port-ref.ts';
+import {
+  cloneTransferring,
+  keptPeer,
+  messagePortSync,
+  partedPort,
+} from '../internal/message-port-ref.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import { evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import {
@@ -87,6 +92,11 @@ export class KernelThread {
     // `make-synchronous`: its creator waits next, for a thread that cannot start.
     if (source !== undefined && transfer.some(keptPeer) && isModuleSource(source))
       throw evalModuleGap();
+    if (transfer.some((item) => partedPort(item, transfer)))
+      throw new NotImplementedError(
+        'worker_threads.Worker.transferList.MessagePort',
+        "the pair's other end is not in this thread: neither would hear that the other's thread ended",
+      );
     if (value === undefined && transfer.length === 0) return;
     this.workerData = cloneAtCall(value, transfer, 'worker_threads.Worker.workerData');
     this.ports = this.workerData.transfer.flatMap((port, i) => {

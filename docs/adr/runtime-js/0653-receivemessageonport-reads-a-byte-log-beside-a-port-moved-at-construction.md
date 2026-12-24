@@ -33,6 +33,10 @@ since ADR-0647; the answer sat in a port no one could read.
 6. In the thread, a `'message'` listener on such a port holds it, as Node's: a thread that only
    listens there would end under a waiting creator. The kept end's `close()` sends one last message, a token
    only the two ends know, after everything it posted; the thread's end drops it and lets go.
+7. So one end stays here. A listed port whose other end is not in this thread is refused as before
+   (`worker_threads.Worker.transferList.MessagePort`), and so is posting the kept end on
+   (`MessagePort.transfer.kept`): between two threads nobody would send that last message
+   (`backlog/runtime-js/worker-threads-port-pair-between-two-threads`).
 
 ## Alternatives
 
