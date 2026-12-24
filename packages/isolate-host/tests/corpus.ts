@@ -138,7 +138,8 @@ export const CORPUS: readonly Row[] = [
   },
   {
     label: 'unref-timer-armed-last',
-    code: "setTimeout(() => { console.log('r'); setTimeout(() => console.log('late'), 0).unref() }, 1)",
+    // Printed at exit: output in the last callback may let Node run `late` (CI, 2026-12-24).
+    code: "const a = []; process.on('exit', () => console.log(a.join(' '))); setTimeout(() => { a.push('r'); setTimeout(() => a.push('late'), 0).unref() }, 1)",
   },
   {
     label: 'unref-timer-released-in-job',
