@@ -42,8 +42,8 @@ function lookup(file: string, args: readonly string[] = []) {
 }
 
 const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
-/** sh by any way in; that stock's own refusals (some invocations, a sh file) stay, said too. */
-const shAbsent = `Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker))`;
+/** sh by any way in; that stock's own refusals (some invocations) stay, said too. */
+const shAbsent = `Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations))`;
 /** A command of sh: stock's refusal (run it through sh -c), which needs the shell. */
 const commandAbsent = (name: string) =>
   `Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true))`;

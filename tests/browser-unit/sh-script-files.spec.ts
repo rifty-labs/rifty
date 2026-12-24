@@ -172,6 +172,8 @@ const EXECUTABLE = [
   'exec-direct.sh',
   'exec-bare.sh',
   'reach.sh',
+  'option.sh',
+  'node_modules/npm/bin/node-gyp-bin/node-gyp',
   'refused.sh',
   'canonical.sh',
   `${STORE}/st/a`,
@@ -201,6 +203,18 @@ const files = (root: string): Record<string, string> => ({
   'exec-direct.sh': '#!/bin/sh\necho early\nexec ./node_modules/tool/w\n',
   'exec-bare.sh': '#!/bin/sh\necho early\nexec node\n',
   'reach.sh': '#!/bin/sh\necho early\ncat empty\necho late\n',
+  script: 'console.log("on stdin")\n',
+  'option.sh': '#!/bin/sh -e\necho "$0"\nfalse\necho never\n',
+  // npm 11's, unchanged.
+  'node_modules/npm/bin/node-gyp-bin/node-gyp': `#!/usr/bin/env sh
+if [ "x$npm_config_node_gyp" = "x" ]; then
+  node "\`dirname "$0"\`/../../node_modules/node-gyp/bin/node-gyp.js" "$@"
+else
+  "$npm_config_node_gyp" "$@"
+fi
+`,
+  'node_modules/npm/node_modules/node-gyp/bin/node-gyp.js':
+    "console.log('gyp', process.argv.slice(2));\n",
   'refused.sh': '#!/bin/sh\necho early\ntrap x 0\n',
   // Programs of the script share its fd 0: each reads what it reads, the rest is the next one's.
   'left.sh': `#!/bin/sh
@@ -212,7 +226,8 @@ node ahead.cjs </dev/null
 cat
 exec node cli.cjs "$@"
 `,
-  'ahead.cjs': "process.stdin.on('data', (b) => console.log('data ' + b)).on('end', () => console.log('end'));\n",
+  'ahead.cjs':
+    "process.stdin.on('data', (b) => console.log('data ' + b)).on('end', () => console.log('end'));\n",
   'cli.cjs': "console.log(process.argv.slice(2), require('fs').readFileSync(0, 'utf8'));\n",
   'programs.sh': `#!/bin/sh
 set -e
@@ -318,15 +333,16 @@ const LINES = [
   '.husky/_/pre-commit',
   'FAIL=1 .husky/_/pre-commit; echo $?',
   'HUSKY=0 .husky/_/pre-commit; echo $?',
-];
-
-/** Refused by name: earlier output stands, the refused command has no effect, a failure status. */
-const REFUSALS: readonly (readonly [string, string, string])[] = [
-  ['./node_modules/.bin/w x', 'child_process.sh.exec-node-option', ''],
-  ['./exec-direct.sh', 'child_process.sh.exec-node-option', 'early\n'],
-  ['./exec-bare.sh <empty', 'child_process.sh.exec', 'early\n'],
-  ['./reach.sh', 'shell.script.external-command', 'early\n'],
-  ['./canonical.sh', 'shell.script.exec', 'early\n'],
+  // `exec` of node with options, of node alone (its program on stdin), of a sh line; a `#!` line's option.
+  './node_modules/.bin/w x',
+  './exec-direct.sh',
+  './exec-bare.sh <script',
+  './canonical.sh',
+  './reach.sh',
+  './option.sh',
+  'node spawn-path.cjs - ./option.sh',
+  'node_modules/npm/bin/node-gyp-bin/node-gyp rebuild "a b"',
+  'npm_config_node_gyp=./node_modules/.bin/a node_modules/npm/bin/node-gyp-bin/node-gyp x',
 ];
 
 // npm 11.21.3's progress spinner (`lib/utils/display.js` Progress.dots, after 200 ms): each frame
@@ -466,16 +482,10 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     // The terminal's input after the exec: the script never read it, node does.
     const run = await terminalRun(page, 'tool i', 'typed\n');
     expect.soft(observed('tool i', run, '/home/project'), JSON.stringify(run)).toEqual(typed!);
-    for (const [line, feature, early] of REFUSALS) {
-      const refused = await terminalRun(page, line);
-      expect.soft(refused.stdout.replaceAll('\r\n', '\n'), line).toBe(early);
-      expect.soft(refused.stderr, line).toContain(feature);
-      expect.soft(refused.status, line).not.toBe(0);
-    }
     // No TypeError in place of the name, nothing of the file run (no `early`).
     const spawned = await terminalRun(page, 'node refused.cjs');
     const seen = JSON.parse(spawned.stdout) as Record<string, unknown>;
-    const name = expect.stringContaining('shell.script.builtin');
+    const name = expect.stringContaining('shell.builtin');
     expect.soft(seen, JSON.stringify(spawned)).toEqual({
       spawn: [name, true],
       spawnSync: name,

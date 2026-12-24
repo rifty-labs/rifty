@@ -26,9 +26,19 @@ async function drain(reader: StdinReader | undefined): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+const liveNode = (
+  argv: readonly string[],
+  { cwd, env }: Pick<ChildCommandStdio, 'cwd' | 'env'>,
+  input: Uint8Array,
+): Reading => {
+  const ran = spawnSync(process.execPath, argv, { cwd, env: { ...env }, input });
+  if (ran.error) throw ran.error;
+  return [ran.status, ran.stdout.toString(), ran.stderr.toString()];
+};
+
 /**
  * `sh <argv>` as the Worker of its own process runs it (node-entry-sh.ts): its programs are its
- * children, `exec` of node or a sh file is that program in its place. node is the one running this.
+ * children, `exec` of node or a sh file is that program in its place. `run`: node, the one running this.
  */
 export async function shProcess(
   fs: MemoryFsSync,
@@ -38,18 +48,14 @@ export async function shProcess(
     readonly env: Readonly<Record<string, string>>;
     readonly input?: string;
   },
+  run = liveNode,
 ): Promise<Reading> {
   const options = { fileSystem: () => linkView(fs) };
   const node = async (words: readonly string[], io: ChildCommandStdio) => {
-    const { status, stdout, stderr, error } = spawnSync(process.execPath, words, {
-      cwd: io.cwd,
-      env: { ...io.env },
-      input: await drain(io.stdin),
-    });
-    if (error) throw error;
-    io.stdout.write(Uint8Array.from(stdout));
-    io.stderr.write(Uint8Array.from(stderr));
-    return { code: status!, signal: null } as const;
+    const [code, stdout, stderr] = run(words, io, await drain(io.stdin));
+    io.stdout.write(stdout);
+    io.stderr.write(stderr);
+    return { code: code!, signal: null } as const;
   };
   const own = (stdio: ChildCommandStdio): ChildCommandIo => ({
     ...stdio,

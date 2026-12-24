@@ -10,7 +10,7 @@ import { buildChildExecutionPlan } from '../../packages/runtime-js/src/internal/
 import { classifyNodeInvocation } from '../../packages/runtime-js/src/node-cli-invocation.ts';
 import { createShellChildCommands } from '../../packages/shell/src/child-commands.ts';
 import { Shell } from '../../packages/shell/src/index.ts';
-import { handedOff } from '../../packages/shell/tests/_sh-handoff.ts';
+import { shProcess } from '../../packages/shell/tests/_sh-handoff.ts';
 
 /**
  * What a started program sees as its name and arguments (`$0`, `$1…`, node's `argv[1]`, `argv[2]`)
@@ -251,26 +251,14 @@ function hosted(argv: readonly string[], cwd: string): Cell {
   return node(argv, cwd);
 }
 
-/** A sh process from `zero`, each `exec` taken as the Worker takes it (node: its physical cwd). */
-async function shProcess(
-  zero: string,
-  args: readonly string[],
-  cwd: string,
-  env: Record<string, string>,
-): Promise<Cell> {
-  const [status, out, err] = await handedOff(
-    fs,
-    { file: zero, args, cwd, env, stdout: capture(), stderr: capture() },
-    // The Worker chdirs (getcwd: physical), then starts node there (node-entry-sh.ts).
-    (argv, where) => runNode(argv, realpathSync(where.cwd)),
-  );
-  return cell(status, out, err);
-}
+/** `sh <argv>` as its own process; node in its physical cwd, as the Worker starts it. */
+const sh = async (argv: readonly string[], cwd: string, env: Record<string, string>) =>
+  cell(...(await shProcess(fs, argv, { cwd, env }, (a, io) => runNode(a, realpathSync(io.cwd)))));
 
 const scriptText = (p: Probe) => `#!/bin/sh\n${p.path ? `PATH=${p.path}; ` : ''}exec ${line(p)}\n`;
 
 async function rifty(p: Probe, route: Route): Promise<Cell> {
-  if (route === 'exec') return shProcess('./test.sh', [], at(p), scriptEnv(p));
+  if (route === 'exec') return sh(['./test.sh'], at(p), scriptEnv(p));
   if (route === 'spawn') {
     const found = commands.lookup(p.file, p.args, {
       cwd: at(p),
@@ -283,7 +271,7 @@ async function rifty(p: Probe, route: Route): Promise<Cell> {
       case 'error':
         return cell(found.code, '', '');
       case 'sh':
-        return shProcess(found.argv[0]!, found.argv.slice(1), at(p), spawnEnv(p));
+        return sh(found.argv, at(p), spawnEnv(p));
       case 'node':
         return node(found.argv, found.cwd);
       case 'machine':
@@ -312,7 +300,7 @@ async function rifty(p: Probe, route: Route): Promise<Cell> {
       throw new Error(`execBin ${path}: answered by the Workbench, not this test`);
     },
     execSh: async (zero, argv, ctx) => {
-      const r = await shProcess(zero, argv, ctx.cwd, ctx.env);
+      const r = await sh([zero, ...argv], ctx.cwd, ctx.env);
       out.write(r.out);
       err.write(r.err);
       return r.status as number;
