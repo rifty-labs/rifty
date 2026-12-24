@@ -111,14 +111,17 @@ Not as Node (backlog `runtime-wasi/wasi-stdin-poll-not-node`):
 - ⚠️ A child's poll of its parent's own fd 0 (`'inherit'`, also through a shell) asks the parent. While
   that computes, what its fd 0 holds is not there yet and a clock wins over it, where Node's pipe
   already has it; a clock under 50 ms can also lose to input that arrives after it, within those 50 ms.
-  What a parent wrote to `child.stdin` is there, whatever the parent does.
+  What a parent wrote to the `child.stdin` of a `node` child or a shell file is there, whatever the
+  parent does; a shell's line (`sh -c`, `shell: true`) runs in the parent's realm and waits for it
+  ([process.md](./process.md)).
 - ⚠️ After a poll fd 0 is non-blocking, as in Node: a read that would wait is `EAGAIN` (parity
   `wasi/poll-stdin-owner`). Of an inherited fd 0 that read, `fs.read` included, first waits for a parent that computes.
 - ⚠️ `O_NONBLOCK` on stdin set or cleared by the guest (`fcntl`) is accepted and changes no read: one
   waits before a poll and is `EAGAIN` after it, whatever the flag. In Node the flag decides. Every Go
   program sets it at start (`tsc` 7 too): here it reads its stdin and its goroutines stop meanwhile;
   in Node a read of a pipe or terminal with nothing in it yet fails, `Try again` (Go 1.27.5).
-- ⚠️ `'ignore'` through a shell (`sh -c`, `shell: true`, `execSync`) polls as an ended pipe; Node: `/dev/null`, `EPERM`.
+- ⚠️ `'ignore'` through an asynchronous shell line (`spawn('sh', ['-c', …])`, `shell: true`) polls as an
+  ended pipe; Node: `/dev/null`, `EPERM`.
   A `fs.createReadStream` given as a child's stdin polls as a pipe; Node: the file, `EPERM`.
 - ⚠️ A stdout or stderr redirected to a file is writable (Node: `EPERM`); fd 0 never is, as `fd_write`
   to it is `EBADF` (Node: writable on a terminal).

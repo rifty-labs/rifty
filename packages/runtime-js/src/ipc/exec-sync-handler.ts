@@ -220,7 +220,9 @@ class SyncChildInput implements ChildCommandStdinReader {
     return chunk.slice(0, length);
   }
   ready(): StdinState {
-    return this.#chunks.length > 0 ? 'last' : 'end';
+    if (this.#chunks.length === 0) return 'end';
+    // The writer closes its end once all the rest fits there.
+    return this.unread > STDIN_CAPACITY ? 'data' : 'last';
   }
 }
 

@@ -11,8 +11,10 @@ code: [packages/runtime-wasi/src/syscalls/poll.ts, packages/kernel/src/ipc/sync-
 ## Context
 
 A child asks its parent over the sync ring what a read would find; the parent answers between its own
-turns. Node asks the kernel. In the COI product (ADR-0666) the host holds `child.stdin` and answers for
-it at once: the first two rows are then an inherited fd 0's only. Measured 2026-12-24, Node v24.16.0 beside rifty (parity runner, kernel Workers, no host), wasi-libc guests under `node:wasi`:
+turns. Node asks the kernel. In the COI product (ADR-0666) the host holds the `child.stdin` of a `node`
+child and answers for it at once: the first two rows are then an inherited fd 0's and a `sh -c` line's.
+Measured 2026-12-24, Node v24.16.0 beside rifty (parity runner, kernel Workers, no host), wasi-libc
+guests under `node:wasi`:
 
 - A parent computing for 900 ms after its child's poll timed out: the child's next read, non-blocking
   since the poll, takes 901 ms (`EAGAIN` at once in Node); JS `fs.read(0)` after the poll blocks its caller as long.
@@ -25,7 +27,7 @@ it at once: the first two rows are then an inherited fd 0's only. Measured 2026-
   (its `fd_fdstat_get` reports 2048, not preview1's 4, so Go never polls); rifty reads every line, but
   the read stops the other goroutines. Rust 1.100.1 std, CPython 3.14.11 and QuickJS-ng 0.19.0 never
   set it when reading stdin; CPython's `os.set_blocking(0, …)` does.
-- stdin `'ignore'` through `sh -c`, `shell: true` or `execSync`: `ready=1` with a hangup (Node: errno 63,
+- stdin `'ignore'` through an asynchronous `sh -c` or `shell: true`: `ready=1` with a hangup (Node: errno 63,
   epoll refuses `/dev/null`).
 
 `tsc` 7.1.2 polls clocks alone and meets none of them.
