@@ -32,6 +32,7 @@ export function createProjectNpm(options: ProjectNpmOptions) {
   let publisher: ShmMirrorPublisher | null = null;
   let closed = false;
   let full = false;
+  let last: Promise<void> = Promise.resolve();
   // The guest layout has the prefix from the start; until the image comes it is there, without npm.
   if (!replace) mounted.mount(npmMount(authority, emptyNpmImage(base), base, false));
   return {
@@ -40,6 +41,7 @@ export function createProjectNpm(options: ProjectNpmOptions) {
     mode,
     async prepare(signal: AbortSignal) {
       if (full) return;
+      signal.throwIfAborted();
       const mount = async () => {
         signal.throwIfAborted();
         if (closed) throw new Error('npm image: project closed');
@@ -50,7 +52,6 @@ export function createProjectNpm(options: ProjectNpmOptions) {
           base,
           replace ? undefined : { registry: options.registry ?? null },
         );
-        if (full) return;
         mounted.mount(npmMount(authority, image, base, replace));
         full = true;
         // Nothing writes the image after this: its only holder is the mount, which refuses writes.
@@ -58,8 +59,13 @@ export function createProjectNpm(options: ProjectNpmOptions) {
         publisher = new ShmMirrorPublisher(image, { buffer: mirror });
         publisher.cover(`${base}${NPM_IMAGE_MIRROR_ROOT}`);
       };
-      // Beside rifty's npm it waits for no install: the program that started one may be who asks.
-      await (replace ? options.serialize(signal, mount) : mount());
+      if (replace) return void (await options.serialize(signal, mount));
+      // Beside rifty's npm: one at a time, but no install is waited for: who asks may have started it.
+      last = last.then(mount, mount);
+      const ended = new Promise<never>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+      await Promise.race([last, ended]);
     },
     /** Project close or failed open: guests ask the owner from the next call on. */
     close() {

@@ -391,8 +391,6 @@ export async function executeNpmInstallOperation(
 
   // npm makes the directory of `--prefix` for the packages it is given, and leaves it when they fail.
   if (pkgSpecs.length > 0) await deps.vfs.mkdir(ctx.cwd, { recursive: true });
-  else if (!(await deps.vfs.exists(ctx.cwd)))
-    throw new Error(`ENOENT: no such file or directory, open '${ctx.cwd}/package.json'`);
   const original = await readPackageJson(deps.vfs, ctx.cwd);
   const pkg = request.uninstall ? withoutPackages(original, pkgSpecs) : original;
   const packageJsonPath = `${ctx.cwd}/package.json`;

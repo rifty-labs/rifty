@@ -18,7 +18,13 @@ code: [packages/workbench/src/workers/npm-install-route.ts, packages/workbench/s
   takes a following `true` or `false`); rifty takes the word as a package and fails with 404.
 - `npm install ms -C=third`, and `--prefix` given twice: npm 11.21.3 takes `third`, and the last one; rifty
   refuses both as an unsupported flag.
-- `npm install --prefix none` with nothing to install and no such directory: npm exits with 254, rifty with 1.
+- A bare `npm install` without a `package.json`, typed or not: npm makes the directory of `--prefix` and an empty
+  lock, then exits with 254 (ENOENT; 0 with `--ignore-scripts`). rifty makes neither; it says "no dependencies to
+  install", exit 0, and without COI exits with 1.
+- `--prefix` through a symlink: without COI `ELINK`, exit 1; with COI it installs and says that the install
+  record is not saved. npm installs into the target.
+- `npm --prefix ms install ms` in a fresh directory: npm drops the word that is its own prefix and exits with
+  254; rifty installs `ms`.
 
 ## Next
 

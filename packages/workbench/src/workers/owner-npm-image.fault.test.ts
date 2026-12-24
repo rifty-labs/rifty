@@ -23,8 +23,8 @@ afterEach(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-function open() {
-  const npm = createProjectNpm({
+const projectNpm = () =>
+  createProjectNpm({
     authority: new MemoryFsSync(),
     root: '/w/a/tree',
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/npm.bin`,
@@ -34,6 +34,9 @@ function open() {
     serialize: () => new Promise(() => {}),
     mirror: null,
   });
+
+function open() {
+  const npm = projectNpm();
   const dispatcher = new SyncRpcDispatcher();
   const close = installNpmMount(dispatcher, npm);
   const { ring } = createSabRing();
@@ -51,4 +54,18 @@ it.each(['exit', 'close'] as const)('%s ends the download', async (end) => {
   project[end]();
   await vi.waitFor(() => expect(hung).toBe(0));
   project.exit();
+});
+
+it('two first commands share one download, and the one that waits can end alone', async () => {
+  const npm = projectNpm();
+  const [first, second] = [new AbortController(), new AbortController()];
+  const downloads = npm.prepare(first.signal);
+  const waits = npm.prepare(second.signal);
+  await vi.waitFor(() => expect(hung).toBe(1));
+  second.abort(new Error('second ended'));
+  await expect(waits).rejects.toThrow('second ended');
+  expect(hung).toBe(1);
+  first.abort(new Error('first ended'));
+  await expect(downloads).rejects.toThrow('first ended');
+  await vi.waitFor(() => expect(hung).toBe(0));
 });
