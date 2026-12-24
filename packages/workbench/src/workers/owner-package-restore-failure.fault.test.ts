@@ -1,5 +1,6 @@
 /** ADR-0635: whatever keeps an open from restoring packages, the project opens and is not touched. */
 import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { type InstallOptions, install } from '@riftydev/npm-client';
 import { Shell } from '@riftydev/shell';
 import type { PersistFailureReport } from '@riftydev/vfs';
@@ -613,6 +614,51 @@ describe('an open writes no file of the user', () => {
 
     expect(packageRestoreFailure(await project.open())).toBeDefined();
     expect(userFiles(project)).toEqual(before);
+  });
+
+  // npm 11.21.3, 2026-12-24: over a changed package.json dot entries stay, a file no package owns goes.
+  const OWN = ['.keep', '.cache/tool/state', '.prisma/client/index.js'];
+  const MODULES = '/node_modules';
+  const withOwnEntries = async () => {
+    const project = await savedProject();
+    for (const name of [...OWN, '.bin/gone', 'mine.txt', 'kleur/index.js']) {
+      project.authority.mkdirSync(dirname(`${ROOT}${MODULES}/${name}`), { recursive: true });
+      project.write(`${MODULES}/${name}`, 'mine');
+    }
+    return project;
+  };
+  const mine = (project: Saved) =>
+    Object.entries(project.tree())
+      .filter(([, text]) => text === 'mine')
+      .map(([path]) => path.slice(MODULES.length + 1))
+      .sort();
+
+  it.each([
+    ['an open', manifest({ kleur: '4.1.5', ms: '2.0.0' })],
+    ['npm install', manifest({ kleur: '4.1.5', ms: '2.0.0' })],
+    ['npm install', manifest({})],
+  ])('%s replaces the packages of %j, not the dot entries', async (how, text) => {
+    const project = await withOwnEntries();
+    project.write('/package.json', text);
+    if (how === 'an open') expect(await project.open()).toMatchObject({ outcome: 'installed' });
+    else expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    await project.state.quiesce();
+
+    expect(mine(project)).toEqual([...OWN].sort());
+    expect(project.claimsInstall()).toBe(true);
+    // The next open finds them where they were.
+    expect(await project.open()).toMatchObject({ outcome: 'existing' });
+    expect(mine(project)).toEqual([...OWN].sort());
+  });
+
+  it('the tree of another project at this root goes whole', async () => {
+    const project = await withOwnEntries();
+    const record = JSON.parse(decode(project.claims.read(ROOT)!));
+    project.claims.write(ROOT, encode(JSON.stringify({ ...record, slug: 'another' })), {
+      mkdirTree: false,
+    });
+    expect(await project.open()).toMatchObject({ outcome: 'installed' });
+    expect(mine(project)).toEqual([]);
   });
 
   it.each(['a file', 'a link'])(
