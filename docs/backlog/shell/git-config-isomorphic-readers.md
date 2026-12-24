@@ -12,20 +12,17 @@ code: [packages/git/src/config-text.ts, packages/git/src/repo-config.ts, package
 
 Rare, found in review, each beside git:
 
-- `branch.autoSetupMerge =` (empty) is `false` for git and sets tracking here;
 - an invalid boolean (`core.autocrlf = x`) makes git refuse every command and passes here;
 - of several urls of a remote git fetches from the first, pushes to all and lists each; here the last is used;
 - `remote remove` leaves `branch.<x>.remote`, `remote.pushDefault` and `refs/remotes/<name>`, which git removes;
 - an escape git does not know (`\d`) makes git refuse the file; here it is taken as written, since rifty wrote
   such values before;
-- with `core.filemode = false`, `git add` takes the executable bit from the disk, git from the index; an empty value
-  is `false` for git, and `switch` takes it for `true`;
+- with `core.filemode = false`, `git add` takes the executable bit from the disk, git from the index;
 - a url without a value makes git refuse every command and is shown empty here; `remote -v` does not show `pushurl`;
 - newer git (2.53, not 2.43) refuses `remote add o/x` beside `o`;
 - `remote remove` takes out a remote whose header is not first on its line, or has a `]` in the name and a comment, where git refuses;
 - `clone` with `singleBranch` or `depth` writes a `fetch` line for all branches, git one for the branch or none; of a
   remote whose HEAD is a commit that a branch names too, with `singleBranch`, it fails;
-- git takes `a.` for a remote's name; here it is refused;
 - a section added to a file that ends in `\` goes into the value before it.
 
 ## Direction

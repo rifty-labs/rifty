@@ -92,7 +92,6 @@ describe('the natural ending of an ES module entry', () => {
     expect(ending()).toEqual(['', undefined]);
   });
 
-  // Declared (backlog runtime-js/esm-tla-marker-columns): the marker stays on the await's line.
   const frame = async (body: string): Promise<string | undefined> => {
     const g = globalThis as { frame?: string };
     g.frame = undefined;
@@ -106,13 +105,9 @@ describe('the natural ending of an ES module entry', () => {
     expect(marked).toBe(await frame('void null;\nglobalThis.frame = at();'));
   });
 
-  it('a frame on the await line after the keyword moves right by the marker', async () => {
+  it('a frame on the await line reads the source’s column, the marker’s text not counted', async () => {
     const marked = await frame('await 0; globalThis.frame = await at();');
-    // `await ` against six spaces: the same column without a marker.
-    const plain = await frame('void 0;  globalThis.frame =       at();');
-    const column = (at?: string) => Number(/:(\d+)\)?$/.exec(at ?? '')?.[1]);
-    expect(marked?.replace(/:\d+\)?$/, '')).toBe(plain?.replace(/:\d+\)?$/, ''));
-    // The line's two markers before the call: `__tla(0,(0))` and `__tla(1,(`.
-    expect(column(marked) - column(plain)).toBe('__tla(0,())__tla(1,('.length);
+    // `await ` against six spaces: the same column.
+    expect(marked).toBe(await frame('void 0;  globalThis.frame =       at();'));
   });
 });

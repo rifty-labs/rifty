@@ -18,6 +18,8 @@ export async function pair() {
   installMemoryFs();
   const home = mkdtempSync(join(tmpdir(), 'rifty-stash-cli-'));
   onTestFinished(() => rmSync(home, { recursive: true }));
+  // Else git goes on in the background after a commit, while the files are read or removed.
+  writeFileSync(join(home, '.gitconfig'), '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
   const cwd = join(home, 'r');
   mkdirSync(cwd);
   const disk = syncMirror();

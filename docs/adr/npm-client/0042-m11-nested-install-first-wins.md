@@ -9,6 +9,10 @@ Date: 2026-05-27
 > root-visible flat slots before traversal. First-wins-flat remains the serial,
 > request-ordered rule among descendants; all other nested-placement clauses stand.
 
+> Correction (2026-12-23): linking wrote over whatever was there. Now `installed-tree-cleanup.ts`
+> first removes what the new tree replaces, judged by the disk and not only by the prior lock.
+> npm also removes top-level entries no lock names; rifty keeps them, they may be the user's.
+
 ## Context
 
 ADR-0023 ratified lockfile-reuse for `@riftydev/npm-client.install` but deferred *nested* installs to M11. Pre-M11 the linker was flat-only: every (name, version) lived at `node_modules/<name>/`, and any second version of a name aborted with `EVERSIONCONFLICT` (A-031). Fine for M9's small fixtures; the 2026-05-27 opt-in live `express@^4` install proved it insufficient for real transitive graphs:

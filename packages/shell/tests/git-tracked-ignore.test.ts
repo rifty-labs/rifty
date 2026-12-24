@@ -25,6 +25,8 @@ async function pair(rules = 'src\n') {
   const facade = makeGit({ fs: vfsToGitFs(disk), dir: '/r' });
   const home = mkdtempSync(join(tmpdir(), 'rifty-tracked-'));
   onTestFinished(() => rmSync(home, { recursive: true }));
+  // Else git goes on in the background after a commit, while the files are read or removed.
+  writeFileSync(join(home, '.gitconfig'), '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
   const cwd = join(home, 'r');
   mkdirSync(join(cwd, 'src'), { recursive: true });
   disk.mkdirSync('/r/src', { recursive: true });

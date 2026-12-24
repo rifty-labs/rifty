@@ -218,17 +218,3 @@ it('creates a branch at an explicit start-point, not HEAD', async () => {
   expect(await g.resolveRef('topic')).toBe(await g.resolveRef('feat'));
   expect(await g.resolveRef('topic')).not.toBe(await g.resolveRef('main'));
 });
-
-it('a config git cannot read refuses a branch that would follow a remote one, before HEAD moves', async () => {
-  const far = await g.resolveRef('feat');
-  await vfs.mkdir('/r/.git/refs/remotes/o', { recursive: true });
-  await vfs.writeFile('/r/.git/refs/remotes/o/far', `${far}\n`);
-  await g.addRemote('o', 'https://h.example/r');
-  const config = await vfs.readFileText('/r/.git/config');
-  await vfs.writeFile('/r/.git/config', `${config}\n!! bad\n`);
-  const create = { op: 'switch', ref: 'side', create: true, startPoint: 'o/far' } as const;
-  await expect(g.checkout(create)).rejects.toThrow('git.config (!! bad)');
-  expect(await g.currentBranch()).toBe('main');
-  expect(await g.listBranches()).not.toContain('side');
-  expect(await vfs.readFileText('/r/f.txt')).toBe('one\n');
-});

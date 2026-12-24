@@ -26,7 +26,8 @@ fixed in PR #421 (`repl/inspect.ts`); the class form remains.
 `Received …` text. A 200-char string (`process.umask('a'.repeat(200))`, ERR_INVALID_ARG_VALUE):
 Node inspects it whole and `internal/errors` cuts at 128 + `...` (message 214 chars), rifty's
 inspector cuts the string itself (`…'`, 206 chars). `Object.create(null)`
-(`describeReceived`, ERR_INVALID_ARG_TYPE): Node `[Object: null prototype] {}`, rifty `[Object]`.
+(`describeReceived`, ERR_INVALID_ARG_TYPE): Node `[Object: null prototype] {}`, rifty `[Object]`
+(generated sets since ADR-0661: `[Object: null prototype]`).
 The same cut reaches `console.table` cells since PR #995 (cells through inspect, as Node's
 `_inspect`): `table(['a'.repeat(120) + 'Z'])` Node shows the whole string, rifty ends it `…`.
 
@@ -77,7 +78,7 @@ With `Error.stackTraceLimit = 1` and `e = new Error('x')`, Node breaks after the
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
 
-MaxListeners emitter names (PR #482, ADR-0580; `emitterName` in io's `events/bindings.ts`): Node prints
+MaxListeners emitter names (PR #482, ADR-0580; `emitterName` in io's `internals/bindings.ts`): Node prints
 `inspect(emitter, { depth: -1 })`, rifty the constructor's name. Node / rifty, isolate, v24.16.0, pinned
 (`DECLARED_ROWS['max-listeners-emitter-forms']`): a class with `Symbol.toStringTag` `[A [Tag]]` / `[A]`;
 RegExp `/x/` / `[RegExp]`; Map, Set, Promise subclasses `[M2 [Map]]` / `[M2]`; Buffer `<Buffer …>` /

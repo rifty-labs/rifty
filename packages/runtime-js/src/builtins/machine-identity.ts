@@ -37,11 +37,15 @@ export const RIFTY_TERMINAL_ENV: Readonly<Record<string, string>> = Object.freez
   LANG: 'en_US.UTF-8',
 });
 
-// TODO(backlog: runtime-js/process-versions-node-honesty) — version still impersonates Node.
+const NODE_VERSION = '24.16.0';
+const NODE_RELEASE_URL = `https://nodejs.org/download/release/v${NODE_VERSION}/node-v${NODE_VERSION}`;
+
+// The Node whose behaviour rifty is proven against and whose sources it ships (ADR-0345).
 const NODE_PROCESS_RELEASE_IDENTITY = Object.freeze({
   name: 'node',
-  sourceUrl: 'https://nodejs.org/download/release/v24.0.0/node-v24.0.0.tar.gz',
-  headersUrl: 'https://nodejs.org/download/release/v24.0.0/node-v24.0.0-headers.tar.gz',
+  lts: 'Krypton',
+  sourceUrl: `${NODE_RELEASE_URL}.tar.gz`,
+  headersUrl: `${NODE_RELEASE_URL}-headers.tar.gz`,
 } as const);
 
 export const NODE_PROCESS_IDENTITY = Object.freeze({
@@ -49,8 +53,15 @@ export const NODE_PROCESS_IDENTITY = Object.freeze({
   execPath: '/usr/local/bin/rifty',
   platform: 'rifty',
   arch: 'wasm32',
-  version: 'v24.0.0',
-  versions: Object.freeze({ node: '24.0.0', v8: '13.6.0', rifty: '0.0.0' }),
+  version: `v${NODE_VERSION}`,
+  // Only what is true here: `v8` is that Node's V8 line without its build (the engine is the
+  // host's), `zlib` is its own source built to wasm; a library rifty does not carry has no key.
+  versions: Object.freeze({
+    node: NODE_VERSION,
+    v8: '13.6.0',
+    zlib: '1.3.1-e00f703',
+    rifty: '0.0.0',
+  }),
   release: NODE_PROCESS_RELEASE_IDENTITY,
   title: 'rifty',
 } as const);

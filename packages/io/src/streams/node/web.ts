@@ -1,12 +1,7 @@
 import { loadBuiltin } from '../../builtin-registry.ts';
 import { primordials as P } from '../../primordials/node-primordials.ts';
 import { isMarkedAsUntransferable } from '../../untransferable.ts';
-import {
-  isAsyncFunction,
-  isDataView,
-  isRegExp,
-  isSharedArrayBuffer,
-} from '../../util/util-types.ts';
+import { isDataView, isSharedArrayBuffer } from '../../util/util-types.ts';
 import createNodeWebStreams from './generated/node-webstreams.js';
 
 // Only writer.ready and writer.closed query V8's kPending bit. Both settle with
@@ -68,8 +63,6 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
   const types = {
     isDataView,
     isSharedArrayBuffer,
-    isRegExp,
-    isAsyncFunction,
     isArrayBufferView: P.ArrayBufferIsView,
   };
   const encoding = { TextEncoder, TextDecoder };

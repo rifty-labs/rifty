@@ -21,10 +21,10 @@ import {
 } from './exec-commands.ts';
 import { physicalCwd } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
-import { ScriptSyntaxError } from './script-syntax.ts';
 import { checkShFile, openShFile } from './sh-file.ts';
-import { parseShInvocation } from './sh-invocation.ts';
+import { type ShLine, parseShInvocation } from './sh-invocation.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
+import { ScriptSyntaxError } from './word-syntax.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export {
@@ -76,11 +76,12 @@ const message = (error: unknown): string =>
 
 /**
  * A line run in a fresh Shell with this process's cwd, env and stdio: `sh -c <line>`, whose `$0` is
- * `argv0`, or (no `argv0`) one command of the machine.
+ * `argv0` where the invocation names none, or (no `argv0`) one command of the machine.
  */
 function shellProgram(
   line: string | undefined,
   argv0: string | undefined,
+  sh: ShLine | undefined,
   options: ShellChildCommandOptions,
 ) {
   const { fileSystem, externalNpx, assertCommand } = options;
@@ -99,7 +100,7 @@ function shellProgram(
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
-      ...(argv0 === undefined ? { program: true } : { binSh: true, shName: argv0 }),
+      ...(argv0 === undefined ? { program: true } : { binSh: true, shName: sh?.zero ?? argv0, sh }),
       externalNpx: externalNpx?.(),
       assertCommand,
       execBin: async (path, argv, ctx) => {
@@ -157,7 +158,7 @@ function shellLookup(
   return checked((): ChildCommandLookup => {
     const invocation = parseShInvocation(args);
     if (invocation.kind === 'line')
-      return { kind: 'program', run: shellProgram(invocation.line, name, options) };
+      return { kind: 'program', run: shellProgram(invocation.line, name, invocation, options) };
     const failed = openShFile(fs, name, invocation.file, at.cwd);
     if (failed === undefined) return { kind: 'sh', argv: [invocation.file, ...invocation.args] };
     return {
@@ -191,7 +192,7 @@ function commandProgram(
   options: ShellChildCommandOptions,
 ): ChildCommandLookup {
   const line = [name, ...args.map(literal)].join(' ');
-  return { kind: 'program', run: shellProgram(line, undefined, options) };
+  return { kind: 'program', run: shellProgram(line, undefined, undefined, options) };
 }
 
 /**

@@ -1,10 +1,17 @@
 /** `.git/config` of a repository, read and written by git's grammar ({@link configValue}). */
 import { joinPath } from '@riftydev/vfs/internal';
 import { GitConfigManager } from 'isomorphic-git/managers';
-import { configEntries, configValue, configWith, configWithout } from './config-text.ts';
-import { RemoteError, isRefName } from './errors.ts';
+import {
+  configEntries,
+  configValue,
+  configValues,
+  configWith,
+  configWithout,
+} from './config-text.ts';
+import { RemoteError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { isRef } from './ref-name.ts';
 import type { RemoteEntry } from './types.ts';
 
 export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
@@ -15,7 +22,7 @@ export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
     : dotgit;
 }
 
-async function configFile(fs: GitFs, dir: string): Promise<{ path: string; text: string }> {
+export async function configFile(fs: GitFs, dir: string): Promise<{ path: string; text: string }> {
   const path = joinPath(await gitdirOf(fs, dir), 'config');
   const text = await fs.promises.readFile(path, 'utf8').catch(absentOnProbe);
   return { path, text: String(text || '') };
@@ -24,6 +31,12 @@ async function configFile(fs: GitFs, dir: string): Promise<{ path: string; text:
 export async function getSetting(fs: GitFs, dir: string, key: string): Promise<string | undefined> {
   const file = await configFile(fs, dir).catch(absentOnProbe);
   return file ? configValue(file.text, key) : undefined;
+}
+
+/** Every value; one without `=` is `true`. */
+export async function getSettings(fs: GitFs, dir: string, key: string): Promise<string[]> {
+  const file = await configFile(fs, dir).catch(absentOnProbe);
+  return file ? configValues(file.text, key) : [];
 }
 
 export async function setSetting(
@@ -70,28 +83,13 @@ export async function addRemote(
   remote: string,
   url: string,
 ): Promise<void> {
-  if (!isRefName(remote)) throw new Error(`'${remote}' is not a valid remote name`);
+  if (!isRef(`x/${remote}/x`)) throw new Error(`'${remote}' is not a valid remote name`);
   if ((await listRemotes(fs, dir)).some((entry) => entry.remote === remote)) {
     throw new RemoteError(`remote ${remote} already exists.`, 3);
   }
   const { path, text } = await configFile(fs, dir);
   const added = configWith(text, `remote.${remote}.url`, url);
   await fs.promises.writeFile(path, configWith(added, `remote.${remote}.fetch`, fetchOf(remote)));
-}
-
-/** A new branch that follows `remote`'s `branch`. */
-export async function followRemote(
-  fs: GitFs,
-  dir: string,
-  ref: string,
-  { remote, branch }: { readonly remote: string; readonly branch: string },
-): Promise<void> {
-  const { path, text } = await configFile(fs, dir);
-  const added = configWith(text, `branch.${ref}.remote`, remote);
-  await fs.promises.writeFile(
-    path,
-    configWith(added, `branch.${ref}.merge`, `refs/heads/${branch}`),
-  );
 }
 
 export async function removeRemote(fs: GitFs, dir: string, remote: string): Promise<void> {

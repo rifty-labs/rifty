@@ -27,7 +27,7 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSetting, gitdirOf } from './repo-config.ts';
+import { getSettings, gitdirOf } from './repo-config.ts';
 import { writeWorktreeEntry } from './worktree-entry.ts';
 
 interface Entry {
@@ -108,8 +108,8 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     for (const { path, oid, mode } of index.entries) staged.set(path, { oid, mode });
   });
   if (unmerged.length > 0 && !force) throw new UnmergedIndexError(unmerged);
-  const setting = await getSetting(fs, dir, 'core.filemode');
-  const fileMode = !setting || configBoolean(setting) !== false;
+  const fileModes = await getSettings(fs, dir, 'core.filemode');
+  const fileMode = configBoolean(fileModes.at(-1) ?? 'true') !== false;
 
   const lstat = (path: string) => io.lstat(abs(path)).catch(absentOnProbe);
   /** What stands at `path`; `above` is the file or link in the place of a directory over it. */

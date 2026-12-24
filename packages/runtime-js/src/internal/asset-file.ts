@@ -1,7 +1,9 @@
 /**
- * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`; ADR-0640): the start bundle
- * carries their readers only. One place, one override and one failure text for all of them.
+ * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`, `node-glob.js`; ADR-0640): the
+ * start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
+
+import { HostFunction } from './host-function.ts';
 
 /** Global key: the directory that serves the files, when it is not the one of the bundle's own. */
 export const ASSETS_URL_ENV = '__RIFTY_ASSETS_URL' as const;
@@ -26,6 +28,7 @@ const readNodeFile = ((): ReadFile | undefined => {
   return getBuiltinModule?.('node:fs')?.readFileSync;
 })();
 const HostURL = URL;
+const HostTextDecoder = TextDecoder;
 /** The loader runs in a page too (`@riftydev/runtime-js/loader`). */
 const inDocument = typeof document === 'object';
 
@@ -74,4 +77,15 @@ export function loadAsset<T>(file: AssetFile, open: (bytes: BufferSource) => T):
       { cause },
     );
   }
+}
+
+/** What a script file puts in `module.exports`, over `host`. */
+export function loadScript<T>(file: AssetFile, host: object): T {
+  return loadAsset(file, (bytes) => {
+    const run = new HostFunction('host', 'module', new HostTextDecoder().decode(bytes));
+    const module: { exports?: T } = {};
+    run(host, module);
+    if (module.exports === undefined) throw new Error('not the file');
+    return module.exports;
+  });
 }

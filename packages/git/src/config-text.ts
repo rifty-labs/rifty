@@ -87,7 +87,7 @@ function keyParts(key: string): Omit<ConfigEntry, 'value'> {
     name: key.slice(last + 1),
   };
 }
-const sectionOf = ({ section, subsection }: Omit<ConfigEntry, 'name' | 'value'>): string =>
+export const sectionOf = ({ section, subsection }: Omit<ConfigEntry, 'name' | 'value'>): string =>
   [section.toLowerCase(), ...(subsection === undefined ? [] : [subsection])].join('.');
 
 /** The setting in force, or none; the last item of its section. */
@@ -96,6 +96,15 @@ function itemsOf(config: string, key: string) {
   const inSection = configItems(config).filter((item) => sectionOf(item) === sectionOf(parts));
   const setting = inSection.filter(({ name }) => name === parts.name.toLowerCase()).at(-1);
   return { setting, last: inSection.at(-1) };
+}
+
+/** Every value of `key`, in the order of the file; a name without `=` is `true`, as git reads it. */
+export function configValues(config: string, key: string): string[] {
+  const parts = keyParts(key);
+  return configEntries(config)
+    .filter((entry) => sectionOf(entry) === sectionOf(parts))
+    .filter(({ name }) => name === parts.name.toLowerCase())
+    .map(({ value }) => value ?? 'true');
 }
 
 /** What `git config --get` prints: the last value of `key`. */
@@ -142,11 +151,27 @@ export function configWith(config: string, key: string, value: string, apart = f
  * `config` without the section `name`: from each of its headers to the next one. Here, unlike in a
  * lookup, git compares the section's name with case: `[Remote "o"]` is not `remote.o`.
  */
-export function configWithout(config: string, name: string): string {
+export const configWithout = (config: string, name: string): string =>
+  withSections(config, name, () => '');
+
+/** `config` with the header of the section `branch.<from>` made that of `branch.<to>`. */
+export const configRenamed = (config: string, from: string, to: string): string =>
+  withSections(config, `branch.${from}`, (text, header) => {
+    const section = `[branch "${to.replace(/[\\"]/g, '\\$&')}"]`;
+    return section + text.slice(header.end - header.start);
+  });
+
+function withSections(
+  config: string,
+  name: string,
+  change: (text: string, header: ConfigItem) => string,
+): string {
   const headers = configItems(config).filter((item) => item.name === undefined);
   return headers.reduceRight((text, header, i) => {
     const [section] = /[^["\s\]]+/.exec(text.slice(header.start)) ?? [];
     if (sectionOf(header) !== name || !name.startsWith(section ?? '')) return text;
-    return text.slice(0, header.start) + text.slice(headers[i + 1]?.start ?? text.length);
+    const end = headers[i + 1]?.start ?? config.length;
+    const changed = change(config.slice(header.start, end), header);
+    return text.slice(0, header.start) + changed + text.slice(end);
   }, config);
 }

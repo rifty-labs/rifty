@@ -29,6 +29,7 @@ export const CORE_COMMAND_NAMES = [
   'printf',
   'cp',
   'mv',
+  'xargs',
   'npx',
 ] as const;
 
@@ -55,41 +56,23 @@ export const DASH_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   'true',
 ]);
 
+/** A line's own commands that read or change the shell (line-builtins.ts). */
+export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
+  '. : [ break command continue eval exit export local read return set shift source test unset'.split(
+    ' ',
+  ),
+);
+/** `source` is a program to dash. */
+export const isLineBuiltin = (name: string, bash: boolean): boolean =>
+  LINE_BUILTIN_NAMES.has(name) && (bash || name !== 'source');
+
 /**
- * POSIX shell builtins this shell lacks (npm scripts use them): a named
- * refusal, never `command not found` — 127 would read as a missing program,
- * and `[ … ] && a || b` would branch on it.
+ * POSIX shell builtins this shell lacks: a named refusal, never `command not found` (127 would
+ * read as a missing program, and `a && b || c` would branch on it).
  */
-export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set([
-  '.',
-  '[',
-  'alias',
-  'break',
-  'command',
-  'continue',
-  'eval',
-  'exec',
-  'exit',
-  'export',
-  'getopts',
-  'hash',
-  'local',
-  'read',
-  'readonly',
-  'return',
-  'set',
-  'shift',
-  'source',
-  'test',
-  'times',
-  'trap',
-  'type',
-  'ulimit',
-  'umask',
-  'unalias',
-  'unset',
-  'wait',
-]);
+export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set(
+  'alias exec getopts hash readonly times trap type ulimit umask unalias wait'.split(' '),
+);
 
 /** Bash's own on top, missing on a typed line only: to dash they are programs. */
 const MISSING_BASH_BUILTIN_NAMES: ReadonlySet<string> = new Set(
@@ -97,6 +80,24 @@ const MISSING_BASH_BUILTIN_NAMES: ReadonlySet<string> = new Set(
     ' ',
   ),
 );
+/** bash starts a program for these words, `command` before its name or not. */
+export function runsProgram(words: readonly string[]): boolean {
+  let at = 0;
+  while (words[at] === 'command') {
+    at++;
+    while (words[at] === '-p') at++;
+    if (words[at] === '--') at++;
+    else if (words[at]?.startsWith('-')) return false;
+  }
+  const name = words[at];
+  if (name === undefined) return false;
+  return !(
+    (DASH_SH_BUILTINS.has(name) && name !== 'chdir') ||
+    name === 'source' ||
+    name === 'help' ||
+    MISSING_BASH_BUILTIN_NAMES.has(name)
+  );
+}
 export const isMissingBuiltin = (name: string, bash: boolean): boolean =>
   MISSING_BUILTIN_NAMES.has(name) || (bash && MISSING_BASH_BUILTIN_NAMES.has(name));
 

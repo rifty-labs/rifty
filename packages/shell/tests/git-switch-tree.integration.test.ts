@@ -3,93 +3,9 @@
  * state, the same command line runs in both, and git reads both results back: a path rifty
  * loses, keeps or stages otherwise is a red row.
  */
-import { spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  cpSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  readlinkSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { syncMirror } from '@riftydev/vfs';
-import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { Shell } from '../src/index.ts';
-
-const root = mkdtempSync(join(tmpdir(), 'rifty-switch-tree-'));
-const base = join(root, 'base');
-const ENV = {
-  GIT_AUTHOR_NAME: 'T',
-  GIT_AUTHOR_EMAIL: 't@example.com',
-  GIT_AUTHOR_DATE: '1600000000 +0000',
-  GIT_COMMITTER_NAME: 'T',
-  GIT_COMMITTER_EMAIL: 't@example.com',
-  GIT_COMMITTER_DATE: '1600000000 +0000',
-};
-
-function native(cwd: string, args: string[]) {
-  const run = spawnSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    env: {
-      ...ENV,
-      PATH: process.env.PATH,
-      HOME: root,
-      GIT_CONFIG_NOSYSTEM: '1',
-      LC_ALL: 'C',
-      GIT_CEILING_DIRECTORIES: root,
-    },
-  });
-  return { code: run.status, out: run.stdout, err: run.stderr };
-}
-
-/** Host-side setup in a repository copy. */
-class Repo {
-  constructor(readonly dir: string) {}
-  git(...args: string[]): this {
-    const run = native(this.dir, args);
-    if (run.code !== 0) throw new Error(`git ${args.join(' ')}: ${run.err}`);
-    return this;
-  }
-  fails(...args: string[]): this {
-    if (native(this.dir, args).code === 0) throw new Error(`git ${args.join(' ')} passed`);
-    return this;
-  }
-  write(path: string, text: string): this {
-    mkdirSync(join(this.dir, path, '..'), { recursive: true });
-    writeFileSync(join(this.dir, path), text);
-    return this;
-  }
-  rm(path: string): this {
-    rmSync(join(this.dir, path), { recursive: true });
-    return this;
-  }
-  move(from: string, to: string): this {
-    renameSync(join(this.dir, from), join(this.dir, to));
-    return this;
-  }
-  link(target: string, path: string): this {
-    symlinkSync(target, join(this.dir, path));
-    return this;
-  }
-  chmod(path: string, mode: number): this {
-    chmodSync(join(this.dir, path), mode);
-    return this;
-  }
-  mkdir(path: string): this {
-    mkdirSync(join(this.dir, path), { recursive: true });
-    return this;
-  }
-}
+import { mkdirSync } from 'node:fs';
+import { beforeAll, expect, it } from 'vitest';
+import { Repo, base, both, native } from './_host-git.ts';
 
 beforeAll(() => {
   mkdirSync(base);
@@ -124,88 +40,6 @@ beforeAll(() => {
     .git('add', '-A')
     .git('commit', '-qm', 'second');
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-afterEach(() => resetSyncMirror());
-
-/** Host directory → rifty's memory files, and back for git to read. */
-function load(from: string, to: string): void {
-  const fs = syncMirror();
-  fs.mkdirSync(to, { recursive: true });
-  for (const name of readdirSync(from)) {
-    const [host, guest] = [join(from, name), `${to}/${name}`];
-    const stat = lstatSync(host);
-    if (stat.isSymbolicLink()) fs.symlinkSync(readlinkSync(host), guest);
-    else if (stat.isDirectory()) load(host, guest);
-    else {
-      fs.writeFileSync(guest, readFileSync(host));
-      fs.chmodSync(guest, stat.mode & 0o777);
-    }
-  }
-}
-function save(from: string, to: string): void {
-  const fs = syncMirror();
-  mkdirSync(to, { recursive: true });
-  for (const { name, isSymbolicLink } of fs.readdirSync(from)) {
-    const [guest, host] = [`${from}/${name}`, join(to, name)];
-    const stat = fs.lstatSync(guest);
-    if (isSymbolicLink) symlinkSync(fs.readlinkSync(guest), host);
-    else if (stat.isDirectory) save(guest, host);
-    else {
-      writeFileSync(host, fs.readFileBytesSync(guest));
-      chmodSync(host, (stat.mode ?? 0o644) & 0o777);
-    }
-  }
-}
-
-/** Everything a user can lose, as git and the host's files show it. */
-function state(dir: string) {
-  const files: string[] = [];
-  const walk = (at: string): void => {
-    for (const name of readdirSync(join(dir, at)).sort()) {
-      const path = at ? `${at}/${name}` : name;
-      if (path === '.git') continue;
-      const stat = lstatSync(join(dir, path));
-      if (stat.isSymbolicLink()) files.push(`${path} -> ${readlinkSync(join(dir, path))}`);
-      else if (stat.isDirectory()) {
-        files.push(`${path}/`);
-        walk(path);
-      } else {
-        const x = stat.mode & 0o100 ? '*' : '';
-        files.push(`${path}${x} ${readFileSync(join(dir, path), 'utf8')}`);
-      }
-    }
-  };
-  walk('');
-  const read = (...args: string[]) => native(dir, args).out;
-  return {
-    head: readFileSync(join(dir, '.git/HEAD'), 'utf8'),
-    refs: read('for-each-ref', '--format=%(refname) %(objectname) %(upstream)'),
-    index: read('ls-files', '-s'),
-    status: read('status', '--short', '-uall', '--ignored'),
-    files,
-  };
-}
-
-let serial = 0;
-async function both(setup: (repo: Repo) => void, args: string, cwd = '') {
-  const dir = join(root, `c${serial++}`);
-  const [host, back] = [join(dir, 'host'), join(dir, 'back')];
-  cpSync(base, host, { recursive: true, verbatimSymlinks: true });
-  setup(new Repo(host));
-  installMemoryFs();
-  load(host, '/r');
-  const shell = new Shell({ cwd: join('/r', cwd), env: ENV });
-  const res = await shell.run(`git ${args}`);
-  const git = native(join(host, cwd), args.split(' '));
-  save('/r', back);
-  const pair = {
-    git: { ...git, ...state(host) },
-    rifty: { code: res.exitCode, out: res.stdout, err: res.stderr, ...state(back) },
-  };
-  rmSync(dir, { recursive: true, force: true });
-  return pair;
-}
-
 const STATES: Record<string, (repo: Repo) => void> = {
   clean: () => {},
   'edit of a file the start changes': (r) => r.write('f', 'mine\n'),
@@ -710,6 +544,416 @@ it('a branch name under another branch is refused as by git, and here the files 
     before.git.index,
     before.git.files,
   ]);
+});
+
+const twoRemotes = (r: Repo) =>
+  r
+    .git('config', 'remote.up.url', 'http://127.0.0.1:1/y')
+    .git('config', 'remote.up.fetch', '+refs/heads/*:refs/remotes/up/*')
+    .git('update-ref', 'refs/remotes/up/far', 'main');
+const detached = (r: Repo, commits: number) => {
+  r.git('checkout', '-q', 'other');
+  r.git('checkout', '-q', '--detach');
+  for (let i = 1; i <= commits; i++) r.git('commit', '-q', '--allow-empty', '-m', `loose ${i}`);
+  return r;
+};
+const oid = (r: Repo, rev: string) => native(r.dir, ['rev-parse', rev]).out.trim();
+/** A commit dated `at` seconds after the first one. */
+const commitAt = (r: Repo, at: number, ...parents: string[]): string => {
+  const who = `T <t@example.com> ${1600000000 + at} +0000`;
+  const lines = [`tree ${oid(r, 'other^{tree}')}`, ...parents.map((parent) => `parent ${parent}`)];
+  r.write(
+    '.git/new',
+    `${[...lines, `author ${who}`, `committer ${who}`, '', `at ${at}`].join('\n')}\n`,
+  );
+  const made = native(r.dir, ['hash-object', '-t', 'commit', '-w', '.git/new']).out.trim();
+  r.rm('.git/new');
+  return made;
+};
+const withoutObject = (r: Repo, id: string) =>
+  r.rm(`.git/objects/${id.slice(0, 2)}/${id.slice(2)}`);
+const unborn = (r: Repo, name: string) =>
+  r.git('checkout', '-q', '--orphan', name).git('rm', '-q', '-r', '-f', '.');
+const REMOTE_CONFIG =
+  '[core]\n\tbare = false\n[remote "origin"]\n\turl = u\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n';
+const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
+  'checkout of a branch only the remote has': ['checkout far'],
+  'the same with --': ['checkout far --'],
+  'the same, forced': ['checkout -f far', (r) => r.write('f', 'mine\n')],
+  'switch to a branch only the remote has': ['switch far'],
+  'a local change in its way': ['checkout far', (r) => r.write('f', 'mine\n').git('add', 'f')],
+  'an untracked file in its way': ['switch far', (r) => r.write('gone', 'mine\n')],
+  'a local change carried along': ['checkout far', (r) => r.write('same', 'mine\n')],
+  'a file of that name': ['checkout far', (r) => r.write('far', 'mine\n')],
+  'a file of that name, with --': ['checkout far --', (r) => r.write('far', 'mine\n')],
+  'a file of that name, switch': ['switch far', (r) => r.write('far', 'mine\n')],
+  'two remotes, one preferred': [
+    'checkout far',
+    (r) => twoRemotes(r).git('config', 'checkout.defaultRemote', 'up'),
+  ],
+  'guessing off': ['checkout far', (r) => r.git('config', 'checkout.guess', 'false')],
+  'guessing set to nothing': ['checkout far', (r) => r.git('config', 'checkout.guess', '')],
+  'guessing set to no boolean': [
+    'checkout -f far',
+    (r) => r.write('f', 'mine\n').git('config', 'checkout.guess', 'oops'),
+  ],
+  'tracking set to no boolean': [
+    'checkout -f far',
+    (r) => r.write('f', 'mine\n').git('config', 'branch.autoSetupMerge', 'oops'),
+  ],
+  'a remote that fetches one branch': [
+    'checkout -f far',
+    (r) =>
+      r
+        .write('f', 'mine\n')
+        .git('config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main'),
+  ],
+  'a remote that fetches one branch, this one': [
+    'checkout far',
+    (r) => r.git('config', 'remote.origin.fetch', '+refs/heads/far:refs/remotes/origin/far'),
+  ],
+  'a remote that keeps its branches elsewhere': [
+    'checkout far',
+    (r) =>
+      r
+        .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/its/*')
+        .git('update-ref', 'refs/its/far', 'other'),
+  ],
+  'a file a remote keeps under another name': [
+    'checkout f',
+    (r) =>
+      r
+        .write('f', 'mine\n')
+        .git('config', 'remote.origin.fetch', '+refs/heads/f:refs/remotes/origin/far'),
+  ],
+  'one remote named as the start of another': [
+    'checkout b/far',
+    (r) =>
+      r
+        .git('config', 'remote.a.url', 'http://127.0.0.1:1/a')
+        .git('config', 'remote.a.fetch', '+refs/heads/*:refs/remotes/a/*')
+        .git('update-ref', 'refs/remotes/a/b/far', 'other'),
+  ],
+  'a branch named as a short id, there already': [
+    'checkout 1234',
+    (r) => r.git('update-ref', 'refs/remotes/origin/1234', 'main').git('branch', '1234', 'other'),
+  ],
+  'a remote that fetches names with a start, this one the shortest': [
+    'checkout f',
+    (r) =>
+      r
+        .write('f', 'mine\n')
+        .git('update-ref', 'refs/remotes/origin/f', 'other')
+        .git('config', 'remote.origin.fetch', '+refs/heads/f*:refs/remotes/origin/f*'),
+  ],
+  'a remote whose first matching line leads nowhere': [
+    'checkout -f far',
+    (r) =>
+      r
+        .write('f', 'mine\n')
+        .git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/gone/*')
+        .git('config', '--add', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'),
+  ],
+  'a tag of a tree': [
+    'checkout -f far',
+    (r) => r.git('tag', 'far', 'HEAD^{tree}').write('f', 'mine\n'),
+  ],
+  'a tag of a tree, a changed file of its name': [
+    'checkout f',
+    (r) =>
+      r
+        .git('tag', 'f', 'HEAD^{tree}')
+        .write('f', 'mine\n')
+        .git('update-ref', 'refs/remotes/origin/f', 'other'),
+  ],
+  'a short id in capitals': ['checkout 434466E'],
+  'a tag of a tree, detached': ['checkout --detach far', (r) => r.git('tag', 'far', 'HEAD^{tree}')],
+  'a tag of a tree, detached, switch': [
+    'switch --detach far',
+    (r) => r.git('tag', 'far', 'HEAD^{tree}'),
+  ],
+  'a branch the other remote leaves out': [
+    'checkout far',
+    (r) =>
+      twoRemotes(r)
+        .git('config', '--add', 'remote.up.fetch', '^refs/heads/far')
+        .git('config', 'checkout.defaultRemote', 'origin'),
+  ],
+  // GitHub's lines for a new repository have it.
+  'the current branch renamed to its own name': ['branch -M main'],
+  'the same on an unborn branch': ['branch -m far', (r) => unborn(r, 'far')],
+  'tracking off': ['checkout far', (r) => r.git('config', 'branch.autoSetupMerge', 'false')],
+  'guessing off, switch': ['switch far', (r) => r.git('config', 'checkout.guess', 'false')],
+  'a name nobody has': ['checkout nope'],
+  'a name nobody has, switch': ['switch nope'],
+  'a name nobody has, with --': ['checkout nope --'],
+  'a local branch with --': ['checkout other --'],
+  'HEAD with --': ['checkout HEAD --', (r) => r.write('same', 'mine\n')],
+  'from a detached HEAD': ['checkout main', (r) => detached(r, 0)],
+  'from a detached HEAD to its own commit': ['checkout other', (r) => detached(r, 0)],
+  'from a detached HEAD to another commit': ['checkout main~0', (r) => detached(r, 0)],
+  'from a detached HEAD to the commit it is on': ['checkout HEAD~0', (r) => detached(r, 0)],
+  'one loose commit': ['checkout main', (r) => detached(r, 1)],
+  'one loose commit, switch': ['switch far', (r) => detached(r, 1)],
+  'four loose commits': ['checkout -b n main', (r) => detached(r, 4)],
+  'five loose commits': ['checkout main', (r) => detached(r, 5)],
+  'six loose commits': ['checkout main', (r) => detached(r, 6)],
+  // `git rebase` gives the commits it writes one second.
+  'back to a branch from below its tip, commits of one second': [
+    'checkout topic',
+    (r) => detached(r, 6).git('branch', 'topic').git('checkout', '-q', 'HEAD~3'),
+  ],
+  'a loose commit on a branch of one second': [
+    'checkout main',
+    (r) =>
+      detached(r, 10)
+        .git('branch', 'topic')
+        .git('checkout', '-q', 'HEAD~4')
+        .git('commit', '-q', '--allow-empty', '-m', 'mine'),
+  ],
+  'a loose commit whose parent an older-dated branch holds': [
+    'checkout main',
+    (r) => {
+      const held = commitAt(r, 500, commitAt(r, 10, oid(r, 'other')));
+      r.git('update-ref', 'refs/heads/older', commitAt(r, -900, held));
+      r.git('checkout', '-q', commitAt(r, 900, held));
+    },
+  ],
+  'loose commits of a merge': [
+    'checkout main',
+    (r) => {
+      const from = oid(r, 'other');
+      r.git('checkout', '-q', commitAt(r, 30, commitAt(r, 10, from), commitAt(r, 20, from)));
+    },
+  ],
+  'loose commits the reset branch held': [
+    'checkout -B n main',
+    (r) => detached(r, 2).git('branch', 'n'),
+  ],
+  'a loose commit an old value of a packed tag holds': [
+    'checkout main',
+    (r) =>
+      detached(r, 1)
+        .git('tag', '-a', '-m', 'x', 'moved')
+        .git('pack-refs', '--all')
+        .git('tag', '-f', 'moved', 'main'),
+  ],
+  'a loose commit beside files that are no refs': [
+    'checkout main',
+    (r) =>
+      detached(r, 1)
+        .write('.git/refs/heads/.DS_Store', 'x\n')
+        .write('.git/refs/heads/main.lock', `${oid(r, 'HEAD')}\n`),
+  ],
+  'a loose commit beside a branch with a commit missing': [
+    'checkout main',
+    (r) => {
+      detached(r, 1);
+      const lost = commitAt(r, 10, oid(r, 'other'));
+      r.git('update-ref', 'refs/heads/torn', commitAt(r, 20, lost));
+      withoutObject(r, lost);
+    },
+  ],
+  'the unborn branch, which the remote has': ['checkout far', (r) => unborn(r, 'far')],
+  'the same, switch': ['switch far', (r) => unborn(r, 'far')],
+  'the same, -b': ['checkout -b far origin/far', (r) => unborn(r, 'far')],
+  'the same, -B': ['checkout -B far origin/far', (r) => unborn(r, 'far')],
+  'a path nobody has, a remote branch of the name': ['checkout ./far'],
+  'the same path, switch': ['switch ./far'],
+  'back along loose commits': ['checkout HEAD~2', (r) => detached(r, 6)],
+  'loose commits under a tag': [
+    'checkout main',
+    (r) => detached(r, 2).git('tag', '-a', '-m', 'x', 'v1'),
+  ],
+  // As `git fetch --depth 1` of a commit leaves it: its parent is named and absent.
+  'a loose commit whose parent was not fetched': [
+    'checkout main',
+    (r) => {
+      const parent = oid(detached(r, 2), 'HEAD~1');
+      withoutObject(r.write('.git/shallow', `${oid(r, 'HEAD')}\n`), parent);
+    },
+  ],
+  // `git fetch --prune` after the remote renamed its default branch.
+  'a loose commit beside an origin/HEAD that names no branch': [
+    'checkout main',
+    (r) => detached(r, 1).write('.git/refs/remotes/origin/HEAD', 'ref: refs/remotes/origin/old\n'),
+  ],
+  'loose commits under a remote branch': [
+    'checkout main',
+    (r) => detached(r, 2).git('update-ref', 'refs/remotes/origin/loose', 'HEAD'),
+  ],
+  'settings without a value under commented headers': [
+    'checkout far',
+    (r) =>
+      r.write(
+        '.git/config',
+        `${REMOTE_CONFIG}[checkout] # c\n\tguess\n[branch] # c\n\tautoSetupMerge\n`,
+      ),
+  ],
+  'an empty branch.autoSetupMerge': [
+    'checkout far',
+    (r) => r.write('.git/config', `${REMOTE_CONFIG}[branch]\n\tautoSetupMerge =\n`),
+  ],
+  'guessing off under a commented header': [
+    'checkout far',
+    (r) => r.write('.git/config', `${REMOTE_CONFIG}[checkout] # c\n\tguess = false\n`),
+  ],
+  'loose commits taken by a new branch': ['checkout -b n', (r) => detached(r, 2)],
+};
+it.each(Object.keys(REMOTE))('%s', async (name) => {
+  const [form, setup = () => {}] = REMOTE[name] as (typeof REMOTE)[string];
+  const { git, rifty } = await both(setup, form);
+  expect(rifty).toEqual(git);
+});
+
+it('checkout of a remote branch with a quote in its name', async () => {
+  const setup = (r: Repo) => r.git('update-ref', 'refs/remotes/origin/a"b', 'other');
+  // The harness gives git the quotes too: here git has the name from the setup.
+  const { rifty } = await both(setup, `checkout 'a"b'`);
+  const { git } = await both((r) => setup(r).git('checkout', '-q', 'a"b'), 'rev-parse HEAD');
+  const out = `branch 'a"b' set up to track 'origin/a"b'.\n`;
+  expect(rifty).toEqual({ ...git, code: 0, out, err: `Switched to a new branch 'a"b'\n` });
+});
+
+it.each<[string, string, (repo: Repo) => void]>([
+  // The commit is on no branch: its id leads to a file.
+  ['a short id of a file', 'f719', (r) => r.git('update-ref', 'refs/remotes/origin/f719', 'other')],
+  ['a name isomorphic-git does not write', 'v2./topic', () => {}],
+])('checkout -f of %s changes nothing', async (_, name, setup) => {
+  const start = (r: Repo) => {
+    setup(r);
+    r.write('f', 'mine\n').git('update-ref', `refs/remotes/origin/${name}`, 'other');
+  };
+  const { rifty } = await both(start, `checkout -f '${name}'`);
+  const { git: before } = await both(start, 'rev-parse HEAD');
+  expect(rifty).toEqual({
+    ...before,
+    code: name === 'v2./topic' ? 1 : 128,
+    out: '',
+    err: expect.stringMatching(/./),
+  });
+});
+
+it.each([
+  '+refs/heads/*:refs/remotes/origin/far',
+  '+refs/heads/far:refs/remotes/origin/*',
+  '+refs/heads/*',
+  '+refs/heads/*/*:refs/remotes/origin/*/*',
+  '+refs/heads/*:refs/remotes/origin/*:x',
+  '+refs/heads/a..b:refs/remotes/origin/far',
+  '^refs/heads/other:',
+  '^',
+  '^1111111111111111111111111111111111111111',
+  'refs/heads/other:@',
+])('a fetch line git cannot read, %s: refused as by git, the files stay', async (line) => {
+  for (const form of ['checkout -f far', 'checkout f', 'switch far']) {
+    const { git, rifty } = await both(
+      (r) => r.write('f', 'mine\n').git('config', '--add', 'remote.origin.fetch', line),
+      form,
+    );
+    expect(git.err, form).toBe(`fatal: invalid refspec '${line}'\n`);
+    expect(rifty, form).toEqual(git);
+  }
+});
+
+it.each([
+  '+refs/heads/v2./x:refs/remotes/origin/v2./x',
+  '+refs/pull/*/head:refs/remotes/origin/pr/*',
+  '+refs/tags/*:refs/tags/*',
+  'refs/heads/main',
+  'HEAD:refs/remotes/origin/HEAD',
+  '+HEAD',
+  'main:refs/remotes/origin/main',
+  '+refs/heads/rel-*-x:refs/remotes/origin/rel-*-x',
+  '^refs/heads/dependabot/*',
+])('a fetch line %s beside the usual one is no obstacle', async (line) => {
+  for (const form of ['checkout far', 'checkout nope']) {
+    const { git, rifty } = await both(
+      (r) => r.git('config', '--add', 'remote.origin.fetch', line),
+      form,
+    );
+    expect(rifty, form).toEqual(git);
+  }
+});
+
+it('a branch a ^ line leaves out is refused by name; other names go as in git', async () => {
+  const without = (r: Repo) =>
+    r.write('f', 'mine\n').git('config', '--add', 'remote.origin.fetch', '^refs/heads/fa*');
+  const { rifty } = await both(without, 'checkout -f far');
+  const { git: before } = await both(without, 'rev-parse HEAD');
+  expect(rifty).toEqual({
+    ...before,
+    code: 128,
+    out: '',
+    err: expect.stringMatching(/^Not implemented: git\.fetch\.negative-refspec .*'far'/),
+  });
+  const near = await both(
+    (r) =>
+      without(r)
+        .rm('f')
+        .git('checkout', '-q', 'f')
+        .git('update-ref', 'refs/remotes/origin/near', 'main'),
+    'checkout near',
+  );
+  expect(near.rifty).toEqual(near.git);
+});
+
+it('checkout of a file and paths where the first leads to a file by its id changes nothing', async () => {
+  const start = (r: Repo) =>
+    r.git('tag', 'same', 'other:f').write('same', 'mine\n').write('f', 'mine\n');
+  const { git, rifty } = await both(start, 'checkout same f');
+  expect(git.code).toBe(128);
+  expect({ ...rifty, err: '' }).toEqual({ ...git, err: '' });
+});
+
+it('checkout ./same restores the file, whatever branch a remote has', async () => {
+  const { git, rifty } = await both(
+    (r) => r.git('update-ref', 'refs/remotes/origin/same', 'main').write('same', 'mine\n'),
+    'checkout ./same',
+  );
+  // git counts the paths on stderr; rifty restores in silence.
+  expect(git.err).toBe('Updated 1 path from the index\n');
+  expect({ ...rifty, err: git.err }).toEqual(git);
+});
+
+it.each<[string, (repo: Repo) => void]>([
+  [
+    'a branch that names no object',
+    (r) => detached(r, 1).write('.git/refs/heads/bad', `${'1'.repeat(40)}\n`),
+  ],
+  ['a loose commit whose parent is lost', (r) => withoutObject(detached(r, 2), oid(r, 'HEAD~1'))],
+])('from a detached HEAD, %s: refused as by git, and here the files stay', async (_, setup) => {
+  const { git, rifty } = await both(setup, 'checkout main');
+  const before = await both(setup, 'rev-parse HEAD');
+  expect({ code: rifty.code, out: rifty.out, head: rifty.head }).toEqual({
+    code: git.code,
+    out: git.out,
+    head: git.head,
+  });
+  expect(git.code).toBe(128);
+  const { refs, index, files, status } = before.git;
+  expect(rifty).toMatchObject({ refs, index, files, status });
+});
+
+it.each(['checkout far', 'switch far'])('%s, two remotes have it', async (form) => {
+  const { git, rifty } = await both(twoRemotes, form);
+  // The advice was reworded between git 2.53 and 2.56; everything else is the host git's.
+  const plain = (err: string) => err.replace(/^hint:.*\n/gm, '');
+  expect({ ...rifty, err: plain(rifty.err) }).toEqual({ ...git, err: plain(git.err) });
+  // git 2.56.1, CI run 51500733437.
+  expect(rifty.err).toBe(`hint: Branch name 'far' appears in multiple remotes:
+hint:   origin
+hint:   up
+hint: If you meant to check out a remote tracking branch on <remote>,
+hint: you can do so by fully qualifying the name with the --track option:
+hint:
+hint:     git checkout --track <remote>/far
+hint:
+hint: If you'd like to always have checkouts of an ambiguous name prefer
+hint: one remote, e.g. the 'origin' remote, consider setting
+hint: checkout.defaultRemote=origin in your config.
+fatal: 'far' matched multiple (2) remote tracking branches
+`);
 });
 
 it.each([

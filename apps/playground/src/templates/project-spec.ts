@@ -6,7 +6,7 @@
  *
  * Runtimes (discriminated on `runtime`):
  * - `'vite'` — the shell runs the installed `.bin/vite`; the worker seeds an
- *   index.html and visible Vite config for it.
+ *   index.html for it.
  * - `'node-server'` — the worker imports the ENTRY itself; the entry is a
  *   long-running Node program (e.g. Express) that calls `listen(port)` and
  *   serves its own HTML. No index.html is seeded — it would shadow the server.

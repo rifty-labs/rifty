@@ -1,0 +1,3419 @@
+{
+  "recorded": "xargs (GNU findutils) 4.10.0",
+  "files": { "in": "1 2\n", "a'b": "" },
+  "rows": [
+    ["a b c", [], 0, "a b c\n", ""],
+    ["a b", ["-n1"], 0, "a\nb\n", ""],
+    ["", ["echo", "hi"], 0, "hi\n", ""],
+    [" \n \n", ["echo", "hi"], 0, "hi\n", ""],
+    ["", ["-r", "echo", "hi"], 0, "", ""],
+    ["", ["-I{}", "echo", "{}"], 0, "", ""],
+    ["a 'b c' \"d e\" f\\ g h\\\\", ["printf", "[%s]"], 0, "[a][b c][d e][f g][h\\]", ""],
+    ["a 'b c' \"d e\" f\\ g h\\\\", ["-n1", "printf", "[%s]"], 0, "[a][b c][d e][f g][h\\]", ""],
+    [
+      "a 'b c' \"d e\" f\\ g h\\\\",
+      ["-I{}", "printf", "[%s]", "<{}>"],
+      0,
+      "[<a b c d e f g h\\>]",
+      ""
+    ],
+    ["a 'b c' \"d e\" f\\ g h\\\\", ["-L1", "printf", "[%s]"], 0, "[a][b c][d e][f g][h\\]", ""],
+    [
+      "a 'b c' \"d e\" f\\ g h\\\\",
+      ["-0", "printf", "[%s]"],
+      0,
+      "[a 'b c' \"d e\" f\\ g h\\\\]",
+      ""
+    ],
+    [
+      "a 'b c' \"d e\" f\\ g h\\\\",
+      ["-d", "\\n", "printf", "[%s]"],
+      0,
+      "[a 'b c' \"d e\" f\\ g h\\\\]",
+      ""
+    ],
+    [
+      "it's\n",
+      ["printf", "[%s]"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "it's\n",
+      ["-n1", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "it's\n",
+      ["-I{}", "printf", "[%s]", "<{}>"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "it's\n",
+      ["-L1", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["it's\n", ["-0", "printf", "[%s]"], 0, "[it's\n]", ""],
+    ["it's\n", ["-d", "\\n", "printf", "[%s]"], 0, "[it's]", ""],
+    [
+      "a \"b\n",
+      ["printf", "[%s]"],
+      1,
+      "[a]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "a \"b\n",
+      ["-n1", "printf", "[%s]"],
+      1,
+      "[a]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "a \"b\n",
+      ["-I{}", "printf", "[%s]", "<{}>"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "a \"b\n",
+      ["-L1", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["a \"b\n", ["-0", "printf", "[%s]"], 0, "[a \"b\n]", ""],
+    ["a \"b\n", ["-d", "\\n", "printf", "[%s]"], 0, "[a \"b]", ""],
+    [
+      "x y\n\"b\nc\"",
+      ["printf", "[%s]"],
+      1,
+      "[x][y]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "x y\n\"b\nc\"",
+      ["-n1", "printf", "[%s]"],
+      1,
+      "[x][y]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "x y\n\"b\nc\"",
+      ["-I{}", "printf", "[%s]", "<{}>"],
+      1,
+      "[<x y>]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "x y\n\"b\nc\"",
+      ["-L1", "printf", "[%s]"],
+      1,
+      "[x][y]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["x y\n\"b\nc\"", ["-0", "printf", "[%s]"], 0, "[x y\n\"b\nc\"]", ""],
+    ["x y\n\"b\nc\"", ["-d", "\\n", "printf", "[%s]"], 0, "[x y][\"b][c\"]", ""],
+    ["a\\", ["printf", "[%s]"], 0, "[a]", ""],
+    ["a\\", ["-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\\", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[<a>]", ""],
+    ["a\\", ["-L1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\\", ["-0", "printf", "[%s]"], 0, "[a\\]", ""],
+    ["a\\", ["-d", "\\n", "printf", "[%s]"], 0, "[a\\]", ""],
+    ["'' a \"\" b\n", ["printf", "[%s]"], 0, "[][a][][b]", ""],
+    ["'' a \"\" b\n", ["-n1", "printf", "[%s]"], 0, "[][a][][b]", ""],
+    ["'' a \"\" b\n", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[< a  b>]", ""],
+    ["'' a \"\" b\n", ["-L1", "printf", "[%s]"], 0, "[][a][][b]", ""],
+    ["'' a \"\" b\n", ["-0", "printf", "[%s]"], 0, "['' a \"\" b\n]", ""],
+    ["'' a \"\" b\n", ["-d", "\\n", "printf", "[%s]"], 0, "['' a \"\" b]", ""],
+    ["a ''", ["printf", "[%s]"], 0, "[a]", ""],
+    ["a ''", ["-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a ''", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[<a >]", ""],
+    ["a ''", ["-L1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a ''", ["-0", "printf", "[%s]"], 0, "[a '']", ""],
+    ["a ''", ["-d", "\\n", "printf", "[%s]"], 0, "[a '']", ""],
+    ["''", ["printf", "[%s]"], 0, "[]", ""],
+    ["''", ["-n1", "printf", "[%s]"], 0, "[]", ""],
+    ["''", ["-I{}", "printf", "[%s]", "<{}>"], 0, "", ""],
+    ["''", ["-L1", "printf", "[%s]"], 0, "[]", ""],
+    ["''", ["-0", "printf", "[%s]"], 0, "['']", ""],
+    ["''", ["-d", "\\n", "printf", "[%s]"], 0, "['']", ""],
+    ["'", ["printf", "[%s]"], 0, "[]", ""],
+    ["'", ["-n1", "printf", "[%s]"], 0, "[]", ""],
+    ["'", ["-I{}", "printf", "[%s]", "<{}>"], 0, "", ""],
+    ["'", ["-L1", "printf", "[%s]"], 0, "[]", ""],
+    ["'", ["-0", "printf", "[%s]"], 0, "[']", ""],
+    ["'", ["-d", "\\n", "printf", "[%s]"], 0, "[']", ""],
+    ["a '", ["printf", "[%s]"], 0, "[a]", ""],
+    ["a '", ["-n1", "printf", "[%s]"], 0, "[a]", ""],
+    [
+      "a '",
+      ["-I{}", "printf", "[%s]", "<{}>"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["a '", ["-L1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a '", ["-0", "printf", "[%s]"], 0, "[a ']", ""],
+    ["a '", ["-d", "\\n", "printf", "[%s]"], 0, "[a ']", ""],
+    ["a \"", ["printf", "[%s]"], 0, "[a]", ""],
+    ["a \"", ["-n1", "printf", "[%s]"], 0, "[a]", ""],
+    [
+      "a \"",
+      ["-I{}", "printf", "[%s]", "<{}>"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["a \"", ["-L1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a \"", ["-0", "printf", "[%s]"], 0, "[a \"]", ""],
+    ["a \"", ["-d", "\\n", "printf", "[%s]"], 0, "[a \"]", ""],
+    ["\\", ["printf", "[%s]"], 0, "[]", ""],
+    ["\\", ["-n1", "printf", "[%s]"], 0, "[]", ""],
+    ["\\", ["-I{}", "printf", "[%s]", "<{}>"], 0, "", ""],
+    ["\\", ["-L1", "printf", "[%s]"], 0, "[]", ""],
+    ["\\", ["-0", "printf", "[%s]"], 0, "[\\]", ""],
+    ["\\", ["-d", "\\n", "printf", "[%s]"], 0, "[\\]", ""],
+    ["a \\", ["printf", "[%s]"], 0, "[a]", ""],
+    ["a \\", ["-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a \\", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[<a >]", ""],
+    ["a \\", ["-L1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a \\", ["-0", "printf", "[%s]"], 0, "[a \\]", ""],
+    ["a \\", ["-d", "\\n", "printf", "[%s]"], 0, "[a \\]", ""],
+    ["a\fb\u000bc d", ["printf", "[%s]"], 0, "[a\fb\u000bc][d]", ""],
+    ["a\fb\u000bc d", ["-n1", "printf", "[%s]"], 0, "[a\fb\u000bc][d]", ""],
+    ["a\fb\u000bc d", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[<a\fb\u000bc d>]", ""],
+    ["a\fb\u000bc d", ["-L1", "printf", "[%s]"], 0, "[a\fb\u000bc][d]", ""],
+    ["a\fb\u000bc d", ["-0", "printf", "[%s]"], 0, "[a\fb\u000bc d]", ""],
+    ["a\fb\u000bc d", ["-d", "\\n", "printf", "[%s]"], 0, "[a\fb\u000bc d]", ""],
+    ["\f\u000b\ra\r\nb", ["printf", "[%s]"], 0, "[a\r][b]", ""],
+    ["\f\u000b\ra\r\nb", ["-n1", "printf", "[%s]"], 0, "[a\r][b]", ""],
+    ["\f\u000b\ra\r\nb", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[<a\r>][<b>]", ""],
+    ["\f\u000b\ra\r\nb", ["-L1", "printf", "[%s]"], 0, "[a\r][b]", ""],
+    ["\f\u000b\ra\r\nb", ["-0", "printf", "[%s]"], 0, "[\f\u000b\ra\r\nb]", ""],
+    ["\f\u000b\ra\r\nb", ["-d", "\\n", "printf", "[%s]"], 0, "[\f\u000b\ra\r][b]", ""],
+    ["a \\\nb", ["printf", "[%s]"], 0, "[a][\nb]", ""],
+    ["a \\\nb", ["-n1", "printf", "[%s]"], 0, "[a][\nb]", ""],
+    ["a \\\nb", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[<a \nb>]", ""],
+    ["a \\\nb", ["-L1", "printf", "[%s]"], 0, "[a][\nb]", ""],
+    ["a \\\nb", ["-0", "printf", "[%s]"], 0, "[a \\\nb]", ""],
+    ["a \\\nb", ["-d", "\\n", "printf", "[%s]"], 0, "[a \\][b]", ""],
+    ["a\\ b\\\nc", ["printf", "[%s]"], 0, "[a b\nc]", ""],
+    ["a\\ b\\\nc", ["-n1", "printf", "[%s]"], 0, "[a b\nc]", ""],
+    ["a\\ b\\\nc", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[<a b\nc>]", ""],
+    ["a\\ b\\\nc", ["-L1", "printf", "[%s]"], 0, "[a b\nc]", ""],
+    ["a\\ b\\\nc", ["-0", "printf", "[%s]"], 0, "[a\\ b\\\nc]", ""],
+    ["a\\ b\\\nc", ["-d", "\\n", "printf", "[%s]"], 0, "[a\\ b\\][c]", ""],
+    ["a' b'c\"d e\"", ["printf", "[%s]"], 0, "[a bcd e]", ""],
+    ["a' b'c\"d e\"", ["-n1", "printf", "[%s]"], 0, "[a bcd e]", ""],
+    ["a' b'c\"d e\"", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[<a bcd e>]", ""],
+    ["a' b'c\"d e\"", ["-L1", "printf", "[%s]"], 0, "[a bcd e]", ""],
+    ["a' b'c\"d e\"", ["-0", "printf", "[%s]"], 0, "[a' b'c\"d e\"]", ""],
+    ["a' b'c\"d e\"", ["-d", "\\n", "printf", "[%s]"], 0, "[a' b'c\"d e\"]", ""],
+    [
+      "a\u0000b c\n",
+      ["printf", "[%s]"],
+      0,
+      "[a][c]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "a\u0000b c\n",
+      ["-n1", "printf", "[%s]"],
+      0,
+      "[a][c]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "a\u0000b c\n",
+      ["-I{}", "printf", "[%s]", "<{}>"],
+      0,
+      "[<a]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "a\u0000b c\n",
+      ["-L1", "printf", "[%s]"],
+      0,
+      "[a][c]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["a\u0000b c\n", ["-0", "printf", "[%s]"], 0, "[a][b c\n]", ""],
+    ["a\u0000b c\n", ["-d", "\\n", "printf", "[%s]"], 0, "[a]", ""],
+    ["é ü\n", ["printf", "[%s]"], 0, "[é][ü]", ""],
+    ["é ü\n", ["-n1", "printf", "[%s]"], 0, "[é][ü]", ""],
+    ["é ü\n", ["-I{}", "printf", "[%s]", "<{}>"], 0, "[<é ü>]", ""],
+    ["é ü\n", ["-L1", "printf", "[%s]"], 0, "[é][ü]", ""],
+    ["é ü\n", ["-0", "printf", "[%s]"], 0, "[é ü\n]", ""],
+    ["é ü\n", ["-d", "\\n", "printf", "[%s]"], 0, "[é ü]", ""],
+    ["a b\nc d\ne\n", ["-L1", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-E", "EOF", "-L1", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-L2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-E", "EOF", "-L2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-l", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-E", "EOF", "-l", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-l2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-E", "EOF", "-l2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-n2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-E", "EOF", "-n2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-EEOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-E", "EOF", "-EEOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-eEOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-E", "EOF", "-eEOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["--eof=EOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-E", "EOF", "--eof=EOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-e", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b\nc d\ne\n", ["-E", "EOF", "-e", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-L1", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-E", "EOF", "-L1", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-L2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-E", "EOF", "-L2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-l", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-E", "EOF", "-l", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-l2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-E", "EOF", "-l2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-n2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-E", "EOF", "-n2", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-EEOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-E", "EOF", "-EEOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-eEOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-E", "EOF", "-eEOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["--eof=EOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-E", "EOF", "--eof=EOF", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-e", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a b \nc d\n\ne\n", ["-E", "EOF", "-e", "printf", "[%s]"], 0, "[a][b][c][d][e]", ""],
+    ["a\\ \nb\nc", ["-L1", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-E", "EOF", "-L1", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-L2", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-E", "EOF", "-L2", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-l", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-E", "EOF", "-l", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-l2", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-E", "EOF", "-l2", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-n2", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-E", "EOF", "-n2", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-EEOF", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-E", "EOF", "-EEOF", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-eEOF", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-E", "EOF", "-eEOF", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["--eof=EOF", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-E", "EOF", "--eof=EOF", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-e", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a\\ \nb\nc", ["-E", "EOF", "-e", "printf", "[%s]"], 0, "[a ][b][c]", ""],
+    ["a b EOF c\n", ["-L1", "printf", "[%s]"], 0, "[a][b][EOF][c]", ""],
+    ["a b EOF c\n", ["-E", "EOF", "-L1", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-L2", "printf", "[%s]"], 0, "[a][b][EOF][c]", ""],
+    ["a b EOF c\n", ["-E", "EOF", "-L2", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-l", "printf", "[%s]"], 0, "[a][b][EOF][c]", ""],
+    ["a b EOF c\n", ["-E", "EOF", "-l", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-l2", "printf", "[%s]"], 0, "[a][b][EOF][c]", ""],
+    ["a b EOF c\n", ["-E", "EOF", "-l2", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-n2", "printf", "[%s]"], 0, "[a][b][EOF][c]", ""],
+    ["a b EOF c\n", ["-E", "EOF", "-n2", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-EEOF", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-E", "EOF", "-EEOF", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-eEOF", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-E", "EOF", "-eEOF", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["--eof=EOF", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-E", "EOF", "--eof=EOF", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a b EOF c\n", ["-e", "printf", "[%s]"], 0, "[a][b][EOF][c]", ""],
+    ["a b EOF c\n", ["-E", "EOF", "-e", "printf", "[%s]"], 0, "[a][b][EOF][c]", ""],
+    ["EOF", ["-L1", "printf", "[%s]"], 0, "[EOF]", ""],
+    ["EOF", ["-E", "EOF", "-L1", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-L2", "printf", "[%s]"], 0, "[EOF]", ""],
+    ["EOF", ["-E", "EOF", "-L2", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-l", "printf", "[%s]"], 0, "[EOF]", ""],
+    ["EOF", ["-E", "EOF", "-l", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-l2", "printf", "[%s]"], 0, "[EOF]", ""],
+    ["EOF", ["-E", "EOF", "-l2", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-n2", "printf", "[%s]"], 0, "[EOF]", ""],
+    ["EOF", ["-E", "EOF", "-n2", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-EEOF", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-E", "EOF", "-EEOF", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-eEOF", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-E", "EOF", "-eEOF", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["--eof=EOF", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-E", "EOF", "--eof=EOF", "printf", "[%s]"], 0, "[]", ""],
+    ["EOF", ["-e", "printf", "[%s]"], 0, "[EOF]", ""],
+    ["EOF", ["-E", "EOF", "-e", "printf", "[%s]"], 0, "[EOF]", ""],
+    ["a\nEOF x\nb", ["-L1", "printf", "[%s]"], 0, "[a][EOF][x][b]", ""],
+    ["a\nEOF x\nb", ["-E", "EOF", "-L1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-L2", "printf", "[%s]"], 0, "[a][EOF][x][b]", ""],
+    ["a\nEOF x\nb", ["-E", "EOF", "-L2", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-l", "printf", "[%s]"], 0, "[a][EOF][x][b]", ""],
+    ["a\nEOF x\nb", ["-E", "EOF", "-l", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-l2", "printf", "[%s]"], 0, "[a][EOF][x][b]", ""],
+    ["a\nEOF x\nb", ["-E", "EOF", "-l2", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-n2", "printf", "[%s]"], 0, "[a][EOF][x][b]", ""],
+    ["a\nEOF x\nb", ["-E", "EOF", "-n2", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-EEOF", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-E", "EOF", "-EEOF", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-eEOF", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-E", "EOF", "-eEOF", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["--eof=EOF", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-E", "EOF", "--eof=EOF", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\nEOF x\nb", ["-e", "printf", "[%s]"], 0, "[a][EOF][x][b]", ""],
+    ["a\nEOF x\nb", ["-E", "EOF", "-e", "printf", "[%s]"], 0, "[a][EOF][x][b]", ""],
+    [
+      "a b\nc d\n",
+      ["-I{}", "-L1", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a][b][X{}][c][d]",
+      "xargs: warning: options --replace and -L are mutually exclusive, ignoring previous --replace value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-I{}", "-l", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a][b][X{}][c][d]",
+      "xargs: warning: options --replace and --max-lines/-l are mutually exclusive, ignoring previous --replace value\n"
+    ],
+    ["a b\nc d\n", ["-I{}", "-n1", "printf", "[%s]", "X{}"], 0, "[Xa b][Xc d]", ""],
+    [
+      "a b\nc d\n",
+      ["-I{}", "-n2", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a][b][X{}][c][d]",
+      "xargs: warning: options --replace and --max-args/-n are mutually exclusive, ignoring previous --replace value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-I{}", "-n1", "-n2", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a][b][X{}][c][d]",
+      "xargs: warning: options --replace and --max-args/-n are mutually exclusive, ignoring previous --replace value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-I{}", "-L1", "-n1", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a][X{}][b][X{}][c][X{}][d]",
+      "xargs: warning: options --replace and -L are mutually exclusive, ignoring previous --replace value\nxargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-L1", "-n1", "-I{}", "printf", "[%s]", "X{}"],
+      0,
+      "[Xa b][Xc d]",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\nxargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-L1", "-I{}", "printf", "[%s]", "X{}"],
+      0,
+      "[Xa b][Xc d]",
+      "xargs: warning: options --max-lines and --replace/-I/-i are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-l", "-I{}", "printf", "[%s]", "X{}"],
+      0,
+      "[Xa b][Xc d]",
+      "xargs: warning: options --max-lines and --replace/-I/-i are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-n1", "-I{}", "printf", "[%s]", "X{}"],
+      0,
+      "[Xa b][Xc d]",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-n2", "-i", "printf", "[%s]", "X{}"],
+      0,
+      "[Xa b][Xc d]",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-n1", "-L1", "-n2", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a][b][X{}][c][d]",
+      "xargs: warning: options --max-args and -L are mutually exclusive, ignoring previous --max-args value\nxargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-n1", "-l", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a][b][X{}][c][d]",
+      "xargs: warning: options --max-args and --max-lines/-l are mutually exclusive, ignoring previous --max-args value\n"
+    ],
+    ["a b\nc d\n", ["-L1", "-l", "printf", "[%s]", "X{}"], 0, "[X{}][a][b][X{}][c][d]", ""],
+    [
+      "a b\nc d\n",
+      ["-l1", "-n1", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a][X{}][b][X{}][c][X{}][d]",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["--replace", "--max-args=2", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a][b][X{}][c][d]",
+      "xargs: warning: options --replace and --max-args/-n are mutually exclusive, ignoring previous --replace value\n"
+    ],
+    ["a b\nc d\n", ["--replace=X", "printf", "[%s]", "X{}"], 0, "[a b{}][c d{}]", ""],
+    ["a b\nc d\n", ["-iX", "printf", "[%s]", "X{}"], 0, "[a b{}][c d{}]", ""],
+    [
+      "a b\nc d\n",
+      ["-E", "EOF", "-0", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a b\nc d\n]",
+      "xargs: warning: the -E option has no effect if -0 or -d is used.\n\n"
+    ],
+    [
+      "a b\nc d\n",
+      ["-0", "-E", "EOF", "printf", "[%s]", "X{}"],
+      0,
+      "[X{}][a b\nc d\n]",
+      "xargs: warning: the -E option has no effect if -0 or -d is used.\n\n"
+    ],
+    ["a b\nc d\n", ["-0", "-E", "", "printf", "[%s]", "X{}"], 0, "[X{}][a b\nc d\n]", ""],
+    [
+      "a b\nc\n",
+      ["-I{}", "printf", "[%s]", "{}{}", "z", "{", ""],
+      0,
+      "[a ba b][z][{][][cc][z][{][]",
+      ""
+    ],
+    ["  a b  \n\n\"c d\"\n", ["-I{}", "printf", "[%s]", "{}"], 0, "[a b  ][c d]", ""],
+    ["a", ["-I{}", "{}", "x"], 127, "", "xargs: {}: No such file or directory\n"],
+    ["a", ["-I", "", "echo", "x"], 1, "", "xargs: command too long\n"],
+    [
+      "a\u0000b\u0000",
+      ["-I{}", "printf", "[%s]", "<{}>x", "y"],
+      0,
+      "[<a][y]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["a b\u0000c\nd\u0000", ["-0", "-n1", "printf", "[%s]"], 0, "[a b][c\nd]", ""],
+    ["a b\u0000c\nd\u0000", ["-d,", "-n1", "printf", "[%s]"], 0, "[a b]", ""],
+    ["a b\u0000c\nd\u0000", ["-d\\0", "-n1", "printf", "[%s]"], 0, "[a b][c\nd]", ""],
+    ["a b\u0000c\nd\u0000", ["-d\\\\", "-n1", "printf", "[%s]"], 0, "[a b]", ""],
+    ["a b\u0000c\nd\u0000", ["-d\\", "-n1", "printf", "[%s]"], 0, "[a b]", ""],
+    ["a b\u0000c\nd\u0000", ["-d\\t", "-n1", "printf", "[%s]"], 0, "[a b]", ""],
+    ["a b\u0000c\nd\u0000", ["-d\\x41", "-n1", "printf", "[%s]"], 0, "[a b]", ""],
+    ["a b\u0000c\nd\u0000", ["-d\\101", "-n1", "printf", "[%s]"], 0, "[a b]", ""],
+    ["a b\u0000c\nd\u0000", ["-d\\x", "-n1", "printf", "[%s]"], 0, "[a b][c\nd]", ""],
+    ["a b\u0000c\nd\u0000", ["-dA", "-n1", "printf", "[%s]"], 0, "[a b]", ""],
+    ["a\u0000\u0000b", ["-0", "-n1", "printf", "[%s]"], 0, "[a][][b]", ""],
+    ["a\u0000\u0000b", ["-d,", "-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\u0000\u0000b", ["-d\\0", "-n1", "printf", "[%s]"], 0, "[a][][b]", ""],
+    ["a\u0000\u0000b", ["-d\\\\", "-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\u0000\u0000b", ["-d\\", "-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\u0000\u0000b", ["-d\\t", "-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\u0000\u0000b", ["-d\\x41", "-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\u0000\u0000b", ["-d\\101", "-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a\u0000\u0000b", ["-d\\x", "-n1", "printf", "[%s]"], 0, "[a][][b]", ""],
+    ["a\u0000\u0000b", ["-dA", "-n1", "printf", "[%s]"], 0, "[a]", ""],
+    ["a b,c\n", ["-0", "-n1", "printf", "[%s]"], 0, "[a b,c\n]", ""],
+    ["a b,c\n", ["-d,", "-n1", "printf", "[%s]"], 0, "[a b][c\n]", ""],
+    ["a b,c\n", ["-d\\0", "-n1", "printf", "[%s]"], 0, "[a b,c\n]", ""],
+    ["a b,c\n", ["-d\\\\", "-n1", "printf", "[%s]"], 0, "[a b,c\n]", ""],
+    ["a b,c\n", ["-d\\", "-n1", "printf", "[%s]"], 0, "[a b,c\n]", ""],
+    ["a b,c\n", ["-d\\t", "-n1", "printf", "[%s]"], 0, "[a b,c\n]", ""],
+    ["a b,c\n", ["-d\\x41", "-n1", "printf", "[%s]"], 0, "[a b,c\n]", ""],
+    ["a b,c\n", ["-d\\101", "-n1", "printf", "[%s]"], 0, "[a b,c\n]", ""],
+    ["a b,c\n", ["-d\\x", "-n1", "printf", "[%s]"], 0, "[a b,c\n]", ""],
+    ["a b,c\n", ["-dA", "-n1", "printf", "[%s]"], 0, "[a b,c\n]", ""],
+    ["a\\b", ["-0", "-n1", "printf", "[%s]"], 0, "[a\\b]", ""],
+    ["a\\b", ["-d,", "-n1", "printf", "[%s]"], 0, "[a\\b]", ""],
+    ["a\\b", ["-d\\0", "-n1", "printf", "[%s]"], 0, "[a\\b]", ""],
+    ["a\\b", ["-d\\\\", "-n1", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a\\b", ["-d\\", "-n1", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a\\b", ["-d\\t", "-n1", "printf", "[%s]"], 0, "[a\\b]", ""],
+    ["a\\b", ["-d\\x41", "-n1", "printf", "[%s]"], 0, "[a\\b]", ""],
+    ["a\\b", ["-d\\101", "-n1", "printf", "[%s]"], 0, "[a\\b]", ""],
+    ["a\\b", ["-d\\x", "-n1", "printf", "[%s]"], 0, "[a\\b]", ""],
+    ["a\\b", ["-dA", "-n1", "printf", "[%s]"], 0, "[a\\b]", ""],
+    ["a\tb", ["-0", "-n1", "printf", "[%s]"], 0, "[a\tb]", ""],
+    ["a\tb", ["-d,", "-n1", "printf", "[%s]"], 0, "[a\tb]", ""],
+    ["a\tb", ["-d\\0", "-n1", "printf", "[%s]"], 0, "[a\tb]", ""],
+    ["a\tb", ["-d\\\\", "-n1", "printf", "[%s]"], 0, "[a\tb]", ""],
+    ["a\tb", ["-d\\", "-n1", "printf", "[%s]"], 0, "[a\tb]", ""],
+    ["a\tb", ["-d\\t", "-n1", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["a\tb", ["-d\\x41", "-n1", "printf", "[%s]"], 0, "[a\tb]", ""],
+    ["a\tb", ["-d\\101", "-n1", "printf", "[%s]"], 0, "[a\tb]", ""],
+    ["a\tb", ["-d\\x", "-n1", "printf", "[%s]"], 0, "[a\tb]", ""],
+    ["a\tb", ["-dA", "-n1", "printf", "[%s]"], 0, "[a\tb]", ""],
+    ["aAb", ["-0", "-n1", "printf", "[%s]"], 0, "[aAb]", ""],
+    ["aAb", ["-d,", "-n1", "printf", "[%s]"], 0, "[aAb]", ""],
+    ["aAb", ["-d\\0", "-n1", "printf", "[%s]"], 0, "[aAb]", ""],
+    ["aAb", ["-d\\\\", "-n1", "printf", "[%s]"], 0, "[aAb]", ""],
+    ["aAb", ["-d\\", "-n1", "printf", "[%s]"], 0, "[aAb]", ""],
+    ["aAb", ["-d\\t", "-n1", "printf", "[%s]"], 0, "[aAb]", ""],
+    ["aAb", ["-d\\x41", "-n1", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["aAb", ["-d\\101", "-n1", "printf", "[%s]"], 0, "[a][b]", ""],
+    ["aAb", ["-d\\x", "-n1", "printf", "[%s]"], 0, "[aAb]", ""],
+    ["aAb", ["-dA", "-n1", "printf", "[%s]"], 0, "[a][b]", ""],
+    [
+      "a",
+      ["-d", "ab", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: Invalid input delimiter specification ab: the delimiter must be either a single character or an escape sequence starting with \\.\n"
+    ],
+    [
+      "a",
+      ["-d", "", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: Invalid input delimiter specification : the delimiter must be either a single character or an escape sequence starting with \\.\n"
+    ],
+    [
+      "a",
+      ["-d", "\\q", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: Invalid escape sequence \\q in input delimiter specification.\n"
+    ],
+    [
+      "a",
+      ["-d", "\\x414", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: Invalid escape sequence \\x414 in input delimiter specification; character values must not exceed ff.\n"
+    ],
+    [
+      "a",
+      ["-d", "\\xfff", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: Invalid escape sequence \\xfff in input delimiter specification; character values must not exceed ff.\n"
+    ],
+    [
+      "a",
+      ["-d", "\\777", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: Invalid escape sequence \\777 in input delimiter specification; character values must not exceed 377.\n"
+    ],
+    [
+      "a",
+      ["-d", "\\1x", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: Invalid escape sequence \\1x in input delimiter specification; trailing characters x not recognised.\n"
+    ],
+    ["a", ["-d", "\\tx", "printf", "[%s]"], 0, "[a]", ""],
+    [
+      "a",
+      ["-d", "\\8", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: Invalid escape sequence \\8 in input delimiter specification; trailing characters 8 not recognised.\n"
+    ],
+    [
+      "a",
+      ["-d", "é", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: Invalid input delimiter specification é: the delimiter must be either a single character or an escape sequence starting with \\.\n"
+    ],
+    ["a b c", ["-d", "a", "-0", "printf", "[%s]"], 0, "[a b c]", ""],
+    ["a b c", ["-0", "-d", "a", "printf", "[%s]"], 0, "[][ b c]", ""],
+    [
+      "a b",
+      ["-s1", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a b",
+      ["-s1", "-x", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a b",
+      ["-s1", "-x", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a b",
+      ["-s1", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a b",
+      ["-s1", "-L2", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    ["a b", ["-s1", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s5", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s5", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s5", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s5", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s5", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s5", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["a b", ["-s6", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s6", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s6", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s6", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s6", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b", ["-s6", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["a b", ["-s7", "echo"], 0, "a\nb\n", ""],
+    ["a b", ["-s7", "-x", "echo"], 0, "a\nb\n", ""],
+    ["a b", ["-s7", "-x", "-n3", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["a b", ["-s7", "-n3", "echo"], 0, "a\nb\n", ""],
+    ["a b", ["-s7", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["a b", ["-s7", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["a b", ["-s9", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s9", "-x", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s9", "-x", "-n3", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s9", "-n3", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s9", "-L2", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s9", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument list too long\n"],
+    ["a b", ["-s10", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s10", "-x", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s10", "-x", "-n3", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s10", "-n3", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s10", "-L2", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s10", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument list too long\n"],
+    ["a b", ["-s12", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s12", "-x", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s12", "-x", "-n3", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s12", "-n3", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s12", "-L2", "echo"], 0, "a b\n", ""],
+    ["a b", ["-s12", "-I{}", "echo", "{}{}"], 0, "a ba b\n", ""],
+    [
+      "a b c d e f",
+      ["-s1", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a b c d e f",
+      ["-s1", "-x", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a b c d e f",
+      ["-s1", "-x", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a b c d e f",
+      ["-s1", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a b c d e f",
+      ["-s1", "-L2", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    ["a b c d e f", ["-s1", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s5", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s5", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s5", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s5", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s5", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s5", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s6", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s6", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s6", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s6", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s6", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s6", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s7", "echo"], 0, "a\nb\nc\nd\ne\nf\n", ""],
+    ["a b c d e f", ["-s7", "-x", "echo"], 0, "a\nb\nc\nd\ne\nf\n", ""],
+    ["a b c d e f", ["-s7", "-x", "-n3", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["a b c d e f", ["-s7", "-n3", "echo"], 0, "a\nb\nc\nd\ne\nf\n", ""],
+    ["a b c d e f", ["-s7", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["a b c d e f", ["-s7", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s9", "echo"], 0, "a b\nc d\ne f\n", ""],
+    ["a b c d e f", ["-s9", "-x", "echo"], 0, "a b\nc d\ne f\n", ""],
+    ["a b c d e f", ["-s9", "-x", "-n3", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["a b c d e f", ["-s9", "-n3", "echo"], 0, "a b\nc d\ne f\n", ""],
+    ["a b c d e f", ["-s9", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["a b c d e f", ["-s9", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s10", "echo"], 0, "a b\nc d\ne f\n", ""],
+    ["a b c d e f", ["-s10", "-x", "echo"], 0, "a b\nc d\ne f\n", ""],
+    ["a b c d e f", ["-s10", "-x", "-n3", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["a b c d e f", ["-s10", "-n3", "echo"], 0, "a b\nc d\ne f\n", ""],
+    ["a b c d e f", ["-s10", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["a b c d e f", ["-s10", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["a b c d e f", ["-s12", "echo"], 0, "a b c\nd e f\n", ""],
+    ["a b c d e f", ["-s12", "-x", "echo"], 0, "a b c\nd e f\n", ""],
+    ["a b c d e f", ["-s12", "-x", "-n3", "echo"], 0, "a b c\nd e f\n", ""],
+    ["a b c d e f", ["-s12", "-n3", "echo"], 0, "a b c\nd e f\n", ""],
+    ["a b c d e f", ["-s12", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["a b c d e f", ["-s12", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    [
+      "aaa bbb\nccc d\n",
+      ["-s1", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "aaa bbb\nccc d\n",
+      ["-s1", "-x", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "aaa bbb\nccc d\n",
+      ["-s1", "-x", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "aaa bbb\nccc d\n",
+      ["-s1", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "aaa bbb\nccc d\n",
+      ["-s1", "-L2", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    ["aaa bbb\nccc d\n", ["-s1", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s5", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s5", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s5", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s5", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s5", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s5", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s6", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s6", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s6", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s6", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s6", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s6", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s7", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s7", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s7", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s7", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s7", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s7", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["aaa bbb\nccc d\n", ["-s9", "echo"], 0, "aaa\nbbb\nccc\nd\n", ""],
+    ["aaa bbb\nccc d\n", ["-s9", "-x", "echo"], 0, "aaa\nbbb\nccc\nd\n", ""],
+    ["aaa bbb\nccc d\n", ["-s9", "-x", "-n3", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["aaa bbb\nccc d\n", ["-s9", "-n3", "echo"], 0, "aaa\nbbb\nccc\nd\n", ""],
+    ["aaa bbb\nccc d\n", ["-s9", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["aaa bbb\nccc d\n", ["-s9", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["aaa bbb\nccc d\n", ["-s10", "echo"], 0, "aaa\nbbb\nccc\nd\n", ""],
+    ["aaa bbb\nccc d\n", ["-s10", "-x", "echo"], 0, "aaa\nbbb\nccc\nd\n", ""],
+    ["aaa bbb\nccc d\n", ["-s10", "-x", "-n3", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["aaa bbb\nccc d\n", ["-s10", "-n3", "echo"], 0, "aaa\nbbb\nccc\nd\n", ""],
+    ["aaa bbb\nccc d\n", ["-s10", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["aaa bbb\nccc d\n", ["-s10", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["aaa bbb\nccc d\n", ["-s12", "echo"], 0, "aaa\nbbb\nccc d\n", ""],
+    ["aaa bbb\nccc d\n", ["-s12", "-x", "echo"], 0, "aaa\nbbb\nccc d\n", ""],
+    ["aaa bbb\nccc d\n", ["-s12", "-x", "-n3", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["aaa bbb\nccc d\n", ["-s12", "-n3", "echo"], 0, "aaa\nbbb\nccc d\n", ""],
+    ["aaa bbb\nccc d\n", ["-s12", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["aaa bbb\nccc d\n", ["-s12", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    [
+      "abcdefghijk",
+      ["-s1", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "abcdefghijk",
+      ["-s1", "-x", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "abcdefghijk",
+      ["-s1", "-x", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "abcdefghijk",
+      ["-s1", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "abcdefghijk",
+      ["-s1", "-L2", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    ["abcdefghijk", ["-s1", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s5", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s5", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s5", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s5", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s5", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s5", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s6", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s6", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s6", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s6", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s6", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s6", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s7", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s7", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s7", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s7", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s7", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s7", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s9", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s9", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s9", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s9", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s9", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s9", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s10", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s10", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s10", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s10", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s10", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s10", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s12", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s12", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s12", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s12", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s12", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["abcdefghijk", ["-s12", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    [
+      "aaaa\n",
+      ["-s1", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "aaaa\n",
+      ["-s1", "-x", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "aaaa\n",
+      ["-s1", "-x", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "aaaa\n",
+      ["-s1", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "aaaa\n",
+      ["-s1", "-L2", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    ["aaaa\n", ["-s1", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s5", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s5", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s5", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s5", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s5", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s5", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["aaaa\n", ["-s6", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s6", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s6", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s6", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s6", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s6", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["aaaa\n", ["-s7", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s7", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s7", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s7", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s7", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s7", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["aaaa\n", ["-s9", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s9", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s9", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s9", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s9", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["aaaa\n", ["-s9", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["aaaa\n", ["-s10", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s10", "-x", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s10", "-x", "-n3", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s10", "-n3", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s10", "-L2", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s10", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument list too long\n"],
+    ["aaaa\n", ["-s12", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s12", "-x", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s12", "-x", "-n3", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s12", "-n3", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s12", "-L2", "echo"], 0, "aaaa\n", ""],
+    ["aaaa\n", ["-s12", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument list too long\n"],
+    [
+      "éé é",
+      ["-s1", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "éé é",
+      ["-s1", "-x", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "éé é",
+      ["-s1", "-x", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "éé é",
+      ["-s1", "-n3", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "éé é",
+      ["-s1", "-L2", "echo"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    ["éé é", ["-s1", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s5", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s5", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s5", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s5", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s5", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s5", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s6", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s6", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s6", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s6", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s6", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s6", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s7", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s7", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s7", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s7", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s7", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s7", "-I{}", "echo", "{}{}"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s9", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s9", "-x", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s9", "-x", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s9", "-n3", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s9", "-L2", "echo"], 1, "", "xargs: argument line too long\n"],
+    ["éé é", ["-s9", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["éé é", ["-s10", "echo"], 0, "éé\né\n", ""],
+    ["éé é", ["-s10", "-x", "echo"], 0, "éé\né\n", ""],
+    ["éé é", ["-s10", "-x", "-n3", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["éé é", ["-s10", "-n3", "echo"], 0, "éé\né\n", ""],
+    ["éé é", ["-s10", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["éé é", ["-s10", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    ["éé é", ["-s12", "echo"], 0, "éé\né\n", ""],
+    ["éé é", ["-s12", "-x", "echo"], 0, "éé\né\n", ""],
+    ["éé é", ["-s12", "-x", "-n3", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["éé é", ["-s12", "-n3", "echo"], 0, "éé\né\n", ""],
+    ["éé é", ["-s12", "-L2", "echo"], 1, "", "xargs: argument list too long\n"],
+    ["éé é", ["-s12", "-I{}", "echo", "{}{}"], 1, "", "xargs: command too long\n"],
+    [
+      "a b",
+      ["-n0", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: value 0 for -n option should be >= 1\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-nx", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"x\" for -n option\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-n", "1x", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"1x\" for -n option\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-n", "-1", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: value -1 for -n option should be >= 1\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-n", "0x2", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"0x2\" for -n option\nTry 'xargs --help' for more information.\n"
+    ],
+    ["a b", ["-n", "02", "echo", "-n", "x"], 0, "x a b", ""],
+    ["a b", ["-n", "+2", "echo", "-n", "x"], 0, "x a b", ""],
+    ["a b", ["-n", "99999999999999999999", "echo", "-n", "x"], 0, "x a b", ""],
+    [
+      "a b",
+      ["-l0", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: value 0 for -l option should be >= 1\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-lx", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"x\" for -l option\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-L0", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: value 0 for -L option should be >= 1\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-L", "x", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"x\" for -L option\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["--max-lines=x", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"x\" for -l option\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-s0", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: value 0 for -s option should be >= 1\nxargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a b",
+      ["-sx", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"x\" for -s option\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-P", "x", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"x\" for -P option\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-P", "-1", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: value -1 for -P option should be >= 0\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-P", "99999999999999999999", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: value 99999999999999999999 for -P option should be <= 2147483647\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["--max-args", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"echo\" for -n option\nTry 'xargs --help' for more information.\n"
+    ],
+    ["a b", ["--max-args=1", "echo", "-n", "x"], 0, "x ax b", ""],
+    [
+      "a b",
+      ["--max=1", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: option '--max=1' is ambiguous; possibilities: '--max-lines' '--max-args' '--max-chars' '--max-procs'\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["--m", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: option '--m' is ambiguous; possibilities: '--max-lines' '--max-args' '--max-chars' '--max-procs'\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["--verbose=1", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: option '--verbose' doesn't allow an argument\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["--nope", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: unrecognized option '--nope'\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-Z", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid option -- 'Z'\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-0Z", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid option -- 'Z'\nTry 'xargs --help' for more information.\n"
+    ],
+    ["a b", ["-rt", "echo", "-n", "x"], 0, "x a b", "echo -n x a b\n"],
+    ["a b", ["--null", "echo", "-n", "x"], 0, "x a b", ""],
+    ["a b", ["--delimiter=a", "echo", "-n", "x"], 0, "x   b", ""],
+    ["a b", ["--no-run-if-empty", "--verbose", "echo", "-n", "x"], 0, "x a b", "echo -n x a b\n"],
+    ["a b", ["--exit", "echo", "-n", "x"], 0, "x a b", ""],
+    ["a b", ["--", "echo", "-n", "x"], 0, "x a b", ""],
+    ["a b", ["-n1", "--", "", "echo", "-n", "x"], 127, "", "xargs: : No such file or directory\n"],
+    [
+      "a b",
+      ["-a", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: invalid number \"x\" for -n option\nTry 'xargs --help' for more information.\n"
+    ],
+    [
+      "a b",
+      ["-a", "nope", "echo", "-n", "x"],
+      1,
+      "",
+      "xargs: Cannot open input file 'nope': No such file or directory\n"
+    ],
+    ["a b", ["-a", "in", "echo", "-n", "x"], 0, "x 1 2", ""],
+    ["a b", ["-a.", "echo", "-n", "x"], 0, "x", ""],
+    ["a b", ["-aa'b", "echo", "-n", "x"], 0, "x", ""],
+    ["a b", ["--arg-file=in", "echo", "-n", "x"], 0, "x 1 2", ""],
+    ["a b", ["-a", "-", "echo", "-n", "x"], 0, "x a b", ""],
+    ["3 0 7", ["-n1", "exits"], 123, "", ""],
+    ["1 255 0", ["-n1", "exits"], 124, "", "xargs: exits: exited with status 255; aborting\n"],
+    ["126", ["-n1", "exits"], 123, "", ""],
+    ["127 1", ["-n1", "exits"], 123, "", ""],
+    ["1 2", ["-n1", "nosuch"], 127, "", "xargs: nosuch: No such file or directory\n"],
+    ["1 2", ["-n1", "."], 126, "", "xargs: .: Permission denied\n"],
+    ["1", ["cd"], 127, "", "xargs: cd: No such file or directory\n"],
+    ["1", [""], 127, "", "xargs: : No such file or directory\n"],
+    ["1", ["-t", "nosuch"], 127, "", "nosuch 1\nxargs: nosuch: No such file or directory\n"],
+    ["1 'b", ["nosuch"], 127, "", "xargs: nosuch: No such file or directory\n"],
+    ["X=1", ["env", "printf", "%s"], 0, "X=1", ""],
+    ["a", ["cat", "-"], 123, "", "cat: a: No such file or directory\n"],
+    ["a", ["cat"], 123, "", "cat: a: No such file or directory\n"],
+    [
+      "STD",
+      ["-a", "in", "cat", "-"],
+      123,
+      "STD",
+      "cat: 1: No such file or directory\ncat: 2: No such file or directory\n"
+    ],
+    [
+      "a b\n",
+      ["-t", "-I{}", "echo", "{} z", "q r", ""],
+      0,
+      "a b z q r \n",
+      "echo 'a b z' 'q r' ''\n"
+    ],
+    [
+      "a'b\"c\u0000a'b$\u0000a\nb\u0000a\tb'c\u0000\u0001\u0000a\rb\u0000\u0000é\u0000'\u0000a!'b\u0000a'b\u0000{\u0000}\u0000{a}\u0000a{'b\u0000#a\u0000a#\u0000a#'b\u0000~a'b\u0000a\u001b1\u0000-\u0000@'",
+      ["-0", "-t", "-n1", "true"],
+      0,
+      "",
+      "true 'a'\\''b\"c'\ntrue 'a'\\''b$'\ntrue 'a'$'\\n''b'\ntrue 'a'$'\\t''b'\\''c'\ntrue ''$'\\001'\ntrue 'a'$'\\r''b'\ntrue ''$'\\177'\ntrue ''$'\\303\\251'\ntrue \"'\"\ntrue 'a!'\\''b'\ntrue \"a'b\"\ntrue '{'\ntrue '}'\ntrue {a}\ntrue 'a{'\\''b'\ntrue '#a'\ntrue a#\ntrue 'a#'\\''b'\ntrue \"~a'b\"\ntrue 'a'$'\\033''1'\ntrue -\ntrue \"@'\"\n"
+    ],
+    [
+      " \u0000a b\u0000' \u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true ' '\ntrue 'a b'\ntrue \"' \"\n"
+    ],
+    [
+      "!\u0000a!b\u0000'!\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '!'\ntrue 'a!b'\ntrue ''\\''!'\n"
+    ],
+    [
+      "\"\u0000a\"b\u0000'\"\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '\"'\ntrue 'a\"b'\ntrue ''\\''\"'\n"
+    ],
+    [
+      "#\u0000a#b\u0000'#\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '#'\ntrue a#b\ntrue ''\\''#'\n"
+    ],
+    [
+      "$\u0000a$b\u0000'$\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '$'\ntrue 'a$b'\ntrue ''\\''$'\n"
+    ],
+    ["%\u0000a%b\u0000'%\u0000", ["-0t", "-n1", "true"], 0, "", "true %\ntrue a%b\ntrue \"'%\"\n"],
+    [
+      "&\u0000a&b\u0000'&\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '&'\ntrue 'a&b'\ntrue ''\\''&'\n"
+    ],
+    [
+      "'\u0000a'b\u0000''\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true \"'\"\ntrue \"a'b\"\ntrue \"''\"\n"
+    ],
+    [
+      "(\u0000a(b\u0000'(\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '('\ntrue 'a(b'\ntrue ''\\''('\n"
+    ],
+    [
+      ")\u0000a)b\u0000')\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true ')'\ntrue 'a)b'\ntrue ''\\'')'\n"
+    ],
+    [
+      "*\u0000a*b\u0000'*\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '*'\ntrue 'a*b'\ntrue ''\\''*'\n"
+    ],
+    ["+\u0000a+b\u0000'+\u0000", ["-0t", "-n1", "true"], 0, "", "true +\ntrue a+b\ntrue \"'+\"\n"],
+    [",\u0000a,b\u0000',\u0000", ["-0t", "-n1", "true"], 0, "", "true ,\ntrue a,b\ntrue \"',\"\n"],
+    ["-\u0000a-b\u0000'-\u0000", ["-0t", "-n1", "true"], 0, "", "true -\ntrue a-b\ntrue \"'-\"\n"],
+    [".\u0000a.b\u0000'.\u0000", ["-0t", "-n1", "true"], 0, "", "true .\ntrue a.b\ntrue \"'.\"\n"],
+    ["/\u0000a/b\u0000'/\u0000", ["-0t", "-n1", "true"], 0, "", "true /\ntrue a/b\ntrue \"'/\"\n"],
+    [":\u0000a:b\u0000':\u0000", ["-0t", "-n1", "true"], 0, "", "true :\ntrue a:b\ntrue \"':\"\n"],
+    [
+      ";\u0000a;b\u0000';\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true ';'\ntrue 'a;b'\ntrue ''\\'';'\n"
+    ],
+    [
+      "<\u0000a<b\u0000'<\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '<'\ntrue 'a<b'\ntrue ''\\''<'\n"
+    ],
+    [
+      "=\u0000a=b\u0000'=\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '='\ntrue 'a=b'\ntrue ''\\''='\n"
+    ],
+    [
+      ">\u0000a>b\u0000'>\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '>'\ntrue 'a>b'\ntrue ''\\''>'\n"
+    ],
+    [
+      "?\u0000a?b\u0000'?\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '?'\ntrue 'a?b'\ntrue ''\\''?'\n"
+    ],
+    ["@\u0000a@b\u0000'@\u0000", ["-0t", "-n1", "true"], 0, "", "true @\ntrue a@b\ntrue \"'@\"\n"],
+    [
+      "[\u0000a[b\u0000'[\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '['\ntrue 'a[b'\ntrue ''\\''['\n"
+    ],
+    [
+      "\\\u0000a\\b\u0000'\\\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '\\'\ntrue 'a\\b'\ntrue ''\\''\\'\n"
+    ],
+    ["]\u0000a]b\u0000']\u0000", ["-0t", "-n1", "true"], 0, "", "true ]\ntrue a]b\ntrue \"']\"\n"],
+    [
+      "^\u0000a^b\u0000'^\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '^'\ntrue 'a^b'\ntrue ''\\''^'\n"
+    ],
+    ["_\u0000a_b\u0000'_\u0000", ["-0t", "-n1", "true"], 0, "", "true _\ntrue a_b\ntrue \"'_\"\n"],
+    [
+      "`\u0000a`b\u0000'`\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '`'\ntrue 'a`b'\ntrue ''\\''`'\n"
+    ],
+    [
+      "{\u0000a{b\u0000'{\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '{'\ntrue a{b\ntrue ''\\''{'\n"
+    ],
+    [
+      "|\u0000a|b\u0000'|\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '|'\ntrue 'a|b'\ntrue ''\\''|'\n"
+    ],
+    [
+      "}\u0000a}b\u0000'}\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '}'\ntrue a}b\ntrue ''\\''}'\n"
+    ],
+    [
+      "~\u0000a~b\u0000'~\u0000",
+      ["-0t", "-n1", "true"],
+      0,
+      "",
+      "true '~'\ntrue a~b\ntrue ''\\''~'\n"
+    ],
+    [
+      "é\"z\\ w\"\\\"z\\ w\"'x y''x y'\n\n\"z\\ w\"bbE\n\"z\\ w\"b",
+      ["-n3", "echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\n'", ["-0", "-0", "echo"], 0, "\n'\n", ""],
+    ["", ["-i", "-0", "printf", "[%s]", "<{}>", "{}{}"], 0, "", ""],
+    [
+      " \\  \n\n\\\n",
+      ["-s40", "-L1", "-x", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][ ][\n]",
+      ""
+    ],
+    ["", ["-r", "-L1", "-x", "echo"], 0, "", ""],
+    [
+      "é\"\n\"z\\ w\"\n\ra\\b \rb\n\n\n\r",
+      ["-EE", "-n3", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"\n\"z\\ w\" E  E ",
+      ["-x", "-0", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\"\n\"z\\ w\" E  E ]",
+      ""
+    ],
+    ["E", ["-x", "-EE", "echo"], 0, "\n", ""],
+    [
+      " E \ra\n\"\r E \n",
+      ["-L1", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][E][a]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\n", ["-db", "-r", "-0", "printf", "[%s]"], 0, "[\n]", ""],
+    [
+      "\\ \"E\nE\r\n\n\"z\\ w\"é E \"\" a",
+      ["-x", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\\\"'\"z\\ w\"é\u0000\t'\\b\n \\'x y'",
+      ["-i", "-EE", "echo"],
+      1,
+      "\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\r", ["-n3"], 0, "\n", ""],
+    [
+      " E \"z\\ w\" E  a\"z\\ w\"\u0000",
+      ["-s16", "-n1", "-r", "echo"],
+      0,
+      "E\nz\\ w\nE\naz\\ w\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      " E \"z\\ w\"'x y'b\r E b E \t\raE\n\r\u0000\n",
+      ["-i", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<E z\\ wx yb\r E b E \t\raE>][E z\\ wx yb\r E b E \t\raEE z\\ wx yb\r E b E \t\raE][<][]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "Eé\nE\nEE\n\"z\\ w\"\"z\\ w\"\"z\\ w\"",
+      ["-L1", "echo"],
+      0,
+      "Eé\nE\nEE\nz\\ wz\\ wz\\ w\n",
+      ""
+    ],
+    [
+      "\rEb\r\n\nb\u0000E \u0000\"z\\ w\"\"\"z\\ w\"\\ ",
+      ["-n1", "printf", "[%s]"],
+      1,
+      "[Eb\r][b]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\nE\n\rE\n\"\nb'x y'\r'",
+      ["-L1", "-s20", "-n2", "printf", "[%s]"],
+      1,
+      "[E][E]",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'\u0000a\"z\\ w\"\t",
+      ["-I{}", "-n3", "-s16", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: warning: options --replace and --max-args/-n are mutually exclusive, ignoring previous --replace value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: argument line too long\n"
+    ],
+    ["\néEE\n\r\n\n\n E ", ["-n1", "echo"], 0, "éEE\nE\n", ""],
+    ["", ["-db", "-n1", "-x", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}]", ""],
+    [
+      "\\\tEE\u0000\r\"z\\ w\"'x y'E\n'x y' E \n\n E \n\"",
+      ["printf", "[%s]"],
+      0,
+      "[\tEE][x y][E][E]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\\é\nb\u0000'x y'\\\"z\\ w\"\r\u0000 E ",
+      ["-d,", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\\é\nb]",
+      ""
+    ],
+    [
+      "E\n'x y'E\"",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][E]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["", ["printf", "[%s]"], 0, "[]", ""],
+    ["\"z\\ w\"", ["-0", "-n2", "echo"], 0, "\"z\\ w\"\n", ""],
+    [
+      "\n'x y'\r\r\t\u0000E\néE\nE\"E\n\n\n\nE\n",
+      ["-L1", "-l1", "echo"],
+      1,
+      "x y\r\r \néE\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'x y'\\\ta\\",
+      ["-0", "-t", "-L2", "printf", "[%s]"],
+      0,
+      "['x y'\\\ta\\]",
+      "printf '[%s]' ''\\''x y'\\''\\'$'\\t''a\\'\n"
+    ],
+    ["", ["-s20", "echo"], 0, "\n", ""],
+    [
+      "\"z\\ w\"\r \u0000\rb\n\" ' E E'",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][z\\ w\r][]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\\\n\n \"b'x y'a\n\n\"z\\ w\"\\",
+      ["echo"],
+      1,
+      "\n\n",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000\n\néb",
+      [],
+      0,
+      " éb\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "",
+      ["-s20", "-0", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "'x y'\t\t",
+      ["-t", "-s40", "-s40", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][x y]",
+      "printf '[%s]' '<{}>' {}{} 'x y'\n"
+    ],
+    ["aE\r \n\r\"z\\ w\"E\n\n\t'x y''x y'\t'", ["printf", "[%s]"], 0, "[aE\r][z\\ wE][x yx y]", ""],
+    [
+      "\rE\n\"z\\ w\"\"E\n\\",
+      [],
+      1,
+      "E\n",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"z\\ w\"E'E'x y' \n'\n\"\\\"z\\ w\"\u0000\n\n",
+      ["-L2", "-i", "-s20", "echo"],
+      1,
+      "",
+      "xargs: warning: options --max-lines and --replace/-I/-i are mutually exclusive, ignoring previous --max-lines value\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\t'\n\n \"\t\nE\\éa\t\n\n",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "",
+      ["-L2", "-EE", "-n1", "echo"],
+      0,
+      "\n",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    ["\"", ["-L2", "-x"], 0, "\n", ""],
+    [
+      "b'b'x y'éb\"z\\ w\"E\n\r E \u0000E",
+      ["-s16", "-s20", "echo"],
+      1,
+      "bbx\n",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["", ["-l1", "-EE", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}]", ""],
+    ["'x y''x y' E \n'x y'éE", ["printf", "[%s]"], 0, "[x yx y][E][x yéE]", ""],
+    [
+      "\"\né\r E '\n",
+      ["-EE", "-n1", "-n1"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\"\t\"z\\ w\"b\r\r\tE\n", ["-0"], 0, "\"\t\"z\\ w\"b\r\r\tE\n\n", ""],
+    [
+      "\n\n\n'\r",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"bE\n\\' E \u0000'x y'",
+      ["-r", "-I{}", "-t", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\\\\\\ \r\\'", ["-d,", "-l1", "-d,", "printf", "[%s]"], 0, "[\\\\\\ \r\\']", ""],
+    [
+      "\u0000\\E\n\n\n\n\nE\nE ",
+      ["-r", "-l1", "-n2", "printf", "[%s]"],
+      0,
+      "[][E][E]",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["\\'E\n \\", ["echo"], 0, "'E\n", ""],
+    [
+      "a \u0000 \n\nE E 'x y'b\r\t",
+      ["-n1", "-s20", "-i", "echo"],
+      0,
+      "\n\n",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "'x y'\u0000\r\n'x y'\té\n\"\\\"z\\ w\"\"\"z\\ w\"b",
+      ["-r", "echo"],
+      0,
+      "x y x y é \\z wz\\ wb\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "é E  \rE\n E E\nb",
+      ["-n1", "-i", "-i", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<é E  \rE>][é E  \rEé E  \rE][<E E>][E EE E][<b>][bb]",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\n"
+    ],
+    [
+      "b'x y'\r\n\"z\\ w\"\téEbb'E\u0000\\",
+      ["-e", "-s20", "-e"],
+      1,
+      "bx y\r z\\ w\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["E\n", ["printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][E]", ""],
+    [
+      "'\"z\\ w\" \n 'x y'\"z\\ w\"Eé'x y'\n\n\u0000\né\n",
+      ["-L2", "-r", "-EE", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"z\\ w\"\"z\\ w\"E\n'\t'x y'\n\n\"",
+      ["-e", "-0", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\"z\\ w\"\"z\\ w\"E\n'\t'x y'\n\n\"]",
+      ""
+    ],
+    ["\n\n E é\"\n\n\\\"", ["-x", "-EE"], 0, "\n", ""],
+    ["é E \"'\"z\\ w\"a\\' \n\naé", ["-d,", "-s20"], 1, "", "xargs: argument line too long\n"],
+    [
+      "\n \t'\"\" E \n\u0000",
+      ["-x", "-L1", "echo"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\\\\é\\b \"z\\ w\"\n\n\u0000a\nE\\'é",
+      ["-x", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\\éb][z\\ w][][E'é]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\n\naa\n\n E\n\"\\EE\n'x y'é\"",
+      ["-s16", "-L1", "-L2"],
+      1,
+      "aa E\n",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\t'x y' E b'\naE\nE\n'\"\n E \"",
+      ["-t", "-l1", "-0", "echo"],
+      0,
+      "\t'x y' E b'\naE\nE\n'\"\n E \"\n",
+      "echo ''$'\\t'\\''x y'\\'' E b'\\'''$'\\n''aE'$'\\n''E'$'\\n'\\''\"'$'\\n'' E \"'\n"
+    ],
+    [
+      "E\n\t\\bé\u0000 E \n E E\n\n",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][E][bé][E][E][E]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\t\"a'x y'\té\"z\\ w\"\"z\\ w\"a\nbE\n",
+      ["-L2", "echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [" \n\t E  ", ["echo"], 0, "E\n", ""],
+    [
+      "\"E\n\ra",
+      [],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\t'a\n\n\"\u0000 ",
+      ["-n1", "echo"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\n'x y'b\"z\\ w\" E é\\\n\n\n\n\t\n\r",
+      ["-s16", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: argument line too long\n"
+    ],
+    [
+      "\u0000\u0000 E\n'x y'\"é\\\"z\\ w\"\t'\t'x y'",
+      ["-s20", "printf", "[%s]"],
+      1,
+      "[][E]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: argument line too long\n"
+    ],
+    [
+      "'x y'E\"b\\\n'x y'\n\u0000\n",
+      ["-db", "-n1", "printf", "[%s]"],
+      0,
+      "['x y'E\"][\\\n'x y'\n]",
+      ""
+    ],
+    ["E E ", ["-n3", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][E][E]", ""],
+    [
+      "a\t E \u0000\\\n\n",
+      ["-EE", "-s20", "-n2", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "a\u0000a\n\n\" E\\\t\n\u0000\u0000'\t",
+      ["-n2"],
+      1,
+      "a\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'\u0000E\n'ab\rE\n b\"\n\n",
+      ["-e", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "E\n\rE\n E '\\b'x y'\t\na\r\\\n\t",
+      ["-0", "-s40", "-L1", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: argument line too long\n"
+    ],
+    ["\\", ["-db", "-db"], 0, "\\\n", ""],
+    ["\n E ", ["-s40", "-L1"], 0, "E\n", ""],
+    ["\n\n E  ", ["-n2", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][E]", ""],
+    ["'x y'E\n E E\nE E \"", ["-l1", "-s16"], 0, "x yE\nE E\nE E\n", ""],
+    ["", ["-e", "echo"], 0, "\n", ""],
+    [
+      "\"E\n\n'x y'a\n\rE\n",
+      [],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000bb\r\n E\nbb",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][][E][bb]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["\rb 'x y'\t", ["-e"], 0, "b x y\n", ""],
+    [
+      "a\n 'éa\u0000\t\"é\n \"z\\ w\"",
+      ["echo"],
+      1,
+      "a\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\r'", ["-r", "-db", "printf", "[%s]"], 0, "[\r']", ""],
+    [" \"z\\ w\"\"z\\ w\"\rbbb", ["-db", "-s16"], 1, "", "xargs: argument line too long\n"],
+    [
+      "\t\n'x y'\"z\\ w\"'E\n",
+      [],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["'", ["-db", "-L1"], 0, "'\n", ""],
+    [
+      "b\u0000\\",
+      ["-s20", "-n1", "-L1", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: warning: options --max-args and -L are mutually exclusive, ignoring previous --max-args value\nxargs: cannot fit single argument within argument list size limit\n"
+    ],
+    ["\n", ["-s40", "echo"], 0, "\n", ""],
+    [
+      "\u0000\\ E\n E\n\t\n\n",
+      ["-n3", "-I{}", "echo"],
+      0,
+      "\n\n",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\n\tabE\"b'\n",
+      ["-s20"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000'x y'''x y'\"z\\ w\"\\",
+      ["echo"],
+      1,
+      "\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["", ["-i", "printf", "[%s]"], 0, "", ""],
+    [" E ", ["echo"], 0, "E\n", ""],
+    [
+      "\"bé\n E \n E \"z\\ w\"bb'x y'a\n",
+      ["-s20"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["'\na\n E 'x y' é\n\n\n\n\n\rE\n", ["-d,"], 0, "'\na\n E 'x y' é\n\n\n\n\n\rE\n\n", ""],
+    ["", ["-L2"], 0, "\n", ""],
+    [
+      "E\n'E\r\n\n\"\\'",
+      ["printf", "[%s]"],
+      1,
+      "[E]",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000\rE\nEé\" E \n\n\n\n\" E",
+      ["-i", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<][]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000éé\n\n",
+      ["-s40", "echo"],
+      0,
+      "\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      " E\n\"z\\ w\" \n\nb'x y'\"\"z\\ w\"\"\r",
+      ["-0", "-x"],
+      0,
+      " E\n\"z\\ w\" \n\nb'x y'\"\"z\\ w\"\"\r\n",
+      ""
+    ],
+    [
+      "\n\n\n E \t\t\\ E aE\n'\" \\",
+      ["-n2", "-0", "-n2", "printf", "[%s]"],
+      0,
+      "[\n\n\n E \t\t\\ E aE\n'\" \\]",
+      ""
+    ],
+    [" ", ["printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}]", ""],
+    [
+      "'x y'\rb\n\rbE\nb' E E",
+      ["-db", "-0", "-e", "printf", "[%s]"],
+      0,
+      "['x y'\rb\n\rbE\nb' E E]",
+      ""
+    ],
+    [
+      "'x y'\"b E é'x y''x y'\r E\n'x y'E",
+      [],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\t\tE\n\n\n\tEE\nEé\n\n",
+      ["-s20", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "\"a \\bE\nab E ",
+      ["-r", "-i", "echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "E'x y'E\n\u0000\né\"z\\ w\" aé",
+      ["-L1"],
+      0,
+      "Ex yE\n\néz\\ w aé\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["E'", ["-L1", "-db", "-s16", "printf", "[%s]"], 0, "[E']", ""],
+    [
+      "E\n'x y'\u0000E\r E \u0000\"z\\ w\"éE\n",
+      ["-l1", "printf", "[%s]"],
+      0,
+      "[E][x y][E][]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["\u0000\\\r\n\t\nba", ["-db", "echo"], 0, " a\n", ""],
+    [
+      "é\\\"z\\ w\"a\"z\\ w\"\"z\\ w\"\r\u0000\r",
+      ["-t", "-s16", "-L1", "echo"],
+      1,
+      "",
+      "xargs: argument line too long\n"
+    ],
+    [
+      "\u0000'''\"\n\n",
+      ["-n2", "-s16"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000\"'x y'\t\n\nb",
+      [],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "E\n'x y'é\"'\nE\n\n\r\\E\n\"",
+      ["-EE", "-d,", "echo"],
+      0,
+      "E\n'x y'é\"'\nE\n\n\r\\E\n\"\n",
+      "xargs: warning: the -E option has no effect if -0 or -d is used.\n\n"
+    ],
+    [
+      "é\"z\\ w\"\n\na'x y''x y'E'x y'a\"z\\ w\"",
+      ["printf", "[%s]"],
+      0,
+      "[éz\\ w][ax yx yEx yaz\\ w]",
+      ""
+    ],
+    [
+      " a",
+      ["-s16", "-L2", "-i", "echo"],
+      0,
+      "\n",
+      "xargs: warning: options --max-lines and --replace/-I/-i are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    [
+      "\"\n\n E \n\n\"a\rE\n\n\"z\\ w\"\u0000",
+      ["-s40", "-d,", "-e"],
+      0,
+      "\"\n\n E \n\n\"a\rE\n\n\"z\\ w\"\n",
+      ""
+    ],
+    [
+      "a \"é",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][a]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'\ra'x y''x y'\t  'x y'",
+      ["printf", "[%s]"],
+      1,
+      "[\rax][yx][y\t  x]",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["Ea", [], 0, "Ea\n", ""],
+    [
+      "\"\r\"\n'x y''x y'\u0000",
+      [],
+      0,
+      "\r x yx y\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["\n\n\n\n\nE\né\néa", ["-0", "echo"], 0, "\n\n\n\n\nE\né\néa\n", ""],
+    ["E\n\nEE\nE\n\n\nbEb'x y'\"\"E", [], 0, "E EE E bEbx yE\n", ""],
+    [
+      "\n\"z\\ w\"\rE\nb a\"z\\ w\"\ré\u0000'\u0000",
+      ["-x", "-n1", "-L2"],
+      1,
+      "",
+      "xargs: warning: options --max-args and -L are mutually exclusive, ignoring previous --max-args value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["ééaa\r", ["-I{}"], 0, "\n", ""],
+    ["", ["-e", "printf", "[%s]"], 0, "[]", ""],
+    [
+      "\t\t E 'x y'\r\n'\r'x y'E\na",
+      ["-L2", "-db", "-l1", "printf", "[%s]"],
+      0,
+      "[\t\t E 'x y'\r\n'\r'x y'E\na]",
+      ""
+    ],
+    [
+      "'é\n",
+      ["-n1", "-n1", "-I{}"],
+      1,
+      "",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["", ["printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}]", ""],
+    [
+      "\na'\n\r",
+      ["-l1", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["b\\ E b\n\n\n\nb\n E ", ["-r", "echo"], 0, "b E b b E\n", ""],
+    [
+      "\\E'\"\"z\\ w\"\\\u0000E\n",
+      ["printf", "[%s]"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\t", ["-t", "-s16", "-i", "echo"], 0, "", ""],
+    ["E\t\r\n\n'x y'é E 'x y'\n\n", ["-s16"], 0, "E x yé E\nx y\n", ""],
+    ["\r", ["echo"], 0, "\n", ""],
+    ["\n\n E b\n", ["-s20", "-L2"], 0, "E b\n", ""],
+    [
+      "\n a",
+      ["-n3", "-s16", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "é' E \r'x y'\n\né\"z\\ w\"\t\u0000b",
+      ["-t", "-r", "-n3"],
+      1,
+      "é E \rx\n",
+      "echo ''$'\\303\\251'' E '$'\\r''x'\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "E\n\t\" E ' b '' E éE\nb",
+      ["-d,", "-L2", "printf", "[%s]"],
+      0,
+      "[E\n\t\" E ' b '' E éE\nb]",
+      ""
+    ],
+    [
+      "E\n\"\"z\\ w\"'x y'\n\nE",
+      ["-I{}", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<E>][EE]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000 E b",
+      ["-s20", "-l1", "echo"],
+      0,
+      " E b\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "'\n",
+      [],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "ébE\u0000\"\r\\bé'x y'",
+      ["-x", "-n1", "echo"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["é \"z\\ w\"a\néE\r E \n ' ", ["-n3", "-0", "echo"], 0, "é \"z\\ w\"a\néE\r E \n ' \n", ""],
+    [
+      "\r\n\"\n  E \\\"z\\ w\"  \nb",
+      ["-n3", "-r", "-L2", "echo"],
+      1,
+      "",
+      "xargs: warning: options --max-args and -L are mutually exclusive, ignoring previous --max-args value\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\"", ["-n2", "printf", "[%s]"], 0, "[]", ""],
+    ["\n\u0000\\\n'x y'", ["-l1", "-db", "echo"], 0, "\n\n", ""],
+    [
+      "\n\n\tE\t''x y'\n E E\n\n\rE'x y' E ",
+      ["-d,", "-n1", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\n\n\tE\t''x y'\n E E\n\n\rE'x y' E ]",
+      ""
+    ],
+    [
+      "\tEéE\nE\n\"E\n\n",
+      ["-r"],
+      1,
+      "EéE E\n",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\r\t E \r\"z\\ w\"\rE\n\tb\u0000\t E ",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][E][z\\ w\rE][b][E]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["aaEE\n\n\"z\\ w\"éb", [], 0, "aaEE z\\ wéb\n", ""],
+    [
+      "\"\r'x y'E '\u0000\"\n\"z\\ w\"\"'x y'aaE\n",
+      ["-I{}", "-n2", "-n3"],
+      1,
+      "\r'x y'E '\n",
+      "xargs: warning: options --replace and --max-args/-n are mutually exclusive, ignoring previous --replace value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "''x y'\\\n\n ",
+      ["-i", "echo"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\ra\\é\n\\\"z\\ w\"\r", ["-db", "printf", "[%s]"], 0, "[\ra\\é\n\\\"z\\ w\"\r]", ""],
+    [
+      "\"z\\ w\"\"é \" E \"z\\ w\"'x y'\"'x y'\"z\\ w\"\"z\\ w\"\r'x y'\r",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][z\\ wé ][E]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["'\"z\\ w\"aEE\u0000b'  E  E'x y'", ["-i", "-db", "printf", "[%s]"], 0, "[][]", ""],
+    [
+      "\nE\n' E 'x y'\"a\n'x y'\n\"z\\ w\"\r ",
+      ["-db", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\nE\n' E 'x y'\"a\n'x y'\n\"z\\ w\"\r ]",
+      ""
+    ],
+    ["EEa\n\t\n\t\\a\\", ["printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][EEa][a]", ""],
+    ["\n", ["-n2"], 0, "\n", ""],
+    [
+      "\"z\\ w\" E \n\"z\\ w\"\n \rE",
+      ["-d,", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\"z\\ w\" E \n\"z\\ w\"\n \rE]",
+      ""
+    ],
+    [
+      "  E \té\n\na'x y'' \n\na\na E ",
+      ["-db", "-e", "-L1"],
+      0,
+      "  E \té\n\na'x y'' \n\na\na E \n",
+      ""
+    ],
+    [
+      "a\ta\n\n\"z\\ w\"\t\na",
+      ["-x", "-r", "-s40", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][a][a][z\\ w][a]",
+      ""
+    ],
+    [
+      "E\né'\n'x y'",
+      ["-n3", "-s40", "-s20"],
+      1,
+      "E\n",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\nE\n\u0000a\n\"\t\"z\\ w\"\n\n",
+      ["printf", "[%s]"],
+      1,
+      "[E][]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'x y'\u0000 E \u0000\\\t\u0000'éa'x y' ",
+      ["-e", "printf", "[%s]"],
+      1,
+      "[x y][E][]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"z\\ w\"\nbE\n\n\nb\t\né\n\n\n\n' E ",
+      ["printf", "[%s]"],
+      1,
+      "[z\\ w][bE][b][é]",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'\"z\\ w\"E\r\n\n\\ E \u0000\t'x y'",
+      ["-x", "-n2", "-d,", "echo"],
+      0,
+      "'\"z\\ w\"E\r\n\n\\ E \n",
+      ""
+    ],
+    ["\t'''x y'b\réé", ["-s40", "printf", "[%s]"], 0, "[x yb\réé]", ""],
+    [
+      "\n\\\ra'x y'\"\"z\\ w\"\"'x y'b\" \"z\\ w\"",
+      ["echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "é\"z\\ w\"\té\"z\\ w\"b'",
+      ["-s20", "-EE", "-d,", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: warning: the -E option has no effect if -0 or -d is used.\n\nxargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "\n\n\u0000\"z\\ w\"\n \"z\\ w\"\n\t\n\r\n\n'x y'\n\nE\n",
+      ["-s40", "-n3", "echo"],
+      0,
+      " z\\ w x y\nE\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["", ["printf", "[%s]"], 0, "[]", ""],
+    ["", ["-i", "-e", "echo"], 0, "", ""],
+    [
+      "",
+      ["-s20", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "\\\n\nE\n\t\u0000 E\n\nb",
+      ["echo"],
+      0,
+      "\n E  E b\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\n\né\"z\\ w\"\n\n\ta\n\n E \\b\"z\\ w\"",
+      ["-EE", "-l1", "printf", "[%s]"],
+      0,
+      "[éz\\ w][a]",
+      ""
+    ],
+    [
+      "'\n\t\\\"z\\ w\"é\r\n\n\r",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "E\n\né\r'bé\n\n'x y'\na\r\n\\",
+      [],
+      1,
+      "E\n",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\nbE\n\n\t", ["-r", "-e", "-0", "echo"], 0, "\nbE\n\n\t\n", ""],
+    [
+      "\nEb\n'x y'b\"\n ",
+      ["-n2", "printf", "[%s]"],
+      1,
+      "[Eb]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n'a\t\t\\\"z\\ w\" ",
+      ["-I{}", "echo"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\"z\\ w\"a\"z\\ w\"\\\n\n\n\n\t", ["printf", "[%s]"], 0, "[z\\ waz\\ w\n]", ""],
+    ["\n\n E \r\\\r\n\n\"\r", ["-db", "-e"], 0, "\n\n E \r\\\r\n\n\"\r\n", ""],
+    ["'x y' E ", ["-l1", "printf", "[%s]"], 0, "[x y][E]", ""],
+    ["'éé\rbééE E ''x y'\n\n'", ["-db", "-L2", "-e"], 0, "'éé\r ééE E ''x y'\n\n'\n", ""],
+    ["\n", [], 0, "\n", ""],
+    ["\t'x y'é", ["echo"], 0, "x yé\n", ""],
+    [" E\n\"z\\ w\"'x y'E\n'\\ E ", ["-L2", "-0"], 0, " E\n\"z\\ w\"'x y'E\n'\\ E \n", ""],
+    ["\n\na\n'\u0000'x y'", ["-L1", "-d,"], 0, "\n\na\n'\n", ""],
+    [
+      "b\n\n\nE\nE",
+      ["-r", "-n3", "-db", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][][\n\n\nE\nE]",
+      ""
+    ],
+    [
+      "\u0000E\"'x y'\u0000\u0000\u0000'x y''x y'EEb\\",
+      ["-n3", "-l1", "-x", "echo"],
+      1,
+      "",
+      "xargs: warning: options --max-args and --max-lines/-l are mutually exclusive, ignoring previous --max-args value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000'x y'\r\n\naa\t",
+      ["-s40", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][][aa]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      " E E\n\n\nE\nE\n\"z\\ w\"\n\n\néEb E  E é",
+      ["-L2", "-x", "-s40", "printf", "[%s]"],
+      0,
+      "[E][E][E][E][z\\ w][éEb][E][E][é]",
+      ""
+    ],
+    ["\r\n\nE\n\n\n\nb\n\na", ["-s20", "-t", "-L1"], 0, "E\nb\na\n", "echo E\necho b\necho a\n"],
+    ["E\n\u0000\r'x y'E'x y''", ["-EE", "echo"], 0, "\n", ""],
+    [
+      "a E \n\n\"z\\ w\"''x y'E\n\"a",
+      ["-s40"],
+      1,
+      "a E z\\ wx\n",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "",
+      ["-t", "-n1", "-L2", "printf", "[%s]"],
+      0,
+      "[]",
+      "xargs: warning: options --max-args and -L are mutually exclusive, ignoring previous --max-args value\nprintf '[%s]'\n"
+    ],
+    [
+      "'E",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      " \"\n",
+      ["-s40", "-L2", "echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["é\\\n\n E\n\u0000\t", ["-d,", "-L2", "printf", "[%s]"], 0, "[é\\\n\n E\n]", ""],
+    ["\r E \r'x y'", ["-t", "-t", "-n3", "echo"], 0, "E x y\n", "echo E 'x y'\n"],
+    ["\n\"z\\ w\" E \n\n\nE\n\"z\\ w\"", [], 0, "z\\ w E E z\\ w\n", ""],
+    [
+      "\t\\\"z\\ w\"\n\n\n",
+      ["-t", "-L1", "-e", "echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [" E E\r\\\\\t'x y'", ["-e", "-I{}"], 0, "\n", ""],
+    [
+      "\u0000'E\n\na\"",
+      ["-I{}", "-0", "-EE", "echo"],
+      0,
+      "\n\n",
+      "xargs: warning: the -E option has no effect if -0 or -d is used.\n\n"
+    ],
+    [
+      "a\n'x y' E 'a\r\r\"z\\ w\"",
+      ["-s20", "-I{}", "printf", "[%s]"],
+      1,
+      "[]",
+      "xargs: argument line too long\n"
+    ],
+    [
+      "\n\t E \n'x y'E'x y'E",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][E][x yEx yE]",
+      ""
+    ],
+    ["b\t\raE\naE", [], 0, "b aE aE\n", ""],
+    [
+      "\t\n'aE \n\n\téb",
+      ["-s40", "-L2", "-s16"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\n", [], 0, "\n", ""],
+    [
+      "\"z\\ w\"",
+      ["-r", "-I{}", "-L1", "printf", "[%s]"],
+      0,
+      "[z\\ w]",
+      "xargs: warning: options --replace and -L are mutually exclusive, ignoring previous --replace value\n"
+    ],
+    ["\r\n\n\\ é E \u0000 E E'E\n\n", ["-d,", "-L1", "-0"], 0, "\r\n\n\\ é E \n E E'E\n\n\n", ""],
+    [
+      "\n\r'\"z\\ w\"\n\n\r '\n\n",
+      ["-i"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "E\n'x y''E\nE\n\\a'\n\na\" ",
+      ["-n2", "-n2", "-d,", "printf", "[%s]"],
+      0,
+      "[E\n'x y''E\nE\n\\a'\n\na\" ]",
+      ""
+    ],
+    [
+      "b\r\"\r\na\t''x y'b\tb ",
+      ["-I{}", "-n3", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: warning: options --replace and --max-args/-n are mutually exclusive, ignoring previous --replace value\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'x y'\"z\\ w\"\nE\n'\"'x y'E\n'x y'\"z\\ w\"\n E E\n",
+      ["-n1", "-i", "-d,", "printf", "[%s]"],
+      0,
+      "[]",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\n"
+    ],
+    [
+      "\n\n'\"",
+      ["echo"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "Eb\\'x y'a'x y'é\"z\\ w\"\r E\nE\nE\n\n\"",
+      ["-d,", "-EE", "-s20", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: warning: the -E option has no effect if -0 or -d is used.\n\nxargs: argument line too long\n"
+    ],
+    [
+      " \nba E é\"z\\ w\"\n\n''\nE\n\t'x y'",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][ba][E][éz\\ w][][E][x y]",
+      ""
+    ],
+    ["\n\né\n\"z\\ w\"é\t\r", ["printf", "[%s]"], 0, "[é][z\\ wé]", ""],
+    [
+      "\n E  \"z\\ w\" E '\t\r\u0000é",
+      ["printf", "[%s]"],
+      1,
+      "[E][z\\ w][E]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'x y'b\tE\"z\\ w\"a'x y'é\u0000",
+      ["-l1", "-L1", "echo"],
+      0,
+      "x yb Ez\\ wax yé\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\u0000\\\n E 'x y'\u0000b",
+      ["-n1", "-s20", "-n2", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "\\Eb\\\n\n",
+      ["-d,", "-n1", "-x", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\\Eb\\\n\n]",
+      ""
+    ],
+    [
+      "\"\n\n'é\r E b\u0000EE\"z\\ w\"Ea\té",
+      [],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\n\n\n\\", ["-x"], 0, "\n", ""],
+    [
+      "\"E\n'E\nb'bé",
+      ["-t", "-I{}", "echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\nb\u0000 E  E",
+      ["-e", "-r", "echo"],
+      0,
+      "b E E\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      " E \tb\n\n\"\u0000\t\n\n\n\n\n\u0000\"\t\n",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][E][b]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["", ["-d,", "-l1"], 0, "\n", ""],
+    [
+      "\"\nE'x y' \"z\\ w\"'",
+      ["-e", "-r", "echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'x y''x y''x y'E",
+      ["-d,", "-db", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}]['x y''x y''x y'E]",
+      ""
+    ],
+    [" é", ["-s16"], 0, "é\n", ""],
+    [
+      "\" 'x y'E\nb\n\n\t\"\u0000\nE",
+      ["echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\t 'x y'\n'\na\n\n", ["-e", "-db", "echo"], 0, "\t 'x y'\n'\na\n\n\n", ""],
+    [
+      "'",
+      ["-e", "-L2", "-n3", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}]",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    ["\n\n\"z\\ w\"\"z\\ w\"éé\t", ["-EE", "printf", "[%s]"], 0, "[z\\ wz\\ wéé]", ""],
+    [
+      "\\ E\nE\n\n\" E \"é\n \u0000b E ",
+      ["-n3", "-r", "printf", "[%s]"],
+      0,
+      "[ E][E][ E é][][E]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "a E ",
+      ["-l1", "-n3", "printf", "[%s]"],
+      0,
+      "[a][E]",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    [
+      "b\u0000\n\u0000\\\"\r\u0000\na\"z\\ w\"\"z\\ w\"'x y'E\n",
+      ["echo"],
+      0,
+      "b  az\\ wz\\ wx yE\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\"b é\ré\n\nE\u0000",
+      ["echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000b\t' E 'a\n\"z\\ w\"a\n\na\"z\\ w\" E é",
+      ["echo"],
+      0,
+      "  E a z\\ wa az\\ w E é\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "E\né\n\n\u0000b",
+      ["-l1"],
+      0,
+      "E\né\n\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\t\n\n\n\t'\u0000 E \\\n\n",
+      ["-t", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"ébE",
+      ["-l1", "-s40", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      " E é'a",
+      ["-n2"],
+      1,
+      "E\n",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'x y'\"\t\\E\n\n\n\réab",
+      ["-x", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      " E \t'x y'a E 'x y' E \"'x y' \ra \u0000a",
+      ["echo"],
+      1,
+      "E x ya E x y E\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\r E \n\\é\"'x y'\n\\\" é\n'x y'",
+      ["-t", "-0", "-db", "echo"],
+      0,
+      "\r E \n\\é\"'x y'\n\\\" é\n'x y'\n",
+      "echo ''$'\\r'' E '$'\\n''\\'$'\\303\\251''\"'\\''x y'\\'''$'\\n''\\\" '$'\\303\\251\\n'\\''x y'\\'''\n"
+    ],
+    ["\n\n\"z\\ w\"", ["-s16", "echo"], 0, "z\\ w\n", ""],
+    ["'b'\"z\\ w\" E \r\\\n", ["-i", "echo"], 0, "\n", ""],
+    [
+      "a\"z\\ w\"'x y'\\\n\u0000",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][az\\ wx y\n]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["b\n\"z\\ w\"\n\né\\'é\n", ["-s20", "printf", "[%s]"], 0, "[b][z\\ w][é'é]", ""],
+    [
+      "\u0000\u0000'x y''\n",
+      ["-s16", "-t"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      " E \n'\"z\\ w\"\\E\n ",
+      ["-L2", "-L1", "-x", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\n\n\"\"", ["-i", "printf", "[%s]"], 0, "", ""],
+    [
+      "\r\nE\n\na\n",
+      ["-db", "-t", "-i", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<\r\nE\n\na\n>][\r\nE\n\na\n\r\nE\n\na\n]",
+      "printf '[%s]' '<'$'\\r\\n''E'$'\\n\\n''a'$'\\n''>' ''$'\\r\\n''E'$'\\n\\n''a'$'\\n\\r\\n''E'$'\\n\\n''a'$'\\n'\n"
+    ],
+    [
+      "'x y'a\"\u0000é\u0000E\nE'",
+      ["echo"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [" ", ["-db", "-n3"], 0, " \n", ""],
+    [
+      "\"'x y'\\ab\r\"'x y'\né \n\n\n\u0000",
+      ["echo"],
+      0,
+      "'x y'\\ab\rx y é \n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\t\rbb\u0000",
+      ["-EE", "-r", "-x"],
+      0,
+      "bb\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\u0000\"z\\ w\" \\\\\"z\\ w\"éE\n E E E E",
+      ["-i", "printf", "[%s]"],
+      0,
+      "[][]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\n\r'x y'é\"b E \\a é\n\"z\\ w\" E \r",
+      ["-s16", "-d,"],
+      1,
+      "",
+      "xargs: argument line too long\n"
+    ],
+    [
+      "a\n\t\néE'x y'\n E E\n\"z\\ w\" a\\'x y'",
+      ["-s16", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "\"\n\\'\rE E b\"z\\ w\"'x y'\"z\\ w\"\n",
+      ["-db", "-x", "-EE", "printf", "[%s]"],
+      0,
+      "[\"\n\\'\rE E ][\"z\\ w\"'x y'\"z\\ w\"\n]",
+      "xargs: warning: the -E option has no effect if -0 or -d is used.\n\n"
+    ],
+    [
+      "\na\n\n ",
+      ["-t", "-0", "-L1", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\na\n\n ]",
+      "printf '[%s]' '<{}>' {}{} ''$'\\n''a'$'\\n\\n'' '\n"
+    ],
+    ["\u0000\"z\\ w\"E\nE E '\"b\nb", ["-s40", "-i", "-db", "printf", "[%s]"], 0, "[][]", ""],
+    [
+      "'x y'a\\\tbb\n",
+      ["-s16", "-L1", "-n1", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\nxargs: argument line too long\n"
+    ],
+    ["aé\r E 'x y'baEE\n\n\n\" 'x y'\"", ["-s40", "-d,", "-i", "echo"], 0, "\n", ""],
+    [
+      "'''x y'\"aE\r\n",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"z\\ w\"éb'",
+      ["-i", "-n1", "echo"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "é  E ",
+      ["-l1", "-n1", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][é][<{}>][{}{}][E]",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    ["E\n\u0000 E  E  E  E \tE", ["-db"], 0, "E\n\n", ""],
+    [
+      "\\\"z\\ w\"E\n\n\n'x y'\u0000 \"z\\ w\"a\"",
+      ["printf", "[%s]"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\"\"", ["-L2", "-d,", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][\"\"]", ""],
+    [
+      "\"z\\ w\"\naé'x y'\n\nE\"é\n",
+      ["-0", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\"z\\ w\"\naé'x y'\n\nE\"é\n]",
+      ""
+    ],
+    [
+      "'x y'\\'\n\"z\\ w\"é \\\u0000'\r\\\u0000",
+      ["-I{}", "-L2", "-s16", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: warning: options --replace and -L are mutually exclusive, ignoring previous --replace value\nxargs: argument line too long\n"
+    ],
+    ["E'x y'\\ b\"\"z\\ w\"E\"\"z\\ w\"b\n\n", ["echo"], 0, "Ex y bz wEz\\ wb\n", ""],
+    ["\n\n\nb\ra\"z\\ w\"\n'x y'", ["printf", "[%s]"], 0, "[b\raz\\ w][x y]", ""],
+    [
+      "\\ E E\n'x y'\\é'x y'\u0000\t\t\u0000'x y' b",
+      ["-L2"],
+      0,
+      " E E x yéx y  b\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\u0000aa'x y'aé E \"z\\ w\"aé\u0000\n\n",
+      ["-x", "-I{}", "echo"],
+      0,
+      "\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["\n\n\n'x y'", ["-r", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][x y]", ""],
+    [
+      "\"\n\r",
+      [],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\u0000b''x y'\u0000 E\n \t'x y'\\",
+      ["-db", "-0", "-r", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][][b''x y'][ E\n \t'x y'\\]",
+      ""
+    ],
+    ["", ["-n3", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}]", ""],
+    [
+      "\rE\u0000a",
+      [],
+      0,
+      "E\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\n\nE\r\u0000\t\u0000E\n' E \r  a\r",
+      ["-L2", "-r", "-L1", "echo"],
+      1,
+      "E\r \n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\t\t E \u0000 E E\n\n\n\t\r E ", ["-r", "-EE", "echo"], 0, "", ""],
+    ["\tEé", ["-I{}", "-n1", "-r"], 0, "\n", ""],
+    ["", ["-s20", "-d,", "-x", "printf", "[%s]"], 0, "[]", ""],
+    [
+      "'\ra'x y'é\n\n'\n",
+      ["-s16", "-0", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: argument line too long\n"
+    ],
+    [
+      "\n\n E \n\\\n\n\r\u0000E\n E ",
+      ["printf", "[%s]"],
+      0,
+      "[E][\n][][E]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["\n\n\"z\\ w\"\u0000\u0000E\"z\\ w\"\n\n", ["-0"], 0, "\n\n\"z\\ w\"  E\"z\\ w\"\n\n\n", ""],
+    [
+      "\"z\\ w\"\n\n \nb\\'\u0000E\n\u0000\r\u0000E\n",
+      ["-n2", "-s20", "-L1", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: warning: options --max-args and -L are mutually exclusive, ignoring previous --max-args value\nxargs: cannot fit single argument within argument list size limit\n"
+    ],
+    ["\"z\\ w\"\r", ["-EE", "-x", "-r", "printf", "[%s]"], 0, "[z\\ w\r]", ""],
+    ["b", ["printf", "[%s]"], 0, "[b]", ""],
+    [
+      " E Eb\u0000 'x y'é\n\nE E E\né\"z\\ w\"",
+      [],
+      0,
+      "E Eb x yé E E E éz\\ w\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["", [], 0, "\n", ""],
+    [
+      "",
+      ["-n3", "-l1"],
+      0,
+      "\n",
+      "xargs: warning: options --max-args and --max-lines/-l are mutually exclusive, ignoring previous --max-args value\n"
+    ],
+    ["E'x y'", ["-EE", "-s16", "-t", "printf", "[%s]"], 1, "", "xargs: argument line too long\n"],
+    [
+      "",
+      ["-L2", "-x", "-i", "echo"],
+      0,
+      "",
+      "xargs: warning: options --max-lines and --replace/-I/-i are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    [
+      "'a\"z\\ w\"'\t\n\"é\r\"z\\ w\"\n\n\t",
+      ["-n1", "-s16", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "'\n E ",
+      ["-EE"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\nEE\n\n\r\\\r\\\"z\\ w\"E\nE\n",
+      ["echo"],
+      1,
+      "EE\n",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"z\\ w\" \réb\n\n\"\nEb",
+      ["-e", "-i", "printf", "[%s]"],
+      1,
+      "[]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'x y''a'\u0000''x y'\\\"z\\ w\"\né'x y'E\n\r\t",
+      ["-L2", "-n1", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][x ya]",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      " \n\n\n\"\\ \u0000\u0000Eé\r",
+      ["-i", "echo"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\"z\\ w\"\n", ["printf", "[%s]"], 0, "[z\\ w]", ""],
+    ["\ré'x y'\té'x y'\\", [], 0, "éx y éx y\n", ""],
+    [
+      "\\ba\"z\\ w\"\u0000\t\t \"'x y'\u0000\\a",
+      ["-t", "-EE", "-t", "printf", "[%s]"],
+      1,
+      "[baz\\ w]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nprintf '[%s]' 'baz\\ w'\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "' \"z\\ w\"'x y'E\néa\r\"z\\ w\"",
+      ["-n3"],
+      1,
+      " \"z\\ w\"x\n",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"z\\ w\"\r\n E \r\\'x y'\u0000\r E ",
+      ["-l1", "-L2", "echo"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\"\u0000\n'\u0000 E \na\r\"z\\ w\"a",
+      ["echo"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\rE\n E \n\n\n", ["-0"], 0, "\rE\n E \n\n\n\n", ""],
+    [
+      "b E \t'",
+      ["-s16", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "b'x y'E\n\nE\n\u0000\u0000\u0000",
+      ["-n1", "-i", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<bx yE>][bx yEbx yE][<E>][EE][<][]",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "b\rE\né\n\n\u0000\n\na'x y'é \n\u0000a ",
+      ["echo"],
+      0,
+      "b\rE é  ax yé \n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "EE\n\n\n\t'éE",
+      ["-0", "-r", "-t", "echo"],
+      0,
+      "EE\n\n\n\t'éE\n",
+      "echo 'EE'$'\\n\\n\\n\\t'\\'''$'\\303\\251''E'\n"
+    ],
+    [
+      "\\\r E a\n\n\"\r\n\n\t b\\b",
+      ["-t", "-e", "printf", "[%s]"],
+      1,
+      "[\r][E][a]",
+      "printf '[%s]' ''$'\\r' E a\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n'Ea\\\"\"E'é",
+      ["-L2", "-e", "-d,", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\n'Ea\\\"\"E'é]",
+      ""
+    ],
+    ["\n\n\r'x y' E \"", ["-l1", "-EE", "printf", "[%s]"], 0, "[x y]", ""],
+    [
+      "'\n\t\nb\"\n\nE\nE\nE\n",
+      ["-s16", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    ["E\n\"a E '\r é\\ E ", ["-n1", "-s16", "echo"], 1, "E\n", "xargs: argument line too long\n"],
+    [
+      "\n\n\t'E\n \"é'x y''x y'bE\n\n\n",
+      [],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "",
+      ["-l1", "-n3", "-I{}", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\nxargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\n"
+    ],
+    ["'", ["-r", "-db", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][']", ""],
+    [
+      "b\u0000a\n\na  E ",
+      [],
+      0,
+      "b a E\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\\E\u0000a\n\"z\\ w\"'\u0000a",
+      ["-n2", "-i", "-e", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<E][E]",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "é\u0000é\t ",
+      ["-s16", "-n2", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "\"'b'E\n'\n\\\t\r\t\" E ",
+      ["echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\t\n\tb E\n\"z\\ w\"E\n E \u0000\n",
+      ["-t", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][b][E][z\\ wE][E][]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nprintf '[%s]' '<{}>' {}{} b E 'z\\ wE' E ''\n"
+    ],
+    ["\n\nE\n\té\\ E b", ["-s16", "echo"], 0, "E é E b\n", ""],
+    ["\t  ", ["printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}]", ""],
+    [
+      " \n\n'aE\r\n\n'",
+      ["-e", "-n1"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["E\n", ["printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][E]", ""],
+    [" a", ["-s20", "echo"], 0, "a\n", ""],
+    [
+      "",
+      ["-n3", "-i", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "",
+      "xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value\n"
+    ],
+    [
+      "b'\\ \r\r'",
+      ["-L2", "-L2", "-I{}", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<b\\ \r\r>][b\\ \r\rb\\ \r\r]",
+      "xargs: warning: options --max-lines and --replace/-I/-i are mutually exclusive, ignoring previous --max-lines value\n"
+    ],
+    ["", ["-L1", "-L2", "-s16", "echo"], 0, "\n", ""],
+    [
+      "\"z\\ w\" E E\n\\\"z\\ w\"\"z\\ w\"E\n'\n '\n E  é",
+      ["-l1", "-n1", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][z\\ w][<{}>][{}{}][E][<{}>][{}{}][E]",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "E\\\nE'x y'",
+      ["-d,", "-n3", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][E\\\nE'x y']",
+      ""
+    ],
+    ["'x y'", ["-s16", "-db", "echo"], 0, "'x y'\n", ""],
+    [
+      "\u0000\rE\n E E\n\\'x y'E",
+      ["-t", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][][E][E]['x]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nprintf '[%s]' '<{}>' {}{} '' E E \"'x\"\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\r", ["-t", "-x", "-l1", "printf", "[%s]"], 0, "[]", "printf '[%s]'\n"],
+    [
+      "''\"\na \r\n\n'E\u0000ab\n",
+      ["-s40", "printf", "[%s]"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\u0000 é \"\tbbé\n\n\r\"z\\ w\"\"",
+      ["-x", "-e", "echo"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["\n\n", ["-L2"], 0, "\n", ""],
+    [
+      "E\n 'x y' \"  E ",
+      ["-db", "-t", "-d,", "echo"],
+      0,
+      "E\n 'x y' \"  E \n",
+      "echo 'E'$'\\n'' '\\''x y'\\'' \"  E '\n"
+    ],
+    [
+      "\t\\'x y'\n\\\"\nE\nE\nb E 'x y'b\n\u0000",
+      ["-n1", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}]['x]",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "E\n\n\n\n\n\u0000a\r\n\né",
+      ["-i", "echo"],
+      0,
+      "\n\n\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [
+      "\n\n E \"z\\ w\"\\é\n E \t\r'x y'\\E\n\\\ré",
+      ["-e", "printf", "[%s]"],
+      0,
+      "[E][z\\ wé][E][x yE][\ré]",
+      ""
+    ],
+    [
+      "'x y''x y'\\E\nE\n\nb'x y'\"z\\ w\"\\",
+      ["-d,", "-n2", "-r", "printf", "[%s]"],
+      0,
+      "['x y''x y'\\E\nE\n\nb'x y'\"z\\ w\"\\]",
+      ""
+    ],
+    ["\"z\\ w\"\t E é E ", ["-s20", "-I{}", "-n1", "printf", "[%s]"], 0, "[]", ""],
+    ["é\n\"\"\r a\t", ["-n2", "echo"], 0, "é \r\na\n", ""],
+    ["", ["-n1", "-e", "-0", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}]", ""],
+    [
+      "\n\n\"aE\"'b\u0000 E \"\u0000\\E\n\u0000'x y'",
+      ["printf", "[%s]"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\"z\\ w\"E\r\n\n\n\n\"z\\ w\"b\u0000\n",
+      ["-d,", "printf", "[%s]", "<{}>", "{}{}"],
+      0,
+      "[<{}>][{}{}][\n\"z\\ w\"E\r\n\n\n\n\"z\\ w\"b]",
+      ""
+    ],
+    ["\n\nEa", ["printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][Ea]", ""],
+    ["", ["printf", "[%s]"], 0, "[]", ""],
+    ["b", ["-L1", "-d,", "echo"], 0, "b\n", ""],
+    [
+      "\u0000\u0000\\  E \n\tb\tE\n\" E \\\"",
+      ["-i", "-e", "echo"],
+      0,
+      "\n\n\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    ["\" \u0000\t\\", ["-d,", "-n1", "-x", "printf", "[%s]"], 0, "[\" ]", ""],
+    ["", ["-I{}", "echo"], 0, "", ""],
+    [
+      " \n\né\u0000\rb\"z\\ w\"a'\n\"'x y'\r",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\rba\r\t\u0000'''",
+      ["echo"],
+      1,
+      "ba\r\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["'x y'\"z\\ w\"b\"z\\ w\"", [], 0, "x yz\\ wbz\\ w\n", ""],
+    ["", ["-n2", "-0", "printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}]", ""],
+    [
+      "\"\t'x y'",
+      ["-e", "-L2", "-n2", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\t'x y'é\néb\n\n'x y'E\n\n\t'x y'\"b",
+      ["printf", "[%s]"],
+      1,
+      "[x yé][éb][x yE]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "'E\n\"z\\ w\"\ta\n\n",
+      [],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "b\"\naE\n\"z\\ w\" E b E\\\n\t\r",
+      ["-x", "-r", "-L2", "echo"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "E\nE\nb\n\nE\n\"E E \"z\\ w\" \taba",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "[<{}>][{}{}][E][E][b][E]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["", ["-s40", "-I{}", "-0", "echo"], 0, "", ""],
+    ["a", ["-s40", "-s40"], 0, "a\n", ""],
+    [
+      " \n\n'\n\"z\\ w\"\\\n\n\n \u0000E\n E ",
+      ["-i", "-r", "echo"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["", ["-db", "-i", "printf", "[%s]", "<{}>", "{}{}"], 0, "", ""],
+    [
+      "\nE\nEE\nE\n\u0000",
+      ["printf", "[%s]"],
+      0,
+      "[E][EE][E][]",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+    ],
+    [" E E\né\rE\n\n\n\n", ["-db", "-s20", "-L1"], 0, " E E\né\rE\n\n\n\n\n", ""],
+    ["\u0000a\r\n\n\n'\"\"\"z\\ w\"", ["-0"], 0, " a\r\n\n\n'\"\"\"z\\ w\"\n", ""],
+    [
+      "\n\"z\\ w\"'\\",
+      ["printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\nb'x y'\n\né\n\"\n",
+      ["-l1", "-L1", "-L2", "printf", "[%s]"],
+      1,
+      "[bx y][é]",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\ré\\ \"z\\ w\"\n\n",
+      ["-n1", "-t", "-L2", "printf", "[%s]"],
+      0,
+      "[é z\\ w]",
+      "xargs: warning: options --max-args and -L are mutually exclusive, ignoring previous --max-args value\nprintf '[%s]' ''$'\\303\\251'' z\\ w'\n"
+    ],
+    [
+      "E\n\n\"\\ba\t'",
+      ["-i", "-n3", "-t", "printf", "[%s]"],
+      1,
+      "[E]",
+      "xargs: warning: options --replace and --max-args/-n are mutually exclusive, ignoring previous --replace value\nprintf '[%s]' E\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["é\\\"\n\n", ["echo"], 0, "é\"\n", ""],
+    [
+      "\u0000\n\na\n \t\"\n\r\\E\n",
+      ["-s16", "-d,", "-L2", "echo"],
+      1,
+      "",
+      "xargs: argument line too long\n"
+    ],
+    [
+      "E\na\ra\t\u0000\r\"\t\\é\u0000\"z\\ w\"\n\n",
+      ["-t", "echo"],
+      1,
+      "E a\ra\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\necho E 'a'$'\\r''a'\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\nE\n\n\n\"z\\ w\"'x y'\t'x y'é",
+      ["-s16", "-n3", "-db", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "b\u0000b ' E \"z\\ w\"E\\\nbE\na\r",
+      ["-n1", "-n1", "-n2"],
+      1,
+      "b\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    ["E\nE\n", ["printf", "[%s]", "<{}>", "{}{}"], 0, "[<{}>][{}{}][E][E]", ""],
+    [
+      "\\\n\n\n \n\nE\rab\u0000\"z\\ w\"\n'\nE",
+      ["-0", "-0", "-L2", "printf", "[%s]"],
+      0,
+      "[\\\n\n\n \n\nE\rab][\"z\\ w\"\n'\nE]",
+      ""
+    ],
+    [
+      "\"z\\ w\"\n\nab\"a\r'x y'",
+      ["-s20", "-d,", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "é\"\n\u0000\r\n\n\u0000",
+      ["-L2", "-r"],
+      1,
+      "",
+      "xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\n\nEa\r\"z\\ w\"\u0000béé' E E\né",
+      ["-L1", "-n3"],
+      1,
+      "",
+      "xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      "\\é\téE\n\u0000E\n'E\n",
+      ["-L1", "-EE", "echo"],
+      1,
+      "é éE\n\n",
+      "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ],
+    [
+      " bb\\\n\n\"z\\ w\"\\'x y' E \r\n'b\r",
+      ["-s20", "printf", "[%s]", "<{}>", "{}{}"],
+      1,
+      "",
+      "xargs: cannot fit single argument within argument list size limit\n"
+    ],
+    [
+      "' E a\"z\\ w\" \"a\n\u0000'x y'\n\"z\\ w\"a",
+      ["-db", "-s16", "-e"],
+      1,
+      "",
+      "xargs: argument line too long\n"
+    ],
+    [
+      "\"\u0000 E \n\n\"z\\ w\"E\n\t\n\"z\\ w\"\u0000\"\nE",
+      ["-i", "-s20", "-l1", "echo"],
+      1,
+      "",
+      "xargs: warning: options --replace and --max-lines/-l are mutually exclusive, ignoring previous --replace value\nxargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\nxargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option\n"
+    ]
+  ]
+}

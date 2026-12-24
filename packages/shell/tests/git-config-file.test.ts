@@ -124,6 +124,8 @@ it('remote add and remote remove refuse where git refuses', async () => {
   await compare(128, 'remote', 'add', 'a b', 'w');
   await compare(1, 'remote', 'remove', 'o');
   await compare(1, 'remote', 'remove', 'p');
+  await run('remote', 'add', 'a.', 'w');
+  await run('remote', 'add', 'b./c', 'w');
   await run('remote', '-v');
   sameSettings(repo, 'refused');
 });

@@ -69,6 +69,38 @@ export class StartPointError extends Error {
   }
 }
 
+/** `checkout <name>` where several remotes have the branch. */
+export class RemoteBranchAmbiguityError extends Error {
+  constructor(
+    readonly branch: string,
+    readonly remotes: readonly string[],
+  ) {
+    super(`'${branch}' matched multiple (${remotes.length}) remote tracking branches`);
+    this.name = 'RemoteBranchAmbiguityError';
+  }
+}
+
+/** `checkout <name>` where a remote has the branch and the disk a file of that name. */
+export class FileOrRemoteBranchError extends Error {
+  constructor(name: string) {
+    super(`'${name}' could be both a local file and a tracking branch.`);
+    this.name = 'FileOrRemoteBranchError';
+  }
+}
+
+/** Why a branch cannot take its new name: the cause of `branch rename failed`. */
+export class BranchRefusal extends Error {
+  override readonly name = 'BranchRefusal';
+}
+
+/** A revision that names a tree or a file. */
+export class NotCommitError extends Error {
+  constructor(oid: string, type: string) {
+    super(`object ${oid} is a ${type}, not a commit`);
+    this.name = 'NotCommitError';
+  }
+}
+
 /** A name git takes for no branch. */
 export class BranchNameError extends Error {
   constructor(readonly branch: string) {
@@ -232,10 +264,4 @@ function isShallowPushError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
   const { message } = err as { message?: unknown };
   return typeof message === 'string' && /shallow/i.test(message);
-}
-
-/** `git check-ref-format`, for a name that goes into a ref. */
-export function isRefName(name: string): boolean {
-  const control = [...name].some((char) => char <= ' ' || char === '\x7f');
-  return !control && !/(^|[/.])([/.]|$)|@\{|[~^:?*[\\]|\.lock(\/|$)/.test(name);
 }
