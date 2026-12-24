@@ -40,6 +40,8 @@ As on base:
 - A static import that failed, then `import()` of the file: Node the same error, rifty a new run.
 - A file already imported, dropped, then required again; that run `import()`s itself and throws: Node the
   first namespace, rifty `module-loader.cjs-import-job-failed-require`.
+- The same file, where that run `require`s a new ES module importing it: Node the first namespace, rifty
+  `ERR_REQUIRE_CYCLE_MODULE` (`evaluateSyncJob` looks at the loading record before the finished import).
 
 ## Sketch
 
