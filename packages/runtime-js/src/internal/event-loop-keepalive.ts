@@ -13,6 +13,7 @@
  * matrix).
  */
 
+import { setCompletionProbe } from '@riftydev/io';
 import {
   beginNodeProcessNaturalExit,
   isDrainOnlyNodeProcess,
@@ -37,17 +38,18 @@ interface KeepaliveState {
   nodeEvalDirectTerminalPending: boolean;
   /** `unhandledrejection` events seen: a handler may leave another (`exitNodeProcessAfterJobs`). */
   rejectionEvents: number;
-  /** The loop time of Node's last timers pass before `refCount` reached 0 (`idle`). */
+  /** The loop time when `refCount` last reached 0 (`idle`); +∞: not known, nothing parks. */
   idleSince: number;
-  /** The running timer callback's pass time (`enterTimerPass`); null outside one. */
+  /** The running timer callback's pass time (`enterTimerPass`); +∞ since a non-timer release outside one (`unref`). */
   pass: number | null;
+  /** The highest due time a fired timer had: libuv's loop time never goes back below it. */
+  floor: number;
   /** The pending drain's caller holds (`DrainOptions.hasRef`); null: no drain judges the loop. */
   holds: (() => boolean) | null;
   /** Due unref'd timers the idle loop did not run (`parkUntilLoopHeld`). */
   parked: (() => void)[];
   readonly hostSetTimeout: typeof globalThis.setTimeout;
   readonly hostNow: () => number;
-  readonly hostQueueMicrotask: typeof globalThis.queueMicrotask;
 }
 
 export interface NodeEvalDrainLifecycle {
@@ -95,8 +97,9 @@ function createKeepaliveState(): KeepaliveState {
         nodeEvalDrainOwner: null,
         nodeEvalDirectTerminalPending: false,
         rejectionEvents: 0,
-        idleSince: Number.NEGATIVE_INFINITY,
+        idleSince: Number.POSITIVE_INFINITY,
         pass: null,
+        floor: 0,
         holds: null,
         parked: [],
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
@@ -104,7 +107,6 @@ function createKeepaliveState(): KeepaliveState {
         // node-entry chunks share both the counter and the original timer.
         hostSetTimeout: realm.setTimeout.bind(realm),
         hostNow: performance.now.bind(performance),
-        hostQueueMicrotask: realm.queueMicrotask.bind(realm),
       } satisfies KeepaliveState,
       configurable: false,
       enumerable: false,
@@ -132,78 +134,72 @@ function runParked(state: KeepaliveState): void {
   for (let i = 0; i < parked.length; i++) state.hostSetTimeout(parked[i]!, 0);
 }
 
-/** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
+/**
+ * Decrement the active-handle count: a handle other than a timer or the loader ended (fired, cleared,
+ * settled). Floors at 0. Outside a timer's pass it ends in an untimed turn (`untimedTurn`).
+ */
 export function unref(): void {
+  untimedTurn();
   const state = keepaliveState();
   if (state.refCount > 0 && --state.refCount === 0) idle(state);
 }
 
 /**
- * rifty's loader hold (`pending-imports`), no handle of Node's: it neither revives parked timers nor
- * marks an idle moment when it ends.
+ * Outside a timer's pass, a turn of Node's loop rifty does not time (an immediate, an I/O, pool or
+ * task completion, a host promise's reaction, a socket's event): Node's pass after it reads the time
+ * after every job the turn queues — nothing parks until the next timer's pass, as on `main`.
  */
+function untimedTurn(): void {
+  keepaliveState().pass ??= Number.POSITIVE_INFINITY;
+}
+setCompletionProbe(untimedTurn);
+
+/** A timer's hold ended (fired, cleared, unref'd): the loop is idle from its pass, else the clock. */
+export function unrefTimer(): void {
+  const state = keepaliveState();
+  if (state.refCount > 0 && --state.refCount === 0) idle(state);
+}
+
+/** rifty's loader hold (`pending-imports`), no handle of Node's: it revives no parked timer. */
 export function loaderHold(hold: boolean): void {
   const state = keepaliveState();
   if (hold) state.refCount++;
-  else if (state.refCount > 0) state.refCount--;
+  else if (state.refCount > 0 && --state.refCount === 0) idle(state);
 }
 
 /**
- * A host promise's hold ends in rifty's reaction (`holdHostIo`): the guest's jobs behind it are still
- * to run, so Node's pass time is unknown — nothing parks until a later release or the entry's end.
- */
-export function unrefHostIo(): void {
-  const state = keepaliveState();
-  if (state.refCount > 0 && --state.refCount === 0) state.idleSince = Number.POSITIVE_INFINITY;
-}
-
-/**
- * Node checks its loop is alive after a timers pass: a timer callback's own (its loop time), or the
- * one ending a poll/check turn, read after the callback that released (a host task would come after
- * a Node host's due timers); jobs queued behind it are not counted
- * (`backlog/runtime-js/unref-timer-release-pass`).
+ * Node checks its loop is alive after a timers pass: a timer callback's own (its loop time); after
+ * a turn rifty cannot time (`unref`), +∞; else the clock now.
  */
 function idle(state: KeepaliveState): void {
-  if (state.pass !== null) {
-    state.idleSince = state.pass;
-    return;
-  }
-  const read = mathTruncPrimordial(state.hostNow());
-  state.idleSince = read;
-  state.hostQueueMicrotask(() => {
-    // Not if held again, re-idled, or the entry's end decided meanwhile.
-    if (state.refCount === 0 && state.idleSince === read)
-      state.idleSince = mathTruncPrimordial(state.hostNow());
-  });
+  state.idleSince = state.pass ?? clock(state);
 }
 
-/**
- * The entry's main script ended (one microtask after the drain begins, inside it or after): Node's loop starts
- * only if the program holds something; else it runs no timers pass at all.
- */
-function entryEnds(state: KeepaliveState): void {
-  if (state.refCount === 0) state.idleSince = Number.NEGATIVE_INFINITY;
+/** The host clock in ms, never below a fired timer's due time (a host timer may fire early by it). */
+function clock(state: KeepaliveState): number {
+  return mathMaxPrimordial(mathTruncPrimordial(state.hostNow()), state.floor);
 }
 
 /** libuv's loop time, in ms: a timer callback's pass time at least (`setTimeout` in it counts from there). */
 export function loopTime(): number {
-  const state = keepaliveState();
-  const now = mathTruncPrimordial(state.hostNow());
-  return state.pass === null ? now : mathMaxPrimordial(now, state.pass);
+  return clock(keepaliveState());
 }
 
 /** A timer callback runs (until `leaveTimerPass`): its pass's loop time, at least its due time. */
 export function enterTimerPass(due: number): void {
   const state = keepaliveState();
-  state.pass = mathMaxPrimordial(mathTruncPrimordial(state.hostNow()), due);
+  state.floor = mathMaxPrimordial(state.floor, due);
+  state.pass = clock(state);
 }
 
-/** After the jobs the callback queued: Node runs them inside its pass (deeper ones read the clock). */
-export function leaveTimerPass(): void {
+/** A new program on a reused realm: an earlier one's untimed turn is not its own. */
+export function forgetHostTurn(): void {
   const state = keepaliveState();
-  state.hostQueueMicrotask(() => {
-    state.pass = null;
-  });
+  if (state.pass === Number.POSITIVE_INFINITY) state.pass = null;
+}
+
+export function leaveTimerPass(): void {
+  keepaliveState().pass = null;
 }
 
 /**
@@ -460,6 +456,8 @@ export function resetKeepalive(): void {
   state.holds = null;
   state.parked = [];
   state.pass = null;
+  state.floor = 0;
+  state.idleSince = Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -518,9 +516,6 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   }
   const holds = (): boolean => opts.hasRef?.() === true;
   initialState.holds = holds;
-  // Begun inside the entry, as after it: its jobs queued so far run first. Not again when a program
-  // entry settles: a top-level await settles inside the loop's work, where Node's loop already runs.
-  initialState.hostQueueMicrotask(() => entryEnds(keepaliveState()));
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
   if (nodeEvalDrainLease !== null) initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
   const capMs = opts.capMs ?? DEFAULT_DRAIN_CAP_MS;

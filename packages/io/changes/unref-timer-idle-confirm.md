@@ -1,0 +1,1 @@
+- `setCompletionProbe`: a pool or task completion (`deferPool`, `admitPool`, `deferTask`, `admitTask`, `deferTickThenPool`) calls the probe before its continuation; runtime-js marks it a turn of Node's loop it does not time (#935).

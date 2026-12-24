@@ -12,8 +12,8 @@ code: [tools/node-parity-runner/src/worker-env-kernel-worker.ts, packages/workbe
 
 Found in #1498 (#935): `kernel-worker-entry.ts:75` and `no-coi-program-core.ts:70` call
 `installHostAsyncKeepalive()`; `worker-env-kernel-worker.ts` (its parity mirror) does not. There a
-pending `crypto.subtle.digest(…)` holds nothing, and its end is no `holdHostIo` release
-(`unrefHostIo`), so #935's row
+pending `crypto.subtle.digest(…)` holds nothing, and its end is no `holdHostIo` release (an
+untimed turn), so #935's row
 `setTimeout(()=>out('U'),1).unref();crypto.subtle.digest('SHA-256',new Uint8Array(1)).then(()=>busy(10))`
 (Node `U`, 30/30) prints nothing in parity while the product runs `U` (unit
 `timers-unref-idle.test.ts`, «a host promise's hold ends …»). The row was left out of

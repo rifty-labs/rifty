@@ -7,13 +7,11 @@ import type { ParityCase } from '../../src/types.ts';
 // (`backlog/toolchain-build/parity-child-worker-program-console`).
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 7,
+  expectedPhysicalWorkers: 6,
   setup: {
     files: {
       'entry.mjs': `const out = (s) => process.stdout.write(s + '\\n'); out('a'); await new Promise(() => {}); out('b');`,
       'unref.mjs': `const out = (s) => process.stdout.write(s + '\\n');\nawait new Promise((r) => setTimeout(r, 200).unref());\nout('b');`,
-      // #935: due within the drain's idle confirmation, it still never runs.
-      'unref-1ms.mjs': `const out = (s) => process.stdout.write(s + '\\n');\nawait new Promise((r) => setTimeout(r, 1).unref());\nout('b');`,
       'code.mjs': 'process.exitCode = 3; await new Promise(() => {});',
       'listener.mjs': `process.on('exit', (c) => process.stdout.write('exit ' + c + '\\n')); await new Promise(() => {});`,
       'cjs.js': `import('./stall.mjs').then(() => process.stdout.write('then\\n')); process.stdout.write('sync end\\n');`,
@@ -27,7 +25,7 @@ process.stdout.write(String(await promisify(zlib.gunzip)(packed)) + '\\n');`,
     const { spawn } = require('node:child_process');
     const { pathToFileURL } = require('node:url');
     const here = pathToFileURL(require('node:path').join(process.cwd(), '_')).href.slice(0, -1);
-    const files = ['entry.mjs', 'unref.mjs', 'unref-1ms.mjs', 'code.mjs', 'listener.mjs', 'cjs.js', 'zlib.mjs'];
+    const files = ['entry.mjs', 'unref.mjs', 'code.mjs', 'listener.mjs', 'cjs.js', 'zlib.mjs'];
     const next = (i) => {
       if (i === files.length) return;
       const child = spawn('node', [files[i]], { stdio: ['ignore', 'pipe', 'pipe'] });

@@ -5,7 +5,7 @@
  */
 import { primordials } from '@riftydev/io';
 import { withoutInsertions } from '../internal/async-context-text.ts';
-import { ref as keepaliveRef, unrefHostIo } from '../internal/event-loop-keepalive.ts';
+import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
 
@@ -36,7 +36,7 @@ const { add, delete: remove } = Set.prototype;
 export function holdHostIo(owner?: SameRealmCallbacks): () => void {
   if (!owner) {
     keepaliveRef();
-    return unrefHostIo;
+    return keepaliveUnref;
   }
   // The host promise can outlive the process that released it.
   let child: SameRealmCallbacks | undefined = owner.retired() ? undefined : owner;

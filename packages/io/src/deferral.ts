@@ -27,6 +27,12 @@ export function setProcessEndingProbe(probe: (owner?: unknown) => boolean): void
   isEnding = probe;
 }
 
+let onCompletion: () => void = () => {};
+/** runtime-js: a pool or task completion runs, a turn of Node's loop rifty does not time. */
+export function setCompletionProbe(probe: () => void): void {
+  onCompletion = probe;
+}
+
 /** io's own streams only: Node's `nextTick` queues nothing now. */
 export function tickRefused(): boolean {
   return !!readBuiltinUncached('process')?._exiting;
@@ -37,27 +43,40 @@ export function loopStopped(owner?: unknown): boolean {
   return isEnding(owner);
 }
 
-function defer(run: Run, refused: boolean, inCall?: Run): void {
+function defer(run: Run, refused: boolean, inCall?: Run, completion = false): void {
   if (!refused || typeof run !== 'function')
-    queueMicrotask(asyncContext.active ? bindFrame(run) : run);
+    queueMicrotask(
+      asyncContext.active ? bindFrame(admitted(run, completion)) : admitted(run, completion),
+    );
   else inCall?.();
 }
 
-function admit(run: Run, refused: boolean): void {
-  if (!refused) run();
+function admitted(run: Run, completion: boolean): Run {
+  return completion && typeof run === 'function'
+    ? () => {
+        onCompletion();
+        run();
+      }
+    : run;
+}
+
+function admit(run: Run, refused: boolean, completion = false): void {
+  if (!refused) admitted(run, completion)();
 }
 
 export const deferTick = (run: Run): void => defer(run, tickRefused());
 /** `inCall`: what Node does inside the call whatever follows (a submitted request's effect). */
-export const deferPool = (run: Run, inCall?: Run): void => defer(run, loopStopped(), inCall);
+export const deferPool = (run: Run, inCall?: Run): void => defer(run, loopStopped(), inCall, true);
 /** `owner`: the process the completion is delivered to, where it is not the active one. */
-export const deferTask = (run: Run, owner?: unknown): void => defer(run, loopStopped(owner));
+export const deferTask = (run: Run, owner?: unknown): void =>
+  defer(run, loopStopped(owner), undefined, true);
 /** A tick that submits a pool request (a file stream's open, its close), or the reverse. */
-export const deferTickThenPool = (run: Run): void => defer(run, loopStopped() || tickRefused());
+export const deferTickThenPool = (run: Run): void =>
+  defer(run, loopStopped() || tickRefused(), undefined, true);
 export const admitTick = (run: Run): void => admit(run, tickRefused());
-export const admitPool = (run: Run): void => admit(run, loopStopped());
+export const admitPool = (run: Run): void => admit(run, loopStopped(), true);
 /** `owner`'s task a host already delivers a task later (a thread's end, from the kernel). */
-export const admitTask = (run: Run, owner?: unknown): void => admit(run, loopStopped(owner));
+export const admitTask = (run: Run, owner?: unknown): void => admit(run, loopStopped(owner), true);
 
 /** `deferTick` for `destroy()`, where Node catches what reading `_exiting` throws: no tick then. */
 export function deferDestroyTick(run: Run): void {

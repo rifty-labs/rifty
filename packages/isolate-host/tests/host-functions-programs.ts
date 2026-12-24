@@ -56,6 +56,14 @@ process.on('exit', () => {
     stdout: 'late\n',
     exitCode: 0,
   },
+  "an unref'd timer armed in a settlement's job, a later job busy past its due: it runs (#935)": {
+    code: `require('rifty:host').echo(1).then(() => {
+  setTimeout(() => console.log('u'), 1).unref();
+  queueMicrotask(() => { const end = Date.now() + 10; while (Date.now() < end); });
+});`,
+    stdout: 'u\n',
+    exitCode: 0,
+  },
   'process.exit() does not wait for a pending call': {
     code: `const host = require('rifty:host');
 host.echo(1).then(() => console.log('never'));

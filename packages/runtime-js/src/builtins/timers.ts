@@ -15,6 +15,7 @@ import {
   loopIdleSince,
   loopTime,
   parkUntilLoopHeld,
+  unrefTimer,
 } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { hasUncountedSource } from '../internal/pending-imports.ts';
@@ -211,7 +212,7 @@ class Timeout {
       scope.refs += delta;
       scope.child.wake();
     } else if (delta > 0) keepaliveRef();
-    else keepaliveUnref();
+    else unrefTimer();
   }
 
   // Armed = own host handle + own hold if refed. The scope set is only for retirement.

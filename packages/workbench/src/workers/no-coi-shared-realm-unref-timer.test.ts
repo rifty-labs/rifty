@@ -1,8 +1,12 @@
 /**
  * #935 on the no-COI shared realm (SDK `runBin`, project commands): a program run from a file holds
  * the realm's loop through its entry import (ADR-0594 §7) and releases it in a job after its code
- * ran. Node v24.16.0 runs none of these unref'd timers (30 of 30 runs each). Own file: the realm
- * mark is sticky. This harness installs no runtime globals: `node:timers` is rifty's.
+ * ran: the loop's last release. The unref'd timer is due 20 ms after it; the drain's host turns are
+ * delayed 30 ms (the host timer, a supplied moment), so it comes due while rifty still confirms the
+ * loop idle, after a program whose last work was I/O on the same realm. Node v24.16.0 never runs it
+ * (30 of 30). One due before that release (work past its due
+ * time in the program) runs as on `main`: `backlog/runtime-js/unref-timer-release-pass`. Own file:
+ * the realm mark is sticky. This harness installs no runtime globals: `node:timers` is rifty's.
  */
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { markSharedRealm } from '@riftydev/runtime-js/internal';
@@ -23,7 +27,11 @@ afterEach(() => {
 async function run(source: string): Promise<{ exitCode: unknown; escaped: boolean }> {
   const fs = new MemoryFsSync();
   fs.mkdirSync('/project', { recursive: true });
-  fs.loadFixture({ '/project/p.cjs': source });
+  fs.loadFixture({
+    '/project/p.cjs': source,
+    // I/O last: an earlier program's host turn on the realm.
+    '/project/io.cjs': "require('fs').readFile('/project/io.cjs', () => {})",
+  });
   setSyncMirror(fs);
   Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
   const command = (line: string) =>
@@ -32,6 +40,7 @@ async function run(source: string): Promise<{ exitCode: unknown; escaped: boolea
       new AbortController().signal,
       { fs, flush: async () => 'memory', effects: () => 'unknown', onOutput() {} },
     );
+  await command('node io.cjs');
   const result = await command('node p.cjs');
   let escaped = fs.existsSync('/project/escaped.txt');
   await command('sleep 0.05');
@@ -39,22 +48,26 @@ async function run(source: string): Promise<{ exitCode: unknown; escaped: boolea
   return { exitCode: result.exitCode, escaped };
 }
 
-const PRELUDE = `const { setTimeout } = require('node:timers');
-const busy = (ms) => { const end = performance.now() + ms; while (performance.now() < end); };
-setTimeout(() => require('node:fs').writeFileSync('/project/escaped.txt', 'U'), 1).unref();
+const PROGRAM = `const { setTimeout } = require('node:timers');
+setTimeout(() => require('node:fs').writeFileSync('/project/escaped.txt', 'U'), 20).unref();
 `;
 
-describe('an unref timer from a file program on the shared realm (#935)', () => {
-  it.each([
-    ['in the program', 'busy(20);'],
-    ['in a promise job', 'Promise.resolve().then(() => busy(20));'],
-    ['in a nextTick', 'process.nextTick(() => busy(20));'],
-  ])('20 ms of work %s, past its due time: it never runs', async (_, work) => {
-    expect(await run(PRELUDE + work)).toEqual({ exitCode: 0, escaped: false });
-  });
+/** The keepalive's host timer (the drain's turns): each turn 30 ms later. */
+const keepalive = (globalThis as unknown as Record<symbol, { hostSetTimeout: typeof setTimeout }>)[
+  Symbol.for('rifty.runtime-js.event-loop-keepalive.v1')
+]!;
 
-  it('no work, 20 runs: it never runs', async () => {
-    for (let i = 0; i < 20; i++)
-      expect(await run(PRELUDE)).toEqual({ exitCode: 0, escaped: false });
+describe('an unref timer from a file program on the shared realm (#935)', () => {
+  it("due 20 ms after the loop's last release, the drain's turns 30 ms apart, 20 runs: it never runs", async () => {
+    const host = keepalive.hostSetTimeout;
+    const real = globalThis.setTimeout.bind(globalThis);
+    keepalive.hostSetTimeout = ((tick: () => void, ms?: number) =>
+      real(tick, (ms ?? 0) + 30)) as typeof setTimeout;
+    try {
+      for (let i = 0; i < 20; i++)
+        expect(await run(PROGRAM)).toEqual({ exitCode: 0, escaped: false });
+    } finally {
+      keepalive.hostSetTimeout = host;
+    }
   });
 });

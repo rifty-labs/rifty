@@ -22,6 +22,7 @@ import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import {
   drainProgramEntry,
+  forgetHostTurn,
   registerNodeEvalDrainLifecycle,
 } from '../internal/event-loop-keepalive.ts';
 import { nodeOptionGap } from '../internal/node-command-line.ts';
@@ -343,6 +344,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetNodeProcessFatal();
   forgetEntryEvaluation();
   forgetUncountedSources();
+  forgetHostTurn();
   startNodeProcess(opts.vfs, opts.cwd);
   const options = nodeStartupOptions();
   if (opts.kind === 'eval') {

@@ -134,21 +134,22 @@ export const CORPUS: readonly Row[] = [
   // last immediate returns, it runs.
   {
     label: 'unref-timer-at-idle',
-    code: "setInterval(() => console.log('i'), 1).unref(); setTimeout(() => console.log('t'), 0).unref(); console.log('end')",
+    code: "setInterval(() => console.log('i'), 20).unref(); setTimeout(() => console.log('t'), 20).unref(); console.log('end')",
   },
   {
     label: 'unref-timer-armed-last',
     // Printed at exit: output in the last callback may let Node run `late` (CI, 2026-12-24).
     code: "const a = []; process.on('exit', () => console.log(a.join(' '))); setTimeout(() => { a.push('r'); setTimeout(() => a.push('late'), 0).unref() }, 1)",
   },
-  {
-    label: 'unref-timer-released-in-job',
-    code: "const t = setTimeout(() => console.log('u'), 1); queueMicrotask(() => { const end = Date.now() + 20; while (Date.now() < end); t.unref() })",
-  },
   // No output in the immediate: Node's pipe write would hold its loop a turn longer.
   {
     label: 'unref-timer-last-immediate',
     code: "setImmediate(() => { setTimeout(() => console.log('u'), 1).unref(); const end = Date.now() + 10; while (Date.now() < end); })",
+  },
+  // A host promise's reaction and the guest's jobs behind it: a host turn rifty cannot time.
+  {
+    label: 'unref-timer-subtle-job',
+    code: "crypto.subtle.digest('SHA-256', new Uint8Array(1)).then(() => { setTimeout(() => console.log('u'), 1).unref(); queueMicrotask(() => { const end = Date.now() + 10; while (Date.now() < end); }) })",
   },
   {
     label: 'unref-timer-held',

@@ -81,6 +81,7 @@ export {
   deferTask,
   deferTick,
   deferTickThenPool,
+  setCompletionProbe,
   setProcessEndingProbe,
 } from './deferral.ts';
 export {

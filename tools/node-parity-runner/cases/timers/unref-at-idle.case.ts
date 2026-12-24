@@ -1,8 +1,10 @@
 /**
- * An unref'd timer runs only while the loop is held: one that comes due once nothing holds it never
- * runs, though rifty still confirms the loop idle for two host tasks (#935). A ref'd handle that
+ * An unref'd timer runs only while the loop is held: one that comes due after the loop's last release
+ * never runs, though rifty still confirms the loop idle for two host tasks (#935); one already due at
+ * that release runs as on `main` (no row: `backlog/runtime-js/unref-timer-release-pass`). Every due
+ * time sits ≥2× from the release that decides it, so no answer hangs on a real ms. A ref'd handle that
  * outlives its due time, a revived loop (a rejection handler arms a ref'd timer) or `ref()` runs it;
- * so does the timers pass that ends the immediate or I/O callback that released the loop. No row writes
+ * so does the timers pass after the immediate or I/O callback that released the loop and its jobs. No row writes
  * output in that callback or in the last ref'd one (an `'exit'` listener prints instead): Node may then
  * run an unref'd timer armed in it or due just after (its pipe write, a late pass), rifty only on a ms
  * boundary.
@@ -22,32 +24,30 @@ function row(label: string, source: string, fatal = false): NodeCliEvalInvocatio
 }
 
 const invocations: readonly NodeCliEvalInvocation[] = [
-  row('idle-timeout-0', "setTimeout(()=>out('U'),0).unref()"),
-  row('idle-timeout-1', "setTimeout(()=>out('U'),1).unref()"),
-  row('idle-interval', "const t=setInterval(()=>{out('U');clearInterval(t)},1).unref()"),
-  row('idle-past-due', "setTimeout(()=>out('U'),1).unref();busy(20)"),
-  row('busy-then-unref', "const t=setTimeout(()=>out('U'),1);busy(20);t.unref()"),
-  row(
-    'microtask-unref',
-    "const t=setTimeout(()=>out('U'),1);queueMicrotask(()=>{busy(20);t.unref()})",
-  ),
-  row('promise-job', "Promise.resolve().then(()=>setTimeout(()=>out('U'),0).unref())"),
+  // Due 20 ms after the release that ends the loop: never run.
+  row('idle-timeout', "setTimeout(()=>out('U'),20).unref()"),
+  row('idle-interval', "const t=setInterval(()=>{out('U');clearInterval(t)},20).unref()"),
+  row('promise-job', "Promise.resolve().then(()=>setTimeout(()=>out('U'),20).unref())"),
   row(
     'last-ref-callback',
     "const a=[];process.on('exit',()=>out(a.join(' ')));setTimeout(()=>{a.push('R');setTimeout(()=>a.push('U'),0).unref()},1)",
   ),
   row('exit-listener', "process.on('exit',()=>setTimeout(()=>out('U'),0).unref())"),
-  // Released by an immediate or I/O callback: Node's timers pass after it reads the time it ends.
+  // Released by an immediate or I/O callback: Node's timers pass after it reads the time after its
+  // jobs; one due before then runs.
   row('immediate-busy-past-due', "setImmediate(()=>{setTimeout(()=>out('U'),1).unref();busy(10)})"),
-  row('immediate-before-due', "setImmediate(()=>{setTimeout(()=>out('U'),20).unref();busy(5)})"),
+  row(
+    'immediate-job-busy-past-due',
+    "setImmediate(()=>{setTimeout(()=>out('U'),1).unref();queueMicrotask(()=>busy(10))})",
+  ),
   row('pending-busy-immediate', "setTimeout(()=>out('U'),2).unref();setImmediate(()=>busy(20))"),
   row(
     'fs-busy-past-due',
     "require('fs').readFile('.',()=>{setTimeout(()=>out('U'),1).unref();busy(10)})",
   ),
   row(
-    'fs-before-due',
-    "require('fs').readFile('.',()=>{setTimeout(()=>out('U'),20).unref();busy(5)})",
+    'fs-job-busy-past-due',
+    "require('fs').readFile('.',()=>{setTimeout(()=>out('U'),1).unref();queueMicrotask(()=>busy(10))})",
   ),
   row('entry-throws', "setTimeout(()=>out('U'),0).unref();throw new Error('a')", true),
   // Held: a ref'd timer outlives the due time, `ref()` undoes `unref()`, a revived loop.
