@@ -17,14 +17,17 @@ import { seedRegistryScenario } from './helpers/registry-lock.ts';
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const SCENARIO = 'bu-esbuild-direct';
 const LOCK = path(`../registry-locks/${SCENARIO}`);
-const FILES: Readonly<Record<string, string>> = {
-  'package.json': readFileSync(join(LOCK, 'package.json'), 'utf8'),
-  'build.mjs': readFileSync(path('../fixtures/fs-glob/build.mjs'), 'utf8'),
+const SOURCES = {
   'src/index.ts':
     "import { name } from './internal/name';\nexport default `index ${name}` as string;\n",
   'src/pages/home.tsx': "export default 'home' satisfies string;\n",
   'src/pages/home.test.ts': 'throw new Error("a test is no entry point");\n',
   'src/internal/name.ts': "export const name: string = 'inner';\n",
+};
+const FILES: Readonly<Record<string, string>> = {
+  ...SOURCES,
+  'package.json': readFileSync(join(LOCK, 'package.json'), 'utf8'),
+  'build.mjs': readFileSync(path('../fixtures/fs-glob/build.mjs'), 'utf8'),
 };
 /** What an agent types to look around a project. */
 const LIST = `node -p "fs.globSync('{src,*.mjs}/**', { exclude: ['src/pages'] }).sort().join()"`;
