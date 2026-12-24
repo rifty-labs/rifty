@@ -38,7 +38,7 @@ function gitDirOf({ fileSystem, root }: Repository): string {
 export class RepositoryBusyError extends Error {
   constructor(gitDir: string) {
     super(
-      `another git process has been writing '${gitDir}' for ${WAIT_MS / 1000} s; try again when it ends`,
+      `waited ${WAIT_MS / 1000} s for another git process that writes '${gitDir}'; try again when it ends`,
     );
     this.name = 'RepositoryBusyError';
   }

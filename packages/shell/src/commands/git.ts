@@ -2945,10 +2945,7 @@ async function runGit(
         return doNetwork(g, sub, args, ctx);
       case 'push': {
         const status = await doNetwork(g, sub, args, ctx);
-        const [to = '', ref] = args.slice(1).filter((arg) => !arg.startsWith('-'));
-        const untracked = isUrlLike(to) || (ref === undefined && args.includes('--tags'));
-        if (status === 0)
-          await warnSkippedHooks(untracked ? 'pushUntracked' : 'push', g, root, ctx);
+        if (status === 0) await warnSkippedHooks('push', g, root, ctx);
         return status;
       }
     }

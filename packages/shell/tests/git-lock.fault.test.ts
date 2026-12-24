@@ -167,7 +167,7 @@ describe('git writers of one repository [fault: concurrent-same-key]', () => {
           exitCode: 128,
           stdout: '',
           stderr:
-            "fatal: another git process has been writing '/repo/.git' for 5 s; try again when it ends\n",
+            "fatal: waited 5 s for another git process that writes '/repo/.git'; try again when it ends\n",
         });
       });
       expect(await git('add a')).toEqual(done);

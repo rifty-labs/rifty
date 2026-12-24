@@ -5,7 +5,7 @@
 
 ### Changed
 
-- Of two git commands that write one repository at once the second waits for the first; when the first still writes after 5 s, the second is refused with status 128. git refuses the second at once.
+- Of two git commands that write one repository at once the second waits for its turn, and after 5 s of waiting is refused with status 128. git refuses the second at once.
 - After `cd` through a link, git works on the repository that holds the link's target, as git does.
 
 ### Fixed

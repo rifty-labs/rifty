@@ -321,14 +321,9 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       const pushed = await shell.run('git push origin main');
       expect(pushed.exitCode, pushed.stderr).toBe(0);
       expect(pushed.stderr).toContain(
-        'git hooks do not run in rifty: skipped pre-push, reference-transaction',
+        'git hooks do not run in rifty: skipped pre-push (.git/hooks)',
       );
       expect(host('-C', 'sink.git', 'log', '--format=%s', 'main')).toBe('sent\n');
-      // A tag has no remote-tracking ref: git starts `pre-push` alone.
-      await shell.run('git tag v1');
-      expect((await shell.run('git push origin --tags')).stderr).toContain(
-        'skipped pre-push (.git/hooks)',
-      );
       expect(stdin.faults).toEqual([]);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
