@@ -145,6 +145,10 @@ export type CheckoutResult =
       /** Local changes carried over, as git lists them. */
       kept: { change: 'A' | 'M' | 'D'; path: string }[];
       previousRef: string | undefined;
+      /** A detached HEAD that moved: where it was, and its commits no ref reaches, newest first. */
+      left:
+        | { oid: string; subject: string; behind: { oid: string; subject: string }[] }
+        | undefined;
       headSubject: string;
     }
   | { op: 'restore'; restored: string[] };
