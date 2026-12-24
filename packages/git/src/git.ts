@@ -9,6 +9,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git, {
+  Errors,
   type FsClient,
   type HttpClient,
   type ServerRef,
@@ -23,7 +24,6 @@ import {
   PathspecError,
   assertCorsReachable,
   assertSupportedTransport,
-  isGitNotFound,
   mapGitNetworkError,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
@@ -34,6 +34,7 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { refNamed } from './refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { shallowCommits } from './shallow.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
@@ -214,11 +215,11 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
-      // A branch `1234` comes before the commit whose id starts so.
-      if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
-      return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
-    });
+    const named = await refNamed({ fs: carrier.fs, dir }, ref);
+    if (named) return named.oid;
+    // A branch `1234` comes before the commit whose id starts so.
+    if (!/^[0-9a-f]{4,39}$/i.test(ref)) throw new Errors.NotFoundError(ref);
+    return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
   };
 
   const peelTag = async (oid: string): Promise<{ oid: string; type: string }> => {

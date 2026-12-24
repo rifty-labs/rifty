@@ -1,5 +1,3 @@
-import git from 'isomorphic-git';
-import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { isRef } from './ref-name.ts';
@@ -61,6 +59,50 @@ export async function branchNames(repo: Repo): Promise<string[]> {
     .map((ref) => ref.slice('refs/heads/'.length));
 }
 
+/** git follows no longer row of symbolic refs. */
+const MOST_READ = 5;
+
+/**
+ * The commit or tag a ref leads to; nothing for a broken one. `git.resolveRef` takes the target of a
+ * symbolic ref for a short name, and never ends on one that leads to itself.
+ */
+async function follow(
+  { fs, dir }: Repo,
+  packed: ReadonlyMap<string, string>,
+  ref: string,
+): Promise<string | undefined> {
+  const gitdir = await gitdirOf(fs, dir);
+  let at = ref;
+  for (let read = 0; read < MOST_READ; read++) {
+    const file = await fs.promises.readFile(`${gitdir}/${at}`, 'utf8').catch(absentOnProbe);
+    const value = file === false ? (packed.get(at) ?? '') : withoutEnd(String(file));
+    const [, target] = /^ref:\s*(.*)$/.exec(value) ?? [];
+    if (target === undefined) return /^[0-9a-f]{40}(?=\s|$)/i.exec(value)?.[0].toLowerCase();
+    at = target;
+  }
+  return undefined;
+}
+
+/** The refs a short name may mean, git's choice first. */
+const meant = (name: string): string[] => [
+  ...['', 'refs/', 'refs/tags/', 'refs/heads/', 'refs/remotes/'].map((at) => `${at}${name}`),
+  `refs/remotes/${name}/HEAD`,
+];
+
+/** The ref git takes for a name: the first that is not broken. A `HEAD` of `.git` comes first. */
+export async function refNamed(
+  repo: Repo,
+  name: string,
+): Promise<{ ref: string; oid: string } | undefined> {
+  if (!isRef(`refs/${name}`)) return undefined;
+  const packed = await packedRefs(repo);
+  for (const ref of meant(name)) {
+    const oid = await follow(repo, packed, ref);
+    if (oid !== undefined) return { ref, oid };
+  }
+  return undefined;
+}
+
 /**
  * Every ref that leads to an object, by full name. packed-refs is read once: `git.resolveRef` reads
  * the whole of it for each ref.
@@ -80,9 +122,7 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
       continue;
     }
     // Nothing for `origin/HEAD` of a branch the remote no longer has.
-    const oid = await git.resolveRef({ ...repo, ref }).catch((error: unknown) => {
-      if (!isGitNotFound(error)) throw error;
-    });
+    const oid = await follow(repo, packed, ref);
     if (oid) refs.set(ref, { oid, loose, target: value.slice('ref: '.length) });
   }
   return refs;
@@ -90,9 +130,7 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
 
 /** The refs a short name answers to, git's choice first. */
 export function refsNamed(refs: ReadonlyMap<string, RefValue>, name: string): string[] {
-  const under = ['', 'refs/', 'refs/tags/', 'refs/heads/', 'refs/remotes/'];
-  const full = [...under.map((prefix) => `${prefix}${name}`), `refs/remotes/${name}/HEAD`];
-  return full.filter((ref) => refs.has(ref));
+  return meant(name).filter((ref) => refs.has(ref));
 }
 
 /**

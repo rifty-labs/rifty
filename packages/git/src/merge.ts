@@ -9,7 +9,7 @@ import { CheckoutConflictError, MergeRefusedError, isGitNotFound } from './error
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
-import { type RefValue, readRefs, refsNamed } from './refs.ts';
+import { refNamed } from './refs.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
@@ -39,8 +39,10 @@ export async function mergeRef(
 ): Promise<MergeSummary> {
   const { fs, dir } = repo;
   const { author, committer = author, fastForwardOnly, cwd } = input;
-  const ref = await refOf(repo, input.theirs);
-  const theirs = await repo.resolveRevision(ref?.oid ?? input.theirs);
+  // Of an id a branch is called by it gives the name only: the id stands for itself.
+  const named = await refNamed(repo, input.theirs);
+  if (named?.ref === 'FETCH_HEAD') throw new NotImplementedError(`git.${feature}.fetch-head`);
+  const theirs = await repo.resolveRevision(input.theirs);
   const summary = { oid: theirs, alreadyMerged: false, fastForward: false, mergeCommit: false };
   const ours = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
   await repo.preflight([ours, theirs].filter((oid) => oid !== undefined));
@@ -67,10 +69,10 @@ export async function mergeRef(
   const branch = await git.currentBranch({ fs, dir });
   // git leaves the name out for these two.
   const into = branch === 'main' || branch === 'master' ? '' : ` into ${branch || 'HEAD'}`;
-  const subject = `${input.message ?? `Merge ${described(input.theirs, ref?.name)}`}${into}`;
+  const subject = `${input.message ?? `Merge ${described(input.theirs, named?.ref)}`}${into}`;
   // An annotated tag brings its own message.
-  const annotated = ref !== undefined && ref.oid !== theirs;
-  const { tag } = annotated ? await git.readTag({ fs, dir, oid: ref.oid }) : { tag: undefined };
+  const read = named && (await git.readObject({ fs, dir, oid: named.oid, format: 'parsed' }));
+  const tag = read?.type === 'tag' ? (read.object as { message: string }) : undefined;
   const message = tag ? `${subject}\n\n${tag.message}` : subject;
   const parent = [ours, theirs];
   const oid = await git.commit({
@@ -108,15 +110,6 @@ export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promi
   });
   await advance(repo, 'cherry-pick', ours, made, false, input.cwd);
   return made;
-}
-
-/** The ref a name stands for. A whole id stands for itself: a branch called so gives only its name. */
-async function refOf(repo: MergeRepo, short: string) {
-  const refs = await readRefs(repo);
-  const [name] = refsNamed(refs, short);
-  if (name === undefined) return undefined;
-  const isId = /^[0-9a-f]{40}$/i.test(short);
-  return { name, oid: isId ? short.toLowerCase() : (refs.get(name) as RefValue).oid };
 }
 
 /**

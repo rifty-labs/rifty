@@ -114,6 +114,36 @@ it('merge of a commit id that a branch is called by', async () => {
   expect((await rifty(...subject)).stdout).toBe(`Merge branch '${id}'\n`);
 });
 
+it.each([
+  ['a ref that leads to itself', 'refs/heads/loop', 'ref: refs/heads/loop\n'],
+  ['a broken tag of its name', 'refs/tags/side', 'main~0\n'],
+])('merge of a branch beside %s', async (_, ref, text) => {
+  // No `fsck` here: such a ref is an error to it.
+  const { write, oracle, rifty, files, hostFiles } = await diverged();
+  write(`.git/${ref}`, text);
+  expect(oracle('merge', 'side').status).toBe(0);
+  expect(await rifty('merge', 'side')).toMatchObject({ status: 0 });
+  expect(files()).toEqual(hostFiles());
+  expect((await rifty('branch')).stdout).toBe(oracle('branch').stdout);
+});
+
+it.each([
+  // git merges what was fetched: more than one commit maybe, and not all it lists.
+  ['FETCH_HEAD', 'FETCH_HEAD', 'fatal: Not implemented: git.merge.fetch-head\n'],
+  ['a remote whose HEAD leads nowhere', 'origin', 'fatal: Could not find origin.\n'],
+])('merge of %s: refused', async (_, name, stderr) => {
+  const { write, both, rifty, state } = await diverged();
+  // A branch of the name must not go for it.
+  await both('branch', 'FETCH_HEAD', 'side');
+  await both('branch', 'refs/remotes/origin/gone', 'side');
+  write('.git/refs/remotes/origin/HEAD', 'ref: refs/remotes/origin/gone\n');
+  const id = (await rifty('log', '-n', '1', '--format=%H', 'side')).stdout.trim();
+  write('.git/FETCH_HEAD', `${id}\tnot-for-merge\tbranch 'x' of y\n`);
+  const before = state();
+  expect(await rifty('merge', name)).toMatchObject({ stderr });
+  expect(state()).toEqual(before);
+});
+
 it('an undone change does not come back with an older branch', async () => {
   const repo = await pair();
   const { both, write } = repo;
