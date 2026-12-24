@@ -27,6 +27,9 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | a remote with a `^refs/heads/<name>` fetch line | makes `<name>` without an upstream | `Not implemented: git.fetch.negative-refspec`, nothing changes |
 | `switch <name> --` | switches | `Not implemented: git.switch.` |
 | `checkout -f` on an unborn branch | `fatal: You are on a branch yet to be born` | `fatal: Could not find refs/heads/<name>.` |
+| two changed files `d/x`, `d/y` in a directory that becomes the file `d` | refusal names `d/x` | names both |
+| `d/x` there staged, then edited again | one block of local changes | the block twice |
+| `git rm --cached d/x`, then the untracked file `d` in place of the directory | `d` would be overwritten | overwritten, and once more as removed |
 
 `git status` has the upstream lines too. Contract sketch: one count of commits on each side for both
 commands; RED rows go into the table test beside git.
