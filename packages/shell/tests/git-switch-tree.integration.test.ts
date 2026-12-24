@@ -257,6 +257,23 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
     (r) => r.git('mv', 'fd', 'moved').link('moved', 'fd').git('reset', '-q'),
   ],
   'repository where the start has a file': [(r) => r.mkdir('gone').git('init', '-q', 'gone')],
+  'file deep in a directory where the start has a file': [(r) => r.write('gone/a/b/c', 'mine\n')],
+  'directories alone where the start has a file': [(r) => r.mkdir('gone/a/b').mkdir('gone/c')],
+  'changed file in a directory that becomes a file, the caller in it': [
+    (r) => r.write('fd/x', 'mine\n'),
+    'checkout -b n other',
+    'fd',
+  ],
+  'directories in the place of a file out of the index, the caller below': [
+    (r) => r.git('rm', '-q', 'added').mkdir('added/in'),
+    'checkout -b n other',
+    'added/in',
+  ],
+  'directories in the place of a file out of the index, the caller there': [
+    (r) => r.git('rm', '-q', 'added').mkdir('added/in'),
+    'checkout -b n other',
+    'added',
+  ],
   'unfinished merge': [unmerged],
   'unfinished merge, dropped': [unmerged, 'checkout -f main'],
   'unfinished merge, dropped for another branch': [unmerged, 'checkout -f other'],
@@ -488,6 +505,25 @@ const IGNORED: Record<string, { setup: (r: Repo) => void; git: string; rifty: st
       'error: The following untracked working tree files would be overwritten by checkout:\n\tgone\nPlease move or remove them before you switch branches.\nAborting\n',
   },
 };
+it.each<[string, (r: Repo) => void, cwd: string, err: string]>([
+  [
+    'an empty .git in a directory where the start has a file',
+    (r) => r.mkdir('gone/in/.git'),
+    '',
+    'error: Updating the following directories would lose untracked files in them:\n\tgone\n\nAborting\n',
+  ],
+  [
+    'the caller below a directory where the start has a file',
+    (r) => r.mkdir('gone/in'),
+    'gone/in',
+    'error: Refusing to remove the current working directory:\n\tgone/in\n\nAborting\n',
+  ],
+])('%s: git goes on, rifty refuses', async (_, setup, cwd, err) => {
+  const { git, rifty } = await both(setup, 'checkout other', cwd);
+  expect(git.code).toBe(0);
+  expect([rifty.code, rifty.head, rifty.err]).toEqual([1, 'ref: refs/heads/main\n', err]);
+});
+
 it.each(Object.keys(IGNORED))('%s: git overwrites it, rifty refuses for now', async (name) => {
   const row = IGNORED[name] as (typeof IGNORED)[string];
   const { git, rifty } = await both(row.setup, 'checkout -b n other');

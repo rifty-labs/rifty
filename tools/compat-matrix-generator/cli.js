@@ -536,7 +536,7 @@ const matrices = [
       [
         '`switch <branch>` / `-c`·`-C <name> [<start>]` / `--detach [<commit>]`',
         '⚠️',
-        "The same move as `checkout`, with its limits. `switch --detach` prints the HEAD-line ONLY (no advisory). A non-`--detach` commit → git's `fatal: a branch is expected, got commit` (exit 128); a name that is neither a branch nor any ref → `fatal: invalid reference: <name>` (exit 128); `switch -` (previous branch) → `NotImplementedError('git.switch.previous')` (no reflog)",
+        "The same move as `checkout`, with its limits. A `.git` of any kind in a directory that becomes a file refuses both; git passes over one that is no repository, and deletes it. `switch --detach` prints the HEAD-line ONLY (no advisory). A non-`--detach` commit → git's `fatal: a branch is expected, got commit` (exit 128); a name that is neither a branch nor any ref → `fatal: invalid reference: <name>` (exit 128); `switch -` (previous branch) → `NotImplementedError('git.switch.previous')` (no reflog)",
       ],
       [
         '`restore [--staged] [--source=<tree>] <pathspec>`',
