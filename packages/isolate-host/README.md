@@ -455,13 +455,22 @@ await sandbox.destroy();
 - **Intake.** `registerTemplate(bytes)` or `createSandbox({ template: bytes })` accepts gzip or br,
   profile `replay` or `frozen`, and decodes an artifact once per process, concurrent calls included
   (the same bytes again cost a sha256 of them); your buffer is read at the call. The artifact is
-  your CI's output, trusted input: no decompression bound beyond Node's own. The decode is
-  synchronous: your event loop waits for it — the four libraries: about 5 s (2026-12-21, i5-13600KF; watched daily by
-  `scripts/measure-edges.mjs`), most of it the guest loader's analysis of each template `.js` / `.cjs`, run once
-  here so that no `exec` runs it again (ADR-0572 Corrections 2026-12-21; the rows `registerTemplate` below predate
-  it); a template of 12 000 levels (one file under a chain, a tar without directory entries)
-  about 3 s (2026-12-07, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the same chain
-  with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). A chain
+  your CI's output, trusted input: no decompression bound beyond Node's own. The decode runs on a
+  thread of its own — a `worker_threads` worker of your process per artifact, terminated once it
+  answered (ADR-0572 Corrections 2026-12-24) — so your event loop keeps running; on it stay the
+  artifact's sha256 and copy and the pack's index. The four libraries: your event loop's longest gap
+  about 40 ms, the registration about 3.5 s, your process's peak RSS about 620 MiB; two such artifacts at
+  once decode side by side (no queue: about 3.6 s for both, their memory adds up, about 1.1 GiB)
+  (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`). Most of the decode is the guest
+  loader's analysis of each template `.js` / `.cjs`, run once here so that no `exec` runs it again
+  (ADR-0572 Corrections 2026-12-21; the rows `registerTemplate` below predate it). A template of 12 000
+  levels (one file under a chain, a tar without directory entries): about 2 s of your event loop (its
+  index) of a 4 s registration (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the
+  same chain with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). The
+  thread takes none of your process's command-line options; `NODE_OPTIONS` (its preloads run there too)
+  and V8's flags apply; under `--permission` it needs `--allow-worker`. It holds your process as pending
+  I/O would; `process.exit` ends it. A decode out of heap rejects `ERR_WORKER_OUT_OF_MEMORY`, your
+  process lives on. A chain
   costs the square of its depth: its pack holds each entry's whole path, its budget charges each
   entry's depth and path (12 000 levels: a 276 MiB pack, a 6.7 GiB budget); no depth or size
   ceiling is declared (backlog `distribution/isolate-host-template-pack-quadratic-in-depth`). br carries no
@@ -519,7 +528,7 @@ Node's young generation per isolate (§What the guest gets) 364–366 / 378–38
 
 On the layer alone (not paired): `exec` of a new worker (spawn, the template received, a cold compile)
 376 / 712 / 1 108 ms empty / pdf / xlsx alone, 919 [868…978] ms pdf 8 at once; docx / pptx warm 366 / 364;
-`registerTemplate` 649 / 12 ms (first / the same bytes; first about 3.5 s since the loader's analysis at intake, §Sandbox template, Intake);
+`registerTemplate` 649 / 12 ms (first / the same bytes; first about 3.5 s since the loader's analysis at intake, off your event loop since ADR-0572 Corrections 2026-12-24, §Sandbox template, Intake);
 `createSandbox({ template })` 0.02 ms; an idle sandbox 14 KiB (after a `list` of everything 3.6 MiB, after the next
 run 0.24 MiB); host `writeFile` 10 KiB 0.07 ms (into `pdf-lib` 0.38), `list('/node_modules')` 0.02 ms.
 A worker keeps its templates: one worker served 120 empty runs in a row, two 120 pdf runs (the second from run 103), two 80 xlsx runs

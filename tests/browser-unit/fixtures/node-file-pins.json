@@ -742,6 +742,7 @@
     "esm-import-binding-corpus-sample-require": "node",
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
+    "package-self-import": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",
       "stderr": "",
@@ -1596,6 +1597,7 @@
     "esm-import-binding-corpus-sample-require": "node",
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
+    "package-self-import": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",
       "stderr": "",
@@ -1620,6 +1622,19 @@
     "worker-threads-exit-while-workers-start": "node",
     "worker-threads-exit-beside-spinning-worker": "node",
     "worker-threads-child-of-a-thread": "node",
+    "worker-thread-fd-write-while-creator-ends": "node",
+    "worker-thread-fd-writeSync-while-creator-ends": "node",
+    "worker-thread-fd-write-while-creator-ends-exit": "node",
+    "worker-thread-fd-writeSync-while-creator-ends-throw": {
+      "stdout": "main 1\nmain 2\nthread writeSync\nmain 3 true\n",
+      "stderr": "thread 2\nUncaught Error: boom (<root>/main.js:11)\n",
+      "exitCode": 1
+    },
+    "worker-thread-fd-order-with-main-thread": "node",
+    "worker-thread-fd-past-captured-streams": "node",
+    "worker-thread-fd-wasi-past-captured-streams": "node",
+    "worker-thread-fd-reader-throws": "node",
+    "child-crash-report-reader-throws": "node",
     "worker-threads-terminate-in-exit-listener-exit": "node",
     "worker-threads-terminate-in-exit-listener-natural": "node",
     "worker-threads-terminate-in-exit-listener-uncaught": {

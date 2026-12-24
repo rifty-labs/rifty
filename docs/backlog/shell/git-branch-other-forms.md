@@ -41,7 +41,6 @@ Smaller differences, same table:
 | an upstream of a ref whose first fetch line has a source outside `refs/heads` (`+refs/pull/*/head:refs/remotes/origin/pr/*`) | `branch.<x>.merge` is `refs/pull/42/head` | with `-u`, `--track`: `is not a branch`, exit 128; without them the new branch follows none |
 | an upstream by a branch that is a symbolic ref to another symbolic ref | the last of them | the one in the middle |
 | `%(refname:short)` of a branch named as a file in `.git` (`ORIG_HEAD`); with `core.warnAmbiguousRefs=false` | `heads/ORIG_HEAD`; as short as can be | `ORIG_HEAD`; not read |
-| `-r --contains <commit>`, a remote branch that holds an annotated tag | listed by the commit of the tag | left out |
 | `advice.setUpstreamFailure=false`; `branch.autoSetupMerge=bogus` with `-u`, `--track` | no hint; `bad boolean config value`, exit 128 | the hint; the upstream is set |
 | `branch.<x>.merge=main` (no `refs/heads/`) with remote `.`: `%(upstream)` | `refs/heads/main` | `main` |
 | `-u old side` where the commit of `old` is lost; `-u HEAD:f`, `-u FETCH_HEAD`; `--contains HEAD:f` | `not a valid branch point`; `is not a branch`; `is a blob, not a commit` | that it does not exist, twice; `malformed object name` |

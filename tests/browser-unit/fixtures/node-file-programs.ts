@@ -72,6 +72,7 @@ import {
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import packageSelfImportCase from '../../../tools/node-parity-runner/cases/modules/package-self-import.case.ts';
 import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
@@ -90,6 +91,7 @@ import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 import { workerTerminateCutPrograms } from './worker-terminate-cut-programs.ts';
+import { workerThreadFdPrograms } from './worker-thread-fd-programs.ts';
 import { workerThreadHostPrograms } from './worker-thread-host-programs.ts';
 import { workerTransferListPrograms } from './worker-transfer-list-programs.ts';
 
@@ -399,6 +401,11 @@ console.log(JSON.stringify({
     name: 'esm-then-export',
     files: { 'main.mjs': thenExportCase.code, ...thenExportCase.setup?.files },
     argv: ['main.mjs'],
+  },
+  {
+    name: 'package-self-import',
+    files: { 'main.js': packageSelfImportCase.code, ...packageSelfImportCase.setup.files },
+    argv: ['main.js'],
   },
   // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` (`Module`)").
   {
@@ -729,6 +736,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
+  ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
   ...exitOutputSealPrograms,

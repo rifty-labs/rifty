@@ -38,24 +38,12 @@ In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`):
 
-On main and PR #803, a parent's `child.disconnect()` emits inside the call.
-A listener throw reaches the caller. Node queues the event. Revisit delivery
-when the browser stream-core switch (`stream-core-node-sources`) gives each
-child its own nextTick queue. Two sends then immediate exit, parent disconnects
-on the first message (`child_process-exit-hook.test.ts`, `returned false`
-records `connected` after the call).
-
-| Host | Events |
-|---|---|
-| Node 24.16.0 | `one, returned false, two, disconnect, exit` |
-| main `650a7269c` | `disconnect, exit, one, returned false, two` |
-| PR #803 | `one, disconnect, returned false, two, exit` |
-
 PR #803 checks whether Node would admit the tick. Call
 `disconnect()` in an exit listener, throw, catch the throw, clear `_exiting`
 and end the leaf's stdin. Node 24.16.0 logs `hook;connected false;after;cancel;ERR_IPC_DISCONNECTED;`.
 The tick refused during exit never emits `disconnect`. PR #803 stops after
 `cancel`. Main emits `disconnect` inside the hook and also misses the error.
+PR #1054 gave the channel Node's ticks and that error; this program was not run again.
 
 A fork can already have a kernel outcome when its parent aborts from
 `spawn` or `disconnect`. In the Node 24.16.0 probe the leaf runs
@@ -64,6 +52,17 @@ PR #803 emit `ABORT_ERR` and set `killed`. Node reported SIGTERM in both
 runs. The same-realm child kept exit 0 on main and PR #803.
 
 PR #803 `cdccde0d3`, in-process `spawn('/bin/sh', ['-c', 'echo hello'], {signal})` with unread stdout: unlike Node 24.16.0 and main `650a7269c`, the child retained the signal and its 1 MiB abort reason until drain and close (12/12 with `--expose-gc`, none retained after each close).
+
+COI Workbench, a fork child that sends 125 messages, calls `process.disconnect()` and exits 5 (PR #1441
+review, 2026-12-24, the base alike). A parent blocked meanwhile gets `125 messages, disconnect, exit`; Node
+24.16.0: `125 messages, exit, close, disconnect` (12 of 12). A parent that is not blocked gets `disconnect`
+before `exit` in both.
+
+COI, the same review, `child.stdin` (whether before #1441 too: not measured). A child that exits with a
+write under way: Node gives the stream's `error` and `close` before the child's `exit`, here after. `stdin.end(cb)`
+inside the `exit` listener: here `cb` gets `ERR_STREAM_DESTROYED`, Node does not call it.
+A `fork` that cannot start: `error`, `disconnect`, `close` as in Node, but `connected` is already false in
+the `error` listener (Node: true).
 
 Other root listener differences on main `650a7269c` and PR #803, in-process.
 

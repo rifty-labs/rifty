@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
+import { openPastDeadline } from './opfs-setup.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -8,7 +9,9 @@ async function run() {
     crypto.randomUUID(),
     { create: true },
   );
-  const { fsSync, vfs } = await installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs: 30 });
+  const { fsSync, vfs } = await openPastDeadline(30, (ioReportTimeoutMs) =>
+    installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs }),
+  );
   await vfs.mkdir('/tree');
   await vfs.writeFile('/tree/a', new Uint8Array([0, 255, 128, 1]));
   await vfs.utimes('/tree/a', 12000, 34000);

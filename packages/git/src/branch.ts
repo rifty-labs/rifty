@@ -14,7 +14,14 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { commitsOnlyIn, subjectOf, tipsWith } from './left-behind.ts';
+import {
+  type History,
+  aheadBehind,
+  commitOf,
+  commitUnder,
+  subjectOf,
+  tipsWith,
+} from './left-behind.ts';
 import { type RefValue, readRefs, refDeleter, shortName, withoutEnd } from './refs.ts';
 import {
   type Repo,
@@ -253,11 +260,11 @@ async function remove(
     const deleted = at.target ?? at.oid;
     if (remote || force) return { name, deleted, warnings: [] };
     const within = async (oid: string) =>
-      (await commitsOnlyIn({ fs, dir, cache }, at.oid, [oid])).length === 0;
+      (await aheadBehind({ fs, dir, refs, cache }, at.oid, oid)).ahead === 0;
     const upstream = await upstreamOf(repo, name);
-    const base = upstream && refs.get(upstream);
+    const base = await tipOf({ fs, dir, refs, cache }, upstream);
     const inHead = head !== undefined && (await within(head));
-    const merged = base ? await within(base.oid) : inHead;
+    const merged = base ? await within(base) : inHead;
     const warnings: string[] = [];
     if (merged !== inHead) {
       warnings.push(
@@ -308,20 +315,22 @@ async function remove(
   return { deletions };
 }
 
+/** The commit an upstream is at; a tag can be one too. */
+async function tipOf(repo: History, ref = ''): Promise<string | undefined> {
+  const oid = repo.refs.get(ref)?.oid;
+  return oid && commitUnder(repo, oid);
+}
+
 /** The local or the remote branches, by name. */
 export async function listBranchEntries(
   repo: BranchRepo,
   { local, remote, verbose, follows, contains }: BranchQuery,
 ): Promise<BranchEntry[]> {
   const { fs, dir } = repo;
-  const cached = { fs, dir, cache: {} };
+  const refs = await readRefs(repo);
+  const cached: History = { fs, dir, refs, cache: {} };
   const wanted: string[] = [];
   for (const rev of contains ?? []) wanted.push(await repo.resolveRevision(rev));
-  const refs = await readRefs(repo);
-  const subject = async (oid: string) => {
-    const { commit } = await git.readCommit({ ...cached, oid });
-    return subjectOf(commit.message);
-  };
   let entries: BranchEntry[] = [];
   const current = await currentOf(repo);
   if (local && current === undefined) {
@@ -343,10 +352,15 @@ export async function listBranchEntries(
     }
   }
   if (contains) {
-    const tips = entries.map(({ oid }) => oid);
+    // A remote branch may hold a tag.
+    const commits = new Map<BranchEntry, string | undefined>();
+    for (const entry of entries) commits.set(entry, await commitUnder(cached, entry.oid));
+    const tips = [...commits.values()].filter((oid) => oid !== undefined);
     const having: ReadonlySet<string>[] = [];
     for (const oid of wanted) having.push(await tipsWith(cached, oid, tips));
-    entries = entries.filter(({ oid }) => having.some((those) => those.has(oid)));
+    entries = entries.filter((entry) =>
+      having.some((those) => those.has(commits.get(entry) ?? '')),
+    );
   }
   if (follows) {
     for (const entry of entries) {
@@ -354,25 +368,22 @@ export async function listBranchEntries(
     }
   }
   if (!verbose) return entries;
-  return Promise.all(
-    entries.map(async (entry) => {
-      const upstream = entry.kind === 'local' ? await upstreamOf(repo, entry.name) : undefined;
-      const base = upstream === undefined ? undefined : refs.get(upstream)?.oid;
-      return {
-        ...entry,
-        subject: await subject(entry.oid),
-        upstream:
-          upstream === undefined
-            ? undefined
-            : {
-                name: shortName(refs, upstream),
-                gone: !base,
-                ahead: base ? (await commitsOnlyIn(cached, entry.oid, [base])).length : 0,
-                behind: base ? (await commitsOnlyIn(cached, base, [entry.oid])).length : 0,
-              },
-      };
-    }),
-  );
+  // One after another: a commit is read once for all of them.
+  for (const [i, entry] of entries.entries()) {
+    const ref = entry.kind === 'local' ? await upstreamOf(repo, entry.name) : undefined;
+    const base = await tipOf(cached, ref);
+    // At one commit there is nothing to compare: git does not look at its parents.
+    const apart = base && base !== entry.oid && (await aheadBehind(cached, entry.oid, base));
+    entries[i] = {
+      ...entry,
+      subject: subjectOf((await commitOf(cached, entry.oid)).message),
+      upstream:
+        ref === undefined
+          ? undefined
+          : { name: shortName(refs, ref), gone: !base, ...(apart || { ahead: 0, behind: 0 }) },
+    };
+  }
+  return entries;
 }
 
 const encoder = new TextEncoder();
@@ -409,6 +420,11 @@ function assertRead(config: string, included = false): void {
 /** The ref a branch follows, by its config and what the remote fetches. */
 async function upstreamOf(repo: Repo, name: string): Promise<string | undefined> {
   assertRead(await configText(repo), true);
+  const own = `${await gitdirOf(repo.fs, repo.dir)}/config.worktree`;
+  const more = (await repo.fs.promises.readFile(own, 'utf8').catch(absentOnProbe)) || '';
+  if (/^\s*\[\s*(branch|remote|include)/im.test(String(more))) {
+    throw new NotImplementedError('git.config', '.git/config.worktree');
+  }
   const remote = await configOf(repo, `branch.${name}.remote`);
   // Of several, which `branch -M` onto a branch with an upstream leaves, git takes the first.
   const [merge] = await git.getConfigAll({ ...repo, path: `branch.${name}.merge` });

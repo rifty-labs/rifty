@@ -1729,6 +1729,7 @@ describe('generated dimension: symlink to ., parent (..), and sibling dir (with/
     mkd(`${base}/jail/a/b/sib`, 0o755);
     mkf(`${base}/jail/a/b/sib/s`, 's', 0o644);
     const w = `${base}/jail/a/b/workspace`;
+    mkd(w, 0o755); // the dump prints its mode: not the umask's
     mkd(`${w}/d`, 0o750);
     mkf(`${w}/d/a`, 'da', 0o644);
     mkd(`${w}/sibdir`, 0o755);

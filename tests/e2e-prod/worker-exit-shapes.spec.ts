@@ -9,16 +9,10 @@ import {
 } from '../e2e/helpers/playground.ts';
 
 /**
- * PROD-build acceptance for #614: `process.exit()` beside nested Workers leaves none behind. A kernel
- * child blocks in `exit()` unless it has ever created a Worker (ADR-0548 notice drop). In a production
- * build the node-entry bundle spawns through its own kernel copy while `process` comes from the kernel
- * bundle (traps: prod-dual-copy-buffer), so the latch is realm-wide (the split itself: kernel
- * `spawn-worker-latch.fault.test.ts`). This row proves the shipped build: exit codes, output and no
- * Worker left. Shapes here leave 0 Workers on main too; `terminate(); exit()` and an
- * async child then `exit()` leak on main in prod (backlog kernel/nested-worker-notice-drop-residuals).
- * Node v24.16.0 (5/5 each): the exit codes and `TX|` rows below; `TX|late` never prints. A realm
- * that created a Worker may print it (declared: compat process.md «Work already queued when
- * `process.exit()` runs»).
+ * PROD-build acceptance for #614: `process.exit()` beside children and threads leaves none behind and
+ * runs nothing queued. In a production build the node-entry bundle spawns through its own kernel copy
+ * while `process` comes from the kernel bundle (traps: prod-dual-copy-buffer); both reach the one host
+ * (ADR-0666). Node v24.16.0 (5/5 each): the exit codes and `TX|` rows below; `TX|late` never prints.
  */
 
 const LATE = 'Promise.resolve().then(() => console.log("TX|late"));';
@@ -35,10 +29,14 @@ const FILES: readonly (readonly [string, string])[] = [
     `const { parentPort } = require("node:worker_threads"); parentPort.postMessage("up"); ${LATE} process.exit(3);`,
   ],
   ['c.cjs', 'process.stdout.write("child");'],
+  // A wrapper's shape (cross-env): its child's end is its own.
+  [
+    'wrap.cjs',
+    `const c = require("node:child_process").spawn("node", ["c.cjs"], { stdio: ["ignore", "pipe", "inherit"] }); let out = ""; c.stdout.on("data", (d) => { out += d; }); c.once("close", () => { console.log("TX|" + out); ${LATE} process.exit(8); });`,
+  ],
   ['live.cjs', `${SPAWN}w.once("message", () => { ${LATE} process.exit(5); });`],
   ['start.cjs', `${SPAWN}w.once("online", () => { ${LATE} process.exit(6); });`],
-  // Its 'exit' listener ends the Worker (rolldown WASI ≥ 1.3.4): kept the realm on main (ADR-0548
-  // Correction 2026-12-09, a realm-wide mark for the same dual copy).
+  // Its 'exit' listener ends the Worker, as rolldown's WASI binding ≥ 1.3.4 does.
   [
     'exl.cjs',
     `${SPAWN}w.once("message", () => { process.once("exit", () => { void w.terminate(); }); process.exit(4); });`,
@@ -57,19 +55,17 @@ const SHAPES: readonly {
   readonly file: string;
   readonly exit: number;
   readonly rows: readonly string[];
-  /** The realm created a Worker: it unwinds, `TX|late` may print (declared). */
-  readonly latched: boolean;
 }[] = [
-  { file: 'live.cjs', exit: 5, rows: [], latched: true },
-  { file: 'start.cjs', exit: 6, rows: [], latched: true },
-  { file: 'exl.cjs', exit: 4, rows: [], latched: true },
-  // The thread's own realm created no Worker: it blocks, its queued `TX|late` never prints.
-  { file: 'inth.cjs', exit: 0, rows: ['TX|thread3'], latched: false },
-  { file: 'exs.cjs', exit: 7, rows: ['TX|child'], latched: false },
+  { file: 'live.cjs', exit: 5, rows: [] },
+  { file: 'start.cjs', exit: 6, rows: [] },
+  { file: 'exl.cjs', exit: 4, rows: [] },
+  { file: 'inth.cjs', exit: 0, rows: ['TX|thread3'] },
+  { file: 'exs.cjs', exit: 7, rows: ['TX|child'] },
+  { file: 'wrap.cjs', exit: 8, rows: ['TX|child'] },
 ];
 const ROUNDS = 3;
 
-test.describe('production build — process.exit() beside nested Workers (#614)', () => {
+test.describe('production build — process.exit() beside children and threads (#614)', () => {
   test('exit codes and output as Node, no Worker left', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
     test.setTimeout(420_000);
@@ -94,9 +90,7 @@ test.describe('production build — process.exit() beside nested Workers (#614)'
           .replaceAll('\r', '')
           .split('\n')
           .filter((row) => row.startsWith('TX|'));
-        const node = [...shape.rows];
-        const accepted = shape.latched ? [node, [...node, 'TX|late']] : [node];
-        expect(accepted, line).toContainEqual(rows);
+        expect(rows, line).toEqual(shape.rows);
         // Chromium force-ends a busy Worker 2 s after terminate(); a retired one is gone well inside 10 s.
         await expect.poll(added, { timeout: 10_000, message: `${line}: Workers left` }).toBe(0);
       }

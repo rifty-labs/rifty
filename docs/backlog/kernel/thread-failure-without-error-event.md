@@ -20,10 +20,11 @@ realm trap is installed (module load, init) and a crashed or out-of-memory brows
 `ERR_WORKER_INIT_FAILED` / `ERR_WORKER_OUT_OF_MEMORY` as `'error'`) — each ends with `'exit'` 1
 and no `'error'`. Attempted: the node-file rows above; none reaches these.
 
-Guest path, by reading (#622 review r4, unrun): a thread's `process.on('exit', () => { throw … })`
+Guest path (#622 review r4 by reading; run 2026-12-24 in Chromium, COI, main `cd5678e83`, 5 of 5, and
+after #1240, 10 of 10: `'exit'` 1, no `'error'`, the stack on stderr; Node v24.16.0, 3 of 3: `'error'`, `'exit'` 0): a thread's `process.on('exit', () => { throw … })`
 on its natural exit — `beginNatural()`'s emit throws a plain Error out of the bootstrap into
 worker-entry's catch (stderr, status 1), never `fatalToParent`; Node: `'error'`, then `'exit'` 0.
-Likewise an `'exit'` listener's rejection (the terminal is set already). Also by reading: a guest
+An `'exit'` listener's rejection is Node's since PR #1444. Also by reading: a guest
 getter calling `process.exit(n)` while the serializer reads it — rifty's catch keeps serializing and
 posts an `'error'` after the exit request (Node: exit n, no `'error'`).
 
@@ -32,4 +33,5 @@ Open question (#622 review): a thread whose control port is closed can neither p
 `#controlClosed` since #622 (a message's clone throw keeps the port); should a closed control
 still end the thread (`self.close()`, the parent's `'exit'`), so a future path cannot hang it?
 
-Compat: none — no guest-observable row today.
+Compat: process.md, kernel-path Worker `'error'` row (the `'exit'` listener's throw). The failure path itself has
+no guest-observable row today.

@@ -23,23 +23,31 @@ export interface PortWatchDeps {
 
 export function watchServedPorts(deps: PortWatchDeps): () => void {
   const served = deps.served ?? new Map<number, () => void>();
-  const reconcile = (): void => {
-    const current = deps.listPorts();
-    const live = new Set(current);
-    for (const [port, tear] of served) {
-      if (live.has(port)) continue;
-      tear();
-      served.delete(port);
-    }
-    for (const port of current) {
-      if (!served.has(port)) served.set(port, deps.servePreview(port));
-    }
-    deps.post([...current]);
-  };
+  const reconcile = (): void => deps.post(serveCurrentPorts({ ...deps, served }));
   const unsubscribe = deps.subscribe(reconcile);
   // Initial reconcile: ports opened BEFORE the watch began (a multi-port entry
   // listening beyond the seeded boot port) must be served now, not on the next
   // unrelated registry change.
   reconcile();
   return unsubscribe;
+}
+
+/** Wires the ports open now, tears the closed ones; the open set. */
+export function serveCurrentPorts(
+  deps: Pick<PortWatchDeps, 'listPorts' | 'servePreview'> & {
+    readonly served: Map<number, () => void>;
+  },
+): number[] {
+  const { served } = deps;
+  const current = deps.listPorts();
+  const live = new Set(current);
+  for (const [port, tear] of served) {
+    if (live.has(port)) continue;
+    tear();
+    served.delete(port);
+  }
+  for (const port of current) {
+    if (!served.has(port)) served.set(port, deps.servePreview(port));
+  }
+  return [...current];
 }

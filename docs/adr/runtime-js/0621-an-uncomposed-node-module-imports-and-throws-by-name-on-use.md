@@ -190,9 +190,7 @@ speculative export table, names from the runtime object).
 - `sqliteAbsent`, as the composed `sqlite` group, also claims bare `sqlite` (`require`, `isBuiltin`,
   `builtinModules`); Node has only `node:sqlite` and resolves `sqlite` as a package (backlog
   `runtime-js/process-module-loader-surface`).
-- `process.getBuiltinModule` does not exist in rifty (backlog
-  `runtime-js/process-get-builtin-module`); when it lands it returns the absent module, as
-  `require`.
+- `process.getBuiltinModule` returns the absent module, as `require`.
 - Not here, with their capabilities (map items 5–7): `npm run` without shell, storage without OPFS,
   a child process without child processes, a preview without the server; the stock owner and child
   composed from capabilities; Node builtins rifty never registers (`domain`, `trace_events`,
