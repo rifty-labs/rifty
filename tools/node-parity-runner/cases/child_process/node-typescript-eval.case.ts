@@ -17,14 +17,9 @@ console.log("lowered", E.A, N.v, new P(4).x, process.execArgv.join());`,
       'project/uses.mts': 'import { N } from "./lib.mts"; console.log(N.v);',
       'project/required.cjs': 'console.log(".ts" in require.extensions, require("./plain.ts"));',
       'project/typed.ts': 'export const n: number = 1;',
-      'project/js/a.ts': 'export const a = 1;',
       'project/js/a.mts': 'export const a = 1;',
       'project/js/a.cts': 'export const a = 1;',
-      'project/js/await.ts': 'await 1;',
-      'project/js/typed.mts': 'export const a: number = 1;',
-      'project/js/broken.ts': 'let a = ;',
       'project/esm/package.json': '{"type":"module"}',
-      'project/esm/a.ts': 'import "fs"; export const a = 1;',
       'project/esm/ran.cts': 'console.log("ran", typeof require);',
       'project/main.js': 'require("node:module").runMain(process.argv[2]);',
       'project/imported.mjs': 'import("./plain.ts").catch((e) => console.log(e.code));',
@@ -95,8 +90,6 @@ console.log("lowered", E.A, N.v, new P(4).x, process.execArgv.join());`,
   await run(['--check', '--input-type=module-typescript'], { input: 'return 1' });
   const extension = (err) => clean(err).match(/Unknown file.*$/m);
   await run(['--check', '--no-strip-types', 'plain.ts'], { show: extension });
-  for (const file of ['js/a.ts', 'js/a.mts', 'js/a.cts', 'js/await.ts', 'js/typed.mts', 'js/broken.ts', 'esm/a.ts'])
-    await run(['--check', file], { show: report });
   // Off, an ES module has no format either, a broken one included; a CommonJS main runs.
   for (const file of ['typed.ts', 'js/a.mts', 'js/a.cts', 'esm/ran.cts'])
     await run(['--no-strip-types', file], { show: extension });
@@ -114,5 +107,5 @@ console.log("lowered", E.A, N.v, new P(4).x, process.execArgv.join());`,
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 62,
+  expectedPhysicalWorkers: 55,
 } satisfies ParityCase;

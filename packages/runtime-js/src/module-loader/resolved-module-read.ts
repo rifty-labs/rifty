@@ -28,6 +28,20 @@ export function isTypeScriptFile(filePath: string): boolean {
   return false;
 }
 
+/**
+ * The format Node reads a TypeScript file in, by its name and package type: `detect` by its stripped
+ * text. Null for every other file, each one under `--no-strip-types`.
+ */
+export function typeScriptFormat(
+  filePath: string,
+  packageType: string | undefined,
+): 'module' | 'commonjs' | 'detect' | null {
+  if (!isTypeScriptFile(filePath)) return null;
+  if (safeEndsWith(filePath, '.mts')) return 'module';
+  if (safeEndsWith(filePath, '.cts')) return 'commonjs';
+  return packageType === 'module' || packageType === 'commonjs' ? packageType : 'detect';
+}
+
 /** `wasm`: Node's WebAssembly format; `unknown`: an extension `import` refuses. Import-time gaps. */
 export type ModuleKind =
   | 'cjs'
@@ -161,12 +175,9 @@ function detectKind(
   if (safeEndsWith(filePath, '.mjs')) return 'esm';
   if (safeEndsWith(filePath, '.cjs')) return 'cjs';
   if (safeEndsWith(filePath, '.js')) return detectJavaScriptKind(scopeType, source, true);
-  if (isTypeScriptFile(filePath)) {
-    if (scopeType === 'module' ? !safeEndsWith(filePath, '.cts') : safeEndsWith(filePath, '.mts'))
-      return 'esm';
-    if (safeEndsWith(filePath, '.cts')) return 'cjs';
-    return scopeType === 'commonjs' ? 'cjs' : 'typescript';
-  }
+  const format = typeScriptFormat(filePath, scopeType);
+  if (format !== null)
+    return format === 'module' ? 'esm' : format === 'commonjs' ? 'cjs' : 'typescript';
   // Native addons dispatch by their hook.
   if (!hasUnmappedExtension(filePath)) return 'cjs';
   // `run_main.js`: a `.wasm` main always takes the ES module loader.

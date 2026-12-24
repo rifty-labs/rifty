@@ -43,7 +43,11 @@ import {
 } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { createRequireResolve } from './require-resolve.ts';
-import { hasUnmappedExtension, isTypeScriptFile } from './resolved-module-read.ts';
+import {
+  hasUnmappedExtension,
+  isTypeScriptFile,
+  typeScriptFormat,
+} from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
@@ -278,10 +282,13 @@ function createModuleLoaderCore(
         return false; // `_load` reports it.
       }
       // By name and package type alone: the ES module loader refuses an extension it does not know.
-      const named = (extension: '.mjs' | '.cjs', typeScript: '.mts' | '.cts') =>
-        stringEndsWith(main.id, extension) ||
-        (stringEndsWith(main.id, typeScript) && isTypeScriptFile(main.id));
-      const typed = main.packageType === 'module' ? !named('.cjs', '.cts') : named('.mjs', '.mts');
+      const format = typeScriptFormat(main.id, main.packageType);
+      const typed =
+        format !== null
+          ? format === 'module'
+          : main.packageType === 'module'
+            ? !stringEndsWith(main.id, '.cjs')
+            : stringEndsWith(main.id, '.mjs');
       if (main.kind !== 'wasm' && !typed) return false;
       void runEsmMain(() => importMain(() => main, publishMainModule));
       return true;

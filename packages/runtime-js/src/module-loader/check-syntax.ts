@@ -19,7 +19,10 @@ const MODULE_SYNTAX = [
 ];
 const COMMONJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 
-/** Node's `defaultGetFormat`; every other known extension compiles as CommonJS. */
+/**
+ * Node's `defaultGetFormat`; every other known extension compiles as CommonJS. TypeScript is not
+ * stripped here, and Node reads its ES module syntax as it does an untyped `.js` file's.
+ */
 function formatOf(vfs: FsSync, path: string): Format {
   const extension = nodeExtname(path);
   if (extension === '.mjs') return 'module';
@@ -27,7 +30,6 @@ function formatOf(vfs: FsSync, path: string): Format {
     const type = findPackageScope(vfs, new Map(), path)?.pkg.type;
     return type === 'module' || type === 'commonjs' ? type : undefined;
   }
-  // Neither `module` nor `commonjs` to `wrapSafe`, whatever the name and the package say.
   if (isTypeScriptFile(path)) return undefined;
   if (!['.cjs', '.json', '.node', '.wasm'].includes(extension))
     refuseImportFormat({ id: path, kind: 'unknown', source: '', packageRoot: null });
