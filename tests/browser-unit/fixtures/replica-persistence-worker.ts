@@ -173,6 +173,7 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
   let room = Number.POSITIVE_INFINITY;
   let hold = 0;
   let left = 0;
+  let readAtRefusal: string | null = null;
   let heldUntil = 0;
   let refused = 0;
   let written = 0;
@@ -182,6 +183,7 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
     if (large || (performance.now() < heldUntil && writeSize(data) > left)) {
       refused++;
       if (large) heldUntil = performance.now() + hold;
+      if (large && readAtRefusal) await pair.vfs.readFile(readAtRefusal).catch(() => {});
       throw new DOMException('no-room', 'QuotaExceededError');
     }
     if (name !== 'HEAD') written += writeSize(data);
@@ -202,7 +204,8 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
       room = step.room;
       hold = step.hold ?? 0;
       left = step.left ?? 0;
-    } else if ('clock' in step) {
+    } else if ('readAtRefusal' in step) readAtRefusal = step.readAtRefusal;
+    else if ('clock' in step) {
       const stopped = step.clock === 'stopped';
       performance.now = stopped ? () => 0 : clock.now;
       globalThis.setTimeout = stopped ? ((() => 0) as never) : clock.setTimeout;

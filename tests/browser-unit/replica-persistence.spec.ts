@@ -680,6 +680,24 @@ for (const target of ['/big', '/x'] as const)
       expect(result).toEqual({ removal: 1, saved: 0, big: 'saved-big', x: 'saved-x' });
     });
 
+test('a refused tree is not replaced by an append to a segment found damaged meanwhile', async ({
+  page,
+}) => {
+  const results = await steps(page, [
+    { save: '/tree.bin', size: 2 * MB },
+    { save: '/old.bin', size: 1.5 * MB, times: 4 },
+    // 0 is the seed.
+    { damage: 1 },
+    { room: MB },
+    { readAtRefusal: '/tree.bin' },
+    { save: '/main.ts', size: 10 },
+    { room: ANY },
+    { save: '/main.ts', size: 10 },
+  ]);
+  expect(results[5]).toMatchObject({ failed: 1, segments: 6 });
+  expect(results[7]).toMatchObject({ failed: 0, segments: 1 });
+});
+
 test('nothing is appended to a damaged segment', async ({ page }) => {
   const results = await steps(page, [
     { save: '/tree.bin', size: 256 * KB },
