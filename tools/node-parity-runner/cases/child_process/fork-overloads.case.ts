@@ -17,7 +17,7 @@ const run = (name, ...args) => new Promise((resolve) => {
   try { child = fork(...args); } catch (e) { console.log(name, e.name, e.code, e.message); return resolve(); }
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
-  child.on('close', (code) => { console.log(name, code, out.trim()); resolve(); });
+  child.on('close', (code) => { console.log(name, code, out.trim(), JSON.stringify(child.spawnargs.slice(2))); resolve(); });
 });
 (async () => {
   await run('options', 'argv.cjs', options);

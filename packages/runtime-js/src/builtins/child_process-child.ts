@@ -291,9 +291,10 @@ export class ChildProcess extends EventEmitter {
     if (ipc !== null) {
       this.connected = true;
       this.channel = parentIpcChannel(this.#ipcReference);
-      const inbox = new NodeIpcInbox(this, tick, (message, frame = this.#frame) =>
-        this.#emitInFrame(frame, 'message', message, undefined),
-      );
+      const inbox = new NodeIpcInbox(this, tick, (message, waited) => {
+        if (waited) this.#emitHere('message', message, undefined);
+        else this.emitToOwner('message', message, undefined);
+      });
       this.#ipcInbox = inbox;
       this.send = (...args: unknown[]): boolean =>
         sendNodeIpc(
@@ -314,7 +315,7 @@ export class ChildProcess extends EventEmitter {
               );
             },
             tick: (run) => enqueueTick(() => queued(run), []),
-            emitError: (error) => this.emitToOwner('error', error),
+            emitError: (error) => this.#emitHere('error', error),
           },
           args,
         );
@@ -327,7 +328,7 @@ export class ChildProcess extends EventEmitter {
         this.#ipcClosedByParent =
           (handle.exitCode ?? handle.signalCode) === null ||
           !pipes.some((pipe) => pipe._readableState.endEmitted);
-        this.finishIpc(asyncContext.c);
+        this.finishIpc(true);
         if (handle.kind === 'worker') handle.disconnect();
         // Behind the messages `send` accepted.
         else queueMicrotask(() => this.inboundIpc.emit('childDisconnect'));
@@ -350,14 +351,14 @@ export class ChildProcess extends EventEmitter {
     this.emitToOwner('spawn');
   }
 
-  /** `frame`: a `disconnect()` call's, whose tick reports it; the store of the start for the other end's. */
-  private finishIpc(frame = this.#frame): void {
+  /** `own`: by this end's `disconnect()`, reported in its caller's async context. */
+  private finishIpc(own = false): void {
     if (!this.connected) return;
     this.connected = false;
     this.channel = null;
     this.#ipcInbox?.close();
     WorkerReference.dispose(this.#ipcReference);
-    this.#tick(() => this.#emitInFrame(frame, 'disconnect'));
+    this.#tick(() => (own ? this.#emitHere('disconnect') : this.emitToOwner('disconnect')));
   }
 
   /** The parent's `nextTick`. */
@@ -370,13 +371,14 @@ export class ChildProcess extends EventEmitter {
   };
 
   private emitToOwner(event: string, ...args: unknown[]): boolean {
-    return this.#emitInFrame(this.#frame, event, ...args);
+    return runInFrame(this.#frame, () => this.#emitHere(event, ...args), this, []) as boolean;
   }
 
-  #emitInFrame(frame: object | null, event: string, ...args: unknown[]): boolean {
+  /** In the async context current now. */
+  #emitHere(event: string, ...args: unknown[]): boolean {
     if (this.#receiver) {
       if (this.#receiver.retired()) return false;
-      runInFrame(frame, super.emit, this, [event, ...args]);
+      super.emit(event, ...args);
       return true;
     }
     if (isNodeProcessExiting(this.ownerProcess)) return false;
@@ -389,7 +391,7 @@ export class ChildProcess extends EventEmitter {
       this.ownerBootstrap?.federated ?? false,
     );
     try {
-      return runInFrame(frame, super.emit, this, [event, ...args]) as boolean;
+      return super.emit(event, ...args);
     } catch (error) {
       if (
         typeof error === 'object' &&

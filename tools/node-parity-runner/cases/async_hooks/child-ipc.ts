@@ -32,6 +32,8 @@ export const program = `
   // Read before anybody listens: they wait for the listener.
   child.stdout.once('data', () => setTimeout(() => S.run('late', () => child.on('message', (m) => {
     console.log('message', JSON.stringify(m), g());
+    // One tick takes out all that waited: what a listener enters, the next message reads.
+    S.enterWith('entered');
     if (m !== 'up') child.send('end');
   })), 50));
   let out = '';
@@ -41,6 +43,6 @@ export const program = `
     other.on('disconnect', () => console.log('own disconnect', g()));
     S.run('ender', () => other.disconnect());
     S.run('again', () => { other.on('error', (e) => console.log(e.code, g())); other.disconnect(); });
-    S.run('closed', () => other.send('x', (e) => console.log(e.code, g())));
+    S.run('closed', () => { other.send('x', (e) => console.log(e.code, g())); other.send('x'); });
   });
 `;

@@ -1,5 +1,3 @@
-import { asyncContext } from '@riftydev/io/internal';
-
 const PROGRAM_STARTS = Symbol.for('rifty.runtime-js.process-program-starts.v1');
 
 // Not the guest's: its fake timers must not stop the channel.
@@ -19,8 +17,8 @@ interface IpcTarget {
 export class NodeIpcInbox {
   readonly #target: IpcTarget;
   readonly #tick: (run: () => void) => void;
-  /** `frame`: the async context of the listener that let a waiting message out. */
-  readonly #emit: (message: unknown, frame?: object | null) => void;
+  /** `waited`: on a listener's tick, in its async context; else in the channel's. */
+  readonly #emit: (message: unknown, waited: boolean) => void;
   #pending: unknown[] = [];
   #closed = false;
   #peerClosed = false;
@@ -30,15 +28,12 @@ export class NodeIpcInbox {
   constructor(
     target: IpcTarget,
     tick: (run: () => void) => void,
-    emit: (message: unknown, frame?: object | null) => void,
+    emit: (message: unknown, waited: boolean) => void,
   ) {
     this.#target = target;
     this.#tick = tick;
     this.#emit = emit;
-    target.on('newListener', () => {
-      const frame = asyncContext.c;
-      tick(() => this.#flush(frame));
-    });
+    target.on('newListener', () => tick(() => this.#flush()));
   }
 
   /** `process`: hold the reads until the program starts, or listens (a raw port runs no program entry). */
@@ -66,7 +61,7 @@ export class NodeIpcInbox {
     this.#read(() => {
       if (this.#closed) return;
       this.#tick(() => {
-        if (this.#target.listenerCount('message') > 0) this.#emit(message);
+        if (this.#target.listenerCount('message') > 0) this.#emit(message, false);
         else this.#pending.push(message);
       });
     });
@@ -88,10 +83,10 @@ export class NodeIpcInbox {
     else this.#unread.push(read);
   }
 
-  #flush(frame: object | null): void {
+  #flush(): void {
     if (this.#closed || this.#target.listenerCount('message') === 0) return;
     // As Node's: cleared after the last, so a throwing listener leaves them for the next one.
-    for (const message of [...this.#pending]) this.#emit(message, frame);
+    for (const message of [...this.#pending]) this.#emit(message, true);
     this.#pending = [];
   }
 }

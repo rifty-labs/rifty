@@ -130,13 +130,15 @@ function spawnProcess(
     if (rejected !== null) return rejected;
   }
   if (!node) return spawnCommand(launch, executable, args, opts, stdio, ipc);
+  // A number is its text in the child's argv; `spawnargs` keeps what was given.
+  const argv = args.map(String);
   const fork = opts.__fork === true;
   const execArgv = opts.__execArgv ?? [];
-  const invocation = classifyNodeInvocation(fork ? [...execArgv, ...args] : args);
+  const invocation = classifyNodeInvocation(fork ? [...execArgv, ...argv] : argv);
   if (fork && invocation.kind !== 'entry') {
     // A line Node refuses: its child says so over fork's own stdio and channel, and exits 9.
     if (invocation.kind === 'usageError')
-      return spawnNodeEntry(launch, args, { ...opts, serialization }, stdio, ipc, execArgv);
+      return spawnNodeEntry(launch, argv, { ...opts, serialization }, stdio, ipc, execArgv);
     throw new NotImplementedError(
       'child_process.fork.execArgv',
       `node ${execArgv.map((token) => `'${token}'`).join(' ')}: no program file for the fork to run`,
@@ -170,14 +172,15 @@ function spawnCommand(
   const env = snapshotChildEnvironment(opts.env, parent.env);
   // The child runs on the pairs its lookup saw: Node coerces each value once.
   const taken: SpawnOptions = { ...opts, env };
-  const found = handed.get(opts) ?? lookupChildCommand(file, args, { cwd, env });
+  const argv = args.map(String);
+  const found = handed.get(opts) ?? lookupChildCommand(file, argv, { cwd, env });
   if (found.kind === 'machine') {
     if (found.name === 'node') {
       return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, args, {
         ...taken,
       });
     }
-    return spawnHostProgram(launch, file, taken, stdio, ipc, machineProgram(found.name, args));
+    return spawnHostProgram(launch, file, taken, stdio, ipc, machineProgram(found.name, argv));
   }
   if (found.kind === 'error') {
     return failedSpawn(

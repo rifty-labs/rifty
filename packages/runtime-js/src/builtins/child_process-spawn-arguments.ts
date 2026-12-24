@@ -26,8 +26,7 @@ export function normalizeSpawnCall<O extends ShellOption>(
   let args: string[];
   let options: unknown = maybeOptions;
   if (Array.isArray(argsOrOptions)) {
-    // execve takes strings: a port number is its text.
-    args = argsOrOptions.map((arg) => `${arg}`);
+    args = argsOrOptions.slice();
   } else if (argsOrOptions === null || argsOrOptions === undefined) {
     args = [];
   } else if (typeof argsOrOptions !== 'object') {
