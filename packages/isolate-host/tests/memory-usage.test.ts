@@ -31,5 +31,6 @@ it('counts what the program just allocated, buffers and heap apart, in the same 
   // physical: observed 38640592 and 59029699 bytes, margin 2.4× (32 MB of doubles; the same run)
   for (const of of ['heapUsed', 'rss'])
     expect(grown(of, buffers, heap), of).toBeGreaterThanOrEqual(16_000_000);
-  expect(rss).toBeGreaterThanOrEqual(heap.rss / 2);
+  // physical: observed 111458603 bytes, margin 2.7× (both held; linux-x64, 3 runs, 2026-12-23)
+  expect(rss - before.rss).toBeGreaterThanOrEqual(40_000_000);
 });
