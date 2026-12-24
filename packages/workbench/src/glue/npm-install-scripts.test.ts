@@ -1,5 +1,5 @@
 import { InstallScriptError, type InstallScriptPackage } from '@riftydev/npm-client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type PackageScriptStarter,
   installScriptHost,
@@ -23,6 +23,21 @@ const denies = (one: InstallScriptPackage, allowScripts: unknown) =>
     context: { cwd: '/app', env: {}, stdout: { write() {} }, stderr: { write() {} } },
     allowScripts,
   }).denies!(one);
+
+it('a script is a child of the job the install is', async () => {
+  const run = vi.fn(starter.run);
+  const at = { cwd: '/app', env: {}, stdout: { write() {} }, stderr: { write() {} } };
+  const process = { pid: 7, replace: true };
+  const context = { ...at, process };
+  await installScriptHost({ ...starter, run }, { context, allowScripts: undefined }).run({
+    event: 'install',
+    command: 'node a.js',
+    path: '/app',
+    manifest: {},
+    env: {},
+  });
+  expect(run).toHaveBeenCalledWith('node a.js', expect.objectContaining({ process }));
+});
 
 // npm 11.21.3's `script-allowed.js` over the same table (its own tests: test/arborist/script-allowed.js).
 describe('`allowScripts`', () => {

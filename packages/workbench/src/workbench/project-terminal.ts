@@ -83,6 +83,7 @@ export interface ProjectTerminal {
    * `stdinIsTTY: true`: fd 0 is this terminal, keys reach the run. Default: a pipe (ADR-0619).
    * `typedAhead` (with it): input typed before the run that the prompt did not consume (the rest
    * of an earlier `unread` after the line it ran); held unechoed as one line, as n_tty does.
+   * An empty `line` with `stdinIsTTY` is Enter at the prompt: the shell tells of ended jobs.
    */
   run(
     line: string,
@@ -627,7 +628,7 @@ export function createProjectTerminal(_options: {
 
     run(line, options) {
       assertOpen();
-      if (typeof line !== 'string' || line.trim().length === 0) {
+      if (typeof line !== 'string' || (line.trim().length === 0 && options?.stdinIsTTY !== true)) {
         throw new TypeError('Project terminal command must be a non-empty string');
       }
       const ahead = options?.typedAhead;

@@ -21,7 +21,9 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
   message whose buffer was full (Node: the first writer's);
 - `'finish'`, the end callback and `'close'` of a response ended while a write of an earlier turn waits
   for the client read `end()`'s store; Node's do too up to 1 MB written, at 8 MB (more than the kernel
-  took) the waiting write's;
+  took) the waiting write's, and so do callbacks of later writes;
+- write callbacks of an HTTP response, one turn's writes: an `enterWith` in one is not seen by the next
+  (Node: seen); a `destroy()` in the same turn runs them with no store when the buffer is full (Node: its own);
 - `dns.lookup` calls back inside the call: an `enterWith` there stays for the caller;
 - `'close'` of a server closed while a connection is open: an answer being written or just given, an
   upgraded socket, one of a raw `net.Server` (Node: the store of the last one to end);

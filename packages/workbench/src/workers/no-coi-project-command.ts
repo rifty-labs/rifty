@@ -42,6 +42,7 @@ import {
   runCapturedShellCommand,
   runNestedShellCommand,
 } from '../glue/run-nested-shell-command.ts';
+import { shellProcesses } from '../glue/shell-processes.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
@@ -306,6 +307,7 @@ export async function runNoCoiProjectCommand(
       uid: RIFTY_ACCOUNT.uid,
       fileSystem: hooks.fs,
       allowBackground: false,
+      processes: shellProcesses,
       oneProcess: true,
       externalNpx: hooks.externalNpm,
       ...(hooks.npmImage ? { npxPackages: (args, ctx) => runNpmFile(NPX_CLI, args, ctx) } : {}),

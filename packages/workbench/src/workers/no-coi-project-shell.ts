@@ -1,3 +1,4 @@
+import { globalProcessManager } from '@riftydev/kernel';
 import {
   assertProjectCommand,
   installChildCommandExecutor,
@@ -18,6 +19,7 @@ export function installProjectShell(): void {
   setRepositoryLockScope(noCoiSandboxId);
   installChildCommandExecutor(
     createShellChildCommands({
+      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
       assertCommand: (name) => assertProjectCommand(name),
       ...npmCommands(() => ({
         npmImageUrl: noCoiNpmImageUrl(),

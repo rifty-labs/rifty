@@ -1,5 +1,5 @@
 import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PtyRunError } from '../glue/pty-run-result.ts';
 
 import {
@@ -1108,6 +1108,16 @@ describe('ProjectTerminal lifecycle contract', () => {
     port.execCalls[0]!.options.onChunk('late', 'stdout');
 
     expect(chunks).toEqual([]);
+  });
+
+  it('an empty line runs as Enter at the prompt, and is no command without stdinIsTTY', async () => {
+    const port = new TerminalPortFixture();
+    const terminal = createProjectTerminal({ id: 'terminal-1', port });
+    expect(() => terminal.run('')).toThrow(TypeError);
+    port.resolveOpen('terminal-1');
+    void terminal.run('', { stdinIsTTY: true }).exited.catch(() => {});
+    await vi.waitFor(() => expect(port.execCalls[0]?.line).toBe(''));
+    port.die(1);
   });
 
   it('typedAhead is a terminal run input: without stdinIsTTY, or not bytes, it throws', async () => {

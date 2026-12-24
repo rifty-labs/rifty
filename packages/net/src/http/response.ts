@@ -77,6 +77,8 @@ export class ServerResponse extends EventEmitter {
   #needDrain = false;
   #scheduled = false;
   #callbacks: { run: WriteCallback }[] = [];
+  /** Those of this turn's writes; Node corks the socket from the first one to the turn's end. */
+  #turn: { run: WriteCallback }[] | undefined;
   #controller!: ReadableStreamDefaultController<Uint8Array>;
   readonly #body: ReadableStream<Uint8Array>;
   #resolve!: (res: Response | Error) => void;
@@ -423,16 +425,26 @@ export class ServerResponse extends EventEmitter {
       if (done) deferTick(() => done());
       return true;
     }
-    const pending = done && { run: done };
-    if (pending) this.#callbacks.push(pending);
+    if (!this.#turn && asyncContext.active) this.#openTurn();
+    if (done) {
+      const pending = { run: done };
+      this.#callbacks.push(pending);
+      this.#turn?.push(pending);
+    }
     this.#enqueue(bytes);
-    if (pending && !this.#needDrain) this.#scheduleFlush();
-    // Node sends it when its turn ends, whoever reads or ends later.
-    else if (pending)
-      deferTick(() => {
-        if (!this.finished) pending.run = bindFrame(pending.run);
-      });
+    if (done && !this.#needDrain) this.#scheduleFlush();
     return !this.#needDrain;
+  }
+
+  /** A turn's writes leave at its end in the first one's context, or in that of an `end()` before it. */
+  #openTurn(): void {
+    const turn: { run: WriteCallback }[] = [];
+    this.#turn = turn;
+    deferTick(() => {
+      this.#turn = undefined;
+      if (this.finished || this.destroyed) return;
+      for (const pending of turn) pending.run = bindFrame(pending.run);
+    });
   }
 
   #enqueue(bytes: Uint8Array): void {

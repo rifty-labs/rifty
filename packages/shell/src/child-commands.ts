@@ -6,7 +6,7 @@
  * starts a shell never loads its commands.
  */
 
-import { NotImplementedError, SIGNALS, isSignalName } from '@riftydev/io';
+import { NotImplementedError, isSignalName } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 import {
@@ -20,6 +20,7 @@ import {
   execCommands,
   nodeProgram,
 } from './exec-commands.ts';
+import { type ShellProcesses, ownProcesses } from './processes.ts';
 import { physicalCwd } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { checkShFile, openShFile } from './sh-file.ts';
@@ -48,17 +49,17 @@ export type {
 
 export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly assertCommand?: (name: string) => void;
+  /** kill(2) of the machine this process is on. */
+  readonly signal?: ShellProcesses['signal'];
   /** Where the realm's writes need admission (the Workbench owner's): as the terminal shell's. */
   readonly writes?: () => Pick<ShellOptions, 'mutationGuard' | 'assertPortablePaths'>;
 }
 
-/** A child's exit as the shell sees it: signals it cannot carry become `128 + n` (POSIX). */
+/** A child's exit as the shell sees it. */
 function shellExit(exit: ChildCommandExit): ProcessExit {
-  if (exit.signal === null || exit.signal === 'SIGINT' || exit.signal === 'SIGTERM') {
-    return exit as ProcessExit;
-  }
-  if (!isSignalName(exit.signal)) throw new Error(`unknown child signal ${exit.signal}`);
-  return { code: 128 + SIGNALS[exit.signal], signal: null };
+  if (exit.signal !== null && !isSignalName(exit.signal))
+    throw new Error(`unknown child signal ${exit.signal}`);
+  return exit as ProcessExit;
 }
 
 function stdioOf(ctx: CommandContext): ChildCommandStdio {
@@ -88,7 +89,7 @@ function shellProgram(
   sh: ShLine | undefined,
   options: ShellChildCommandOptions,
 ) {
-  const { fileSystem, externalNpx, assertCommand, writes } = options;
+  const { fileSystem, externalNpx, assertCommand, signal, writes } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     const fs = fileSystem?.() ?? syncMirror();
     if (line === undefined) {
@@ -117,6 +118,7 @@ function shellProgram(
       assertPortablePaths: admission?.assertPortablePaths,
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
+      ...(signal ? { processes: { ...ownProcesses(), signal } } : {}),
       // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
       ...(argv0 === undefined ? { program: true } : { binSh: true, shName: sh?.zero ?? argv0, sh }),
       externalNpx: externalNpx?.(),
