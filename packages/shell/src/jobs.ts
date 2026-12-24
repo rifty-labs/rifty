@@ -78,7 +78,9 @@ export class Jobs {
   add(job: Job): number {
     for (const old of this.own()) if (old.told) this.drop(old);
     const id = Math.max(0, ...this.#jobs.keys()) + 1;
-    this.#previous = this.own().findLast((old) => !old.exit);
+    this.#previous = this.own()
+      .filter((old) => !old.exit)
+      .at(-1);
     this.#jobs.set(id, job);
     this.#current = job;
     this.last = job.pid;
