@@ -10,7 +10,7 @@ import { linkEntries, sectionOf } from './config-text.ts';
 import { BranchExistsError, BranchRefusal, NotCommitError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { commitsOnlyIn, subjectOf } from './left-behind.ts';
+import { type History, aheadBehind, commitOf, commitUnder, subjectOf } from './left-behind.ts';
 import { type RefValue, readRefs, refDeleter, refsNamed, withoutEnd } from './refs.ts';
 import { configFile } from './repo-config.ts';
 import {
@@ -211,11 +211,11 @@ async function remove(
     const deleted = at.target ?? at.oid;
     if (remote || force) return { name, deleted, warnings: [] };
     const within = async (oid: string) =>
-      (await commitsOnlyIn({ fs, dir, cache }, at.oid, [oid])).length === 0;
+      (await aheadBehind({ fs, dir, refs, cache }, at.oid, oid)).ahead === 0;
     const upstream = await upstreamOf(repo, name);
-    const base = upstream && refs.get(upstream);
+    const base = await tipOf({ fs, dir, refs, cache }, upstream);
     const inHead = head !== undefined && (await within(head));
-    const merged = base ? await within(base.oid) : inHead;
+    const merged = base ? await within(base) : inHead;
     const warnings: string[] = [];
     if (merged !== inHead) {
       warnings.push(
@@ -266,18 +266,20 @@ async function remove(
   return { deletions };
 }
 
+/** The commit an upstream is at; a tag can be one too. */
+async function tipOf(repo: History, ref = ''): Promise<string | undefined> {
+  const oid = repo.refs.get(ref)?.oid;
+  return oid && commitUnder(repo, oid);
+}
+
 /** The local or the remote branches, by name; `verbose` compares each with its upstream. */
 export async function listBranchEntries(
   repo: Repo,
   { local, remote, verbose }: { local: boolean; remote: boolean; verbose?: boolean },
 ): Promise<BranchEntry[]> {
   const { fs, dir } = repo;
-  const cached = { fs, dir, cache: {} };
   const refs = await readRefs(repo);
-  const subject = async (oid: string) => {
-    const { commit } = await git.readCommit({ ...cached, oid });
-    return subjectOf(commit.message);
-  };
+  const cached: History = { fs, dir, refs, cache: {} };
   const entries: BranchEntry[] = [];
   const current = await currentOf(repo);
   if (local && current === undefined) {
@@ -296,16 +298,16 @@ export async function listBranchEntries(
     }
   }
   if (!verbose) return entries;
-  return Promise.all(
-    entries.map(async (entry) => {
-      const upstream = entry.kind === 'local' ? await upstreamOf(repo, entry.name) : undefined;
-      return {
-        ...entry,
-        subject: await subject(entry.oid),
-        upstream: upstream ? await standingOf(cached, refs, entry.name, upstream) : undefined,
-      };
-    }),
-  );
+  // One after another: a commit is read once for all of them.
+  for (const [i, entry] of entries.entries()) {
+    const ref = entry.kind === 'local' ? await upstreamOf(repo, entry.name) : undefined;
+    entries[i] = {
+      ...entry,
+      subject: subjectOf((await commitOf(cached, entry.oid)).message),
+      upstream: ref === undefined ? undefined : await standingOf(cached, entry.oid, ref),
+    };
+  }
+  return entries;
 }
 
 /** What a branch follows and how far the two are apart; an unborn branch has its upstream gone. */
@@ -316,22 +318,25 @@ export async function branchUpstream(
   // An `[include]` does not stop `git status`. TODO(backlog: shell/git-status-other-forms)
   const upstream = await upstreamOf(repo, name, false);
   if (upstream === undefined) return undefined;
-  return standingOf({ ...repo, cache: {} }, await readRefs(repo), name, upstream);
+  const refs = await readRefs(repo);
+  return standingOf({ ...repo, refs, cache: {} }, refs.get(`${HEADS}${name}`)?.oid, upstream);
 }
 
+/** How far a branch at `oid` is from the ref it follows. */
 async function standingOf(
-  cached: Repo & { cache: object },
-  refs: ReadonlyMap<string, RefValue>,
-  branch: string,
+  repo: History,
+  oid: string | undefined,
   upstream: string,
 ): Promise<BranchUpstream> {
-  const short = upstream.replace(/^refs\/(heads|remotes)\//, '');
-  const shared = refsNamed(refs, short).some((ref) => ref !== upstream);
+  const short = upstream.replace(/^refs\/((heads|remotes|tags)\/)?/, '');
+  const shared = refsNamed(repo.refs, short).some((ref) => ref !== upstream);
   const name = shared ? upstream.slice('refs/'.length) : short;
-  const [own, base] = [refs.get(`${HEADS}${branch}`)?.oid, refs.get(upstream)?.oid];
-  if (!own || !base) return { name, gone: true, ahead: 0, behind: 0 };
-  const ahead = (await commitsOnlyIn(cached, own, [base])).length;
-  return { name, gone: false, ahead, behind: (await commitsOnlyIn(cached, base, [own])).length };
+  const base = await tipOf(repo, upstream);
+  if (!oid || !base) return { name, gone: true, ahead: 0, behind: 0 };
+  // At one commit there is nothing to compare: git does not look at its parents.
+  if (oid === base) return { name, gone: false, ahead: 0, behind: 0 };
+  const { ahead, behind } = await aheadBehind(repo, oid, base);
+  return { name, gone: false, ahead, behind };
 }
 
 const encoder = new TextEncoder();
@@ -364,7 +369,7 @@ function assertRead(config: string): void {
 
 /**
  * The ref a branch follows, by its config and what the remote fetches. `included`: a config that
- * takes in another file, which rifty does not read, is refused.
+ * takes in another file, which rifty does not read, is refused. `config.worktree` it does not read either.
  */
 async function upstreamOf(repo: Repo, name: string, included = true): Promise<string | undefined> {
   const entries = linkEntries(await configText(repo)).map((entry) => ({
@@ -375,6 +380,10 @@ async function upstreamOf(repo: Repo, name: string, included = true): Promise<st
   if (included && entries.some(({ section }) => /^include(if)?($|\.)/.test(section))) {
     throw new NotImplementedError('git.config', '[include] in .git/config');
   }
+  const beside = `${await gitdirOf(repo.fs, repo.dir)}/config.worktree`;
+  const more = (await repo.fs.promises.readFile(beside, 'utf8').catch(absentOnProbe)) || '';
+  const links = included ? /^\s*\[\s*(branch|remote|include)/im : /^\s*\[\s*(branch|remote)/im;
+  if (links.test(String(more))) throw new NotImplementedError('git.config', '.git/config.worktree');
   const own = (key: string) =>
     entries.filter((entry) => entry.section === `branch.${name}` && entry.name === key);
   const remote = own('remote').at(-1)?.value;
