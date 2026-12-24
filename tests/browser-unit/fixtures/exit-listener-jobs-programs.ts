@@ -30,6 +30,12 @@ process.on('exit', async () => { await null; process.exit(6); });`,
     source: `process.on('unhandledRejection', (e) => console.log('L|handled', e.message));
 process.on('exit', async () => { await null; throw new Error('LATE'); });`,
   },
+  // A rejection handler's own rejection is one more.
+  'handler-rejects': {
+    source: `process.once('unhandledRejection', async (e) => { console.log('L|handled', e.message); await null; throw new Error('SECOND'); });
+process.on('exit', async () => { await null; throw new Error('FIRST'); });`,
+    fatal: 'SECOND',
+  },
   // Timers, immediates and I/O callbacks of an ending process never run.
   order: {
     source: `process.on('exit', () => {
@@ -65,6 +71,7 @@ const fatals = ${JSON.stringify(Object.fromEntries(Object.entries(JOBS).map(([na
 const row = (name, code, out, err) => {
   const seen = fatals[name] === undefined || err.includes(fatals[name]);
   const file = name === 'file' ? fs.readFileSync('file.txt', 'utf8') : '';
+  if (file) fs.unlinkSync('file.txt');
   console.log('L|' + name, code, JSON.stringify(out.split('\\n').filter((l) => l.startsWith('L|'))), seen, file);
 };`;
 
@@ -112,13 +119,49 @@ for (const name of names) {
     name: 'thread',
     files: {
       'thread-jobs.cjs': `const { Worker } = require('node:worker_threads');
-const w = new Worker('./thread-job.cjs');
-w.on('message', (m) => console.log('L|message', m));
-w.on('exit', (code) => console.log('L|thread exit', code));`,
-      'thread-job.cjs': `process.on('exit', async () => {
-  await null; require('node:worker_threads').parentPort.postMessage('last'); process.exitCode = 5;
+const one = (status) => new Promise((done) => {
+  const w = new Worker('./thread-job.cjs', { workerData: status });
+  w.on('message', (m) => console.log('L|message', m));
+  w.on('error', (e) => console.log('L|error', e.message));
+  w.on('exit', (code) => { console.log('L|thread exit', code); done(); });
+});
+(async () => { await one('status'); await one('throws'); })();`,
+      'thread-job.cjs': `const { parentPort, workerData } = require('node:worker_threads');
+process.on('exit', async () => {
+  await null; parentPort.postMessage('last');
+  if (workerData === 'throws') throw new Error('THREAD');
+  process.exitCode = 5;
 });`,
     },
     nodeArgv: ['thread-jobs.cjs'],
+  },
+  // What a thread, a child or a signal brings once `'exit'` began never reaches a listener.
+  // A forked child's messages: `channel.unref()` is a gap, so that child holds its parent.
+  {
+    name: 'late-events',
+    files: {
+      'late-events.cjs': `const { Worker } = require('node:worker_threads'); const { spawn } = require('node:child_process');
+const { setTimeout: sleep } = require('node:timers/promises');
+let ended = false; const late = new Set();
+const seen = (name) => () => { if (ended && !late.has(name)) { late.add(name); console.log('L|late', name); process.exitCode = 9; } };
+const cell = new Int32Array(new SharedArrayBuffer(4));
+(async () => {
+  const w = new Worker('./late-thread.cjs'); w.on('message', seen('thread message'));
+  const c = spawn('node', ['late-child.cjs']); c.stdout.on('data', seen('child output'));
+  process.on('SIGUSR2', seen('signal'));
+  await new Promise((ready) => w.once('message', ready)); await new Promise((ready) => c.stdout.once('data', ready));
+  await sleep(50);
+  w.unref(); c.unref(); for (const pipe of c.stdio) pipe.unref();
+  process.on('exit', async () => {
+    ended = true; w.postMessage('ended'); Atomics.wait(cell, 0, 0, 200);
+    for (let i = 0; i < 100; i++) await null;
+    console.log('L|end'); c.kill('SIGKILL');
+  });
+})();`,
+      'late-thread.cjs': `const { parentPort } = require('node:worker_threads');
+setInterval(() => parentPort.postMessage(1), 5); parentPort.on('message', () => console.log('L|late thread output'));`,
+      'late-child.cjs': `setInterval(() => { console.log('child'); process.kill(process.ppid, 'SIGUSR2'); }, 5);`,
+    },
+    nodeArgv: ['late-events.cjs'],
   },
 ];

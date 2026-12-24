@@ -23,6 +23,11 @@ writes `witness.txt` = `before`, then an `'exit'` listener logs `exit` and queue
 
 Chromium 148, main `b8008af5d` + PR #491 (and its head `2123177c0`).
 
+2026-12-24, no-COI project command, main `8a317e5c0` + PR #1444, 10 runs each, all 10 lost: a tick and a line after
+`await null` in an `async` listener are not printed, its `writeFileSync` leaves the file empty, its `exitCode = 4` and
+its throw end with status 0, the throw without a report. `spawn` not measured there.
+Not tried: `exitNodeProcessAfterJobs` (the COI repair) at `no-coi-child-worker.ts`, whose process has a control port too.
+
 Controls on the SDK (5/5 each): the same listener appending synchronously instead
 (`exit-listener-sync-write.cjs`) — `exit`, `before,sync`, as Node; a promise job queued there that stats
 `.` (`exit-listener-microtask-stat.cjs`; Node `exit,mt,stat-ok`) — `exit`, exit 0, no crash; one that

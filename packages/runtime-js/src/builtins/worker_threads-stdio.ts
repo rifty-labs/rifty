@@ -4,7 +4,7 @@
  * into the owner's process streams unless `stdout: true` / `stderr: true`.
  */
 
-import { NotImplementedError, Readable } from '@riftydev/io';
+import { NotImplementedError, Readable, admitTask } from '@riftydev/io';
 
 type Listener = (chunk: unknown) => void;
 
@@ -64,7 +64,7 @@ export class WorkerStdio {
       [stderr, this.stderr],
     ] as const) {
       const onData: Listener = (chunk) => {
-        stream.push(chunk);
+        admitTask(() => stream.push(chunk));
       };
       source.on('data', onData);
       this.#detach.push(() => source.off('data', onData));

@@ -246,6 +246,24 @@ describe('process.exit re-entry (ADR-0445)', () => {
     expect(frames).toEqual([{ kind: 'control:self-exit', code: 4 }]);
   });
 
+  it("waits again for a rejection a job's rejection handler leaves", async () => {
+    const { process, frames, flush } = processWithControl();
+    const seen: unknown[] = [];
+    const late = (reason: string): void => {
+      setTimeout(() => handleRealmUnhandledRejection(reason, null), 0);
+    };
+    process.on('unhandledRejection', (reason) => {
+      seen.push(reason);
+      if (seen.length < 5) late(`r${seen.length}`);
+      else process.exitCode = 6;
+    });
+    process.on('exit', () => late('r0'));
+    await expect(exitNodeProcessAfterJobs(process)).rejects.toEqual(exitSignal(6));
+    await flush();
+    expect(seen).toEqual(['r0', 'r1', 'r2', 'r3', 'r4']);
+    expect(frames).toEqual([{ kind: 'control:self-exit', code: 6 }]);
+  });
+
   for (const end of [
     'natural',
     'listener threw',
