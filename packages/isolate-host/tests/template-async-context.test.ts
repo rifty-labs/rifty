@@ -110,18 +110,20 @@ it('leaves the global object of the process that registers a template as it was'
       if (process.argv[2] === 'frozen') Object.freeze(globalThis);
       if (process.argv[2] === 'taken') globalThis.ª = { e: 7 };
       if (process.argv[2] === 'inherited') Object.prototype.ª = { e: 7 };
-      const own = Reflect.ownKeys(globalThis).map(String).join();
+      const keys = () => Reflect.ownKeys(globalThis).map(String);
+      const own = keys();
       const template = await registerTemplate(readFileSync('small.gz'));
       const sandbox = await createSandbox({ template });
       await sandbox.writeFile('/workspace/main.js', "require('mark/index.cjs')().then(console.log)");
       console.log((await sandbox.exec('main.js')).stdout.trim());
       await sandbox.destroy();
-      console.log(Reflect.ownKeys(globalThis).map(String).join() === own);
+      const now = keys();
+      console.log('added', now.filter((k) => !own.includes(k)), 'gone', own.filter((k) => !now.includes(k)));
       process.exit(0);`,
     );
     for (const how of ['plain', 'frozen', 'taken', 'inherited'])
       expect(await nodeRun(['main.mjs', how], { cwd: dir, env: {} }), how).toMatchObject({
-        stdout: 'ownkept\ntrue\n',
+        stdout: 'ownkept\nadded [] gone []\n',
         stderr: '',
         status: 0,
       });

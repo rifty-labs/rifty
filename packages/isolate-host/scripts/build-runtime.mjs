@@ -44,12 +44,15 @@ const child = await build({
 /**
  * io declares `"sideEffects": false`, yet a module esbuild wraps lazily (`primordials`) is
  * initialised by a call at its importer's top, which that flag lets esbuild drop: the codec's
- * loader analysis (runtime-js) reads `primordials` at load. Its modules keep their inits here.
+ * loader analysis (runtime-js) reads `primordials` at load. The two entries it reads them by keep
+ * their inits here. Not io's other entries: the root imports those by path too, without this, and the
+ * import esbuild resolves first decides, so a build at random kept `errors.ts`, which defines a
+ * global of the consumer's.
  */
 const ioInits = {
   name: 'io-inits',
   setup(b) {
-    b.onResolve({ filter: /^@riftydev\/io(\/|$)/ }, async (args) => {
+    b.onResolve({ filter: /^@riftydev\/io(\/internal)?$/ }, async (args) => {
       if (args.pluginData === ioInits) return undefined;
       const { path, errors } = await b.resolve(args.path, {
         kind: args.kind,
