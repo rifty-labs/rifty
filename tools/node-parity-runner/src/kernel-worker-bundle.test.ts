@@ -14,7 +14,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
   CJS_FROM_ESM_REFUSED,
   KERNEL_BUNDLE_OPTIONS,
-  buildKernelWorkerBundle,
+  buildWorkerBundle,
   checkBundleInputs,
 } from './kernel-worker-bundle.ts';
 import { runInRifty } from './run-in-rifty.ts';
@@ -70,7 +70,7 @@ describe('kernel Worker bundle (#665)', () => {
     async () => {
       // As `run-in-rifty.ts` starts it: the bundle, `execArgv: []`. A CommonJS import from ESM
       // during this boot would end it with the banner's refusal instead.
-      const bundle = await buildKernelWorkerBundle(join(dir, 'kernel'));
+      const bundle = await buildWorkerBundle('kernel', join(dir, 'kernel'));
       expect(await bootError(bundle, [])).toBe(NOT_INIT);
 
       // The launch before #665: tsx's preload imports esbuild's CommonJS from ESM (where cjs_lexer
@@ -176,7 +176,7 @@ describe('kernel Worker bundle (#665)', () => {
       ['unlisted-location.ts', 'location token, on neither list: '],
     ] as const) {
       const entry = fileURLToPath(new URL(fixture, fixtures));
-      await expect(buildKernelWorkerBundle(join(dir, fixture), entry)).rejects.toThrow(
+      await expect(buildWorkerBundle('kernel', join(dir, fixture), entry)).rejects.toThrow(
         `${problem}tools/node-parity-runner/fixtures/kernel-worker-bundle/${fixture}`,
       );
     }
