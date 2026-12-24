@@ -38,6 +38,6 @@ hooks would run outside its realm); read a promise's state through a turn (`cons
 - Declared rows: compat process.md «`util.inspect`», modules.md «of a `node:vm` value».
 - A new Node version's inspect is a new pin and a regeneration.
 
-Proof: random values against live Node, `packages/runtime-js/src/repl/inspect-node.test.ts`; parity
+Proof: random values against live Node, `packages/runtime-js/tests/inspect-random.test.ts`; parity
 `util/inspect*`, `util/format*`, `console/*`, `events/max-listeners-*`, `vm/inspect-values*`;
 `packages/runtime-js/tests/fatal-report.test.ts`.

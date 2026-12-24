@@ -4,11 +4,9 @@
  * process.md `util.inspect`): what only V8 knows.
  */
 import nodeUtil from 'node:util';
-import nodeVm from 'node:vm';
 import { Buffer as RiftyBuffer } from '@riftydev/io';
-import { type InspectOptions, format, inspect, proxyIdentity } from '@riftydev/io/internal';
+import { type InspectOptions, inspect, proxyIdentity } from '@riftydev/io/internal';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { RANDOM_INSPECT } from '../../../../tools/node-parity-runner/cases/util/inspect-random.ts';
 import { notePromiseState } from '../builtins/print-promise.ts';
 
 beforeAll(() => void proxyIdentity());
@@ -42,16 +40,6 @@ class NumberName {
   readonly field = 1;
 }
 const nullProto = () => Object.create(null) as object;
-
-const SEED = Number(process.env.INSPECT_SEED ?? 20_261_224);
-const randomInspect = new Function(`return ${RANDOM_INSPECT}`)() as (
-  seed: number,
-  realm: Record<string, unknown>,
-) => { value(): unknown; options(): object; reads: string[] };
-/** An object of another realm, its inspector too. */
-const foreign = nodeVm.runInNewContext(
-  "(word) => ({ word, [Symbol.for('nodejs.util.inspect.custom')]: (d, o, inspect) => [word, d, typeof o.stylize, inspect(new Map([[1, word]]), o)] })",
-) as (word: string) => object;
 
 /** Value makers by label. */
 const VALUES: Readonly<Record<string, (buffer: typeof Buffer) => unknown>> = {
@@ -190,35 +178,5 @@ describe('inspect prints what Node prints', () => {
     await notePromiseState(pending);
     for (const each of [promise, rejected, pending, { a: [promise] }])
       expect(inspect(each)).toBe(nodeUtil.inspect(each));
-  });
-
-  it('random values, seeded', { timeout: 60_000 }, () => {
-    const make = (buffer: unknown) =>
-      randomInspect(SEED, { Buffer: buffer, custom: nodeUtil.inspect.custom, foreign });
-    const [ours, theirs] = [make(RiftyBuffer), make(Buffer)];
-    const { stackTraceLimit } = Error;
-    const plain = (run: () => string): string => {
-      Error.stackTraceLimit = 0;
-      try {
-        return text(run);
-      } finally {
-        Error.stackTraceLimit = stackTraceLimit;
-      }
-    };
-    for (let i = 0; i < 2000; i++) {
-      const [a, b, options] = [ours.value(), theirs.value(), ours.options()];
-      theirs.options();
-      const label = `value ${i} of seed ${SEED}`;
-      expect(
-        plain(() => inspect(a, options)),
-        label,
-      ).toBe(plain(() => nodeUtil.inspect(b, options)));
-      const all = (v: unknown) => ['%s %o %O %d %i %f %j %%', v, v, v, v, v, v, i, v];
-      expect(
-        plain(() => format(...all(a))),
-        label,
-      ).toBe(plain(() => nodeUtil.format(...all(b))));
-      expect(ours.reads.splice(0), label).toEqual(theirs.reads.splice(0));
-    }
   });
 });

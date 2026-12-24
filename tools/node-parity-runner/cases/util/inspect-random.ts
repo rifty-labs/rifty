@@ -1,6 +1,6 @@
 /**
  * Seeded random values and `util.inspect` options, as program text: the same bytes run in Node, in
- * rifty and in `packages/runtime-js/src/repl/inspect-node.test.ts`.
+ * rifty and in `packages/runtime-js/tests/inspect-random.test.ts`.
  * `randomInspect(seed, { Buffer, custom, foreign })` → `{ value(), options(), reads }`; `foreign`
  * makes an object of another realm with a custom inspector; `reads` lists the getters and Proxy
  * traps the printing ran, in order. Print with `Error.stackTraceLimit = 0`: a throwing getter shows
