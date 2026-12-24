@@ -728,6 +728,11 @@ const TAKEN: Record<string, string[]> = {
   'an address, no branch named': ['fetch -q UP', 'merge -q FETCH_HEAD'],
   'an address pulled': ['pull -q UP side'],
   'into a new repository without a remote': ['remote remove origin', 'pull -q UP'],
+  'followed branch gone there': ['fetch -q'],
+  'followed branch gone there, --prune': ['fetch -q -p'],
+  'followed branch gone there, pulled': ['pull -q'],
+  'one branch cloned, the followed one gone there': ['fetch -q -p'],
+  'one branch cloned, the followed one gone there, pulled': ['pull -q'],
   'into a new repository, its only remote not origin': ['fetch -q'],
   'into a branch without a commit': [
     'fetch -q',
@@ -753,6 +758,10 @@ describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull'
       const start = name.startsWith('into')
         ? ['init -q -b main', `remote add ${name.endsWith('not origin') ? 'up' : 'origin'} UP`]
         : [`clone -q ${name.startsWith('one') ? '--single-branch ' : ''}UP .`];
+      if (name.includes('gone there')) {
+        start.push('checkout -b gone', 'config branch.gone.remote origin');
+        start.push('config branch.gone.merge refs/heads/gone');
+      }
       mkdirSync(host);
       for (const line of start) {
         new Repo(host).git(...line.replace('UP', file).split(' '));

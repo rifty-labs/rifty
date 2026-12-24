@@ -23,4 +23,5 @@
 - `git pull` on a branch without an upstream, or from a remote it does not follow, asks for a branch as git does, exit code 1. Before, it merged the remote's branch of the same name. In a clone of one branch it takes that branch.
 - `git fetch <url>` and `git pull <url>` leave `origin/*` where it is, and work without a remote. Before, `origin/main` became the other repository's `main`.
 - `git fetch -p origin side` and `git fetch -p <url>` delete no `origin/*`.
+- `git fetch` and `git fetch -p` work where the server has deleted the branch the current one follows, and `-p` deletes its `origin/<name>`; `git pull` says so with git's text, exit code 1. Before, all three failed with `Could not find …`.
 - `git fetch` and `git pull` go to the only remote, also if it is not `origin`.

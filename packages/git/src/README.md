@@ -1,9 +1,11 @@
-# git — the repository behind `@riftydev/git`
+# `@riftydev/git` source
 
-`git.ts` = the `makeGit` facade over isomorphic-git; it only wires. Beside it, one file per operation
-whose git behavior isomorphic-git lacks or differs in (`merge.ts`, `switch-tree.ts`, `push-refs.ts`,
-`fetch-plan.ts`, …), and what they share: refs, config, ignore rules, the fs and http adapters, errors.
+Belongs: what a git command decides, reads and writes in a repository, by git's rules, behind `makeGit` (`git.ts`, `types.ts`).
+- isomorphic-git and its edges: `fs-adapter.ts`, `exact-read-failures.ts`, `http-plugin.ts`, `cors-proxy.ts`, `errors.ts`;
+- names and settings: `config-text.ts` (the grammar), `repo-config.ts`, `refs.ts`, `ref-name.ts`, `pathspec.ts`, `ignore-rules.ts`;
+- index and worktree: `add.ts`, `move-entry.ts`, `status.ts`, `git-stash.ts`, `commit-refusal.ts`, `switch-ref.ts`, `switch-tree.ts` (moves the files for a checkout and a merge), `worktree-entry.ts`;
+- branches and history: `branch.ts`, `create-tag.ts`, `left-behind.ts`, `merge.ts`. `line-diff.ts` prints `git diff`;
+- other repositories: `fetch-plan.ts` (what `fetch` and `pull` ask for), `fetch-head.ts`, `one-branch.ts`, `git-push.ts` (where a push goes), `push-refs.ts` (sends it).
 
-Belongs here: what a repository does, with typed results and errors. Doesn't: arguments, output text
-and exit codes of the command (→ `packages/shell/src/commands/git.ts`, `_git-*.ts`), transport
-(→ `@riftydev/net`), the VFS itself (→ `@riftydev/vfs`).
+Not: arguments, exit codes and printed text (`packages/shell/src/commands/_git-*.ts`), file stores (`vfs`), egress (`net`).
+Code close to git's own source does not come in: it is GPL/LGPL. Rules are written from what the program does.

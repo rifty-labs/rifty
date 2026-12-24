@@ -272,13 +272,22 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   }
 }
 
-/** `git pull` that names no branch, where the current one follows none of that remote. */
+/** `git pull` that names no branch, where the current one follows none of that remote, or a `gone` one. */
 export class PullTargetError extends Error {
-  constructor(branch: string, remote: string | undefined, remotes: { remote: string }[]) {
+  constructor(
+    branch: string,
+    remote: string | undefined,
+    remotes: { remote: string }[],
+    gone?: string,
+  ) {
     const [only, more] = remotes;
     super(
-      remote === undefined
-        ? `There is no tracking information for the current branch.
+      gone !== undefined
+        ? `Your configuration specifies to merge with the ref '${gone}'
+from the remote, but no such ref was fetched.
+`
+        : remote === undefined
+          ? `There is no tracking information for the current branch.
 Please specify which branch you want to merge with.
 See git-pull(1) for details.
 
@@ -289,7 +298,7 @@ If you wish to set tracking information for this branch you can do so with:
     git branch --set-upstream-to=${more ? '<remote>' : (only?.remote ?? '<remote>')}/<branch> ${branch}
 
 `
-        : `You asked to pull from the remote '${remote}', but did not specify
+          : `You asked to pull from the remote '${remote}', but did not specify
 a branch. Because this is not the default configured remote
 for your current branch, you must specify a branch on the command line.
 `,

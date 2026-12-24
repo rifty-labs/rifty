@@ -32,7 +32,7 @@ import {
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
 import { readFetchHead, writeFetchHead } from './fetch-head.ts';
-import { addressKeepsNoRefs, planFetch } from './fetch-plan.ts';
+import { addressKeepsNoRefs, isMissingThere, planFetch } from './fetch-plan.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
@@ -194,21 +194,30 @@ export function makeGit(opts: MakeGitOptions): Git {
   /** `description`: what git calls the head fetched, in `FETCH_HEAD` and in the merge of it. */
   const fetchFrom = async (
     args: FetchArgs,
-  ): Promise<{ fetchHead: string | null; description: string; forMerge: boolean }> => {
+  ): Promise<{
+    fetchHead: string | null;
+    description: string;
+    forMerge: boolean;
+    gone?: string | undefined;
+  }> => {
     const repo = { fs: carrier.fs, dir };
-    const { main, also, forMerge } = await planFetch(repo, args);
+    const { main, also, otherwise, ...plan } = await planFetch(repo, args);
     const { url, depth, tags, pruneTags } = args;
     const to = addressKeepsNoRefs(carrier.fs) as unknown as FsClient;
     const net = { fs: to, http, dir, corsProxy, onAuth, url, depth };
     // A fetch that fails leaves nothing of the one before.
     await writeFetchHead(repo, '');
     if (also) await git.fetch({ ...net, ...also });
-    const { fetchHead, fetchHeadDescription } = await git.fetch({
-      ...net,
-      ...main,
-      tags,
-      pruneTags,
-    });
+    let gone: string | undefined;
+    const last = { ...net, tags, pruneTags };
+    const { fetchHead, fetchHeadDescription } = await git
+      .fetch({ ...last, ...main })
+      .catch((error: unknown) => {
+        if (!otherwise || !isMissingThere(error, main.remoteRef)) throw error;
+        gone = main.remoteRef;
+        return git.fetch({ ...last, ...otherwise });
+      });
+    const forMerge = plan.forMerge && gone === undefined;
     // The address as git writes it: history is shared, a password in it would be too.
     const description = withoutLogins(String(fetchHeadDescription), await addresses(url))
       .replace(/^branch 'HEAD' of /, '')
@@ -216,7 +225,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       .replace(/\.git$/, '');
     const mark = forMerge ? '' : 'not-for-merge';
     if (fetchHead !== null) await writeFetchHead(repo, `${fetchHead}\t${mark}\t${description}\n`);
-    return { fetchHead, description, forMerge };
+    return { fetchHead, description, forMerge, gone };
   };
 
   /** Worktree absolute path for a repo-relative `path` (single-slash join). */
@@ -1040,9 +1049,9 @@ export function makeGit(opts: MakeGitOptions): Git {
         const { remote, author, cwd } = args;
         const ref = await curBranch();
         if (ref === undefined) throw new Error('git pull requires a current branch');
-        const { fetchHead, description, forMerge } = await fetchFrom(args);
+        const { fetchHead, description, forMerge, gone } = await fetchFrom(args);
         if (!forMerge) {
-          throw new PullTargetError(ref, remote, await git.listRemotes({ fs, dir }));
+          throw new PullTargetError(ref, remote, await git.listRemotes({ fs, dir }), gone);
         }
         if (fetchHead === null) throw new Error('git pull fetched no head');
         const unborn = !(await git.currentBranch({ fs, dir, test: true }));

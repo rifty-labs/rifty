@@ -34,6 +34,8 @@ export interface FetchPlan {
   readonly main: Request;
   /** The branch a clone was made of, where `main` brings another. */
   readonly also: Request | undefined;
+  /** In place of `main` where the server has not the branch followed: nothing to merge then. */
+  readonly otherwise: Request | undefined;
   /** Whether git merges what `main` brings; else the remote's HEAD stands in for it. */
   readonly forMerge: boolean;
 }
@@ -70,11 +72,21 @@ export async function planFetch(repo: Repo, asked: Asked): Promise<FetchPlan> {
   };
   // Told to bring one ref, isomorphic-git writes, and prunes, no other tag.
   const alone = named === undefined ? only !== undefined && !tags : !(tags || pruneTags);
+  const also = named === undefined && own && own !== target ? await request(own, true) : undefined;
   return {
     main: await request(target ?? 'HEAD', asked.singleBranch ?? alone),
-    also: named === undefined && own && own !== target ? await request(own, true) : undefined,
+    also,
+    otherwise:
+      named === undefined && upstream && upstream !== own
+        ? (also ?? (await request('HEAD', false)))
+        : undefined,
     forMerge: target !== undefined,
   };
+}
+
+/** isomorphic-git's answer where the server has no such ref. */
+export function isMissingThere(error: unknown, remoteRef: string): boolean {
+  return isGitNotFound(error) && (error as { data?: { what?: string } }).data?.what === remoteRef;
 }
 
 const ADDRESS = '.address';
