@@ -19,6 +19,7 @@ import {
   type WorkerOutputState,
   createWorkerOutputState,
   workerOutputAttestation,
+  workerReportAnnounced,
 } from '../src/worker-stdio-drain.ts';
 
 const KERNEL_SYNC_BINARY_CALL_KEY = '__riftyKernelSyncBinaryCall';
@@ -223,6 +224,27 @@ describe('worker-entry setup transaction', () => {
       request,
       null,
     ]);
+  });
+
+  it.each([
+    ['nothing canceled', true, false, true],
+    ['a guest canceled', true, true, false],
+    ['of a Worker with no host between', false, false, false],
+  ])('announces the report of an uncaught error: %s', async (_, hosted, canceled, announced) => {
+    const target = Object.assign(new EventTarget(), { postMessage: vi.fn(), close: vi.fn() });
+    const { spec } = makeSpec();
+    let seen: boolean | undefined;
+    setKernelPreEntryHook(async () => {
+      const event = new Event('error', { cancelable: true });
+      target.addEventListener('error', () => canceled && event.preventDefault());
+      target.dispatchEvent(event);
+      await new Promise((resolve) => setTimeout(resolve));
+      seen = workerReportAnnounced(spec.outputState);
+    });
+    installWorkerEntry(target as unknown as DedicatedWorkerGlobalScope);
+    const init = { ...spec, ...(hosted && { hostControl: fakePort() }) };
+    target.dispatchEvent(new MessageEvent('message', { data: { type: 'init', spec: init } }));
+    await vi.waitFor(() => expect(seen).toBe(announced));
   });
 
   it('publishes only the exact public process spec before guest entry', async () => {

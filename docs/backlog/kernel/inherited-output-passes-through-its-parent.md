@@ -1,7 +1,7 @@
 ---
 area: kernel
 status: draft
-title: Output to an inherited stdout or stderr passes through the process it was inherited from
+title: What goes through an inherited stdin, stdout or stderr passes through the process it was inherited from
 created: 2026-12-24
 why: with `stdio: 'inherit'` a grandchild's lines are forwarded by the event loop of the process between; blocked, it holds them, and a SIGKILL of it loses them, where Node's fd is shared
 user_story: As a dev whose script runner starts a server with `stdio: 'inherit'`, I want the server's last lines when I SIGKILL the runner, but lines still on their way through the runner are lost
@@ -23,8 +23,12 @@ file; the outer process sees the marker and kills the wrapper.
 `forwardWorkerStdio` copies the grandchild's output into the wrapper's own stdout, in the wrapper's
 realm. A SIGTERM waits up to 1 s for descendants to settle, which lets it through; a SIGKILL does not.
 
+Its stdin the same, before #1441 too: a wrapper is given `z` on its pipe, starts a child with
+`stdio: 'inherit'` and blocks. In Node the child reads `z` at once; here when the wrapper's event loop
+runs again.
+
 ## Direction
 
 An inherited fd names its destination to the host, and the grandchild's port goes to the process that
-reads it. Open: the order against the wrapper's own writes to the same fd, which today is the
+reads it; an inherited fd 0 names the host's pipe. Open: the order against the wrapper's own writes to the same fd, which today is the
 wrapper's; `'close'` of the outer child, which in Node waits for every holder of the pipe.

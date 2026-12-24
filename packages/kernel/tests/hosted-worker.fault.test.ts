@@ -35,7 +35,12 @@ import {
   setWorkerFactoryForTests,
 } from '../src/spawn-worker.ts';
 import type { WorkerInitMessage } from '../src/worker-entry.ts';
-import { sealWorkerOutput, workerOutputAttestation } from '../src/worker-stdio-drain.ts';
+import {
+  announceWorkerReport,
+  sealWorkerOutput,
+  signalledBy,
+  workerOutputAttestation,
+} from '../src/worker-stdio-drain.ts';
 
 type Listener = (ev: MessageEvent) => void;
 
@@ -325,6 +330,12 @@ describe('a hosted child process', () => {
     return { handle, realm: workers.at(-1) as HostRealmWorker };
   }
 
+  /** What the browser reports of an error nothing in its realm caught. */
+  function fail(realm: HostRealmWorker, message: string): void {
+    const event = { message: `Uncaught Error: ${message}`, preventDefault() {} };
+    realm.listeners.get('error')?.(event as unknown as MessageEvent);
+  }
+
   it("is the host's process from the constructing call on, under the pid of its ledger", () => {
     const { handle, realm } = spawn();
     expect(workers).toHaveLength(2);
@@ -374,6 +385,20 @@ describe('a hosted child process', () => {
     await vi.waitFor(() => expect(root.signal(handle.pid, null)).toBe('ESRCH'));
   });
 
+  it('its own end ends what the host started for it: a command its thread runs synchronously', async () => {
+    const { handle, realm } = spawn();
+    const command = root.spawnWorker('node', spec, handle.pid);
+    const started = workers.at(-1) as HostRealmWorker;
+    const beside = root.spawnWorker('node', spec, program.pid);
+    sealWorkerOutput(realm.spec.outputState);
+    realm.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code: 3 });
+    realm.post({ host: null });
+    expect(started.terminated).toBe(1);
+    await vi.waitFor(() => expect(root.signal(command.pid, null)).toBe('ESRCH'));
+    await vi.waitFor(() => expect(handle.exitCode).toBe(3));
+    expect(root.signal(beside.pid, null)).toBe('ok');
+  });
+
   it('an entry that throws ends it, its parent not asked; the parent settles it', async () => {
     const { handle, realm } = spawn();
     const exited = new Promise((resolve) => handle.once('exit', resolve));
@@ -392,10 +417,7 @@ describe('a hosted child process', () => {
     const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
     // Its thread runs on until it is stopped: here, inside a write.
     new Int32Array(realm.spec.outputState)[1] = 1;
-    realm.listeners.get('error')?.({
-      message: 'Uncaught Error: boom',
-      preventDefault() {},
-    } as unknown as MessageEvent);
+    fail(realm, 'boom');
     expect(realm.terminated).toBe(1);
     expect(await closed).toEqual([1, null]);
     expect(text).toBe('Uncaught Error: boom\n');
@@ -427,6 +449,58 @@ describe('a hosted child process', () => {
     realm.post({ host: null });
     expect(realm.terminated).toBe(1);
     expect(await closed).toEqual([null, 'SIGTERM']);
+  });
+
+  it("a signal it took stays its end, though it fails with its own child's end meanwhile", async () => {
+    const { handle, realm } = spawn();
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    const reserve = { ppid: handle.pid, command: 'node', cwd: '/workspace' };
+    await ask(realm, 'process.commit', { pid: await ask(realm, 'process.reserve', reserve) });
+    expect(root.signal(handle.pid, 'SIGTERM')).toBe('ok');
+    fail(realm, 'from an exit listener');
+    expect(realm.terminated).toBe(1);
+    expect(await closed).toEqual([null, 'SIGTERM']);
+  });
+
+  it('its signal is noted before anything it started is ended', () => {
+    const { handle, realm } = spawn();
+    root.spawnWorker('node', spec, handle.pid);
+    const started = workers.at(-1) as HostRealmWorker;
+    let noted: unknown;
+    started.terminate = () => {
+      noted = signalledBy(realm.spec.outputState);
+    };
+    expect(root.signal(handle.pid, 'SIGKILL')).toBe('ok');
+    expect(noted).toBe('SIGKILL');
+  });
+
+  it('its end waits for the report of its uncaught error, its host late or not', async () => {
+    const { handle, realm } = spawn();
+    let text = '';
+    handle.stderr().on('data', (chunk) => {
+      text += new TextDecoder().decode(chunk as Uint8Array);
+    });
+    let closed: unknown;
+    handle.once('close', (...outcome) => {
+      closed = outcome;
+    });
+    announceWorkerReport(realm.spec.outputState);
+    sealWorkerOutput(realm.spec.outputState);
+    realm.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code: 3 });
+    // The host is busy: a direct port's frame is taken long before.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(closed).toBeUndefined();
+    fail(realm, 'boom');
+    await vi.waitFor(() => expect(closed).toEqual([3, null]));
+    expect(text).toBe('Uncaught Error: boom\n');
+  });
+
+  it('a kill that forestalls the report of an uncaught error leaves nothing to wait for', async () => {
+    const { handle, realm } = spawn();
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    announceWorkerReport(realm.spec.outputState);
+    expect(handle.kill('SIGKILL')).toBe(true);
+    expect(await closed).toEqual([null, 'SIGKILL']);
   });
 
   it('a signal after its own end, its parent not reached yet, changes nothing', async () => {
@@ -472,18 +546,37 @@ describe('a hosted child process', () => {
     };
     stdin.write(new Uint8Array(65_536).fill(1), wrote);
     stdin.write(new Uint8Array(65_536).fill(1), wrote);
+    // No task: its parent may block now.
+    for (let i = 0; i < 9; i += 1) await null;
+    expect(written).toBe(2);
     // What finds the pipe full waits for a read.
-    stdin.write(Uint8Array.of(2), wrote);
+    stdin.write(new Uint8Array(65_537).fill(1), wrote);
     stdin.end();
-    await vi.waitFor(() => expect(written).toBe(2));
     let got = 0;
     for (;;) {
       const bytes = (await read(65_536)) as Uint8Array | null;
       if (!bytes?.length) break;
       got += bytes.length;
     }
-    expect(got).toBe(131_073);
+    expect(got).toBe(196_609);
     expect(written).toBe(3);
+  });
+
+  it('its fd 0 ends in a later turn of its parent, at once when that destroys it', async () => {
+    const { handle, realm } = spawn({ stdinMode: 'pull' });
+    const other = spawn({ stdinMode: 'pull' });
+    const end = (of: HostRealmWorker): Promise<unknown> =>
+      ask(of, 'kernel.stdin', { op: 'read', length: 1, wait: true });
+    const told: string[] = [];
+    const stdin = handle.stdin();
+    stdin.once('finish', () => told.push('finish'));
+    stdin.end();
+    other.handle.stdin().destroy();
+    for (let i = 0; i < 9; i += 1) await null;
+    expect(told).toEqual([]);
+    expect(await end(realm)).toHaveLength(0);
+    expect(await end(other.realm)).toHaveLength(0);
+    expect(told).toEqual(['finish']);
   });
 
   it('a parent writing to a child that closed its fd 0 gets EPIPE', async () => {

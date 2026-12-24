@@ -26,20 +26,25 @@ kill, 38 of 45 after `process.exit()`.
    caught it (`process.caught-signals`, a sync request, so the mask is there before the listener's
    code goes on). The parent is told and settles the child, as wait(2): until then the pid is taken.
    A signal it sends itself goes the same way. A signal that ends it is its end from then on: the output
-   state keeps it, and an exit it still reports (a wrapper's, with its child) does not count.
+   state has it before the host ends anything the child started, and an exit or an uncaught error it
+   still reports (a wrapper's, with its child) does not count.
 3. fd 0: the pipe is the host's, filled by the parent's frames. A write completes in its call while the
-   parent has room: 64 KiB sent and not yet in the pipe, and 64 KiB in it. A terminal behind it is read
+   parent has room: 128 KiB sent and not yet in the pipe, and 64 KiB in it. As in Node, the end goes in
+   a later turn of the parent's loop, and at once on `destroy()`. A terminal behind it is read
    on the child's demand only.
-4. A process says its own end to the host (an uncaught error of its Worker says it too), which ends its Worker and those it had started, children and
-   threads, then: what it held (a SQLite lock) is free though its parent is blocked. A thread's child
-   ends with the thread (`backlog/kernel/process-started-by-a-thread-ends-with-it`).
+4. A process says its own end to the host (an uncaught error of its Worker says it too), which ends its
+   Worker and those it had started, children and threads, then: what it held (a SQLite lock) is free though its parent is blocked. A thread's child
+   ends with the thread (`backlog/kernel/process-started-by-a-thread-ends-with-it`). The host's last frame
+   to the parent says the Worker is gone. The report of an uncaught error comes that way, the exit on a
+   direct port: the child marks the output state, and the parent's end of it waits for that frame.
 5. What a thread of the child writes to fd 1/2 (`kernel.process-output`) goes from the host to the parent
    with its place among the child's own writes, and the thread goes on. The output state counts such
    writes: the parent shows no later write, and no end, before each has come.
 6. Gone: requests relayed by guest realms (fs, SQLite, ESM store, signals, ports), forwarded routes in
    the process table, `cascade`, `release()`, the exit mark, the parked leaf, `relayed`. `exit()` blocks
    whatever Workers the process had. Commands the host serves in a guest's own realm (`git`, …) stay in
-   that realm's table; the host reaches them by the control port.
+   that realm's table; the host reaches them by the control port. A child's listening notice still goes through its
+   parent.
 7. no-COI has no ring and no host: its children stay nested in their parent
    (`backlog/kernel/nested-worker-notice-drop-residuals`).
 

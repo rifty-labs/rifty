@@ -807,6 +807,7 @@ export class ProcessManager {
     }
     record.terminationRequested = true;
     const errors: unknown[] = [];
+    record.signalled?.(signal);
     this.cancelPhysicalPendingReservations(record);
     try {
       if (record.published) this.terminateDescendants(record.pid, signal);
@@ -839,6 +840,7 @@ export class ProcessManager {
     const errors: unknown[] = [];
     for (const child of directChildren) {
       visited.add(child);
+      if (!child.terminationRequested) child.signalled?.(signal);
       try {
         this.terminateDescendants(child.pid, signal, visited, retireLocal);
       } catch (error) {

@@ -65,6 +65,7 @@ import { processOutput } from './thread-output-rpc.ts';
 import { workerInputReader } from './worker-stdin-rpc.ts';
 import {
   type WorkerOutputState,
+  announceWorkerReport,
   bindWorkerStdioOutput,
   sealWorkerControl,
   sealWorkerOutput,
@@ -522,7 +523,9 @@ export function installWorkerEntry(
     const closeAfterExit = installWorkerPeerCloseAttestation(target, spec);
     target.addEventListener('error', (event) => {
       scheduleWorkerMicrotask(() => {
-        if (!event.defaultPrevented) sealWorkerOutput(spec.outputState);
+        if (event.defaultPrevented) return;
+        if (spec.hostControl) announceWorkerReport(spec.outputState);
+        sealWorkerOutput(spec.outputState);
       });
     });
     const stderr = bindWorkerStdioOutput(

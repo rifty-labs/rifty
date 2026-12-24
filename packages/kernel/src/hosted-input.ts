@@ -29,8 +29,11 @@ export type InputToCreator =
 /** The creator's end, a {@link WorkerInput} to its `ChildProcess`. */
 export class HostedInput implements Pick<WorkerInput, 'write' | 'end' | 'attach'> {
   readonly #tell: (frame: InputToHost) => void;
-  /** Sent and not yet in the host's pipe is bounded too: within it a write completes in its call. */
-  #room = WORKER_INPUT_CAPACITY;
+  /**
+   * Sent and not yet in the host's pipe is bounded too: within it a write completes in its call, its
+   * creator blocked after it or not. Node's pipe takes 146,000 bytes at once, not 160,000.
+   */
+  #room = 2 * WORKER_INPUT_CAPACITY;
   #over = false;
   #write: { bytes: Uint8Array; readonly done: (error?: Error | null) => void } | null = null;
   #source: { from: WorkerInputSource; fail(error: unknown): void } | null = null;

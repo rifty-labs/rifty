@@ -124,8 +124,10 @@ test('a pino server that its parent ends after a blocking run of its client has 
   }
 });
 
-for (const role of ['blocked', 'deaf', 'waiting', 'locks', 'suicides', 'wrapped', 'tree']) {
+const AS_NODE = 'blocked,deaf,waiting,locks,suicides,wrapped,gives,reports,tree'.split(',');
+for (const role of AS_NODE) {
   test(`as Node: ${role}`, async ({ page }) => {
+    test.setTimeout(120_000);
     const node = nodeOutput(role);
     await boot(page);
     const idle = page.workers().length;

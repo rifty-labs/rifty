@@ -56,6 +56,8 @@ export interface ProcessRecord {
   route?: ProcessRoute;
   readonly abortController: AbortController;
   terminationRequested: boolean;
+  /** `signal` ends it, before it ends anything the process started. */
+  signalled?(signal: string): void;
   terminate(signal: string, afterDescendants?: Promise<void>): boolean;
   /** A Worker's: a SIGKILL after its accepted end ends a cut still waiting on a dead writer. */
   killPendingCut?(): boolean;

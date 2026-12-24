@@ -145,18 +145,61 @@ const roles = {
     new Worker("const fs = require('fs'); for (let i = 0; i < 100; i++) fs.writeSync(1, 'x'); require('worker_threads').parentPort.postMessage('')", { eval: true })
       .once('message', () => { fs.writeFileSync('written', 'yes'); process.kill(process.pid, arg); });
   },
-  // A runner that exits with its child: the signal it is sent is its end all the same.
+  // A runner that ends with its child: the signal it is sent is its end all the same.
   async wrapped() {
-    for (const signal of ['SIGTERM', 'SIGKILL']) {
-      const c = child('exits7', piped);
+    for (const [signal, how] of [['SIGTERM', 'exits'], ['SIGKILL', 'exits'], ['SIGTERM', 'throws']]) {
+      const c = child('wrapper', { stdio: ['pipe', 'pipe', 'ignore'] }, how);
       await new Promise((resolve) => c.stdout.once('data', resolve));
       c.kill(signal);
       say(await new Promise((resolve) => c.once('exit', (...end) => resolve(String(end)))));
     }
   },
-  exits7() { child('kept', { stdio: ['pipe', 'inherit', 'inherit'] }).once('exit', () => process.exit(7)); },
+  wrapper() {
+    child('kept', { stdio: ['pipe', 'inherit', 'inherit'] }).once('exit', () => {
+      if (arg === 'throws') throw new Error('expected');
+      process.exit(7);
+    });
+  },
   // Node ends a child, not its children: this one goes with its parent's pipe.
   kept() { say('up'); process.stdin.on('end', () => process.exit()).resume(); },
+  // What a parent that blocks after \`end()\` has given its child: the bytes, not yet the end.
+  async gives() {
+    const c = child('takes', { stdio: ['pipe', 'inherit', 'inherit'] });
+    c.stdin.end(Buffer.alloc(131072));
+    say('bytes ' + until(() => read('taken')));
+    pause(500);
+    say('end ' + (read('ended') !== ''));
+    await new Promise((resolve) => c.once('close', resolve));
+    say('end ' + read('ended'));
+  },
+  takes() {
+    const bytes = Buffer.alloc(65536);
+    let taken = 0;
+    for (let n; (n = fs.readSync(0, bytes)); ) {
+      taken += n;
+      if (taken === 131072) fs.writeFileSync('taken', 'yes');
+    }
+    fs.writeFileSync('ended', 'after ' + taken);
+  },
+  // The report of an uncaught error comes with the end, whatever else keeps the host.
+  async reports() {
+    fs.writeFileSync('big', Buffer.alloc(3e6));
+    const load = [1, 2, 3, 4].map(() => child('loads', { stdio: ['ignore', 'pipe', 'inherit'] }));
+    await Promise.all(load.map((c) => new Promise((resolve) => c.stdout.once('data', resolve))));
+    const seen = {};
+    for (let i = 0; i < 30; i++) {
+      const c = child('fails', { stdio: ['ignore', 'ignore', 'pipe'] });
+      let text = '';
+      c.stderr.on('data', (chunk) => { text += chunk; });
+      const end = await new Promise((resolve) => c.once('close', (...how) => resolve(how)));
+      const line = end + ' ' + text.includes('Error: expected');
+      seen[line] = (seen[line] || 0) + 1;
+    }
+    for (const c of load) c.kill('SIGKILL');
+    say(JSON.stringify(seen));
+  },
+  loads() { say('up'); for (;;) fs.readFileSync('big'); },
+  fails() { setTimeout(() => { throw new Error('expected'); }, 1); },
   tree() {
     const depth = Number(arg || 1);
     if (depth === 4) { say('leaf'); process.exit(5); }

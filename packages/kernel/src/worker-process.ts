@@ -152,6 +152,12 @@ export function startWorkerProcess(
       this.#outputReceiver.acceptThreadWrite(behind, () => this._projectOutput(stream, bytes));
     }
 
+    /** Its host ended it, by `signal` or not, and tells nothing after. */
+    _hostEnded(signal?: string): void {
+      if (signal !== undefined) this._terminate(signal, undefined, true);
+      this.#outputReceiver.acceptLaneEnd();
+    }
+
     get cwd(): string {
       return record.cwd;
     }
@@ -463,15 +469,12 @@ export function startWorkerProcess(
       // runs nothing after its report). It is a report from a running realm, not its death: cut,
       // sealed or not, after an accepted end too, so output committed before it arrives. A writer
       // that died mid-write needs a physical stop or owner teardown.
-      if (this.#terminalOutcome === null) {
-        record.terminationRequested = true;
-        this.#terminalOutcome = {
-          kind: 'exit',
-          code: 1,
-          cause: 'failure',
-          error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
-        };
-      }
+      this._acceptOutcome({
+        kind: 'exit',
+        code: 1,
+        cause: 'failure',
+        error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
+      });
       // The spawn boundary already attached the invalid-state diagnostic to this report.
       if (invalidOutput) this._abandonTerminal(true);
       else this._startOutputCut();
@@ -727,7 +730,7 @@ export function startWorkerProcess(
   handle._startIpc();
   if (hosted) {
     hosted.onframe = (frame) => {
-      if (frame.type === 'killed') handle._terminate(frame.signal, undefined, true);
+      if (frame.type === 'ended') handle._hostEnded(frame.signal);
       else if (frame.type === 'output')
         handle._threadWrite(frame.behind, frame.stream, frame.bytes);
       else spawnResult.hostedInput?.accept(frame);

@@ -20,6 +20,7 @@ import {
   DESCENDANT_SETTLEMENT_DEADLINE_MS,
   type ProcessRecord,
   type WorkerProcessTable,
+  ownerEndedReason,
 } from './process-record.ts';
 import { signalBit } from './process-signals.ts';
 import { type HostWorkerRequest, readKernelProcessSpec } from './shared-globals.ts';
@@ -46,8 +47,8 @@ type ToCreator =
       readonly lineno?: number;
     }
   | { readonly type: 'messageerror' }
-  /** A signal ended the child: its Worker is gone. */
-  | { readonly type: 'killed'; readonly signal: string }
+  /** The last frame: its Worker is gone, ended by `signal` where one did. */
+  | { readonly type: 'ended'; readonly signal?: string }
   /** A thread of the child wrote to its fd 1/2, behind so many of the child's own writes. */
   | {
       readonly type: 'output';
@@ -172,11 +173,12 @@ export function hostWorker(
   const workers: HostedWorkers = new Map();
   const cleanups: (() => void)[] = [];
   let live = true;
-  const end = (): void => {
+  const end = (signal?: string): void => {
     if (!live) return;
     live = false;
     endHostedWorkers(workers);
     for (const cleanup of cleanups.splice(0)) cleanup();
+    tell({ type: 'ended', ...(signal && { signal }) });
     events.close();
   };
   siblings.set(id, end);
@@ -199,8 +201,7 @@ export function hostWorker(
       process = place.table.hostedProcess(init.spec.pid, creator.context) ?? undefined;
       if (process === undefined || process.terminationRequested) {
         // A signal came first: its parent settles it, as one killed while it ran.
-        if (process?.signalCode) tell({ type: 'killed', signal: process.signalCode });
-        end();
+        end(process?.signalCode ?? undefined);
         return;
       }
     }
@@ -245,6 +246,12 @@ export function hostWorker(
       else cleanups.unshift(admitThread(place.table, process, context, route, end));
     }
     cleanups.push(() => control.port1.close());
+    // Also what this realm started for it itself: a command a thread of it waits for.
+    if (child && process && place) {
+      const ended: ProcessRecord = process;
+      const reason = ownerEndedReason(pid, { kind: 'exit', code: 0, cause: 'natural' });
+      cleanups.push(() => place.table.retireOwnerDescendants(ended, reason));
+    }
     const self: HostedCreator = {
       pid,
       ppid,
@@ -252,12 +259,11 @@ export function hostWorker(
       ...(place && process ? { place: { table: place.table, record: process } } : {}),
     };
     /** It ended by itself; a signal it took before is still its end. */
-    const endChild = (say?: () => void): void => {
+    const endChild = (signal?: string): void => {
       if (!live || process?.killPendingCut?.()) return;
       // Not reaped yet: a signal changes nothing now.
       if (process) process.terminationRequested = true;
-      say?.();
-      end();
+      end(signal);
     };
     const attestation = workerOutputAttestation(spec.outputState);
     worker.addEventListener('message', (ev) => {
@@ -279,7 +285,7 @@ export function hostWorker(
       const { message, filename, lineno } = ev as unknown as ErrorEvent;
       tell({ type: 'error', message, filename, lineno });
       // Uncaught, so its end; the thread may be stopped inside a write, which the parent then releases.
-      if (child) endChild(() => tell({ type: 'killed', signal: 'SIGKILL' }));
+      if (child) endChild('SIGKILL');
     });
     worker.addEventListener('messageerror', () => tell({ type: 'messageerror' }));
     worker.postMessage({ ...init, spec } satisfies WorkerInitMessage, [
@@ -314,7 +320,11 @@ function takeProcess(
   context: SyncRpcCallerContext,
   route: ProcessRoute,
   post: (frame: IpcFrame) => boolean,
-  worker: { end(): void; tell(frame: ToCreator): void; readonly output: WorkerOutputState },
+  worker: {
+    end(signal: string): void;
+    tell(frame: ToCreator): void;
+    readonly output: WorkerOutputState;
+  },
 ): void {
   record.physicalRoute = context;
   record.route = route;
@@ -326,17 +336,16 @@ function takeProcess(
     const behind = admitThreadWrite(worker.output);
     worker.tell({ type: 'output', stream, bytes: copyOf(bytes, 0, bytes.length), behind });
   };
+  record.signalled = (signal) => markSignalled(worker.output, signal);
   let kill: (() => void) | null = null;
   record.terminate = (signal, afterDescendants) => {
     if (kill !== null || !table.isLive(record)) return false;
     record.terminationRequested = true;
-    markSignalled(worker.output, signal);
     let killed = false;
     kill = () => {
       if (killed) return;
       killed = true;
-      worker.tell({ type: 'killed', signal });
-      worker.end();
+      worker.end(signal);
     };
     if (afterDescendants === undefined) kill();
     else {
