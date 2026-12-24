@@ -427,8 +427,9 @@ const UNMINIFIED_WORKBENCH_ASSETS = new Set([
   'sw.js',
   ...supportAssets.map((name) => `${name}.js`),
 ]);
-// esbuild's whitespace minifier takes 0% off a published asset, 15–43% off an unminified one over
-// 4 KiB (2026-12-23); small re-export files stay under the 1 KiB floor either way.
+// esbuild's whitespace minifier takes 0% off a published asset; on an unminified build 33 of the
+// COI graph's 53 files exceed both bounds (2026-12-23). Names are the browser-unit row's
+// (`published-assets-names`): `minify` passes this check.
 const REMINIFY_MAX_FRACTION = 0.1;
 const REMINIFY_FLOOR_BYTES = 1_024;
 

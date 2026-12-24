@@ -59,13 +59,11 @@ export async function createPublicScaleFixture(directory: string) {
   if (defining.length !== 1)
     throw new Error(`Published owner VFS binding: ${defining.length} chunks of the owner graph`);
   const [[file, source]] = defining as [[string, string]];
-  // One line of whitespace-minified text: a binding nested in a function would leave the hook a
-  // ReferenceError at boot.
+  // Whitespace-minified text has no indentation to show the top level: this check only finds the
+  // definition in the entry; a binding nested in a function leaves the hook a ReferenceError at boot.
   const boot = 'await runWorkbenchOwner({onMessage,send});';
   if (file !== 'owner-worker.js' || !/[;}]var OpfsFsSync=class\b/.test(source))
-    throw new Error(
-      `Published owner VFS binding: ${file} does not define it at the entry's top level`,
-    );
+    throw new Error(`Published owner VFS binding: ${file} does not define it in the entry`);
   if (source.split(boot).length !== 2)
     throw new Error('Published owner VFS binding: owner-worker.js boot line not found once');
   await writeFile(

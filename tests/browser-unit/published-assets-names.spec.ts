@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { buildPublishedWorkerGraphs } from '../../tools/publishing/build-workbench-assets.mjs';
@@ -31,42 +32,59 @@ test('the published worker graph keeps the names a program reads, as Node prints
   page,
 }) => {
   test.setTimeout(300_000);
-  const dir = mkdtempSync(resolve('node_modules/published-names-'));
+  expect(process.version).toBe('v24.16.0');
+  const dir = mkdtempSync(join(tmpdir(), 'published-names-'));
+  let oracle: { stdout: string };
   try {
     writeFileSync(join(dir, 'names.cjs'), program);
-    const oracle = await promisify(execFile)(process.execPath, ['names.cjs'], { cwd: dir });
-    // The bytes `dist/assets` publishes: both graphs, whitespace-minified, as `pnpm build:libs`.
-    const [{ workerResult, entryOutputs, wasmSources }, { workerResult: noCoi }] =
-      await buildPublishedWorkerGraphs(dir);
-    for (const file of [...workerResult.outputFiles, ...noCoi.outputFiles])
-      writeFileSync(file.path, file.contents);
-    for (const [name, source] of Object.entries(wasmSources)) copyFileSync(source, join(dir, name));
-    const base = `/@fs${dir.replaceAll('\\', '/')}/`;
-    await gotoHarness(page);
-    await bootOwner(page, {
-      workspaceId: 'published-names',
-      template: 'hidden-empty',
-      persistence: 'ephemeral',
-      workerAssets: {
-        workers: {
-          owner: base + entryOutputs['owner-worker'],
-          kernel: base + entryOutputs['kernel-worker'],
-          node: base + entryOutputs['node-worker'],
-          devServer: base + entryOutputs['dev-server-worker'],
-          typescript: base + entryOutputs['typescript-worker'],
-        },
-        wasm: { sqlite: `${base}sql-wasm.wasm` },
-      },
-    });
-    try {
-      await writeOwnerFile(page, '/scratch/names.cjs', program);
-      const { exit, out } = await execLine(page, 'node names.cjs');
-      expect(exit, out).toBe(0);
-      expect(out.replaceAll('\r\n', '\n')).toBe(oracle.stdout);
-    } finally {
-      await closeOwner(page);
-    }
+    oracle = await promisify(execFile)(process.execPath, ['names.cjs'], { cwd: dir });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+  // The bytes `dist/assets` publishes (both graphs, as `pnpm build:libs`), served as they are:
+  // no Vite transform between them and the Worker.
+  const [{ workerResult, entryOutputs, wasmSources }, { workerResult: noCoi }] =
+    await buildPublishedWorkerGraphs();
+  const files = new Map<string, Uint8Array>();
+  for (const file of [...workerResult.outputFiles, ...noCoi.outputFiles])
+    files.set(basename(file.path), file.contents);
+  for (const [name, source] of Object.entries(wasmSources)) files.set(name, readFileSync(source));
+  await page.context().route('**/published-assets/*', (route) => {
+    const name = new URL(route.request().url()).pathname.split('/').at(-1) ?? '';
+    const body = files.get(name);
+    if (body === undefined) return route.fulfill({ status: 404 });
+    return route.fulfill({
+      body: Buffer.from(body),
+      contentType: name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript',
+      headers: {
+        'Cross-Origin-Embedder-Policy': 'require-corp',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      },
+    });
+  });
+  const base = '/published-assets/';
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'published-names',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+    workerAssets: {
+      workers: {
+        owner: base + entryOutputs['owner-worker'],
+        kernel: base + entryOutputs['kernel-worker'],
+        node: base + entryOutputs['node-worker'],
+        devServer: base + entryOutputs['dev-server-worker'],
+        typescript: base + entryOutputs['typescript-worker'],
+      },
+      wasm: { sqlite: `${base}sql-wasm.wasm` },
+    },
+  });
+  try {
+    await writeOwnerFile(page, '/scratch/names.cjs', program);
+    const { exit, out } = await execLine(page, 'node names.cjs');
+    expect(exit, out).toBe(0);
+    expect(out.replaceAll('\r\n', '\n')).toBe(oracle.stdout);
+  } finally {
+    await closeOwner(page);
   }
 });

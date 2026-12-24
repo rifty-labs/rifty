@@ -31,7 +31,7 @@ function assetViolations(name: string, bytes: Buffer): string[] {
   ).filter((violation: string) => !violation.startsWith('emitted generated esbuild client count'));
 }
 
-// Shape of the built worker (minified, 2026-12-23): leading sibling-chunk imports, an own body
+// Shape of the built worker (whitespace-minified, 2026-12-23): leading sibling-chunk imports, an own body
 // above 2 MB, one hashed dynamic import. Runtime edits change only the sibling chunks.
 const WORKER_HEADER = [
   'import{installBundleLocalBuffer,readKernelSyncApi}from"./chunk-S2ASLTLJ.js";',
@@ -122,7 +122,7 @@ describe('esbuild carrier retirement', () => {
       [WORKER_HEADER, WORKER_BODY.replace('module-loader-SE2E5KRJ', 'module-loader-NOPENOPE')],
       [WORKER_HEADER, WORKER_BODY.replace('module-loader-SE2E5KRJ', 'module-loader-ABC')],
       [[WORKER_HEADER[0], 'globalThis.extra = 1;\n', ...WORKER_HEADER.slice(1)], WORKER_BODY],
-      // Exact minified esbuild form only: no free whitespace, no other spacing.
+      // Exact whitespace-minified esbuild form only: no free whitespace, no other spacing.
       [[spaced(' '.repeat(100_000)), ...WORKER_HEADER.slice(1)], WORKER_BODY],
       [[spaced(' '), ...WORKER_HEADER.slice(1)], WORKER_BODY],
       [[spaced('\t'), ...WORKER_HEADER.slice(1)], WORKER_BODY],
@@ -172,14 +172,14 @@ describe('esbuild carrier retirement', () => {
       .soft(workerViolations(workerBytes([...WORKER_HEADER, repeated])))
       .toContainEqual(expect.stringContaining('over the 2048-byte'));
     // Within the ceiling any esbuild-form line of a built chunk is header: repeats,
-    // bindings the body never uses, esbuild's alias form (typescript-worker.js `j as vFe,k as bFe`).
+    // bindings the body never uses, esbuild's alias form (`init_internal as init_internal2`).
     for (const extra of [
       WORKER_HEADER[1],
       'import{payloadAAAA,payloadAAAA}from"./chunk-ABCDEFGH.js";',
     ]) {
       expect(workerViolations(workerBytes([...WORKER_HEADER, extra]))).toEqual([]);
     }
-    const alias = 'import{j as vFe,k as bFe,$a}from"./chunk-ABCDEFGH.js";';
+    const alias = 'import{init_src as init_src2,__toESM}from"./chunk-ABCDEFGH.js";';
     expect(workerViolations(workerBytes([...WORKER_HEADER, alias]))).toEqual([]);
   });
 
