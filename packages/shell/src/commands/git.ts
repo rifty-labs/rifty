@@ -2267,8 +2267,13 @@ async function doNetwork(
       case 'push': {
         const forced = force ? { force: true } : {};
         // `--tags` adds the tags to the ref named; alone it is all there is to send.
+        let sent: string[] = [];
         if (!pushTags || rawRefspec !== undefined) {
-          await g.push({ ...target, ...(refspec.delete ? { delete: true } : {}), ...forced });
+          sent = await g.push({
+            ...target,
+            ...(refspec.delete ? { delete: true } : {}),
+            ...forced,
+          });
         }
         if (pushTags) {
           const tagNames = await g.listTags();
@@ -2277,9 +2282,7 @@ async function doNetwork(
           }
           for (const tag of tagNames) {
             const ref = `refs/tags/${tag}`;
-            // The ref named says itself what becomes of this tag.
-            if (target.remoteRef === ref || (refspec.delete && target.remoteRef === tag)) continue;
-            await g.push({ ...target, ref, remoteRef: ref, ...forced });
+            if (!sent.includes(ref)) await g.push({ ...target, ref, remoteRef: ref, ...forced });
           }
         }
         break;

@@ -15,7 +15,7 @@ interface Repo {
  */
 export async function pushTarget(
   repo: Repo,
-  { url, remote, ref, remoteRef, force, delete: gone }: PushArgs,
+  { url, remote, remoteRef, force, delete: gone, ...named }: PushArgs,
 ): Promise<Pick<PushArgs, 'remote' | 'ref' | 'remoteRef'> & { onPrePush?: PrePushCallback }> {
   const config = (path: string): Promise<string | undefined> => git.getConfig({ ...repo, path });
   const all = (path: string): Promise<string[]> => git.getConfigAll({ ...repo, path });
@@ -29,13 +29,13 @@ export async function pushTarget(
     follows ??
     'origin';
   if (to === '') throw new PushRefusal("bad repository ''");
-  if (url === undefined && isYes(await config(`remote.${to}.mirror`)))
+  if (url === undefined && isSet(await config(`remote.${to}.mirror`)))
     throw new NotImplementedError('git.push.remote.mirror');
   // A deletion reads nothing here; isomorphic-git wants a ref that is there.
   if (gone) {
-    const name = remoteRef ?? ref;
+    const name = remoteRef ?? named.ref;
     const onPrePush: PrePushCallback = ({ remoteRef: { oid } }) => {
-      if (!isZero(oid)) return true;
+      if (!isZero(oid) || name?.startsWith('refs/')) return true;
       throw new PushRefusal(`unable to delete '${name}': remote ref does not exist`);
     };
     return { remote: to, ref: 'HEAD', remoteRef: name, onPrePush };
@@ -44,13 +44,14 @@ export async function pushTarget(
   const how = (await config('push.default')) ?? 'simple';
   const toUpstream = how === 'upstream' || how === 'tracking';
   const mapped = url === undefined ? await all(`remote.${to}.push`) : [];
+  const ref = named.ref ?? (remoteRef === undefined ? undefined : 'HEAD');
   if (ref !== undefined) {
     const source = ref === 'HEAD' && current ? `refs/heads/${current}` : await fullName(repo, ref);
     if (remoteRef !== undefined) {
       return { remote: to, ref: source, remoteRef, onPrePush: checked(remoteRef, force) };
     }
     if (!source.startsWith('refs/')) throw new PushRefusal(NOT_FULL);
-    if (mapped.some((spec) => maps(spec, ref, source)))
+    if (mapped.some((spec) => maps(spec, ref === 'HEAD' ? ref : source)))
       throw new NotImplementedError('git.push.remote.push');
     const [, branch] = (ref !== 'HEAD' && /^refs\/heads\/(.+)/.exec(source)) || [];
     const merge = toUpstream && branch ? await all(`branch.${branch}.merge`) : [];
@@ -79,7 +80,7 @@ export async function pushTarget(
     );
   }
   if (merge === undefined) {
-    if (isYes(await config('push.autoSetupRemote')))
+    if (isSet(await config('push.autoSetupRemote')))
       throw new NotImplementedError('git.push.autoSetupRemote');
     throw new PushRefusal(noUpstream(place, current));
   }
@@ -106,12 +107,13 @@ async function fullName(repo: Repo, ref: string): Promise<string> {
 /** The server has no such ref. */
 const isZero = (oid: string): boolean => /^0+$/.test(oid);
 
-const isYes = (value: string | undefined): boolean => /^(true|yes|on|1)$/i.test(value ?? '');
+/** Also by a word git does not take for a yes or no: it stops there. */
+const isSet = (value = ''): boolean => !/^(false|no|off|0|)$/i.test(value);
 
 /** Whether a `remote.<name>.push` says where `ref` goes. */
-function maps(spec: string, ref: string, full: string): boolean {
+function maps(spec: string, ref: string): boolean {
   const [source = ''] = spec.replace(/^\+/, '').split(':');
-  return source.includes('*') || [ref, full].includes(source) || `refs/heads/${source}` === full;
+  return source.includes('*') || source === ref;
 }
 
 /** git's rules for the destination typed, once the server has said what it has. */

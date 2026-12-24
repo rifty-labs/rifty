@@ -132,8 +132,8 @@ export interface Git {
   fetch(args?: FetchArgs): Promise<void>;
   /** Fetch + merge into the current branch (`url` optional → remote config). */
   pull(args: PullArgs & { author: GitIdentity }): Promise<void>;
-  /** Push refs to a remote (`url`/`remote` optional → remote config). */
-  push(args?: PushArgs): Promise<void>;
+  /** Push to a remote (`url`/`remote` optional → config). Answers the refs written on the server. */
+  push(args?: PushArgs): Promise<string[]>;
 }
 
 export function makeGit(opts: MakeGitOptions): Git {
@@ -1022,7 +1022,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        await git.push({
+        const { refs } = await git.push({
           fs,
           http,
           dir,
@@ -1033,6 +1033,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           delete: args.delete,
           onAuth,
         });
+        return Object.keys(refs);
       } catch (e) {
         mapGitNetworkError(e);
       }

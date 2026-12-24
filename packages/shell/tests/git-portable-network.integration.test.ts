@@ -4,7 +4,7 @@ import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_pr
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makeGit, vfsToGitFs } from '@riftydev/git';
+import { type PushArgs, makeGit, vfsToGitFs } from '@riftydev/git';
 import { createHttpServer } from '@riftydev/net';
 import { type VfsMutationGuard, type VfsMutationIntent, asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
@@ -369,7 +369,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
   });
 
   /** `line` typed in a clone, on `topic` that follows `origin/main` and is one commit ahead. */
-  async function pushes(line: string) {
+  async function pushes(line: string, call?: PushArgs) {
     const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
     const env = { ...HOST_ENV, HOME: hostRoot, GIT_CONFIG_NOSYSTEM: '1' };
     const host = (command: string, cwd = hostRoot) =>
@@ -397,7 +397,14 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       }
       const url2 = join(hostRoot, 'git');
       host(setup(url2));
-      const run = await shell.run(line);
+      const [before] = line.split('; ');
+      const run = await shell.run(call ? (before as string) : line);
+      if (call) {
+        const g = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/w/r' });
+        await g.push(call).catch(() => {
+          run.exitCode = 128;
+        });
+      }
       const git = host(line, join(hostRoot, 'r'));
       const refs = (side: string) =>
         host(
@@ -430,6 +437,9 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     'git push origin nowhere --tags',
     'git push origin v1; git push origin :v1 --tags',
     'git push -f origin topic:refs/tags/v1 --tags',
+    'git push origin v1; git push -f origin topic:v1 --tags',
+    'git push origin v1; git push origin :tags/v1 --tags',
+    'git push origin topic:refs/heads/v1; git push origin :v1 --tags',
     'git push origin v1; git push origin topic:v1',
     'git push origin v1:main',
     'git push origin v1:refs/tags/v2',
@@ -438,6 +448,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     'git checkout --detach; git push origin HEAD:x',
     'git checkout --detach; git push origin main:x; git push origin :x',
     'git push origin :nowhere',
+    'git push origin :refs/heads/nowhere',
     'git checkout -b a.b/c; git push origin a.b/c',
     'git checkout -b config; git push origin config',
     'git push "" topic',
@@ -461,9 +472,22 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     'git config remote.origin.mirror false; git push origin topic',
     'git config remote.origin.mirror true; git push origin topic:main',
     'git config remote.origin.push main:x; git push origin topic',
+    'git config remote.origin.push topic:x; git push origin topic',
+    'git config remote.origin.push refs/heads/topic:x; git push origin HEAD',
     'git checkout main; echo 3 > a; git add a; git commit -m three; git push',
   ])('%s: the server has the refs git leaves there', async (line) => {
     const { git, rifty } = await pushes(line);
+    expect(rifty).toEqual(git);
+  });
+
+  it.each<[PushArgs, string]>([
+    [{}, 'git config push.default simple; git push'],
+    [{ ref: 'topic' }, 'git config push.default simple; git push origin topic'],
+    [{ remoteRef: 'x' }, 'git config push.default simple; git push origin HEAD:x'],
+    [{ remoteRef: 'x' }, 'git config push.default upstream; git push origin HEAD:x'],
+    [{ ref: 'topic', delete: true }, 'git push origin topic; git push origin :topic'],
+  ])('push(%j) of the package: as %s', async (call, line) => {
+    const { git, rifty } = await pushes(line, call);
     expect(rifty).toEqual(git);
   });
 
@@ -486,7 +510,10 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
 
   it.each([
     ['git config push.default matching; git push', 'git.push.default=matching'],
-    ['git config remote.origin.push topic:x; git push origin topic', 'git.push.remote.push'],
+    [
+      'git config remote.origin.push refs/heads/topic:x; git push origin topic',
+      'git.push.remote.push',
+    ],
     ['git config remote.origin.push HEAD:x; git push', 'git.push.remote.push'],
     // git makes the tag `x`.
     ['git push origin v1:x', 'not a full refname'],
