@@ -16,6 +16,11 @@ export function installHttpRegistry(config: string | undefined): void {
   mapping = { origin: registryOrigin(origin), base: new URL(base).href };
 }
 
+/** The registry this host routes to, by its own name. */
+export function connectedRegistry(): string | undefined {
+  return mapping?.origin;
+}
+
 export function isRegistryOrigin(origin: string): boolean {
   return mapping?.origin === origin;
 }

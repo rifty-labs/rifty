@@ -123,7 +123,13 @@ describe('child_process validated stdio + optional default-JSON IPC plan', () =>
 
 describe('child_process finite ps/kill gap siblings', () => {
   // exec runs `/bin/sh -c`: the shell a host installs (Workbench, parity harness).
-  beforeAll(() => installChildCommandExecutor(createShellChildCommands()));
+  beforeAll(() =>
+    installChildCommandExecutor(
+      createShellChildCommands({
+        signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+      }),
+    ),
+  );
   afterAll(() => installChildCommandExecutor(null));
 
   it.each(['ps -ef', 'ps -A -o pid,ppid', 'ps aux'])(
@@ -153,25 +159,35 @@ describe('child_process finite ps/kill gap siblings', () => {
     expect(stderr).not.toMatch(/ENOENT/i);
   });
 
-  it.each(['kill -TERM 2', 'kill -USR2', 'kill -USR2 -2', 'kill 2'])(
-    'keeps unsupported exec form %s loud instead of approximating a shell',
-    async (command) => {
-      const result = await readExec(command);
+  it.each([[['-TERM', '2']], [['-USR2']], [['-USR2', '-2']], [['2']]])(
+    'keeps `kill` as a program loud outside its one form: %j',
+    async (args) => {
+      const child = spawn('kill', args);
+      let stderr = '';
+      child.stderr.on('data', (chunk) => {
+        stderr += new TextDecoder().decode(chunk as Uint8Array);
+      });
+      const code = await new Promise((resolve) => child.on('close', resolve));
 
-      expect(result.error?.code).toBe(1);
-      expect(result.stderr).toMatch(/NotImplementedError.*child_process.*kill/i);
-      expect(result.stderr).not.toMatch(/ENOENT/i);
+      expect(code).toBe(1);
+      expect(stderr).toMatch(/NotImplementedError.*child_process.*kill/i);
     },
   );
 
+  // sh's own `kill` runs under exec; as dash 0.5.12, an empty line after a kill(2) error included.
   it.each([
-    ['kill -USR2 1', /\(1\) - Operation not permitted/],
-    ['kill -USR2 2147483646', /\(2147483646\) - No such process/],
-  ])('%s fails as the signal does: status 1 and its reason', async (command, reason) => {
+    ['kill -TERM 2147483646', 1, 'kill: No such process\n\n'],
+    ['kill -USR2 1', 1, 'kill: Operation not permitted\n\n'],
+    [
+      'kill -USR2',
+      2,
+      'kill: Usage: kill [-s sigspec | -signum | -sigspec] [pid | job]... or\nkill -l [exitstatus]\n',
+    ],
+  ])('exec %s answers as dash', async (command, code, text) => {
     const result = await readExec(command);
 
-    expect(result.error?.code).toBe(1);
-    expect(result.stderr).toMatch(reason);
+    expect(result.error?.code).toBe(code);
+    expect(result.stderr).toBe(`/bin/sh: 1: ${text}`);
   });
 
   it("a missing command under exec is the shell's 127, as Node", async () => {

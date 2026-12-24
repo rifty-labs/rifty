@@ -43,6 +43,8 @@ export interface InstallStamp {
   readonly durability?: 'pending';
   /** Authority-issued per-claim fence; present only while pending. */
   readonly epoch?: string;
+  /** Pending for its package.json alone: storage still has the whole tree a trusted stamp was for. */
+  readonly keptTree?: true;
 }
 
 /** The dependency tree the stamp attests durable: `<root>/node_modules`. The
@@ -268,6 +270,7 @@ export interface InstallStampPayload {
   readonly lockfileSha256?: string;
   readonly durability?: 'pending';
   readonly epoch?: string;
+  readonly keptTree?: boolean;
 }
 
 export function pendingInstallStamp(
@@ -275,6 +278,7 @@ export function pendingInstallStamp(
   epoch: string,
   packages = 0,
   runtimeTier?: ShadowRuntimeTier,
+  keptTree = false,
 ): InstallStamp {
   const stamp = createInstallStamp(identity.root, identity.packageJsonText, {
     slug: identity.slug,
@@ -282,6 +286,7 @@ export function pendingInstallStamp(
     durability: 'pending',
     epoch,
     runtimeTier,
+    keptTree,
   });
   if (!stamp) throw new Error('install stamp identity is not valid package.json');
   return stamp;
@@ -326,10 +331,15 @@ export function createInstallStamp(
     ...(payload.lockfileSha256 === undefined ? {} : { lockfileSha256: payload.lockfileSha256 }),
     deps,
     packages: payload.packages,
-  } satisfies Omit<InstallStamp, 'durability' | 'epoch'>;
+  } satisfies Omit<InstallStamp, 'durability' | 'epoch' | 'keptTree'>;
   if (payload.durability === 'pending') {
     if (typeof payload.epoch !== 'string' || payload.epoch.length === 0) return null;
-    return { ...stamp, durability: 'pending', epoch: payload.epoch };
+    return {
+      ...stamp,
+      durability: 'pending',
+      epoch: payload.epoch,
+      ...(payload.keptTree ? { keptTree: true as const } : {}),
+    };
   }
   if (payload.epoch !== undefined) return null;
   return stamp;
@@ -351,6 +361,7 @@ export function parseInstallStamp(value: unknown, root: string): InstallStamp | 
     packages?: unknown;
     durability?: unknown;
     epoch?: unknown;
+    keptTree?: unknown;
   };
   if (
     raw.version !== 4 ||
@@ -396,6 +407,7 @@ export function parseInstallStamp(value: unknown, root: string): InstallStamp | 
     packages: raw.packages,
     ...(raw.durability === 'pending' ? { durability: 'pending' as const } : {}),
     ...(typeof raw.epoch === 'string' ? { epoch: raw.epoch } : {}),
+    ...(raw.durability === 'pending' && raw.keptTree === true ? { keptTree: true as const } : {}),
   };
 }
 
@@ -422,6 +434,14 @@ export async function readInstallStamp(vfs: Vfs, root: string): Promise<InstallS
 export function stampTrusted(stamp: InstallStamp, runtimeTier?: ShadowRuntimeTier): boolean {
   return (
     stamp.durability !== 'pending' &&
+    stamp.installArtifactIdentity === installArtifactIdentityForTier(runtimeTier)
+  );
+}
+
+/** Storage has the whole tree the stamp is of, whatever package.json says now. */
+export function stampKeepsTree(stamp: InstallStamp, runtimeTier?: ShadowRuntimeTier): boolean {
+  return (
+    (stamp.durability !== 'pending' || stamp.keptTree === true) &&
     stamp.installArtifactIdentity === installArtifactIdentityForTier(runtimeTier)
   );
 }
