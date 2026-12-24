@@ -448,7 +448,7 @@ function linkKept(state: State, before: Seen, guest: Seen, real: Seen): boolean 
   // git also leaves a link to files the target deletes or changes: its files are then not the target's.
   const stale = [...index].some(([path, leaf]) => {
     const at = behindLink(state, path);
-    return under(path, links.place) && index.has(at) && target.get(at) !== leaf;
+    return target.has(path) && under(path, links.place) && index.has(at) && target.get(at) !== leaf;
   });
   const left = real.files.filter(
     (entry) => !stale || guest.files.includes(entry) || entry !== link,
