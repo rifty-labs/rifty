@@ -610,6 +610,21 @@ export function makeGit(opts: MakeGitOptions): Git {
     return { op: 'restore', restored };
   }
 
+  const serverRefs: Git['lsRemote'] = async (args) => {
+    try {
+      return await git.listServerRefs({
+        http,
+        url: args.url,
+        corsProxy,
+        onAuth,
+        ...(args.prefix ? { prefix: args.prefix } : {}),
+        // receive-pack has no v2: git then answers without the header v1 begins with.
+        ...(args.forPush ? { forPush: true, protocolVersion: 1 } : {}),
+      });
+    } catch (e) {
+      mapGitNetworkError(e);
+    }
+  };
   const api: Git = {
     async init() {
       // ENOTDIR can mean a gitdir: pointer to an existing config.
@@ -824,19 +839,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     async lsRemote(args) {
       assertSupportedTransport(args.url);
       assertCorsReachable(args.url, corsProxy);
-      try {
-        return await git.listServerRefs({
-          http,
-          url: args.url,
-          corsProxy,
-          onAuth,
-          ...(args.prefix ? { prefix: args.prefix } : {}),
-          // receive-pack has no v2: git then answers without the header v1 begins with.
-          ...(args.forPush ? { forPush: true, protocolVersion: 1 } : {}),
-        });
-      } catch (e) {
-        mapGitNetworkError(e);
-      }
+      return serverRefs(args);
     },
     async merge(input) {
       if (opts.assertPortablePaths !== undefined) {
@@ -1026,7 +1029,11 @@ export function makeGit(opts: MakeGitOptions): Git {
     pushTarget: (choice) => pushTarget({ fs: carrier.fs, dir }, choice),
     push: (args) =>
       pushRefs({ fs: carrier.fs, dir }, args, {
-        lsRemote: (from) => api.lsRemote(from),
+        // A remote's own server is asked as `fetch` and `pull` ask it: it may allow the page.
+        lsRemote: async (from) => {
+          assertSupportedTransport(from.url);
+          return args.remote ? serverRefs(from) : api.lsRemote(from);
+        },
         send: (one) =>
           git.push({ fs, http, dir, corsProxy, onAuth, ...one }).catch(mapGitNetworkError),
         resolveRevision,

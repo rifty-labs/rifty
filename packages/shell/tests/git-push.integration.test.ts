@@ -2,7 +2,7 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installMemoryFs } from '@riftydev/vfs/internal';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
 import { gitHttpBackend, gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
 import { ENV, Repo, base, load, native, root, save, state } from './_host-git.ts';
@@ -541,5 +541,16 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
         err: expect.stringContaining(`git.push.${what}`),
       })),
     );
+  });
+
+  it('in a page without a proxy goes to the remote itself, but not to an address typed', async () => {
+    vi.stubGlobal('location', { origin: 'https://page.test' });
+    try {
+      const { git, rifty } = await both((r) => r, [p('origin', 'main'), p('UP', 'main:x')]);
+      expect(rifty.said[0]).toEqual(git.said[0]);
+      expect(rifty.said[1]).toMatchObject({ code: 128, err: expect.stringContaining('git.cors') });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
