@@ -709,6 +709,7 @@ function resolveImportsSpecifier(
   const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
   if (scope === null) return null;
   const { dir } = scope;
+  // Not `scope.pkg`: a malformed manifest throws here.
   const { imports } = readPackageJson(vfs, pkgCache, joinPath(dir, 'package.json'));
   const resolved = imports === undefined ? null : resolveImports(imports, specifier, esm);
   if (resolved === null) return null;
@@ -739,14 +740,6 @@ function resolveMapKey(
 
 function resolveExports(field: ExportsField, subpath: string, esm: boolean): string | null {
   if (typeof field === 'string') return subpath === '.' ? field : null;
-  if (Array.isArray(field)) {
-    const tried = field as readonly ExportsField[];
-    for (const item of tried) {
-      const r = resolveExports(item, subpath, esm);
-      if (r !== null) return r;
-    }
-    return null;
-  }
   if (field === null || typeof field !== 'object') return null;
 
   const obj = field as { [key: string]: ExportsField | null };
@@ -762,13 +755,13 @@ function resolveExports(field: ExportsField, subpath: string, esm: boolean): str
 function resolveConditionTree(node: ExportsField, esm: boolean): string | null | undefined {
   if (typeof node === 'string') return node;
   if (Array.isArray(node)) {
-    let last: null | undefined;
+    let last = node.length === 0 ? null : undefined;
     for (const item of node) {
       const r = resolveConditionTree(item, esm);
       if (typeof r === 'string') return r;
       if (r === null) last = null;
     }
-    return node.length === 0 ? null : last;
+    return last;
   }
   if (node === null || typeof node !== 'object') return null;
   const conditions = activeConditions(esm);

@@ -18,7 +18,8 @@ const PLACES = {
   plain: ['plain', 'plain/main.cjs'],
   nothing: ['nothing', 'nothing/main.cjs'],
   slashed: ['a/b', 'a/b/c', 'a'],
-  blocked: ['blocked/open', 'blocked/shut', 'blocked/nested', '#open', '#shut', '#nested'],
+  blocked: ['blocked/open', 'blocked/shut', 'blocked/nested', 'blocked/list', 'blocked/empty', '#open', '#shut', '#nested'],
+  array: ['array', 'array/x'],
   'app/node_modules/dep': ['dep', 'dep/more', 'app'],
   'app/node_modules/.cache/x': ['app', '#self'],
   'app/node_modules/bare/lib': ['app', 'dep'],
@@ -32,7 +33,7 @@ const PLACES = {
       let imported;
       try { const m = await load(id); imported = JSON.stringify(m.default); } catch (e) { imported = code(e); }
       let place;
-      try { place = resolve(id).replace(/^file:.*?\/(?=app|scoped|string|plain|nothing|slashed|blocked|outside)/, ''); } catch (e) { place = code(e); }
+      try { place = resolve(id).replace(/^file:.*?\/(?=app|scoped|string|plain|nothing|slashed|blocked|array|outside)/, ''); } catch (e) { place = code(e); }
       console.log(dir, id, '|', get(require, id), '|', imported, '|', place);
     }
   }
@@ -93,9 +94,21 @@ const PLACES = {
       // `null` blocks: neither the pattern beside it nor a later condition is tried.
       'blocked/package.json': json({
         name: 'blocked',
-        exports: { './*': './*.cjs', './shut': null, './nested': NESTED_BLOCK },
+        exports: {
+          './*': './*.cjs',
+          './shut': null,
+          './nested': NESTED_BLOCK,
+          './list': { node: [null], default: './open.cjs' },
+          './empty': { node: [], default: './open.cjs' },
+        },
         imports: { '#*': './*.cjs', '#shut': null, '#nested': NESTED_BLOCK },
       }),
+      // An array is the target of the package itself: a subpath key in it is no condition.
+      'array/package.json': json({
+        name: 'array',
+        exports: [{ './x': './main.cjs' }, './main.cjs'],
+      }),
+      'array/main.cjs': "module.exports = 'array';",
       ...Object.fromEntries(
         ['open', 'shut', 'nested'].map((n) => [`blocked/${n}.cjs`, `module.exports = '${n}';`]),
       ),
@@ -110,6 +123,7 @@ const PLACES = {
           'nothing',
           'slashed',
           'blocked',
+          'array',
           'app/node_modules/dep',
           'app/node_modules/.cache/x',
           'app/node_modules/bare/lib',
