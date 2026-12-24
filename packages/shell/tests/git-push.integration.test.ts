@@ -467,6 +467,25 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining(name) }]);
   });
 
+  // Reading: git 2.53.0 against `git http-backend`, `git push -v http://u:secret@…`, 2026-12-24.
+  it('prints an address without its name and password', async () => {
+    const { rifty } = await both(
+      (r) => r,
+      [
+        [
+          'config',
+          'remote.origin.url',
+          `http://u:secret@localhost:${served.port}/p${serial}/sink.git`,
+        ],
+        p('-v', 'origin', 'main'),
+      ],
+    );
+    expect(rifty.said[1]).toMatchObject({
+      code: 0,
+      err: expect.stringMatching(/^Pushing to UP\nTo UP\n \* \[new branch\] /),
+    });
+  });
+
   it('names the hook git would have run, unless --no-verify', async () => {
     const { rifty } = await both(
       (r) => r.write('.git/hooks/pre-push', '#!/bin/sh\n').chmod('.git/hooks/pre-push', 0o755),
