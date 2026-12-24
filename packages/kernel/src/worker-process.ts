@@ -6,7 +6,7 @@
 
 import type { Readable, SignalName, Writable } from '@riftydev/io';
 import { retireEventEmitterListeners } from '@riftydev/io';
-import { createChildOutput } from './child-output.ts';
+import { createChildOutput, showOutput } from './child-output.ts';
 import { admitHostedThread } from './hosted-worker.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
@@ -160,7 +160,7 @@ export function startWorkerProcess(
       const project = (stream: 'stdout' | 'stderr', bytes: Uint8Array) => {
         this.#outputProjected = true;
         if (inherited) inherited.project(stream, bytes);
-        else (stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable).push(bytes);
+        else showOutput(stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable, bytes);
       };
       this.#outputReceiver = bindWorkerStdioOutputReceiver(
         { stdout: ports.stdout, stderr: ports.stderr },

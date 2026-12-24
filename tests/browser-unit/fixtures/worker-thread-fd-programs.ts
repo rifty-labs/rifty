@@ -76,16 +76,40 @@ if (isMainThread) {
 }
 `;
 
-// The reader is the realm that serves the child's thread: its error is its own, the write is done.
-const READER_THROWS = `const { Worker, isMainThread } = require('node:worker_threads');
-if (!isMainThread) require('node:fs').writeSync(1, 'line');
-else if (process.argv[2]) new Worker(__filename);
-else {
-  process.on('uncaughtException', (error) => console.log('caught', error.message));
+// The reader is the realm that serves the child's thread. Its listener throws on every chunk, the
+// main thread's and the thread's behind them: each error is its own, no writer waits for it.
+const READER_THROWS = `const { Worker, isMainThread, workerData, parentPort } = require('node:worker_threads');
+const fs = require('node:fs');
+const LINES = Array.from({ length: 50 }, (_, i) => 'main ' + i + '\\n');
+if (!isMainThread) {
+  parentPort.postMessage('ready');
+  Atomics.wait(workerData, 0, 0);
+  fs.writeSync(1, 'thread\\n');
+} else if (process.argv[2]) {
+  const state = new Int32Array(new SharedArrayBuffer(4));
+  new Worker(__filename, { workerData: state }).on('message', () => {
+    for (const line of LINES) fs.writeSync(1, line);
+    Atomics.store(state, 0, 1);
+    Atomics.notify(state, 0);
+  });
+} else {
+  let got = '';
+  let caught = 0;
+  process.on('uncaughtException', (error) => { if (caught++ === 0) console.log('caught', error.message); });
   const child = require('node:child_process').spawn(process.execPath, [__filename, 'child']);
-  child.stdout.on('data', (chunk) => { throw new Error('reader of ' + chunk); });
+  child.stdout.on('data', (chunk) => {
+    if (got === '') {
+      process.nextTick(() => console.log('tick'));
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+    got += chunk;
+    throw new Error('reader');
+  });
   const hung = setTimeout(() => child.kill(), 20_000);
-  child.on('close', (code, signal) => { clearTimeout(hung); console.log('close', code, signal); });
+  child.on('close', (code, signal) => {
+    clearTimeout(hung);
+    console.log(got === LINES.join('') + 'thread\\n', code, signal);
+  });
 }
 `;
 
@@ -123,6 +147,6 @@ export const workerThreadFdPrograms: readonly NodeFileProgram[] = [
     name: 'worker-thread-fd-reader-throws',
     files: { 'main.js': READER_THROWS },
     argv: ['main.js'],
-    nodeStdout: 'caught reader of line\nclose 0 null\n',
+    nodeStdout: 'caught reader\ntick\ntrue 0 null\n',
   },
 ];

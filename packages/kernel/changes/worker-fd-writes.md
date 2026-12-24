@@ -1,1 +1,2 @@
 - A hosted `worker_threads` Worker writes its process's stdout and stderr through the realm that serves it, behind what the process has already written. New on `KernelProcessStdioPorts`: `processOutput`.
+- A `'data'` listener of a child's output that throws no longer stops the output behind it, nor a thread that waits for its write: the error is the reader's own uncaught one.
