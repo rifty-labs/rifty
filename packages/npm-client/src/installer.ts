@@ -34,10 +34,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
-import {
-  assertInstalledOptionalsFetched,
-  removeReplacedPackages,
-} from './installed-tree-cleanup.ts';
+import { assertMissedPackagesStay, planRemovals } from './installed-tree-cleanup.ts';
 import {
   installPackageBinSources,
   packageLinkTargets,
@@ -526,11 +523,6 @@ export async function install(
       existingShadowPlan!,
     );
   }
-  // A replay of the project's own lock into its tree leaves what it skips where it is.
-  const keepsSkipped = fullLockfileReplay && source === 'standard' && !opts.replacesTree;
-  if (!keepsSkipped) {
-    await assertInstalledOptionalsFetched(opts, resolved.missedOptionalPackages, resolved.packages);
-  }
   const lockfile = buildPreparedInstallLockfile(
     rootName,
     normalizedRootVersion,
@@ -552,15 +544,11 @@ export async function install(
     currentBinSources,
     opts.replacesTree ? null : priorLockfile,
     lockfile,
-    keepsSkipped ? resolved.replayAccounting.skippedLockfilePaths : new Set(),
+    fullLockfileReplay ? resolved.replayAccounting.skippedLockfilePaths : new Set(),
   );
-  throwIfAborted(opts.signal);
-  opts.beforeLink?.();
-  try {
-    const checkpoint = () => throwIfAborted(opts.signal);
-    // `beforeLink` has replaced the whole tree.
-    if (!opts.replacesTree)
-      await removeReplacedPackages(
+  const removals = opts.replacesTree
+    ? ['node_modules']
+    : await planRemovals(
         opts.vfs,
         opts.cwd,
         // Without a lock only the names tell what the user removed.
@@ -571,8 +559,17 @@ export async function install(
         lockfile,
         preparedPackages,
         shadowPlan,
-        checkpoint,
       );
+  await assertMissedPackagesStay(opts.vfs, opts.cwd, resolved.missedOptionalPackages, removals);
+  throwIfAborted(opts.signal);
+  opts.beforeLink?.();
+  try {
+    const checkpoint = () => throwIfAborted(opts.signal);
+    // `beforeLink` has replaced the whole tree.
+    for (const path of opts.replacesTree ? [] : removals) {
+      checkpoint();
+      await opts.vfs.rm(joinPath(opts.cwd, path), { recursive: true, force: true });
+    }
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,

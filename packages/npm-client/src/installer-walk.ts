@@ -65,25 +65,14 @@ export type PinnedPackage = NormalizedResolvedPackage & {
   installPath: string;
 };
 
-/** A dependency on an optional edge, or below one, that the install goes on without. */
-export interface MissedOptionalPackage {
-  readonly name: string;
-  readonly range: string | null;
-  readonly parentName: string | undefined;
-  /** Where the package that wants it was installed: its copy is looked up from there. */
-  readonly parentPath: string;
-  /** Undefined: not even its version is known. */
-  readonly pin: Pick<ResolvedPin, 'name' | 'registryName' | 'version'> | undefined;
-  readonly error: unknown;
-}
-
 export interface WalkAndPinResult {
   readonly packages: Map<string, PinnedPackage>;
   readonly skippedOptionalDependencies: Readonly<
     Record<string, { readonly name: string; readonly version: string } | null>
   >;
   readonly companionOnlyBinInstallPaths: ReadonlySet<string>;
-  readonly missedOptionalPackages: readonly MissedOptionalPackage[];
+  /** Packages on an optional edge, or below one, that the install goes on without, by name. */
+  readonly missedOptionalPackages: ReadonlyMap<string, unknown>;
   readonly replayAccounting: LockfileReplayAccounting;
 }
 
@@ -309,16 +298,13 @@ export async function walkAndPin(
   const skippedOptionalDependencies: Record<string, { name: string; version: string } | null> =
     Object.create(null);
   const replayAccounting = createLockfileReplayAccounting();
-  const missedOptionalPackages: MissedOptionalPackage[] = [];
-  const missOptional = (
-    name: string,
-    range: string | null,
-    { parentName, parentLockfilePath: parentPath }: ResolveContext,
-    pin: ResolvedPin | undefined,
-    error: unknown,
-  ): void => {
-    if (pin !== undefined) recordReplaySkippedPin(replayAccounting, pin);
-    missedOptionalPackages.push({ name, range, parentName, parentPath, pin, error });
+  const missedOptionalPackages = new Map<string, unknown>();
+  const missOptional = (name: string, pin: ResolvedPin | undefined, error: unknown): void => {
+    if (pin !== undefined) {
+      recordReplaySkippedPin(replayAccounting, pin);
+      missedOptionalPackages.set(pin.name, error);
+    }
+    missedOptionalPackages.set(name, error);
   };
   /** Install paths already scheduled this walk (synchronous path-level dedup,
    * replaces `pinned.has` since `pinned` is now populated at the await site). */
@@ -340,9 +326,6 @@ export async function walkAndPin(
   /** Deferred fetch tasks; `optional` carries the warn descriptor (or null). */
   const fetchTasks: Array<{
     promise: Promise<PinAcquisitionResult>;
-    name: string;
-    range: string | null;
-    ctx: ResolveContext;
     pin: ResolvedPin;
     installPath: string;
     optional: OptionalEdge | null;
@@ -440,7 +423,7 @@ export async function walkAndPin(
     const pin =
       preparedPin ??
       (await source.resolve(name, range, ctx).catch((error: unknown) => {
-        if (optional !== null) missOptional(name, range, ctx, undefined, error);
+        if (optional !== null) missOptional(name, undefined, error);
         throw error;
       }));
     // ADR-0188: a shimmed package outside its shim's proven range must fail
@@ -541,7 +524,7 @@ export async function walkAndPin(
         }
       } catch (err) {
         throwIfAborted(fetchCtx.signal);
-        missOptional(name, range, ctx, pin, err);
+        missOptional(name, pin, err);
         // Roll back the claims THIS visit made (#24): a later REQUIRED visit of the same name
         // must not find it `scheduled`, or a required dep is dropped while the install succeeds.
         scheduled.delete(installPath);
@@ -549,14 +532,14 @@ export async function walkAndPin(
         throw err;
       }
     } else {
-      fetchTasks.push({ promise: p, name, range, ctx, pin, installPath, optional });
+      fetchTasks.push({ promise: p, pin, installPath, optional });
     }
 
     await visitDependencies(pin, childContext, optional);
     if (pin.origin === 'lockfile' && source.hasLockedPeer) {
       for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
         if (source.hasLockedPeer(peerName, peerRange, childContext)) {
-          await visit(peerName, peerRange, childContext, optional, true, undefined, true);
+          await visitRequired(peerName, peerRange, childContext, optional, true);
         }
       }
     }
@@ -571,6 +554,28 @@ export async function walkAndPin(
     }
   }
 
+  /** Below an optional edge a failure costs this package only, not those listed after it. */
+  async function visitRequired(
+    depName: string,
+    depRange: string,
+    ctx: ResolveContext,
+    optional: OptionalEdge | null,
+    isPeer = false,
+  ): Promise<void> {
+    try {
+      await visit(depName, depRange, ctx, optional, true, undefined, isPeer);
+    } catch (err) {
+      if (optional === null) throw err;
+      skipOptional(optional, err);
+    }
+  }
+
+  function skipOptional(edge: OptionalEdge, err: unknown): void {
+    throwIfAborted(fetchCtx.signal);
+    recordReplaySkippedError(replayAccounting, err);
+    warnOptional(edge, err);
+  }
+
   async function visitOptional(
     depName: string,
     depRange: string,
@@ -581,9 +586,7 @@ export async function walkAndPin(
     try {
       await visit(depName, depRange, ctx, desc, true, preparedPin);
     } catch (err) {
-      throwIfAborted(fetchCtx.signal);
-      recordReplaySkippedError(replayAccounting, err);
-      warnOptional(desc, err);
+      skipOptional(desc, err);
     }
   }
 
@@ -598,7 +601,7 @@ export async function walkAndPin(
     const requiredDependencies = traversedDependencyEntries(pin, pin.dependencies);
     prefetchDependencyEntries(requiredDependencies, childContext);
     for (const [depName, depRange] of requiredDependencies) {
-      await visit(depName, depRange, childContext, optional);
+      await visitRequired(depName, depRange, childContext, optional);
     }
     // npm contract: a missing optional dep is non-fatal (typically
     // platform-specific native helpers like fsevents). A resolve-time failure
@@ -657,7 +660,7 @@ export async function walkAndPin(
         skippedOptionalDependencies[name] = selected
           ? { name: selected.name, version: selected.version }
           : null;
-        missOptional(name, range, rootContext, pin, error);
+        missOptional(name, pin, error);
         recordReplaySkippedError(replayAccounting, error);
         warnOptional(desc, error);
       }
@@ -702,7 +705,7 @@ export async function walkAndPin(
     if (outcome.status === 'rejected') {
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure !== null) {
-        missOptional(task.name, task.range, task.ctx, task.pin, outcome.reason);
+        missOptional(task.pin.name, task.pin, outcome.reason);
         warnOptional(optionalFailure, outcome.reason);
         continue;
       }
@@ -715,7 +718,7 @@ export async function walkAndPin(
     } catch (error) {
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure === null) throw error;
-      missOptional(task.name, task.range, task.ctx, task.pin, error);
+      missOptional(task.pin.name, task.pin, error);
       warnOptional(optionalFailure, error);
     }
   }

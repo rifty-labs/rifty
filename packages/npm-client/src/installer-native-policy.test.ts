@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makePackageTarball } from './_test-fixtures/tar-builder.ts';
 import { install } from './installer.ts';
 import { type Packument, RegistryClient, type VersionManifest } from './registry.ts';
+import { computeIntegrity } from './tarball-cache.ts';
+import { TARBALL_CACHE_ROOT } from './tarball-integrity.ts';
 
 /**
  * Native-dependency install policy (ADR-0051). rifty can't run native compiled
@@ -158,12 +160,71 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     }
   });
 
-  it('refuses to drop an optional package real npm installed by a dist-tag', async () => {
+  it('refuses to drop an optional package installed at the name its override gives', async () => {
     const registry = new FakeRegistry(
-      db([
-        await entry('tagged', '1.0.0'),
-        await entry('needs-it', '1.0.0', { dependencies: { tagged: '^1.0.0' } }),
-      ]),
+      db([await entry('stand-in', '1.0.0'), await entry('other', '1.0.0')]),
+    );
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/app', { recursive: true });
+    const run = async (dependencies: object) => {
+      const optionalDependencies = { wanted: '1.0.0' };
+      await vfs.writeFile(
+        '/app/package.json',
+        JSON.stringify({ name: 'root', dependencies, optionalDependencies }),
+      );
+      return install({ vfs, cwd: '/app', registry, overrides: { wanted: 'stand-in' } });
+    };
+    await run({});
+    await vfs.rm(TARBALL_CACHE_ROOT, { recursive: true });
+    const getTarball = registry.getTarball.bind(registry);
+    registry.getTarball = async (url) => {
+      if (url.includes('stand-in')) throw new Error('404');
+      return getTarball(url);
+    };
+    await expect(run({ other: '1.0.0' })).rejects.toMatchObject({
+      code: 'EINSTALLEDNOTFETCHED',
+      path: 'node_modules/stand-in',
+    });
+  });
+
+  it('drops the native package of a real npm lock with the entry, on a change of the tree', async () => {
+    const native = await entry('native', '1.0.0', { cpu: ['x64'] });
+    const registry = new FakeRegistry(db([native]));
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/app/node_modules/native', { recursive: true });
+    await vfs.writeFile(
+      '/app/package.json',
+      JSON.stringify({ name: 'root', optionalDependencies: { native: '1.0.0' } }),
+    );
+    await vfs.writeFile(
+      '/app/package-lock.json',
+      JSON.stringify({
+        name: 'root',
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'root', optionalDependencies: { native: '^1.0.0' } },
+          'node_modules/native': {
+            version: '1.0.0',
+            resolved: native.manifest.dist.tarball,
+            integrity: await computeIntegrity(native.tarball),
+            cpu: ['x64'],
+            optional: true,
+          },
+        },
+      }),
+    );
+    await vfs.writeFile(
+      '/app/node_modules/native/package.json',
+      JSON.stringify({ name: 'native', version: '1.0.0' }),
+    );
+    await install({ vfs, cwd: '/app', registry });
+    expect(await vfs.exists('/app/node_modules/native')).toBe(false);
+  });
+
+  it('refuses to drop an optional package real npm installed by a dist-tag', async () => {
+    const tagged = await entry('tagged', '1.0.0');
+    const registry = new FakeRegistry(
+      db([tagged, await entry('needs-it', '1.0.0', { dependencies: { tagged: '^1.0.0' } })]),
     );
     const getPackument = registry.getPackument.bind(registry);
     registry.getPackument = async (name) => ({
@@ -179,6 +240,22 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     await vfs.writeFile(
       '/app/node_modules/tagged/package.json',
       JSON.stringify({ name: 'tagged', version: '1.0.0' }),
+    );
+    await vfs.writeFile(
+      '/app/package-lock.json',
+      JSON.stringify({
+        name: 'root',
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'root', optionalDependencies: { tagged: '^1.0.0' } },
+          'node_modules/tagged': {
+            version: '1.0.0',
+            resolved: 'fake://tagged/1.0.0',
+            integrity: await computeIntegrity(tagged.tarball),
+            optional: true,
+          },
+        },
+      }),
     );
     await expect(install({ vfs, cwd: '/app', registry })).rejects.toMatchObject({
       code: 'EINSTALLEDNOTFETCHED',
