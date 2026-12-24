@@ -56,26 +56,18 @@ export function holdPort(port: number): () => void {
   return release;
 }
 
-/**
- * The realm that answers for `port` at the call. `left` settles once it lets go of the port, or died,
- * and its last frames are in; it stays pending where there is none, and rejects if `over` aborts first.
- * No `query()`: Node 24.16's tells of its own thread alone.
- */
-export function watchPort(
-  port: number,
-  over: AbortSignal,
-): { readonly held: Promise<boolean>; readonly left: Promise<void> } {
-  const name = PORT_LOCK_PREFIX + port;
-  const now = { mode: 'shared', ifAvailable: true } as const;
-  // Both in one turn: nobody comes between them.
-  const held = (async () => (await locks?.request(name, now, (lock) => lock === null)) ?? false)();
-  const freed = (async () => locks?.request(name, { mode: 'shared', signal: over }, () => {}))();
-  freed.catch(() => {});
-  const left = held.then(async (wasHeld) => {
-    if (!wasHeld) return new Promise<void>(() => {});
-    await freed;
-    await new Promise((resolve) => setTimeout(resolve, LAST_FRAMES_MS));
-    over.throwIfAborted();
-  });
-  return { held, left };
+/** No `query()`: Node 24.16's tells of its own thread alone. */
+async function isHeld(name: string): Promise<boolean> {
+  const options = { mode: 'shared', ifAvailable: true } as const;
+  return (await locks?.request(name, options, (lock) => lock === null)) ?? false;
 }
+
+/** Whether a realm answers for `port`. */
+export const portHeld = (port: number): Promise<boolean> => isHeld(PORT_LOCK_PREFIX + port);
+
+/**
+ * Whether `realm` lives: for a side that has a clock running. Node 24.16 spins while two threads each
+ * wait for a lock, so of two peers only one may use {@link onRealmDeath}.
+ */
+export const realmAlive = async (realm: string): Promise<boolean> =>
+  locks === undefined || isHeld(REALM_LOCK_PREFIX + realm);

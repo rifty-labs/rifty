@@ -27,5 +27,5 @@ the port to another process, whose `http.get` then gets `ECONNREFUSED`; Node ans
 ## Next
 
 RED first: a row beside parity `http/server-busy`. Since PR #1027 a realm that serves a port holds the
-Web Lock `rifty:port:<n>`: a claimant can ask it (`watchPort`) instead of the clock. To settle: a port held
+Web Lock `rifty:port:<n>`: a claimant can ask it (`portHeld`) instead of the clock. To settle: a port held
 by a dev-server preview, which today denies nobody (ADR-0186 D5), would then refuse a `listen` too.

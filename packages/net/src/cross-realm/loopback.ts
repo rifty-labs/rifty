@@ -6,7 +6,15 @@
  */
 import { type HttpExchangeRequest, openHostBroadcastChannel } from '@riftydev/io';
 import { type PortHandler, bridgeHold, connectionClosed, holdLoop } from '../port-registrations.ts';
-import { REALM, holdPort, holdRealm, onRealmDeath, watchPort } from './realm-life.ts';
+import {
+  LAST_FRAMES_MS,
+  REALM,
+  holdPort,
+  holdRealm,
+  onRealmDeath,
+  portHeld,
+  realmAlive,
+} from './realm-life.ts';
 
 type HeaderPairs = readonly (readonly [string, string])[];
 
@@ -20,9 +28,16 @@ interface OpenFrame {
   readonly body: boolean;
 }
 
+/** Asks the port's owner of an exchange it did not accept yet: `unseen` where it took the port over. */
+interface ProbeFrame {
+  readonly probe: string;
+}
+
 type ExchangeFrame =
   /** The port's owner took the request: tells a slow handler from a port nobody owns. */
   | { readonly type: 'accept'; readonly realm: string }
+  /** To a probe: the owner heard no such request, unless its `accept` is on its way. */
+  | { readonly type: 'unseen' }
   | {
       readonly type: 'head';
       readonly status: number;
@@ -52,8 +67,6 @@ const MAX_CHUNK_BYTES = 64 * 1024;
  * answer is done, and its process may end.
  */
 const WINDOW_BYTES = 2.5 * 1024 * 1024;
-/** Past any timer: only its hold on the event loop is used. */
-const NEVER_MS = 2 ** 31 - 1;
 
 const portName = (port: number): string => `rifty:loopback-port:${port}`;
 const exchangeName = (requestId: string): string => `rifty:loopback:${requestId}`;
@@ -108,7 +121,8 @@ class RealmExchange {
   /** Bytes the peer's reader has room for. */
   #credits = 0;
   #credited: (() => void) | undefined;
-  onAccept: (() => void) | undefined;
+  onAccept: ((realm: string) => void) | undefined;
+  onUnseen: (() => void) | undefined;
   onHead: ((head: Extract<ExchangeFrame, { type: 'head' }>) => void) | undefined;
 
   /** The client's socket on its event loop: held while it sends or waits, not while its reader is behind. */
@@ -140,11 +154,9 @@ class RealmExchange {
   }
 
   /** The peer's reader is there. */
-  opened(peerRealm?: string): void {
+  opened(): void {
     this.#credits += WINDOW_BYTES;
     this.#credited?.();
-    if (peerRealm !== undefined)
-      onRealmDeath(peerRealm, this.#over.signal, () => this.#end(hangUp()));
   }
 
   /** The server's connection closed. */
@@ -281,8 +293,11 @@ class RealmExchange {
     const frame = event.data as ExchangeFrame;
     switch (frame.type) {
       case 'accept':
-        this.opened(frame.realm);
-        this.onAccept?.();
+        this.opened();
+        this.onAccept?.(frame.realm);
+        break;
+      case 'unseen':
+        this.onUnseen?.();
         break;
       case 'head':
         this.onHead?.(frame);
@@ -312,12 +327,28 @@ class RealmExchange {
 /** A bound port answers the other realms until the returned teardown. */
 export function serveSiblingRealms(port: number, handler: PortHandler): () => void {
   const channel = openHostBroadcastChannel(portName(port));
-  channel.onmessage = ({ data }: MessageEvent<OpenFrame>) => void answer(data, handler);
+  channel.onmessage = ({ data }: MessageEvent<OpenFrame | ProbeFrame>) => {
+    if ('probe' in data) void unseen(data.probe);
+    else void answer(data, handler);
+  };
   const release = holdPort(port);
   return () => {
     channel.close();
     release();
   };
+}
+
+/** Posts one frame of an exchange this side holds no channel of. */
+function postOnce(requestId: string, frame: ExchangeFrame): void {
+  const channel = openHostBroadcastChannel(exchangeName(requestId));
+  channel.postMessage(frame);
+  channel.close();
+}
+
+async function unseen(requestId: string): Promise<void> {
+  // Behind the `accept` of a request that came first.
+  await holdRealm();
+  postOnce(requestId, { type: 'unseen' });
 }
 
 async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
@@ -344,7 +375,8 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
   try {
     await holdRealm();
     exchange.post({ type: 'accept', realm: REALM });
-    exchange.opened(frame.realm);
+    exchange.opened();
+    onRealmDeath(frame.realm, exchange.over, () => exchange.reset());
     request = new Request(frame.url, init);
     bridgeHold.set(request, out);
     const response = await handler(request);
@@ -378,51 +410,57 @@ export async function requestSiblingRealm(
   probeMs: number,
   refused: Error,
 ): Promise<Response> {
-  await holdRealm();
-  signal.throwIfAborted();
+  // The connection on this process's event loop, from the start; its clock asks who is there.
+  let ask = async (): Promise<void> => {};
+  let failed = (_err: unknown): void => {};
+  const socket = setInterval(() => void ask().catch((err) => failed(err)), probeMs);
+  let held: boolean;
+  try {
+    [held] = await Promise.all([portHeld(port), holdRealm()]);
+    signal.throwIfAborted();
+  } catch (err) {
+    clearInterval(socket);
+    throw err;
+  }
   return new Promise((resolve, reject) => {
     const requestId = randomId();
-    const socket = setInterval(() => {}, NEVER_MS);
     const portChannel = openHostBroadcastChannel(portName(port));
-    const accepted = new AbortController();
-    const probed = (): void => {
-      clearTimeout(probe);
-      accepted.abort();
-      portChannel.close();
-    };
-    let failed = false;
+    let broken = false;
+    let owner: string | undefined;
     const lost = (err: Error): void => {
-      failed = true;
-      probed();
+      broken = true;
+      portChannel.close();
       reject(err);
     };
     const exchange = new RealmExchange(requestId, body !== null, lost, socket as SocketTimer);
     exchange.over.addEventListener('abort', () => clearInterval(socket));
     // After the answer too: the server's connection ends with the client's.
     const abort = (): void => {
-      if (failed) return;
-      if (!exchange.over.aborted) {
-        exchange.reset(signal.reason);
-        return;
-      }
-      const late = openHostBroadcastChannel(exchangeName(requestId));
-      late.postMessage({ type: 'reset' } satisfies ExchangeFrame);
-      late.close();
+      if (broken) return;
+      if (exchange.over.aborted) postOnce(requestId, { type: 'reset' });
+      else exchange.reset(signal.reason);
     };
     signal.addEventListener('abort', abort, { once: true });
-    // Asked for with the request: the realm that holds the port now, not one that binds it later and
-    // never hears this request.
-    const owner = watchPort(port, accepted.signal);
-    const probe = setTimeout(() => {
-      owner.held.then((held) => {
-        if (!held) exchange.reset(refused);
-      }, exchange.reset.bind(exchange));
-    }, probeMs);
-    owner.left.then(
-      () => exchange.reset(connectionReset()),
-      () => {}, // Accepted, or over, first.
-    );
-    exchange.onAccept = probed;
+    failed = (err) => exchange.reset(err);
+    const gone = (error: Error, still: () => boolean): void => {
+      setTimeout(() => still() && exchange.reset(error), LAST_FRAMES_MS);
+    };
+    const letGo = (): void => gone(connectionReset(), () => owner === undefined);
+    // The locks tell who is there, not the clock: that one only asks. No waiting request for a lock:
+    // Node 24.16 grants none when the thread that holds it is terminated.
+    ask = async () => {
+      if (owner !== undefined) {
+        if (!(await realmAlive(owner))) gone(hangUp(), () => true);
+      } else if (!held) exchange.reset(refused);
+      else if (!(await portHeld(port))) letGo();
+      else if (owner === undefined && !exchange.over.aborted)
+        portChannel.postMessage({ probe: requestId } satisfies ProbeFrame);
+    };
+    exchange.onAccept = (realm) => {
+      owner = realm;
+      portChannel.close();
+    };
+    exchange.onUnseen = letGo;
     exchange.onHead = (head) => {
       // A client that drops the response closes the connection.
       const answer = head.body ? exchange.receive(() => exchange.reset()) : null;

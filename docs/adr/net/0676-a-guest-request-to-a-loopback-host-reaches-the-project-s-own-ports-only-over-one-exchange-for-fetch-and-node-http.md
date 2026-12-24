@@ -30,12 +30,14 @@ flattened to an object, a server process's death unseen.
    first-acceptor rule stay). The request goes out on the port's own channel, everything after on
    the exchange's: no correlation ids in body frames. A sender is at most 2.5 MiB ahead of its
    reader's `pull`s, both directions: Node's kernel takes about that, and a process that gave a
-   smaller answer ends without waiting for its reader (ADR-0644). Every bound port answers (`registerPort`), so a no-COI child's server is reachable
-   too while its process lives.
-4. **A dead realm.** A killed Worker says nothing; its Web Locks go (`realm-life.ts`, ADR-0644). Each
-   realm in an exchange waits for its peer's: `ECONNRESET`. The server hears its client until its
-   connection closed, also after the answer: a head can go out alone. A heartbeat was rejected: a realm in
-   synchronous code (`execSync`, a build) is alive and silent.
+   smaller answer ends without waiting for its reader (ADR-0644). Every bound port
+   answers (`registerPort`), so a no-COI
+   child's server is reachable too while its process lives.
+4. **A dead realm.** A killed Worker says nothing; its Web Locks go (`realm-life.ts`, ADR-0644). The
+   server waits for its client's lock, the client asks for its server's every 500 ms: `ECONNRESET`.
+   Not both waiting: Node 24.16 spins a core while two threads each wait for a lock. The server
+   hears its client until its connection closed, also after the answer: a head can go out alone. A
+   heartbeat was rejected: a realm in synchronous code (`execSync`, a build) is alive and silent.
 5. **Outside** stays the browser's `fetch` (ADR-0541 §4), one rule changed. `accept-charset`,
    `accept-encoding`, `connection`, `content-length`, `dnt`, `user-agent`: the browser sends its own
    or none and the server's answer is the same, so they are dropped and a process warning
@@ -52,9 +54,10 @@ flattened to an object, a server process's death unseen.
 - A refused connection takes the 500 ms probe (ADR-0180), where Node's is immediate. Silence alone
   refuses nothing: the owner holds a Web Lock while its port is bound, so a server busy in
   synchronous code (a build) for longer than the probe is waited for, as its backlog is in Node.
-  The client asks for the lock with its request, which replaces the polling and the `probe` frame of
-  ADR-0180's amendment: the holder at that time either accepts or lets go (`read ECONNRESET`); one
-  that binds later never hears it.
+  As ADR-0180's amendment has it, the client asks the lock every 500 ms until it is accepted, and
+  the holder by a `probe` frame: a holder that let go, or one that took the port over and never heard
+  the request, is `read ECONNRESET`. Rejected: one waiting request for the lock instead of the
+  questions. Node 24.16 never grants it when the thread that holds the lock is terminated.
 - A request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one from
   another realm inside that 100 ms window is refused, where Node has bound already.
 - Not carried: undici's 300 s header and body timeouts, its connection pool, `upgrade`/`connect`

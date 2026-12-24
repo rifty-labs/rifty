@@ -1,7 +1,7 @@
 /**
  * One HTTP exchange with a sibling realm (ADR-0180, ADR-0676), both ends in this Node realm over the
- * `BroadcastChannel` the playground uses. A realm's death: `tests/browser-unit/fetch-loopback.spec.ts` (Node
- * keeps the Web Locks of a terminated thread).
+ * `BroadcastChannel` the playground uses. A realm's death: `tests/browser-unit/fetch-loopback.spec.ts`, and
+ * `server-busy.test.ts` of the parity cases.
  */
 import { once } from 'node:events';
 import { setImmediate as turn } from 'node:timers/promises';
@@ -175,6 +175,23 @@ describe('an exchange that breaks', () => {
     const answer = expect(send(6016)).rejects.toThrow('no locks here');
     await turn();
     await vi.advanceTimersByTimeAsync(500);
+    await answer;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('holds its process from the call, before a lock is granted', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    teardowns.push(() => vi.useRealTimers());
+    let refuse!: (reason: Error) => void;
+    const locks = new Promise<never>((_, reject) => {
+      refuse = reject;
+    });
+    const request = vi.spyOn(navigator.locks, 'request').mockReturnValue(locks);
+    teardowns.push(() => request.mockRestore());
+    const answer = expect(send(6017)).rejects.toThrow('over');
+    await turn();
+    expect(vi.getTimerCount()).toBe(1);
+    refuse(new Error('over'));
     await answer;
     expect(vi.getTimerCount()).toBe(0);
   });
