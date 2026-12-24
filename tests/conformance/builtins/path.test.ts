@@ -90,11 +90,11 @@ describe('node:path/win32', () => {
     expect(ns.same).toBe('a\\b');
   });
 
-  it('matchesGlob is a named gap', () => {
-    expect(() =>
-      (path.win32 as { matchesGlob(p: string, g: string): boolean }).matchesGlob('a', '*'),
-    ).toThrow(
-      expect.objectContaining({ name: 'NotImplementedError', feature: 'path.matchesGlob' }),
-    );
+  it('matchesGlob takes `\\` as a separator, as POSIX does not', () => {
+    const { matchesGlob } = path.win32 as { matchesGlob(p: string, g: string): boolean };
+    expect([matchesGlob('a\\b.js', 'a/*'), path.matchesGlob('a\\b.js', 'a/*')]).toEqual([
+      true,
+      false,
+    ]);
   });
 });

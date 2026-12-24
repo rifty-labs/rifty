@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { gotoHarness } from './fixtures.ts';
+import type { Step, StepResult } from './fixtures/replica-steps.ts';
 
 const workerModuleUrl = `/@fs${process.cwd()}/tests/browser-unit/fixtures/replica-persistence-worker.ts?worker&url`;
 interface Entry {
@@ -481,4 +482,215 @@ test('an unrelated in-flight append cannot clear a detected native corruption re
     a: 'repaired',
     b: 'unrelated',
   });
+});
+
+interface StepsAnswer {
+  results: StepResult[];
+  issue?: string;
+  same: boolean;
+}
+/** Run the steps, close, open again: the reopened tree must be the live one. */
+async function steps(
+  page: import('@playwright/test').Page,
+  list: readonly Step[],
+): Promise<readonly StepResult[]> {
+  await gotoHarness(page);
+  const { results, ...reopened } = await page.evaluate(
+    async ({ url, list }) => {
+      const module = await import(/* @vite-ignore */ url);
+      const worker = new Worker(module.default, { type: 'module' });
+      try {
+        return await new Promise<StepsAnswer>((resolve, reject) => {
+          worker.onmessage = ({ data }) =>
+            data.ok ? resolve(data.result) : reject(new Error(data.error));
+          worker.onerror = (event) => reject(new Error(event.message));
+          worker.postMessage({ kind: 'steps', steps: list, namespace: crypto.randomUUID() });
+        });
+      } finally {
+        worker.terminate();
+      }
+    },
+    { url: workerModuleUrl, list },
+  );
+  expect(reopened).toEqual({ issue: undefined, same: true });
+  return results;
+}
+const KB = 1024;
+const MB = 1024 * 1024;
+const ANY = Number.POSITIVE_INFINITY;
+
+test('new files do not write the tree again, a removed tree leaves the disk', async ({ page }) => {
+  const results = await steps(page, [
+    { mkdir: '/deps' },
+    { save: '/deps/new-*', size: MB, times: 6 },
+    { rm: '/deps' },
+    { save: '/main.ts', size: 10 },
+  ]);
+  // One more for the directory and one for the seed.
+  expect(results[1]).toMatchObject({ failed: 0, segments: 8 });
+  expect(results[3]).toMatchObject({ failed: 0, segments: 1 });
+});
+
+test('the tree is written at 256 segments, from 64 on for garbage as large as it', async ({
+  page,
+}) => {
+  const large = await steps(page, [
+    { save: '/tree.bin', size: 512 * KB },
+    { save: '/main.ts', size: 10, times: 254 },
+    { save: '/main.ts', size: 10 },
+  ]);
+  expect(large.map(({ segments }) => segments)).toEqual([2, 256, 1]);
+  const small = await steps(page, [
+    { save: '/tree.bin', size: 256 * KB },
+    { save: '/old.bin', size: 300 * KB },
+    { save: '/old.bin', size: 1 },
+    { save: '/main.ts', size: 10, times: 60 },
+    { save: '/main.ts', size: 10 },
+  ]);
+  expect(small.map(({ segments }) => segments)).toEqual([2, 3, 4, 64, 1]);
+});
+
+test('no room for the tree does not stop small saves', async ({ page }) => {
+  const results = await steps(page, [
+    { save: '/tree.bin', size: 2 * MB },
+    { save: '/old.bin', size: 1.5 * MB, times: 4 },
+    { room: MB },
+    { save: '/main.ts', size: 10, times: 10 },
+    { room: ANY },
+    // The refused tree is asked for again with 4 MiB more garbage.
+    { save: '/old.bin', size: 1.5 * MB, times: 3 },
+    { save: '/main.ts', size: 10 },
+    // From here on 4 MiB of garbage are enough again.
+    { save: '/old.bin', size: 1.5 * MB, times: 3 },
+    { save: '/main.ts', size: 10 },
+  ]);
+  expect(results[3]).toMatchObject({ failed: 0, refused: 1, segments: 16 });
+  expect(results[5]).toMatchObject({ failed: 0, segments: 19 });
+  expect(results[6]).toMatchObject({ failed: 0, segments: 1 });
+  expect(results[8]).toMatchObject({ failed: 0, segments: 1 });
+});
+
+test('a tree refused at 256 segments is not asked for at every save', async ({ page }) => {
+  const results = await steps(page, [
+    { save: '/tree.bin', size: 512 * KB },
+    { save: '/main.ts', size: 10, times: 254 },
+    { room: 64 * KB },
+    { save: '/main.ts', size: 10, times: 3 },
+  ]);
+  expect(results[3]).toMatchObject({ failed: 0, refused: 1, segments: 259 });
+});
+
+for (const [write, left] of [
+  ['segment', 0],
+  ['HEAD', 2 * KB],
+] as const)
+  test(`the ${write} of a small save waits for the room a refused tree took`, async ({ page }) => {
+    const results = await steps(page, [
+      { save: '/tree.bin', size: 2 * MB },
+      { save: '/main.ts', size: 10, times: 50 },
+      { save: '/old.bin', size: 1.5 * MB, times: 4 },
+      { room: MB, hold: 200, left },
+      { save: '/main.ts', size: 10 },
+    ]);
+    expect(results[4]).toMatchObject({ failed: 0, segments: 57 });
+    expect(results[4]?.refused).toBeGreaterThan(1);
+  });
+
+test('a program that stops the clock does not stop a refused save', async ({ page }) => {
+  const results = await steps(page, [
+    { save: '/tree.bin', size: 2 * MB },
+    { save: '/old.bin', size: 1.5 * MB, times: 4 },
+    { room: 0 },
+    { clock: 'stopped' },
+    { save: '/main.ts', size: 10 },
+    { clock: 'running' },
+    { room: ANY },
+    { save: '/main.ts', size: 10 },
+  ]);
+  expect(results[4]).toMatchObject({ failed: 1 });
+  expect(results[7]).toMatchObject({ failed: 0 });
+});
+
+for (const [after, before, later] of [
+  ['64 segments', { save: '/main.ts', size: 10, times: 62 }, { save: '/main.ts', size: 10 }],
+  ['4 MiB of new files', { save: '/main.ts', size: 10 }, { save: '/new-*', size: MB, times: 4 }],
+] as const)
+  test(`a path a refused save lost is repaired with ${after}`, async ({ page }) => {
+    const results = await steps(page, [
+      { save: '/tree.bin', size: 3 * MB },
+      before,
+      { room: 0 },
+      { save: '/lost.ts', size: 10 },
+      { room: 2 * MB },
+      // Only the lost path waits for room for the tree.
+      { save: '/main.ts', size: 10 },
+      { room: ANY },
+      later,
+    ]);
+    expect(results[3]).toMatchObject({ unsaved: 1 });
+    expect(results[5]).toMatchObject({ unsaved: 1 });
+    expect(results[7]).toMatchObject({ unsaved: 0 });
+  });
+
+test('a file is saved in place of a directory whose removal the disk refused', async ({ page }) => {
+  const results = await steps(page, [
+    { mkdir: '/x' },
+    { room: 0 },
+    { rm: '/x' },
+    { room: ANY },
+    { save: '/x', size: 10 },
+  ]);
+  expect(results[2]).toMatchObject({ failed: 1 });
+  expect(results[4]).toMatchObject({ failed: 0, segments: 1 });
+});
+
+for (const target of ['/big', '/x'] as const)
+  for (const end of ['refused', 'death'] as const)
+    test(`a tree holds no part of the next batch: ${target} replaced meanwhile, then ${end}`, async ({
+      page,
+    }) => {
+      await gotoHarness(page);
+      const result = await page.evaluate(
+        async ({ url, target, end }) => {
+          const module = await import(/* @vite-ignore */ url);
+          const namespace = crypto.randomUUID();
+          const ask = async <T>(input: object) => {
+            const worker = new Worker(module.default, { type: 'module' });
+            try {
+              return await new Promise<T>((resolve, reject) => {
+                worker.onmessage = ({ data }) =>
+                  data.ok ? resolve(data.result) : reject(new Error(data.error));
+                worker.onerror = (event) => reject(new Error(event.message));
+                worker.postMessage({ ...input, namespace });
+              });
+            } finally {
+              worker.terminate();
+            }
+          };
+          const reports = await ask<object>({ kind: 'next-batch', target, end });
+          const { tree } = await ask<{ tree: Entry[] }>({ kind: 'verify' });
+          const text = (path: string) => {
+            const content = tree.find((entry) => entry.path === path)?.content;
+            return content && new TextDecoder().decode(new Uint8Array(content));
+          };
+          return { ...reports, big: text('/big'), x: text('/x') };
+        },
+        { url: workerModuleUrl, target, end },
+      );
+      expect(result).toEqual({ removal: 1, saved: 0, big: 'saved-big', x: 'saved-x' });
+    });
+
+test('nothing is appended to a damaged segment', async ({ page }) => {
+  const results = await steps(page, [
+    { save: '/tree.bin', size: 256 * KB },
+    { save: '/main.ts', size: 10 },
+    { damage: 2 },
+    { read: '/main.ts' },
+    { room: 32 * KB },
+    { save: '/other.ts', size: 10 },
+    { room: ANY },
+    { save: '/other.ts', size: 10 },
+  ]);
+  expect(results[5]).toMatchObject({ failed: 1 });
+  expect(results[7]).toMatchObject({ failed: 0, segments: 1 });
 });

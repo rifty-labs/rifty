@@ -1,9 +1,9 @@
 # mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind
-# node v24.16.0, 2026-12-24, HEAD 20257ce7d, 1 part(s) of at most 30 min
-# generated 214, killed 214, declared 0, survived or stale 0; controls 3/3 unchanged
-killed    bind(rifty-io/errors).kIsNodeError~fresh-symbol  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
-killed    bind(rifty-io/errors).kIsNodeError~registered  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
-killed    bind(rifty-io/errors).kIsNodeError~undefined  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
+# node v24.16.0, 2026-12-24, HEAD 42078d7dd, 1 part(s) of at most 12 min
+# generated 221, killed 221, declared 0, survived or stale 0; controls 3/3 unchanged
+killed    bind(rifty/io-errors).kIsNodeError~fresh-symbol  by  bind(rifty/io-errors).kIsNodeError: not io/errors' kIsNodeError
+killed    bind(rifty/io-errors).kIsNodeError~registered  by  bind(rifty/io-errors).kIsNodeError: not io/errors' kIsNodeError
+killed    bind(rifty/io-errors).kIsNodeError~undefined  by  bind(rifty/io-errors).kIsNodeError: not io/errors' kIsNodeError
 killed    bind(async_hooks)~other-module  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~fresh-copy  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~undefined  by  bind(async_hooks): not the registry's module
@@ -94,18 +94,13 @@ killed    bind(internal/util/debuglog).debuglog~name  by  bind(internal/util/deb
 killed    bind(internal/util/debuglog).debuglog~length  by  bind(internal/util/debuglog).debuglog relation: rifty false / Node true
 killed    bind(internal/util/debuglog).debuglog~noop  by  bind(internal/util/debuglog).debuglog relation: rifty false / Node true
 killed    bind(internal/util/debuglog).debuglog~undefined  by  bind(internal/util/debuglog).debuglog relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~bind-time-read  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~live-read  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~name  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~length  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~noop  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~undefined  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~bind-time-read  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~live-read  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~name  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~length  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~noop  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~undefined  by  bind(internal/util/inspect).format relation: rifty false / Node true
+killed    bind(internal/util/inspect).inspect~public, no depth -1 rule  by  bind(internal/util/inspect).inspect call 0: rifty returned string [Object] / Node returned string [Object: null prototype]
+killed    bind(internal/util/inspect).inspect~first argument only  by  bind(internal/util/inspect).inspect call 0: rifty returned string { a: 1 } / Node returned string [Object: null prototype]
+killed    bind(internal/util/inspect).inspect~noop  by  bind(internal/util/inspect).inspect call 0: rifty returned undefined undefined / Node returned string [Object: null prototype]
+killed    bind(internal/util/inspect).inspect~undefined  by  bind(internal/util/inspect).inspect call 0: rifty threw TypeError: Function.prototype.apply was called on undefined, which is a undefined and not a function / N
+killed    bind(internal/util/inspect).format~first argument only  by  bind(internal/util/inspect).format call 0: rifty returned string %s %d %j / Node returned string a 2 {"b":1}
+killed    bind(internal/util/inspect).format~noop  by  bind(internal/util/inspect).format call 0: rifty returned undefined undefined / Node returned string a 2 {"b":1}
+killed    bind(internal/util/inspect).format~undefined  by  bind(internal/util/inspect).format call 0: rifty threw TypeError: Function.prototype.apply was called on undefined, which is a undefined and not a function / No
 killed    bind(internal/util/types).isAnyArrayBuffer~instanceof  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isAnyArrayBuffer~live-instanceof  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isAnyArrayBuffer~tag  by  bind(internal/util/types).isAnyArrayBuffer call Object.create(ArrayBuffer.prototype): rifty boolean true / Node boolean false
@@ -122,6 +117,18 @@ killed    bind(internal/util/types).isAnyArrayBuffer~undefined  by  bind(interna
 killed    bind(internal/util/types).isArrayBufferView~live-static  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
 killed    bind(internal/util/types).isArrayBufferView~wrapped  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
 killed    bind(internal/util/types).isArrayBufferView~undefined  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~bind-time-read  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~live-read  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~name  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~length  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~noop  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~undefined  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~bind-time-read  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~live-read  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~name  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~length  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~noop  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~undefined  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
 killed    bind(internal/util/types).isUint8Array~instanceof  by  bind(internal/util/types).isUint8Array call Uint8Array of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isUint8Array~live-instanceof  by  bind(internal/util/types).isUint8Array call Uint8Array of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isUint8Array~tag  by  bind(internal/util/types).isUint8Array call a Uint8Array tag: rifty boolean true / Node boolean false

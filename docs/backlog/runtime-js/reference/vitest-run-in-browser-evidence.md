@@ -59,7 +59,7 @@ failed `vite root watcher patch failed: expected exactly one Chokidar
 DirEntry.add anchor; found 2`. The same message appeared for 8.0.16 when
 installing over the starter's `node_modules/vite@7.3.6` without cleaning; on a
 clean tree 8.0.16 installs. So "8.3.0 needs a patch re-cut" is unverified;
-the stale-dir behaviour is `npm-client/stale-package-dir-on-version-change`.
+the stale-dir behaviour is fixed (2026-12-23: a replaced package's directory is removed first).
 
 ## I6 — module loading walls (each after shimming the previous)
 
@@ -296,8 +296,7 @@ Workbench close race `70fae62c3`, no-COI declared gap behind a fatal exit
 is pinned to 24.16.0: the frozen live-Node rows are patch-specific. DEC-2
 reviews of ADR-0443/0445/0446/0447/0448/0449/0450/0464 done 2026-09-25. Open,
 owned elsewhere: runBin live non-timer handle
-(`distribution/no-coi-command-unhandled-rejection-exit`), re-pin over an
-installed vite (`npm-client/stale-package-dir-on-version-change`), npm
+(`distribution/no-coi-command-unhandled-rejection-exit`), npm
 `> test` banner (`npm-client/npm-run-script-banner`), vm-pools teardown lines
 (`runtime-js/vitest-pool-start-ceiling-teardown-timeout`), `beforeExit`
 (`runtime-js/process-before-exit-event`).

@@ -107,14 +107,13 @@ describe('Shell — multi-line input', () => {
   });
 
   it.each([
-    'echo $((RANDOM % 6 + 1))',
-    'echo $(( $RANDOM % 6 ))',
-    's=$SECONDS; echo $((SECONDS - s))',
+    'echo $((SRANDOM % 6 + 1))',
+    's=$EPOCHREALTIME; echo $((EPOCHREALTIME - s))',
+    'if (( BASH_SUBSHELL != 0 )); then echo no; fi',
+    'if (( ${PPID:-0} == 0 )); then echo root; fi',
+    'SRANDOM=7; echo $((SRANDOM % 6))',
+    // The host names no account.
     'if (( EUID != 0 )); then echo no; fi',
-    'if (( ${EUID:-0} == 0 )); then echo root; fi',
-    'SECONDS=0; while (( SECONDS < 1 )); do :; done',
-    'RANDOM=7; echo $((RANDOM % 6))',
-    'x=abc; echo ${x:RANDOM%2}',
   ])('a number bash keeps is refused, not 0: %s', async (line) => {
     const shell = new Shell({ cwd: '/', fileSystem: new MemoryFsSync() });
     await expect(shell.run(line)).rejects.toThrow('shell.special-parameter');

@@ -1,2 +1,1 @@
-- Tests: binding mutant runner re-targets `absent-species-undefined` to the static `Buffer` import and drops `absent-rifty-member-undefined` (its guard left with 24405b38a); `bindings-mutants.txt` regenerated, 214/214 killed (#942).
 - Tests: `manual-vite-install.spec.ts` (user-written `package.json`, `npm install vite`, `npm run dev`, vanilla HMR without reload) runs in nightly's live e2e as `@registry-nightly`; its opt-in switch `RIFTY_E2E_MANUAL_VITE` is gone, so it no longer depends on someone setting it. Waits on the starter's readiness and Vite's default 5173 (#945).

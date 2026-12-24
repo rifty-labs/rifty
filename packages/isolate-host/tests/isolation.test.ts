@@ -177,8 +177,9 @@ describe('no host reach (I3)', () => {
     const nodeNames = new Set(JSON.parse((await nodeEval(list)).stdout) as string[]);
     const guest = await runCode(list);
     const extras = (JSON.parse(guest.stdout) as string[]).filter((n) => !nodeNames.has(n));
-    // `__rifty` is rifty's own runtime table (`publishRuntimeGlobal`); the host
-    // bridge and every `__riftyHost_*` binding are gone before guest code runs.
-    expect(extras).toEqual(['__rifty']);
+    // `__rifty` is rifty's own runtime table (`publishRuntimeGlobal`), `ª` the async context frame
+    // rewritten code reads (ADR-0636); the host bridge and every `__riftyHost_*` binding are gone
+    // before guest code runs.
+    expect(extras).toEqual(['__rifty', 'ª']);
   });
 });

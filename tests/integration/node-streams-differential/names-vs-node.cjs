@@ -7,8 +7,10 @@
 'use strict';
 const { join } = require('node:path');
 const { load } = require('./node-core.cjs');
-const { modules } = require(
-  join(__dirname, '../../../packages/io/src/streams/node/generated/sources.json'),
+const io = join(__dirname, '../../../packages/io/src');
+const modules = ['internals', 'streams/node'].reduce(
+  (all, dir) => Object.assign(all, require(join(io, dir, 'generated/sources.json')).modules),
+  {},
 );
 
 const shape = (f) =>

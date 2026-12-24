@@ -1,0 +1,7 @@
+{
+  "name": "bu-exit-listener-jobs",
+  "private": true,
+  "dependencies": {
+    "listr2": "11.4.1"
+  }
+}

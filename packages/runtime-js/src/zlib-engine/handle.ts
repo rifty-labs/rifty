@@ -1,4 +1,10 @@
-import { bufferOf, byteLengthOf, isUint32Array } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  bufferOf,
+  byteLengthOf,
+  isUint32Array,
+  runInFrame,
+} from '@riftydev/io/internal';
 import {
   type Allocation,
   type CompressionError,
@@ -98,6 +104,8 @@ export function createZlibBinding(
     class implements ZlibHandle {
       declare onerror?: (message: string, errno: number, code: string) => void;
       readonly #mode: number;
+      /** Node's `MakeCallback`: in the async context the handle was made in. */
+      readonly #frame = asyncContext.c;
       #ctx: ZlibContext | null = null;
       #writeResult: Uint32Array | null = null;
       #writeCallback: (() => void) | null = null;
@@ -232,7 +240,7 @@ export function createZlibBinding(
               if (this.#pendingClose) this.close();
             }
           };
-          if (async) complete(finish);
+          if (async) complete(() => runInFrame(this.#frame, finish, undefined, []));
           else finish();
         };
         this.#queued = run;
