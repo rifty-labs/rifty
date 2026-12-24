@@ -7,11 +7,12 @@
 
 import type { SignalName } from '@riftydev/io';
 import { EventEmitter } from './internal/event-emitter.ts';
-import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
+import { getKernelDispatcher, getKernelHandlers } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import { kernelWorker } from './kernel-worker.ts';
 import type { IpcFrame } from './process-control-frame.ts';
+import { callRequiredUpstream } from './process-federation.ts';
 import type { ProcessRecord, WorkerProcessTable } from './process-record.ts';
 import { type HostWorkerRequest, readKernelProcessSpec } from './shared-globals.ts';
 import type { WorkerInitMessage } from './worker-entry.ts';
@@ -36,11 +37,45 @@ export type AdmitHostedThread = (
   end: () => void,
 ) => () => void;
 
+/**
+ * One creator's threads at the host, by the number the creator gave each: how to end it. `null`: its
+ * end overtook its request.
+ */
+export type HostedThreads = Map<number, (() => void) | null>;
+
+/**
+ * The creator's `terminate()`. A call, not a message: what the thread held at the host (a file lock)
+ * is free when it returns, as from a Worker of the creator's own.
+ */
+export const END_HOSTED_THREAD_RPC = 'worker-thread.end';
+
+const hostedThreads = new WeakMap<SyncRpcCallerContext, HostedThreads>();
+
+/** The realm that serves `creator`'s ring ends its threads on request. */
+export function serveHostedThreads(creator: SyncRpcCallerContext, threads: HostedThreads): void {
+  hostedThreads.set(creator, threads);
+  getKernelHandlers().register(END_HOSTED_THREAD_RPC, (id, caller) => {
+    const own = caller && hostedThreads.get(caller);
+    if (own === undefined || typeof id !== 'number') throw new Error('no such hosted thread');
+    const end = own.get(id);
+    if (end) end();
+    else own.set(id, null);
+    return null;
+  });
+}
+
+export function endHostedThreads(threads: HostedThreads): void {
+  for (const end of [...threads.values()]) end?.();
+}
+
+let lastId = 0;
+
 /** The creator's side: a Worker-shaped handle; `null` where no realm above serves this one. */
 export function requestHostedWorker(): WorkerLike | null {
   const host = readKernelProcessSpec()?.hostWorker;
   if (host === undefined) return null;
   const { port1, port2 } = new MessageChannel();
+  const id = ++lastId;
   const listeners = new Map<string, Set<(ev: MessageEvent) => void>>();
   port1.onmessage = (ev) => {
     const frame = ev.data as Relayed;
@@ -49,11 +84,11 @@ export function requestHostedWorker(): WorkerLike | null {
   };
   return {
     postMessage(init, transfer = []) {
-      host({ init, transfer, events: port2 });
+      host({ id, init, transfer, events: port2 });
     },
     terminate() {
-      port1.postMessage('terminate');
       port1.close();
+      callRequiredUpstream(END_HOSTED_THREAD_RPC, id);
     },
     addEventListener(type, listener) {
       const set = listeners.get(type) ?? new Set();
@@ -75,30 +110,33 @@ export interface HostedThreadPlace {
 }
 
 /**
- * The host's side of one attested request; `null`: the creator says its own end. `siblings`: the ends
- * of the threads that end with the creator; this one joins until its own.
+ * The host's side of one attested request; `null`: the creator says its own end. `siblings`: the
+ * creator's threads, which end with it; this one joins until its own end.
  */
 export function hostWorker(
   request: HostWorkerRequest | null,
-  siblings: Set<() => void>,
+  siblings: HostedThreads,
   place: HostedThreadPlace,
 ): void {
   if (request === null) {
-    for (const thread of [...siblings]) thread();
+    endHostedThreads(siblings);
     return;
   }
-  const { events } = request;
+  const { events, id } = request;
+  if (siblings.delete(id)) {
+    events.close();
+    return;
+  }
   const relay = (frame: Relayed): void => events.postMessage(frame);
-  const threads = new Set<() => void>();
+  const threads: HostedThreads = new Map();
   const cleanups: (() => void)[] = [];
   const end = (): void => {
-    if (!siblings.delete(end)) return;
-    for (const thread of [...threads]) thread();
+    if (!siblings.delete(id)) return;
+    endHostedThreads(threads);
     for (const cleanup of cleanups.splice(0)) cleanup();
     events.close();
   };
-  siblings.add(end);
-  events.onmessage = end;
+  siblings.set(id, end);
   const init = request.init as WorkerInitMessage;
   try {
     const { pid, ppid, relayed, admit } = place;
@@ -110,8 +148,9 @@ export function hostWorker(
     const dispatcher = getKernelDispatcher();
     const context = dispatcher.attach(ring, {
       callerPid: pid,
-      canResume: () => siblings.has(end),
+      canResume: () => siblings.has(id),
     });
+    serveHostedThreads(context, threads);
     cleanups.unshift(() => dispatcher.detach(ring));
     if (admit !== undefined) cleanups.unshift(admit(context, control.port1, end));
     cleanups.push(() => control.port1.close());
@@ -119,7 +158,7 @@ export function hostWorker(
     worker.addEventListener('message', (ev) => {
       const frame = ev.data as { attestation?: unknown; host?: HostWorkerRequest | null } | null;
       // Guests share this channel: an unattested frame is theirs.
-      if (frame?.attestation !== attestation || !siblings.has(end)) return;
+      if (frame?.attestation !== attestation || !siblings.has(id)) return;
       if (frame.host === undefined) relay({ type: 'message', data: frame });
       else hostWorker(frame.host, threads, place);
     });

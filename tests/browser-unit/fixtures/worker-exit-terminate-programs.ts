@@ -3,9 +3,7 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 // A process ends its Worker in an `'exit'` listener (rolldown's WASI binding ≥ 1.3.4 at every
 // `vite build` exit), then wakes the Worker, which tries to write a file, print and post. Node: the
 // Worker does none of it, and the creator sees no Worker `'exit'` and no settled `terminate()`
-// before it is gone. rifty's host ends such a Worker (ADR-0647) once it
-// takes the request: these rows show it acts on nothing through rifty's channels meanwhile (its
-// `SharedArrayBuffer` writes and browser APIs are not cut: compat process.md). The Worker's
+// before it is gone. rifty's host ends such a Worker inside `terminate()` (ADR-0647). The Worker's
 // `'exit'`, and `terminate()`'s settling on it, come from the thread's end, a task of the owner's
 // loop that none is delivered once its process is ending (`worker_threads.ts` `admitTask`): stdout
 // Node's on every shape, none racing the realm's end (#754: before, `'exit'` was emitted inside

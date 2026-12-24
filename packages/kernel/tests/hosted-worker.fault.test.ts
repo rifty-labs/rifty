@@ -3,13 +3,21 @@
  * (Node has no DOM Worker); the creator's ProcessManager, the request, ports and rings are real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hostWorker } from '../src/hosted-worker.ts';
+import { type HostedThreads, hostWorker, serveHostedThreads } from '../src/hosted-worker.ts';
+import { getKernelDispatcher, getKernelHandlers } from '../src/ipc/kernel-dispatcher.ts';
+import { SabRing } from '../src/ipc/sab-ring.ts';
 import { ProcessManager, type WorkerProcessHandle } from '../src/process-manager.ts';
 import {
   type HostWorkerRequest,
   KERNEL_PROCESS_SPEC_KEY,
+  KERNEL_SYNC_BINARY_CALL_KEY,
+  KERNEL_SYNC_CALL_KEY,
+  type KernelProcessSpec,
+  type KernelSyncApi,
   hasSpawnedWorker,
   publishKernelProcessSpec,
+  publishKernelSyncApi,
+  readKernelProcessSpec,
 } from '../src/shared-globals.ts';
 import {
   type WorkerLike,
@@ -61,12 +69,12 @@ const spec = {
 };
 
 let workers: HostRealmWorker[];
-let threads: Set<() => void>;
+let threads: HostedThreads;
 let requests: HostWorkerRequest[];
 
 beforeEach(() => {
   workers = [];
-  threads = new Set();
+  threads = new Map();
   requests = [];
   setKernelWorkerUrl('https://example.invalid/kernel-worker.js');
   setWorkerFactoryForTests(() => {
@@ -74,6 +82,13 @@ beforeEach(() => {
     workers.push(worker);
     return worker;
   });
+  // The creator's ring: its calls are answered in the call.
+  const creator = {};
+  serveHostedThreads(creator, threads);
+  publishKernelSyncApi({
+    call: (method, payload) => getKernelHandlers().dispatch({ method, payload }, creator),
+    callBinary: () => undefined,
+  } as KernelSyncApi);
   const { port1 } = new MessageChannel();
   const output = { write: () => {} } as never;
   publishKernelProcessSpec({
@@ -92,8 +107,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const end of [...threads]) end();
-  Reflect.deleteProperty(globalThis, KERNEL_PROCESS_SPEC_KEY);
+  for (const end of [...threads.values()]) end?.();
+  for (const key of [KERNEL_PROCESS_SPEC_KEY, KERNEL_SYNC_CALL_KEY, KERNEL_SYNC_BINARY_CALL_KEY])
+    Reflect.deleteProperty(globalThis, key);
   clearWorkerFactoryForTests();
   clearKernelWorkerUrl();
   clearKernelDispatcher();
@@ -147,10 +163,34 @@ describe('a hosted worker_threads Worker', () => {
     expect(workers[1]?.terminated).toBe(0);
   });
 
+  it('terminate() ends it in the call: what it held at the host is free at once', () => {
+    const { handle } = start();
+    start();
+    const [thread] = workers as [HostRealmWorker];
+    handle.kill('SIGKILL');
+    expect(workers.map(({ terminated }) => terminated)).toEqual([1, 0]);
+    // Its ring is no longer served: the locks and handles of its calls go with that.
+    const ring = SabRing.attach(thread.spec.syncRing, thread.spec.payloadCapacity as number);
+    ring.writeRequest(new Uint8Array(1));
+    getKernelDispatcher().pumpAttached();
+    expect(ring.readRequest()).not.toBeNull();
+  });
+
+  it('terminate() that overtakes the request: the host starts no Worker', () => {
+    const late: (HostWorkerRequest | null)[] = [];
+    const spec41 = readKernelProcessSpec() as KernelProcessSpec;
+    Reflect.deleteProperty(globalThis, KERNEL_PROCESS_SPEC_KEY);
+    publishKernelProcessSpec({ ...spec41, hostWorker: (request) => void late.push(request) });
+    const { handle } = start();
+    handle.kill('SIGKILL');
+    for (const request of late) hostWorker(request, threads, PLACE);
+    expect([late.length, workers.length, threads.size]).toEqual([1, 0, 0]);
+  });
+
   it('a thread whose creator has ended is not started by a late request', () => {
     start();
     const [outer] = workers as [HostRealmWorker];
-    for (const end of [...threads]) end();
+    for (const end of [...threads.values()]) end?.();
     outer.post({
       host: { ...(requests[0] as HostWorkerRequest), events: new MessageChannel().port1 },
     });
@@ -162,7 +202,7 @@ describe('a hosted worker_threads Worker', () => {
     const init = { type: 'init', spec: {} };
     start();
     Object.assign(init.spec, workers[0]?.spec, { pid: 2, ppid: 1, relayed: true });
-    hostWorker({ init, transfer: [], events: port1 }, threads, PLACE);
+    hostWorker({ id: 0, init, transfer: [], events: port1 }, threads, PLACE);
     expect(workers[1]?.spec).toMatchObject({ pid: 41, ppid: 7, relayed: false });
   });
 

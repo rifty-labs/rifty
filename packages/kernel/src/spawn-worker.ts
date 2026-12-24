@@ -13,7 +13,14 @@
  */
 
 import { inheritedGuestMaxCpus, pageMemoryForWorker } from '@riftydev/io';
-import { type AdmitHostedThread, hostWorker, requestHostedWorker } from './hosted-worker.ts';
+import {
+  type AdmitHostedThread,
+  type HostedThreads,
+  endHostedThreads,
+  hostWorker,
+  requestHostedWorker,
+  serveHostedThreads,
+} from './hosted-worker.ts';
 import { startInheritedWorker } from './inherited-worker.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
@@ -215,7 +222,7 @@ export function spawnWithWorkerInput(
   let ports: WorkerStdioPorts | null = null;
   let fullSpec: WorkerSpawnSpec | null = null;
   const acquiredFixedPorts: MessagePort[] = [];
-  const hostedThreads = new Set<() => void>();
+  const hostedThreads: HostedThreads = new Map();
   let hosted: WorkerLike | null = null;
   const exitListeners: ((code: number) => void)[] = [];
   const messageErrorListeners: ((ev: MessageEvent) => void)[] = [];
@@ -256,7 +263,7 @@ export function spawnWithWorkerInput(
     }
     terminated = true;
     released = release;
-    for (const thread of [...hostedThreads]) thread();
+    endHostedThreads(hostedThreads);
     try {
       inputBinding?.dispose();
     } catch {
@@ -480,6 +487,7 @@ export function spawnWithWorkerInput(
       markWorkerSpawned();
       worker = makeKernelWorker(url);
       callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
+      serveHostedThreads(callerContext, hostedThreads);
     } else {
       worker = hosted;
       callerContext = Object.freeze({ callerPid: pid });

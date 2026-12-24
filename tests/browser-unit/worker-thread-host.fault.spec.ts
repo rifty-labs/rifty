@@ -17,8 +17,10 @@ import {
   writeOwnerFile,
 } from './fixtures.ts';
 import {
+  BUSY_PARENT,
   THREAD_ENDS,
   THREAD_ENDS_KILLER,
+  THREAD_HOLDS,
   THREAD_REFUSED,
   THREAD_STARTS_LATE,
 } from './fixtures/worker-thread-host-programs.ts';
@@ -251,6 +253,54 @@ test('every way a thread or its process ends, at each depth, main idle or blocke
         }
       }
     }
+  } finally {
+    await closeOwner(page);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ADR-0647 §4: a thread's end is its creator's own call, so nothing it holds outlives the news of it.
+test('what a thread holds is free once its end is known, as in Node, and already in the task of terminate()', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-thread-holds-'));
+  const files = { 'holds.cjs': THREAD_HOLDS, 'busy.cjs': BUSY_PARENT };
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-thread-holds',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    const install = await execLine(page, 'npm install');
+    expect(install.exit, install.out).toBe(0);
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(join(dir, name), text);
+      await writeOwnerFile(page, `/scratch/${name}`, text);
+    }
+    const lines = (out: string) => stripVTControlCharacters(out).replaceAll('\r', '').trim();
+    for (const argv of [
+      ...['terminate', 'exit', 'throw', 'process-exit', 'process-kill'].map((how) => [
+        'holds.cjs',
+        how,
+        '3',
+      ]),
+      ['busy.cjs'],
+    ]) {
+      const line = `node ${argv.join(' ')}`;
+      const expected = node(dir, argv);
+      const run = await execLine(page, line);
+      soft(lines(run.out), line).toBe(lines(expected.out));
+      soft(run.exit, line).toBe(expected.exit);
+    }
+    // Not Node's: there the thread may still hold it here, and does more often than not.
+    const now = await execLine(page, 'node holds.cjs now 3');
+    soft(lines(now.out).split('\n')).toEqual(
+      [0, 1].flatMap((depth) =>
+        ['lock', 'port', 'writes', 'memory'].map((what) => `${what} ${depth} free 3 of 3`),
+      ),
+    );
   } finally {
     await closeOwner(page);
     rmSync(dir, { recursive: true, force: true });

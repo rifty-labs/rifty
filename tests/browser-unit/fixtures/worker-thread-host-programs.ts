@@ -297,3 +297,120 @@ export const workerThreadHostPrograms: readonly NodeFileProgram[] = [
       'idle.js null SIGTERM\nlistens.js 5 null\nserved hello\nserver.js null SIGTERM\nthread exit 0\n',
   },
 ];
+
+/**
+ * What a thread holds, and what is left of it when the program learns of its end: an SQLite lock, a
+ * listening port, writes to a file, a store in shared memory it waits to make. `<how> <rounds>`;
+ * depth 1: the thread is another thread's, which ends. `now`: asked in the same task as
+ * `terminate()`, where Node promises nothing yet.
+ */
+export const THREAD_HOLDS = `const { Worker, isMainThread, workerData, parentPort } = require('node:worker_threads');
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('node:fs');
+const http = require('node:http');
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const dbs = {};
+const HOLD = {
+  lock: (up, name) => { dbs[name] = new DatabaseSync(name); dbs[name].exec('BEGIN IMMEDIATE'); up(); },
+  port: (up) => { const server = http.createServer(() => {}).listen(0, () => up(server.address().port)); },
+  writes: (up, name) => {
+    let n = 0;
+    setInterval(() => { for (let i = 0; i < 20; i++) fs.writeFileSync(name, String(n++)); }, 0);
+    setTimeout(up, 20);
+  },
+  memory: (up, name, cell) => {
+    Atomics.waitAsync(cell, 0, 0).value.then(() => Atomics.store(cell, 1, 1));
+    up();
+  },
+};
+const FREE = {
+  lock: (name) => { try { dbs[name].exec('BEGIN IMMEDIATE; ROLLBACK'); return true; } catch { return false; } },
+  port: (name, cell, port) => new Promise((done) => {
+    const server = http.createServer(() => {}).on('error', () => done(false));
+    server.listen(port, () => server.close(() => done(true)));
+  }),
+  writes: async (name) => {
+    const at = fs.readFileSync(name, 'utf8');
+    await pause(60);
+    return fs.readFileSync(name, 'utf8') === at;
+  },
+  memory: async (name, cell) => {
+    Atomics.store(cell, 0, 1);
+    Atomics.notify(cell, 0);
+    await pause(60);
+    return cell[1] === 0;
+  },
+};
+const [, , how, rounds, held, file] = process.argv;
+if (!isMainThread) {
+  const { depth, what, name, cell } = workerData;
+  const up = (port) => parentPort.postMessage(port);
+  parentPort.on('message', (end) => {
+    if (end === 'exit') process.exit(3);
+    throw new Error('boom');
+  });
+  if (depth === 0) HOLD[what](up, name, cell);
+  else new Worker(__filename, { workerData: { ...workerData, depth: 0 } }).on('message', up);
+} else if (held) {
+  new Worker(__filename, { workerData: { depth: 0, what: held, name: file } }).on('message', (port) => {
+    console.log(String(port));
+    if (how === 'exit') process.exit(4);
+  });
+} else {
+  const held = { thread: async (what, depth, name) => {
+    const cell = new Int32Array(new SharedArrayBuffer(8));
+    const thread = new Worker(__filename, { workerData: { depth, what, name, cell } });
+    const exited = new Promise((done) => thread.on('error', () => {}).on('exit', done));
+    const port = await new Promise((done) => thread.once('message', done));
+    if (how === 'now') {
+      thread.terminate();
+      const free = await FREE[what](name, cell, port);
+      await exited;
+      return free;
+    }
+    if (how === 'terminate') await thread.terminate();
+    else { thread.postMessage(how); await exited; }
+    return FREE[what](name, cell, port);
+  }, process: async (what, depth, name) => {
+    const child = require('node:child_process').spawn(process.execPath,
+      [__filename, how.slice(8), '1', what, name], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let port;
+    child.stdout.on('data', (line) => { port = Number(line); if (how === 'process-kill') child.kill('SIGKILL'); });
+    await new Promise((done) => child.on('close', done));
+    return FREE[what](name, null, port);
+  } };
+  const kind = how.startsWith('process') ? 'process' : 'thread';
+  const cells = [];
+  for (const depth of kind === 'thread' ? [0, 1] : [0])
+    for (const what of kind === 'thread' ? ['lock', 'port', 'writes', 'memory'] : ['lock', 'port', 'writes'])
+      cells.push([what, depth]);
+  Promise.all(cells.map(async ([what, depth]) => {
+    const name = [how, what, depth].join('-');
+    if (what === 'lock') dbs[name] = new DatabaseSync(name);
+    let free = 0;
+    for (let i = 0; i < Number(rounds); i++) if (await held[kind](what, depth, name)) free++;
+    return what + ' ' + depth + ' free ' + free + ' of ' + rounds;
+  })).then((lines) => { console.log(lines.join('\\n')); process.exit(); });
+}
+`;
+
+/** A parent in SQLite's busy wait on a lock that a thread of its child holds until `terminate()`. */
+export const BUSY_PARENT = `const { Worker, isMainThread, parentPort } = require('node:worker_threads');
+const { DatabaseSync } = require('node:sqlite');
+if (!isMainThread) {
+  globalThis.db = new DatabaseSync('busy.db');
+  globalThis.db.exec('BEGIN IMMEDIATE');
+  parentPort.on('message', () => {});
+  parentPort.postMessage('up');
+} else if (process.argv[2]) {
+  const thread = new Worker(__filename);
+  thread.on('message', () => { console.log('up'); setTimeout(() => thread.terminate(), 400); });
+} else {
+  const db = new DatabaseSync('busy.db', { timeout: 15000 });
+  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child']);
+  child.stdout.once('data', () => {
+    try { db.exec('BEGIN IMMEDIATE; ROLLBACK'); console.log('got the lock'); } catch (error) { console.log(error.message); }
+  });
+  child.on('close', (code) => console.log('close', code));
+}
+`;

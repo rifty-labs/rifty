@@ -113,9 +113,11 @@ export interface KernelProcessSpec {
 
 /** A Worker's whole init, built by its creator, for the host to construct and post. */
 export interface HostWorkerRequest {
+  /** The creator's number for it, to end it by. */
+  readonly id: number;
   readonly init: unknown;
   readonly transfer: readonly Transferable[];
-  /** Host to creator: the Worker's own events; creator to host: end it. */
+  /** Host to creator: the Worker's own events. */
   readonly events: MessagePort;
 }
 

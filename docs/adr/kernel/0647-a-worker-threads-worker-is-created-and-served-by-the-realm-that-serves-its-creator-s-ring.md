@@ -27,7 +27,12 @@ creator yields, and its `fs` still needs the creator.
    between creator and thread; the `ProcessHandle` stays the creator's.
 3. The host settles what it is asked to trust: `pid`/`ppid` are the creator's (a thread is its
    process), `relayed` (ADR-0631) is the host's.
-4. End: `terminate()` and a finished thread are one message creator → host. The creator's own end,
+4. End: `terminate()` and a finished thread are one sync call creator → host (`worker-thread.end`):
+   the host ends the Worker, frees what it held (SQLite locks, ports, queued writes), then answers, as
+   when the creator owned the Worker. As a message (until 2026-12-24) "database is locked" could
+   outlive `await terminate()` by 40–130 ms. Not a later promise instead: without `await` the thread
+   would still hold and run. Cost: a busy host holds the call, as it holds the creator's `fs`; an owner
+   that waits for a SQLite lock serves it meanwhile. The creator's own end,
    whatever its cause, ends its threads at the host with it, theirs included; a request that arrives
    after that starts nothing. A thread that ends itself (`exit()`, a throw, a drained loop) says so to
    the host too, which ends the threads it started: its creator may be blocked and not relay it. After that it asks
