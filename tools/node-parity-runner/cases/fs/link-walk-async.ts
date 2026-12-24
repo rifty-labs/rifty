@@ -6,7 +6,7 @@ import type { ParityCase } from '../../src/types.ts';
  * on a fresh fixture, plus the streams
  * (`createReadStream`/`createWriteStream`). `exists`, `realpath.native` and the streams have no
  * promise form: callback only. One case per kind (`link-walk-async-*`):
- * the runner's 1 s drain cap holds a case's whole async run.
+ * the drain cap holds a case's whole async run.
  *
  * Skipped cells:
  * - no Node oracle: `loop * cpTo`, `loop * cpFileTo`, as in the sync case;
@@ -18,6 +18,8 @@ import type { ParityCase } from '../../src/types.ts';
  */
 export const linkWalkAsync = (kind: string): ParityCase => ({
   cwd: '/project',
+  // A kind's cells take 0.75 to 0.92 s on CI: the default 1 s cap reds a loaded runner (#1434).
+  drainCapMs: 10_000,
   // DEP0147 (`rmdirRec`; its rows: `rmdir-recursive-warning-*`) off for the run: on `require('process')`,
   // the object rifty's shared harness warns on (not the guest's `process`) — else in the compared output.
   code: `const P=require('process');const quiet=P.noDeprecation;P.noDeprecation=true;

@@ -37,3 +37,8 @@ Meanwhile `packages/runtime-js/src/builtins/os.ts` hardcoded `'rifty'` and `'was
 - The guest CPU now satisfies `cpu: ["wasm32"]` in npm and pnpm. Both enforce OS constraints. For `libc: ["glibc"]` on `rifty`, npm rejects the package and pnpm skips the libc check because libc is unknown.
 - `@riftydev/npm-client`'s `native-gate.ts` already accepts both `'wasm'` and `'wasm32'`, so rifty's own installer keeps the exact same package selection on all starters.
 - Isolate guest bundle (`packages/isolate-guest/dist/guest.js`) grows by 2,900 bytes from merge base `146b3f973` (8,459,487 → 8,462,387 B).
+
+## Corrections
+
+- 2026-12-23 — §Decision 3: `process.version` / `process.versions.node` are `v24.16.0` / `24.16.0`, and the
+  honesty question is closed (ADR-0345 correction 2026-12-23).

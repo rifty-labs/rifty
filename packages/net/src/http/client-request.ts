@@ -10,11 +10,13 @@ import {
   deferTask,
   deferTick,
   finished,
+  nodeInternals,
   normalizeEncoding,
   resistingOnceOptions,
   unknownEncodingError,
   unpooledFromString,
 } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { startRequest } from './agent-connect.ts';
 import type { AgentInstance as Agent } from './agent.ts';
 import {
@@ -136,10 +138,10 @@ function connectionUrl(url: string, tls: boolean): string {
 }
 
 function abortError(cause: unknown): Error {
-  return Object.assign(new Error('The operation was aborted', { cause }), {
-    name: 'AbortError',
-    code: 'ABORT_ERR',
-  });
+  const { AbortError } = nodeInternals('internal/errors') as {
+    AbortError: new (message: undefined, options: { cause: unknown }) => Error;
+  };
+  return new AbortError(undefined, { cause });
 }
 
 function streamWriteAfterEndError(): Error {
@@ -201,6 +203,8 @@ export class ClientRequest extends EventEmitter {
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
   #dispatchStarted = false;
+  /** Its response's events run in the async context the request was made in, whoever ends it. */
+  readonly #frame = asyncContext.c;
   /** Write callbacks the socket holds while it connects (`#connect`); `null` once connected. */
   #connectWrites: ((err?: Error) => void)[] | null = [];
   /** Node `outputSize`: what `outputData` held until `_flush`; the close's drop leaves it. */
@@ -747,10 +751,16 @@ export class ClientRequest extends EventEmitter {
       // After the socket's destroy the abort is ours. The server's close is the
       // socket's `'end'` (its read, a tick); any other failure its error.
       if (socket.destroyed) return;
-      if (closedByPeer(err)) deferTick(() => socket.peerEnded());
-      else socket.destroy(systemCause(err) ?? (err as Error));
+      const failed = closedByPeer(err)
+        ? () => deferTick(() => socket.peerEnded())
+        : () => socket.destroy(systemCause(err) ?? (err as Error));
+      runInFrame(this.#frame, failed, undefined, []);
       return;
     }
+    runInFrame(this.#frame, this.#receive, this, [socket, result]);
+  }
+
+  #receive(socket: ClientSocket, result: TransportResult): void {
     if ('upgrade' in result) {
       this.#upgrade = result.upgrade;
       // `_http_client.js:665` detaches the socket for the guest; here the guest

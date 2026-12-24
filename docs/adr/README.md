@@ -51,6 +51,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0548 | Ending realms leave nested Workers to the context-destruction cascade |
 | 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
 | 0634 | A pid names a live process of the project, and is not used again in a stored one |
+| 0647 | A worker_threads Worker is created and served by the realm that serves its creator's ring |
 
 ### runtime-js
 
@@ -141,9 +142,11 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
 | 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
 | 0632 | One node command line, driven by Node's own option table; the child applies it |
+| 0636 | AsyncLocalStorage keeps its store across await by a source rewrite |
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
+| 0661 | One copy of Node's internal errors, validators and assert per realm |
 
 ### runtime-wasi
 
@@ -554,9 +557,14 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
+| 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |
+| 0571 P2 (trailer version projected) | 0345 / note 2026-12-23 (§Corrections) | the trailer is compared as Node printed it |
+| 0601 §Decision 3 `process.version` `v24.0.0` | 0345 / note 2026-12-23 (§Corrections) | v24.16.0 |
 | 0573 §2 «Inline bytes (base64)» | ADR-0640, note 2026-12-23 (§Corrections) | the isolate guest only; elsewhere `zlib.wasm` is a file the first operation reads |
 | 0630 §5 `__RIFTY_NODE_CRYPTO_WASM_URL` | ADR-0640 §2, 2026-12-23 | `__RIFTY_ASSETS_URL`, one directory for every such file |
 | 0620 §Consequences Hazard (K1) «an error made under a module's top-level frame has it re-parse that whole file» | note 2026-12-23 (§Corrections) | an `Error` constructed there: only while an inspector has `Runtime` enabled (Playwright measured); an uncaught throw, formatting its `.stack` or an engine error printing its call site there still re-parse; the end reason stays made at the first end |
+| 0631 §Decision 8, Consequences «worker_threads … as main» | 0647 / note 2026-12-23 (§Corrections) | a thread of a program the owner starts is a direct realm: it uses the store |
 | 0580 §Declared rows host `EventTarget` «(Node `10`)» | note 2026-12-23 (§Corrections) | an `AbortSignal` gives `0` in Node |
 | 0567 §8 snapshot after guest code trusts unaltered realm | 0626 / note 2026-12-21 (§Corrections) | `GuestEntry.snapshot` and VFS/encoder closure run solely through load-time primordials with sealed errors; `restoreFs` validation stays defense in depth |
 | 0568 §7 guest-realm capture using replaceable intrinsics | 0626 / note 2026-12-21 (§Corrections) | end-state capture runs solely through load-time primordials over private closure state with sealed errors (`primordials-only.mjs`), closing I1's guest-capture gap |
@@ -567,6 +575,7 @@ superseded.
 | 0443 §2 "no loader-synthesized exports", rejected row "throwing export for any missing builtin name"; §1 "cannot supply" | 0621 / note 2026-12-19 | a whole module the entry leaves out (its absence group listed) links Node 24.16's generated names, every use a named `NotImplementedError`; members of a composed module unchanged |
 | 0348 §2 builtin names from the runtime object, no Node export table | 0621 / note 2026-12-19 | an absent module has no runtime object: its names are Node's, generated with a drift check; composed modules unchanged |
 | 0616 Consequences "an unlisted module is 'not found'" | 0621 / note 2026-12-19 | only for an entry that lists neither the group nor its absence |
+| 0575, 0580 §1 and §3, 0593 §1 and §2: each set's own statements of `internal/{assert,errors,validators}` | 0661 / notes 2026-12-24 | the realm's one copy |
 | 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
@@ -691,7 +700,7 @@ superseded.
 | 0135 instant zero-network clause | 0371 | instant skips npm install; the exact esbuild-wasm twin rides the restored tree and needs no separate runtime acquisition |
 | 0172 Playground vendored-WASI consumer consequence | 0316 / note 2026-07-24 | public side-effect-free runner remains; product esbuild no longer consumes it |
 | 0173 vendored-WASI build preparation clauses | 0316 / note 2026-07-24 | registry esbuild-wasm owns product builds; installed Vite ownership stands |
-| 0173 D5 Vite 8 build/preview loud-reject clause | 0317 / note 2026-07-25 | exact Vite 8.0.16 builds and previews through the installed CLI; Vite 7 remains default and Vite 8 HMR stays off |
+| 0173 D5 Vite 8 build/preview loud-reject clause | 0317 / note 2026-07-25 | exact Vite 8.0.16 builds and previews through the installed CLI; Vite 7 remains default (its HMR-off clause: superseded 2026-12-23, row 0161 below) |
 | 0188 esbuild alias placement / preview1 redirect clauses | 0316 / note 2026-07-24 | synthetic registry recipe replaces only esbuild; rollup/lightningcss and generic installer/provenance rules stand |
 | 0193 Playground esbuild bridge consumer premise | 0316 / note 2026-07-24 | public precompiled-Module and cross-realm behavior remain without a product esbuild consumer |
 | 0226 D6 vendored WASI CLI remains | 0316 / note 2026-07-24 | exact preview1 package is an explicit guest; registry esbuild-wasm is the sole product runtime |
@@ -702,6 +711,7 @@ superseded.
 | 0145 Vite 8 default HMR scope | 0161 | Vite 8 template disables HMR until socket/HMR parity is re-proven for the Rolldown WASI path |
 | 0145 editor-write/plugin-injection clauses | 0174 / note 2026-07-13 | installed Vite polls the owner VFS; curated invalidation IPC/plugin injection are retired |
 | 0150 P6b Vite/file-change-IPC clauses | 0174 / note 2026-07-13 | dedicated child is node-server-only; Vite uses the generic `.bin` child; fs.* invariant stands |
+| 0161 Vite 8 HMR-off | 0592 / note 2026-12-23 | HMR works on Vite 8.4.1: the Vite starters carry no config |
 | 0161 `ProjectSpec.hmr` policy owner | 0174 / note 2026-07-13 | visible seeded Vite config owns Vite 8 `server.hmr: false` |
 | 0173 curated Node-API runner clause | 0174 / note 2026-07-13 | installed CLI owns build/preview/config/args; old helpers are deleted |
 | 0174 deferred curated-helper cleanup | 0174 note 2026-07-13 | direct Vite/helpers/file-change IPC deleted; installed `.bin/vite` is the only Vite path |

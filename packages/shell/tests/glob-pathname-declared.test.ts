@@ -210,11 +210,10 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
     expect(violations).toEqual([]);
   });
 
-  it('export remains a loud shell.builtin refusal when command position (including after valid assignment)', async () => {
-    for (const command of ["export 'X'=1", 'export X=1', 'X="1" export']) {
-      const sh = new Shell({ cwd: '/t', fileSystem: seedTree() });
-      await expect(sh.run(command)).rejects.toThrow(NotImplementedError);
-    }
+  it('export takes its operands as assignments: no globbing', async () => {
+    const sh = new Shell({ cwd: '/t', fileSystem: seedTree() });
+    expect((await sh.run('export X=* \'Y\'=1; echo "$X" $Y')).stdout).toBe('* 1\n');
+    await expect(sh.run('X="1" export')).rejects.toThrow(NotImplementedError);
   });
 });
 

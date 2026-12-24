@@ -7,6 +7,8 @@ Date: 2026-07-25
 > build and preview; its esbuild plan stays empty, HMR stays off, and broader
 > Vite 8 surfaces remain unclaimed.
 
+> Correction 2026-12-23: HMR is on, no starter turns it off (ADR-0161's correction).
+
 ## Context
 
 ADR-0173 kept Vite 8 build/preview loud while its Rolldown WASI pthread path

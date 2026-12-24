@@ -8,6 +8,8 @@ import { IncompleteDataError } from './github.mjs';
 // @ts-expect-error plain .mjs module without type declarations
 import { readLog } from './log-reader.mjs';
 // @ts-expect-error plain .mjs module without type declarations
+import { sentryRun } from './sentry-cli.mjs';
+// @ts-expect-error plain .mjs module without type declarations
 import { fileOccurrences, stateOf } from './sentry-issues.mjs';
 // @ts-expect-error plain .mjs module without type declarations
 import { collect, introducer } from './sentry.mjs';
@@ -54,6 +56,8 @@ function world() {
     p7: ['m0', 'p7'],
     q7: ['m0', 'p1', 'q1', 'p7', 'q7'],
     p9: ['m0', 'p1', 'p9'],
+    // a PR cut from main once PR 5's candidate q1 landed
+    p10: ['m0', 'p1', 'q1', 'p10'],
     // the same stack on main at m1, the PR heads still cut from m0: k1 (PR 5), k6 (PR 6 on k1),
     // k8 (PR 8 on k6); k1r, k6r = PR 5, PR 6 queued again on m1
     k1: ['m0', 'm1', 'p1', 'k1'],
@@ -226,10 +230,42 @@ const X = 'packages/a/tests/x.test.ts > suite > flaky';
 const go = (w: ReturnType<typeof world>, runId: number, all = false) =>
   collect(w.source, { repo: REPO, to: TO, runId, all });
 
+const QUEUE = 'gh-readonly-queue/main/pr-5-m0';
+const mg = { event: 'merge_group' };
+const notFiled = (c: { rows: Array<{ run: number; outcome: string }> }, runs: number[]) => {
+  for (const run of runs)
+    expect(c.rows.find((x) => x.run === run)?.outcome, String(run)).toMatch(/^not filed/);
+};
+
+// an in-memory GitHub issues API (the network boundary); the writer is real
+function issues() {
+  type Issue = {
+    number: number;
+    title: string;
+    body: string;
+    state: string;
+    closed_at: string | null;
+  };
+  const all: Issue[] = [];
+  const comments: number[] = [];
+  const store = {
+    list: async () => all.map((i) => ({ ...i })),
+    create: async ({ title, body }: { title: string; body: string }) =>
+      all.push({ number: all.length + 1, title, body, state: 'open', closed_at: null }),
+    update: async (n: number, p: { body?: string }) => {
+      if (p.body !== undefined) (all[n - 1] as Issue).body = p.body;
+    },
+    comment: async (n: number) => {
+      comments.push(n);
+    },
+  };
+  return { all, comments, store };
+}
+
 describe('flake-sentry: a red test job, by the throughput report rules', () => {
   it('files an id also red on a tree without this diff, with its assertion line', async () => {
     const w = world();
-    w.run('p2', 'b2', 1, { 'unit-and-conformance (run)': vitest(X) });
+    w.run('m0', 'main', 1, { 'unit-and-conformance (run)': vitest(X) }, { event: 'push' });
     const r = w.run('p1', 'b1', 5, { 'unit-and-conformance (run)': vitest(X) });
     const c = await go(w, r);
     expect(c.occurrences).toEqual([
@@ -259,7 +295,7 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
   it('judges each failing id of one job alone: a PR-caused id beside a flaky one stays unfiled', async () => {
     const w = world();
     const mine = 'packages/a/tests/x.test.ts > suite > broken by this PR';
-    w.run('p2', 'b2', 1, { 'unit-and-conformance (run)': vitest(X) });
+    w.run('m0', 'main', 1, { 'unit-and-conformance (run)': vitest(X) }, { event: 'push' });
     const r = w.run('p1', 'b1', 5, { 'unit-and-conformance (run)': vitest(X, mine) });
     const c = await go(w, r);
     expect(c.occurrences.map((o: { sig: string }) => o.sig)).toEqual([`test:${X}`]);
@@ -270,7 +306,7 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     const w = world();
     const y = 'tests/browser-unit/y.spec.ts';
     w.run('p2', 'b2', 1, { 'browser-unit-chromium (2/5)': pw(y, 'boots') });
-    const r = w.run('p1', 'b1', 5, { 'browser-unit-chromium (4/5)': pw(y, 'boots') });
+    const r = w.run('q1', QUEUE, 5, { 'browser-unit-chromium (4/5)': pw(y, 'boots') }, mg);
     const c = await go(w, r, true);
     expect(new Set(c.occurrences.map((o: { sig: string }) => o.sig))).toEqual(
       new Set([`test:${y} > boots`]),
@@ -335,7 +371,6 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
   });
 
   // Merge queue (ADR-0588): the candidate's run is gating; its red reaches the sentry like a PR's.
-  const QUEUE = 'gh-readonly-queue/main/pr-5-m0';
   it("files a merge-queue red also seen on a tree without the candidate's diff", async () => {
     const w = world();
     w.run('p2', 'b2', 1, { 'unit-and-conformance (run)': vitest(X) });
@@ -416,12 +451,7 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
   });
 
   const red = { 'browser-unit-chromium (3)': vitest(X) };
-  const mg = { event: 'merge_group' };
   const on = (pr: number, base: string) => `gh-readonly-queue/main/pr-${pr}-${base}`;
-  const notFiled = (c: { rows: Array<{ run: number; outcome: string }> }, runs: number[]) => {
-    for (const run of runs)
-      expect(c.rows.find((x) => x.run === run)?.outcome, String(run)).toMatch(/^not filed/);
-  };
 
   it("never files a break of the PR ahead off the stack built on it: the stack carries that PR's change", async () => {
     const w = world();
@@ -520,6 +550,108 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
   });
 });
 
+// Two PRs breaking one test are each other's tree without the diff (goal I2 clause 2): 130 issues
+// from two PRs renaming one class, 2026-12-24. A test id is filed once a queue candidate or a push
+// reds it, or while its issue is open.
+describe('flake-sentry: a test id red on PR runs only', () => {
+  const unit = (...ids: string[]) => ({ 'unit-and-conformance (run)': vitest(...ids) });
+  const outcome = (c: { rows: Array<{ run: number; outcome: string }> }, run: number) =>
+    c.rows.find((x) => x.run === run)?.outcome;
+
+  it('is not filed off another PR breaking it too, and its row names the other runs', async () => {
+    const w = world();
+    const b2 = w.run('p2', 'b2', 1, unit(X));
+    const b3 = w.run('p3', 'b3', 2, unit(X));
+    const b1 = w.run('p1', 'b1', 5, unit(X));
+    const c = await go(w, b1, true);
+    expect(c.occurrences).toEqual([]);
+    expect(outcome(c, b1)).toBe(
+      `not filed: red on PR runs only (no queue candidate or push red in the window, no open issue); also red on run ${b2} (pull_request · b2), run ${b3} (pull_request · b3)`,
+    );
+    expect(outcome(c, b2)).toMatch(new RegExp(`^not filed: red on PR runs only .*run ${b1} `));
+  });
+
+  it("is filed, every PR red with it, once another PR's queue candidate reds it", async () => {
+    const w = world();
+    const b2 = w.run('p2', 'b2', 1, unit(X));
+    const q = w.run('q1', QUEUE, 3, { 'browser-unit-chromium (3)': vitest(X) }, mg);
+    const b3 = w.run('p3', 'b3', 5, unit(X));
+    // the queue red is window evidence even when the run asked for is a PR's
+    const one = await go(w, b3);
+    expect(one.occurrences.map((o: { run: number }) => o.run)).toEqual([b3]);
+    const c = await go(w, b3, true);
+    expect(c.occurrences.map((o: { run: number }) => o.run).sort()).toEqual([b2, q, b3]);
+  });
+
+  it("is filed off a candidate's first sighting: the candidate's red is no-reexec, the later PR red proven by it", async () => {
+    const w = world();
+    // PR 5's candidate q1 reds X first, then lands; a PR cut from it reds X again
+    w.mainMoved('q1', 4, ['m0', 'p1']);
+    const q = w.run('q1', QUEUE, 3, { 'browser-unit-chromium (3)': vitest(X) }, mg);
+    const later = w.run('p10', 'b10', 6, unit(X));
+    const c = await go(w, later, true);
+    expect(c.occurrences.map((o: { run: number }) => o.run)).toEqual([later]);
+    expect(outcome(c, q)).toMatch(/^not filed: red only on trees carrying this diff/);
+  });
+
+  it('is not filed off a PR-caused queue red that no other tree shows', async () => {
+    const w = world();
+    // PR 5's own break: its PR run and its candidate; nothing else is red on X
+    const pr = w.run('p1', 'b1', 1, unit(X));
+    const q = w.run('q1', QUEUE, 3, unit(X), mg);
+    const c = await go(w, q, true);
+    expect(c.occurrences).toEqual([]);
+    notFiled(c, [pr, q]);
+  });
+
+  it("is not filed off a probe's red: a probe runs a PR head", async () => {
+    const w = world();
+    const probe = w.run(
+      'p3',
+      'b3',
+      1,
+      { 'browser-unit-chromium (3)': vitest(X) },
+      { event: 'workflow_dispatch' },
+    );
+    w.run('p2', 'b2', 2, unit(X));
+    const b1 = w.run('p1', 'b1', 5, unit(X));
+    const c = await go(w, b1, true);
+    expect(c.occurrences).toEqual([]);
+    expect(outcome(c, b1)).toContain(`run ${probe} (workflow_dispatch · b3)`);
+  });
+
+  it('is counted while its issue is open, never while it is closed (one sentry run, as the workflow runs it)', async () => {
+    const w = world();
+    const Z = 'packages/a/tests/x.test.ts > suite > closed since';
+    const api = issues();
+    const sentry = (runId: number, to: string) =>
+      sentryRun(w.source, api.store, {
+        ...{ repo: REPO, to, runId, all: true, dry: false, serverUrl: 'https://git.test' },
+      });
+    // a day earlier a queue red filed both ids; it is out of the window now, the issues stay
+    const pr = w.run('p2', 'b2', -13, unit(X, Z));
+    const q = w.run('q1', QUEUE, -12, unit(X, Z), mg);
+    await sentry(q, new Date(Date.parse(TO) - 864e5).toISOString().replace('.000Z', 'Z'));
+    const [z, x] = api.all as Array<{
+      title: string;
+      body: string;
+      state: string;
+      closed_at: string | null;
+    }>;
+    expect([z?.title, x?.title]).toEqual([`flake: ${Z}`, `flake: ${X}`]);
+    [z.state, z.closed_at] = ['closed', t(2)];
+    const b3 = w.run('p3', 'b3', 3, unit(X, Z));
+    const b1 = w.run('p1', 'b1', 5, unit(X, Z));
+    const { c } = await sentry(b1, TO);
+    expect(stateOf(x.body).latest.map((o: { run: number }) => o.run)).toEqual([pr, q, b3, b1]);
+    // the closed one only re-counts its 7 days (0 now): no PR red recorded
+    expect(stateOf(z.body).latest.map((o: { run: number }) => o.run)).toEqual([pr, q]);
+    expect(
+      c.rows.find((r: { run: number; what: string }) => r.run === b1 && r.what === Z).outcome,
+    ).toMatch(/^not filed: red on PR runs only/);
+  });
+});
+
 describe('flake-sentry: who changed the test file before it was first seen', () => {
   it('names the PRs of main commits touching the one path the id resolves to', async () => {
     const w = world();
@@ -544,24 +676,6 @@ describe('flake-sentry: who changed the test file before it was first seen', () 
 
 describe("flake-sentry: a red nightly job (main's tree: no ancestry, every red filed)", () => {
   const Y = 'tests/browser-unit/y.spec.ts';
-  // an in-memory GitHub issues API (the network boundary); the writer is real
-  function issues() {
-    type Issue = { number: number; title: string; body: string; state: string; closed_at: null };
-    const all: Issue[] = [];
-    const comments: number[] = [];
-    const store = {
-      list: async () => all.map((i) => ({ ...i })),
-      create: async ({ title, body }: { title: string; body: string }) =>
-        all.push({ number: all.length + 1, title, body, state: 'open', closed_at: null }),
-      update: async (n: number, p: { body?: string }) => {
-        if (p.body !== undefined) (all[n - 1] as Issue).body = p.body;
-      },
-      comment: async (n: number) => {
-        comments.push(n);
-      },
-    };
-    return { all, comments, store };
-  }
 
   it('a test red on consecutive nights bumps its one open issue, never a second', async () => {
     const w = world();

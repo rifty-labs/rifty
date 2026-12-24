@@ -1,4 +1,5 @@
 export { registerServiceWorker } from './register.ts';
+export { awaitServiceWorkerReplacement } from './replacement.ts';
 export {
   connectSyncFsBridge,
   installSyncFsInterceptor,
@@ -44,6 +45,7 @@ export type {
   WorkerPortOwnerResolution,
 } from './preview-bridge.ts';
 export {
+  SW_CLAIM,
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
   SW_FRAME_VERSION,
   SW_PING,

@@ -1,16 +1,11 @@
 import { primordials } from '@riftydev/io';
+import { type EsmEdit, applyEdits } from './esm-edits.ts';
 
 const { ArrayPrototypeSort, ObjectKeys, StringPrototypeSlice, StringPrototypeStartsWith } =
   primordials;
 const create = Object.create;
 const indexOf: (text: string, search: string, from: number) => number =
   Function.prototype.call.bind(String.prototype.indexOf);
-
-export interface Edit {
-  readonly start: number;
-  readonly end: number;
-  readonly text: string;
-}
 
 export interface SourceHelperNames {
   unique(base: string): string;
@@ -121,15 +116,21 @@ export function createSourceHelperNames(sourceText: string): SourceHelperNames {
   };
 }
 
-export function applyEdits(source: string, edits: readonly Edit[]): string {
-  let out = '';
-  let pos = 0;
-  for (const edit of [...edits].sort((a, b) => a.start - b.start || a.end - b.end)) {
-    out += source.slice(pos, edit.start);
-    out += edit.text;
-    pos = edit.end;
-  }
-  return out + source.slice(pos);
+/** What `compileCjsSource` compiles: its helper names and the source's edits (absent: none). */
+export interface CjsAnalysis {
+  readonly helpers: readonly [string, string];
+  /** The outermost first: `applyEdits` over them as one producer. */
+  readonly edits?: readonly EsmEdit[] | undefined;
+}
+
+/** The text an analysis compiles, and where its columns leave the source's. */
+export function analyzedCjsSource(
+  sourceText: string,
+  analysis: CjsAnalysis,
+): { source: string; shifts: readonly number[] } {
+  if (!analysis.edits) return { source: sourceText, shifts: [] };
+  const { body, columnShifts } = applyEdits(sourceText, [analysis.edits]);
+  return { source: body, shifts: columnShifts };
 }
 
 // Both compilers close over the child's own aliases outside the guest body.

@@ -1,0 +1,1 @@
+- No-COI project commands: `xargs -P` runs one process at a time, as they share one realm.

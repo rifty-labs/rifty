@@ -17,6 +17,7 @@
  * keeps `queueMicrotask`, listed with its reason (`check:deferrals`).
  */
 import { readBuiltinUncached } from './builtin-registry.ts';
+import { asyncContext, bindFrame } from './util/async-context.ts';
 
 type Run = () => void;
 let isEnding: (owner?: unknown) => boolean = () => false;
@@ -37,7 +38,8 @@ export function loopStopped(owner?: unknown): boolean {
 }
 
 function defer(run: Run, refused: boolean, inCall?: Run): void {
-  if (!refused || typeof run !== 'function') queueMicrotask(run);
+  if (!refused || typeof run !== 'function')
+    queueMicrotask(asyncContext.active ? bindFrame(run) : run);
   else inCall?.();
 }
 
