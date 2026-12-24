@@ -18,6 +18,9 @@ code: [packages/workbench/src/workers/workbench-owner-child-vfs.ts, packages/wor
 - A program that stops an install through `sh -c` and writes in the same turn waits too: the npm process asks to
   stop through the program that stands still. 1.5 s between the two, and all of `spawn`, `exec`, `shell: true`
   stop at once, SIGTERM and SIGKILL.
+- `exec('npm install …', { timeout })` ends in time. A callback of it that writes a file at once meets the same wait.
+- #1240 and #1441 change who owns a child: a stop that does not pass through the parent ends this second case.
+  Measure it again after them.
 - Without COI writes do not wait.
 
 ## Next
