@@ -331,3 +331,276 @@ describe('ServerResponse — pipe sink for Readable.fromWeb', () => {
     expect(await response.text()).toBe('web-stream');
   });
 });
+
+describe('ServerResponse — statusMessage Node parity', () => {
+  it('defaults statusMessage from STATUS_CODES on writeHead(status, headers) and implicit flush', async () => {
+    const res = new ServerResponse();
+    expect(res.statusMessage).toBeUndefined();
+    const blockedBody =
+      'Blocked request. This host ("evil.example") is not allowed.\n' +
+      'To allow this host, add "evil.example" to `server.allowedHosts` in vite.config.js.';
+    res.writeHead(403, { 'Content-Type': 'text/plain' });
+    expect(res.statusMessage).toBe('Forbidden');
+    res.end(blockedBody);
+
+    const response = await res.toResponse();
+    expect(response.status).toBe(403);
+    expect(response.statusText).toBe('Forbidden');
+    expect(response.headers.get('content-type')).toBe('text/plain');
+    expect(await response.text()).toBe(blockedBody);
+  });
+
+  it('resolves implicit statusCode, custom reason, explicit empty reason, and unknown code like Node', async () => {
+    const implicit = new ServerResponse();
+    implicit.statusCode = 403;
+    implicit.end('blocked');
+    expect((await implicit.toResponse()).statusText).toBe('Forbidden');
+
+    const custom = new ServerResponse();
+    custom.writeHead(403, 'Host Blocked', { 'content-type': 'text/plain' });
+    custom.end('blocked');
+    expect((await custom.toResponse()).statusText).toBe('Host Blocked');
+
+    const explicitEmpty = new ServerResponse();
+    explicitEmpty.writeHead(403, '');
+    explicitEmpty.end('blocked');
+    expect((await explicitEmpty.toResponse()).statusText).toBe('');
+
+    const resetEmpty = new ServerResponse();
+    resetEmpty.statusCode = 403;
+    resetEmpty.statusMessage = '';
+    resetEmpty.end('blocked');
+    expect((await resetEmpty.toResponse()).statusText).toBe('Forbidden');
+
+    const unknownCode = new ServerResponse();
+    unknownCode.writeHead(499);
+    unknownCode.end('unknown');
+    expect((await unknownCode.toResponse()).statusText).toBe('unknown');
+  });
+
+  it('matches Node 24 writeHead overloads, flat array headers, commit immutability, and ERR_HTTP_HEADERS_SENT', async () => {
+    // 3-arg writeHead(status, undefined | null, headers) preserves 3rd-arg headers.
+    for (const reason of [undefined, null] as const) {
+      const res = new ServerResponse();
+      res.writeHead(403, reason, { 'Content-Type': 'text/plain', 'X-Num': 42 });
+      expect(res.headersSent).toBe(true);
+      res.end('blocked');
+      const response = await res.toResponse();
+      expect(response.status).toBe(403);
+      expect(response.statusText).toBe('Forbidden');
+      expect(response.headers.get('content-type')).toBe('text/plain');
+      expect(response.headers.get('x-num')).toBe('42');
+      expect(response.headers.get('transfer-encoding')).toBe('chunked');
+      expect(response.headers.get('content-length')).toBeNull();
+    }
+
+    // Flat header array form (2-arg and 3-arg) overwrites setHeader and appends duplicates.
+    const arrRes = new ServerResponse();
+    arrRes.setHeader('x-a', '1');
+    arrRes.writeHead(403, ['x-a', '2', 'x-a', '3', 'X-Test', 'yes']);
+    arrRes.end('blocked');
+    const arrResp = await arrRes.toResponse();
+    expect(arrResp.status).toBe(403);
+    expect(arrResp.statusText).toBe('Forbidden');
+    expect(arrResp.headers.get('x-a')).toBe('2, 3');
+    expect(arrResp.headers.get('x-test')).toBe('yes');
+
+    const arr3Res = new ServerResponse();
+    arr3Res.writeHead(403, 'Custom', ['X-Test', 'three-arg']);
+    arr3Res.end('blocked');
+    const arr3Resp = await arr3Res.toResponse();
+    expect(arr3Resp.statusText).toBe('Custom');
+    expect(arr3Resp.headers.get('x-test')).toBe('three-arg');
+
+    // Odd-length flat header array throws ERR_INVALID_ARG_VALUE and leaves headersSent false.
+    const oddRes = new ServerResponse();
+    expect(codeOf(() => oddRes.writeHead(403, ['only-key']))).toBe('ERR_INVALID_ARG_VALUE');
+    expect(oddRes.headersSent).toBe(false);
+
+    // writeHead commits status/statusMessage/headers immediately; later mutations do not change wire head,
+    // and second writeHead / setHeader throw ERR_HTTP_HEADERS_SENT.
+    const committed = new ServerResponse();
+    committed.writeHead(403, '');
+    expect(committed.headersSent).toBe(true);
+    expect(codeOf(() => committed.writeHead(200))).toBe('ERR_HTTP_HEADERS_SENT');
+    expect(codeOf(() => committed.setHeader('x-late', '1'))).toBe('ERR_HTTP_HEADERS_SENT');
+    committed.statusCode = 200;
+    committed.statusMessage = undefined;
+    committed.end('blocked');
+    const committedResp = await committed.toResponse();
+    expect(committedResp.status).toBe(403);
+    expect(committedResp.statusText).toBe('');
+
+    // writeHead + destroy (without flushHeaders) resets before head lands; writeHead + flushHeaders + destroy delivers head then resets body.
+    const destroyedBeforeFlush = new ServerResponse();
+    destroyedBeforeFlush.writeHead(200);
+    destroyedBeforeFlush.destroy();
+    await expect(destroyedBeforeFlush.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
+
+    const destroyedAfterFlush = new ServerResponse();
+    destroyedAfterFlush.writeHead(200);
+    destroyedAfterFlush.flushHeaders();
+    const flushedResp = await destroyedAfterFlush.toResponse();
+    expect(flushedResp.status).toBe(200);
+    destroyedAfterFlush.destroy();
+    await expect(flushedResp.body!.getReader().read()).rejects.toMatchObject({
+      code: 'ECONNRESET',
+    });
+
+    // Synchronous writeHead + flushHeaders + destroy BEFORE toResponse() (as in HttpServer dispatch)
+    // still preserves the flushed 200 head and surfaces ECONNRESET on the body stream.
+    const syncFlushedThenDestroyed = new ServerResponse();
+    syncFlushedThenDestroyed.writeHead(200);
+    syncFlushedThenDestroyed.flushHeaders();
+    syncFlushedThenDestroyed.destroy();
+    const syncFlushedResp = await syncFlushedThenDestroyed.toResponse();
+    expect(syncFlushedResp.status).toBe(200);
+    await expect(syncFlushedResp.body!.getReader().read()).rejects.toMatchObject({
+      code: 'ECONNRESET',
+    });
+
+    // Overload edges: (status, objA, objB) -> objB; (status, false, objA) -> objA; nested [[k, v], ...].
+    const twoObj = new ServerResponse();
+    twoObj.writeHead(200, { 'x-t': 'first' }, { 'x-t': 'second' });
+    twoObj.end();
+    expect((await twoObj.toResponse()).headers.get('x-t')).toBe('second');
+
+    const falseObj = new ServerResponse();
+    falseObj.writeHead(200, false, { 'x-t': 'after-false' });
+    falseObj.end();
+    expect((await falseObj.toResponse()).headers.get('x-t')).toBe('after-false');
+
+    const nested = new ServerResponse();
+    nested.writeHead(200, [
+      ['x-p', '1'],
+      ['x-p', '2'],
+      ['x-q', 9],
+    ]);
+    nested.end();
+    const nestedResp = await nested.toResponse();
+    expect(nestedResp.headers.get('x-p')).toBe('1, 2');
+    expect(nestedResp.headers.get('x-q')).toBe('9');
+
+    // Progressive getHeader/getHeaders merge only when setHeader ran beforehand (matching Node 24).
+    const prog = new ServerResponse();
+    prog.setHeader('x-a', '1');
+    prog.writeHead(200, ['x-a', '2', 'x-a', '3', 'z', 42]);
+    expect(prog.getHeaders()).toEqual({ 'x-a': ['2', '3'], z: 42 });
+
+    const noProg = new ServerResponse();
+    noProg.writeHead(200, { 'x-only': '1' });
+    expect(noProg.getHeader('x-only')).toBeUndefined();
+    expect(noProg.getHeaders()).toEqual({});
+
+    // Status coercion matches Node 24 (`'403'` and `403.7` -> 403 Forbidden).
+    for (const coerced of ['403' as unknown as number, 403.7]) {
+      const r = new ServerResponse();
+      r.writeHead(coerced, { 'x-c': '1' });
+      r.end('ok');
+      const resp = await r.toResponse();
+      expect(resp.status).toBe(403);
+      expect(resp.statusText).toBe('Forbidden');
+    }
+
+    // setHeader + removeHeader still retains progressive header store mode.
+    const removedProg = new ServerResponse();
+    removedProg.setHeader('x', '1');
+    removedProg.removeHeader('x');
+    removedProg.writeHead(200, { y: 2 });
+    expect(removedProg.getHeaders()).toEqual({ y: 2 });
+
+    // Validation runs before headersSent = true (matching Node 24's exact incremental mutation
+    // and error precedence: progressive headers apply one-by-one before statusMessage validation;
+    // invalid statusMessage persists until cleared and also rejects implicit flush cleanly).
+    const invalid = new ServerResponse();
+    invalid.setHeader('x', '1');
+    expect(codeOf(() => invalid.writeHead(99))).toBe('ERR_HTTP_INVALID_STATUS_CODE');
+    expect(codeOf(() => invalid.writeHead(1000))).toBe('ERR_HTTP_INVALID_STATUS_CODE');
+    expect(codeOf(() => invalid.writeHead(200, 'Bad\r\nReason'))).toBe('ERR_INVALID_CHAR');
+    expect(codeOf(() => invalid.writeHead(200, { 'x-ok': '1' }))).toBe('ERR_INVALID_CHAR');
+    invalid.statusMessage = undefined;
+    expect(codeOf(() => invalid.writeHead(403, 'bad\nreason', { 'bad name': '2' }))).toBe(
+      'ERR_INVALID_HTTP_TOKEN',
+    );
+    invalid.statusMessage = undefined;
+    expect(codeOf(() => invalid.writeHead(200, { 'x-u': undefined }))).toBe(
+      'ERR_HTTP_INVALID_HEADER_VALUE',
+    );
+    expect(codeOf(() => invalid.writeHead(200, { y: 2, x: 'a\nb' }))).toBe('ERR_INVALID_CHAR');
+    expect(invalid.getHeaders()).toEqual({ x: '1', 'x-ok': '1', y: 2 });
+    expect(codeOf(() => invalid.writeHead(200, ['x', 'a\x01b']))).toBe('ERR_INVALID_CHAR');
+    expect(invalid.getHeader('x')).toBeUndefined();
+    expect(invalid.headersSent).toBe(false);
+    invalid.writeHead(200, ['', 'skip', 'z', '1']);
+    expect(invalid.getHeaders()).toEqual({ 'x-ok': '1', y: 2, z: '1' });
+    invalid.end('recovered');
+    expect((await invalid.toResponse()).headers.get('z')).toBe('1');
+
+    // Progressive mode allows `undefined` inside array header values (Node's setHeader behavior).
+    const progArrUndef = new ServerResponse();
+    progArrUndef.setHeader('a', '0');
+    progArrUndef.writeHead(200, { q: ['a', undefined] as unknown as string[] });
+    progArrUndef.end();
+    expect((await progArrUndef.toResponse()).headers.get('q')).toBe('a, undefined');
+
+    // Implicit flush recovery after invalid statusMessage or statusCode leaves headersSent=false and delivers on retry.
+    const implicitRecover = new ServerResponse();
+    expect(codeOf(() => implicitRecover.writeHead(403, 'bad\nreason'))).toBe('ERR_INVALID_CHAR');
+    expect(codeOf(() => implicitRecover.end('x'))).toBe('ERR_INVALID_CHAR');
+    expect(implicitRecover.headersSent).toBe(false);
+    expect(implicitRecover.writableEnded).toBe(false);
+    implicitRecover.statusMessage = 'Forbidden';
+    implicitRecover.end('recovered-body');
+    const recoveredResp = await implicitRecover.toResponse();
+    expect(recoveredResp.status).toBe(403);
+    expect(recoveredResp.statusText).toBe('Forbidden');
+    expect(await recoveredResp.text()).toBe('recovered-body');
+
+    const implicitStatus = new ServerResponse();
+    implicitStatus.statusCode = 99;
+    expect(codeOf(() => implicitStatus.end('x'))).toBe('ERR_HTTP_INVALID_STATUS_CODE');
+    expect(implicitStatus.headersSent).toBe(false);
+    expect(implicitStatus.writableEnded).toBe(false);
+    implicitStatus.statusCode = 403.7;
+    implicitStatus.end('ok');
+    const statusResp = await implicitStatus.toResponse();
+    expect(statusResp.status).toBe(403);
+    expect(statusResp.statusText).toBe('Forbidden');
+
+    // Null-prototype _headers prevents Object.prototype.constructor collision; two-pass array & lazy empty-key object.
+    const ctor = new ServerResponse();
+    ctor.setHeader('a', '0');
+    ctor.writeHead(200, ['constructor', 'abc']);
+    ctor.end();
+    expect((await ctor.toResponse()).headers.get('constructor')).toBe('abc');
+
+    const twoPass = new ServerResponse();
+    twoPass.setHeader('a', '1');
+    twoPass.setHeader('b', '2');
+    expect(codeOf(() => twoPass.writeHead(200, ['a', 'bad\nval', 'b', 'y']))).toBe(
+      'ERR_INVALID_CHAR',
+    );
+    expect(twoPass.getHeaders()).toEqual({});
+
+    const lazyEmpty = new ServerResponse();
+    lazyEmpty.setHeader('a', '1');
+    let emptyGetterCalled = false;
+    const objWithEmptyGetter = {
+      get ''() {
+        emptyGetterCalled = true;
+        return 'v';
+      },
+      z: '2',
+    };
+    lazyEmpty.writeHead(200, objWithEmptyGetter);
+    expect(emptyGetterCalled).toBe(false);
+    expect(lazyEmpty.getHeaders()).toEqual({ a: '1', z: '2' });
+
+    const coercedBeforeReason = new ServerResponse();
+    coercedBeforeReason.statusCode = 403.7;
+    coercedBeforeReason.statusMessage = 'bad\nreason';
+    expect(codeOf(() => coercedBeforeReason.end('x'))).toBe('ERR_INVALID_CHAR');
+    expect(coercedBeforeReason.statusCode).toBe(403);
+    expect(coercedBeforeReason.headersSent).toBe(false);
+  });
+});
