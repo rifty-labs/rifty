@@ -20,8 +20,8 @@ interface PortRecord {
   closed: boolean;
   /** This end was transferred away; its copy lives elsewhere. */
   moved: boolean;
-  /** Its transfer runs: a getter of the value may ask for the other end's. */
-  leaving: boolean;
+  /** Its transfer runs (a getter of the value may ask for the other end's); how, if it leaves. */
+  leaving: Leaving | 'moved' | null;
   /** The other end went into a Worker by its constructor: this one stays (ADR-0653 §7). */
   stays: boolean;
   /** It posted something here: its peer's messages did not all come from where it moved. */
@@ -263,7 +263,7 @@ export function installMessagePortReference(
     referenced: false,
     closed: false,
     moved: false,
-    leaving: false,
+    leaving: null,
     stays: false,
     posted: false,
   };
@@ -369,13 +369,13 @@ export function installMessagePortReference(
       const item = list[i];
       if (!isObject(item) || detached(item)) continue;
       const record = records.get(item);
-      if (how === 'posted' && record?.stays)
+      if (how === 'posted' && (record?.stays || record?.peer.leaving === 'constructed'))
         throw new NotImplementedError(
           'MessagePort.transfer.kept',
           "its pair's other end went into a Worker by the constructor's transferList: neither thread would hear that the other ended",
         );
       if (how === 'posted' || !isPort(item)) continue;
-      let here = record !== undefined && !record.peer.moved && !record.peer.leaving;
+      let here = record !== undefined && !record.peer.moved && record.peer.leaving === null;
       // One that came by `adopt` is its own peer here.
       for (let j = 0; j < list.length; j++) if (list[j] === record?.peer.port) here = false;
       if (!here)
@@ -424,30 +424,28 @@ export function installMessagePortReference(
       const withProbe = copyList(read.list);
       setOwn(withProbe, withProbe.length, probe);
       setOwn(forwarded, 1, read.forward(withProbe));
-      const mark = (on: boolean): void => {
-        for (let i = 0; i < moving.length; i++) {
-          const record = moving[i] as PortRecord;
-          if (record.moved) continue;
-          record.leaving = on;
-          if (how === 'constructed') record.peer.stays = on;
-        }
-      };
-      mark(true);
+      // A getter may run a transfer of the same port inside this one: each puts back what it found.
+      const outer: PortRecord['leaving'][] = [];
+      for (let i = 0; i < moving.length; i++) {
+        const record = moving[i] as PortRecord;
+        setOwn(outer, i, record.leaving);
+        record.leaving = how === 'constructed' ? how : (record.leaving ?? how ?? 'moved');
+      }
       let gone = false;
       try {
         const result = apply(native, receiver, forwarded);
         gone = apply(byteLength, probe, []) === 0;
         return result;
       } finally {
-        if (!gone) mark(false);
-        else {
-          for (let i = 0; i < moving.length; i++) {
-            const record = moving[i] as PortRecord;
-            record.moved = true;
-            release(record);
-          }
-          for (let i = 0; i < synced.length; i++) sync.moved(synced[i] as object);
+        for (let i = 0; i < moving.length; i++) {
+          const record = moving[i] as PortRecord;
+          record.leaving = outer[i] as PortRecord['leaving'];
+          if (!gone) continue;
+          record.moved = true;
+          if (how === 'constructed') record.peer.stays = true;
+          release(record);
         }
+        for (let i = 0; gone && i < synced.length; i++) sync.moved(synced[i] as object);
       }
     };
 

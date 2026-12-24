@@ -205,10 +205,23 @@ const rest = async ({ port, end }) => {
       other.port1.postMessage({ port1, get x() { ways.constructor(port2).unref(); return 1; } }, [port1]);
       return 'goes';
     });
+    attempt('the same after a post inside that failed', () => {
+      other.port1.postMessage({ port1, get x() {
+        try { other.port1.postMessage(() => {}, [port1]); } catch (e) { console.log('inside', e.name); }
+        ways.constructor(port2).unref();
+        return 1;
+      } }, [port1]);
+      return 'goes';
+    });
     if (!goes) ways.constructor(port2).unref(); // refused, both stayed as they were
     const bare = Object.setPrototypeOf(port1, null);
     attempt('an end without its prototype', () => { other.port1.postMessage(1, [bare]); return 'goes'; });
     Object.setPrototypeOf(port1, MessagePort.prototype).close();
+  }
+  {
+    const { port1, port2 } = new MessageChannel();
+    attempt('a constructor stopped by its getter', () => new Worker('', { eval: true, workerData: { get x() { structuredClone(port2, { transfer: [port2] }); throw new Error('stop'); } }, transferList: [port2] }));
+    attempt('then the end it left', () => { new MessageChannel().port1.postMessage(port1, [port1]); return 'goes'; });
   }
   attempt('an end structuredClone moved, then the other', () => {
     const { port1, port2 } = new MessageChannel();
