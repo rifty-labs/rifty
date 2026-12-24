@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+console.log('import a.check.ts'); // the file's own import, for the `start` line's order
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 it('a one', () => expect(1).toBe(1));

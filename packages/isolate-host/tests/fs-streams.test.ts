@@ -485,7 +485,6 @@ async function parityCase(name: string): Promise<void> {
 const report = (stderr: string): string[] =>
   stderr
     .replace(/^ {4}at .*\n/gm, '')
-    .replace(/^Node\.js v.*$/m, 'Node.js <version>')
     .replace(/^(?:node:events|\S*main\.cjs):\d+\n.*\n *\^+\n/, '')
     .replace(/\(node:\d+\)/g, '(node:<pid>)')
     // Declared (compat isolate-host.md «a thrown value's report», `process.argv0`).

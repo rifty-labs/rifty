@@ -49,7 +49,7 @@ const shape = (o: { stdout: string; stderr: string; exitCode: number | null }) =
 /**
  * A run with its fatal report cut to the error's own lines (name, code, message): the report's source
  * header, frames (Node's are `node:` builtins) and `Node.js` trailer are the report's, on every host
- * (backlog runtime-js/fatal-report-node-shape, runtime-js/process-versions-node-honesty), not zlib's.
+ * (backlog runtime-js/fatal-report-node-shape), not zlib's.
  */
 const fatalShape = (o: { stdout: string; stderr: string; exitCode: number | null }) => ({
   ...shape(o),

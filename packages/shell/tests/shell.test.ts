@@ -113,17 +113,16 @@ describe('Shell — builtins', () => {
     expect(r.stderr).toMatch(/foobarbaz/);
   });
 
-  // `exit` in the terminal and the builtins below are gaps: a named refusal before anything runs,
-  // never 127 (`[ … ] && a || b` would branch on a miss and run `b`).
+  // Gaps: a named refusal before anything runs, never 127 (`a && b || c` would branch on a miss).
   it('a builtin the shell lacks refuses the whole line before anything runs', async () => {
     const sh = new Shell();
     for (const [line, name] of [
-      ['exit 3', 'exit'],
-      ['A=1 export A', 'export'],
-      ['echo first; [ -f x ] && echo yes || echo no', '['],
+      ['eval echo a', 'eval'],
+      ['A=1 trap - EXIT', 'trap'],
+      ['echo first; wait && echo yes || echo no', 'wait'],
       ['echo x > out.txt && . ./env.sh', '.'],
-      ['A="1 2" test x = x && echo yes || echo no', 'test'],
-      ['"exit" 4', 'exit'],
+      ['"exec" 3>f', 'exec'],
+      ['for i in 1; do command -- source f; done', 'source'],
       ['npm run dev > dev.log 2>&1 & disown', 'disown'],
     ] as const) {
       await expect(sh.run(line)).rejects.toMatchObject({
@@ -131,8 +130,25 @@ describe('Shell — builtins', () => {
         message: expect.stringContaining(`\`${name}\``),
       });
     }
+    for (const [line, use] of [
+      ['echo a; set -ex', 'set -x'],
+      ['set -o noclobber', 'set -o noclobber'],
+      ['echo a; set', 'set'],
+      ['read -rs x', 'read -s'],
+      ['export -p', 'export -p'],
+      ['command -V ls', 'command -V'],
+    ] as const)
+      await expect(sh.run(line)).rejects.toMatchObject({
+        feature: 'shell.builtin-option',
+        message: expect.stringContaining(`\`${use}\``),
+      });
+    // An option known only when it is reached ends the line too.
+    const reached: string[] = [];
+    const late = sh.run('X=-x; echo a; set $X; echo b', { onChunk: (text) => reached.push(text) });
+    await expect(late).rejects.toMatchObject({ feature: 'shell.builtin-option' });
+    expect(reached.join('')).toBe('a\n');
     // Reached by an expansion: no `||` branch takes the refusal for the command's answer.
-    await expect(sh.run('C=test; $C 1 = 1 || echo wrong')).rejects.toMatchObject({
+    await expect(sh.run('C=type; $C ls || echo wrong')).rejects.toMatchObject({
       feature: 'shell.builtin',
     });
     await expect(sh.run('echo $$')).rejects.toMatchObject({ feature: 'shell.special-parameter' });
@@ -272,13 +288,8 @@ describe('Shell — single vs double quotes', () => {
     expect(await argv('args $NOPE end')).toEqual(['end']);
   });
 
-  it('refuses a parameter operator and arithmetic before anything runs', async () => {
-    for (const [line, feature] of [
-      ['args ${X:-y}', 'shell.parameter-expansion'],
-      ['args $((1+1))', 'shell.arithmetic'],
-    ] as const) {
-      await expect(argv(line)).rejects.toMatchObject({ feature });
-    }
+  it('a parameter operator and arithmetic are one word in quotes, fields without', async () => {
+    expect(await argv('args "${X:-a b}" ${X:-a b} $((1+1))')).toEqual(['a b', 'a', 'b', '2']);
   });
 });
 
@@ -514,7 +525,7 @@ describe('Shell — redirect write failure surfaces loudly', () => {
 describe('Shell — env expansion in run()', () => {
   it('exposes a copy of the persisted shell env', async () => {
     const sh = new Shell({ env: { GREETING: 'hello' } });
-    await sh.run('NEXT=one');
+    await sh.run('export NEXT=one; OWN=two');
     const snapshot = sh.envSnapshot();
     expect(snapshot).toEqual({ GREETING: 'hello', NEXT: 'one' });
     snapshot.NEXT = 'mutated';
