@@ -170,6 +170,16 @@ describe('core.ignorecase in .git/config', () => {
       '[core]\nignorecase=0',
     ],
     ...['[core]\nignorecase = "off" ; on', '[remote "ignorecase"]\nurl = /ignorecase'],
+    ...[
+      '[tool]\nignorecase = true',
+      '[core "x"]\nignorecase = true',
+      '[core.x]\nignorecase = true',
+    ],
+    ...['[core]\neditor = vi \\\nignorecase = true', '[core] # ] ignorecase = true'],
+    ...[
+      '[alias]\nignorecase = config core.ignorecase',
+      '[core]\neditor = "\\"\\\nignorecase = true"',
+    ],
   ])('%j is false', async (config) => {
     expect(await same(tree, config)).toEqual([]);
   });
@@ -180,23 +190,31 @@ describe('core.ignorecase in .git/config', () => {
       '[core]\nignorecase\t=\tyes\t# c',
     ],
     ...['[core]\nignorecase', '[core] ignorecase = on', '[CORE] # c\r\nignorecase = "1"\r\n'],
-    ...['[core]\nignorecase = false\n[core]\nignorecase = 1'],
+    ...['[core]\nignorecase = false\n[core]\nignorecase = 1', '[core]\nignorecase = t\\\nrue'],
+    ...['[core]\nignorecase = 1\n[tool]\nignorecase = false\n[core "x"]\nignorecase = no'],
   ])('%j is true', async (config) => {
     expect(await same(tree, config)).toEqual(['gone']);
   });
-  it.each(['bad', '+1', '01', '0x1', '1k', '2147483648', '" true"', 't\\\nrue', '"true'])(
-    'refuses %j: a wrong guess loses a file',
-    async (value) => {
-      const disk = linkView(new MemoryFsSync());
-      disk.mkdirSync('/r/.git', { recursive: true });
-      const put = (path: string, text: string) =>
-        disk.writeFileSync(path, new TextEncoder().encode(text));
-      put('/r/.gitignore', 'GONE\n');
-      put('/r/.git/config', `[core]\n\tignoreCase = ${value}\n`);
-      const rules = new IgnoreRules({ fs: vfsToGitFs(disk), dir: '/r', gitdir: '/r/.git' });
-      await expect(rules.cover('gone', false)).rejects.toThrow('git.config.core.ignorecase');
-    },
-  );
+  it.each([
+    'bad',
+    '+1',
+    '01',
+    '0x1',
+    '1k',
+    '2147483648',
+    '" true"',
+    '"true',
+    'bad\nignorecase = true',
+  ])('refuses %j: a wrong guess loses a file', async (value) => {
+    const disk = linkView(new MemoryFsSync());
+    disk.mkdirSync('/r/.git', { recursive: true });
+    const put = (path: string, text: string) =>
+      disk.writeFileSync(path, new TextEncoder().encode(text));
+    put('/r/.gitignore', 'GONE\n');
+    put('/r/.git/config', `[core]\n\tignoreCase = ${value}\n`);
+    const rules = new IgnoreRules({ fs: vfsToGitFs(disk), dir: '/r', gitdir: '/r/.git' });
+    await expect(rules.cover('gone', false)).rejects.toThrow('Not implemented: git.config');
+  });
 });
 
 it('a long run of **/ is one', async () => {

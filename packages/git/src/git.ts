@@ -911,6 +911,9 @@ export function makeGit(opts: MakeGitOptions): Git {
           noCheckout: splitCheckout ? true : args.noCheckout,
           onAuth,
         });
+        // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
+        if (!gitdirExisted)
+          await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
         if (splitCheckout) {
           const checkoutRef =
             (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));

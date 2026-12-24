@@ -7,6 +7,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
+import { configEntries } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 
@@ -185,20 +186,17 @@ function parse(data: Uint8Array, fold: boolean): Rule[] {
   return rules.reverse();
 }
 
-/**
- * `core.ignorecase` of a config text: the last line that sets it, in the forms people write. Another
- * form is refused, not guessed: either answer would let a file go that git keeps.
- */
+/** `core.ignorecase`. A value in another form is refused, not guessed: a wrong answer loses a file. */
 function foldsCase(config: string): boolean {
-  const lines = config.matchAll(/^[ \t]*(?:\[[^\n]*\])?[ \t]*ignorecase(?![\w-])(.*)$/gim);
-  const set = [...lines].at(-1)?.[1];
-  if (set === undefined) return false;
-  const form = /^\s*(?:=\s*("?)(\w*)\1\s*)?(?:[#;].*)?$/.exec(set);
-  // The name alone is `true`.
-  const value = form ? (form[2] ?? 'true') : set;
-  if (/^(true|yes|on|1)$/i.test(value)) return true;
-  if (/^(false|no|off|0|)$/i.test(value)) return false;
-  throw new NotImplementedError('git.config.core.ignorecase', value.trim());
+  let folds = false;
+  for (const { section, subsection, name, value = 'true' } of configEntries(config)) {
+    if (section !== 'core' || subsection !== undefined || name !== 'ignorecase') continue;
+    folds = /^(true|yes|on|1)$/i.test(value);
+    if (!folds && !/^(false|no|off|0|)$/i.test(value)) {
+      throw new NotImplementedError('git.config.core.ignorecase', value);
+    }
+  }
+  return folds;
 }
 
 /** One answer per key, asked for once. */
