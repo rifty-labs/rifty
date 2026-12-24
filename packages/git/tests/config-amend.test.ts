@@ -76,3 +76,20 @@ it('unstage moves a staged file back to unstaged', async () => {
   expect(unstaged?.status).toBeDefined();
   expect(unstaged?.status).not.toBe(staged?.status);
 });
+
+it('a config git refuses stops a branch command before anything changes', async () => {
+  const vfs = memoryVfs();
+  await vfs.mkdir('/r', { recursive: true });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
+  await g.init();
+  await vfs.writeFile('/r/a', 'a');
+  await g.add('a');
+  await g.commit({ author: AUTHOR, message: 'one' });
+  await g.branch({ op: 'create', name: 'side' });
+  const config = await vfs.readFileText('/r/.git/config');
+  await vfs.writeFile('/r/.git/config', `${config}[branch "broken"\n`);
+  await expect(g.branch({ op: 'delete', names: ['side'], force: true })).rejects.toThrow('config');
+  await expect(g.branch({ op: 'rename', from: 'main', to: 'x' })).rejects.toThrow('config');
+  await expect(g.branch({ op: 'create', name: 'x' })).rejects.toThrow('config');
+  expect(await g.listBranches()).toEqual(['main', 'side']);
+});

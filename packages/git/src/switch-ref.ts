@@ -25,7 +25,7 @@ import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRef, isRefName } from './ref-name.ts';
 import { type RefValue, branchNames, readRefs, refsNamed } from './refs.ts';
-import { configFile, getSettings, gitdirOf } from './repo-config.ts';
+import { configFile, getSwitch, gitdirOf } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
 import { switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -124,13 +124,13 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   if (create && to !== undefined) {
     await git.writeRef({ fs, dir, ref: `refs/heads/${ref}`, value: to, force: true });
   }
+  await track?.();
   if (symbolic) {
     const value = `refs/heads/${ref}`;
     await git.writeRef({ fs, dir, ref: 'HEAD', value, symbolic: true, force: true });
   } else if (ref !== 'HEAD' || detach) {
     await git.writeRef({ fs, dir, ref: 'HEAD', value: to as string, force: true });
   }
-  await track?.();
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 
   const after = await current();
@@ -153,9 +153,6 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
 }
 
 export type Repo = Pick<SwitchRepo, 'fs' | 'dir'>;
-
-const configOf = async ({ fs, dir }: Repo, key: string): Promise<string | undefined> =>
-  (await getSettings(fs, dir, key)).at(-1);
 
 /** `git_config_bool`. */
 function isOn(path: string, value: string): boolean {
@@ -220,7 +217,8 @@ export async function guessRemoteBranch(
 ): Promise<string | undefined> {
   const { fs, dir } = repo;
   if (!isRefName(name)) return undefined;
-  if (!isOn('checkout.guess', (await configOf(repo, 'checkout.guess')) ?? 'true')) return undefined;
+  if (!isOn('checkout.guess', (await getSwitch(repo.fs, repo.dir, 'checkout.guess')) ?? 'true'))
+    return undefined;
   const having = new Map<string, string>();
   const specs = await fetched(repo);
   for (const { remote, branch, kept } of specs) {
@@ -232,7 +230,7 @@ export async function guessRemoteBranch(
     if (!(await git.resolveRef({ fs, dir, ref }).catch(orAbsent))) having.delete(remote);
   }
   if (having.size === 0) return undefined;
-  const preferred = (await configOf(repo, 'checkout.defaultRemote')) ?? '';
+  const preferred = (await getSwitch(repo.fs, repo.dir, 'checkout.defaultRemote')) ?? '';
   const [remote] = having.size > 1 ? [preferred] : having.keys();
   const only = having.get(remote as string);
   if (only === undefined) throw new RemoteBranchAmbiguityError(name, [...having.keys()]);
@@ -266,7 +264,7 @@ async function remoteBranch(
 ) {
   if (/[~^]|@\{/.test(start)) return null;
   const setting = 'branch.autoSetupMerge';
-  const setup = (await configOf({ fs, dir }, setting)) ?? 'true';
+  const setup = (await getSwitch(fs, dir, setting)) ?? 'true';
   // `inherit` copies the upstream of the start point, and a remote branch has none.
   if (setup === 'inherit') return null;
   if (!['always', 'simple'].includes(setup) && !isOn(setting, setup)) return null;

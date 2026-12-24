@@ -21,6 +21,7 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | a carried-over file that became a link / got only another mode / has a non-ASCII name | `T`, `M`, the name quoted | `M`, no line, the name as is |
 | leaving loose commits with `advice.detachedHead=false` / `core.abbrev=12` | no advice on `git branch`, 12 characters | the advice, 7 characters |
 | a new branch with `branch.autoSetupRebase=always` | `… by rebasing.`, `branch.<name>.rebase=true` | neither |
+| `switch -c <name>`, `checkout -b <name>` without a start, with `branch.autoSetupMerge=always` | the new branch follows the one HEAD is on | no upstream |
 | a new branch with `branch.autoSetupMerge=inherit` | stderr: `warning: asked to inherit tracking from …` | no warning; no upstream, as in git |
 | `checkout <name>` with a name isomorphic-git cannot write (`v2./x`) | makes the branch | refused, nothing changes |
 | a remote with a `^refs/heads/<name>` fetch line | makes `<name>` without an upstream | `Not implemented: git.fetch.negative-refspec`, nothing changes |

@@ -49,6 +49,8 @@ const branchesIn = (refs: ReadonlyMap<string, RefValue>): string[] =>
   [...refs.keys()].filter((ref) => ref.startsWith(HEADS)).map((ref) => ref.slice(HEADS.length));
 
 export async function changeBranch(repo: BranchRepo, input: BranchInput): Promise<BranchResult> {
+  // A config git refuses stops the command before it changes a ref.
+  configEntries((await configFile(repo.fs, repo.dir)).text);
   if (input.op === 'create') return create(repo, input);
   return input.op === 'rename' ? rename(repo, input) : remove(repo, input);
 }

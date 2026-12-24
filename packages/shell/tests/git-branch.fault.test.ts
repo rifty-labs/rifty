@@ -174,3 +174,20 @@ it.each(
     }
   },
 );
+
+it('[fault: quota-perm-fail] an upstream that is not written leaves HEAD on its branch, as in git', async () => {
+  for (const line of ['checkout -b far origin/far', 'checkout far', 'switch -c x origin/far']) {
+    installMemoryFs();
+    load(base, '/r');
+    const fs = syncMirror();
+    const write = fs.writeFileSync.bind(fs);
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((path, ...rest) => {
+      if (path === '/r/.git/config') throw new VfsError('EDQUOT', path, 'injected');
+      write(path, ...rest);
+    });
+    const { exitCode, stderr } = await new Shell({ cwd: '/r', env: ENV }).run(`git ${line}`);
+    vi.restoreAllMocks();
+    expect([exitCode !== 0, stderr]).toEqual([true, expect.stringContaining('injected')]);
+    expect(text('/r/.git/HEAD')).toBe('ref: refs/heads/main\n');
+  }
+});

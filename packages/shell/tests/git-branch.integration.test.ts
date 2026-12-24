@@ -41,7 +41,7 @@ beforeAll(() => {
     .git('config', 'user.name', 'T');
 });
 
-/** Keys of a section stand in another order after isomorphic-git writes one. */
+/** Over an upstream that is there git writes `merge` as the last key, rifty in its place. */
 const byKey = <T extends { config: string }>(at: T): T => ({
   ...at,
   config: at.config.split('\n').sort().join('\n'),
@@ -73,7 +73,9 @@ async function same(line: string, setup: (r: Repo) => void = () => {}) {
   const born = setup !== unborn;
   const git = born ? pair.git : withoutHeadWarning(pair.git);
   const rifty = born ? pair.rifty : withoutHeadWarning(pair.rifty);
-  expect(byKey(plain(rifty))).toEqual(byKey(plain(withoutReadError(git))));
+  const sides = [rifty, withoutReadError(git)].map(plain);
+  const [ours, theirs] = line.includes('--force') ? sides.map(byKey) : sides;
+  expect(ours).toEqual(theirs);
   return { git, rifty };
 }
 
@@ -340,7 +342,7 @@ it.each([
   for (const line of lines) {
     const { git, rifty } = await both(setup, `branch ${line}`);
     if (!text.startsWith('[include]') || !rifty.err.startsWith('Not implemented: git.config ')) {
-      expect([line, byKey(plain(rifty))]).toEqual([line, byKey(plain(git))]);
+      expect([line, plain(rifty)]).toEqual([line, plain(git)]);
     } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
   }
 });
@@ -351,7 +353,7 @@ it('a config with [Remote …]: read as git does, or refused before a write', as
     r.git('branch', '-f', 'side', 'main').git('config', 'branch.side.merge', 'refs/heads/side');
   };
   const { git, rifty } = await both(setup, 'branch -d side');
-  expect(byKey(plain(rifty))).toEqual(byKey(plain(git)));
+  expect(plain(rifty)).toEqual(plain(git));
 });
 it('digits, dots and comments in a config are read', async () => {
   const text = `[branch "v1.2"] \n\tremote = "origin" ; one\n\tgh-merge-base = main\n\n\tmerge=refs/heads/far # two\n`;
@@ -424,7 +426,7 @@ it.each([
     way.map((line) => line.slice('git '.length)),
   );
   const { git } = await both(taken, `branch -m ${from} ${to}`);
-  expect(byKey(state(back))).toEqual(byKey({ ...state(back), refs: git.refs, config: git.config }));
+  expect(state(back)).toEqual({ ...state(back), refs: git.refs, config: git.config });
 });
 
 it('a branch behind a link to a directory of refs is not written over', async () => {
@@ -457,7 +459,7 @@ it('a quote in the name of a branch with an upstream', async () => {
   const { rifty } = await both(() => {}, `branch 'a"b' origin/far`);
   const { git } = await both((r) => r.git('branch', 'a"b', 'origin/far'), 'rev-parse HEAD');
   const out = `branch 'a"b' set up to track 'origin/far'.\n`;
-  expect(byKey(rifty)).toEqual({ ...byKey(git), code: 0, out, err: '' });
+  expect(rifty).toEqual({ ...git, code: 0, out, err: '' });
 });
 
 it('the advice under a refused delete and a refused name', async () => {
@@ -490,8 +492,8 @@ it.each(['refs/heads/old', 'packed-refs'])(
       const { git, rifty } = await both((r) => r.write(`.git/${path}.lock`, ''), line);
       const { err, ...rest } = git;
       expect([err.split(':')[0], rest.code, rest.out]).toEqual(['error', 1, '']);
-      expect(byKey(rifty)).toEqual({
-        ...byKey(rest as typeof git),
+      expect(rifty).toEqual({
+        ...(rest as typeof git),
         err: expect.stringContaining(`${path}.lock`),
       });
     }
@@ -576,10 +578,10 @@ async function played(setup: (r: Repo) => void, lines: readonly string[]) {
     const answer = plain({ code: res.exitCode, out: res.stdout, err: res.stderr });
     // What a switch says is git-switch-tree's.
     const theirs = line.startsWith('branch') ? plain(git) : { ...answer, code: git.code };
-    expect({ said, ...answer, ...byKey(state(back)) }).toEqual({
+    expect({ said, ...answer, ...state(back) }).toEqual({
       said,
       ...theirs,
-      ...byKey(state(host)),
+      ...state(host),
     });
   }
   resetSyncMirror();

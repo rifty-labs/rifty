@@ -33,10 +33,10 @@ export async function getSetting(fs: GitFs, dir: string, key: string): Promise<s
   return file ? configValue(file.text, key) : undefined;
 }
 
-/** Every value; one without `=` is `true`. */
-export async function getSettings(fs: GitFs, dir: string, key: string): Promise<string[]> {
+/** As git reads a boolean: a key without `=` is `true`. */
+export async function getSwitch(fs: GitFs, dir: string, key: string): Promise<string | undefined> {
   const file = await configFile(fs, dir).catch(absentOnProbe);
-  return file ? configValues(file.text, key) : [];
+  return file ? configValues(file.text, key).at(-1) : undefined;
 }
 
 export async function setSetting(

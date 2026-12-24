@@ -280,6 +280,24 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     },
   );
 
+  it('pull takes the branch it follows beside a branch and a remote named as its keys', async () => {
+    const bare = join(reposDir, 'keys.git');
+    hostGit(reposDir, 'clone', '-q', '--bare', 'repo.git', bare);
+    const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/c', http: HTTP, corsProxy: '' });
+    await g.clone({ url: `http://127.0.0.1:${port}/keys.git` });
+    await g.branch({ op: 'rename', from: 'main', to: 'work' });
+    await g.branch({ op: 'create', name: 'work.merge', start: 'origin/main' });
+    await g.branch({ op: 'create', name: 'work.remote', start: 'origin/main' });
+    await g.addRemote('origin.url', 'http://127.0.0.1:1/');
+    for (const branch of ['main', 'work']) {
+      const tree = hostGit(bare, 'rev-parse', 'main^{tree}').trim();
+      const next = hostGit(bare, 'commit-tree', '-m', branch, '-p', expectedSha, tree).trim();
+      hostGit(bare, 'update-ref', `refs/heads/${branch}`, next);
+    }
+    await g.pull({ author: AUTHOR });
+    expect(await g.resolveRef('HEAD')).toBe(hostGit(bare, 'rev-parse', 'main').trim());
+  });
+
   it('a clone into an empty .git fills it, and a failed one leaves it with its settings', async () => {
     const vfs = memoryVfs();
     for (const dir of ['/c', '/f']) await vfs.mkdir(`${dir}/.git`, { recursive: true });

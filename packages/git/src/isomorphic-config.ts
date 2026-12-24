@@ -5,7 +5,7 @@
  * never writes the file: its writer would put that form there.
  */
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { configBoolean, configEntries } from './config-text.ts';
+import { type ConfigEntry, configBoolean, configEntries } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { gitdirOf, seenAutocrlf } from './repo-config.ts';
@@ -28,7 +28,10 @@ const BOOLEANS = ['filemode', 'bare', 'logallrefupdates', 'symlinks', 'ignorecas
 async function shown(config: string): Promise<string> {
   let text = '';
   try {
-    for (const { section, subsection, name, value } of configEntries(config)) {
+    // `[branch "work.merge"]` is to it a last value of the key `branch.work.merge`: the longer first.
+    const length = ({ subsection }: ConfigEntry): number => subsection?.length ?? 0;
+    const entries = configEntries(config).sort((a, b) => length(b) - length(a));
+    for (const { section, subsection, name, value } of entries) {
       if (section === 'core' && name === 'autocrlf') continue;
       const header = subsection === undefined ? section : `${section} "${subsection}"`;
       const isBoolean = value !== undefined && section === 'core' && BOOLEANS.includes(name);
