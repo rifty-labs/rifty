@@ -12,11 +12,19 @@ const GEN = join(VM, 'generated');
 /** Names `scope-engine-file.ts` hands over, by the module they are imported from. */
 const HOST = {
   '@riftydev/io': ['NotImplementedError'],
+  '@riftydev/io/internal': ['asyncContext'],
   acorn: ['parse'],
+  '../../internal/error-stack-hook.ts': [
+    'addMessageRewrite',
+    'restoreMessage',
+    'setSourceColumn',
+  ],
   '../../internal/host-function.ts': ['HostFunction'],
   '../../internal/node-validators.ts': ['nodeError'],
   '../../internal/proxy-identity.ts': ['runtimeProxy'],
+  '../../module-loader/script-rewrite.ts': ['rewriteScript'],
   '../host-async-hold.ts': ['maskContextText', 'maskSource', 'unmaskSource', 'wrapFunction'],
+  './callsite-projection.ts': ['sourceColumn'],
   './realm-snapshot.ts': ['realmGlobals', 'realmMembers'],
   './script-offsets.ts': ['hostScriptSourceURL'],
 };
@@ -47,7 +55,7 @@ async function generate() {
     minifySyntax: true,
     minifyWhitespace: true,
     // The body of a function; its frames read as Node's own `node:vm`.
-    footer: { js: 'return engine.scopeEngine;\n//# sourceURL=node:vm' },
+    footer: { js: 'module.exports = engine.scopeEngine;\n//# sourceURL=node:vm' },
     plugins: [fromHost],
   });
   const outside = Object.keys(metafile.inputs).filter(

@@ -46,6 +46,26 @@ export interface ContextSource {
   readonly columns: Int32Array;
 }
 
+/** A column (from 0) of `ContextSource.code` as the source's. */
+export function editedColumn(columns: Int32Array, line: number, column: number): number {
+  let low = 0;
+  let high = columns.length / 5;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    const at = columns[middle * 5] as number;
+    if (at < line || (at === line && (columns[middle * 5 + 1] as number) <= column))
+      low = middle + 1;
+    else high = middle;
+  }
+  const edit = (low - 1) * 5;
+  if (edit < 0 || columns[edit] !== line) return column;
+  const end = columns[edit + 2] as number;
+  // A call of a helper's result is placed at its parenthesis, a call of a name at the name.
+  return column <= end
+    ? (columns[edit + 3] as number)
+    : column - end + (columns[edit + 4] as number);
+}
+
 /** What the caller of a direct `eval` passes about the place of the call. */
 export const EvalSite = { strict: 1, inFunction: 2, sloppyThis: 4 } as const;
 
@@ -70,22 +90,24 @@ interface Edit {
   readonly text: string;
 }
 
-export function rewriteScript(source: string): ContextSource {
-  return new Rewriter(source, 'script').run();
+/** `mark`: the name the async context rewrite (`script-rewrite.ts`), run before, reads its cell by. */
+export function rewriteContextScript(source: string, mark?: string): ContextSource {
+  return new Rewriter(source, 'script', mark).run();
 }
 
 /** The code of an indirect `eval`: a script whose `let`, `const` and classes are its own. */
-export function rewriteIndirectEval(source: string): ContextSource {
-  return new Rewriter(source, 'eval').run();
+export function rewriteIndirectEval(source: string, mark?: string): ContextSource {
+  return new Rewriter(source, 'eval', mark).run();
 }
 
 /** The code of a direct `eval` in a context script; its declarations in `vars` / `functions`. */
-export function rewriteDirectEval(source: string, site: number): ContextSource {
-  return new Rewriter(source, site).run();
+export function rewriteDirectEval(source: string, site: number, mark?: string): ContextSource {
+  return new Rewriter(source, site, mark).run();
 }
 
 class Rewriter {
   readonly #source: string;
+  readonly #mark: string | undefined;
   readonly #program: Program;
   /** A direct `eval`'s place; it has no helpers per name. */
   readonly #site: number | undefined;
@@ -99,9 +121,10 @@ class Rewriter {
   /** The parts of a `new` callee: a call there needs parentheses (`new $rvmn_a()()`). */
   readonly #newTargets = new Set<AnyNode>();
 
-  constructor(source: string, kind: 'script' | 'eval' | number) {
+  constructor(source: string, kind: 'script' | 'eval' | number, mark: string | undefined) {
     const site = typeof kind === 'number' ? kind : undefined;
     this.#source = source;
+    this.#mark = mark;
     this.#site = site;
     this.#script = kind === 'script';
     this.#program = parse(source, {
@@ -337,6 +360,10 @@ class Rewriter {
 
   #identifier(node: Identifier, place: Place, kind: HelperKind = 'g'): void {
     const { name } = node;
+    if (name === this.#mark) {
+      this.#replace(node, `${PREFIX}.a`);
+      return;
+    }
     const free = this.#free(name, place.scope);
     if (free === undefined) return;
     if (name === 'eval') {

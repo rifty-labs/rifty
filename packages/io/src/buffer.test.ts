@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { Buffer, isAscii, isUtf8 } from './buffer.ts';
+import { Buffer, isAscii, isUtf8, unpooledCopy, unpooledWrap } from './buffer.ts';
 
 describe('Buffer.from backing-store ownership', () => {
   it('aliases an ArrayBuffer window bidirectionally', () => {
@@ -536,5 +536,42 @@ describe('Buffer.isBuffer / instanceof — bundling-robust brand', () => {
     const branded = { [Symbol.for('@riftydev/io.Buffer')]: true } as Record<symbol, unknown>;
     expect(Buffer.isBuffer(branded)).toBe(false);
     expect(branded instanceof Buffer).toBe(false);
+  });
+});
+
+describe('unpooledCopy / unpooledWrap TypedArray element length & ownership', () => {
+  it('unpooledCopy copies wider TypedArrays by element count (matching Buffer.from)', () => {
+    const u16 = Uint16Array.of(0x1234, 0x5678);
+    const copied = unpooledCopy(u16);
+    expect(Array.from(copied)).toEqual([52, 120]);
+    expect(Array.from(copied)).toEqual(Array.from(Buffer.from(u16)));
+  });
+
+  it('unpooledCopy reads element length via internal slot even if %TypedArray%.prototype.length is poisoned', () => {
+    const taProto = Object.getPrototypeOf(Uint8Array.prototype) as object;
+    const orig = Object.getOwnPropertyDescriptor(taProto, 'length') as PropertyDescriptor;
+    let hits = 0;
+    try {
+      Object.defineProperty(taProto, 'length', {
+        get() {
+          hits++;
+          return 9999;
+        },
+        configurable: true,
+      });
+      const copied = unpooledCopy(Uint16Array.of(0x1234, 0x5678));
+      expect(Array.from(copied)).toEqual([52, 120]);
+      expect(hits).toBe(0);
+    } finally {
+      Object.defineProperty(taProto, 'length', orig);
+    }
+  });
+
+  it('unpooledWrap reuses an exact owned ArrayBuffer without copying', () => {
+    const owned = new Uint8Array([10, 20, 30]);
+    const wrapped = unpooledWrap(owned);
+    expect(Buffer.isBuffer(wrapped)).toBe(true);
+    expect(wrapped.buffer).toBe(owned.buffer);
+    expect(Array.from(wrapped)).toEqual([10, 20, 30]);
   });
 });

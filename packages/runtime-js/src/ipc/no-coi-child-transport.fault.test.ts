@@ -93,3 +93,30 @@ describe('an endpoint from a SW that predates the marks (still active after an u
     );
   });
 });
+
+describe('the sandbox id', () => {
+  const realm = async () => {
+    vi.resetModules();
+    return await import('./no-coi-child-transport.ts');
+  };
+  const bridge = (scope: string, caller: string) => ({
+    endpoint: `https://h/rifty/__rifty_sync_fs/${scope}/t?caller=${caller}`,
+    workerUrl: 'w',
+  });
+
+  it('is one in the owner and its children, another in the next sandbox', async () => {
+    const [owner, child, other] = [await realm(), await realm(), await realm()];
+    owner.setNoCoiChildTransport(bridge('a', '1'));
+    child.setNoCoiChildTransport(bridge('a', '2'));
+    other.setNoCoiChildTransport(bridge('b', '1'));
+    expect(child.noCoiSandboxId()).toBe(owner.noCoiSandboxId());
+    expect(other.noCoiSandboxId()).not.toBe(owner.noCoiSandboxId());
+  });
+
+  // `skipServiceWorker`: no bridge, so no children either.
+  it('without a bridge is one in the realm, another in the next', async () => {
+    const [one, two] = [await realm(), await realm()];
+    expect(one.noCoiSandboxId()).toBe(one.noCoiSandboxId());
+    expect(one.noCoiSandboxId()).not.toBe(two.noCoiSandboxId());
+  });
+});

@@ -6,9 +6,12 @@
  * built-ins, and a declared `var` until it gets a value.
  */
 
+import { asyncContext } from '@riftydev/io/internal';
+import { restoreMessage } from '../../internal/error-stack-hook.ts';
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
+import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { type ContextSource, type HelperKind, rewriteDirectEval } from './context-source.ts';
-import { PREFIX, restoreMessage } from './context-text.ts';
+import { PREFIX } from './context-text.ts';
 import {
   type ContextBuiltins,
   defineBuiltins,
@@ -231,6 +234,8 @@ export class ScopeContext {
     return {
       __proto__: null,
       G: global,
+      /** The cell the async context rewrite reads. */
+      a: asyncContext,
       /** A name a helper did not find, or found uninitialised. */
       r(name: string, helper: AnyFunction): never {
         throw thrownBy(name in lexicals ? uninitialised(name) : notDefined(name), helper);
@@ -282,7 +287,8 @@ export class ScopeContext {
         if (typeof code !== 'string') return code;
         let source: ContextSource;
         try {
-          source = rewriteDirectEval(code, site);
+          const { source: text, mark } = rewriteScript(code, true);
+          source = rewriteDirectEval(text, site, mark);
         } catch {
           return code; // the engine's own SyntaxError
         }

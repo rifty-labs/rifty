@@ -25,10 +25,13 @@ export type Step =
   | { readonly op: 'snapshot'; readonly options: unknown }
   | {
       readonly op: 'restoreLayered';
-      readonly pack: string;
-      readonly bytes: string;
+      readonly pack?: string;
+      readonly bytes?: string;
+      readonly packFile?: string;
+      readonly bytesFile?: string;
       readonly options: unknown;
     }
+  | { readonly op: 'records' }
   | {
       readonly op: 'restore';
       readonly bytes?: string;
@@ -48,6 +51,8 @@ export interface StepResult {
   readonly ms?: number;
   /** `holdRejections`: the reports held, and what `run` settled with before they were delivered. */
   readonly held?: { readonly count: number; readonly settled: unknown };
+  /** `records`: the loader's record lookups since the isolate's load. */
+  readonly records?: { readonly hits: number; readonly misses: number };
 }
 
 /** Run `steps` in one embedder process over real isolated-vm (`snapshot-driver.mjs`). */

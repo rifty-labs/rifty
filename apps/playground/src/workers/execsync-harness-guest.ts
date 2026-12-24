@@ -28,21 +28,19 @@
  * Fault mode catches the same real call and emits `CONFIG_ERROR=<message>`.
  *
  * The child scripts are seeded into the PAGE realm's sync mirror by the page
- * harness (the execSync handler's resolver reads the page mirror — same
- * source-of-truth split as the conformance test, where the parent realm writes
- * the script and the parent resolver reads it). This guest only drives the real
- * blocking `execSync` and reports the byte-exact result.
+ * harness, whose realm runs the command. This guest only drives the real blocking
+ * `execSync` and reports the byte-exact result.
  *
  * This module is e2e-only: it is referenced solely from `execsync-harness.ts`,
  * which `main.tsx` runs only when `location.hash` selects the harness.
  */
 
-import { getKernelWorkerUrl, isSabIpcSupported, setKernelWorkerUrl } from '@riftydev/kernel';
+import { isSabIpcSupported, setKernelWorkerUrl } from '@riftydev/kernel';
 // Deep import is legal here: the playground is the host (top of the layer
 // stack), so it may reach runtime-js. `child_process` is the REAL builtin —
 // `execSync` is the exact code path `require('node:child_process').execSync`
-// runs (the SAB-vs-throw gate in `child_process-sync.ts`).
-import { execSync } from '@riftydev/runtime-js/builtins/child_process';
+// runs.
+import { execFileSync, execSync } from '@riftydev/runtime-js/builtins/child_process';
 
 function emit(line: string): void {
   globalThis.process.stdout.write(`${line}\n`);
@@ -61,22 +59,12 @@ function fail(reason: string): never {
   throw new Error(reason);
 }
 
-// The execSync gate (child_process-sync.ts) also requires
-// `getKernelWorkerUrl() !== null` in THIS realm as a "kernel-managed realm"
-// capability check. The page sets it only on the page realm; a fresh spawned
-// worker has it null, so the page forwards the real kernel-worker URL via env
-// and the guest re-publishes it here. The URL value is used ONLY for the gate:
-// the recursive child is spawned by the PAGE realm's dispatcher, never here.
 // Indirection keeps `process.env` reads out of bundler static `define` folding:
 // this is kernel-owned per-spawn runtime state.
 const kernelProcess = Reflect.get(globalThis, 'process') as typeof globalThis.process;
-const kernelWorkerUrl = kernelProcess.env.RIFTY_EXECSYNC_KERNEL_WORKER_URL;
-if (!kernelWorkerUrl) {
-  fail('missing RIFTY_EXECSYNC_KERNEL_WORKER_URL env');
-}
-if (getKernelWorkerUrl() === null) {
-  setKernelWorkerUrl(kernelWorkerUrl);
-}
+
+// The host names the kernel Worker URL by env, as for a node child.
+setKernelWorkerUrl(String(kernelProcess.env.RIFTY_KERNEL_WORKER_URL));
 
 if (!isSabIpcSupported()) {
   fail('isSabIpcSupported() is false in the guest realm (no SAB / COI?)');
@@ -86,7 +74,8 @@ const fault = kernelProcess.env.RIFTY_EXECSYNC_FAULT;
 if (fault === 'missing-node-entry-runtime-config') {
   let observedError = '';
   try {
-    execSync('node /blocked.js');
+    // Without a shell between: the start's own error reaches the caller.
+    execFileSync('node', ['/blocked.js']);
   } catch (error) {
     observedError = error instanceof Error ? error.message : String(error);
   }

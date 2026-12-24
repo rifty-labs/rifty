@@ -76,13 +76,15 @@ export async function startBenchServer({ files, upstream, cacheDir, network, sna
       if (request.headers['if-none-match'] === file.etag) return { status: 304 };
       const entry = { kind: 'rifty', path, at, sent: [] };
       log.push(entry);
+      // A runtime file's name has no content hash: it revalidates (packages/rifty/README.md).
+      const revalidated = path === '/sw.js' || file.type !== 'text/javascript';
       return {
         sent: entry.sent,
-        type: 'text/javascript',
+        type: file.type,
         encoding: 'gzip',
         etag: file.etag,
         body: file.gzip,
-        cache: path === '/sw.js' ? 'no-cache' : 'public, max-age=31536000, immutable',
+        cache: revalidated ? 'no-cache' : 'public, max-age=31536000, immutable',
       };
     }
     if (path === SNAPSHOT_PATH && snapshot !== undefined) {

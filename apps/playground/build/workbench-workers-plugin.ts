@@ -137,6 +137,7 @@ export function workbenchWorkersPlugin(): Plugin {
         'quickjs.wasm',
         'node-crypto.wasm',
         'zlib.wasm',
+        'node-glob.js',
         'vm-engine.js',
       ] as const) {
         this.emitFile({

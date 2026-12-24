@@ -16,10 +16,10 @@ Found 2026-12-10 by PR `t3/isolate-structured-clone` (matrix rows `value/process
 |---|---|---|
 | `Reflect.ownKeys(process).slice(0, 6)` | `version,versions,arch,platform,release,_rawDebug` | `_events,_eventsCount,_maxListeners,pid,ppid,argv` |
 | `typeof process._rawDebug` | `'function'` | `'undefined'` (absent, no loud throw) |
-| `structuredClone(process)` | `DataCloneError: function _rawDebug(...args) { … } could not be cloned.` | `DataCloneError: function onWarning(input2) { … } could not be cloned.` |
+| `structuredClone(process)` | `DataCloneError: function _rawDebug(...args) { … } could not be cloned.` | `DataCloneError: (event) => { if (!isSignalName(event)) … } could not be cloned.` (`_events.newListener`) |
 
 Browser hosts' `process` (same `process.ts`) not measured. Related, different: extra non-IPC members
-(`process-non-ipc-member-over-export`); the contents of `_events`, where `onWarning` sits
+(`process-non-ipc-member-over-export`); the contents of `_events`, where that listener sits
 (`process-bootstrap-listeners`).
 
 ## Question

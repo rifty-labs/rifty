@@ -41,6 +41,9 @@ const c: ParityCase = {
       rows.push(await run('relative', post("require('./dep.cjs')")));
       rows.push(await run('hashbang', '#!/usr/bin/env node\\n' + post("'hb'")));
       rows.push(await run('truthy', post("'ran'"), { eval: 1 }));
+      rows.push(await run('preload', post('globalThis.PRE'), { execArgv: ['-r', './pre.cjs'] }));
+      rows.push(await run('check', post("'ran'"), { execArgv: ['--check'] }));
+      rows.push(await run('commonjs', 'import "node:fs"', { execArgv: ['--input-type=commonjs'] }));
       rows.push(await run('echo',
         "const { parentPort } = require('node:worker_threads');" +
         "parentPort.on('message', (m) => { parentPort.postMessage(m * 2); }); parentPort.postMessage('up');",
@@ -56,11 +59,15 @@ const c: ParityCase = {
   setup: {
     files: {
       'dep.mjs': "import { sep } from 'node:path';\nexport default 'esm' + sep;\n",
+      'pre.cjs': `globalThis.PRE = ['preload'];
+Promise.resolve().then(() => PRE.push('microtask'));
+process.nextTick(() => PRE.push('tick'));
+`,
       'dep.cjs': "module.exports = ['dep', module.parent.id, module.parent.children.length];\n",
     },
   },
   kind: 'worker-env',
-  expectedPhysicalWorkers: 17,
+  expectedPhysicalWorkers: 20,
 };
 
 export default c;

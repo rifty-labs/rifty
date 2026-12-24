@@ -5,7 +5,7 @@ title: Host code in a no-COI chunk asked beside the runner reads `process` at lo
 created: 2026-12-20
 why: the no-COI owner asks for an op's chunk beside the runner (ADR-0620 `early(import(...))`); it evaluates when it lands, so CommonJS it reaches reads `process` as undefined on the first op and as the guest's `riftyProcess` on later ones, and host behavior (semver debug output, ignore's Windows path mode) follows load timing and the guest's env
 sources: [docs/adr/distribution/0620-no-coi-ready-does-not-wait-for-what-runs-a-program.md]
-code: [packages/workbench/src/workers/no-coi-owner-core.ts, packages/workbench/src/glue/npm-shell-command.ts, packages/workbench/src/glue/npm-package-json.ts, packages/git/src/git-stash.ts]
+code: [packages/workbench/src/workers/no-coi-owner-core.ts, packages/workbench/src/glue/npm-shell-command.ts, packages/workbench/src/glue/npm-package-json.ts]
 ---
 
 ## Question
@@ -30,7 +30,6 @@ top level evaluates at landing:
   (`semver/ranges/intersects.js`) and `glue/npm-package-json.ts:3-5`.
 - `ignore@5.3.2/index.js:615-619`: `process.env.IGNORE_TEST_WIN32 || process.platform === 'win32'`
   → Windows path mode. Reached through isomorphic-git (`@riftydev/git`, shell `commands/git.ts`).
-- `ignore@7.0.5/index.js:764-767`: `process.platform === 'win32'`, via `packages/git/src/git-stash.ts`.
 
 `installProcessGlobals` (`runtime-js/src/builtins/process.ts:971`) sets `globalThis.process`
 when the program installs; before it the owner realm has none. The first op's chunk can land

@@ -301,6 +301,7 @@ export const STAGES = {
     'check:fetch-classes-drift',
     'check:url-legacy-drift',
     'check:node-path-drift',
+    'check:node-glob-drift',
     'check:zlib-wasm-drift',
     'check:node-crypto-drift',
     'check:vm-engine-drift',
@@ -310,6 +311,7 @@ export const STAGES = {
     'check:ada-wasm-drift', // ADR-0590: no toolchain; `ada-wasm:rebuild` reproduces the bytes
     'check:node-streams-drift',
     'check:node-events-drift',
+    'check:node-internals-drift',
     'check:node-perf-drift',
     'check:node-serdes-drift',
     'check:node-primordials-drift',
@@ -319,6 +321,7 @@ export const STAGES = {
     'check:node-transferable-drift',
     'check:node-readline-drift',
     'check:node-builtin-exports-drift', // ADR-0621: needs Node 24.16.0, as CI's
+    'check:node-cli-info-drift',
     'check:shadow-catalog-drift',
     'check:install-artifact-drift',
     'check:snapshot-artifact-drift',
@@ -330,7 +333,7 @@ export const STAGES = {
     'check:file-size',
     'check:install-stamp-writers',
     'check:runtime-adapter-boundary', // ADR-0308
-    'check:no-coi-start-streams', // ADR-0620: sources only, in memory
+    'check:no-coi-start-io', // ADR-0620: sources only, in memory
     // manifest rules, no build: an `unshipped` mark names a docs/backlog unit (a process file)
     'check:third-party-manifest',
     'refs:check',
@@ -373,6 +376,7 @@ export const PROCESS_BLIND = new Set([
   'check:fetch-classes-drift',
   'check:url-legacy-drift',
   'check:node-path-drift',
+  'check:node-glob-drift',
   'check:zlib-wasm-drift',
   'check:node-crypto-drift',
   'check:vm-engine-drift',
@@ -382,6 +386,7 @@ export const PROCESS_BLIND = new Set([
   'check:ada-wasm-drift',
   'check:node-streams-drift',
   'check:node-events-drift',
+  'check:node-internals-drift',
   'check:node-perf-drift',
   'check:node-serdes-drift',
   'check:node-primordials-drift',
@@ -391,6 +396,7 @@ export const PROCESS_BLIND = new Set([
   'check:node-transferable-drift',
   'check:node-readline-drift',
   'check:node-builtin-exports-drift',
+  'check:node-cli-info-drift',
   'check:shadow-catalog-drift',
   'check:install-artifact-drift',
   'check:snapshot-artifact-drift',
@@ -402,7 +408,7 @@ export const PROCESS_BLIND = new Set([
   'check:file-size',
   'check:install-stamp-writers',
   'check:runtime-adapter-boundary',
-  'check:no-coi-start-streams',
+  'check:no-coi-start-io',
   'build:libs',
   'build:playground',
   'check:es-floor',

@@ -120,7 +120,11 @@ function getBundledRunner(): string {
     external: ['@exodus/bytes/*', 'esbuild', 'isolated-vm', 'ws', 'undici'],
   });
   // Beside the bundle that reads them, as every host serves them (ADR-0640).
-  for (const file of ['node-crypto/generated/node-crypto.wasm', 'zlib-engine/generated/zlib.wasm'])
+  for (const file of [
+    'node-crypto/generated/node-crypto.wasm',
+    'zlib-engine/generated/zlib.wasm',
+    'builtins/node-glob/generated/node-glob.js',
+  ])
     copyFileSync(
       join(repo, 'packages/runtime-js/src', file),
       join(bundledRunnerDir, basename(file)),
@@ -265,7 +269,7 @@ function runInNode(
   const dir = mkdtempSync(join(tmpdir(), 'bso-node-'));
   writeFileSync(join(dir, 'main.cjs'), scriptText);
   const fullArgs = outFileName ? [...args, `--out=${outFileName}`] : [...args];
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['main.cjs', ...fullArgs], {
       cwd: dir,
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
@@ -275,12 +279,15 @@ function runInNode(
     child.stdout.on('data', (d) => {
       out += d;
     });
-    child.stderr.resume();
+    let err = '';
+    child.stderr.on('data', (d) => {
+      err += d;
+    });
     child.stdin.end();
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
     }, timeoutMs);
-    child.on('close', () => {
+    child.on('close', (code, signal) => {
       clearTimeout(killTimer);
       if (outFileName) {
         try {
@@ -288,7 +295,11 @@ function runInNode(
         } catch {}
       }
       rmSync(dir, { recursive: true, force: true });
-      resolve(out);
+      if (code === 0 && out !== '') resolve(out);
+      else
+        reject(
+          new Error(`Node column: exit ${code}, signal ${signal}, stdout ${out.length}\n${err}`),
+        );
     });
   });
 }
@@ -575,8 +586,11 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
     const [first, second, guest] = await Promise.all([
       runInNode(program, [], undefined, 120_000),
       runInNode(program, [], undefined, 120_000),
-      runInRifty('today', program, [], undefined, 120_000),
+      runInRifty('today', program, ['--declared-open'], undefined, 120_000),
     ]);
+    // A cell that no longer closes, by name.
+    for (const out of [first, second, guest.stdout])
+      expect(out.match(/^@@NOCLOSE .*$/m)?.[0]).toBeUndefined();
     expect(guest.exitCode, guest.stderr).toBe(0);
     type Table = Record<string, EdgeRow>;
     const node = parseTagJson<Table>(first, 'EDGES');
@@ -586,6 +600,14 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
     expect(ids).toHaveLength(3436);
     expect(Object.keys(repeat).sort()).toEqual(ids);
     expect(Object.keys(actual).sort()).toEqual(ids);
+    // Open = the program's cells read after 300 ms (the rest waited for 'close'): live Node's,
+    // plus rifty's declared ones.
+    const open = (table: Table) => ids.filter((id) => !table[id]!.closed);
+    expect(open(node)).toEqual(parseTagJson<string[]>(first, 'OPEN'));
+    expect(open(repeat)).toEqual(parseTagJson<string[]>(second, 'OPEN'));
+    expect(open(actual)).toEqual(parseTagJson<string[]>(guest.stdout, 'OPEN'));
+    expect(open(node)).toHaveLength(886);
+    expect(open(actual)).toHaveLength(1038);
     let exact = 0;
     let declared = 0;
     let unstable = 0;

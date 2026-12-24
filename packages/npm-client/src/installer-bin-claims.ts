@@ -93,6 +93,7 @@ export interface SettledPackageBins {
  * npm 11's owner of a command that several packages claim (ADR-0633): a package this install adds or
  * changes takes the launcher, an unchanged tree keeps its holder, ties go by path order.
  * Reads the tree, so it runs before the install writes to it. `vfs` null: a clean tree.
+ * `keepsPackages`: the install takes no package off the disk, so what is there keeps its launchers.
  */
 export async function settlePackageBins(
   vfs: Vfs | null,
@@ -100,6 +101,7 @@ export async function settlePackageBins(
   sources: readonly PackageBinSource[],
   prior: Lockfile | null,
   next: Lockfile,
+  keepsPackages: boolean,
 ): Promise<SettledPackageBins> {
   const isUnchanged = async (claim: PackageBinClaim): Promise<boolean> => {
     const path = `${claim.nodeModulesDir}/${claim.owner}`;
@@ -133,9 +135,12 @@ export async function settlePackageBins(
     }
     links.push(owner);
   }
-  const removed = lockfilePackageBins(prior)
-    .map(packageBinPath)
-    .filter((path) => !claimed.has(path));
+  const priorClaims = lockfilePackageBins(prior);
+  if (keepsPackages)
+    for (const claim of priorClaims)
+      if ((await installedVersion(vfs, joinPath(root, claim.nodeModulesDir, claim.owner))) !== null)
+        claimed.add(packageBinPath(claim));
+  const removed = priorClaims.map(packageBinPath).filter((path) => !claimed.has(path));
   return { links, removed: [...new Set(removed)] };
 }
 

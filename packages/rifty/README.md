@@ -176,16 +176,17 @@ bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your ow
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`, `vm-engine.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`, `vm-engine.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Three files are read by the first call that needs them, from beside the Worker's own:
-`vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `zlib.wasm` (26 KB gzipped, the first compression) and `node-crypto.wasm` (0.7 MB gzipped, the first
-`node:crypto` key, signature, cipher or password hash). Vite's and webpack's builds emit them there. Another bundler: copy
-every `.wasm` and `vm-engine.js` of `@riftydev/runtime-js/dist` there, or set `globalThis.__RIFTY_ASSETS_URL` in the
+Four files are read by the first call that needs them, from beside the Worker's own:
+`zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
+`node:crypto` key, signature, cipher or password hash), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
+`path.matchesGlob`) and `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script). Vite's and webpack's builds emit them there. Another bundler: copy
+them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not
 affected):
@@ -607,6 +608,28 @@ It is an explicit realm replacement even without a current resident; acknowledge
 files follow existing recovery guarantees. Ordinary `restart({preview})` still
 relaunches the resident. Both reject overlapping replacement.
 
+On OPFS storage, `restart()` first waits for the files the old Worker holds to reach
+disk, writes no flush covered yet included (`runtime.writeFile`, a running resident
+bin's), and only then replaces the Worker. Two bounds, both counted from the call: the
+Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
+still loading its program for a waiting `eval`, is replaced then), and its files get at
+most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
+reports a failed write, a project command, a `startBin` launch or a `project.fs` call
+still owns the Worker, or the Worker crashed (`exit` with `reason: 'error'`, also when
+`restart()` is called from that listener): restart does not wait for those and replaces
+it at once, now reporting `true` where it reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing to wait
+for: restart replaces the Worker at once, as before. `stopResident()` does not wait
+either. A `sandbox.fs` write or `runtime.writeFile` sent before `restart()` lands within
+the bounds, unless refused as busy when it arrived (then it never applied); past them
+`unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
+Code still running during the flush (an `eval` awaiting a timer, `runBin`,
+`toolchain.install`/`open`/`applySnapshot`, a resident bin) does not hold the Worker:
+the flush covers what it had written when the flush was asked, it is terminated after
+the flush answers, a call still pending rejects with `WorkerTerminated`, and a write it
+makes from the flush request to the termination (up to the 30 s bound when storage is
+slow) may be lost without counting in `unflushedWrites` (backlog
+`restart-loses-writes-after-flush-answer`).
+
 Raw sandbox.fs also provides readdir/stat/mkdir/rename/rm/flush; relative paths
 remain VFS-rooted. Stat/dirent results are plain VFS metadata records. New
 mutations/flush return applied/persistence receipts (memory/flushed); writeFile
@@ -644,7 +667,7 @@ execution in one Worker. `startBin` is package-generic; the requested port
 resolves only after listen and routes through the existing SW HTTP/WebSocket
 preview bridge. `restart` is explicit because an alive CPU-wedged Worker cannot
 self-report; it visibly reloads the supplied iframe and reports whether a
-public write lacked its flush acknowledgement. Threaded WASM still throws by
+write may not have reached disk (`unflushedWrites`, above). Threaded WASM still throws by
 named feature.
 
 Generic mode takes `maxCpus`: guest programs see `min(host logical cores, maxCpus)` CPUs

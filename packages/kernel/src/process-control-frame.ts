@@ -41,13 +41,11 @@ export type IpcFrame =
   /** The signals the process has a listener for, as `signalBit`s; others get the default action. */
   | { readonly kind: 'control:caught-signals'; readonly mask: number }
   | { readonly kind: 'control:self-exit'; readonly code: number }
-  | { readonly kind: 'control:peer-closing' }
+  | { readonly kind: 'control:peer-closing'; readonly reason?: string }
   | {
       readonly kind: 'control:kill-tree';
       readonly pid: number;
       readonly signal: string;
-      /** The receiving realm ends with this kill: release, never terminate (ADR-0548). */
-      readonly cascade: boolean;
     }
   | WorkerControlSealFrame
   | WorkerStdioOrderFrame
@@ -211,9 +209,15 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
       };
     }
     case 'ipc:disconnect':
-    case 'control:peer-closing':
       fields([]);
       return { kind };
+    case 'control:peer-closing': {
+      if (!Object.prototype.hasOwnProperty.call(value, 'reason')) {
+        fields([]);
+        return { kind };
+      }
+      return { kind, reason: String(fields(['reason']).reason) };
+    }
     case 'control:signal': {
       const relayed = Object.prototype.hasOwnProperty.call(value, 'pid');
       const record = fields(relayed ? ['signal', 'pid'] : ['signal']);
@@ -236,15 +240,11 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
       return { kind, code: controlExitCode(record.code) };
     }
     case 'control:kill-tree': {
-      const record = fields(['pid', 'signal', 'cascade']);
-      if (typeof record.cascade !== 'boolean') {
-        throw new TypeError('process control cascade must be a boolean');
-      }
+      const record = fields(['pid', 'signal']);
       return {
         kind,
         pid: positivePid(record.pid, 'process control target'),
         signal: controlSignal(record.signal),
-        cascade: record.cascade,
       };
     }
     case 'control:tty-mode': {

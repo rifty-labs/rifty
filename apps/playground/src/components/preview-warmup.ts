@@ -1,22 +1,24 @@
 /**
  * Preview warm-up state machine, extracted from PreviewPanel for deterministic
  * unit tests (injected probe/clock/wake). Two phases:
- *  1. PROBE the /preview/<port>/ route until it answers ok — between probes
- *     wait `warmupIntervalMs` OR an external `wake()` (dev-server announce),
- *     whichever first. A probe launched before the preview bridge is wired can
- *     hang in the SW ready-wait up to its cap; waking on the announce re-probes
- *     immediately instead of paying that cap + interval. A deadline with NO ok
- *     probe is `unreachable` — never navigate: the SW's 503 error page commits
- *     like a real document, so the commit phase cannot arbitrate a dead route
- *     (a dead dev server used to show a LIVE preview and measure as a real boot).
- *  2. NAVIGATE the frame after an ok probe, then confirm the document
+ *  1. PROBE the /preview/<port>/ route until an upstream guest server responds
+ *     (`isPreviewUpstreamResponse`) — between probes wait `warmupIntervalMs` OR
+ *     an external `wake()` (dev-server announce), whichever first. A probe
+ *     launched before the preview bridge is wired can hang in the SW ready-wait
+ *     up to its cap; waking on the announce re-probes immediately instead of
+ *     paying that cap + interval. A deadline with NO upstream response is
+ *     `unreachable` — never navigate: the SW's 503 error page commits like a
+ *     real document, so the commit phase cannot arbitrate a dead route (a dead
+ *     dev server used to show a LIVE preview and measure as a real boot).
+ *  2. NAVIGATE the frame after an upstream response, then confirm the document
  *     committed — checked immediately and on every wake/interval tick. A commit
  *     that never happens is `error` — distinct from `unreachable` so the UI
- *     never claims "the route responds" without an observed ok probe.
+ *     never claims "the route responds" without an observed upstream response.
  */
 export interface PreviewWarmupHooks {
-  /** One GET probe of the preview route; resolves true on `res.ok`, false on
-   * any failure (never throws — the caller's fetch wrapper owns that). */
+  /** One GET probe of the preview route; resolves true on any real upstream
+   * guest HTTP response (`isPreviewUpstreamResponse`), false on transport
+   * errors or fetch rejection (never throws — the caller's wrapper owns that). */
   readonly probe: (signal: AbortSignal) => Promise<boolean>;
   /** Remount the iframe and start navigation to the preview URL. */
   readonly navigate: () => Promise<void>;

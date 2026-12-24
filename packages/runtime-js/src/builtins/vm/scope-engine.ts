@@ -5,24 +5,56 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import {
+  addMessageRewrite,
+  restoreMessage,
+  setSourceColumn,
+} from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
 import { nodeError } from '../../internal/node-validators.ts';
+import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText } from '../host-async-hold.ts';
-import type { ScriptColumns } from './callsite-projection.ts';
-import { type ContextSource, rewriteIndirectEval, rewriteScript } from './context-source.ts';
-import { PREFIX, originalText, restoreMessage } from './context-text.ts';
+import { sourceColumn } from './callsite-projection.ts';
+import {
+  type ContextSource,
+  editedColumn,
+  rewriteContextScript,
+  rewriteIndirectEval,
+} from './context-source.ts';
+import { PREFIX, originalMessage, originalText } from './context-text.ts';
 import { RUNNER_NAMES, ScopeContext, UNINITIALISED, helperSource } from './scope-context.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
 import type { CompiledScript, ContextCodeGeneration, ContextObject, VmEngine } from './types.ts';
 
+/** The two rewrites of a script, last first. */
+interface Columns {
+  readonly edits: Int32Array;
+  readonly shifts: Int32Array;
+}
+
 interface Compiled {
   readonly source: ContextSource;
-  readonly columns: ScriptColumns;
+  readonly columns: Columns;
   readonly code: string;
   readonly run: (...args: unknown[]) => unknown;
 }
 
+addMessageRewrite(originalMessage);
+
 const contexts = new WeakMap<object, ScopeContext>();
+
+/** A script's columns live as long as its closures, which hold them (`RUNNER_NAMES.columns`). */
+const ended = new FinalizationRegistry<string>((url) => setSourceColumn(url, undefined));
+
+function sourceColumnOf(columns: Columns) {
+  const held = new WeakRef(columns);
+  return (line: number, column: number): number => {
+    const live = held.deref();
+    return live
+      ? sourceColumn(live.shifts, line, editedColumn(live.edits, line, column - 1) + 1)
+      : column;
+  };
+}
 
 function contextOf(sandbox: object, codeGeneration?: ContextCodeGeneration): ScopeContext {
   let context = contexts.get(sandbox);
@@ -41,14 +73,15 @@ const PARAMETERS = Object.values(RUNNER_NAMES).join();
 const SCOPE = `${PREFIX}w`;
 
 function compile(code: string, script: CompiledScript | undefined): Compiled {
+  const { source: text, shifts, mark } = rewriteScript(code, true);
   let source: ContextSource;
   try {
-    source = script ? rewriteScript(code) : rewriteIndirectEval(code);
+    source = script ? rewriteContextScript(text, mark) : rewriteIndirectEval(text, mark);
   } catch (error) {
     checkSyntax(code);
     throw new NotImplementedError('vm.rewrite.syntax', (error as Error).message);
   }
-  const columns = { columns: source.columns, restoreMessage };
+  const columns = { edits: source.columns, shifts: Int32Array.from(shifts) };
   const url =
     script &&
     hostScriptSourceURL(
@@ -56,8 +89,9 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
       script.filename,
       script.lineOffset ?? 0,
       script.columnOffset ?? 0,
-      columns,
+      sourceColumnOf(columns),
     );
+  if (url !== undefined) ended.register(columns, url);
   const helpers = source.helpers.map(([kind, name]) => helperSource(kind, name)).join('');
   return {
     source,

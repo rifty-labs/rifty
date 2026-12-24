@@ -65,5 +65,4 @@ Candidates:
   commands install. `jest` itself still stops at a dependency's install script.
 - (−) npm-client's semver code grows 4.6 → 19.0 KB min (1.8 → 6.1 KB gzip). Without
   COI a programmatic install and a saved open now fetch it; boot does not.
-- A removed package's directory still stays on disk:
-  `backlog/npm-client/stale-package-dir-on-version-change`.
+- A removed package's directory goes too since 2026-12-24 (`installed-tree-cleanup.ts`).

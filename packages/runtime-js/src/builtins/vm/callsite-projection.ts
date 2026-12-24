@@ -6,15 +6,6 @@
  */
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 
-/** Where `context-source.ts` moved a context script's text. */
-export interface ScriptColumns {
-  readonly columns: Int32Array;
-  /** Quotes the author's code again in an engine message of `error`. */
-  readonly restoreMessage: (error: unknown) => void;
-}
-
-type ColumnsOf = (script: number) => Int32Array | undefined;
-
 interface CallSiteLike {
   getScriptNameOrSourceURL(): unknown;
   getLineNumber(): number | null;
@@ -41,7 +32,6 @@ interface ScriptIdentity {
   readonly enclosingColumnOffset: number;
   /** A context script, run through `eval` by rifty and as itself by Node. */
   readonly context: boolean;
-  readonly columns: Int32Array | undefined;
 }
 
 export const SCHEME = 'rifty-vm://';
@@ -74,13 +64,75 @@ const NumberPrototypeToString = Number.prototype.toString;
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const HEX_RE = /^[0-9A-F]+$/;
 
+/** `[line, column, moved right by]…` of one script, in order: a line's first entry starts its shift. */
+type ColumnShifts = Int32Array;
+/** The source's column for one of the compiled text; both from 1. */
+export type SourceColumn = (line: number, column: number) => number;
+/** Rewritten scripts by `sourceURL`; a later load of the same file replaces its columns. */
+export type ShiftedScripts = Map<string, SourceColumn>;
+const MapPrototypeGet = Map.prototype.get;
+
+export function sourceColumn(shifts: ColumnShifts, line: number, column: number): number {
+  let low = 0;
+  let high = shifts.length / 3;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const at = shifts[mid * 3] as number;
+    if (at < line || (at === line && (shifts[mid * 3 + 1] as number) <= column)) low = mid + 1;
+    else high = mid;
+  }
+  const own =
+    low > 0 && shifts[(low - 1) * 3] === line
+      ? column - (shifts[(low - 1) * 3 + 2] as number)
+      : column;
+  if (shifts[low * 3] !== line) return own;
+  // Inside inserted text: the source it stands before.
+  const next = (shifts[low * 3 + 1] as number) - (shifts[low * 3 + 2] as number);
+  return own < next ? own : next;
+}
+
+function shiftedHandler(columnOf: SourceColumn, url: string): ProxyHandler<CallSiteLike> {
+  const source = (line: number | null, column: number | null): number | null =>
+    typeof line === 'number' && typeof column === 'number' ? columnOf(line, column) : column;
+  return {
+    get(target, key) {
+      switch (key) {
+        case 'getColumnNumber':
+          return () => source(target.getLineNumber(), target.getColumnNumber());
+        case 'getEnclosingColumnNumber':
+          return () => source(target.getEnclosingLineNumber(), target.getEnclosingColumnNumber());
+        case 'toString':
+          return () => {
+            const text = StringCtor(target.toString());
+            const line = target.getLineNumber();
+            const at = `${url}:${line}:`;
+            const raw = `${at}${target.getColumnNumber()}`;
+            const from = apply(StringPrototypeLastIndexOf, text, [raw]) as number;
+            if (from < 0) return text;
+            const column = source(line, target.getColumnNumber());
+            return `${apply(StringPrototypeSlice, text, [0, from])}${at}${column}${apply(StringPrototypeSlice, text, [from + raw.length])}`;
+          };
+      }
+      return targetMember(target, key);
+    },
+  };
+}
+
+// CallSite natives check their receiver: bind them to the real CallSite.
+function targetMember(target: CallSiteLike, key: PropertyKey): unknown {
+  const value: unknown = ReflectGet(target, key, target);
+  return typeof value === 'function' && key !== 'constructor'
+    ? apply(FunctionPrototypeBind, value, [target])
+    : value;
+}
+
 /** A trace with every offset-identity CallSite handed out as its projection. */
-export function projectTrace(trace: unknown, columnsOf: ColumnsOf): unknown {
+export function projectTrace(trace: unknown, shifted?: ShiftedScripts): unknown {
   if (!ArrayIsArray(trace)) return trace;
   let projected: unknown[] | undefined;
   for (let index = 0; index < trace.length; index++) {
     const site: unknown = trace[index];
-    const next = projectCallSite(site, columnsOf);
+    const next = projectCallSite(site, shifted);
     if (next === site) continue;
     projected ??= copyTrace(trace);
     projected[index] = next;
@@ -102,7 +154,7 @@ function copyTrace(trace: readonly unknown[]): unknown[] {
   return copy;
 }
 
-function projectCallSite(site: unknown, columnsOf: ColumnsOf): unknown {
+function projectCallSite(site: unknown, shifted: ShiftedScripts | undefined): unknown {
   if (
     typeof site !== 'object' ||
     site === null ||
@@ -111,9 +163,13 @@ function projectCallSite(site: unknown, columnsOf: ColumnsOf): unknown {
     return site;
   const callSite = site as CallSiteLike;
   if (typeof callSite.getScriptNameOrSourceURL !== 'function') return site;
-  const identity = parseIdentity(callSite.getScriptNameOrSourceURL(), columnsOf);
-  if (!identity) return site;
-  const proxy = runtimeProxy(callSite, projectionHandler(identity));
+  const url = callSite.getScriptNameOrSourceURL();
+  const identity = parseIdentity(url);
+  const columnOf = shifted && (apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined);
+  if (identity === undefined && columnOf === undefined) return site;
+  let proxy = callSite;
+  if (columnOf !== undefined) proxy = runtimeProxy(proxy, shiftedHandler(columnOf, url as string));
+  if (identity !== undefined) proxy = runtimeProxy(proxy, projectionHandler(identity));
   apply(WeakSetPrototypeAdd, projectedSites, [proxy]);
   return proxy;
 }
@@ -126,11 +182,7 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
           return () => shiftLine(identity.lineOffset, target.getLineNumber());
         case 'getColumnNumber':
           return () =>
-            shiftColumn(
-              identity.columnOffset,
-              target.getLineNumber(),
-              ownColumn(identity, target.getLineNumber(), target.getColumnNumber()),
-            );
+            shiftColumn(identity.columnOffset, target.getLineNumber(), target.getColumnNumber());
         case 'getEnclosingLineNumber':
           return () => shiftLine(identity.enclosingLineOffset, target.getEnclosingLineNumber());
         case 'getEnclosingColumnNumber':
@@ -138,11 +190,7 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
             shiftColumn(
               identity.enclosingColumnOffset,
               target.getEnclosingLineNumber(),
-              ownColumn(
-                identity,
-                target.getEnclosingLineNumber(),
-                target.getEnclosingColumnNumber(),
-              ),
+              target.getEnclosingColumnNumber(),
             );
         case 'getFunctionName':
           return () => functionName(identity, target);
@@ -163,43 +211,9 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
         case 'toString':
           return () => projectedToString(identity, target);
       }
-      const value: unknown = ReflectGet(target, key, target);
-      // CallSite natives check their receiver: bind them to the real CallSite.
-      return typeof value === 'function' && key !== 'constructor'
-        ? apply(FunctionPrototypeBind, value, [target])
-        : value;
+      return targetMember(target, key);
     },
   };
-}
-
-/** A column (from 0) of the rewritten code as the source's, by `ContextSource.columns`. */
-function sourceColumn(columns: Int32Array, line: number, column: number): number {
-  let low = 0;
-  let high = columns.length / 5;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    const at = columns[middle * 5] as number;
-    if (at < line || (at === line && (columns[middle * 5 + 1] as number) <= column))
-      low = middle + 1;
-    else high = middle;
-  }
-  const edit = (low - 1) * 5;
-  if (edit < 0 || columns[edit] !== line) return column;
-  const end = columns[edit + 2] as number;
-  // A call of a helper's result is placed at its parenthesis, a call of a name at the name.
-  return column <= end
-    ? (columns[edit + 3] as number)
-    : column - end + (columns[edit + 4] as number);
-}
-
-/** A column of the rewritten context script as its author's. */
-function ownColumn(
-  { columns }: ScriptIdentity,
-  line: number | null,
-  column: number | null,
-): number | null {
-  if (!columns || typeof line !== 'number' || typeof column !== 'number') return column;
-  return sourceColumn(columns, line, column - 1) + 1;
 }
 
 /** V8 names every nameless function of `eval`'d code `eval`; a context script is not that in Node. */
@@ -244,8 +258,7 @@ function projectedToString(identity: ScriptIdentity, target: CallSiteLike): stri
   // Unknown shape: keep the visible identity rather than guess a position.
   if (typeof line !== 'number' || typeof column !== 'number' || at < 0) return text;
   const shiftedLine = line + identity.lineOffset;
-  const shiftedColumn =
-    (ownColumn(identity, line, column) ?? column) + (line === 1 ? identity.columnOffset : 0);
+  const shiftedColumn = column + (line === 1 ? identity.columnOffset : 0);
   let location = identity.name || '<anonymous>';
   if (shiftedLine !== 0) {
     location += `:${shiftedLine}`;
@@ -261,7 +274,7 @@ function projectedToString(identity: ScriptIdentity, target: CallSiteLike): stri
   return `${head}${location}${apply(StringPrototypeSlice, text, [at + raw.length])}`;
 }
 
-function parseIdentity(url: unknown, columnsOf: ColumnsOf): ScriptIdentity | undefined {
+function parseIdentity(url: unknown): ScriptIdentity | undefined {
   if (typeof url !== 'string' || !apply(StringPrototypeStartsWith, url, [SCHEME])) return undefined;
   const match = apply(RegExpPrototypeExec, IDENTITY_RE, [url]) as RegExpExecArray | null;
   if (!match) return undefined;
@@ -278,7 +291,6 @@ function parseIdentity(url: unknown, columnsOf: ColumnsOf): ScriptIdentity | und
     enclosingLineOffset: lineOffset,
     enclosingColumnOffset: columnOffset,
     context: match[5] !== undefined,
-    columns: match[5] === undefined ? undefined : columnsOf(NumberCtor(match[5])),
   };
 }
 

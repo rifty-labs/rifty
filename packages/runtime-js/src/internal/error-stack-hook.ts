@@ -20,10 +20,13 @@
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import {
   SCHEME,
-  type ScriptColumns,
+  type ShiftedScripts,
+  type SourceColumn,
   encodeFilename,
   projectTrace,
+  sourceColumn,
 } from '../builtins/vm/callsite-projection.ts';
+import { withoutNames } from './async-context-text.ts';
 
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
@@ -33,8 +36,13 @@ interface StackHookOwner {
   readonly read: () => unknown;
   readonly write: (value: unknown) => void;
   readonly installProjection: () => boolean;
-  /** Keeps a rewritten script's columns while the script lives; its id for the script identity. */
-  readonly addColumns: (script: ScriptColumns) => number;
+  /** Scripts whose columns a rewrite moved. */
+  readonly shifted: ShiftedScripts;
+  /** Undo a rewrite in the engine's message, which quotes the running text. */
+  readonly messages: ((message: string) => string)[];
+  readonly restoreMessage: (error: unknown) => void;
+  /** An id no other context script of the realm has. */
+  readonly scriptId: () => number;
 }
 
 const owner: StackHookOwner =
@@ -62,6 +70,26 @@ export function installRealmStackHook(): void {
   owner.install();
 }
 
+/** The loader compiled `url` from a rewrite that moved these columns (none: the source's own). */
+export function setColumnShifts(url: string, shifts: readonly number[]): void {
+  const table = Int32Array.from(shifts);
+  setSourceColumn(
+    url,
+    table.length === 0 ? undefined : (line, column) => sourceColumn(table, line, column),
+  );
+}
+
+/** Where the columns of the script `url` were in its source; none: there. */
+export function setSourceColumn(url: string, column: SourceColumn | undefined): void {
+  if (column === undefined) {
+    owner.shifted.delete(url);
+    return;
+  }
+  owner.shifted.set(url, column);
+  // A guest's own hook (source-map-support) reads the columns too.
+  owner.installProjection();
+}
+
 /** The hook as assigned (projection wrappers unwrapped). */
 export function readPrepareStackTrace(): unknown {
   return owner.read();
@@ -80,10 +108,17 @@ export function installStackProjection(): boolean {
   return owner.installProjection();
 }
 
-/** Columns of a rewritten context script, held as long as `script` is (`callsite-projection.ts`). */
-export function addScriptColumns(script: ScriptColumns): number {
-  return owner.addColumns(script);
+/** Every message the engine makes from now on is read back by `original` too. */
+export function addMessageRewrite(original: (message: string) => string): void {
+  owner.messages.push(original);
 }
+
+/** The engine quotes the running text in `error`'s message: quote the source's. */
+export function restoreMessage(error: unknown): void {
+  owner.restoreMessage(error);
+}
+
+export const nextScriptId = (): number => owner.scriptId();
 
 /**
  * For a name V8 drops (`sourceURL` admits no whitespace): an identity stack frames read back as it.
@@ -96,6 +131,7 @@ export function spacedScriptSourceURL(filename: string): string | undefined {
 function createOwner(): StackHookOwner {
   const ErrorCtor = Error as unknown as { prepareStackTrace?: unknown };
   const apply = Reflect.apply;
+  const { hasOwn } = Object;
   const defineProperty = Reflect.defineProperty;
   const deleteProperty = Reflect.deleteProperty;
   const getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
@@ -106,26 +142,33 @@ function createOwner(): StackHookOwner {
   const WeakMapPrototypeHas = WeakMap.prototype.has;
   const WeakMapPrototypeSet = WeakMap.prototype.set;
 
-  const scripts = new Map<number, WeakRef<ScriptColumns>>();
-  const ended = new FinalizationRegistry<number>((id) => {
-    scripts.delete(id);
-  });
-  let lastScript = 0;
-  let restoreMessage: ScriptColumns['restoreMessage'] | undefined;
-  const MapPrototypeGet = Map.prototype.get;
-  const WeakRefPrototypeDeref = WeakRef.prototype.deref;
-  const columnsOf = (id: number): Int32Array | undefined => {
-    const ref = apply(MapPrototypeGet, scripts, [id]) as WeakRef<ScriptColumns> | undefined;
-    return ref && (apply(WeakRefPrototypeDeref, ref, []) as ScriptColumns | undefined)?.columns;
-  };
-
   /** Set by the first offset script; only offset identities are projected. */
   let projecting = false;
+  const shifted: ShiftedScripts = new Map();
+  const messages = [withoutNames];
+  let lastScript = 0;
+
+  function restoreMessage(error: unknown): void {
+    if (typeof error !== 'object' || error === null) return;
+    const message = getOwnPropertyDescriptor(error, 'message');
+    // An accessor's descriptor would read a guest's `Object.prototype.value`.
+    if (message === undefined || !hasOwn(message, 'value') || typeof message.value !== 'string')
+      return;
+    let value: string = message.value;
+    for (let i = 0; i < messages.length; i++) value = messages[i]?.(value) ?? value;
+    if (value !== message.value)
+      defineProperty(error, 'message', { __proto__: null, value } as PropertyDescriptor);
+  }
+
+  /** The trace at the source's positions, the message in the source's words. */
+  function project(error: unknown, trace: unknown): unknown {
+    if (shifted.size > 0) restoreMessage(error);
+    return projectTrace(trace, shifted);
+  }
 
   /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` over projected CallSites. */
   function defaultPrepareStackTrace(error: object, rawTrace: readonly unknown[]): string {
-    restoreMessage?.(error);
-    const trace = (projecting ? projectTrace(rawTrace, columnsOf) : rawTrace) as readonly unknown[];
+    const trace = (projecting ? project(error, rawTrace) : rawTrace) as readonly unknown[];
     let errorString: string;
     if (kIsNodeError in error) {
       const { name, code, message } = error as unknown as Record<string, unknown>;
@@ -178,8 +221,7 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-        restoreMessage?.(error);
-        return apply(hook, this, [error, projecting ? projectTrace(trace, columnsOf) : trace]);
+        return apply(hook, this, [error, projecting ? project(error, trace) : trace]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
@@ -188,6 +230,10 @@ function createOwner(): StackHookOwner {
   }
 
   return {
+    shifted,
+    messages,
+    restoreMessage,
+    scriptId: () => ++lastScript,
     format: defaultPrepareStackTrace,
     install() {
       if (getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace') !== undefined) return;
@@ -208,22 +254,16 @@ function createOwner(): StackHookOwner {
       if (value === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
       else ErrorCtor.prepareStackTrace = value;
     },
-    addColumns(script) {
-      restoreMessage = script.restoreMessage;
-      lastScript += 1;
-      scripts.set(lastScript, new WeakRef(script));
-      ended.register(script, lastScript);
-      return lastScript;
-    },
     installProjection() {
       if (isAccessorInstalled()) return true;
       const current = unwrap(ErrorCtor.prepareStackTrace);
       const installed = defineProperty(ErrorCtor, 'prepareStackTrace', {
+        __proto__: null,
         configurable: true,
         enumerable: false,
         get: getPrepareStackTrace,
         set: setPrepareStackTrace,
-      });
+      } as PropertyDescriptor);
       if (!installed) return false;
       assigned = current;
       projecting = true;

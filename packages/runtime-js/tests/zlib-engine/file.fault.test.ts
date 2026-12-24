@@ -87,6 +87,41 @@ describe('zlib.wasm', () => {
     expect(zlib.crc32(input)).toBe(native.crc32(input));
   });
 
+  it.each([
+    // unenv 2 (Nitro) in a browser bundle.
+    ["a bundler's process", async () => ({ env: {}, getBuiltinModule: () => undefined })],
+    // A second copy of rifty loaded by a program: that process's `fs` is the program's.
+    [
+      'a rifty process',
+      async () => new (await import('../../src/builtins/process.ts')).NodeProcess(),
+    ],
+  ])("%s has no Node's fs: the read is left to the request", async (_name, foreignProcess) => {
+    const process = await foreignProcess();
+    vi.resetModules();
+    const bytes = readFileSync(FILE);
+    const requested: string[] = [];
+    class BrowserRequest {
+      status = 0;
+      response: unknown;
+      open(_method: string, url: string) {
+        requested.push(url);
+      }
+      send() {
+        this.status = 200;
+        this.response = Uint8Array.from(bytes).buffer;
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', BrowserRequest);
+    vi.stubGlobal('process', process);
+    const importing = import('../../src/internal/asset-file.ts');
+    const { loadAsset } = await importing.finally(() => vi.unstubAllGlobals());
+    const url = 'https://rifty.test/zlib.wasm';
+    (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = 'https://rifty.test';
+    const file = { name: 'zlib.wasm', neededBy: 'node:zlib', sibling: () => url };
+    expect(loadAsset(file, (read) => Buffer.from(read as ArrayBuffer).equals(bytes))).toBe(true);
+    expect(requested).toEqual([url]);
+  });
+
   // isomorphic-git tries the class, drops the promise of its close() and deflates by itself on a throw.
   it('CompressionStream and DecompressionStream throw where they are made', async () => {
     const web = { CompressionStream, DecompressionStream };

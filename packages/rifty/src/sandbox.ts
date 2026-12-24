@@ -1,4 +1,3 @@
-import { bridgeCrossRealmPreview, registerPort, unregisterPort } from '@riftydev/net';
 import {
   type RuntimeController,
   type RuntimeFs,
@@ -17,12 +16,7 @@ import {
   captureRuntimeStartupOptions,
   spawnToolchainRuntime,
 } from '@riftydev/runtime-js/internal';
-import {
-  type SerializedRequest,
-  type SerializedResponse,
-  type SyncFsBridge,
-  setupPreviewBridge,
-} from '@riftydev/service-worker';
+import type { SyncFsBridge } from '@riftydev/service-worker';
 import type { CapabilityCheck } from './capabilities.ts';
 import { freezeDeep } from './freeze-deep.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
@@ -34,10 +28,13 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { sandboxRegistry } from './sandbox-registry.ts';
+import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
 import {
   PREVIEW_BASE,
   bootServiceWorker,
   connectChildBridge,
+  isHardReloaded,
+  mountToolchainPreview,
   previewCapability,
   previewRefusal,
 } from './sandbox-service-worker.ts';
@@ -192,6 +189,7 @@ export interface Sandbox {
 export interface ToolchainSandbox extends Sandbox {
   project(options: SandboxProjectOptions): SandboxProject;
   readonly toolchain: SandboxToolchain;
+  /** Of a live sandbox, as of the read: a Service Worker may take the page over after the opening. */
   readonly capabilityReport: SandboxCapabilityReport;
   restart(options: SandboxRestartOptions): Promise<SandboxRestartReport>;
   /** Replace the Worker without relaunching its resident; host owns the preview element. */
@@ -264,8 +262,8 @@ export const COI_REQUIRED_MESSAGE =
  *
  * Boot order is load-bearing and matches the playground: COI must hold before
  * any SAB-backed IPC, and the VFS surface must exist before the first `fs.*`.
- * Toolchain mode starts its Worker while the service worker registers, unless
- * `workerUrl` is a `blob:`; the opening settles after both.
+ * Toolchain mode starts its Worker while the service worker registers; after it
+ * for a `blob:` `workerUrl` and on a hard-reloaded page. The opening settles after both.
  * Degradations are non-fatal and surfaced on the result — VFS init failure
  * falls back to memory (`vfs.reason`), SW registration failure sets `swError`.
  *
@@ -341,10 +339,13 @@ async function bootSandbox(
     });
     const workerUrl = String(options.toolchain.workerUrl);
     const registry = sandboxRegistry(options.toolchain);
+    const lookup = isHardReloaded(options);
+    const hardReloaded = lookup && (await lookup);
     // Both start now: neither needs the other before `toolchainReady`. The opening settles after both.
     const serviceWorker = bootServiceWorker(options, deps.registerSw, logger);
     // Firefox: a `blob:` Worker and its children never reach a Service Worker that came later.
-    if (workerUrl.startsWith('blob:')) await serviceWorker;
+    // Chromium may lose the script of a Worker asked for while a deploy takes the page (ADR-0642).
+    if (hardReloaded || workerUrl.startsWith('blob:')) await serviceWorker;
     return bootToolchainSandbox(
       {
         ...startup,
@@ -389,33 +390,6 @@ async function bootSandbox(
 
 function previewUrl(port: number): string {
   return `${PREVIEW_BASE}${port}/`;
-}
-
-function mountToolchainPreview(port: number, ownerToken: string): () => void {
-  const bridge = bridgeCrossRealmPreview(port);
-  registerPort(port, bridge);
-  const tearSw = setupPreviewBridge(
-    async (request: SerializedRequest): Promise<SerializedResponse> => {
-      const response = await bridge.dispatchStruct({
-        url: request.url,
-        method: request.method,
-        headers: request.headers,
-        body: request.body ?? null,
-      });
-      return {
-        status: response.status,
-        statusText: response.statusText,
-        headers: Object.fromEntries(response.headers),
-        body: response.body,
-      };
-    },
-    { ownerToken, ports: [port] },
-  );
-  return (): void => {
-    tearSw();
-    unregisterPort(port);
-    bridge.dispose();
-  };
 }
 
 function logToolchainStartup(
@@ -500,6 +474,7 @@ async function bootToolchainSandbox(
     detachCurrent();
     detachCurrent = current.on((event) => {
       if (event.type === 'exit' && event.reason === 'error') {
+        markCrashed(current);
         if (pendingWrites > 0) unflushedMarker = true;
         tearPreview?.();
         tearPreview = null;
@@ -511,12 +486,6 @@ async function bootToolchainSandbox(
 
   function assertLive(): void {
     if (disposed) throw new Error('Sandbox is disposed');
-  }
-
-  function restartBusyError(): Error {
-    const error = new Error('sandbox restart is already active');
-    error.name = 'SandboxRestartBusyError';
-    return error;
   }
 
   function assertOperable(): void {
@@ -633,10 +602,10 @@ async function bootToolchainSandbox(
     events.clear();
   }
 
-  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart });
+  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
 
   async function replaceWorker(
-    operation: { readonly restart: SandboxRestartOptions } | { readonly stop: true },
+    operation: { restart: SandboxRestartOptions; flush?: true } | { readonly stop: true },
   ): Promise<SandboxRestartReport> {
     assertLive();
     if (restarting) throw restartBusyError();
@@ -657,6 +626,8 @@ async function bootToolchainSandbox(
           throw new TypeError('sandbox restart beforeStart must be a function');
         }
         relaunch = { preview, beforeStart };
+        const flushed = operation.flush ? flushBeforeRestart(current) : true;
+        if (flushed !== true && !(await flushed)) unflushedMarker = true;
       } else {
         residentRequest = null;
       }
@@ -734,7 +705,7 @@ async function bootToolchainSandbox(
           }
           if (target !== current) return 'replaced';
           unflushedMarker = true;
-          await restart({ preview: { src: '' } });
+          await replaceWorker({ restart: { preview: { src: '' } } });
           return 'replaced';
         },
       });
@@ -744,31 +715,33 @@ async function bootToolchainSandbox(
     },
     capabilities: options.capabilities,
     toolchain,
-    capabilityReport: freezeDeep({
-      ...TOOLCHAIN_CAPABILITY_REPORT,
-      features: [
-        ...TOOLCHAIN_CAPABILITY_REPORT.features.map((feature) =>
-          feature.feature.startsWith('child_process.spawn') && childBridge === null
-            ? {
-                feature: feature.feature,
-                status: 'throwing' as const,
-                error: {
-                  name: 'NotImplementedError' as const,
-                  feature: 'child_process.spawn.service-worker',
-                },
-              }
-            : previewCapability(sw, feature),
-        ),
-        options.vmEngine === 'quickjs'
-          ? { feature: 'node:vm', status: 'working' as const }
-          : {
-              feature: 'node:vm',
-              status: 'degraded' as const,
-              warning:
-                "rewrite engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
-            },
-      ],
-    }),
+    get capabilityReport() {
+      return freezeDeep({
+        ...TOOLCHAIN_CAPABILITY_REPORT,
+        features: [
+          ...TOOLCHAIN_CAPABILITY_REPORT.features.map((feature) =>
+            feature.feature.startsWith('child_process.spawn') && childBridge === null
+              ? {
+                  feature: feature.feature,
+                  status: 'throwing' as const,
+                  error: {
+                    name: 'NotImplementedError' as const,
+                    feature: 'child_process.spawn.service-worker',
+                  },
+                }
+              : previewCapability(sw, feature),
+          ),
+          options.vmEngine === 'quickjs'
+            ? { feature: 'node:vm', status: 'working' as const }
+            : {
+                feature: 'node:vm',
+                status: 'degraded' as const,
+                warning:
+                  "rewrite engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
+              },
+        ],
+      });
+    },
     ...(sw.swError === undefined ? {} : { swError: sw.swError }),
     restart,
     stopResident() {

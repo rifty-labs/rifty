@@ -28,7 +28,8 @@ names to a context. Three ways out were measured on 2026-12-23:
    objects are the context's own. `Map`, typed arrays and the rest stay the realm's: V8 makes their instances itself
    (`Map.groupBy`, `[]`, errors), so own copies would make `instanceof` false inside the context.
 3. No line moves; columns, source text (`Function.prototype.toString`) and quoted code in messages are mapped back
-   where they are read (ADR-0450's owner, the `toString` mask, `catch`).
+   where they are read (ADR-0450's owner, the `toString` mask, `catch`). The async context rewrite (ADR-0636) runs on the
+   source before this one; both share that way back.
 4. Compiled scripts are kept, 16M characters at most: a test runner makes the same scripts again for each file.
 5. The engine is a file, `vm-engine.js` (35 KB, 11 KB gzipped), read by the first context or script (ADR-0640's
    way): in the bundle it cost every start 5.9 KB gzipped. A guest may have changed its globals by then, so the bundle keeps

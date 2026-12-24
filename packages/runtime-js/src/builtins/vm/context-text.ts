@@ -23,6 +23,7 @@ const UNDO: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`${VM}\\.e\\(\\(`, 'gu'), ''],
   [new RegExp(`${VM}\\.[oyk]\\(`, 'gu'), ''],
   [new RegExp(`${VM}\\.E`, 'gu'), 'eval'],
+  [new RegExp(`${VM}\\.a\\b`, 'gu'), 'ª'],
   [new RegExp(`${VM}j`, 'gu'), 'import'],
   [new RegExp(`${VM}u`, 'gu'), 'undefined'],
 ];
@@ -40,17 +41,8 @@ const MESSAGE: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`${VM}\\.[A-Za-z]\\(\\.\\.\\.\\)`, 'gu'), '(intermediate value)'],
 ];
 
-const { apply, getOwnPropertyDescriptor } = Reflect;
-const { includes } = String.prototype;
-
 /** The engine quotes the running code in a message (`x.y is not a function`): quote the author's. */
-export function restoreMessage(error: unknown): void {
-  if (typeof error !== 'object' || error === null) return;
-  const message = getOwnPropertyDescriptor(error, 'message');
-  if (typeof message?.value !== 'string' || !apply(includes, message.value, [PREFIX])) return;
-  const value = MESSAGE.reduce(
-    (text, [quoted, original]) => text.replace(quoted, original),
-    message.value,
-  );
-  Reflect.defineProperty(error, 'message', { ...message, value });
+export function originalMessage(message: string): string {
+  if (!message.includes(PREFIX)) return message;
+  return MESSAGE.reduce((text, [quoted, original]) => text.replace(quoted, original), message);
 }
