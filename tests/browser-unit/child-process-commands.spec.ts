@@ -129,7 +129,7 @@ const status = async () => {
     await run('cd ../lib');
     expect(await run('node rename.cjs')).toBe('128 "" Not implemented: git.gitfile\n'.repeat(2));
     expect((await execLine(page, 'git branch -m taken')).exit).toBe(128);
-    expect(await run('cd .. && git branch --show-current')).toBe('main\n');
+    expect(await run('cd .. && git branch --show-current')).toBe('topic\n');
   } finally {
     await closeOwner(page);
   }
