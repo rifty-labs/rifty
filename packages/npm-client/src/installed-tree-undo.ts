@@ -37,7 +37,8 @@ export async function treeUndo(
   const isThere = async (path: string) => {
     if (await vfs.exists(at(path))) return true;
     const slash = path.lastIndexOf('/');
-    return (await names(path.slice(0, slash)).catch(() => [])).includes(path.slice(slash + 1));
+    const beside = await names(path.slice(0, slash)).catch((): string[] => []);
+    return beside.includes(path.slice(slash + 1));
   };
   /** Every place the install takes, in order: where what stood there is now, null for nothing. */
   const moves: (readonly [path: string, aside: string | null])[] = [];
