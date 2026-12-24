@@ -246,10 +246,10 @@ async function send(
     if (reason === undefined) throw error;
     return { ...ref, status: 'remote rejected', reason };
   }
-  if (!tracks) {
-    if (before === undefined) await git.deleteRef({ ...repo, ref: written });
-    else await git.writeRef({ ...repo, ref: written, value: before, force: true });
-  }
+  if (before !== undefined)
+    await git.writeRef({ ...repo, ref: written, value: before, force: true });
+  // Of a deleted branch it leaves the packed one.
+  else if (!tracks || src === undefined) await git.deleteRef({ ...repo, ref: written });
   return ref;
 }
 

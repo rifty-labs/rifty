@@ -428,6 +428,17 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) => r.git('config', 'remote.origin.mirror', '00'),
     [p('origin', 'main')],
   ],
+  'a server that takes no rewritten branch: -f is refused, without the advice to pull': [
+    (r, up) => {
+      sent(r).git('commit', '-q', '--amend', '-m', 'new');
+      up.git('config', 'receive.denyNonFastForwards', 'true');
+    },
+    [p('-f', 'origin', 'main')],
+  ],
+  'a deleted branch leaves no packed tracking ref': [
+    (r) => r.git('push', '-q', 'origin', 'main', 'main:x').git('pack-refs', '--all'),
+    [p('origin', '-d', 'x')],
+  ],
   'options git does not have': [(r) => r, [p('--nope'), p('-Z')]],
 };
 

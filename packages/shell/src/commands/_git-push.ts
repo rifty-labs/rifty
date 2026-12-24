@@ -202,7 +202,9 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
   if (refused.length === 0) return 0;
   ctx.stderr.write(`error: failed to push some refs to '${url}'\n`);
   const head = branch === undefined ? undefined : `refs/heads/${branch}`;
-  const [, advice = ''] = ADVICE.find(([is]) => refused.some((ref) => is(ref, head))) ?? [];
+  // For what was not sent; the server says its own.
+  const kept = refused.filter(({ status }) => status === 'rejected');
+  const [, advice = ''] = ADVICE.find(([is]) => kept.some((ref) => is(ref, head))) ?? [];
   if (advice !== '')
     ctx.stderr.write(
       advice
