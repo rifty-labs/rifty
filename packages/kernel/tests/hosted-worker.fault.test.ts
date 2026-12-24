@@ -486,18 +486,16 @@ describe('a hosted child process', () => {
     handle.stderr().on('data', (chunk) => {
       text += new TextDecoder().decode(chunk as Uint8Array);
     });
-    let closed: unknown;
-    handle.once('close', (...outcome) => {
-      closed = outcome;
-    });
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    const next = new Promise((resolve) => handle.once('message', resolve));
     announceWorkerReport(realm.spec.outputState);
     sealWorkerOutput(realm.spec.outputState);
     realm.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code: 3 });
-    // The host is busy: a direct port's frame is taken long before.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(closed).toBeUndefined();
+    // Its parent has taken the exit once it takes what follows on that port; the host is busy yet.
+    realm.spec.stdio.ipc.postMessage({ kind: 'ipc:message', payload: 'after the exit' });
+    expect(await Promise.race([next, closed])).toBe('after the exit');
     fail(realm, 'boom');
-    await vi.waitFor(() => expect(closed).toEqual([3, null]));
+    expect(await closed).toEqual([3, null]);
     expect(text).toBe('Uncaught Error: boom\n');
   });
 
