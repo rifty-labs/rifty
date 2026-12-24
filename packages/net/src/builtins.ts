@@ -3,7 +3,7 @@
  * `@riftydev/io` from above (ADR-0035): runtime-* must not depend on net.
  */
 import { type BuiltinGroup, registerHttpBuiltinFactory, registerHttpTls } from '@riftydev/io';
-import { dropClaims, releasePort } from './cross-realm/port-claim.ts';
+import { claimedPorts, releasePort } from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
 import http from './http/index.ts';
@@ -13,9 +13,9 @@ import net, { type Server, inheritServer } from './net.ts';
 import {
   type PortRegistrationOwner,
   bindPortRegistrationOwner,
-  dropHolds,
-  isPortRegisteredBy,
   listPorts,
+  openHandles,
+  portsHoldLoop,
   unregisterPort,
 } from './registry.ts';
 
@@ -154,12 +154,23 @@ export function createNetBuiltinOverrides(
   ]);
 }
 
-/** The program ended: the OS closes its ports, those still binding too, and its connections. */
-export function closeOwnedPorts(owner: PortRegistrationOwner): void {
-  dropClaims(owner);
-  dropHolds(owner);
-  for (const port of listPorts().filter((port) => isPortRegisteredBy(port, owner))) {
-    releasePort(port);
-    unregisterPort(port);
-  }
+/**
+ * The servers and connections one program opens in a realm that runs several, one after another.
+ * What the realm had open or was binding before it is not the program's.
+ */
+export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
+  const handles = () => new Set<unknown>([...openHandles(), ...claimedPorts()]);
+  const before = handles();
+  return {
+    holdLoop: () => portsHoldLoop(before),
+    /** Closes its ports. `true`: a bind or a request is still open, only the realm's end stops it. */
+    end() {
+      for (const port of listPorts()) {
+        if (before.has(port)) continue;
+        releasePort(port);
+        unregisterPort(port);
+      }
+      return [...handles()].some((handle) => !before.has(handle));
+    },
+  };
 }

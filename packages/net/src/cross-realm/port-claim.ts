@@ -20,7 +20,6 @@ import { openHostBroadcastChannel } from '@riftydev/io';
  * bump (the `claim`/`claim-deny` frames are additive — ADR-0031).
  */
 
-import type { PortRegistrationOwner } from '../port-registrations.ts';
 import { channelNameFor } from '../ws/channel.ts';
 import {
   PREVIEW_PORT_FRAME_VERSION,
@@ -75,12 +74,7 @@ function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
 
 const claiming = new Map<
   number,
-  {
-    readonly won: Promise<boolean>;
-    readonly abandon: () => void;
-    readonly drop: () => void;
-    readonly owner: PortRegistrationOwner | undefined;
-  }
+  { readonly won: Promise<boolean>; readonly abandon: () => void }
 >();
 
 /** This realm has an open claim on `port`: another `listen` of it here is refused, as in Node. */
@@ -88,14 +82,14 @@ export function isPortClaimed(port: number): boolean {
   return claiming.has(port);
 }
 
+/** Ports being bound: no server listens on them yet. */
+export function claimedPorts(): readonly number[] {
+  return [...claiming.keys()];
+}
+
 /** The server was closed before its claim settled: the port is free at once. */
 export function abandonClaim(port: number): void {
   claiming.get(port)?.abandon();
-}
-
-/** An ended program's claims never settle: nothing of it hears of them in the next one. */
-export function dropClaims(owner: PortRegistrationOwner): void {
-  for (const claim of claiming.values()) if (claim.owner === owner) claim.drop();
 }
 
 /**
@@ -114,26 +108,22 @@ export async function claimWon(port: number): Promise<boolean> {
  */
 export function claimPort(
   port: number,
-  opts: { readonly windowMs?: number; readonly owner?: PortRegistrationOwner | undefined } = {},
+  opts: { readonly windowMs?: number } = {},
 ): Promise<boolean> {
   const windowMs = opts.windowMs ?? defaultClaimWindowMs;
   const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
   const myId = nextClaimId();
 
   let abandon!: () => void;
-  let drop!: () => void;
   const won = new Promise<boolean>((resolve) => {
     let settled = false;
 
-    const stop = (): void => {
+    const finish = (won: boolean): void => {
+      if (settled) return;
       settled = true;
       claiming.delete(port);
       clearTimeout(timer);
       channel.removeEventListener('message', onMessage as EventListener);
-    };
-    const finish = (won: boolean): void => {
-      if (settled) return;
-      stop();
       if (won)
         startOwnerAnswerer(port, channel); // keep the channel to answer future claims
       else channel.close();
@@ -151,10 +141,6 @@ export function claimPort(
     };
 
     abandon = () => finish(false);
-    drop = () => {
-      stop();
-      channel.close();
-    };
     channel.addEventListener('message', onMessage as EventListener);
     const timer = setTimeout(() => finish(true), windowMs);
     channel.postMessage({
@@ -164,7 +150,7 @@ export function claimPort(
       id: myId,
     } satisfies PreviewPortFrame);
   });
-  claiming.set(port, { won, abandon, drop, owner: opts.owner });
+  claiming.set(port, { won, abandon });
   return won;
 }
 

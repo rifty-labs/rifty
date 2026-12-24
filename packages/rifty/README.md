@@ -568,7 +568,8 @@ lasts one invocation. Ending or destroying that stream affects later bins.
 
 A property that cannot
 be restored or a new or changed non-configurable global replaces the Worker
-after a successful flush. For example, loading `graceful-fs` directly or via
+after a successful flush. So does a `runBin` that exits with a request to its
+server open or its `listen()` unsettled. For example, loading `graceful-fs` directly or via
 ExcelJS installs a non-configurable queue. Subscribers to `sandbox.runtime.on`
 see `exit` with reason `reset`, then `ready`, before `project.run` completes
 with `worker: 'replaced'`. The exit code, output and flushed files stand.

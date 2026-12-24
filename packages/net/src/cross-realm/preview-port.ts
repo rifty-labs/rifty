@@ -24,7 +24,7 @@ import {
   decompressHost,
   normalizePreviewPrefix,
 } from '@riftydev/io';
-import { type PortHandler, kPreviewBridge, registrations } from '../port-registrations.ts';
+import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
 import * as exchanges from './answer-until-drained.ts';
 import {
@@ -590,21 +590,16 @@ export function serveCrossRealmPreview(
     }
   };
 
-  const owner = () => registrations.get(port)?.owner;
-  const stop = exchanges.answerUntilDrained(
-    channel,
-    (data, out) => {
-      const frame = data as PreviewPortFrame;
-      if (frame.type === 'probe')
-        channel.postMessage({
-          type: 'unseen',
-          requestId: frame.requestId,
-        } satisfies PreviewPortFrame);
-      if (frame.type !== 'request') return undefined;
-      return exchanges.answerClient(channel, frame, (client) => answer(frame, client), out);
-    },
-    owner,
-  );
+  const stop = exchanges.answerUntilDrained(channel, (data, out) => {
+    const frame = data as PreviewPortFrame;
+    if (frame.type === 'probe')
+      channel.postMessage({
+        type: 'unseen',
+        requestId: frame.requestId,
+      } satisfies PreviewPortFrame);
+    if (frame.type !== 'request') return undefined;
+    return exchanges.answerClient(channel, frame, (client) => answer(frame, client), out);
+  });
   const release = holdPort(port);
   return () => {
     stop();

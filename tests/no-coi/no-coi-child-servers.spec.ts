@@ -143,6 +143,8 @@ test('no-COI: a bin that ends with its server open closes the port; one that lis
   test.setTimeout(120_000);
   // Node: two processes, one after the other. The second asks from a child of its own.
   const files = {
+    'same.cjs': `const http = require('http'), { Server } = require('net');
+process.exitCode = process.getBuiltinModule('http') === http && http.createServer() instanceof Server ? 14 : 15;`,
     'left.cjs': `require('node:http').createServer((q, s) => s.end('left')).listen(4575, () => process.exit(5));`,
     'ask.cjs': `require('node:http').get('http://localhost:4575', (r) => { r.resume(); console.log('answered'); }).on('error', (e) => console.log(e.code));`,
     'next.cjs': `require('node:child_process').execFile('node', ['ask.cjs'], (e, out) => { process.exitCode = out.trim() === 'ECONNREFUSED' ? 3 : 7; });`,
@@ -151,16 +153,19 @@ test('no-COI: a bin that ends with its server open closes the port; one that lis
     'early.cjs': `require('node:http').createServer().on('error', () => process.exit(9)).listen(4575); setTimeout(() => process.exit(6), 5);`,
     'again.cjs': `const c = require('node:child_process').spawn('node', ['server.js']); c.stdout.once('data', () => c.kill()); c.on('close', (code, signal) => { process.exitCode = signal === 'SIGTERM' ? 8 : 7; });`,
     'server.js': `require('node:http').createServer().listen(4575, () => console.log('up'));`,
-    // Exits with a client's request open: `serve` after it is held by its own server alone.
-    'gone.cjs': `require('node:http').createServer(() => process.exit(12)).listen(4575, () => require('node:child_process').spawn('node', ['ask.cjs']));`,
+    // Exits with a client's request open: `serve` after it is held by its own server alone, and
+    // the end of that request is not heard in it.
+    'gone.cjs': `const s = process.getBuiltinModule('http').createServer((q, r) => { r.on('close', () => process.exit(9)); s.close(); process.exit(12); }).listen(4575, () => require('node:child_process').spawn('node', ['ask.cjs']));`,
     'unref.cjs': `process.exitCode = 13; require('node:http').createServer().listen(4575).unref();`,
-    'page.cjs': `require('node:http').get('http://localhost:4577', (r) => { r.resume(); process.exitCode = r.statusCode === 200 ? 10 : 11; });`,
+    'page.cjs': `require('node:http').get('http://localhost:4577', (r) => { r.resume(); process.exitCode = r.statusCode === 200 ? 10 : 11; }).on('error', () => process.exit(11));`,
     'wait.cjs': 'setTimeout(() => {}, 300);',
+    // Its bind waits for the page's, still open, and would be refused in the next bin.
+    'refused.cjs': `require('node:http').createServer().on('error', () => process.exit(9)).listen(4577); process.exit(5);`,
   };
   // Only the server holds `serve`: its timer is unref'd.
-  const names = ['left', 'next', 'serve', 'early', 'again', 'gone', 'serve', 'unref'];
+  const names = ['same', 'left', 'next', 'serve', 'early', 'again', 'gone', 'serve', 'unref'];
   const node = await onNode(files, names.map((name) => `node ${name}.cjs; echo $?`).join('; '));
-  expect(node.out).toBe('5\n3\n4\n6\n8\n12\n4\n13\n');
+  expect(node.out).toBe('14\n5\n3\n4\n6\n8\n12\n4\n13\n');
   await page.goto('/no-coi-harness.html');
   const seen = await page.evaluate(
     async ({ root, files, names }) => {
@@ -180,7 +185,7 @@ test('no-COI: a bin that ends with its server open closes the port; one that lis
         const binPath = `/app/node_modules/.bin/${name}`;
         return (await sandbox.toolchain.runBin({ cwd: '/app', binPath, args: [] })).exitCode;
       };
-      for (const name of [...names, 'wait', 'page'])
+      for (const name of [...names, 'wait', 'page', 'refused'])
         await sandbox.fs.writeFile(
           `/app/node_modules/.bin/${name}`,
           `#!/usr/bin/env node\nimport('../../${name}.cjs');\n`,
@@ -188,18 +193,25 @@ test('no-COI: a bin that ends with its server open closes the port; one that lis
       const codes: number[] = [];
       for (const name of names) codes.push(await run(name));
       // A server of the page's own code, still binding when a bin starts, is not the bin's.
-      await sandbox.runtime.eval(
-        `require('node:http').createServer((q, s) => s.end('page')).listen(4577);`,
-      );
-      // Held by that server, `wait` would never end.
-      const beside = [await run('wait'), await run('page')];
+      const listen = () =>
+        sandbox.runtime.eval(
+          `require('node:http').createServer((q, s) => s.end('page')).listen(4577);`,
+        );
+      await listen();
+      const refused = [await run('refused'), await run('wait')];
+      await listen();
+      // Held by that server, `wait` would never end. It outlives a bin that left its own server
+      // open, not one that left a request open: that one ends with the realm.
+      const beside: number[] = [];
+      for (const name of ['wait', 'page', 'left', 'page', 'gone', 'page'])
+        beside.push(await run(name));
       sandbox.dispose();
-      return { codes, beside };
+      return { codes, refused, beside };
     },
     { root, files, names },
   );
   expect(`${seen.codes.join('\n')}\n`).toBe(node.out);
-  expect(seen).toMatchObject({ beside: [0, 10] });
+  expect(seen).toMatchObject({ refused: [5, 0], beside: [0, 10, 5, 10, 12, 11] });
 });
 
 test("no-COI: what a child's 'exit' listener queues, and a file a command's one writes", async ({

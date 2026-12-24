@@ -96,33 +96,31 @@ export function listPorts(): number[] {
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
 export const connectionClosed = new WeakMap<Request, Promise<void>>();
 
-/** By the program whose server it is, in a realm that runs several one after the other. */
-const holds = new Map<object, PortRegistrationOwner | undefined>();
+const holds = new Set<object>();
 
 /** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */
-export function holdLoop(owner?: PortRegistrationOwner): () => void {
+export function holdLoop(): () => void {
   const hold = {};
-  holds.set(hold, owner);
+  holds.add(hold);
   return () => void holds.delete(hold);
-}
-
-/** The program ended: what it left unanswered holds no later one. */
-export function dropHolds(owner: PortRegistrationOwner): void {
-  for (const [hold, by] of holds) if (by === owner) holds.delete(hold);
 }
 
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
 export const bridgeHold = new WeakMap<Request, () => void>();
 
+/** Open ports and holds, as `portsHoldLoop` takes those of an earlier program. */
+export function openHandles(): Set<unknown> {
+  return new Set<unknown>([...registrations.keys(), ...holds]);
+}
+
 /**
  * A listening server holds its process's event loop, unless the program called `unref()` on it.
- * `owner`: only of that program's servers.
+ * `before`: what the realm had open when the program started is not the program's.
  */
-export function portsHoldLoop(owner?: PortRegistrationOwner): boolean {
-  const own = (by?: PortRegistrationOwner) => owner === undefined || by === owner;
-  for (const by of holds.values()) if (own(by)) return true;
-  for (const { holdsLoop, owner: by } of registrations.values())
-    if (own(by) && (holdsLoop?.() ?? true)) return true;
+export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
+  for (const hold of holds) if (!before?.has(hold)) return true;
+  for (const [port, { holdsLoop }] of registrations)
+    if (!before?.has(port) && (holdsLoop?.() ?? true)) return true;
   return false;
 }
 

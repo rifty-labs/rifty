@@ -258,7 +258,9 @@ function bind(server: Server, requested: number): void {
   // In Node the earlier `listen` has bound: its outcome comes first, and whoever waits for the port
   // hears it before an unheard refusal ends the process.
   if (isPortClaimed(requested)) {
+    const release = holdLoop();
     void claimWon(requested)
+      .finally(release)
       .then(refuse)
       .catch((err) =>
         loopTask(() => {
@@ -295,9 +297,7 @@ function bind(server: Server, requested: number): void {
     }
   };
   // Out of the promise: what a listener throws is the program's `uncaughtException`.
-  void claimPort(requested, { owner: portRegistrationOwner(server) }).then((won) =>
-    deferTick(() => claimed(won)),
-  );
+  void claimPort(requested).then((won) => deferTick(() => claimed(won)));
 }
 
 /** `'connection'`, then `next`: also after a listener that threw, which is uncaught first. */
@@ -336,7 +336,7 @@ export function openConnection(server: Server, localPort: number): Connection {
   }
   server._connections++;
   server[kHolding]++;
-  const release = holdLoop(portRegistrationOwner(server));
+  const release = holdLoop();
   let holds = true;
   const answered = (): void => {
     if (!holds) return;

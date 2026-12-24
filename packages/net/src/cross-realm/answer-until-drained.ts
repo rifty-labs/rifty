@@ -1,24 +1,22 @@
 import { openHostBroadcastChannel } from '@riftydev/io';
-import { type PortRegistrationOwner, bridgeHold, connectionClosed, holdLoop } from '../registry.ts';
+import { bridgeHold, connectionClosed, holdLoop } from '../registry.ts';
 import { onRealmDeath } from './realm-life.ts';
 
 /**
  * Answers every message of `channel` until the returned teardown, idempotent. A port can be given
  * up while a request is answered (`server.close()` in a handler, inside `answer` itself): the
  * channel, and the process, stay until that answer is out. `answer` returns undefined for a
- * message it ignores; it can end after its answer is out, which it says by `out`. `owner`: whose
- * process it holds.
+ * message it ignores; it can end after its answer is out, which it says by `out`.
  */
 export function answerUntilDrained(
   channel: BroadcastChannel,
   answer: (data: unknown, out: () => void) => Promise<void> | undefined,
-  owner: () => PortRegistrationOwner | undefined,
 ): () => void {
   let torn = false;
   let answering = 0;
   const onMessage = async (event: MessageEvent): Promise<void> => {
     if (torn) return;
-    const release = holdLoop(owner());
+    const release = holdLoop();
     answering++;
     try {
       await answer(event.data, release);

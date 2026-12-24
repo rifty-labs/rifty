@@ -4,12 +4,11 @@
  * has no registry route, no resident bin and no port to wait for.
  */
 import { installHttpRegistry, listPorts, portsHoldLoop } from '@riftydev/net';
-import { closeOwnedPorts, createNetBuiltinOverrides } from '@riftydev/net/internal/builtins';
+import { openProgramNet } from '@riftydev/net/internal/builtins';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   type RunNodeEntryOptions,
   type ToolchainRequest,
-  createModuleLoaderWithBuiltinOverrides,
   installConsole,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
@@ -21,26 +20,13 @@ import { startResidentNodeEntry } from './resident-node-entry.ts';
 export const noCoiNet = {
   installHttpRegistry,
   listPorts,
-  openProgramPorts,
+  openProgramNet,
   portsHoldLoop,
   serveProgramPorts,
   startBin,
 };
 
 export type NoCoiNet = typeof noCoiNet;
-
-/** The ports of one program run in place, by its own loader: the realm may listen for others. */
-function openProgramPorts() {
-  const owner = Symbol('toolchain program');
-  const builtins = createNetBuiltinOverrides(owner);
-  type Create = typeof createModuleLoaderWithBuiltinOverrides;
-  return {
-    createLoader: (vfs: Parameters<Create>[0], options: Parameters<Create>[1]) =>
-      createModuleLoaderWithBuiltinOverrides(vfs, options, builtins),
-    holdLoop: () => portsHoldLoop(owner),
-    close: () => closeOwnedPorts(owner),
-  };
-}
 
 async function startBin(
   input: Extract<ToolchainRequest, { op: 'start-bin' }>['input'],

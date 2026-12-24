@@ -94,7 +94,7 @@ async function runBin(
 ): Promise<number> {
   const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
   let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
-  const ports = net?.openProgramPorts();
+  const own = net?.openProgramNet();
   let exitCode = 0;
   try {
     // A failed bin can leave slots locked. Keep those values until a bin can flush.
@@ -114,9 +114,8 @@ async function runBin(
       cwd: input.cwd,
       bin: true,
       twinSubstitution,
-      createLoader: ports?.createLoader,
     });
-    await awaitDrain({ capMs: 600_000, hasRef: ports?.holdLoop });
+    await awaitDrain({ capMs: 600_000, hasRef: own?.holdLoop });
     // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
     // `exitCode ?? 0`; it rejects with its signal.
     await exitNodeProcessAfterJobs(riftyProcess);
@@ -134,10 +133,11 @@ async function runBin(
   } finally {
     try {
       invocation?.end();
-      ports?.close();
       await cancelTwins();
     } finally {
-      settled(restoreIdentity());
+      const restored = restoreIdentity();
+      const open = own?.end() === true;
+      settled({ ...restored, retire: restored.retire || open });
     }
   }
   return exitCode;

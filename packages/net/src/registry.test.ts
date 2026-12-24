@@ -13,39 +13,15 @@ import {
   addrInUseError,
   allocateEphemeralPort,
   dispatchToPort,
-  dropHolds,
-  holdLoop,
   isPortBound,
   isPortRegisteredBy,
   listPorts,
-  portsHoldLoop,
   registerPort,
   unregisterPort,
 } from './registry.ts';
 
 afterEach(() => {
   for (const p of listPorts()) unregisterPort(p);
-});
-
-describe('what holds the process', () => {
-  it('counts only the servers and connections of the program asked about', () => {
-    const [ended, next] = [Symbol('ended'), Symbol('next')];
-    const release = holdLoop(ended);
-    registerPort(
-      4401,
-      () => new Response('ok'),
-      next,
-      () => false,
-    );
-    expect([portsHoldLoop(), portsHoldLoop(ended), portsHoldLoop(next)]).toEqual([
-      true,
-      true,
-      false,
-    ]);
-    dropHolds(ended);
-    release();
-    expect(portsHoldLoop()).toBe(false);
-  });
 });
 
 describe('port occupancy (ADR-0157 review C3)', () => {
