@@ -211,8 +211,12 @@ const CASES = {
     manifest: { dependencies: { first: '1.0.0' }, scripts: { prepare: own } },
     lines: ['install', 'install', 'uninstall first', 'install first --ignore-scripts=false'],
   },
+  // As with patch-package: `install second` does not run the project's script, its patch stays.
   patches: {
-    manifest: { dependencies: { patches: '1.0.0' } },
+    manifest: {
+      dependencies: { patches: '1.0.0' },
+      scripts: { postinstall: 'echo by the project >> node_modules/needed/note.txt' },
+    },
     lines: ['install', 'install', 'install second'],
   },
   edits: { manifest: { scripts: { prepare: own } }, lines: ['install edits', 'install'] },
@@ -271,7 +275,7 @@ const here = fs.realpathSync('.');
 /** Without the two npms' own words on an install and on their logs, a missing command as rifty's sh has it. */
 const said = (text) => text.replaceAll(here, '<here>').replace(/sh: 1: (.*): not found/, '$1: command not found')
   .split('\\n').filter((line) =>
-  line.trim() && !/^(?:npm: (?:installing|installed|\\+|no dep)|added |up to date|changed |removed |found |npm error A complete log|npm error .*_logs)/.test(line));
+  line.trim() && !/^(?:npm: (?:WARNING: package.json changed|installing|installed|removing|removed|\\+|no dep)|added |up to date|changed |removed |found |npm error A complete log|npm error .*_logs)/.test(line));
 (async () => {
   if (step === 'make') return make();
   if (step === 'state') return console.log('state ' + JSON.stringify(state()));

@@ -2405,6 +2405,30 @@ describe('npm-shell-command — background durability with authority-held FIFO',
     expect(await trustedStamp(vfs)).toBeNull(); // never a stamp for { …, evil } OR the stale snapshot
   });
 
+  it('takes `ignore-scripts` from .npmrc, npm’s variables and the flag, the later first', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/.npmrc', 'ignore-scripts=true\n');
+    const ignored: unknown[] = [];
+    const install: InstallFn = (options: string | InstallOptions) => {
+      ignored.push((options as InstallOptions).ignoreScripts === true);
+      return installActual(options);
+    };
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
+    );
+    for (const line of [
+      'npm install debug',
+      'npm_config_ignore_scripts=false npm install debug',
+      'npm install debug --ignore-scripts=false',
+      'npm install debug --ignore-scripts',
+    ])
+      await runShell(shell, line);
+    expect(ignored).toEqual([true, false, false, true]);
+  });
+
   it('says that storage has the tree of the install before, also for another package.json', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });

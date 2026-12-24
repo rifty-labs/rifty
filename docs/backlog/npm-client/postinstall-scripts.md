@@ -15,7 +15,7 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 
 | Gap | npm | rifty |
 |---|---|---|
-| husky 9 `prepare` | writes `.husky/_`, sets `core.hooksPath` | `NotImplementedError('child_process.spawn.shell-command')`: `git` is a command of the shell, not a program. Not npm-client's: the process owner's |
+| husky 9 `prepare` | writes `.husky/_`, sets `core.hooksPath` | refused: a synchronous start with piped stdio (`backlog/runtime-js/child-process-sync-ceiling-reasons`). Not npm-client's: the process owner's |
 | settings from `.npmrc` and flags | `npm_config_<name>` of each one that is not the default | `npm_config_registry`, `npm_config_ignore_scripts` and `npm_config_loglevel` alone |
 | `allow-scripts` in `.npmrc` | as `allowScripts` | not read |
 | `ensure`, `toolchain.install` | — | no script host: a package with a script is refused by name |
@@ -38,4 +38,4 @@ owner. The settings: when a real script is found that reads one.
 ## Acceptance
 
 - `npm install` of a project with `prepare: husky` in a git repository exits 0; `.husky/_` and
-  `core.hooksPath` are npm's. On after `git` is a program (#1210 and the synchronous launch).
+  `core.hooksPath` are npm's. On after the synchronous launch.

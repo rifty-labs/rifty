@@ -1,4 +1,4 @@
-import { joinFlagValues, takeIgnoreScripts } from './npm-config.ts';
+import { joinFlagValues, npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
 import {
   type PackageScriptStarter,
   installScriptHost,
@@ -296,7 +296,7 @@ export function parseNpmInstallRequest(
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       packageSpecs: pkgSpecs,
     },
@@ -438,7 +438,7 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const { ignoreScripts } = request;
+  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.ignoreScripts);
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&
