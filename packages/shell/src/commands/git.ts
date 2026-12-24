@@ -12,7 +12,6 @@
  */
 import {
   EMPTY_COMMIT_MESSAGE_ERROR,
-  PushRefusal,
   StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
@@ -2145,8 +2144,8 @@ function fetchRefspec(refspec: string): {
 
 function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delete?: boolean } {
   if (!refspec.includes(':')) return { ref: refspec };
-  const [ref, remoteRef] = refspec.split(':', 2) as [string, string];
-  if (remoteRef === '') throw new NotImplementedError('git.push.refspec');
+  const [ref, remoteRef, more] = refspec.split(':') as [string, string, string?];
+  if (remoteRef === '' || more !== undefined) throw new NotImplementedError('git.push.refspec');
   if (ref === '') return { remoteRef, delete: true };
   return { ref, remoteRef };
 }
@@ -2278,6 +2277,8 @@ async function doNetwork(
           }
           for (const tag of tagNames) {
             const ref = `refs/tags/${tag}`;
+            // The ref named says itself what becomes of this tag.
+            if (target.remoteRef === ref || (refspec.delete && target.remoteRef === tag)) continue;
             await g.push({ ...target, ref, remoteRef: ref, ...forced });
           }
         }
@@ -2286,7 +2287,6 @@ async function doNetwork(
     }
     return 0;
   } catch (e) {
-    if (e instanceof PushRefusal) ctx.stderr.write('fatal: ');
     ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }

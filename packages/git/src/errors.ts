@@ -99,7 +99,7 @@ export class NotCommitError extends Error {
 /** A push git does not begin: where to, or what, is not clear. */
 export class PushRefusal extends Error {
   constructor(message: string) {
-    super(message);
+    super(`fatal: ${message}`);
     this.name = 'PushRefusal';
   }
 }

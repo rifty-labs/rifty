@@ -428,6 +428,19 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     'git push origin topic:x --tags',
     'git push origin main:x; git push origin :x --tags',
     'git push origin nowhere --tags',
+    'git push origin v1; git push origin :v1 --tags',
+    'git push -f origin topic:refs/tags/v1 --tags',
+    'git push origin v1; git push origin topic:v1',
+    'git push origin v1:main',
+    'git push origin v1:refs/tags/v2',
+    'git push origin topic:main:extra',
+    'git tag topic main; git push origin topic:x',
+    'git checkout --detach; git push origin HEAD:x',
+    'git checkout --detach; git push origin main:x; git push origin :x',
+    'git push origin :nowhere',
+    'git checkout -b a.b/c; git push origin a.b/c',
+    'git checkout -b config; git push origin config',
+    'git push "" topic',
     'git tag -d v1; git push origin topic --tags',
     'git push --tags',
     'git tag topic; git push origin topic',
@@ -443,6 +456,11 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     'git config push.default current; git push',
     'git config push.default upstream; git push',
     'git config push.default upstream; git push origin topic',
+    'git config push.default upstream; git push origin HEAD',
+    'git config push.default matching; git push origin topic',
+    'git config remote.origin.mirror false; git push origin topic',
+    'git config remote.origin.mirror true; git push origin topic:main',
+    'git config remote.origin.push main:x; git push origin topic',
     'git checkout main; echo 3 > a; git add a; git commit -m three; git push',
   ])('%s: the server has the refs git leaves there', async (line) => {
     const { git, rifty } = await pushes(line);
@@ -468,7 +486,10 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
 
   it.each([
     ['git config push.default matching; git push', 'git.push.default=matching'],
-    ['git config remote.origin.push HEAD:x; git push origin topic', 'git.push.remote.push'],
+    ['git config remote.origin.push topic:x; git push origin topic', 'git.push.remote.push'],
+    ['git config remote.origin.push HEAD:x; git push', 'git.push.remote.push'],
+    // git makes the tag `x`.
+    ['git push origin v1:x', 'not a full refname'],
     ['git config remote.origin.mirror true; git push', 'git.push.remote.mirror'],
     [
       'git checkout -b alone; git config push.autoSetupRemote true; git push',
