@@ -38,12 +38,17 @@ test('files keep their times over a program that replaces the Worker', async ({ 
           fs.lutimesSync('link', 3000, 4000);
           fs.utimesSync('src', 5000, 6000);
           fs.mkdirSync('lib');
-          fs.utimesSync('lib', 7000, 8000);`,
+          fs.utimesSync('lib', 7000, 8000);
+          fs.utimesSync('node_modules', 9000, 10000);`,
         'times.cjs': `const fs = require('fs');
-          console.log(JSON.stringify(['src/a.txt', 'link', 'src', 'lib', 'lib/b.txt', 'set.cjs', 'package.json']
+          console.log(JSON.stringify(['src/a.txt', 'link', 'src', 'node_modules', 'lib', 'lib/b.txt', 'set.cjs', 'package.json']
             .map((p) => [p, fs.lstatSync(p).atimeMs, fs.lstatSync(p).mtimeMs])));`,
       };
       const p = s.project({ root: '/app' });
+      // The installer's stamp is put back last, into `node_modules`: npm distrusts its hidden lockfile
+      // beside a newer one.
+      await s.fs.writeFile('/app/package.json', files['package.json']);
+      await s.toolchain.install({ cwd: '/app', registryUrl: '/npm-registry' });
       for (const [path, text] of Object.entries(files)) await s.fs.writeFile(`/app/${path}`, text);
       const run = (line: string) => p.run(line).completion;
       await run('node set.cjs');
@@ -59,10 +64,11 @@ test('files keep their times over a program that replaces the Worker', async ({ 
     }
   }, process.cwd());
   expect(npx, npx.stderr).toMatchObject({ exitCode: 0, stdout: 'hello\n' });
-  expect(JSON.parse(before).slice(0, 3)).toEqual([
+  expect(JSON.parse(before).slice(0, 4)).toEqual([
     ['src/a.txt', 1_000_000, expect.any(Number)],
     ['link', 3_000_000, 4_000_000],
     ['src', 5_000_000, 6_000_000],
+    ['node_modules', 9_000_000, 10_000_000],
   ]);
   expect(after).toBe(before);
 });

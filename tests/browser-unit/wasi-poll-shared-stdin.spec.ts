@@ -25,6 +25,11 @@ const FILES: Readonly<Record<string, string>> = {
     const seen = (...on) => JSON.stringify(poll(on).map((x) => x.filter?.((_, i) => i !== 3) ?? x));
     const first = seen({ read: 0 }, { write: 1 });
     process.stdout.write([first, seen({ read: 0 }), readStdin(), seen({ read: 0 })].join('\\n') + '\\n');`,
+  // A shell started by child_process hands its own stdin on: a pipe here, its parent's in `parent.cjs`.
+  'shell.cjs': `
+    const { spawn } = require('node:child_process');
+    spawn('sh', ['-c', 'node ready.cjs'], { stdio: ['pipe', 'inherit', 'inherit'] })
+      .stdin.end(process.argv[2]);`,
   'parent.cjs': `
     const { spawn, spawnSync } = require('node:child_process');
     const fs = require('node:fs');
@@ -35,18 +40,23 @@ const FILES: Readonly<Record<string, string>> = {
     if (process.argv[2] === 'sync') {
       spawnSync(process.execPath, ['child.cjs'], { stdio: 'inherit' });
       rest();
+    } else if (process.argv[2] === 'sh') {
+      spawn('sh', ['-c', 'node child.cjs'], { stdio: 'inherit' }).on('close', rest);
     } else spawn(process.execPath, [process.argv[2]], { stdio: 'inherit' }).on('close', rest);`,
 };
 const LINES = [
   'printf abcdef | node parent.cjs child.cjs',
   'printf abcdef | node parent.cjs relay.cjs',
   'printf abcdef | node parent.cjs sync',
+  'printf abcdef | node parent.cjs sh',
   "printf abcdef | sh -c 'node child.cjs; cat'",
 ];
 /** What a poll says of each kind of stdin: a pipe, a file and `/dev/null` (epoll refuses them). */
 const READY = [
   'printf abcdef | node ready.cjs',
   'printf "" | node ready.cjs',
+  'node shell.cjs abcdef',
+  'node shell.cjs ""',
   'node ready.cjs < ready.txt | cat',
   "sh -c 'node ready.cjs' < ready.txt | cat",
   'node ready.cjs < /dev/null | cat',
