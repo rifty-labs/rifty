@@ -17,7 +17,7 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
   ],
   builtin: [
     'builtin',
-    'this shell builtin (exec, trap, wait, alias, declare, …) is not implemented yet — use a node script',
+    'this shell builtin (exec, trap, alias, declare, …) is not implemented yet — use a node script',
   ],
   option: ['builtin-option', 'this use of a shell builtin is not implemented yet'],
   disown: ['builtin', 'leave it out — a job started with & already outlives its line'],
