@@ -38,7 +38,8 @@ show('callback type', () => fs.glob('*', 'x'));
 show('callback form checks at the call', () => fs.glob(5, () => {}));
 const iterator = fsp.glob(5);
 console.log(Object.prototype.toString.call(iterator), typeof iterator[Symbol.asyncIterator]);
-process.on('unhandledRejection', (error) => console.log('unhandled', error.message));
+process.removeAllListeners('unhandledRejection'); // an earlier case's: the runner's programs share a realm
+process.once('unhandledRejection', (error) => console.log('unhandled', error.message));
 (async () => {
   await iterator.next().catch((e) => console.log('iterator', fail(e)));
   for await (const file of fsp.glob('**/c.js', { cwd })) console.log('found', file);
