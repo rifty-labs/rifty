@@ -25,12 +25,14 @@ interface Result {
 async function runLines(
   page: Page,
   lines: readonly string[],
-  image: (request: number) => Buffer | undefined | Promise<Buffer>,
+  image: (request: number) => Buffer | 'slow' | undefined,
 ): Promise<{ results: (Result & { readonly fetched: number })[]; requests: number }> {
   let requests = 0;
   await page.goto('/no-coi-harness.html');
   await page.context().route('**/npm.bin', async (route) => {
-    const body = await image(++requests);
+    const body = image(++requests);
+    if (body === 'slow')
+      return route.continue({ url: new URL('/__no-coi-slow-npm-image', page.url()).href });
     return body ? route.fulfill({ body }) : route.fulfill({ status: 503 });
   });
   await page.exposeFunction('imageRequests', () => requests);
@@ -182,12 +184,10 @@ test('an image that does not come fails only the command that needs it', async (
 });
 
 test('a download longer than one Service Worker call is waited for', async ({ page }) => {
-  const image = buildNpmImage();
   const { results, requests } = await runLines(
     page,
     ['node call.cjs exec pkg get name'],
-    // sync-fs-bridge.ts answers 504 at 30 s.
-    () => new Promise((resolve) => setTimeout(() => resolve(image), 32_000)),
+    () => 'slow',
   );
   expect(said(results[0]!)).toEqual({ code: 0, stdout: '"app"\n', stderr: '' });
   expect(requests).toBe(1);
