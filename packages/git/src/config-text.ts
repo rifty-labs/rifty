@@ -75,6 +75,20 @@ export function configEntries(config: string): ConfigEntry[] {
   );
 }
 
+/** {@link configEntries} for what reads remotes and upstreams: one of theirs without a value stops git. */
+export function linkEntries(config: string): ConfigEntry[] {
+  const entries = configEntries(config);
+  const bare = entries.find(
+    ({ section, subsection, name, value }) =>
+      value === undefined &&
+      subsection !== undefined &&
+      ((section === 'branch' && /^(remote|merge)$/.test(name)) ||
+        (section === 'remote' && /^(url|fetch)$/.test(name))),
+  );
+  if (bare) throw new Error(`missing value for '${sectionOf(bare)}.${bare.name}'`);
+  return entries;
+}
+
 /** `section.sub.section.name` in its parts, in the case they are given in. */
 function keyParts(key: string): Omit<ConfigEntry, 'value'> {
   const [first, last] = [key.indexOf('.'), key.lastIndexOf('.')];
@@ -99,10 +113,10 @@ function itemsOf(config: string, key: string) {
   return { setting, header, last: inSection.at(-1) };
 }
 
-/** What `git config --get` prints: the last value of `key`. */
-export function configValue(config: string, key: string): string | undefined {
+/** What `git config --get` prints: the last value of `key`; `bare` for a name without `=`. */
+export function configValue(config: string, key: string, bare = ''): string | undefined {
   const { setting } = itemsOf(config, key);
-  return setting && (setting.value ?? '');
+  return setting && (setting.value ?? bare);
 }
 
 /** `config` after `git config <key> <value>`; of several values the last is replaced. */

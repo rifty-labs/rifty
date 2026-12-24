@@ -11,9 +11,14 @@ export async function configFile(fs: GitFs, dir: string): Promise<{ path: string
   return { path, text: String(text || '') };
 }
 
-export async function getSetting(fs: GitFs, dir: string, key: string): Promise<string | undefined> {
+export async function getSetting(
+  fs: GitFs,
+  dir: string,
+  key: string,
+  bare?: string,
+): Promise<string | undefined> {
   const file = await configFile(fs, dir).catch(absentOnProbe);
-  return file ? configValue(file.text, key) : undefined;
+  return file ? configValue(file.text, key, bare) : undefined;
 }
 
 export async function setSetting(

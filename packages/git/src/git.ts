@@ -99,8 +99,8 @@ export interface Git {
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
   log(args?: LogOptions): Promise<LogEntry[]>;
-  /** Read a local git config value (`getConfig`), undefined if unset. */
-  getConfig(path: string): Promise<string | undefined>;
+  /** Read a local git config value, undefined if unset; `bare` for a name without `=`, by default ''. */
+  getConfig(path: string, bare?: string): Promise<string | undefined>;
   /** Write a local git config value into `.git/config`. */
   setConfig(path: string, value: string): Promise<void>;
   /** Unstage one file (index stage 2→0), HEAD untouched. For `restore --staged`/`reset <file>`. */
@@ -660,8 +660,8 @@ export function makeGit(opts: MakeGitOptions): Git {
         ...(amend ? { amend } : {}),
       });
     },
-    getConfig(path) {
-      return getSetting(carrier.fs, dir, path);
+    getConfig(path, bare) {
+      return getSetting(carrier.fs, dir, path, bare);
     },
     setConfig(path, value) {
       return setSetting(carrier.fs, dir, path, value);

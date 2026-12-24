@@ -301,11 +301,13 @@ export async function doStatus(
     const plan = parseStatus(args.slice(1), mapPathspec);
     const { format, nul, specs } = plan;
     // git reads the config, and stops at a wrong word, also where `-u` is given.
-    const configured = untrackedMode((await g.getConfig('status.showUntrackedFiles')) ?? 'normal');
+    const configured = untrackedMode(
+      (await g.getConfig('status.showUntrackedFiles', 'true')) ?? 'normal',
+    );
     const untracked = plan.untracked ?? configured;
     const rows = await statusRows(g, specs, untracked === 'all');
     if (untracked === 'no') rows.untracked.length = 0;
-    const quoting = (await g.getConfig('core.quotePath')) ?? 'true';
+    const quoting = (await g.getConfig('core.quotePath', 'true')) ?? 'true';
     const high = yes(quoting);
     if (high === undefined) {
       const why = `bad boolean config value '${quoting}' for 'core.quotepath'`;

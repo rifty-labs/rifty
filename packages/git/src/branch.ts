@@ -6,7 +6,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
-import { configEntries, sectionOf } from './config-text.ts';
+import { linkEntries, sectionOf } from './config-text.ts';
 import { BranchExistsError, BranchRefusal, NotCommitError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
@@ -326,7 +326,8 @@ async function standingOf(
   upstream: string,
 ): Promise<BranchUpstream> {
   const short = upstream.replace(/^refs\/(heads|remotes)\//, '');
-  const name = refsNamed(refs, short).length > 1 ? upstream.slice('refs/'.length) : short;
+  const shared = refsNamed(refs, short).some((ref) => ref !== upstream);
+  const name = shared ? upstream.slice('refs/'.length) : short;
   const [own, base] = [refs.get(`${HEADS}${branch}`)?.oid, refs.get(upstream)?.oid];
   if (!own || !base) return { name, gone: true, ahead: 0, behind: 0 };
   const ahead = (await commitsOnlyIn(cached, own, [base])).length;
@@ -366,29 +367,24 @@ function assertRead(config: string): void {
  * takes in another file, which rifty does not read, is refused.
  */
 async function upstreamOf(repo: Repo, name: string, included = true): Promise<string | undefined> {
-  const entries = configEntries(await configText(repo));
-  if (included && entries.some(({ section }) => /^include(if)?$/.test(section))) {
+  const entries = linkEntries(await configText(repo)).map((entry) => ({
+    ...entry,
+    section: sectionOf(entry),
+    value: entry.value ?? '',
+  }));
+  if (included && entries.some(({ section }) => /^include(if)?($|\.)/.test(section))) {
     throw new NotImplementedError('git.config', '[include] in .git/config');
   }
-  /** Every value of `key`, with its section; git refuses one without `=`. */
-  const settings = (key: string, of: (section: string) => boolean) =>
-    entries
-      .map((entry) => ({ ...entry, section: sectionOf(entry) }))
-      .filter((entry) => entry.name === key && of(entry.section))
-      .map(({ section, value }) => {
-        if (value === undefined) throw new Error(`missing value for '${section}.${key}'`);
-        return { section, value };
-      });
   const own = (key: string) =>
-    settings(key, (section) => section === `branch.${name}`).map(({ value }) => value);
-  const remote = own('remote').at(-1);
+    entries.filter((entry) => entry.section === `branch.${name}` && entry.name === key);
+  const remote = own('remote').at(-1)?.value;
   // Of several, which `branch -M` onto a branch with an upstream leaves, git takes the first.
-  const [merge] = own('merge');
+  const merge = own('merge')[0]?.value;
   if (!remote || !merge) return undefined;
   if (remote === '.') return merge;
-  const specs = settings('fetch', (section) => section.startsWith('remote.')).map(
-    ({ section, value }) => refspecOf(section.slice('remote.'.length), value),
-  );
+  const specs = entries
+    .filter((entry) => entry.section.startsWith('remote.') && entry.name === 'fetch')
+    .map(({ section, value }) => refspecOf(section.slice('remote.'.length), value));
   for (const spec of specs) {
     const ref = spec.remote === remote && spec.kept && mapRef(spec.branch, spec.kept, merge);
     if (ref) return ref;

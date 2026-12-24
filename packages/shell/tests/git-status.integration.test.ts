@@ -63,6 +63,11 @@ const STATES: Record<string, (r: Repo) => unknown> = {
     r.write('u/x', '1\n').git('config', 'status.showUntrackedFiles', 'false'),
   'status.showUntrackedFiles=2': (r) =>
     r.write('u/x', '1\n').git('config', 'status.showUntrackedFiles', '2'),
+  'settings without a value': (r) => {
+    const path = join(names(r).dir, '.git/config');
+    const bare = '[status]\n\tshowUntrackedFiles\n[core]\n\tquotePath\n';
+    r.write('.git/config', readFileSync(path, 'utf8') + bare);
+  },
   'core.quotePath with no word': (r) => names(r).git('config', 'core.quotePath', ''),
   'core.quotePath with a word git does not have': (r) =>
     names(r).git('config', 'core.quotePath', 'wat'),
@@ -84,6 +89,10 @@ const STATES: Record<string, (r: Repo) => unknown> = {
   'behind its upstream': (r) => follow(r, at(r, 'theirs', at(r, 'theirs', 'HEAD'))),
   'both ahead and behind': (r) => follow(r, at(r, 'theirs', 'HEAD~1')),
   'its upstream gone': (r) => follow(r, 'HEAD').git('update-ref', '-d', 'refs/remotes/origin/main'),
+  'its upstream gone, a branch here has its name': (r) =>
+    follow(r, 'HEAD')
+      .git('branch', 'origin/main')
+      .git('update-ref', '-d', 'refs/remotes/origin/main'),
   'no commit yet, its upstream has some': unborn,
   'a clone of an empty repository': (r) =>
     unborn(r).git('update-ref', '-d', 'refs/remotes/origin/main'),
@@ -212,6 +221,11 @@ it.each([
     'a merge without a value',
     (text: string) => text.replace(/merge = .*/, 'merge'),
     'branch.main.merge',
+  ],
+  [
+    'a remote of another branch without a value',
+    (text: string) => `${text}[branch "x"]\n\tremote\n`,
+    'branch.x.remote',
   ],
   [
     'a fetch without a value',
