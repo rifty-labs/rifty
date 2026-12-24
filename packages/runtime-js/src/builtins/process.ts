@@ -12,6 +12,7 @@
  * Code that captured the original `.then` before our patch bypasses the drain.
  */
 import type { SignalName } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -27,6 +28,7 @@ import {
   ref as refEventLoop,
   unref as unrefEventLoop,
 } from '../internal/event-loop-keepalive.ts';
+import { allowedNodeEnvironmentFlags } from '../internal/node-environment-flags.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -57,7 +59,7 @@ import { chdirTarget } from './process-chdir.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
-import { ProcessSignals } from './process-kill.ts';
+import { ProcessSignals, admittedFrame } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -92,18 +94,17 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
 let processExitErrorTrapInstalled = false;
-const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
-  [];
-// Head cursor, not shift() per item: O(n) drain. Reset to 0 only after a full drain.
+type Tick = { owner?: object; fn: Callback; args: unknown[]; frame: object | null };
+type Callback = (...args: unknown[]) => void;
+const nextTickQueue: Tick[] = [];
+// Head cursor, not shift() per item: O(n) drain. Reset to 0 only after a full one.
 let drainHead = 0;
 let promisePatched = false;
 
 /**
- * Per-Worker cwd cell (ADR-0019), a snapshot of the active `ProcessRecord.cwd`.
- * Realm-local module state: one process realm per Worker, so the cell is the
- * single source of truth read by `cwd()`/`getProcessCwd()` and written by
- * `chdir`/`setProcessCwd` AND seeded from `spec.cwd` at construction.
- * Default `/workspace` matches the runtime VFS bootstrap convention.
+ * The cwd cell (ADR-0019): a snapshot of the active `ProcessRecord.cwd`, one per Worker as its
+ * process is. Read by `cwd()`/`getProcessCwd()`, written by `chdir`/`setProcessCwd`, seeded from
+ * `spec.cwd` at construction. `/workspace` is the runtime VFS bootstrap's.
  */
 let currentCwd = '/workspace';
 
@@ -133,42 +134,38 @@ function installProcessExitErrorTrap(): void {
 const reflectApply = Reflect.apply;
 
 function drainNextTicks(): void {
-  // `.length` is read each time, never kept: this drain also runs the ticks a tick queues.
+  // `.length` read each time: a tick queued by a tick runs in this drain.
   while (drainHead < nextTickQueue.length) {
     const item = nextTickQueue[drainHead++];
     if (!item) continue;
     try {
       // Node calls a tick callback plainly: its frame has no receiver name.
-      reflectApply(item.fn, undefined, item.args);
+      runInFrame(item.frame, item.fn, undefined, item.args);
     } catch (err) {
       // Guest code can replace globalThis.process, but not the installed lifecycle.
       const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
       const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
       if (outcome.kind === 'handled') continue;
-      // ADR-0445: the process is terminating — later ticks never run. An exit()
-      // already sent its request; a fatal error goes to the realm terminal path
-      // without a second dispatch.
+      // ADR-0445: the process is terminating, later ticks never run. An exit() already sent its
+      // request; a fatal error goes to the realm terminal path without a second dispatch.
       nextTickQueue.length = 0;
       drainHead = 0;
       if (outcome.kind !== 'exited') rethrowUndispatched(err);
       return;
     }
   }
-  // Fully drained: clear the array + cursor so the next nextTick sees length
-  // 0->1 and re-arms ensureDrainScheduled. Reached exactly once per drain.
+  // Fully drained: the next nextTick sees length 0->1 and schedules a drain again.
   nextTickQueue.length = 0;
   drainHead = 0;
 }
 
 function ensureDrainScheduled(): void {
-  if (nextTickQueue.length === 1) {
-    queueMicrotask(drainNextTicks);
-  }
+  if (nextTickQueue.length === 1) queueMicrotask(drainNextTicks);
 }
 
 /** `owner`'s, whatever object it is called on (jest gives a test file a copy of `process`). */
 function nextTickOf(owner: { _exiting?: boolean }) {
-  return function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
+  return function nextTick(fn: Callback, ...args: unknown[]): void {
     enqueueTick(fn, args, owner);
   };
 }
@@ -182,10 +179,11 @@ export function enqueueTick(
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
   if (owner._exiting) return;
+  const frame = asyncContext.c;
   nextTickQueue.push(
     invoke
-      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] }
-      : { owner, fn, args },
+      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [], frame }
+      : { owner, fn, args, frame },
   );
   ensureDrainScheduled();
 }
@@ -374,6 +372,7 @@ export class NodeProcess extends EventEmitter {
   memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
   loadEnvFile = envFileLoader(this);
+  allowedNodeEnvironmentFlags = allowedNodeEnvironmentFlags;
   getuid = getuid; // The account os.userInfo() reports (account.ts).
   geteuid = geteuid;
   getgid = getgid;
@@ -413,6 +412,7 @@ export class NodeProcess extends EventEmitter {
 
   constructor(spec?: KernelProcessSpec) {
     super();
+    const { nextTick } = this;
     Object.defineProperty(this, 'exitCode', {
       get: (): number | undefined => this.#exitCode,
       set: (v: unknown): void => {
@@ -446,7 +446,8 @@ export class NodeProcess extends EventEmitter {
           if (this.#workerIpcBacklog.length > 0) {
             setTimeout(() => {
               for (const message of this.#workerIpcBacklog.splice(0)) {
-                for (const current of [...this.#workerMessageListeners]) current(message);
+                for (const current of [...this.#workerMessageListeners])
+                  runInFrame(null, current, undefined, [message]);
               }
             }, 0);
           }
@@ -470,7 +471,6 @@ export class NodeProcess extends EventEmitter {
       configurable: false,
       writable: false,
     });
-    const { nextTick } = this;
     if (spec) {
       attachNodeProcessBootstrapIdentity(this, spec);
       installProcessExitErrorTrap();
@@ -514,7 +514,6 @@ export class NodeProcess extends EventEmitter {
         this.on('removeListener', this.#ipcReleaseHook);
       }
       markTty(this, terminal, (frame) => this.#postControl(frame));
-      if (!this.#workerThread) this.#signals.watchListeners();
     } else {
       this.pid = 1;
       this.ppid = 0;
@@ -526,6 +525,7 @@ export class NodeProcess extends EventEmitter {
       this.stdin = reader.stdin;
       this.#stdinPush = reader.push;
     }
+    if (!this.#workerThread) this.#signals.watchListeners();
     captureProcessStdio(this);
     if (this.#stdoutIsFile) installLazyFileStdout(this);
     installProcessWarnings(this);
@@ -698,7 +698,7 @@ export class NodeProcess extends EventEmitter {
 
   #receiveControlFrame(value: unknown): IpcFrame | null {
     try {
-      return decodeIpcFrame(value);
+      return admittedFrame(decodeIpcFrame(value), this.#exit.exiting);
     } catch {
       this.#rejectControlFrame();
       return null;

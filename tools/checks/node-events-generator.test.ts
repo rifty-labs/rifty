@@ -40,6 +40,7 @@ const RENAMED = [
   'listenerCount2',
   'once2',
   'require2',
+  'triggerAsyncId2',
 ];
 
 describe('generate-node-events', () => {

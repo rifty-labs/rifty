@@ -783,6 +783,32 @@ export const fatalPrograms: readonly NodeFileProgram[] = [
     },
     argv: ['main.js'],
   },
+  // The loader's insertions around an `await` (ADR-0636) are in neither the line, the caret nor the
+  // columns, and the engine's own message for the awaited value is the source's.
+  {
+    name: 'throw-after-await',
+    files: {
+      'main.js':
+        "const load = async () => {\n  const a = await 1; const b = await a; throw new Error('late ' + b);\n};\nload();\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'throw-after-await-module',
+    files: {
+      'main.mjs':
+        'const a = await 1; const run = async () => { await a; return (await a).missing(); };\nawait run();\n',
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'throw-in-awaited-executor',
+    files: {
+      'main.js':
+        "(async () => {\n  const done = await new Promise(() => { throw new RangeError('no'); });\n})();\n",
+    },
+    argv: ['main.js'],
+  },
   {
     name: 'throw-from-timer',
     files: { 'main.js': "setTimeout(() => {\n  throw new Error('timer');\n}, 1);\n" },
