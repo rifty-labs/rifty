@@ -387,7 +387,6 @@ export function makeStdinReader(
   // What a program dead of a signal has not read is the next reader's; a child on its fd 0 reads on.
   if (input)
     atGuestDeath(() => {
-      handle.reading = false;
       const inherited = reads.filter((read) => !read.held);
       reads.splice(0, reads.length, ...inherited);
       if (!wanting) return;

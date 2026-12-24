@@ -92,11 +92,13 @@ else if (role === 'over') {
     if (role === 'ignores') return;
     if (stopping) return console.log('child hears again');
     stopping = true;
-    if (role === 'reads')
+    // Typed ahead of its read: nobody else may take the line.
+    const read = () =>
       process.stdin.once('data', (line) => {
         console.log(`child reads ${line}`.trim());
         process.stdin.pause();
       });
+    if (role === 'reads') setTimeout(read, 700);
     fs.writeFileSync('stopping.txt', '');
     console.log('child stops');
     if (role === 'again') setTimeout(() => console.log('child waits'), 600);

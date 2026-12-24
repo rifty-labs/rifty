@@ -1,44 +1,33 @@
 import { expect, it } from 'vitest';
 import './index.ts';
 import { spawnUnder } from './child_process-under.ts';
-import { spawn } from './child_process.ts';
 
-/** A child that does not start, `code` its error's. */
+/** The kernel refuses the child, as `ProcessManager.reserveRemoteProcess` does: by throwing. */
 function refused(code: string | undefined, signal: AbortSignal) {
-  const stderr: string[] = [];
-  const write = (chunk: Uint8Array | string) => void stderr.push(String(chunk));
+  const write = (): never => expect.unreachable('it wrote');
   const stdio = { cwd: '/', env: {}, stdout: { write }, stderr: { write }, signal };
-  const run = spawnUnder(1, 'node', ['a.js'], stdio, undefined, () => {
-    const child = spawn('/no/such/program');
-    child.prependOnceListener('error', (error: unknown) => Object.assign(error as Error, { code }));
-    return child;
-  });
-  return { run, stderr };
+  return async () =>
+    spawnUnder(1, 'node', ['a.js'], stdio, undefined, () => {
+      throw Object.assign(new Error('refused'), code && { code });
+    });
 }
 
-it.each(['ENOENT', 'EAGAIN', undefined])(
-  'a program whose child cannot start (%s) is told so, and goes on',
-  async (code) => {
-    const { run, stderr } = refused(code, new AbortController().signal);
-    expect(await run).toEqual({ code: 127, signal: null });
-    expect(stderr).toEqual([expect.stringMatching(/^node: .+\n$/u)]);
-  },
-);
+it.each(['EAGAIN', undefined])('a refusal (%s) is told to the program at once', async (code) => {
+  await expect(refused(code, new AbortController().signal)()).rejects.toThrow('refused');
+});
 
-it('one that a signal ended elsewhere waits for that word, and says nothing', async () => {
+it('a program that a signal ended waits for that word, and goes no further', async () => {
   const dying = new AbortController();
-  const { run, stderr } = refused('ESRCH', dying.signal);
-  const before = refused('ENOENT', new AbortController().signal);
-  expect(await Promise.race([run.then(() => 'went on'), before.run.then(() => 'waits')])).toBe(
-    'waits',
-  );
+  let ended = false;
+  const run = refused('ESRCH', dying.signal)().then(() => {
+    ended = true;
+  });
+  await expect(refused(undefined, dying.signal)()).rejects.toThrow();
+  expect(ended).toBe(false);
   dying.abort();
   await run;
-  expect(stderr).toEqual([]);
 });
 
 it('one that has heard already does not wait', async () => {
-  const { run, stderr } = refused('ESRCH', AbortSignal.abort());
-  await run;
-  expect(stderr).toEqual([]);
+  await refused('ESRCH', AbortSignal.abort())();
 });

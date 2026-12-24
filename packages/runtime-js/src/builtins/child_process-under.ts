@@ -29,23 +29,33 @@ export function spawnUnder(
   // copies its stdin into the child's pipe (declared).
   const copied = stdio.stdin && !nodeWorkerRouteAvailable() && !isSandboxToolchainRealm();
   // Its stdio is the program's: on the terminal when the program's is (ADR-0619).
-  const child = withChildParent(
-    ppid,
-    () =>
-      spawn(file, [...argv], {
-        cwd: stdio.cwd,
-        env: { ...stdio.env },
-        stdio: [copied ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore', 'pipe', 'pipe'],
-      }),
-    terminal,
-    stdio.stdin,
-  );
+  let child: ChildProcess;
+  try {
+    child = withChildParent(
+      ppid,
+      () =>
+        spawn(file, [...argv], {
+          cwd: stdio.cwd,
+          env: { ...stdio.env },
+          stdio: [copied ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore', 'pipe', 'pipe'],
+        }),
+      terminal,
+      stdio.stdin,
+    );
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'ESRCH') throw error;
+    // The program died of a signal whose word is still on its way here: it goes no further.
+    return new Promise((resolve) => {
+      const end = (): void => resolve({ code: 1, signal: null });
+      if (stdio.signal?.aborted === false)
+        stdio.signal.addEventListener('abort', end, { once: true });
+      else end();
+    });
+  }
   releaseOwnerLoop(child);
   if (copied) copyStdin(stdio.stdin as ChildCommandStdinReader, child);
   return new Promise((resolve) => {
-    let refused = false;
     const kill = (): void => {
-      if (refused) resolve({ code: 1, signal: null });
       // The program died of a signal: its child has it too, and may still handle it.
       if (!globalProcessManager.signals.isDying(ppid)) child.kill('SIGTERM');
     };
@@ -55,14 +65,10 @@ export function spawnUnder(
     child.stderr.on('data', (chunk) => stdio.stderr.write(chunk as Uint8Array));
     let failed = false;
     child.once('error', (error) => {
-      // The program died of a signal whose word is still on its way here: until then it waits.
-      refused = (error as { code?: unknown }).code === 'ESRCH';
-      if (refused) return;
       failed = true;
       stdio.stderr.write(`${file}: ${(error as Error).message}\n`);
     });
     child.once('close', (...[code, signal]: unknown[]) => {
-      if (refused && stdio.signal?.aborted === false) return;
       stdio.signal?.removeEventListener('abort', kill);
       resolve(
         typeof signal === 'string'
