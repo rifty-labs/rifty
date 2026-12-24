@@ -93,12 +93,23 @@ export async function removeFile(io: Io, abs: Abs, path: string): Promise<void> 
   if (stat && !stat.isDirectory()) await io.unlink(abs(path));
 }
 
-/** Deletes the directory at `path` with all in it, each file as {@link removeFile} does. */
+/**
+ * What stands at `path` once the command has made room above it. A link there by now is another
+ * worker's: the command stops, as git does.
+ */
+async function standing(io: Io, abs: Abs, path: string): Promise<GitStat | false> {
+  const { above, stat } = await entryAt(io, abs, path);
+  if (above !== undefined) throw new Error(`cannot lstat '${path}': Not a directory`);
+  return stat;
+}
+
+/** Deletes the directory at `path` with all in it. */
 async function removeTree(io: Io, abs: Abs, path: string): Promise<void> {
-  const { stat } = await entryAt(io, abs, path);
-  if (!stat || !stat.isDirectory()) return removeFile(io, abs, path);
+  const stat = await standing(io, abs, path);
+  if (!stat) return;
+  if (!stat.isDirectory()) return io.unlink(abs(path));
   for (const name of await io.readdir(abs(path))) await removeTree(io, abs, `${path}/${name}`);
-  await io.rmdir(abs(path));
+  if (await standing(io, abs, path)) await io.rmdir(abs(path));
 }
 
 /** Deletes files, `directories` that are empty, and what that empties, short of `cwd`. */
@@ -143,14 +154,26 @@ export async function above(io: Io, abs: Abs, entries: readonly BlobRef[]): Prom
   return [...found];
 }
 
+/** The file at `path`, or the first below it. A failed read is an error, never «none». */
+export async function fileIn(io: Io, abs: Abs, path: string): Promise<string | undefined> {
+  const stat = await io.lstat(abs(path)).catch(absentOnProbe);
+  if (!stat) return undefined;
+  if (!stat.isDirectory()) return path;
+  for (const name of await io.readdir(abs(path))) {
+    const file = await fileIn(io, abs, `${path}/${name}`);
+    if (file !== undefined) return file;
+  }
+  return undefined;
+}
+
 /** Refuses what {@link placeEntry} would delete of nobody's: all but the entry's own place. */
 export async function assertInPlace(io: Io, abs: Abs, entries: readonly BlobRef[]): Promise<void> {
   for (const { filepath, mode } of entries) {
     const { above, stat } = await entryAt(io, abs, filepath);
     if (above !== undefined) throw new InTheWayError(filepath, above);
     if (!stat || mode === GITLINK || !stat.isDirectory()) continue;
-    const [name] = await io.readdir(abs(filepath));
-    if (name !== undefined) throw new InTheWayError(filepath, `${filepath}/${name}`);
+    const file = await fileIn(io, abs, filepath);
+    if (file !== undefined) throw new InTheWayError(filepath, file);
   }
 }
 
@@ -170,15 +193,17 @@ export async function placeEntry(
   if (above !== undefined) await io.unlink(abs(above));
   if (!stat) {
     for (const parent of parentsOf(path)) {
-      if (!(await entryAt(io, abs, parent)).stat) await io.mkdir(abs(parent));
+      if (!(await standing(io, abs, parent))) await io.mkdir(abs(parent));
     }
   }
+  const replaced = mode !== GITLINK && stat !== false && stat.isDirectory();
+  if (replaced) await removeTree(io, abs, path);
+  if (!stat || replaced) await standing(io, abs, path);
   if (mode === GITLINK) {
     if (stat && !stat.isDirectory()) await io.unlink(abs(path));
     if (!stat || !stat.isDirectory()) await io.mkdir(abs(path));
     return io.lstat(abs(path));
   }
-  if (stat !== false && stat.isDirectory()) await removeTree(io, abs, path);
   await writeWorktreeEntry(io, abs(path), mode, blob as Uint8Array);
   return statOfWritten(io, abs(path), blob as Uint8Array);
 }

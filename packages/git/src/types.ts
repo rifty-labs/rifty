@@ -129,7 +129,7 @@ export type CheckoutInput =
       cwd?: string;
     }
   | {
-      /** From the index, or from `source`: the index then takes its entries too. */
+      /** From the index, or from `source`, a commit or `EMPTY_TREE`: the index then takes its entries too. */
       op: 'restore';
       pathspecs: string[];
       source?: string;

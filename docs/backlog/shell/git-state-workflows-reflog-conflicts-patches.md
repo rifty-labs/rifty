@@ -20,6 +20,9 @@ Implement only when the state model is real and parity-tested:
 ## Delivered Boundary
 
 - `git revert <commit>` supports the clean single-parent case only: clean worktree, touched paths still match the reverted commit's post-image, then an inverse `Revert "<subject>"` commit is written. Dirty worktrees, merge commits/mainline, multiple commits, `--no-commit`, sequencer modes, and content conflicts throw directed `NotImplementedError('git.revert.<x>')` before mutation.
+- `git revert` does not see submodules. Commit a file `b` and a submodule `s` together, then `git revert HEAD`:
+  git 2.53 takes both out of the index, rifty takes `b`, leaves `s` in the index and the new commit, and exits 0.
+  The same where the commit moved or removed a submodule. The compat matrix promises a throw.
 - `git apply <patch-file>` / `git apply -` supports clean text unified diffs for add/modify/delete hunks against the VFS worktree, all-or-nothing. Unsupported patch modes/features throw directed `NotImplementedError('git.apply.<x>')`; context conflicts leave every file untouched.
 - Stash conflict detection misses renames inferred from similar content. On
   1eb6d5a58 with Node 24.16.0, commit `src/plain` containing four lines

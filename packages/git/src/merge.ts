@@ -25,7 +25,8 @@ export interface MergeRepo {
 }
 type Verb = 'merge' | 'cherry-pick';
 
-const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+/** What a commit without a parent began from. */
+export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 /** Its ref and commit; no commit on an unborn branch. */
 async function headOf(repo: MergeRepo): Promise<{ ref: string; ours?: string }> {

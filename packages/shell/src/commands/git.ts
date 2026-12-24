@@ -12,6 +12,7 @@
  */
 import {
   EMPTY_COMMIT_MESSAGE_ERROR,
+  EMPTY_TREE,
   StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
@@ -1412,9 +1413,6 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
   }
 }
 
-/** What a commit without a parent began from. */
-const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
-
 interface RevertPlan {
   rev: string;
 }
@@ -1474,11 +1472,17 @@ async function planCleanRevert(
   // it left it, mode included, or the revert would merge.
   const head = await g.show(await g.resolveRevision('HEAD'));
   if (head.type !== 'commit') throw new NotImplementedError('git.revert.conflict');
+  const others = new Set(await g.listFiles());
+  for (const { filepath } of commit.diff) others.delete(filepath);
   for (const entry of commit.diff) {
     const current = await entryAt(g, head.commit.tree, entry.filepath);
     const postImage =
       entry.change === 'delete' ? null : await entryAt(g, commit.commit.tree, entry.filepath);
-    if (!sameEntry(current, postImage)) throw new NotImplementedError('git.revert.conflict');
+    // A later file may stand in the place of a directory above: it is not the commit's to delete.
+    const names = entry.filepath.split('/');
+    const covered = names.some((_, i) => others.has(names.slice(0, i).join('/')));
+    if (covered || !sameEntry(current, postImage))
+      throw new NotImplementedError('git.revert.conflict');
   }
   return commit.diff.map((entry) => entry.filepath);
 }

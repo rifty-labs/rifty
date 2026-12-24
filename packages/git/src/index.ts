@@ -73,3 +73,4 @@ export type {
   TagInput,
   UnsupportedStatusEntry,
 } from './types.ts';
+export { EMPTY_TREE } from './merge.ts';

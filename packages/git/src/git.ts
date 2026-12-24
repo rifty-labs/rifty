@@ -39,7 +39,7 @@ import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
-import { cherryPick, mergeRef } from './merge.ts';
+import { EMPTY_TREE, cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, named, pathspecMatch } from './pathspec.ts';
 import { isRefName } from './ref-name.ts';
 import { branchOf, readHead, refsMeant } from './refs.ts';
@@ -82,6 +82,7 @@ import {
   GITLINK,
   above,
   assertInPlace,
+  fileIn,
   parentsOf,
   placeEntry,
   removeEntries,
@@ -546,15 +547,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     await bound.fs.promises.rmdir(path);
   };
 
-  /** `path` is a file or a directory with one below it. A failed read is an error, never «no». */
-  const holdsFile = async (path: string): Promise<boolean> => {
-    const stat = await gatedFs.lstat(path).catch(absentOnProbe);
-    if (!stat || !stat.isDirectory()) return stat !== false;
-    for (const name of await gatedFs.readdir(path))
-      if (await holdsFile(`${path}/${name}`)) return true;
-    return false;
-  };
-
   const moveHeadTo = async (oid: string): Promise<void> => {
     const { ref } = await readHead(repo);
     await git.writeRef({ fs, dir, ref, value: await peelTagToCommit(oid), force: true });
@@ -576,8 +568,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   async function restore(
     input: Extract<CheckoutInput, { op: 'restore' }>,
   ): Promise<CheckoutResult> {
-    const { pathspecs, source } = input;
-    const ref = source === undefined ? undefined : await resolveRevision(source);
+    const { pathspecs, source: from } = input;
+    const ref = from === undefined || from === EMPTY_TREE ? from : await resolveRevision(from);
     const selected = (entry: BlobRef): boolean => specMatches(named(entry), pathspecs);
     const staged = (await allStageBlobs(ENTRIES)).filter(selected);
     const matched =
@@ -593,7 +585,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     // No conflict is resolved to nothing. A submodule's own name does not name what is below it.
     const wider = pathspecs.filter((spec) => !submodules.has(spec.replace(/\/+$/, '')));
     await assertMerged(repo, ref ? remove.filter((path) => specMatches(path, wider)) : restored);
-    if (input.keepUntracked) await assertInPlace(gatedFs, abs, matched);
     // A directory in the way is named by the file that takes its place.
     const replaced = await above(gatedFs, abs, matched);
     await assertPortableWorktreePaths([...restored, ...remove, ...replaced]);
@@ -605,6 +596,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     const [directories, files] = [true, false].map((submodule) =>
       deleted.filter(({ mode }) => (mode === GITLINK) === submodule).map((b) => b.filepath),
     ) as [string[], string[]];
+    if (input.keepUntracked) await assertInPlace(gatedFs, abs, matched);
     await removeEntries(gatedFs, abs, files, { cwd: insideOf(dir, input.cwd), directories });
     const written: Written = new Map();
     for (const { filepath, oid, mode } of matched) {
@@ -915,8 +907,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       if (
         gitdir &&
         (!gitdir.isDirectory() ||
-          (await holdsFile(abs('.git/refs'))) ||
-          (await holdsFile(abs('.git/packed-refs'))))
+          (await fileIn(gatedFs, abs, '.git/refs')) ||
+          (await fileIn(gatedFs, abs, '.git/packed-refs')))
       )
         throw new Error(`destination path '${dir}' already exists and is not an empty directory.`);
       try {
