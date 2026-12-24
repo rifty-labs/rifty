@@ -4,8 +4,8 @@
  */
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
-import { enc, readPath, resolve } from './commands/_shared.ts';
-import type { Redirect, Word } from './script-tree.ts';
+import { enc, readPath, resolve, strerror } from './commands/_shared.ts';
+import type { Program, Redirect, Word } from './script-tree.ts';
 import type { StdinReader, Writer } from './types.ts';
 
 export interface Fd {
@@ -281,4 +281,27 @@ export function loneOutput(
   if (!words.every((word) => repeatable(word, nounset))) return undefined;
   const reads = name === 'cat' ? args.length > 0 || input.length === 0 : !PRINTS.has(name);
   return reads ? undefined : input;
+}
+
+/** bash: `$(< file)` is the file. */
+export function loneInput(body: Program): readonly Redirect[] | undefined {
+  const only = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
+  if (only?.kind !== 'simple' || only.words.length + only.assignments.length > 0) return undefined;
+  const [input, ...more] = only.redirects;
+  return input?.op === '<' && input.fd === 0 && more.length === 0 ? only.redirects : undefined;
+}
+
+/** The shell's words for an errno of `open(2)`; none: another refusal. */
+export function openDiagnostic(
+  bash: boolean,
+  op: string,
+  target: string,
+  error: unknown,
+): string | undefined {
+  const reason = error instanceof VfsError ? strerror(error) : undefined;
+  if (!(error instanceof VfsError) || reason === error.code) return undefined;
+  if (bash) return `${target}: ${reason}`;
+  const absent = error.code === 'ENOENT' || error.code === 'ENOTDIR';
+  if (op === '<') return `cannot open ${target}: ${absent ? 'No such file' : reason}`;
+  return `cannot create ${target}: ${absent ? 'Directory nonexistent' : reason}`;
 }
