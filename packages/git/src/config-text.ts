@@ -19,7 +19,7 @@ interface ConfigItem extends Omit<ConfigEntry, 'name'> {
 
 /** Blanks; a comment; `[section "subsection"]`; `name = value # comment` up to the end of its line. */
 const ITEM =
-  /[ \t\r\n]+|[#;][^\n]*|\[([a-z\d.-]+)(?:[ \t\r]+"((?:[^"\\\n]|\\[^\n])*)")?\]|([a-z][a-z\d-]*)[ \t]*(?:=((?:[^"\\\n#;]|\\(?:\r?\n|[ntb"\\])|"(?:[^"\\\n]|\\(?:\r?\n|[ntb"\\]))*")*)(?:[#;][^\n]*)?)?(?=\r?\n)/gisy;
+  /[ \t\r\n]+|[#;][^\n]*|\[([a-z\d.-]+)(?:[ \t\r]+"((?:[^"\\\n]|\\[^\n])*)")?\]|([a-z][a-z\d-]*)[ \t]*(?:=((?:[^"\\\n#;]|\\(?:\r\n|\r(?!\n)|[^\r])|"(?:[^"\\\n]|\\(?:\r\n|\r(?!\n)|[^\r]))*")*)(?:[#;][^\n]*)?)?(?=\r?\n)/gisy;
 const ESCAPED: Readonly<Record<string, string>> = {
   n: '\n',
   t: '\t',
@@ -33,10 +33,13 @@ function plain(written: string): string {
     .replace(/(?<![ \t\r])[ \t\r]+$/, '')
     .replace(/\\\r?\n/g, '')
     .replace(/^[ \t\r]+/, '')
-    .replace(/"|\\(.)/gs, (_, char?: string) => (char && ESCAPED[char]) ?? '');
+    .replace(/"|\\(.)/gs, (part, char?: string) => (char ? (ESCAPED[char] ?? part) : ''));
 }
 
-/** Text git calls a bad config line is refused. */
+/**
+ * Text git calls a bad config line is refused, but for a `\` before another letter: rifty itself wrote
+ * values without escapes before.
+ */
 function configItems(config: string): ConfigItem[] {
   // The second one ends a line that a `\` at the end of the file goes on with.
   const text = `${config}\n\n`;

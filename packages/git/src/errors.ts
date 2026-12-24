@@ -98,18 +98,18 @@ export class StashRefusal extends Error {
   }
 }
 
-/** A restore pathspec matched no known file. */
-/** `git remote add` or `remove` finds the remote there, or not there. */
+/** `git remote add` or `remove` finds the remote there, or not there, or cannot take it out. */
 export class RemoteError extends Error {
   override readonly name = 'RemoteError';
   constructor(
     message: string,
-    readonly exitCode: 2 | 3,
+    readonly exitCode: 1 | 2 | 3,
   ) {
     super(message);
   }
 }
 
+/** A restore pathspec matched no known file. */
 export class PathspecError extends Error {
   readonly pathspec: string;
   constructor(pathspec: string) {

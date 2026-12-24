@@ -46,6 +46,8 @@ export async function listRemotes(fs: GitFs, dir: string): Promise<RemoteEntry[]
   return [...urls.keys()].sort().map((remote) => ({ remote, url: urls.get(remote) ?? '' }));
 }
 
+export const fetchOf = (remote: string): string => `+refs/heads/*:refs/remotes/${remote}/*`;
+
 export async function addRemote(
   fs: GitFs,
   dir: string,
@@ -53,11 +55,17 @@ export async function addRemote(
   url: string,
 ): Promise<void> {
   if (!isRefName(remote)) throw new Error(`'${remote}' is not a valid remote name`);
-  if ((await listRemotes(fs, dir)).some((entry) => entry.remote === remote)) {
-    throw new RemoteError(`remote ${remote} already exists.`, 3);
+  for (const { remote: other } of await listRemotes(fs, dir)) {
+    if (other === remote) throw new RemoteError(`remote ${remote} already exists.`, 3);
+    const inside = remote.startsWith(`${other}/`);
+    if (inside || other.startsWith(`${remote}/`)) {
+      const is = inside ? 'subset' : 'superset';
+      throw new Error(`remote name '${remote}' is a ${is} of existing remote '${other}'`);
+    }
   }
-  await setSetting(fs, dir, `remote.${remote}.url`, url);
-  await setSetting(fs, dir, `remote.${remote}.fetch`, `+refs/heads/*:refs/remotes/${remote}/*`);
+  const { path, text } = await configFile(fs, dir);
+  const added = configWith(text, `remote.${remote}.url`, url);
+  await fs.promises.writeFile(path, configWith(added, `remote.${remote}.fetch`, fetchOf(remote)));
 }
 
 /** A new branch that follows `remote`'s `branch`. */
@@ -67,8 +75,12 @@ export async function followRemote(
   ref: string,
   { remote, branch }: { readonly remote: string; readonly branch: string },
 ): Promise<void> {
-  await setSetting(fs, dir, `branch.${ref}.remote`, remote);
-  await setSetting(fs, dir, `branch.${ref}.merge`, `refs/heads/${branch}`);
+  const { path, text } = await configFile(fs, dir);
+  const added = configWith(text, `branch.${ref}.remote`, remote);
+  await fs.promises.writeFile(
+    path,
+    configWith(added, `branch.${ref}.merge`, `refs/heads/${branch}`),
+  );
 }
 
 export async function removeRemote(fs: GitFs, dir: string, remote: string): Promise<void> {
@@ -76,5 +88,9 @@ export async function removeRemote(fs: GitFs, dir: string, remote: string): Prom
     throw new RemoteError(`No such remote: '${remote}'`, 2);
   }
   const { path, text } = await configFile(fs, dir);
-  await fs.promises.writeFile(path, configWithout(text, `remote.${remote}`));
+  const without = configWithout(text, `remote.${remote}`);
+  if (without === text) {
+    throw new RemoteError(`Could not remove config section 'remote.${remote}'`, 1);
+  }
+  await fs.promises.writeFile(path, without);
 }

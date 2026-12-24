@@ -44,8 +44,6 @@ const VALUES = [
   ...['true', '', 'a b', ' a ', '"a"', '" a "', 'a" # "b # c', 'a;b', '"a;b"', '\\"a\\"', 'a\\\\'],
   ...[
     'a\\tb\\nc',
-    'a\\d',
-    '"a\\d"',
     'a\\\n  b',
     '"a\\\nb"',
     '"a',
@@ -187,4 +185,9 @@ it('what stands at the end of the file ends there', () => {
 it('a long run of blanks is passed once', () => {
   // Looked at again from every blank it takes most of a minute, past the time a test has.
   expect(configEntries(`[a]\nx =${' '.repeat(200_000)}b${' '.repeat(200_000)}c`)).toHaveLength(1);
+});
+
+it('a `\\` before no escape is kept, as older texts have it', () => {
+  const [name, url] = configEntries('[alias]\n\tx = a\\d\n\ty = C:\\Nets\\Tab');
+  expect([name?.value, url?.value]).toEqual(['a\\d', 'C:\\Nets\\Tab']);
 });

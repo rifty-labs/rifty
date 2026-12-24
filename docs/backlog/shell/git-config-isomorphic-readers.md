@@ -16,8 +16,12 @@ Rare, found in review, each beside git:
 - an invalid boolean (`core.autocrlf = x`) makes git refuse every command and passes here;
 - of several urls of a remote git fetches from the first, pushes to all and lists each; here the last is used;
 - `remote remove` leaves `branch.<x>.remote`, `remote.pushDefault` and `refs/remotes/<name>`, which git removes;
-- with `core.autocrlf` set, a file whose blob has CRLF counts as changed (git leaves it), `.gitattributes`
-  (`text`, `eol`) is not read, and git's warning of a conversion is not printed;
+- an escape git does not know (`\d`) makes git refuse the file; here it is taken as written, since rifty wrote
+  such values before;
+- with `core.filemode = false`, `git add` takes the executable bit from the disk, git from the index; an empty value
+  is `false` for git, and `switch` takes it for `true`;
+- a url without a value makes git refuse every command and is shown empty here; `remote -v` does not show `pushurl`;
+- git takes `a.` for a remote's name; here it is refused;
 - a section added to a file that ends in `\` goes into the value before it.
 
 ## Direction

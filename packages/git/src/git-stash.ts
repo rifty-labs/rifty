@@ -1,11 +1,12 @@
 import { NotImplementedError } from '@riftydev/io';
-import { basename, joinPath } from '@riftydev/vfs/internal';
+import { basename } from '@riftydev/vfs/internal';
 import git, { type TreeEntry, type WalkerEntry, type WalkerIterate } from 'isomorphic-git';
 import { GitStashManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
+import { gitdirOf } from './repo-config.ts';
 import { planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
@@ -42,12 +43,7 @@ export async function stashChanges(
   ensureParentDirs: (path: string) => Promise<void>,
 ) {
   const io = fs.promises;
-  // The adapter resolves relative gitdir pointers against the physical worktree.
-  const dotgit = joinPath(dir, '.git');
-  const gitdir = (await io.stat(dotgit)).isFile()
-    ? String(await io.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
-    : dotgit;
-  const repo = { fs, dir, gitdir };
+  const repo = { fs, dir, gitdir: await gitdirOf(fs, dir) };
   const manager = new GitStashManager({ ...repo, fs: new FileSystem(fs) });
   const edits: Edit[] = [];
   const plan = async (path: string, target: Entry, index: boolean, mode?: number) => {

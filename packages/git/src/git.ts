@@ -31,10 +31,10 @@ import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
 import { lineDiff } from './line-diff.ts';
-import { withLineEnds } from './line-ends.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import {
   addRemote,
+  fetchOf,
   followRemote,
   getSetting,
   listRemotes,
@@ -148,9 +148,7 @@ export interface Git {
 export function makeGit(opts: MakeGitOptions): Git {
   // No facade operation settles while hiding a non-absence storage read
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
-  const carrier = carryExactReadFailures(
-    withLineEnds(worktreeLinksAsLeaves(opts.fs, opts.dir), opts.dir),
-  );
+  const carrier = carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir));
   // isomorphic-git types fs as a union of callback and promise clients.
   const shown = (from: GitFs) => withShownConfig(from, opts.dir);
   const fs = shown(carrier.fs) as unknown as FsClient;
@@ -884,7 +882,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     async stash(op, message, refIdx, author) {
       if (op !== 'list' && op !== 'clear') {
         return stashChanges(
-          withShownConfig(carrier.fs, dir, author),
+          withShownConfig(carrier.fs, dir, { author }),
           carrier.fs,
           dir,
           op,
@@ -928,6 +926,9 @@ export function makeGit(opts: MakeGitOptions): Git {
           ({ remote, url }) => remote === 'origin' && url === args.url,
         );
         if (!origin) await addRemote(carrier.fs, dir, 'origin', args.url);
+        else if ((await getSetting(carrier.fs, dir, 'remote.origin.fetch')) === undefined) {
+          await setSetting(carrier.fs, dir, 'remote.origin.fetch', fetchOf('origin'));
+        }
         if (corsProxy) await setSetting(carrier.fs, dir, 'http.corsProxy', corsProxy);
         const { defaultBranch, fetchHead } = await git.fetch({
           fs,
@@ -942,18 +943,17 @@ export function makeGit(opts: MakeGitOptions): Git {
           onAuth,
         });
         if (fetchHead === null) return;
-        const ref = (args.ref || defaultBranch || '').replace('refs/heads/', '');
+        // Without a branch HEAD of the remote is a commit, and so it is here.
+        const ref = (args.ref || defaultBranch || fetchHead).replace('refs/heads/', '');
         const known = await git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
           if (isGitNotFound(error)) return undefined;
           throw error;
         });
-        if (known === undefined) {
-          const value = await git.resolveRef({ fs, dir, ref: `origin/${ref}` });
-          await followRemote(carrier.fs, dir, ref, { remote: 'origin', branch: ref });
-          await git.writeRef({ fs, dir, ref: `refs/heads/${ref}`, value });
-        }
         // HEAD first: a host may refuse the paths.
-        await git.checkout({ fs, dir, ref, noCheckout: true });
+        await git.checkout({ fs, dir, ref, noCheckout: true, track: false });
+        if (known === undefined) {
+          await followRemote(carrier.fs, dir, ref, { remote: 'origin', branch: ref });
+        }
         if (args.noCheckout) return;
         await preflightTreeUnion([ref]);
         await git.checkout({ fs, dir, ref });

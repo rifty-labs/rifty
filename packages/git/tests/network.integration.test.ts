@@ -243,7 +243,7 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
   const hostGit = (cwd: string, ...args: string[]) =>
     execFileSync('git', args, { cwd, env: { ...process.env, ...FIXED, ...alone } }).toString();
 
-  it.each(['a"b', 'fix#1', 'a;b', 'main'])(
+  it.each(['a"b', 'fix#1', 'a;b', 'a./b', 'main'])(
     'a clone of branch %s holds the settings of git, and pull follows it',
     async (branch) => {
       const name = `follow-${Buffer.from(branch).toString('hex')}`;
@@ -292,6 +292,31 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     await expect(failed.clone({ url: 'https://h.example/r' })).rejects.toThrow();
     expect(await failed.getConfig('http.corsProxy')).toBe('http://127.0.0.1:1/a#b');
     expect(await failed.listRemotes()).toEqual([{ remote: 'origin', url: 'https://h.example/r' }]);
+    // Again, with the remote there already.
+    await expect(failed.clone({ url: 'https://h.example/r' })).rejects.toThrow('ECONNREFUSED');
+  });
+
+  it('a clone takes an origin that only has a url', async () => {
+    const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/c', http: HTTP, corsProxy: '' });
+    const url = `http://127.0.0.1:${port}/repo.git`;
+    await g.init();
+    await g.setConfig('remote.origin.url', url);
+    await g.clone({ url });
+    expect(await g.getConfig('remote.origin.fetch')).toBe('+refs/heads/*:refs/remotes/origin/*');
+    expect(await g.resolveRef('HEAD')).toBe(expectedSha);
+  });
+
+  it('a clone of a remote whose HEAD is a commit is on that commit, as in git', async () => {
+    const bare = join(reposDir, 'loose.git');
+    hostGit(reposDir, 'clone', '-q', '--bare', 'repo.git', bare);
+    const tree = hostGit(bare, 'rev-parse', 'HEAD^{tree}').trim();
+    const loose = hostGit(bare, 'commit-tree', '-m', 'loose', '-p', 'HEAD', tree).trim();
+    hostGit(bare, 'update-ref', '--no-deref', 'HEAD', loose);
+    const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/c', http: HTTP, corsProxy: '' });
+    await g.clone({ url: `http://127.0.0.1:${port}/loose.git` });
+    expect(await g.resolveRef('HEAD')).toBe(loose);
+    expect(await g.currentBranch()).toBeUndefined();
+    expect(await g.listBranches()).toEqual([]);
   });
 
   it('pop in a clone keeps a file a rule names in another case', async () => {

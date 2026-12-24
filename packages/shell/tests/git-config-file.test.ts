@@ -122,26 +122,63 @@ it('remote add and remote remove refuse where git refuses', async () => {
   await compare(3, 'remote', 'add', 'p', 'v');
   await compare(3, 'remote', 'add', 'p', 'w');
   await compare(128, 'remote', 'add', 'a b', 'w');
+  await compare(1, 'remote', 'remove', 'o');
+  await compare(1, 'remote', 'remove', 'p');
+  await compare(128, 'remote', 'add', 'p/x', 'w');
+  await run('remote', 'add', 'q/x', 'w');
+  await compare(128, 'remote', 'add', 'q', 'w');
   await run('remote', '-v');
   sameSettings(repo, 'refused');
 });
 
-// isomorphic-git reads both settings by itself, and its reader knows no such header.
+// isomorphic-git reads the setting by itself, and its reader knows neither the header nor the numbers.
 it.each([
-  ['[core] # mine', 'false'],
-  ['[user][core]', 'off'],
-  ['[core]\t; c', '0'],
-])('core.autocrlf and core.filemode under %s count, %s', async (header, off) => {
-  const { write, config, run, seed, disk, cwd } = await pair();
+  ['[core] # mine', 'false', 0],
+  ['[user][core]', 'off', 0],
+  ['[core]\t; c', '0', 0],
+  ['[core] # mine', 'true', 1],
+  ['[core]', '2', 1],
+] as const)('core.filemode under %s counts, %s', async (header, value, status) => {
+  const { write, config, run, compare, seed, disk, cwd } = await pair();
   await seed();
-  write('new', 'a\r\n');
-  config(`${header}\n\tautocrlf = true\n\tfilemode\t= ${off}\n`);
+  await run('switch', '-c', 'side');
+  write('first', 'side\n');
+  await run('commit', '-am', 'two');
+  await run('switch', 'main');
+  config(`${header}\n\tfilemode\t= ${value}\n`);
   chmodSync(join(cwd, 'first'), 0o755);
   disk.chmodSync('/r/first', 0o755);
-  expect(await run('status', '--porcelain')).toBe('?? new\n');
-  const added = makeCtx({ cwd: '/r' });
-  expect(await git(['add', 'new'], added.ctx), added.err()).toBe(0);
-  const shown = makeCtx({ cwd: '/r' });
-  await git(['show', ':new'], shown.ctx);
-  expect(shown.out()).toBe('a\n');
+  // Of a change of the mode alone `status` says nothing, whatever the setting.
+  if (status === 0) expect(await run('status', '--porcelain')).toBe('');
+  else await git(['status', '--porcelain'], makeCtx({ cwd: '/r' }).ctx);
+  await compare(status, 'switch', 'side');
+});
+
+it('core.autocrlf under a header with a comment counts for add', async () => {
+  const { write, config, run, seed, disk, cwd, oracle } = await pair();
+  await seed();
+  write('new', 'a\r\n');
+  config('[core] # mine\n\tautocrlf = true\n');
+  expect(await git(['add', 'new'], makeCtx({ cwd: '/r' }).ctx)).toBe(0);
+  expect(oracle('add', 'new').status).toBe(0);
+  const theirs = oracle('ls-files', '--stage', 'new').stdout;
+  writeFileSync(join(cwd, '.git/index'), disk.readFileBytesSync('/r/.git/index'));
+  expect(oracle('ls-files', '--stage', 'new').stdout).toBe(theirs);
+  expect(await run('status', '--porcelain')).toBe('A  new\n');
+});
+
+// What rifty wrote before it knew git's escapes: git refuses the file, a repository must not be locked by it.
+it('a `\\` written without an escape before is read as it is', async () => {
+  const { config } = await pair();
+  config('[user]\n\tname = CORP\\jo\n[remote "o"]\n\turl = C:\\Nets\\x\n');
+  for (const [args, out] of [
+    [['config', 'user.name'], 'CORP\\jo\n'],
+    [['remote', '-v'], 'o\tC:\\Nets\\x (fetch)\no\tC:\\Nets\\x (push)\n'],
+    [['config', 'user.name', 'jo'], ''],
+    [['remote', 'remove', 'o'], ''],
+  ] as const) {
+    const { ctx, out: said, err } = makeCtx({ cwd: '/r' });
+    expect(await git([...args], ctx), err()).toBe(0);
+    expect(said()).toBe(out);
+  }
 });
