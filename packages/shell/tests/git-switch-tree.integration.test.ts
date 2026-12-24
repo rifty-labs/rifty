@@ -530,6 +530,31 @@ it.each<[string, (r: Repo) => void, cwd: string, err: string]>([
   expect(git.code).toBe(0);
   expect([rifty.code, rifty.head, rifty.err]).toEqual([1, 'ref: refs/heads/main\n', err]);
 });
+it('`submodule.recurse`, a changed submodule in a directory that becomes a file: refused by name', async () => {
+  const setup = (r: Repo) =>
+    r
+      .git('init', '-q', 'fd/in')
+      .write('fd/in/m', 'm\n')
+      .git('-C', 'fd/in', 'add', 'm')
+      .git('-C', 'fd/in', 'commit', '-qm', 'in')
+      .git('add', 'fd/in')
+      .git('commit', '-qm', 'submodule')
+      .git('config', '-f', '.gitmodules', 'submodule.fd/in.path', 'fd/in')
+      .git('config', '-f', '.gitmodules', 'submodule.fd/in.url', './in')
+      .git('add', '.gitmodules')
+      .git('commit', '-qm', 'gitmodules')
+      .git('submodule', '-q', 'absorbgitdirs')
+      .git('config', 'submodule.fd/in.active', 'true')
+      .git('config', 'submodule.recurse', 'true')
+      .write('fd/in/m', 'mine\n');
+  const { git, rifty } = await both(setup, 'checkout other');
+  expect(git.code).toBe(1);
+  expect(rifty).toEqual({
+    ...git,
+    code: 128,
+    err: 'Not implemented: git.submodule.recurse (a file takes the place of a directory over fd/in)\n',
+  });
+});
 it('a changed file in a directory that becomes a file, the caller in it, beside fd-b: another reason than git', async () => {
   const setup = (r: Repo) => r.write('fd-b', 'b\n').git('add', 'fd-b').write('fd/x', 'mine\n');
   const { git, rifty } = await both(setup, 'checkout other', 'fd');

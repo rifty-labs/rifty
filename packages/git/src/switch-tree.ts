@@ -14,6 +14,7 @@
  * isomorphic-git's own checkout compares only the
  * index with the target: a staged edit is overwritten, a file that became a directory fails midway.
  */
+import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git, { type WalkerEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
@@ -233,6 +234,23 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       ?.filter((p) => !parentsOf(p).some((at) => taken.includes(at)));
     if (seen) refused.set('changed', seen);
     if (refused.size > 0) throw new CheckoutConflictError(refused);
+    // `submodule.recurse`: git looks for changes in a submodule before a file takes the place of a directory over it.
+    for (const [path, { mode }] of staged) {
+      if (mode !== GITLINK) continue;
+      const taken = parentsOf(path).some((over) => {
+        const to = changes.get(over)?.to;
+        return to && to.mode !== GITLINK;
+      });
+      const { stat } = await at(path);
+      if (!taken || !stat || !stat.isDirectory()) continue;
+      if ((await io.readdir(abs(path))).length === 0) continue;
+      const recurse = String((await git.getConfig({ fs, dir, path: 'submodule.recurse' })) ?? 'no');
+      if (!/^(false|no|off|0*)$/i.test(recurse))
+        throw new NotImplementedError(
+          'git.submodule.recurse',
+          `a file takes the place of a directory over ${path}`,
+        );
+    }
   }
 
   // A missing object stops the switch here, not halfway.
