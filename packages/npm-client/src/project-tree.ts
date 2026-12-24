@@ -1,7 +1,6 @@
 /** npm over one project and rifty's registry client: the tree of an install, or whether a lock has it. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import { MemoryVfs } from '@riftydev/vfs';
-import { joinPath } from '@riftydev/vfs/internal';
+import { createMemoryFs, joinPath } from '@riftydev/vfs/internal';
 import { type Npm, type NpmHost, createNpm } from './ideal-tree.ts';
 import {
   type Downloads,
@@ -80,7 +79,7 @@ export function openProject({
     };
     return createNpm({
       ...{ cwd: opts.cwd, manifest: JSON.stringify(forNpm) },
-      vfs: opts.foreignTree ? new MemoryVfs() : opts.vfs,
+      vfs: opts.foreignTree ? createMemoryFs().vfs : opts.vfs,
       canStay: (at, name, version) =>
         name !== at || policy.keepsOriginal(at) || !isOutOfReach(at, version, opts.runtimeTier),
       // Only read back into a lock npm writes; the registry client has the real one.
