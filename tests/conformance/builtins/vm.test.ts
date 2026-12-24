@@ -743,9 +743,9 @@ describe('node:vm QuickJS global-object fidelity (T13)', () => {
 // intercepts console.*). resetTelemetry() in beforeEach re-arms the warnOnce gate.
 describe('node:vm rewrite-engine loud opt-in + telemetry wiring (T15)', () => {
   const WARNING =
-    '[rifty] node:vm is using the hardened-rewrite engine (opt-in). Known divergences ' +
-    'vs the default QuickJS real realm: cross-realm identity (instanceof across ' +
-    'contexts), direct eval leaks to host, no real global-object semantics. See docs.\n';
+    "[rifty] node:vm runs contexts in the page's own V8 (the 'rewrite' engine, opt-in). Known " +
+    'divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so ' +
+    'instanceof is true across contexts and a patched prototype is seen by all. See docs.\n';
 
   let stderrSpy: ReturnType<typeof vi.spyOn>;
 

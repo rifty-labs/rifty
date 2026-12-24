@@ -1,0 +1,354 @@
+/**
+ * A context of the scope engine: the sandbox object seen as a global object, the top-level `let`,
+ * `const` and classes of its scripts, and what the rewritten code (`context-source.ts`) calls.
+ *
+ * As in Node, the sandbox comes first and takes every write; what it lacks is on `inner`: the
+ * built-ins, and a declared `var` until it gets a value.
+ */
+
+import { runtimeProxy } from '../../internal/proxy-identity.ts';
+import { type ContextSource, type HelperKind, rewriteDirectEval } from './context-source.ts';
+import { PREFIX, restoreMessage } from './context-text.ts';
+import {
+  type ContextBuiltins,
+  defineBuiltins,
+  functionKind,
+  hostEval,
+  refuseStrings,
+} from './scope-realm.ts';
+import { type ContextCodeGeneration, VM_CONTEXT } from './types.ts';
+
+const { defineProperty, getOwnPropertyDescriptor } = Object;
+const { deleteProperty, ownKeys, set } = Reflect;
+
+/** A `let`, `const` or class not initialised yet. */
+export const UNINITIALISED = Symbol('uninitialised');
+const MISSING = Symbol('missing');
+
+type Names = Record<PropertyKey, unknown>;
+type AnyFunction = (...args: never[]) => unknown;
+
+/** `error` without the frames of `helper` and what it called. */
+function thrownBy(error: Error, helper: AnyFunction | undefined): Error {
+  if (helper) Error.captureStackTrace(error, helper);
+  return error;
+}
+
+const enumerable = (value: unknown): PropertyDescriptor => ({
+  value,
+  writable: true,
+  enumerable: true,
+  configurable: true,
+});
+
+export class ScopeContext {
+  readonly sandbox: Names;
+  readonly inner = Object.create(Object.create(Object.prototype)) as Names;
+  readonly lexicals = Object.create(null) as Names;
+  readonly global: Names;
+  /** The object of the `with` around every script: names no helper stands for. */
+  readonly scope: object;
+  readonly record: object;
+  readonly #constants = new Set<string>();
+  /** Declared by a script: `delete` refuses them. */
+  readonly #declared = new Set<PropertyKey>();
+  readonly #builtins: ContextBuiltins;
+  readonly #codeGeneration: ContextCodeGeneration | undefined;
+  /** The names a destructuring declaration is about to initialise. */
+  #initialising: readonly string[] = [];
+  /** The next missing name is the operand of a `typeof`. */
+  #typeof = false;
+  /** The next `eval` read is the engine's own, to start a script. */
+  #starting = false;
+
+  constructor(
+    sandbox: object,
+    codeGeneration: ContextCodeGeneration | undefined,
+    evaluate: (source: string) => unknown,
+  ) {
+    this.sandbox = sandbox as Names;
+    this.#codeGeneration = codeGeneration;
+    this.global = this.#makeGlobal();
+    this.#builtins = defineBuiltins(this.inner, this.global, codeGeneration, evaluate);
+    this.scope = this.#makeScope();
+    this.record = this.#makeRecord();
+  }
+
+  /** The declarations of a script or a global `eval`, before its first statement. */
+  declare({ vars, functions, lexicals }: ContextSource, deletable: boolean): void {
+    const names = [...vars, ...functions];
+    for (const name of [...names, ...lexicals.map((lexical) => lexical.name)])
+      if (name in this.lexicals) throw redeclared(name);
+    for (const { name } of lexicals)
+      if (
+        this.#declared.has(name) ||
+        getOwnPropertyDescriptor(this.inner, name)?.configurable === false
+      )
+        throw redeclared(name);
+    for (const { name, constant } of lexicals) {
+      this.lexicals[name] = UNINITIALISED;
+      if (constant) this.#constants.add(name);
+    }
+    for (const name of names) {
+      if (deletable) {
+        if (!(name in this.global)) defineProperty(this.sandbox, name, enumerable(undefined));
+      } else if (!Object.hasOwn(this.inner, name)) {
+        defineProperty(this.inner, name, enumerable(undefined));
+        this.#declared.add(name);
+      }
+    }
+  }
+
+  start<T>(run: () => T): T {
+    this.#starting = true;
+    return run();
+  }
+
+  #lookup(name: string): unknown {
+    if (name in this.lexicals) {
+      const value = this.lexicals[name];
+      if (value === UNINITIALISED) throw uninitialised(name);
+      return value;
+    }
+    return name in this.sandbox || name in this.inner ? this.#get(name) : MISSING;
+  }
+
+  #get(name: PropertyKey): unknown {
+    if (name === VM_CONTEXT) return undefined;
+    if (!(name in this.sandbox)) return this.inner[name];
+    const value = this.sandbox[name];
+    return value === this.sandbox ? this.global : value;
+  }
+
+  /** `false`: the property is read-only. */
+  #set(name: PropertyKey, value: unknown): boolean {
+    const { inner, sandbox } = this;
+    if (name in sandbox)
+      return (
+        set(sandbox, name, value) || getOwnPropertyDescriptor(sandbox, name)?.writable !== false
+      );
+    if (getOwnPropertyDescriptor(inner, name)?.writable === false) return false;
+    return set(typeof name === 'symbol' ? inner : sandbox, name, value);
+  }
+
+  #delete(name: PropertyKey): boolean {
+    const { inner, sandbox } = this;
+    if (this.#declared.has(name)) {
+      // The context keeps the variable, the sandbox does not.
+      const own = getOwnPropertyDescriptor(sandbox, name);
+      if (own?.configurable && 'value' in own) inner[name] = own.value;
+      deleteProperty(sandbox, name);
+      return false;
+    }
+    return deleteProperty(sandbox, name) && deleteProperty(inner, name);
+  }
+
+  #makeGlobal(): Names {
+    const { inner, sandbox } = this;
+    /** A non-configurable property the proxy reports must be on its target too. */
+    const mirrored = (name: PropertyKey): PropertyDescriptor | undefined => {
+      if (name === VM_CONTEXT) return undefined;
+      const own = getOwnPropertyDescriptor(sandbox, name);
+      if (!own) return getOwnPropertyDescriptor(inner, name);
+      if (own.value === sandbox) own.value = this.global;
+      if (!own.configurable) defineProperty(inner, name, own);
+      return own;
+    };
+    return runtimeProxy(inner, {
+      has: (_target, name) => name !== VM_CONTEXT && (name in sandbox || name in inner),
+      get: (_target, name) => this.#get(name),
+      set: (_target, name, value, receiver) =>
+        receiver === this.global
+          ? this.#set(name, value)
+          : set(name in sandbox ? sandbox : inner, name, value, receiver),
+      deleteProperty: (_target, name) => this.#delete(name),
+      getOwnPropertyDescriptor: (_target, name) => mirrored(name),
+      defineProperty(_target, name, descriptor) {
+        const defined = Reflect.defineProperty(sandbox, name, descriptor);
+        if (defined) mirrored(name);
+        return defined;
+      },
+      ownKeys: () =>
+        [...new Set([...ownKeys(inner), ...ownKeys(sandbox)])].filter(
+          (name) => name !== VM_CONTEXT,
+        ),
+      preventExtensions() {
+        throw new TypeError('Cannot prevent extensions');
+      },
+    });
+  }
+
+  #assign(name: string, value: unknown, helper?: AnyFunction): boolean {
+    if (!(name in this.lexicals)) return this.#set(name, value);
+    if (this.lexicals[name] === UNINITIALISED) {
+      if (!this.#initialising.includes(name)) throw thrownBy(uninitialised(name), helper);
+    } else if (this.#constants.has(name))
+      throw thrownBy(new TypeError('Assignment to constant variable.'), helper);
+    this.lexicals[name] = value;
+    return true;
+  }
+
+  #makeScope(): object {
+    const handler: ProxyHandler<object> = {
+      has: (_target, name) => typeof name === 'string' && !name.startsWith(PREFIX),
+      get: (_target, name) => {
+        if (typeof name === 'symbol') return undefined;
+        const operand = this.#typeof;
+        this.#typeof = false;
+        if (name === 'eval') {
+          const starting = this.#starting;
+          this.#starting = false;
+          // The realm's `eval` itself makes a direct one; its argument was rewritten.
+          if (starting || this.#ownEval()) return hostEval;
+        }
+        const value = this.#lookup(name);
+        if (value !== MISSING) return value;
+        if (operand) return undefined;
+        throw thrownBy(notDefined(name), handler.get as AnyFunction);
+      },
+      set: (_target, name, value) => {
+        this.#assign(name as string, value);
+        return true;
+      },
+      deleteProperty: (_target, name) => !(name in this.lexicals) && this.#delete(name),
+    };
+    return new Proxy(Object.create(null) as object, handler);
+  }
+
+  #ownEval(): boolean {
+    return !('eval' in this.lexicals) && this.global.eval === this.#builtins.eval;
+  }
+
+  /** `$rvm`: the engine's side of the rewritten code. */
+  #makeRecord(): object {
+    const context = this;
+    const { global, lexicals, sandbox, scope } = this;
+    /** The callee when `name` is not a function: the call throws, after its arguments. */
+    const notCallable = (name: string): AnyFunction =>
+      function call(): never {
+        throw thrownBy(new TypeError(`${name} is not a function`), call);
+      };
+    return {
+      __proto__: null,
+      G: global,
+      /** A name a helper did not find, or found uninitialised. */
+      r(name: string, helper: AnyFunction): never {
+        throw thrownBy(name in lexicals ? uninitialised(name) : notDefined(name), helper);
+      },
+      z: notCallable,
+      S(name: string, value: unknown, helper?: AnyFunction): unknown {
+        context.#assign(name, value, helper);
+        return value;
+      },
+      /** An assignment in strict code. */
+      A(name: string, value: unknown, helper: AnyFunction): unknown {
+        if (!(name in lexicals) && !(name in global)) throw thrownBy(notDefined(name), helper);
+        if (!context.#assign(name, value, helper))
+          throw thrownBy(
+            new TypeError(
+              name in sandbox
+                ? `Cannot redefine property: ${name}`
+                : `Cannot assign to read only property '${name}' of object '[object Object]'`,
+            ),
+            helper,
+          );
+        return value;
+      },
+      /** `this` of a sloppy function. */
+      T: (self: unknown) => (self === globalThis || self === scope ? global : self),
+      /** Puts a declared function on the sandbox. */
+      d(name: string, declared: AnyFunction): void {
+        if (declared.name.startsWith(PREFIX))
+          defineProperty(declared, 'name', { value: name, configurable: true });
+        if (getOwnPropertyDescriptor(sandbox, name)?.configurable === false)
+          sandbox[name] = declared;
+        else defineProperty(sandbox, name, enumerable(declared));
+      },
+      l(name: string, value: unknown): void {
+        lexicals[name] = value;
+      },
+      L(names: readonly string[]): void {
+        context.#initialising = names;
+      },
+      get E(): unknown {
+        const value = context.#lookup('eval');
+        if (value === MISSING) throw notDefined('eval');
+        return value;
+      },
+      /** The argument of a direct `eval`. */
+      e(code: unknown, site: number): unknown {
+        if (!context.#ownEval()) return code;
+        refuseStrings(context.#codeGeneration);
+        if (typeof code !== 'string') return code;
+        let source: ContextSource;
+        try {
+          source = rewriteDirectEval(code, site);
+        } catch {
+          return code; // the engine's own SyntaxError
+        }
+        context.declare(source, true);
+        return source.code;
+      },
+      /** The callee of a call: a value read off the scope object would get it as `this`. */
+      k(callee: unknown, name: string): unknown {
+        return typeof callee === 'function' ? callee : notCallable(name);
+      },
+      /** A caught error. */
+      m: restoreMessage,
+      v(): void {
+        context.#typeof = true;
+      },
+      y(type: string): string {
+        context.#typeof = false;
+        return type;
+      },
+      /** The object of a `.constructor` read: a function's is the context's `Function`. */
+      o(...values: unknown[]): unknown {
+        const value = values[values.length - 1];
+        if (typeof value !== 'function') return value;
+        const kind = functionKind(value.constructor);
+        return kind < 0 ? value : { constructor: context.#builtins.functions[kind] };
+      },
+    };
+  }
+}
+
+const notDefined = (name: string) => new ReferenceError(`${name} is not defined`);
+const uninitialised = (name: string) =>
+  new ReferenceError(`Cannot access '${name}' before initialization`);
+const redeclared = (name: string) =>
+  new SyntaxError(`Identifier '${name}' has already been declared`);
+
+const RECORD = PREFIX;
+/** What a script's helpers and code see, in {@link ScopeContext} terms; the runner's parameters. */
+export const RUNNER_NAMES = {
+  record: RECORD,
+  sandbox: `${PREFIX}o`,
+  inner: `${PREFIX}i`,
+  lexicals: `${PREFIX}x`,
+  uninitialised: `${PREFIX}z`,
+  /** Kept by every closure of the script: the columns live as long. */
+  columns: `${PREFIX}k`,
+  code: `${PREFIX}q`,
+  undefined: `${PREFIX}u`,
+  import: `${PREFIX}j`,
+} as const;
+
+/** The function a script uses `name` through: property reads the engine can cache, no proxy. */
+export function helperSource(kind: HelperKind, name: string): string {
+  const { sandbox, inner, lexicals, uninitialised: hole } = RUNNER_NAMES;
+  const helper = `${PREFIX}${kind}_${name}`;
+  const key = JSON.stringify(name);
+  if (kind === 's')
+    return `const ${helper}=v=>{if(!(${key} in ${lexicals})&&${key} in ${sandbox})${sandbox}.${name}=v;else ${RECORD}.S(${key},v,${helper});return v};`;
+  if (kind === 'S') return `const ${helper}=v=>${RECORD}.A(${key},v,${helper});`;
+  const missing = `${RECORD}.r(${key},${helper})`;
+  const result = kind === 'c' ? `typeof v==="function"?v:${RECORD}.z(${key})` : 'v';
+  return (
+    `const ${helper}=()=>{let v;` +
+    `if(${key} in ${lexicals}){v=${lexicals}.${name};if(v===${hole})${missing}}` +
+    `else if(${key} in ${sandbox}){v=${sandbox}.${name};if(v===${sandbox})v=${RECORD}.G}` +
+    `else if(${key} in ${inner})v=${inner}.${name};` +
+    `${kind === 't' ? '' : `else ${missing};`}return ${result}};`
+  );
+}

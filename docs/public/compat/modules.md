@@ -139,7 +139,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | Tier / SDK selection | Engine | Observable behavior |
 |---|---|---|
 | Generic runtime default | quickjs | Real realm, existing QuickJS limits below |
-| No-COI toolchain default / `vmEngine: 'rewrite'` | rewrite ⚠️ | No QuickJS code or WASM fetched; direct eval may write host globals, host globals visible, host `instanceof` true |
+| No-COI toolchain default / `vmEngine: 'rewrite'` | rewrite ⚠️ | No QuickJS code or WASM fetched; contexts share the host's built-in classes: `instanceof` is true across contexts |
 | No-COI toolchain `vmEngine: 'quickjs'` | quickjs | Engine code and WASM loaded at boot; a failed load is reported on stderr and thrown by the program's `vm` call; real realm, existing limits below |
 
 SDK selection survives restart; capability report labels the rewrite row
@@ -150,15 +150,15 @@ SDK selection survives restart; capability report labels the rewrite row
 default):
 
 - **`quickjs` (generic default; no-COI explicit opt-in)** — runs context code in a REAL QuickJS-WASM realm with a two-way
-  membrane. Gains over the old rewrite engine: cross-realm identity (a returned guest array/object
+  membrane. Cross-realm identity as Node's (a returned guest array/object
   is `instanceof Array/Object` FALSE but `Array.isArray` TRUE and its prototype methods work, both
   directions — a seeded host array/object also carries its methods in the guest); direct `eval(...)`
   is realm-isolated (no host leak); real global-object semantics (non-writable intrinsics,
   non-configurable `var`/function bindings, pre-declared lexical intrinsics, writable `globalThis`,
   user `var eval`, `"use strict"` undeclared-write `ReferenceError`).
-- **`rewrite` (loud opt-in floor)** — the host-realm `with(proxy) + eval(AST-rewrite)` engine; emits
-  ONE stderr warning per process when used. Native-V8-leaning where QuickJS diverges (below), but
-  carries the rewrite fragility class (ADR-0142) — it is the floor, not the default.
+- **`rewrite` (opt-in; no-COI default)** — context code runs in the host's own V8, each free name looked up in the
+  context (ADR-0649); emits ONE stderr line per process when used. Host objects are live, the speed is V8's. Real
+  jest 29.7.0 runs on it with the node, jsdom and happy-dom environments. Its gaps: §`rewrite` engine below.
 
 Shared, faithful on both engines: writes from context code (assignments incl.
 compound/update/destructuring, `var`/function declarations incl. statement-position destructuring
@@ -166,9 +166,8 @@ compound/update/destructuring, `var`/function declarations incl. statement-posit
 statements keep Node's empty completion value; a declared `var` stays readable after the run and in
 later runs. Unsupported
 execution controls (`timeout`/`displayErrors`/`cachedData`/`contextExtensions`/…) throw loudly.
-`createContext` accepts Node's `name` metadata. The default QuickJS engine enforces
-`codeGeneration.strings: false` and `codeGeneration.wasm: false`; the rewrite opt-in throws loudly
-for either false policy instead of claiming isolation it cannot enforce. `origin` and
+`createContext` accepts Node's `name` metadata. Both engines enforce
+`codeGeneration.strings: false` and `codeGeneration.wasm: false`. `origin` and
 `microtaskMode` remain loud gaps. `vm.constants` is Node's data (parity `vm/constants`);
 `createContext` / `runInNewContext` / `Script#runInNewContext` with `DONT_CONTEXTIFY` (a fresh,
 non-contextified global — jsdom's window) throw `NotImplementedError('vm.createContext.DONT_CONTEXTIFY')`:
@@ -209,7 +208,6 @@ happy-dom's `new Window()` in the terminal, `e2e/happy-dom`). Differences:
   (`backlog/runtime-js/vm-context-own-enumerable-keys-only`).
 - A context object reachable from a value it holds (`w.a.up = w`, a closure over `w`) is not collected
   before the process ends.
-- `rewrite`: cycles work, but the object read off itself is not `globalThis`.
 
 QuickJS contexts share both disposal symbols with the outer runtime, including
 registry keys on Chromium 108 and unique preloads. Passed plain objects carry own
@@ -247,7 +245,7 @@ runs the code, then the post-run sweep throws `TypeError: Cannot assign to read 
 copied (`[object Object]`, Node `[object <tag>]`).
 
 **ES2023 (QuickJS) ≠ V8 residual divergences** (default engine; each verified vs real Node, pinned
-by conformance + parity cases; workaround = the `rewrite` opt-in, which is V8-correct for these):
+by conformance + parity cases; the `rewrite` opt-in is V8-correct for these):
 
 1. **`function undefined(){}` redeclaration error TYPE** — V8 raises an early `SyntaxError`; QuickJS
    raises the spec-literal runtime `TypeError` (`cannot define variable 'undefined'`). `let
@@ -262,8 +260,27 @@ by conformance + parity cases; workaround = the `rewrite` opt-in, which is V8-co
    non-configurable global binding, so `delete v` is a no-op (`v` survives, sandbox keeps `v`); V8's
    contextify reports the binding gone (`Object.keys` ⇒ `[]`, `v` undefined).
 
-Recorded: ADR-0142 (node:vm dual-engine — QuickJS real realm default, hardened-rewrite loud
-opt-in; supersedes ADR-0138, which had recorded the rewrite direct-eval leak as permanent).
+Recorded: ADR-0142 (node:vm dual-engine — QuickJS real realm default), ADR-0649 (the `rewrite` engine).
+
+#### `node:vm` `rewrite` engine (ADR-0649)
+
+Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.test.ts`, parity `vm/rewrite-*`.
+
+| Behavior | Status | Notes |
+|---|---|---|
+| Scope, `var`/`let`/functions, `this`, direct and indirect `eval`, `Function`, the global object, live host objects | ✅ | Nothing of the host's global scope is visible, and nothing is written to it |
+| Frames of context scripts, `lineOffset` / `columnOffset`, `Function.prototype.toString` | ✅ | Node's lines, columns, names and text; a missing name is placed at itself where V8 may give its statement (`return missing.x`: Node the `return`). Frames below the script are rifty's own; `CallSite.getPosition()` counts in the rewritten text |
+| `import()` in a context script | ✅ | Rejects as Node without `--experimental-vm-modules`, which rifty lacks: `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING`, or `…_FLAG` with an `importModuleDynamically` function. That function is never called |
+| Built-in classes | ❌ | Shared with the host and between contexts, except `Function`, `Date`, `console`, `Math`, `JSON`, `Reflect`, `Atomics`, `Intl`, `WebAssembly`: `vm.runInNewContext('[]') instanceof Array` is `true` (Node `false`), `Array.prototype.x = 1` in one jest test file is there in the next one, and with `codeGeneration: { wasm: false }` `WebAssembly.Module.prototype.constructor` is not the context's `WebAssembly.Module` |
+| `f['const' + 'ructor']`, `const { constructor } = f` | ❌ | The host's `Function`: code built with it runs in the host's global scope. `f.constructor` is the context's |
+| Strict destructuring into an undeclared name (`"use strict"; [q] = [1]`) | ❌ | Creates the name (Node: `ReferenceError`) |
+| Compound assignment to a function declared in a block, outside a function (`{ function g(){} } g += 1`) | ❌ | Not written to the context |
+| `h()` inside `with (o) {}` when `h` is a host function not on `o` | ❌ | Called with the scope object as `this` (Node: `undefined`) |
+| The engine's message for a member call on a free name (`q.r()`) | ⚠️ | `q.r is not a function` once caught by `catch`, thrown out of the script or read through `stack`; a promise's rejection handler reads `$rvmg_q(...).r is not a function` first |
+| A frozen, sealed or non-extensible context object (both engines) | ❌ | `createContext` throws a `TypeError` (Node: runs) |
+| Property descriptor of a declared `var` without a value | ❌ | `configurable: true` (Node `false`); `delete` refuses it, as Node |
+| `AsyncLocalStorage` after an `await` in a context script | ❌ | `getStore()` is `undefined`, as after an `await` elsewhere (`backlog/runtime-js/async-local-storage-await-context`) |
+| Syntax acorn does not know | ❌ | `NotImplementedError('vm.rewrite.syntax')` |
 
 #### `node:vm` script offsets (ADR-0450)
 
@@ -273,8 +290,8 @@ opt-in; supersedes ADR-0138, which had recorded the rewrite direct-eval leak as 
 | Script whose code has its own `//# sourceURL=` / `//@ sourceURL=` (any offsets) | ✅ | Named by it as in Node (last valid comment, as V8 parses it), also when evaluated inside a stack hook or a formatter's getter: line/column/`toString` without offsets, enclosing getters with them. Parity `vm/run-in-this-context-own-source-url{,-in-hook}` + Chromium browser-unit |
 | Offset validation on `runInContext` / `runInNewContext` / `compileFunction` | ✅ | `ERR_INVALID_ARG_TYPE` / `ERR_OUT_OF_RANGE`, Node's order (`compileFunction`: `columnOffset` first) |
 | `options.filename` type validation | ❌ | Not validated: a non-string `filename` runs the script under `String(filename)`, a null-prototype object throws a bare `TypeError` (Node: `ERR_INVALID_ARG_TYPE` `The "options.filename" property must be of type string`, checked before the offsets). Tracked in `backlog/runtime-js/vm-options-filename-validation` |
-| Non-zero offsets in `runInContext` / `runInNewContext` | ❌ | `NotImplementedError('vm.runInContext.lineOffset' \| 'vm.runInContext.columnOffset')` |
-| `Script` built with offsets run by `runInContext` / `runInNewContext` | ❌ | `NotImplementedError('vm.Script.lineOffset' \| 'vm.Script.columnOffset')` |
+| Non-zero offsets in `runInContext` / `runInNewContext`, QuickJS engine | ❌ | `NotImplementedError('vm.runInContext.lineOffset' \| 'vm.runInContext.columnOffset')` |
+| `Script` built with offsets run by `runInContext` / `runInNewContext`, QuickJS engine | ❌ | `NotImplementedError('vm.Script.lineOffset' \| 'vm.Script.columnOffset')` |
 | Non-zero offsets in `compileFunction` | ❌ | `NotImplementedError('vm.compileFunction.lineOffset' \| 'vm.compileFunction.columnOffset')` |
 | `Error.prepareStackTrace` once an offset script ran | ❌ | An accessor (Node: data property); reading back after assigning a function yields a wrapper delegating to it, after a non-function the default (Node: the assigned value) |
 | Owner bypass: `delete Error.prepareStackTrace`, an error formatted inside a hook, stack overflow | ❌ | Offset frames show the encoded identity `rifty-vm://<lineOffset>/<columnOffset>/<escaped filename>` until the next offset script (never a plausible `file:line:col`) |

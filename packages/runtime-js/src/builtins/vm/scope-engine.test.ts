@@ -1,0 +1,336 @@
+import * as nodeVm from 'node:vm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setVmEngineOverride } from './engine-config.ts';
+import * as riftyVm from './index.ts';
+
+// Every row runs in Node's own `vm` and in the scope engine (`rewrite`); Node is the oracle.
+beforeAll(() => setVmEngineOverride('rewrite'));
+afterAll(() => setVmEngineOverride(undefined));
+
+type Vm = typeof nodeVm;
+type Row = (vm: Vm) => unknown;
+
+function outcome(row: Row, vm: Vm): unknown {
+  try {
+    return { value: row(vm) };
+  } catch (error) {
+    const { name, code, message } = error as Error & { code?: string };
+    return { name, code, message };
+  }
+}
+
+function sameAsNode(rows: Record<string, Row | string>): void {
+  for (const [label, row] of Object.entries(rows)) {
+    const run: Row = typeof row === 'string' ? (vm) => vm.runInNewContext(row, {}) : row;
+    it(label, () => {
+      expect(outcome(run, riftyVm as unknown as Vm)).toEqual(outcome(run, nodeVm));
+    });
+  }
+}
+
+const own = (object: object, name: string) => {
+  const descriptor = Object.getOwnPropertyDescriptor(object, name);
+  return descriptor && { ...descriptor, value: typeof descriptor.value };
+};
+const frozen = () => Object.defineProperty({}, 'x', { value: 1 });
+/** The author's frames; what runs the script is each host's own. */
+const frames = (stack: string) => stack.split('\n').filter((line) => /at .*\/a\.js:/.test(line));
+
+describe('live host objects', () => {
+  sameAsNode({
+    'a function writes into its arguments': (vm) => {
+      const module = { exports: {} as object };
+      vm.runInNewContext('(function(module, exports){ exports.b = 1; module.exports = {a: 42} })')(
+        module,
+        module.exports,
+      );
+      return module;
+    },
+    'a host write between two calls': (vm) => {
+      const context = vm.createContext({ v: 1 });
+      const read = vm.runInContext('(function(){ return v })', context);
+      const before = read();
+      context.v = 2;
+      return [before, read()];
+    },
+    'a callback sees a write of the script that calls it': (vm) => {
+      const sandbox = {
+        n: 0,
+        peek: () => sandbox.n,
+      };
+      return vm.runInNewContext('n = 5; peek()', sandbox);
+    },
+    'an accessor and a setter of the sandbox': (vm) => {
+      let set: unknown;
+      const result = vm.runInNewContext('v = 7; me', {
+        set v(value: unknown) {
+          set = value;
+        },
+        get me() {
+          return 'v' in this;
+        },
+      });
+      return [set, result];
+    },
+    'the sandbox under its own key is the global': (vm) => {
+      const sandbox: Record<string, unknown> = {};
+      sandbox.window = sandbox;
+      return vm.runInNewContext('window === globalThis && window.window === this', sandbox);
+    },
+  });
+});
+
+describe('scope', () => {
+  sameAsNode({
+    'host names are not visible':
+      '[typeof process, typeof Buffer, typeof setTimeout, typeof require].join()',
+    'an absent name': 'nope',
+    'an absent name in a typeof': 'typeof nope',
+    'an undeclared write lands on the sandbox, however it is made': (vm) => {
+      const context = vm.createContext({});
+      vm.runInContext(
+        `a = 1; (function(){ b = 1 })(); eval('c = 1'); (0, eval)('d = 1'); new Function('e = 1')();
+         (function(){}).constructor('f = 1')(); (async () => {}).constructor('g = 1')();
+         [h] = [1]; ({ i } = { i: 1 }); for (j of [1]); for (k in { x: 1 });`,
+        context,
+      );
+      return [Object.keys(context), 'f' in globalThis];
+    },
+    'a strict undeclared write': '"use strict"; q = 1',
+    'a strict undeclared write in a function': '(function(){ "use strict"; q = 1 })()',
+    'a read-only name, sloppy': (vm) => vm.runInNewContext('x = 2; x', frozen()),
+    'a read-only name, strict': (vm) => vm.runInNewContext('"use strict"; x = 2', frozen()),
+    'undefined, strict': '"use strict"; undefined = 2',
+    'a getter without a setter, strict': (vm) =>
+      vm.runInNewContext('"use strict"; x = 2', {
+        get x() {
+          return 1;
+        },
+      }),
+    'var, function and assignment on the sandbox': (vm) => {
+      const context = vm.createContext({ z: 1 });
+      vm.runInContext('var a = 1; var b; function f(){}; c = 2; { function g(){} }', context);
+      return [
+        Object.keys(context),
+        own(context, 'a'),
+        own(context, 'f'),
+        vm.runInContext('typeof b + ("b" in this) + delete a + delete c', context),
+      ];
+    },
+    'a function is there before its declaration': 'f(); function f(){ return 3 }',
+    'a function of a block': '{ function g(){ return 1 } } g()',
+    'a function of a switch': 'switch (1) { case 1: function s(){} } typeof s',
+    'let, const and classes stay for later scripts, off the sandbox': (vm) => {
+      const context = vm.createContext({ a: 1 });
+      vm.runInContext('let a = 2; const k = 3; class C {} let [d, { e = 5 }] = [4, {}]', context);
+      return [
+        vm.runInContext('[a, this.a, k, typeof C, d, e].join()', context),
+        Object.keys(context),
+      ];
+    },
+    'let twice': (vm) => {
+      const context = vm.createContext({});
+      vm.runInContext('let l = 1', context);
+      return vm.runInContext('let l = 2', context);
+    },
+    'let over var': (vm) => {
+      const context = vm.createContext({});
+      vm.runInContext('var l = 1', context);
+      return vm.runInContext('let l = 2', context);
+    },
+    'let undefined': 'let undefined = 5',
+    'var over let, in an eval': 'let a = 1; eval("var a")',
+    'an assignment to const': 'const k = 1; k = 2',
+    'a read before let': 'l; let l = 1',
+    'a var assigned a parenthesised value':
+      'var x = (1, 2); let y = (3, 4); z = (5, 6); var w /*=*/ = (7); [x, y, z, w].join()',
+    'updates and compound assignments': 'n = 1; n++; --n; n += 5; n **= 2; n ??= 1; n',
+    'loops over names of the context':
+      'var o = ""; for (var i = 0, j = 2; i < 3; i++) o += i; for (var k in { a: 1 }) o += k; for (k of [5]) o += k; o + i + j + k',
+    'closures of a let loop':
+      'var fs = []; for (let i = 0; i < 3; i++) fs.push(() => i); fs.map((f) => f()).join()',
+    with: 'with ({ a: 1, f() { return this.a } }) { a + (typeof b) + f() }',
+    'delete of a sandbox property': (vm) => {
+      const context = vm.createContext({ a: 1 });
+      return [vm.runInContext('delete a', context), 'a' in context];
+    },
+    'an object that inherits from the global':
+      'var child = Object.create(globalThis); child.own = 1; [typeof own, child.own].join()',
+  });
+});
+
+describe('completion values and names', () => {
+  sameAsNode({
+    'a declaration has none': '1; var x = 2; let y = 3; class A {} function f(){} ',
+    'a block': 'if (1) { 3 }',
+    'a labelled break': 'a: for (;;) { b: { break a } } 1',
+    'an anonymous function takes the name it is assigned to':
+      'var a = () => {}; b = (function(){}); let c = class {}; [a.name, b.name, c.name].join()',
+    'a hashbang': '#!/x\n1 + 1',
+    'an escaped name': 'var \\u0061b = 1; ab',
+  });
+});
+
+describe('this, eval and Function', () => {
+  sameAsNode({
+    'this is the global object': 'this === globalThis',
+    'this of a sloppy function': '(function(){ return this === globalThis })()',
+    'this of a strict function': '(function(){ "use strict"; return this === undefined })()',
+    'this in an arrow of a sloppy function':
+      '(function(){ return (() => this)() === globalThis })()',
+    'this in class members':
+      'class A { static s = this === A; f = this instanceof A; static { A.t = this === A } } [A.s, new A().f, A.t].join()',
+    'new this.constructor()':
+      '(function(){ this.k = function(){ this.z = 1 }; return new this.k().z })()',
+    'a direct eval reads and declares local names':
+      'function f(a){ eval("var b = a + 1; function z(){ return b }"); return z() + typeof b } f(1) + typeof b',
+    'a direct eval of declarations at the top': (vm) => {
+      const context = vm.createContext({});
+      const value = vm.runInContext('eval("var e = 1; let l = 2; e + l") + typeof l', context);
+      return [value, Object.keys(context), vm.runInContext('delete e', context)];
+    },
+    'a direct eval keeps this': '(function(){ return eval("(() => this === globalThis)()") })()',
+    'a strict eval keeps its names': '"use strict"; eval("var q = 1; q") + typeof q',
+    'an indirect eval':
+      '(0, eval)("let l = 1; var v = 2; l + v") + typeof l + typeof v + (eval === globalThis.eval)',
+    'eval of a value': 'eval(5) + eval("")',
+    'a replaced eval': 'eval = (x) => "own " + x; eval("1")',
+    Function:
+      'Function("return this")() === globalThis && Function("a", "b", "return a + b")(1, 2)',
+    'a function’s constructor':
+      'var f = function(){}; [f.constructor === Function, new f.constructor("return 7")(), f?.constructor === Function, (0, f).constructor === Function].join()',
+    'an optional chain ends before .constructor':
+      'var u; [u?.a.constructor, u?.(1), typeof u?.b].join()',
+    'a syntax error in Function': 'Function("a b")',
+    'a subclass of Function':
+      'class F extends Function { x(){ return 3 } } new F("return 4")() + new F().x()',
+    'strings refused': (vm) => {
+      const context = vm.createContext({}, { codeGeneration: { strings: false } });
+      return ['eval(1)', '(0, eval)("1")', 'Function("1")', '(function(){}).constructor("1")'].map(
+        (code) => outcome(() => vm.runInContext(code, context), vm),
+      );
+    },
+    'wasm refused': (vm) =>
+      vm.runInContext(
+        'new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))',
+        vm.createContext({}, { codeGeneration: { wasm: false } }),
+      ),
+  });
+});
+
+describe('the global object', () => {
+  sameAsNode({
+    'is no context itself': (vm) => vm.isContext(vm.runInNewContext('this')),
+    'has the built-ins as its own':
+      'JSON.stringify([Object.getOwnPropertyNames(this).slice(0, 63), Object.keys(this)])',
+    'inherits from Object.prototype':
+      '[Object.getPrototypeOf(Object.getPrototypeOf(globalThis)) === Object.prototype, typeof toString].join()',
+    'is not frozen by preventExtensions': 'Object.preventExtensions(globalThis)',
+    'takes definitions to the sandbox': (vm) => {
+      const context = vm.createContext({});
+      vm.runInContext('Object.defineProperty(this, "d", { value: 1 }); this.e = 1', context);
+      return [own(context, 'd'), own(context, 'e'), vm.runInContext('delete d', context)];
+    },
+    'an accessor defined on it':
+      'Object.defineProperty(globalThis, "g", { get(){ return typeof this }, configurable: true }); g',
+  });
+
+  it('keeps changes of its own Date, Math, JSON and console', () => {
+    const own = () => [Date.parse, Math.max, JSON.parse, Object.keys(JSON), 'x' in Date.prototype];
+    const before = own();
+    riftyVm.runInNewContext(
+      'Date.parse = Math.max = JSON.parse = () => 5; Date.prototype.x = JSON.x = console.x = 1',
+    );
+    expect(own()).toEqual(before);
+    expect(riftyVm.runInNewContext('typeof console.x + typeof JSON.x')).toBe('undefinedundefined');
+  });
+});
+
+describe('source text, errors and stacks', () => {
+  sameAsNode({
+    'Function.prototype.toString':
+      '(function(){ try { x = 1; y=function(){}; return typeof q, {q, a:q}, new Map(), new q.z(), eval("1"), import("x"), foo(undefined), this.constructor, new this.constructor(1) } catch (e) { for (const k of q) k.constructor("x"); } }).toString()',
+    'Function.prototype.toString of a declaration and of built-ins':
+      'function abc(){ return abc } [abc, abc.name, eval, Function, Date, Function("a", "b")].join()',
+    'a message quotes the author’s code': (vm) =>
+      [
+        'q.r()',
+        'new q.r()',
+        'missing()',
+        'q(1)',
+        '[...n]',
+        '(function(){ this.r() })()',
+        'const { a } = u',
+      ].map((code) => outcome(() => vm.runInNewContext(code, { q: {}, n: 5, u: null }), vm)),
+    'a caught message':
+      '[() => nope.x, () => Math.nope(), () => { new Math.nope() }].map((f) => { try { f() } catch (e) { return e.message } }).join()',
+    'arguments are evaluated before a call fails':
+      'var seen = ""; try { q(seen = "x") } catch {} seen',
+    'a syntax error when the script is made': (vm) => new vm.Script('a b'),
+    frames: (vm) => {
+      const source =
+        'function f(){ return 1 + nope.x }\nfunction g(){\n  Math.max(1); return (undefined, f)() }\nvar q = g; q(  2);';
+      try {
+        vm.runInNewContext(source, {}, { filename: '/a.js' });
+      } catch (error) {
+        return frames((error as Error).stack ?? '');
+      }
+    },
+    'frames under offsets': (vm) => {
+      const code = 'var a = 1; globalThis.e = new Error("x");\n globalThis.f = new Error("y")';
+      const script = new vm.Script(code, { filename: '/a.js', lineOffset: 10, columnOffset: 20 });
+      const context = vm.createContext({}) as Record<string, Error>;
+      script.runInContext(context);
+      return [frames(context.e?.stack ?? ''), frames(context.f?.stack ?? '')];
+    },
+    'frames of functions without a name': (vm) => {
+      const code = `const at = (f, self) => { try { return f.call(self) } catch (e) { return e } };
+[
+  at(() => { nope }, {}), at(() => { nope }), at(function () { nope }, {}), at(function () { nope }),
+  at(function () { 'use strict'; nope }), at(() => { nope }, new Map()), at(function () { nope }, this),
+  at(() => new (class { constructor() { nope } })()), at(() => new (function () { nope })()),
+  at(() => ({ m() { nope } }).m()), at(() => { const o = {}; o.k = (0, () => { nope }); o.k() }),
+  at(() => [() => { nope }][0]()), at(() => { [1].map(() => { nope }) }),
+]`;
+      const errors = vm.runInNewContext(code, {}, { filename: '/a.js' }) as Error[];
+      return errors.map((error) => frames(error.stack ?? ''));
+    },
+    'CallSites of functions without a name': (vm) => {
+      const prepare = Error.prepareStackTrace;
+      Error.prepareStackTrace = (_, sites) =>
+        sites
+          .filter((site) => site.getFileName() === '/a.js')
+          .map((site) => [
+            site.getFunctionName(),
+            site.getTypeName(),
+            site.getMethodName(),
+            site.isToplevel(),
+            site.isEval(),
+            site.isConstructor(),
+            String(site),
+          ]);
+      try {
+        const stack = (error: Error) => error.stack;
+        const code =
+          '[(() => stack(new E())).call({}), (() => stack(new E()))(), (() => stack(new E())).call([])]';
+        return vm.runInNewContext(code, { stack, E: Error }, { filename: '/a.js' });
+      } finally {
+        Error.prepareStackTrace = prepare;
+      }
+    },
+    'an importModuleDynamically of a wrong type': (vm) =>
+      new vm.Script('1', { importModuleDynamically: 1 as never }),
+  });
+
+  it.each([undefined, () => ({})])(
+    'import() rejects as Node’s without its flag (%s)',
+    async (fn) => {
+      const rejection = async (vm: Vm) => {
+        const options = { importModuleDynamically: fn as never };
+        const error = await vm.runInNewContext('import("x")', {}, options).catch((e: Error) => e);
+        return [error.name, error.code, error.message, String(error)];
+      };
+      expect(await rejection(riftyVm as unknown as Vm)).toEqual(await rejection(nodeVm));
+    },
+  );
+});

@@ -1,0 +1,183 @@
+/**
+ * The `rewrite` engine: context scripts run in this realm's own V8, at its speed and with live host
+ * objects, after a rewrite that gives them the context's scope (`context-source.ts`,
+ * `scope-context.ts`). Its one gap by design: the realm's built-ins are shared (`scope-realm.ts`).
+ */
+
+import { NotImplementedError } from '@riftydev/io';
+import { HostFunction } from '../../internal/host-function.ts';
+import { nodeError } from '../../internal/node-validators.ts';
+import { maskContextText } from '../host-async-hold.ts';
+import type { ScriptColumns } from './callsite-projection.ts';
+import { type ContextSource, rewriteIndirectEval, rewriteScript } from './context-source.ts';
+import { PREFIX, originalText, restoreMessage } from './context-text.ts';
+import { RUNNER_NAMES, ScopeContext, UNINITIALISED, helperSource } from './scope-context.ts';
+import { hostScriptSourceURL } from './script-offsets.ts';
+import type { CompiledScript, ContextCodeGeneration, ContextObject, VmEngine } from './types.ts';
+
+interface Compiled {
+  readonly source: ContextSource;
+  readonly columns: ScriptColumns;
+  readonly code: string;
+  readonly run: (...args: unknown[]) => unknown;
+}
+
+const contexts = new WeakMap<object, ScopeContext>();
+
+function contextOf(sandbox: object, codeGeneration?: ContextCodeGeneration): ScopeContext {
+  let context = contexts.get(sandbox);
+  if (!context) {
+    maskContextText(originalText);
+    const made: ScopeContext = new ScopeContext(sandbox, codeGeneration, (source) =>
+      execute(compiled(source, 'eval'), made, true),
+    );
+    context = made;
+    contexts.set(sandbox, made);
+  }
+  return context;
+}
+
+const PARAMETERS = Object.values(RUNNER_NAMES).join();
+const SCOPE = `${PREFIX}w`;
+
+function compile(code: string, script: CompiledScript | undefined): Compiled {
+  let source: ContextSource;
+  try {
+    source = script ? rewriteScript(code) : rewriteIndirectEval(code);
+  } catch (error) {
+    checkSyntax(code);
+    throw new NotImplementedError('vm.rewrite.syntax', (error as Error).message);
+  }
+  const columns = { columns: source.columns, restoreMessage };
+  const url =
+    script &&
+    hostScriptSourceURL(
+      code,
+      script.filename,
+      script.lineOffset ?? 0,
+      script.columnOffset ?? 0,
+      columns,
+    );
+  const helpers = source.helpers.map(([kind, name]) => helperSource(kind, name)).join('');
+  return {
+    source,
+    columns,
+    code: url === undefined ? source.code : `${source.code}\n//# sourceURL=${url}`,
+    run: new HostFunction(
+      SCOPE,
+      PARAMETERS,
+      `with(${SCOPE}){return((${PARAMETERS})=>{${helpers}return eval(${RUNNER_NAMES.code})})(${PARAMETERS})}\n//# sourceURL=node:vm`,
+    ) as Compiled['run'],
+  };
+}
+
+const parse = new HostFunction(
+  RUNNER_NAMES.code,
+  RUNNER_NAMES.uninitialised,
+  `eval("throw ${RUNNER_NAMES.uninitialised};"+${RUNNER_NAMES.code})`,
+) as (code: string, stop: symbol) => void;
+
+function checkSyntax(code: string): void {
+  try {
+    parse(code.replace(/^#!.*/, ''), UNINITIALISED);
+  } catch (error) {
+    if (error !== UNINITIALISED) throw error;
+  }
+}
+
+/**
+ * Compiled scripts by code, then by position: a test runner makes the same scripts anew for every
+ * file. The oldest go first past {@link MEMO_LIMIT} characters.
+ */
+const memo = new Map<string, Map<string, Compiled>>();
+const MEMO_LIMIT = 16 << 20;
+let memoSize = 0;
+
+function compiled(code: string, script: CompiledScript | 'eval'): Compiled {
+  const key =
+    script === 'eval'
+      ? 'eval'
+      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${script.filename ?? ''}`;
+  const known = memo.get(code);
+  const hit = known?.get(key);
+  if (hit && known) {
+    memo.delete(code);
+    memo.set(code, known);
+    return hit;
+  }
+  const made = compile(code, script === 'eval' ? undefined : script);
+  if (known) known.set(key, made);
+  else memo.set(code, new Map([[key, made]]));
+  memoSize += code.length;
+  for (const [oldest, scripts] of memo) {
+    if (memoSize <= MEMO_LIMIT) break;
+    memo.delete(oldest);
+    memoSize -= oldest.length * scripts.size;
+  }
+  return made;
+}
+
+const CallbackMissing = nodeError(
+  TypeError,
+  'ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING',
+  () => 'A dynamic import callback was not specified.',
+);
+const CallbackMissingFlag = nodeError(
+  TypeError,
+  'ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG',
+  () => 'A dynamic import callback was invoked without --experimental-vm-modules',
+);
+
+/** Node's `import()` without `--experimental-vm-modules`, which rifty has no counterpart of. */
+function importer(callback: boolean | undefined) {
+  return async (specifier: unknown, options?: unknown): Promise<never> => {
+    void `${specifier}`;
+    if (options !== undefined && (typeof options !== 'object' || options === null))
+      throw new TypeError('The second argument to import() must be an object');
+    throw callback ? new CallbackMissingFlag() : new CallbackMissing();
+  };
+}
+
+function execute(
+  script: Compiled,
+  context: ScopeContext,
+  deletable: boolean,
+  importCallback?: boolean,
+): unknown {
+  context.declare(script.source, deletable);
+  const { global, scope, record, sandbox, inner, lexicals } = context;
+  const values: Record<keyof typeof RUNNER_NAMES, unknown> = {
+    record,
+    sandbox,
+    inner,
+    lexicals,
+    uninitialised: UNINITIALISED,
+    columns: script.columns,
+    code: script.code,
+    undefined: undefined,
+    import: importer(importCallback),
+  };
+  const args = (Object.keys(RUNNER_NAMES) as (keyof typeof RUNNER_NAMES)[]).map(
+    (name) => values[name],
+  );
+  try {
+    return context.start(() => Reflect.apply(script.run, global, [scope, ...args]));
+  } catch (error) {
+    restoreMessage(error);
+    throw error;
+  }
+}
+
+export const scopeEngine: VmEngine = {
+  name: 'rewrite',
+  checkSyntax,
+  initContext(context, codeGeneration) {
+    contextOf(context, codeGeneration);
+  },
+  run(script, context: ContextObject) {
+    return execute(compiled(script.code, script), contextOf(context), false, script.importCallback);
+  },
+  disposeContext(context) {
+    contexts.delete(context);
+  },
+};

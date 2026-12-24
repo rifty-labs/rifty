@@ -120,9 +120,13 @@ const SPEC = {
     sideEffects: ['./dist/index.js', './dist/worker.js'],
     removeDeps: ['acorn-walk'], // declared but never imported (ADR-0070 D6)
     // Source-only entry for the isolate bundle. Browser zlib imports the same engine directly.
-    dropExports: ['./zlib-engine', './node-crypto.wasm', './zlib.wasm'],
+    dropExports: ['./zlib-engine', './vm-engine.js', './node-crypto.wasm', './zlib.wasm'],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
     assetExports: {
+      './vm-engine.js': {
+        dev: './src/builtins/vm/generated/vm-engine.js',
+        published: './dist/vm-engine.js',
+      },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',
         published: './dist/node-crypto.wasm',

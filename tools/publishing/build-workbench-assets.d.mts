@@ -21,7 +21,10 @@ export interface WorkbenchWorkerGraphResult {
   };
   readonly entryOutputs: Readonly<Record<string, string>>;
   readonly wasmSources: Readonly<
-    Record<'quickjs.wasm' | 'sql-wasm.wasm' | 'node-crypto.wasm' | 'zlib.wasm', string>
+    Record<
+      'quickjs.wasm' | 'sql-wasm.wasm' | 'node-crypto.wasm' | 'zlib.wasm' | 'vm-engine.js',
+      string
+    >
   >;
 }
 

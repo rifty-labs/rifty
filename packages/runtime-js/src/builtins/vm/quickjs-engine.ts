@@ -43,7 +43,7 @@ import { type QuickJSContext, QuickJSWASMModule } from 'quickjs-emscripten-core'
 import type { ContextLifetime } from './context-lifetime.ts';
 import type { MembraneHost } from './membrane-host.ts';
 import { Membrane } from './membrane.ts';
-import type { CompiledScript, ContextCodeGeneration, ContextObject, VmEngine } from './types.ts';
+import type { ContextCodeGeneration, ContextObject, VmEngine } from './types.ts';
 
 /**
  * Upstream's `newQuickJSWASMModuleFromVariant` over static imports: its own `import()`s would be
@@ -330,17 +330,7 @@ export const createQuickjsEngine = (quickjs: QuickJSWASMModule, host: MembraneHo
     // reflect the CURRENT host state, not a stale create-time snapshot.
     getOrCreateGuestRuntime(context, quickjs, host);
   },
-  runInContext(code, context, filename) {
-    return evalToHost(
-      getOrCreateGuestRuntime(context, quickjs, host),
-      context,
-      withSourceURL(code, filename),
-    );
-  },
-  compile(code, filename) {
-    return { code, filename };
-  },
-  runCompiled(script: CompiledScript, context) {
+  run(script, context) {
     return evalToHost(
       getOrCreateGuestRuntime(context, quickjs, host),
       context,

@@ -175,12 +175,22 @@ const instantiatesOnHost = (_self: unknown, args: unknown[]): boolean => {
   return (imports === undefined || isObject(imports)) && compilesOnHost(arg(args, 0));
 };
 
+/** The text a rewritten `vm` context script's function had (`vm/scope-engine.ts`). */
+let contextText: ((text: string) => string) | undefined;
+
 export function installToStringMask(target: WebAssemblyHoldTarget): void {
   const prototype = target.Function?.prototype;
   if (prototype === undefined || originals.has(prototype.toString)) return;
-  wrapMethod(prototype, 'toString', (original, self, args) =>
-    reflectApply(original, (isObject(self) && originals.get(self)) || self, args),
-  );
+  wrapMethod(prototype, 'toString', (original, self, args) => {
+    const text = reflectApply(original, (isObject(self) && originals.get(self)) || self, args);
+    return contextText ? contextText(text as string) : text;
+  });
+}
+
+/** `Function#toString` through `original`: a script the runtime rewrote reads as written. */
+export function maskContextText(original: (text: string) => string): void {
+  contextText = original;
+  installToStringMask(globalThis);
 }
 
 /**

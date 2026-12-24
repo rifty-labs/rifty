@@ -1,12 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// REWRITE-engine opt-in floor guard (T17 cutover). After the default flipped to
-// quickjs, this case forces `__RIFTY_VM_ENGINE='rewrite'` and asserts the rewrite
-// engine still produces Node-correct output for ordinary sandbox syntax — incl.
-// the V8-contextify SANDBOX KEY ENUMERATION ORDER (functions first, then source
-// order), which the rewrite engine reproduces but the QuickJS real realm does not
-// (the one genuine ES2023-vs-V8 residual — see the conformance "T19" key-order
-// test). This is the "rewrite stays a shippable opt-in" guarantee.
+// The `rewrite` engine (ADR-0649) on ordinary sandbox code, incl. V8's sandbox key order
+// (functions first, then source order), which QuickJS does not reproduce.
 const c: ParityCase = {
   code: `
     globalThis.__RIFTY_VM_ENGINE = 'rewrite';

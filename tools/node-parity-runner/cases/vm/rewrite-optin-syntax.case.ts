@@ -1,12 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// REWRITE-engine opt-in floor guard (T17 cutover). Forces `__RIFTY_VM_ENGINE=
-// 'rewrite'` and asserts the hardened-rewrite engine stays Node-correct for the
-// bulk of ordinary syntax it was built for — top-level function hoisting,
-// declaration-statement completion values, statement-position `var` destructuring,
-// unbraced-control-body `var`, declaration-only intrinsic shadowing, and cross-run
-// var persistence. These all also pass on the default quickjs engine; this case is
-// the floor guarantee that the rewrite opt-in remains shippable.
+// The `rewrite` engine (ADR-0649) on ordinary syntax: function hoisting, completion values,
+// destructuring `var` in statement position, shadowed built-ins, `var` kept between runs.
 const c: ParityCase = {
   code: `
     globalThis.__RIFTY_VM_ENGINE = 'rewrite';
