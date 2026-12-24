@@ -38,6 +38,7 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
@@ -669,10 +670,10 @@ function gitOver(
       });
     },
     getConfig(path) {
-      return git.getConfig({ fs, dir, path });
+      return getSetting(carrier.fs, dir, path);
     },
-    async setConfig(path, value) {
-      await git.setConfig({ fs, dir, path, value });
+    setConfig(path, value) {
+      return setSetting(carrier.fs, dir, path, value);
     },
     async unstage(filepath) {
       await git.resetIndex({ fs, dir, filepath });
@@ -840,7 +841,7 @@ function gitOver(
       return git.addRemote({ fs, dir, remote, url });
     },
     deleteRemote(remote) {
-      return git.deleteRemote({ fs, dir, remote });
+      return removeRemote(carrier.fs, dir, remote);
     },
     async lsRemote(args) {
       assertSupportedTransport(args.url);
@@ -948,6 +949,9 @@ function gitOver(
           noCheckout: splitCheckout ? true : args.noCheckout,
           onAuth,
         });
+        // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
+        if (!gitdirExisted)
+          await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
         if (splitCheckout) {
           const checkoutRef =
             (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));

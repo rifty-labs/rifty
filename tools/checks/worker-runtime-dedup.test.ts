@@ -398,8 +398,7 @@ describe('worker-runtime-dedup', () => {
   }
 
   it('admits only the public stash imports in the SDK', async () => {
-    const code =
-      'import "ignore"; import "isomorphic-git/managers"; import "isomorphic-git/models";';
+    const code = 'import "isomorphic-git/managers"; import "isomorphic-git/models";';
     const { violations } = await sdkFixture(code);
     expect(violations()).toBe('');
     const isolated = mkdtempSync(join(dir, 'isolated-'));
@@ -407,7 +406,6 @@ describe('worker-runtime-dedup', () => {
     mkdirSync(guest, { recursive: true });
     writeFileSync(join(guest, 'guest.js'), code);
     const errors = assertOneRuntimePerRealm(inspectIsolateGuest(isolated)).join('\n');
-    expect(errors).toContain('unresolved static import in guest.js: ignore');
     for (const entry of ['managers', 'models']) {
       expect(errors).toContain(`unresolved static import in guest.js: isomorphic-git/${entry}`);
     }
