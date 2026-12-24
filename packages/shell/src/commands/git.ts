@@ -1103,7 +1103,7 @@ async function doRemote(g: Git, args: string[], ctx: CommandContext): Promise<nu
       const flag = operands.find((a) => a.startsWith('-'));
       if (flag !== undefined) {
         return renderCheckoutError(
-          new NotImplementedError(`git.remote.add.${flag.replace(/^-+/, '')}`),
+          new NotImplementedError(`git.remote.add.${optionName(flag)}`),
           ctx,
         );
       }
@@ -1118,7 +1118,7 @@ async function doRemote(g: Git, args: string[], ctx: CommandContext): Promise<nu
       const flag = operands.find((a) => a.startsWith('-'));
       if (flag !== undefined) {
         return renderCheckoutError(
-          new NotImplementedError(`git.remote.remove.${flag.replace(/^-+/, '')}`),
+          new NotImplementedError(`git.remote.remove.${optionName(flag)}`),
           ctx,
         );
       }
@@ -1940,10 +1940,7 @@ async function doLsRemote(
       return renderCheckoutError(new NotImplementedError('git.ls-remote.upload-pack'), ctx);
     else if (t === '--for-push') forPush = true;
     else if (t.startsWith('-'))
-      return renderCheckoutError(
-        new NotImplementedError(`git.ls-remote.${t.replace(/^-+/, '')}`),
-        ctx,
-      );
+      return renderCheckoutError(new NotImplementedError(`git.ls-remote.${optionName(t)}`), ctx);
     else positionals.push(t);
   }
   if (positionals.length > 1)
@@ -2047,10 +2044,7 @@ async function doNetwork(
     } else if (t === '--single-branch') {
       singleBranch = true;
     } else if (t.startsWith('-')) {
-      return renderCheckoutError(
-        new NotImplementedError(`git.${verb}.${t.replace(/^-+/, '')}`),
-        ctx,
-      );
+      return renderCheckoutError(new NotImplementedError(`git.${verb}.${optionName(t)}`), ctx);
     } else {
       positionals.push(t);
     }
@@ -2105,6 +2099,9 @@ async function doNetwork(
     return renderMergeError(e, ctx, '');
   }
 }
+
+/** The name of an option in a refusal: its value may hold a password. */
+const optionName = (token: string): string => token.replace(/^-+/, '').replace(/=.*/s, '');
 
 /** Parent path of an absolute, normalized VFS path (`/a/b` → `/a`, `/a` → `/`). */
 function parentDir(p: string): string {
@@ -2196,7 +2193,8 @@ async function cloneWorktreeIntents(
   }
   const { url, dir } = plan;
   if (dir === '') return [];
-  const target = cloneDestination(url, dir, cwd).target;
+  const { display, target } = cloneDestination(url, dir, cwd);
+  if (display === '') return [];
   try {
     if ((await vfs.exists(target)) && (await vfs.readdir(target)).length > 0) return [];
   } catch {

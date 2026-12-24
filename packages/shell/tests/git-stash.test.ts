@@ -409,8 +409,13 @@ it('a config git cannot read stops a command before it writes', async () => {
     ['config', 'user.name', 'Jo'],
   ]) {
     const result = makeCtx({ cwd: '/r', env });
-    expect(await git(args, result.ctx), args.join(' ')).toBe(oracle(...args).status);
-    expect(result.err(), args.join(' ')).toContain('git.config (!! bad)');
+    const host = oracle(...args);
+    expect(await git(args, result.ctx), args.join(' ')).toBe(host.status);
+    // The line by its number, never its text: it may be an address with a password.
+    for (const said of [host.stderr, result.err()]) {
+      expect(said, args.join(' ')).toContain('bad config line 3 in file .git/config');
+    }
+    expect(result.err()).not.toContain('!!');
   }
   config('[core]\n\tbare = false\n');
   expect(await run('log', '--format=%s')).toBe(log);

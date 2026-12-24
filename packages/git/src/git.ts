@@ -9,7 +9,6 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git, {
-  type FetchResult,
   type FsClient,
   type HttpClient,
   type ServerRef,
@@ -18,15 +17,18 @@ import git, {
 } from 'isomorphic-git';
 import { addPath } from './add.ts';
 import { changeBranch, listBranchEntries } from './branch.ts';
+import { urlSetting } from './config-text.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
 import {
   NotCommitError,
   PathspecError,
+  PullTargetError,
   assertCorsReachable,
   assertSupportedTransport,
   isGitNotFound,
   mapGitNetworkError,
+  withoutLogins,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
 import { readFetchHead, writeFetchHead } from './fetch-head.ts';
@@ -38,12 +40,12 @@ import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, firstPull, mergeRef } from './merge.ts';
 import { moveEntry, unmergedFiles } from './move-entry.ts';
-import { followOneBranch, narrow, onlyBranch } from './one-branch.ts';
+import { followOneBranch, followsRemote, narrow, onlyBranch } from './one-branch.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { pushRefs } from './push-refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
-import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
+import { follow, guessRemoteBranch, orAbsent, switchRef } from './switch-ref.ts';
 import type {
   BranchEntry,
   BranchInput,
@@ -192,16 +194,35 @@ export function makeGit(opts: MakeGitOptions): Git {
   const curBranch = (): Promise<string | undefined> =>
     git.currentBranch({ fs, dir }).then((b) => b || undefined);
 
+  /** `description`: what git calls the head fetched, in `FETCH_HEAD` and in the merge of it. */
   const fetchFrom = async (
     from: Omit<Parameters<typeof git.fetch>[0], 'fs' | 'http' | 'dir' | 'corsProxy' | 'onAuth'>,
-  ): Promise<FetchResult> => {
+    forMerge: boolean,
+  ): Promise<{ fetchHead: string | null; description: string }> => {
     const repo = { fs: carrier.fs, dir };
+    // isomorphic-git prunes, and writes tags, by what it was told to bring: then all of it.
+    const alone = from.remoteRef !== undefined && !(from.tags || from.prune || from.pruneTags);
     // A fetch that fails leaves nothing of the one before.
     await writeFetchHead(repo, '');
-    const fetched = await git.fetch({ ...from, fs, http, dir, corsProxy, onAuth });
-    if (fetched.fetchHead !== null)
-      await writeFetchHead(repo, `${fetched.fetchHead}\t\t${fetched.fetchHeadDescription}\n`);
-    return fetched;
+    const { fetchHead, fetchHeadDescription } = await git.fetch({
+      ...from,
+      singleBranch: from.singleBranch || alone,
+      // Else it asks for the remote's branch of this one's name, which may not be there.
+      remoteRef: from.remoteRef ?? (forMerge ? undefined : 'HEAD'),
+      fs,
+      http,
+      dir,
+      corsProxy,
+      onAuth,
+    });
+    // The address as git writes it: history is shared, a password in it would be too.
+    const description = withoutLogins(String(fetchHeadDescription), await addresses(from.url))
+      .replace(/^branch 'HEAD' of /, '')
+      .replace(/\/*$/, '')
+      .replace(/\.git$/, '');
+    const mark = forMerge ? '' : 'not-for-merge';
+    if (fetchHead !== null) await writeFetchHead(repo, `${fetchHead}\t${mark}\t${description}\n`);
+    return { fetchHead, description };
   };
 
   /** Worktree absolute path for a repo-relative `path` (single-slash join). */
@@ -244,7 +265,11 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    if (ref === 'FETCH_HEAD') return (await readFetchHead({ fs: carrier.fs, dir })).oid;
+    if (ref === 'FETCH_HEAD') {
+      const fetched = await readFetchHead({ fs: carrier.fs, dir });
+      if (fetched === undefined) throw new git.Errors.NotFoundError(ref);
+      return fetched.oid;
+    }
     return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
       // A branch `1234` comes before the commit whose id starts so.
       if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
@@ -650,6 +675,20 @@ export function makeGit(opts: MakeGitOptions): Git {
     return { op: 'restore', restored };
   }
 
+  /** Every address a text of the network may name: the call's, the proxy's, the remotes'. */
+  const addresses = async (url = ''): Promise<string[]> => {
+    const known = [url, corsProxy];
+    try {
+      for (const remote of await git.listRemotes({ fs, dir })) {
+        const path = `remote.${remote.remote}.pushurl`;
+        known.push(remote.url, String(await git.getConfig({ fs, dir, path })));
+      }
+    } catch {
+      // No repository, or no reading it: then no remote was named either.
+    }
+    return known;
+  };
+
   const serverRefs: Git['lsRemote'] = async (args) => {
     try {
       return await git.listServerRefs({
@@ -662,7 +701,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         ...(args.forPush ? { forPush: true, protocolVersion: 1 } : {}),
       });
     } catch (e) {
-      mapGitNetworkError(e);
+      mapGitNetworkError(e, await addresses(args.url));
     }
   };
   const api: Git = {
@@ -856,7 +895,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       return git.listRemotes({ fs, dir });
     },
     addRemote(remote, url) {
-      return git.addRemote({ fs, dir, remote, url });
+      return git.addRemote({ fs, dir, remote, url: urlSetting(url) });
     },
     deleteRemote(remote) {
       return removeRemote(carrier.fs, dir, remote);
@@ -867,9 +906,19 @@ export function makeGit(opts: MakeGitOptions): Git {
       return serverRefs(args);
     },
     async merge(input) {
-      const fetched =
-        input.theirs === 'FETCH_HEAD' ? await readFetchHead({ fs: carrier.fs, dir }) : undefined;
+      const byFetch = input.theirs === 'FETCH_HEAD';
+      const fetched = byFetch ? await readFetchHead({ fs: carrier.fs, dir }) : undefined;
+      const summary = { alreadyMerged: byFetch, fastForward: false, mergeCommit: false };
+      if (byFetch && !fetched?.forMerge) return summary;
       const theirs = fetched ? await resolveRevision(fetched.oid) : input.theirs;
+      if (
+        byFetch &&
+        (await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent)) === undefined
+      ) {
+        await preflightTreeUnion([theirs]);
+        await firstPull({ fs: carrier.fs, dir, moveHeadTo }, theirs, input.cwd);
+        return { ...summary, alreadyMerged: false, oid: theirs };
+      }
       if (opts.assertPortablePaths !== undefined) {
         await preflightTreeUnion(['HEAD', await resolveRevision(theirs)]);
       }
@@ -935,7 +984,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           fs,
           http,
           dir,
-          url: args.url,
+          url: urlSetting(args.url),
           corsProxy,
           ref: args.ref,
           singleBranch: args.singleBranch,
@@ -974,7 +1023,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         return { empty: false };
       } catch (e) {
         if (!gitdirExisted) await removeTree(abs('.git')).catch(() => undefined);
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async fetch(args = {}) {
@@ -985,20 +1034,27 @@ export function makeGit(opts: MakeGitOptions): Git {
       try {
         const only = args.tags ? undefined : await followed(args);
         const own = args.ref === undefined && args.remoteRef === undefined ? only : undefined;
-        await fetchFrom({
+        // Named by nothing, isomorphic-git takes what the local branch `ref` follows.
+        const named = args.remoteRef ?? args.ref ?? (args.url === undefined ? undefined : 'HEAD');
+        const forMerge =
+          named !== undefined ||
+          own !== undefined ||
+          (await followsRemote({ fs: carrier.fs, dir }, args.remote));
+        const from = {
           url: args.url,
           remote: args.remote,
           // What this branch has here already, wherever HEAD is.
-          ref: own?.tracking ?? args.ref,
-          remoteRef: own === undefined ? args.remoteRef : `refs/heads/${own.branch}`,
+          ref: own?.tracking,
+          remoteRef: own === undefined ? named : `refs/heads/${own.branch}`,
           singleBranch: args.singleBranch ?? only !== undefined,
           depth: args.depth,
           tags: args.tags,
           prune: args.prune,
           pruneTags: args.pruneTags,
-        });
+        };
+        await fetchFrom(from, forMerge);
       } catch (e) {
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async pull(args) {
@@ -1012,13 +1068,26 @@ export function makeGit(opts: MakeGitOptions): Git {
         if (ref === undefined) throw new Error('git pull requires a current branch');
         // Only without both does the current branch say what to merge (`branch.<name>.merge`).
         const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
-        const singleBranch = args.singleBranch ?? (await followed(args)) !== undefined;
+        const only = await followed(args);
+        const singleBranch = args.singleBranch ?? only !== undefined;
         const from = { url, remote, ref, remoteRef, singleBranch, prune, pruneTags };
-        const { fetchHead, fetchHeadDescription } = await fetchFrom(from);
+        const forMerge =
+          remoteRef !== undefined ||
+          only !== undefined ||
+          (await followsRemote({ fs: carrier.fs, dir }, remote));
+        const { fetchHead, description } = await fetchFrom(from, forMerge);
+        if (!forMerge) {
+          const remotes = await git.listRemotes({ fs, dir });
+          throw new PullTargetError(
+            ref,
+            remote,
+            remotes.length === 1 ? remotes[0]?.remote : undefined,
+          );
+        }
         if (fetchHead === null) throw new Error('git pull fetched no head');
         const unborn = !(await git.currentBranch({ fs, dir, test: true }));
         await preflightTreeUnion(unborn ? [fetchHead] : ['HEAD', fetchHead]);
-        const message = `Merge ${fetchHeadDescription}`;
+        const message = `Merge ${description}`;
         const repo = { fs: carrier.fs, dir, moveHeadTo };
         if (unborn) await firstPull(repo, fetchHead, cwd);
         else {
@@ -1027,7 +1096,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           await mergeRef(repo, { theirs, author, message, cwd }, 'pull');
         }
       } catch (e) {
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
     pushTarget: (choice) => pushTarget({ fs: carrier.fs, dir }, choice),

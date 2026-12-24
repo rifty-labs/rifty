@@ -11,18 +11,26 @@ interface Repo {
 
 const pathOf = async ({ fs, dir }: Repo) => joinPath(await gitdirOf(fs, dir), 'FETCH_HEAD');
 
-/** `line`: one, for the branch asked for; git lists the others too, as not for merge. */
+/** One line, for the branch asked for; git lists the others too, as not for merge. */
 export async function writeFetchHead(repo: Repo, line: string): Promise<void> {
   await repo.fs.promises.writeFile(await pathOf(repo), line);
 }
 
-export async function readFetchHead(repo: Repo): Promise<{ oid: string; description: string }> {
+export interface FetchHead {
+  readonly oid: string;
+  /** Not where a bare `git fetch` brought what the branch does not follow. */
+  readonly forMerge: boolean;
+  readonly description: string;
+}
+
+/** Nothing after a fetch that failed. */
+export async function readFetchHead(repo: Repo): Promise<FetchHead | undefined> {
   const path = await pathOf(repo);
   const text = await repo.fs.promises.readFile(path, 'utf8').catch((error: unknown) => {
     if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
-    return '';
+    throw new git.Errors.NotFoundError('FETCH_HEAD');
   });
-  const [, oid, description = ''] = /^([0-9a-f]{40})\t\t(.*)/.exec(String(text)) ?? [];
-  if (oid === undefined) throw new git.Errors.NotFoundError('FETCH_HEAD');
-  return { oid, description };
+  const [, oid, mark, description = ''] =
+    /^([0-9a-f]{40})\t(not-for-merge)?\t(.*)/.exec(String(text)) ?? [];
+  return oid === undefined ? undefined : { oid, forMerge: mark === undefined, description };
 }

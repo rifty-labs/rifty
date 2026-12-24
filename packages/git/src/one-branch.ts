@@ -2,6 +2,7 @@
 import git, { type HttpClient } from 'isomorphic-git';
 import { isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { getSetting } from './repo-config.ts';
 
 interface Repo {
   readonly fs: GitFs;
@@ -21,6 +22,14 @@ export async function onlyBranch(
   if (line === undefined || more !== undefined) return undefined;
   const [, branch, tracking] = /^\+?refs\/heads\/([^*:]+):(refs\/remotes\/[^*]+)$/.exec(line) ?? [];
   return branch && tracking ? { branch, tracking } : undefined;
+}
+
+/** Whether the current branch follows this remote, or the one it goes to by itself. */
+export async function followsRemote({ fs, dir }: Repo, remote?: string): Promise<boolean> {
+  const current = await git.currentBranch({ fs, dir });
+  const of = async (key: string) => getSetting(fs, dir, `branch.${current}.${key}`);
+  if (!current || (await of('merge')) === undefined) return false;
+  return remote === undefined || remote === (await of('remote'));
 }
 
 export async function narrow(repo: Repo, branch: string): Promise<void> {

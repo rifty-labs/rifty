@@ -19,3 +19,5 @@
 - `git tag` refuses signing that `tag.gpgSign` or `tag.forceSignAnnotated` asks for (before, the tag was unsigned), an object that is not there and a name beside a taken one (`v` and `v/1`).
 - `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` that name another repository are refused by name. Before, `git` wrote to the one it found.
 - `git pull <remote> <tag>` merges the commit of an annotated tag; before, it was refused as a conflict.
+- `git fetch origin side` brings `side`, also where a branch of that name here follows another one, and only it.
+- `git pull` on a branch without an upstream, or from a remote it does not follow, asks for a branch as git does, exit code 1. Before, it merged the remote's branch of the same name.

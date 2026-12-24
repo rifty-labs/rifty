@@ -92,19 +92,21 @@ export function parseClone(args: readonly string[]): ClonePlan {
 }
 
 /**
- * Repo name from a clone URL: last path segment, trailing slashes + `.git`
- * stripped. Falls back to the URL host when the path segment is empty (e.g.
- * `https://host/.git`) so the destination is never an empty string (real git).
+ * The directory `git clone <url>` names itself: what follows the last `/` or `:`, without `.git`; the
+ * host where there is no path. Empty: git finds none. Never the login or the port.
  */
 function basenameFromUrl(url: string): string {
-  const trimmed = url.replace(/\/+$/, '');
-  const seg = trimmed.slice(trimmed.lastIndexOf('/') + 1).replace(/\.git$/, '');
-  if (seg) return seg;
-  try {
-    return new URL(url).hostname || 'repo';
-  } catch {
-    return 'repo';
-  }
+  const path = url
+    .trim()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .replace(/^[^/]*@/, '')
+    .replace(/\/+$/, '')
+    .replace(/\/+\.git$/, '');
+  const named = path.includes('/') ? path : path.replace(/:\d*$/, '');
+  return named
+    .slice(Math.max(named.lastIndexOf('/'), named.lastIndexOf(':')) + 1)
+    .replace(/\.git$/, '')
+    .replace(/\s+/g, ' ');
 }
 
 /**
@@ -149,6 +151,11 @@ export async function doClone(
     return 128;
   }
   const { display, target } = cloneDestination(url, dir, ctx.cwd);
+  if (display === '') {
+    ctx.stderr.write('fatal: No directory name could be guessed.\n');
+    ctx.stderr.write('Please specify a directory on the command line\n');
+    return 128;
+  }
   let made = false;
   try {
     // Real git's order: the destination-exists guard fires BEFORE transport

@@ -49,7 +49,11 @@ function configItems(config: string): ConfigItem[] {
   for (let start = 0; start < text.length; start = ITEM.lastIndex) {
     ITEM.lastIndex = start;
     const item = ITEM.exec(text);
-    if (!item) throw new NotImplementedError('git.config', text.slice(start).split(/\r?\n/, 1)[0]);
+    // By its number, as git: the address in it may have a password.
+    if (!item) {
+      const line = text.slice(0, start).split('\n').length;
+      throw new NotImplementedError('git.config', `bad config line ${line} in file .git/config`);
+    }
     const [, header, inner, name, written] = item;
     if (header !== undefined) {
       section = header.toLowerCase();
@@ -97,6 +101,16 @@ function itemsOf(config: string, key: string) {
     .filter((item) => item.name === undefined && item.start < (setting?.start ?? config.length))
     .at(-1);
   return { setting, header, last: inSection.at(-1) };
+}
+
+/**
+ * The url of a remote as isomorphic-git is to write it. It quotes a value with a `#` or a `;`, but
+ * writes a bare `"` or `\`, an error for git, and spaces at the ends, which git drops. (It reads the
+ * `\\` back as two; a config that no command can read is worse.)
+ */
+export function urlSetting(url: string): string {
+  const escaped = url.replace(/["\\]/g, '\\$&');
+  return /^ | $/.test(url) && !/[#;]/.test(url) ? `"${escaped}"` : escaped;
 }
 
 /** What `git config --get` prints: the last value of `key`. */

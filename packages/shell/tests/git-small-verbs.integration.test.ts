@@ -1,5 +1,6 @@
 /** `git tag`, `git mv`, `git clone`'s line and what stands before the verb, beside the host's git. */
 import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
@@ -633,4 +634,117 @@ it.runIf(gitHttpBackendAvailable())('a pull of a tag', async () => {
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+it.runIf(gitHttpBackendAvailable())('FETCH_HEAD and its merge hold no password', async () => {
+  const up = new Repo(join(root, 'login.git'));
+  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+  up.git('commit', '-qm', 'one').git('clone', '-q', '.', join(root, 'login-base'));
+  up.write('a', '2\n').git('commit', '-qam', 'two').git('branch', 'side').git('tag', 'light');
+  const { server, port } = await startGitServer(root);
+  try {
+    for (const [n, what] of ['side', 'HEAD', 'light', ''].entries()) {
+      const [host, back] = [join(root, `login-host${n}`), join(root, `login-back${n}`)];
+      native(root, ['clone', '-q', 'login-base', host]);
+      new Repo(host).write('b', 'mine\n').git('add', 'b').git('commit', '-qm', 'mine');
+      installMemoryFs();
+      load(host, '/r');
+      const shell = new Shell({ cwd: '/r', env: ENV });
+      const end = 'login.git/.git';
+      const asked = what === '' ? [] : [what];
+      new Repo(host).git('fetch', '-q', `file://${root}/${end}`, ...asked);
+      new Repo(host).git('merge', '-q', '--no-edit', 'FETCH_HEAD');
+      const line = `git fetch http://user:p@ss@localhost:${port}/${end} ${what}`;
+      const fetched = await shell.run(line.trim());
+      expect(fetched).toMatchObject({ exitCode: 0, stdout: '', stderr: '' });
+      expect(await shell.run('git merge FETCH_HEAD')).toMatchObject({ exitCode: 0 });
+      save('/r', back);
+      const says = (dir: string) =>
+        [
+          readFileSync(join(dir, '.git/FETCH_HEAD'), 'utf8'),
+          native(dir, ['log', '-1', '--format=%s']).out,
+        ].map((text) => text.replace(`file://${root}`, `http://localhost:${port}`));
+      expect(says(back), what).toEqual(says(host));
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+const TAKEN: Record<string, string[]> = {
+  'the branch named, not what a branch of that name here follows': [
+    'branch -m main side',
+    'fetch -q origin side',
+    'merge -q FETCH_HEAD',
+  ],
+  'what a branch without an upstream fetched is not for merge': [
+    'checkout -q -b local',
+    'fetch -q',
+    'merge FETCH_HEAD',
+    'pull -q',
+    'pull -q origin',
+  ],
+  'a branch of the same name there is no upstream': ['checkout -q -b side', 'pull -q'],
+  'another remote than the one the branch follows': [
+    'remote add fork UP',
+    'fetch -q fork',
+    'merge FETCH_HEAD',
+    'pull -q fork',
+    'pull -q',
+  ],
+  'nothing is left of a fetch before one that failed': [
+    'fetch -q origin side',
+    'fetch -q origin nope',
+    'merge FETCH_HEAD',
+  ],
+  'into a branch without a commit': [
+    'fetch -q',
+    'pull -q',
+    'fetch -q origin side',
+    'merge FETCH_HEAD',
+  ],
+};
+describe.runIf(gitHttpBackendAvailable())('what fetch leaves for merge and pull', () => {
+  it.each(Object.entries(TAKEN))('%s', async (name, lines) => {
+    const at = `taken${Object.keys(TAKEN).indexOf(name)}`;
+    const up = new Repo(join(root, at));
+    up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+    up.git('commit', '-qm', 'one').git('branch', 'side');
+    const { server, port } = await startGitServer(root);
+    try {
+      const [host, back] = [join(root, `${at}-host`), join(root, `${at}-back`)];
+      const [file, http] = [`file://${root}/${at}/.git`, `http://localhost:${port}/${at}/.git`];
+      if (name.startsWith('into')) {
+        native(root, ['init', '-q', '-b', 'main', host]);
+        new Repo(host).git('remote', 'add', 'origin', file);
+      } else native(root, ['clone', '-q', file, host]);
+      new Repo(host).git('config', 'pull.rebase', 'false');
+      const config = join(host, '.git/config');
+      const text = readFileSync(config, 'utf8');
+      installMemoryFs();
+      writeFileSync(config, text.replaceAll(file, http));
+      load(host, '/r');
+      writeFileSync(config, text);
+      up.git('checkout', '-q', 'side')
+        .write('s', 's\n')
+        .git('add', '.')
+        .git('commit', '-qm', 'side');
+      up.git('checkout', '-q', 'main').write('a', '2\n').git('commit', '-qam', 'two');
+      const shell = new Shell({ cwd: '/r', env: ENV });
+      for (const line of lines) {
+        const git = native(host, line.replace('UP', file).split(' '));
+        const run = await shell.run(`git ${line.replace(' -q', '').replace('UP', http)}`);
+        expect(run.exitCode, `${line}: ${run.stderr}`).toBe(git.code);
+        if (/^(pull|merge)/.test(line)) expect(run.stderr, line).toBe(git.err);
+      }
+      save('/r', back);
+      const { refs, index, status, files } = state(back);
+      const is = state(host);
+      expect({ refs, index, status, files }).toEqual({
+        ...{ refs: is.refs, index: is.index, status: is.status, files: is.files },
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });

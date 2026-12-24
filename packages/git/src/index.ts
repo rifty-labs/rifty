@@ -14,12 +14,14 @@ export {
   MergeRefusedError,
   NotCommitError,
   PathspecError,
+  PullTargetError,
   PushRefusal,
   PushStopped,
   RemoteBranchAmbiguityError,
   StartPointError,
   StashRefusal,
   UnmergedIndexError,
+  withoutLogins,
 } from './errors.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';

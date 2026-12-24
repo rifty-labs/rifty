@@ -228,13 +228,10 @@ export function assertSupportedTransport(url: string): void {
  */
 function transportScheme(url: string): string {
   if (!hasUrlScheme(url) && isScpLike(url)) return 'ssh';
-  try {
-    // `new URL` lowercases + keeps the trailing `:` on protocol → strip it.
-    return new URL(url).protocol.replace(/:$/, '').toLowerCase();
-  } catch {
-    // Unparseable + no `scheme://` + not scp-like → no known transport.
-    return 'unknown';
-  }
+  // Unparseable + no `scheme://` + not scp-like → no known transport.
+  if (!URL.canParse(url)) return 'unknown';
+  // Not `protocol`, in small letters: to git `HTTP://` is another transport, and one it lacks.
+  return url.trim().replace(/:.*/s, '');
 }
 
 /** True when `url` carries a real `scheme://` (vs scp-like shorthand). */
@@ -275,13 +272,76 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   }
 }
 
+/** `git pull` that names no branch, where the current one follows none of that remote. */
+export class PullTargetError extends Error {
+  constructor(branch: string, remote: string | undefined, only = '<remote>') {
+    super(
+      remote === undefined
+        ? `There is no tracking information for the current branch.
+Please specify which branch you want to merge with.
+See git-pull(1) for details.
+
+    git pull <remote> <branch>
+
+If you wish to set tracking information for this branch you can do so with:
+
+    git branch --set-upstream-to=${only}/<branch> ${branch}
+
+`
+        : `You asked to pull from the remote '${remote}', but did not specify
+a branch. Because this is not the default configured remote
+for your current branch, you must specify a branch on the command line.
+`,
+    );
+    this.name = 'PullTargetError';
+  }
+}
+
+/** `text` naming these addresses as git shows them: without the name and the password. */
+export function withoutLogins(text: string, addresses: readonly string[]): string {
+  // The same address as `fetch` may write it.
+  const written = addresses.flatMap((address) => [address, URL.parse(address)?.href ?? address]);
+  const logins = written.flatMap((address) => /:\/\/[^/]*@/.exec(address)?.[0] ?? []);
+  // The longest first: one may begin another.
+  logins.sort((a, b) => b.length - a.length);
+  return logins.reduce((shown, login) => shown.replaceAll(login, '://'), text);
+}
+
+/**
+ * {@link withoutLogins} for an error in place, and for all it holds: it stays the same object. A frozen
+ * one keeps its texts. Never throws: a property that does is left alone.
+ */
+function dropLogins(err: unknown, addresses: readonly string[]): void {
+  const seen = new Set<unknown>();
+  const clean = (holder: unknown): void => {
+    if (typeof holder !== 'object' || holder === null || seen.has(holder)) return;
+    seen.add(holder);
+    const isError = holder instanceof Error;
+    if (!isError && !Array.isArray(holder) && Object.getPrototypeOf(holder) !== Object.prototype)
+      return;
+    // A `DOMException` has its texts in the prototype.
+    const own = Object.getOwnPropertyNames(holder);
+    for (const key of isError ? new Set([...own, 'message', 'stack']) : own) {
+      try {
+        const value: unknown = Reflect.get(holder, key);
+        const shown = typeof value === 'string' ? withoutLogins(value, addresses) : value;
+        if (shown !== value) Reflect.defineProperty(holder, key, { value: shown });
+        clean(value);
+      } catch {}
+    }
+  };
+  clean(err);
+}
+
 /**
  * Map an isomorphic-git network error to a directed message, then RETHROW —
  * never swallow. Known case: pushing from a shallow clone (unsupported) gets an
- * enriched message; everything else rethrows the original instance unchanged so
- * the underlying cause (status code, connection error) is preserved.
+ * enriched message; everything else rethrows the original instance, so the
+ * underlying cause (status code, connection error) is preserved, but for the
+ * logins of `addresses`.
  */
-export function mapGitNetworkError(err: unknown): never {
+export function mapGitNetworkError(err: unknown, addresses: readonly string[] = []): never {
+  dropLogins(err, addresses);
   if (isShallowPushError(err)) {
     throw new Error(
       'git push from a shallow clone is not supported — re-clone without `depth` (a full clone) before pushing',
