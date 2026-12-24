@@ -363,6 +363,73 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     },
     [s(), s('--', '.'), s('--', 'b', 'e'), s('--', 'e/', 'nosuch'), s('--', 'nosuch', 'other')],
   ],
+  ...Object.fromEntries(
+    ['--stat', '--numstat', '--shortstat', '--name-only', '--name-status'].map((kind) => [
+      `what each commit changed, ${kind}`,
+      [
+        (r: Repo) => {
+          r.write('bin', '\0a')
+            .write('é', 'x\n')
+            .write('d/long/name/of/it', 'y\n'.repeat(300))
+            .chmod('a', 0o755);
+          commit(r, 'kinds');
+          commit(r.write('bin', '\0ab').rm('é').rm('s').link('a', 's').chmod('bin', 0o755), 'more');
+          commit(r.chmod('bin', 0o644), 'mode of a binary');
+        },
+        [
+          ...['oneline', 'medium', 'short', '%s', 'format:%s', '%s%n', 'reference', '', 'raw'].map(
+            (style) => log(kind, `--format=${style}`),
+          ),
+          log(kind, '-z', '--format=%s'),
+          log(kind, '-z', '--oneline'),
+          log(kind, '-z'),
+          s(kind, '--reverse'),
+          s(kind, '--first-parent'),
+          s(kind, '--', 'a', 'd/'),
+          s(kind, 'v1..side'),
+        ],
+      ],
+    ]),
+  ),
+  'several of these options': [
+    same,
+    [
+      ...[s('--stat', '--numstat', '--shortstat'), s('--stat', '--name-only')],
+      ...[
+        s('--stat=30,8,1'),
+        s('--stat=,8'),
+        s('--stat-width=20'),
+        s('--stat-count', '1', '--stat=30'),
+      ],
+      ...[s('--stat=x'), s('--stat-width=x'), s('--stat-width'), s('--stat=1,2,3,4')],
+      ...[s('--numstat=1'), s('--stat=0')],
+    ],
+  ],
+  'what a history cut short changed': [
+    (r) => r.write('.git/shallow', native(r.dir, ['rev-parse', 'main~2']).out),
+    [s('--stat')],
+  ],
+  'git diff in numbers': [
+    (r) => {
+      r.write('bin', '\0a').write('é', 'x\n').write('d/deep/long/n', 'y\n'.repeat(300));
+      commit(r, 'kinds').write('bin', '\0ab').write('new', '1').git('add', 'new');
+      return r.write('new', '1\n').write('a', '7').rm('é');
+    },
+    ['--stat', '--numstat', '--shortstat', '--stat=40']
+      .flatMap((kind) => [
+        ...[
+          ['diff', kind],
+          ['diff', kind, '--cached'],
+          ['diff', kind, 'HEAD~1', 'HEAD'],
+        ],
+        ...[
+          ['diff', kind, 'HEAD~1'],
+          ['diff', kind, 'HEAD', '--', 'a'],
+          ['diff', kind, 'HEAD', 'HEAD'],
+        ],
+      ])
+      .concat([['diff', '--stat', '--name-only', 'HEAD', '--', 'a']]),
+  ],
   'a range from a file': [same, [s('blob..main'), s('main..blob'), s('^blob', 'main'), s('-0')]],
   'a commit is lost': [
     (r) => lose(r, 'main~2'),
@@ -421,6 +488,8 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       log('--pretty=raw', '--decorate=full', '-1', 'v2'),
       s('--merges'),
       s('--no-merges', '--first-parent'),
+      s('--name-status'),
+      s('--stat'),
     ],
   ],
 };

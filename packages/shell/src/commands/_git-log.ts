@@ -14,7 +14,9 @@ import { dateFormatter } from './_git-date.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError } from './_git-options.ts';
 import { type Pretty, type PrettyOptions, type Shown, namesOf, prettyOf } from './_git-pretty.ts';
+import { quotePath } from './_git-quote.ts';
 import { splitRevisions } from './_git-revision.ts';
+import { type ChangesPlan, changesText, readChangesOption } from './_git-stat.ts';
 import { hasGlobMeta } from './_glob.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -30,13 +32,12 @@ const LACKING = new Set(
   grep grep-reflog histogram ignore-all-space ignore-blank-lines ignore-cr-at-eol ignore-matching-lines
   ignore-missing ignore-space-at-eol ignore-space-change ignore-submodules indent-heuristic
   invert-grep irreversible-delete left-only left-right line-prefix log-size mailmap max-age
-  max-parents min-age min-parents minimal name-only name-status no-expand-tabs no-indent-heuristic
-  no-mailmap no-prefix no-renames no-use-mailmap no-walk notes numstat objects output parents patch
+  max-parents min-age min-parents minimal   no-expand-tabs no-indent-heuristic
+  no-mailmap no-prefix no-renames no-use-mailmap no-walk notes  objects output parents patch
   patch-with-raw patch-with-stat patience perl-regexp pickaxe-all pickaxe-regex raw reflog
-  regexp-ignore-case relative remerge-diff remove-empty rename-empty right-only shortstat
+  regexp-ignore-case relative remerge-diff remove-empty rename-empty right-only 
   show-linear-break show-notes show-pulls show-signature simplify-by-decoration simplify-merges
-  since since-as-filter skip-to rotate-to source sparse src-prefix stat stat-count
-  stat-graph-width stat-name-width stat-width stdin submodule summary text
+  since since-as-filter skip-to rotate-to source sparse src-prefix  stdin submodule summary text
   textconv topo-order unified until use-mailmap walk-reflogs word-diff word-diff-regex
   p u U a b w W M C B D l S G O R L g i E F P c m r t`.split(/\s+/),
 );
@@ -46,6 +47,9 @@ const NOTHING = ['no-color', 'color=never', 'color=auto', 'no-notes', 'no-graph'
 export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'merges' | 'skip'> {
   /** Below zero: all. */
   depth: number;
+  /** What of each commit's files is printed, if `listed`. */
+  readonly changes: ChangesPlan;
+  listed?: boolean;
   style: string;
   date?: string;
   abbrev?: number;
@@ -70,6 +74,7 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     style,
     depth: -1,
     words: [],
+    changes: {},
     dashed: dash >= 0,
     files: dash < 0 ? [] : args.slice(dash + 1),
   };
@@ -114,6 +119,8 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     else if (long && name === 'date') plan.date = needed();
     else if (long && name === 'max-count') most(needed());
     else if (long && name === 'skip') plan.skip = Math.max(0, integer(needed()));
+    else if (long && readChangesOption(plan.changes, name, value, () => rest.shift()))
+      plan.listed = true;
     else if (arg === '--reverse') plan.reverse = !plan.reverse;
     else if (arg === '--merges') plan.merges = true;
     else if (arg === '--no-merges') plan.merges = false;
@@ -168,14 +175,23 @@ const absent = (error: unknown): undefined => {
   throw error;
 };
 
-export function writeEntries(
+/** `changes`: what is printed under each commit, empty for none. */
+export async function writeEntries(
   entries: readonly Shown[],
-  { text, separator, terminates }: Pretty,
+  { text, separator, terminates, tight }: Pretty,
   ctx: CommandContext,
-): void {
+  changes: (entry: Shown) => Promise<string> | string = () => '',
+): Promise<void> {
   for (const [i, entry] of entries.entries()) {
     const last = i === entries.length - 1;
-    ctx.stdout.write(`${text(entry)}${terminates || !last ? separator : ''}`);
+    const under = await changes(entry);
+    if (terminates) {
+      const gap = under === '' || tight ? '' : '\n';
+      ctx.stdout.write(`${text(entry)}${separator}${gap}${under}`);
+    } else {
+      const gap = under === '' ? '' : '\n';
+      ctx.stdout.write(`${text(entry)}${gap}${under}${last ? '' : separator}`);
+    }
   }
 }
 
@@ -232,6 +248,13 @@ export async function doLog(
       // `a/` is a directory only.
       file.endsWith('/') ? `${mapPathspec(file).replace(/\/*$/, '')}/` : mapPathspec(file),
     );
+    const high = (await g.getConfig('core.quotePath')) !== 'false';
+    const changes = async ({ oid, parents }: Shown): Promise<string> => {
+      // Of a merge git shows none, but for those since its first parent.
+      if (!plan.listed || (parents.length > 1 && !firstParent)) return '';
+      const files = await g.changedFiles(parents[0], oid, mapped);
+      return changesText(files, plan.changes, (path) => quotePath(path, high), plan.z);
+    };
     const entries = await g
       .log({
         ...(ref.length === 0 ? {} : { ref }),
@@ -244,7 +267,7 @@ export async function doLog(
       .catch(async (error: unknown) => {
         if (!(error instanceof LostHistoryError)) throw error;
         const { lost, child, why, listed } = error as LostHistoryError<LogEntry>;
-        if (!reverse) writeEntries(listed, pretty, ctx);
+        if (!reverse) await writeEntries(listed, pretty, ctx, changes);
         ctx.stderr.write(`error: Could not read ${lost}\n`);
         throw new GitUsageError(
           {
@@ -255,7 +278,7 @@ export async function doLog(
           128,
         );
       });
-    writeEntries(reverse ? entries.reverse() : entries, pretty, ctx);
+    await writeEntries(reverse ? entries.reverse() : entries, pretty, ctx, changes);
     return 0;
   } catch (error) {
     return renderCheckoutOrFatal(error, ctx);
@@ -281,6 +304,7 @@ export async function doStashList(
     // A name is one of a revision, whose own reflog would follow.
     if ((await splitRevisions(g, plan.words, true, ctx)).revisions.length > 0)
       throw new NotImplementedError('git.stash.list.revision');
+    if (plan.listed) throw new NotImplementedError('git.stash.list.stat');
     const pretty = await prettyFor(g, plan, ctx);
     const { depth, skip = 0, merges } = plan;
     const stashes = (await g.stash('list')) as StashEntry[];
@@ -297,7 +321,7 @@ export async function doStashList(
       entries.push({ ...commit, reflog: { selector: `refs/stash@{${at}}`, message, by } });
     }
     const shown = entries.slice(skip, depth < 0 ? undefined : skip + depth);
-    writeEntries(shown, pretty, ctx);
+    await writeEntries(shown, pretty, ctx);
     return 0;
   } catch (error) {
     return renderCheckoutOrFatal(error, ctx);

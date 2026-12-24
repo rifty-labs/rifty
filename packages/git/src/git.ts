@@ -17,6 +17,7 @@ import git, {
 } from 'isomorphic-git';
 import { addPaths } from './add.ts';
 import { byBytes, changeBranch, listBranchEntries } from './branch.ts';
+import { type FileStat, changedFiles } from './changed-files.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   LostHistoryError,
@@ -41,6 +42,7 @@ import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
 import { type HistoryEntry, history, parseTips } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
+import { countLines, isBinary } from './line-count.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
@@ -103,11 +105,19 @@ interface WorktreePlan {
   target: BlobRef[];
 }
 
-/** git's binary heuristic: a NUL byte in the first 8000 bytes ⇒ binary. */
-function isBinary(bytes: Uint8Array): boolean {
-  const n = Math.min(bytes.length, 8000);
-  for (let i = 0; i < n; i++) if (bytes[i] === 0) return true;
-  return false;
+/** One file of a diff; undefined: the side has no such file. */
+function diffEntry(
+  filepath: string,
+  before: Uint8Array | undefined,
+  after: Uint8Array | undefined,
+): DiffEntry {
+  const change = !before ? 'add' : !after ? 'delete' : 'modify';
+  const [was, is] = [before ?? new Uint8Array(), after ?? new Uint8Array()];
+  if (isBinary(was) || isBinary(is))
+    return { filepath, change, hunks: [], binary: true, sizes: [was.length, is.length] };
+  const decoder = new TextDecoder();
+  const hunks = lineDiff(decoder.decode(was), decoder.decode(is));
+  return { filepath, change, hunks, lines: countLines(was, is) };
 }
 
 /** The facade surface returned by {@link makeGit}. */
@@ -118,6 +128,12 @@ export interface Git {
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
+  /** What changed from one commit, or from nothing, to another; `paths`: files or directories. */
+  changedFiles(
+    from: string | undefined,
+    to: string,
+    paths?: readonly string[],
+  ): Promise<FileStat[]>;
   log(args?: LogOptions): Promise<LogEntry[]>;
   refs(): Promise<GitRef[]>;
   /** Read a local git config value (`getConfig`), undefined if unset. */
@@ -415,7 +431,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     newBlobs: BlobRef[],
     pathspecs: string[] = [],
   ): Promise<DiffEntry[]> => {
-    const decoder = new TextDecoder();
     const oldMap = new Map(oldBlobs.map((b) => [b.filepath, b.oid]));
     const newMap = new Map(newBlobs.map((b) => [b.filepath, b.oid]));
     const allPaths = [...new Set([...oldMap.keys(), ...newMap.keys()])].sort();
@@ -433,29 +448,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           ? Promise.resolve(undefined)
           : git.readBlob({ fs, dir, oid: newOid }).then((r) => r.blob),
       ]);
-      if (oldBytes === undefined && newBytes !== undefined) {
-        entries.push(
-          isBinary(newBytes)
-            ? { filepath, change: 'add', hunks: [], binary: true }
-            : { filepath, change: 'add', hunks: lineDiff('', decoder.decode(newBytes)) },
-        );
-      } else if (oldBytes !== undefined && newBytes === undefined) {
-        entries.push(
-          isBinary(oldBytes)
-            ? { filepath, change: 'delete', hunks: [], binary: true }
-            : { filepath, change: 'delete', hunks: lineDiff(decoder.decode(oldBytes), '') },
-        );
-      } else if (oldBytes !== undefined && newBytes !== undefined) {
-        entries.push(
-          isBinary(oldBytes) || isBinary(newBytes)
-            ? { filepath, change: 'modify', hunks: [], binary: true }
-            : {
-                filepath,
-                change: 'modify',
-                hunks: lineDiff(decoder.decode(oldBytes), decoder.decode(newBytes)),
-              },
-        );
-      }
+      entries.push(diffEntry(filepath, oldBytes, newBytes));
     }
     return entries;
   };
@@ -481,7 +474,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return blob;
     };
 
-    const decoder = new TextDecoder();
     const trees = [git.STAGE(), git.WORKDIR({ refresh: false })];
     if (ref !== undefined) trees.push(git.TREE({ ref }));
     const entries = await git.walk({
@@ -510,33 +502,15 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         const newBlob = newEntry && (await newEntry.type()) === 'blob';
         if (pathspecs.length > 0 && !specMatches(filepath, pathspecs)) return undefined;
 
-        if (oldBlob && newBlob && newEntry !== null) {
-          const [oldOid, newOid] = await Promise.all([oldEntry.oid(), newEntry.oid()]);
-          if (oldOid === newOid) return undefined;
-          const [oldBytes, newBytes] = await Promise.all([
-            entryBytes(oldEntry),
-            entryBytes(newEntry),
-          ]);
-          if (isBinary(oldBytes) || isBinary(newBytes)) {
-            return { filepath, change: 'modify', hunks: [], binary: true };
-          }
-          return {
-            filepath,
-            change: 'modify',
-            hunks: lineDiff(decoder.decode(oldBytes), decoder.decode(newBytes)),
-          };
-        }
-        if (oldBlob && !newBlob) {
-          const oldBytes = await entryBytes(oldEntry);
-          if (isBinary(oldBytes)) return { filepath, change: 'delete', hunks: [], binary: true };
-          return { filepath, change: 'delete', hunks: lineDiff(decoder.decode(oldBytes), '') };
-        }
-        if (!oldBlob && newBlob && newEntry !== null) {
-          const newBytes = await entryBytes(newEntry);
-          if (isBinary(newBytes)) return { filepath, change: 'add', hunks: [], binary: true };
-          return { filepath, change: 'add', hunks: lineDiff('', decoder.decode(newBytes)) };
-        }
-        return undefined;
+        const before = oldBlob ? oldEntry : undefined;
+        const after = newBlob ? newEntry : undefined;
+        if (!before && !after) return undefined;
+        if (before && after && (await before.oid()) === (await after.oid())) return undefined;
+        const [oldBytes, newBytes] = await Promise.all([
+          before && entryBytes(before),
+          after && entryBytes(after),
+        ]);
+        return diffEntry(filepath, oldBytes, newBytes);
       },
     });
     return entries as DiffEntry[];
@@ -767,6 +741,12 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         throw error;
       });
       await resetIndex(repo, head, { pathspecs: [pathspecs].flat(), noMatch });
+    },
+    changedFiles(from, to, paths = []) {
+      const under = paths.map((path) => path.replace(/^\.$|\/+$/g, ''));
+      const takes = (file: string): boolean =>
+        under.some((path) => path === '' || file === path || file.startsWith(`${path}/`));
+      return changedFiles(carrier.fs, dir, from, to, paths.length === 0 ? undefined : takes);
     },
     refs,
     async log({ ref, filepath, ...rest } = {}) {

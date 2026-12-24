@@ -1,0 +1,192 @@
+/** What `--stat`, `--numstat` and `--shortstat` print of changed files. */
+
+import { GitUsageError } from './_git-options.ts';
+
+export interface ChangedFile {
+  readonly filepath: string;
+  /** None of a binary file. */
+  readonly lines?: { readonly added: number; readonly deleted: number };
+  /** None on a side the file is not on. */
+  readonly oldMode?: string | undefined;
+  readonly newMode?: string | undefined;
+  /** Bytes before and after, of a binary file whose content differs. */
+  readonly sizes?: readonly [before: number, after: number];
+}
+
+export interface StatOptions {
+  readonly width?: number;
+  readonly nameWidth?: number;
+  readonly graphWidth?: number;
+  /** Files shown; the last line counts all. */
+  readonly count?: number;
+}
+
+const WIDE =
+  /\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u;
+/** Columns of a terminal. */
+const columns = (text: string): number =>
+  [...text].reduce((sum, char) => sum + (/\p{M}/u.test(char) ? 0 : WIDE.test(char) ? 2 : 1), 0);
+
+/** The end of a name in `width` columns, from a `/` where there is one. */
+function shortened(name: string, width: number): string {
+  if (columns(name) <= width) return name;
+  const rest = [...name];
+  while (columns(rest.join('')) > width - 3) rest.shift();
+  return `...${rest.slice(Math.max(rest.indexOf('/'), 0)).join('')}`;
+}
+
+export function changedLine(files: readonly ChangedFile[]): string {
+  if (files.length === 0) return '';
+  const sum = (side: 'added' | 'deleted'): number =>
+    files.reduce((total, { lines }) => total + (lines?.[side] ?? 0), 0);
+  const [added, deleted] = [sum('added'), sum('deleted')];
+  const none = added + deleted === 0;
+  const parts = [`${files.length} file${files.length === 1 ? '' : 's'} changed`];
+  if (added > 0 || none) parts.push(`${added} insertion${added === 1 ? '' : 's'}(+)`);
+  if (deleted > 0 || none) parts.push(`${deleted} deletion${deleted === 1 ? '' : 's'}(-)`);
+  return ` ${parts.join(', ')}\n`;
+}
+
+export function statText(
+  files: readonly ChangedFile[],
+  { width = 80, nameWidth, graphWidth, count = files.length }: StatOptions,
+  quote: (path: string) => string,
+): string {
+  const rows = files.slice(0, count).map(({ filepath, lines, sizes }) => ({
+    name: quote(filepath),
+    added: lines?.added ?? 0,
+    deleted: lines?.deleted ?? 0,
+    binary: lines ? undefined : sizes ? ` ${sizes[0]} -> ${sizes[1]} bytes` : '',
+  }));
+  const most = Math.max(0, ...rows.map(({ added, deleted }) => added + deleted));
+  const number = Math.max(
+    `${most}`.length,
+    rows.some(({ binary }) => binary !== undefined) ? 3 : 0,
+  );
+  // A blank, ` | `, a blank before the graph, and one column left free.
+  const wide = Math.max(width, 16 + 6 + number);
+  const room = wide - 6 - number;
+  let names = Math.min(
+    nameWidth ?? Number.POSITIVE_INFINITY,
+    Math.max(0, ...rows.map(({ name }) => columns(name))),
+  );
+  const bars = Math.max(most, ...rows.map(({ binary = '' }) => binary.length - 1));
+  let graph = Math.min(graphWidth ?? bars, bars);
+  if (names + graph > room) {
+    const share = Math.floor((wide * 3) / 8) - 6 - number;
+    if (graph > share) graph = Math.max(6, share);
+    if (names > room - graph) names = room - graph;
+    else graph = room - names;
+  }
+  const scaled = (n: number): number =>
+    n === 0 || most <= graph ? n : 1 + Math.floor((n * (graph - 1)) / most);
+  let text = '';
+  for (const { name, added, deleted, binary } of rows) {
+    const shown = shortened(name, names);
+    text += ` ${shown}${' '.repeat(Math.max(0, names - columns(shown)))} | `;
+    if (binary !== undefined) {
+      text += `${'Bin'.padStart(number)}${binary}\n`;
+      continue;
+    }
+    // The shorter bar is scaled, the longer one takes what is left of the sum.
+    const all = Math.max(scaled(added + deleted), added > 0 && deleted > 0 ? 2 : 0);
+    const less = scaled(Math.min(added, deleted));
+    const [plus, minus] = added < deleted ? [less, all - less] : [all - less, less];
+    const drawn = `${'+'.repeat(plus)}${'-'.repeat(minus)}`;
+    text += `${`${added + deleted}`.padStart(number)}${drawn && ` ${drawn}`}\n`;
+  }
+  if (rows.length < files.length) text += ' ...\n';
+  return text + changedLine(files);
+}
+
+/** `-z`: names as they are, each line ended by a NUL. */
+export function numstatText(
+  files: readonly ChangedFile[],
+  quote: (path: string) => string,
+  z = false,
+): string {
+  return files
+    .map(({ filepath, lines }) => {
+      const counts = `${lines?.added ?? '-'}\t${lines?.deleted ?? '-'}`;
+      return `${counts}\t${z ? `${filepath}\0` : `${quote(filepath)}\n`}`;
+    })
+    .join('');
+}
+
+/** What of the changes is asked for. */
+export interface ChangesPlan {
+  stat?: StatOptions;
+  numstat?: boolean;
+  shortstat?: boolean;
+  names?: 'only' | 'status';
+}
+
+const STAT_PARTS = {
+  'stat-width': 'width',
+  'stat-name-width': 'nameWidth',
+  'stat-graph-width': 'graphWidth',
+  'stat-count': 'count',
+} as const;
+
+/** Takes `--<name>[=<value>]` into the plan; false: another option. */
+export function readChangesOption(
+  plan: ChangesPlan,
+  name: string,
+  value: string | undefined,
+  next: () => string | undefined,
+): boolean {
+  if (name === 'stat') {
+    const parts = value === undefined ? [] : value.split(',');
+    if (parts.length > 3 || parts.some((part) => !/^\d*$/.test(part)))
+      throw new GitUsageError(`invalid --stat value: ${value}`);
+    const [width, nameWidth, count] = parts.map((part) => (part === '' ? undefined : Number(part)));
+    plan.stat = {
+      ...plan.stat,
+      ...(width ? { width } : {}),
+      ...(nameWidth ? { nameWidth } : {}),
+      ...(count ? { count } : {}),
+    };
+  } else if (Object.hasOwn(STAT_PARTS, name)) {
+    const part = value ?? next();
+    if (part === undefined) throw new GitUsageError(`option \`${name}' requires a value`);
+    if (!/^\d+$/.test(part)) throw new GitUsageError(`${name} expects a numerical value`);
+    plan.stat = { ...plan.stat, [STAT_PARTS[name as keyof typeof STAT_PARTS]]: Number(part) };
+  } else if (!/^(numstat|shortstat|name-only|name-status)$/.test(name)) return false;
+  else if (value !== undefined) throw new GitUsageError(`option \`${name}' takes no value`);
+  else if (name === 'numstat') plan.numstat = true;
+  else if (name === 'shortstat') plan.shortstat = true;
+  else plan.names = name === 'name-only' ? 'only' : 'status';
+  return true;
+}
+
+const kind = (mode: string): string => mode.slice(0, -3);
+
+export function changesText(
+  files: readonly ChangedFile[],
+  plan: ChangesPlan,
+  quote: (path: string) => string,
+  z = false,
+): string {
+  const end = z ? '\0' : '\n';
+  const name = (path: string): string => (z ? path : quote(path));
+  if (plan.names === 'only') return files.map((file) => `${name(file.filepath)}${end}`).join('');
+  if (plan.names === 'status')
+    return files
+      .map(({ filepath, oldMode, newMode }) => {
+        const letter =
+          oldMode === undefined
+            ? 'A'
+            : newMode === undefined
+              ? 'D'
+              : kind(oldMode) === kind(newMode)
+                ? 'M'
+                : 'T';
+        return `${letter}${z ? '\0' : '\t'}${name(filepath)}${end}`;
+      })
+      .join('');
+  return [
+    plan.numstat ? numstatText(files, quote, z) : '',
+    plan.stat ? statText(files, plan.stat, quote) : '',
+    plan.shortstat ? changedLine(files) : '',
+  ].join('');
+}

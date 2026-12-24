@@ -12,7 +12,8 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 
 - Refused by name: the list `LACKING` in `_git-log.ts`, `%<`, `%>`, `%w`, `%(…)`, `%N`, `%G?`,
   `--pretty=email`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
-- `--stat`, `--numstat`, `--shortstat`, `--name-only`, `--name-status`: the next change.
+- Renames: git finds them in every list of files (` a => b | 0`, `R100`), also of similar files; rifty lists one file
+  deleted and one created. The same search serves `diff`, `status` and the summary of `commit`.
 - `git log main...<a file>`: git's line `error: object … is a blob, not a commit` and `Invalid symmetric difference
   expression`, rifty one `fatal:` line with the first text.
 - `git stash list` takes the options of `git log`, but no path and no name of a stash.

@@ -54,9 +54,11 @@ import { GitfileError, initAt, refuseGitfile } from './_git-gitfile.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { doLog, doStashList, parseLog, prettyFor, writeEntries } from './_git-log.ts';
 import { renderMergeError } from './_git-merge.ts';
+import { quotePath } from './_git-quote.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { parseRm, rmRefusal, unlinkTracked } from './_git-rm.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
+import { type ChangesPlan, changesText, readChangesOption } from './_git-stat.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
@@ -583,7 +585,7 @@ async function doCommit(
   return 0;
 }
 
-type DiffOutputMode = 'patch' | 'name-only' | 'name-status' | 'stat';
+type DiffOutputMode = 'patch' | 'name-only' | 'name-status';
 
 async function doDiff(
   g: Git,
@@ -598,14 +600,20 @@ async function doDiff(
   const positionals: string[] = [];
   let staged = false;
   let outputMode: DiffOutputMode = 'patch';
-  for (const t of beforeDash) {
-    if (t === '--cached' || t === '--staged') staged = true;
-    else if (t === '--name-only') outputMode = 'name-only';
-    else if (t === '--name-status') outputMode = 'name-status';
-    else if (t === '--stat') outputMode = 'stat';
-    else if (t.startsWith('-')) {
-      return renderCheckoutError(new NotImplementedError(`git.diff.${t.replace(/^-+/, '')}`), ctx);
-    } else positionals.push(t);
+  const changes: ChangesPlan = {};
+  let listed = false;
+  try {
+    for (let t = beforeDash.shift(); t !== undefined; t = beforeDash.shift()) {
+      const [, name = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(t) ?? [];
+      if (t === '--cached' || t === '--staged') staged = true;
+      else if (t === '--name-only') outputMode = 'name-only';
+      else if (t === '--name-status') outputMode = 'name-status';
+      else if (readChangesOption(changes, name, value, () => beforeDash.shift())) listed = true;
+      else if (t.startsWith('-')) throw new NotImplementedError(`git.diff.${t.replace(/^-+/, '')}`);
+      else positionals.push(t);
+    }
+  } catch (error) {
+    return renderCheckoutOrFatal(error, ctx);
   }
   let refs = positionals;
   let pathspecs = afterDash;
@@ -675,7 +683,11 @@ async function doDiff(
   } catch (e) {
     return renderCheckoutOrFatal(e, ctx);
   }
-  renderDiffEntries(entries, ctx, outputMode);
+  if (listed && outputMode === 'patch') {
+    const high = (await g.getConfig('core.quotePath')) !== 'false';
+    const quote = (path: string): string => quotePath(path, high);
+    ctx.stdout.write(changesText(entries, changes, quote));
+  } else renderDiffEntries(entries, ctx, outputMode);
   return 0;
 }
 
@@ -696,38 +708,6 @@ function renderDiffEntries(
   }
   if (mode === 'name-status') {
     for (const e of entries) ctx.stdout.write(`${diffStatus(e.change)}\t${e.filepath}\n`);
-    return;
-  }
-  if (mode === 'stat') {
-    let files = 0;
-    let insertions = 0;
-    let deletions = 0;
-    for (const e of entries) {
-      files += 1;
-      let adds = 0;
-      let dels = 0;
-      for (const h of e.hunks) {
-        for (const line of h.lines) {
-          if (line.startsWith('+')) adds += 1;
-          if (line.startsWith('-')) dels += 1;
-        }
-      }
-      insertions += adds;
-      deletions += dels;
-      const total = e.binary ? 'Bin' : String(adds + dels);
-      const graph = e.binary
-        ? ''
-        : ` ${'+'.repeat(Math.min(adds, 20))}${'-'.repeat(Math.min(dels, 20))}`;
-      ctx.stdout.write(` ${e.filepath} | ${total}${graph}\n`);
-    }
-    if (files > 0) {
-      const parts = [`${files} ${files === 1 ? 'file' : 'files'} changed`];
-      if (insertions > 0)
-        parts.push(`${insertions} ${insertions === 1 ? 'insertion' : 'insertions'}(+)`);
-      if (deletions > 0)
-        parts.push(`${deletions} ${deletions === 1 ? 'deletion' : 'deletions'}(-)`);
-      ctx.stdout.write(` ${parts.join(', ')}\n`);
-    }
     return;
   }
   for (const e of entries) {
@@ -879,7 +859,7 @@ async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<numb
     if (object.type === 'blob') {
       ctx.stdout.write(new TextDecoder().decode(object.content));
     } else if (object.type === 'commit') {
-      writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
+      await writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
       if (object.diff.length > 0 && object.commit.parents.length <= 1) ctx.stdout.write('\n');
       if (object.commit.parents.length <= 1) renderDiffEntries(object.diff, ctx);
     } else if (object.type === 'tree') {

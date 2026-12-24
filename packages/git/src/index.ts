@@ -22,6 +22,7 @@ export {
   UnmergedIndexError,
   withoutLogins,
 } from './errors.ts';
+export type { FileStat } from './changed-files.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';
 export { makeGit } from './git.ts';

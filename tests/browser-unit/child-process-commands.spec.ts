@@ -53,6 +53,12 @@ const git = require('simple-git')();
   console.log(JSON.stringify([between.total, between.latest.hash === latest.hash]));
   const own = await git.log({ format: { who: '%an', at: '%ad' }, '--date': 'raw' });
   console.log(JSON.stringify([own.latest.who, /^\\d+ [+-]\\d{4}$/.test(own.latest.at)]));
+  const { diff } = (await git.log(['--stat=4096'])).latest;
+  console.log(JSON.stringify(diff));
+  const { files, insertions } = await git.diffSummary(['HEAD~1', 'HEAD']);
+  console.log(JSON.stringify([files, insertions]));
+  const named = await git.log({ from: 'HEAD~1', to: 'HEAD', '--name-status': null });
+  console.log(JSON.stringify([named.total, named.latest.diff.files[0].status]));
   const kept = await git.stashList();
   console.log(JSON.stringify([kept.total, kept.latest.message]));
 })();
@@ -60,6 +66,9 @@ const git = require('simple-git')();
 const LOG_PROGRAM_OUTPUT = `[3,"one line","HEAD -> main"]
 [1,true]
 ["T",true]
+{"changed":1,"deletions":0,"insertions":1,"files":[{"file":".npmrc","changes":1,"insertions":1,"deletions":0,"binary":false}]}
+[[{"file":".npmrc","changes":1,"insertions":1,"deletions":0,"binary":false}],1]
+[1,"M"]
 [1,"On main: kept"]
 `;
 

@@ -31,6 +31,8 @@ export interface Pretty {
   /** Between two commits, or after each. */
   readonly separator: string;
   readonly terminates: boolean;
+  /** No blank line before what follows an entry. */
+  readonly tight?: true;
 }
 
 /** The refs git names beside a commit: the last by name first, HEAD with its branch before them. */
@@ -177,7 +179,8 @@ export function prettyOf(style: string, options: PrettyOptions): Pretty {
   if (own !== undefined || style.includes('%') || style === '') {
     const text = compile(own ?? style, options);
     const terminates = !style.startsWith('format:');
-    if (terminates && (own ?? style) === '') return { text: () => '', separator: '', terminates };
+    if (terminates && (own ?? style) === '')
+      return { text: () => '', separator: '', terminates, tight: true };
     return { text, separator: newline, terminates };
   }
   const name = [...NAMED, ...LACKING].find((known) => known.startsWith(style));
@@ -201,7 +204,7 @@ export function prettyOf(style: string, options: PrettyOptions): Pretty {
       const line = entry.reflog ? entry.reflog.message : splitMessage(entry.message).subject;
       return `${header(entry)} ${log}${line}`;
     };
-    return { text, separator: newline, terminates: true };
+    return { text, separator: newline, terminates: true, tight: true };
   }
   const text = (entry: Shown): string => {
     const { author, committer, message, parents, reflog } = entry;
