@@ -110,6 +110,7 @@ export {
   type KernelEntryBootstrapEnvelope,
   type KernelProcessSpec,
   type KernelProcessStdioPorts,
+  type KernelProcessOutput,
   type KernelStdioOutputWriter,
   type KernelStdioInputReader,
   type KernelSyncApi,

@@ -21,7 +21,6 @@ import {
   requestHostedWorker,
   serveHostedThreads,
 } from './hosted-worker.ts';
-import { startInheritedWorker } from './inherited-worker.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
@@ -95,7 +94,6 @@ export function setKernelWorkerUrl(url: string | URL): void {
   kernelWorker.url = url;
   kernelWorker.processes = {
     start: (table, launch) => startWorkerProcess(table, launch, spawnWithWorkerInput),
-    startInherited: startInheritedWorker,
   };
 }
 
@@ -204,9 +202,8 @@ export function spawnWithWorkerInput(
     readonly thread?: boolean;
     readonly admitThread?: AdmitHostedThread;
   },
-  from?: SyncRpcCallerContext,
   canResume?: () => boolean,
-): SpawnWorkerResult & { revokeInheritedInput?: () => void } {
+): SpawnWorkerResult {
   const { url } = kernelWorker;
   if (url === null) throw kernelWorkerNotConfigured();
 
@@ -493,11 +490,8 @@ export function spawnWithWorkerInput(
       callerContext = Object.freeze({ callerPid: pid });
     }
     if (spec.stdinMode === 'pull') {
-      inputBinding = registerWorkerInput(
-        dispatcher,
-        callerContext,
-        () => stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
-        from,
+      inputBinding = registerWorkerInput(dispatcher, callerContext, () =>
+        stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
       );
     }
 
@@ -541,11 +535,7 @@ export function spawnWithWorkerInput(
     worker,
     ports,
     spec: fullSpec,
-    ...(from
-      ? { revokeInheritedInput: inputBinding?.dispose }
-      : inputBinding === undefined
-        ? {}
-        : { stdinWriter: inputBinding.input }),
+    ...(inputBinding === undefined ? {} : { stdinWriter: inputBinding.input }),
     dispatcher,
     callerContext,
     ring,

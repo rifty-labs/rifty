@@ -15,6 +15,7 @@ import type { IpcFrame } from './process-control-frame.ts';
 import { callRequiredUpstream } from './process-federation.ts';
 import type { ProcessRecord, WorkerProcessTable } from './process-record.ts';
 import { type HostWorkerRequest, readKernelProcessSpec } from './shared-globals.ts';
+import { registerThreadOutput } from './thread-output-rpc.ts';
 import type { WorkerInitMessage } from './worker-entry.ts';
 import { type WorkerLike, makeKernelWorker } from './worker-like.ts';
 import { workerOutputAttestation } from './worker-stdio-drain.ts';
@@ -192,6 +193,7 @@ export function admitHostedThread(
     return true;
   };
   const { pid, ppid, upstreamAuthority, command, cwd } = creator;
+  registerThreadOutput(getKernelDispatcher(), context, creator);
   const record: ProcessRecord = {
     pid,
     ppid,

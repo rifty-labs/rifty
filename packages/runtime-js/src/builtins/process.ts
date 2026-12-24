@@ -520,7 +520,7 @@ export class NodeProcess extends EventEmitter {
       this.#stdinPush = reader.push;
     }
     if (!this.#workerThread) this.#signals.watchListeners();
-    captureProcessStdio(this);
+    captureProcessStdio(this, this, spec?.stdio.processOutput);
     if (this.#stdoutIsFile) installLazyFileStdout(this);
     installProcessWarnings(this);
   }

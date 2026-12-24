@@ -98,6 +98,8 @@ export interface Git {
   listBranches(): Promise<string[]>;
   resolveRef(ref: string): Promise<string>;
   resolveRevision(rev: string): Promise<string>;
+  /** As {@link resolveRevision}, a tag's own object left unpeeled. */
+  resolveObjectRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
@@ -192,10 +194,13 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    if (/^[0-9a-f]{4,39}$/i.test(ref)) {
-      return git.expandOid({ fs, dir, oid: ref });
+    try {
+      return await git.resolveRef({ fs, dir, ref });
+    } catch (error) {
+      // A ref's name first: a tag `2026` is no short id.
+      if (!/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
+      return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
     }
-    return git.resolveRef({ fs, dir, ref });
   };
 
   const peelTag = async (oid: string): Promise<{ oid: string; type: string }> => {
@@ -665,6 +670,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       return git.resolveRef({ fs, dir, ref });
     },
     resolveRevision,
+    resolveObjectRevision,
     async hashBlob(object) {
       const blob = typeof object === 'string' ? new TextEncoder().encode(object) : object;
       const { oid } = await git.hashBlob({ object: blob });
