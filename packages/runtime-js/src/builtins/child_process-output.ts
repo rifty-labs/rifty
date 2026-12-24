@@ -135,10 +135,17 @@ export function collectChildProcessOutput(
     callback(executionError, stdoutValue, stderrValue);
   };
 
+  // Node's: a child of the killed one that holds the pipes does not hold the callback.
+  const destroyPipes = (): void => {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
+
   const kill = (): void => {
     if (!collecting) return;
     collecting = false;
     killedByCollector = true;
+    destroyPipes();
     try {
       child.kill(options.killSignal);
     } catch (error) {
@@ -186,6 +193,7 @@ export function collectChildProcessOutput(
   child.on('error', (error) => {
     executionError = asError(error);
     collecting = false;
+    destroyPipes();
     finish();
   });
   child.on('close', (code, signal) => finish(code as number | null, signal as string | null));

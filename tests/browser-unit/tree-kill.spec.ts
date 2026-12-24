@@ -1,8 +1,8 @@
 import { stripVTControlCharacters } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
-import { bootOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
-import { treeKillFiles, treeKillRows } from './fixtures/tree-kill-programs.ts';
+import { bootOwner, execLine, execLineUntil, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import { stoppedRows, treeKillFiles, treeKillRows } from './fixtures/tree-kill-programs.ts';
 
 test('concurrently -k and tree-kill: each SIGTERM listener of the tree runs to its end', async ({
   page,
@@ -26,5 +26,13 @@ test('concurrently -k and tree-kill: each SIGTERM listener of the tree runs to i
       exit: 0,
       out,
     });
+  }
+  const listed = async () => (await execLine(page, 'ps -A -o pid --no-headers')).out;
+  const idle = page.workers().length;
+  const before = await listed();
+  for (const [line, marker] of stoppedRows) {
+    await execLineUntil(page, line, marker);
+    await expect.poll(() => page.workers().length, { message: line }).toBe(idle);
+    expect.soft(await listed(), line).toBe(before);
   }
 });

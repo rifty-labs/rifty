@@ -15,7 +15,7 @@ import {
   signalName,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
-import type { ProcessHandle } from '@riftydev/kernel';
+import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
@@ -179,10 +179,17 @@ export class ChildProcess extends EventEmitter {
     // Node's end: at exit stdin is destroyed; each readable pipe flows to 'end' (flushStdio,
     // read or not) and closes; 'close' follows the exit and the last pipe's close, ahead
     // of the caller's own listener on that pipe (registered here, first).
-    let pending = pipes.length + 1;
+    const open = new Set<unknown>(['exit', ...pipes]);
     let closed: { code: unknown; signal: unknown; silent: boolean } | null = null;
+    // It died and its children live on: they hold its pipes, not this process.
+    const orphans = (): boolean => globalProcessManager.isDying(handle.pid);
     const maybeClose = (): void => {
-      if (pending !== 0 || closed === null || closed.silent) return;
+      if (open.size > 0) return;
+      if (closed === null && this.#status !== null && orphans()) {
+        closed = { ...this.#status, silent: parentEnded() || this.#ipcClosedByParent };
+        this.#releaseKeepalive();
+      }
+      if (closed === null || closed.silent) return;
       const { code, signal } = closed;
       closed = { code, signal, silent: true };
       if (handle.kind === 'same-realm') {
@@ -192,13 +199,11 @@ export class ChildProcess extends EventEmitter {
         this.emitToOwner('close', code, signal);
       }
     };
-    const settle = (): void => {
-      pending--;
+    const settle = (part: unknown): void => {
+      open.delete(part);
       maybeClose();
     };
-    for (const pipe of pipes) {
-      pipe.once('close', settle);
-    }
+    for (const pipe of pipes) pipe.once('close', () => settle(pipe));
     const destroyStdin = streams.stdin.destroy;
     const exit = (code: unknown, signal: unknown): void => {
       // A same-realm fork already queued exit behind its spawn tick. A refused
@@ -213,8 +218,10 @@ export class ChildProcess extends EventEmitter {
         if (parentEnded()) destroyStdin.call(streams.stdin);
         else streams.stdin.destroy();
       }
+      // The parent has no end of a pipe it does not expose: nothing to wait for.
+      if (orphans()) pipes.forEach((pipe, i) => !streams.expose[i + 1] && open.delete(pipe));
       // A throw interrupts Node's exit listener before maybeClose.
-      if (publish('exit', code, signal) || !this.#receiver) settle();
+      if (publish('exit', code, signal) || !this.#receiver) settle('exit');
     };
     // Public fork events follow accepted messages. Nested events also wait
     // for recursive termination to abort a dying ancestor.
@@ -240,7 +247,7 @@ export class ChildProcess extends EventEmitter {
         retireEventEmitterListeners(streams.stderr);
       }
       // Node 24 leaves its IPC close count pending after parent disconnect (parity-pinned).
-      closed = { code, signal, silent: ended || this.#ipcClosedByParent };
+      closed ??= { code, signal, silent: ended || this.#ipcClosedByParent };
       for (const pipe of pipes) {
         if (!pipe._readableState.ended) pipe.push(null);
         if (!ended)

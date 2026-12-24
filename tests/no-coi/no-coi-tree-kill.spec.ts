@@ -1,5 +1,9 @@
 import { stripVTControlCharacters } from 'node:util';
-import { treeKillFiles, treeKillRows } from '../browser-unit/fixtures/tree-kill-programs.ts';
+import {
+  stoppedRows,
+  treeKillFiles,
+  treeKillRows,
+} from '../browser-unit/fixtures/tree-kill-programs.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -11,8 +15,8 @@ test('no-COI: concurrently -k and tree-kill: each SIGTERM listener of the tree r
   test.setTimeout(240_000);
   await page.goto('/no-coi-harness.html');
   const files = { ...treeKillFiles, ...registryLockFile('package-lock.json', 'bu-concurrently') };
-  const runs = await page.evaluate(
-    async ({ root, files, lines }) => {
+  const { runs, stopped } = await page.evaluate(
+    async ({ root, files, lines, stops }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -37,12 +41,28 @@ test('no-COI: concurrently -k and tree-kill: each SIGTERM listener of the tree r
           await run('rm -f ready');
           out.push(await run(line));
         }
-        return out;
+        const listed = async () => (await run('ps -A -o pid --no-headers')).out;
+        const before = await listed();
+        const stopped = [];
+        for (const [line, marker] of stops) {
+          const started = project.run(line);
+          let text = '';
+          await new Promise<void>((seen, failed) => {
+            started.onOutput(({ chunk }) => {
+              text += chunk;
+              if (text.includes(marker)) seen();
+            });
+            void started.completion.then(() => failed(new Error(`${line} ended: ${text}`)), failed);
+          });
+          await started.stop();
+          stopped.push({ line, clean: (await listed()) === before });
+        }
+        return { runs: out, stopped };
       } finally {
         sandbox.dispose();
       }
     },
-    { root, files, lines: treeKillRows.map(([line]) => line) },
+    { root, files, lines: treeKillRows.map(([line]) => line), stops: stoppedRows },
   );
   for (const [index, [line, out]] of treeKillRows.entries()) {
     const run = runs[index] as (typeof runs)[number];
@@ -52,4 +72,5 @@ test('no-COI: concurrently -k and tree-kill: each SIGTERM listener of the tree r
       err: '',
     });
   }
+  expect(stopped).toEqual(stoppedRows.map(([line]) => ({ line, clean: true })));
 });

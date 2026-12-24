@@ -30,6 +30,13 @@ process.on('SIGTERM', () => {});`,
   // Ends once the server runs.
   'once.cjs': `const { existsSync } = require('node:fs');
 const timer = setInterval(() => { if (existsSync('ready')) clearInterval(timer); }, 20);`,
+  // Outlives every SIGTERM.
+  'stubborn.cjs': `process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('server ready');`,
+  // Kills its `sh` alone and stays, as the server under that \`sh\` does.
+  'keeper.cjs': `const child = require('node:child_process').spawn('node stubborn.cjs; echo after', { shell: true });
+child.stdout.on('data', () => child.kill());
+child.on('exit', (code, signal) => console.log('orphaned by', signal));
+setInterval(() => {}, 1000);`,
   // Each tree is killed when its server runs; its lines are those of the pipe, its end last.
   'tree-kill.cjs': `const { spawn } = require('node:child_process');
 const kill = require('tree-kill');
@@ -80,4 +87,12 @@ sh over a node tree |  | SIGTERM | server ready | killed undefined | server clos
   ],
   ['npm run -s dev', concurrently('0', 'node server.cjs')],
   ['npm run -s tree', concurrently('0', 'node parent.cjs', 'parent saw 3')],
+];
+
+/** Lines stopped once they print the marker: no process of theirs is left. */
+export const stoppedRows: ReadonlyArray<readonly [line: string, marker: string]> = [
+  ['node keeper.cjs', 'orphaned by SIGTERM'],
+  ["sh -c 'node keeper.cjs; echo after'", 'orphaned by SIGTERM'],
+  ["sh -c 'node stubborn.cjs; echo after'", 'server ready'],
+  ['npx concurrently "node stubborn.cjs" "node keeper.cjs"', 'orphaned by SIGTERM'],
 ];

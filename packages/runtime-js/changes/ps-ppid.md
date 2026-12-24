@@ -1,1 +1,2 @@
 - `concurrently -k` and `tree-kill` end a program through its `SIGTERM` listener: `ps -o pid --no-headers --ppid <pid>` works, and a signal to an `sh` child ends `sh` alone, as in Node.
+- `exec` and `execFile` ended by `timeout`, `maxBuffer` or an `AbortSignal` close the child's output first, as Node: a program the child leaves behind does not hold the callback.
