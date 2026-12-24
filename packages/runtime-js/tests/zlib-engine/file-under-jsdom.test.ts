@@ -1,7 +1,9 @@
 /**
  * An embedder's own tests: Node with the globals of Vitest's `jsdom` environment reads the files
- * from disk (ADR-0640). jsdom 26, whose XMLHttpRequest refuses `file:`; 31 reads it. The globals
- * come from the function that environment uses: its comment form would take the workspace's jsdom.
+ * from disk (ADR-0640), as an installed package does. jsdom 26, whose XMLHttpRequest refuses `file:`;
+ * 31 reads it. The globals come from the function that environment uses: its comment form would take
+ * the workspace's jsdom and have Vite turn these sources' file URLs into `http://localhost:3000`
+ * (README names that case).
  */
 import * as nativeCrypto from 'node:crypto';
 import { createRequire } from 'node:module';

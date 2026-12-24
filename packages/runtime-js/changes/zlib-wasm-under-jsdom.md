@@ -1,1 +1,1 @@
-- The loader in Node whose test environment brings an `XMLHttpRequest` (Vitest's jsdom) reads `zlib.wasm` and `node-crypto.wasm` from disk; with jsdom 26 the first compression failed.
+- The loader in Node whose test environment brings an `XMLHttpRequest` (Vitest 3's jsdom) reads `zlib.wasm` and `node-crypto.wasm` from disk; with jsdom 26 the first compression failed.
