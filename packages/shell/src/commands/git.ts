@@ -2299,13 +2299,13 @@ async function doNetwork(
 
 /**
  * Repo name from a clone URL: last path segment, trailing slashes + `.git`
- * stripped. Falls back to the URL host when the path segment is empty (e.g.
- * `https://host/.git`) so the destination is never an empty string (real git).
+ * stripped. The URL's host when it has no path (`https://me:password@host`,
+ * `https://host/.git`), as real git: no login, no port, never an empty string.
  */
 function basenameFromUrl(url: string): string {
   const trimmed = url.replace(/\/+$/, '');
   const seg = trimmed.slice(trimmed.lastIndexOf('/') + 1).replace(/\.git$/, '');
-  if (seg) return seg;
+  if (seg && !/:\/\/[^/]*$/.test(trimmed)) return seg;
   try {
     return new URL(url).hostname || 'repo';
   } catch {

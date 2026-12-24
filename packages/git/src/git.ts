@@ -24,6 +24,7 @@ import {
   assertSupportedTransport,
   isGitNotFound,
   mapGitNetworkError,
+  withoutLogin,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
@@ -958,7 +959,9 @@ export function makeGit(opts: MakeGitOptions): Git {
         });
         if (fetchHead === null) throw new Error('git pull fetched no head');
         if (opts.assertPortablePaths !== undefined) await preflightTreeUnion(['HEAD', fetchHead]);
-        const message = `Merge ${fetchHeadDescription}`;
+        // The address as git writes it: history is shared, a password in it would be too.
+        const described = withoutLogin(String(fetchHeadDescription)).replace(/\/*$/, '');
+        const message = `Merge ${described.replace(/\.git$/, '')}`;
         const repo = { fs: carrier.fs, dir, moveHeadTo };
         await mergeRef(repo, { theirs: fetchHead, author, message, cwd }, 'pull');
       } catch (e) {

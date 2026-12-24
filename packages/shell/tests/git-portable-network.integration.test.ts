@@ -187,6 +187,89 @@ function rejectClaim(calls: string[][]): (paths: readonly string[]) => void {
 
 afterEach(() => resetSyncMirror());
 
+describe.skipIf(!AVAILABLE)('the password of an address', () => {
+  // `git remote -v` and `.git/config` show it, as git's do.
+  it.each([
+    ['plain', 'http://me:s3cret@'],
+    ['with an @', 'http://me:s3@cret@'],
+    ['with a /', 'http://me:s3/cret@'],
+    ['after a scheme in capitals', 'HTTP://me:s3cret@'],
+  ])('%s gets into no text, history or name', async (_, login) => {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+    const work = join(hostRoot, 'work');
+    const host = (...args: string[]) => execFileSync('git', args, { cwd: work, env: HOST_ENV });
+    mkdirSync(work);
+    host('init', '-b', 'main');
+    writeFileSync(join(work, 'a'), 'base\n');
+    host('add', '.');
+    host('commit', '-m', 'base');
+    const { server, port } = await startGitServer(hostRoot);
+    try {
+      installMemoryFs();
+      const disk = syncMirror();
+      disk.mkdirSync('/w', {});
+      const outer = new Shell({ cwd: '/w', env: ENV });
+      const cloned = await outer.run(`git clone http://localhost:${port}/work/.git repo`);
+      expect(cloned, cloned.stderr).toMatchObject({ exitCode: 0 });
+      host('checkout', '-b', 'other');
+      writeFileSync(join(work, 'b'), 'theirs\n');
+      host('add', '.');
+      host('commit', '-m', 'theirs');
+      const shell = new Shell({ cwd: '/w/repo', env: ENV });
+      await shell.run("echo ours > c && git add c && git commit -m 'ours'");
+
+      const url = `${login}localhost:${port}/work/.git`;
+      const said: string[] = [];
+      const run = async (at: Shell, line: string) => {
+        const { exitCode, stdout, stderr } = await at.run(line);
+        said.push(`$ ${line.replace(/me:.*cret@/, '')} => ${exitCode}\n${stdout}${stderr}`);
+        return exitCode;
+      };
+      const pulled = await run(shell, `git pull ${url} other`);
+      await run(shell, 'git log -n 3');
+      await run(shell, `git fetch ${url} other`);
+      await run(shell, `git push ${url} main:zz`);
+      await run(shell, `git ls-remote ${url}`);
+      for (const other of ['localhost:1/x.git', `localhost:${port}/none.git`]) {
+        await run(shell, `git pull ${login}${other} main`);
+        await run(shell, `git ls-remote ${login}${other}`);
+        await run(outer, `git clone ${login}${other} failed`);
+      }
+      await run(shell, 'git remote add far ssh://me:s3cret@host/x.git && git fetch far');
+      await run(shell, 'git pull far main');
+      await run(shell, 'git push far main');
+      await run(shell, `git remote add near ${url} && git fetch near other`);
+      await run(shell, 'git pull near other');
+      await run(shell, 'git push near main:zz');
+      await run(shell, 'git ls-remote near');
+      await run(outer, `git clone ${login}localhost:1`);
+      await run(outer, `git clone ${login}localhost:1/`);
+      expect(said.join('\n')).not.toContain('cret');
+
+      const names = (dir: string): string[] =>
+        disk.readdirSync(dir).flatMap(({ name }) => {
+          const path = `${dir}/${name}`;
+          return disk.statSync(path).isDirectory ? [path, ...names(path)] : [path];
+        });
+      const holds = names('/w').filter(
+        (path) =>
+          path.includes('cret') ||
+          (disk.statSync(path).isFile &&
+            Buffer.from(disk.readFileBytesSync(path)).toString('latin1').includes('cret')),
+      );
+      expect(holds).toEqual(['/w/repo/.git/config']);
+      if (login.startsWith('http') && !login.includes('/cret')) {
+        expect(pulled).toBe(0);
+        const { stdout } = await shell.run('git log');
+        expect(stdout).toContain(`Merge branch 'other' of http://localhost:${port}/work/\n`);
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(hostRoot, { recursive: true, force: true });
+    }
+  });
+});
+
 describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', () => {
   it('keeps pull and clone worktrees atomic when a fetched tree contains a reserved claim', async () => {
     const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));

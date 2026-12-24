@@ -644,6 +644,21 @@ it('cloneDestination: no arg → repo-basename subdir under cwd (strips .git)', 
   });
 });
 
+// git 2.53.0 names the directory by the host alone.
+it.each([
+  'http://me:s3cret@127.0.0.1:1',
+  'http://me:s3cret@127.0.0.1:1/',
+  'http://me:s3cret@127.0.0.1:1/.git',
+  'http://me:s3@cret@127.0.0.1:1',
+  'http://me@127.0.0.1:1',
+  'http://127.0.0.1:1',
+])('cloneDestination: %s has no path', (url) => {
+  expect(cloneDestination(url, undefined, '/work')).toEqual({
+    display: '127.0.0.1',
+    target: '/work/127.0.0.1',
+  });
+});
+
 it('cloneDestination: explicit relative + absolute target dir', () => {
   expect(cloneDestination('https://host/foo.git', 'mydir', '/work')).toEqual({
     display: 'mydir',

@@ -238,13 +238,27 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   }
 }
 
+/** Addresses in a text, without the name and the password in them: git shows neither. */
+export function withoutLogin(text: string): string {
+  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s"]+@/gi, '$1');
+}
+
 /**
  * Map an isomorphic-git network error to a directed message, then RETHROW —
  * never swallow. Known case: pushing from a shallow clone (unsupported) gets an
- * enriched message; everything else rethrows the original instance unchanged so
- * the underlying cause (status code, connection error) is preserved.
+ * enriched message; everything else rethrows the original instance, so the
+ * underlying cause (status code, connection error) is preserved, but for the
+ * login in an address it names.
  */
 export function mapGitNetworkError(err: unknown): never {
+  if (err instanceof Error) {
+    err.message = withoutLogin(err.message);
+    if (err.stack) err.stack = withoutLogin(err.stack);
+    // isomorphic-git's own: the address once more.
+    const { data } = err as { data?: Record<string, unknown> };
+    for (const [key, value] of Object.entries(data ?? {}))
+      if (data && typeof value === 'string') data[key] = withoutLogin(value);
+  }
   if (isShallowPushError(err)) {
     throw new Error(
       'git push from a shallow clone is not supported — re-clone without `depth` (a full clone) before pushing',
