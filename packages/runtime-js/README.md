@@ -11,7 +11,7 @@ import { createModuleLoader, preloadTsconfigPaths } from '@riftydev/runtime-js/l
 ```
 
 - `spawnRuntime` — host-side controller. Boots a Worker, exposes `eval(code)`, `fs.readFile()` / `fs.writeFile()`, `reset()`, `dispose()`, and an event stream of stdout/stderr/exit/error.
-- `createModuleLoader(vfs, opts)` — pure module loader (CJS + ESM + interop). Browser/worker/Node compatible — tests use it in Node directly. In a service worker `node:zlib` and `node:crypto` keys throw by name: their files need a synchronous read.
+- `createModuleLoader(vfs, opts)` — pure module loader (CJS + ESM + interop). Browser/worker/Node compatible — tests use it in Node directly. `node:zlib` and `node:crypto` keys read their files on first use: serve them as [rifty's README](https://github.com/rifty-labs/rifty/blob/main/packages/rifty/README.md#files-read-on-first-use) says (in a page, set `__RIFTY_ASSETS_URL` there, before the first call). The read is synchronous, so the first call throws by name where the browser allows none: a service worker, a page being left (`pagehide`: use each once earlier), `Permissions-Policy: sync-xhr=()`. In Vitest's `jsdom` environment a package that Vite transforms (`server.deps.inline`, a workspace link) looks for them at `http://localhost:3000`: set `__RIFTY_ASSETS_URL` to the `file:` URL of its `dist`.
 - `detectCapabilities()` — checks for cross-origin isolation, SAB, OPFS sync handle, etc.
 
 ## Optional tsconfig discovery
