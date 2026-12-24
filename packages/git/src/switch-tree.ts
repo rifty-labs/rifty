@@ -167,6 +167,8 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   };
   const write = new Map<string, Entry>();
   const remove = new Set<string>();
+  /** With `-f`: files of the target that a link in the place of their directory gives. */
+  const linked = new Map<string, { to: Entry; link: string }>();
 
   /** The directory at `path` holds nothing but what the index has. */
   const checkDirectory = async (path: string): Promise<void> => {
@@ -220,16 +222,11 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       staged.delete(path);
     }
     for (const [path, { to }] of target) {
-      if (!to || (same(staged.get(path), to) && (await holds(path, to)))) continue;
-      write.set(path, to);
-    }
-    // A link that has to go takes the files it gave with it: they are written too.
-    for (const [path, { to }] of target) {
-      const { above } = to && !write.has(path) ? await at(path) : {};
-      if (above === undefined || !to) continue;
-      if ([...write.keys()].some((name) => name === above || name.startsWith(`${above}/`))) {
-        write.set(path, to);
-      }
+      if (!to) continue;
+      if (same(staged.get(path), to) && (await holds(path, to))) {
+        const { above } = await at(path);
+        if (above !== undefined) linked.set(path, { to, link: above });
+      } else write.set(path, to);
     }
   } else {
     const free: [path: string, why: CheckoutRefusal][] = [];
@@ -269,7 +266,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
 
   // A missing object stops the switch here, not halfway.
   const blobs = new Map<string, Uint8Array>();
-  for (const { oid, mode } of write.values()) {
+  for (const { oid, mode } of [...write.values(), ...[...linked.values()].map(({ to }) => to)]) {
     if (mode === GITLINK || blobs.has(oid)) continue;
     blobs.set(oid, (await git.readBlob({ fs, dir, cache, oid })).blob);
   }
@@ -295,7 +292,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     for (const name of await io.readdir(abs(path))) await removeTree(`${path}/${name}`);
     await io.rmdir(abs(path));
   };
-  for (const [path, { oid, mode }] of write) {
+  const place = async (path: string, { oid, mode }: Entry): Promise<void> => {
     const { above } = await at(path);
     if (above !== undefined) await io.unlink(abs(above));
     for (const parent of parentsOf(path)) {
@@ -305,10 +302,21 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     if (mode === GITLINK) {
       if (stat && !stat.isDirectory()) await io.unlink(abs(path));
       if (!stat || !stat.isDirectory()) await io.mkdir(abs(path));
-      continue;
+      return;
     }
     if (stat !== false && stat.isDirectory()) await removeTree(path);
     await writeWorktreeEntry(io, abs(path), mode, blobs.get(oid) as Uint8Array);
+  };
+  for (const [path, entry] of write) await place(path, entry);
+  // The switch may have replaced a link, or changed what it points to: a link that no longer gives
+  // every file goes, and all of them are written.
+  for (const [path, { to, link }] of linked) {
+    if (write.has(path) || (await holds(path, to))) continue;
+    for (const [name, other] of linked) {
+      if (other.link !== link) continue;
+      await place(name, other.to);
+      write.set(name, other.to);
+    }
   }
   await GitIndexManager.acquire(indexed, async (index) => {
     for (const path of remove) if (index.has({ filepath: path })) index.delete({ filepath: path });

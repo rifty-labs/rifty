@@ -373,6 +373,20 @@ const linkOverSubmodule = (r: Repo) =>
     .git('checkout', '-q', 'main')
     .write('mine/lib/f', 'mine\n')
     .link('mine', 'x');
+/** `x` is a link to `m`, which gives its files until the branch `t` changes `m`. */
+const linkToTracked = (r: Repo, change: (r: Repo) => Repo) =>
+  change(
+    r
+      .write('x/lib', 'lib\n')
+      .write('m/lib', 'lib\n')
+      .git('add', 'x', 'm')
+      .git('commit', '-qm', 'both')
+      .git('checkout', '-q', '-b', 't'),
+  )
+    .git('commit', '-qam', 't')
+    .git('checkout', '-q', 'main')
+    .rm('x')
+    .link('m', 'x');
 const linkToSame = (r: Repo) =>
   r
     .write('x/lib', 'lib\n')
@@ -439,6 +453,14 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
   'link to the same files where a tracked directory was, forced': [linkToSame, 'checkout -f'],
   'the same, forced to a branch that has them too': [linkToSame, 'checkout -f same'],
   'the same, forced to a branch without them': [linkToSame, 'checkout -f other'],
+  'link to files the branch deletes, where a tracked directory was, forced': [
+    (r) => linkToTracked(r, (at) => at.git('rm', '-q', '-r', 'm')),
+    'checkout -f t',
+  ],
+  'link to files the branch changes, where a tracked directory was, forced': [
+    (r) => linkToTracked(r, (at) => at.write('m/lib', 'other\n')),
+    'checkout -f t',
+  ],
   'files of the start staged where a file was': [
     (r) => r.git('rm', '-q', 'df').git('checkout', 'other', '--', 'df'),
   ],

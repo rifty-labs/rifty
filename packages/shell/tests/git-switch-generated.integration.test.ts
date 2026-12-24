@@ -111,7 +111,10 @@ function put(tree: Tree, path: string, leaf: Leaf | undefined): void {
  * A link where a directory goes: to a directory with names of ours, to one above, to a file, to
  * nothing. Or a tracked directory moved to `m`, and a link to it left in its place.
  */
-function addLink(seed: number, { target, index, disk }: Record<'target' | 'index' | 'disk', Tree>) {
+function addLink(
+  seed: number,
+  { head, target, index, disk }: Record<'head' | 'target' | 'index' | 'disk', Tree>,
+) {
   const random = randomOf(-seed);
   const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)] as T;
   const place = pick(['a', 'a', 'a/b', 'a/d', 'e']);
@@ -136,6 +139,21 @@ function addLink(seed: number, { target, index, disk }: Record<'target' | 'index
     put(disk, at, pick([...LEAVES, 'dir:', 'dir:', index.get(path) ?? LEAVES[0]] as Leaf[]));
     if (disk.get(at) === LINK) put(disk, at, 'dir:');
     if (random() < (disk.get(at) === 'dir:' ? 0.8 : 0.2)) put(target, path, LINK);
+  }
+  // What the link gives is tracked too, and the target deletes or changes it.
+  if (to === 'm' && random() < 0.4) {
+    // As a copy of the directory the link replaced, which the target keeps.
+    for (const [path, leaf] of moved ? [] : [...index].filter(([name]) => under(name, place))) {
+      if (leaf === LINK) continue;
+      put(disk, `m${path.slice(place.length)}`, leaf);
+      put(target, path, leaf);
+    }
+    for (const [path, leaf] of [...disk].filter(([name]) => under(name, 'm'))) {
+      if (leaf === 'dir:') continue;
+      put(head, path, leaf);
+      put(index, path, leaf);
+      if (random() < 0.7) put(target, path, pick([leaf, ...LEAVES]));
+    }
   }
   if (!moved && random() < 0.3) put(index, place, disk.get(place));
   return { place, moved };
@@ -177,7 +195,7 @@ function generate(seed: number) {
       onDisk(pick([undefined, pick(LEAVES), pick(LEAVES), target.get(path), 'dir:'])),
     );
   });
-  const links = seed % 5 === 0 ? addLink(seed, { target, index, disk }) : undefined;
+  const links = seed % 5 === 0 ? addLink(seed, { head, target, index, disk }) : undefined;
   const { rules, nested } = pick(RULES);
   const dirs = [...disk].flatMap(([path, leaf]) => {
     const parts = path.split('/');
@@ -230,6 +248,7 @@ function moveTracked(
   }
   must(dir, ['update-index', '-q', '--refresh']);
   if (links.moved) {
+    rmSync(join(dir, 'm'), { recursive: true, force: true });
     renameSync(join(dir, links.place), join(dir, 'm'));
     for (const path of index.keys()) {
       const at = `m${path.slice(links.place.length)}`;
@@ -401,30 +420,52 @@ function ignoredInTheWay(state: State): boolean {
   return covered !== '';
 }
 
+/** Where the link leads a path of the directory it replaced. */
+function behindLink({ disk, links }: State, path: string): string {
+  const { place } = links as NonNullable<State['links']>;
+  const to = split(disk.get(place) ?? 'dir:')[1].replace('../', '');
+  return `${to === '.' ? '' : `${to}/`}${path.slice(place.length + 1)}`;
+}
 /** A link stands where a tracked directory was and gives one of its files. */
-function linkGives({ disk, index, links }: State): boolean {
+function linkGives(state: State): boolean {
+  const { disk, index, links } = state;
   if (!links) return false;
-  const to = split(disk.get(links.place) ?? 'dir:')[1].replace('../', '');
   return [...index].some(([path, leaf]) => {
-    const at = `${to === '.' ? '' : `${to}/`}${path.slice(links.place.length + 1)}`;
+    const at = behindLink(state, path);
     if (!under(path, links.place)) return false;
     if (leaf !== LINK) return disk.get(at) === leaf;
     return disk.get(at) === 'dir:' || [...disk.keys()].some((name) => under(name, at));
   });
 }
 /** `-f` leaves such a link; git leaves it only if the file is the one its index remembers. */
-function linkKept({ disk, links, target }: State, before: Seen, guest: Seen, real: Seen): boolean {
+function linkKept(state: State, before: Seen, guest: Seen, real: Seen): boolean {
+  const { disk, index, links, target } = state;
   if (!links) return false;
+  const link = `${links.place} ${disk.get(links.place)}`;
   // Where another file replaces the link, git leaves those it gave missing; rifty writes them.
   const more = guest.files.filter((entry) => !real.files.includes(entry));
   const due = [...target].map(([path, leaf]) => `${path} ${leaf}`);
-  const files = [...real.files, ...more].sort();
+  // git also leaves a link to files the target deletes or changes: its files are then not the target's.
+  const stale = [...index].some(([path, leaf]) => {
+    const at = behindLink(state, path);
+    return under(path, links.place) && index.has(at) && target.get(at) !== leaf;
+  });
+  const left = real.files.filter(
+    (entry) => !stale || guest.files.includes(entry) || entry !== link,
+  );
+  const files = [...left, ...more].sort();
   const written = more.every((entry) => under(entry, links.place) && due.includes(entry));
   if (written && JSON.stringify({ ...real, files }) === JSON.stringify(guest)) return true;
-  const link = `${links.place} ${disk.get(links.place)}`;
   if (!before.files.includes(link) || !guest.files.includes(link)) return false;
   const rest = ({ files }: Seen) =>
     files.filter((entry) => entry !== link && !entry.startsWith(`${links.place}/`));
+  const given = [...target].every(
+    ([path, leaf]) =>
+      !under(path, links.place) ||
+      leaf === LINK ||
+      guest.files.includes(`${behindLink(state, path)} ${leaf}`),
+  );
+  if (!given) return false;
   const [mine, git] = [guest, real].map((seen) => ({ ...seen, files: rest(seen) }));
   return JSON.stringify(mine) === JSON.stringify(git);
 }
@@ -444,9 +485,11 @@ async function run(state: State): Promise<string | undefined> {
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
     if (native.status === rifty.exitCode && same(guest, real)) return;
     const refused = rifty.exitCode !== 0 && same(guest, before);
-    const onSubmodule = [...state.disk].some(
-      ([path, leaf]) => leaf !== 'dir:' && state.index.get(path) === LINK,
-    );
+    const onSubmodule = [...state.index].some(([path, leaf]) => {
+      const behind = state.links && under(path, state.links.place);
+      const there = state.disk.get(behind ? behindLink(state, path) : path);
+      return leaf === LINK && there !== undefined && there !== 'dir:';
+    });
     const force = state.command.includes('-f');
     if (linkGives(state)) {
       if (refused && !force) return;
