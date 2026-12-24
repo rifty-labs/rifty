@@ -1,0 +1,339 @@
+/**
+ * `git checkout` / `git switch` beside the host's git over generated states: HEAD, the target,
+ * the index and the disk disagree at random over a few colliding names. Exit code, files, index
+ * and refs are git's, or the state is one where rifty is stricter by decision
+ * (`docs/public/compat/git.md`): staged work git may drop is refused or kept.
+ * A red names its seed: `SWITCH_SEED=<n> SWITCH_STATES=1` runs that state alone.
+ */
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { syncMirror } from '@riftydev/vfs';
+import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+
+const FIRST = Number(process.env.SWITCH_SEED ?? 1);
+const STATES = Number(process.env.SWITCH_STATES ?? 700);
+
+const root = mkdtempSync(join(tmpdir(), 'rifty-switch-gen-'));
+const empty = join(root, 'empty');
+const ENV = {
+  PATH: process.env.PATH as string,
+  HOME: root,
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CEILING_DIRECTORIES: root,
+  LC_ALL: 'C',
+};
+function git(cwd: string, args: string[], input?: string, env: Record<string, string> = {}) {
+  return spawnSync('git', args, { cwd, input, encoding: 'utf8', env: { ...ENV, ...env } });
+}
+function must(cwd: string, args: string[], input?: string, env?: Record<string, string>): string {
+  const run = git(cwd, args, input, env);
+  if (run.status !== 0) throw new Error(`git ${args.join(' ')}: ${run.stderr}`);
+  return run.stdout;
+}
+beforeAll(() => {
+  mkdirSync(empty);
+  must(empty, ['init', '-q', '-b', 'main', '--template=']);
+  mkdirSync(join(empty, '.git/info'));
+});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** `mode:text`; a directory is `dir:`. */
+type Leaf = `${'100644' | '100755' | '120000' | 'dir'}:${string}`;
+type Tree = Map<string, Leaf>;
+const LEAVES: Leaf[] = ['100644:1\n', '100644:2\n', '100644:3\n', '100755:1\n', '120000:e'];
+// `a.x` sorts between `a` and `a/`; `A` differs only in case.
+const PATHS = ['a', 'a/b', 'a/b/c', 'a/d/c', 'a.x', 'A', 'e', 'e/f', 'k.log', 'é x'];
+const RULES: { rules: string; nested?: string }[] = [
+  { rules: '' },
+  { rules: '' },
+  { rules: '*.log\na/b\n' },
+  { rules: '/e\na/*\n!a/d\n' },
+  { rules: 'E\nA/B\nK.log\n' },
+  { rules: 'a/d/\na/b/\n', nested: '!d/\n!b/\n' },
+];
+const COMMANDS = [
+  'checkout other',
+  'checkout other',
+  'switch other',
+  'checkout -b new other',
+  'checkout -B n other',
+  'switch -C n other',
+  'checkout -f other',
+  'checkout -f -B n other',
+  'checkout -f --detach other',
+  'checkout -f -B n other -- <path>',
+];
+
+function randomOf(seed: number): () => number {
+  let a = Math.imul(seed, 2654435761);
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const under = (path: string, dir: string): boolean => path.startsWith(`${dir}/`);
+function put(tree: Tree, path: string, leaf: Leaf | undefined): void {
+  if (leaf === undefined) return void tree.delete(path);
+  for (const name of [...tree.keys()]) {
+    if (under(name, path) || under(path, name)) tree.delete(name);
+  }
+  tree.set(path, leaf);
+}
+
+function generate(seed: number) {
+  const random = randomOf(seed);
+  const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)] as T;
+  const times = (most: number, run: () => void) => {
+    for (let i = Math.floor(random() * (most + 1)); i > 0; i--) run();
+  };
+  const head: Tree = new Map();
+  for (let i = 0; i < 4; i++) put(head, pick(PATHS), pick(LEAVES));
+  const target: Tree = new Map([...head].filter(() => random() < 0.6));
+  for (let i = 0; i < 2; i++) put(target, pick(PATHS), pick(LEAVES));
+  // Changes go where the two commits differ more often than elsewhere.
+  const moved = [...new Set([...head.keys(), ...target.keys()])].filter(
+    (path) => head.get(path) !== target.get(path),
+  );
+  const spot = () => (random() < 0.5 && moved.length > 0 ? pick(moved) : pick(PATHS));
+  const index: Tree = new Map(head);
+  times(2, () => {
+    const path = spot();
+    put(index, path, pick([undefined, pick(LEAVES), target.get(path), head.get(path)]));
+  });
+  const disk: Tree = new Map(index);
+  times(3, () => {
+    const path = spot();
+    put(disk, path, pick([undefined, pick(LEAVES), pick(LEAVES), target.get(path), 'dir:']));
+  });
+  const { rules, nested } = pick(RULES);
+  const dirs = [...disk].flatMap(([path, leaf]) => {
+    const parts = path.split('/');
+    const parents = parts.slice(1).map((_, i) => parts.slice(0, i + 1).join('/'));
+    return leaf === 'dir:' ? [...parents, path] : parents;
+  });
+  if (nested && dirs.includes('a')) put(disk, 'a/.gitignore', `100644:${nested}`);
+  const cwd = random() < 0.25 && dirs.length > 0 ? pick(dirs) : '';
+  const command = pick(COMMANDS).replace('<path>', spot().replace(' ', '?'));
+  return { seed, command, cwd, rules, head, target, index, disk };
+}
+type State = ReturnType<typeof generate>;
+
+const oidOf = (text: string): string =>
+  createHash('sha1')
+    .update(`blob ${Buffer.byteLength(text)}\0${text}`)
+    .digest('hex');
+const split = (leaf: Leaf): [mode: string, text: string] => {
+  const at = leaf.indexOf(':');
+  return [leaf.slice(0, at), leaf.slice(at + 1)];
+};
+const data = (text: string): string => `data ${Buffer.byteLength(text)}\n${text}\n`;
+
+function build(dir: string, { head, target, index, disk, rules }: State): void {
+  cpSync(empty, dir, { recursive: true });
+  const commit = (ref: string, tree: Tree): string =>
+    `commit refs/heads/${ref}\ncommitter T <t@e> 1600000000 +0000\n${data(ref)}deleteall\n${[
+      ...tree,
+    ]
+      .map(([path, leaf]) => {
+        const [mode, text] = split(leaf);
+        return `M ${mode} inline ${path}\n${data(text)}`;
+      })
+      .join('')}\n`;
+  const blobs = LEAVES.map((leaf) => `blob\n${data(split(leaf)[1])}`).join('');
+  const refs = 'reset refs/heads/n\nfrom refs/heads/main\n\n';
+  must(
+    dir,
+    ['fast-import', '--quiet', '--force'],
+    blobs + commit('main', head) + commit('other', target) + refs,
+  );
+  const entries = [...index].map(([path, leaf]) => {
+    const [mode, text] = split(leaf);
+    return `${mode} ${oidOf(text)}\t${path}\n`;
+  });
+  if (entries.length > 0) must(dir, ['update-index', '--index-info'], entries.join(''));
+  else must(dir, ['read-tree', '--empty']);
+  for (const [path, leaf] of disk) {
+    const [mode, text] = split(leaf);
+    const at = join(dir, path);
+    mkdirSync(join(at, '..'), { recursive: true });
+    if (mode === 'dir') mkdirSync(at, { recursive: true });
+    else if (mode === '120000') symlinkSync(text, at);
+    else {
+      writeFileSync(at, text);
+      chmodSync(at, mode === '100755' ? 0o755 : 0o644);
+    }
+  }
+  writeFileSync(join(dir, '.git/info/exclude'), rules);
+}
+
+function load(from: string, to: string): void {
+  const fs = syncMirror();
+  fs.mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) {
+    const [host, guest] = [join(from, name), `${to}/${name}`];
+    const stat = lstatSync(host);
+    if (stat.isSymbolicLink()) fs.symlinkSync(readlinkSync(host), guest);
+    else if (stat.isDirectory()) load(host, guest);
+    else {
+      fs.writeFileSync(guest, readFileSync(host));
+      fs.chmodSync(guest, stat.mode & 0o777);
+    }
+  }
+}
+
+interface Seen {
+  /** Without directories: git keeps or removes an empty one by the order of names. */
+  files: string[];
+  index: string[];
+  head: string;
+  refs: string[];
+}
+const leafOf = (mode: number, text: string): string =>
+  `${mode & 0o100 ? '100755' : '100644'}:${text}`;
+function seenByHost(dir: string): Seen {
+  const files: string[] = [];
+  const walk = (at: string): void => {
+    for (const name of readdirSync(join(dir, at))) {
+      const path = at ? `${at}/${name}` : name;
+      if (path === '.git') continue;
+      const stat = lstatSync(join(dir, path));
+      if (stat.isSymbolicLink()) files.push(`${path} 120000:${readlinkSync(join(dir, path))}`);
+      else if (stat.isDirectory()) walk(path);
+      else files.push(`${path} ${leafOf(stat.mode, readFileSync(join(dir, path), 'utf8'))}`);
+    }
+  };
+  walk('');
+  const refs = ['main', 'n', 'new', 'other'].map((name) => {
+    const at = join(dir, '.git/refs/heads', name);
+    return `${name} ${existsSync(at) ? readFileSync(at, 'utf8').trim() : '-'}`;
+  });
+  return {
+    files: files.sort(),
+    index: must(dir, ['ls-files', '-sz']).split('\0').filter(Boolean),
+    head: readFileSync(join(dir, '.git/HEAD'), 'utf8').trim(),
+    refs,
+  };
+}
+function seenByGuest(dir: string): Seen {
+  const fs = syncMirror();
+  const text = (path: string) => new TextDecoder().decode(fs.readFileBytesSync(path));
+  const files: string[] = [];
+  const walk = (at: string): void => {
+    for (const { name, isSymbolicLink } of fs.readdirSync(at ? `/r/${at}` : '/r')) {
+      const path = at ? `${at}/${name}` : name;
+      if (path === '.git') continue;
+      const stat = fs.lstatSync(`/r/${path}`);
+      if (isSymbolicLink) files.push(`${path} 120000:${fs.readlinkSync(`/r/${path}`)}`);
+      else if (stat.isDirectory) walk(path);
+      else files.push(`${path} ${leafOf(stat.mode ?? 0o644, text(`/r/${path}`))}`);
+    }
+  };
+  walk('');
+  const refs = ['main', 'n', 'new', 'other'].map((name) => {
+    const at = `/r/.git/refs/heads/${name}`;
+    return `${name} ${fs.existsSync(at) ? text(at).trim() : '-'}`;
+  });
+  // git reads rifty's index.
+  const copy = join(dir, 'guest-index');
+  writeFileSync(copy, fs.readFileBytesSync('/r/.git/index'));
+  const index = must(join(dir, 'host'), ['ls-files', '-sz'], undefined, { GIT_INDEX_FILE: copy });
+  return {
+    files: files.sort(),
+    index: index.split('\0').filter(Boolean),
+    head: text('/r/.git/HEAD').trim(),
+    refs,
+  };
+}
+
+/** The caller stands in a directory whose place, or the place of one above it, goes to a file. */
+function callerInTheWay({ cwd, target }: State): boolean {
+  return [...target.keys()].some((path) => cwd === path || under(cwd, path));
+}
+
+/** Staged work of neither commit in a directory the target has as a file, or the reverse. */
+function gitMayDrop({ head, target, index }: State): boolean {
+  return [...index].some(
+    ([path, leaf]) =>
+      head.get(path) !== leaf &&
+      target.get(path) !== leaf &&
+      [...target.keys(), ...head.keys()].some((name) => under(path, name)),
+  );
+}
+
+async function run(state: State): Promise<string | undefined> {
+  const dir = join(root, `s${state.seed}`);
+  const host = join(dir, 'host');
+  build(host, state);
+  installMemoryFs();
+  try {
+    load(host, '/r');
+    const before = seenByHost(host);
+    const shell = new Shell({ cwd: join('/r', state.cwd), env: {} });
+    const rifty = await shell.run(`git ${state.command}`);
+    const native = git(join(host, state.cwd), state.command.split(' '));
+    const [guest, real] = [seenByGuest(dir), seenByHost(host)];
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    if (native.status === rifty.exitCode && same(guest, real)) return;
+    const refused = rifty.exitCode !== 0 && same(guest, before);
+    if (refused && callerInTheWay(state)) return;
+    if (gitMayDrop(state) && !state.command.includes('-f')) {
+      if (refused) return;
+      // Kept: everything git has is there, and only staged files of the user besides.
+      const more = guest.index.filter((entry) => !real.index.includes(entry));
+      const kept = more.every((entry) => before.index.includes(entry));
+      const files = real.files.every((entry) => guest.files.includes(entry));
+      if (rifty.exitCode === native.status && kept && files && guest.head === real.head) return;
+    }
+    const tree = (at: Tree) => [...at].map((entry) => entry.join(' ')).join(', ');
+    const { head, target, index, disk, rules, command, cwd, seed } = state;
+    return JSON.stringify(
+      {
+        seed,
+        command,
+        cwd,
+        rules,
+        head: tree(head),
+        target: tree(target),
+        index: tree(index),
+        disk: tree(disk),
+        git: { code: native.status, err: native.stderr, ...real },
+        rifty: { code: rifty.exitCode, err: rifty.stderr, ...guest },
+      },
+      null,
+      1,
+    );
+  } finally {
+    resetSyncMirror();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+it(`${STATES} generated states end as git ends them, or lose nothing`, async () => {
+  const red: string[] = [];
+  for (let seed = FIRST; seed < FIRST + STATES; seed++) {
+    const difference = await run(generate(seed));
+    if (difference) red.push(difference);
+  }
+  if (process.env.SWITCH_OUT) writeFileSync(process.env.SWITCH_OUT, red.join('\n===\n'));
+  expect(red.slice(0, 3).join('\n'), `${red.length} of ${STATES} states differ`).toBe('');
+}, 300_000);

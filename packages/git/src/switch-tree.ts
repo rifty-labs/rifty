@@ -1,7 +1,12 @@
 /**
  * The files' half of `git checkout` / `git switch`: git's two-tree merge (`unpack-trees.c`,
  * `twoway_merge`) of the commit left and the commit entered over the index and the worktree.
- * Every refusal is found before the first write. isomorphic-git's own checkout compares only the
+ *
+ * The rule: a path is written or removed only where the index has what the commit left has (or
+ * nothing, as it does) and the disk has what the index has, nothing, or a file the ignore rules
+ * cover; any other path refuses the whole switch before the first write, and `-f` lifts all of
+ * this except for the caller's own directory.
+ * isomorphic-git's own checkout compares only the
  * index with the target: a staged edit is overwritten, a file that became a directory fails midway.
  */
 import { joinPath } from '@riftydev/vfs/internal';
@@ -186,7 +191,9 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     for (const [path, { to }] of target) {
       if (!to || (same(staged.get(path), to) && (await holds(path, to, false)))) continue;
       write.set(path, to);
-      if (path === cwd && (await lstat(path))) refuse('cwd', path);
+      if (path === cwd && (await lstat(path))) {
+        throw new Error(`Refusing to remove '${path}' since it is the current working directory.`);
+      }
     }
   } else {
     const free: [path: string, why: CheckoutRefusal][] = [];
@@ -217,8 +224,8 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       .get('changed')
       ?.filter((p) => !parentsOf(p).some((at) => taken.includes(at)));
     if (seen) refused.set('changed', seen);
+    if (refused.size > 0) throw new CheckoutConflictError(refused);
   }
-  if (refused.size > 0) throw new CheckoutConflictError(refused);
 
   // A missing object stops the switch here, not halfway.
   const blobs = new Map<string, Uint8Array>();

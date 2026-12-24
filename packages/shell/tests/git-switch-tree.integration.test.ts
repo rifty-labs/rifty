@@ -506,10 +506,7 @@ it('a forced switch keeps the directory of the caller and what is in it', async 
     128,
     "error: Refusing to remove 'fd' since it is the current working directory.\n",
   ]);
-  expect([rifty.code, rifty.err]).toEqual([
-    1,
-    'error: Refusing to remove the current working directory:\n\tfd\n\nAborting\n',
-  ]);
+  expect([rifty.code, rifty.err]).toEqual([128, git.err.replace('error:', 'fatal:')]);
   expect([rifty.head, rifty.index, rifty.files]).toEqual([git.head, git.index, git.files]);
 });
 
