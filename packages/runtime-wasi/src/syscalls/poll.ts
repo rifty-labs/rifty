@@ -15,7 +15,6 @@ import {
   E_NOTCAPABLE,
   E_PERM,
   E_SUCCESS,
-  FDFLAGS_NONBLOCK,
   type FileDescriptor,
   RIGHTS_POLL_FD_READWRITE,
   type WasiCtx,
@@ -95,7 +94,6 @@ export function pollOneoff(
     else if (type === EVENTTYPE_FD_READ) {
       const state = waitStdin(ctx, entry, 0);
       if (state === 'file') return E_PERM;
-      if (ctx.stdio.wait) entry.fdflags = (entry.fdflags ?? 0) | FDFLAGS_NONBLOCK;
       if (state !== 'none') ready[i] = readable(event, state);
       stdin = entry;
       stdinReads.push(event);

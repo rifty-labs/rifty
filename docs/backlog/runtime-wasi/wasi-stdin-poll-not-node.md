@@ -18,7 +18,13 @@ Workers), wasi-libc guests under `node:wasi`:
   since the poll, takes 901 ms (`EAGAIN` at once in Node); JS `fs.read(0)` after the poll blocks its caller as long.
 - `poll` for 5 ms, a byte written 28 ms after it began: `ready=1` after 30 ms (Node: `ready=0` after 5 ms).
   An unanswered request is given `ANSWER_MS` (50 ms), or an idle parent would lose to every short clock.
-- `fcntl(0, F_SETFL, flags & ~O_NONBLOCK)` after a poll: the next read waits in Node; `E_NOSYS` here.
+- `fcntl(0, F_SETFL, flags & ~O_NONBLOCK)` after a poll: the next read waits in Node, `EAGAIN` here. Setting it
+  without a poll: `EAGAIN` in Node, here the read waits.
+- Go's `syscall/fs_wasip1.go` sets `O_NONBLOCK` on fd 0-2 in every program's `init` and ignores a failure.
+  Go 1.27.5, `bufio.Scanner` over a pipe written later: Node ends it with `read /dev/stdin: Try again`
+  (its `fd_fdstat_get` reports 2048, not preview1's 4, so Go never polls); rifty reads every line, but
+  the read stops the other goroutines. Rust 1.100.1 std, CPython 3.14.11 and QuickJS-ng 0.19.0 never
+  set it when reading stdin; CPython's `os.set_blocking(0, …)` does.
 - stdin `'ignore'` through `sh -c`, `shell: true` or `execSync`: `ready=1` with a hangup (Node: errno 63,
   epoll refuses `/dev/null`).
 
@@ -27,4 +33,5 @@ Workers), wasi-libc guests under `node:wasi`:
 ## Question
 
 Is there a program people run that needs one of these? If so: should stdin's state live in shared
-memory that the child reads itself, so that no answer depends on the parent's turn?
+memory that the child reads itself, so that no answer depends on the parent's turn? And should
+`O_NONBLOCK` set by the guest give `EAGAIN`, so that Go's goroutines run while it waits for stdin?

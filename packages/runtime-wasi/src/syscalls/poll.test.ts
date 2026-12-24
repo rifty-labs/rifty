@@ -7,7 +7,6 @@ import {
   CLOCKID_REALTIME,
   E_BADF,
   E_INVAL,
-  E_NOSYS,
   E_SUCCESS,
   FDFLAGS_NONBLOCK,
 } from './shared.ts';
@@ -101,17 +100,11 @@ describe('poll_oneoff: a clock beside stdin', () => {
   });
 });
 
-// Node's guest makes the host's fd 0 (non-)blocking; rifty's is non-blocking after a poll, nothing else.
-describe('fd_fdstat_set_flags on stdin', () => {
-  it('names O_NONBLOCK it cannot change, before and after a poll', () => {
-    const { ctx, memory, ns } = setupFdCtx({ stdio: { wait: () => 'data' } });
-    expect(ns.fd_fdstat_set_flags(0, 0)).toBe(E_SUCCESS);
-    expect(ns.fd_fdstat_set_flags(0, FDFLAGS_NONBLOCK)).toBe(E_NOSYS);
-    new DataView(memory.buffer).setUint8(8, 1);
-    expect(pollOneoff(ctx, 0, 4096, 1, 8192)).toBe(E_SUCCESS);
-    ns.fd_fdstat_get(0, 100);
-    expect(new DataView(memory.buffer).getUint16(102, true)).toBe(FDFLAGS_NONBLOCK);
-    expect(ns.fd_fdstat_set_flags(0, FDFLAGS_NONBLOCK)).toBe(E_SUCCESS);
-    expect(ns.fd_fdstat_set_flags(0, 0)).toBe(E_NOSYS);
-  });
+// Every Go wasip1 program sets it on fd 0-2 at start, tsc 7 too (`syscall/fs_wasip1.go`). As Node, yes;
+// a read still waits (compat: Polling stdin).
+it('fd_fdstat_set_flags accepts O_NONBLOCK on stdin and reports it', () => {
+  const { memory, ns } = setupFdCtx();
+  expect(ns.fd_fdstat_set_flags(0, FDFLAGS_NONBLOCK)).toBe(E_SUCCESS);
+  expect(ns.fd_fdstat_get(0, 100)).toBe(E_SUCCESS);
+  expect(new DataView(memory.buffer).getUint16(102, true)).toBe(FDFLAGS_NONBLOCK);
 });
