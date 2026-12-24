@@ -96,8 +96,7 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
 let processExitErrorTrapInstalled = false;
 const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
   [];
-// Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
-// 2026-06-05). Reset to 0 only after a full drain (see drainNextTicks).
+// Head cursor, not shift() per item: O(n) drain. Reset to 0 only after a full drain.
 let drainHead = 0;
 let promisePatched = false;
 
@@ -136,9 +135,8 @@ function installProcessExitErrorTrap(): void {
 const reflectApply = Reflect.apply;
 
 function drainNextTicks(): void {
-  // Re-read `.length` each iteration so items enqueued mid-drain (nextTick from
-  // inside nextTick) are processed — same as the old shift()-until-empty loop.
-  // Do NOT snapshot the array.
+  // `.length` is read each time, never kept: a tick can queue more ticks, and
+  // this drain runs them too.
   while (drainHead < nextTickQueue.length) {
     const item = nextTickQueue[drainHead++];
     if (!item) continue;
