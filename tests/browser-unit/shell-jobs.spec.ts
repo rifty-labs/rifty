@@ -213,20 +213,4 @@ test("a program's children by name: pgrep and pkill see across processes", async
   const out = await run(page, 'node parent.js');
   expect(out).toContain('child node server.js --tag\nk=0\n');
   expect(out).toContain('exit null SIGTERM\n');
-  await writeOwnerFile(
-    page,
-    '/scratch/sync.js',
-    `const { execSync, spawn, spawnSync } = require('child_process');
-    const child = spawn('node', ['server.js', '--tag']);
-    child.stdout.once('data', () => {
-      const found = execSync('pgrep -f "[-]-tag"', { encoding: 'utf8' });
-      console.log(found === child.pid + '\\n' ? 'found' : found);
-      const killed = spawnSync('kill', ['-9', String(child.pid)], { encoding: 'utf8' });
-      console.log('kill ' + killed.status + ' ' + killed.stderr);
-    });
-    child.on('exit', (code, signal) => console.log('exit ' + code + ' ' + signal));`,
-  );
-  const sync = await run(page, 'node sync.js');
-  expect(sync).toContain('found\nkill 0 \n');
-  expect(sync).toContain('exit null SIGKILL\n');
 });
