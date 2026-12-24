@@ -29,7 +29,9 @@ Refused, where git goes on; nothing lost:
 - `pull <url>` without a remote `origin`; `pull origin +topic`.
 
 A tree that records a directory with nothing but empty directories in it: git leaves it out of the merge, rifty keeps
-it. `git mktree` can write such a tree, `git add` and `git commit` do not.
+it. `git mktree` can write such a tree, `git add` and `git commit` do not. A recorded empty directory in a directory the
+merge does not change: git keeps it after `reset --hard` and drops it after `clone`, by what its index has cached; rifty
+always keeps it.
 
 The message of `merge side~1`: git says `Merge branch 'side' (early part)`, rifty `Merge commit 'side~1'`.
 

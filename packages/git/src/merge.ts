@@ -205,7 +205,7 @@ async function changeTree(
   const stays = ({ path, mode, oid }: TreeEntry): boolean =>
     names.get(path)?.oid === oid && names.get(path)?.mode === mode;
   if (tree !== undefined && names.size === files.length && files.every(stays)) return tree;
-  // An empty directory stays only in a tree nothing changes, as in git.
+  // An empty directory stays only in a tree nothing changes, as in git after `reset --hard`.
   const full = [...names.values()].filter(({ type, oid }) => type !== 'tree' || oid !== EMPTY_TREE);
   return full.length === 0 ? undefined : git.writeTree({ ...repo, tree: full });
 }
