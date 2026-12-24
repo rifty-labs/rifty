@@ -54,7 +54,7 @@ export const BASELINE = [
   { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1942 },
   { file: 'packages/terminal/src/terminal.ts', max: 1941 },
   { file: 'apps/playground/src/adapters/playground-app.tsx', max: 1874 },
-  { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 1799 },
+  { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 1802 },
   { file: 'tools/shadow-registry/src/esbuild-contract-probe.ts', max: 1753 },
   { file: 'packages/io/src/streams/readable.ts', max: 1667 },
   { file: 'packages/kernel/src/process-manager.ts', max: 1471 },

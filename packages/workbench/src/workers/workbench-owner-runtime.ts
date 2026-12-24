@@ -9,8 +9,7 @@ import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { inheritVfsMirrors, markSyncRequestRoot } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
-import { installChildCommandExecutor } from '@riftydev/runtime-js/internal';
-import { createShellChildCommands, freeRepositoryTurn } from '@riftydev/shell/child-commands';
+import { freeRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 import {
@@ -49,6 +48,7 @@ import {
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
+import { installOwnerChildCommands } from './owner-child-commands.ts';
 import { createOwnerSyncNodeStart } from './owner-child-node-executor.ts';
 import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
@@ -67,7 +67,7 @@ import {
   createPlaygroundProjectAuthority,
 } from './playground-project-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
-import { ProjectTerminalFsSync, createProjectTerminalNamespace } from './project-terminal-namespace.ts';
+import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import {
   createWorkbenchOwnerChildVfsMutationGuard,
   installProjectTwins,
@@ -515,21 +515,13 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       packageState.reserveChildAdmission,
     ),
   );
-  // What a program blocks on runs in this realm (ADR-0595 §6): the machine as the program sees it.
-  const guestMachine = () =>
-    createProjectTerminalNamespace({
-      layout: createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
-      fileSystem: terminalFs,
-      mutationGuard: childGuard,
-      assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
-    });
-  installChildCommandExecutor(
-    createShellChildCommands({
-      fileSystem: () => guestMachine().fileSystem,
-      writes: guestMachine,
-      externalNpx: () => !!npmImageUrl,
-    }),
-  );
+  const guestMachine = () => ({
+    layout: createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
+    fileSystem: terminalFs,
+    mutationGuard: childGuard,
+    assertPortablePaths: (paths: readonly string[]) => authority.assertPortablePaths(paths),
+  });
+  installOwnerChildCommands(guestMachine, !!npmImageUrl);
 
   if (closeAuthority === undefined) {
     throw new Error('Workbench owner close authority was not constructed');

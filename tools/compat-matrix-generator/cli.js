@@ -561,7 +561,7 @@ const matrices = [
       [
         '`rev-parse <rev…>` / `--short[=<n>]` / `--verify` / `--abbrev-ref` / `--show-toplevel` and the other path answers',
         '⚠️',
-        'As git 2.53.0, messages and statuses included: revisions, `--quiet`, `--git-dir`, `--absolute-git-dir`, `--git-common-dir`, `--is-inside-work-tree`, `--show-prefix`, `--show-cdup` (`packages/shell/tests/git-rev-parse.test.ts` compares with live git). A short id is 7 digits even where git needs more to tell two apart. Refused by name, 128: other options, `@{…}`, `^{…}`, a path instead of a revision, a cwd inside `.git`.',
+        'As git 2.53.0, messages and statuses included: revisions, `--quiet`, `--git-dir`, `--absolute-git-dir`, `--git-common-dir`, `--is-inside-work-tree`, `--show-prefix`, `--show-cdup` (`packages/shell/tests/git-rev-parse.test.ts` compares with live git). A short id is 7 digits even where git needs more to tell two apart. Refused by name, 128: other options, `@{…}`, `^{…}`, `<rev>:<path>`, ranges, `^<rev>`, a path instead of a revision, a cwd inside `.git`.',
       ],
       [
         '`remote` list / `-v` / add / remove / `ls-remote <url|remote>`',

@@ -51,7 +51,7 @@ if (isMainThread) {
   new Worker(__filename)
     .on('message', (line) => console.log(line))
     .on('error', (error) => console.log('error', error.message))
-    .on('exit', (code) => console.log('exit', code));
+    .on('exit', (code) => console.log('exit ' + code));
 } else {
   for (const [name, call] of Object.entries(calls)) {
     let said;
