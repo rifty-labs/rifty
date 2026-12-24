@@ -150,9 +150,11 @@ if (role === 'server') {
   const pino = require('pino');
   const transport = pino.transport({ target: 'pino/file' });
   const log = pino({ base: null, timestamp: false }, transport);
-  for (let i = 0; i < 3; i += 1) log.info('line ' + i);
-  // Taken by the transport, then written by it.
-  transport.flush(() => setTimeout(fs.writeFileSync, 500, 'logged', ''));
+  // Its thread runs, takes the lines, then writes them.
+  transport.once('ready', () => {
+    for (let i = 0; i < 3; i += 1) log.info('line ' + i);
+    transport.flush(() => setTimeout(fs.writeFileSync, 500, 'logged', ''));
+  });
   setInterval(() => {}, 1000);
 } else if (role === 'client') {
   setTimeout(process.exit, 20_000, 1);
