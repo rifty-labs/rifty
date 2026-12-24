@@ -61,6 +61,9 @@ Rejected:
   rare case is a compat line.
 - A `sh -c` line typed in the terminal has no process; `runForegroundSh` ends it as one (dash has no
   listener): 130 or 131, the rest of its line dropped, also when its program exits 0.
+- `npm install` while a package's script runs is one program of the foreground: the key goes to the
+  script, npm outlives it, reports the signal and exits 1 (`runCapturedShellCommand`). Between scripts it
+  is a builtin: the key ends the line.
 - A program that exits in its SIGINT listener while a child still runs its own cuts that child, as any exit here ends the children. In Node the child finishes as an orphan.
 - `node server.js | cat`: only `node` gets the signal. bash also ends `cat`, which loses the last lines.
 - The hard end of a background job at a closed tab is still SIGTERM, with the same 2 s.

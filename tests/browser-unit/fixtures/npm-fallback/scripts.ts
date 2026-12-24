@@ -51,6 +51,11 @@ cp.exec(line, { cwd: 'npm-install', env: { ...process.env, npm_config_global: un
 /** Ends by a signal no program can catch. */
 const KILL = 'node -p "process.kill(process.pid, \'SIGKILL\')"';
 
+/** Tells the project that it runs. */
+const WAIT = `require('node:fs').writeFileSync(process.env.npm_config_local_prefix + '/up.txt', '');
+setInterval(() => {}, 1e3);
+`;
+
 interface Package {
   readonly manifest: Readonly<Record<string, unknown>>;
   readonly files?: Readonly<Record<string, string>>;
@@ -127,6 +132,19 @@ fs.writeFileSync(path, JSON.stringify({ ...JSON.parse(fs.readFileSync(path)), co
         postinstall:
           "mkdir own && cd own && echo '{}' > package.json && npm install needed@1.0.0 >/dev/null 2>&1 && echo one > ../note.txt",
       },
+    },
+  },
+  // They run until a key: two programs, and the shell's own command.
+  dies: { manifest: { scripts: { postinstall: 'node dies.cjs' } }, files: { 'dies.cjs': WAIT } },
+  listens: {
+    manifest: { scripts: { postinstall: 'node listens.cjs' } },
+    files: {
+      'listens.cjs': `process.on('SIGINT', () => { console.log('bye'); process.exit(0); });\n${WAIT}`,
+    },
+  },
+  sleeps: {
+    manifest: {
+      scripts: { postinstall: 'echo > "$npm_config_local_prefix/up.txt"; sleep 60; echo no' },
     },
   },
   'nests@2.0.0': { manifest: { scripts: { postinstall: 'test ! -e own && echo two > note.txt' } } },

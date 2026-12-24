@@ -20,12 +20,14 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
+import { routeRegistry } from './fixtures/npm-fallback/install.ts';
+import { answer } from './fixtures/npm-fallback/scripts.ts';
 
 const CTRL_C = '\x03';
 const CTRL_BACKSLASH = '\x1c';
 const INTERRUPTED = { code: null, signal: 'SIGINT' };
 
-async function boot(page: Page, workspaceId: string): Promise<void> {
+async function boot(page: Page, workspaceId: string, npmImageMode?: 'fallback'): Promise<void> {
   await gotoHarness(page);
   await page
     .context()
@@ -35,6 +37,7 @@ async function boot(page: Page, workspaceId: string): Promise<void> {
     template: 'hidden-empty',
     registryOrigin: new URL(registryUpstream({})).origin,
     npmImageUrl: '/assets/npm.bin',
+    ...(npmImageMode ? { npmImageMode } : {}),
   });
   await writeOwnerFile(
     page,
@@ -700,3 +703,65 @@ test('Ctrl-C spares a background job; a stop and a closed tab give a program two
     await closeOwner(page);
   }
 });
+
+// npm 11.21.3 (dash 0.5.12) outlives the key that ends a package's script, and undoes the install.
+for (const npm of ['rifty’s', 'the original'] as const)
+  test(`a key during a package's install script ends the script, and npm tells of it: ${npm}`, async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await routeRegistry(page, answer);
+    await boot(page, 'terminal-signals-install', npm === 'rifty’s' ? 'fallback' : undefined);
+    const manifest = '{"name":"app","version":"1.0.0"}';
+    const sleeps = 'echo > "$npm_config_local_prefix/up.txt"; sleep 60; echo no';
+    const rows = [
+      ['dies', CTRL_C, 'SIGINT', 'node dies.cjs', []],
+      ['dies', CTRL_BACKSLASH, 'SIGQUIT', 'node dies.cjs', []],
+      ['listens', CTRL_C, 'SIGINT', 'node listens.cjs', ['npm error bye']],
+      ['sleeps', CTRL_C, 'SIGINT', sleeps, []],
+      ['sleeps', CTRL_BACKSLASH, 'SIGQUIT', sleeps, []],
+    ] as const;
+    try {
+      await writeOwnerFile(
+        page,
+        '/scratch/job.cjs',
+        `process.on('SIGINT', () => console.log('JOB HIT')).on('SIGQUIT', () => console.log('JOB HIT'));
+        const look = () => require('node:fs').existsSync('up.txt') ? console.log('UP') : setTimeout(look, 50);
+        look(); setInterval(() => {}, 1e3);`,
+      );
+      for (const [name, key, signal, command, output] of rows) {
+        const row = `${name} ${signal}`;
+        await writeOwnerFile(page, '/scratch/package.json', manifest);
+        const run = await execLineKeys(
+          page,
+          `node job.cjs & npm install ${name}@1.0.0; echo "st=$?"; ls node_modules/${name}; jobs`,
+          [{ after: 'UP', key }],
+        );
+        const out = run.out.replace(UNSEEN, '').replaceAll('\r', '');
+        const errors = out
+          .split('\n')
+          .map((line) => line.replace(/^\^[C\\]/u, ''))
+          .filter((line) => /^npm error (?!A complete log)/u.test(line));
+        expect
+          .soft(errors, `${row}: ${out}`)
+          .toEqual([
+            `npm error path /home/project/node_modules/${name}`,
+            'npm error command failed',
+            `npm error signal ${signal}`,
+            `npm error command sh -c ${command}`,
+            ...output,
+          ]);
+        expect.soft(out, row).toContain('st=1\n');
+        expect.soft(out, row).toMatch(/No such file or directory[\s\S]*Running +node job\.cjs/u);
+        expect.soft(out, row).not.toContain('JOB HIT');
+        expect.soft(run.exit, row).toEqual({ code: 0, signal: null });
+        expect.soft(await readOwnerFile(page, '/scratch/package.json'), row).toMatchObject({
+          text: manifest,
+        });
+        const end = await execLine(page, 'kill %1; wait; rm up.txt; ps');
+        expect.soft(end.out, row).not.toMatch(/ (node|npm|sh)\n/u);
+      }
+    } finally {
+      await closeOwner(page);
+    }
+  });

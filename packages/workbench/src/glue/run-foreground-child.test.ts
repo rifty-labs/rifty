@@ -2,12 +2,14 @@ import { WorkerInput } from '@riftydev/kernel/internal';
 import {
   type CommandContext,
   Shell,
+  type ShellCommand,
   type StdinReader,
   TerminalLineDiscipline,
 } from '@riftydev/shell';
 import { describe, expect, it, vi } from 'vitest';
 import { ForegroundPrograms, STOP_GRACE_MS } from './foreground-programs.ts';
 import { runForegroundChild } from './run-foreground-child.ts';
+import { runCapturedShellCommand } from './run-nested-shell-command.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -1199,7 +1201,16 @@ describe('foreground child signals', () => {
     const controller = new AbortController();
     const foreground = new ForegroundPrograms(() => controller.abort());
     const shell = new Shell();
-    shell.registerCommand('child', (_args, ctx) => runForegroundChild(h.handle, ctx));
+    const child: ShellCommand = (_args, ctx) => runForegroundChild(h.handle, ctx);
+    shell.registerCommand('child', child);
+    // `npm install` whose package's script is the program.
+    shell.registerCommand('install', async (_args, ctx) => {
+      const script = new Shell();
+      script.registerCommand('child', child);
+      const exit = await runCapturedShellCommand(script, 'child', { ...ctx });
+      ctx.stdout.write(`${exit.code} ${exit.signal} ${exit.stdout}`);
+      return 1;
+    });
     const output: string[] = [];
     const run = shell.run(text, {
       signal: controller.signal,
@@ -1248,11 +1259,26 @@ describe('foreground child signals', () => {
     expect(output.join('')).toBe('131\n');
   });
 
+  it('a script that catches the key ends of it; npm and its line go on', async () => {
+    const { h, foreground, run, output } = line('install; echo $?', listening());
+    await joined(h);
+    foreground.send('SIGINT');
+    h.emitStdout('bye\n');
+    h.emitExit(0);
+    expect(await run).toMatchObject({ exitCode: 0 });
+    expect(output.join('')).toBe('null SIGINT bye\n1\n');
+  });
+
+  const stop = (l: ReturnType<typeof line>) => l.controller.abort();
+  const hangUp = (l: ReturnType<typeof line>) => l.foreground.hangUp();
   it.each([
-    ['stop', 'SIGTERM', (l: ReturnType<typeof line>) => l.controller.abort()],
-    ['hang-up', 'SIGHUP', (l: ReturnType<typeof line>) => l.foreground.hangUp()],
-  ] as const)('a %s is %s, and the hard end only after the grace', async (_name, signal, end) => {
-    const started = line('child', listening());
+    ['stop', 'SIGTERM', 'child', stop],
+    ['hang-up', 'SIGHUP', 'child', hangUp],
+    ['stop', 'SIGTERM', 'install', stop],
+    ['hang-up', 'SIGHUP', 'install', hangUp],
+  ] as const)('a %s is %s to `%s`, and the hard end only after the grace', async (...row) => {
+    const [, signal, text, end] = row;
+    const started = line(text, listening());
     const { h, run } = started;
     await joined(h);
     vi.useFakeTimers();
