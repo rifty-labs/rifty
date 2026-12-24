@@ -102,8 +102,6 @@ const ROWS: readonly { readonly line: string; readonly steps: readonly PtyStep[]
       { after: 'PARENT_DONE', key: 'two\r' },
     ],
   },
-  // A cooked `^D` answers the inheriting child's one read; its next read and then its parent's take
-  // the next lines (Node `inh-twice`, `sh-twice`: 0, 7a0a, then the parent 770a).
   ...['sync', 'stream'].map((how) => ({
     line: `node ahead.cjs ${how}`,
     steps: [
@@ -114,6 +112,8 @@ const ROWS: readonly { readonly line: string; readonly steps: readonly PtyStep[]
       { after: 'three', resize: [100, 24] },
     ] satisfies PtyStep[],
   })),
+  // A cooked `^D` answers the inheriting child's one read; its next read and then its parent's take
+  // the next lines (Node `inh-twice`, `sh-twice`: 0, 7a0a, then the parent 770a).
   ...['node inhtwice.cjs', 'node shtwice.cjs'].map((line) => ({ line, steps: ctrlDThenLines })),
 ];
 

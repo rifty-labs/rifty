@@ -251,7 +251,9 @@ export class WorkerInput {
       done += 1;
       this.#offset = 0;
     }
-    this.#chunks.splice(0, done);
+    // A read byte by byte of a full pipe: `splice` costs more than the read, even of nothing.
+    if (done === 1) this.#chunks.shift();
+    else if (done > 1) this.#chunks.splice(0, done);
     this.#size -= taken;
     this.#fill();
     return bytes;
