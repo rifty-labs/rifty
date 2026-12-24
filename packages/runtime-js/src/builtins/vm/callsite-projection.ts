@@ -13,6 +13,7 @@ interface CallSiteLike {
   getEnclosingLineNumber(): number | null;
   getEnclosingColumnNumber(): number | null;
   getFunctionName(): string | null;
+  getEvalOrigin(): string | undefined;
   getTypeName(): string | null;
   isToplevel(): boolean;
   isConstructor(): boolean;
@@ -38,6 +39,9 @@ export const SCHEME = 'rifty-vm://';
 const IDENTITY_RE =
   /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?(?:#(\d+))?$/;
 
+/** A context script's identity inside an eval origin. */
+const CONTEXT_URL_RE = /rifty-vm:\/\/[^\s,)]*#\d+/g;
+
 /** `Object.eval [as name] (`, `new eval (`. */
 const EVAL_HEAD_RE = /^(.*(?:\.|new ))eval(?: \[as (.+)\])? \($/;
 
@@ -56,6 +60,8 @@ const NumberParseInt = Number.parseInt;
 const StringFromCharCode = String.fromCharCode;
 const StringPrototypeLastIndexOf = String.prototype.lastIndexOf;
 const StringPrototypeSlice = String.prototype.slice;
+const StringPrototypeIncludes = String.prototype.includes;
+const StringPrototypeReplace = String.prototype.replace;
 const StringPrototypeStartsWith = String.prototype.startsWith;
 const StringPrototypeCharCodeAt = String.prototype.charCodeAt;
 const StringPrototypeToUpperCase = String.prototype.toUpperCase;
@@ -166,13 +172,35 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts | undefined): un
   const url = callSite.getScriptNameOrSourceURL();
   const identity = parseIdentity(url);
   const columnOf = shifted && (apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined);
-  if (identity === undefined && columnOf === undefined) return site;
+  const origin = url === undefined ? callSite.getEvalOrigin() : undefined;
+  const evaluated = typeof origin === 'string' && apply(StringPrototypeIncludes, origin, [SCHEME]);
+  if (identity === undefined && columnOf === undefined && !evaluated) return site;
   let proxy = callSite;
+  if (evaluated) proxy = runtimeProxy(proxy, evaluatedHandler);
   if (columnOf !== undefined) proxy = runtimeProxy(proxy, shiftedHandler(columnOf, url as string));
   if (identity !== undefined) proxy = runtimeProxy(proxy, projectionHandler(identity));
   apply(WeakSetPrototypeAdd, projectedSites, [proxy]);
   return proxy;
 }
+
+/**
+ * Code a context script gave to `eval`: V8 places it by the script's identity, and names the context's
+ * global, a proxy, before it.
+ */
+function evaluatedText(text: string): string {
+  const own = apply(StringPrototypeStartsWith, text, ['Proxy.eval (']) ? 'Proxy.'.length : 0;
+  return apply(StringPrototypeReplace, apply(StringPrototypeSlice, text, [own]) as string, [
+    CONTEXT_URL_RE,
+    (url: string) => parseIdentity(url)?.name ?? url,
+  ]) as string;
+}
+
+const evaluatedHandler: ProxyHandler<CallSiteLike> = {
+  get(target, key) {
+    if (key !== 'toString' && key !== 'getEvalOrigin') return targetMember(target, key);
+    return () => evaluatedText(StringCtor(target[key]()));
+  },
+};
 
 function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike> {
   return {
