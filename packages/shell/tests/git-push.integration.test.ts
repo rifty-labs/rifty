@@ -658,6 +658,27 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     });
   });
 
+  // git cuts at the first `@` too, and then refuses the address: `URL rejected: Bad hostname`.
+  it('prints nothing of a password with an @ in it', async () => {
+    const { rifty } = await both(
+      (r) => r,
+      [
+        [
+          'config',
+          'remote.origin.url',
+          `http://u:sec@ret@localhost:${served.port}/p${serial}/sink.git`,
+        ],
+        p('-v', 'origin', 'main'),
+        p('origin', 'main~:main'),
+      ],
+    );
+    expect(JSON.stringify(rifty.said.slice(1))).not.toMatch(/sec|ret@/);
+    expect(rifty.said.slice(1)).toMatchObject([
+      { code: 0, err: expect.stringMatching(/^Pushing to UP\nTo UP\n/) },
+      { code: 1, err: expect.stringContaining("error: failed to push some refs to 'UP'") },
+    ]);
+  });
+
   it('names the hook git would have run, unless --no-verify', async () => {
     const { rifty } = await both(
       (r) => r.write('.git/hooks/pre-push', '#!/bin/sh\n').chmod('.git/hooks/pre-push', 0o755),

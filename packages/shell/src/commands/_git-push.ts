@@ -153,7 +153,7 @@ function rowOf({ src, dst, oid = '', old = '', status, reason }: PushedRef, porc
 }
 
 /** The address as git prints it: no name or password. */
-const shown = (url: string): string => url.replace(/^(\w+:\/\/)[^/@]*@/, '$1');
+const shown = (url: string): string => url.replace(/^(\w+:\/\/)[^/?#]*@/, '$1');
 
 async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): Promise<number> {
   const { on } = plan;
