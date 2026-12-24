@@ -12,6 +12,7 @@
  */
 import {
   EMPTY_COMMIT_MESSAGE_ERROR,
+  PushRefusal,
   StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
@@ -2265,31 +2266,27 @@ async function doNetwork(
         await g.pull({ ...target, author: await identityFrom(g, ctx.env) });
         break;
       case 'push': {
+        const forced = force ? { force: true } : {};
+        // `--tags` adds the tags to the ref named; alone it is all there is to send.
+        if (!pushTags || rawRefspec !== undefined) {
+          await g.push({ ...target, ...(refspec.delete ? { delete: true } : {}), ...forced });
+        }
         if (pushTags) {
           const tagNames = await g.listTags();
-          if (tagNames.length === 0) {
+          if (tagNames.length === 0 && rawRefspec === undefined) {
             await assertPushTagsRemoteReachable(g, target);
-            break;
           }
           for (const tag of tagNames) {
-            await g.push({
-              ...target,
-              ref: `refs/tags/${tag}`,
-              ...(force ? { force: true } : {}),
-            });
+            const ref = `refs/tags/${tag}`;
+            await g.push({ ...target, ref, remoteRef: ref, ...forced });
           }
-          break;
         }
-        await g.push({
-          ...target,
-          ...(refspec.delete ? { delete: true } : {}),
-          ...(force ? { force: true } : {}),
-        });
         break;
       }
     }
     return 0;
   } catch (e) {
+    if (e instanceof PushRefusal) ctx.stderr.write('fatal: ');
     ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }

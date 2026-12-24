@@ -32,6 +32,7 @@ import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { pushTarget } from './push-target.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
@@ -1027,9 +1028,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           dir,
           url: args.url,
           corsProxy,
-          remote: args.remote,
-          ref: args.ref,
-          remoteRef: args.remoteRef,
+          ...(await pushTarget({ fs: carrier.fs, dir }, args)),
           force: args.force,
           delete: args.delete,
           onAuth,
