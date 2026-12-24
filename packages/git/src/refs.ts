@@ -98,11 +98,14 @@ const meant = (name: string): string[] => [
 ];
 
 /**
- * The ref `HEAD` leads to (`HEAD` itself when detached) and its commit; `absent` on an unborn branch.
+ * The ref `HEAD` leads to (`HEAD` itself when detached) and its commit, none on an unborn branch.
  * What moves `HEAD` asks here: `git.currentBranch` gives a name without its last blank, another branch's.
  */
-export async function readHead(repo: Repo): Promise<Followed> {
-  return follow(repo.fs, await gitdirOf(repo.fs, repo.dir), await packedRefs(repo), 'HEAD');
+export async function readHead(repo: Repo): Promise<{ ref: string; oid?: string }> {
+  const { fs, dir } = repo;
+  const head = await follow(fs, await gitdirOf(fs, dir), await packedRefs(repo), 'HEAD');
+  if (head.oid || head.absent) return head;
+  throw new Error('your current branch appears to be broken');
 }
 
 /** The short name of a branch; nothing for another ref. */

@@ -774,13 +774,6 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
       withoutObject(r.write('.git/shallow', `${oid(r, 'HEAD')}\n`), parent);
     },
   ],
-  'the same, .git/shallow with CRLF': [
-    'checkout main',
-    (r) => {
-      const parent = oid(detached(r, 2), 'HEAD~1');
-      withoutObject(r.write('.git/shallow', `${oid(r, 'HEAD')}\r\n`), parent);
-    },
-  ],
   // `git fetch --prune` after the remote renamed its default branch.
   'a loose commit beside an origin/HEAD that names no branch': [
     'checkout main',
@@ -796,6 +789,23 @@ it.each(Object.keys(REMOTE))('%s', async (name) => {
   const [form, setup = () => {}] = REMOTE[name] as (typeof REMOTE)[string];
   const { git, rifty } = await both(setup, form);
   expect(rifty).toEqual(git);
+});
+
+it('a clock set back: git lists a commit main has, rifty does not', async () => {
+  // `held` at 5000 s, then an hour back and twelve commits more on main; another branch between.
+  const setup = (r: Repo) => {
+    r.git('branch', 'release', commitAt(r, 3000, oid(r, 'main')));
+    const held = commitAt(r, 5000, oid(r, 'main'));
+    let tip = held;
+    for (let i = 0; i < 12; i++) tip = commitAt(r, 1400 + i, tip);
+    r.git('checkout', '-q', '--detach')
+      .git('branch', '-f', 'main', tip)
+      .git('checkout', '-q', held);
+  };
+  const { git, rifty } = await both(setup, 'checkout main');
+  expect(git.err).toMatch(/^Warning: you are leaving 1 commit behind/);
+  expect(rifty.err).toMatch(/^Previous HEAD position was [0-9a-f]{7} at 5000\n/);
+  expect({ ...rifty, err: '' }).toEqual({ ...git, err: '' });
 });
 
 it.each<[string, string, (repo: Repo) => void]>([

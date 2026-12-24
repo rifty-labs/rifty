@@ -37,6 +37,7 @@ import {
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
+import { history } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
@@ -751,15 +752,11 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     },
     async log(args = {}) {
       if (args.depth === 0) return [];
-      const ref = args.ref ? await resolveRevision(args.ref) : undefined;
-      const entries = await git.log({
-        fs,
-        dir,
-        ...(ref ? { ref } : {}),
-        ...(args.depth !== undefined ? { depth: args.depth } : {}),
-        ...(args.filepath !== undefined ? { filepath: args.filepath } : {}),
-      });
-      return entries.map(toLogEntry);
+      const commitOf = async (rev: string) => peelTagToCommit(await resolveRevision(rev));
+      const from = await commitOf(args.ref || 'HEAD');
+      const not = args.not === undefined ? undefined : await commitOf(args.not);
+      const { depth, filepath: path } = args;
+      return (await history({ fs: carrier.fs, dir }, { from, not, depth, path })).map(toLogEntry);
     },
     currentBranch() {
       return curBranch();
@@ -817,6 +814,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       }
     },
     async reset(input) {
+      // Before a write: a broken branch cannot be moved.
+      await readHead(repo);
       const oid = await resolveRevision(input.target);
       const written = input.mode === 'hard' ? await resetWorkdirTo(oid) : undefined;
       if (input.mode !== 'soft') await resetIndex(repo, oid, { written });

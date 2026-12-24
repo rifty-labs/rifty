@@ -37,21 +37,3 @@ export function plainPreviewResponse(
   });
   return transportError === undefined ? resp : markPreviewTransportError(resp, transportError);
 }
-
-/** Build a ReadableStream from one or more body chunks without aliasing caller buffers. */
-export function bodyStreamFromChunks(
-  body: Uint8Array | readonly Uint8Array[],
-): ReadableStream<Uint8Array> {
-  const raw = body instanceof Uint8Array ? [body] : body;
-  const chunks = raw.map((chunk) => {
-    const copy = new Uint8Array(chunk.byteLength);
-    copy.set(chunk);
-    return copy;
-  });
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (const chunk of chunks) controller.enqueue(chunk);
-      controller.close();
-    },
-  });
-}

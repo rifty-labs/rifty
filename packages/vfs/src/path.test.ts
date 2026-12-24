@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   askedPath,
@@ -25,6 +26,41 @@ describe('vfs/path', () => {
   // fast-path hits (returned unchanged) and the slow-path collapses. Locking
   // every `expected` so an accidental "both return the same wrong string"
   // can't hide a regression.
+  // The fast path's dot-segment check reads no split: every absolute path over `a`, `.`, `/` up to
+  // 7 characters answers as Node's `posix.normalize` (a trailing `/` dropped, as VFS paths are).
+  it('normalizePath answers as posix.normalize over every short absolute path of a . /', () => {
+    let level = ['/'];
+    const paths = ['/'];
+    for (let len = 1; len < 7; len++) {
+      level = level.flatMap((p) => ['a', '.', '/'].map((c) => p + c));
+      paths.push(...level);
+    }
+    const seen = new Set<string>();
+    for (const p of paths) {
+      seen.add(p);
+      const node = posix.normalize(p);
+      expect([p, normalizePath(p)]).toEqual([
+        p,
+        node.length > 1 && node.endsWith('/') ? node.slice(0, -1) : node,
+      ]);
+    }
+    expect(seen.size).toBeGreaterThan(300);
+  });
+
+  // A string index past its length reads `String.prototype`: the check never asks for one.
+  it('normalizePath ignores index properties a guest put on String.prototype', () => {
+    const proto = String.prototype as unknown as Record<number, string>;
+    try {
+      for (let i = 0; i < 16; i++) proto[i] = 'x';
+      expect(normalizePath('/a/.')).toBe('/a');
+      expect(normalizePath('/a/..')).toBe('/');
+      expect(normalizePath('/a/b/..')).toBe('/a');
+      expect(normalizePath('/.')).toBe('/');
+    } finally {
+      for (let i = 0; i < 16; i++) delete proto[i];
+    }
+  });
+
   it('normalizePath fast-path is byte-identical to the slow path (#10)', () => {
     // Fast-path hits — already-normalized absolute paths (incl. dotted NAMES,
     // which are not `.`/`..` segments and must pass through untouched).

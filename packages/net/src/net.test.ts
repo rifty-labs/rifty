@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { createServer as createHttpServer } from './http/index.ts';
 import net, { HttpFramedSocket, Socket, connect, createConnection, createServer } from './net.ts';
 import { isPortBound } from './registry.ts';
 
@@ -74,6 +75,25 @@ describe('HttpFramedSocket.connect — non-HTTP usage is loud', () => {
       /net\.connect.*raw TCP sockets/i,
     );
     expect(() => net.connect(80, 'localhost')).toThrowError(/net\.connect.*raw TCP sockets/i);
+  });
+});
+
+describe.each([
+  ['net', createServer],
+  ['http', createHttpServer],
+] as const)('%s.Server.listen on a path', (_name, create) => {
+  it.each(['/tmp/a.pipe', { path: '/tmp/a.pipe' }])('refuses %j by name', (target) => {
+    const server = create();
+    const listen = () => (server.listen as (target: unknown) => unknown)(target);
+    expect(listen).toThrow(/net\.Server\.listen\.path/);
+    expect(server.address()).toBeNull();
+  });
+
+  it('takes a port beside a path, as Node', () => {
+    const server = create();
+    (server.listen as (target: unknown) => unknown)({ port: 0, path: '/tmp/a.pipe' });
+    expect(server.address()?.port).toBeGreaterThan(0);
+    server.close();
   });
 });
 

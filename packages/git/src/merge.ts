@@ -27,13 +27,6 @@ type Verb = 'merge' | 'cherry-pick';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
-/** Its ref and commit; no commit on an unborn branch. */
-async function headOf(repo: MergeRepo): Promise<{ ref: string; ours?: string }> {
-  const { ref, oid, absent } = await readHead(repo);
-  if (oid === undefined && !absent) throw new Error('your current branch appears to be broken');
-  return { ref, ours: oid };
-}
-
 export async function mergeRef(
   repo: MergeRepo,
   input: MergeInput,
@@ -46,7 +39,7 @@ export async function mergeRef(
   const [named] = await refsMeant(repo, input.theirs);
   const theirs = await repo.resolveRevision(input.theirs);
   const summary = { oid: theirs, alreadyMerged: false, fastForward: false, mergeCommit: false };
-  const { ref, ours } = await headOf(repo);
+  const { ref, oid: ours } = await readHead(repo);
   await repo.preflight([ours, theirs].filter((oid) => oid !== undefined));
   const bases = ours === undefined ? [] : await mergeBases(repo, ours, theirs);
   if (bases.includes(theirs)) return { ...summary, oid: ours, alreadyMerged: true };
@@ -93,7 +86,7 @@ export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promi
   if (second !== undefined) {
     throw new NotImplementedError('git.cherry-pick.mainline', `${input.oid} is a merge`);
   }
-  const { ours } = await headOf(repo);
+  const { oid: ours } = await readHead(repo);
   // git takes the commit's files as they are.
   if (ours === undefined) throw new NotImplementedError('git.cherry-pick.unborn');
   await repo.preflight([ours, input.oid, ...parents]);

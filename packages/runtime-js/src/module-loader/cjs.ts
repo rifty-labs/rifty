@@ -23,6 +23,7 @@ import {
   type ModuleRegistry,
   createModuleRecord,
 } from './registry.ts';
+import type { RequireResolve } from './require-resolve.ts';
 import type { ResolvedModule } from './resolver.ts';
 import type { Resolver } from './resolver.ts';
 import { rewriteScript } from './script-rewrite.ts';
@@ -111,7 +112,7 @@ export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename
 export type CjsExtensions = Record<string, CjsExtensionHook>;
 
 export type CjsRequire = ((specifier: string) => unknown) & {
-  resolve(specifier: string): string;
+  resolve: RequireResolve;
   cache: Record<string, CjsModule>;
   extensions: CjsExtensions;
   main: CjsModule | undefined;
@@ -368,9 +369,10 @@ function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   };
 }
 
-/** Node `findLongestRegisteredExtension` lands on the loader's own `.js` hook. */
-export function usesLoaderDefaultJs(filename: string, deps: CjsLoaderDeps): boolean {
-  return selectCjsExtension(filename, deps).usesLoaderDefaultJs;
+/** Node `findLongestRegisteredExtension` lands on a hook other than the loader's own `.js` one. */
+export function hasGuestHook(filename: string, deps: CjsLoaderDeps): boolean {
+  const { key, hook } = selectCjsExtension(filename, deps);
+  return key !== '.js' || hook !== deps.defaultJsExtension;
 }
 
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {

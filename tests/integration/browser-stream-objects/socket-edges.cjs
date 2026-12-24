@@ -52,11 +52,10 @@ function nodeOpen({ kind, edge, reader, action }) {
   return edge === 'bytes' && trigger !== 'end';
 }
 
-// rifty's declared never-closing cells (`socket-edges.ts`: a framed abort, no client FIN after an
-// upgrade), Node closes them: read after 300 ms only in the run given `--declared-open`.
+// rifty's declared never-closing cells (`socket-edges.ts`: no client FIN after an upgrade), Node
+// closes them: read after 300 ms only in the run given `--declared-open`.
 function declaredOpen({ kind, edge, reader, action }) {
   const draining = reader === 'flowing' || reader === 'readable';
-  if (kind === 'framed') return edge === 'abort' && draining;
   if (kind !== 'server' || !action.startsWith('end:')) return false;
   return edge === 'empty' || (edge === 'bytes' && draining);
 }

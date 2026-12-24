@@ -332,6 +332,40 @@ describe('TerminalLineDiscipline end, abort and refusal order', () => {
     expect(acks).toEqual([gone]);
   });
 
+  it('a write aborted by its echo hook still refuses its ^Z', () => {
+    const events: string[] = [];
+    const discipline: TerminalLineDiscipline = new TerminalLineDiscipline({
+      echo: () => discipline.abort(new Error('gone')),
+      interrupt: () => {},
+      refuse: () => events.push('refuse'),
+    });
+    discipline.write(new TextEncoder().encode('\x1a'), (error) =>
+      events.push(`ack:${error?.message}`),
+    );
+    expect(events).toEqual(['refuse', 'ack:gone']);
+  });
+
+  it('a mode switch forgets a pending ^V', () => {
+    const t = tty();
+    t.type('\x16');
+    t.discipline.setRaw(true);
+    t.discipline.setRaw(false);
+    t.type('\x03');
+    expect(t.log.interrupts).toBe(1);
+  });
+
+  it('a mode switched twice by a refusal leaves the typed line whole', async () => {
+    const discipline: TerminalLineDiscipline = new TerminalLineDiscipline({
+      echo: () => {},
+      interrupt: () => {},
+      refuse: () => discipline.setRaw(true),
+    });
+    discipline.write(new TextEncoder().encode('\x13a'), () => {});
+    discipline.setRaw(false);
+    discipline.write(new TextEncoder().encode('b\n'), () => {});
+    expect(new TextDecoder().decode((await discipline.read()) ?? undefined)).toBe('ab\n');
+  });
+
   it('refuses ^S after echoing what the same write typed before it', () => {
     const events: string[] = [];
     const discipline = new TerminalLineDiscipline({

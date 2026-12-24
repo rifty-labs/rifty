@@ -189,6 +189,54 @@ it.each([
   expect(new TextDecoder().decode(broken)).toBe(content);
 });
 
+it.each([
+  ['cherry-pick', ['cherry-pick', 'side'], /^\[/],
+  ['reset', ['reset', '--hard', 'side'], /^HEAD is now at/],
+])(
+  '%s on a branch whose name ends in U+00A0, no branch called so without it',
+  async (_, args, said) => {
+    const repo = await diverged();
+    await onRef(repo, 'refs/heads/topic\u00a0', 'main');
+    const mine = await repo.rifty(...args);
+    expect(mine).toMatchObject({ status: 0, stderr: '', stdout: expect.stringMatching(said) });
+    expect(mine.stdout).toMatch(/ side\n$/);
+    expect(repo.oracle(...args).status).toBe(0);
+    expect(repo.files()).toEqual(repo.hostFiles());
+  },
+);
+
+it.each([
+  ['holds no id', { broken: 'garbage\n' }],
+  ['is an empty file', { broken: '' }],
+  [
+    'is behind six symbolic refs',
+    {
+      broken: 'ref: refs/heads/n2\n',
+      n2: 'ref: refs/heads/n3\n',
+      n3: 'ref: refs/heads/n4\n',
+      n4: 'ref: refs/heads/n5\n',
+      n5: 'ref: refs/heads/main\n',
+    },
+  ],
+])('reset on a branch that %s: refused before anything is written', async (_, refs) => {
+  const repo = await diverged();
+  for (const [name, content] of Object.entries(refs))
+    repo.write(`.git/refs/heads/${name}`, content);
+  await onRef(repo, 'refs/heads/broken');
+  const before = repo.state();
+  for (const mode of ['--soft', '--mixed', '--hard'])
+    expect(await repo.rifty('reset', mode, 'side')).toEqual({
+      status: 128,
+      stdout: '',
+      stderr: 'fatal: your current branch appears to be broken\n',
+    });
+  expect(repo.state()).toEqual(before);
+  for (const [name, content] of Object.entries(refs)) {
+    const now = repo.disk.readFileBytesSync(`/r/.git/refs/heads/${name}`);
+    expect(new TextDecoder().decode(now)).toBe(content);
+  }
+});
+
 it('merge of a short commit id', async () => {
   const { rifty, files } = await diverged();
   const id = (await rifty('log', '-n', '1', '--format=%h', 'side')).stdout.trim();

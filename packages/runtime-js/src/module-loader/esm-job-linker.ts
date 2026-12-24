@@ -144,6 +144,21 @@ function resolveLinkedExport(
   return starResolution;
 }
 
+/** The link takes a non-ES module's `default` for granted: one only its hook could read may lack it. */
+export function assertDefaultExport(
+  job: EsmJob,
+  { specifier, resolved }: PreparedDependency,
+  namespace: Record<string, unknown>,
+): void {
+  if ('default' in namespace) return;
+  const linked = job.prepared?.transformed.linkedExports;
+  const wanted = (link: { specifier: string; imported: string }) =>
+    link.specifier === specifier && link.imported === 'default';
+  if (linked?.importRequirements.some(wanted) || linked?.namedReexports.some(wanted)) {
+    throw linkedExportSyntaxError(job, 'default', resolved.id);
+  }
+}
+
 function linkedExportSyntaxError(
   importer: EsmJob,
   imported: string,

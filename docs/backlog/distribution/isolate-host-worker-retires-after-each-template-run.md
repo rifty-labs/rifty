@@ -4,7 +4,7 @@ status: draft
 title: At 8 template runs at once a worker retires after two of three rounds of four
 created: 2026-11-29
 why: After four sandbox `exec`s at once over the four-library template a worker retires in 21 of 32 rounds of four (24 of 32 in the review), 1–28 MiB over the 256 MiB line, so one or both workers of each round of 8 are new (spawn, the template again, a cold compile): ~865–985 ms there against ~515–570 on a kept one.
-sources: [docs/backlog/distribution/reference/isolate-host-template-layer/README.md, docs/backlog/distribution/reference/isolate-host-exec-phases/README.md, ADR-0563, ADR-0572]
+sources: [docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/README.md, docs/backlog/distribution/reference/isolate-host-template-layer/README.md, docs/backlog/distribution/reference/isolate-host-exec-phases/README.md, ADR-0563, ADR-0572]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-host/src/protocol.ts, packages/isolate-host/src/pool.ts]
 ---
 
@@ -45,12 +45,24 @@ four libraries, Node 24.16.0 (2026-12-01):
   20 rounds of 4 allocating `runCode`s: 1 new worker on main, 2–4 on the head. One more renewal per ~25–40 heavy runs, kept by
   the manager (ADR-0557 Corrections 2026-12-09; 8 MiB semi-spaces declined: retirements as main, 12 of 51 reports lost again).
 
+- 2026-12-24 (PR #1439's paired series, one sandbox at a time: `reference/isolate-host-exec-phase-breakdown/pair.mjs`, light level,
+  6 cycles × 2 builds × 5 rounds × 10 rows, warm; linux-x64 WSL2, Node v24.16.0, load1 1.3–1.8 in 10 of 12 blocks, 10.7 / 8.4 in the
+  last two; main `8a317e5c0` and the PR head; raw runs not committed): 36 retirements in 600 `exec`s, 3 in each of the 12 runs, each
+  after an xlsx (20), docx (13) or pdf (3) generator run. Each time the next call's request sat 99.1–101.0 ms (median 100.4) in the
+  pipe (`wire.in`; the other 528 warm calls: median 0.07, p99 6.5, max 13.7) — `settle()`'s whole `RELEASE_WAIT_MS` — and the
+  `retire` frame came during that call; the call after it spawned a worker (cold `empty` 571–634 ms against ~115 warm, ~146 of it the
+  probe's own cost at worker start). 33 other warm calls waited 2.6–13.6 ms (mostly 3.6–6, after pdf, `require exceljs`, docx):
+  consistent with a free inside the bound (2.9–5.8 ms seen on CI), not logged as one. The probe README's earlier series: 1 retire per
+  38 template `exec`s (light + full); here 1 per 17, three generator rows in every round. Uninstrumented (plain level, the PR's final
+  head, 30 rounds × 10 rows, load 1.5–6.0): 15 of 300 calls 91–102 ms over their row's median, and each of the 15 calls ≥ 300 ms over
+  its median (a cold worker: ~+314–333 ms) right after one of them; no phases at that level.
+
 Not measured: where what stays lives (allocator retention or live memory), and whether it returns; other artifacts; macOS.
 
 ## Question
 
 Owner: distribution (isolate host). What to do about one or two new workers per round of 8 (what stays in a worker is not known: Not
-measured). Trigger: a consumer whose template runs come in bursts of four or more (at exactly four not measured). Not to be tuned without the
+measured). Trigger: a consumer whose template runs come in bursts of four or more (at exactly four not measured), or generator runs one after another, one at a time (2026-12-24: 1 call in 17 waits ~100 ms, the next pays a cold worker). Not to be tuned without the
 memory side measured (manager, 2026-12-01).
 
 2026-12-01 (PR #516; linux-x64, Node v24.16.0): the row `sandbox-template-layer.test.ts` «a worker that ran over a template is not retired for holding it» is red now

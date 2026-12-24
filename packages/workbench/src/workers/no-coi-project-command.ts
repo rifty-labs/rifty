@@ -15,7 +15,7 @@ import {
   awaitDrain,
   captureNodeProcessGlobals,
   classifyNodeInvocation,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
@@ -53,6 +53,8 @@ interface CommandHooks {
   ): Promise<number>;
   /** The realm's listening ports; absent without net, where none can listen. */
   readonly listPorts?: () => readonly number[];
+  /** Whether one of them keeps the program running (`server.unref()`). */
+  readonly portsHoldLoop?: () => boolean;
 }
 
 function processExitCode(error: unknown): number | null {
@@ -135,6 +137,8 @@ export async function runNoCoiProjectCommand(
     let executionError: unknown;
     let executionFailed = false;
     const abort = () => {
+      // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
+      if (isNodeProcessExiting(riftyProcess)) return;
       try {
         riftyProcess.emit('SIGINT');
       } catch (error) {
@@ -168,7 +172,7 @@ export async function runNoCoiProjectCommand(
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: number | null = null;
       try {
-        await awaitDrain({ capMs: 600_000, hasRef: portOpen });
+        await awaitDrain({ capMs: 600_000, hasRef: hooks.portsHoldLoop });
       } catch (error) {
         endHttp?.();
         terminal = terminalExitCode(error, invocation, portOpen);
@@ -189,10 +193,11 @@ export async function runNoCoiProjectCommand(
           (executionError instanceof Error ? executionError : new Error(String(executionError)))
         );
       }
-      // Natural exit (ADR-0445 rule 6): `'exit'` once, status `exitCode ?? 0`.
+      // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued,
+      // then status `exitCode ?? 0`; the guest's output closes only after them.
       let naturalExit: unknown;
       try {
-        exitNodeProcessNaturally(riftyProcess);
+        await exitNodeProcessAfterJobs(riftyProcess);
       } catch (error) {
         naturalExit = error;
       }
@@ -245,6 +250,11 @@ export async function runNoCoiProjectCommand(
       (error: unknown) => ({ ok: false as const, error }),
     );
     const restored = requiresTermination ? null : restoreGlobals();
+    // An `unref()`ed server outlives its process here: only a new realm drops it.
+    if (!requiresTermination && portOpen()) {
+      retireRealm = true;
+      lostSlot ??= 'a server listening';
+    }
     // A process or Error slot that cannot go back: the program's status
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;

@@ -119,7 +119,7 @@ describe('no-COI build bench accounting', () => {
     const counted = accountBytes(
       {
         beforeReady,
-        // The first compression of the build reads zlib.wasm; a child's read is an HTTP cache hit.
+        // The first compression of the build reads zlib.wasm; a child's read revalidates it: a 304, unlogged.
         untilBuilt: [...beforeReady, rifty('/worker/zlib.wasm')],
         loaded: {
           page: new Set(['/page/page.js', '/worker/worker.js']),

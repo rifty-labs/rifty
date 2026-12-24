@@ -2,12 +2,14 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { gitdirOf } from './switch-tree.ts';
 
-/** Commits whose parents were not fetched: git reads them as having none, also where one is here. */
-export async function shallowCommits({
-  fs,
-  dir,
-}: { fs: GitFs; dir: string }): Promise<Set<string>> {
+type Repo = { fs: GitFs; dir: string };
+
+/** Commits whose parents were not fetched, one a line. */
+export async function shallowText({ fs, dir }: Repo): Promise<string> {
   const path = `${await gitdirOf(fs, dir)}/shallow`;
-  const listed = await fs.promises.readFile(path, 'utf8').catch(absentOnProbe);
-  return new Set(String(listed || '').match(/[0-9a-f]{40}/g));
+  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
 }
+
+/** git reads them as having no parents, also where one is here. */
+export const shallowCommits = async (repo: Repo): Promise<Set<string>> =>
+  new Set((await shallowText(repo)).match(/[0-9a-f]{40}/g));
