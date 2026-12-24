@@ -73,6 +73,19 @@ require('node:util').inherits(D, Base);
 Base.prototype.late = () => 'late';
 const derived = Object.assign(new D(), { tag: 4 });
 console.log(derived instanceof Base, derived.m(), derived.up, derived.late(), 'm' in derived);
+const [port, other] = vm.runInNewContext(
+  'class P { set v(x) { this.w = Number(x) } get v() { return this.w } }; [new P(), new P()]',
+);
+const watched = new Proxy(port, {});
+watched.v = '80';
+watched.plain = 1;
+console.log(watched.v, port.v, other.v, port.plain, Object.keys(port).join());
+class Host { set v(x) { this.w = x; } }
+const G = vm.runInNewContext('(function G() {})');
+require('node:util').inherits(G, Host);
+const [g1, g2] = [new G(), new G()];
+g1.v = 5;
+console.log(g1.w, g2.w, Object.keys(g1).join());
 console.log(Object.keys(vm.runInNewContext('[1]')).join(), Object.keys(vm.runInNewContext('() => 1')).length);
 `,
   nodeDeclared: (stdout) =>

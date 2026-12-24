@@ -1072,13 +1072,10 @@ export class Membrane {
           if (set) hostProto = proto;
           return set;
         }),
-      // An object that only inherits from this one gets the property itself; a context's setter runs
-      // on the context's object (compat: what it writes to a host `this` is lost).
       set: (_t, key, value, receiver) => {
-        const heir = receiver !== wrapper;
-        const own = heir && hasOwn(key) ? this.#reflectDescriptor(guest, key) : undefined;
-        if (!heir || own?.set) return this.#reflectSet(guest, key, value);
-        return setOnHeir(this.#wrappedGuestProto(guest), own, key, value, receiver);
+        if (hostProto !== null && !hasOwn(key)) return Reflect.set(hostProto, key, value, receiver);
+        const onHeir = receiver === wrapper ? undefined : setOnHeir(wrapper, key, value, receiver);
+        return onHeir ?? this.#reflectSet(guest, key, value);
       },
       deleteProperty: (_t, key) => this.#reflectDelete(guest, key),
       defineProperty: (_t, key, desc) => {

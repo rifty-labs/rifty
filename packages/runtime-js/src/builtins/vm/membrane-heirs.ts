@@ -17,16 +17,26 @@ export function standInConstructor(proto: object, name: string, host: MembraneHo
   Object.defineProperty(proto, 'constructor', { value, writable: true, configurable: true });
 }
 
+function descriptorOf(object: object, key: string | symbol): PropertyDescriptor | undefined {
+  for (let o: object | null = object; o !== null; o = Reflect.getPrototypeOf(o)) {
+    const own = Reflect.getOwnPropertyDescriptor(o, key);
+    if (own) return own;
+  }
+  return undefined;
+}
+
 /**
- * `heir.key = value` where `heir` inherits from a context's object: by the object's own property
- * and prototype, as an ordinary object's; the property lands on `heir`.
+ * `heir.key = value`, `heir` a host object or Proxy over the context's `object`: the property lands
+ * on `heir`. `undefined`: `object` answers it, for a context's setter runs on the context's object,
+ * as its getter does (what it writes to a host `this` is lost).
  */
 export function setOnHeir(
-  proto: object | null,
-  own: PropertyDescriptor | undefined,
+  object: object,
   key: string | symbol,
   value: unknown,
   heir: unknown,
-): boolean {
-  return Reflect.set(Object.create(proto, own ? { [key]: own } : {}), key, value, heir);
+): boolean | undefined {
+  const found = descriptorOf(object, key);
+  if (found && !('value' in found)) return undefined;
+  return Reflect.set(Object.create(null, found ? { [key]: found } : {}), key, value, heir);
 }
