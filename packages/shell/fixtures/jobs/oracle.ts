@@ -1,17 +1,14 @@
-/** `kill`, `wait`, `jobs`, `$!` and the notices of jobs, as live bash 5 and dash 0.5.12 have them. */
-import { spawn, spawnSync } from 'node:child_process';
+/** `kill`, `wait`, `jobs`: the lines, and how a live shell is asked (`capture.ts`, `jobs.test.ts`). */
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
-import { Shell } from '../src/index.ts';
 
-const ENV = { PATH: '/usr/bin:/bin', HOME: '/home/web', LC_ALL: 'C.UTF-8' };
+export const ENV = { PATH: '/usr/bin:/bin', HOME: '/home/web', LC_ALL: 'C.UTF-8' };
 
 /** Pids differ, and bash and dash name the line of a `-c`. */
-const same = (text: string): string =>
+export const same = (text: string): string =>
   text
     .replaceAll('\r', '')
     .replace(/^bash: line \d+: /gmu, 'bash: ')
@@ -21,13 +18,13 @@ const same = (text: string): string =>
     .replace(/\bpid \d+ is/gu, 'pid PID is')
     .replace(/^(bash: )\d+ /gmu, '$1PID ');
 
-interface Answer {
+export interface Answer {
   readonly status: number | null;
   readonly stdout: string;
   readonly stderr: string;
 }
 
-async function live(path: string, argv0: string, line: string): Promise<Answer> {
+export async function live(path: string, argv0: string, line: string): Promise<Answer> {
   const cwd = mkdtempSync(join(tmpdir(), 'rifty-jobs-'));
   try {
     const run = spawn(path, ['-c', line], { argv0, cwd, env: ENV, timeout: 10_000 });
@@ -43,18 +40,8 @@ async function live(path: string, argv0: string, line: string): Promise<Answer> 
   }
 }
 
-async function rifty(line: string, shName?: string): Promise<Answer> {
-  const shell = new Shell({ cwd: '/', env: ENV, shName, fileSystem: new MemoryFsSync() });
-  try {
-    const { exitCode, stdout, stderr } = await shell.run(line);
-    return { status: exitCode, stdout: same(stdout), stderr: same(stderr) };
-  } finally {
-    await shell.dispose();
-  }
-}
-
 /** Both shells take these; their answers differ from each other. */
-const LINES = [
+export const LINES = [
   // The form agents write.
   'sleep 50 & PID=$!; kill $PID; wait $PID; echo "w=$?"',
   'sleep 50 & kill -9 $!; wait $!; echo "w=$?"',
@@ -97,7 +84,7 @@ const LINES = [
 ];
 
 /** bash's own: in a dash `-c` line `%n` names a group that is not there. */
-const BASH = [
+export const BASH = [
   'for i in 1 2 3; do sleep 50 & p="$p $!"; done; kill $p; wait $p; echo $?',
   'sleep 50 & kill %1; echo $?; wait %1; echo $?; jobs',
   // A job waited for by pid is off the list at the next `&`: `%1` is the new one.
@@ -116,50 +103,11 @@ const BASH = [
   'sleep 50 & jobs -p | wc -l; (kill %1; jobs); echo $?; kill $(jobs -p); wait $!; echo $?',
 ];
 
-const has = (path: string): boolean => spawnSync(path, ['-c', ':']).status === 0;
-
-describe.runIf(has('/usr/bin/bash'))('a line without a terminal, against live bash', () => {
-  it.concurrent.each([...LINES, ...BASH])('%s', async (line) => {
-    const [ours, theirs] = await Promise.all([rifty(line), live('/usr/bin/bash', 'bash', line)]);
-    expect(ours).toEqual(theirs);
-  });
-});
-
-/**
- * dash's `wait` names the signal that ended a job, unless dash had noted the end before: a race of
- * its own (live, silent in 1 of 300 runs of `kill $!; wait $!`). Its text is recorded below.
- */
-const untold = (answer: Answer): Answer => ({
-  ...answer,
-  stderr: answer.stderr.replace(/^(?:Terminated|Killed|Hangup|User defined signal 1)\n/gmu, ''),
-});
-
-describe.runIf(has('/usr/bin/dash'))('sh -c, against live dash', () => {
-  it.concurrent.each([...LINES, 'sleep 0.05 & kill %1; echo $?; wait %1; echo $?'])(
-    '%s',
-    async (line) => {
-      const [ours, theirs] = await Promise.all([
-        rifty(line, 'sh'),
-        live('/usr/bin/dash', 'sh', line),
-      ]);
-      expect(untold(ours)).toEqual(untold(theirs));
-    },
-  );
-});
-
-it.each([
-  ['sleep 50 & kill $!; wait $!; echo $?', 'Terminated\n', '143\n'],
-  ['sleep 50 & kill -9 $!; wait $!; echo $?', 'Killed\n', '137\n'],
-  ['sleep 50 & kill $!; wait; echo $?', '', '0\n'],
-])('sh -c, recorded from dash 0.5.12: %s', async (line, stderr, stdout) => {
-  expect(await rifty(line, 'sh')).toEqual({ status: 0, stderr, stdout });
-});
-
 /** Until the shell has seen the end of job `$p` (`$!`): then the next prompt tells of it. */
 const gone = (pid = '$!'): string => `while kill -0 ${pid} 2>/dev/null; do sleep 0.02; done`;
 
 /** Each its own session of typed lines. */
-const SESSIONS: readonly (readonly string[])[] = [
+export const SESSIONS: readonly (readonly string[])[] = [
   ['sleep 50 &', 'kill %1', gone(), 'jobs', 'kill %1'],
   ['sleep 50 &', 'kill -9 $!; wait $!', 'echo $?', 'wait $!', 'echo $?'],
   [
@@ -175,7 +123,7 @@ const SESSIONS: readonly (readonly string[])[] = [
   ['(sleep 50 & kill $!)', 'echo $?', 'jobs', '{ sleep 50 & }', 'kill -9 %1; wait %1'],
 ];
 
-async function typed(lines: readonly string[]): Promise<string> {
+export async function typed(lines: readonly string[]): Promise<string> {
   const run = spawn(
     '/usr/bin/script',
     ['-qec', 'bash --norc --noprofile --noediting -i', '/dev/null'],
@@ -199,19 +147,5 @@ async function typed(lines: readonly string[]): Promise<string> {
   return same(text.slice(from, text.indexOf('FINISHED\r\n', from)));
 }
 
-describe.runIf(has('/usr/bin/bash'))('typed lines, against live interactive bash', () => {
-  it.concurrent.each(SESSIONS.map((lines) => [lines.join(' ⏎ '), lines] as const))(
-    '%s',
-    async (_name, lines) => {
-      const shell = new Shell({ cwd: '/', env: ENV, fileSystem: new MemoryFsSync() });
-      const terminalInput = { raw: false, setRaw: () => {} };
-      let ours = '';
-      const onChunk = (chunk: string): void => {
-        ours += chunk;
-      };
-      for (const line of lines) await shell.run(line, { isTTY: true, terminalInput, onChunk });
-      await shell.dispose();
-      expect(same(ours)).toBe(await typed(lines));
-    },
-  );
-});
+/** dash's lines: `%n` too, which it answers without a group to signal. */
+export const DASH = [...LINES, 'sleep 0.05 & kill %1; echo $?; wait %1; echo $?'];

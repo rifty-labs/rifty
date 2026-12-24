@@ -10,7 +10,7 @@ import {
 } from './fixtures.ts';
 
 // `kill`, `$!`, `wait` and `jobs` over the project's process table: unit rows are
-// `packages/shell/tests/jobs-live.test.ts` (live bash and dash).
+// `packages/shell/tests/jobs.test.ts` (as bash and dash).
 const FILES = {
   'package.json': JSON.stringify({
     name: 'app',
@@ -152,7 +152,9 @@ test("another terminal's `kill <pid>` ends a dev server the SDK runs, and its ru
       const detach = lines.attach((chunk: string) => {
         out += chunk;
       });
-      await lines.run(text).exited;
+      const run = lines.run(text);
+      await run.exited;
+      await run.close();
       detach();
       return out;
     };
