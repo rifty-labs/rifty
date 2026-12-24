@@ -7,9 +7,10 @@
 #
 # AUTH: `npm trust` REJECTS tokens — granular tokens (even with Bypass 2FA)
 # get 403, per npm docs. The ONLY working path is an interactive `npm login`
-# session + web 2FA. On the FIRST browser prompt tick **"skip 2FA for the
-# next 5 minutes"** — every remaining package then passes without re-auth.
-# Run this in a real terminal (it prompts), NOT headless.
+# session + web 2FA, in a real terminal. Confirm BEFORE the run, in the same
+# terminal: `npm trust list @riftydev/io --registry=https://registry.npmjs.org`,
+# tick **"skip 2FA for the next 5 minutes"**. The script reads the list through
+# a pipe, where npm cannot ask: it then takes a package for one with no entry.
 #
 # Set: release.yml's publish filter (non-private packages/* minus isolate-*,
 # shadow-registry, eddy); the isolate packages go through --only once their
@@ -91,7 +92,7 @@ else
   [ "${#PKGS[@]}" -gt 0 ] || { echo "✗ the release filter selected no package" >&2; exit 1; }
 fi
 echo "▶ target: ${#PKGS[@]} package(s), publisher = $REPO / $WORKFLOW"
-echo "▶ on the FIRST browser 2FA prompt tick 'skip 2FA for 5 minutes'"
+echo "▶ on any browser 2FA prompt tick 'skip 2FA for 5 minutes'"
 
 FAIL=0
 for pkg in "${PKGS[@]}"; do
@@ -131,5 +132,6 @@ fi
 if [ -n "$DRY" ]; then
   echo "✓ dry run complete; no trust config was written."
 else
-  echo "✓ all trusted publishers in place. Push the 'v*' tag within 48 h: a new one that has not published expires."
+  echo "✓ every package lists the publisher. A new entry must publish within 48 h of its"
+  echo "  creation; a skipped one may have expired (docs/public/publishing.md §Phase 2)."
 fi
