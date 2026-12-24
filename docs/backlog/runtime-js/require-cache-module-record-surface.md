@@ -47,7 +47,8 @@ it again.
 A static import on the way (`p.cjs` deletes itself, `require('./p.mjs')`, which imports `p.cjs`): Node
 runs the file again; rifty throws `Cannot require() ES Module … in a cycle`.
 
-A static import after the file was loaded again (Node v24.16.0; the same before the
-delete-while-loading fix): `await import('./x.cjs')`, `delete require.cache[file]`, `require('./x.cjs')`, then
-an ES module with `import x from './x.cjs'` — Node the first run's exports and namespace (one module per
-URL); rifty the second run's. A second `import()` gives the first in both.
+The CommonJS main (Node v24.16.0): it deletes itself while loading, requires itself again and later
+`import()`s itself — Node the second run; rifty the first (the main's own run is an import job).
+
+A loading module dropped, loaded again and put back (`stealthy-require` on itself) that then requires an
+ES module importing it: Node `ERR_REQUIRE_CYCLE_MODULE`; rifty its partial exports.

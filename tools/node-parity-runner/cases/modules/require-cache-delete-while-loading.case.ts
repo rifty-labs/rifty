@@ -81,6 +81,31 @@ export default {
         try { require('./inner-throws.cjs'); } catch (error) { exports.caught = error.message; }
       `,
       'assigned.cjs': 'exports.real = true;',
+      // Two ES modules import one file: it runs once, whatever `require.cache` holds.
+      'pair.mjs': `
+        import * as inner from './inner-throws.cjs';
+        import * as gone from './gone.cjs';
+        import * as reloaded from './plain-import.cjs';
+        import * as mocked from './mocked.cjs';
+        export default { inner, gone, reloaded, mocked };
+      `,
+      'pair-2.mjs': `
+        import * as inner from './inner-throws.cjs';
+        import * as gone from './gone.cjs';
+        import * as reloaded from './plain-import.cjs';
+        import * as mocked from './mocked.cjs';
+        export default { inner, gone, reloaded, mocked };
+      `,
+      'gone.cjs': `
+        globalThis.goneRuns = (globalThis.goneRuns ?? 0) + 1;
+        delete require.cache[__filename];
+        exports.run = globalThis.goneRuns;
+      `,
+      'plain-import.cjs': `
+        globalThis.plainImportRuns = (globalThis.plainImportRuns ?? 0) + 1;
+        exports.run = globalThis.plainImportRuns;
+      `,
+      'mocked.cjs': 'exports.run = 0;',
       'required.cjs': `
         globalThis.requiredRuns = (globalThis.requiredRuns ?? 0) + 1;
         exports.run = globalThis.requiredRuns;
@@ -119,6 +144,16 @@ export default {
       console.log('inner throws', text((await import('./inner-throws.cjs')).default));
       require.cache[require.resolve('./assigned.cjs')] = { exports: { assigned: true } };
       console.log('assigned', text((await import('./assigned.cjs')).default));
+      const one = (await import('./pair.mjs')).default;
+      delete require.cache[require.resolve('./plain-import.cjs')];
+      console.log('reloaded', require('./plain-import.cjs').run);
+      require('./mocked.cjs');
+      require.cache[require.resolve('./mocked.cjs')] = { exports: { run: 1 } };
+      const two = (await import('./pair-2.mjs')).default;
+      for (const name of Object.keys(one)) {
+        console.log('pair', name, one[name] === two[name], text(two[name].default), two[name].run);
+      }
+      console.log('runs', globalThis.innerRuns, globalThis.goneRuns, globalThis.plainImportRuns);
       console.log('require first', require('./required.cjs').run, (await import('./required.cjs')).run);
     })();
   `,

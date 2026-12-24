@@ -19,6 +19,13 @@ type CjsImportJob =
       readonly promise: Promise<NamespaceBox>;
     };
 
+/** One file's ES view, as in Node's ESM loader: it outlives the file's `require.cache` record. */
+interface FileNamespace {
+  readonly namespace: Record<string, unknown>;
+  /** An import finished: later ones do not run the file. */
+  loaded: boolean;
+}
+
 interface StaticNameNode {
   readonly names: Set<string>;
   readonly reexports: StaticNameNode[];
@@ -51,7 +58,7 @@ export function createCjsInteropAuthority(options: {
   const { registry, resolver, loadBuiltin } = options;
   const cjsRecord = options.cjsRecord ?? ((id: string) => registry.get(id));
   const importJobs = new Map<string, CjsImportJob>();
-  const primedNamespaces = new Map<string, Record<string, unknown>>();
+  const fileNamespaces = new Map<string, FileNamespace>();
   const builtinIds = new Set<string>();
   const lexCache = new Map<
     string,
@@ -161,15 +168,34 @@ export function createCjsInteropAuthority(options: {
     return promise;
   }
 
+  function fileNamespace(
+    resolved: ResolvedModule,
+    staticNames?: ReadonlySet<string>,
+  ): FileNamespace {
+    let file = fileNamespaces.get(resolved.id);
+    if (!file) {
+      const existing = cjsRecord(resolved.id)?.cjsNamespace;
+      file = {
+        namespace: existing ?? primeCjsNamespace(resolved.kind, staticNames),
+        loaded: existing !== undefined,
+      };
+      fileNamespaces.set(resolved.id, file);
+    }
+    return file;
+  }
+
   function loadedNamespace(
     resolved: ResolvedModule,
     execute: () => unknown,
   ): Record<string, unknown> {
+    // Taken before the run: `invalidate()` during it starts a new one.
+    const file = fileNamespace(resolved);
+    if (file.loaded) return file.namespace;
     const exports = execute() as Record<string, unknown>;
     let record = cjsRecord(resolved.id);
     if (!record || !Object.is(record.exports, exports)) {
-      // A guest dropped the loading module from `require.cache` and required the file again:
-      // the registry holds that later run, or nothing when it threw.
+      // The registry does not hold what `require.cache` answered: a later run of the file, one
+      // that threw, or an entry the guest assigned.
       record = createModuleRecord(resolved.id, resolved.kind);
       record.exports = exports;
       record.state = 'loaded';
@@ -177,7 +203,9 @@ export function createCjsInteropAuthority(options: {
     if (record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
-    return cjsNamespaceFor(record, primedNamespaces.get(resolved.id), knownNames(resolved));
+    cjsNamespaceFor(record, file.namespace, knownNames(resolved));
+    file.loaded = true;
+    return file.namespace;
   }
 
   function importCjs(resolved: ResolvedModule, execute: () => unknown): Promise<NamespaceBox> {
@@ -185,7 +213,7 @@ export function createCjsInteropAuthority(options: {
     if (cachedJob) return cachedJob.promise;
 
     const captured = cjsRecord(resolved.id);
-    const capturedPrimedNamespace = primedNamespaces.get(resolved.id);
+    const file = fileNamespace(resolved);
     let resolveJob!: (box: NamespaceBox) => void;
     let rejectJob!: (error: unknown) => void;
     const promise = new Promise<NamespaceBox>((resolve, reject) => {
@@ -199,11 +227,9 @@ export function createCjsInteropAuthority(options: {
       void Promise.resolve().then(() => {
         try {
           if (captured.state === 'loaded') {
-            resolveJob(
-              boxNamespace(
-                cjsNamespaceFor(captured, capturedPrimedNamespace, knownNames(resolved)),
-              ),
-            );
+            cjsNamespaceFor(captured, file.namespace, knownNames(resolved));
+            file.loaded = true;
+            resolveJob(boxNamespace(file.namespace));
             return;
           }
           if (captured.state === 'errored') {
@@ -257,16 +283,7 @@ export function createCjsInteropAuthority(options: {
     if (resolved.kind === 'esm') {
       throw new Error(`ESM static edge requested a non-ESM namespace: ${resolved.id}`);
     }
-    const record = cjsRecord(resolved.id);
-    if (record?.state === 'loaded' && record.kind !== 'esm') {
-      return cjsNamespaceFor(record, primedNamespaces.get(resolved.id), knownNames(resolved));
-    }
-    let namespace = primedNamespaces.get(resolved.id);
-    if (!namespace) {
-      namespace = primeCjsNamespace(resolved.kind, knownNames(resolved));
-      primedNamespaces.set(resolved.id, namespace);
-    }
-    return namespace;
+    return fileNamespace(resolved, knownNames(resolved)).namespace;
   }
 
   return {
@@ -287,11 +304,11 @@ export function createCjsInteropAuthority(options: {
     invalidate(id) {
       if (id === undefined) {
         importJobs.clear();
-        primedNamespaces.clear();
+        fileNamespaces.clear();
         lexCache.clear();
       } else {
         importJobs.delete(id);
-        primedNamespaces.delete(id);
+        fileNamespaces.delete(id);
         lexCache.delete(id);
       }
     },
