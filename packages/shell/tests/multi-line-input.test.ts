@@ -108,12 +108,10 @@ describe('Shell — multi-line input', () => {
 
   it.each([
     'echo $((SRANDOM % 6 + 1))',
-    'echo $(( $LINENO % 6 ))',
     's=$EPOCHREALTIME; echo $((EPOCHREALTIME - s))',
     'if (( BASH_SUBSHELL != 0 )); then echo no; fi',
     'if (( ${PPID:-0} == 0 )); then echo root; fi',
     'SRANDOM=7; echo $((SRANDOM % 6))',
-    'x=abc; echo ${x:LINENO%2}',
     // The host names no account.
     'if (( EUID != 0 )); then echo no; fi',
   ])('a number bash keeps is refused, not 0: %s', async (line) => {

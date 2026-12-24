@@ -1,8 +1,6 @@
-import { NotImplementedError, primordials, registerBuiltin } from '@riftydev/io';
-import { kIsNodeError } from '@riftydev/io/errors';
-import { format, inspect, readHistogramHook } from '@riftydev/io/internal';
+import { NotImplementedError, nodeInternals, primordials, registerBuiltin } from '@riftydev/io';
+import { inspect, readHistogramHook } from '@riftydev/io/internal';
 import { assertCloneable, markAsUncloneable } from '../internal/clone-marks.ts';
-import { Buffer } from './buffer.ts';
 import createNodePerf from './perf/generated/node-perf.js';
 import { type Repeat, performanceBinding } from './perf/histogram-handle.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
@@ -99,9 +97,11 @@ type Schedule = (run: () => void) => unknown;
 
 export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: object) {
   const bindings: Record<string, unknown> = {
-    buffer: { Buffer },
     timers: { setImmediate: schedule },
-    util: { format, inspect },
+    util: { inspect },
+    'internal/assert': nodeInternals('internal/assert'),
+    'internal/errors': nodeInternals('internal/errors'),
+    'internal/validators': nodeInternals('internal/validators'),
     'internal/event_target': isolateEvents ?? hostEvents,
     'internal/perf/utils': { now, getTimeOriginTimestamp: () => clock.timeOrigin },
     'internal/perf/nodetiming': new Proxy({}, { get: () => engineGap('nodeTiming') }),
@@ -109,7 +109,6 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
       eventLoopUtilization: () => engineGap('eventLoopUtilization'),
     },
     'internal/perf/timerify': () => engineGap('timerify'),
-    'internal/v8/startup_snapshot': { namespace: { isBuildingSnapshot: () => false } },
     // The only WebIDL conversion here is unsigned long, without clamp/enforceRange.
     'internal/webidl': {
       convertToInt: (_name: string, value: number) => primordials.MathTrunc(+value) % 2 ** 32 || 0,
@@ -128,7 +127,6 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
       kClone: Symbol('messaging_clone_symbol'),
       kDeserialize: Symbol('messaging_deserialize_symbol'),
     },
-    'rifty/io-errors': { kIsNodeError },
     'perf/util': {
       kEmptyObject: Object.freeze(Object.create(null)),
       kEnumerableProperty: { __proto__: null, enumerable: true },

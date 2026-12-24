@@ -103,6 +103,11 @@ export class FileOrRemoteBranchError extends Error {
   }
 }
 
+/** Why a branch cannot take its new name: the cause of `branch rename failed`. */
+export class BranchRefusal extends Error {
+  override readonly name = 'BranchRefusal';
+}
+
 /** A revision that names a tree or a file. */
 export class NotCommitError extends Error {
   constructor(oid: string, type: string) {

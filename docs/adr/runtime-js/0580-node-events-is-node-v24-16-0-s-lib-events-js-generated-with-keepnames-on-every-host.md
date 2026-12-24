@@ -336,3 +336,6 @@ whether a collection ran in the boot (median 4.29 MB here, 5.99–6.29 MB `main`
 - 2026-12-23 — Declared rows, host `EventTarget`: «(Node `10`)» holds for a plain `EventTarget` (Node reads
   `defaultMaxListeners` at construction); for an `AbortSignal` Node gives `0` (parity
   `events/get-max-listeners-event-targets`).
+- 2026-12-24 — §Decision 1, 3: `internal/{assert,errors,validators}` are the realm's one copy, no longer
+  statements of this set (ADR-0661); `bindNodeEventsUtil` is `bindNodeInternalsUtil`
+  (`packages/io/src/internals/bindings.ts`), which holds `util` and `internal/v8/startup_snapshot` too.

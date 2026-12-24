@@ -14,6 +14,7 @@ const repo = join(here, '../../..');
 
 const ENTRY = `
 import createNodeStreamCore from './packages/io/src/streams/node/generated/node-streams.js';
+import createNodeErrors from './packages/io/src/internals/generated/node-errors.js';
 import { primordials } from './packages/io/src/primordials/node-primordials.ts';
 import { ZLIB_CONSTANTS } from './packages/io/src/streams/node/zlib-constants.ts';
 
@@ -74,7 +75,7 @@ export function createGuestStreamCore(proc) {
     buffer: () => require('node:buffer'),
     events: () => require('node:events'),
     fs: () => require('node:fs'),
-    'rifty-io/errors': () => ({ kIsNodeError }),
+    'rifty/io-errors': () => ({ kIsNodeError }),
     string_decoder: () => require('node:string_decoder'),
     url: () => require('node:url'),
     util: () => require('node:util'),
@@ -107,6 +108,8 @@ export function createGuestStreamCore(proc) {
         branded(ArrayBufferPrototypeGetByteLength, args[0]) ||
         branded(sharedArrayBufferByteLength, args[0]),
       isArrayBufferView: ArrayBufferIsView,
+      isAsyncFunction: utilTypes.isAsyncFunction,
+      isRegExp: utilTypes.isRegExp,
       isUint8Array: (value) => TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array',
     }),
     'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
@@ -152,7 +155,12 @@ export function createGuestStreamCore(proc) {
     };
   };
 
-  const core = createNodeStreamCore(cached(INTERNAL, 'internalBinding'), cached(MODULES, 'binding'), proc);
+  const internalBinding = cached(INTERNAL, 'internalBinding');
+  const own = cached(MODULES, 'binding');
+  const errors = createNodeErrors(primordials, internalBinding, own, proc);
+  const SHARED = ['internal/assert', 'internal/errors', 'internal/validators'];
+  const bind = (id) => (SHARED.includes(id) ? errors(id) : own(id));
+  const core = createNodeStreamCore(internalBinding, bind, proc);
   return core('stream');
 }
 `;
