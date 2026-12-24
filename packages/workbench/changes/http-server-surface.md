@@ -1,1 +1,2 @@
 - A server the program `unref()`ed no longer keeps its process running; `ref()` restores it.
+- A server a `worker_threads` thread listens on keeps the thread, as Node's, until it closes or is `unref()`ed.

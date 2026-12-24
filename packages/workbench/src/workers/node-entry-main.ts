@@ -283,8 +283,8 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     });
   } else if (launch.kind === 'worker-thread') {
     // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
-    // (a referenced `parentPort` keeps it until terminate()) — then Node's exit.
-    await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY });
+    // (a referenced `parentPort` or a listening server keeps it until terminate()) — then Node's exit.
+    await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop });
     await exitNodeProcessAfterJobs(proc);
   } else {
     // execSync `node <script>` child: Node's natural exit after the loop drains —

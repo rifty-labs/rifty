@@ -15,6 +15,7 @@ import type { ParityCase } from '../../src/types.ts';
  *    partial mutation on `{ y: 2, x: 'bad\nvalue' }` and `['x', 'bad\nvalue']`,
  *    implicit-flush recovery after `writeHead(403, 'bad\nreason')`, ERR_INVALID_HTTP_TOKEN,
  *    ERR_HTTP_INVALID_HEADER_VALUE, ERR_INVALID_CHAR, ERR_INVALID_ARG_VALUE, ERR_INVALID_ARG_TYPE),
+ *  - several values of `Cookie` go out as one line, joined before they are checked,
  *  - immediate commit (headersSent = true, post-writeHead status/statusMessage mutations ignored,
  *    second writeHead throws ERR_HTTP_HEADERS_SENT),
  *  - sync writeHead+flushHeaders+destroy (delivers 200 head + body ECONNRESET) vs
@@ -31,6 +32,7 @@ const c: ParityCase = {
     'validate:ERR_HTTP_INVALID_STATUS_CODE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_HTTP_TOKEN|ERR_HTTP_INVALID_HEADER_VALUE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_ARG_TYPE|ERR_INVALID_ARG_VALUE|{"x-ok":"1","y":2}|false',
     'precedence:prog=ERR_INVALID_HTTP_TOKEN|direct=ERR_INVALID_CHAR|implicit=403|Forbidden|ERR_INVALID_CHAR:ERR_INVALID_CHAR:y|implicit-status=403|Forbidden|ERR_HTTP_INVALID_STATUS_CODE:false:ok',
     'elements:500|Failed|none|ERR_HTTP_INVALID_HEADER_VALUE:false|ERR_HTTP_INVALID_HEADER_VALUE:false|ERR_HTTP_INVALID_HEADER_VALUE:false|ERR_INVALID_CHAR:false',
+    'cookie:a=1; b=2|a=1;|c=3|a=1; b=2|ERR_HTTP_INVALID_HEADER_VALUE:false',
     'commit:403||ERR_HTTP_HEADERS_SENT',
     'destroy:flush=200:ECONNRESET|noflush=req:ECONNRESET',
   ].join('\n'),
@@ -240,6 +242,25 @@ const c: ParityCase = {
           res.end(codes.join('|'));
           break;
         }
+        case '/cookie': {
+          let code = 'OK';
+          try { res.writeHead(200, { Cookie: [undefined] }); } catch (e) { code = e.code + ':' + res.headersSent; }
+          res.writeHead(200, { Cookie: ['a=1', 'b=2'] });
+          res.end(code);
+          break;
+        }
+        case '/cookie-undef':
+          res.writeHead(200, ['cookie', ['a=1', undefined]]);
+          res.end();
+          break;
+        case '/cookie-one':
+          res.writeHead(200, { cookie: ['c=3'] });
+          res.end();
+          break;
+        case '/cookie-set':
+          res.setHeader('Cookie', ['a=1', 'b=2']);
+          res.end();
+          break;
         case '/commit': {
           res.writeHead(403, '');
           let second = 'OK';
@@ -323,6 +344,10 @@ const c: ParityCase = {
 
       const el = await req(port, '/elements');
       console.log('elements:' + [el.status, el.msg, el.headers['set-cookie'] ?? 'none', el.body].join('|'));
+
+      const cookies = [];
+      for (const path of ['', '-undef', '-one', '-set']) cookies.push(await req(port, '/cookie' + path));
+      console.log('cookie:' + cookies.map((c) => c.headers.cookie).join('|') + '|' + cookies[0].body);
 
       const commit = await req(port, '/commit');
       console.log('commit:' + [commit.status, commit.msg, commit.body].join('|'));

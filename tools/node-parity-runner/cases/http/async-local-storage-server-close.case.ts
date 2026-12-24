@@ -30,6 +30,13 @@ export default {
         given.listen(0, '127.0.0.1', () => get(given.address().port, '/'));
         await require('node:events').once(given, 'close');
       }
+      const written = http.createServer((q, s) => S.run('serve', () => {
+        s.writeHead(200, { 'Content-Length': 1 });
+        S.run('admin', () => { written.close(() => console.log('answer written, the closer', g() === 'admin')); s.write('x'); });
+        setTimeout(() => s.end(), 5);
+      }));
+      written.listen(0, '127.0.0.1', () => get(written.address().port, '/'));
+      await require('node:events').once(written, 'close');
       const raw = require('node:net').createServer((k) => k.on('data', () => {
         S.run('/b', () => raw.close(() => { console.log('net, the closer', g() === '/b'); }));
         setTimeout(() => k.end('HTTP/1.1 200 OK\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n'), 5);

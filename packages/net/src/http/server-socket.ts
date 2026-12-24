@@ -11,7 +11,7 @@ import {
   deferTick,
   unpooledCopy,
 } from '@riftydev/io';
-import { runInFrame } from '@riftydev/io/internal';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { framedReply } from '../net.ts';
 import { nodeError } from './client-headers.ts';
 import { responseTick, timerDuration } from './client-socket.ts';
@@ -133,9 +133,12 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
     else signal.addEventListener('abort', left, { once: true });
   }
 
-  /** The program gave the whole answer: neither its reader nor an upload holds the server. */
-  static answered(socket: ServerSocket): void {
-    socket.#hooks.answered();
+  /**
+   * The program gave the whole answer: neither its reader nor an upload holds the server, which may
+   * tell its `'close'` now, in `frame`.
+   */
+  static answered(socket: ServerSocket, frame: typeof asyncContext.c = null): void {
+    runInFrame(frame, socket.#hooks.answered, undefined, []);
   }
 
   /**
@@ -158,7 +161,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
     socket.#exchange = undefined;
     socket._httpMessage = null;
     if (socket.#arrived || socket.writableEnded) socket.destroy();
-    else ServerSocket.answered(socket);
+    else ServerSocket.answered(socket, asyncContext.c);
   }
 
   /** The upload is here in full. */
