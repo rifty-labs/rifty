@@ -6,6 +6,7 @@ const NESTED_BLOCK = { node: { import: null, require: null }, default: './nested
 /** A package asked for by its own name from inside it: its `exports` answer before `node_modules`, for `require` and `import`. */
 export default {
   code: String.raw`const { createRequire } = require('node:module');
+const HERE = require('node:url').pathToFileURL(__dirname + '/').href;
 // An import's miss has another code here (compat modules.md); a refused subpath has Node's.
 const code = ({ code }) => (code === 'ERR_PACKAGE_PATH_NOT_EXPORTED' ? code : 'a miss');
 const get = (load, id) => { try { const m = load(id); return JSON.stringify(m.default ?? m); } catch (e) { return code(e); } };
@@ -33,7 +34,7 @@ const PLACES = {
       let imported;
       try { const m = await load(id); imported = JSON.stringify(m.default); } catch (e) { imported = code(e); }
       let place;
-      try { place = resolve(id).replace(/^file:.*?\/(?=app|scoped|string|plain|nothing|slashed|blocked|array|outside)/, ''); } catch (e) { place = code(e); }
+      try { place = resolve(id).replace(HERE, ''); } catch (e) { place = code(e); }
       console.log(dir, id, '|', get(require, id), '|', imported, '|', place);
     }
   }
