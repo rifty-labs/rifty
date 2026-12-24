@@ -23,14 +23,19 @@ Found reviewing PR #1085 (2026-12-24). Probe over `savedProject()` of
 | no dependencies left, `npm install` | gone |
 
 `prepareInstall`, `prepareEmptyInstall` and the open mark the tree in `staleTrees`; `beforeLink`
-deletes it. ADR-0635 counts `node_modules` as the Workbench's own. When it was written an install
-only wrote over the old tree, so replacing it was the way to a clean one; `removeReplacedPackages`
-now cleans it from what is on disk.
+deletes it. By the code also: an install that storage did not keep counts as a changed one, and after
+an open that failed any `npm install`, with a name too, replaces the tree.
+
+ADR-0635 counts `node_modules` as the Workbench's own. An install then only wrote over the old tree;
+`removeReplacedPackages` now cleans it from what is on disk, so the replacement may no longer be
+needed (this item's inference, not the ADR's).
 
 ## Question
 
-Does the whole replacement stay where the tree is the same project's?
-- (a) It stays, declared.
-- (b) Only a tree of another project is replaced; the rest goes through npm-client's cleanup.
-  Open: files changed or torn inside an unchanged package, which the replacement removes and the
-  cleanup keeps (as npm does); who owns a shared command (ADR-0633).
+When the Workbench opens or reinstalls the same project, does it keep replacing the whole directory?
+- (a) Yes, declared.
+- (b) Only a tree another project left in the same root (its install record names another slug) is
+  replaced; the rest, an install storage did not keep included, goes through npm-client's cleanup.
+  Open: files added inside an unchanged package, which the replacement removes and the cleanup keeps
+  (as npm does; files of the tarball are written anew either way); who owns a shared command
+  (ADR-0633).
