@@ -89,6 +89,7 @@ async function run(input: Input) {
     release();
     await fs.fence();
     const afterLate = await fs.flush();
+    const unprovenAfterSettle = afterLate.anyFailure?.((path) => path === '/a') ?? false;
     // Explicit whole-subtree replacement is a genuine repair; a directory image was not one.
     for (const path of input.scenario === 'rename' ? ['/a', '/b'] : ['/a']) {
       fs.rmSync(path, { recursive: true });
@@ -110,6 +111,7 @@ async function run(input: Input) {
         failed: failed.total,
         stillUnproven,
         afterLate: afterLate.total,
+        unprovenAfterSettle,
         repaired: repaired.total,
         live,
         native,

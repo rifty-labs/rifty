@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { gotoHarness } from './fixtures.ts';
 
-// `real`: the shipped clock; OPFS slower than the deadline leaves no late handle to judge.
+// `real`: the shipped clock; a deadline that expires before the handle is requested leaves no late
+// handle to judge.
 // `held`: the deadline waits for that handle, so the row always judges one.
 for (const clock of ['real', 'held'] as const) {
   test(`native acquisition deadline refuses preferred fallback and closes a late handle before reacquisition (${clock} clock)`, async ({
@@ -38,7 +39,8 @@ for (const clock of ['real', 'held'] as const) {
       phase: 'reported',
       name: 'OpfsPreloadError',
       cause: 'Error: OPFS replica writer admission timed out after 40ms',
-      ...(clock === 'held' ? { deadlineFired: true, lateHandle: true } : {}),
+      deadlineArmed: true,
+      ...(clock === 'held' ? { lateHandle: true } : {}),
     });
     expect(result.recovered).toEqual({
       phase: 'reacquired',

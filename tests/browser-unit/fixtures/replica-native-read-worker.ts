@@ -99,6 +99,7 @@ async function run(input: Input) {
     const remove = FileSystemDirectoryHandle.prototype.removeEntry;
     const slice = Blob.prototype.slice;
     const arrayBuffer = Blob.prototype.arrayBuffer;
+    const createWritable = FileSystemFileHandle.prototype.createWritable;
     const contentSlices = new WeakSet<Blob>();
     let release!: () => void;
     let reached!: () => void;
@@ -168,7 +169,21 @@ async function run(input: Input) {
         (await competing).fsSync.closeAll();
         return { acquiredBeforeRead, read, reacquired: true };
       }
+      const published = new Promise<void>((resolve) => {
+        FileSystemFileHandle.prototype.createWritable = async function (options) {
+          const stream = await createWritable.call(this, options);
+          const close = stream.close.bind(stream);
+          stream.close = async () => {
+            await close();
+            if (this.name === 'HEAD') resolve();
+          };
+          return stream;
+        };
+      });
       fs.writeFileSync('/b', new TextEncoder().encode('compacted'));
+      // Old segments are reclaimed right after the new HEAD: hold the reader past that point.
+      await published;
+      await new Promise((resolve) => setTimeout(resolve));
       const reported = await fs.flush();
       released = true;
       release();
@@ -185,6 +200,7 @@ async function run(input: Input) {
       return { read, reclaimedEarly, reported: reported.total, clean: clean.total, oldRemoved };
     } finally {
       release();
+      FileSystemFileHandle.prototype.createWritable = createWritable;
       FileSystemDirectoryHandle.prototype.getFileHandle = getHandle;
       FileSystemDirectoryHandle.prototype.removeEntry = remove;
       Blob.prototype.slice = slice;

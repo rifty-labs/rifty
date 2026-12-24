@@ -47,22 +47,18 @@ async function run({ namespace, clock }: Input) {
   };
   const { now } = performance;
   const arm = self.setTimeout;
-  let deadlineFired = false;
+  let deadlineArmed = false;
+  // OPFS slower than the deadline would end the acquisition before there is a late handle.
+  const deliver = (fire: () => void) =>
+    clock === 'held' ? () => void nativeOpen.then(fire) : fire;
+  self.setTimeout = ((fire: () => void, ms?: number) => {
+    if (ms !== DEADLINE_MS) return arm(fire, ms);
+    deadlineArmed = true;
+    return arm(deliver(fire), ms);
+  }) as typeof self.setTimeout;
   if (clock === 'held') {
-    // OPFS slower than the deadline would end the acquisition before there is a late handle.
     const start = performance.now();
     performance.now = () => start;
-    self.setTimeout = ((fire: () => void, ms?: number) =>
-      arm(
-        ms === DEADLINE_MS
-          ? () =>
-              void nativeOpen.then(() => {
-                deadlineFired = true;
-                fire();
-              })
-          : fire,
-        ms,
-      )) as typeof self.setTimeout;
   }
   try {
     await installWorkbenchOwnerStorageAuthority('preferred', {
@@ -75,7 +71,8 @@ async function run({ namespace, clock }: Input) {
       phase: 'reported',
       name: error instanceof Error ? error.name : '',
       cause: rootCause(error),
-      ...(clock === 'held' ? { deadlineFired, lateHandle: opening !== undefined } : {}),
+      deadlineArmed,
+      ...(clock === 'held' ? { lateHandle: opening !== undefined } : {}),
     });
   } finally {
     performance.now = now;
