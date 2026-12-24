@@ -145,7 +145,7 @@ Needs `registryOrigin`, as every load-time twin.
 - ❌ `contentMappers` (tsconfig): the mapper is a process tsc starts, and the wasip1 build starts none:
   its own `pipe: Not implemented on wasip1`.
 - ⚠️ `--listFiles` names the standard library `bundled:///libs/lib.*.d.ts`, not a path in the
-  platform package; `--help` does not wrap to the terminal's width; `tsc -b --verbose` prints UTC times.
+  platform package; `--help` does not wrap to the terminal's width and `--init` shows no TS logo; `tsc -b --verbose` prints UTC times.
 - ❌ Without COI the `vite build` half of a create-vite project's `npm run build` fails, with any `tsc`:
   Vite 8's rolldown needs `SharedArrayBuffer` and says `Cannot find native binding. npm has a bug
   related to optional dependencies` (`backlog/npm-client/rolldown-wasm-shared-memory-ceiling`); the
