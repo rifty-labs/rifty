@@ -120,17 +120,20 @@ it('255 starts nothing more and waits for what runs', async () => {
   expect(log.join(' ')).toBe('+a +b -b -a');
 });
 
-// Live: `printf "1 bad'x" | xargs -n1 false`; `… 'exit 255' 'sleep 1; exit 3' | xargs -P2 -d '\\n' -n1 sh -c`.
-it('the last failure is the status, its own error only without one', async () => {
+// Live: `printf "1 bad'x" | xargs -n1 false`; `… 'exit 255' 'sleep 1; exit 3' | xargs -P2 -d '\\n' -n1 sh -c`,
+// and with a third line, which waits for a place and is not run.
+it('the highest failure is the status, the last one after a command was not started for it', async () => {
   const quote = await shell().run('xargs -n1 false', { stdin: given("1 bad'x") });
   expect(quote.stderr).toContain('unmatched single quote');
   expect(quote.exitCode).toBe(123);
-  for (const [statuses, status] of [
-    [[255, 3], 123],
-    [[3, 255], 124],
+  for (const [input, statuses, status] of [
+    ['a b', [255, 3], 124],
+    ['a b', [3, 255], 124],
+    ['a b c', [255, 3], 123],
+    ["a b 'c", [255, 3], 124],
   ] as const) {
     const { sh, end, settle } = slow();
-    const run = sh.run('xargs -n1 -P 2 slow', { stdin: given('a b') });
+    const run = sh.run('xargs -n1 -P 2 slow', { stdin: given(input) });
     await settle();
     await end('a', statuses[0]);
     await end('b', statuses[1]);

@@ -222,8 +222,9 @@ const EMPTY: StdinReader = { read: async () => null };
 const TURN = 50;
 
 class Run {
-  /** The last failure's. */
+  /** The highest of the failures', but the last one's once one of them kept a command from starting. */
   private status = 0;
+  private cut = false;
   /** Nothing more starts. */
   private stopped = false;
   private thrown?: { readonly error: unknown };
@@ -329,6 +330,7 @@ class Run {
       await new Promise((resume) => setTimeout(resume));
       this.turn = Date.now();
     }
+    this.cut = this.stopped;
     if (this.stopped || this.thrown || ctx.signal?.aborted) throw new Stop(0);
     if (trace) ctx.stderr.write(`${words.map(shellEscape).join(' ')}\n`);
     const [name, ...args] = words;
@@ -337,7 +339,7 @@ class Run {
     if (typeof program !== 'function') {
       const { denied } = program;
       const why = denied ? 'Permission denied' : 'No such file or directory';
-      this.status = denied ? 126 : 127;
+      this.failed(denied ? 126 : 127);
       this.fail(`${name}: ${why}`);
     }
     const child: Promise<void> = this.child(name!, program, args)
@@ -360,13 +362,17 @@ class Run {
     const { code, signal } = typeof result === 'number' ? { code: result, signal: null } : result;
     if (signal !== null) {
       this.say(`${name}: terminated by signal ${shellCommandExitCode(result) - 128}`);
-      this.status = 125;
+      this.failed(125);
       this.stopped = true;
     } else if (code === 255) {
       this.say(`${name}: exited with status 255; aborting`);
-      this.status = 124;
+      this.failed(124);
       this.stopped = true;
-    } else if (code !== 0) this.status = 123;
+    } else if (code !== 0) this.failed(123);
+  }
+
+  private failed(status: number): void {
+    this.status = this.cut ? status : Math.max(this.status, status);
   }
 }
 
