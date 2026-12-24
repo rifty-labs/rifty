@@ -832,6 +832,18 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
         .git('update-ref', 'refs/remotes/origin/f', 'other'),
   ],
   'a short id in capitals': ['checkout 434466E'],
+  'a tag of a tree, detached': ['checkout --detach far', (r) => r.git('tag', 'far', 'HEAD^{tree}')],
+  'a tag of a tree, detached, switch': [
+    'switch --detach far',
+    (r) => r.git('tag', 'far', 'HEAD^{tree}'),
+  ],
+  'a branch the other remote leaves out': [
+    'checkout far',
+    (r) =>
+      twoRemotes(r)
+        .git('config', '--add', 'remote.up.fetch', '^refs/heads/far')
+        .git('config', 'checkout.defaultRemote', 'origin'),
+  ],
   'tracking off': ['checkout far', (r) => r.git('config', 'branch.autoSetupMerge', 'false')],
   'guessing off, switch': ['switch far', (r) => r.git('config', 'checkout.guess', 'false')],
   'a name nobody has': ['checkout nope'],
@@ -967,6 +979,10 @@ it.each([
   '+refs/heads/*/*:refs/remotes/origin/*/*',
   '+refs/heads/*:refs/remotes/origin/*:x',
   '+refs/heads/a..b:refs/remotes/origin/far',
+  '^refs/heads/other:',
+  '^',
+  '^1111111111111111111111111111111111111111',
+  'refs/heads/other:@',
 ])('a fetch line git cannot read, %s: refused as by git, the files stay', async (line) => {
   for (const form of ['checkout -f far', 'checkout f', 'switch far']) {
     const { git, rifty } = await both(
@@ -974,6 +990,26 @@ it.each([
       form,
     );
     expect(git.err, form).toBe(`fatal: invalid refspec '${line}'\n`);
+    expect(rifty, form).toEqual(git);
+  }
+});
+
+it.each([
+  '+refs/heads/v2./x:refs/remotes/origin/v2./x',
+  '+refs/pull/*/head:refs/remotes/origin/pr/*',
+  '+refs/tags/*:refs/tags/*',
+  'refs/heads/main',
+  'HEAD:refs/remotes/origin/HEAD',
+  '+HEAD',
+  'main:refs/remotes/origin/main',
+  '+refs/heads/rel-*-x:refs/remotes/origin/rel-*-x',
+  '^refs/heads/dependabot/*',
+])('a fetch line %s beside the usual one is no obstacle', async (line) => {
+  for (const form of ['checkout far', 'checkout nope']) {
+    const { git, rifty } = await both(
+      (r) => r.git('config', '--add', 'remote.origin.fetch', line),
+      form,
+    );
     expect(rifty, form).toEqual(git);
   }
 });
@@ -1000,21 +1036,34 @@ it('a branch a ^ line leaves out is refused by name; other names go as in git', 
   expect(near.rifty).toEqual(near.git);
 });
 
-it.each(['branch rescue HEAD', 'branch -d other', 'branch -m other mine'])(
-  '%s is refused aloud and changes nothing',
-  async (form) => {
-    const { rifty } = await both((r) => detached(r, 1), form);
-    const { git: before } = await both((r) => detached(r, 1), 'rev-parse HEAD');
-    expect(rifty).toEqual({
-      ...before,
-      code: 128,
-      out: '',
-      err: expect.stringMatching(
-        /^Not implemented: git\.branch\.\w+ .*git checkout -b <name> \[<start>\]/,
-      ),
-    });
-  },
-);
+it.each([
+  'branch rescue HEAD',
+  'branch -d other',
+  'branch -m other mine',
+  'branch -d',
+  'branch --set-upstream-to=origin/far',
+  'branch --unset-upstream',
+  'branch -uorigin/far',
+])('%s is refused aloud and changes nothing', async (form) => {
+  const { rifty } = await both((r) => detached(r, 1), form);
+  const { git: before } = await both((r) => detached(r, 1), 'rev-parse HEAD');
+  expect(rifty).toEqual({
+    ...before,
+    code: 128,
+    out: '',
+    err: expect.stringMatching(
+      /^Not implemented: git\.branch\.[\w-]+ .*git checkout -b <name> \[<start>\]/,
+    ),
+  });
+});
+
+it('checkout of a file and paths where the first leads to a file by its id changes nothing', async () => {
+  const start = (r: Repo) =>
+    r.git('tag', 'same', 'other:f').write('same', 'mine\n').write('f', 'mine\n');
+  const { git, rifty } = await both(start, 'checkout same f');
+  expect(git.code).toBe(128);
+  expect({ ...rifty, err: '' }).toEqual({ ...git, err: '' });
+});
 
 it('checkout ./same restores the file, whatever branch a remote has', async () => {
   const { git, rifty } = await both(

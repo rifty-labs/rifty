@@ -177,8 +177,14 @@ async function fetched({ fs, dir }: Repo) {
       const not = spec.startsWith('^');
       const [branch = '', kept = '', ...rest] = spec.replace(/^[+^]/, '').split(':');
       const stars = [branch, kept].map((side) => side.split('*').length - 1);
-      const named = [branch, kept].every((s) => !s || isRefName(`x/${s.replace('*', 'x')}`));
-      const paired = not ? kept === '' : stars[0] === stars[1];
+      // `v2./x` is a name to git, though not to isomorphic-git.
+      const named = [branch, kept].every(
+        (side) =>
+          !side ||
+          (side !== '@' &&
+            isRefName(`x/${side.replace('*', 'x').replace(/(?<=[^/.])\.\//g, '/')}`)),
+      );
+      const paired = not ? /^\^(?![0-9a-f]{40}$)[^:]+$/i.test(spec) : stars[0] === stars[1];
       if (rest.length > 0 || !named || !paired || (stars[0] as number) > 1) {
         throw new Error(`invalid refspec '${spec}'`);
       }
@@ -220,12 +226,13 @@ export async function guessRemoteBranch(
   }
   if (having.size === 0) return undefined;
   const preferred = (await configOf(repo, 'checkout.defaultRemote')) ?? '';
-  const [only] = having.size > 1 ? [having.get(preferred)] : having.values();
+  const [remote] = having.size > 1 ? [preferred] : having.keys();
+  const only = having.get(remote as string);
   if (only === undefined) throw new RemoteBranchAmbiguityError(name, [...having.keys()]);
   if (file !== undefined && (await fs.promises.lstat(`${dir}/${file}`).catch(absentOnProbe))) {
     throw new FileOrRemoteBranchError(name);
   }
-  for (const remote of having.keys()) assertNotLeftOut(specs, remote, name);
+  assertNotLeftOut(specs, remote as string, name);
   return only;
 }
 

@@ -515,7 +515,7 @@ const matrices = [
       [
         '`branch` / `listBranches` / `currentBranch` / `resolveRef`',
         '⚠️',
-        "`git branch` lists local branches. With a name (`branch <name> [<start>]`, `-d`, `-m`, …) → `NotImplementedError('git.branch.<x>')` (exit 128); `git checkout -b <name> [<start>]` makes a branch (backlog `shell/git-branch-create-silently-ignored`)",
+        "`git branch` lists local branches. The forms that write (`branch <name> [<start>]`, `-d`, `-m`, `-u`, …) → `NotImplementedError('git.branch.<x>')` (exit 128); `git checkout -b <name> [<start>]` makes a branch (backlog `shell/git-branch-create-silently-ignored`)",
       ],
       [
         '`checkout <branch>` / `-b`·`-B <name> [<start>]` / `<commit>` / `--detach [<commit>]` / `-f`',

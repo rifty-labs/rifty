@@ -4,11 +4,15 @@ import type { CommandContext } from '../types.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
-/** `git branch`: the list of local branches. Anything that takes a name is refused. */
+/** The forms that ask for a list; each gets the local branches. */
+const LISTS = /^(-[alrv]+|--(all|list|remotes|verbose|show-current))$/;
+
+/** `git branch`: the list of local branches. Anything that would write is refused. */
 export async function doBranch(g: Git, args: string[], ctx: CommandContext): Promise<number> {
   // TODO(backlog: shell/git-branch-create-silently-ignored)
-  if (args.slice(1).some((arg) => !arg.startsWith('-'))) {
-    const flag = args[1]?.startsWith('-') ? args[1].replace(/^-+/, '') : 'create';
+  const other = args.slice(1).find((arg) => !LISTS.test(arg));
+  if (other !== undefined) {
+    const flag = /^--?([\w-]+)/.exec(other)?.[1] ?? 'create';
     const error = new NotImplementedError(
       `git.branch.${flag}`,
       'a branch is made by `git checkout -b <name> [<start>]`',

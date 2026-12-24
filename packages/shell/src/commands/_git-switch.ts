@@ -9,12 +9,7 @@
 import { StartPointError, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
-import {
-  commitExists,
-  renderCheckoutOrFatal,
-  renderSwitch,
-  revisionExists,
-} from './_git-checkout.ts';
+import { commitExists, renderCheckoutOrFatal, renderSwitch } from './_git-checkout.ts';
 
 /**
  * The facade returned by {@link makeGit}. Its named interface (`Git`) is not on
@@ -120,7 +115,7 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
 
     if (plan.kind === 'detach') {
       const commit = plan.commit ?? 'HEAD';
-      if (!(await revisionExists(g, commit))) return renderInvalidReference(commit, ctx);
+      if (!(await commitExists(g, commit))) return renderInvalidReference(commit, ctx);
       const res = await g.checkout({
         op: 'switch',
         ref: commit,

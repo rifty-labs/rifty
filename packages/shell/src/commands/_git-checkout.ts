@@ -410,7 +410,7 @@ export async function revisionExists(g: Git, rev: string): Promise<boolean> {
   }
 }
 
-/** The same for a target of a switch: a name that leads to a tree or a file refuses. */
+/** The same for checkout and switch: a name that leads to a tree or a file refuses. */
 export async function commitExists(g: Git, rev: string): Promise<boolean> {
   if (await revisionExists(g, rev)) return true;
   await g.resolveRevision(rev).catch((cause: unknown) => {
@@ -554,7 +554,7 @@ export async function prepareCheckout(
     };
   }
   if (plan.kind === 'detach') {
-    if (!(await revisionExists(g, plan.commit))) {
+    if (!(await commitExists(g, plan.commit))) {
       throw new Error(`git checkout: --detach does not take a path argument '${plan.commit}'`);
     }
     return { kind: 'switch', ref: plan.commit, force: plan.force, create: false, detach: true };
@@ -616,7 +616,7 @@ export async function prepareCheckout(
   for (const pathspec of restSpecs) {
     if (hasGlobMeta(pathspec)) throw new NotImplementedError('git.checkout.glob-pathspec');
   }
-  if (await revisionExists(g, first)) {
+  if (await commitExists(g, first)) {
     const firstPathspec = mapPathspec(first);
     if (
       requireSupportedStatusEntries(await g.status()).some((entry) =>
