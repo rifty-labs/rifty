@@ -45,5 +45,10 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - A refused `git commit -a` (nothing to commit) leaves what it staged in the index. Git restores it.
 - `chmod +x a && git add -A`. Git stages the mode, the builtin does not: status has no mode change.
 - A repository inside: git stages it as one entry, or exits 128 if it has no commit. The builtin stages its files.
+- `git add -A` or `git commit -a` after 1000 files are deleted writes the index 1000 times: isomorphic-git takes them out one by one.
+- A file that cannot be read among many, is gone or became a directory since the command began: git exits 128 and adds none, the builtin exits 1 and keeps the batches before it.
 - Two adds at once in a repository without an index yet: the entries of one are lost.
 - `d` is a file in the index and an ignored directory on the disk (rule `d/`): `git add d/a` exits 0 and adds nothing. The builtin exits 1 and calls `d/a` ignored.
+- `git add a/` where `a` is a file: git exits 128 (`did not match any files`), the builtin adds `a`.
+- `e/f` is committed, then `e` is a link to itself. `git commit -a`: git keeps `e/f`, the builtin takes it out of the index.
+  `git add e/g`: git exits 128 (`beyond a symbolic link`), the builtin 1 (`ELOOP`).

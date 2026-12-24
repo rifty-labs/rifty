@@ -206,7 +206,8 @@ async function stageStatusEntries(
   // `100` is out of the index already: `remove` would take the files staged under that name.
   const changed = entries.filter((e) => e.status !== '111' && e.status !== '100');
   for (const e of changed) if (e.status[1] === '0') await g.remove(e.filepath);
-  for (const e of changed) if (e.status[1] !== '0') await g.add(e.filepath, opts);
+  const there = changed.filter((e) => e.status[1] !== '0').map((e) => e.filepath);
+  if (there.length > 0) await g.add(there, opts);
 }
 
 /** Parsed `git commit`. `messages` is one entry per `-m` (git joins them as paragraphs). */
@@ -498,7 +499,12 @@ async function doAdd(
       !plan.update &&
       (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))),
   );
-  for (const { spec } of others) await g.add(spec, { force: plan.force });
+  if (others.length > 0) {
+    await g.add(
+      others.map(({ spec }) => spec),
+      { force: plan.force },
+    );
+  }
   if (ignored.length === 0) return 0;
   ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
   ctx.stderr.write(`${[...new Set(ignored)].sort().join('\n')}\n`);
