@@ -15,7 +15,7 @@ test('files keep their times over a program that replaces the Worker', async ({ 
     const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
     const s = await createSandbox({
       requireCrossOriginIsolation: false,
-      skipServiceWorker: true,
+      serviceWorkerUrl: '/sw.js',
       storage: { persistence: 'ephemeral' },
       toolchain: {
         workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,

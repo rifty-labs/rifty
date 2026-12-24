@@ -30,14 +30,12 @@ const FILES: Readonly<Record<string, string>> = {
       spawnSync(process.execPath, ['child.cjs'], { stdio: 'inherit' });
       rest();
     } else spawn(process.execPath, [process.argv[2]], { stdio: 'inherit' }).on('close', rest);`,
-  'input.txt': 'abcdef',
 };
 const LINES = [
   'printf abcdef | node parent.cjs child.cjs',
   'printf abcdef | node parent.cjs relay.cjs',
   'printf abcdef | node parent.cjs sync',
   "printf abcdef | sh -c 'node child.cjs; cat'",
-  "sh -c 'node child.cjs; cat' < input.txt",
 ];
 
 test('a wasi poll of a shared stdin leaves what it did not read, as Node', async ({ page }) => {

@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
-import { registerWorkerInput } from './worker-stdin-rpc.ts';
+import { decodeRequest, encodeBinaryRequest, encodeRequest } from './ipc/sync-rpc.ts';
+import type { KernelSyncApi } from './shared-globals.ts';
+import { registerWorkerInput, workerInputReader } from './worker-stdin-rpc.ts';
 import { WORKER_INPUT_CAPACITY } from './worker-stdin.ts';
 import {
   bindWorkerStdioOutput,
@@ -117,4 +119,34 @@ it('skips a retired lender when its descendant finishes a later cut', async () =
   expect(parent.input.read(1, false)).toEqual(Uint8Array.of(66));
   expect(parent.input.read(1, false)).toEqual(new Uint8Array());
   parent.dispose();
+});
+
+it("keeps a polled byte and takes a guest's returned bytes over the real request frames", async () => {
+  const rpc = new SyncRpcDispatcher();
+  const caller = {};
+  const { input } = registerWorkerInput(rpc, caller, () => {});
+  // What the ring carries: a JSON frame loses a Uint8Array, a binary one is the payload itself.
+  const send = (frame: Uint8Array) => rpc.dispatch(decodeRequest(frame), caller);
+  const sent: Promise<unknown>[] = [];
+  const reader = workerInputReader({
+    call: (method, payload) => {
+      sent.push(Promise.resolve(send(encodeRequest({ method, payload }))));
+      return null;
+    },
+    callBinary: (method, payload) => {
+      sent.push(Promise.resolve(send(encodeBinaryRequest(method, payload))));
+      return null;
+    },
+  } as KernelSyncApi);
+  input.write(Uint8Array.of(3), () => {});
+  reader.read(8, true, true);
+  reader.giveBack(Uint8Array.of(1, 2));
+  reader.read(8, true);
+  reader.read(8, true);
+  expect(await Promise.all(sent)).toEqual([
+    Uint8Array.of(3),
+    null,
+    Uint8Array.of(1, 2),
+    Uint8Array.of(3),
+  ]);
 });

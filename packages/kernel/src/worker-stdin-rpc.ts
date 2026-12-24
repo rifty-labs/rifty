@@ -1,8 +1,14 @@
-import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
+import type {
+  SyncRpcCallerContext,
+  SyncRpcDispatcher,
+  SyncRpcHandler,
+} from './ipc/sync-dispatch.ts';
 import type { KernelStdioInputReader, KernelSyncApi } from './shared-globals.ts';
 import { WorkerInput } from './worker-stdin.ts';
 
 const METHOD = 'kernel.stdin';
+/** The one request with bytes, so the one binary frame. */
+const GIVE_BACK = { decodeBinaryRequest: (bytes: Uint8Array) => ({ op: 'giveBack', bytes }) };
 interface InputBinding {
   readonly input: WorkerInput;
   dispose(): void;
@@ -18,7 +24,7 @@ export function registerWorkerInput(
   from?: SyncRpcCallerContext,
 ): InputBinding {
   if (!installed.has(dispatcher)) {
-    dispatcher.register(METHOD, (payload, caller) => {
+    const serve: SyncRpcHandler = (payload, caller) => {
       const binding = caller === undefined ? undefined : inputs.get(caller);
       if (!binding)
         throw Object.assign(new Error('worker stdin: closed caller'), { code: 'EBADF' });
@@ -51,7 +57,8 @@ export function registerWorkerInput(
         throw new TypeError('invalid stdin read');
       }
       return binding.input.read(request.length, request.wait, request.keep === true);
-    });
+    };
+    dispatcher.register(METHOD, serve, GIVE_BACK);
     installed.add(dispatcher);
   }
   const input = from ? inputs.get(from)?.input : new WorkerInput(notify);
@@ -79,7 +86,7 @@ export function workerInputReader(api: KernelSyncApi): KernelStdioInputReader {
       api.call(METHOD, { op: 'unwant' });
     },
     giveBack(bytes) {
-      api.call(METHOD, { op: 'giveBack', bytes });
+      api.callBinary(METHOD, bytes);
     },
     close() {
       api.call(METHOD, { op: 'close' });
