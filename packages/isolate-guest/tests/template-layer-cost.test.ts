@@ -20,23 +20,32 @@ beforeAll(async () => {
 });
 afterAll(() => session.disconnect());
 
-/** Blocks `run` runs, all together, and the most-run block of each function. */
-async function cost(run: () => void) {
+/**
+ * Blocks `run` runs, all together, and the most-run block of each function. V8 must report blocks in
+ * each of `sources`, the files under test: a small count of code it does not see would say nothing.
+ */
+async function cost(sources: readonly string[], run: () => void) {
   await session.post('Profiler.takePreciseCoverage');
   run();
   const { result } = await session.post('Profiler.takePreciseCoverage');
   const hottest: Record<string, number> = {};
   let blocks = 0;
+  const seen = new Set<string>();
   for (const { url, functions } of result)
     if (/\/packages\/(isolate-guest|vfs)\/src\//.test(url))
-      for (const { functionName, ranges } of functions)
+      for (const { functionName, ranges, isBlockCoverage } of functions) {
+        if (isBlockCoverage) seen.add(url.slice(url.lastIndexOf('/') + 1));
         for (const { count } of ranges) {
           blocks += count;
           hottest[functionName] = Math.max(hottest[functionName] ?? 0, count);
         }
+      }
+  expect([...seen]).toEqual(expect.arrayContaining([...sources]));
   return { blocks, hottest };
 }
 
+const READER = ['template-layer.ts'];
+const TREE = ['layered-fs-sync.ts', 'memory-backend.ts'];
 const BIG = { maxBytes: 1 << 30 };
 const ROWS = 20_000;
 /** `ROWS` directories beside each other: a template entry for each row. */
@@ -74,18 +83,20 @@ describe('the cost of a layered state, in blocks of code run', () => {
     const rows = rawRows(Array.from({ length: ROWS }, (_, i) => [1, `/r${i}`, wide(i)] as const));
     const state = stateOf(new vfs.LayeredFsSync(index), ROWS, rows);
     let answer = '';
-    const stopped = await cost(() => {
+    const stopped = await cost(READER, () => {
       answer = read(index, state, { maxBytes: 1 << 20 });
     });
     expect(answer).toBe('ERR_FS_SNAPSHOT_TOO_LARGE');
-    const whole = await cost(() => {
+    const whole = await cost(READER, () => {
       answer = read(index, state);
     });
     expect(answer).toBe('accepted');
     // The count sees the loops over the rows, in the reader and in the vfs.
     expect(whole.hottest.readLayeredState).toBeGreaterThanOrEqual(ROWS);
     expect(whole.hottest.fromWire).toBeGreaterThanOrEqual(ROWS);
-    // Seen: 184 139 to the cap (1 row in 10), 2.3 to 2.4 M for all rows.
+    // It stopped at the cap, among the rows (7 528 blocks in the loop), not before them.
+    expect(stopped.hottest.readLayeredState).toBeGreaterThan(1000);
+    // Seen: 137 086 to 184 139 up to the cap, 1.4 to 2.4 M for all rows.
     expect(stopped.blocks).toBeLessThan(400_000);
     expect(whole.blocks).toBeLessThan(5_000_000);
   });
@@ -97,11 +108,11 @@ describe('the cost of a layered state, in blocks of code run', () => {
     for (let i = 0; i < 400_000; i++) rows.set(one, i * one.byteLength);
     const state = stateOf(new vfs.LayeredFsSync(index), 400_000, rows);
     let answer = '';
-    const { blocks } = await cost(() => {
+    const { blocks } = await cost(READER, () => {
       answer = read(index, state, { maxBytes: 64 << 20 });
     });
     expect(answer).toBe('ERR_FS_SNAPSHOT_CORRUPT');
-    expect(blocks).toBeLessThan(400); // seen: 121 to 168
+    expect(blocks).toBeLessThan(400); // seen: 119 to 168
   });
 
   it('a wide hostile state is read in time linear in it: 20 000 rows under a directory of 20 000 files', async () => {
@@ -112,10 +123,11 @@ describe('the cost of a layered state, in blocks of code run', () => {
     const rows = Array.from({ length: ROWS }, (_, i) => [1, `/workspace/r${i}`, wide(i)] as const);
     const state = stateOf(fs, ROWS, rawRows(rows));
     let answer = '';
-    const { blocks } = await cost(() => {
+    const { blocks } = await cost(READER, () => {
       answer = read(index, state);
     });
     expect(answer).toBe('accepted');
+    expect(layer.readLayeredState(vfs, index, state, BIG).rows).toHaveLength(ROWS);
     // Seen: 10.9 to 12.1 M. A stat of the parent per row counts its 20 000 files each time: 400 M.
     expect(blocks).toBeLessThan(25_000_000);
   });
@@ -130,11 +142,11 @@ describe('the cost of a layered state, in blocks of code run', () => {
       fs.renameSync('/workspace/t', '/workspace/n/t');
       fs.renameSync('/workspace/n', '/workspace/t');
     }
-    const renamed = await cost(() => fs.renameSync('/workspace/t', '/workspace/u'));
+    const renamed = await cost(TREE, () => fs.renameSync('/workspace/t', '/workspace/u'));
     expect(() => layer.writeLayeredState(fs, { maxBytes: 64 << 20 })).toThrow(
       expect.objectContaining({ code: 'ERR_FS_SNAPSHOT_TOO_LARGE' }),
     );
-    const removed = await cost(() => fs.rmSync('/workspace/u', { recursive: true }));
+    const removed = await cost(TREE, () => fs.rmSync('/workspace/u', { recursive: true }));
     expect(renamed.blocks).toBeLessThan(600); // seen: 258
     expect(removed.blocks).toBeLessThan(200); // seen: 88
   });
