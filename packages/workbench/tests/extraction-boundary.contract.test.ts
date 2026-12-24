@@ -423,7 +423,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 223 → 226 (ADR-0665): glue/npm-entry.ts, npm's paths out of npm-route.ts, which every start
     // loaded; glue/connected-registry.ts, an import of its own for the bundler;
     // workers/no-coi-command-installs.ts, out of the ratcheted no-COI owner.
-    expect(packageProductionFiles).toHaveLength(226);
+    // 226 → 227 (ADR-0665): glue/installed-lock.ts, the lock of what is in node_modules.
+    expect(packageProductionFiles).toHaveLength(227);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
