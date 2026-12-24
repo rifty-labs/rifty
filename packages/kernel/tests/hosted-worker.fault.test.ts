@@ -197,6 +197,17 @@ describe('a hosted worker_threads Worker', () => {
     expect(workers).toHaveLength(1);
   });
 
+  it('a call to end a thread that has ended does not let its queued request in', () => {
+    const { handle } = start();
+    const [outer] = workers as [HostRealmWorker];
+    hostWorker(null, threads, PLACE);
+    handle.kill('SIGKILL');
+    outer.post({
+      host: { ...(requests[0] as HostWorkerRequest), events: new MessageChannel().port1 },
+    });
+    expect(workers).toHaveLength(1);
+  });
+
   it("a request cannot name another process: the host's pid for the creator wins", () => {
     const { port1 } = new MessageChannel();
     const init = { type: 'init', spec: {} };

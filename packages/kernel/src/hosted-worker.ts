@@ -148,7 +148,7 @@ export function hostWorker(
     const dispatcher = getKernelDispatcher();
     const context = dispatcher.attach(ring, {
       callerPid: pid,
-      canResume: () => siblings.has(id),
+      canResume: () => siblings.get(id) === end,
     });
     serveHostedThreads(context, threads);
     cleanups.unshift(() => dispatcher.detach(ring));
@@ -158,7 +158,7 @@ export function hostWorker(
     worker.addEventListener('message', (ev) => {
       const frame = ev.data as { attestation?: unknown; host?: HostWorkerRequest | null } | null;
       // Guests share this channel: an unattested frame is theirs.
-      if (frame?.attestation !== attestation || !siblings.has(id)) return;
+      if (frame?.attestation !== attestation || siblings.get(id) !== end) return;
       if (frame.host === undefined) relay({ type: 'message', data: frame });
       else hostWorker(frame.host, threads, place);
     });

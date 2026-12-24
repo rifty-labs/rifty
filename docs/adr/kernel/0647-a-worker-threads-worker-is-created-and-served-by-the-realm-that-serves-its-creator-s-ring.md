@@ -53,8 +53,8 @@ creator yields, and its `fs` still needs the creator.
   0.3 → 1.0 ms; time to the first message not separable (median pair −28 ms, quartiles ±500 ms).
 - A thread's `fs` is answered by the owner directly, not relayed by a busy creator, and it shares the
   ESM transform store (ADR-0631): pnpm's threads no longer transform worker.js each.
-- `spawn` children are still nested in their guest parent; a child whose parent is blocked starts its
-  threads when the parent yields, like the child itself, and the end of a thread, asked for or its own,
+- `spawn` children are still nested in their guest parent; a child whose parent is blocked (`execSync`,
+  a wait for a SQLite lock) starts its threads when the parent yields, like the child itself, and the end of a thread, asked for or its own,
   blocks the child until then, as its sync `fs` does
   (`backlog/kernel/spawn-child-waits-for-a-blocked-parent`). ADR-0548 still covers those children.
 - A parent that kills a `spawn` child with starting threads and lets its loop drain now keeps its realm
