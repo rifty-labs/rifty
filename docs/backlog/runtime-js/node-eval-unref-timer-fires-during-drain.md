@@ -18,10 +18,13 @@ effects of an `unref()`'d timer. Sandbox (ADR-0568): a member of the lifecycle c
 `awaitDrain` confirms idleness over two host tasks; an unref'd timer due before that ends runs.
 Node v24.16.0 (`out` writes stdout, `busy(ms)` spins):
 
+- `setTimeout(()=>out('U'),1).unref()` (or 0 ms, or `setInterval`) → Node nothing. No-COI command
+  harness, natural end: rifty `U` 20/20 (#1524 review, 2026-12-24).
 - `setTimeout(()=>out('U'),20).unref()` → Node nothing (0/30). rifty `U` when the confirmation
-  outlasts 20 ms: #935, `no-coi-project-command.test.ts` natural-end rows (a slow runner); with the
-  drain's host turns 30 ms apart (a supplied moment) the entry-throw row escaped 20/20 on `main`
-  before its harness had the worker's active process.
+  outlasts 20 ms. #935's red was the entry-throw row of `no-coi-project-command.test.ts` on a slow
+  runner: its harness lacked the worker's active process, so the throw took the drain's path (with
+  the drain's turns 30 ms apart it escaped 20/20 on `main`; #1524 fixed the harness). Its
+  natural-end rows (20 ms) can still escape the same way.
 - `node -e "setInterval(() => console.log('fired'), 1).unref()"` → Node no output, status 0; isolate
   `fired` 2–3 times (10/10 @ 09337abe3).
 - Same-realm child (2026-12-16): `setTimeout(() => process.exit(42), 0).unref()` exits 42 on
