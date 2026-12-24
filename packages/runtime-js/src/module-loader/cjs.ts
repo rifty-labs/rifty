@@ -1,19 +1,19 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
-import { parse as acornParse } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
+import {
+  asyncToken,
+  collectAsyncContextWraps,
+  installMark,
+  parseNotingAsync,
+} from './async-context-rewrite.ts';
 import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
-import {
-  type CjsAnalysis,
-  type Edit,
-  analyzedCjsSource,
-  applyEdits,
-  cjsHelperNames,
-} from './cjs-source-rewrite.ts';
+import { type CjsAnalysis, analyzedCjsSource, cjsHelperNames } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
+import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
 import { guestFunction } from './realm-function.ts';
@@ -25,6 +25,7 @@ import {
 } from './registry.ts';
 import type { ResolvedModule } from './resolver.ts';
 import type { Resolver } from './resolver.ts';
+import { rewriteScript } from './script-rewrite.ts';
 
 const objectHasOwn = Object.hasOwn;
 const ownDescriptor = Object.getOwnPropertyDescriptor;
@@ -138,35 +139,40 @@ function snippetForSource(source: string, stack: string): string {
 // `eval`: its literal text may spell `import` with an escape.
 const routingToken = /\b(?:Function|import|eval)\b/;
 
-/** Without `functionConstructor`: a script (`node -e` text), whose `Function` is the realm's. */
+/** A script (`node -e` text): its `Function` is the realm's, a syntax error without `import()` V8's to report. */
 export function rewriteCjsSource(
   source: string,
   id: string,
   dynamicImport: string,
-  functionConstructor?: string,
-): string {
-  const edits = cjsRoutingEdits(source, id, dynamicImport, functionConstructor);
-  return edits.length === 0 ? source : applyEdits(source, edits);
+): { source: string; shifts: readonly number[] } {
+  if (!routingToken.test(source)) return rewriteScript(source);
+  const edits = cjsEdits(source, id, dynamicImport);
+  if (edits.length === 0) return { source, shifts: [] };
+  const { body, columnShifts } = applyEdits(source, [edits]);
+  installMark(source, edits);
+  return { source: body, shifts: columnShifts };
 }
 
-/** {@link rewriteCjsSource}'s edits. */
-function cjsRoutingEdits(
+/** The context wraps, then the routing edits. */
+function cjsEdits(
   source: string,
   id: string,
   dynamicImport: string,
   functionConstructor?: string,
-): Edit[] {
-  if (!routingToken.test(source)) return [];
+): readonly EsmEdit[] {
+  const suspends = asyncToken.test(source);
+  if (!suspends && !routingToken.test(source)) return [];
   let program: Program;
+  let suspending: readonly object[];
   try {
-    program = acornParse(source, {
+    ({ program, suspending } = parseNotingAsync(source, {
       ecmaVersion: 'latest',
       sourceType: 'script',
       allowAwaitOutsideFunction: functionConstructor !== undefined,
       allowReturnOutsideFunction: true,
       allowHashBang: true,
       locations: false,
-    }) as Program;
+    }));
   } catch (err) {
     const msg = (err as Error).message ?? String(err);
     throw new ModuleLoadError(
@@ -176,13 +182,19 @@ function cjsRoutingEdits(
       id,
     );
   }
-  return collectRoutingEdits(program, { dynamicImport, functionConstructor, sloppy: true });
+  const routing = collectRoutingEdits(program, {
+    dynamicImport,
+    functionConstructor,
+    evalIn: source,
+    sloppy: true,
+  });
+  return suspends ? [...collectAsyncContextWraps(suspending, source).wraps, ...routing] : routing;
 }
 
 /** What {@link compileCjsSource} compiles of `sourceText`: its helper names and their edits. */
 export function analyzeCjsSource(sourceText: string, filename: string): CjsAnalysis {
   const helpers = cjsHelperNames(sourceText);
-  const edits = cjsRoutingEdits(sourceText, filename, ...helpers);
+  const edits = cjsEdits(sourceText, filename, ...helpers);
   // Own `edits`, `undefined` too: a guest's `Object.prototype` lends none.
   return { helpers, edits: edits.length === 0 ? undefined : edits };
 }
@@ -222,7 +234,8 @@ export function compileCjsSource(
   const known = deps.precomputedCjs?.(sourceText);
   const analysis = known ?? analyzeCjsSource(sourceText, filename);
   const { helpers } = analysis;
-  const source = analyzedCjsSource(sourceText, analysis);
+  const { source, shifts } = analyzedCjsSource(sourceText, analysis);
+  installMark(sourceText, analysis.edits);
   let fn: CjsFactory;
   try {
     fn = compileCjsFactory(
@@ -230,6 +243,7 @@ export function compileCjsSource(
       source,
       filename,
       deps.childGlobal,
+      shifts,
       known !== undefined,
     )(
       dynamicImport,

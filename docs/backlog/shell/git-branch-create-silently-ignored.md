@@ -1,24 +1,21 @@
 ---
 area: shell
 status: draft
-title: git branch <name> silently ignores the name — lists instead of creating
+title: git branch <name> [<start>] does not make a branch
 created: 2026-08-15
-why: real git creates the branch and prints nothing; rifty prints the branch list and exits 0 — a silent stub of branch creation
+why: git's warning about commits left behind advises `git branch <new-branch-name> <id>`; rifty refuses it and names `git checkout -b`
 sources: [PR #260 re-cut 9 fixture debugging]
-code: [packages/shell/src/commands/git.ts]
+code: [packages/shell/src/commands/_git-branch.ts]
 ---
 
 ## Context
 
-`case 'branch': return doBranch(g, ctx);` drops the positional argument:
-`git branch feature-x` prints `* main` and exits 0 while creating NOTHING.
-Real git 2.50.1 creates `refs/heads/feature-x` at HEAD and prints nothing.
-Every downstream consumer that trusts exit 0 then operates on a missing
-branch (observed: fault-suite seeds produced genuine-absence diagnostics that
-masked the storage-failure injection they meant to test). `checkout -b` is
-the working creation path today.
+`git branch` with any name exits 128 with `Not implemented: git.branch.<x>` and changes nothing;
+`checkout -b <name> [<start>]` is the way to make a branch. Until #1417 the name was dropped: the list
+was printed with exit 0.
 
-Contract sketch: `git branch <name>` creates at HEAD (no switch), duplicate
+Contract sketch: `git branch <name> [<start>]` creates at HEAD or the start (no switch, tracking as
+`checkout -b`), duplicate
 name → real git's `fatal: a branch named '<name>' already exists` (exit 128);
 unsupported flags stay loud `NotImplementedError('git.branch.<flag>')`; RED
 first via frozen native fixtures.

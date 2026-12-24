@@ -1381,18 +1381,25 @@ ${kMultilinePrompt.description}` + lines[i]);
           }
         }
         async [kTabComplete](lastKeypressWasTab) {
-          this.pause();
-          const string = StringPrototypeSlice(this.line, 0, this.cursor);
-          let value;
+          const \u00AAc = new \u00AA.s();
           try {
-            value = await this.completer(string);
-          } catch (err) {
-            this[kWriteToOutput](`Tab completion error: ${inspect(err)}`);
-            return;
+            this.pause();
+            const string = StringPrototypeSlice(this.line, 0, this.cursor);
+            let value;
+            try {
+              value = new \u00AA.a(await new \u00AA.w(this.completer(string), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+            } catch (err) {
+              \u00AAc.r;
+              this[kWriteToOutput](`Tab completion error: ${inspect(err)}`);
+              return;
+            } finally {
+              \u00AAc.r;
+              this.resume();
+            }
+            this[kTabCompleter](lastKeypressWasTab, value);
           } finally {
-            this.resume();
+            \u00AAc.x;
           }
-          this[kTabCompleter](lastKeypressWasTab, value);
         }
         [kTabCompleter](lastKeypressWasTab, { 0: completions, 1: completeOn }) {
           if (!completions || completions.length === 0) {
@@ -2920,35 +2927,42 @@ ${kMultilinePrompt.description}`
           }
         }
         async [kInitializeHistory](onReadyCallback) {
+          const \u00AAc = new \u00AA.s();
           try {
-            const hnd = await fs.promises.open(this[kHistoryPath], "a+", 384);
-            await hnd.close();
-            let data;
             try {
-              data = await fs.promises.readFile(this[kHistoryPath], "utf8");
-            } catch (err) {
-              return this[kHandleHistoryInitError](err, onReadyCallback);
-            }
-            if (data) {
-              this[kHistory] = RegExpPrototypeSymbolSplit(/\r?\n+/, data, this[kSize]);
-            } else {
-              this[kHistory] = [];
-            }
-            validateArray(this[kHistory], "history");
-            const handle = await fs.promises.open(this[kHistoryPath], "r+");
-            this[kHistoryHandle] = handle;
-            await handle.truncate(0);
-            this[kContext].on("line", this[kOnLine].bind(this));
-            this[kContext].once("exit", this[kOnExit].bind(this));
-            this[kContext].once("flushHistory", () => {
-              if (!this[kContext].closed) {
-                this[kContext].resume();
-                onReadyCallback(null, this[kContext]);
+              const hnd = new \u00AA.a(await new \u00AA.w(fs.promises.open(this[kHistoryPath], "a+", 384), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+              new \u00AA.a(await new \u00AA.w(hnd.close(), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+              let data;
+              try {
+                data = new \u00AA.a(await new \u00AA.w(fs.promises.readFile(this[kHistoryPath], "utf8"), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+              } catch (err) {
+                \u00AAc.r;
+                return new \u00AA.w(this[kHandleHistoryInitError](err, onReadyCallback)).\u00AA;
               }
-            });
-            await this[kFlushHistory]();
-          } catch (err) {
-            return this[kHandleHistoryInitError](err, onReadyCallback);
+              if (data) {
+                this[kHistory] = RegExpPrototypeSymbolSplit(/\r?\n+/, data, this[kSize]);
+              } else {
+                this[kHistory] = [];
+              }
+              validateArray(this[kHistory], "history");
+              const handle = new \u00AA.a(await new \u00AA.w(fs.promises.open(this[kHistoryPath], "r+"), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+              this[kHistoryHandle] = handle;
+              new \u00AA.a(await new \u00AA.w(handle.truncate(0), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+              this[kContext].on("line", this[kOnLine].bind(this));
+              this[kContext].once("exit", this[kOnExit].bind(this));
+              this[kContext].once("flushHistory", () => {
+                if (!this[kContext].closed) {
+                  this[kContext].resume();
+                  onReadyCallback(null, this[kContext]);
+                }
+              });
+              new \u00AA.a(await new \u00AA.w(this[kFlushHistory](), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+            } catch (err) {
+              \u00AAc.r;
+              return new \u00AA.w(this[kHandleHistoryInitError](err, onReadyCallback)).\u00AA;
+            }
+          } finally {
+            \u00AAc.x;
           }
         }
         [kHandleHistoryInitError](err, onReadyCallback) {
@@ -2970,42 +2984,54 @@ ${kMultilinePrompt.description}`
           this[kTimer] = setTimeout(() => this[kFlushHistory](), kDebounceHistoryMS);
         }
         async [kFlushHistory]() {
-          this[kTimer] = null;
-          if (this[kWriting]) {
-            this[kPending] = true;
-            return;
-          }
-          this[kWriting] = true;
-          const historyData = ArrayPrototypeJoin(this[kHistory], "\n");
+          const \u00AAc = new \u00AA.s();
           try {
-            await this[kHistoryHandle].write(historyData, 0, "utf8");
-            this[kWriting] = false;
-            if (this[kPending]) {
-              this[kPending] = false;
-              this[kOnLine]();
-            } else {
-              this[kIsFlushing] = Boolean(this[kTimer]);
-              if (!this[kIsFlushing]) {
-                this[kContext].emit("flushHistory");
-              }
+            this[kTimer] = null;
+            if (this[kWriting]) {
+              this[kPending] = true;
+              return;
             }
-          } catch (err) {
-            this[kWriting] = false;
-            debug("Error writing history file:", err);
+            this[kWriting] = true;
+            const historyData = ArrayPrototypeJoin(this[kHistory], "\n");
+            try {
+              new \u00AA.a(await new \u00AA.w(this[kHistoryHandle].write(historyData, 0, "utf8"), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+              this[kWriting] = false;
+              if (this[kPending]) {
+                this[kPending] = false;
+                this[kOnLine]();
+              } else {
+                this[kIsFlushing] = Boolean(this[kTimer]);
+                if (!this[kIsFlushing]) {
+                  this[kContext].emit("flushHistory");
+                }
+              }
+            } catch (err) {
+              \u00AAc.r;
+              this[kWriting] = false;
+              debug("Error writing history file:", err);
+            }
+          } finally {
+            \u00AAc.x;
           }
         }
         async [kOnExit]() {
-          if (this[kIsFlushing]) {
-            this[kContext].once("flushHistory", this[kOnExit].bind(this));
-            return;
-          }
-          this[kContext].off("line", this[kOnLine].bind(this));
-          if (this[kHistoryHandle] !== null) {
-            try {
-              await this[kHistoryHandle].close();
-            } catch (err) {
-              debug("Error closing history file:", err);
+          const \u00AAc = new \u00AA.s();
+          try {
+            if (this[kIsFlushing]) {
+              this[kContext].once("flushHistory", this[kOnExit].bind(this));
+              return;
             }
+            this[kContext].off("line", this[kOnLine].bind(this));
+            if (this[kHistoryHandle] !== null) {
+              try {
+                new \u00AA.a(await new \u00AA.w(this[kHistoryHandle].close(), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+              } catch (err) {
+                \u00AAc.r;
+                debug("Error closing history file:", err);
+              }
+            }
+          } finally {
+            \u00AAc.x;
           }
         }
         [kReplHistoryMessage]() {
