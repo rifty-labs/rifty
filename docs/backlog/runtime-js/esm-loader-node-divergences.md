@@ -53,6 +53,9 @@ Loud (throws where Node loads, or Node's error under another text):
   Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
   named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
   `runtime-js/esm-per-url-module-identity`.
+- compat modules.md, row "ES module resolution and shapes Node differs on": delete "a package's self-reference by name
+  is `MODULE_NOT_FOUND` (Node loads)", and the note about it in the `exports` (subpaths) row, once PR #1056 (it edits the line
+  above) is on `main`; PR #1387 shipped the self-reference.
 - `exports` targets, silent where a file loads (PR #1387 review, 2026-12-24, parity runner, installed package and own name
   alike; installed: same before that PR): `"ok.js"` (no `./`), `"../up.js"`, `"./node_modules/x.js"` load (Node
   `ERR_INVALID_PACKAGE_TARGET`); `["bad","./ok.js"]` and `"./a%20b.js"` are `MODULE_NOT_FOUND` (Node
