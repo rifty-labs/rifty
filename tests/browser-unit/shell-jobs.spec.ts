@@ -207,6 +207,20 @@ test('npm run dev & of the project whose server the Workbench starts: as any oth
   }
 });
 
+// npm 11.21.3 over dash 0.5.12: `w=143` too.
+test('the script of `npm install &` is the job’s child and ends with it', async ({ page }) => {
+  await boot(page, 'hidden-empty');
+  const manifest = { name: 'app', version: '1.0.0', scripts: { prepare: 'node server.js' } };
+  await writeOwnerFile(page, '/scratch/package.json', JSON.stringify(manifest));
+  const pid = /^\[1\] (\d+)$/mu.exec(await typed(page, 'npm install &'))?.[1];
+  expect(await run(page, 'node port.js OPEN')).toContain('OPEN');
+  expect(await run(page, 'ps -A -o ppid,pid')).toMatch(new RegExp(`^\\s*${pid}\\s+\\d+$`, 'mu'));
+  expect(await run(page, 'kill %1; wait %1; echo "w=$?"; node port.js FREE')).toContain(
+    'w=143\nFREE\n',
+  );
+  expect(await run(page, 'ps')).not.toMatch(/ (node|npm|bash)\n/u);
+});
+
 test('`npm run <script> &` whose program ends by itself ends with its status', async ({ page }) => {
   await boot(page, 'hidden-empty');
   expect(await run(page, 'npm run file > out.txt & wait $!; echo "w=$?"')).toBe('w=0\n');
