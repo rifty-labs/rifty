@@ -96,16 +96,15 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
 let processExitErrorTrapInstalled = false;
 const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
   [];
-// A cursor, not shift() per item: an O(n) drain; back to 0 only after a full one (drainNextTicks).
+// Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
+// 2026-06-05). Reset to 0 only after a full drain (see drainNextTicks).
 let drainHead = 0;
 let promisePatched = false;
 
 /**
- * Per-Worker cwd cell (ADR-0019), a snapshot of the active `ProcessRecord.cwd`.
- * Realm-local module state: one process realm per Worker, so the cell is the
- * single source of truth read by `cwd()`/`getProcessCwd()` and written by
- * `chdir`/`setProcessCwd` AND seeded from `spec.cwd` at construction.
- * Default `/workspace` matches the runtime VFS bootstrap convention.
+ * The cwd cell (ADR-0019): a snapshot of the active `ProcessRecord.cwd`, one per Worker as its
+ * process is. Read by `cwd()`/`getProcessCwd()`, written by `chdir`/`setProcessCwd`, seeded from
+ * `spec.cwd` at construction. `/workspace` is the runtime VFS bootstrap's.
  */
 let currentCwd = '/workspace';
 
@@ -135,8 +134,9 @@ function installProcessExitErrorTrap(): void {
 const reflectApply = Reflect.apply;
 
 function drainNextTicks(): void {
-  // `.length` is re-read each iteration, never a snapshot: items enqueued mid-drain (nextTick
-  // inside nextTick) are processed.
+  // Re-read `.length` each iteration so items enqueued mid-drain (nextTick from
+  // inside nextTick) are processed — same as the old shift()-until-empty loop.
+  // Do NOT snapshot the array.
   while (drainHead < nextTickQueue.length) {
     const item = nextTickQueue[drainHead++];
     if (!item) continue;
