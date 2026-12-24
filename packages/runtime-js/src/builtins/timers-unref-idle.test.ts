@@ -6,17 +6,30 @@
  * exits (no task between): no process here, so what outlives it goes on, as a server's would.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { awaitDrain, ref, resetKeepalive, unref } from '../internal/event-loop-keepalive.ts';
-import { clearTimeout, setInterval, setTimeout } from './timers.ts';
+import {
+  awaitDrain,
+  drainProgramEntry,
+  ref,
+  resetKeepalive,
+  unref,
+} from '../internal/event-loop-keepalive.ts';
+import { clearTimeout, setImmediate, setInterval, setTimeout } from './timers.ts';
 
 const hostSetTimeout = globalThis.setTimeout;
 const wait = (ms: number) => new Promise<void>((resolve) => hostSetTimeout(resolve, ms));
+const busy = (ms: number) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end);
+};
 
 afterEach(() => resetKeepalive());
 
 function drain(hasRef?: () => boolean) {
   const ticks: Array<() => void> = [];
-  const drained = awaitDrain({ hasRef, scheduleMacrotask: (tick) => ticks.push(tick) });
+  const drained = awaitDrain({
+    hasRef,
+    scheduleMacrotask: (tick) => ticks.push(tick),
+  });
   return { drained, tick: () => ticks.shift()!() };
 }
 
@@ -42,13 +55,70 @@ describe('unref timers at an idle loop (#935)', () => {
     },
   );
 
+  it('released in a later microtask of the task that armed it, past its due time: it never runs', async () => {
+    const ran: string[] = [];
+    const timer = setTimeout(() => ran.push('U'), 1) as unknown as {
+      unref(): unknown;
+    };
+    await Promise.resolve(); // Node's loop time holds through the task's microtasks
+    busy(20);
+    timer.unref();
+    const { drained, tick } = drain();
+    tick();
+    await wait(20);
+    tick();
+    await drained;
+    expect(ran).toEqual([]);
+    clearTimeout(timer);
+  });
+
+  it('a caller hold that revives the idle loop runs the parked timer', async () => {
+    const ran: string[] = [];
+    let listening = false;
+    (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
+    const { drained, tick } = drain(() => listening);
+    tick();
+    await wait(20);
+    expect(ran).toEqual([]);
+    listening = true; // a server listens: no handle counted, the drain sees the hold
+    tick();
+    await wait(20);
+    expect(ran).toEqual(['U']);
+    listening = false;
+    tick();
+    tick();
+    await drained;
+  });
+
+  it.each([
+    [1, ['I', 'U']],
+    [15, ['I']],
+  ] as const)(
+    'released by the last immediate, busy 10 ms: one due in %i ms runs if due before the turn ends',
+    async (ms, expected) => {
+      // Node's timers pass that ends the check phase reads the time after its callbacks.
+      const ran: string[] = [];
+      const { drained, tick } = drain();
+      setImmediate(() => {
+        (setTimeout(() => ran.push('U'), ms) as unknown as { unref(): unknown }).unref();
+        busy(10);
+        ran.push('I');
+      });
+      await wait(30);
+      expect(ran).toEqual(expected);
+      tick();
+      tick();
+      await drained;
+    },
+  );
+
   it('ref work that lands during the confirmation revives the loop: the due unref timer runs first', async () => {
     const ran: string[] = [];
     (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
     const { drained, tick } = drain();
     tick();
     await wait(20);
-    setTimeout(() => ran.push('R'), 5);
+    setTimeout(() => ran.push('R'), 0); // as soon as the parked one: Node's pass runs U first
     tick(); // held again: the drain goes on
     await wait(30);
     expect(ran).toEqual(['U', 'R']);
@@ -59,13 +129,14 @@ describe('unref timers at an idle loop (#935)', () => {
 
   it('a ref handle that outlives the due time runs it; so does a caller hold', async () => {
     const ran: string[] = [];
+    let listening = false;
+    const { drained, tick } = drain(() => listening);
     ref();
     (setTimeout(() => ran.push('U1'), 1) as unknown as { unref(): unknown }).unref();
     await wait(20);
     unref();
-    let listening = true;
+    listening = true;
     (setTimeout(() => ran.push('U2'), 1) as unknown as { unref(): unknown }).unref();
-    const { drained, tick } = drain(() => listening);
     tick();
     await wait(20);
     expect(ran).toEqual(['U1', 'U2']);
@@ -73,5 +144,143 @@ describe('unref timers at an idle loop (#935)', () => {
     tick();
     tick();
     await drained;
+  });
+
+  it.each(['before', 'after'] as const)(
+    'released in the entry past its due time, the drain begun %s: it never runs',
+    async (begun) => {
+      const ran: string[] = [];
+      const pending = begun === 'before' ? drain() : undefined;
+      const timer = setTimeout(() => ran.push('U'), 1) as unknown as {
+        unref(): unknown;
+      };
+      busy(20);
+      timer.unref(); // Node's loop starts dead: no timers pass
+      const { drained, tick } = pending ?? drain();
+      await wait(20);
+      tick();
+      tick();
+      await drained;
+      expect(ran).toEqual([]);
+      clearTimeout(timer);
+    },
+  );
+
+  it.each(['a job after it ran', 'its last statement'] as const)(
+    'a program entry loaded over later turns, its hold released in %s: it never runs',
+    async (released) => {
+      // The shared realm's entry import holds the loop until a job after the evaluation (ADR-0594 §7).
+      const ran: string[] = [];
+      const ticks: Array<() => void> = [];
+      let evaluated!: () => void;
+      const drained = drainProgramEntry(
+        new Promise<void>((resolve) => {
+          evaluated = resolve;
+        }),
+        {
+          scheduleMacrotask: (tick) => ticks.push(tick),
+        },
+      );
+      ref();
+      ticks.shift()!(); // the drain's turn while the entry loads
+      await wait(1);
+      (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
+      busy(20);
+      if (released === 'its last statement') unref();
+      evaluated();
+      if (released === 'a job after it ran') queueMicrotask(unref);
+      await wait(20);
+      ticks.shift()!();
+      ticks.shift()!();
+      await drained;
+      expect(ran).toEqual([]);
+    },
+  );
+
+  it('released by a host callback after the entry, busy past its due time: it runs', async () => {
+    // Node's timers pass that ends the loop turn reads the time after the I/O callback (fs-busy-past-due).
+    await wait(30); // earlier rows' host timers fire first: no loop turn but the drain's below
+    const ran: string[] = [];
+    const { drained, tick } = drain();
+    ref(); // a host operation, as fs.promises
+    tick(); // the drain's turn: held
+    hostSetTimeout(() => {
+      busy(10);
+      unref();
+    }, 0); // first: the timer below comes due while it runs
+    (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
+    await wait(30);
+    expect(ran).toEqual(['U']);
+    tick();
+    tick();
+    await drained;
+  });
+
+  it('released by a timer callback that stays busy past its due time: it never runs', async () => {
+    // Node's pass reads the time once, before the callback.
+    const ran: string[] = [];
+    const { drained, tick } = drain();
+    setTimeout(() => {
+      (setTimeout(() => ran.push('U'), 3) as unknown as { unref(): unknown }).unref();
+      busy(10);
+      ran.push('R');
+    }, 1);
+    await wait(30);
+    expect(ran).toEqual(['R']);
+    tick();
+    tick();
+    await drained;
+  });
+});
+
+/** The keepalive's clock (`performance.now`): a reading the OS supplies. */
+const clock = (globalThis as unknown as Record<symbol, { hostNow: () => number }>)[
+  Symbol.for('rifty.runtime-js.event-loop-keepalive.v1')
+]!;
+
+describe('loop time of a timer pass (libuv: at least its due time, never back)', () => {
+  // A host timer may fire while the clock still reads before its due time (Node's ms timers vs
+  // `performance.now`); a firing timer's pass is at its due time all the same.
+  type Stamped = { unref(): unknown; _idleStart: number };
+  function sameDue() {
+    const ran: string[] = [];
+    const pending = drain();
+    const r = setTimeout(() => {
+      ran.push('R');
+      (setTimeout(() => ran.push('L'), 1) as unknown as Stamped).unref();
+    }, 1) as unknown as Stamped;
+    const u = setTimeout(() => ran.push('U'), 1) as unknown as Stamped;
+    u.unref();
+    // Armed across a ms boundary, U is due a ms later: Node's pass leaves it too.
+    return { ran, same: r._idleStart === u._idleStart, ...pending };
+  }
+
+  it('the clock still reads the arming time when both fire: U of the same due runs, L armed in R waits', async () => {
+    const real = clock.hostNow;
+    clock.hostNow = () => 1000.5;
+    try {
+      const { ran, drained, tick } = sameDue();
+      await wait(15);
+      expect(ran).toEqual(['R', 'U']);
+      tick();
+      tick();
+      await drained;
+    } finally {
+      clock.hostNow = real;
+    }
+  });
+
+  it('on the real clock, 300 times', async () => {
+    let wrong = 0;
+    for (let i = 0; i < 300; i++) {
+      const { ran, same, drained, tick } = sameDue();
+      await wait(4);
+      if (same && ran.join() !== 'R,U') wrong++;
+      tick();
+      tick();
+      await drained;
+      resetKeepalive();
+    }
+    expect(wrong).toBe(0);
   });
 });

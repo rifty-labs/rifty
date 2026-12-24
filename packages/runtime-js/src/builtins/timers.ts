@@ -8,11 +8,13 @@ import {
 } from '@riftydev/io/internal';
 import { AbortError } from '../internal/abort-error.ts';
 import {
+  enterTimerPass,
   ref as keepaliveRef,
   unref as keepaliveUnref,
+  leaveTimerPass,
   loopIdleSince,
-  loopNow,
-  loopTimeAtLeast,
+  loopTime,
+  loopTurn,
   parkUntilLoopHeld,
 } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
@@ -41,7 +43,6 @@ interface HostTimerRefHooks {
 // Capture host timers BEFORE installTimerGlobals can overwrite globals.
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
-const now = performance.now.bind(performance);
 const max = Math.max;
 const create = Object.create;
 const SafeSet = primordials.SafeSet as SetConstructor;
@@ -231,7 +232,7 @@ class Timeout {
     if (this.#retired) return;
     const revive = this.#raw === null;
     this.#disarm();
-    const time = trunc(now());
+    const time = loopTime();
     const stamp = start ?? time;
     const delay = zero ? 0 : max(1, ms + stamp - time);
     // Held first: a loop it revives runs its parked timers ahead of it, as Node's first timer pass.
@@ -249,7 +250,7 @@ class Timeout {
     }
     this._idlePrev = this._idleNext = new TimersList(ms);
     this._idleStart = stamp;
-    this.#due = loopNow() + max(1, delay);
+    this.#due = stamp + ms; // Node's expiry
   }
 
   /** Node runs an unref'd timer from a held loop only: due after the loop went idle, it waits (#935). */
@@ -317,33 +318,37 @@ class Timeout {
       return (timer: Timeout) => {
         if (timer.#parks()) return;
         const scope = timer.#scope;
-        // A ref'd one idles the loop here: an unref'd one of the same due time still runs.
-        loopTimeAtLeast(timer.#due);
-        timer.#disarm();
-        timer._idlePrev = timer._idleNext = null;
-        const callback = timer._onTimeout;
-        if (isActiveProcessExiting() || !callback) {
-          if (timer.#raw === undefined) destroy(timer);
-          return;
-        }
-        const start = timer._repeat ? trunc(now()) : undefined;
-        const previous = scope.currentId;
-        scope.currentId = timer.#id;
-        const frame = asyncContext.c;
-        asyncContext.c = (timer[contextFrame] as object | undefined) ?? null;
+        // A ref'd one idles the loop at this pass's time: an unref'd one of the same due time still runs.
+        enterTimerPass(timer.#due);
         try {
-          const args = timer._timerArgs;
-          if (args === undefined && typeof callback !== 'function')
-            throw new primordials.TypeError('timer._onTimeout is not a function');
-          reflectApply(callback, timer, args === undefined ? [] : args);
+          timer.#disarm();
+          timer._idlePrev = timer._idleNext = null;
+          const callback = timer._onTimeout;
+          if (isActiveProcessExiting() || !callback) {
+            if (timer.#raw === undefined) destroy(timer);
+            return;
+          }
+          const start = timer._repeat ? loopTime() : undefined;
+          const previous = scope.currentId;
+          scope.currentId = timer.#id;
+          const frame = asyncContext.c;
+          asyncContext.c = (timer[contextFrame] as object | undefined) ?? null;
+          try {
+            const args = timer._timerArgs;
+            if (args === undefined && typeof callback !== 'function')
+              throw new primordials.TypeError('timer._onTimeout is not a function');
+            reflectApply(callback, timer, args === undefined ? [] : args);
+          } finally {
+            asyncContext.c = frame;
+            scope.currentId = previous;
+            const repeat = timer._repeat;
+            if (repeat && timer._idleTimeout !== -1 && !isActiveProcessExiting()) {
+              timer._idleTimeout = repeat;
+              timer.#arm(trunc(repeat), start);
+            } else if (timer.#raw === undefined) destroy(timer);
+          }
         } finally {
-          asyncContext.c = frame;
-          scope.currentId = previous;
-          const repeat = timer._repeat;
-          if (repeat && timer._idleTimeout !== -1 && !isActiveProcessExiting()) {
-            timer._idleTimeout = repeat;
-            timer.#arm(trunc(repeat), start);
-          } else if (timer.#raw === undefined) destroy(timer);
+          leaveTimerPass();
         }
       };
     }
@@ -472,6 +477,7 @@ function runImmediateTurn(id: number): void {
   const item = immediates.get(id);
   if (item === undefined) return;
   immediates.delete(id);
+  loopTurn();
   keepaliveUnref();
   if (immediates.size === 0) unrefImmediateHost?.();
   // A dying process runs no later task (a host turn can come before its terminal lands).
@@ -514,6 +520,7 @@ if (ioChannel && ioPort) {
     const run = ioCompletions.get(event.data);
     if (run === undefined) return;
     ioCompletions.delete(event.data);
+    loopTurn();
     keepaliveUnref();
     if (ioCompletions.size === 0) ioPort.unref?.();
     run();
@@ -557,6 +564,7 @@ export function pollCallbackQueue(): (run: () => void) => void {
     keepaliveRef();
     postTask(
       () => {
+        loopTurn();
         keepaliveUnref();
         if (isActiveProcessExiting()) return;
         try {

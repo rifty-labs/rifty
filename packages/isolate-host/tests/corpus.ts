@@ -130,7 +130,8 @@ export const CORPUS: readonly Row[] = [
     label: 'interval-cleared',
     code: 'let n = 0; const t = setInterval(() => { n++; if (n === 3) { clearInterval(t); console.log(n) } }, 2)',
   },
-  // #935: an unref'd timer due once nothing holds the loop never runs; held or revived, it runs.
+  // #935: an unref'd timer due once nothing holds the loop never runs; held, revived or due before the
+  // last immediate returns, it runs.
   {
     label: 'unref-timer-at-idle',
     code: "setInterval(() => console.log('i'), 1).unref(); setTimeout(() => console.log('t'), 0).unref(); console.log('end')",
@@ -138,6 +139,15 @@ export const CORPUS: readonly Row[] = [
   {
     label: 'unref-timer-armed-last',
     code: "setTimeout(() => { console.log('r'); setTimeout(() => console.log('late'), 0).unref() }, 1)",
+  },
+  {
+    label: 'unref-timer-released-in-job',
+    code: "const t = setTimeout(() => console.log('u'), 1); queueMicrotask(() => { const end = Date.now() + 20; while (Date.now() < end); t.unref() })",
+  },
+  // No output in the immediate: Node's pipe write would hold its loop a turn longer.
+  {
+    label: 'unref-timer-last-immediate',
+    code: "setImmediate(() => { setTimeout(() => console.log('u'), 1).unref(); const end = Date.now() + 10; while (Date.now() < end); })",
   },
   {
     label: 'unref-timer-held',

@@ -36,6 +36,8 @@ const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const reflectApplyPrimordial = Reflect.apply;
+const mathMaxPrimordial = Math.max;
+const mathTruncPrimordial = Math.trunc;
 
 interface KeepaliveState {
   refCount: number;
@@ -45,10 +47,14 @@ interface KeepaliveState {
   nodeEvalDirectTerminalPending: boolean;
   /** `unhandledrejection` events seen: a handler may leave another (`exitNodeProcessAfterJobs`). */
   rejectionEvents: number;
-  /** The loop time `refCount` last reached 0 in, or a caller hold was last seen in. */
+  /** The loop time of Node's last timers pass before `refCount` reached 0 (`idle`). */
   idleSince: number;
-  /** This host task's loop time; null once its microtasks start. */
-  taskNow: number | null;
+  /** The running timer callback's pass time (`enterTimerPass`); null outside one. */
+  pass: number | null;
+  /** Host turns begun (`loopTurn`); the one the pending drain began in; the one `idleSince` waits for. */
+  turn: number;
+  entryTurn: number;
+  idleTurn: number;
   /** The pending drain's caller holds (`DrainOptions.hasRef`); null: no drain judges the loop. */
   holds: (() => boolean) | null;
   /** Due unref'd timers the idle loop did not run (`parkUntilLoopHeld`). */
@@ -103,8 +109,11 @@ function createKeepaliveState(): KeepaliveState {
         nodeEvalDrainOwner: null,
         nodeEvalDirectTerminalPending: false,
         rejectionEvents: 0,
-        idleSince: performance.now(),
-        taskNow: null,
+        idleSince: Number.NEGATIVE_INFINITY,
+        pass: null,
+        turn: 0,
+        entryTurn: 0,
+        idleTurn: 0,
         holds: null,
         parked: [],
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
@@ -129,7 +138,6 @@ const keepaliveState = (): KeepaliveState => STATE;
 /** Increment the active-handle count (timer/immediate/import scheduled); a held loop runs parked timers. */
 export function ref(): void {
   const state = keepaliveState();
-  taskTime(state);
   if (state.refCount++ === 0) runParked(state);
 }
 
@@ -144,46 +152,73 @@ function runParked(state: KeepaliveState): void {
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
 export function unref(): void {
   const state = keepaliveState();
-  if (state.refCount > 0 && --state.refCount === 0) state.idleSince = taskTime(state);
+  if (state.refCount > 0 && --state.refCount === 0) idle(state);
 }
 
 /**
- * libuv's cached loop time: read once per host task, at the first keepalive call in it. A timer
- * armed and a handle released in one task (`setTimeout(f, 1).unref()`, a busy callback) see one
- * time, as Node's timers do.
+ * Node checks its loop is alive after a timers pass: a timer callback's own (its loop time), the one
+ * ending a poll/check turn (when the turn ends), none after the entry (`uv_run` starts dead).
  */
-function taskTime(state: KeepaliveState): number {
-  if (state.taskNow === null) {
-    state.taskNow = state.hostNow();
-    state.hostQueueMicrotask(() => {
-      state.taskNow = null;
-    });
+function idle(state: KeepaliveState): void {
+  if (state.pass !== null) {
+    state.idleSince = state.pass;
+    return;
   }
-  return state.taskNow;
-}
-
-/** This host task's loop time (`performance.now` clock): a timer's due time counts from it. */
-export function loopNow(): number {
-  return taskTime(keepaliveState());
-}
-
-/** A timer runs at its due time or later (libuv's): its task's loop time is at least that. */
-export function loopTimeAtLeast(due: number): void {
-  const state = keepaliveState();
-  if (taskTime(state) < due) state.taskNow = due;
+  const turn = state.turn;
+  state.idleTurn = turn;
+  // When the turn ends, read after the callback that released (a host task would come after a Node
+  // host's due timers); jobs queued behind this one are not counted
+  // (`backlog/runtime-js/unref-timer-final-pass-after-jobs`). The entry's: a drain begun in it.
+  const read = (): void => {
+    if (state.refCount !== 0 || state.idleTurn !== turn) return;
+    state.idleSince =
+      turn === state.entryTurn ? Number.NEGATIVE_INFINITY : mathTruncPrimordial(state.hostNow());
+  };
+  read();
+  state.hostQueueMicrotask(read);
 }
 
 /**
- * When the loop went idle, while a drain judges it so (nothing ref'd, no caller hold); else null.
- * Node runs an unref'd timer only from a held loop: one due after this moment never runs (#935).
+ * The entry's evaluation ends in this turn (a drain begins after it, or its promise settles):
+ * Node's main script, after which a dead loop runs no timers pass.
+ */
+function entryEnds(state: KeepaliveState): void {
+  state.entryTurn = state.turn;
+  if (state.refCount === 0 && state.idleTurn === state.turn)
+    state.idleSince = Number.NEGATIVE_INFINITY;
+}
+
+/** A host turn begins (an immediate, an I/O completion): a release in it is no longer the entry's. */
+export function loopTurn(): void {
+  keepaliveState().turn++;
+}
+
+/** libuv's loop time, in ms: a timer callback's pass time at least (`setTimeout` in it counts from there). */
+export function loopTime(): number {
+  const state = keepaliveState();
+  const now = mathTruncPrimordial(state.hostNow());
+  return state.pass === null ? now : mathMaxPrimordial(now, state.pass);
+}
+
+/** A timer callback runs (until `leaveTimerPass`): its pass's loop time, at least its due time. */
+export function enterTimerPass(due: number): void {
+  const state = keepaliveState();
+  state.turn++;
+  state.pass = mathMaxPrimordial(mathTruncPrimordial(state.hostNow()), due);
+}
+
+export function leaveTimerPass(): void {
+  keepaliveState().pass = null;
+}
+
+/**
+ * The loop time of Node's last timers pass, while a drain judges the loop idle (nothing ref'd, no
+ * caller hold); else null. An unref'd timer due after it never runs: Node's loop has ended (#935).
  */
 export function loopIdleSince(): number | null {
   const state = keepaliveState();
-  const now = taskTime(state);
-  if (state.holds === null || state.refCount > 0) return null;
-  if (!state.holds()) return state.idleSince;
-  state.idleSince = now;
-  return null;
+  if (state.holds === null || state.refCount > 0 || state.holds()) return null;
+  return state.idleSince;
 }
 
 /** An unref'd timer the idle loop did not run: `run` once a handle holds the loop again. */
@@ -429,6 +464,7 @@ export function resetKeepalive(): void {
   state.nodeEvalDirectTerminalPending = false;
   state.holds = null;
   state.parked = [];
+  state.pass = null;
 }
 
 /**
@@ -474,8 +510,9 @@ export interface DrainOptions {
  * class detached promise reach `run()` before the realm is reaped.
  *
  * While it waits, an unref'd timer due after the loop went idle parks (`loopIdleSince`, #935): Node's
- * loop has ended by then. Work that holds the loop again runs it; so does the drain's settling, for a
- * process that lives on (a resident's server) — an exiting one runs no timer.
+ * loop has ended by then. Work that holds the loop again (a handle, a caller hold) runs it; so does
+ * the drain's settling, for a process that lives on (a resident's server) — an exiting one runs no
+ * timer.
  */
 export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   const initialState = keepaliveState();
@@ -486,6 +523,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   }
   const holds = (): boolean => opts.hasRef?.() === true;
   initialState.holds = holds;
+  entryEnds(initialState);
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
   if (nodeEvalDrainLease !== null) initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
   const capMs = opts.capMs ?? DEFAULT_DRAIN_CAP_MS;
@@ -569,6 +607,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     };
     const tick = (): void => {
       const state = keepaliveState();
+      state.turn++;
       if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
         terminal = true;
         resolve();
@@ -604,6 +643,8 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         return;
       }
       idleConfirmed = false;
+      // A caller hold (a server's port) holds the loop without a handle: its parked timers run.
+      runParked(state);
       if (opts.entryPending?.()) start = now();
       if (now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
@@ -635,9 +676,11 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
     void reflectApplyPrimordial(promiseThenPrimordial, entry, [
       () => {
         pending = false;
+        entryEnds(keepaliveState());
       },
       (error: unknown) => {
         pending = false;
+        entryEnds(keepaliveState());
         reject(error);
       },
     ]);
