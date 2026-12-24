@@ -48,6 +48,8 @@ Unit E (PR #482, ADR-0580): `AsyncResource#asyncId()`/`#triggerAsyncId()` now th
 sync-scope `AsyncResource`. Guard: Node's `test-eventemitter-asyncresource.js`, declared on every
 host (`packages/isolate-host/tests/node-events-suite.ts` `DECLARED`, stderr
 `Not implemented: async_hooks.AsyncResource.asyncId`); it goes red when this item gives real ids.
+Its isolate-host row flakes (#984): the throw rejects an unheld promise that isolated-vm #589 may lose
+(`distribution/isolate-host-unhandled-rejection-lost-to-gc`); a real `asyncId` cures it.
 
 ## Next
 

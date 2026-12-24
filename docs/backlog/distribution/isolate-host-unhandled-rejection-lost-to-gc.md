@@ -53,6 +53,19 @@ Mechanism sweep (`fault-classes.md` §Class-kill), 2026-12-09: what on rifty's s
 - shorten the window: a nested isolated-vm epilogue (a synchronous host call, the spike's «fl») reports before the turn's handlers are
   attached — reports a rejection handled later in the turn, Node's opposite; and did not lower the counts (spike, 8 vs 5–7);
 - detect the loss: the record is gone, nothing is left to read.
+
+Recurrences in CI, 2026-12-19..20 (#939, #950, #984), the phase window above: rows that allocate little, each an unheld
+rejection. Measured 2026-12-24 (`a15bd26e4`, linux-x64 WSL, Node v24.16.0, isolated-vm 7.0.2, load 50–90, sandbox `exec`,
+6 concurrent; prelude = escaping small objects allocated before the program, to move the phase; probe not kept):
+- #984, `node-events-suite` `test-eventemitter-asyncresource.js` (vendored; declared `AsyncResource#asyncId`): the declared
+  throw rejects the unheld `.then(common.mustCall())`; lost, Node's harness prints `Mismatched noop function calls…` to
+  stdout at `'exit'` and exits 1. Signature: exit 1, stdout `Mismatched…`, stderr `''`. At `memoryLimitMb` 64 (isolated-vm's
+  own young generation): 3 of 1000. Row untouched; cured by a real `asyncId` (`runtime-js/async-hooks-silent-stubs`).
+- #950, `esm-files` «an unhandled rejection after an awaited import»: default limit 5 of ~7 600 (a full young-generation
+  sweep: 3 of 5600, all in one prelude band, not every run there); at 64: 7 of 1000, its promise held 0 of 1000. The row
+  holds it since (decision 2026-12-06's rule for rows whose subject is the delivery).
+- #939, exit differential `pending:natural/task:zlibStreamWrite:rej [e]`: at 64 0 of 1000, held 0 of 1000 (smaller window);
+  the issue's probe 2 of 8501, a forced GC at the turn's end 5 of 5. Stays unheld (the cells' rule, 2026-12-06).
 History below: the cause and every earlier count.
 
 Cause found and removed for runs without allocation, 2026-11-30 (PR #486 round 6, linux-x64, Node v24.16.0, isolated-vm 7.0.2, load 1–4).
