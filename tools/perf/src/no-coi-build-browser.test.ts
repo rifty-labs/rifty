@@ -181,6 +181,12 @@ const pageFiles = new Map(
  * wall clock since: supplied at the OS boundary, the reading only. The wall moved before this
  * scenario: `Date.now()` read the old wall while the server module loaded. The page reads the wall
  * as it is.
+ *
+ * No row on a real reading reds what the supplied rows here and in `no-coi-build-server.test.ts`
+ * guard: the anchor at module load, `performance.timeOrigin` as the clock, the stamp after the
+ * write, the unbracketed edge. Each needs the wall clock stepped or Node off the CPU at one instant;
+ * Linux gives neither on demand without stepping the machine's clock. `as they are` reds them only
+ * by a race.
  */
 const DRIFT_MS = 10_000;
 
@@ -194,17 +200,18 @@ describe('before ready, read across the page and Node clocks', () => {
     async (_, drift) => {
       const wall = Date.now.bind(Date);
       const timeOrigin = performance.timeOrigin;
-      if (drift !== 0) {
-        Object.defineProperty(performance, 'timeOrigin', {
-          configurable: true,
-          value: timeOrigin + drift,
-        });
-        vi.spyOn(Date, 'now').mockImplementation(() => wall() + drift);
-      }
-      vi.resetModules();
-      const { startBenchServer: start } = await import('./no-coi-build-server.mjs');
-      vi.restoreAllMocks();
       try {
+        if (drift !== 0) {
+          Object.defineProperty(performance, 'timeOrigin', {
+            configurable: true,
+            value: timeOrigin + drift,
+          });
+          vi.spyOn(Date, 'now').mockImplementation(() => wall() + drift);
+        }
+        vi.resetModules();
+        const { startBenchServer: start } = await import('./no-coi-build-server.mjs').finally(() =>
+          vi.restoreAllMocks(),
+        );
         const server = await start({
           files: pageFiles,
           upstream: 'http://127.0.0.1:9/',

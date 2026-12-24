@@ -7,6 +7,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// No row on a real reading reds what these supplied rows guard: `no-coi-build-browser.test.ts`, `DRIFT_MS`.
+
 /**
  * Node off the CPU for `OFF_MS` as it reads the wall clock at an edge, supplied at the OS boundary:
  * the readings only, both clocks `OFF_MS` on from that read (one edge read in 1000 was ≥1 ms wide on
