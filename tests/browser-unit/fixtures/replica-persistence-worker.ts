@@ -177,6 +177,7 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
   let heldUntil = 0;
   let refused = 0;
   let written = 0;
+  const sizes = new Map<string, number>();
   const restore = faultNative(async (name, phase, data) => {
     if (phase !== 'write') return;
     const large = writeSize(data) > room;
@@ -187,6 +188,7 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
       throw new DOMException('no-room', 'QuotaExceededError');
     }
     if (name !== 'HEAD') written += writeSize(data);
+    sizes.set(name, writeSize(data));
   });
   const clock = { now: performance.now, setTimeout: globalThis.setTimeout };
   const results: StepResult[] = [];
@@ -196,9 +198,16 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
     written = 0;
     let failed = 0;
     let unsaved = 0;
+    let most = { segments: 0, bytes: 0 };
     const commit = async () => {
       unsaved = (await fsSync.flush()).total;
       if (unsaved > 0) failed++;
+      const now = await listed();
+      const bytes = now.reduce((sum, id) => sum + (sizes.get(`segment-${id}.bin`) ?? 0), 0);
+      most = {
+        segments: Math.max(most.segments, now.length),
+        bytes: Math.max(most.bytes, bytes),
+      };
     };
     if ('room' in step) {
       room = step.room;
@@ -230,7 +239,7 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
         fsSync.writeFileSync(step.save.replace('*', String(time)), data);
         await commit();
       }
-    results.push({ failed, unsaved, refused, written, segments: (await listed()).length });
+    results.push({ failed, unsaved, refused, written, segments: (await listed()).length, most });
   }
   restore();
   const expected = snapshot(fsSync);

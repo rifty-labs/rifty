@@ -550,6 +550,21 @@ test('the tree is written at 256 segments, from 64 on for garbage as large as it
   expect(small.map(({ segments }) => segments)).toEqual([2, 3, 4, 64, 1]);
 });
 
+test('while the disk has room, an opening reads at most 256 segments and twice the tree', async ({
+  page,
+}) => {
+  const [tree, old] = [6 * MB, 0.9 * MB];
+  const results = await steps(page, [
+    { save: '/tree.bin', size: tree },
+    { save: '/old.bin', size: old, times: 30 },
+    { save: '/main.ts', size: 10, times: 300 },
+  ]);
+  expect(results.map(({ failed }) => failed)).toEqual([0, 0, 0]);
+  // And the last batch.
+  expect(results[1]?.most.bytes).toBeLessThanOrEqual(2 * (tree + old) + old);
+  expect(results[2]?.most.segments).toBe(256);
+});
+
 test('no room for the tree does not stop small saves', async ({ page }) => {
   const results = await steps(page, [
     { save: '/tree.bin', size: 2 * MB },

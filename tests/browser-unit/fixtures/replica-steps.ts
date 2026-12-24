@@ -24,4 +24,6 @@ export interface StepResult {
   readonly written: number;
   /** Segments HEAD lists after the step. */
   readonly segments: number;
+  /** The most an opening after any commit of the step would read. */
+  readonly most: { readonly segments: number; readonly bytes: number };
 }
