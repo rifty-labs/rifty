@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { configEntries, configValue, configWith, configWithout } from '../src/config-text.ts';
+import { makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 /** `undefined`: git calls the text bad. */
 function native(config: string): string[] | undefined {
@@ -199,4 +201,20 @@ it('a long run of blanks is passed once', () => {
 it('a `\\` before no escape is kept, as older texts have it', () => {
   const [entry] = configEntries('[alias]\n\tx = a\\d');
   expect(entry?.value).toBe('a\\d');
+});
+
+it('git and rifty read the address of a remote as it was given', async () => {
+  const pieces = ['"', '#', ';', ' ', '\\', 'a'];
+  const urls = pieces.flatMap((a) => pieces.flatMap((b) => pieces.map((c) => `${a}${b}x:${c}`)));
+  const vfs = memoryVfs();
+  const git = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
+  await git.init();
+  for (const [i, url] of urls.entries()) {
+    await git.addRemote(`r${i}`, url);
+    const config = await vfs.readFileText('/r/.git/config');
+    expect(configValue(config, `remote.r${i}.url`), url).toBe(url);
+  }
+  expect(native(await vfs.readFileText('/r/.git/config'))).toEqual(
+    expect.arrayContaining(urls.map((url, i) => `remote.r${i}.url\n${url}`)),
+  );
 });
