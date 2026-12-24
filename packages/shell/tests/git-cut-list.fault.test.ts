@@ -99,6 +99,12 @@ const CUTS: Record<string, (ref: string) => Send> = {
   'inside a line': (ref) => cutAt(ref, (from, line) => from + line - 1),
   'between two lines': (ref) => cutAt(ref, (from) => from),
   'before the end': (ref) => cutAt(ref, (_, __, all) => all - 4),
+  // No cut: a packet no list has, and a flush where none is before a cut list.
+  'by a packet of no kind': (ref) =>
+    altered(ref, (body, from) => [body.subarray(0, from), '0003', body.subarray(from)]),
+  'by the end of an answer': (ref) =>
+    altered(ref, (body, from) => [body.subarray(0, from), '0002', body.subarray(from)]),
+  'after a flush': (ref) => altered(ref, (body, from) => ['0000', body.subarray(0, from)]),
   'by a lost connection': (ref) => cutAt(ref, (from) => from, true),
 };
 let hits = 0;
@@ -114,6 +120,16 @@ function cutAt(ref: string, to: (from: number, line: number, all: number) => num
     res.write(part, () => setTimeout(() => res.destroy(), 20));
   };
   return cut;
+}
+
+function altered(ref: string, to: (body: Buffer, from: number) => (Buffer | string)[]): Send {
+  return (answer, res) => {
+    const from = answer.body.toString('latin1').search(new RegExp(`....[0-9a-f]{40} ${ref}\n`));
+    if (from < 0) return plainly(answer, res);
+    hits++;
+    const parts = to(answer.body, from).map((part) => Buffer.from(part));
+    plainly({ ...answer, body: Buffer.concat(parts) }, res);
+  };
 }
 
 const LINES: [line: string, ref: string][] = [
@@ -208,6 +224,19 @@ const OTHERS: Record<string, { sends: Send; code: number; says?: string }> = {
         res,
       ),
   },
+  'words that begin with hexadecimal digits': {
+    code: 128,
+    says: 'Remote did not reply using the "smart" HTTP protocol. Expected "001e# service=git-upload-pack" but received: Access denied\n',
+    sends: (_, res) =>
+      plainly(
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/plain' },
+          body: Buffer.from('Access denied'),
+        },
+        res,
+      ),
+  },
   'nothing at all': {
     code: 128,
     says: 'Empty response from git server.\n',
@@ -247,6 +276,25 @@ describe.runIf(gitHttpBackendAvailable())('other answers in place of a list', ()
     expect(run.exitCode).toBe(code);
     if (code === 0) expect(run.stdout.split('\n').sort()).toEqual(git.out.split('\n').sort());
     if (says) expect(run.stderr).toBe(says);
+  });
+
+  it('a repository without a commit on a server that knows no version 2', async () => {
+    const name = 'old-empty';
+    new Repo(join(root, name)).mkdir('.').git('init', '-q', '-b', 'main');
+    // Such a server lists nothing, and has no answer to `ls-refs`.
+    send = ({ status, headers, body }, res) => {
+      const list = body.subarray(0, 5).toString() === '001e#' || body.includes('version 2');
+      const none = Buffer.from(list ? '001e# service=git-upload-pack\n00000000' : '');
+      plainly({ status, headers, body: none }, res);
+    };
+    installMemoryFs();
+    const git = await host(root, `ls-remote ${real}/${name}/.git`);
+    const shell = new Shell({ cwd: '/', env: ENV });
+    expect(git).toMatchObject({ code: 0, out: '' });
+    expect(await shell.run(`git ls-remote http://git.test/${name}/.git`)).toMatchObject({
+      ...{ exitCode: 0, stdout: '', stderr: '' },
+    });
+    await shellIn(`git clone http://git.test/${name}/.git r`);
   });
 
   it('a repository without a commit', async () => {
