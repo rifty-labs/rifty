@@ -891,7 +891,7 @@ Emitted 'error' event${ctorInfo} at:
         validateAbortSignal(signal, "options.signal");
         if (signal?.aborted)
           throw new AbortError(void 0, { cause: signal.reason });
-        return new \u00AA.v(new Promise2((resolve, reject) => {
+        return new \u00AA.w(new Promise2((resolve, reject) => {
           const errorListener = /* @__PURE__ */ __name((err) => {
             emitter.removeListener(name, resolver);
             if (signal != null) {

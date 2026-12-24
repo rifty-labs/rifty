@@ -1857,7 +1857,7 @@ class ReadableStream {
 
     async function returnSteps(value) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
       if (state.done)
-        return new(\u00AA.v)( { done: true, value }).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
+        return new(\u00AA.w)( { done: true, value }).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
       state.done = true;
 
       if (reader[kState].stream === undefined) {
@@ -2388,7 +2388,7 @@ class ReadableStreamBYOBReader {
     }
     const readIntoRequest = new ReadIntoRequest();
     readableStreamBYOBReaderRead(this, view, min, readIntoRequest);
-    return new(\u00AA.v)( readIntoRequest.promise).\u00AA;
+    return new(\u00AA.w)( readIntoRequest.promise).\u00AA;
   }
 
   releaseLock() {
@@ -5770,7 +5770,7 @@ async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {
   } = stream[kState];
 
   if (controller[kState].finishPromise !== undefined) {
-    return new(\u00AA.v)( controller[kState].finishPromise).\u00AA;
+    return new(\u00AA.w)( controller[kState].finishPromise).\u00AA;
   }
 
   const { promise, resolve, reject } = PromiseWithResolvers();
@@ -5794,7 +5794,7 @@ async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {
     },
   );
 
-  return new(\u00AA.v)( controller[kState].finishPromise).\u00AA;
+  return new(\u00AA.w)( controller[kState].finishPromise).\u00AA;
 }
 
 function transformStreamDefaultSinkCloseAlgorithm(stream) {
@@ -6060,7 +6060,7 @@ function enqueueValueWithSize(controller, value, size) {
 
 function createPromiseCallback(name, fn, thisArg) {
   validateFunction(fn, name);
-  return async (...args) => new(\u00AA.v)( ReflectApply(fn, thisArg, args)).\u00AA;
+  return async (...args) => new(\u00AA.w)( ReflectApply(fn, thisArg, args)).\u00AA;
 }
 
 function isPromisePending(promise) {

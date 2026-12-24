@@ -19,8 +19,6 @@ export interface AsyncContextCell {
   readonly s: typeof State;
   readonly g: typeof GeneratorState;
   readonly w: typeof Operand;
-  /** `w` of a returned operand, read before it runs: its function may hold no state. */
-  readonly v: typeof Operand;
   readonly a: typeof Resumed;
   readonly i: typeof iterate;
   /** `PromisePrototypeThen` of Node's own modules (`tools/publishing/async-context.mjs`). */
@@ -50,15 +48,14 @@ const hasInstance = primordials.FunctionPrototypeSymbolHasInstance as (
   value: unknown,
 ) => boolean;
 
-// A recursion that overflows the stack must do so before the operand runs: a helper without room for
-// itself after it would drop the promise the operand gave. The engine's own empty function: one of
-// ours is inlined, and its arguments with it.
-const ROOM = new Array(96).fill(0);
-const nothing = getPrototypeOf(Function) as Callback;
-/** Rewritten functions running inside one another; each puts its caller's number back. */
-let depth = 0;
-const enter = (): void => {
-  if (++depth > 32) apply(nothing, undefined, ROOM);
+/**
+ * A helper that finds no stack after its operand ran would drop the promise the operand gave. So the
+ * operand overflows first, where the program awaits it: V8 checks the stack for a function's whole
+ * frame when it is entered, and the call below, never made, needs a frame larger than the helpers'.
+ */
+const room = (): void => {
+  // biome-ignore format: one register an argument.
+  if ((cell.n as unknown) === 1) (room as Callback)(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0);
 };
 
 /**
@@ -68,10 +65,6 @@ const enter = (): void => {
  */
 class State {
   f: object | null | 0 | undefined = undefined;
-  depth = depth;
-  constructor() {
-    enter();
-  }
   /** Where the function may go on after a suspension. */
   get r(): unknown {
     return recover(this);
@@ -134,20 +127,14 @@ function yielded(state: GeneratorState, value: unknown): void {
 function recover(state: State): void {
   if (state.f === undefined || state.f === 0) return;
   if (cell.n === 0) {
-    depth = 0;
     if ((state as GeneratorState).yields) resumedBy(state as GeneratorState);
     cell.c = state.f;
-  } else {
-    // a generator, in its caller's frame
-    state.depth = depth;
-    taken(state);
-  }
+  } else taken(state); // a generator, in its caller's frame
   (state as GeneratorState).yields = false;
   state.f = cell.n;
 }
 
 function park(state: State): void {
-  if (state.f === undefined) depth = state.depth;
   state.f = cell.c;
 }
 
@@ -159,8 +146,7 @@ function suspend(state: State): void {
 }
 
 function leave(state: State): void {
-  if (state.f === undefined) depth = state.depth;
-  else if (cell.n === 0) cell.c = null;
+  if (state.f !== undefined && cell.n === 0) cell.c = null;
 }
 
 /**
@@ -173,7 +159,6 @@ class Operand {
   constructor(value: unknown, state?: State, yields?: 1) {
     this.ª = cell.active ? inFrame(value) : value;
     if (state !== undefined) suspend(state);
-    else depth--;
     if (yields) yielded(state as GeneratorState, this.ª);
   }
 }
@@ -273,11 +258,15 @@ function invalid(text: string): TypeError {
 const holder = globalThis as { ª?: AsyncContextCell } & Record<string, unknown>;
 if (holder.ª === undefined) {
   const value = {
-    // Not a getter of its own: V8 would no longer fold the reads of the other members.
+    // Read before the operand runs. Not getters of its own: V8 would no longer fold its other reads.
     __proto__: {
-      get v() {
-        enter();
+      get w() {
+        room();
         return Operand;
+      },
+      get i() {
+        room();
+        return iterate;
       },
     },
     c: null,
@@ -285,9 +274,7 @@ if (holder.ª === undefined) {
     n: 0,
     s: State,
     g: GeneratorState,
-    w: Operand,
     a: Resumed,
-    i: iterate,
     t: carriedThen,
     e: class {
       ª: unknown;
@@ -295,7 +282,9 @@ if (holder.ª === undefined) {
         this.ª = text;
       }
     },
-  } satisfies Omit<AsyncContextCell, 'v'> & { __proto__: object } as unknown as AsyncContextCell;
+  } satisfies Omit<AsyncContextCell, 'w' | 'i'> & {
+    __proto__: object;
+  } as unknown as AsyncContextCell;
   // Defined before any program runs: a slot one added that cannot go would cost no-COI its Worker.
   defineProperty(holder, 'ª', { value });
 }
@@ -338,8 +327,7 @@ const warm = (): void => {
   const state = new GeneratorState();
   new cell.w({}, state, 1);
   new Resumed(0, state);
-  inFrame({});
-  const iterable = iterate([] as never, '', state) as Record<symbol, () => Iterator<unknown>>;
+  const iterable = cell.i([] as never, '', state) as Record<symbol, () => Iterator<unknown>>;
   iterable[SymbolIterator]?.().next();
   for (const name of ['r', 'p', 'k', 'x'] as const) state[name];
 };
@@ -418,10 +406,10 @@ function carriedThen(then: Callback): Callback {
 export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
-  warm();
   const define = (target: object, name: string, value: unknown): void => {
     defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
   };
+  warm();
   // The program's own `then`, `resolve` and `queueMicrotask`, if it replaced them before.
   const { then } = NativePromise.prototype;
   define(

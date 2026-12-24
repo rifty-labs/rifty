@@ -99,11 +99,14 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
   `await` 55 → 67–72 ns. With a store, alternating runs: `pipeline` +4 %, Express +0.5 %, the empty
   `for await` +53 %. Loading a package again in a warm process, CPU: typescript 920 → 934 ms,
   undici 86 → 91, fastify 29 → 36, express and Inquirer no difference. Generic client bundle +SIZE.
-- (-) Async recursion overflows a third earlier (Chromium Worker: 4 550 → 3 026 calls of a bare
-  `return await f()`). An overflow must reject only where the program awaits it: nested more
-  than 32 deep, a function proves room for the helpers when it starts, before a call gives it a promise
-  they could drop, and the helpers are
-  compiled at load, since a first call takes 40 KB of stack (parity `async_hooks/stack-overflow`).
+- (-) Async recursion overflows a third earlier (Chromium Worker: 4 550 → 3 010 calls of a bare
+  `return await f()`). It must reject only where the program awaits it, so the operand overflows before
+  its helper can (`room`: V8 checks the stack for a function's whole frame at its entry), and the
+  helpers are compiled at load: a first call takes 40 KB of stack (parity `async_hooks/stack-overflow`).
+- (-) A synchronous recursion that overflows, with an async function called and not awaited at each
+  level, can leave a rejection nobody handles though that function catches its own errors: the overflow
+  hits an insertion outside its `try`. Chromium, overflows of 40 with one: 1–10, unrewritten 0; for a
+  callback without a `try` 40, unrewritten 9 (`await save(n)`) or 0 (`await null`).
 - (-) `Object.getOwnPropertyNames(globalThis)` shows `ª`.
 - (-) `Error.prepareStackTrace` is ADR-0450's accessor in every program with an `await`: a hook reads
   back as a wrapper. V8's `CallSite.prototype` is frozen, so columns cannot be corrected without one.
