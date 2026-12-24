@@ -605,11 +605,6 @@ console.log(a, box.n)
     },
     entry: 'main.js',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: { stdout: 'self\n', stderr: '', exitCode: 0 },
-      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
-    },
   },
   {
     name: 'a query or hash in a specifier: one instance per URL',
