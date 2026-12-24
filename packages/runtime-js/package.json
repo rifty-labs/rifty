@@ -217,6 +217,7 @@
     "typescript": "5.9.3"
   },
   "devDependencies": {
-    "@types/semver": "7.7.1"
+    "@types/semver": "7.7.1",
+    "jsdom": "26.1.0"
   }
 }
