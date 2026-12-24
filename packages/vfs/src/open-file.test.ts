@@ -7,6 +7,8 @@ import type { VfsError } from './errors.ts';
 import type { FsSync, OpenFile } from './fs-sync.ts';
 import { LayeredFsSync, type TemplateEntry } from './layered-fs-sync.ts';
 import { LinkResolvingFsSync } from './links.ts';
+import { MemoryBackend } from './memory-backend.ts';
+import type { IndexEntry } from './opfs-preload.ts';
 import type { ReplicaPersistence } from './opfs-replica-types.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
 import type { FsStat } from './stat-metadata.ts';
@@ -270,6 +272,41 @@ describe.each(STORES)('an open file, %s', (_name, make) => {
   });
 });
 
+describe('memory: a removed tree', () => {
+  it.each([['/t'], ['/']])('an open file of %s holds no other file of it', (removed) => {
+    const store = new MemoryBackend();
+    store.mkdir('/t/deep', { recursive: true });
+    for (const path of ['/t/a', '/t/big', '/t/deep/a', '/t/deep/big'])
+      store.writeFile(path, bytes(path));
+    const open = [store.open('/t/a'), store.open('/t/deep/a')];
+    store.rm(removed, { recursive: true });
+    for (const file of open)
+      for (let dir = file.parent; dir !== undefined; dir = dir.parent)
+        expect([...dir.children.keys()]).toEqual([]);
+  });
+});
+
+describe('template layer: a change by handle is in the state', () => {
+  const CHANGES: ReadonlyArray<[string, (f: OpenFile) => void]> = [
+    ['write', (f) => f.writeRangeSync(bytes('Z'), 0)],
+    ['truncate', (f) => f.truncateSync(1)],
+    ['utimes', (f) => f.utimes(1000, 2000)],
+    ['chmod', (f) => f.chmodSync(0o600)],
+  ];
+  it.each(CHANGES)('%s', (_n, change) => {
+    const fs = layered();
+    const rows = () => {
+      const out: string[] = [];
+      fs.describe((n) => out.push(`${n.kind} ${n.path}`));
+      return out;
+    };
+    const f = fs.openFileSync('/t/a');
+    expect(rows()).toEqual(['dir /', 'lazy /t']);
+    change(f);
+    expect(rows()).toEqual(['dir /', 'dir /t', 'file /t/a']);
+  });
+});
+
 describe('OPFS: writes already queued', () => {
   it('each persists the bytes of its own moment', async () => {
     const written: string[] = [];
@@ -288,6 +325,15 @@ describe('OPFS: writes already queued', () => {
     (fs as unknown as { content: Map<string, Uint8Array> }).content.delete('/t/a');
     expect(code(() => fs.openFileSync('/t/a'))).toBe('EIO');
     expect(code(() => f.readRangeSync(0, 1))).toBe('EIO');
+  });
+
+  it('the index read again from the disk: another entry at the path is not the open file', () => {
+    const fs = seeded(opfs('files')) as OpfsFsSync;
+    const f = fs.openFileSync('/t/a');
+    const { index } = fs as unknown as { index: Map<string, IndexEntry> };
+    index.set('/t/a', { ...(index.get('/t/a') as IndexEntry) });
+    expect(code(() => f.writeRangeSync(bytes('Z'), 0))).toBe('ENOENT');
+    expect(at(fs, '/t/a')).toBe('AAAA');
   });
 
   it('a file read back from the disk, no time recorded: the same time after the unlink', () => {

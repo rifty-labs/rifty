@@ -19,13 +19,23 @@ export interface FdRecord {
 
 export const fdTable = new Map<number, FdRecord>();
 
-/** A same-realm child ended: what it left open closes, as a kernel does. */
-export function closeFdsOf(owner: object): void {
+function closeFds(which: (record: FdRecord) => boolean): void {
   for (const [fd, record] of fdTable)
-    if (record.owner === owner) {
+    if (which(record)) {
       fdTable.delete(fd);
       record.file.closeSync();
     }
+}
+
+/** A same-realm child ended: what it left open closes, as a kernel does. */
+export function closeFdsOf(owner: object): void {
+  closeFds((record) => record.owner === owner);
+}
+
+/** Before a process run in this realm; the result, at its end, closes what was opened since. */
+export function captureOpenFds(): () => void {
+  const prior = new Set(fdTable.values());
+  return () => closeFds((record) => !prior.has(record));
 }
 
 // Node attributes a bad-fd EBADF to the FAILING op's syscall ('read'/'write'/
@@ -61,6 +71,10 @@ export function onFdFile<T>(record: FdRecord, syscall: string, op: (file: OpenFi
  */
 // TODO(backlog: runtime-js/fs-cp-replaced-file-identity)
 export function replacingFile(src: string, dst: string, copy: () => void): void {
+  if (fdTable.size === 0) {
+    copy();
+    return;
+  }
   const store = syncMirror();
   // A file onto itself: Node refuses it (`ERR_FS_CP_EINVAL`), rifty's store rewrites the same bytes.
   const at = src === dst ? null : store.statSyncOrNull(dst);

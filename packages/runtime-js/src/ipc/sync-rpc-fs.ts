@@ -117,12 +117,12 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     }
   }
 
-  /** Handles closed since the last `fs.open`, which takes them along: a close costs no exchange. */
-  private closed: number[] = [];
+  /** Handles closed and not sent: the next `fs.open` takes them along, a close costs no exchange. */
+  private readonly closed: number[] = [];
 
   openFileSync(path: string): OpenFile {
-    const closed = this.closed;
-    this.closed = [];
+    // As many as fit one request, whatever the path.
+    const closed = this.closed.splice(0, 10_000);
     const { id, ino } = this.callFs(FS_METHODS.open, { path, closed }) as FsOpenReply;
     const key = String(id);
     const fd = (request: DistributiveOmit<FsFdRequest, 'id'>) =>

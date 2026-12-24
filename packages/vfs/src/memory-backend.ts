@@ -162,6 +162,17 @@ export function place(dir: DirNode, name: string, node: Node): void {
   node.name = name;
 }
 
+/** `node` left the tree: a file open in it keeps the directories above it (`parent`), not what else they held. */
+function letGo(node: Node): void {
+  const dirs = node.kind === 'dir' ? [node] : [];
+  // Grows as it is walked.
+  for (const dir of dirs) {
+    for (const child of dir.children.values()) if (child.kind === 'dir') dirs.push(child);
+    dir.children.clear();
+    dir.sortedDirents = null;
+  }
+}
+
 function makeDir(mode = DEFAULT_DIR_MODE): DirNode {
   const now = Date.now();
   return {
@@ -431,8 +442,7 @@ export class MemoryBackend {
     const normalized = normalizeAbsolute(path);
     if (normalized === '/') {
       if (recursive) {
-        this.root.children.clear();
-        this.root.sortedDirents = null; // children cleared — invalidate
+        letGo(this.root);
         return;
       }
       throw new VfsError('EPERM', '/');
@@ -463,6 +473,7 @@ export class MemoryBackend {
     }
     // A link is removed itself, never what it names; a removed directory's links go with it.
     parentNode.children.delete(name);
+    letGo(target);
     parentNode.sortedDirents = null; // child removed — invalidate dirent cache
     parentNode.mtime = Date.now();
   }

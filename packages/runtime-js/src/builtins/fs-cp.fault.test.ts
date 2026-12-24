@@ -9,7 +9,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
 import { createTestSyncRpcFs } from '../ipc/sync-rpc-fs-test-api.ts';
 import { resetSyncMirror, setSyncMirror } from './fs-sync-mirror.ts';
-import { cpSync, fstatSync, openSync, promises, readFileSync, readSync, writeSync } from './fs.ts';
+import {
+  closeSync,
+  cpSync,
+  fstatSync,
+  openSync,
+  promises,
+  readFileSync,
+  readSync,
+  writeSync,
+} from './fs.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -56,6 +65,28 @@ const overFiles = (inner: FsSync, methods: Partial<OpenFile>): FsSync =>
   over(inner, {
     openFileSync: (path) => ({ ...layeredFile(inner.openFileSync(path), {}), ...methods }),
   });
+
+it('a copy with no fd open looks for no fd’s file', () => {
+  const asked = () => {
+    const inner = store();
+    let stats = 0;
+    setSyncMirror(
+      over(inner, {
+        statSyncOrNull: (path) => {
+          stats++;
+          return inner.statSyncOrNull(path);
+        },
+      }),
+    );
+    cpSync('/s/f', '/t/f');
+    return stats;
+  };
+  const none = asked();
+  setSyncMirror(store());
+  const fd = openSync('/t/f', 'r');
+  expect(asked()).toBe(none + 2);
+  closeSync(fd);
+});
 
 describe('fd writes against a store that refuses the write (quota)', () => {
   it('the error is the write; the file and the offset are as before', () => {

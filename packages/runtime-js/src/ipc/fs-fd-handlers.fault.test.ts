@@ -101,6 +101,18 @@ describe('a guest’s open files at the owner', () => {
     expect(held).toEqual([]);
   });
 
+  it('closed in any number: an open takes along what fits one request, the next ones the rest', () => {
+    const { held, guest } = owner(seeded());
+    const g = guest();
+    const files = Array.from({ length: 25_000 }, () => g.fs.openFileSync('/a'));
+    for (const f of files) f.closeSync();
+    const left = [1, 2, 3].map(() => {
+      g.fs.openFileSync('/a');
+      return held.length;
+    });
+    expect(left).toEqual([15_001, 5_002, 3]);
+  });
+
   it('close with the guest’s end, each guest’s its own; a call after it opens nothing', () => {
     const { held, guest } = owner(seeded());
     const [one, two] = [guest(), guest()];

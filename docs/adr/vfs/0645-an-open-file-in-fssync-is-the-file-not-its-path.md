@@ -26,11 +26,11 @@ check). Node's descriptor is the file it opened: temp files unlinked once opened
    | `MemoryFsSync`, `LayeredFsSync` | the tree's node; `writeFileSync` now changes the node in place (bytes handed out before are never written) instead of putting a new one. A node knows its last place, `pathOf` checks it at each step; a layer marks the directories above it changed |
    | `OpfsFsSync` | its index entry, one object through overwrites and renames; calls go by the entry's current path, persistence included. When an opened entry loses its name its bytes become a node in memory, **never persisted** |
    | `SyncRpcFsSync` | an id in the owner's table for this guest |
-   | wrappers (`layeredFile`) | the inner one; path policy, journal, mutation guard judge the path of the moment of the change; a file with no name has no policy, journal entry or publication |
+   | wrappers (`layeredFile`) | the inner one; path policy and journal judge the path of the moment of the change, the mutation guard the one it has when asked (a rename queued before it named both); a file with no name has no policy, journal entry or publication |
 
 3. Owner side (`fs-fd-handlers.ts`): the table belongs to the guest's attachment (`SyncRpcCallerContext.detached`), so exit,
    kill and `terminate` close what was left open, as a kernel does; another guest's id is refused. `fs.open` replaces the
-   `realpath` exchange an open made. A close is no exchange: its id rides on the guest's next `fs.open`. Only an open
+   `realpath` exchange an open made. A close is no exchange: its id rides on the guest's next `fs.open`, 10 000 at most. Only an open
    makes a handle, so unsent closes are at most the opens made; the owner holds an unlinked file that much longer.
 4. `EMFILE` at 524 288 descriptors a process, before the path is touched. Not `ulimit`'s soft 1024: Node raises its soft
    limit to the hard one at start (24.16.0: 5000 opens pass under `ulimit -Sn 1024`; `ulimit -n 200` gives `EMFILE`).
@@ -38,7 +38,10 @@ check). Node's descriptor is the file it opened: temp files unlinked once opened
 ## Consequences
 
 - One store call and one exchange per call by descriptor, as before; the isolate guest's `ino` check and its build patch go.
-- no-COI: a child's descendants share its route, so their files close when the top child ends, not at their own end.
+- no-COI: a child's descendants share its route, so their files close when the top child ends, not at their own end. A program
+  run in the reused realm closes its own at its end (`openNoCoiInvocationScope`).
+- A same-realm child's fd opened in a promise job has no known owner (`runtime-js/same-realm-child-async-throw-ownership`): it
+  closes with the process that holds the realm.
 - An unlinked file held open takes memory until its last close, on OPFS too; Node's takes disk.
 - `cp` over a file still writes in place, so its fds stay `ENOENT` (`runtime-js/fs-cp-replaced-file-identity`). WASI's
   fds keep their own image (`runtime-wasi/wasi-fd-write-by-range`).

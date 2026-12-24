@@ -31,6 +31,12 @@ running `console.log(1); Promise.resolve().then(() => { console.log(2); console.
 Node child stdout `1\n2\n`, stderr `3\n`; rifty `1\n\x1b[33m2\x1b[39m\n`, `\x1b[33m3\x1b[39m\n`
 (a `setTimeout` callback is the child's: plain). On main the console never coloured.
 
+### Descriptors opened in a promise job
+
+A same-realm child's fd belongs to the process active at `open` (`fs-fd-sync.ts` `owner`), so one opened after an
+`await` is its parent's and stays open after the child's end, until the parent's (PR #1223 review; ADR-0645):
+child `await 0; fs.openSync('/f', 'r')`, parent on `close` counts open fds: Node its own, rifty one more.
+
 ### Shell output in a same-realm child
 
 In a file child with captured stdout, run the following (`node child.cjs` on
