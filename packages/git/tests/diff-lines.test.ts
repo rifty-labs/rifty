@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { diffLines } from '../src/diff-lines.ts';
+import { needsGit254 } from './_host-git.ts';
 
 function gitDiff(before: string[], after: string[]) {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-shortest-diff-'));
@@ -41,12 +42,13 @@ function numbers(seed: number): (n: number) => number {
   };
 }
 
-it.each([
+it.for<[number, number]>([
   [500, 42],
   [1000, 42],
   [5000, 42],
   [5000, 4],
-])('blocks that moved, %i lines each, seed %i', (size, seed) => {
+])('blocks that moved, %i lines each, seed %i', ([size, seed], context) => {
+  needsGit254(context);
   const int = numbers(seed);
   const noise = (n: number): string[] => Array.from({ length: n }, () => `${int(2)}\n`);
   const blocks = [noise(size), noise(size), noise(size)];
@@ -82,4 +84,19 @@ it('a line met 64 times is still an anchor', () => {
   const many = '='.repeat(64);
   const [before, after] = [file(`aa${many}`), file(`=b${many}b`)];
   expect(diffLines(before, after)).toEqual(gitDiff(before, after));
+});
+
+// Two groups that came to face each other are compared again; each of these turns on when.
+it.for([
+  ['abc', 'cac', 'it moved'],
+  ['bababaababaababaabaabbbb', 'bbabaababa', 'it stayed, and took in another'],
+  ['baaaaaababa', 'bbbbba', 'neither: not again'],
+  ['aaabbaaba', 'aabbbaba', 'a group below lines just kept'],
+] as const)('%s and %s: %s', ([before, after], context) => {
+  needsGit254(context);
+  const [a, b] = [before, after].map((text) => [...text].map((line) => `${line}\n`)) as [
+    string[],
+    string[],
+  ];
+  expect(diffLines(a, b)).toEqual(gitDiff(a, b));
 });

@@ -59,6 +59,8 @@ function repository() {
     return git('rev-parse', 'HEAD');
   };
   git('init', '-b', 'main');
+  // It goes on in the background, and the directory is gone by then.
+  git('config', 'maintenance.auto', 'false');
   return { dir, run, git, write, commit };
 }
 type Repo = ReturnType<typeof repository>;

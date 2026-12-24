@@ -98,6 +98,8 @@ export async function pair() {
     return answer;
   };
   await both('init', '-b', 'main');
+  // It goes on in the background, among the files read here.
+  oracle('config', 'maintenance.auto', 'false');
   for (const name of ['a', 'b', 'c', 'd/e']) write(name, `${name} base\n`);
   await both('add', '.');
   await both('commit', '-m', 'base');

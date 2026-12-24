@@ -24,21 +24,17 @@ export function diffLines(before: readonly string[], after: readonly string[]): 
   const changedA = new Uint8Array(a.length).fill(1);
   const changedB = new Uint8Array(b.length).fill(1);
   keepRare(a, b, changedA, changedB, numbers.size);
-  const goneB = groupsOf(changedB);
-  const settledA = settle(a, groupsOf(changedA), goneB);
-  const settledB = settle(b, goneB, settledA);
+  const tally = new Int32Array(numbers.size);
+  let [keptA, keptB] = [keptIn(changedA), keptIn(changedB)];
+  [keptA, keptB] = settle(a, b, keptA, keptB, tally);
+  [keptB, keptA] = settle(b, a, keptB, keptA, tally);
 
   const changes: Change[] = [];
-  for (let i = 0, j = 0, at = 0, to = 0; i < settledA.length || j < settledB.length; ) {
-    const [mine, other] = [settledA[i], settledB[j]];
-    const gap = Math.min(mine?.gap ?? a.length, other?.gap ?? b.length);
-    const lines = mine?.gap === gap ? mine.size : 0;
-    const others = other?.gap === gap ? other.size : 0;
-    changes.push({ at: gap + at, to: gap + to, before: lines, after: others });
-    if (lines) i++;
-    if (others) j++;
-    at += lines;
-    to += others;
+  let [at, to] = [0, 0];
+  for (const [gap, endA] of keptA.entries()) {
+    const endB = keptB[gap] as number;
+    if (endA > at || endB > to) changes.push({ at, to, before: endA - at, after: endB - to });
+    [at, to] = [endA + 1, endB + 1];
   }
   return changes;
 }
@@ -122,33 +118,46 @@ function keepRare(
   }
 }
 
-function groupsOf(changed: Uint8Array): Group[] {
+/** The kept lines and, after them, the end of the list. */
+function keptIn(changed: Uint8Array): number[] {
+  const kept: number[] = [];
+  for (let line = 0; line <= changed.length; line++) if (!changed[line]) kept.push(line);
+  return kept;
+}
+
+function groupsOf(kept: readonly number[]): Group[] {
   const groups: Group[] = [];
-  let gap = 0;
-  for (let start = 0; start < changed.length; start++, gap++) {
-    const end = changed.indexOf(0, start);
-    const size = (end < 0 ? changed.length : end) - start;
+  for (const [gap, line] of kept.entries()) {
+    const size = line - (kept[gap - 1] ?? -1) - 1;
     if (size > 0) groups.push({ gap, size });
-    start += size;
   }
   return groups;
 }
 
-/** The groups at their final places: the lowest one, or the lowest that faces a group of `others`. */
-function settle(lines: Int32Array, groups: readonly Group[], others: readonly Group[]): Group[] {
-  const kept = groups.reduce((rest, { size }) => rest - size, lines.length);
-  // For each gap the last one down to it with a group of the other list.
-  const facing = new Int32Array(kept + 1).fill(-1);
-  for (const [n, { gap }] of others.entries()) facing.fill(gap, gap, others[n + 1]?.gap);
-
+/**
+ * The groups at their final places: the lowest one, or the lowest that faces a group of the other
+ * list. Two that came to face each other are compared again. Answers the kept lines of both lists.
+ */
+function settle(
+  lines: Int32Array,
+  others: Int32Array,
+  kept: readonly number[],
+  keptOthers: readonly number[],
+  tally: Int32Array,
+): [number[], number[]] {
+  const groups = groupsOf(kept);
+  let theirs = [...keptOthers];
+  // The first line of the other list in a gap.
+  const from = (gap: number): number => (theirs[gap - 1] ?? -1) + 1;
   const settled: Group[] = [];
-  // Lines of the settled groups.
-  let above = 0;
+  // Lines of the settled groups, and lines kept that were not when it began.
+  let [above, fresh] = [0, 0];
   for (let n = 0; n < groups.length; ) {
-    let { gap, size } = groups[n++] as Group;
+    const { gap: began, size: had } = groups[n++] as Group;
+    let [gap, size] = [began + fresh, had];
     // It can pass a kept line that is equal to the one a group's size away.
     const passes = (line: number): boolean => lines[above + line] === lines[above + line + size];
-    let highest = gap;
+    let place = gap;
     // All it touches on the way up joins it, then all on the way down: git's order, and it shows.
     for (let joined = true; joined; ) {
       joined = false;
@@ -160,19 +169,55 @@ function settle(lines: Int32Array, groups: readonly Group[], others: readonly Gr
         above -= last.size;
         size += last.size;
       }
-      highest = gap;
+      let faced = -1;
       for (;;) {
         const next = groups[n];
-        while (gap < (next?.gap ?? kept) && passes(gap)) gap++;
-        if (!next || gap < next.gap) break;
+        const end = next ? next.gap + fresh : theirs.length - 1;
+        for (; ; gap++) {
+          if ((theirs[gap] as number) > from(gap)) faced = gap;
+          if (gap === end || !passes(gap)) break;
+        }
+        if (!next || gap < end) break;
         n++;
         size += next.size;
         joined = true;
       }
+      place = faced < 0 ? gap : faced;
     }
-    const faced = facing[gap] as number;
-    settled.push({ gap: faced < highest ? gap : faced, size });
+
+    let pieces: readonly Group[] = [{ gap: 0, size }];
+    const [start, first, end] = [above + place, from(place), theirs[place] as number];
+    if (end > first && (place !== began + fresh || size !== had)) {
+      const mine = new Uint8Array(size).fill(1);
+      const other = new Uint8Array(end - first).fill(1);
+      keepMost(
+        lines.subarray(start, start + size),
+        others.subarray(first, end),
+        mine,
+        other,
+        tally,
+      );
+      const again = keptIn(other).slice(0, -1);
+      if (again.length > 0) {
+        pieces = groupsOf(keptIn(mine));
+        theirs = theirs.slice(0, place).concat(
+          again.map((line) => first + line),
+          theirs.slice(place),
+        );
+        fresh += again.length;
+        above -= again.length;
+      }
+    }
+    for (const piece of pieces) settled.push({ gap: place + piece.gap, size: piece.size });
     above += size;
   }
-  return settled;
+
+  const own: number[] = [];
+  let line = 0;
+  for (const { gap, size } of settled) {
+    while (own.length < gap) own.push(line++);
+    line += size;
+  }
+  while (line <= lines.length) own.push(line++);
+  return [own, theirs];
 }

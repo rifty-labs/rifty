@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { mergeLines } from '../src/line-merge.ts';
+import { needsGit254 } from './_host-git.ts';
 
 type Versions = Record<'base' | 'ours' | 'theirs', string>;
 
@@ -26,6 +27,7 @@ function gitMerge(cases: Versions[]): { clean: boolean; text: string }[] {
     expect(git('commit', '--allow-empty', '-m', side).stderr).toBe('');
   };
   git('init', '-b', 'main');
+  git('config', 'maintenance.auto', 'false');
   commit('base');
   git('checkout', '-b', 'side');
   commit('theirs');
@@ -63,12 +65,13 @@ it('JSON lists with equal entries', () => {
 });
 
 /** Lines that repeat, as braces and blanks in a source do: which of them are the same is a choice. */
-it.each([
+it.for<[string, string[], number, number]>([
   ['few kinds of lines', ['}', '', 'a', 'b', 'c'], 10, 600],
   ['a source', ['}', '', '  }', '  return;', ...Array.from('abcdefgh', (c) => `${c}();`)], 40, 300],
   ['one line met more than 64 times', ['0'], 90, 100],
   ['two such lines', ['0', '1'], 400, 300],
-])('%s', (_, kinds, length, count) => {
+])('%s', ([, kinds, length, count], context) => {
+  needsGit254(context);
   let x = 11;
   const int = (n: number): number => {
     x = (x * 48271) % 2147483647;

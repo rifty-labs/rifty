@@ -1,0 +1,31 @@
+---
+area: shell
+status: draft
+title: Commands whose answer changed between git 2.53 and 2.56
+created: 2026-12-24
+why: "rifty's git was compared with git 2.53.0; CI's image and new installs have 2.56.1, which says some things otherwise"
+sources: [git 2.53.0 and 2.56.1 side by side on the same commands, release notes 2.54.0 to 2.56.1]
+code: [packages/shell/src/commands/git.ts, docs/public/compat/git.md]
+---
+
+## Question
+
+Which version does rifty follow where they differ? Merged lines follow 2.54 and later (#1464); all else was compared with 2.53.0.
+
+## Context
+
+The same commands in the same repositories, only what differed. rifty was not run on these.
+
+| Command | git 2.53.0 | git 2.56.1 |
+|---|---|---|
+| `status -h`, `commit -h`, `merge -h` | exit 129 | exit 0 |
+| `stash pop` over a changed file | exit 1 | exit 128 |
+| `config x.y=z` | `error: invalid key: x.y=z`, 1 | `error: missing value to set to the variable 'x.y=z'` and a hint, 129 |
+| `diff -U-1` | 0 | `error: --unified expects a non-negative integer`, 129 |
+| `push origin/main` | `'origin/main' does not appear to be a git repository` | `'origin/main' is not a valid push target` and a hint, both 128 |
+| `mv a no/dir/a`, no such directory | `renaming 'a' failed: No such file or directory` | `destination directory does not exist, source=a, destination=no/dir/a`, both 128 |
+| `apply bad.patch`, corrupt | `corrupt patch at line 6` | `corrupt patch at bad.patch:6`, both 128 |
+| `checkout far`, `switch far`, two remotes have it | a hint with `origin/<name>` | the hint names the remotes, and `switch` says `git switch --track` |
+
+`git maintenance` packs by another strategy since 2.54 and goes on in the background after a command: a test that reads the host's `.git` right after
+one can meet files that vanish (`branch -M mine is refused aloud` in `git-switch-tree.integration.test.ts`, once, on `objects/maintenance.lock`).
