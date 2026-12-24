@@ -4,8 +4,9 @@
  * goes on as if the file were absent — a storage failure (EIO/EACCES/EDQUOT)
  * becomes false history, false status, or a parentless commit. The carrier
  * latches the first non-absence rejection observed during a facade operation
- * and rethrows it — even when isomorphic-git swallowed it and "succeeded". While a failure is latched, mutating fs verbs fail-stop with it:
- * a swallowed read must never seed a write (e.g. an unreadable parent ref
+ * and rethrows it — even when isomorphic-git swallowed it and "succeeded".
+ * While a failure is latched, mutating fs verbs fail-stop with it: a swallowed
+ * read must never seed a write (e.g. an unreadable parent ref
  * becoming a parentless commit that moves the branch). Absence stays proven:
  * ENOENT/ENOTDIR/EISDIR are POSIX probe outcomes real git treats as "not
  * here", never storage failures.
