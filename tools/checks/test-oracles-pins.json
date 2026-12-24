@@ -421,8 +421,7 @@
       "cross-realm preview port — error paths › times out with a 502 when no worker is listening ⟫ expect(elapsed).toBeLessThan(2000) #6aff6d9f"
     ],
     "packages/runtime-js/src/repl/inspect-sparse.test.ts": [
-      "%s: Node text, at once ⟫ expect(performance.now() - started).toBeLessThan(200) #140f908f",
-      "a long dense array prints at once (no own-key walk past the shown items) ⟫ expect(performance.now() - started).toBeLessThan(50) #b9dde55a"
+      "%s: Node text, at once ⟫ expect(performance.now() - started).toBeLessThan(200) #140f908f"
     ],
     "tests/browser-unit/owner-silence-deadline-recovery.fault.spec.ts": [
       "a silence-timeout fatality is recoverable in the same tab (#255) ⟫ expect(elapsedMs).toBeLessThan(STALL_MS) [STALL_MS=30000] #9a738688"

@@ -23,10 +23,10 @@ export default function createNodeCrypto(
     buffer: () => ({ Buffer: deps.Buffer, kMaxLength: deps.kMaxLength }),
     stream: () => ({ Transform: deps.Transform, Writable: deps.Writable }),
     string_decoder: () => ({ StringDecoder: deps.StringDecoder }),
-    util: () => ({ format: deps.format, inspect: deps.inspect }),
     'rifty/io-errors': () => ({ kIsNodeError: deps.kIsNodeError }),
     'internal/options': () => ({ getOptionValue: () => undefined }),
     'internal/process/warning': () => ({ emitWarningSync: deps.emitWarning }),
+    'internal/util/inspect': () => ({ format: deps.format, inspect: deps.inspect }),
     'internal/util/types': () => types as unknown as Mod,
     'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => false } }),
     'internal/worker/js_transferable': () => ({

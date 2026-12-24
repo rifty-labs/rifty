@@ -79,6 +79,8 @@ const EXPECTED = {
     'internal/crypto/webidl': ['converters'],
     'internal/options': ['getOptionValue'],
     'internal/process/warning': ['emitWarningSync'],
+    // `.format` too: `errors` reads it through a function (`lazyInternalUtilInspect()`).
+    'internal/util/inspect': ['inspect'],
     'internal/util/types': [
       'isAnyArrayBuffer',
       'isArrayBufferView',
@@ -91,7 +93,6 @@ const EXPECTED = {
     'rifty/io-errors': ['kIsNodeError'],
     stream: ['Transform', 'Writable'],
     string_decoder: ['StringDecoder'],
-    util: ['format', 'inspect'],
   },
   internalBindings: ['constants', 'crypto', 'messaging', 'uv'],
   hostGlobals: ['Infinity', 'undefined'],
@@ -148,8 +149,6 @@ async function buildLib() {
       ],
       'internal/crypto/pbkdf2': ['pbkdf2', 'pbkdf2Sync'],
       'internal/crypto/scrypt': ['scrypt', 'scryptSync'],
-      // `errors` reads it lazily (`lazyInternalUtilInspect().format`).
-      'internal/util/inspect': ['format'],
     },
     expected: EXPECTED,
     // `node-crypto.wasm` is read on first use: bound to the realm's copy it would shrink, and the

@@ -101,8 +101,8 @@
     "code": "adea14438a49b962d629ccf6c60fc059900c27c2d03723c2dc95f83713444cb8"
   },
   "wasm": {
-    "bytes": 1812851,
-    "sha256": "da0bedfd41fc717f1bc46815d6a568d208b17f4c61a36438395f8336bf91ebf5"
+    "bytes": 1812954,
+    "sha256": "78239c99c47fd9e6aa1c4ffb79eee459d947287b6ed8d87dc65e1430b5f9074b"
   },
   "licence": "87da842ab521fec7a00ec621c6c4433488d0778048f3f226af2b508eb4d905e8",
   "lib": {
@@ -123,7 +123,6 @@
       "lib/internal/crypto/scrypt.js": "b96d20226a71aaf67379d6a070c78df6797ca801b536fdde5b4c141111cbb522",
       "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807",
       "lib/async_hooks.js": "fa88748e8443544189029826955f0cdb7386473a0b7191956d7529a22457dff7",
-      "lib/internal/util/inspect.js": "4df57a8b8c0a2db3fdd448a3fc8452ec1e93362287ff1cb1f573880b8d4e3b37",
       "lib/internal/errors.js": "3aec99056e74bbe3d64e89b05bda6ca49e56c9a5b5b2a5a75f2a5b67f42c1ca1",
       "lib/internal/validators.js": "b01b3b0ce9919f157ec0b193bb2cf72ccb1a708cc8c3786acff8afb1287a4f46",
       "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429"
@@ -145,7 +144,6 @@
       "internal/errors": "selected",
       "internal/streams/lazy_transform": "whole",
       "internal/util": "selected",
-      "internal/util/inspect": "selected",
       "internal/validators": "selected"
     },
     "bindings": {
@@ -186,6 +184,9 @@
       "internal/process/warning": [
         "emitWarningSync"
       ],
+      "internal/util/inspect": [
+        "inspect"
+      ],
       "internal/util/types": [
         "isAnyArrayBuffer",
         "isArrayBufferView",
@@ -210,10 +211,6 @@
       ],
       "string_decoder": [
         "StringDecoder"
-      ],
-      "util": [
-        "format",
-        "inspect"
       ]
     },
     "internalBindings": [

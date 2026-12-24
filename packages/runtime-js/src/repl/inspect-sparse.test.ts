@@ -85,5 +85,6 @@ it('a long dense array prints at once (no own-key walk past the shown items)', (
   const array = new Array(5e6).fill(0);
   const started = performance.now();
   expect(inspect(array)).toMatch(/\.\.\. 4999900 more items\n\]$/u);
+  // physical: observed 2 ms, margin 25× (linux-x64, Node v24.16.0, 2026-12-24)
   expect(performance.now() - started).toBeLessThan(50);
 });

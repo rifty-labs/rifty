@@ -3,7 +3,7 @@
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
 const PRIMORDIALS = ["ArrayBufferIsView", "ArrayBufferPrototypeGetByteLength", "ArrayBufferPrototypeSlice", "ArrayFrom", "ArrayIsArray", "ArrayPrototypeIncludes", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypeMap", "ArrayPrototypePush", "ArrayPrototypeSlice", "ArrayPrototypeSort", "ArrayPrototypeSplice", "ArrayPrototypeUnshift", "BigInt", "DataViewPrototypeGetBuffer", "DataViewPrototypeGetByteLength", "DataViewPrototypeGetByteOffset", "Error", "ErrorCaptureStackTrace", "FunctionPrototypeBind", "FunctionPrototypeCall", "JSONStringify", "MapPrototypeGet", "MathAbs", "MathCeil", "Number", "NumberIsInteger", "NumberIsNaN", "NumberMAX_SAFE_INTEGER", "NumberMIN_SAFE_INTEGER", "ObjectDefineProperties", "ObjectDefineProperty", "ObjectEntries", "ObjectFreeze", "ObjectGetOwnPropertyDescriptor", "ObjectIsExtensible", "ObjectKeys", "ObjectPrototypeHasOwnProperty", "ObjectSetPrototypeOf", "PromiseWithResolvers", "RangeError", "ReflectApply", "RegExpPrototypeExec", "SafeArrayIterator", "SafeMap", "SafeSet", "SafeWeakMap", "String", "StringPrototypeEndsWith", "StringPrototypeIncludes", "StringPrototypeIndexOf", "StringPrototypeReplace", "StringPrototypeSlice", "StringPrototypeToLowerCase", "StringPrototypeToUpperCase", "Symbol", "SymbolFor", "SymbolToStringTag", "TypeError", "TypedArrayPrototypeGetBuffer", "TypedArrayPrototypeGetByteLength", "TypedArrayPrototypeGetByteOffset", "TypedArrayPrototypeSlice", "Uint8Array"];
-const BINDINGS = ["buffer", "internal/crypto/aes", "internal/crypto/cfrg", "internal/crypto/chacha20_poly1305", "internal/crypto/ec", "internal/crypto/mac", "internal/crypto/ml_dsa", "internal/crypto/ml_kem", "internal/crypto/rsa", "internal/crypto/webidl", "internal/options", "internal/process/warning", "internal/util/types", "internal/v8/startup_snapshot", "internal/worker/js_transferable", "rifty/io-errors", "stream", "string_decoder", "util"];
+const BINDINGS = ["buffer", "internal/crypto/aes", "internal/crypto/cfrg", "internal/crypto/chacha20_poly1305", "internal/crypto/ec", "internal/crypto/mac", "internal/crypto/ml_dsa", "internal/crypto/ml_kem", "internal/crypto/rsa", "internal/crypto/webidl", "internal/options", "internal/process/warning", "internal/util/inspect", "internal/util/types", "internal/v8/startup_snapshot", "internal/worker/js_transferable", "rifty/io-errors", "stream", "string_decoder"];
 const INTERNAL_BINDINGS = ["constants", "crypto", "messaging", "uv"];
 function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProcess) {
   for (let i = 0; i < PRIMORDIALS.length; i++)
@@ -636,41 +636,46 @@ function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProces
       __name(diffieHellman, "diffieHellman");
       let masks;
       async function ecdhDeriveBits(algorithm, baseKey, length) {
-        const { "public": key } = algorithm;
-        if (baseKey[kKeyType] !== "private") {
-          throw lazyDOMException(
-            "baseKey must be a private key",
-            "InvalidAccessError"
-          );
+        const \u00AAc = new \u00AA.s();
+        try {
+          const { "public": key } = algorithm;
+          if (baseKey[kKeyType] !== "private") {
+            throw lazyDOMException(
+              "baseKey must be a private key",
+              "InvalidAccessError"
+            );
+          }
+          if (key[kAlgorithm].name !== baseKey[kAlgorithm].name) {
+            throw lazyDOMException(
+              "The public and private keys must be of the same type",
+              "InvalidAccessError"
+            );
+          }
+          if (key[kAlgorithm].name === "ECDH" && key[kAlgorithm].namedCurve !== baseKey[kAlgorithm].namedCurve) {
+            throw lazyDOMException("Named curve mismatch", "InvalidAccessError");
+          }
+          const bits = new \u00AA.a(await new \u00AA.w(jobPromise(() => new ECDHBitsJob(
+            kCryptoJobAsync,
+            key[kKeyObject][kHandle],
+            baseKey[kKeyObject][kHandle]
+          )), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+          if (length === null)
+            return new \u00AA.w(bits).\u00AA;
+          const sliceLength = MathCeil(length / 8);
+          const { byteLength } = bits;
+          if (byteLength < sliceLength)
+            throw lazyDOMException("derived bit length is too small", "OperationError");
+          const slice = ArrayBufferPrototypeSlice(bits, 0, sliceLength);
+          const mod = length % 8;
+          if (mod === 0)
+            return new \u00AA.w(slice).\u00AA;
+          masks ||= [, 128, 192, 224, 240, 248, 252, 254];
+          const masked = new Uint8Array2(slice);
+          masked[sliceLength - 1] = masked[sliceLength - 1] & masks[mod];
+          return new \u00AA.w(TypedArrayPrototypeGetBuffer(masked)).\u00AA;
+        } finally {
+          \u00AAc.x;
         }
-        if (key[kAlgorithm].name !== baseKey[kAlgorithm].name) {
-          throw lazyDOMException(
-            "The public and private keys must be of the same type",
-            "InvalidAccessError"
-          );
-        }
-        if (key[kAlgorithm].name === "ECDH" && key[kAlgorithm].namedCurve !== baseKey[kAlgorithm].namedCurve) {
-          throw lazyDOMException("Named curve mismatch", "InvalidAccessError");
-        }
-        const bits = await jobPromise(() => new ECDHBitsJob(
-          kCryptoJobAsync,
-          key[kKeyObject][kHandle],
-          baseKey[kKeyObject][kHandle]
-        ));
-        if (length === null)
-          return bits;
-        const sliceLength = MathCeil(length / 8);
-        const { byteLength } = bits;
-        if (byteLength < sliceLength)
-          throw lazyDOMException("derived bit length is too small", "OperationError");
-        const slice = ArrayBufferPrototypeSlice(bits, 0, sliceLength);
-        const mod = length % 8;
-        if (mod === 0)
-          return slice;
-        masks ||= [, 128, 192, 224, 240, 248, 252, 254];
-        const masked = new Uint8Array2(slice);
-        masked[sliceLength - 1] = masked[sliceLength - 1] & masks[mod];
-        return TypedArrayPrototypeGetBuffer(masked);
       }
       __name(ecdhDeriveBits, "ecdhDeriveBits");
       module.exports = {
@@ -847,33 +852,38 @@ function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProces
       Hmac.prototype._flush = Hash.prototype._flush;
       Hmac.prototype._transform = Hash.prototype._transform;
       async function asyncDigest(algorithm, data) {
-        validateMaxBufferLength(data, "data");
-        switch (algorithm.name) {
-          case "SHA-1":
-          // Fall through
-          case "SHA-256":
-          // Fall through
-          case "SHA-384":
-          // Fall through
-          case "SHA-512":
-          // Fall through
-          case "SHA3-256":
-          // Fall through
-          case "SHA3-384":
-          // Fall through
-          case "SHA3-512":
-          // Fall through
-          case "cSHAKE128":
-          // Fall through
-          case "cSHAKE256":
-            return await jobPromise(() => new HashJob(
-              kCryptoJobAsync,
-              normalizeHashName(algorithm.name),
-              data,
-              algorithm.outputLength
-            ));
+        const \u00AAc = new \u00AA.s();
+        try {
+          validateMaxBufferLength(data, "data");
+          switch (algorithm.name) {
+            case "SHA-1":
+            // Fall through
+            case "SHA-256":
+            // Fall through
+            case "SHA-384":
+            // Fall through
+            case "SHA-512":
+            // Fall through
+            case "SHA3-256":
+            // Fall through
+            case "SHA3-384":
+            // Fall through
+            case "SHA3-512":
+            // Fall through
+            case "cSHAKE128":
+            // Fall through
+            case "cSHAKE256":
+              return new \u00AA.a(await new \u00AA.w(jobPromise(() => new HashJob(
+                kCryptoJobAsync,
+                normalizeHashName(algorithm.name),
+                data,
+                algorithm.outputLength
+              )), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
+          }
+          throw lazyDOMException("Unrecognized algorithm name", "NotSupportedError");
+        } finally {
+          \u00AAc.x;
         }
-        throw lazyDOMException("Unrecognized algorithm name", "NotSupportedError");
       }
       __name(asyncDigest, "asyncDigest");
       function hash(algorithm, input, options) {
@@ -4723,11 +4733,6 @@ ${suffix}`;
       const kEmptyObject = ObjectFreeze({ __proto__: null });
       module.exports = { cachedResult, customInspectSymbol, customPromisifyArgs, emitExperimentalWarning, encodingsMap, filterDuplicateStrings, getDeprecationWarningEmitter, isPendingDeprecation, kEmptyObject, kEnumerableProperty, lazyDOMException, normalizeEncoding };
     }, "internal/util"),
-    "internal/util/inspect": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
-      "use strict";
-      const { inspect, format } = require2("util");
-      module.exports = { format, inspect };
-    }, "internal/util/inspect"),
     "internal/validators": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
       "use strict";
       const {
