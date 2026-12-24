@@ -3,7 +3,8 @@
  * state, the same command line runs in both, and git reads both results back: a path rifty
  * loses, keeps or stages otherwise is a red row.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeAll, expect, it } from 'vitest';
 import { Repo, base, both, native } from './_host-git.ts';
 
@@ -568,31 +569,51 @@ it.each(['same', 'moved', 'none'])('`submodule.recurse` does not stop checkout %
   ]);
   expect(plain.files).toContain('lib/m mine\n');
 });
-it('`submodule.recurse`, a changed submodule in a directory that becomes a file: refused by name', async () => {
-  const setup = (r: Repo) =>
-    r
-      .git('init', '-q', 'fd/in')
-      .write('fd/in/m', 'm\n')
-      .git('-C', 'fd/in', 'add', 'm')
-      .git('-C', 'fd/in', 'commit', '-qm', 'in')
-      .git('add', 'fd/in')
-      .git('commit', '-qm', 'submodule')
-      .git('config', '-f', '.gitmodules', 'submodule.fd/in.path', 'fd/in')
-      .git('config', '-f', '.gitmodules', 'submodule.fd/in.url', './in')
-      .git('add', '.gitmodules')
-      .git('commit', '-qm', 'gitmodules')
-      .git('submodule', '-q', 'absorbgitdirs')
-      .git('config', 'submodule.fd/in.active', 'true')
-      .git('config', 'submodule.recurse', 'true')
-      .write('fd/in/m', 'mine\n');
-  const { git, rifty } = await both(setup, 'checkout other');
-  expect(git.code).toBe(1);
-  expect(rifty).toEqual({
-    ...git,
-    code: 128,
-    err: 'Not implemented: git.submodule.recurse (a file takes the place of a directory over fd/in)\n',
-  });
-});
+const RECURSE: readonly [config: string, on: boolean][] = [
+  ['[submodule]\n\trecurse = true\n', true],
+  ['[submodule]\n\trecurse\n', true],
+  ['[submodule]\n\trecurse\t= 1\n', true],
+  ['[Submodule] # mine\n\tRecurse = yes\n', true],
+  ['[submodule] recurse = on\n', true],
+  ['[submodule]\n\trecurse = false\n\trecurse\t= true\n', true],
+  ['[submodule]\n\trecurse = true\n[submodule "recurse"]\n\turl = x\n', true],
+  ['[include]\n\tpath = more\n', true],
+  ['[include]\n\tpath = more\n[submodule]\n\trecurse = no\n', false],
+  ['', false],
+  ['[submodule]\n\trecurse =\n', false],
+  ['[submodule]\n\trecurse =\toff\n', false],
+  ['[submodule]\n\trecurse = 0x0\n', false],
+];
+it.each(RECURSE)(
+  'a changed submodule in a directory that becomes a file, %j: recursing %s',
+  async (config, on) => {
+    const setup = (r: Repo) => {
+      r.git('init', '-q', 'fd/in')
+        .write('fd/in/m', 'm\n')
+        .git('-C', 'fd/in', 'add', 'm')
+        .git('-C', 'fd/in', 'commit', '-qm', 'in')
+        .git('add', 'fd/in')
+        .git('commit', '-qm', 'submodule')
+        .git('config', '-f', '.gitmodules', 'submodule.fd/in.path', 'fd/in')
+        .git('config', '-f', '.gitmodules', 'submodule.fd/in.url', './in')
+        .git('add', '.gitmodules')
+        .git('commit', '-qm', 'gitmodules')
+        .git('submodule', '-q', 'absorbgitdirs')
+        .git('config', 'submodule.fd/in.active', 'true')
+        .write('.git/more', '[submodule]\n\trecurse = true\n')
+        .write('fd/in/m', 'mine\n');
+      const path = join(r.dir, '.git/config');
+      writeFileSync(path, readFileSync(path, 'utf8') + config);
+    };
+    const { git, rifty } = await both(setup, 'checkout other');
+    expect(git.code).toBe(on ? 1 : 0);
+    // git also warns that it did not empty the submodule, and leaves nothing of it.
+    const err = on
+      ? 'Not implemented: git.submodule.recurse (a file takes the place of a directory over fd/in)\n'
+      : "Switched to branch 'other'\n";
+    expect(rifty).toEqual({ ...git, code: on ? 128 : 0, err });
+  },
+);
 it('a changed file in a directory that becomes a file, the caller in it, beside fd-b: another reason than git', async () => {
   const setup = (r: Repo) => r.write('fd-b', 'b\n').git('add', 'fd-b').write('fd/x', 'mine\n');
   const { git, rifty } = await both(setup, 'checkout other', 'fd');

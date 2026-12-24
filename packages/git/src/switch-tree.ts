@@ -19,6 +19,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type WalkerEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
+import { configEntries } from './config-text.ts';
 import {
   CallerDirectoryError,
   CheckoutConflictError,
@@ -104,6 +105,24 @@ export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
   return (await fs.promises.stat(dotgit)).isFile()
     ? String(await fs.promises.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
     : dotgit;
+}
+
+/** `submodule.recurse`, by git's grammar; a file `[include]` names may set it, and is not read. */
+async function recursesInto(io: GitFs['promises'], gitdir: string): Promise<boolean> {
+  const texts: string[] = [];
+  for (const name of ['config', 'config.worktree']) {
+    texts.push(String((await io.readFile(`${gitdir}/${name}`, 'utf8').catch(absentOnProbe)) || ''));
+  }
+  const last = texts
+    .flatMap(configEntries)
+    .filter(({ section, subsection, name }) =>
+      section === 'submodule'
+        ? subsection === undefined && name === 'recurse'
+        : /^include(if)?$/.test(section) && name === 'path',
+    )
+    .at(-1);
+  if (last?.section !== 'submodule') return last !== undefined;
+  return !/^(|false|no|off|[+-]?(0x)?0+[kmg]?)$/i.test(last.value ?? 'true');
 }
 
 export async function switchTree(input: SwitchTreeInput): Promise<void> {
@@ -250,8 +269,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       const { stat } = await at(path);
       if (!taken || !stat || !stat.isDirectory()) continue;
       if ((await io.readdir(abs(path))).length === 0) continue;
-      const recurse = String((await git.getConfig({ fs, dir, path: 'submodule.recurse' })) ?? 'no');
-      if (!/^(false|no|off|0*)$/i.test(recurse))
+      if (await recursesInto(io, gitdir))
         throw new NotImplementedError(
           'git.submodule.recurse',
           `a file takes the place of a directory over ${path}`,
