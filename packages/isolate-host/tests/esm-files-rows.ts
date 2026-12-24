@@ -564,7 +564,7 @@ console.log(a, box.n)
     },
   },
   {
-    name: 'a caught ERR_PACKAGE_PATH_NOT_EXPORTED of require: Node\'s Error, its stack head read late',
+    name: "a caught ERR_PACKAGE_PATH_NOT_EXPORTED of require: Node's Error, its stack head read late",
     files: {
       'main.cjs': `for (const id of ['pkg', 'pkg/x']) try { require(id) } catch (e) {
   e.message = 'plugin: ' + e.message

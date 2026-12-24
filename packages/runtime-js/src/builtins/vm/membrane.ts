@@ -30,7 +30,7 @@
  *     `instanceof` is FALSE while methods/brand resolve off the backing's slot. The
  *     mirror is the wrapper (identity-cached, GC-tracked like object wrappers); the
  *     guest handle backs it for round-trip identity. `.constructor` is a
- *     stand-in (`#standInConstructor`).
+ *     stand-in (`standInConstructor`).
  *   - IN: a host exotic → a REAL GUEST Date/RegExp/TypedArray (built via cached
  *     factory fns — no `callConstructor` in the API) then REBRANDED with a
  *     guest-side flat proto (`#rebrandGuestExotic` / `EXOTIC_REBRAND_BOOTSTRAP` — the
@@ -125,7 +125,6 @@
  * leaked-handle abort. Normal runs NEVER dispose it: in Node the realm lives until GC.
  */
 
-import { NotImplementedError } from '@riftydev/io/errors';
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten-core';
 import { Scope } from 'quickjs-emscripten-core';
 import { ContextLifetime } from './context-lifetime.ts';
@@ -136,6 +135,7 @@ import {
   OWN_KEYS_BOOTSTRAP,
   REFLECT_BOOTSTRAP,
 } from './membrane-bootstraps.ts';
+import { setOnHeir, standInConstructor } from './membrane-heirs.ts';
 import type { MembraneHost } from './membrane-host.ts';
 import { guestProxyIdentity } from './proxy-identity.ts';
 
@@ -1073,11 +1073,9 @@ export class Membrane {
       set: (_t, key, value, receiver) =>
         receiver === wrapper
           ? this.#reflectSet(guest, key, value)
-          : Reflect.set(
-              Object.create(
-                this.#wrappedGuestProto(guest),
-                hasOwn(key) ? { [key]: this.#reflectDescriptor(guest, key) ?? {} } : {},
-              ),
+          : setOnHeir(
+              this.#wrappedGuestProto(guest),
+              hasOwn(key) ? this.#reflectDescriptor(guest, key) : undefined,
               key,
               value,
               receiver,
@@ -1463,7 +1461,7 @@ export class Membrane {
    * like Node). Methods operate on the REAL host exotic backing (which carries the
    * internal slot + brand), so `getTime()`/`test()`/typed-array indexing work.
    *
-   * `constructor` is a named stand-in (`#standInConstructor`): the guest's own would pin a
+   * `constructor` is a named stand-in (`standInConstructor`): the guest's own would pin a
    * wrapper-backed handle on this membrane-lived proto and defeat the GC-driven teardown.
    */
   #exoticProtoFor(kind: string, hostProto: object): object {
@@ -1476,20 +1474,9 @@ export class Membrane {
       parent === Object.prototype ? null : this.#exoticProtoFor(parent.constructor.name, parent),
       Object.getOwnPropertyDescriptors(hostProto),
     ) as object;
-    this.#standInConstructor(proto, kind);
+    standInConstructor(proto, kind, this.#host);
     this.#exoticProtos.set(kind, proto);
     return proto;
-  }
-
-  /** Node's `value.constructor` is the context's own; this one has its name and prototype, a call throws. */
-  #standInConstructor(proto: object, name: string): void {
-    // biome-ignore lint/complexity/useArrowFunction: `new value.constructor()` reaches the throw.
-    const value = function (): never {
-      throw new NotImplementedError(`vm.${name} (the constructor of a value of another context)`);
-    };
-    Object.defineProperty(value, 'name', { value: name, configurable: true });
-    value.prototype = proto;
-    Object.defineProperty(proto, 'constructor', { value, writable: true, configurable: true });
   }
 
   /**
@@ -1613,7 +1600,7 @@ export class Membrane {
       const descriptor = Object.getOwnPropertyDescriptor(Error.prototype, key);
       Object.defineProperty(proto, key, descriptor as PropertyDescriptor);
     }
-    this.#standInConstructor(proto, ctorName);
+    standInConstructor(proto, ctorName, this.#host);
     this.#errorProtos.set(ctorName, proto);
     return proto;
   }
