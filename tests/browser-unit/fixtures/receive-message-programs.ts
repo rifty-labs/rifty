@@ -284,6 +284,11 @@ const start = (what, more) => {
   return { worker, port: port1, cell, end: new Promise((done) => worker.on('exit', done)), wait: (n) => Atomics.wait(cell, 0, n, 20000) };
 };
 const read = (port) => receiveMessageOnPort(port)?.message;
+const inTime = async ({ worker, end }) => {
+  const how = await Promise.race([end, turn(4000).then(() => 'still runs')]);
+  await worker.terminate();
+  return how;
+};
 let seen = [];
 const f = (v) => seen.push('f' + (v?.data ?? v));
 const g = (v) => seen.push('g' + (v?.data ?? v));
@@ -396,7 +401,7 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
   t.wait(0);
   await turn();
   t.port.close();
-  console.log('thread: ref, no listener', await t.end);
+  console.log('thread: ref, no listener', await inTime(t));
   t = start('three', (port) => { try { port.postMessage(() => {}); } catch (e) { return e.name; } });
   t.wait(0);
   console.log('after a refused post', read(t.port), await t.end);
@@ -404,8 +409,7 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
   t = start('unref, held');
   t.port.on('message', (v) => { t.port.postMessage(v); t.port.postMessage(v); });
   for (let i = 1; i < 21; i++) t.port.postMessage(i);
-  console.log('thread: unref, held', await Promise.race([t.end, turn(4000).then(() => 'still runs')]));
-  await t.worker.terminate();
+  console.log('thread: unref, held', await inTime(t));
   t = start('onmessage');
   t.port.postMessage(4);
   t.wait(0);
