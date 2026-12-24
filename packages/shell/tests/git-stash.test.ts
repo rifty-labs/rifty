@@ -355,6 +355,18 @@ it.each([
   expect(shown.out()).toBe('a\n');
 });
 
+it('git config does not bring other settings of a commented section into force', async () => {
+  const { write, config, run, seed, disk } = await pair();
+  await seed();
+  config('[core] # mine\n\tautocrlf = true\n\tignorecase = true\n');
+  await run('config', 'core.ignorecase', 'false');
+  // isomorphic-git's `autocrlf` takes the CR out of a binary file too.
+  write('first', 'x\0y\r\n');
+  await run('stash', 'push');
+  await run('stash', 'pop');
+  expect(Buffer.from(disk.readFileBytesSync('/r/first')).toString()).toBe('x\0y\r\n');
+});
+
 it.each([
   '[user]\n\tname\t= Jo\n\temail = j@x\n',
   '[user] # me\n\tname = "Jo # \\"x\\" y"\n\temail = j@x\n',

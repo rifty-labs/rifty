@@ -12,8 +12,8 @@ code: [packages/git/src/config-text.ts, packages/git/src/repo-config.ts, package
 
 `config-text.ts` reads and writes `.git/config` by git's grammar. isomorphic-git's own reader skips a
 line with a tab before `=`, a section header with a comment, a key with a digit, and takes a value
-that goes on over two lines for its first line. `git config` puts the header it writes under on
-a line of its own. isomorphic-git still reads by itself (found by reading its code):
+that goes on over two lines for its first line. Beside such a header `git config` gives the
+setting a section of its own, so both read it. isomorphic-git still reads by itself (found by reading its code):
 
 - `core.autocrlf` in `add` and the tree walk;
 - `core.filemode` in the tree walk, and in `switch-tree.ts` through `git.getConfig`;
@@ -25,9 +25,10 @@ It also writes by itself in `clone` and `remote add` (a `"` in a name or url mak
 unreadable). The author of a commit, merge, cherry-pick and tag is passed.
 
 Rare, found in review: `branch.autoSetupMerge =` (empty) is `false` for git and sets tracking here;
-an invalid boolean (`core.autocrlf = x`) makes git refuse every command and passes here; a section
+an invalid boolean (`core.autocrlf = x`) makes git refuse every command and passes here,
+`core.filemode = 1` or `0` is good for git and stops `add` and `status` here; a section
 added to a file that ends in `\` goes into the value before it. `remote remove` leaves
-`branch.<x>.remote` and `refs/remotes/<name>`, which git removes.
+`branch.<x>.remote`, `remote.pushDefault` and `refs/remotes/<name>`, which git removes.
 
 ## Direction
 

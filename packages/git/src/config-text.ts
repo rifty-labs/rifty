@@ -114,32 +114,33 @@ export function configWith(config: string, key: string, value: string): string {
   const escaped = escape(value).replace(/\n/g, '\\n').replace(/\t/g, '\\t');
   const line = `${name} = ${/^ | $|[\r#;]/.test(value) ? `"${escaped}"` : escaped}`;
 
-  const text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
+  let text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
   const { setting, header, last } = itemsOf(text, key);
-  if (!header || !last) {
-    const added = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
-    return `${text}[${added}]\n\t${line}\n`;
+  // isomorphic-git reads by itself too, and knows only a header alone on its line. Another one stays as
+  // it is, or settings it did not see till now would count; the new one goes under a header of its own.
+  const start = header && text.lastIndexOf('\n', header.start - 1) + 1;
+  const alone = header && text.slice(start).split('\n', 1)[0]?.trim();
+  if (last && alone && /^\[[a-z\d.-]+( "([^"\\]|\\.)*")?\]$/i.test(alone)) {
+    const [from, to] = setting ? [setting.start, setting.end] : [last.end, last.end];
+    return `${text.slice(0, from)}${setting ? '' : '\n\t'}${line}${text.slice(to)}`;
   }
-  const from = header.end;
-  let rest: string;
   if (setting) {
-    rest = text.slice(from, setting.start) + line + text.slice(setting.end);
-  } else {
-    const after = text.slice(last.end);
-    rest = `${text.slice(from, last.end)}\n\t${line}${/^[ \t]*\r?\n/.test(after) ? '' : '\n'}${after}`;
+    text = text.slice(0, setting.start).replace(/\n[ \t]*$/, '') + text.slice(setting.end);
   }
-  // isomorphic-git reads `core.autocrlf` and more by itself, and knows only a header alone on its line.
-  const before = text.slice(0, header.start);
-  const own = text.slice(header.start, from).replace(/[ \t\r]+"/, ' "');
-  const [up, down] = [/(^|\n)[ \t]*$/.test(before), /^[ \t]*\r?\n/.test(rest)];
-  return `${before}${up ? '' : '\n'}${own}${down ? '' : '\n'}${rest}`;
+  const added = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
+  return `${text}[${added}]\n\t${line}\n`;
 }
 
-/** `config` without the section `section.sub.section`: from each of its headers to the next one. */
+/**
+ * `config` without the section `name`: from each of its headers to the next one. Here, unlike in a
+ * lookup, git compares the section's name with case: `[Remote "o"]` is not `remote.o`.
+ */
 export function configWithout(config: string, name: string): string {
   const headers = configItems(config).filter((item) => item.name === undefined);
   return headers.reduceRight((text, header, i) => {
-    if (sectionOf(header) !== name) return text;
+    const [section] = /[^["\s\]]+/.exec(text.slice(header.start)) ?? [];
+    const { subsection } = header;
+    if ((subsection === undefined ? section : `${section}.${subsection}`) !== name) return text;
     return text.slice(0, header.start) + text.slice(headers[i + 1]?.start ?? text.length);
   }, config);
 }

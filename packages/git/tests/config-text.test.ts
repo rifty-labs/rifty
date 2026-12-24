@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
-import { configEntries, configValue, configWith } from '../src/config-text.ts';
+import { configEntries, configValue, configWith, configWithout } from '../src/config-text.ts';
 
 /** `undefined`: git calls the text bad. */
 function native(config: string): string[] | undefined {
@@ -105,6 +105,12 @@ it('300 random texts after `git config <key> <value>`', () => {
   ];
   const keys = ['gui.name', 'Gui.NAME', 'gui.l1', 'gui.l1.name', 'branch.a"b.l1'];
   const wrong = ['name', 'gui.', '.name', 'gui.a_b', 'gui.1l', 'g_i.name', 'gui.a\nb.name'];
+  // Beside a header isomorphic-git does not know the setting gets a section of its own; git uses the old one.
+  const byKey = (list?: string[]) =>
+    list
+      ?.map((entry) => ({ entry, name: entry.split('\n')[0] ?? '' }))
+      .sort((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)))
+      .map(({ entry }) => entry);
   let written = 0;
   for (let i = 0; i < 300; i++) {
     const text =
@@ -130,7 +136,7 @@ it('300 random texts after `git config <key> <value>`', () => {
     // A `\` at the end of the file takes git's new line into its own value.
     if (/\\\n?$/.test(text)) continue;
     expect(configValue(ours, key), label).toBe(value);
-    expect(native(ours), label).toEqual(native(expected));
+    expect(byKey(native(ours)), label).toEqual(byKey(native(expected)));
   }
   expect(written).toBeGreaterThan(120);
 }, 60_000);
@@ -147,12 +153,36 @@ it('a new setting goes last in its section: git has pairs of keys where the late
   expect(configWith(text, 'core.commentString', '#')).toBe(expected);
 });
 
-it('the header a setting is written under gets a line of its own, for isomorphic-git', () => {
+it('beside a header isomorphic-git does not know the setting goes under one of its own', () => {
   const set = (text: string) => configWith(text, 'core.x', '1');
-  expect(set('[core] # c\n\ty = 2\n')).toBe('[core]\n # c\n\ty = 2\n\tx = 1\n');
-  expect(set('[core] # c\n\tx = 2\n')).toBe('[core]\n # c\n\tx = 1\n');
-  expect(set('[a][core][b]\n')).toBe('[a]\n[core]\n\tx = 1\n[b]\n');
-  expect(set('[core] x = 2 # c\n')).toBe('[core]\n x = 1\n');
+  const own = '[core]\n\tx = 1\n';
+  // Nothing else comes into its sight.
+  expect(set('[core] # c\n\ty = 2\n')).toBe(`[core] # c\n\ty = 2\n${own}`);
+  expect(set('[core] # c\r\n\tx = 2\r\n\ty = 2\r\n')).toBe(`[core] # c\r\n\ty = 2\r\n${own}`);
+  expect(set('[core] x = 2\n\ty = 2')).toBe(`[core] \n\ty = 2\n${own}`);
+});
+
+it('a section goes from its header to the next one, by the case it is written in, as in git', () => {
+  const home = mkdtempSync(join(tmpdir(), 'rifty-config-'));
+  onTestFinished(() => rmSync(home, { recursive: true }));
+  const file = join(home, 'config');
+  const others = [
+    '[Remote "o"]',
+    '[remote.O]',
+    '[remote "O"]',
+    '[core] # c',
+    '[user]\t; c',
+    '# [x]',
+  ];
+  const same = ['[remote.o]', '[remote  "o"] # c', '[remote\t"o"]'];
+  for (const below of [...others, ...same]) {
+    const text = `[a]\n\tx = 1\n[remote "o"] # c\n\turl = u \\\n  v\n${below}\n\ty = 2\n`;
+    writeFileSync(file, text);
+    spawnSync('git', ['config', '--file', file, '--remove-section', 'remote.o']);
+    expect(native(configWithout(text, 'remote.o')), below).toEqual(
+      native(readFileSync(file, 'utf8')),
+    );
+  }
 });
 
 it('what stands at the end of the file ends there', () => {
