@@ -1,0 +1,2 @@
+- `createSandbox` works after a hard reload (Shift+Reload): the page gets the active service worker's control before the toolchain Worker starts. Before, the opening took 3 s longer, child processes threw `child_process.spawn.service-worker` and a preview answered `No client to serve preview port …`. Serve the new `sw.js` with it.
+- `capabilityReport` says `toolchain.dev-hmr: degraded` on a page no service worker controls (it said `working`).

@@ -104,7 +104,8 @@ Workers, their own module loaders/globals, and the owner's live VFS; ephemeral
 memory storage works too. `skipServiceWorker: true` preserves files, eval and
 ordinary commands, but child creation throws
 `NotImplementedError('child_process.spawn.service-worker')`. The SDK capability
-report names that prerequisite. Child FS calls wait while the owner runs
+report names that prerequisite, and says `toolchain.dev-hmr: degraded` on a page no Service Worker controls:
+a dev server runs there, its preview does not load. Child FS calls wait while the owner runs
 synchronous guest code. Synchronous child-process APIs and `worker_threads`
 retain their existing limits (ADR-0539).
 Set `wasm: true` when non-COI programs need `node:sqlite`, WASI binaries or

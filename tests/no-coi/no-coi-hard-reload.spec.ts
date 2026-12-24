@@ -1,0 +1,165 @@
+import type { Page } from '@playwright/test';
+import { startSite } from '../browser-unit/fixtures/service-worker-deploys.ts';
+import { expect, test } from './fixtures/test.ts';
+
+const root = process.cwd().replaceAll('\\', '/');
+const workerUrl = `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`;
+
+/** A page the site's service worker controls. */
+async function visit(page: Page, site: string): Promise<void> {
+  await page.goto(`${site}/no-coi-harness.html`);
+  await page.evaluate(async (root) => {
+    const { registerServiceWorker } = await import(
+      `/@fs${root}/packages/service-worker/src/index.ts`
+    );
+    await registerServiceWorker('/sw.js');
+    while (navigator.serviceWorker.controller === null)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+  }, root);
+}
+
+async function reload(page: Page, hard: boolean): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await Promise.all([
+    page.waitForEvent('load'),
+    session.send('Page.reload', { ignoreCache: hard }),
+  ]);
+}
+
+/** Opens a sandbox, forks a child in it and loads the preview of a resident server. */
+function openSandbox(page: Page, options: { skipServiceWorker?: boolean } = {}) {
+  return page.evaluate(
+    async ({ root, workerUrl, options }) => {
+      const controlledAtStart = navigator.serviceWorker.controller !== null;
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const warnings: string[] = [];
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        ...options,
+        storage: { persistence: 'ephemeral' },
+        logger: { warn: (line: string) => warnings.push(line), error: () => {} },
+        toolchain: { workerUrl },
+      });
+      const said = (error: Error) => `${error.name}: ${error.message}`;
+      try {
+        await sandbox.fs.writeFile(
+          '/app/parent.cjs',
+          "try { require('node:child_process').fork('./child.cjs').on('exit', (code) => console.log('child', code)); } catch (error) { console.log(error.name, error.feature); }",
+        );
+        await sandbox.fs.writeFile('/app/child.cjs', "console.log('hello from the child');");
+        await sandbox.fs.writeFile(
+          '/app/node_modules/server/cli.js',
+          "require('node:http').createServer((req, res) => res.end('resident')).listen(4174);",
+        );
+        const binPath = '/app/node_modules/.bin/server';
+        await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../server/cli.js');\n");
+        const child = await sandbox
+          .project({ root: '/app' })
+          .run('node parent.cjs')
+          .completion.then((done: { stdout: string }) => done.stdout, said);
+        const preview = await sandbox.toolchain
+          .startBin({ cwd: '/app', binPath, args: [], port: 4174 })
+          .then(async (resident: { previewUrl: string }) => {
+            const frame = document.createElement('iframe');
+            const loaded = new Promise((resolve) => frame.addEventListener('load', resolve));
+            frame.src = resident.previewUrl;
+            document.body.append(frame);
+            await loaded;
+            return frame.contentDocument?.body.textContent?.slice(0, 200) ?? '';
+          })
+          .catch(said);
+        return {
+          controlledAtStart,
+          warnings,
+          child,
+          preview,
+          report: sandbox.capabilityReport.features.filter((row: { feature: string }) =>
+            ['child_process.spawn', 'toolchain.dev-hmr'].includes(row.feature),
+          ),
+        };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, workerUrl, options },
+  );
+}
+
+const WORKING = [
+  { feature: 'child_process.spawn', status: 'working' },
+  { feature: 'toolchain.dev-hmr', status: 'working' },
+];
+
+const WITHOUT_CONTROLLER = [
+  {
+    feature: 'child_process.spawn',
+    status: 'throwing',
+    error: { name: 'NotImplementedError', feature: 'child_process.spawn.service-worker' },
+  },
+  {
+    feature: 'toolchain.dev-hmr',
+    status: 'degraded',
+    warning: 'no service worker controls this page: a dev server runs, its preview does not load',
+  },
+];
+
+// Chromium gives a hard-reloaded page no controller beside an active service worker.
+for (const hardReload of [false, true])
+  test(`a sandbox opened after ${hardReload ? 'a hard' : 'an ordinary'} reload runs a child process and shows its preview`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await visit(page, '');
+    await reload(page, hardReload);
+    expect(await openSandbox(page)).toEqual({
+      controlledAtStart: !hardReload,
+      child: 'hello from the child\nchild 0\n',
+      preview: 'resident',
+      report: WORKING,
+      warnings: [],
+    });
+  });
+
+// The earlier service worker is from before `SW_CLAIM`.
+for (const deployed of [true, false])
+  test(`[fault: observable-order] a hard reload beside an earlier service worker, ${deployed ? 'its replacement deployed: the sandbox works' : 'no replacement: the report says what is missing'}`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(120_000);
+    if (baseURL === undefined) throw new Error('the lane has a baseURL');
+    let deploy = 1;
+    const site = await startSite(baseURL, () => deploy);
+    try {
+      await visit(page, site.url);
+      if (deployed) deploy = 2;
+      await reload(page, true);
+      const observed = await openSandbox(page);
+      expect(observed.controlledAtStart).toBe(false);
+      if (deployed) {
+        expect(observed).toMatchObject({
+          child: 'hello from the child\nchild 0\n',
+          preview: 'resident',
+          report: WORKING,
+          warnings: [],
+        });
+        return;
+      }
+      expect(observed.child).toBe('NotImplementedError child_process.spawn.service-worker\n');
+      expect(observed.preview).not.toBe('resident');
+      expect(observed.report).toEqual(WITHOUT_CONTROLLER);
+    } finally {
+      site.close();
+    }
+  });
+
+test('a page no service worker controls: the report does not promise a preview', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const observed = await openSandbox(page, { skipServiceWorker: true });
+  expect(observed.preview).not.toBe('resident');
+  expect(observed.report).toEqual(WITHOUT_CONTROLLER);
+});

@@ -33,6 +33,7 @@ import {
   PREVIEW_BASE,
   bootServiceWorker,
   connectChildBridge,
+  isHardReloaded,
   mountToolchainPreview,
   previewCapability,
   previewRefusal,
@@ -337,10 +338,13 @@ async function bootSandbox(
     });
     const workerUrl = String(options.toolchain.workerUrl);
     const registry = sandboxRegistry(options.toolchain);
+    const isHardReload = isHardReloaded(options);
+    const hardReloaded = isHardReload && (await isHardReload);
     // Both start now: neither needs the other before `toolchainReady`. The opening settles after both.
-    const serviceWorker = bootServiceWorker(options, deps.registerSw, logger);
+    const serviceWorker = bootServiceWorker(options, deps.registerSw, logger, hardReloaded);
     // Firefox: a `blob:` Worker and its children never reach a Service Worker that came later.
-    if (workerUrl.startsWith('blob:')) await serviceWorker;
+    // Chromium may lose the script of a Worker asked for while a deploy takes the page (ADR-0642).
+    if (hardReloaded || workerUrl.startsWith('blob:')) await serviceWorker;
     return bootToolchainSandbox(
       {
         ...startup,
@@ -359,7 +363,12 @@ async function bootSandbox(
     deps.initVfs ?? (async () => (await import('./default-vfs.ts')).initBackend()),
     logger,
   );
-  const { swError } = await bootServiceWorker(options, deps.registerSw, logger);
+  const { swError } = await bootServiceWorker(
+    options,
+    deps.registerSw,
+    logger,
+    await isHardReloaded(options),
+  );
 
   const spawn = deps.spawn ?? spawnRuntime;
   const native = spawn({ workerUrl: String(options.workerUrl), ...(maxCpus && { maxCpus }) });

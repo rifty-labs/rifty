@@ -10,6 +10,7 @@ import {
   type SerializedResponse,
   type ServiceWorkerRegistrationResult,
   type SyncFsBridge,
+  awaitServiceWorkerReplacement,
   connectSyncFsBridge,
   registerServiceWorker,
   setupPreviewBridge,
@@ -22,6 +23,22 @@ export interface SandboxServiceWorker {
   readonly registration?: ServiceWorkerRegistration;
 }
 
+/**
+ * Chromium gives a hard-reloaded page no controller beside its active service worker (ADR-0642).
+ * Answers at once, without a promise, for a page that has one or can have none.
+ */
+export function isHardReloaded(options: { readonly skipServiceWorker?: boolean }):
+  | false
+  | Promise<boolean> {
+  const container = globalThis.navigator?.serviceWorker;
+  if (options.skipServiceWorker || container === undefined || container.controller !== null)
+    return false;
+  return container.getRegistration().then(
+    (registration) => Boolean(registration?.active),
+    () => false,
+  );
+}
+
 /** Never rejects: a failed registration leaves the sandbox without preview and child processes. */
 export async function bootServiceWorker(
   options: {
@@ -31,20 +48,23 @@ export async function bootServiceWorker(
   },
   registerSw: ((url: string, scope?: string) => Promise<unknown>) | undefined,
   logger: Pick<Console, 'warn'>,
+  hardReloaded: boolean,
 ): Promise<SandboxServiceWorker> {
   if (options.skipServiceWorker) return { active: false };
   const url = options.serviceWorkerUrl ?? '/sw.js';
   const scope = options.serviceWorkerScope;
   try {
-    if (scope === undefined) {
-      await (registerSw ?? registerServiceWorker)(url);
-      return { active: true };
-    }
-    const result = (await (registerSw ?? ((u, s) => registerServiceWorker(u, { scope: s })))(
-      url,
-      scope,
-    )) as ServiceWorkerRegistrationResult;
-    return { active: true, registration: result.registration };
+    const register =
+      registerSw ??
+      ((u: string, s?: string) => registerServiceWorker(u, s === undefined ? {} : { scope: s }));
+    const result = (await (scope === undefined
+      ? register(url)
+      : register(url, scope))) as ServiceWorkerRegistrationResult;
+    if (hardReloaded)
+      await awaitServiceWorkerReplacement(navigator.serviceWorker, result.registration, window);
+    return scope === undefined
+      ? { active: true }
+      : { active: true, registration: result.registration };
   } catch (err) {
     const swError = err instanceof Error ? err.message : String(err);
     logger.warn(`[rifty] service worker registration failed: ${swError}`);
@@ -88,19 +108,31 @@ export function previewRefusal(sw: SandboxServiceWorker): NotImplementedError | 
   );
 }
 
-/** The capability row preview backs (`toolchain.dev-hmr`) throws where {@link previewRefusal} does. */
+/**
+ * The capability row preview backs (`toolchain.dev-hmr`): throws where {@link previewRefusal} does;
+ * on a page without a controller the dev server runs and its preview does not load.
+ */
 export function previewCapability<T extends { readonly feature: string }>(
   sw: SandboxServiceWorker,
   row: T,
 ):
   | T
+  | { readonly feature: string; readonly status: 'degraded'; readonly warning: string }
   | {
       readonly feature: string;
       readonly status: 'throwing';
       readonly error: { readonly name: 'NotImplementedError'; readonly feature: string };
     } {
-  const refusal = row.feature === 'toolchain.dev-hmr' ? previewRefusal(sw) : null;
-  if (refusal === null) return row;
+  if (row.feature !== 'toolchain.dev-hmr') return row;
+  const refusal = previewRefusal(sw);
+  if (refusal === null) {
+    if (globalThis.navigator?.serviceWorker?.controller) return row;
+    return {
+      feature: row.feature,
+      status: 'degraded',
+      warning: 'no service worker controls this page: a dev server runs, its preview does not load',
+    };
+  }
   return {
     feature: row.feature,
     status: 'throwing',
