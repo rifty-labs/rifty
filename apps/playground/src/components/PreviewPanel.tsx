@@ -20,11 +20,8 @@
  * probe deadline spans a Real Vite npm install; per-probe abort caps a hung
  * cross-realm bridge fetch).
  *
- * Manual Reload reuses the warm-up/remount path. When HMR is enabled (ADR-0126)
- * file edits are refreshed by the iframe HMR client itself, not by parent
- * snapshot updates. On the Vite 8 template HMR is OFF (ADR-0161): an editor save
- * re-transforms on the next fetch but pushes nothing, and non-editor file changes
- * aren't watched — so seeing an edit needs a manual Reload here.
+ * Manual Reload reuses the warm-up/remount path. File edits are refreshed by the
+ * iframe's own HMR client (ADR-0126), not by parent snapshot updates.
  */
 import {
   type Accessor,

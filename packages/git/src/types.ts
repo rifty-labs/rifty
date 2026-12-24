@@ -113,7 +113,18 @@ export interface PushArgs {
 
 /** Discriminated input for {@link Git.checkout}. `restore.source` undefined = from INDEX. */
 export type CheckoutInput =
-  | { op: 'switch'; ref: string; create?: boolean; startPoint?: string; force?: boolean }
+  | {
+      op: 'switch';
+      ref: string;
+      /** `'reset'`: `-B` / `-C`, the branch may exist. */
+      create?: boolean | 'reset';
+      startPoint?: string;
+      force?: boolean;
+      /** Leave HEAD on the commit even when `ref` names a branch. */
+      detach?: boolean;
+      /** Absolute directory of the caller: it stays when the switch empties it. */
+      cwd?: string;
+    }
   | { op: 'restore'; pathspecs: string[]; source?: string; removeMissing?: false }
   | { op: 'restore'; pathspecs: string[]; source: 'HEAD'; removeMissing: true };
 
@@ -122,10 +133,17 @@ export type CheckoutResult =
   | {
       op: 'switch';
       target: string | undefined;
-      oid: string;
+      /** None on an unborn branch. */
+      oid: string | undefined;
       detached: boolean;
       created: boolean;
+      /** `create: 'reset'` met an existing branch. */
+      reset: boolean;
       alreadyOn: boolean;
+      /** Remote-tracking branch the new branch now follows, as `origin/x`. */
+      upstream: string | undefined;
+      /** Local changes carried over, as git lists them. */
+      kept: { change: 'A' | 'M' | 'D'; path: string }[];
       previousRef: string | undefined;
       headSubject: string;
     }

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build as esbuild } from 'esbuild';
+import { NO_COI_START_IO } from '../../tools/checks/no-coi-start-io.mjs';
 import { withClientServer } from './client-bundle-browser-proof.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -279,32 +280,35 @@ export async function provePackedKernelProcessOutOfStartSet(root, report) {
   }
 }
 
-/** Node's stream stack in io, each module by a string only it has. */
-const STREAM_STACK = {
+/** io's code only a program uses, each module by a string only it has in the served files. */
+const PROGRAM_IO = {
   'streams/host.ts': /["']fs\.streams["']/u,
   'streams/node/generated/node-streams.js': /"internal\/streams\/duplexify":\s*function/u,
   'streams/node/generated/node-webstreams.js': /"internal\/webstreams\/util"/u,
-};
-
-/** Node's builtin export names and the absence groups, each by a string only it has in io's `dist`. */
-const NAMES_AND_ABSENCES = {
   'generated/node-builtin-exports.ts': /AssertionError CallTracker ok fail/u,
-  // Every group's refusal: the factory's template (eight groups), `fetchAbsent`'s own words. Other
-  // packages refuse in plain words of their own, never these.
-  'absent-builtins.ts':
-    /node:\$\{[\w$]+\} is not in this sandbox|Node's fetch is not in this sandbox/u,
 };
 
 /**
- * Nothing before a Node program runs uses a stream, a builtin's Node names or an absence: Node's
- * stream stack and the names come with what runs one, never in the no-COI owner's start set
- * (ADR-0620). Over the packed consumer's toolchain row: not in its start set (`eager`), in its runner,
- * in one served file (one instance; stock lists no absence). And what that start
- * graph imports of io, its packed `internal/primitives` entry, reaches none of them in io's `dist`: a
- * host loading it unbundled fetches them with the program too.
+ * Nothing before a Node program runs uses io past `NO_COI_START_IO`: Node's streams, a builtin's Node
+ * names, events, `Buffer`, primordials come with what runs one, never in the no-COI owner's start set
+ * (ADR-0620). By the source maps of io's packed `dist`: the files the packed consumer's toolchain start
+ * set (`eager`) takes from it, and those its `internal/primitives` entry (what that start graph imports
+ * of io) reaches, are built from `NO_COI_START_IO` alone: a host loading `dist` unbundled fetches the
+ * rest with the program too. And Node's streams and names are in one file of the runner (one instance).
  */
-export async function provePackedStreamsOutOfStartSet(root, report) {
+export async function provePackedProgramIoOutOfStartSet(root, report) {
   const dist = resolve(root, 'node_modules/@riftydev/io/dist');
+  const allowed = new Set(NO_COI_START_IO.map((path) => path.replace(/^packages\/io\//u, '')));
+  const pastStart = async (files) => {
+    const past = [];
+    for (const file of files)
+      for (const source of await sourcesOf(file)) {
+        const module = /\/@riftydev\/io\/(src\/.+)$/u.exec(source)?.[1];
+        if (module === undefined || !allowed.has(module))
+          past.push(`${relative(dist, file)}: ${source}`);
+      }
+    return past;
+  };
   const reached = new Set();
   const pending = [resolve(dist, 'internal/primitives.js')];
   while (pending.length > 0) {
@@ -315,28 +319,27 @@ export async function provePackedStreamsOutOfStartSet(root, report) {
     for (const [, specifier] of text.matchAll(/\b(?:from|import)\s*['"](\.[^'"]+)['"]/gu))
       pending.push(resolve(dirname(file), specifier));
   }
+  assert.deepEqual(
+    await pastStart(reached),
+    [],
+    "io's dist/internal/primitives.js reaches io past NO_COI_START_IO",
+  );
   const row = report.rows.find(({ name }) => name === 'toolchain');
-  for (const [module, pattern] of Object.entries({ ...STREAM_STACK, ...NAMES_AND_ABSENCES })) {
-    const held = [];
-    for (const file of reached) if (pattern.test(await readFile(file, 'utf8'))) held.push(file);
-    assert.deepEqual(
-      held.map((file) => relative(dist, file)),
-      [],
-      `io's dist/internal/primitives.js reaches ${module}`,
-    );
-    assert.deepEqual(
-      await servedHolding(root, row.eager, pattern),
-      [],
-      `io's ${module} is in the no-COI owner's start set`,
-    );
-    // Stock lists no absence: its runner has none.
-    if (module === 'absent-builtins.ts') continue;
+  const startIo = Object.entries(row.inputs)
+    .filter(([input, bytes]) => bytes > 0 && input.includes('/@riftydev/io/dist/'))
+    .map(([input]) => resolve(root, input));
+  assert(startIo.length > 0, "io's dist is not in the no-COI owner's start set");
+  assert.deepEqual(
+    await pastStart(startIo),
+    [],
+    "io past NO_COI_START_IO is in the no-COI owner's start set",
+  );
+  for (const [module, pattern] of Object.entries(PROGRAM_IO))
     assert.equal(
       (await servedHolding(root, row.runner.eager, pattern)).length,
       1,
       `io's ${module} is not in exactly one file fetched with the no-COI owner's program`,
     );
-  }
 }
 
 /**

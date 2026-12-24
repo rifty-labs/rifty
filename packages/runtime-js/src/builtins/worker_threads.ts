@@ -352,7 +352,7 @@ export class Worker extends EventEmitter {
   }
 
   private emitWorkerMessage(msg: unknown): void {
-    this.emitToOwner('message', msg);
+    admitTask(() => this.emitToOwner('message', msg), this.ownerProcess);
   }
 
   private flushSameRealmMessages(): void {

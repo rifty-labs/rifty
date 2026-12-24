@@ -10,17 +10,17 @@ import { DEFAULT_PATH } from '../executable-file.ts';
 import { programDirName, reach, spellings } from '../program-dirs.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import {
-  CHANGE_BY_HAND,
   type ExecAction,
   type Expression,
   type FileKind,
   type FindPlan,
   FindUsageError,
   type Found,
+  byHand,
   parseFind,
 } from './_find-expression.ts';
 import { childName, commandFileSystem, isWalkErrno, readPath, strerror } from './_shared.ts';
-import type { EnvPrograms } from './env.ts';
+import { type EnvPrograms, PROGRAM_FILE_BUILTINS } from './env.ts';
 
 const kindOf = (entry: { isDirectory: boolean; isSymbolicLink?: boolean }): FileKind =>
   entry.isSymbolicLink ? 'l' : entry.isDirectory ? 'd' : 'f';
@@ -59,9 +59,11 @@ function reader(programs: FindPrograms, name: string, ctx: CommandContext): Shel
     if (command) return command;
     break;
   }
+  // `xargs` refuses those as well.
+  const more = PROGRAM_FILE_BUILTINS.has(name) ? '' : `; ${byHand(`${name} …`)}`;
   throw new NotImplementedError(
     'shell.find.-exec',
-    `find -exec ${name}: find runs only its own programs that read (${READS.join(', ')}); ${CHANGE_BY_HAND}`,
+    `find -exec ${name}: find runs only its own programs that read (${READS.join(', ')})${more}`,
   );
 }
 

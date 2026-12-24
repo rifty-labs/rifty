@@ -8,6 +8,7 @@ Date: 2026-06-14
 > Rolldown's WASI worker pool. This ADR's "Vite owns HMR over the browser
 > WebSocket bridge" architecture still stands; only the Vite 8 default-on scope
 > is superseded (transport corrections to ADR-0147/0151 are already in Context).
+> Ended 2026-12-23: HMR is on for Vite 8 too (ADR-0161's correction).
 
 > Correction 2026-07-13 (ADR-0174): installed Vite observes owner-VFS writes
 > through polling `fs.watch`. Curated file-change IPC/module-graph invalidation

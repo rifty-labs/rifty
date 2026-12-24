@@ -17,9 +17,8 @@ import {
   templateIndex,
   writeLayeredState,
 } from '../src/template-layer.ts';
+import { T0, TIMES, rawRows, withRaw } from './layer-state.ts';
 
-const T0 = 1_600_000_000_000;
-const TIMES = { mtimeMs: T0, atimeMs: T0, ctimeMs: T0, birthtimeMs: T0 };
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const PACK = packTemplate([
@@ -81,50 +80,9 @@ const refused = (bytes: Uint8Array, options = BIG, index = INDEX) => {
   return 'accepted';
 };
 
-/** 20 000 directories and 1 000 files beside each other: a row of its own for each. */
-const wide = (i: number) => `/node_modules/d${i}`;
-const wideFile = (i: number) => `/node_modules/f${i}`;
-const WIDE = templateIndex(
-  packTemplate([
-    { path: '/', dir: true, times: TIMES },
-    { path: '/node_modules', dir: true, times: TIMES },
-    ...Array.from({ length: 20_000 }, (_, i) => ({ path: wide(i), dir: true, times: TIMES })),
-    ...Array.from({ length: 1_000 }, (_, i) => ({
-      path: wideFile(i),
-      dir: false,
-      bytes: enc.encode('f'),
-      times: TIMES,
-    })),
-  ]),
-);
-/** Raw rows: [kind 1 directory | 2 file, path, origin]. */
-function rawRows(rows: Iterable<readonly [number, string, string]>): Uint8Array {
-  const out: number[] = [];
-  const u32 = (n: number) => out.push(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24);
-  const f = new DataView(new ArrayBuffer(32));
-  for (let k = 0; k < 4; k++) f.setFloat64(8 * k, T0, true);
-  const times = new Uint8Array(f.buffer);
-  for (const [kind, path, origin] of rows) {
-    out.push(kind);
-    for (const t of [path, origin]) {
-      u32(t.length);
-      for (let i = 0; i < t.length; i++) out.push(t.charCodeAt(i) & 255, t.charCodeAt(i) >>> 8);
-    }
-    for (const b of times) out.push(b);
-  }
-  return Uint8Array.from(out);
-}
 /** A state of this blob and these raw rows. */
-function rawState(blob: Uint8Array, count: number, rows: Uint8Array): Uint8Array {
-  const out = new Uint8Array(16 + blob.byteLength + 4 + rows.byteLength);
-  const view = new DataView(out.buffer);
-  out.set(writeLayeredState(new LayeredFsSync(INDEX), BIG).subarray(0, 12));
-  view.setUint32(12, blob.byteLength, true);
-  out.set(blob, 16);
-  view.setUint32(16 + blob.byteLength, count, true);
-  out.set(rows, 20 + blob.byteLength);
-  return out;
-}
+const rawState = (blob: Uint8Array, count: number, rows: Uint8Array): Uint8Array =>
+  withRaw(writeLayeredState(new LayeredFsSync(INDEX), BIG), blob, count, rows);
 const EMPTY_BLOB = snapshotFs(new MemoryFsSync(), { template: null, maxBytes: 1 << 20 });
 
 describe('the reader decodes nothing it has not counted (a guest authors these bytes)', () => {
@@ -212,26 +170,6 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     const bytes = rawState(EMPTY_BLOB, 1, rawRows([[1, '/x', '/node_modules']]));
     const made = '/'.length + '/x'.length + '/node_modules'.length;
     expect(await reading(bytes)).toEqual({ answer: 'accepted', made });
-  });
-
-  it('rows stop at the cap, counted as what they stand for', () => {
-    const rows = rawRows(Array.from({ length: 20_000 }, (_, i) => [1, `/r${i}`, wide(i)] as const));
-    const started = performance.now();
-    const state = rawState(EMPTY_BLOB, 20_000, rows);
-    expect(refused(state, { maxBytes: 8 << 20 }, WIDE)).toBe('ERR_FS_SNAPSHOT_TOO_LARGE');
-    expect(refused(state, BIG, WIDE)).toBe('accepted');
-    expect(performance.now() - started).toBeLessThan(1500);
-  });
-
-  it('rows in their hundreds of thousands stop at the second of one template entry', () => {
-    const one = rawRows([[1, '/x', '/node_modules']]);
-    const rows = new Uint8Array(one.byteLength * 400_000);
-    for (let i = 0; i < 400_000; i++) rows.set(one, i * one.byteLength);
-    const started = performance.now();
-    expect(refused(rawState(EMPTY_BLOB, 400_000, rows), { maxBytes: 64 << 20 })).toBe(
-      'ERR_FS_SNAPSHOT_CORRUPT',
-    );
-    expect(performance.now() - started).toBeLessThan(300);
   });
 
   it('no path longer than V8 hashes by content keys a Map or a Set', async () => {
@@ -411,24 +349,6 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     );
   });
 
-  it('reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files', () => {
-    const fs = new LayeredFsSync(WIDE);
-    fs.mkdirSync('/workspace', {});
-    for (let i = 0; i < 20_000; i++) fs.writeFileSync(`/workspace/f${i}`, new Uint8Array(0));
-    const base = writeLayeredState(fs, BIG);
-    const blob = base.subarray(16, 16 + new DataView(base.buffer).getUint32(12, true));
-    const rows = Array.from(
-      { length: 20_000 },
-      (_, i) => [1, `/workspace/r${i}`, wide(i)] as const,
-    );
-    const bytes = rawState(blob, 20_000, rawRows(rows));
-    const started = performance.now();
-    expect(readLayeredState(CLASSES, WIDE, bytes, BIG).rows).toHaveLength(20_000);
-    expect(refused(bytes, BIG, WIDE)).toBe('accepted');
-    // Linear: tens of ms; a stat of the parent per row (20 000 children counted each) takes seconds.
-    expect(performance.now() - started).toBeLessThan(1500);
-  });
-
   it('removes and renames a directory of 200 000 entries (no argument-count limit)', () => {
     const fs = new LayeredFsSync(INDEX);
     fs.mkdirSync('/workspace/wide/sub', { recursive: true });
@@ -437,34 +357,6 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     fs.renameSync('/workspace/wide', '/workspace/moved');
     fs.rmSync('/workspace/moved', { recursive: true });
     expect(fs.existsSync('/workspace/moved')).toBe(false);
-  });
-
-  it('renames and removes a tree of 1 000 levels at the cost of one call, and 12 000 levels with no stack', () => {
-    const fs = new LayeredFsSync(INDEX);
-    const deep = (n: number, root: string) => {
-      let p = root;
-      for (let i = 0; i < n; i++) {
-        fs.mkdirSync(p, {});
-        p += '/d';
-      }
-    };
-    deep(1_000, '/workspace/deep');
-    const started = performance.now();
-    fs.renameSync('/workspace/deep', '/workspace/moved');
-    fs.rmSync('/workspace/moved', { recursive: true });
-    expect(performance.now() - started).toBeLessThan(20);
-    // Made top down by moving: each level's path stays short.
-    fs.mkdirSync('/workspace/t', {});
-    for (let i = 0; i < 12_000; i++) {
-      fs.mkdirSync('/workspace/n', {});
-      fs.renameSync('/workspace/t', '/workspace/n/t');
-      fs.renameSync('/workspace/n', '/workspace/t');
-    }
-    fs.renameSync('/workspace/t', '/workspace/u');
-    expect(() => writeLayeredState(fs, { maxBytes: 64 << 20 })).toThrow(
-      expect.objectContaining({ code: 'ERR_FS_SNAPSHOT_TOO_LARGE' }),
-    );
-    fs.rmSync('/workspace/u', { recursive: true });
   });
 
   it('holds a template file by reference: one copy of its bytes, the index’s', () => {
