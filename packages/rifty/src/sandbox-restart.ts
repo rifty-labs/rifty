@@ -14,12 +14,14 @@ export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
 /**
  * Before public `restart()` disposes the old Worker (stop/replace paths do not wait: backlog
  * `restart-loses-unbarriered-opfs-guest-writes`). true = what it holds is on disk, or nothing to
- * wait for, returned synchronously (memory storage; a Worker that stopped, reported via `exit`,
- * or never finished its handshake). Page-side bounds: an unanswered probe = a wedged realm;
- * storage past the total = unflushed. Busy (an owned op refuses fs) or any rejection = unflushed.
+ * wait for, returned synchronously (memory storage; a Worker that never finished its handshake
+ * ran no guest code). A gone OPFS Worker (crashed, disposed) = unflushed: nothing vouches for it.
+ * Page-side bounds: an unanswered probe = a wedged realm; storage past the total = unflushed.
+ * Busy (an owned op refuses fs) or any rejection = unflushed.
  */
-export function flushBeforeRestart(target: ToolchainRuntimeController): true | Promise<boolean> {
-  if (!target.isReady() || backend(target) !== 'opfs') return true;
+export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
+  if (backend(target) !== 'opfs') return true;
+  if (!target.isReady()) return false;
   return flushOpfs(target);
 }
 

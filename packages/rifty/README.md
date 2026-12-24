@@ -613,9 +613,9 @@ bin's), and only then replaces the Worker. Two bounds, both counted from the cal
 Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, is
 replaced then), and its files get at most 30 s in total. `unflushedWrites` is `true`
 when either bound runs out, storage reports a failed write, or a project command,
-`runBin`, a `startBin` launch or a `project.fs` call still owns the Worker: restart
-does not wait for those and replaces it at once, now reporting `true` where it
-reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing
+`runBin`, a `startBin` launch or a `project.fs` call still owns the Worker, or the
+Worker crashed (`exit` with `reason: 'error'`): restart does not wait for those and
+replaces it at once, now reporting `true` where it reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing
 to wait for: restart replaces the Worker at once, as before. `stopResident()` does not
 wait either.
 

@@ -100,8 +100,9 @@ Candidates:
   `fs.flush()` gets 30 s in total from the call (`RESTART_FLUSH_TIMEOUT_MS`, = the vfs report
   bound; its per-op timers start at admission, so they bound no total). `unflushedWrites` then
   also covers writes no SDK op acknowledged: true when a bound runs out, the flush rejects, or an
-  owned op (command, runBin, launch, project-fs) refuses fs as busy — no wait for that op. Memory
-  storage, a stopped Worker: no wait. `stopResident()` and the runBin/project replacements keep
+  owned op (command, runBin, launch, project-fs) refuses fs as busy — no wait for that op — or
+  the OPFS Worker is gone (crashed: nothing could flush it). Memory storage, or a Worker that
+  never finished its handshake (no guest ran): no wait, report as before. `stopResident()` and the runBin/project replacements keep
   terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`). Consequence "dirty
   marker covers unacknowledged public writes only" holds for those paths alone.
 

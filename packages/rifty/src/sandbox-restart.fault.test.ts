@@ -241,6 +241,20 @@ describe('restart() storage wait (OPFS)', () => {
     sandbox.dispose();
   });
 
+  it('a crashed Worker cannot be flushed: replaced at once, unflushed', async () => {
+    const sandbox = await open();
+    for (const listener of worker(0).listeners.error ?? [])
+      listener({ message: 'boom', preventDefault() {} });
+    const restarting = sandbox.restart({ preview: { src: '' } });
+    await expect(replaced(1, restarting)).resolves.toEqual({
+      unflushedWrites: true,
+      resident: null,
+    });
+    expect(worker(0).fsOps()).toEqual([]);
+    await serves(sandbox, 1);
+    sandbox.dispose();
+  });
+
   it('dispose during the wait ends the restart without a replacement Worker', async () => {
     const sandbox = await open();
     const restarting = sandbox.restart({ preview: { src: '' } });
@@ -253,6 +267,19 @@ describe('restart() storage wait (OPFS)', () => {
 });
 
 describe('restart() without a storage wait', () => {
+  it("a crashed Worker on memory storage keeps today's report", async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await open();
+    for (const listener of worker(0).listeners.error ?? [])
+      listener({ message: 'boom', preventDefault() {} });
+    const restarting = sandbox.restart({ preview: { src: '' } });
+    await expect(replaced(1, restarting)).resolves.toEqual({
+      unflushedWrites: false,
+      resident: null,
+    });
+    sandbox.dispose();
+  });
+
   it('memory storage: disposed at once, nothing asked', async () => {
     BoundaryWorker.backend = 'memory';
     const sandbox = await open();
