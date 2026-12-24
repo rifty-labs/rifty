@@ -151,6 +151,11 @@ async function live(path: string, argv0: string, line: string): Promise<Answer> 
       .replace(/^bash: (.*?): command not found$/gmu, '$1: command not found')
       // A complaint of 5.2 about itself: a function defined anew while it runs.
       .replace(/^bash: pop_var_context: .*\n/gmu, '')
+      // 5.2 says a directory given to `exec` twice, 5.3 once.
+      .replace(
+        /^(bash: (.*): Is a directory\n)bash: exec: \2: cannot execute: Is a directory\n/gmu,
+        '$1',
+      )
       // bash 5.2's words for it, CI's; rifty's are 5.3's.
       .replace(
         /: syntax error(?=: operand| in expr|: invalid arith)/gu,

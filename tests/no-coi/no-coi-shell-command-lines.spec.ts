@@ -44,9 +44,10 @@ const LINES = [
   'function-return',
   'source-file',
   'xtrace',
+  'command-exec',
 ];
 const GAPS: ReadonlyArray<readonly [id: string, feature: string]> = [
-  ['gap-command-builtin', 'shell.builtin'],
+  ['gap-builtin-in-function', 'shell.builtin'],
   ['gap-verbose', 'shell.builtin-option'],
   ['compound-double-bracket', 'shell.compound-command'],
 ];
