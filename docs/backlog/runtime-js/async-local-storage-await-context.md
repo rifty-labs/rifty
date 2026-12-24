@@ -17,8 +17,11 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
 
 - `MessagePort` `'message'`, `AbortSignal.timeout`, web stream callbacks, an upgraded socket's data
   (a `ws` client's events), `diagnostics_channel` subscribers of `runStores` and `tracingChannel`,
-  `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` and write callbacks of an
-  HTTP message whose buffer was full (Node: the first writer's);
+  `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` of an HTTP
+  message whose buffer was full (Node: the first writer's);
+- `'finish'`, the end callback and `'close'` of a response ended while a write of an earlier turn waits
+  for the client read `end()`'s store; Node's do too up to 1 MB written, at 8 MB (more than the kernel
+  took) the waiting write's;
 - `dns.lookup` calls back inside the call: an `enterWith` there stays for the caller;
 - `'close'` of a server closed while a connection is open: an answer being written or just given, an
   upgraded socket, one of a raw `net.Server` (Node: the store of the last one to end);

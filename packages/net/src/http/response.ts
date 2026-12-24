@@ -9,7 +9,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, isUint8Array, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, isUint8Array, runInFrame } from '@riftydev/io/internal';
 import {
   type OutgoingHeaderValue,
   OutgoingHeaders,
@@ -76,7 +76,7 @@ export class ServerResponse extends EventEmitter {
   #noBody = false;
   #needDrain = false;
   #scheduled = false;
-  #callbacks: WriteCallback[] = [];
+  #callbacks: { run: WriteCallback }[] = [];
   #controller!: ReadableStreamDefaultController<Uint8Array>;
   readonly #body: ReadableStream<Uint8Array>;
   #resolve!: (res: Response | Error) => void;
@@ -423,9 +423,15 @@ export class ServerResponse extends EventEmitter {
       if (done) deferTick(() => done());
       return true;
     }
-    if (done) this.#callbacks.push(done);
+    const pending = done && { run: done };
+    if (pending) this.#callbacks.push(pending);
     this.#enqueue(bytes);
-    if (done && !this.#needDrain) this.#scheduleFlush();
+    if (pending && !this.#needDrain) this.#scheduleFlush();
+    // Node sends it when its turn ends, whoever reads or ends later.
+    else if (pending)
+      deferTick(() => {
+        if (!this.finished) pending.run = bindFrame(pending.run);
+      });
     return !this.#needDrain;
   }
 
@@ -467,7 +473,7 @@ export class ServerResponse extends EventEmitter {
     else if (this.#given >= this.#length) this.#endBody();
     // A drain listener may write the next batch or end the response.
     if (drain) this.emit('drain');
-    for (const callback of callbacks) callback(null);
+    for (const { run } of callbacks) run(null);
     if (finish) this.emit('finish');
   }
 
@@ -610,7 +616,7 @@ export class ServerResponse extends EventEmitter {
     deferTick(() => {
       const req = this.#exchange?.req;
       if (req && !req.readableEnded) req.destroy(responseAbortedError());
-      for (const callback of callbacks) callback(error ?? writeDestroyed());
+      for (const { run } of callbacks) run(error ?? writeDestroyed());
       // Without a connection a write refused in the turn of `destroy` calls back first.
       if (!socket) this.#scheduleClose();
     });

@@ -59,6 +59,14 @@ export default {
       await require('node:events').once(together, 'listening');
       for (const path of ['/', '/enter']) await get(together.address().port, path);
       together.close();
+      // A write whose turn ended before the end keeps its store, though the client reads later.
+      const early = http.createServer((q, s) => S.run('serve', () => {
+        s.on('finish', () => console.log('finish', g()));
+        S.run('admin', () => s.write(Buffer.alloc(300000), () => console.log('write', g())));
+        setTimeout(() => S.run('last', () => s.end('y', () => console.log('end', g()))), 5);
+      }));
+      early.listen(0, '127.0.0.1', () => http.get({ host: '127.0.0.1', port: early.address().port, agent: false }, (m) => setTimeout(() => m.on('end', () => early.close()).resume(), 60)));
+      await require('node:events').once(early, 'close');
       const raw = require('node:net').createServer((k) => k.on('data', () => {
         S.run('/b', () => raw.close(() => { console.log('net, the closer', g() === '/b'); }));
         setTimeout(() => k.end('HTTP/1.1 200 OK\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n'), 5);
