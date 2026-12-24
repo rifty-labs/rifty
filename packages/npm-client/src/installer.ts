@@ -24,7 +24,7 @@
  *
  * Covered edges replay exact pins; a missing root/policy frontier resolves from
  * metadata without discarding compatible retained subgraphs. `pinToPackage`
- * (installer-walk.ts) is the shared materialization seam. This module keeps
+ * (installer-pin-package.ts) is the shared materialization seam. This module keeps
  * only the `install` overloads and their orchestration.
  */
 
@@ -459,7 +459,7 @@ export async function install(
           eddyFallbackCause ?? new Error(`Eddy acquisition failed: ${eddyFallbackReason}`),
           registryError,
         ],
-        'npm install failed after Eddy fallback',
+        `npm install failed after Eddy fallback: ${registryError.message}`,
       );
     }
     throw error;
@@ -470,7 +470,9 @@ export async function install(
     opts,
   );
   throwIfAborted(opts.signal);
+  // A removal drops what the lock holds and nothing needs, also when no name was in package.json.
   const fullLockfileReplay =
+    opts.uninstall === undefined &&
     existingLockfile !== null &&
     plan.resolution() === 'lockfile' &&
     lockfileRootMatchesRequest(existingLockfile, rootLockfileDependencyMaps);
@@ -530,9 +532,8 @@ export async function install(
     resolved.companionOnlyBinInstallPaths,
   );
   // Refuses BEFORE any mutation/linking/lock rewrite.
-  if (existingLockfile !== null)
-    expandReplaySkipClosure(existingLockfile, resolved.replayAccounting);
   if (fullLockfileReplay) {
+    expandReplaySkipClosure(existingLockfile!, resolved.replayAccounting);
     assertLockfileReplayCoverage(
       existingLockfile!,
       resolved.replayAccounting.reachedLockfilePaths,
@@ -548,11 +549,22 @@ export async function install(
     embeddedSources,
     rootLockfileDependencyMaps,
   );
-  if (existingLockfile !== null) {
+  if (fullLockfileReplay) {
     preserveSkippedLockfileEntries(
       lockfile,
-      existingLockfile,
+      existingLockfile!,
       resolved.replayAccounting.skippedLockfilePaths,
+    );
+  }
+  const { notFetched } = resolved;
+  if (opts.uninstall !== undefined && notFetched !== undefined) {
+    const { name, error } = notFetched;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw Object.assign(
+      new Error(
+        `optional package ${name} could not be fetched (${reason}), so it is not known what else is still needed. Nothing was changed. Try again when it can be fetched, or remove what asks for it too.`,
+      ),
+      { code: 'EOPTIONALNOTFETCHED' as const, packageName: name },
     );
   }
   const bins = await settlePackageBins(
@@ -561,6 +573,7 @@ export async function install(
     currentBinSources,
     opts.replacesTree ? null : priorLockfile,
     lockfile,
+    notFetched !== undefined,
   );
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
@@ -593,8 +606,9 @@ export async function install(
     if (record !== null) await dropTreeRecord(opts.vfs, opts.cwd);
     if (toRun.length > 0)
       changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink, bins.links);
-    // `beforeLink` has replaced the whole tree.
-    if (!opts.replacesTree)
+    // `beforeLink` has replaced the whole tree. And what a package that did not come needs, or
+    // where its installed copy is, is not known: npm keeps those, so nothing goes in that run.
+    if (!opts.replacesTree && notFetched === undefined)
       await removeReplacedPackages(
         opts.vfs,
         opts.cwd,

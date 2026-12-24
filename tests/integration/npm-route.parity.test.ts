@@ -164,6 +164,8 @@ describe('who answers', () => {
     ['run dev --silent', ['run', 'dev', '--silent']],
     ['--loglevel error run dev', ['run', '--loglevel', 'error', 'dev']],
     ['test -s -- -s', ['test', '-s', '--', '-s']],
+    ['--silent --prefix web install', ['--prefix', 'web', 'install', '--silent']],
+    ['--loglevel=error run --prefix=web dev', ['--prefix=web', 'run', '--loglevel=error', 'dev']],
   ])('rifty: npm %s', (line, args) => {
     expect(routeNpm(line.split(' '))).toEqual({ by: 'rifty', args });
   });
@@ -180,6 +182,10 @@ describe('who answers', () => {
     ['init -y'],
     ['create vite@latest'],
     ['audit'],
+    ['ls -w packages/a'],
+    ['create vite -w packages/a'],
+    ['version patch --no-workspaces'],
+    ['version --workspaces'],
     ['nope'],
     [''],
   ])('the original npm: npm %s', (line) => {
@@ -197,6 +203,9 @@ describe('who answers', () => {
     ['it', 'install-test'],
     ['ci', 'ci'],
     ['clean-install --ignore-scripts', 'ci'],
+    // npm links the workspaces in after both: a reify of the tree.
+    ['init -w packages/a -y', 'init --workspace'],
+    ['version patch --workspaces', 'version --workspace'],
   ])('a named refusal: npm %s', (line, command) => {
     expect(routeNpm(line.split(' '))).toMatchObject({ by: 'refusal', command });
   });

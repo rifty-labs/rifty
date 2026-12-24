@@ -34,6 +34,8 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
           const { exitCode, stdout, stderr } = await project.run(line).completion;
           return { exitCode, stdout, stderr };
         };
+        const packages = async () =>
+          (await project.fs.readdir('node_modules')).map((entry: { name: string }) => entry.name);
         const failed = await run('npm install');
         const written = await project.fs.readFile('package-lock.json', 'utf8');
         const install = await run('npm install --ignore-scripts');
@@ -41,13 +43,22 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
         const first = await run('node main.js');
         await project.fs.writeFile('.npmrc', 'ignore-scripts=true\n');
         const again = await run('npm install');
+        const second = await run('node main.js');
+        const relock = await project.fs.readFile('package-lock.json', 'utf8');
+        const kept = await packages();
+        const removed = await run('npm uninstall typescript');
         return {
           failed,
           install,
           first,
           again,
-          second: await run('node main.js'),
-          locks: [written, lock, await project.fs.readFile('package-lock.json', 'utf8')],
+          second,
+          locks: [written, lock, relock],
+          kept,
+          removed,
+          left: await packages(),
+          manifest: await project.fs.readFile('package.json', 'utf8'),
+          third: await run('node main.js'),
         };
       } finally {
         sandbox.dispose();
@@ -63,4 +74,10 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
   expect(result.again.exitCode, result.again.stderr).toBe(0);
   expect(result.second).toMatchObject({ exitCode: 0, stdout: printed });
   expect(new Set(result.locks).size).toBe(1);
+  expect(result.kept).toContain('typescript');
+  expect(result.removed.exitCode, result.removed.stderr).toBe(0);
+  expect(result.removed.stdout).toContain('npm: removed typescript, left 2 package(s)');
+  expect(result.left).not.toContain('typescript');
+  expect(result.manifest).not.toContain('typescript');
+  expect(result.third).toMatchObject({ exitCode: 0, stdout: printed });
 });

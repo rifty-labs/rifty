@@ -24,8 +24,8 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **dash's `PATH` when the environment has none**: dash sets
   `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. rifty leaves `PATH` empty and
   searches `/bin:/usr/bin` (`command -v sed`: `/bin/sed`, dash `/usr/bin/sed`).
-- **Environment names**: dash drops a name that is no variable name (`a-b`) and keeps
-  `__proto__`. rifty passes `a-b` on at `exec` and loses `__proto__`.
+- **Environment names**: dash drops a name that is no variable name (`a-b`). rifty passes it
+  on at `exec`.
 - **A file without the execute bit**: it starts, and `PATH` finds it. dash gives 126
   `Permission denied` or skips it. `[ -x ]` reads the bit.
 - **An empty substitution**: `false; x=$(); echo $?` prints 0 in dash, 1 in rifty (the
@@ -38,9 +38,6 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **spawn's errors** (`ChildCommandLookup` carries ENOENT/EACCES only): through a file
   (`./tool/.`, `./node_modules/.bin/a/`) Node gives `ENOTDIR`, rifty `ENOENT`; a link loop (`./loop`) Node `ELOOP`, rifty
   `ENOENT`; a loop on `PATH` before a match (`PATH=lp:.`) Node `ELOOP`, rifty starts the match.
-- **An illegal `exit` operand in a `sh -c` line holding a newline** (`echo a⏎exit x`): dash
-  `sh: 2: exit: Illegal number: x`, 2; the line Shell keeps no line numbers → `shell.exit.line-number`,
-  1 (pinned `sh-line-exit.test.ts` «an illegal operand after a newline»). On one line it is dash's.
 - **A diagnostic after a line continuation names the command's line** (`x=7 \⏎exit bad`,
   `x=7 \⏎exec ./absent`): dash names the line the simple command starts on (`./test.sh: 2: …`),
   rifty the command word's (`3`). Main's too, for `exec` (PR t3/sh-line-exit review). Pinned
@@ -61,15 +58,18 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **A regular `#!…node` file in `.bin`, typed** (E3 typed): the Workbench hands a file inside
   `node_modules/.bin` to its launcher, which refuses one that is no link or launcher shim
   (`runtime-js.bin-launcher`); Linux runs it as node (pinned `runtime-js/src/builtins/node-entry.test.ts`).
-- **Node options on a `#!` line** (`env -S node --no-warnings` M5, `-S node -C prod` N1): a spawn
-  refuses those other than `-r`/`-C` by name (`child_process.spawn.node-option`, compat process.md);
-  typed, the Workbench's node keeps its named gaps for any (`workbench.node.preload-context`, `node:
-  bad option`, 9; pinned workbench-project-runtime.test.ts «typed node file with node options in its
-  #! line»); Node runs them.
 - **A node file named `-v` found on `PATH` `:…`** (K1): Linux execs node with `-v` as written and
-  node prints its version (v24.16.0). A spawn: node takes it as its option, as Node, printing rifty's
-  node version (v24.0.0, `process-identity.ts`); typed and in a `sh -c` line the file runs (main
+  node prints its version (v24.16.0). A spawn: node takes it as its option and prints the same; typed and in a `sh -c` line the file runs (main
   alike; pinned workbench-project-runtime.test.ts «typed node file named -v»).
 - **The `exec` route opens its target twice**: the script executor reaches it, then the Worker
   (`node-entry-sh.ts`, `execTarget`) looks up the admitted physical path again to open it (no name
   search; Decision 172). Kill: `ScriptEnd` carries the found lookup, as `ChildCommandIo.spawn` does.
+- **`echo` in a `sh -c` or npm line** is bash's: `echo "a\tb"` prints the backslash (dash a tab),
+  `echo -e x` prints `x` (dash `-e x`). Pinned `sh-line-exit.test.ts` «declared differences».
+- **A syntax error in a `sh -c` line** is status 1 with rifty's words (dash 2, its own). Same tests.
+- **`echo .*` in a `sh -c` line** omits `.` and `..`, as bash 5.3; dash lists them.
+- **Globs in a `sh -c` or npm line** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a
+  character (dash a byte: `caf?.js` misses `café.js`). Pinned `sh-line-exit.test.ts` «declared
+  differences».
+- **`cd nope` in a `sh -c` line** is status 1 in bash's words (dash 2, `can't cd to`). Same row.
+- **`source x` in a `sh -c` line** is refused by name (dash: no such program, 127).

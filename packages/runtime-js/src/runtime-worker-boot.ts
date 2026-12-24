@@ -12,7 +12,7 @@
  *   - `ping` (responds with `pong`)
  */
 
-import { inheritGuestMaxCpus, inheritPageHeapSizeLimit } from '@riftydev/io/internal/primitives';
+import { inheritGuestMaxCpus, inheritPageMemory } from '@riftydev/io/internal/primitives';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs, syncMirror, syncStore } from '@riftydev/vfs/internal';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
@@ -39,6 +39,7 @@ export {
   installNoCoiChildFsOwner,
   noCoiNpmFallback,
   noCoiNpmImageUrl,
+  noCoiSandboxId,
 } from './ipc/no-coi-child-transport.ts';
 export { validateCommandInput, validateProjectOptions } from './host-project-inputs.ts';
 export {
@@ -52,8 +53,8 @@ export {
 export { SANDBOX_TOOLCHAIN_PROTOCOL } from './protocol.ts';
 export { checkedRuntimeFsFlush, handleWorkerFsRequest, serializeRuntimeError };
 
-type RuntimeHostMessage = (HostMessage | { type: 'page-heap-limit' }) & {
-  readonly pageHeapSizeLimit?: unknown;
+type RuntimeHostMessage = (HostMessage | { type: 'page-memory' }) & {
+  readonly pageMemory?: unknown;
 };
 
 /** Where a runtime Worker gets what runs a program. */
@@ -223,9 +224,8 @@ export function bootRuntimeWorker(
 
   self.addEventListener('message', async (event: MessageEvent<RuntimeHostMessage>) => {
     const msg = event.data;
-    if (msg.type === 'page-heap-limit' || msg.type === 'eval')
-      inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
-    if (msg.type === 'page-heap-limit') return;
+    if (msg.type === 'page-memory' || msg.type === 'eval') inheritPageMemory(msg.pageMemory);
+    if (msg.type === 'page-memory') return;
     // `ping` is a liveness probe — answer immediately, no backend needed.
     if (msg.type === 'ping') {
       post({ type: 'pong' });

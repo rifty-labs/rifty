@@ -6,6 +6,12 @@
  * component keeps only the DOM/signal bindings (iframe ref, keyed remount,
  * phase signal) and passes them in as a PreviewFrameHost.
  */
+import { DEFAULT_PREVIEW_PREFIX, normalizePreviewPrefix } from '@riftydev/io';
+import {
+  type SwTokenContainer,
+  getSwTransportErrorToken,
+  verifyPreviewUpstreamResponse,
+} from '@riftydev/service-worker';
 import {
   type PreviewWarmupConfig,
   type PreviewWarmupResult,
@@ -56,6 +62,36 @@ export interface PreviewFrameHost {
   readonly armWake: () => Promise<void>;
   readonly fireWake: () => void;
   readonly isAlive: () => boolean;
+  /** Controlling SW container used to verify/refresh the per-SW-instance nonce on ambiguous 502/503 markers. */
+  readonly serviceWorker?: SwTokenContainer | null;
+  /** Expected preview pathname prefix (defaults to prefix parsed from `url`, else `/preview/`). */
+  readonly previewPrefix?: string;
+}
+
+export function previewPrefixFromUrl(url: string, port?: number): string {
+  try {
+    const pathname = new URL(url, 'http://localhost').pathname;
+    if (port !== undefined) {
+      const seg = `/${String(port)}`;
+      let from = pathname.length;
+      while (from >= 0) {
+        const idx = pathname.lastIndexOf(seg, from);
+        if (idx === -1) break;
+        const end = idx + seg.length;
+        if (end === pathname.length || pathname[end] === '/') {
+          return normalizePreviewPrefix(pathname.slice(0, idx + 1));
+        }
+        from = idx - 1;
+      }
+    }
+    const rootMatch = /^(.*\/)\d+\/?$/.exec(pathname);
+    if (rootMatch?.[1]) return normalizePreviewPrefix(rootMatch[1]);
+    const subMatch = /^(.*?\/)\d+\//.exec(pathname);
+    if (subMatch?.[1]) return normalizePreviewPrefix(subMatch[1]);
+  } catch {
+    // Fall back to default preview prefix.
+  }
+  return DEFAULT_PREVIEW_PREFIX;
 }
 
 /** One warm-up run: probe the route, then navigate a FRESH frame and confirm
@@ -65,13 +101,27 @@ export function runPreviewFrameWarmup(
   host: PreviewFrameHost,
   cfg: PreviewWarmupConfig = PREVIEW_WARMUP_CONFIG,
 ): Promise<PreviewWarmupResult> {
+  const expectedPrefix = host.previewPrefix ?? previewPrefixFromUrl(url);
   return runPreviewWarmup(
     {
+      // Assumes preview URLs are SW-controlled so only rifty-synthesized 502/503s carry the active SW's nonce.
       probe: async (signal) => {
         try {
+          const controllerBefore = host.serviceWorker?.controller ?? null;
+          const cachedTokenBefore = getSwTransportErrorToken(controllerBefore);
           const res = await host.fetchImpl(url, { method: 'GET', cache: 'no-store', signal });
           await res.body?.cancel().catch(() => {});
-          return res.ok;
+          return await verifyPreviewUpstreamResponse(res, {
+            ...(host.serviceWorker === undefined
+              ? {}
+              : {
+                  container: host.serviceWorker,
+                  controllerBefore,
+                  cachedTokenBefore,
+                  previewPrefix: expectedPrefix,
+                }),
+            signal,
+          });
         } catch {
           return false; // server/SW not ready, or probe aborted — keep polling
         }

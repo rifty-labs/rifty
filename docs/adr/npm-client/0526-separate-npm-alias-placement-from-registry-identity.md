@@ -7,7 +7,8 @@ Date: 2026-10-13
 
 > Correction 2026-12-23: a baked redirect without a recipe (`bcrypt` → `bcryptjs`)
 > installs the same way, at the requested name. User replacement overrides
-> (`name@range`, bare name) keep the target's name.
+> (`name@range`, bare name) keep the target's name, and so does the redirect of a
+> dependency that is an `npm:` alias itself.
 
 ## Context
 

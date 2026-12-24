@@ -4,7 +4,6 @@
  * Public API:
  *   - `Shell` — dispatcher with built-in commands; supports `registerCommand`
  *     for extension (npm, run-script, etc.).
- *   - `tokenize` — split a line into argv-style tokens.
  *   - Types for command writers / context.
  *
  * Higher-level commands (`npm install`, `npm run`) plug in via
@@ -28,7 +27,6 @@ export {
   type RunResult,
   type ShellOptions,
 } from './shell.ts';
-export { tokenize, type Token } from './tokenize.ts';
 export {
   createShellCompleter,
   shellLineHighlightSpans,

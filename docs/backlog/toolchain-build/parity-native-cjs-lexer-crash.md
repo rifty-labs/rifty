@@ -22,15 +22,14 @@ cascade 0/60. Under `--import tsx` the parse runs at every boot (tsx's preload i
 were the case Worker ending 20–21 ms after constructing kernel Workers still in boot (a guest
 exiting beside unref'd Workers).
 
-Closed for the parity kernel Worker (#665): it runs as one esbuild bundle without tsx, whose
-first statement refuses a CommonJS import from ESM (`kernel-worker-bundle.ts`, rows in
-`kernel-worker-bundle.test.ts`).
+Closed for the parity kernel Worker (#665) and the parity case Worker (#1396): each runs as one
+esbuild bundle without tsx, whose first statement refuses a CommonJS import from ESM
+(`kernel-worker-bundle.ts`, rows in `kernel-worker-bundle.test.ts`).
 
 Still exposed — tsx threads, who ends each and when:
 
 | thread | ended by | can it end inside a CommonJS-from-ESM parse? |
 |---|---|---|
-| parity case Worker (`run-in-rifty-worker.ts`, tsx) | `run-in-rifty.ts` `terminateThen`: after its result, or the 30 s case deadline (re-armed by progress) | its CommonJS-from-ESM parses: tsx's preload (esbuild) at boot, and `installSqliteMode`'s lazy `import('@riftydev/net/sqlite/engine')` (→ `sql.js`, CommonJS) per sqlite case. Every `import()` in its graph is awaited before the result is posted, so only the deadline can land inside one: the case is red already; the abort would turn one red case into a dead runner |
 | `fs-range-read-ring.fault.test.ts` Workers (tsx) | `afterEach`, and after their message exchange | only when the row already failed before boot ended |
 | `sync-rpc.test.ts` Workers (tsx, via `real-worker-lifecycle.ts`) | teardown after the row's body | only when the body threw before boot ended |
 | `packages/runtime-js/src/builtins/fs-io-turn.fault.test.ts` Workers (tsx), `expectWedged`'s probe too | the row after their first message, `afterEach` | only when the row already failed (no message within its wait) |

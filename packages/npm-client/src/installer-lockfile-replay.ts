@@ -1,3 +1,4 @@
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { pinnedEntryForParent } from './installer-lockfile-reader.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, RootLockfileDependencyMaps } from './linker.ts';
@@ -67,7 +68,7 @@ export function recordReplaySkippedError(
  * `@img/sharp-libvips-<platform>`). They are reachable through the skipped
  * boundary, so they are recorded skips for the coverage gate and the lock
  * rewrite — never unreached orphans. Same walk-up lookup as `resolve`/
- * `hasLockEntry` (`pinnedEntryForParent`) — no second copy. */
+ * `hasLockedPeer` (`pinnedEntryForParent`) — no second copy. */
 export function expandReplaySkipClosure(
   lockfile: Lockfile,
   accounting: LockfileReplayAccounting,
@@ -163,17 +164,13 @@ function sameStringRecord(
   );
 }
 
-/** Real `npm ci` refuses a lock without them. An entry whose owner moved away stays behind: no edge
- * would reach it. */
 export function preserveSkippedLockfileEntries(
   lockfile: Lockfile,
-  sourceLockfile: Lockfile,
+  sourceLockfile: Lockfile | null,
   skippedLockfilePaths: ReadonlySet<string>,
 ): void {
-  // An owner sorts before what is nested in it.
-  for (const installPath of [...skippedLockfilePaths].sort()) {
-    const owner = installPath.slice(0, Math.max(0, installPath.lastIndexOf('/node_modules/')));
-    if (!Object.hasOwn(lockfile.packages, owner)) continue;
+  if (sourceLockfile === null) return;
+  for (const installPath of skippedLockfilePaths) {
     const entry = sourceLockfile.packages[installPath];
     if (entry !== undefined && !Object.hasOwn(lockfile.packages, installPath)) {
       lockfile.packages[installPath] = { ...entry };
@@ -235,6 +232,14 @@ export interface OptionalEdge {
   readonly parentName: string;
 }
 
+/** Not: the lock has no entry for it, or rifty refuses the package itself (native, install script). */
+export function isNotFetched(error: unknown): boolean {
+  if (error instanceof NotImplementedError)
+    return /^npm-client\.(registry|dependency-spec)\./.test(error.feature);
+  const { code } = Object(error) as { code?: unknown };
+  return code !== 'ENATIVEUNSUPPORTED' && code !== 'EBROKENLOCK';
+}
+
 /** Optional-dependency warn messages, verbatim across sources. A platform-native
  * optional sibling is EXPECTED to skip (ADR-0051) and is phrased as such so a
  * pack of bindings does not read as a wall of install errors. `EBROKENLOCK
@@ -254,13 +259,6 @@ export function warnOptional(desc: OptionalEdge, err: unknown): void {
   if (code === 'ENATIVEUNSUPPORTED') {
     console.warn(
       `npm: skipped optional native dependency ${desc.depName}@${desc.depRange} (expected — rifty runs JS+WASI only, ADR-0051)`,
-    );
-    return;
-  }
-  if (code === 'EBADPLATFORM') {
-    const os = (err as { os?: unknown }).os;
-    console.warn(
-      `npm: skipped optional dependency ${desc.depName}@${desc.depRange} (os: ${JSON.stringify(os)})`,
     );
     return;
   }
