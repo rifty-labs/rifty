@@ -88,11 +88,14 @@ function keyParts(key: string): Omit<ConfigEntry, 'value'> {
 const sectionOf = ({ section, subsection }: Omit<ConfigEntry, 'name' | 'value'>): string =>
   [section.toLowerCase(), ...(subsection === undefined ? [] : [subsection])].join('.');
 
+/** The setting in force, or none; the header it stands under; the last item of its section. */
 function itemsOf(config: string, key: string) {
   const parts = keyParts(key);
   const inSection = configItems(config).filter((item) => sectionOf(item) === sectionOf(parts));
   const setting = inSection.filter(({ name }) => name === parts.name.toLowerCase()).at(-1);
-  const header = inSection.filter((item) => item.name === undefined).at(-1);
+  const header = inSection
+    .filter((item) => item.name === undefined && item.start < (setting?.start ?? config.length))
+    .at(-1);
   return { setting, header, last: inSection.at(-1) };
 }
 
@@ -113,15 +116,30 @@ export function configWith(config: string, key: string, value: string): string {
 
   const text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
   const { setting, header, last } = itemsOf(text, key);
-  if (setting) return text.slice(0, setting.start) + line + text.slice(setting.end);
-  // isomorphic-git reads and deletes sections too, and knows only a header alone on its line.
-  const start = header && text.lastIndexOf('\n', header.start - 1) + 1;
-  const alone = header && text.slice(start).split('\n', 1)[0]?.trim();
-  if (last && alone && /^\[[a-z\d.-]+( ".*")?\]$/i.test(alone)) {
-    // The end of the file, not past it, after a setting that a `\` there goes on with.
-    const end = Math.min(last.end, text.length - 1);
-    return `${text.slice(0, end)}\n\t${line}${text.slice(end)}`;
+  if (!header || !last) {
+    const added = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
+    return `${text}[${added}]\n\t${line}\n`;
   }
-  const added = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
-  return `${text}[${added}]\n\t${line}\n`;
+  const from = header.end;
+  let rest: string;
+  if (setting) {
+    rest = text.slice(from, setting.start) + line + text.slice(setting.end);
+  } else {
+    const after = text.slice(last.end);
+    rest = `${text.slice(from, last.end)}\n\t${line}${/^[ \t]*\r?\n/.test(after) ? '' : '\n'}${after}`;
+  }
+  // isomorphic-git reads `core.autocrlf` and more by itself, and knows only a header alone on its line.
+  const before = text.slice(0, header.start);
+  const own = text.slice(header.start, from).replace(/[ \t\r]+"/, ' "');
+  const [up, down] = [/(^|\n)[ \t]*$/.test(before), /^[ \t]*\r?\n/.test(rest)];
+  return `${before}${up ? '' : '\n'}${own}${down ? '' : '\n'}${rest}`;
+}
+
+/** `config` without the section `section.sub.section`: from each of its headers to the next one. */
+export function configWithout(config: string, name: string): string {
+  const headers = configItems(config).filter((item) => item.name === undefined);
+  return headers.reduceRight((text, header, i) => {
+    if (sectionOf(header) !== name) return text;
+    return text.slice(0, header.start) + text.slice(headers[i + 1]?.start ?? text.length);
+  }, config);
 }

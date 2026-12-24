@@ -259,6 +259,11 @@ it.each([
   ['[core] # mine\n\tignorecase = \\\n  true\n', 'false', 'GONE'],
   ['[core][user]\n\tname = Jo\n', 'true', '*\n!GONE'],
   ['[remote "o"]\n\turl = https://h.example/r\n[core] # mine\n[user]\n', 'true', '*\n!GONE'],
+  [
+    '[remote "o"]\n\turl = https://h.example/r\n[core] # mine\n\tignorecase = false\n',
+    'true',
+    '*\n!GONE',
+  ],
   ['[remote "o"]\n\turl = https://h.example/r\n[user][core]\n[user]\n', 'true', '*\n!GONE'],
 ])('git config sets core.ignorecase in %j to %s, and pop keeps the file', async (...row) => {
   const [text, value, rule] = row;
@@ -269,7 +274,7 @@ it.each([
   await run('stash', 'push');
   config(text);
   await run('config', 'core.ignorecase', value);
-  // isomorphic-git takes a section it does not recognise for a part of the one above.
+  // isomorphic-git would take a section it does not recognise for a part of the remote.
   if (text.includes('[remote')) await run('remote', 'remove', 'o');
   expect(await run('config', '--get', 'core.ignorecase')).toBe(`${value}\n`);
   write('.gitignore', `${rule}\n`);
@@ -279,21 +284,76 @@ it.each([
   expect(Buffer.from(disk.readFileBytesSync('/r/gone')).toString()).toBe('mine');
 });
 
-it.each(['[core] # mine\n\tbare = false\n', '[user][core]\n'])(
-  'git config sets what isomorphic-git reads by itself, in %j',
-  async (text) => {
-    const { write, config, run, seed } = await pair();
-    await seed();
-    config(text);
-    await run('config', 'core.autocrlf', 'true');
-    write('new', 'a\r\n');
-    const result = makeCtx({ cwd: '/r' });
-    expect(await git(['add', 'new'], result.ctx), result.err()).toBe(0);
-    const shown = makeCtx({ cwd: '/r' });
-    await git(['show', ':new'], shown.ctx);
-    expect(shown.out()).toBe('a\n');
-  },
-);
+it('40 random configs after `git config`, `remote add` and `remote remove` hold what git holds', async () => {
+  const { config, run, disk, cwd, oracle } = await pair();
+  let state = 1;
+  const below = (n: number): number => {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0;
+    return ((state ^ (state >>> 13)) >>> 0) % n;
+  };
+  const pick = <T>(from: readonly T[]): T => from[below(from.length)] as T;
+  const sections = [
+    ...['[core]\n\tbare = false', '[core] # mine\n\tignorecase = false', '[Core]\n# c\n\tx1 = 1'],
+    ...[
+      '[user]\t; me\n\tname\t= Jo',
+      '[user]\n\tname = "Jo # x"\n\n',
+      '[branch  "main"]\n\trebase',
+    ],
+    ...['[remote "p"]\n\turl = https://p.example', '[remote "p"] # c\n\tfetch = +a:b'],
+    ...['[alias] # c\n\tl1 = log \\\n\t\t-1 # c', '# [remote "o"]\n; c'],
+  ];
+  const remote = [
+    '[remote "o"]\n\turl = https://o.example\n\tfetch = +refs/heads/*:refs/remotes/o/*',
+    '[remote "o"] # c\n\turl\t= \\\n  https://o.example',
+    '[remote  "o"]\n; c\n\turl = "https://o.example"\n\t# c',
+  ];
+  const keys = ['core.ignorecase', 'core.x1', 'user.name', 'remote.o.url', 'remote.p.proxy'];
+  for (let i = 0; i < 40; i++) {
+    const some = () => Array.from({ length: below(4) }, () => pick(sections));
+    const text = [...some(), pick(remote), ...some()].join('\n') + pick(['', '\n']);
+    const steps = [
+      ...Array.from({ length: 1 + below(2) }, () => ['config', pick(keys), pick(['true', 'a #b'])]),
+      ...pick([[], [['remote', 'add', 'n', 'https://n.example']]]),
+      ['remote', 'remove', 'o'],
+      ...pick([[], [['remote', 'add', 'o', 'https://new.example']]]),
+    ];
+    config(pick([text, text, text.replaceAll('\n', '\r\n')]));
+    for (const step of steps) {
+      // Of several values git replaces none.
+      if (
+        step[0] === 'config' &&
+        oracle('config', '--get-all', step[1] ?? '').stdout.split('\n').length > 2
+      )
+        continue;
+      await run(...step);
+    }
+    const theirs = oracle('config', '--local', '--null', '--list').stdout;
+    writeFileSync(join(cwd, 'ours'), disk.readFileBytesSync('/r/.git/config'));
+    const ours = oracle('config', '--file', 'ours', '--null', '--list').stdout;
+    // `remote add` writes its two keys in the other order.
+    const key = (entry: string) => entry.split('\n', 1).join();
+    const byKey = (list: string) =>
+      list.split('\0').sort((x, y) => (key(x) < key(y) ? -1 : Number(key(x) > key(y))));
+    expect(byKey(ours), JSON.stringify({ text, steps })).toEqual(byKey(theirs));
+  }
+}, 60_000);
+
+it.each([
+  '[core] # mine\n\tbare = false\n',
+  '[core] # mine\n\tautocrlf = false\n',
+  '[user][core]\n',
+])('git config sets what isomorphic-git reads by itself, in %j', async (text) => {
+  const { write, config, run, seed } = await pair();
+  await seed();
+  config(text);
+  await run('config', 'core.autocrlf', 'true');
+  write('new', 'a\r\n');
+  const result = makeCtx({ cwd: '/r' });
+  expect(await git(['add', 'new'], result.ctx), result.err()).toBe(0);
+  const shown = makeCtx({ cwd: '/r' });
+  await git(['show', ':new'], shown.ctx);
+  expect(shown.out()).toBe('a\n');
+});
 
 it.each([
   '[user]\n\tname\t= Jo\n\temail = j@x\n',

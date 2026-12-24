@@ -1,6 +1,6 @@
 /** `.git/config` of a repository, read and written by git's grammar ({@link configValue}). */
 import { joinPath } from '@riftydev/vfs/internal';
-import { configValue, configWith } from './config-text.ts';
+import { configValue, configWith, configWithout } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { gitdirOf } from './switch-tree.ts';
@@ -24,4 +24,9 @@ export async function setSetting(
 ): Promise<void> {
   const { path, text } = await configFile(fs, dir);
   await fs.promises.writeFile(path, configWith(text, key, value));
+}
+
+export async function removeRemote(fs: GitFs, dir: string, remote: string): Promise<void> {
+  const { path, text } = await configFile(fs, dir);
+  await fs.promises.writeFile(path, configWithout(text, `remote.${remote}`));
 }

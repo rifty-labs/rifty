@@ -105,12 +105,6 @@ it('300 random texts after `git config <key> <value>`', () => {
   ];
   const keys = ['gui.name', 'Gui.NAME', 'gui.l1', 'gui.l1.name', 'branch.a"b.l1'];
   const wrong = ['name', 'gui.', '.name', 'gui.a_b', 'gui.1l', 'g_i.name', 'gui.a\nb.name'];
-  // Beside a header isomorphic-git does not know, a new section is added; git uses the old one.
-  const byKey = (list?: string[]) =>
-    list
-      ?.map((entry) => ({ entry, name: entry.split('\n')[0] ?? '' }))
-      .sort((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)))
-      .map(({ entry }) => entry);
   let written = 0;
   for (let i = 0; i < 300; i++) {
     const text =
@@ -136,7 +130,7 @@ it('300 random texts after `git config <key> <value>`', () => {
     // A `\` at the end of the file takes git's new line into its own value.
     if (/\\\n?$/.test(text)) continue;
     expect(configValue(ours, key), label).toBe(value);
-    expect(byKey(native(ours)), label).toEqual(byKey(native(expected)));
+    expect(native(ours), label).toEqual(native(expected));
   }
   expect(written).toBeGreaterThan(120);
 }, 60_000);
@@ -151,6 +145,14 @@ it('a new setting goes last in its section: git has pairs of keys where the late
   const text = '[core]\n\tcommentChar = !\n[x]\n';
   const expected = '[core]\n\tcommentChar = !\n\tcommentString = "#"\n[x]\n';
   expect(configWith(text, 'core.commentString', '#')).toBe(expected);
+});
+
+it('the header a setting is written under gets a line of its own, for isomorphic-git', () => {
+  const set = (text: string) => configWith(text, 'core.x', '1');
+  expect(set('[core] # c\n\ty = 2\n')).toBe('[core]\n # c\n\ty = 2\n\tx = 1\n');
+  expect(set('[core] # c\n\tx = 2\n')).toBe('[core]\n # c\n\tx = 1\n');
+  expect(set('[a][core][b]\n')).toBe('[a]\n[core]\n\tx = 1\n[b]\n');
+  expect(set('[core] x = 2 # c\n')).toBe('[core]\n x = 1\n');
 });
 
 it('what stands at the end of the file ends there', () => {
