@@ -175,7 +175,7 @@ export function isGitNotFound(error: unknown): boolean {
  * git shorthand for ssh → treated as `git.transport.ssh`.
  */
 export function assertSupportedTransport(url: string): void {
-  const scheme = transportScheme(url);
+  const scheme = transportScheme(escapedLogin(url));
   if (scheme === 'http' || scheme === 'https') return;
   if (scheme === 'ssh') {
     throw new NotImplementedError('git.transport.ssh', 'browser ceiling: no raw TCP/SSH');
@@ -196,8 +196,8 @@ export function assertSupportedTransport(url: string): void {
  */
 function transportScheme(url: string): string {
   if (!hasUrlScheme(url) && isScpLike(url)) return 'ssh';
-  // Unparseable + no `scheme://` + not scp-like → no known transport.
-  if (!URL.canParse(url)) return 'unknown';
+  // No `scheme://` and not scp-like, or unparseable → no known transport. `URL` reads `http:/host` too.
+  if (!hasUrlScheme(url) || !URL.canParse(url)) return 'unknown';
   // Not `protocol`, in small letters: to git `HTTP://` is another transport, and one it lacks.
   return url.trim().replace(/:.*/s, '');
 }
@@ -228,7 +228,7 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   if (!loc?.origin) return; // Node — inert, real requests proceed.
   let target: URL;
   try {
-    target = new URL(url);
+    target = new URL(escapedLogin(url));
   } catch {
     return; // unparseable — let the transport guard / isomorphic-git surface it.
   }
@@ -240,15 +240,30 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   }
 }
 
+/**
+ * `url` with the `\` of its login as `%5C`: isomorphic-git, like a browser, takes a bare one for `/`
+ * and would ask the host named before it for a path that holds the rest of the login. A `%` that
+ * escapes nothing goes too, or isomorphic-git leaves the whole login encoded.
+ */
+export function escapedLogin(url: string): string {
+  const login = /^\s*https?:\/{2,}([^/?#]*\\[^/?#]*)@/i.exec(url)?.[1];
+  return login
+    ? url.replace(login, () => login.replace(/\\|%(?![\da-f]{2})/gi, encodeURIComponent))
+    : url;
+}
+
 /** `text` naming these addresses as git shows them: without the name and the password. */
 export function withoutLogins(text: string, addresses: readonly string[]): string {
   // The same address as `fetch` may write it.
-  const written = addresses.flatMap((address) => [address, URL.parse(address)?.href ?? address]);
+  const written = addresses.flatMap((address) => [
+    address,
+    escapedLogin(address),
+    URL.parse(address)?.href ?? address,
+  ]);
   const logins = written.flatMap((address) => /:\/\/[^/]*@/.exec(address)?.[0] ?? []);
-  // isomorphic-git takes no login with one of these out: it asks for the address with `/` for `\`,
-  // behind a proxy without the scheme.
-  const kept = logins.filter((login) => /[\\?#]/.test(login)).map((login) => login.slice(2));
-  const all = [...logins, ...kept, ...kept.map((login) => login.replaceAll('\\', '/'))];
+  // isomorphic-git takes no login with one of these out, and drops the scheme behind a proxy.
+  const kept = logins.filter((login) => /[?#]/.test(login)).map((login) => login.slice(2));
+  const all = [...logins, ...kept];
   // The longest first: one may begin another.
   all.sort((a, b) => b.length - a.length);
   return all.reduce(

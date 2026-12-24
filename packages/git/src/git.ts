@@ -22,6 +22,7 @@ import {
   PathspecError,
   assertCorsReachable,
   assertSupportedTransport,
+  escapedLogin,
   isGitNotFound,
   mapGitNetworkError,
   withoutLogins,
@@ -639,6 +640,23 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     return { op: 'restore', restored };
   }
 
+  /** The address for isomorphic-git to ask: the one given, or the one it would take from the config. */
+  const addressOf = async ({ url, remote, ref }: FetchArgs | PushArgs, push = false) => {
+    const first = async (...paths: (string | false)[]): Promise<string | undefined> => {
+      for (const path of paths) {
+        const value: unknown = path && (await git.getConfig({ fs, dir, path }));
+        if (value) return String(value);
+      }
+      return undefined;
+    };
+    if (url) return escapedLogin(url);
+    const branch = `branch.${ref || (await curBranch())}`;
+    const own = push && ([`${branch}.pushRemote`, 'remote.pushDefault'] as const);
+    const name = remote || (await first(...(own || []), `${branch}.remote`)) || 'origin';
+    const found = await first(push && `remote.${name}.pushurl`, `remote.${name}.url`);
+    return found && escapedLogin(found);
+  };
+
   /** Every address a text of the network may name: the call's, the proxy's, the remotes'. */
   const addresses = async (url = ''): Promise<string[]> => {
     const known = [url, corsProxy];
@@ -872,7 +890,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       try {
         return await git.listServerRefs({
           http,
-          url: args.url,
+          url: escapedLogin(args.url),
           corsProxy,
           onAuth,
           ...(args.prefix ? { prefix: args.prefix } : {}),
@@ -947,7 +965,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           fs,
           http,
           dir,
-          url: args.url,
+          url: escapedLogin(args.url),
           corsProxy,
           ref: args.ref,
           singleBranch: args.singleBranch,
@@ -979,7 +997,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           fs,
           http,
           dir,
-          url: args.url,
+          url: await addressOf(args),
           remote: args.remote,
           corsProxy,
           ref: args.ref,
@@ -1006,7 +1024,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         if (ref === undefined) throw new Error('git pull requires a current branch');
         // Only without both does the current branch say what to merge (`branch.<name>.merge`).
         const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
-        const from = { url, remote, ref, remoteRef, singleBranch, prune, pruneTags };
+        const address = await addressOf({ url, remote, ref });
+        const from = { url: address, remote, ref, remoteRef, singleBranch, prune, pruneTags };
         const { fetchHead, fetchHeadDescription } = await git.fetch({
           fs,
           http,
@@ -1038,7 +1057,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           fs,
           http,
           dir,
-          url: args.url,
+          url: await addressOf(args, true),
           corsProxy,
           remote: args.remote,
           ref: args.ref,

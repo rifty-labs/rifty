@@ -238,32 +238,86 @@ describe('mapGitNetworkError: the login in an address', () => {
     expect(failed).toMatchObject({ message: `no ${asked}` });
   });
 
-  // Both write the address into the config, and isomorphic-git reads it back from there.
+  // What git sends. isomorphic-git takes a bare `\` for `/`, and asks the host before it.
   it.each(
     [
-      ['s3"cret', 's3"cret'],
-      ['s3%5C%22cret', 's3\\"cret'],
-      [' s3 cret', ' s3 cret'],
-    ].flatMap(([written, sent]) => [
-      ['clone', written, sent],
-      ['a remote', written, sent],
-    ]),
-  )('%s signs in with the password %s', async (by, written, sent) => {
-    const seen: unknown[] = [];
-    const request = ({ headers }: { headers?: Record<string, string> }) => {
-      seen.push(headers?.Authorization);
-      return Promise.reject(new Error('seen'));
+      ['me:s3"cret', 'me:s3"cret'],
+      ['me: s3 cret', 'me: s3 cret'],
+      ['me:s3%5C%22cret', 'me:s3\\"cret'],
+      ['me:s3\\cret', 'me:s3\\cret'],
+      ['s3\\cret:x', 's3\\cret:x'],
+      ['me:a\\b%zz%41', 'me:a\\b%zzA'],
+    ].flatMap(([written = '', sent = '']) =>
+      [
+        'clone',
+        'lsRemote',
+        'fetch <url>',
+        'pull <url>',
+        'push <url>',
+        'fetch',
+        'pull',
+        'push',
+        'push to pushurl',
+        'push to pushDefault',
+        'fetch of a branch',
+      ].map((verb) => [verb, written, sent] as [string, string, string]),
+    ),
+  )('%s asks the host of the address, as %s', async (verb, written, sent) => {
+    const asked: unknown[] = [];
+    const request = (req: { url: string; headers?: Record<string, string> }) => {
+      asked.push([new URL(req.url).host, req.headers?.Authorization]);
+      return Promise.reject(new Error('asked'));
     };
     const git = await freshGit({ http: { request } });
-    const url = `http://me:${written}@host/x.git`;
-    if (by === 'clone') await expect(git.clone({ url })).rejects.toThrow('seen');
-    else {
+    const url = `http://${written}@host/x.git`;
+    const run = async (): Promise<unknown> => {
+      if (verb === 'clone') return git.clone({ url });
+      if (verb === 'lsRemote') return git.lsRemote({ url });
+      const author = { name: 'a', email: 'a', timestamp: 0, timezoneOffset: 0 };
       await git.init();
-      await git.addRemote('origin', url);
-      await expect(git.fetch({ remote: 'origin' })).rejects.toThrow('seen');
-    }
-    expect(seen).toEqual([`Basic ${btoa(`me:${sent}`)}`]);
+      await git.commit({ message: 'm', author });
+      if (verb === 'fetch <url>') return git.fetch({ url });
+      if (verb === 'pull <url>') return git.pull({ url, author });
+      if (verb === 'push <url>') return git.push({ url });
+      const other = verb === 'push to pushDefault' || verb === 'fetch of a branch';
+      if (verb !== 'push to pushurl') await git.addRemote(other ? 'far' : 'origin', url);
+      else {
+        await git.addRemote('origin', 'http://other/x.git');
+        await git.setConfig('remote.origin.pushurl', url);
+      }
+      if (other) await git.addRemote('origin', 'http://other/x.git');
+      if (verb === 'push to pushDefault') await git.setConfig('remote.pushDefault', 'far');
+      if (verb === 'fetch of a branch') {
+        await git.setConfig(`branch.${await git.currentBranch()}.remote`, 'far');
+      }
+      if (verb.startsWith('fetch')) return git.fetch();
+      return verb === 'pull' ? git.pull({ author }) : git.push();
+    };
+    await expect(run()).rejects.toThrow('asked');
+    expect(asked).toEqual([['host', `Basic ${btoa(sent)}`]]);
   });
+
+  // git takes the name before the `:` for a host to reach by ssh.
+  it.each(['http:/', 'http:\\\\', 'http:/\\', 'http:'])(
+    '%s without its two slashes asks no host',
+    async (start) => {
+      const asked: string[] = [];
+      const request = ({ url }: { url: string }) => {
+        asked.push(url);
+        return Promise.reject(new Error('asked'));
+      };
+      const git = await freshGit({ http: { request } });
+      const url = `${start}s3\\cret:x@host/x.git`;
+      for (const failed of [
+        await git.lsRemote({ url }).catch((e: unknown) => e),
+        await git.clone({ url }).catch((e: unknown) => e),
+      ]) {
+        expect(failed).toBeInstanceOf(NotImplementedError);
+        expect(inspect(failed)).not.toContain('cret');
+      }
+      expect(asked).toEqual([]);
+    },
+  );
 
   it('an interrupted request comes out of a fetch as the same object', async () => {
     const interrupted = new DOMException('The operation was aborted.', 'AbortError');

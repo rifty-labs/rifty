@@ -2,7 +2,8 @@
 
 - `isomorphic-git` `^1.45.16`. 1.38.5 held a fragment under LGPL-3.0-or-later (`@zenfs/core/path`); upstream replaced it in 1.44.16.
 - `clone` into a directory whose `.git` has any ref, or is a file, refuses, as git does ("already exists and is not an empty directory"), before any request or write. It used to fetch and then check out the old local branch. If you called `clone` over a repository to update it, call `fetch` or `pull`, or remove the directory first.
-- A login in an address is read as git reads it: `%40` is sent as `@`, and a `:` in the password stays. A `\` in it must be written `%5C`: unescaped it now sends the request to another host (`docs/backlog/shell/git-login-with-backslash.md`).
+- A login in an address is read as git reads it: `%40` is sent as `@`, a `:` in the password stays, a `\` is a part of it.
+- An `http:` address without its two slashes (`http:/host/x`) is refused by `clone` and `lsRemote`; git takes it for ssh.
 
 ### Fixed
 
