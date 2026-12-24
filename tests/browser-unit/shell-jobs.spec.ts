@@ -159,7 +159,7 @@ test("another terminal's `kill <pid>` ends a dev server the SDK runs, and its ru
     const server = project.run();
     await server.ready;
     const ps = await line('ps');
-    const pid = /^ *(\d+).* dev-server\r?$/mu.exec(ps)?.[1];
+    const pid = /^ *(\d+).*\/vite\r?$/mu.exec(ps)?.[1];
     if (pid === undefined) throw new Error(ps);
     const killed = await line(`kill ${pid}; echo "k=$?"`);
     if (!killed.startsWith('k=0')) throw new Error(killed);
@@ -173,6 +173,7 @@ test("another terminal's `kill <pid>` ends a dev server the SDK runs, and its ru
     return { exit, closed, again };
   }, sealedWorkbenchFixtureUrl);
   expect(closed).toEqual(exit);
-  expect(exit.code ?? exit.signal).toMatch(/^(SIGTERM)$/u);
+  // Vite's own SIGTERM listener closes the server and exits.
+  expect(exit).toEqual({ code: 143, signal: null });
   expect(again).toBe(5174);
 });
