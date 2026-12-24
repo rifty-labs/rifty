@@ -40,8 +40,28 @@ function registryCache(upstream, dir) {
   };
 }
 
+/**
+ * The wall clock at `performance.now()` 0, read now, to the microsecond (at a millisecond's edge).
+ * The page's `readyAt` is anchored to the wall clock as its document starts (Chromium); Node's
+ * `performance.timeOrigin` as the process starts, minutes and scenarios before. Wall and monotonic
+ * clocks drift apart (70 ms in one series on macOS): anchored per server, the two anchors are
+ * seconds apart, not a `run`.
+ */
+function wallOrigin() {
+  const last = Date.now();
+  let now;
+  let wall;
+  do {
+    now = performance.now();
+    wall = Date.now();
+  } while (wall === last);
+  return wall - now;
+}
+
 /** `snapshot`: the produced archive, or undefined where the route has none. */
 export async function startBenchServer({ files, upstream, cacheDir, network, snapshot }) {
+  const origin = wallOrigin();
+  const clock = () => origin + performance.now();
   const registry = registryCache(upstream, cacheDir);
   const profile = NETWORKS[network];
   const log = [];
@@ -50,7 +70,7 @@ export async function startBenchServer({ files, upstream, cacheDir, network, sna
 
   /** `sent`: `[time, bytes]` as each part leaves, on the `at` clock. */
   async function send(response, body, sent) {
-    const left = (bytes) => sent?.push([performance.timeOrigin + performance.now(), bytes]);
+    const left = (bytes) => sent?.push([clock(), bytes]);
     if (profile === null) {
       response.end(body);
       return void left(body.length);
@@ -103,7 +123,7 @@ export async function startBenchServer({ files, upstream, cacheDir, network, sna
   }
 
   const server = createServer(async (request, response) => {
-    const at = performance.timeOrigin + performance.now();
+    const at = clock();
     try {
       if (profile !== null) await sleep(profile.latencyMs);
       const { status = 200, type, encoding, etag, body, cache, sent } = await answer(request, at);

@@ -1,11 +1,13 @@
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { gzipSync } from 'node:zlib';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { bootRun, connect, launchUninspected } from './no-coi-build-browser.mjs';
+import { bootRun, connect, launchUninspected, runScenario } from './no-coi-build-browser.mjs';
 import { startBenchServer } from './no-coi-build-server.mjs';
 
 let server: WebSocketServer | undefined;
@@ -128,4 +130,103 @@ describe('bootRun', () => {
     // The boot's last command: it ended before the deadline, the exit is what timed out.
     expect(methods(log)).toContain('Browser.getVersion');
   });
+});
+
+/**
+ * A page that reads ready as `consumer/page.ts` does (`performance.timeOrigin + bootMs`): its Worker,
+ * then `/before.js`, are awaited by ready; `/after.js` is asked for by the route, after it.
+ */
+const PAGE_FILES = {
+  '/page/page.js': `const worker = new Worker('/w.js');
+const opened = new Promise((resolve) => { worker.onmessage = resolve; }).then(async () => {
+  await (await fetch('/before.js')).text();
+  return performance.now();
+});
+globalThis.bench = {
+  async boot() { const bootMs = await opened; return { bootMs, readyAt: performance.timeOrigin + bootMs }; },
+  async applySnapshot() { await (await fetch('/after.js')).text(); return 0; },
+  async write() {},
+  async build() { return 0; },
+  async dist() { return {}; },
+  async esbuild() { return ''; },
+};`,
+  '/w.js': "postMessage('up');",
+  '/before.js': 'export const before = true;',
+  '/after.js': 'export const after = true;',
+};
+const pageFiles = new Map(
+  Object.entries(PAGE_FILES).map(([path, text]) => [
+    path,
+    {
+      type: 'text/javascript',
+      gzip: gzipSync(text),
+      etag: `"${createHash('sha256').update(text).digest('hex')}"`,
+    },
+  ]),
+);
+
+/**
+ * Node's process clock (`performance.timeOrigin`, the wall clock at process start, + monotonic
+ * `performance.now()`) away from the wall clock by `drift`, as after the OS stepped or slewed the
+ * wall clock since: supplied at the OS boundary, the reading only. The wall moved before this
+ * scenario: `Date.now()` read the old wall while the server module loaded. The page reads the wall
+ * as it is.
+ */
+const DRIFT_MS = 10_000;
+
+describe('before ready, read across the page and Node clocks', () => {
+  it.each([
+    ['as they are', 0],
+    ['Node behind the wall', -DRIFT_MS],
+    ['Node ahead of the wall', DRIFT_MS],
+  ])(
+    'files each request on its side of ready: clocks %s',
+    async (_, drift) => {
+      const wall = Date.now.bind(Date);
+      const timeOrigin = performance.timeOrigin;
+      if (drift !== 0) {
+        Object.defineProperty(performance, 'timeOrigin', {
+          configurable: true,
+          value: timeOrigin + drift,
+        });
+        vi.spyOn(Date, 'now').mockImplementation(() => wall() + drift);
+      }
+      vi.resetModules();
+      const { startBenchServer: start } = await import('./no-coi-build-server.mjs');
+      vi.restoreAllMocks();
+      try {
+        const server = await start({
+          files: pageFiles,
+          upstream: 'http://127.0.0.1:9/',
+          cacheDir: join(dir, 'cache'),
+          network: 'localhost',
+        });
+        try {
+          const run = await runScenario({
+            server,
+            project: {},
+            route: 'snapshot',
+            snapshot: {},
+            persistence: 'ephemeral',
+            trace: false,
+          });
+          const before = ['/page/page.js', '/w.js', '/before.js'];
+          expect(run.beforeReady.map(({ path }) => path)).toEqual(before);
+          expect(run.sentByReady).toBe(
+            before.reduce((sum, path) => sum + (pageFiles.get(path)?.gzip.length ?? 0), 0),
+          );
+          expect(run.untilBuilt.map(({ path }) => path)).toEqual([...before, '/after.js']);
+          // Ready lies between these two: the drift is over twice as far from it as either.
+          const at = (path: string) => run.untilBuilt.find((entry) => entry.path === path)?.at;
+          expect(at('/after.js') - at('/before.js')).toBeLessThan(DRIFT_MS / 2);
+        } finally {
+          await server.close();
+        }
+      } finally {
+        // biome-ignore lint/performance/noDelete: the own property shadows the prototype's getter
+        delete (performance as { timeOrigin?: number }).timeOrigin;
+      }
+    },
+    30_000,
+  );
 });
