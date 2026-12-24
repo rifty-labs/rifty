@@ -844,6 +844,9 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
         .git('config', '--add', 'remote.up.fetch', '^refs/heads/far')
         .git('config', 'checkout.defaultRemote', 'origin'),
   ],
+  // GitHub's lines for a new repository have it.
+  'the current branch renamed to its own name': ['branch -M main'],
+  'the same on an unborn branch': ['branch -m far', (r) => unborn(r, 'far')],
   'tracking off': ['checkout far', (r) => r.git('config', 'branch.autoSetupMerge', 'false')],
   'guessing off, switch': ['switch far', (r) => r.git('config', 'checkout.guess', 'false')],
   'a name nobody has': ['checkout nope'],
@@ -1038,6 +1041,8 @@ it('a branch a ^ line leaves out is refused by name; other names go as in git', 
 
 it.each([
   'branch rescue HEAD',
+  'branch -- rescue',
+  'branch -M mine',
   'branch -d other',
   'branch -m other mine',
   'branch -d',
@@ -1051,10 +1056,10 @@ it.each([
     ...before,
     code: 128,
     out: '',
-    err: expect.stringMatching(
-      /^Not implemented: git\.branch\.[\w-]+ .*git checkout -b <name> \[<start>\]/,
-    ),
+    err: expect.stringMatching(/^Not implemented: git\.branch\.\w/),
   });
+  // The way to make a branch is named to who makes one.
+  expect(rifty.err.includes('git checkout -b <name> [<start>]')).toBe(form.includes('rescue'));
 });
 
 it('checkout of a file and paths where the first leads to a file by its id changes nothing', async () => {
