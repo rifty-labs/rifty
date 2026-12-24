@@ -26,20 +26,9 @@ class ReplicaVfs implements Vfs {
     }
   }
 
-  /** Pending writes that can change the answer reach the store first: bounded, never rejects. */
-  private async read<T>(
-    path: string,
-    context: OpfsErrorContext,
-    action: () => Promise<T>,
-    children = false,
-  ): Promise<T> {
-    await this.sync().readBarrier(path, children);
-    return this.native(path, context, action);
-  }
-
   async readFile(path: string): Promise<Uint8Array<ArrayBuffer>> {
     const normalized = normalizeAbsolute(path);
-    return this.read(normalized, 'file', () => this.store.readFile(normalized));
+    return this.native(normalized, 'file', () => this.store.readFile(normalized));
   }
 
   async readFileText(path: string, _encoding: 'utf8' = 'utf8'): Promise<string> {
@@ -84,12 +73,12 @@ class ReplicaVfs implements Vfs {
 
   async stat(path: string): Promise<VfsStat> {
     const normalized = normalizeAbsolute(path);
-    return this.read(normalized, 'file', () => this.store.stat(normalized), true);
+    return this.native(normalized, 'file', () => this.store.stat(normalized));
   }
 
   async readdir(path: string): Promise<readonly VfsDirent[]> {
     const normalized = normalizeAbsolute(path);
-    return this.read(normalized, 'dir', () => this.store.readdir(normalized), true);
+    return this.native(normalized, 'dir', () => this.store.readdir(normalized));
   }
 
   async exists(path: string): Promise<boolean> {

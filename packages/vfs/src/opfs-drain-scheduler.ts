@@ -263,8 +263,7 @@ export class OpfsDrainScheduler {
    * make depending on `last` sufficient — transitivity covers the rest. */
   private readonly registry = new Map<string, ScheduledOp>();
   /** Last PENDING op registered on an IMMEDIATE child path of each dir (root
-   * excluded — '/' can never be re-created). Feeds the create-chain fence
-   * (lanes) and a replica read's direct-child check (batch). */
+   * excluded — '/' can never be re-created). Feeds the create-chain fence. */
   private readonly lastChildIn = new Map<string, ScheduledOp>();
   /** Ready (all deps settled), awaiting a lane — FIFO admission. */
   private readonly ready: ScheduledOp[] = [];
@@ -337,11 +336,7 @@ export class OpfsDrainScheduler {
     resetReporting(op);
     this.pending.set(operation.sequence, op);
     if (this.batch) {
-      for (const path of operation.paths) {
-        this.registry.set(path, op);
-        const parent = dirnameNormalized(path);
-        if (parent !== '/') this.lastChildIn.set(parent, op); // replica reads (hasPendingFor)
-      }
+      for (const path of operation.paths) this.registry.set(path, op);
       this.ready.push(op);
       for (const path of operation.paths) this.countGathered(path);
       const root = operation.paths[0]; // a rename's source, an rm's path
@@ -396,16 +391,6 @@ export class OpfsDrainScheduler {
     for (const prefix of pathPrefixes(path)) {
       if (this.registry.has(prefix)) return true;
     }
-    return false;
-  }
-
-  /** Replica reads: an op is pending at `path`, an ancestor, or (`children`) a direct child —
-   * a directory's listing and mtime; a grandchild changes neither. */
-  hasPendingFor(path: string, children: boolean): boolean {
-    if (this.hasPendingAtOrAbove(path)) return true;
-    if (!children) return false;
-    if (path !== '/') return this.lastChildIn.has(path);
-    for (const key of this.registry.keys()) if (dirnameNormalized(key) === '/') return true;
     return false;
   }
 

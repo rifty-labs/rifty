@@ -122,46 +122,27 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    Worker and a kick there cannot be guaranteed to land; `restart()`/
    `dispose()` keep their behavior (no flush) — the spacing bounds that
    loss.
-7. **A replica read sees the writes before it that change its answer.** The
-   replica's async surface (`readFile`, `stat`, `readdir`; `exists`,
-   `readFileText`, `openReadable` through them) reads the committed store
-   (ADR-0425 §5), which the spacing makes lag the live tree by up to 100 ms
-   plus a commit. Reader that sees it: an embedder's `asyncVfs()` after
-   `initBackend({ namespace })`, which a `Shell` without `fileSystem` runs
-   `git` through: `git init` writes `.git` through the sync mirror and `git add`
-   looks for it through this view — `not a git repository`, every run, on main
-   too (a commit in flight is already wider than that gap). Rule: before its store
-   call a read runs `flush()`'s bounded barrier (`reportingBarrier`: never
-   rejects; a wedged commit releases it at the report timeout — behind a commit
-   in flight, after that commit too, as `flush()`; a failed one leaves the read
-   as on main) when an op is pending
-   - at the read's path or an ancestor — a write, a parent's `rm -r`, a rename
-     whose source or destination is the path or an ancestor;
-   - for `stat`/`readdir`, directly inside the path — a create, remove or
-     rename end there changes the listing and the directory's mtime; a
-     grandchild changes neither, so the rule stops at direct children.
-   A link is followed by a second store call on its target path
-   (`LinkResolvingVfs`), with its own check: a pending op on the target or on a
-   directory of its resolved path is seen. Nothing pending → no barrier. Cost:
-   a lookup per path prefix in the scheduler's registry and per-directory
-   child index (`/`'s children: a registry walk, ≤ 4096 ops); a barrier costs
-   one commit of what gathered. Readers:
-   - embedders (above);
+7. **Who reads the committed store.** The replica's async surface
+   (`readFile`, `stat`, `readdir`, `exists`, `openReadable`) reads the
+   committed store (ADR-0425 §5), which the spacing makes lag the live tree.
+   Its readers:
    - Workbench owner storage proof: after its own `flush()`;
-   - no-COI installer equality (`InstallMirrorVfs`): `readFile` only on a path
-     `isPersistenceClean` reports with nothing pending at or above it, and
-     `stat` for `mkdir -p` only of a directory it reports clean — a pending
-     direct child makes a directory unclean (bin claims: each `mkdir -p .bin`
-     follows the last shim's write), so neither waits. Counted: no read waited in the cached no-COI install
-     (`no-coi-install-dedup.spec.ts`, 3 runs: 12 commits, as without the rule)
-     nor in a Workbench `npm install express` (2 runs);
+   - no-COI installer equality (`InstallMirrorVfs`): only a path
+     `isPersistenceClean` reports with nothing pending (a gathered op is
+     pending);
    - Workbench and no-COI guest realms: none — kernel workers pair no async
      view (`sync-rpc-fs.ts`), the no-COI one is `SyncMirrorVfs`, the live tree;
    - a runtime Worker given `storage`: none on the guest stream path — guest
      `fs.createReadStream` is Node's own `internal/fs/streams` ReadStream
      (`installRootStreams`, runtime-js `process-streams.ts`), reading by fd
      through the live sync mirror; `ReplicaVfs.openReadable` is not reached
-     (traced). Guard row: `runtime-worker-opfs-flush.spec.ts`.
+     (traced). Guard row: `runtime-worker-opfs-flush.spec.ts`;
+   - an embedder's `asyncVfs()` after `initBackend({ namespace })`, which a
+     `Shell` without `fileSystem` runs `git` through: a read right after a sync
+     write misses it. Older than this decision — on main a commit in flight
+     already outlasts a write-then-read (`git init` then `git add`: `not a git
+     repository`, every run). Fixed in the follow-up PR "replica async reads see
+     the writes before them" (branch `t3/replica-async-reads`).
 
 ## Consequences
 
@@ -210,13 +191,4 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   legitimately lose the commit in flight, so only a timing threshold could
   tell admission at the prompt from 100 ms later);
   `tests/browser-unit/runtime-worker-opfs-flush.spec.ts` (a runtime Worker
-  guest streams the bytes it just wrote, §7);
-  `tests/browser-unit/replica-async-read.spec.ts` (an embedder's composition,
-  real OPFS, each read right after its write inside the spacing: `git add`
-  after `echo`, readFile/stat/readdir/exists, both rename ends, a directory's
-  mtime, a child after its parent's `rm -r`, a read through a link);
-  `opfs-replica-gather.fault.test.ts` §replica reads (each case of §7's rule
-  admits, a grandchild op and nothing pending admit nothing, a wedged commit
-  releases a read at the report timeout, a failed one leaves it as on main,
-  the installer's clean check); `install-mirror-proof.spec.ts` (a bin claim's
-  `mkdir -p .bin` right after the last shim does not wait behind a held commit).
+  guest streams the bytes it just wrote, §7).

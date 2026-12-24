@@ -675,11 +675,6 @@ export class OpfsFsSync implements FsSync {
     return this.scheduler.afterMutations(apply);
   }
 
-  /** A replica read sees the writes before it that can change its answer (ADR-0643 §7). */
-  readBarrier(path: string, children: boolean): Promise<void> | undefined {
-    if (this.scheduler.hasPendingFor(path, children)) return this.scheduler.reportingBarrier();
-  }
-
   /** Bounded reporting, never real-settle release; full ledger, sampled report. */
   async flush(options?: FlushOptions): Promise<PersistFailureReport> {
     const onProgress = options?.onProgress;
@@ -711,14 +706,13 @@ export class OpfsFsSync implements FsSync {
    * is NOT this barrier. Never rejects. Caller: install-stamp `promote()`,
    * immediately before its trusted-stamp write (one per transition).
    */
-  /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). A
-   * pending direct child makes a directory unclean: its native stat would wait (ADR-0643 §7). */
+  /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). */
   isPersistenceClean(path: string): boolean {
     const normalized = normalizeAbsolute(path);
     if (
       !this.asyncSurface ||
       !this.index.has(normalized) ||
-      this.scheduler.hasPendingFor(normalized, true)
+      this.scheduler.hasPendingAtOrAbove(normalized)
     )
       return false;
     for (const failed of this.ledger.failures.keys()) {

@@ -103,31 +103,6 @@ async function run() {
   const duringRead = await native.readFileText('/proof/file');
   FileSystemFileHandle.prototype.getFile = nativeGetFile;
 
-  // Bin claims (npm-client linker: per claim `mkdir -p .bin`, then rm + write its shim): the next
-  // claim's mkdir finds the last shim pending. Behind a held commit it must not wait for it.
-  raw.mkdirSync('/proof/.bin', { recursive: true });
-  await raw.flush();
-  hold = true;
-  release = undefined;
-  raw.writeFileSync('/proof/held', bytes('held'));
-  const held = raw.flush();
-  while (!release) await new Promise((resolve) => setTimeout(resolve, 0));
-  await install.mkdir('/proof/.bin', { recursive: true });
-  await install.rm('/proof/.bin/a', { force: true });
-  await install.writeFile('/proof/.bin/a', 'shim a');
-  let binClaimSettled = false;
-  const claim = install.mkdir('/proof/.bin', { recursive: true }).then(() => {
-    binClaimSettled = true;
-  });
-  for (let turn = 0; turn < 5 && !binClaimSettled; turn++)
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  const binClaimWaited = !binClaimSettled;
-  release();
-  await claim;
-  await held;
-  await raw.flush();
-  const binShim = await native.readFileText('/proof/.bin/a');
-
   const unreadable = [];
   for (const boundary of ['getFile', 'arrayBuffer'] as const) {
     const name = `unreadable-${boundary}`;
@@ -204,8 +179,6 @@ async function run() {
     duringRead,
     directoryFailed: directoryFailed.total,
     directoryHealed: directoryHealed.total,
-    binClaimWaited,
-    binShim,
     unreadable,
   };
 }
