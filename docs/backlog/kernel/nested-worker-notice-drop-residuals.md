@@ -76,7 +76,9 @@ the realm's end (browser-unit `worker-end-at-process-exit.fault`, e2e-prod `work
 `exl.cjs`). Left: a Worker ended, or exiting by itself, shortly BEFORE the end begins (the shapes
 above: `terminate(); exit()`, an async child's `'close'` then `exit()`); compat process.md row «A
 nested Worker ended shortly before its process's end begins». Class kill: the topology option below
-(done for `worker_threads`, below), the user's decision.
+(done for `worker_threads`, below; for `spawn` children: a separate PR, decided 2026-12-24, after #1240, #1054
+and #1376 land). Main reason: wrappers like cross-env (`spawn` → `'close'` → `process.exit()`), 9 of 20 runs
+leave a Worker.
 
 Dedup: no backlog item, goal map, trap or declined concept covered the drop
 before ADR-0548; this records only what ADR-0548 leaves.
