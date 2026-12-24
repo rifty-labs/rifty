@@ -60,7 +60,8 @@ export interface Npm {
   normalize(content: object): Promise<Record<string, unknown>>;
   /** The lock's text, as npm writes it. */
   lockText(lock: object): string;
-  optionalSet(node: ArboristNode): ReadonlySet<ArboristNode>;
+  /** An optional package failed: marks it and all that goes with it `inert`, and names them. */
+  dropOptional(node: ArboristNode): ReadonlySet<ArboristNode>;
 }
 
 type NpmManifest = Record<string, unknown> & {
@@ -132,7 +133,11 @@ export function createNpm(host: NpmHost): Npm {
     omitOptional: (name, version, names) => void omitted.set(`${name}@${version}`, names),
     normalize: (content) => normalized(npm, content),
     lockText: (lock) => npm.stringifyNicely(lock, npm.lockKeyOrder, 2),
-    optionalSet: npm.optionalSet,
+    dropOptional(node) {
+      const set = npm.optionalSet(node);
+      for (const gone of set) gone.inert = true;
+      return set;
+    },
   };
 }
 
@@ -159,8 +164,15 @@ function hostProcess({ cwd, warn }: NpmHost, explainConflict: (conflict: object)
     emit(event: string, level: string, heading: string, text: string, about?: object) {
       if (event !== 'log' || level !== 'warn') return;
       warn?.(heading, text);
-      if (heading === 'ERESOLVE' && about) warn?.('', explainConflict(about));
-      else if (about) warn?.(heading, JSON.stringify(about));
+      if (!about) return;
+      if (heading !== 'ERESOLVE') return warn?.(heading, JSON.stringify(about));
+      let explanation: string;
+      try {
+        explanation = explainConflict(about);
+      } catch {
+        return; // npm cannot explain every conflict it passes over, and installs all the same
+      }
+      warn?.('', explanation);
     },
   };
 }

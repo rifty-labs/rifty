@@ -4,6 +4,8 @@
  * direct dependency (npm: EOVERRIDE).
  * TODO(backlog: npm-client/overrides-rifty-dialect-vs-npm)
  */
+import { internalsShims } from '@riftydev/shadow-registry';
+import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
 import { parseNpmAlias } from './npm-alias.ts';
 import { isLooseSemverRange } from './semver.ts';
 
@@ -35,6 +37,19 @@ export function replacements(overrides: OverrideMap | undefined): ReadonlySet<st
 
 const SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
 
+/** Packages by what rifty installs beside them. */
+const TWINS: readonly (readonly [string, string])[] = [
+  ...builtinShadowSubstitutionCatalog.recipes.flatMap(({ trigger, acquisition }) =>
+    acquisition.kind === 'registry' ? [[trigger.name, acquisition.name] as const] : [],
+  ),
+  ...Object.entries(internalsShims).flatMap(([name, { companions = {} }]) =>
+    Object.keys(companions).map((companion) => [name, companion] as const),
+  ),
+];
+
+/** The package of `[parent>]name[@range]`. */
+const nameOf = (key: string) => /^(?:.*>)?(@?[^@]+)/.exec(key)?.[1];
+
 /** package.json for npm: `overrides` in its form, applied to the direct dependencies too. */
 export function withNpmOverrides(
   manifest: Readonly<Record<string, unknown>>,
@@ -43,16 +58,16 @@ export function withNpmOverrides(
   if (overrides === undefined) return { ...manifest };
   const out: Record<string, unknown> = { ...manifest };
   const forNpm: Record<string, string | Record<string, string>> = {};
+  const addBelow = (parent: string, child: string, spec: string) => {
+    const above = forNpm[parent];
+    forNpm[parent] = { ...(typeof above === 'string' ? { '.': above } : above), [child]: spec };
+  };
   for (const [key, value] of Object.entries(overrides)) {
     const spec = npmSpec(value);
     const cut = key.indexOf('>');
     if (cut > 0) {
       const [parent, child] = [key.slice(0, cut), key.slice(cut + 1)];
-      const above = forNpm[parent];
-      forNpm[parent] = {
-        ...(typeof above === 'string' ? { '.': above } : above),
-        [child]: spec,
-      };
+      addBelow(parent, child, spec);
       if (parent !== manifest.name) continue;
     }
     const name = key.slice(cut + 1);
@@ -63,6 +78,12 @@ export function withNpmOverrides(
       const listed = out[section] as Readonly<Record<string, string>> | undefined;
       if (listed?.[name] !== undefined) out[section] = { ...listed, [name]: spec };
     }
+  }
+  // An override of a twin's name is for the project's own packages: `*` leaves rifty's edge as it is.
+  for (const [name, twin] of TWINS) {
+    if (!Object.keys(overrides).some((key) => nameOf(key) === twin)) continue;
+    const rules = Object.keys(forNpm).filter((key) => nameOf(key) === name);
+    for (const rule of new Set([...rules, name])) addBelow(rule, twin, '*');
   }
   out.overrides = forNpm;
   return out;

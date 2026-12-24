@@ -4,6 +4,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { type Npm, type NpmHost, createNpm } from './ideal-tree.ts';
 import {
   type Downloads,
+  type Dropped,
   type InstallPackages,
   type PackagePolicy,
   installPackages,
@@ -137,6 +138,7 @@ export function openProject({
             ),
         },
       );
+      let refused: Dropped = new Map();
       const named = (opts.updateNames ?? []).filter((name) => requests[name] !== undefined);
       const tree = await resolveInstallTree(
         npm,
@@ -147,10 +149,8 @@ export function openProject({
           ...(opts.uninstall && { rm: opts.uninstall }),
         },
         async (root) => {
-          const refused = refusedPackages(root, policy, npm);
-          const wanted = placedPackages(root).filter(
-            (node) => !refused.has(node) && !isSubstituted(node, policy),
-          );
+          refused = refusedPackages(root, policy, npm);
+          const wanted = placedPackages(root).filter((node) => !isSubstituted(node, policy));
           const files = new Map<string, Readonly<Record<string, Uint8Array>>>();
           for (const node of wanted) void downloads.start(node);
           for (const node of wanted.filter(({ package: pkg }) => pkg.bundleDependencies)) {
@@ -162,7 +162,7 @@ export function openProject({
         },
       ).catch(explainNative);
       restoreRequests(tree.lockfile, manifest, forNpm);
-      const packages = await installPackages(tree, policy, npm, downloads, {
+      const packages = await installPackages(tree, refused, policy, npm, downloads, {
         ...{ signal: opts.signal, hasRegistry: opts.registry !== undefined },
         originOf({ location, integrity }) {
           const isLocked = prior.lock?.packages[location]?.integrity === integrity;
@@ -192,9 +192,9 @@ export function openProject({
       );
       if (!tree || asked()) return null;
       const { root } = tree;
-      const refused = refusedPackages(root, own, npm);
+      refusedPackages(root, own, npm);
       return placedPackages(root)
-        .filter((node) => !refused.has(node) && !isSubstituted(node, own))
+        .filter((node) => !isSubstituted(node, own))
         .map(({ location }) => location);
     },
   };

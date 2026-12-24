@@ -16,7 +16,7 @@ import { tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
 import type { NpmTreeOptions } from './ideal-tree.ts';
-import { type Dropped, createDownloads } from './install-packages.ts';
+import { createDownloads } from './install-packages.ts';
 import {
   type InstallScriptEvent,
   type InstallScriptHost,
@@ -402,7 +402,7 @@ export async function install(
     throw error;
   }
   throwIfAborted(opts.signal);
-  const { tree, packages, dropped } = resolved;
+  const { tree, packages } = resolved;
   // Downloads end in any order.
   const fetched = [...cacheHits].sort(([a], [b]) => (a < b ? -1 : 1));
   const provenancePackages = fetched.map(([key, cacheHit]): InstallPackageProvenance => {
@@ -436,6 +436,7 @@ export async function install(
   );
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
+  const skipped = skippedOptionals(tree.root, optionalDependencies);
   const { scripts } = opts;
   const scripted = scripts
     ? scriptedPackages(
@@ -566,7 +567,6 @@ export async function install(
     );
   throwIfAborted(opts.signal);
   substitutions.flush();
-  const skipped = skippedOptionals(tree.root, optionalDependencies, dropped);
   const result: InstallResult = {
     packages: installedPackages.map(({ package: pkg }) => pkg),
     lockfile,
@@ -598,20 +598,18 @@ function parseRecord(text: string | null): Lockfile | null {
 /** What goes with an optional package whose script failed. */
 function optionalPaths({ tree, npm }: ResolvedProject, path: string): readonly string[] {
   const node = placedPackages(tree.root).find(({ location }) => location === path);
-  return node ? [...npm.optionalSet(node)].map(({ location }) => location) : [path];
+  return node ? [...npm.dropOptional(node)].map(({ location }) => location) : [path];
 }
 
 function skippedOptionals(
   root: ArboristNode,
   optionalDependencies: Readonly<Record<string, string>>,
-  dropped: Dropped,
 ): NonNullable<InstallResult['skippedOptionalDependencies']> {
   const skipped: Record<string, { name: string; version: string } | null> = {};
   for (const name of Object.keys(optionalDependencies)) {
     const node = root.edgesOut.get(name)?.to;
     if (!node?.version) skipped[name] = null;
-    else if (node.inert || dropped.has(node))
-      skipped[name] = { name: node.packageName, version: node.version };
+    else if (node.inert) skipped[name] = { name: node.packageName, version: node.version };
   }
   return skipped;
 }

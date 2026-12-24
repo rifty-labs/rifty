@@ -114,7 +114,7 @@ export type Downloads = ReturnType<typeof createDownloads>;
 export function refusedPackages(root: ArboristNode, policy: PackagePolicy, npm: Npm): Dropped {
   const out = new Map<ArboristNode, unknown>();
   for (const node of placedPackages(root)) {
-    if (out.has(node)) continue;
+    if (node.inert) continue;
     const error = refusal(node, policy);
     if (error) leaveOut(node, error, npm, out);
   }
@@ -132,8 +132,7 @@ function leaveOut(
   out: Map<ArboristNode, unknown>,
 ): void {
   if (!node.optional) throw error;
-  for (const gone of npm.optionalSet(node)) if (!out.has(gone)) out.set(gone, error);
-  out.set(node, error);
+  for (const gone of npm.dropOptional(node)) if (!out.has(gone)) out.set(gone, error);
 }
 
 /** npm says nothing of them; rifty has reasons of its own. `unread` has the errors of packages the
@@ -145,7 +144,7 @@ export function warnLeftOut(
   unread: ReadonlyMap<string, unknown>,
 ): void {
   for (const from of [root, ...placedPackages(root)]) {
-    if (dropped.has(from) || isSubstituted(from, policy)) continue;
+    if (isSubstituted(from, policy)) continue;
     for (const { name, spec, type, to } of from.edgesOut.values()) {
       if (type !== 'optional') continue;
       const { cpu, os } = (to?.package ?? {}) as {
@@ -232,17 +231,18 @@ export interface DownloadFacts {
 
 export async function installPackages(
   { root, twins, lockfile }: InstallTree,
+  refused: Dropped,
   policy: PackagePolicy,
   npm: Npm,
   downloads: Downloads,
   { signal, hasRegistry, originOf, isInstalled }: DownloadFacts,
 ): Promise<InstallPackages> {
   const placed = placedPackages(root);
-  const dropped = new Map(refusedPackages(root, policy, npm));
+  const dropped = new Map(refused);
   const unpacked = new Map<ArboristNode, Unpacked>();
   const installed = new Set<ArboristNode>();
   for (const node of placed) {
-    if (dropped.has(node) || isSubstituted(node, policy)) continue;
+    if (node.inert || isSubstituted(node, policy)) continue;
     try {
       unpacked.set(node, await downloads.start(node));
     } catch (error) {
@@ -267,7 +267,7 @@ export async function installPackages(
       );
     }
   }
-  const kept = placed.filter((node) => !dropped.has(node));
+  const kept = placed.filter((node) => !node.inert);
   const packages: PlacedPackage[] = [];
   const substitutions: AppliedShadowSubstitution[] = [];
   const ownTwins = new Set<string>();
@@ -275,9 +275,10 @@ export async function installPackages(
     const got = unpacked.get(node);
     if (got !== undefined || installed.has(node)) {
       const { name, packageName, version, location } = node;
-      const asked = [...node.edgesIn].some(
-        ({ from }) => twins.get(from.location)?.[name] === undefined,
-      );
+      // npm can leave one nobody depends on: it is no twin.
+      const asked =
+        node.edgesIn.size === 0 ||
+        [...node.edgesIn].some(({ from }) => twins.get(from.location)?.[name] === undefined);
       if (!asked) ownTwins.add(location);
       const bin = normalizePackageBin(packageName, node.package.bin);
       const { files, modes } = got ?? { files: {}, modes: {} };

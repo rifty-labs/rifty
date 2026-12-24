@@ -6,7 +6,7 @@
  */
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -90,8 +90,12 @@ const GRAPHS: Published = {
   // `maybe` is optional, needs `gone`, and nobody has its tarball.
   needs: { '1.0.0': { ...of({ asks: '1.0.0' }), optionalDependencies: { maybe: '1.0.0' } } },
   asks: { '1.0.0': of({ maybe: '1.0.0' }) },
-  maybe: { '1.0.0': of({ gone: '1.0.0' }) },
+  maybe: { '1.0.0': of({ gone: '1.0.0', leaf: '1.0.0' }) },
   gone: { '1.0.0': {}, '2.0.0': {} },
+  // Two such packages, each with its own failure, share `leaf`.
+  tries: { '1.0.0': { optionalDependencies: { maybe: '1.0.0', perhaps: '1.0.0' } } },
+  perhaps: { '1.0.0': of({ lost: '1.0.0', leaf: '1.0.0' }) },
+  lost: { '1.0.0': {} },
   // `any` takes every version; the project or a neighbour asks for one nobody would pick afresh.
   any: { '1.0.0': of({ old: '*', rc: '*' }) },
   old: { '1.0.0': {}, '1.1.0': { deprecated: 'use 1.0.0' } },
@@ -108,6 +112,19 @@ const GRAPHS: Published = {
   carrier: { '1.0.0': { ...of({ leaf: '*' }), bundleDependencies: ['leaf'] } },
   // The one in the tarball is not the one the package asks for.
   misfit: { '1.0.0': { ...of({ leaf: '2.0.0' }), bundleDependencies: ['leaf'] } },
+  // `clip` carries what `keeper` needs beside its own dependency of that name, one version off.
+  clip: { '1.0.0': { ...of({ keeper: '1.0.0', leaf: '1.0.0' }), bundleDependencies: ['keeper'] } },
+  keeper: { '1.0.0': of({ leaf: '2.0.0' }) },
+  // `suite` 2 needs an extension that asks for `suite` 1; others hold another `extension` and `suite`.
+  suite: { '1.0.0': {}, '1.1.0': {}, '2.0.0': of({ extension: '^1.0.0' }) },
+  picky: { '1.0.0': {}, '1.1.0': { engines: { node: '>=99' } } },
+  // `wrench` 2 goes to the top for `broad`, which then finds the copy its `helper` needs.
+  broad: { '1.0.0': of({ wrench: '*', helper: '1.0.0' }) },
+  helper: { '1.0.0': of({ wrench: '1.0.0' }), '2.0.0': {} },
+  wrench: { '1.0.0': {}, '2.0.0': { bin: { wrench: 'package.json' } } },
+  extension: { '1.0.0': { peerDependencies: { suite: '^1.0.0' } }, '2.0.0': {} },
+  'uses-suite': { '1.0.0': of({ suite: '>=1.1.0', extension: '2.0.0' }) },
+  'tries-suite': { '1.0.0': { optionalDependencies: { suite: '1.0.0' } } },
   // npm keeps a one-string `os`/`cpu` as it is.
   linux: { '1.0.0': { os: 'linux' } },
   native: { '1.0.0': { cpu: 'x64', os: 'linux' } },
@@ -119,8 +136,9 @@ const LATEST: Dependencies = { old: '1.0.0', rc: '1.0.0', only: '' };
 const CARRIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'carrier@1.0.0': { leaf: '1.0.0' },
   'misfit@1.0.0': { leaf: '1.0.0' },
+  'clip@1.0.0': { keeper: '1.0.0', leaf: '2.0.0' },
 };
-const NO_TARBALL = '/gone/-/1.0.0.tgz';
+const NO_TARBALL = ['/gone/-/1.0.0.tgz', '/lost/-/1.0.0.tgz'];
 const SETS = fixture<Readonly<Record<string, readonly Dependencies[]>>>('sets.json');
 const PUBLISHED: Published = { ...fixture<Published>('packuments.json'), ...GRAPHS };
 
@@ -151,7 +169,7 @@ beforeAll(async () => {
   }
   server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? '/');
-    if (path === NO_TARBALL) return response.writeHead(404).end();
+    if (NO_TARBALL.includes(path)) return response.writeHead(404).end();
     const tarball = tarballs.get(path);
     if (tarball) return response.end(tarball);
     const name = path.slice(1);
@@ -303,15 +321,18 @@ async function expectSameAsNpm(steps: readonly Dependencies[], bundles?: Bundles
   // The lock alone gives the same tree again, or npm's own refusal of its own lock (ESLint 8).
   const { cwd, text, tree } = theirs.at(-1)!;
   await rm(join(cwd, 'node_modules'), { recursive: true });
+  metadataRequests = 0;
   const refused = await runNpm(cwd, 'install').then(
     () => null,
     (error: Error) => /npm error code (\w+)/.exec(error.message)![1]!,
   );
   await app.vfs.rm('/project/node_modules', { recursive: true });
+  // None, but for an optional package whose peers npm asks about each time.
+  const asked = metadataRequests;
   metadataRequests = 0;
   if (refused) return void (await expect(app.reinstall()).rejects.toThrow(refused));
   await app.reinstall();
-  expect(metadataRequests).toBe(0);
+  expect(metadataRequests).toBe(asked);
   expect(await app.lock()).toBe(text);
   expect(versions(await installed(app.vfs, ''))).toEqual(versions(onDisk(tree)));
 }
@@ -362,7 +383,12 @@ describe('small graphs land where npm puts them', () => {
     ["`*` takes the project's alias of that name", [{ any: '1.0.0', old: 'npm:leaf@2.0.0' }]],
     ['a copy nested beside another version of its dependency', [{ left: '1.0.0', right: '1.0.0' }]],
     ['the same, the other way round in package.json', [{ right: '1.0.0', left: '1.0.0' }]],
+    [
+      'a conflict of peers npm passes over and cannot explain',
+      [{ 'tries-suite': '1.0.0', 'uses-suite': '1.0.0' }],
+    ],
     ['one-string `os` and `cpu`', [{ platforms: '1.0.0' }]],
+    ['a version whose `engines` refuse this Node', [{ picky: '^1.0.0' }]],
   ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
 
   it.each<[string, readonly Dependencies[], Bundles]>([
@@ -398,6 +424,40 @@ describe('small graphs land where npm puts them', () => {
     const app = await project();
     expect(versions(await app.install(dependencies))).toEqual(versions(theirs!.tree));
     expect(await app.lock()).toBe(theirs!.text);
+  });
+
+  it(
+    'two optional packages that do not come take with them what only they share',
+    ROW,
+    async () => {
+      const [theirs] = await npm([{ tries: '1.0.0' }]);
+      const app = await project();
+      const tree = await app.install({ tries: '1.0.0' });
+      expect(await app.lock()).toBe(theirs!.text);
+      expect(Object.keys(tree)).toEqual(['node_modules/tries']);
+      const left = await readdir(join(theirs!.cwd, 'node_modules'));
+      expect(left.filter((name) => !name.startsWith('.'))).toEqual(['tries']);
+    },
+  );
+
+  it("a bundled copy the package's own request refuses ends the search", ROW, async () => {
+    const dependencies = { clip: '1.0.0', leaf: '2.0.0' };
+    // npm's first install leaves the refused copy, its next one replaces it.
+    const [, settled] = await npm([dependencies, dependencies]);
+    const app = await project();
+    expect(versions(await app.install(dependencies))).toEqual(versions(settled!.tree));
+    expect(await app.lock()).toBe(settled!.text);
+  });
+
+  it('a package npm leaves with nobody asking for it keeps its command', ROW, async () => {
+    const dependencies = { broad: '1.0.0', helper: '2.0.0' };
+    const [theirs] = await npm([dependencies]);
+    expect(await readdir(join(theirs!.cwd, 'node_modules/.bin'))).toEqual(['wrench']);
+    const app = await project();
+    expect(versions(await app.install(dependencies))).toEqual(versions(theirs!.tree));
+    expect((await app.vfs.readdir('/project/node_modules/.bin')).map(({ name }) => name)).toEqual([
+      'wrench',
+    ]);
   });
 
   it('a cycle through two versions, which npm closes with a link, is refused', ROW, async () => {

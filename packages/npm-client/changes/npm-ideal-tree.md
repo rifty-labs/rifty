@@ -6,3 +6,5 @@
 - **Breaking:** removed `buildLockfile`, `resolveOverride` and `ResolvedOverrideTarget`. New: `jsonLayout`, `serializeWithLayout`, `JsonLayout`.
 - New `InstallOptions.npmOptions`: npm's `legacyPeerDeps`, `strictPeerDeps` and `force`.
 - `esbuild-wasm` installed beside `esbuild`, and `@rollup/wasm-node` beside `rollup`, take the shared command, as in npm.
+- A version whose `engines` refuse Node 24.16.0 is taken only when no other is in range, as npm does.
+- An entry in `overrides` for `esbuild-wasm`, `sass`, `@rollup/wasm-node`, `bcryptjs` or `lightningcss-wasm` is about the project's own packages; what rifty installs beside `esbuild` and the others keeps its version.

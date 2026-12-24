@@ -50,8 +50,12 @@ type Entry = LockfileEntry & Record<string, unknown>;
  */
 export function placedPackages(root: ArboristNode): readonly ArboristNode[] {
   return [...root.inventory.values()].filter(
-    ({ location, inert, inDepBundle }) =>
-      /(^|\/)node_modules\//.test(location) && !inert && !inDepBundle,
+    ({ location, inert, inDepBundle, extraneous, resolved }) =>
+      /(^|\/)node_modules\//.test(location) &&
+      !inert &&
+      !inDepBundle &&
+      // One that came in a tarball and nobody asks for.
+      !(extraneous && !resolved),
   );
 }
 
@@ -75,17 +79,18 @@ export async function resolveInstallTree(
     request,
   );
   const bundled = new Set<string>();
+  const given = new Set<string>();
   for (;;) {
     const lock = root.meta.commit() as Lockfile;
     const placed = placedPackages(root);
     const bare = await fillBareEntries(npm, lock, placed);
-    const { twins, missing } = addTwins(
-      lock,
-      policy,
-      placed.map(({ location }) => location),
-    );
     const optional = new Set(
       placed.filter((node) => node.optional).map(({ location }) => location),
+    );
+    const { twins, missing } = addTwins(
+      ...([lock, policy] as const),
+      placed.map(({ location }) => location),
+      optional,
     );
     await Promise.all(
       missing.map(async (twin) => {
@@ -103,15 +108,24 @@ export async function resolveInstallTree(
       Object.keys(twins.get(location) ?? {}).every((name) => edgesOut.has(name)),
     );
     const isPlaced = missing.length === 0 && !bare && isLinked;
-    const added = isPlaced ? await addBundled(npm, lock, placed, await filesOf(root)) : [];
-    if (isPlaced && added.length === 0) {
-      for (const [path, edges] of twins) removeEdges(lock.packages[path]!, edges);
-      return { root, lockfile: JSON.parse(npm.lockText(lock)) as Lockfile, twins };
-    }
+    const added = isPlaced ? await addBundled(npm, lock, placed, await filesOf(root), bundled) : [];
     // Nobody depends on a bundled package npm has dropped once. It stays, `extraneous` in the lock.
     const prune = added.length === 0 || added.some((path) => !bundled.has(path));
     for (const path of added) bundled.add(path);
-    root = await npm.idealTree({ lock: JSON.stringify(lock) }, { prune });
+    const text = JSON.stringify(lock);
+    // npm drops these copies each time; they are on disk with their tarball.
+    const isRepeated = given.has(text + prune);
+    if (isRepeated && !isPlaced)
+      throw new NotImplementedError(
+        'npm-client.twin-placement',
+        `npm does not keep what ${[...twins.keys()].join(', ')} runs on`,
+      );
+    if (isPlaced && (added.length === 0 || isRepeated)) {
+      for (const [path, edges] of twins) removeEdges(lock.packages[path]!, edges);
+      return { root, lockfile: JSON.parse(npm.lockText(lock)) as Lockfile, twins };
+    }
+    given.add(text + prune);
+    root = await npm.idealTree({ lock: text }, { prune });
   }
 }
 
@@ -152,7 +166,12 @@ function textWithTwins(
   }
   for (const [path, entry] of Object.entries(copy.packages)) {
     if (isInTarball(copy, path)) continue;
-    const wanted = twinsOf(path, entry, policy);
+    let wanted: Readonly<Record<string, string>>;
+    try {
+      wanted = twinsOf(path, entry, policy);
+    } catch {
+      continue; // refused once it is in the tree: the request may be gone
+    }
     for (const [name, version] of Object.entries(wanted))
       if (pinnedEntryForParent(copy, name, path)?.entry.version === version)
         entry.dependencies = { ...entry.dependencies, [name]: version };
@@ -164,12 +183,20 @@ function addTwins(
   lock: Lockfile,
   policy: TreePolicy,
   paths: readonly string[],
+  optional: ReadonlySet<string>,
 ): { readonly twins: TwinEdges; readonly missing: readonly MissingTwin[] } {
   const twins = new Map<string, Readonly<Record<string, string>>>();
   const missing: MissingTwin[] = [];
   for (const path of paths) {
     const entry = lock.packages[path]!;
-    const recipe = recipeOf(path, entry, policy);
+    const of = `${lockfilePathBareName(path)}@${entry.version}`;
+    let recipe: BuiltinShadowSubstitutionRecipe | undefined;
+    try {
+      recipe = recipeOf(path, entry, policy);
+    } catch (error) {
+      if (!optional.has(path)) throw error;
+      policy.refused.set(of, error);
+    }
     const wanted = twinsOf(path, entry, policy);
     if (Object.keys(wanted).length === 0) continue;
     const bundled = [entry.bundleDependencies ?? []].flat().find((name) => name in wanted);
@@ -181,8 +208,7 @@ function addTwins(
     for (const [name, version] of Object.entries(wanted))
       if (pinnedEntryForParent(lock, name, path)?.entry.version !== version)
         missing.push({
-          ...{ at: path, of: `${lockfilePathBareName(path)}@${entry.version}` },
-          ...{ name, version, recipe },
+          ...{ at: path, of, name, version, recipe },
         });
   }
   return { twins, missing };
@@ -274,6 +300,7 @@ async function addBundled(
   lock: Lockfile,
   placed: readonly ArboristNode[],
   files: ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>,
+  before: ReadonlySet<string>,
 ): Promise<readonly string[]> {
   const added: string[] = [];
   for (const { location } of placed) {
@@ -285,7 +312,10 @@ async function addBundled(
       const own = parseManifest(bytes);
       if (!own) continue;
       const manifest = await npm.normalize(own);
-      if (lock.packages[path]?.version === manifest.version) continue;
+      const there = lock.packages[path];
+      if (there?.version === manifest.version) continue;
+      // Its bundler asks for another version, and npm has put that one there.
+      if (there && !there.inBundle && before.has(path)) continue;
       lock.packages[path] = { ...lockEntry(manifest, path), inBundle: true };
       added.push(path);
     }

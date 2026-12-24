@@ -21,9 +21,10 @@ export interface ArboristNode {
   readonly isLink: boolean;
   /** In a package's tarball; the root's own list does not count. */
   readonly inDepBundle: boolean;
-  /** An optional package this platform cannot have: in the lock, not on disk. */
-  readonly inert: boolean;
+  /** An optional package this platform cannot have, or one that failed: in the lock, not on disk. */
+  inert: boolean;
   readonly optional: boolean;
+  readonly extraneous: boolean;
   readonly dev: boolean;
   readonly peer: boolean;
   readonly devOptional: boolean;

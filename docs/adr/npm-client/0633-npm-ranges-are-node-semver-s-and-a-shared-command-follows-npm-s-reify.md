@@ -27,8 +27,8 @@ Oracle: npm 11.21.3 / Node 24.16.0,
   range, `*` and `latest` admit every version already in a lock; a fresh pick
   leaves prereleases out unless `latest` is one.
 - `latest` wins over a higher version when the range admits it, and a deprecated
-  version loses to any other (npm-pick-manifest). Not taken over: npm's preference
-  for versions `engines` admits (`backlog/npm-client/version-pick-engines`).
+  version loses to any other (npm-pick-manifest). Versions `engines` admits come
+  first since ADR-0665: npm's own code picks.
 - One launcher, several claimants, per `node_modules`: a package this install
   adds or changes takes it; else the package whose launcher is on disk keeps it;
   ties and clean trees go to the first path in English locale order.

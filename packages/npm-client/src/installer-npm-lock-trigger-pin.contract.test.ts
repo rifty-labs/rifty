@@ -323,6 +323,21 @@ describe('COI: an npm lock replays its esbuild pin through the range twin', () =
   });
 });
 
+describe("an override of the twin's name is about the project's packages, not about rifty's twin", () => {
+  it.each(['coi', 'no-coi'] as const)('%s', async (runtimeTier) => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir(root, { recursive: true });
+    const project = {
+      dependencies: { esbuild: '0.28.0' },
+      overrides: { 'esbuild-wasm': '0.25.12' },
+    };
+    await vfs.writeFile(`${root}/package.json`, JSON.stringify(project));
+    const { registry } = await upstream();
+    const { lockfile } = await install({ vfs, cwd: root, registry, runtimeTier });
+    expect(lockfile.packages['node_modules/esbuild-wasm']?.version).toBe('0.28.0');
+  });
+});
+
 describe('no-COI: the fixed recipe replaces an npm lock pin with 0.28.0 (declared ceiling, compat ⚠️)', () => {
   it.each([
     ['esbuild-0.28.0-under-caret', 'pin 0.28.0'],
@@ -336,7 +351,11 @@ describe('no-COI: the fixed recipe replaces an npm lock pin with 0.28.0 (declare
   });
 });
 
-async function lightningcssProject(fixture: string, range: string) {
+async function lightningcssProject(
+  fixture: string | null,
+  range: string,
+  section = 'dependencies',
+) {
   const vfs = new MemoryVfs();
   await vfs.mkdir(root, { recursive: true });
   await vfs.writeFile(
@@ -345,10 +364,10 @@ async function lightningcssProject(fixture: string, range: string) {
       name: 'locked-trigger',
       version: '1.0.0',
       private: true,
-      dependencies: { lightningcss: range },
+      [section]: { lightningcss: range },
     }),
   );
-  await vfs.writeFile(`${root}/package-lock.json`, npmLock(fixture));
+  if (fixture) await vfs.writeFile(`${root}/package-lock.json`, npmLock(fixture));
   return vfs;
 }
 
@@ -409,6 +428,26 @@ describe('COI: an npm lock pin outside the proven twin range ^1.32.0', () => {
       new TextEncoder().encode(npmLock('lightningcss-1.31.1-under-caret')),
     );
   });
+
+  it('the refused pin leaves with the dependency, as in npm', async () => {
+    const vfs = await lightningcssProject('lightningcss-1.31.1-under-caret', '^1.30.0', 'left');
+    const registry = await lightningcssUpstream();
+    const { lockfile } = await install({ vfs, cwd: root, registry, runtimeTier: 'coi' });
+    expect(Object.keys(lockfile.packages)).toEqual(['']);
+  });
+
+  it.each(['lightningcss-1.31.1-under-caret', null])(
+    'optional, it is left out with a warning: lock %s',
+    async (fixture) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const vfs = await lightningcssProject(fixture, '1.31.1', 'optionalDependencies');
+      const registry = await lightningcssUpstream(['1.31.1']);
+      const result = await install({ vfs, cwd: root, registry, runtimeTier: 'coi' });
+      expect(result.lockfile.packages['node_modules/lightningcss']?.version).toBe('1.31.1');
+      expect(await vfs.exists(`${root}/node_modules/lightningcss`)).toBe(false);
+      expect(warn.mock.calls.flat().join('\n')).toContain('shadow-registry.lightningcss@1.31.1');
+    },
+  );
 
   it('naming the trigger (`npm install lightningcss` passes it as updateNames) re-resolves the range past the pin: 1.33.0', async () => {
     expect(
