@@ -31,23 +31,29 @@ function names(load: (id: string) => Record<string, object>) {
 }
 
 const oracle = names(createRequire(import.meta.url));
+// Built, loaded and read at collection, in the order the rows had (#1231): a build's time on
+// a busy runner is not what a row measures. Each row holds its assertion.
+const bundled: (readonly [string, ReturnType<typeof names>])[] = [];
 for (const [label, options] of [
   ['plain', {}],
   ['minified', { minify: true }],
   ['keepNames', { minify: true, keepNames: true }],
 ] as const) {
-  it(`installed stream constructor names and descriptors equal Node after bundling (${label})`, async () => {
-    const outfile = join(dir, `${label}.mjs`);
-    await build({
-      entryPoints: [entry],
-      outfile,
-      bundle: true,
-      format: 'esm',
-      platform: 'browser',
-      target: 'chrome108',
-      ...options,
-    });
-    const { loadBuiltin } = await import(pathToFileURL(outfile).href);
-    expect(names(loadBuiltin)).toEqual(oracle);
+  const outfile = join(dir, `${label}.mjs`);
+  await build({
+    entryPoints: [entry],
+    outfile,
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: 'chrome108',
+    ...options,
+  });
+  const { loadBuiltin } = await import(pathToFileURL(outfile).href);
+  bundled.push([label, names(loadBuiltin)]);
+}
+for (const [label, read] of bundled) {
+  it(`installed stream constructor names and descriptors equal Node after bundling (${label})`, () => {
+    expect(read).toEqual(oracle);
   });
 }
