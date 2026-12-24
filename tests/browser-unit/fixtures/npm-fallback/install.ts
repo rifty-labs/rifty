@@ -22,7 +22,7 @@ const read = (name) => { try { return JSON.parse(fs.readFileSync(name, 'utf8'));
   fs.writeFileSync('package.json', JSON.stringify({ name: 'made', version: '1.0.0', dependencies: { debug: '^4.4.0' } }));
   fs.writeFileSync('main.js', "const ms = require('ms'); console.log(ms('2d'), typeof require('debug'));");
   const steps = [];
-  for (const line of ['install', 'install ms', 'uninstall debug', 'install absent-package']) {
+  for (const line of ['install', 'install ms', 'ci', 'uninstall debug', 'install absent-package']) {
     const got = await npm(line.split(' '));
     const program = await new Promise((resolve) =>
       cp.execFile(process.execPath, ['main.js'], (error, stdout) => resolve(error ? error.code : stdout)));

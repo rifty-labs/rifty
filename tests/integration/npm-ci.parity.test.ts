@@ -9,7 +9,6 @@ import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RegistryClient, computeIntegrity, install } from '@riftydev/npm-client';
-import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
 import { type ProcessExit, Shell } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
@@ -407,9 +406,14 @@ describe('refuses a lock it cannot install, before it touches node_modules', () 
     expect({ ...ours.own, ...ours.installed }).toEqual(project);
   });
 
-  it('[fault: corrupt-input] a tarball unlike the lock', async () => {
-    const files = await locked(plain);
+  // `omit-lockfile-registry-resolved` leaves the address out.
+  it.each([
+    ['', ''],
+    [', which has no address', '--omit-lockfile-registry-resolved'],
+  ])('[fault: corrupt-input] a tarball unlike the lock%s', async (_, flag) => {
+    const files = await locked(plain, plain, flag);
     const lock = JSON.parse(files['package-lock.json']!);
+    expect('resolved' in lock.packages['node_modules/plain']).toBe(flag === '');
     lock.packages['node_modules/plain'].integrity = await computeIntegrity(new Uint8Array([1]));
     const project = { ...files, 'package-lock.json': JSON.stringify(lock) };
     const [real, ours] = [await npm(project, 'npm ci'), await rifty(project, 'npm ci')];
@@ -469,7 +473,7 @@ it('a script that fails ends it with that code and leaves no package', async () 
 describe('with a replaced package', () => {
   const replaced = { dependencies: { bcrypt: '^6.0.0', esbuild: '^0.28.0', command: '1.0.0' } };
 
-  it("keeps npm's lock; what stands in for the package is in the record", async () => {
+  it("keeps npm's lock; what stands in for the package is in node_modules", async () => {
     const files = await locked(replaced);
     const ours = await rifty(files, 'npm ci');
     expect(ours.code, ours.output).toBe(0);
@@ -478,8 +482,7 @@ describe('with a replaced package', () => {
       'package.json': files['package.json'],
       'package-lock.json': files['package-lock.json'],
     });
-    const { substitutions } = planShadowSubstitutionsFromLockfile(ours.record);
-    expect(substitutions.map(({ trigger }) => trigger.name)).toEqual(['esbuild']);
+    expect(ours.installed).toHaveProperty(['node_modules/esbuild-wasm/esbuild.wasm']);
     const { packages } = JSON.parse(files['package-lock.json']!);
     const there = ours.record?.packages as Record<string, { version: string }>;
     for (const path of Object.keys(packages).filter(Boolean))
@@ -501,6 +504,36 @@ describe('with a replaced package', () => {
       expect(again.own).toEqual(installed.own);
       if (run === rifty) expect(again.installed).toEqual(ours.installed);
     }
+  });
+
+  it.each([
+    ['npm uninstall bcrypt esbuild', replaced],
+    ['npm install', { dependencies: { command: '1.0.0' } }],
+  ])('what stood in for a package leaves with it: %s', async (line, now) => {
+    const { own, installed, record } = await rifty(await locked(replaced), 'npm ci');
+    expect(installed).toHaveProperty(['node_modules/bcryptjs/package.json']);
+    const project = {
+      ...{ ...own, ...installed, 'package.json': manifest(now) },
+      'node_modules/.package-lock.json': JSON.stringify(record),
+    };
+    const after = await rifty(project, line);
+    expect(after.code, after.output).toBe(0);
+    expect(Object.keys(after.installed)).toEqual([
+      'node_modules/.bin/run',
+      'node_modules/command/index.js',
+      'node_modules/command/package.json',
+    ]);
+  });
+
+  it('[fault: network] names the project lock when its substitute does not come', async () => {
+    const { own } = await rifty(await locked(replaced), 'npm install --ignore-scripts');
+    const lock = JSON.parse(own['package-lock.json']!);
+    lock.packages['node_modules/esbuild-wasm'].resolved = `${origin}/gone.tgz`;
+    const files = { ...own, 'package-lock.json': JSON.stringify(lock) };
+    const ours = await rifty(files, 'npm ci');
+    expect(ours.code).toBe(1);
+    expect(ours.output).toContain('esbuild-wasm');
+    expect(ours.output).not.toContain('Eddy');
   });
 
   it('never picks another version than the lock has', async () => {

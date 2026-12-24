@@ -388,12 +388,13 @@ export async function install(
   });
   const replacesTree = isFrozen || opts.replacesTree === true;
   const record = isFrozen ? null : await readTreeRecord(opts.vfs, opts.cwd);
+  const recorded = parseRecord(record);
   let resolved: ResolvedProject;
   try {
     resolved = await project.resolve(
-      { lock: existingLockfile, record: parseRecord(record), frozen: isFrozen },
+      { lock: existingLockfile, record: recorded, frozen: isFrozen },
       downloads,
-      source !== 'eddy' && !isFrozen,
+      source !== 'eddy',
     );
   } catch (error) {
     await downloads.settled();
@@ -494,6 +495,7 @@ export async function install(
         // Without a lock only the names tell what the user removed.
         {
           ...Object.fromEntries((opts.uninstall ?? []).map((name) => [`node_modules/${name}`, {}])),
+          ...recorded?.packages,
           ...priorLockfile?.packages,
           ...lockfile.packages,
         },

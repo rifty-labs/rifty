@@ -137,7 +137,8 @@ export function openProject({
             ),
         },
       );
-      const named = (opts.updateNames ?? []).filter((name) => requests[name] !== undefined);
+      const updated = prior.frozen ? [] : (opts.updateNames ?? []);
+      const named = updated.filter((name) => requests[name] !== undefined);
       const tree = await resolveInstallTree(
         npm,
         policy,

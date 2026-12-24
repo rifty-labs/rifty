@@ -178,6 +178,11 @@ test('npm ci leaves npm’s own lock as it is, and Vite builds after a page load
   await invoke(page, 'open', [root]);
   const built = await invoke<{ exitCode: number; output: string }>(page, 'build', [root]);
   expect(built.exitCode, built.output).toBe(0);
+  const transform = `require('esbuild').transform('let a: 1', { loader: 'ts' }).then(({ code }) => console.log(code))`;
+  expect(await invoke(page, 'run', [root, `node -e "${transform}"`])).toEqual({
+    exitCode: 0,
+    output: 'let a;\n\n',
+  });
   expect(await invoke(page, 'read', [`${root}/package-lock.json`])).toBe(lock);
   await invoke(page, 'dispose');
 });

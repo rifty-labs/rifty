@@ -265,7 +265,9 @@ async function fillBareEntries(
       if (!manifest) return false;
       lock.packages[location] = {
         ...lockEntry(manifest, location),
-        ...{ resolved: manifest._resolved!, integrity: manifest._integrity },
+        resolved: manifest._resolved!,
+        // What the lock says of the bytes stands.
+        integrity: lock.packages[location]?.integrity ?? manifest._integrity,
       };
       return true;
     }),

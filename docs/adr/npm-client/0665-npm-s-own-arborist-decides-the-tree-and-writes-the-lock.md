@@ -47,10 +47,9 @@ Arborist's ideal tree alone is 0.35 s for 599 packages; the slow part is reify, 
   before the first write (backlog `npm-client/installed-packages-are-fetched-again`).
 
 - **`npm ci`** (`frozenLockfile`) compares the lock's own tree (`loadVirtual`) with the ideal one, as
-  npm does, and refuses in npm's words before anything changes. The lock is not written, so what
-  stands in for which package is in npm's record of the disk, `node_modules/.package-lock.json`,
-  field `rifty`: it goes with the tree it describes and is as trusted as it. Readers of a saved
-  project take the record first, `package-lock.json` without one. A pin the only substitute cannot
+  npm does, and refuses in npm's words before anything changes. The lock is not written: over npm's
+  own one no `rifty.shadowSubstitutions` appears, and a reopened project does without it. The next
+  install finds the twins in npm's record of the disk, `node_modules/.package-lock.json`. A pin the only substitute cannot
   cover is refused here, not picked again.
 
 Stricter than npm, on purpose: a tarball that writes outside its package fails the install across an

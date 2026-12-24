@@ -1,17 +1,15 @@
 import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/installed';
 import type { PackageRuntimeBinding as WorkbenchRuntimeBinding } from '@riftydev/shadow-registry/runtime';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { readInstalledLock } from '../glue/installed-lock.ts';
-
-const optionalFile = (path: string) =>
-  syncMirror().existsSync(path) ? syncMirror().readFileBytesSync(path) : null;
 
 /** Saved files remain accessible; invalid lock grants no adapter capability. */
 export async function prepareSavedToolchain(cwd: string) {
   let bindings: readonly WorkbenchRuntimeBinding[] = [];
   try {
     const plan = planShadowSubstitutionsFromLockfile(
-      JSON.parse(new TextDecoder().decode(readInstalledLock(cwd, optionalFile) ?? undefined)),
+      JSON.parse(
+        new TextDecoder().decode(syncMirror().readFileBytesSync(`${cwd}/package-lock.json`)),
+      ),
     );
     bindings = Object.freeze(
       plan.bindings.map((binding) =>

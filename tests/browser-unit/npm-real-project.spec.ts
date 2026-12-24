@@ -125,6 +125,7 @@ test('npm ci leaves npm’s own lock as it is, and Vite builds after a page load
         '/package-lock.json': lock,
         '/index.html': '<!doctype html><script type="module" src="/main.ts"></script>\n',
         '/main.ts': '',
+        '/esbuild.cjs': `require('esbuild').transform('let a: 1', { loader: 'ts' }).then(({ code }) => console.log(code));`,
       },
       firstMaterialization: { kind: 'install' },
       port: 5174,
@@ -149,6 +150,7 @@ test('npm ci leaves npm’s own lock as it is, and Vite builds after a page load
     const built = await execLine(page, 'npx vite build');
     expect(built.exit, built.out).toBe(0);
     expect(built.out).toContain('built in');
+    expect(await execLine(page, 'node esbuild.cjs')).toEqual({ exit: 0, out: 'let a;\n\n' });
     expect(await readLock()).toBe(lock);
     const { packages } = JSON.parse(lock);
     const installed = await execLine(page, 'npm install --ignore-scripts');
