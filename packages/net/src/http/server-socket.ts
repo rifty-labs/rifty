@@ -78,7 +78,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
       whole: () => {
         runInFrame(null, deferTick, undefined, [answered]);
         // Written past the response, whose end would close it.
-        if (!this._httpMessage?._headerSent) deferTick(() => this.destroy());
+        if (!this._httpMessage?._headerSent) deferTick(() => ServerSocket.release(this));
       },
       gone: () => this.destroy(),
     });
@@ -92,10 +92,11 @@ export class ServerSocket extends Duplex implements MessageSocket {
     const { signal } = socket.#request;
     const left = (): void => {
       const reply = socket.#reply;
-      // It has all it wanted. Node's leaves later than an `end()` that is on its way: that one closes.
-      if (reply.bodyWhole && socket._httpMessage?.finished === false) return;
+      // It has all it wanted. Node hears of it later than of an `end()` that is on its way.
+      if (reply.bodyWhole && socket._httpMessage?.finished === false)
+        setTimeout(() => socket.destroy(), 2);
       // A parked upload observes the reset at its next read or reply.
-      if (socket[demand] && !reply.started) req.once('close', () => socket.destroy());
+      else if (socket[demand] && !reply.started) req.once('close', () => socket.destroy());
       else socket.destroy();
     };
     socket.#unwatch = () => signal.removeEventListener('abort', left);
@@ -141,7 +142,9 @@ export class ServerSocket extends Duplex implements MessageSocket {
     if (typeof cb === 'function' && asyncContext.active && this.#reply.blocked) {
       const held = { run: cb as Done };
       this.#held.push(held);
-      rest[rest.length - 1] = (err?: Error | null) => held.run(err);
+      rest[rest.length - 1] = function (this: unknown, err?: Error | null) {
+        held.run.call(this, err);
+      };
     }
     const room = super.write(chunk, ...(rest as never[]));
     if (this.writableCorked === 0) this.#bindHeld();

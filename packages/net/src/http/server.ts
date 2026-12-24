@@ -53,8 +53,8 @@ import {
 } from './upgrade-socket.ts';
 
 export type RequestListener = (
-  req: IncomingMessage & { readonly socket: ServerSocket },
-  res: ServerResponse,
+  req: IncomingMessage & { readonly [K in 'socket' | 'connection']: ServerSocket },
+  res: ServerResponse & { readonly [K in 'socket' | 'connection']: ServerSocket | null },
 ) => void;
 
 /** `http.createServer` options with their Node validation; the server keeps each under its name. */

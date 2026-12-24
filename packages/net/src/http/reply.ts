@@ -188,8 +188,8 @@ export class Reply {
       this.#framing = 'chunked';
     else {
       this.#framing = 'sized';
-      const length = Number.parseInt(headers.get('content-length') ?? '', 10);
-      this.#left = length >= 0 ? length : Number.POSITIVE_INFINITY;
+      const length = /^(\d+)(, \1)*$/.exec(headers.get('content-length') ?? '')?.[1];
+      this.#left = length ? Number(length) : Number.POSITIVE_INFINITY;
       if (this.#left === 0) this.#done();
     }
   }

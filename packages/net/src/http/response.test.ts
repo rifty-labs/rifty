@@ -400,6 +400,8 @@ describe('ServerResponse — a length that does not frame the body', () => {
     [{ 'Transfer-Encoding': 'chunked', 'Content-Length': 5 }],
     [{ 'Content-Length': Number.NaN }],
     [{ 'Content-Length': '5, 5' }],
+    [{ 'Content-Length': '2oops' }],
+    [{ 'Content-Length': 2.4 }],
   ])('%j', async (headers) => {
     const res = served();
     res.writeHead(200, headers);
