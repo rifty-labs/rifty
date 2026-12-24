@@ -21,6 +21,8 @@ More membrane shapes reached by `%s` (PR #449 review round 2, verified in-proces
   `[Symbol.toPrimitive]` works (`({[Symbol.toPrimitive](){return "own"}})` → `own` both).
 - A context function: `%s` of `vm.runInNewContext('(()=>1)')` → Node `()=>1`, rifty
   `function () { [native code] }` (its `toString` is the host wrapper's).
+- An `Error` of a context carries `name`, `message`, `stack` only: `code`, `cause`, `errors` and any other
+  own key read `undefined` in the host (Node: the context's values); the same before PR #1393.
 
 A vm `Map`/`Set` prints `Map {}`, a typed array `Uint8Array { 0: 1 }`
 (`runtime-js/inspect-default-format-gaps`). The isolate guest has no
