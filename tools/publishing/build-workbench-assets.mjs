@@ -38,24 +38,6 @@ export const NO_COI_START_ENTRIES = Object.freeze([
   'no-coi-toolchain-owner',
 ]);
 
-/**
- * The generated esbuild runtime takes `NotImplementedError` from io's root, and its bytes are
- * install-artifact identity; here that one import resolves to io's primitives (the same binding),
- * so no realm splits io into one more file. The built assets thus resolve one specifier unlike the
- * source text. TODO(backlog: distribution/coi-realms-io-one-file-at-rebake): at the next identity
- * regeneration move the generator's template line and delete this.
- */
-const generatedRuntimeIoPrimitives = {
-  name: 'generated-esbuild-runtime-io-primitives',
-  setup(b) {
-    b.onResolve({ filter: /^@riftydev\/io$/ }, ({ importer, kind, resolveDir }) =>
-      importer.endsWith('tools/shadow-registry/src/runtime/generated/esbuild-runtime.js')
-        ? b.resolve('@riftydev/io/internal/primitives', { importer, kind, resolveDir })
-        : undefined,
-    );
-  },
-};
-
 export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'quickjs.wasm': requireRuntime.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'),
   'sql-wasm.wasm': requireNet.resolve('@riftydev/net/sql.wasm'),
@@ -135,7 +117,7 @@ export async function buildWorkbenchWorkerGraph({
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
     ...(footer ? { footer: { js: footer } } : {}),
-    plugins: [generatedRuntimeIoPrimitives, ...plugins],
+    plugins,
     metafile: true,
     write: false,
   });
