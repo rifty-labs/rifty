@@ -17,6 +17,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { turnListener } from '@riftydev/io/internal';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';
 
@@ -231,7 +232,7 @@ export class WebSocketServer extends EventEmitter {
     return conn;
   }
 
-  private onBridgeMessage = (e: MessageEvent): void => {
+  private onBridgeMessage = turnListener((e: MessageEvent): void => {
     if (this.closed) return;
     const frame = e.data as BridgeFrame;
     const channel = this.channelFromEvent(e);
@@ -268,7 +269,7 @@ export class WebSocketServer extends EventEmitter {
         conn._peerClosed(frame.code ?? 1000, frame.reason ?? '');
       }
     }
-  };
+  });
 
   private channelFromEvent(e: MessageEvent): BroadcastChannel | null {
     const target = e.currentTarget;
@@ -513,7 +514,7 @@ export class WebSocket extends EventTarget {
     }, BRIDGE_CONNECT_TIMEOUT_MS);
   }
 
-  private onBridgeMessage = (e: MessageEvent): void => {
+  private onBridgeMessage = turnListener((e: MessageEvent): void => {
     const frame = e.data as BridgeFrame;
     if (frame.cid !== this.bridgeCid) return;
     if (frame.type === 'open-ack' && this.readyState === State.CONNECTING) {
@@ -556,7 +557,7 @@ export class WebSocket extends EventTarget {
       );
       this.cleanupBridge();
     }
-  };
+  });
 
   private failBridgeConnection(): void {
     this.readyState = State.CLOSED;

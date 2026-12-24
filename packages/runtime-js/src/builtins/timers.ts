@@ -1,5 +1,6 @@
 /** Node timers, scheduled one host turn at a time. */
 import { primordials } from '@riftydev/io';
+import { enterTurn } from '@riftydev/io/internal';
 import { installedProxyIdentity, timeoutInspect } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
@@ -61,7 +62,8 @@ export function createTimerScope(child?: ChildTimers) {
   const known: Record<string, Timeout> = create(null);
   const scope = {
     child,
-    dispatch: child ? (timer: Timeout) => child.invoke(() => fire(timer)) : fire,
+    dispatch: (timer: Timeout) =>
+      enterTurn(() => (child ? child.invoke(() => fire(timer)) : fire(timer))),
     known,
     armed: new SafeSet<Timeout>(),
     refs: 0,
@@ -435,7 +437,8 @@ function runImmediateTurn(id: number): void {
 }
 
 if (channel) {
-  channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
+  channel.port1.onmessage = (event: MessageEvent<number>) =>
+    enterTurn(() => runImmediateTurn(event.data));
   unrefImmediateHost?.();
 }
 
@@ -448,9 +451,9 @@ export function setImmediate(
   immediates.set(id, { handle, args });
   if (immediates.size === 1) refImmediateHost?.();
   keepaliveRef();
-  if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
+  if (hostSetImmediate) hostSetImmediate(() => enterTurn(() => runImmediateTurn(id)));
   else if (channel) channel.port2.postMessage(id);
-  else hostSetTimeout(() => runImmediateTurn(id), 0);
+  else hostSetTimeout(() => enterTurn(() => runImmediateTurn(id)), 0);
   return handle;
 }
 
@@ -515,7 +518,7 @@ export function pollCallbackQueue(): (run: () => void) => void {
         keepaliveUnref();
         if (isActiveProcessExiting()) return;
         try {
-          run();
+          enterTurn(run);
         } catch (error) {
           // A task's throw would be a rejection.
           reportError(error);

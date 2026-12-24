@@ -10,6 +10,7 @@ import { runtimeProxy } from './proxy-identity.ts';
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { turnListener } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
 import { markUncountedSource } from './pending-imports.ts';
 
@@ -283,6 +284,27 @@ export function installMessagePortReference(
       writable: true,
       enumerable: true,
       configurable: true,
+    });
+  }
+
+  // A message is a turn of the loop: the handler's ticks run before its microtasks.
+  const onmessage = Object.getOwnPropertyDescriptor(Port.prototype, 'onmessage');
+  if (onmessage?.get && onmessage.set) {
+    const { get, set } = onmessage;
+    const handlers = new WeakMap<object, { guest: unknown; native: unknown }>();
+    Object.defineProperty(Port.prototype, 'onmessage', {
+      ...onmessage,
+      get(this: object) {
+        const native = Reflect.apply(get, this, []);
+        const set = handlers.get(this);
+        return set !== undefined && set.native === native ? set.guest : native;
+      },
+      set(this: object, guest: unknown) {
+        if (typeof guest !== 'function') return Reflect.apply(set, this, [guest]);
+        const native = turnListener((event: unknown) => Reflect.apply(guest, this, [event]));
+        Reflect.apply(set, this, [native]);
+        handlers.set(this, { guest, native });
+      },
     });
   }
 

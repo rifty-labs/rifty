@@ -1,4 +1,5 @@
 import { NotImplementedError, createHttpBuiltins, loadBuiltin } from '@riftydev/io';
+import { runTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
@@ -609,7 +610,11 @@ function createModuleLoaderCore(
         mainEsm = resolved.id;
         onEsm?.();
       }
-      const loaded = deps.loadAsyncResolved(resolved);
+      // An ES module's evaluation is a promise job, a CommonJS main a turn.
+      const loaded =
+        resolved.kind === 'esm'
+          ? deps.loadAsyncResolved(resolved)
+          : runTurn(() => deps.loadAsyncResolved(resolved));
       pendingMain = undefined;
       if (resolved.kind === 'esm') {
         const settled = trackEsmEntry(resolved);
@@ -653,9 +658,11 @@ function createModuleLoaderCore(
             configurable: true,
           });
       }
-      return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${text}\n//# sourceURL=${name}`,
-      ]);
+      return runTurn(() =>
+        reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
+          `${text}\n//# sourceURL=${name}`,
+        ]),
+      );
     },
     importNodeEvalModule(source) {
       importStarted();

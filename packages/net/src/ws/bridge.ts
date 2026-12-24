@@ -22,6 +22,7 @@
  */
 
 import { EventEmitter, openHostBroadcastChannel } from '@riftydev/io';
+import { turnListener } from '@riftydev/io/internal';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';
 import {
@@ -117,7 +118,7 @@ export class BridgedWebSocketServer extends EventEmitter {
     this.channel.addEventListener('message', this.onMessage);
   }
 
-  private onMessage = (e: MessageEvent): void => {
+  private onMessage = turnListener((e: MessageEvent): void => {
     const frame = e.data as BridgeFrame;
     if (frame.type === 'open') {
       const existing = this.clients.get(frame.cid);
@@ -160,7 +161,7 @@ export class BridgedWebSocketServer extends EventEmitter {
         conn._peerClosed(frame.code ?? 1000, frame.reason ?? '');
       }
     }
-  };
+  });
 
   broadcast(data: WsMessage): void {
     for (const c of this.clients.values()) c.send(data);
@@ -239,7 +240,7 @@ export class BridgedWebSocket extends EventTarget {
     }, this.timeoutMs);
   }
 
-  private onMessage = (e: MessageEvent): void => {
+  private onMessage = turnListener((e: MessageEvent): void => {
     const frame = e.data as BridgeFrame;
     if (frame.cid !== this.cid) return;
     if (frame.type === 'open-ack' && this.readyState === State.CONNECTING) {
@@ -282,7 +283,7 @@ export class BridgedWebSocket extends EventTarget {
       );
       this.cleanup();
     }
-  };
+  });
 
   send(data: WsMessage): void {
     if (this.readyState === State.CONNECTING) {

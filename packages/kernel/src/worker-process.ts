@@ -6,6 +6,7 @@
 
 import type { Readable, SignalName, Writable } from '@riftydev/io';
 import { retireEventEmitterListeners } from '@riftydev/io';
+import { runTurn, turnListener } from '@riftydev/io/internal';
 import { createChildOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
@@ -210,7 +211,7 @@ export function startWorkerProcess(
     _startIpc(): void {
       if (this.#ipcStarted) return;
       this.#ipcStarted = true;
-      ports.ipc.onmessage = (ev: MessageEvent) => {
+      ports.ipc.onmessage = turnListener((ev: MessageEvent) => {
         let frame: IpcFrame;
         try {
           frame = decodeIpcFrame(ev.data);
@@ -258,7 +259,7 @@ export function startWorkerProcess(
         } else {
           manager.failRecord(record, 1);
         }
-      };
+      });
       ports.ipc.onmessageerror = () => {
         this._failStdioProtocol(
           new Error('Worker process-control port failed to deserialize a frame'),
@@ -675,7 +676,7 @@ export function startWorkerProcess(
       if (outcome.kind === 'signal') {
         this.signalCode = outcome.signal;
         this.exitCode = null;
-        attempt(() => this.emit('exit', null, outcome.signal));
+        attempt(() => runTurn(() => this.emit('exit', null, outcome.signal)));
         this._retireAndScheduleTerminalClose(
           null,
           outcome.signal,
@@ -686,7 +687,7 @@ export function startWorkerProcess(
       }
       this.exitCode = outcome.code;
       this.signalCode = null;
-      attempt(() => this.emit('exit', outcome.code, null));
+      attempt(() => runTurn(() => this.emit('exit', outcome.code, null)));
       this._retireAndScheduleTerminalClose(
         outcome.code,
         null,
@@ -719,7 +720,7 @@ export function startWorkerProcess(
       queueMicrotask(() => {
         queueMicrotask(() => {
           try {
-            this.emit('close', code, signal);
+            runTurn(() => this.emit('close', code, signal));
           } catch (error) {
             errors.push(error);
           } finally {

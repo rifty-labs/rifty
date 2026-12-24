@@ -8,6 +8,7 @@ export { setInspectFileHref } from '../repl/inspect-colors.ts';
 export * from './node-received.ts';
 export * from './primordial-error.ts';
 export * from './proxy-identity.ts';
+export { enterTurn, installTickQueue, runTurn, tickQueued, turnListener } from './turn.ts';
 export { StringDecoder, default as stringDecoderModule } from './string_decoder.ts';
 export * from './util-types.ts';
 export {

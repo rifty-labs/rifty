@@ -14,6 +14,7 @@
  * real package breaks.
  */
 import type { SignalName } from '@riftydev/io';
+import { installTickQueue, tickQueued, turnListener } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -164,10 +165,21 @@ function drainNextTicks(): void {
   drainHead = 0;
 }
 
+/** Node's order where the realm can hop past its microtasks; else a microtask of its own. */
+const hops = installTickQueue({
+  waiting: () => drainHead < nextTickQueue.length,
+  drain: drainNextTicks,
+  push(run) {
+    nextTickQueue.push({ fn: run, args: [] });
+    ensureDrainScheduled();
+  },
+  hold: refEventLoop,
+  release: unrefEventLoop,
+});
+
 function ensureDrainScheduled(): void {
-  if (nextTickQueue.length === 1) {
-    queueMicrotask(drainNextTicks);
-  }
+  if (hops) tickQueued();
+  else if (nextTickQueue.length === 1) queueMicrotask(drainNextTicks);
 }
 
 function nextTick(this: unknown, fn: (...args: unknown[]) => void, ...args: unknown[]): void {
@@ -224,7 +236,7 @@ function uptime(): number {
 
 /** Patch `Promise.prototype.then` so nextTick beats `.then` (Node ordering). */
 export function patchPromiseForNextTick(): void {
-  if (promisePatched) return;
+  if (promisePatched || hops) return;
   promisePatched = true;
   const origThen = Promise.prototype.then;
   Promise.prototype.then = function (this: Promise<unknown>, onF, onR) {
@@ -560,7 +572,7 @@ export class NodeProcess extends EventEmitter {
     this.#ipcPort = port;
     // Browsers auto-start a port only with `addEventListener('message')`; using
     // `onmessage = …` requires an explicit `start()` (called below).
-    port.onmessage = (ev: MessageEvent): void => {
+    port.onmessage = turnListener((ev: MessageEvent): void => {
       const frame = this.#receiveControlFrame(ev.data);
       if (frame === null) return;
       if (frame.kind === 'ipc:message') {
@@ -580,7 +592,7 @@ export class NodeProcess extends EventEmitter {
       } else {
         this.#receiveProcessControl(frame);
       }
-    };
+    });
     port.start();
 
     // Flush frames buffered before the first listener. `newListener` fires BEFORE
@@ -626,10 +638,10 @@ export class NodeProcess extends EventEmitter {
   /** Control-only lane for a plain spawn: no public process.send/disconnect. */
   #wireControl(port: MessagePort): void {
     this.#ipcPort = port;
-    port.onmessage = (event: MessageEvent): void => {
+    port.onmessage = turnListener((event: MessageEvent): void => {
       const frame = this.#receiveControlFrame(event.data);
       if (frame !== null) this.#receiveProcessControl(frame);
-    };
+    });
     port.start();
   }
 
@@ -637,7 +649,7 @@ export class NodeProcess extends EventEmitter {
   #wireWorkerIpc(port: MessagePort): void {
     this.#ipcPort = port;
     this.#workerThread = true;
-    port.onmessage = (event: MessageEvent): void => {
+    port.onmessage = turnListener((event: MessageEvent): void => {
       const frame = this.#receiveControlFrame(event.data);
       if (frame === null) return;
       if (frame.kind === 'ipc:message') {
@@ -648,7 +660,7 @@ export class NodeProcess extends EventEmitter {
       } else {
         this.#receiveProcessControl(frame);
       }
-    };
+    });
     port.start();
   }
 

@@ -21,6 +21,7 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
+import { runTurn } from '@riftydev/io/internal';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
@@ -202,8 +203,10 @@ export class Server extends EventEmitter {
           socket.once('finish', settle);
           socket.once('close', settle);
         });
-        this.emit('connection', socket);
-        this.connectionHandler?.(socket);
+        runTurn(() => {
+          this.emit('connection', socket);
+          this.connectionHandler?.(socket);
+        });
         // Feed raw request bytes through the socket for the HTTP server to parse.
         const headers: string[] = [];
         for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
@@ -222,8 +225,10 @@ export class Server extends EventEmitter {
     if (requested === 0) {
       register(resolvedPort);
       queueMicrotask(() => {
-        this.emit('listening');
-        callback?.();
+        runTurn(() => {
+          this.emit('listening');
+          callback?.();
+        });
       });
       return this;
     }
@@ -236,8 +241,10 @@ export class Server extends EventEmitter {
       this.pendingPort = null;
       if (won) {
         register(resolvedPort);
-        this.emit('listening');
-        callback?.();
+        runTurn(() => {
+          this.emit('listening');
+          callback?.();
+        });
       } else {
         this.emit('error', addrInUseError('127.0.0.1', resolvedPort));
       }
@@ -256,10 +263,12 @@ export class Server extends EventEmitter {
       this.boundAddress = null;
     }
     this.pendingPort = null;
-    queueMicrotask(() => {
-      this.emit('close');
-      cb?.();
-    });
+    queueMicrotask(() =>
+      runTurn(() => {
+        this.emit('close');
+        cb?.();
+      }),
+    );
     return this;
   }
 }
