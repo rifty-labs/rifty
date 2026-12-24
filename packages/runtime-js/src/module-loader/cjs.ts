@@ -91,7 +91,7 @@ export interface CjsLoaderDeps {
   loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
   resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
-  readonly cjsCache?: Record<string, CjsModule>;
+  readonly cjsCache: Record<string, CjsModule>;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
@@ -346,35 +346,19 @@ export function executeCjs(
   const { registry, cjsCache: cache } = deps;
   // A guest cache accessor can edit the file during lookup or publication.
   const stage =
-    cache && getPrototypeOf(cache) === null && !objectHasOwn(cache, resolved.id)
+    getPrototypeOf(cache) === null && !objectHasOwn(cache, resolved.id)
       ? stagePendingResolved
       : undefined;
-  let existing = registry.get(resolved.id);
-  const cachedHit = cachedExports(cache?.[resolved.id], existing, parent);
+  const cachedHit = cachedExports(cache[resolved.id], registry.get(resolved.id), parent);
   if (cachedHit !== CJS_CACHE_MISS) return cachedHit as Record<string, unknown>;
-  if (cache !== undefined && existing?.state === 'loaded') {
-    registry.invalidate(resolved.id);
-    existing = undefined;
-  }
-  if (existing && (existing.state === 'loaded' || existing.state === 'loading')) {
-    const cached = existing as CjsModule;
-    // Cached loads and cycles link each requesting parent once without
-    // replacing the child's first parent.
-    attachCjsChild(parent, cached);
-    return cached.exports;
-  }
-  // Node removes a failed CJS evaluation from require.cache. Import jobs may
-  // still retain their own rejected outcome, but a later require gets a fresh
-  // execution record.
-  if (existing?.state === 'errored') {
-    registry.invalidate(resolved.id);
-    existing = undefined;
-  }
+  // Node: `require.cache` alone decides. A record it no longer holds, still loading included,
+  // finishes on its own; this load gets a fresh one.
+  registry.invalidate(resolved.id);
 
-  const record = existing ?? registry.getOrCreate(resolved.id, resolved.kind);
+  const record = registry.getOrCreate(resolved.id, resolved.kind);
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
-  if (cache !== undefined) cache[resolved.id] = moduleObject;
+  cache[resolved.id] = moduleObject;
   asMain?.(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
@@ -404,7 +388,8 @@ export function executeCjs(
     }
     reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
   } catch (error) {
-    if (cache?.[resolved.id] === record) delete cache[resolved.id];
+    // Node: also a newer record, loaded after a guest deleted this one.
+    delete cache[resolved.id];
     failCjsRecord(registry, record, error, resolved.id);
   }
 

@@ -12,7 +12,7 @@ import { DEFAULT_PATH, classifyExecutable } from './executable-file.ts';
 import { exitStatus } from './exit-status.ts';
 import { type Fds, NULL_FD, writerOf } from './fds.ts';
 import { programDirName, reach } from './program-dirs.ts';
-import { type Call, Exit, Runner, type RunnerHost, State } from './runner.ts';
+import { type Call, Runner, type RunnerHost } from './runner.ts';
 import {
   DASH_BUILTINS,
   KEYWORDS,
@@ -26,6 +26,7 @@ import {
   runSed,
   runTest,
 } from './script-commands.ts';
+import { Exit, State } from './shell-state.ts';
 import type { Writer } from './types.ts';
 
 export interface ScriptIo {
@@ -122,7 +123,6 @@ type Found =
 
 class FileHost implements RunnerHost {
   readonly dialect = 'file';
-  readonly exportsAll = false;
   readonly checkRedirect = checkRedirect;
   constructor(
     readonly fs: FsSync,

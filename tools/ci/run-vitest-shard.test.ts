@@ -93,6 +93,25 @@ describe('run-vitest-shard over a real vitest lane', { timeout: 60_000 }, () => 
     expect(report!.cpu).toBe(cpus()[0]!.model.trim());
   });
 
+  it('names each file when a worker takes it, before its import and its result line', () => {
+    const { status, out, report } = runShard('1/1');
+    expect(status).toBe(0);
+    const lines = out.split('\n');
+    for (const unit of report!.listed) {
+      const file = unit.replace(/^.*\//, '');
+      const started = lines.indexOf(`start ${unit}`);
+      expect(started, unit).toBeGreaterThanOrEqual(0);
+      expect(
+        lines.findIndex((l) => l.includes('✓') && l.includes(file)),
+        unit,
+      ).toBeGreaterThan(started);
+    }
+    // A file that hangs in its import has a `start` line too.
+    const startedA = lines.findIndex((l) => l.startsWith('start ') && l.endsWith('/a.check.ts'));
+    const importedA = lines.findIndex((l) => l.endsWith('import a.check.ts')); // colour codes before it
+    expect(importedA).toBeGreaterThan(startedA);
+  });
+
   it('reds a shard the plan leaves empty', () => {
     const r = runShard('4/4'); // 3 files, 4 shards
     expect(r.status).toBe(1);

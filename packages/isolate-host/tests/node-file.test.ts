@@ -28,7 +28,6 @@ import { runCode } from '../src/index.ts';
 import { nodeRun } from './support.ts';
 
 const GUEST_ROOT = '/workspace';
-const RIFTY_VERSION = 'v24.0.0';
 
 /**
  * Rows whose program shape `node -e require(...)` can carry (CJS file
@@ -83,10 +82,10 @@ describe('node -e require(file) fatal report matches Node (isolate guest)', () =
     it(program.name, async () => {
       const code = codeFor(program.files, program.argv[0] ?? '');
       const raw = await oracle(code);
-      const expected = nodeFileExpected(
-        { ...raw, stderr: withoutEvalWrapper(raw.stderr) },
-        RIFTY_VERSION,
-      );
+      const expected = nodeFileExpected({
+        ...raw,
+        stderr: withoutEvalWrapper(raw.stderr),
+      });
       const result = await runCode(code);
       expect(result.termination).toBeUndefined();
       const actual = nodeFileNormalized(result, GUEST_ROOT);

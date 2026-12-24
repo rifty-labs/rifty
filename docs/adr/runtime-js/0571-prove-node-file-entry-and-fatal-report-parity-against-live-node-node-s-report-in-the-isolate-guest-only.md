@@ -180,3 +180,8 @@ advance and the agent took; the user's words above accept their result.
   review surface (`NODE_FILE_DUMP` regenerates it).
 - Follow-ups: the deferred records above; `backlog/runtime-js/fatal-report-injected-from-guest`
   (the formatter ships in browser bundles without running there).
+
+## Corrections
+
+- 2026-12-23 — P2 is gone: `process.version` is v24.16.0 (ADR-0345 correction), so the oracle's
+  trailer is compared as Node printed it.
