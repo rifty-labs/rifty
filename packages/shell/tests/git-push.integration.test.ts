@@ -702,6 +702,32 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     ]);
   });
 
+  // git shows both.
+  it('prints no password in its advice, nor in what the server says of an address', async () => {
+    const url = `http://u:secret@localhost:${served.port}/p${serial}/sink.git`;
+    const { rifty } = await both(
+      (r) => {
+        const hook = `#!/bin/sh\necho got ${url}\nexit 1\n`;
+        r.write('../sink.git/hooks/pre-receive', hook);
+        r.chmod('../sink.git/hooks/pre-receive', 0o755);
+      },
+      [
+        p(url, 'main'),
+        ['checkout', '--detach'],
+        p(url),
+        ['config', 'push.default', 'upstream'],
+        ['checkout', 'main'],
+        p(url),
+      ],
+    );
+    expect(rifty.said.map((run) => JSON.stringify([run.out, run.err])).join()).not.toMatch(
+      /secret/,
+    );
+    expect(rifty.said[0]?.err).toMatch(/^remote: got UP/);
+    expect(rifty.said[2]?.err).toContain('git push UP HEAD:<name-of-remote-branch>');
+    expect(rifty.said[5]?.err).toContain("You are pushing to remote 'UP'");
+  });
+
   it('names the hook git would have run, unless --no-verify', async () => {
     const { rifty } = await both(
       (r) => r.write('.git/hooks/pre-push', '#!/bin/sh\n').chmod('.git/hooks/pre-push', 0o755),

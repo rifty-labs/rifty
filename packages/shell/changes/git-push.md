@@ -10,3 +10,4 @@
 
 - `git push` with one remote that is not `origin` goes to that remote.
 - `git push --tags` works against a remote without refs.
+- `git push` shows no password of an address in its advice, nor in what the server says.
