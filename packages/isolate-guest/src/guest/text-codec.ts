@@ -144,11 +144,6 @@ export function decodeUtf8(bytes: Uint8Array, fatal: boolean, ignoreBOM: boolean
       let end = i + 1;
       while (end < n && end - i < FLUSH && (bytes[end] as number) < 0x80) end++;
       if (end - i < ASCII_RUN) {
-        // Never past the buffer: a short run lands whole after a flush.
-        if (w + (end - i) > FLUSH) {
-          out += flush(w);
-          w = 0;
-        }
         for (; i < end; i++) units[w++] = bytes[i] as number;
         continue;
       }
