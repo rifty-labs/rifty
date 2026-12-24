@@ -91,6 +91,8 @@ import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 import { workerTerminateCutPrograms } from './worker-terminate-cut-programs.ts';
+import { workerThreadFdPrograms } from './worker-thread-fd-programs.ts';
+import { workerThreadHostPrograms } from './worker-thread-host-programs.ts';
 import { workerTransferListPrograms } from './worker-transfer-list-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
@@ -730,6 +732,8 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
+  ...workerThreadHostPrograms,
+  ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
   ...exitOutputSealPrograms,

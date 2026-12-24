@@ -263,4 +263,38 @@ if (level === 3) {
   child.on('close', (code, signal) => console.log('level', level, 'saw', code, signal));
 }
 `,
+  // A tick's error is its own process's, whatever else runs when the tick does.
+  'tick-owner.cjs': `
+const { exec, fork } = require('node:child_process');
+const heard = [];
+process.on('uncaughtException', error => heard.push(error.message));
+const fail = why => process.nextTick(() => { throw new Error(why); });
+const closed = child => new Promise(resolve => child.on('close', resolve));
+const kid = mode => fork('node_modules/helper/ticks.cjs', [mode], { silent: true });
+fail('before a child');
+const busy = kid('busy');
+busy.once('message', () => {
+  fail('from a child event');
+  setTimeout(() => fail('from a timer'), 5);
+  (async () => { await null; fail('after an await'); })();
+});
+const shell = new Promise(resolve => exec('node -e "process.nextTick(() => { throw 1 })"', error => {
+  fail('from an exec callback');
+  setImmediate(resolve, error.code);
+}));
+(async () => {
+  console.log(await closed(busy), await closed(kid('throw')), await closed(kid('listen')), await shell);
+  console.log(heard.sort().join());
+})();
+`,
+  'node_modules/helper/ticks.cjs': `
+const mode = process.argv[2];
+if (mode === 'listen') process.on('uncaughtException', () => process.exit(7));
+if (mode !== 'busy') process.nextTick(() => { throw new Error(mode); });
+else {
+  process.send('up');
+  let left = 40;
+  const timer = setInterval(() => process.nextTick(() => { if (--left === 0) clearInterval(timer); }), 1);
+}
+`,
 };

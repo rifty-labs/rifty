@@ -35,6 +35,7 @@ import {
 } from '@riftydev/io';
 import type { OpenFile } from '@riftydev/vfs';
 import { VfsError, asyncVfs } from '@riftydev/vfs/internal';
+import { AbortError } from '../internal/abort-error.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -277,11 +278,12 @@ class FileReadStream extends EventEmitter {
     this.strDecoder = opts.encoding ? new ChunkDecoder(opts.encoding) : null;
     this.path = path;
     this.opts = opts;
-    if (opts.signal) {
-      if (opts.signal.aborted) {
-        deferTickThenPool(() => this.abort());
+    const { signal } = opts;
+    if (signal) {
+      if (signal.aborted) {
+        deferTickThenPool(() => this.abort(signal));
       } else {
-        opts.signal.addEventListener('abort', () => this.abort(), { once: true });
+        signal.addEventListener('abort', () => this.abort(signal), { once: true });
       }
     }
     deferTickThenPool(() => this.start());
@@ -294,15 +296,11 @@ class FileReadStream extends EventEmitter {
     if (this.emitCloseOpt) this.emit('close');
   }
 
-  private abort(): void {
+  private abort(signal: AbortSignal): void {
     // Post-'end' abort is a no-op in Node — the stream already finished.
     if (this.destroyed || this.ended) return;
     this.destroyed = true;
-    const err = Object.assign(new Error('The operation was aborted'), {
-      name: 'AbortError',
-      code: 'ABORT_ERR',
-    });
-    this.emit('error', err);
+    this.emit('error', new AbortError(undefined, { cause: signal.reason }));
     this.closeOnce();
   }
 

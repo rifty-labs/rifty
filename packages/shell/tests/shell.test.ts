@@ -117,12 +117,12 @@ describe('Shell — builtins', () => {
   it('a builtin the shell lacks refuses the whole line before anything runs', async () => {
     const sh = new Shell();
     for (const [line, name] of [
-      ['eval echo a', 'eval'],
+      ['exec echo a', 'exec'],
       ['A=1 trap - EXIT', 'trap'],
       ['echo first; wait && echo yes || echo no', 'wait'],
-      ['echo x > out.txt && . ./env.sh', '.'],
+      ['echo x > out.txt && f() { times; }', 'times'],
       ['"exec" 3>f', 'exec'],
-      ['for i in 1; do command -- source f; done', 'source'],
+      ['for i in 1; do command -- type f; done', 'type'],
       ['npm run dev > dev.log 2>&1 & disown', 'disown'],
     ] as const) {
       await expect(sh.run(line)).rejects.toMatchObject({
@@ -131,7 +131,7 @@ describe('Shell — builtins', () => {
       });
     }
     for (const [line, use] of [
-      ['echo a; set -ex', 'set -x'],
+      ['echo a; set -ev', 'set -v'],
       ['set -o noclobber', 'set -o noclobber'],
       ['echo a; set', 'set'],
       ['read -rs x', 'read -s'],
@@ -144,7 +144,7 @@ describe('Shell — builtins', () => {
       });
     // An option known only when it is reached ends the line too.
     const reached: string[] = [];
-    const late = sh.run('X=-x; echo a; set $X; echo b', { onChunk: (text) => reached.push(text) });
+    const late = sh.run('X=-v; echo a; set $X; echo b', { onChunk: (text) => reached.push(text) });
     await expect(late).rejects.toMatchObject({ feature: 'shell.builtin-option' });
     expect(reached.join('')).toBe('a\n');
     // Reached by an expansion: no `||` branch takes the refusal for the command's answer.

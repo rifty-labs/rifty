@@ -8,7 +8,7 @@
  * frames). Both chunk under the 1 MiB ring.
  */
 
-import type { SyncRpcDispatcher } from '@riftydev/kernel';
+import type { SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
 import type { FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { guardVfsMutations } from '@riftydev/vfs/internal';
 import { linkStore, retainOwner } from '@riftydev/vfs/internal';
@@ -50,12 +50,15 @@ const obj = (v: unknown): Req => {
   return v as Req;
 };
 
+/** Applied after the guard's turn, unless its caller has ended meanwhile: nothing outlives that end. */
 function applyMutation(
   guard: VfsMutationGuard | undefined,
+  caller: SyncRpcCallerContext | undefined,
   intent: VfsMutationIntent,
   apply: () => void,
 ): null | Promise<null> {
   return guardVfsMutations(guard, [intent], () => {
+    caller?.detached?.throwIfAborted();
     apply();
     return null;
   });
@@ -115,7 +118,7 @@ export function installRuntimeJsFsHandlers(
   // Write: truncate creates/replaces; later chunks append their bytes alone (ADR-0576 §2).
   dispatcher.register(
     FS_METHODS.writeChunk,
-    (p): null | Promise<null> => {
+    (p, caller): null | Promise<null> => {
       const { path, truncate, mode, data } = p as FsWriteChunkRequest;
       // Binary only: a JSON request skips `decodeFsWriteChunkRequest`; refused before the guard.
       if (
@@ -125,7 +128,7 @@ export function installRuntimeJsFsHandlers(
         !(data instanceof Uint8Array)
       )
         throw new TypeError('fs.writeChunk: request must be a binary body');
-      return applyMutation(mutationGuard, { kind: 'write', path }, () => {
+      return applyMutation(mutationGuard, caller, { kind: 'write', path }, () => {
         const vfs = getVfs();
         if (truncate || !vfs.existsSync(path)) vfs.writeFileSync(path, data, mode);
         else vfs.writeFileRangeSync(path, data, null);
@@ -159,12 +162,12 @@ export function installRuntimeJsFsHandlers(
     { decodeBinaryRequest: decodeFsPathRequest },
   );
 
-  dispatcher.register(FS_METHODS.mkdir, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.mkdir, (p, caller): null | Promise<null> => {
     const r = obj(p);
     const path = str(r, 'path');
     const recursive = r.recursive === true;
     const mode = modeOf(r);
-    return applyMutation(mutationGuard, { kind: 'mkdir', path }, () => {
+    return applyMutation(mutationGuard, caller, { kind: 'mkdir', path }, () => {
       getVfs().mkdirSync(path, { recursive, mode });
     });
   });
@@ -173,42 +176,41 @@ export function installRuntimeJsFsHandlers(
     const path = str(r, 'path');
     const recursive = r.recursive === true;
     const force = r.force === true;
-    return applyMutation(mutationGuard, { kind: 'rm', path }, () => {
-      caller?.detached?.throwIfAborted();
+    return applyMutation(mutationGuard, caller, { kind: 'rm', path }, () => {
       getVfs().rmSync(path, { recursive, force });
     });
   });
-  dispatcher.register(FS_METHODS.rename, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.rename, (p, caller): null | Promise<null> => {
     const r = obj(p);
     const sourcePath = str(r, 'src');
     const targetPath = str(r, 'dst');
-    return applyMutation(mutationGuard, { kind: 'rename', sourcePath, targetPath }, () => {
+    return applyMutation(mutationGuard, caller, { kind: 'rename', sourcePath, targetPath }, () => {
       getVfs().renameSync(sourcePath, targetPath);
     });
   });
-  dispatcher.register(FS_METHODS.utimes, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.utimes, (p, caller): null | Promise<null> => {
     const r = obj(p);
     const path = str(r, 'path');
     const atimeMs = num(r, 'atimeMs');
     const mtimeMs = num(r, 'mtimeMs');
-    return applyMutation(mutationGuard, { kind: 'utimes', path }, () => {
+    return applyMutation(mutationGuard, caller, { kind: 'utimes', path }, () => {
       getVfs().utimes(path, atimeMs, mtimeMs);
     });
   });
-  dispatcher.register(FS_METHODS.copyFile, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.copyFile, (p, caller): null | Promise<null> => {
     const r = obj(p);
     const sourcePath = str(r, 'src');
     const targetPath = str(r, 'dst');
-    return applyMutation(mutationGuard, { kind: 'copy', sourcePath, targetPath }, () => {
+    return applyMutation(mutationGuard, caller, { kind: 'copy', sourcePath, targetPath }, () => {
       getVfs().copyFileSync(sourcePath, targetPath);
     });
   });
-  dispatcher.register(FS_METHODS.cp, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.cp, (p, caller): null | Promise<null> => {
     const r = obj(p);
     const sourcePath = str(r, 'src');
     const targetPath = str(r, 'dst');
     const recursive = r.recursive === true;
-    return applyMutation(mutationGuard, { kind: 'copy', sourcePath, targetPath }, () => {
+    return applyMutation(mutationGuard, caller, { kind: 'copy', sourcePath, targetPath }, () => {
       getVfs().cpSync(sourcePath, targetPath, { recursive });
     });
   });
@@ -218,32 +220,34 @@ export function installRuntimeJsFsHandlers(
   );
   dispatcher.register(FS_METHODS.readlink, (p) => getVfs().readlinkSync(str(obj(p), 'path')));
   dispatcher.register(FS_METHODS.realpath, (p) => getVfs().realpathSync(str(obj(p), 'path')));
-  dispatcher.register(FS_METHODS.symlink, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.symlink, (p, caller): null | Promise<null> => {
     const r = obj(p);
     const target = str(r, 'target');
     const path = str(r, 'path');
-    return applyMutation(mutationGuard, { kind: 'symlink', path }, () => {
+    return applyMutation(mutationGuard, caller, { kind: 'symlink', path }, () => {
       getVfs().symlinkSync(target, path);
     });
   });
-  dispatcher.register(FS_METHODS.retainOwner, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.retainOwner, (p, caller): null | Promise<null> => {
     const path = str(obj(p), 'path');
-    return applyMutation(mutationGuard, { kind: 'chmod', path }, () => retainOwner(getVfs(), path));
+    return applyMutation(mutationGuard, caller, { kind: 'chmod', path }, () =>
+      retainOwner(getVfs(), path),
+    );
   });
-  dispatcher.register(FS_METHODS.chmod, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.chmod, (p, caller): null | Promise<null> => {
     const r = obj(p);
     const path = str(r, 'path');
     const mode = num(r, 'mode');
-    return applyMutation(mutationGuard, { kind: 'chmod', path }, () => {
+    return applyMutation(mutationGuard, caller, { kind: 'chmod', path }, () => {
       getVfs().chmodSync(path, mode);
     });
   });
-  dispatcher.register(FS_METHODS.lutimes, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.lutimes, (p, caller): null | Promise<null> => {
     const r = obj(p);
     const path = str(r, 'path');
     const atimeMs = num(r, 'atimeMs');
     const mtimeMs = num(r, 'mtimeMs');
-    return applyMutation(mutationGuard, { kind: 'utimes', path }, () => {
+    return applyMutation(mutationGuard, caller, { kind: 'utimes', path }, () => {
       getVfs().lutimesSync(path, atimeMs, mtimeMs);
     });
   });

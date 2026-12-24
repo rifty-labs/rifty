@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { isInternalsId } from '../src/internals/bindings.ts';
 import { boundIds } from '../src/streams/node/bindings.ts';
 import { BINDINGS, INTERNAL_BINDINGS } from '../src/streams/node/generated/node-streams.js';
 import { ZLIB_CONSTANTS } from '../src/streams/node/zlib-constants.ts';
@@ -90,9 +91,9 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
     expect(probe.uvEof).toBe(-4095);
   });
 
-  it('the tables bind exactly the ids the generated core reads', () => {
+  it('the tables bind exactly the ids the generated core reads, and `util`, which web streams read there', () => {
     expect(boundIds()).toEqual({
-      modules: [...BINDINGS].sort(),
+      modules: [...BINDINGS.filter((id) => !isInternalsId(id)), 'util'].sort(),
       internalBindings: [...INTERNAL_BINDINGS].sort(),
     });
   });

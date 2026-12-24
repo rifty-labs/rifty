@@ -308,7 +308,7 @@ export interface CommittedReplicaEntry {
 /** Apply ordered images/tombstones; never retain a second live content cache. */
 export function applyReplicaRecords(
   entries: Map<string, CommittedReplicaEntry>,
-  records: readonly DecodedReplicaRecord[],
+  records: readonly { record: ReplicaRecord; location: ReplicaLocation | null }[],
   content?: Map<string, ReplicaImage>,
 ): void {
   for (const { record, location } of records) {

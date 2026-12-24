@@ -3,98 +3,17 @@
  * state, the same command line runs in both, and git reads both results back: a path rifty
  * loses, keeps or stages otherwise is a red row.
  */
-import { spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  cpSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  readlinkSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { syncMirror } from '@riftydev/vfs';
-import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { Shell } from '../src/index.ts';
-
-const root = mkdtempSync(join(tmpdir(), 'rifty-switch-tree-'));
-const base = join(root, 'base');
-const ENV = {
-  GIT_AUTHOR_NAME: 'T',
-  GIT_AUTHOR_EMAIL: 't@example.com',
-  GIT_AUTHOR_DATE: '1600000000 +0000',
-  GIT_COMMITTER_NAME: 'T',
-  GIT_COMMITTER_EMAIL: 't@example.com',
-  GIT_COMMITTER_DATE: '1600000000 +0000',
-};
-
-function native(cwd: string, args: string[]) {
-  const run = spawnSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    env: {
-      ...ENV,
-      PATH: process.env.PATH,
-      HOME: root,
-      GIT_CONFIG_NOSYSTEM: '1',
-      LC_ALL: 'C',
-      GIT_CEILING_DIRECTORIES: root,
-    },
-  });
-  return { code: run.status, out: run.stdout, err: run.stderr };
-}
-
-/** Host-side setup in a repository copy. */
-class Repo {
-  constructor(readonly dir: string) {}
-  git(...args: string[]): this {
-    const run = native(this.dir, args);
-    if (run.code !== 0) throw new Error(`git ${args.join(' ')}: ${run.err}`);
-    return this;
-  }
-  fails(...args: string[]): this {
-    if (native(this.dir, args).code === 0) throw new Error(`git ${args.join(' ')} passed`);
-    return this;
-  }
-  write(path: string, text: string): this {
-    mkdirSync(join(this.dir, path, '..'), { recursive: true });
-    writeFileSync(join(this.dir, path), text);
-    return this;
-  }
-  rm(path: string): this {
-    rmSync(join(this.dir, path), { recursive: true });
-    return this;
-  }
-  move(from: string, to: string): this {
-    renameSync(join(this.dir, from), join(this.dir, to));
-    return this;
-  }
-  link(target: string, path: string): this {
-    symlinkSync(target, join(this.dir, path));
-    return this;
-  }
-  chmod(path: string, mode: number): this {
-    chmodSync(join(this.dir, path), mode);
-    return this;
-  }
-  mkdir(path: string): this {
-    mkdirSync(join(this.dir, path), { recursive: true });
-    return this;
-  }
-}
+import { mkdirSync } from 'node:fs';
+import { beforeAll, expect, it } from 'vitest';
+import { Repo, base, both, native } from './_host-git.ts';
 
 beforeAll(() => {
   mkdirSync(base);
   new Repo(base)
     .git('init', '-q', '-b', 'main')
+    // HOME of git here. Else it goes on in the background after a commit, and its lock file is gone
+    // while a row copies the repository.
+    .write('../.gitconfig', '[maintenance]\n\tauto = false\n')
     .write('.gitignore', '*.log\n')
     .write('f', 'one\n')
     .write('same', 'same\n')
@@ -124,89 +43,6 @@ beforeAll(() => {
     .git('add', '-A')
     .git('commit', '-qm', 'second');
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-afterEach(() => resetSyncMirror());
-
-/** Host directory → rifty's memory files, and back for git to read. */
-function load(from: string, to: string): void {
-  const fs = syncMirror();
-  fs.mkdirSync(to, { recursive: true });
-  for (const name of readdirSync(from)) {
-    const [host, guest] = [join(from, name), `${to}/${name}`];
-    const stat = lstatSync(host);
-    if (stat.isSymbolicLink()) fs.symlinkSync(readlinkSync(host), guest);
-    else if (stat.isDirectory()) load(host, guest);
-    else {
-      fs.writeFileSync(guest, readFileSync(host));
-      fs.chmodSync(guest, stat.mode & 0o777);
-    }
-  }
-}
-function save(from: string, to: string): void {
-  const fs = syncMirror();
-  mkdirSync(to, { recursive: true });
-  for (const { name, isSymbolicLink } of fs.readdirSync(from)) {
-    const [guest, host] = [`${from}/${name}`, join(to, name)];
-    const stat = fs.lstatSync(guest);
-    if (isSymbolicLink) symlinkSync(fs.readlinkSync(guest), host);
-    else if (stat.isDirectory) save(guest, host);
-    else {
-      writeFileSync(host, fs.readFileBytesSync(guest));
-      chmodSync(host, (stat.mode ?? 0o644) & 0o777);
-    }
-  }
-}
-
-/** Everything a user can lose, as git and the host's files show it. */
-function state(dir: string) {
-  const files: string[] = [];
-  const walk = (at: string): void => {
-    for (const name of readdirSync(join(dir, at)).sort()) {
-      const path = at ? `${at}/${name}` : name;
-      if (path === '.git') continue;
-      const stat = lstatSync(join(dir, path));
-      if (stat.isSymbolicLink()) files.push(`${path} -> ${readlinkSync(join(dir, path))}`);
-      else if (stat.isDirectory()) {
-        files.push(`${path}/`);
-        walk(path);
-      } else {
-        const x = stat.mode & 0o100 ? '*' : '';
-        files.push(`${path}${x} ${readFileSync(join(dir, path), 'utf8')}`);
-      }
-    }
-  };
-  walk('');
-  const read = (...args: string[]) => native(dir, args).out;
-  return {
-    head: readFileSync(join(dir, '.git/HEAD'), 'utf8'),
-    config: read('config', '--local', '--list'),
-    refs: read('for-each-ref', '--format=%(refname) %(objectname) %(upstream)'),
-    index: read('ls-files', '-s'),
-    status: read('status', '--short', '-uall', '--ignored'),
-    files,
-  };
-}
-
-let serial = 0;
-async function both(setup: (repo: Repo) => void, args: string, cwd = '') {
-  const dir = join(root, `c${serial++}`);
-  const [host, back] = [join(dir, 'host'), join(dir, 'back')];
-  cpSync(base, host, { recursive: true, verbatimSymlinks: true });
-  setup(new Repo(host));
-  installMemoryFs();
-  load(host, '/r');
-  const shell = new Shell({ cwd: join('/r', cwd), env: ENV });
-  const res = await shell.run(`git ${args}`);
-  const git = native(join(host, cwd), args.split(' '));
-  save('/r', back);
-  const pair = {
-    git: { ...git, ...state(host) },
-    rifty: { code: res.exitCode, out: res.stdout, err: res.stderr, ...state(back) },
-  };
-  rmSync(dir, { recursive: true, force: true });
-  return pair;
-}
-
 const STATES: Record<string, (repo: Repo) => void> = {
   clean: () => {},
   'edit of a file the start changes': (r) => r.write('f', 'mine\n'),
@@ -1037,29 +873,6 @@ it('a branch a ^ line leaves out is refused by name; other names go as in git', 
     'checkout near',
   );
   expect(near.rifty).toEqual(near.git);
-});
-
-it.each([
-  'branch rescue HEAD',
-  'branch -- rescue',
-  'branch -M mine',
-  'branch -d other',
-  'branch -m other mine',
-  'branch -d',
-  'branch --set-upstream-to=origin/far',
-  'branch --unset-upstream',
-  'branch -uorigin/far',
-])('%s is refused aloud and changes nothing', async (form) => {
-  const { rifty } = await both((r) => detached(r, 1), form);
-  const { git: before } = await both((r) => detached(r, 1), 'rev-parse HEAD');
-  expect(rifty).toEqual({
-    ...before,
-    code: 128,
-    out: '',
-    err: expect.stringMatching(/^Not implemented: git\.branch\.\w/),
-  });
-  // The way to make a branch is named to who makes one.
-  expect(rifty.err.includes('git checkout -b <name> [<start>]')).toBe(form.includes('rescue'));
 });
 
 it('checkout of a file and paths where the first leads to a file by its id changes nothing', async () => {
