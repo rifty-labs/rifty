@@ -19,8 +19,6 @@ import git, {
 import { addPath } from './add.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
-  BranchExistsError,
-  CheckoutConflictError,
   PathspecError,
   assertCorsReachable,
   assertSupportedTransport,
@@ -33,6 +31,7 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
+import { switchRef } from './switch-ref.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -541,58 +540,6 @@ export function makeGit(opts: MakeGitOptions): Git {
     });
   };
 
-  async function switchRef(
-    input: Extract<CheckoutInput, { op: 'switch' }>,
-  ): Promise<CheckoutResult> {
-    const { ref, create, startPoint, force } = input;
-    // previousRef: branch name, else the detached oid (best-effort; undefined if no HEAD yet).
-    const prevBranch = await curBranch();
-    const previousRef =
-      prevBranch ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(() => undefined));
-
-    let created = false;
-    let alreadyOn = false;
-    if (create) {
-      if ((await git.listBranches({ fs, dir })).includes(ref)) throw new BranchExistsError(ref);
-      if (opts.assertPortablePaths !== undefined) {
-        await preflightTreeUnion(['HEAD', startPoint ? await resolveRevision(startPoint) : 'HEAD']);
-      }
-      await git.branch({
-        fs,
-        dir,
-        ref,
-        checkout: true,
-        ...(startPoint ? { object: await resolveRevision(startPoint) } : {}),
-      });
-      created = true;
-    } else {
-      alreadyOn = ref === (await curBranch());
-      try {
-        const branches = await git.listBranches({ fs, dir });
-        const checkoutRef = branches.includes(ref)
-          ? ref
-          : await resolveRevision(ref).catch(() => ref);
-        if (opts.assertPortablePaths !== undefined) {
-          await preflightTreeUnion(['HEAD', await resolveRevision(checkoutRef)]);
-        }
-        await git.checkout({ fs, dir, ref: checkoutRef, force });
-      } catch (e) {
-        if (e instanceof git.Errors.CheckoutConflictError) {
-          throw new CheckoutConflictError(e.data.filepaths);
-        }
-        throw e;
-      }
-    }
-
-    const oid = await git.resolveRef({ fs, dir, ref: 'HEAD' });
-    const after = await curBranch();
-    const detached = after === undefined;
-    const target = detached ? undefined : created ? ref : after;
-    const headSubject =
-      (await git.log({ fs, dir, depth: 1 }))[0]?.commit.message.split('\n', 1)[0] ?? '';
-    return { op: 'switch', target, oid, detached, created, alreadyOn, previousRef, headSubject };
-  }
-
   const assertAllMatched = (specs: string[], files: string[]): void => {
     if (specs.some((s) => !files.some((p) => pathspecMatch(p, s))))
       throw new PathspecError(firstUnmatched(specs, files));
@@ -726,7 +673,13 @@ export function makeGit(opts: MakeGitOptions): Git {
     listFiles: () => git.listFiles({ fs, dir }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     async checkout(input): Promise<CheckoutResult> {
-      if (input.op === 'switch') return switchRef(input);
+      if (input.op === 'switch') {
+        const preflight = preflightTreeUnion;
+        return switchRef(
+          { fs: carrier.fs, statusFs: carrier.statusFs, dir, resolveRevision, preflight },
+          input,
+        );
+      }
       return restore(input);
     },
     async diff(input = { kind: 'unstaged' }) {

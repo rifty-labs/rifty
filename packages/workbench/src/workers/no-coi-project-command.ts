@@ -5,6 +5,7 @@ import {
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  RIFTY_ACCOUNT,
   type RunNodeEntryOptions,
   type SerializedRuntimeError,
   type ToolchainCommandInput,
@@ -18,6 +19,7 @@ import {
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
+  nodeInfoText,
   openCommandHttp,
   openCommandStdio,
   runNodeEntry,
@@ -28,7 +30,7 @@ import {
 import { type CommandContext, Shell, ShellCommandLifecycleError } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
 import { npmScriptEnv } from '../glue/npm-script-env.ts';
-import { createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
+import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
@@ -44,7 +46,11 @@ interface CommandHooks {
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
   flush(): Promise<'memory' | 'flushed'>;
   effects(): 'no' | 'yes' | 'unknown';
-  install?(args: readonly string[], context: CommandContext): Promise<number>;
+  install?(
+    args: readonly string[],
+    context: CommandContext,
+    command: NpmInstallCommand,
+  ): Promise<number>;
   /** The realm's listening ports; absent without net, where none can listen. */
   readonly listPorts?: () => readonly number[];
   /** Whether one of them keeps the program running (`server.unref()`). */
@@ -270,8 +276,10 @@ export async function runNoCoiProjectCommand(
       shName,
       cwd,
       env,
+      uid: RIFTY_ACCOUNT.uid,
       fileSystem: hooks.fs,
       allowBackground: false,
+      oneProcess: true,
       externalNpx: hooks.externalNpm,
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.
@@ -303,9 +311,9 @@ export async function runNoCoiProjectCommand(
           },
           install === undefined
             ? undefined
-            : async (args, context) => {
+            : async (args, context, command) => {
                 try {
-                  return await install(args, context);
+                  return await install(args, context, command);
                 } catch (error) {
                   if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
                     registryFailure = error;
@@ -318,25 +326,12 @@ export async function runNoCoiProjectCommand(
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
         case 'version':
-          ctx.stdout.write(`${riftyProcess.version}\n`);
+        case 'v8Options':
+          ctx.stdout.write(await nodeInfoText(invocation.kind));
           return 0;
         case 'usageError':
           ctx.stderr.write(invocation.message);
           return 9;
-        case 'badOption':
-          ctx.stderr.write(`node: bad option: ${invocation.flag}\n`);
-          return 9;
-        case 'evalModulePrintError':
-          ctx.stderr.write(
-            'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
-          );
-          return 1;
-        case 'evalTypeScript':
-          throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-        case 'preloadContext':
-          throw new NotImplementedError('workbench.node.preload-context');
-        case 'printProgram':
-          throw new NotImplementedError('workbench.node.print-program-context');
         case 'eval':
           return executeNode(
             { ...nodeEvalEntryOptions(invocation), vfs: hooks.fs, cwd: ctx.cwd },
@@ -345,14 +340,11 @@ export async function runNoCoiProjectCommand(
             ctx,
           );
         case 'entry': {
-          if (invocation.execArgv !== undefined) {
-            throw new NotImplementedError('workbench.node.preload-context');
-          }
           const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
           return executeNode(
             { vfs: hooks.fs, entryPath, cwd: ctx.cwd },
             [entryPath, ...invocation.scriptArgs],
-            [],
+            invocation.execArgv ?? [],
             ctx,
           );
         }

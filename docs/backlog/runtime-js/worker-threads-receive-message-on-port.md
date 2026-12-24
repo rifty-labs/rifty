@@ -28,3 +28,7 @@ Ship `receiveMessageOnPort` with Node semantics over a sync-capable port
 channel (COI only; mechanism sweep per `fault-classes.md` §Class-kill), or as
 a named loud member until then? Owner runtime-js; trigger: a claimed program
 using a sync Worker bridge.
+
+Known program (2026-12-23): `@babel/register` 8.1.8, so `npx babel-node file.js` of `@babel/node` 8.1.5. At import, in
+one task: `new Worker`, `postMessage`, an unbounded `Atomics.wait`, then `receiveMessageOnPort`. On COI Workbench it hung
+in that wait; woken, it needs this export. Node prints the program's output. `@babel/node` 7.29.17 has no Worker and works.

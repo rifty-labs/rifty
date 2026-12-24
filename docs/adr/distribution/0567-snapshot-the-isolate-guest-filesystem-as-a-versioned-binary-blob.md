@@ -239,3 +239,9 @@ The user's words on the goal's narrowings, relayed by the manager (exported from
 - 2026-12-09 — ADR-0596: format v2 carries each file's and directory's mode (`mode & 0o7777`) and
   symlink records (target verbatim); the template (`RIFTYTPL`) and layer (`RIFTYLYR`) formats go
   to v2 likewise. v1 is still read, as §3 requires: its files restore 0o644, directories 0o755.
+- 2026-12-21 — §8 («a snapshot taken after guest code ran is produced in the guest's realm, whose
+  intrinsics the guest may have replaced... promises hold only while the realm is unaltered»):
+  superseded by ADR-0626 — `GuestEntry.snapshot` and the VFS/snapshot encoder closure run solely
+  through load-time primordials over private, branded VFS state with sealed errors
+  (`tools/checks/primordials-only.mjs`), so guest intrinsic replacements cannot forge, corrupt, or
+  hang capture. Consumer `restoreFs` validation and embedder deadlines remain defense in depth.

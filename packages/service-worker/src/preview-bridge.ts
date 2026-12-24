@@ -63,6 +63,7 @@ import {
   type SerializedRequest,
   type SerializedResponse,
   type SwProtocolVersionMismatchError,
+  createTransportErrorToken,
 } from './protocol.ts';
 import { routePreview } from './route-preview.ts';
 
@@ -195,6 +196,8 @@ export const DEFAULT_READY_TIMEOUT_MS = 3_000;
 export interface MessageHandlerHooks {
   /** Static SW's captured pathname prefix. Omitted means /preview/ (ADR-0409). */
   previewPrefix?: string;
+  /** Per-SW-instance nonce stamped on rifty-synthesized 502/503 responses. */
+  transportErrorToken?: string;
   /** Override the ready-handshake timeout. Defaults to `DEFAULT_READY_TIMEOUT_MS`. */
   timeoutMs?: number;
   /**
@@ -223,6 +226,8 @@ export interface MessageHandlerHooks {
 export interface PreviewInterceptor {
   /** Removes the fetch and message listeners. */
   teardown(): void;
+  /** True when `clientId` was served a `/preview/<port>/` document (ADR-0160 untrusted guest). */
+  isPreviewDocumentClient(clientId: string): boolean;
 }
 
 /**
@@ -240,6 +245,7 @@ export function createPreviewInterceptor(
   const previewPrefix = normalizePreviewPrefix(
     hooks.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : hooks.previewPrefix,
   );
+  const transportErrorToken = hooks.transportErrorToken ?? createTransportErrorToken();
   const timeoutMs = hooks.timeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
   // ADR-0160: routing frame-context (LRU-bounded) — recovers a preview iframe's
   // port for its subresources.
@@ -354,6 +360,7 @@ export function createPreviewInterceptor(
         timeoutMs,
         clientId,
         binding,
+        transportErrorToken,
       ),
     );
   };
@@ -363,6 +370,9 @@ export function createPreviewInterceptor(
     teardown(): void {
       scope.removeEventListener('fetch', fetchHandler);
       subscription.teardown();
+    },
+    isPreviewDocumentClient(clientId: string): boolean {
+      return previewDocumentClients.has(clientId);
     },
   };
 }
@@ -379,8 +389,9 @@ export function createPreviewInterceptor(
 export function installPreviewInterceptor(
   scope: ServiceWorkerGlobalScope,
   previewPrefix?: string,
+  transportErrorToken?: string,
 ): () => void {
-  const handle = createPreviewInterceptor(scope, { previewPrefix });
+  const handle = createPreviewInterceptor(scope, { previewPrefix, transportErrorToken });
   return () => handle.teardown();
 }
 
@@ -409,6 +420,7 @@ function answerUntakenRequest(event: MessageEvent): void {
       statusText: '',
       headers: { 'content-type': 'text/plain;charset=UTF-8' },
       body: new TextEncoder().encode(`No client to serve preview port ${String(port)}`),
+      transportError: 'sw',
     } satisfies SerializedResponse);
   });
 }

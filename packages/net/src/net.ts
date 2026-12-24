@@ -24,6 +24,7 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import {
   abandonClaim,
   claimPort,
@@ -267,14 +268,11 @@ function bind(server: Server, requested: number): void {
   }
   const handle = { port: requested || allocateEphemeralPort(isPortClaimed), bound: false };
   server._handle = handle;
+  // In the async context `listen()` was called in, as Node's connection handles.
+  const serve = bindFrame((request: Request) => server[serveRequest](request));
   const open = (): void => {
     handle.bound = true;
-    registerPort(
-      handle.port,
-      (request) => server[serveRequest](request),
-      portRegistrationOwner(server),
-      () => !server._unref,
-    );
+    registerPort(handle.port, serve, portRegistrationOwner(server), () => !server._unref);
     server[portChanged]?.(true);
   };
   if (requested === 0) {
@@ -473,7 +471,9 @@ function defineServer(): ServerConstructor {
       unregisterPort(handle.port);
       this[portChanged]?.(false);
     }
-    this._emitCloseIfDrained();
+    // Over a raw exchange in flight, which Node waits for and tells it in: no store.
+    const frame = this[kFramed].size > 0 ? null : asyncContext.c;
+    runInFrame(frame, this._emitCloseIfDrained, this, []);
     return this;
   };
 

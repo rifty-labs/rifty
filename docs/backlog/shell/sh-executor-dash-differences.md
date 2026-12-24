@@ -58,22 +58,15 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **A regular `#!…node` file in `.bin`, typed** (E3 typed): the Workbench hands a file inside
   `node_modules/.bin` to its launcher, which refuses one that is no link or launcher shim
   (`runtime-js.bin-launcher`); Linux runs it as node (pinned `runtime-js/src/builtins/node-entry.test.ts`).
-- **Node options on a `#!` line** (`env -S node --no-warnings` M5, `-S node -C prod` N1): a spawn
-  refuses those other than `-r`/`-C` by name (`child_process.spawn.node-option`, compat process.md);
-  typed, the Workbench's node keeps its named gaps for any (`workbench.node.preload-context`, `node:
-  bad option`, 9; pinned workbench-project-runtime.test.ts «typed node file with node options in its
-  #! line»); Node runs them.
 - **A node file named `-v` found on `PATH` `:…`** (K1): Linux execs node with `-v` as written and
-  node prints its version (v24.16.0). A spawn: node takes it as its option, as Node, printing rifty's
-  node version (v24.0.0, `process-identity.ts`); typed and in a `sh -c` line the file runs (main
+  node prints its version (v24.16.0). A spawn: node takes it as its option and prints the same; typed and in a `sh -c` line the file runs (main
   alike; pinned workbench-project-runtime.test.ts «typed node file named -v»).
 - **The `exec` route opens its target twice**: the script executor reaches it, then the Worker
   (`node-entry-sh.ts`, `execTarget`) looks up the admitted physical path again to open it (no name
   search; Decision 172). Kill: `ScriptEnd` carries the found lookup, as `ChildCommandIo.spawn` does.
 - **`echo` in a `sh -c` or npm line** is bash's: `echo "a\tb"` prints the backslash (dash a tab),
   `echo -e x` prints `x` (dash `-e x`). Pinned `sh-line-exit.test.ts` «declared differences».
-- **`! ! true` in a `sh -c` line** runs (dash: a syntax error, 2); a syntax error there is status 1
-  with rifty's words (dash 2). Same row.
+- **A syntax error in a `sh -c` line** is status 1 with rifty's words (dash 2, its own). Same tests.
 - **`echo .*` in a `sh -c` line** omits `.` and `..`, as bash 5.3; dash lists them.
 - **Globs in a `sh -c` or npm line** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a
   character (dash a byte: `caf?.js` misses `café.js`). Pinned `sh-line-exit.test.ts` «declared

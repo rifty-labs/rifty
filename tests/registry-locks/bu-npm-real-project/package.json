@@ -1,0 +1,16 @@
+{
+  "name": "real-project",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "core-js": "3.50.0"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}

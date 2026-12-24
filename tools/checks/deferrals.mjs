@@ -45,6 +45,11 @@ export const ALLOWED = [
     'Release the host reference after the stream tick even on exit. No guest callback.',
   ],
   [
+    'packages/io/src/util/async-context.ts',
+    5,
+    'The guest’s own `queueMicrotask`, wrapped to keep its frame; no call of rifty’s',
+  ],
+  [
     'packages/io/src/events/bindings.ts',
     4,
     'Node’s `task_queues.queueMicrotask` handed to its generated source; its `nextTick` with no registered `process`',

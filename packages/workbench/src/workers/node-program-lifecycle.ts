@@ -41,8 +41,8 @@ export interface NodeLifecycleDeps {
    * `'exit'` and reads `process.exitCode` itself (ADR-0445 rule 6).
    */
   readonly exit: (...code: [] | [number]) => void;
-  /** Node's natural exit (`exitNodeProcessNaturally`): never the guest-gated `exit()`. */
-  readonly exitNaturally: () => void;
+  /** Node's natural exit (`exitNodeProcessAfterJobs`): never the guest-gated `exit()`. */
+  readonly exitNaturally: () => Promise<void>;
 }
 
 type EntryOutcome =
@@ -155,7 +155,7 @@ export async function runNodeProgramLifecycle(deps: NodeLifecycleDeps): Promise<
         cleanup();
         // Natural exit: `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6;
         // ADR-0157 D4). A tail THROW maps to exit 1 above.
-        deps.exitNaturally();
+        await deps.exitNaturally();
         return;
       }
     }

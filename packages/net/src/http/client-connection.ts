@@ -213,6 +213,7 @@ function emitFreeNT(req: ClientRequest): void {
 function tickOnSocket(req: ClientRequest, socket: ClientSocket): void {
   req.socket = socket;
   socket._httpMessage = req;
+  socket.carries();
   socket.on('end', socketOnEnd);
   socket.on('close', socketCloseListener);
   if (req.timeout !== undefined || req[kAgentTimeout]) listenSocketTimeout(req);

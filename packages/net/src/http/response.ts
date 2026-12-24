@@ -30,7 +30,7 @@ type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
 
 type HeaderValue = OutgoingHeaderValue;
-type WriteHeadHeaders = Record<string, HeaderValue> | readonly HeaderValue[];
+type WriteHeadHeaders = Record<string, HeaderValue | undefined> | readonly HeaderValue[];
 
 export interface ServerResponseOptions {
   readonly highWaterMark?: number | undefined;
@@ -67,6 +67,8 @@ export class ServerResponse extends EventEmitter {
   /** The client has the end of the body. */
   #ended = false;
   #sent = false;
+  /** `flushHeaders` puts the head on the wire at once; the first write goes at the end of its turn. */
+  #headOut = false;
   #flushed = false;
   #noBody = false;
   #needDrain = false;
@@ -285,7 +287,11 @@ export class ServerResponse extends EventEmitter {
     );
   }
 
-  writeHead(status: number, reason?: string | WriteHeadHeaders, headers?: WriteHeadHeaders): this {
+  writeHead(
+    status: number,
+    reason?: string | boolean | WriteHeadHeaders | null,
+    headers?: WriteHeadHeaders | null,
+  ): this {
     if (this._header) throw headersSent('write');
     const code = status | 0;
     if (code < 100 || code > 999)
@@ -297,17 +303,23 @@ export class ServerResponse extends EventEmitter {
     else this.statusMessage ||= STATUS_CODES[code] || 'unknown';
     this.statusCode = code;
     const from = headers ?? (typeof reason === 'string' ? undefined : reason);
-    const given = headerPairs(from);
-    if (this.#headers.names().length === 0) {
+    if (!this.#headers.used) {
+      validateReason(this.statusMessage ?? '');
+      const given = headerPairs(from);
       for (const [name, value] of given) validateHeader(name, value);
       this.#storeHead(given);
       return this;
     }
     // They replace the ones set before; a list keeps its own duplicates.
-    const list = Array.isArray(from);
-    if (list) for (const [name] of given) this.removeHeader(name);
-    for (const [name, value] of given)
-      this[list ? 'appendHeader' : 'setHeader'](name, value as string);
+    if (Array.isArray(from)) {
+      const list = flatList(from);
+      for (let n = 0; n < list.length; n += 2) this.removeHeader(list[n] as string);
+      for (let n = 0; n < list.length; n += 2)
+        if (list[n]) this.appendHeader(list[n] as string, list[n + 1] as string);
+    } else {
+      const given = (from || {}) as Record<string, string>;
+      for (const name of Object.keys(given)) if (name) this.setHeader(name, given[name]!);
+    }
     this.#storeHead(Object.entries(this.getHeaders()));
     return this;
   }
@@ -345,6 +357,7 @@ export class ServerResponse extends EventEmitter {
 
   flushHeaders(): void {
     if (!this._header) this._implicitHeader();
+    this.#headOut ||= !this.#sent;
     this.#sendHead();
   }
 
@@ -601,22 +614,30 @@ export class ServerResponse extends EventEmitter {
 
   /** The reply, once its head is sent. */
   static async toResponse(res: ServerResponse): Promise<Response> {
-    if (res.destroyed && !res.#flushed) throw connectionReset();
+    const lost = (): boolean => !res.#flushed && !(res.#headOut && res.#sent);
+    if (res.destroyed && lost()) throw connectionReset();
     const response = await res.#response;
     if (response instanceof Error) throw response;
-    if (res.#sent && res.#cut && !res.#flushed) throw connectionReset();
+    if (res.#sent && res.#cut && lost()) throw connectionReset();
     return response;
   }
 }
 
 /** `writeHead` headers: an object, a flat `[name, value, …]` list or a list of pairs. */
-function headerPairs(headers: WriteHeadHeaders | undefined): [string, HeaderValue][] {
-  if (!Array.isArray(headers)) return Object.entries(headers ?? {}).filter(([name]) => name);
+function headerPairs(
+  headers: WriteHeadHeaders | boolean | null | undefined,
+): [string, HeaderValue][] {
+  if (!Array.isArray(headers)) return Object.entries(headers || {}) as [string, HeaderValue][];
   if (Array.isArray(headers[0])) return headers as [string, HeaderValue][];
-  if (headers.length % 2 !== 0) throw invalidArgValue("argument 'headers' is invalid", headers);
+  const list = flatList(headers);
   const pairs: [string, HeaderValue][] = [];
-  for (let n = 0; n < headers.length; n += 2) pairs.push([headers[n] as string, headers[n + 1]!]);
+  for (let n = 0; n < list.length; n += 2) pairs.push([list[n] as string, list[n + 1]!]);
   return pairs;
+}
+
+function flatList(headers: readonly HeaderValue[]): readonly HeaderValue[] {
+  if (headers.length % 2 !== 0) throw invalidArgValue("argument 'headers' is invalid", headers);
+  return headers;
 }
 
 export function connectionReset(): Error {

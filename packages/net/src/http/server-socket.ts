@@ -11,6 +11,7 @@ import {
   deferTick,
   unpooledCopy,
 } from '@riftydev/io';
+import { runInFrame } from '@riftydev/io/internal';
 import { framedReply } from '../net.ts';
 import { nodeError } from './client-headers.ts';
 import { responseTick, timerDuration } from './client-socket.ts';
@@ -185,10 +186,12 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
       this.emit('close', !!err);
     };
     // `_http_server.js` `socketOnClose`: the exchange hears it before the program's listeners.
-    responseTick(() => {
+    const over = (): void => {
       exchange?.reset();
       deferTick(closed);
-    });
+    };
+    // In no request's async context, whoever ended the connection (Node).
+    runInFrame(null, responseTick, undefined, [over]);
   }
 
   setTimeout(msecs: unknown, callback?: () => void): this {

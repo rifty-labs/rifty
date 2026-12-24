@@ -55,7 +55,7 @@ import {
   type EsmTransformStore,
   awaitDrain,
   drainProgramEntry,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installChildCommandExecutor,
   installConsole,
   installRealmFunction,
@@ -95,7 +95,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   assertSingleRuntimeRealm();
   const proc = globalThis.process;
   // ADR-0446 §6: the process's own `exit()`, captured before any user code can reassign
-  // `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessNaturally`.
+  // `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessAfterJobs`.
   const nodeExit = proc.exit;
   adoptNodeProcessBootstrap(proc, globalProcessManager);
   const nodeEntryBootstrap = readNodeEntryBootstrap();
@@ -184,6 +184,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     if (next.kind === 'exit') return nodeExit(next.code);
     entryPath = next.entry;
     proc.argv = [proc.execPath, next.entry, ...next.args];
+    proc.execArgv = [...next.execArgv];
     startTtyMode(proc);
   }
 
@@ -278,17 +279,17 @@ export async function runNodeEntryBootstrap(): Promise<void> {
         ),
       postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
       exit: (...code) => nodeExit(...code),
-      exitNaturally: () => exitNodeProcessNaturally(proc),
+      exitNaturally: () => exitNodeProcessAfterJobs(proc),
     });
   } else if (launch.kind === 'worker-thread') {
     // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
     // (a referenced `parentPort` keeps it until terminate()) — then Node's exit.
     await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY });
-    exitNodeProcessNaturally(proc);
+    await exitNodeProcessAfterJobs(proc);
   } else {
     // execSync `node <script>` child: Node's natural exit after the loop drains —
     // `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6). The throw carries the code.
     await runEntryToDrain();
-    exitNodeProcessNaturally(proc);
+    await exitNodeProcessAfterJobs(proc);
   }
 }

@@ -636,8 +636,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         exitCode: 1,
         stdout:
           'source-Readable:TypeError/ERR_INVALID_ARG_TYPE/source getters=\nsource-Writable:TypeError/ERR_INVALID_ARG_TYPE/source getters=\nsource-Duplex:TypeError/ERR_INVALID_ARG_TYPE/source getters=\noptions-Readable:NotImplementedError/none/source\noptions-Writable:NotImplementedError/none/source\noptions-Duplex:NotImplementedError/none/source\norder-Readable:\norder-Writable:\norder-Duplex:\nraw-Readable:same=false order=\nraw-Writable:same=false order=\nraw-Duplex:same=false order=\npriority-Readable-encoding:NotImplementedError/none/source\npriority-Readable-objectMode:NotImplementedError/none/source\npriority-Readable-hwm:NotImplementedError/none/source\npriority-Writable-objectMode:NotImplementedError/none/source\npriority-Writable-decodeStrings:NotImplementedError/none/source\npriority-Writable-hwm:NotImplementedError/none/source\npriority-Duplex-objectMode:NotImplementedError/none/source\npriority-Duplex-encoding:NotImplementedError/none/source\npriority-Duplex-hwm:NotImplementedError/none/source\nhwm-invalid-Readable:none,none,none,none,none\nhwm-invalid-Writable:none,none,none,none,none\nhwm-invalid-Duplex:none,none,none,none,none\n',
-        stderr:
-          "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n    at source (/workspace/g-from-web-options.cjs:23:42)\n    at invoke (/workspace/g-from-web-options.cjs:58:53)\n    at Object.<anonymous> (/workspace/g-from-web-options.cjs:178:24) {\n  feature: 'isolate-host.ReadableStream'\n}\n\nNode.js v24.0.0\n",
+        stderr: `NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n    at source (/workspace/g-from-web-options.cjs:23:42)\n    at invoke (/workspace/g-from-web-options.cjs:58:53)\n    at Object.<anonymous> (/workspace/g-from-web-options.cjs:178:24) {\n  feature: 'isolate-host.ReadableStream'\n}\n\nNode.js ${process.version}\n`,
         output: null,
       },
       rows: {
@@ -812,7 +811,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         "stderr: raw:   feature: 'isolate-host.ReadableStream'":
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'stderr: raw: Node.js v24.0.0':
+        [`stderr: raw: Node.js ${process.version}`]:
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         'stderr: raw: NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",

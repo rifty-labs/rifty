@@ -5,6 +5,7 @@
  */
 
 import { Buffer, unpooledConcat, unpooledFromString } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 
 export {
   Readable,
@@ -60,7 +61,12 @@ function chunkToBuffer(chunk: unknown): Buffer {
 /** Visit each chunk as it arrives (Node's consumers read inside the loop). */
 async function eachChunk(source: ConsumableStream, visit: (chunk: unknown) => void): Promise<void> {
   if (typeof (source as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function') {
-    for await (const chunk of source as AsyncIterable<unknown>) visit(chunk);
+    // What the source runs on a read runs in the caller's async context (ADR-0636).
+    const iterator = (source as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+    const next = bindFrame(() => iterator.next());
+    const chunks = { next, return: bindFrame(async () => (await iterator.return?.()) ?? {}) };
+    for await (const chunk of { [Symbol.asyncIterator]: () => chunks } as AsyncIterable<unknown>)
+      visit(chunk);
   } else if (typeof (source as { getReader?: unknown }).getReader === 'function') {
     // Web ReadableStream that is not async-iterable in this realm: drain it via
     // a reader so Node's "accepts a web stream too" contract still holds.

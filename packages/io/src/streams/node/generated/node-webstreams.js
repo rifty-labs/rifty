@@ -1855,9 +1855,9 @@ class ReadableStream {
       return promise.promise;
     }
 
-    async function returnSteps(value) {
+    async function returnSteps(value) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
       if (state.done)
-        return { done: true, value }; // eslint-disable-line node-core/avoid-prototype-pollution
+        return new(\u00AA.w)( { done: true, value }).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
       state.done = true;
 
       if (reader[kState].stream === undefined) {
@@ -1868,13 +1868,13 @@ class ReadableStream {
       if (!preventCancel) {
         const result = readableStreamReaderGenericCancel(reader, value);
         readableStreamReaderGenericRelease(reader);
-        await result;
-        return { done: true, value }; // eslint-disable-line node-core/avoid-prototype-pollution
+        new(\u00AA.a)(await new(\u00AA.w)( result,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+        return new(\u00AA.w)( { done: true, value }).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
       }
 
       readableStreamReaderGenericRelease(reader);
-      return { done: true, value }; // eslint-disable-line node-core/avoid-prototype-pollution
-    }
+      return new(\u00AA.w)( { done: true, value }).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
+    }finally{\u00AAc.x}}
 
     // TODO(@jasnell): Explore whether an async generator
     // can be used here instead of a custom iterator object.
@@ -1899,7 +1899,7 @@ class ReadableStream {
           started = true;
         }
         state.current = state.current !== undefined ?
-          PromisePrototypeThen(state.current, nextSteps, nextSteps) :
+          \u00AA.t(PromisePrototypeThen)(state.current, nextSteps, nextSteps) :
           nextSteps();
         return state.current;
       },
@@ -1907,7 +1907,7 @@ class ReadableStream {
       return(error) {
         started = true;
         state.current = state.current !== undefined ?
-          PromisePrototypeThen(
+          \u00AA.t(PromisePrototypeThen)(
             state.current,
             () => returnSteps(error),
             () => returnSteps(error)) :
@@ -2388,7 +2388,7 @@ class ReadableStreamBYOBReader {
     }
     const readIntoRequest = new ReadIntoRequest();
     readableStreamBYOBReaderRead(this, view, min, readIntoRequest);
-    return readIntoRequest.promise;
+    return new(\u00AA.w)( readIntoRequest.promise).\u00AA;
   }
 
   releaseLock() {
@@ -2730,8 +2730,8 @@ function readableStreamFromIterable(iterable) {
   }
   const startAlgorithm = nonOpStart;
 
-  async function pullAlgorithm() {
-    const iterResult = await iterator.next();
+  async function pullAlgorithm() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
+    const iterResult = new(\u00AA.a)(await new(\u00AA.w)( iterator.next(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     if (typeof iterResult !== 'object' || iterResult === null) {
       throw new ERR_INVALID_STATE.TypeError(
         'The promise returned by the iterator.next() method must fulfill with an object');
@@ -2739,21 +2739,21 @@ function readableStreamFromIterable(iterable) {
     if (iterResult.done) {
       readableStreamDefaultControllerClose(stream[kState].controller);
     } else {
-      readableStreamDefaultControllerEnqueue(stream[kState].controller, await iterResult.value);
+      readableStreamDefaultControllerEnqueue(stream[kState].controller, new(\u00AA.a)(await new(\u00AA.w)( iterResult.value,\u00AAc).\u00AA,\u00AAc)?.\u00AA);
     }
-  }
+  }finally{\u00AAc.x}}
 
-  async function cancelAlgorithm(reason) {
+  async function cancelAlgorithm(reason) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     const returnMethod = iterator.return;
     if (returnMethod === undefined) {
       return;
     }
-    const iterResult = await FunctionPrototypeCall(returnMethod, iterator, reason);
+    const iterResult = new(\u00AA.a)(await new(\u00AA.w)( FunctionPrototypeCall(returnMethod, iterator, reason),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     if (typeof iterResult !== 'object' || iterResult === null) {
       throw new ERR_INVALID_STATE.TypeError(
         'The promise returned by the iterator.return() method must fulfill with an object');
     }
-  }
+  }finally{\u00AAc.x}}
 
   stream = createReadableStream(
     startAlgorithm,
@@ -2817,19 +2817,19 @@ function readableStreamPipeTo(
       promise.resolve();
   }
 
-  async function waitForCurrentWrite() {
+  async function waitForCurrentWrite() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     const write = state.currentWrite;
-    await write;
+    new(\u00AA.a)(await new(\u00AA.w)( write,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     if (write !== state.currentWrite)
-      await waitForCurrentWrite();
-  }
+      new(\u00AA.a)(await new(\u00AA.w)( waitForCurrentWrite(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+  }finally{\u00AAc.x}}
 
   function shutdownWithAnAction(action, rejected, originalError) {
     if (shuttingDown) return;
     shuttingDown = true;
     if (dest[kState].state === 'writable' &&
         !writableStreamCloseQueuedOrInFlight(dest)) {
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         waitForCurrentWrite(),
         complete,
         (error) => finalize(true, error));
@@ -2838,7 +2838,7 @@ function readableStreamPipeTo(
     complete();
 
     function complete() {
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         action(),
         () => finalize(rejected, originalError),
         (error) => finalize(true, error));
@@ -2850,7 +2850,7 @@ function readableStreamPipeTo(
     shuttingDown = true;
     if (dest[kState].state === 'writable' &&
         !writableStreamCloseQueuedOrInFlight(dest)) {
-      PromisePrototypeThen(
+      \u00AA.t(PromisePrototypeThen)(
         waitForCurrentWrite(),
         () => finalize(rejected, error),
         (error) => finalize(true, error));
@@ -2898,21 +2898,21 @@ function readableStreamPipeTo(
     if (stream[kState].state === 'errored')
       action(stream[kState].storedError);
     else
-      PromisePrototypeThen(promise, undefined, action);
+      \u00AA.t(PromisePrototypeThen)(promise, undefined, action);
   }
 
   function watchClosed(stream, promise, action) {
     if (stream[kState].state === 'closed')
       action();
     else
-      PromisePrototypeThen(promise, action, () => {});
+      \u00AA.t(PromisePrototypeThen)(promise, action, () => {});
   }
 
-  async function step() {
+  async function step() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     if (shuttingDown) return true;
 
     if (dest[kState].backpressure) {
-      await writer[kState].ready.promise;
+      new(\u00AA.a)(await new(\u00AA.w)( writer[kState].ready.promise,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       if (shuttingDown) return true;
     }
 
@@ -2967,13 +2967,13 @@ function readableStreamPipeTo(
     // eslint-disable-next-line no-use-before-define
     readableStreamDefaultReaderRead(reader, new PipeToReadableStreamReadRequest(writer, state, promise));
 
-    return promise.promise;
-  }
+    return new(\u00AA.w)( promise.promise).\u00AA;
+  }finally{\u00AAc.x}}
 
-  async function run() {
+  async function run() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     // Run until step resolves as true
-    while (!await step());
-  }
+    while (!new(\u00AA.a)(await new(\u00AA.w)( step(),\u00AAc).\u00AA,\u00AAc)?.\u00AA);
+  }finally{\u00AAc.x}}
 
   if (signal !== undefined) {
     if (signal.aborted) {
@@ -3144,7 +3144,7 @@ function readableStreamDefaultTee(stream, cloneForBranch2) {
   branch2 =
     createReadableStream(nonOpStart, pullAlgorithm, cancel2Algorithm);
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     reader[kState].close.promise,
     undefined,
     (error) => {
@@ -3174,7 +3174,7 @@ function readableByteStreamTee(stream) {
   const cancelDeferred = PromiseWithResolvers();
 
   function forwardReaderError(thisReader) {
-    PromisePrototypeThen(
+    \u00AA.t(PromisePrototypeThen)(
       thisReader[kState].close.promise,
       undefined,
       (error) => {
@@ -3472,7 +3472,7 @@ function readableStreamCancel(stream, reason) {
     reader[kState].readIntoRequests = [];
   }
 
-  return PromisePrototypeThen(
+  return \u00AA.t(PromisePrototypeThen)(
     stream[kState].controller[kCancel](reason),
     () => {});
 }
@@ -3838,7 +3838,7 @@ function readableStreamDefaultControllerCallPullIfNeeded(controller) {
   }
   assert(!controller[kState].pullAgain);
   controller[kState].pulling = true;
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     controller[kState].pullAlgorithm(controller),
     () => {
       controller[kState].pulling = false;
@@ -3921,7 +3921,7 @@ function setupReadableStreamDefaultController(
 
   const startResult = startAlgorithm();
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     new Promise((r) => r(startResult)),
     () => {
       controller[kState].started = true;
@@ -4599,7 +4599,7 @@ function readableByteStreamControllerCallPullIfNeeded(controller) {
   }
   assert(!controller[kState].pullAgain);
   controller[kState].pulling = true;
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     controller[kState].pullAlgorithm(controller),
     () => {
       controller[kState].pulling = false;
@@ -4744,7 +4744,7 @@ function setupReadableByteStreamController(
 
   const startResult = startAlgorithm();
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     new Promise((r) => r(startResult)),
     () => {
       controller[kState].started = true;
@@ -5099,7 +5099,7 @@ class CrossRealmTransformWritableSink {
     this[kState].controller = controller;
   }
 
-  async write(chunk) {
+  async write(chunk) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     if (this[kState].unref) {
       this[kState].unref = false;
       this[kState].port.ref();
@@ -5111,7 +5111,7 @@ class CrossRealmTransformWritableSink {
         reject: undefined,
       };
     }
-    await this[kState].backpressurePromise.promise;
+    new(\u00AA.a)(await new(\u00AA.w)( this[kState].backpressurePromise.promise,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     this[kState].backpressurePromise = PromiseWithResolvers();
     try {
       this[kState].port.postMessage({ type: 'chunk', value: chunk });
@@ -5124,7 +5124,7 @@ class CrossRealmTransformWritableSink {
       this[kState].port.close();
       throw error;
     }
-  }
+  }finally{\u00AAc.x}}
 
   close() {
     this[kState].port.postMessage({ type: 'close' });
@@ -5707,19 +5707,19 @@ function transformStreamDefaultControllerError(controller, error) {
   transformStreamError(controller[kState].stream, error);
 }
 
-async function transformStreamDefaultControllerPerformTransform(controller, chunk) {
+async function transformStreamDefaultControllerPerformTransform(controller, chunk) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   try {
     const transformAlgorithm = controller[kState].transformAlgorithm;
     if (transformAlgorithm === undefined) {
       // Algorithms were cleared by a concurrent cancel/abort/close.
       return;
     }
-    return await transformAlgorithm(chunk, controller);
-  } catch (error) {
+    return new(\u00AA.a)(await new(\u00AA.w)( transformAlgorithm(chunk, controller),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
+  } catch (error) {\u00AAc.r;
     transformStreamError(controller[kState].stream, error);
     throw error;
   }
-}
+}finally{\u00AAc.x}}
 
 function transformStreamDefaultControllerTerminate(controller) {
   const {
@@ -5746,7 +5746,7 @@ function transformStreamDefaultSinkWriteAlgorithm(stream, chunk) {
   assert(writable[kState].state === 'writable');
   if (stream[kState].backpressure) {
     const backpressureChange = stream[kState].backpressureChange.promise;
-    return PromisePrototypeThen(
+    return \u00AA.t(PromisePrototypeThen)(
       backpressureChange,
       () => {
         const {
@@ -5770,7 +5770,7 @@ async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {
   } = stream[kState];
 
   if (controller[kState].finishPromise !== undefined) {
-    return controller[kState].finishPromise;
+    return new(\u00AA.w)( controller[kState].finishPromise).\u00AA;
   }
 
   const { promise, resolve, reject } = PromiseWithResolvers();
@@ -5778,7 +5778,7 @@ async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {
   const cancelPromise = controller[kState].cancelAlgorithm(reason);
   transformStreamDefaultControllerClearAlgorithms(controller);
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     cancelPromise,
     () => {
       if (readable[kState].state === 'errored')
@@ -5794,7 +5794,7 @@ async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {
     },
   );
 
-  return controller[kState].finishPromise;
+  return new(\u00AA.w)( controller[kState].finishPromise).\u00AA;
 }
 
 function transformStreamDefaultSinkCloseAlgorithm(stream) {
@@ -5810,7 +5810,7 @@ function transformStreamDefaultSinkCloseAlgorithm(stream) {
   controller[kState].finishPromise = promise;
   const flushPromise = controller[kState].flushAlgorithm(controller);
   transformStreamDefaultControllerClearAlgorithms(controller);
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     flushPromise,
     () => {
       if (readable[kState].state === 'errored')
@@ -5849,7 +5849,7 @@ function transformStreamDefaultSourceCancelAlgorithm(stream, reason) {
   const cancelPromise = controller[kState].cancelAlgorithm(reason);
   transformStreamDefaultControllerClearAlgorithms(controller);
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     cancelPromise,
     () => {
       if (writable[kState].state === 'errored')
@@ -6060,7 +6060,7 @@ function enqueueValueWithSize(controller, value, size) {
 
 function createPromiseCallback(name, fn, thisArg) {
   validateFunction(fn, name);
-  return async (...args) => ReflectApply(fn, thisArg, args);
+  return async (...args) => new(\u00AA.w)( ReflectApply(fn, thisArg, args)).\u00AA;
 }
 
 function isPromisePending(promise) {
@@ -6074,7 +6074,7 @@ function setPromiseHandled(promise) {
   // MarkAsHandled, but this avoids the extra boundary cross
   // and is hopefully faster at the cost of an extra Promise
   // allocation.
-  PromisePrototypeThen(promise, undefined, () => {});
+  \u00AA.t(PromisePrototypeThen)(promise, undefined, () => {});
 }
 
 async function nonOpFlush() {}
@@ -7052,7 +7052,7 @@ function writableStreamFinishErroring(stream) {
     writableStreamRejectCloseAndClosedPromiseIfNeeded(stream);
     return;
   }
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     stream[kState].controller[kAbort](abortRequest.reason),
     () => {
       abortRequest.abort.resolve?.();
@@ -7256,7 +7256,7 @@ function writableStreamDefaultControllerProcessWrite(controller, chunk) {
   } = controller[kState];
   writableStreamMarkFirstWriteRequestInFlight(stream);
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     writeAlgorithm(chunk, controller),
     () => {
       writableStreamFinishInFlightWrite(stream);
@@ -7292,7 +7292,7 @@ function writableStreamDefaultControllerProcessClose(controller) {
   assert(!queue.length);
   const sinkClosePromise = closeAlgorithm();
   writableStreamDefaultControllerClearAlgorithms(controller);
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     sinkClosePromise,
     () => writableStreamFinishInFlightClose(stream),
     (error) => writableStreamFinishInFlightCloseWithError(stream, error));
@@ -7451,7 +7451,7 @@ function setupWritableStreamDefaultController(
 
   const startResult = startAlgorithm();
 
-  PromisePrototypeThen(
+  \u00AA.t(PromisePrototypeThen)(
     new Promise((r) => r(startResult)),
     () => {
       assert(stream[kState].state === 'writable' ||
