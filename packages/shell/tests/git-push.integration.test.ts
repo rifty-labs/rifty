@@ -25,11 +25,13 @@ beforeAll(async () => {
     last = native(base, ['commit-tree', '-p', last, '-m', n, 'main^{tree}']).out.trim();
     repo.git('update-ref', `refs/next/${n}`, last);
   }
+  TAG = native(base, ['rev-parse', 'va']).out.trim();
   repo.git('init', '-q', '--bare', '-b', 'main', '../up.git');
   new Repo(join(root, 'up.git')).git('config', 'http.receivepack', 'true');
 });
 afterAll(() => new Promise<void>((resolve) => served.server.close(() => resolve())));
 
+let TAG = '';
 const quote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
 const REFS = ['for-each-ref', '--format=%(refname) %(objectname)'];
 let serial = 0;
@@ -55,7 +57,8 @@ async function both(setup: (r: Repo, up: Repo) => unknown, lines: readonly strin
   const said: Record<'git' | 'rifty', unknown[]> = { git: [], rifty: [] };
   const plain = (value: string): string => value.replaceAll(up, 'UP').replaceAll(url, 'UP');
   for (const line of lines) {
-    const to = (address: string) => line.map((arg) => arg.replace('UP', address));
+    const to = (address: string) =>
+      line.map((arg) => arg.replace('UP', address).replace('VA', TAG));
     const git = native(host, to(up));
     // git prints its whole option table after the synopsis.
     const err = git.err.replace(/\n\n {4}-[\s\S]*$/, '\n');
@@ -399,6 +402,14 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) => r.git('checkout', '-qb', 'f'),
     [p('origin', 'main:f/x'), p('-d', 'origin', 'f/x'), p('-u', 'origin', 'f'), p()],
   ],
+  'an annotated tag named by its id stays a tag': [(r) => r, [p('origin', 'VA:refs/tags/renamed')]],
+  'push.default=upstream and a branch with no remote of its own': [
+    (r) =>
+      r
+        .git('config', 'push.default', 'upstream')
+        .git('config', 'branch.main.merge', 'refs/heads/other'),
+    [p('origin', 'main')],
+  ],
   'a branch where the server has a directory': [
     (r) => r.git('push', '-q', 'origin', 'main:f/x').git('branch', 'f'),
     [p('origin', 'main', 'f'), p('--porcelain', 'origin', 'f')],
@@ -533,6 +544,26 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('an id no object has is nothing to send', async () => {
+    const { rifty } = await both((r) => r, [p('origin', 'main', `${'1'.repeat(40)}:refs/heads/x`)]);
+    expect(rifty.there).toBe('');
+    expect(rifty.said).toMatchObject([{ code: 1, err: expect.stringContaining('match any') }]);
+  });
+
+  it('every ref is judged before the first one goes', async () => {
+    const { rifty } = await both(
+      (r) => r.git('push', '-q', 'origin', 'main:a', 'main:b').git('tag', '-am', 'n', 'v2', 'main'),
+      [ONE, p('-u', 'origin', 'main:a', 'v2:b')],
+    );
+    expect(rifty.said[1]).toMatchObject({
+      code: 128,
+      out: '',
+      err: expect.stringContaining('tag'),
+    });
+    const [a, b] = rifty.there.split('\n').map((line) => line.split(' ')[1]);
+    expect(a).toBe(b);
   });
 
   it.each([

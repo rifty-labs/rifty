@@ -25,7 +25,8 @@ interface Transport {
     onPrePush(refs: { remoteRef: { oid: string } }): boolean;
     onMessage?: (line: string) => void;
   }): Promise<unknown>;
-  resolveRevision(rev: string): Promise<string>;
+  /** An object that is there; a tag stays a tag. */
+  resolveObject(rev: string): Promise<string>;
 }
 
 interface Update {
@@ -104,7 +105,7 @@ async function updateOf(
   const [local, second] = found;
   if (second !== undefined)
     throw new PushRefusal(`src refspec ${src} matches more than one`, false);
-  const oid = local?.oid ?? (await transport.resolveRevision(src).catch(missing));
+  const oid = local?.oid ?? (await transport.resolveObject(src).catch(missing));
   if (oid === undefined) throw new PushRefusal(`src refspec ${src} does not match any`, false);
   if (local === undefined && to === undefined) throw new PushRefusal(`invalid refspec '${spec}'`);
   // HEAD goes by the branch it is on.
@@ -166,16 +167,19 @@ export async function pushRefs(
     if (!updates.has(dst)) updates.set(dst, await updateOf(repo, dst, there, { force, transport }));
   }
   const order = [...there.keys()].sort().filter((ref) => updates.has(ref));
-  const refs: PushedRef[] = [];
+  const judged: PushedRef[] = [];
   for (const dst of new Set([...order, ...updates.keys()])) {
     const update = updates.get(dst) as Update;
     const old = there.get(dst);
-    const ref = {
+    judged.push({
       dst,
       ...(await verdict(repo, update, old)),
       ...(update.src === undefined ? {} : { src: update.src, oid: update.oid as string }),
       ...(old === undefined ? {} : { old }),
-    };
+    });
+  }
+  const refs: PushedRef[] = [];
+  for (const ref of judged) {
     try {
       refs.push(
         dryRun || ref.status === 'rejected' ? ref : await send(repo, input, ref, transport),

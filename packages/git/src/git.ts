@@ -1035,7 +1035,11 @@ export function makeGit(opts: MakeGitOptions): Git {
           return args.remote ? serverRefs(from) : api.lsRemote(from);
         },
         send: (one) => git.push({ fs, http, dir, corsProxy, onAuth, ...one }),
-        resolveRevision,
+        resolveObject: async (rev) => {
+          const oid = await resolveObjectRevision(rev);
+          await git.readObject({ fs, dir, oid, format: 'deflated' });
+          return oid;
+        },
       }),
   };
   return guardSurface(api, carrier.guard);

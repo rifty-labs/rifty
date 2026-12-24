@@ -101,7 +101,9 @@ export async function pushTarget(
     if (ref === undefined || other !== undefined) return spec;
     const line = mapped(lines, ref);
     if (line !== undefined || !toUpstream || !ref.startsWith('refs/heads/')) return line ?? spec;
-    const [merge, another] = await upstreams(ref.slice('refs/heads/'.length));
+    const branch = ref.slice('refs/heads/'.length);
+    if ((await config(`branch.${branch}.remote`)) === undefined) return spec;
+    const [merge, another] = await upstreams(branch);
     return merge === undefined || another !== undefined ? spec : `${ref}:${merge}`;
   };
   const sent = {
