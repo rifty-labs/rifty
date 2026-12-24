@@ -84,7 +84,8 @@ export function installInheritedNodeSpawn(
     let admission: OwnerChildAdmissionReservation | undefined;
     let child: Awaited<ReturnType<typeof globalProcessManager.spawnInheritedWorker>>;
     try {
-      child = await globalProcessManager.spawnInheritedWorker(caller, 'node', async (entry) => {
+      const command = ['node', ...execArgv, entryPath, ...args].join(' ');
+      child = await globalProcessManager.spawnInheritedWorker(caller, command, async (entry) => {
         if (entry.kind !== 'url' || entry.bootstrap?.protocol !== NODE_ENTRY_BOOTSTRAP_PROTOCOL)
           throw new Error('spawnSync: expected Node caller');
         // The physical launch, never the RPC payload, selects the bootstrap, mounts and descriptors.

@@ -16,7 +16,10 @@ import { QUICKJS_WASM_URL_ENV, installNodeRuntime } from '@riftydev/runtime-js/i
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from '../../../packages/kernel/src/ipc/sab-ring.ts';
 import { SyncRpcClient } from '../../../packages/kernel/src/ipc/sync-client.ts';
-import { globalProcessManager } from '../../../packages/kernel/src/process-manager.ts';
+import {
+  globalProcessManager,
+  readRootProcessSnapshot,
+} from '../../../packages/kernel/src/process-manager.ts';
 import {
   type KernelSyncApi,
   publishKernelProcessSpec,
@@ -314,7 +317,12 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   // process's `/bin/sh` and programs are the machine's (ADR-0595); its own children federate.
   publishKernelSyncApi(createSyncApi(spec));
   installChildCommandExecutor(
-    createShellChildCommands({ signal: (pid, signal) => globalProcessManager.signal(pid, signal) }),
+    createShellChildCommands({
+      processes: {
+        list: readRootProcessSnapshot,
+        signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+      },
+    }),
   );
   // As node-entry-bootstrap.ts does: a program's console.log is its stdout.
   const proc = globalThis.process;

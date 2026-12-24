@@ -60,7 +60,7 @@ export function spawnShFile(
   }
   // On the terminal as a node child is: its `exec`'d program is this process (ADR-0619).
   const terminal = childTerminalOf(stdio);
-  const handle = kernelWorkers().spawnChild('sh', argv, {
+  const handle = kernelWorkers().spawnChild(['sh', ...argv].join(' '), argv, {
     cwd: opts.cwd,
     env: opts.env,
     ipc: 'none',

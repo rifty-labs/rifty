@@ -1,5 +1,6 @@
 /** The table's rows on the wire and as `ps` prints them. */
 
+import { processName } from '@riftydev/io/internal/primitives';
 import { positivePid, rpcRecord } from './process-control-frame.ts';
 import type { ProcessSnapshot } from './process-handle.ts';
 
@@ -39,7 +40,7 @@ export function formatProcessSnapshot(
   if (args.length === 0) {
     return [
       `${cell('PID')} TTY          TIME CMD`,
-      ...rows.map(({ pid, command }) => `${cell(pid)} ?        00:00:00 ${command}`),
+      ...rows.map(({ pid, command }) => `${cell(pid)} ?        00:00:00 ${processName(command)}`),
       '',
     ].join('\n');
   }

@@ -30,6 +30,9 @@ export const CORE_COMMAND_NAMES = [
   'cp',
   'mv',
   'xargs',
+  'pgrep',
+  'pkill',
+  'kill',
   'npx',
 ] as const;
 
@@ -43,7 +46,7 @@ export const SHELL_RUN_PROGRAM_NAMES: ReadonlySet<string> = new Set(
 
 /**
  * The commands `/bin/sh` (dash) runs as builtins whatever `PATH` holds
- * (measured: dash `type` on Linux); `kill` is a program a host provides.
+ * (measured: dash `type` on Linux).
  */
 export const DASH_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   'cd',

@@ -53,14 +53,15 @@ for (const target of ['%1', '$!'])
     expect(await run(page, 'node port.js OPEN')).toContain('OPEN');
     expect(await run(page, 'echo $!')).toContain(pid);
     expect(await run(page, 'jobs')).toContain('[1]+  Running                    npm run dev &\n');
-    expect(await run(page, 'ps')).toMatch(/ node\n/u);
+    // As Linux names Node 24's process.
+    expect(await run(page, 'ps')).toMatch(/ npm run dev\n(?:.*\n)*.* MainThread\n/u);
 
     expect(await typed(page, `kill ${target}; echo "k=$?"`)).toContain('k=0\n');
     expect(await typed(page, 'while kill -0 $! 2>/dev/null; do sleep 0.02; done')).toContain(
       '[1]+  Terminated                 npm run dev\n',
     );
     expect(await run(page, 'node port.js FREE')).toContain('FREE');
-    expect(await run(page, 'ps')).not.toMatch(/ (node|npm|bash)\n/u);
+    expect(await run(page, 'ps')).not.toMatch(/ (MainThread|npm.*|bash)\n/u);
     expect(await run(page, `kill ${pid} || echo gone`)).toContain(
       `bash: kill: (${pid}) - No such process\ngone\n`,
     );
@@ -139,7 +140,7 @@ test('a job outlives its line: the next line of the terminal sees it, its close 
   expect(await run(page, `kill -0 ${own} || echo gone`)).toContain('gone\n');
 });
 
-test("another terminal's `kill <pid>` ends a dev server the SDK runs, and its run says so", async ({
+test("another terminal's `pkill -f vite` ends a dev server the SDK runs, and its run says so", async ({
   page,
 }) => {
   await boot(page, 'vite');
@@ -160,11 +161,8 @@ test("another terminal's `kill <pid>` ends a dev server the SDK runs, and its ru
     };
     const server = project.run();
     await server.ready;
-    const ps = await line('ps');
-    const pid = /^ *(\d+).*\/vite\r?$/mu.exec(ps)?.[1];
-    if (pid === undefined) throw new Error(ps);
-    const killed = await line(`kill ${pid}; echo "k=$?"`);
-    if (!killed.startsWith('k=0')) throw new Error(killed);
+    const killed = await line('pgrep -af vite; pkill -f vite; echo "k=$?"');
+    if (!/^\d+ node \S*\/vite\r?\nk=0/u.test(killed)) throw new Error(killed);
     const exit = await server.exited;
     const closed = await server.close();
     // The port is free: the same server starts again on it.
@@ -178,4 +176,57 @@ test("another terminal's `kill <pid>` ends a dev server the SDK runs, and its ru
   // Vite's own SIGTERM listener closes the server and exits.
   expect(exit).toEqual({ code: 143, signal: null });
   expect(again).toBe(5174);
+});
+
+const FREED = 'node port.js OPEN; ';
+for (const [line, answer] of [
+  ['pkill -f "node server.js"', 'k=0\n'],
+  ['kill $(pgrep -f server.js)', 'k=0\n'],
+  ['pgrep -f server.js | xargs kill -9', 'k=0\n'],
+  ['sh -c "pgrep -f server.js | xargs kill"', 'k=0\n'],
+  ['pkill node', 'k=1\n'],
+] as const)
+  test(`npm run dev &, then ${line}`, async ({ page }) => {
+    await boot(page, 'hidden-empty');
+    const out = await run(page, `npm run dev & ${FREED}${line}; echo "k=$?"`);
+    expect(out).toContain('OPEN\n');
+    expect(out).toContain(answer);
+    if (answer === 'k=0\n') expect(await run(page, 'node port.js FREE')).toContain('FREE\n');
+    // The name is Node 24's own, `MainThread`: Linux finds no `node` either.
+    else
+      expect(await run(page, 'pgrep -x MainThread; pgrep -a npm; pkill Main')).toMatch(
+        /^\d+\n\d+ npm run dev\n/u,
+      );
+  });
+
+test("a program's children by name: pgrep and pkill see across processes", async ({ page }) => {
+  await boot(page, 'hidden-empty');
+  await writeOwnerFile(
+    page,
+    '/scratch/parent.js',
+    `const { exec, spawn } = require('child_process');
+    const child = spawn('node', ['server.js', '--tag']);
+    child.stdout.once('data', () => exec('pgrep -af "[-]-tag"; pkill -f "[-]-tag"; echo "k=$?"', (e, out) =>
+      console.log(out.replace(/^\\d+ /, child.pid === parseInt(out) ? 'child ' : 'other '))));
+    child.on('exit', (code, signal) => console.log('exit', code, signal));`,
+  );
+  const out = await run(page, 'node parent.js');
+  expect(out).toContain('child node server.js --tag\nk=0\n');
+  expect(out).toContain('exit null SIGTERM\n');
+  await writeOwnerFile(
+    page,
+    '/scratch/sync.js',
+    `const { execSync, spawn, spawnSync } = require('child_process');
+    const child = spawn('node', ['server.js', '--tag']);
+    child.stdout.once('data', () => {
+      const found = execSync('pgrep -f "[-]-tag"', { encoding: 'utf8' });
+      console.log(found === child.pid + '\\n' ? 'found' : found);
+      const killed = spawnSync('kill', ['-9', String(child.pid)], { encoding: 'utf8' });
+      console.log('kill', killed.status, killed.stderr);
+    });
+    child.on('exit', (code, signal) => console.log('exit', code, signal));`,
+  );
+  const sync = await run(page, 'node sync.js');
+  expect(sync).toContain('found\nkill 0 \n');
+  expect(sync).toContain('exit null SIGKILL\n');
 });

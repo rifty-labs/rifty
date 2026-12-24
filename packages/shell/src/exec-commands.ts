@@ -40,6 +40,8 @@ export type ChildCommandExit =
   | { readonly code: null; readonly signal: string };
 
 export interface ChildCommandIo extends ChildCommandStdio {
+  /** The process the program is. */
+  readonly pid?: number;
   /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
   spawn(
     file: string,
@@ -47,7 +49,7 @@ export interface ChildCommandIo extends ChildCommandStdio {
     found: ChildCommandFound,
     stdio: ChildCommandStdio,
   ): Promise<ChildCommandExit>;
-  /** This machine's programs the runtime itself provides (`ps`, `kill`, node's path): a shell runs them by name. */
+  /** This machine's programs the runtime itself provides (`ps`, node's path): a shell runs them by name. */
   readonly programs: readonly string[];
 }
 

@@ -67,6 +67,7 @@ import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
+import { processTable } from '../glue/shell-processes.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -171,7 +172,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   installChildCommandExecutor(
     createShellChildCommands({
       externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl,
-      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+      processes: processTable,
     }),
   );
 

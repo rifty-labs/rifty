@@ -139,11 +139,22 @@ function spawnProcess(
   if (!node) return spawnCommand(launch, executable, args, opts, stdio, ipc);
   const fork = opts.__fork === true;
   const execArgv = opts.__execArgv ?? [];
-  const invocation = classifyNodeInvocation(fork ? [...execArgv, ...args] : args);
+  const words = fork ? [...execArgv, ...args] : args;
+  // `execPath` too: `pkill -f 'node server.js'` finds it, as it does `/usr/bin/node server.js`.
+  const command = ['node', ...words].join(' ');
+  const invocation = classifyNodeInvocation(words);
   if (fork && invocation.kind !== 'entry') {
     // A line Node refuses: its child says so over fork's own stdio and channel, and exits 9.
     if (invocation.kind === 'usageError')
-      return spawnNodeEntry(launch, args, { ...opts, serialization }, stdio, ipc, execArgv);
+      return spawnNodeEntry(
+        launch,
+        command,
+        args,
+        { ...opts, serialization },
+        stdio,
+        ipc,
+        execArgv,
+      );
     throw new NotImplementedError(
       'child_process.fork.execArgv',
       `node ${execArgv.map((token) => `'${token}'`).join(' ')}: no program file for the fork to run`,
@@ -153,6 +164,7 @@ function spawnProcess(
     case 'entry':
       return spawnNodeEntry(
         launch,
+        command,
         [invocation.arg, ...invocation.scriptArgs],
         { ...opts, serialization },
         stdio,
@@ -160,15 +172,15 @@ function spawnProcess(
         invocation.execArgv ?? [],
       );
     case 'eval':
-      return spawnNodeEval(invocation, opts, stdio, ipc);
+      return spawnNodeEval(command, invocation, opts, stdio, ipc);
     case 'version':
     case 'v8Options':
-      return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
+      return spawnHostProgram(launch, command, opts, stdio, ipc, async (io) => {
         io.stdout.write(await nodeInfoText(invocation.kind));
         return { code: 0, signal: null };
       });
     case 'usageError':
-      return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
+      return spawnHostProgram(launch, command, opts, stdio, ipc, async (io) => {
         io.stderr.write(invocation.message);
         return { code: 9, signal: null };
       });
@@ -185,6 +197,7 @@ function spawnCommand(
   ipc: NodeIpcSerialization | null,
 ): ChildProcess {
   const parent = activeChildProcessContext();
+  const command = [file, ...args].join(' ');
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
   const env = snapshotChildEnvironment(opts.env, parent.env);
   // The child runs on the pairs its lookup saw: Node coerces each value once.
@@ -196,7 +209,7 @@ function spawnCommand(
         ...taken,
       });
     }
-    return spawnHostProgram(launch, file, taken, stdio, ipc, machineProgram(found.name, args));
+    return spawnHostProgram(launch, command, taken, stdio, ipc, machineProgram(found.name, args));
   }
   if (found.kind === 'error') {
     return failedSpawn(
@@ -212,12 +225,12 @@ function spawnCommand(
     });
   }
   if (found.kind === 'sh') return spawnShFile(found.argv, taken, stdio, ipc);
-  return spawnHostProgram(launch, file, taken, stdio, ipc, found.run);
+  return spawnHostProgram(launch, command, taken, stdio, ipc, found.run);
 }
 
 function spawnHostProgram(
   launch: Launch,
-  file: string,
+  command: string,
   opts: SpawnOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
@@ -226,14 +239,14 @@ function spawnHostProgram(
   if (ipc !== null) {
     throw new NotImplementedError(
       'child_process.spawn.ipc-command',
-      `an IPC channel to '${file}' is not wired; rifty carries IPC to node children only`,
+      `an IPC channel to '${command}' is not wired; rifty carries IPC to node children only`,
     );
   }
   const parent = activeChildProcessContext();
   // An inherited fd 0: the program and its children read the parent's, each on its demand.
   const inherited = inheritedStdin(stdio.stdin);
   const proc = startHostCommand(
-    file,
+    command,
     run,
     {
       cwd: buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd,
@@ -277,6 +290,7 @@ const handed = new WeakMap<SpawnOptions, ChildCommandFound>();
 
 /** `node -e/-p <source>`, or the program on stdin: an eval launch on the routes that carry one. */
 function spawnNodeEval(
+  command: string,
   invocation: Extract<NodeInvocation, { readonly kind: 'eval' }>,
   opts: SpawnOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
@@ -297,7 +311,7 @@ function spawnNodeEval(
   };
   if (isSandboxToolchainRealm()) {
     return wrapNoCoiChild(
-      spawnNoCoiChild([...invocation.scriptArgs], {
+      spawnNoCoiChild(command, [...invocation.scriptArgs], {
         cwd: opts.cwd,
         env: opts.env,
         ipc: 'none',
@@ -314,7 +328,7 @@ function spawnNodeEval(
       'a same-realm child runs scripts from files only; node -e/-p or a program on stdin needs a Worker route',
     );
   }
-  const handle = kernelWorkers().spawnChild('node', [...invocation.scriptArgs], {
+  const handle = kernelWorkers().spawnChild(command, [...invocation.scriptArgs], {
     cwd: opts.cwd,
     env: opts.env,
     ipc: 'none',
@@ -356,16 +370,21 @@ function wrapNoCoiChild(
 /** `node <entry> …args` (also fork's module): the realm's Worker, no-COI or same-realm route. */
 function spawnNodeEntry(
   launch: Launch,
+  command: string,
   args: string[],
   opts: SpawnOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
   execArgv: readonly string[],
 ): ChildProcess {
-  const command = 'node';
   if (args[0] !== undefined && isSandboxToolchainRealm()) {
     return wrapNoCoiChild(
-      spawnNoCoiChild(args, { cwd: opts.cwd, env: opts.env, ipc: ipc ?? 'none', execArgv }),
+      spawnNoCoiChild(command, args, {
+        cwd: opts.cwd,
+        env: opts.env,
+        ipc: ipc ?? 'none',
+        execArgv,
+      }),
       ipc,
       stdio,
     );
@@ -419,11 +438,7 @@ function spawnViaSameRealm(
   const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);
-  const execution = buildChildExecutionPlan(
-    parent.cwd,
-    opts.cwd,
-    command === 'node' ? args[0] : undefined,
-  );
+  const execution = buildChildExecutionPlan(parent.cwd, opts.cwd, args[0]);
   const resolvedArgs =
     execution.entryPath === undefined ? args.slice() : [execution.entryPath, ...args.slice(1)];
 
@@ -439,7 +454,7 @@ function spawnViaSameRealm(
         parent: receiver,
         loaderOwner: launch.owner,
         childProcessBuiltin: launch.builtin,
-        command,
+        command: 'node',
         args: resolvedArgs,
         opts: { ...opts, cwd: execution.cwd, env },
         io,
@@ -480,12 +495,6 @@ function machineProgram(name: string, args: readonly string[]): ChildCommandProg
       return { code: 0, signal: null };
     };
   }
-  if (name === 'kill') {
-    return async () => {
-      runKill(args);
-      return { code: 0, signal: null };
-    };
-  }
   throw new Error(`child_process: no machine program ${name}`);
 }
 
@@ -493,20 +502,6 @@ function renderPs(args: readonly string[]): string {
   const output = formatProcessSnapshot(args, readRootProcessSnapshot());
   if (output !== null) return output;
   throw new NotImplementedError('child_process.ps', `unsupported ps form: ps ${args.join(' ')}`);
-}
-
-function runKill(args: readonly string[]): void {
-  if (args.length !== 2 || args[0] !== '-USR2' || !/^[1-9]\d*$/u.test(args[1] ?? '')) {
-    throw new NotImplementedError(
-      'child_process.kill',
-      `unsupported kill form: kill ${args.join(' ')}`,
-    );
-  }
-  const code = globalProcessManager.signal(Number(args[1]), 'SIGUSR2');
-  if (code !== 'ok') {
-    const reason = code === 'ESRCH' ? 'No such process' : 'Operation not permitted';
-    throw Object.assign(new Error(`kill: (${String(args[1])}) - ${reason}`), { code });
-  }
 }
 
 export { ensureExecSyncHandlerInstalled } from './child_process-kernel.ts';

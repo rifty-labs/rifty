@@ -99,6 +99,8 @@ export interface DevServerChildHandle {
 }
 
 export interface DevServerChildBootOpts {
+  /** The script line it stands for: `node server.js`. */
+  readonly command?: string;
   readonly signal: AbortSignal;
   /** The job it is started in. */
   readonly process?: CommandProcess;
@@ -150,11 +152,12 @@ export function createOwnerChildDevServer(
   devServerWorkerUrl: string,
   nodeWorkerRuntime: NodeWorkerRuntimeConfig,
   reserveAdmission: ReserveOwnerChildAdmission,
-  spawn: (spec: SpawnWorkerSpec, process?: CommandProcess) => DevServerChildHandle = (
-    spec,
-    process,
-  ) => {
-    const h = globalProcessManager.spawnWorker('dev-server', spec, ...processPlace(process));
+  spawn: (
+    spec: SpawnWorkerSpec,
+    process?: CommandProcess,
+    command?: string,
+  ) => DevServerChildHandle = (spec, process, command = 'node') => {
+    const h = globalProcessManager.spawnWorker(command, spec, ...processPlace(process));
     if (h.kind !== 'worker') {
       throw new Error(`owner-child-dev-server: expected worker handle, got ${h.kind}`);
     }
@@ -175,6 +178,7 @@ export function createOwnerChildDevServer(
             reservation.snapshot.runtimeBindings,
           ),
           opts.process,
+          opts.command,
         );
       } catch (error) {
         reservation.abortBeforeSpawn(error);

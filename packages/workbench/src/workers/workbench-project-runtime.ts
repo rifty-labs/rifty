@@ -255,6 +255,7 @@ export function createWorkbenchProjectRuntime(
             lifecycle: previews,
             boot: (ctx, origin) =>
               child.boot({
+                command: directNodeServerCommand ?? undefined,
                 signal: ctx.signal,
                 process: ctx.process,
                 log: (chunk, stream) => ctx[stream].write(chunk),
@@ -379,6 +380,7 @@ export function createWorkbenchProjectRuntime(
       execution: OwnerNodeExecution,
       scriptArgs: readonly string[],
       ctx: CommandContext,
+      command: string,
     ): Promise<ProcessExit> => {
       const sid = `workbench-node-${++nodeSequence}`;
       const previewScope = createPreviewScope();
@@ -393,11 +395,13 @@ export function createWorkbenchProjectRuntime(
           sid,
           previewScope,
           guestRoots,
+          command,
         }),
       );
     };
     shell.registerCommand('node', async (args, ctx): Promise<ShellCommandResult> => {
       const invocation = classifyNodeInvocation(args);
+      const command = ['node', ...args].join(' ');
       switch (invocation.kind) {
         case 'version':
         case 'v8Options':
@@ -418,6 +422,7 @@ export function createWorkbenchProjectRuntime(
             execution,
             scriptArgs,
             noInput ? { ...ctx, stdin: { read: async () => null } } : ctx,
+            command,
           );
         }
         case 'entry': {
@@ -426,6 +431,7 @@ export function createWorkbenchProjectRuntime(
             { kind: 'program', entryPath, execArgv: invocation.execArgv ?? [] },
             invocation.scriptArgs,
             ctx,
+            command,
           );
         }
       }

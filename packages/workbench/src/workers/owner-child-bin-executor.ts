@@ -105,7 +105,7 @@ export function createOwnerChildBinExecutor(
       admitOwnerChild(reservation, ctx.signal);
       hooks.onStart?.(req, ctx);
       const spawned = globalProcessManager.spawnWorker(
-        req.shimPath,
+        [sh === undefined ? 'node' : 'sh', req.shimPath, ...req.args].join(' '),
         buildChildSpawnSpec(
           req,
           nodeEntryUrl,

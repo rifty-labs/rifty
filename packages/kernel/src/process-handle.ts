@@ -31,6 +31,7 @@ export interface ProcessListeningControl {
 interface ProcessHandleBase extends EventEmitter {
   readonly pid: number;
   readonly ppid: number;
+  /** The command line, as `/proc/<pid>/cmdline`. */
   readonly command: string;
   /** Per-ADR-0019: cwd is process-scoped state owned by the record. */
   readonly cwd: string;
@@ -50,6 +51,8 @@ interface ProcessHandleBase extends EventEmitter {
 /** Handler process; its control loop may own an external Worker (ADR-0539). */
 export interface SameRealmProcessHandle extends ProcessHandleBase {
   readonly kind: 'same-realm';
+  /** A handler that starts to run something else says so here, as execve does. */
+  command: string;
   readonly ports?: undefined;
   /** Send a message into the child (for `fork`-style IPC). */
   send(message: unknown): boolean;

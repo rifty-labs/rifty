@@ -16,7 +16,9 @@ import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
+import { killCmd } from './commands/kill.ts';
 import { npx } from './commands/npx.ts';
+import { pgrepCmd } from './commands/pgrep.ts';
 import { shCmd } from './commands/sh.ts';
 import { xargsCmd } from './commands/xargs.ts';
 import { DEFAULT_PATH } from './executable-file.ts';
@@ -26,7 +28,7 @@ import { type Job, Jobs } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
-import { type ShellProcesses, ownProcesses } from './processes.ts';
+import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import { KEYWORDS } from './script-commands.ts';
 import { type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
@@ -173,7 +175,7 @@ interface Scope {
   readonly signal: AbortSignal;
   readonly race: AbortRace['race'];
   /** The job this is; `lone`: the shell state of its only command, which is all of its process. */
-  readonly job?: { readonly pid: number; readonly lone: State | undefined };
+  readonly job?: { readonly process: JobProcess; readonly lone: State | undefined };
 }
 
 /** Ctrl+C: the whole line ends; `exit`: how the command it cut ended. */
@@ -215,6 +217,7 @@ export class Shell {
   private readonly allowBackground: boolean;
   private readonly oneProcess: boolean;
   private readonly binSh: boolean;
+  private readonly program: boolean;
   private readonly shName?: string;
   /** `$0`, and the name in the shell's own diagnostics. */
   private readonly name: string;
@@ -231,6 +234,7 @@ export class Shell {
     this.processes = options.processes ?? ownProcesses();
     this.oneProcess = options.oneProcess ?? false;
     this.binSh = options.binSh ?? false;
+    this.program = options.program ?? false;
     this.shName = options.shName;
     this.name = options.shName ?? 'bash';
     const env = options.env ?? {};
@@ -280,7 +284,10 @@ export class Shell {
     this.commands
       .set('env', envCmd(programs))
       .set('find', findCmd(programs))
-      .set('xargs', xargsCmd(programs, this.oneProcess));
+      .set('xargs', xargsCmd(programs, this.oneProcess))
+      .set('kill', killCmd(this.processes))
+      .set('pgrep', pgrepCmd('pgrep', this.processes))
+      .set('pkill', pgrepCmd('pkill', this.processes));
     if (this.execSh) {
       const execSh = this.execSh;
       this.commands.set(
@@ -464,8 +471,8 @@ export class Shell {
     if (body.length === 1) own.inner = state.inner;
     own.alone = lone !== undefined;
     const process = this.processes.start(
-      lone?.kind === 'simple' ? (/^[\w./@+-]+/u.exec(text)?.[0] ?? this.name) : this.name,
-      job?.pid ?? options.process,
+      this.name,
+      job?.process.pid ?? options.process,
       (signal) => {
         diedOf = signal;
         controller.abort();
@@ -480,7 +487,7 @@ export class Shell {
       display,
       signal: controller.signal,
       race: abort.race,
-      job: { pid: process.pid, lone: lone?.kind === 'simple' ? own : undefined },
+      job: { process, lone: lone?.kind === 'simple' ? own : undefined },
     };
     // It holds the pipes it was given, to its end or until its lone command redirected them away.
     const holds = new Map<Fd, () => void>();
@@ -585,7 +592,7 @@ export class Shell {
   private async execute(call: Call, scope: Scope): Promise<ShellCommandResult> {
     const { name: cmd, state, fds } = call;
     const args = [...call.args];
-    const builtin = lineBuiltin(cmd);
+    const builtin = this.program ? undefined : lineBuiltin(cmd);
     if (builtin) {
       const bash = this.shName === undefined;
       const missing = missingOption(cmd, args, bash);
@@ -605,8 +612,9 @@ export class Shell {
       }
     }
     const { options, signal, job } = scope;
-    const pid = job?.pid ?? options.process;
-    const process = pid === undefined ? {} : { process: { pid, replace: state === job?.lone } };
+    const lone = this.program || (job !== undefined && state === job.lone);
+    const pid = job?.process.pid ?? options.process;
+    const process = pid === undefined ? {} : { process: { pid, replace: lone } };
     const stdin = fds.get(0);
     const stdout = fds.get(1);
     const stderr = writerOf(fds, 2);
@@ -641,6 +649,7 @@ export class Shell {
     this.states.set(ctx, state);
     const handler = this.resolve(call, stderr);
     if (typeof handler === 'number') return handler;
+    if (lone) job?.process.runs([cmd, ...args].join(' '));
 
     try {
       const running = handler(args, ctx);

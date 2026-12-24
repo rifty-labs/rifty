@@ -1,0 +1,1 @@
+- `spawn('kill', ['-9', pid])` and `exec('kill …')` run the shell package's `kill`, `pgrep` and `pkill`; the runtime's own `kill`, `-USR2` alone, is gone, so a host without a command executor has `node` and `ps` only.

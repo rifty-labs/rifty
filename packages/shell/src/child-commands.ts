@@ -47,8 +47,8 @@ export type {
 
 export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly assertCommand?: (name: string) => void;
-  /** kill(2) of the machine this process is on. */
-  readonly signal?: ShellProcesses['signal'];
+  /** The processes of the machine this process is on. */
+  readonly processes?: Pick<ShellProcesses, 'list' | 'signal'>;
 }
 
 /** A child's exit as the shell sees it. */
@@ -84,7 +84,7 @@ function shellProgram(
   argv0: string | undefined,
   options: ShellChildCommandOptions,
 ) {
-  const { fileSystem, externalNpx, assertCommand, signal } = options;
+  const { fileSystem, externalNpx, assertCommand, processes } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     const fs = fileSystem?.() ?? syncMirror();
     if (line === undefined) {
@@ -99,7 +99,7 @@ function shellProgram(
       fileSystem: fs,
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
-      ...(signal ? { processes: { ...ownProcesses(), signal } } : {}),
+      ...(processes ? { processes: { ...ownProcesses(), ...processes } } : {}),
       // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
       ...(argv0 === undefined ? { program: true } : { binSh: true, shName: argv0 }),
       externalNpx: externalNpx?.(),
@@ -129,6 +129,7 @@ function shellProgram(
     }
     try {
       const result = await shell.run(line, {
+        ...(io.pid === undefined ? {} : { process: io.pid }),
         ...(io.signal === undefined ? {} : { signal: io.signal }),
         ...(io.stdin === undefined ? {} : { stdin: io.stdin }),
         ...(io.terminal ? { isTTY: true, terminal: io.terminal, ...io.terminal.current() } : {}),

@@ -141,7 +141,7 @@ export function makeRecursiveRunner(): NodeEntryRunner {
       nodeServe: false,
     });
     const nested = globalProcessManager.spawnWorker(
-      'node',
+      ['node', ...spec.argv.slice(1)].join(' '),
       {
         stdinMode: 'pull',
         entry,

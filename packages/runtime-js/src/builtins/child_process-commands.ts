@@ -48,6 +48,8 @@ export type ChildCommandExit =
   | { readonly code: null; readonly signal: string };
 
 export interface ChildCommandIo extends ChildCommandStdio {
+  /** The process the program is. */
+  readonly pid?: number;
   /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
   spawn(
     file: string,
@@ -55,7 +57,7 @@ export interface ChildCommandIo extends ChildCommandStdio {
     found: ChildCommandFound,
     stdio: ChildCommandStdio,
   ): Promise<ChildCommandExit>;
-  /** This machine's programs the runtime itself provides (`ps`, `kill`, node's path): a shell runs them by name. */
+  /** This machine's programs the runtime itself provides (`ps`, node's path): a shell runs them by name. */
   readonly programs: readonly string[];
 }
 
@@ -89,8 +91,8 @@ export interface ChildCommandExecutor {
   ): ChildCommandLookup;
 }
 
-/** Programs this machine has whatever the host installs: they read the kernel's process table. */
-export const MACHINE_PROGRAMS = ['ps', 'kill'] as const;
+/** Programs this machine has whatever the host installs. */
+export const MACHINE_PROGRAMS = ['ps'] as const;
 /** The programs runtime-js itself runs, found by name as the executor finds files. */
 const RUNTIME_PROGRAMS: readonly string[] = ['node', ...MACHINE_PROGRAMS];
 
@@ -254,7 +256,7 @@ export interface HostCommandProcess {
 
 /** Run a found program as a kernel process of this realm, child of `ppid`. */
 export function startHostCommand(
-  file: string,
+  command: string,
   run: ChildCommandProgram,
   at: {
     readonly cwd: string;
@@ -280,7 +282,7 @@ export function startHostCommand(
   const queue = new StdinQueue(Writable);
   const wiring: { handle?: ProcessHandle } = {};
   const handle = globalProcessManager.spawn(
-    file,
+    command,
     async (io) => {
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
@@ -298,6 +300,7 @@ export function startHostCommand(
         : queue;
       const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({
+        pid: own.pid,
         cwd: at.cwd,
         env: at.env,
         stdin,
