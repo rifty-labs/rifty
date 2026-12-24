@@ -206,6 +206,8 @@ function inspectValue(
   if (type === 'symbol') return s((value as symbol).toString(), 'symbol');
   if (type === 'function')
     return s(formatFunction(value as (...args: unknown[]) => unknown), 'special');
+  // First: every `instanceof` below walks a `node:vm` array's prototypes through its engine.
+  if (Array.isArray(value)) return formatArray(value, depth, context, maxDepth);
   // By slot, as Node: a `node:vm` context's `Error`/`RegExp` is no `instanceof` this realm's.
   if (isNativeError(value) || value instanceof Error) return formatError(value, context);
   const date = isDate(value);
@@ -227,7 +229,6 @@ function inspectValue(
   if (value instanceof Map || value instanceof SafeMap)
     return formatMap(value, depth, context, maxDepth);
   if (value instanceof Set) return formatSet(value, depth, context, maxDepth);
-  if (Array.isArray(value)) return formatArray(value, depth, context, maxDepth);
   if (type === 'object') return formatObject(value as object, depth, context, maxDepth);
   return String(value);
 }

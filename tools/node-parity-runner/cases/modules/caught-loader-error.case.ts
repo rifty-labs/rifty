@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-/** A caught loader error is Node's plain `Error`: its keys, name, class and stack head (the words of `ERR_REQUIRE_*` are rifty's: not printed). */
+/** A caught loader error is Node's plain `Error`: its keys, name, class and stack head (the words of `ERR_REQUIRE_*` are rifty's: not printed; the `[CODE]` of a stack head needs a realm with rifty's stack hook: `error-serializer.ts`, isolate `esm-files-rows.ts`). */
 const c: ParityCase = {
   setup: {
     files: {
@@ -15,7 +15,9 @@ const c: ParityCase = {
     const show = (label, e) => {
       console.log(label, e.code, Object.keys(e).join(), Object.hasOwn(e, 'name'), e.name);
       console.log(e.constructor === Error, e.constructor.name, e instanceof Error, Object.keys({ ...e }).join());
-      console.log(e.stack.split(':')[0], '|', String(e).split(':')[0], '|', Object.getOwnPropertyDescriptor(e, 'stack') !== undefined);
+      e.message = 'late: ' + e.message;
+      if (e.requireStack) console.log(e.stack.split('\\n')[0]);
+      console.log(String(e).split(':')[0], '|', Object.getOwnPropertyDescriptor(e, 'stack') !== undefined);
       console.log(JSON.stringify(Object.keys(JSON.parse(JSON.stringify(e)))));
     };
     for (const id of ['./nope', 'nope', 'nope/deep.js', './tla.mjs', './cycle.mjs']) {

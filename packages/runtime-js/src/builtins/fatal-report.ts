@@ -15,6 +15,7 @@
 import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
 import { cjsLineOnePrefix } from '../module-loader/cjs-factory.ts';
+import { ModuleLoadError } from '../module-loader/errors.ts';
 import { inspect } from '../repl/inspect.ts';
 import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
@@ -347,6 +348,19 @@ function constructorName(error: object): string | null {
 }
 
 /**
+ * Node's internal errors read `Error [CODE]: message`; the loader's do too, but in a realm whose
+ * `Error.prepareStackTrace` is not rifty's (removed by the guest, the in-process host; ADR-0581).
+ */
+function nodeInternalHead(stack: string, error: object): string {
+  if (!(error instanceof ModuleLoadError)) return stack;
+  // Read as data: a guest accessor on `code` never runs.
+  const code = objectGetOwnPropertyDescriptor(error, 'code')?.value;
+  if (typeof code !== 'string' || !code.startsWith('ERR_')) return stack;
+  // After `-e`'s own `[eval]:N` decoration too.
+  return stack.replace(/^((?:\[eval\]:\d+\n[^\n]*\n *\^\n\n)?)Error: /u, `$1Error [${code}]: `);
+}
+
+/**
  * Marks a message line that reads like a frame; removed once frames are
  * projected. Fresh per report and unguessable, so no guest text can hold it
  * and only inserted marks are removed.
@@ -408,7 +422,7 @@ function inspectError(error: object, indent: number, state: InspectState, depth:
   );
   state.ancestors.push(error);
   // Frames are projected once, over the whole report (`guestStack`).
-  let base = improveStack(raw, error);
+  let base = improveStack(nodeInternalHead(raw, error), error);
   // Node brackets a stackless error; a runtime-decorated stack is not one.
   if (!/\n\s+at /u.test(raw) && !decorated.has(error)) base = `[${base}]`;
   if (indent > 0) base = base.replaceAll('\n', `\n${' '.repeat(indent)}`);

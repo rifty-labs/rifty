@@ -564,6 +564,19 @@ console.log(a, box.n)
     },
   },
   {
+    name: 'a caught ERR_PACKAGE_PATH_NOT_EXPORTED of require: Node\'s Error, its stack head read late',
+    files: {
+      'main.cjs': `for (const id of ['pkg', 'pkg/x']) try { require(id) } catch (e) {
+  e.message = 'plugin: ' + e.message
+  console.log(e.stack.split('\\n')[0], e.constructor === Error, Object.keys(e))
+}`,
+      'node_modules/pkg/package.json': '{"name":"pkg","exports":{"./a":"./i.js"}}',
+      'node_modules/pkg/i.js': '',
+    },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
     name: 'a subpath the package does not export',
     files: {
       'main.mjs': `try { await import('pkg/x') } catch (e) { console.log(e.code, e.message) }`,

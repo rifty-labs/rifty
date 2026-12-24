@@ -1389,17 +1389,26 @@ export class Membrane {
     // and redefine the thunk's own `name`/`length` (both configurable on a fn) so
     // the Proxy surfaces them. Done BEFORE the Proxy so the wrapper is final.
     this.#copyFnNameLength(handle, thunk);
-    const initial = thunk.prototype;
+    // The thunk's `prototype` is the guest's (`value instanceof wrapper` meets the one `value`'s
+    // chain holds) until the host assigns or freezes its own.
+    let shown: unknown = thunk.prototype;
+    const syncPrototype = (key: string | symbol): void => {
+      if (key !== 'prototype' || thunk.prototype !== shown) return;
+      const prototype = this.#guestProp(guest, key);
+      if (Reflect.set(thunk, key, prototype)) shown = prototype;
+    };
     const wrapper = this.#host.runtimeProxy(thunk, {
       getPrototypeOf: () => this.#wrappedGuestProto(guest),
-      // `value instanceof wrapper` meets the prototype `value`'s chain holds, as Node; one the host
-      // assigned is read back.
-      get: (t, key, r) =>
-        (key === 'prototype' && t.prototype === initial) ||
-        (key === 'constructor' && !Object.hasOwn(t, key))
+      get: (t, key, r) => {
+        syncPrototype(key);
+        return key === 'constructor' && !Object.hasOwn(t, key)
           ? this.#guestProp(guest, key)
-          : Reflect.get(t, key, r),
-      getOwnPropertyDescriptor: (t, key) => this.#ownDescriptor(t, guest, key),
+          : Reflect.get(t, key, r);
+      },
+      getOwnPropertyDescriptor: (t, key) => {
+        syncPrototype(key);
+        return this.#ownDescriptor(t, guest, key);
+      },
     });
     // dup+track the guest handle (and record the OUT round-trip) via the shared
     // leak-safe path. While the host HOLDS the wrapper (e.g. `stored = cb`), the
@@ -1562,8 +1571,8 @@ export class Membrane {
     });
     Object.defineProperty(mirror, 'name', { value: name, writable: true, configurable: true });
     Object.setPrototypeOf(mirror, this.#errorProtoFor(ctorName));
-    // QuickJS writes the frames alone; V8 opens them with the error's own line.
-    const value = /^(?: {4}at |$)/.test(stack) ? `${mirror}\n${stack}`.trimEnd() : stack;
+    // QuickJS writes the frames alone, each with its newline; V8 opens them with the error's own line.
+    const value = /^ {4}at .*\n$/s.test(stack) ? `${mirror}\n${stack}`.trimEnd() : stack;
     Object.defineProperty(mirror, 'stack', { value, writable: true, configurable: true });
     this.#retainForWrapper(mirror, handle, id);
     return mirror;

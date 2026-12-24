@@ -1,3 +1,5 @@
+import { kIsNodeError } from '@riftydev/io/errors';
+
 export type ModuleLoadErrorCode =
   | 'MODULE_NOT_FOUND'
   | 'ERR_PACKAGE_PATH_NOT_EXPORTED'
@@ -37,7 +39,7 @@ export class ModuleLoadError extends Error {
     // Codes Node raises too: the guest sees Node's plain `Error`, loader-only fields hidden.
     const internal = code.startsWith('ERR_');
     const nodeShaped = internal || (code === 'MODULE_NOT_FOUND' && requireStack !== undefined);
-    const hidden = (key: string, value: unknown) =>
+    const hidden = (key: string | symbol, value: unknown) =>
       Object.defineProperty(this, key, {
         value,
         enumerable: !nodeShaped,
@@ -47,13 +49,8 @@ export class ModuleLoadError extends Error {
     if (!nodeShaped) this.name = 'ModuleLoadError';
     else hidden('constructor', Error);
     if (internal) {
-      // Node's `captureLargerStackTrace`: the code is in the stack's head only. No class here names
-      // itself: a bundler would rename it `_ModuleLoadError`.
-      hidden('name', `Error [${code}]`);
-      Error.captureStackTrace(this, new.target);
-      // The first read formats it: before the name goes.
-      Reflect.get(this, 'stack');
-      Reflect.deleteProperty(this, 'name');
+      // The realm's stack hook heads the stack `Error [CODE]: …` on its first read (ADR-0581).
+      hidden(kIsNodeError, true);
       hidden('toString', () => `${this.name} [${code}]: ${this.message}`);
     }
     this.code = code;

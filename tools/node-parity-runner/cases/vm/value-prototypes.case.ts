@@ -36,7 +36,9 @@ console.log(util.format('%s', vm.runInNewContext('/a/g')), vm.runInNewContext('(
 console.log(util.inspect(vm.runInNewContext('new RangeError("m")')).split('\\n')[0]);
 for (const src of [
   'new Error("two\\\\nlines")', 'new RangeError()', 'class E extends Error { get name() { return "Own" } }; new E("m")',
-  'const e = new Error("m"); e.stack = "mine"; e', 'try { throw new SyntaxError("s") } catch (e) { e }',
+  'const e = new Error("m"); e.stack = "mine"; e',
+  'const e = new Error("m"); e.stack = ""; e', 'const e = new Error("m"); e.stack = "    at mine"; e',
+  'try { JSON.parse("{") } catch (e) { e.name }', 'try { throw new SyntaxError("s") } catch (e) { e }',
   'const f = new Error("m"); f.name = "N"; f.toString()',
 ]) {
   const error = vm.runInNewContext(src);
@@ -49,8 +51,10 @@ console.log(k instanceof K, K.prototype === Object.getPrototypeOf(k), K.name, k.
 const F = vm.runInNewContext('(function F() {})');
 F.prototype.own = () => 'added';
 const added = new F().own();
+console.log(Object.getOwnPropertyDescriptor(F, 'prototype').value === F.prototype);
 F.prototype = { hi: () => 'replaced' };
-console.log(added, new F().hi(), new F() instanceof F, Object.keys(F.prototype).join());
+console.log(added, new F().hi(), new F() instanceof F, Object.keys(F.prototype).join(), Object.freeze(F).prototype.hi());
+console.log(typeof Object.freeze(vm.runInNewContext('(function G() {})')).prototype);
 console.log(Object.keys(vm.runInNewContext('[1]')).join(), Object.keys(vm.runInNewContext('() => 1')).length);
 `,
   nodeDeclared: (stdout) =>
