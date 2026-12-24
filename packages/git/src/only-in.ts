@@ -87,8 +87,8 @@ async function ownCommits(
   const visit = async (id: string, needed: boolean): Promise<void> => {
     const commit = await load(id, needed);
     if (!commit) return;
-    // An own commit dated far back must not wait for all of `others`.
-    if (!theirs.has(id)) for (const parent of commit.parents) await load(parent, false);
+    // A commit dated far back must not wait for all the rest. `others` can be many: `exact` has one.
+    if (exact || !theirs.has(id)) for (const parent of commit.parents) await load(parent, false);
     front.add(id, dateOf(commit));
   };
 

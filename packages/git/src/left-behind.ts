@@ -23,17 +23,20 @@ export async function commitsLeftBehind(
   const refs = await readRefs({ fs, dir });
   const repo: History = { fs, dir, refs, cache: {} };
   const held = [to];
-  for (const { oid: named } of refs.values()) {
-    let oid = named;
-    let object = await git.readObject({ ...repo, oid });
-    while (object.type === 'tag') {
-      oid = (object.object as { object: string }).object;
-      object = await git.readObject({ ...repo, oid });
-    }
-    if (object.type === 'commit') held.push(oid);
+  for (const { oid } of refs.values()) {
+    const commit = await commitUnder(repo, oid);
+    if (commit) held.push(commit);
   }
   const list = await leftBehind(from, held, await reader(repo));
   return list.map((oid) => ({ oid, subject: subjectOf(repo.cache.commits?.get(oid)?.message) }));
+}
+
+/** The commit `oid` is or, if it is a tag, stands for. */
+export async function commitUnder(repo: History, oid: string): Promise<string | undefined> {
+  const { fs, dir, cache } = repo;
+  const { type, object } = await git.readObject({ fs, dir, cache, oid });
+  if (type === 'tag') return commitUnder(repo, (object as { object: string }).object);
+  return type === 'commit' ? oid : undefined;
 }
 
 /** Commits whose parents were not fetched: git reads them as having none. */

@@ -130,6 +130,18 @@ it.each([
   expect(await apart('25', '0', read)).toEqual({ ahead: 25, behind: 0 });
 });
 
+it.each([
+  ['a side commit', ['99905 9990', '-9000000 10000', '99980 10001'], '10002', '9999', 3, 9],
+  ['the tip of the other', ['-9000000 9999'], '9995', '10000', 0, 5],
+])(
+  'ahead and behind: %s dated 1970 does not make it read all',
+  async (_, more, one, other, ahead, behind) => {
+    const { reads, read } = history([...line(10_000), ...more]);
+    expect(await apart(one, other, read)).toEqual({ ahead, behind });
+    expect(reads.length).toBeLessThanOrEqual(30);
+  },
+);
+
 it('reads no further than a short unrelated branch goes', async () => {
   // 10000 <- … <- 10049 is unrelated, as new as the last fifty of the line; 10050 is ours.
   const short = Array.from(

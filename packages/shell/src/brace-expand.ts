@@ -152,7 +152,7 @@ function sequence(items: readonly Item[]): Item[][] | undefined {
   const count = Math.floor(Math.abs(last - first) / step) + 1;
   if (count > LIMIT)
     throw new NotImplementedError('shell.brace-expansion', `a range over ${LIMIT} words`);
-  const padded = [a, b].some((n) => n !== undefined && /^[+-]?0\d/u.test(n));
+  const padded = [a, b].some((n) => n !== undefined && /^-?0\d/u.test(n));
   const width = padded ? Math.max(a!.length, b!.length) : 0;
   return Array.from({ length: count }, (_, i) => {
     const n = first + (last < first ? -i : i) * step;

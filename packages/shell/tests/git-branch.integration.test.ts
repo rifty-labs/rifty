@@ -420,6 +420,15 @@ const HISTORIES: Record<string, (r: Repo) => void> = {
     'x',
     'b12',
   ),
+  'the first commit of topic from 1970': history(
+    { a: [1], b: [2, 'a'], x: [-1.5e9, 'b'], y: [9, 'x'] },
+    'y',
+    'b',
+  ),
+  'upstream is an annotated tag': (r) => {
+    history({ a: [1], b: [2, 'a'] }, 'b', 'a')(r);
+    r.git('tag', '-m', 'x', 'v1', 'topic').git('config', 'branch.topic.merge', 'refs/tags/v1');
+  },
   'a commit from the future under both': history(
     { a: [1], f: [9e8, 'a'], ...line('f', 100, 9), x: [200, 'f'] },
     'x',

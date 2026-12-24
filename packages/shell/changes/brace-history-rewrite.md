@@ -4,4 +4,5 @@
 
 ### Fixed
 
-- `{1..3{a,b}}` stays text, as in bash: a group whose two sides of `..` both begin with a number is not expanded inside.
+- `{1..3{a,b}}` stays text, as in bash: a group whose two sides of `..` both begin with a number is not expanded inside. So does `{a..z..{1,2}}`.
+- `{+01..3}` is `1 2 3`, as in bash: a zero after `+` does not pad.
