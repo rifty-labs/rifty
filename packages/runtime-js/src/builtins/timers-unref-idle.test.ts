@@ -13,7 +13,13 @@ import {
   resetKeepalive,
   unref,
 } from '../internal/event-loop-keepalive.ts';
-import { clearTimeout, setImmediate, setInterval, setTimeout } from './timers.ts';
+import {
+  clearTimeout,
+  queueIoCompletion,
+  setImmediate,
+  setInterval,
+  setTimeout,
+} from './timers.ts';
 
 const hostSetTimeout = globalThis.setTimeout;
 const wait = (ms: number) => new Promise<void>((resolve) => hostSetTimeout(resolve, ms));
@@ -89,20 +95,22 @@ describe('unref timers at an idle loop (#935)', () => {
   });
 
   it.each([
-    [1, ['I', 'U']],
-    [15, ['I']],
+    ['immediate', 1, ['I', 'U']],
+    ['immediate', 30, ['I']],
+    ['I/O completion', 1, ['I', 'U']],
+    ['I/O completion', 30, ['I']],
   ] as const)(
-    'released by the last immediate, busy 10 ms: one due in %i ms runs if due before the turn ends',
-    async (ms, expected) => {
-      // Node's timers pass that ends the check phase reads the time after its callbacks.
+    'released by the last %s, busy 10 ms: one due in %i ms runs if due before the turn ends',
+    async (turn, ms, expected) => {
+      // Node's timers pass that ends the check or poll phase reads the time after its callbacks.
       const ran: string[] = [];
       const { drained, tick } = drain();
-      setImmediate(() => {
+      (turn === 'immediate' ? setImmediate : queueIoCompletion)(() => {
         (setTimeout(() => ran.push('U'), ms) as unknown as { unref(): unknown }).unref();
         busy(10);
         ran.push('I');
       });
-      await wait(30);
+      await wait(60);
       expect(ran).toEqual(expected);
       tick();
       tick();
@@ -266,6 +274,22 @@ describe('loop time of a timer pass (libuv: at least its due time, never back)',
     } finally {
       clock.hostNow = real;
     }
+  });
+
+  it("released in a job of the pass's callback: U of the same due still runs", async () => {
+    const ran: string[] = [];
+    const { drained, tick } = drain();
+    ref(); // a host operation the callback ends
+    setTimeout(() => {
+      ran.push('R');
+      queueMicrotask(unref);
+    }, 1);
+    (setTimeout(() => ran.push('U'), 1) as unknown as { unref(): unknown }).unref();
+    await wait(20);
+    expect(ran).toEqual(['R', 'U']);
+    tick();
+    tick();
+    await drained;
   });
 
   it('on the real clock, 300 times', async () => {

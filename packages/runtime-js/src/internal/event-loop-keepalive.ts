@@ -158,7 +158,7 @@ function idle(state: KeepaliveState): void {
   state.idleTurn = turn;
   // When the turn ends, read after the callback that released (a host task would come after a Node
   // host's due timers); jobs queued behind this one are not counted
-  // (`backlog/runtime-js/unref-timer-final-pass-after-jobs`). The entry's: a drain begun in it.
+  // (`backlog/runtime-js/unref-timer-release-pass`). The entry's: a drain begun in it.
   const read = (): void => {
     if (state.refCount !== 0 || state.idleTurn !== turn) return;
     state.idleSince =
