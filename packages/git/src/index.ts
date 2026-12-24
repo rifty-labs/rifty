@@ -25,6 +25,7 @@ export {
   UnmergedIndexError,
   withoutLogins,
 } from './errors.ts';
+export { FETCH_WRITES } from './fetch.ts';
 export { DateFormatError, type GitDate, parseDate } from './date.ts';
 export { IdentError, cleanIdent } from './ident.ts';
 export type {

@@ -12,3 +12,4 @@
 - `git status --porcelain` quotes names as git does.
 - An option `git status` or `git init` does not have is refused, with git's code: 129 for one git has not either, 128 for one rifty lacks.
 - `git branch -vv` reads the upstream in `.git/config` as git does: a tab before `=`, a comment after a header, a line that goes on with `\`. Before, it refused.
+- `git pull` in a Workbench terminal works where the remote's `fetch` setting keeps refs outside `refs/remotes` and `refs/tags`. Before, it ended with `contents write before preflight`.

@@ -27,6 +27,12 @@ interface Fetched {
   readonly gone: string | undefined;
 }
 
+/**
+ * All that a fetch writes, below `.git`: a host lets `pull` write it before the names of the files
+ * are judged. A remote's `fetch` setting can put a ref anywhere under `refs`.
+ */
+export const FETCH_WRITES = ['objects', 'refs', 'packed-refs', 'shallow', 'FETCH_HEAD'] as const;
+
 export async function fetchFrom(
   repo: { readonly fs: GitFs; readonly dir: string },
   args: FetchArgs,

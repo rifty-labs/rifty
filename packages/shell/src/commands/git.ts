@@ -6,6 +6,7 @@
  * errors all surface as a loud exit-128, never a fake success.
  */
 import {
+  FETCH_WRITES,
   StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
@@ -2114,17 +2115,7 @@ async function gitMutationPlan(
     {
       kind: 'replace-contents',
       path: physicalRoot,
-      ...(sub === 'pull'
-        ? {
-            prepare: [
-              '.git/objects',
-              '.git/refs/remotes',
-              '.git/refs/tags',
-              '.git/shallow',
-              '.git/packed-refs',
-            ],
-          }
-        : {}),
+      ...(sub === 'pull' ? { prepare: FETCH_WRITES.map((path) => `.git/${path}`) } : {}),
     },
   ];
   const pathIntents = (specs: readonly string[], kind: 'replace' | 'rm'): VfsMutationIntent[] => [
