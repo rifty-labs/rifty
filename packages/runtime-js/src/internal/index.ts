@@ -8,6 +8,7 @@ export {
   assertProjectCommand,
   installNoCoiChildFsOwner,
   noCoiNpmImageUrl,
+  noCoiSandboxId,
   NO_COI_CHILD_NAME,
 } from '../ipc/no-coi-child-transport.ts';
 export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';

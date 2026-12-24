@@ -9,7 +9,7 @@
  *   - the ripgrep tool -> the ripgrep BINARY
  * runtime-js alone (no host executor, ADR-0595) has no `git` and no `bash`, so
  * spawning either fails as Node fails on a machine without it (with the shell's
- * executor `git` is `child_process.spawn.shell-command`, `bash` still ENOENT):
+ * executor `git` runs, `bash` is still ENOENT):
  * an `'error'` with ENOENT, `'close'` with -2, nothing on stderr
  * (parity: cases/child_process/missing-command-error). It MUST NOT fake-succeed.
  *
