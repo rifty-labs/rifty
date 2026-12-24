@@ -75,6 +75,11 @@ create-vite 9.4.1 (`npm create vite`) bundles `@clack/prompts` ^1.9.0
 `npm-create-vite.spec.ts` and parity `readline/clack-prompts` (compat modules.md
 `node:readline`).
 
+2026-12-24, `@inquirer/prompts` 7.10.1, a spawned child whose stdin ended (COI, Chromium): `input(…)`
+rejects with `HookError: [Inquirer] Hook functions can only be called from within a prompt`, Node
+24.16.0 with `ExitPromptError` (3/3). `createPrompt`'s rejection handler calls `effectScheduler.clearAll()`,
+which reads the store after the promise settled; every rejection of a prompt goes through it.
+
 ## Next
 
 Owner runtime-js; trigger program uses ALS after await/timer/microtask, or claims

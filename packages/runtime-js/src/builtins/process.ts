@@ -57,7 +57,7 @@ import { chdirTarget } from './process-chdir.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
-import { ProcessSignals } from './process-kill.ts';
+import { ProcessSignals, admittedFrame } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -698,7 +698,7 @@ export class NodeProcess extends EventEmitter {
 
   #receiveControlFrame(value: unknown): IpcFrame | null {
     try {
-      return decodeIpcFrame(value);
+      return admittedFrame(decodeIpcFrame(value), this.#exit.exiting);
     } catch {
       this.#rejectControlFrame();
       return null;
