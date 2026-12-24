@@ -449,17 +449,17 @@ test("the frontend-build set without zlib, Vite's default config: the build fail
 /**
  * A tree that needs a twin: rollup's own native binding (npm's, not the shim rifty's producer writes),
  * loaded where the composition has twin preparation's absence. Each way in: the owner's launch
- * (`runBin`), a child's launch, a project command's node (the set's `?command`), and the kernel's
- * `twin.prepare` from a child whose own module asks the owner (the stock child under an owner
- * without the part: `no-coi-base-composition-worker.ts`). `startBin` takes the owner's launch after
- * net, which no composition without the part has.
+ * (`runBin`), a child's launch, a project command's node (the set's `?command`), and, under an owner
+ * with net and without the part (`no-coi-base-composition-worker.ts`: the stock program), `startBin`
+ * and the kernel's `twin.prepare` from a child whose own module asks the owner (the stock child).
  */
 const NO_TWINS = refusal('twin-catalogue.rollup@4.63.1', 'twin preparation', 'native-twins');
+const BASE_WORKER = 'tests/no-coi/fixtures/no-coi-base-composition-worker.ts';
 
 async function needsTwin(page: Page, worker: string) {
   await page.goto('/no-coi-harness.html');
   return page.evaluate(
-    async ({ root, worker, tree }) => {
+    async ({ root, worker, tree, net }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -510,12 +510,17 @@ child.on('close', (code) => require('node:fs').writeFileSync('child.json', JSON.
                 }),
               )
           : undefined;
-        return { coi: crossOriginIsolated, owner, spawned, child, command };
+        const resident = net
+          ? await sandbox.toolchain
+              .startBin({ cwd, binPath: `${cwd}/node_modules/.bin/native`, args: [], port: 5197 })
+              .then(() => 'started', failure)
+          : undefined;
+        return { coi: crossOriginIsolated, owner, spawned, child, command, resident };
       } finally {
         sandbox.dispose();
       }
     },
-    { root, worker, tree: rollupFiles() },
+    { root, worker, tree: rollupFiles(), net: worker === BASE_WORKER },
   );
 }
 
@@ -541,14 +546,15 @@ test('the frontend-build set without twin preparation: a native package that nee
   expect.soft(result.command?.stderr.split('\n', 1)[0]).toBe(`NotImplementedError: ${NO_TWINS}`);
 });
 
-test("an owner without twin preparation refuses a stock child's twin.prepare naming the capability", async ({
+test("an owner with net and without twin preparation refuses startBin and a stock child's twin.prepare naming the capability", async ({
   page,
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'chromium lane: as the set rows');
   test.setTimeout(120_000);
-  const result = await needsTwin(page, 'tests/no-coi/fixtures/no-coi-base-composition-worker.ts');
+  const result = await needsTwin(page, BASE_WORKER);
   expect.soft(result.owner).toEqual({ name: 'NotImplementedError', message: NO_TWINS });
+  expect.soft(result.resident).toEqual({ name: 'NotImplementedError', message: NO_TWINS });
   expect.soft(result.spawned).toEqual({ exitCode: 0 });
   expect.soft(result.child.code).toBe(1);
   expect.soft(result.child.stderr).toContain(`NotImplementedError: ${NO_TWINS}`);
