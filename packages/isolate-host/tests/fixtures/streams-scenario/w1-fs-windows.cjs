@@ -26,7 +26,7 @@ row('callback pipeline(rs, ws): cb, destroyed/closed, bytes', async (L) => {
       res();
     }),
   );
-  await settle(20);
+  // Read at the callback: pipeline calls back after ws's 'close'.
   L.push(`destroyed=${ws.destroyed}`, `closed=${ws.closed}`, `bytes=${fs.readFileSync(f).length}`);
 });
 row('callback pipeline(rs, PassThrough, ws): cb, bytes', async (L) => {
@@ -42,7 +42,6 @@ row('callback pipeline(rs, PassThrough, ws): cb, bytes', async (L) => {
       },
     ),
   );
-  await settle(20);
   L.push(`bytes=${fs.readFileSync(f).length}`);
 });
 row('promises.pipeline(rs, async gen, ws)', async (L) => {

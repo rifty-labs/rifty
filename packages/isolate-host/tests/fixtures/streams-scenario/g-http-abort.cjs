@@ -164,30 +164,39 @@ for (const [what, pick] of SERVER) {
     },
   );
 }
-row('ClientRequest: addAbortSignal then abort', ['req', 'server'], ['req close'], (out, end) => {
-  handler = (req, res) => {
-    req.on('close', () => out('server', 'req close'));
-    req.resume();
-  };
-  const creq = request({ method: 'POST' });
-  const ac = new AbortController();
-  try {
-    addAbortSignal(ac.signal, creq);
-  } catch (e) {
-    out('req', `addAbortSignal threw ${e2s(e)}`);
-  }
-  creq.on('error', (e) => out('req', `error ${e2s(e)}`));
-  creq.on('close', () => {
-    out('req', `close destroyed=${creq.destroyed}`);
-    setTimeout(() => end('req close'), 50);
-  });
-  creq.write('a');
-  setTimeout(() => {
-    ac.abort();
-    out('req', `after abort destroyed=${creq.destroyed}`);
-  }, 20);
-  return () => creq.destroy();
-});
+// Ended on both closes: the server's comes after the client's, over the socket a loaded runner delays.
+row(
+  'ClientRequest: addAbortSignal then abort',
+  ['req', 'server'],
+  ['req close', 'server req close'],
+  (out, end) => {
+    handler = (req, res) => {
+      req.on('close', () => {
+        out('server', 'req close');
+        end('server req close');
+      });
+      req.resume();
+    };
+    const creq = request({ method: 'POST' });
+    const ac = new AbortController();
+    try {
+      addAbortSignal(ac.signal, creq);
+    } catch (e) {
+      out('req', `addAbortSignal threw ${e2s(e)}`);
+    }
+    creq.on('error', (e) => out('req', `error ${e2s(e)}`));
+    creq.on('close', () => {
+      out('req', `close destroyed=${creq.destroyed}`);
+      end('req close');
+    });
+    creq.write('a');
+    setTimeout(() => {
+      ac.abort();
+      out('req', `after abort destroyed=${creq.destroyed}`);
+    }, 20);
+    return () => creq.destroy();
+  },
+);
 server.listen({ port: 0, host: '127.0.0.1' }, () => {
   port = server.address().port;
   row('server.close()', ['cb'], ['close cb'], (out, end) =>
