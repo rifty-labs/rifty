@@ -37,6 +37,18 @@ export default {
       }));
       written.listen(0, '127.0.0.1', () => get(written.address().port, '/'));
       await require('node:events').once(written, 'close');
+      // The write's callback is on its way when the answer ends; the upload never does.
+      const stalled = http.createServer((q, s) => S.run('serve', () => {
+        q.on('error', () => {});
+        s.on('finish', () => console.log('finish', g())).on('close', () => console.log('response', g()));
+        S.run('admin', () => { stalled.close(() => console.log('stalled', g())); s.write('x', () => {}); });
+        S.run('last', () => s.end());
+      }));
+      stalled.listen(0, '127.0.0.1', () => {
+        const post = http.request({ host: '127.0.0.1', port: stalled.address().port, method: 'POST', agent: false }, (m) => m.on('end', () => post.destroy()).resume());
+        post.on('error', () => {}).write('half');
+      });
+      await require('node:events').once(stalled, 'close');
       const raw = require('node:net').createServer((k) => k.on('data', () => {
         S.run('/b', () => raw.close(() => { console.log('net, the closer', g() === '/b'); }));
         setTimeout(() => k.end('HTTP/1.1 200 OK\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n'), 5);

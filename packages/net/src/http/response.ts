@@ -9,7 +9,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, isUint8Array } from '@riftydev/io/internal';
+import { asyncContext, isUint8Array, runInFrame } from '@riftydev/io/internal';
 import {
   type OutgoingHeaderValue,
   OutgoingHeaders,
@@ -70,8 +70,8 @@ export class ServerResponse extends EventEmitter {
   #sent = false;
   /** `flushHeaders` puts the head on the wire at once; the first write goes at the end of its turn. */
   #headOut = false;
-  /** `end()` has been called. */
-  #ending = false;
+  /** The async context of `end()`: Node ends the exchange in it, and tells the server's `'close'`. */
+  #endFrame: typeof asyncContext.c = null;
   #flushed = false;
   #noBody = false;
   #needDrain = false;
@@ -395,9 +395,7 @@ export class ServerResponse extends EventEmitter {
   #give(bytes: number): void {
     this.#given += bytes;
     if (!(this.#given >= this.#length)) return;
-    // Node ends the exchange in `end()`: a store before it is not the one it tells `'close'` in.
-    if (this.#exchange)
-      ServerSocket.answered(this.#exchange.socket, this.#ending ? asyncContext.c : null);
+    if (this.#exchange) ServerSocket.answered(this.#exchange.socket, this.#endFrame);
     // A closed stream pulls no more: `'drain'` comes first.
     if (!this.#needDrain) this.#endBody();
   }
@@ -463,7 +461,8 @@ export class ServerResponse extends EventEmitter {
       // A drain listener may write the next batch or end the response.
       if (drain) this.emit('drain');
       for (const callback of callbacks) callback(null);
-      if (finish) this.emit('finish');
+      // An earlier write may have asked for this flush.
+      if (finish) runInFrame(this.#endFrame, this.emit, this, ['finish']);
     });
   }
 
@@ -566,7 +565,7 @@ export class ServerResponse extends EventEmitter {
     }
     if (!prepared) return this;
     const { bytes, done } = prepared;
-    this.#ending = true;
+    this.#endFrame = asyncContext.c;
     this.#sendHead();
     this.finished = true;
     if (this.destroyed || this.#cut) return this;
@@ -576,7 +575,7 @@ export class ServerResponse extends EventEmitter {
     // writable side now. Its callbacks and events still run on the next tick.
     if (!this.#needDrain) this.#finishBody();
     // Node's kernel takes what the client has not read yet.
-    else if (this.#exchange) ServerSocket.answered(this.#exchange.socket, asyncContext.c);
+    else if (this.#exchange) ServerSocket.answered(this.#exchange.socket, this.#endFrame);
     this.#scheduleFlush();
     return this;
   }
