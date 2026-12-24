@@ -30,6 +30,7 @@ const RENAMED = [
   'HideStackFramesError2',
   'Symbol2',
   'TypeError2',
+  'err2',
   'genericNodeError2',
   'require2',
 ];

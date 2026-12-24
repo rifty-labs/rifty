@@ -251,6 +251,11 @@ const ROWS = [
   ['weakmap-diff', () => [new WeakMap(), new WeakMap()]],
   ['weakset-diff', () => [new WeakSet(), new WeakSet()]],
   ['promise-diff', () => [Promise.resolve(1), Promise.resolve(1)]],
+  ['promise-forged-tag', () => [{ [Symbol.toStringTag]: 'Promise' }, { [Symbol.toStringTag]: 'Promise' }]],
+  ['promise-proxy', () => {
+    const p = Promise.resolve(1);
+    return [new Proxy(p, {}), new Proxy(p, {})];
+  }],
   ['promise-same', () => {
     const p = Promise.resolve(1);
     return [p, p];

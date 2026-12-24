@@ -1,5 +1,5 @@
 import { NotImplementedError, nodeInternals, primordials, registerBuiltin } from '@riftydev/io';
-import { inspect, readHistogramHook } from '@riftydev/io/internal';
+import { inspect } from '@riftydev/io/internal';
 import { assertCloneable, markAsUncloneable } from '../internal/clone-marks.ts';
 import createNodePerf from './perf/generated/node-perf.js';
 import { type Repeat, performanceBinding } from './perf/histogram-handle.ts';
@@ -142,10 +142,7 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     (id) => bindings[id] ?? gap(id),
     process,
   );
-  const { createHistogram, Histogram } = load('internal/histogram');
-  readHistogramHook(
-    (Histogram as { prototype: Record<symbol, object> }).prototype[customInspect] as object,
-  );
+  const { createHistogram } = load('internal/histogram');
   const { performance, Performance } = load('internal/perf/performance');
   const { PerformanceObserver, PerformanceObserverEntryList } = load('internal/perf/observe');
   const { PerformanceEntry } = load('internal/perf/performance_entry');

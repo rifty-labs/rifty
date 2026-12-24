@@ -318,6 +318,7 @@ export const STAGES = {
     'check:primordials-only',
     'check:node-event-target-drift',
     'check:node-transferable-drift',
+    'check:node-inspect-drift',
     'check:node-readline-drift',
     'check:node-builtin-exports-drift', // ADR-0621: needs Node 24.16.0, as CI's
     'check:node-cli-info-drift',
@@ -392,6 +393,7 @@ export const PROCESS_BLIND = new Set([
   'check:primordials-only',
   'check:node-event-target-drift',
   'check:node-transferable-drift',
+  'check:node-inspect-drift',
   'check:node-readline-drift',
   'check:node-builtin-exports-drift',
   'check:node-cli-info-drift',

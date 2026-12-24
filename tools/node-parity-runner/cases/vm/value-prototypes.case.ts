@@ -29,11 +29,12 @@ for (const src of [
   console.log(src, '|', names(value), '|', value instanceof Object,
     own && [typeof own.value, own.enumerable, own.writable, own.configurable].join(),
     own && value.constructor === own.value,
-    /^(new (?!DataView)|\\/)/.test(src) && [own.value.prototype === proto, value instanceof own.value].join());
+    own && value instanceof own.value, /^(new (?!DataView)|\\/)/.test(src) && own.value.prototype === proto);
 }
 console.log(util.format('%s', vm.runInNewContext('new Date(0)')));
 console.log(util.format('%s', vm.runInNewContext('new Error("m")')).split('\\n')[0]);
 console.log(util.format('%s', vm.runInNewContext('/a/g')), vm.runInNewContext('({ d: new Date(0), r: /a/, k: new (class K {}) })'));
+console.log(vm.runInNewContext('[[1, "a"], [], { a: [{}] }, function f() {}, () => 1]'), 1 instanceof vm.runInNewContext('Object'));
 console.log(util.inspect(vm.runInNewContext('new RangeError("m")')).split('\\n')[0]);
 for (const src of [
   'new Error("two\\\\nlines")', 'new RangeError()', 'class E extends Error { get name() { return "Own" } }; new E("m")',

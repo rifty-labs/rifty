@@ -1,10 +1,11 @@
 /** Node timers, scheduled one host turn at a time. */
 import { primordials, resistingOnceOptions } from '@riftydev/io';
 import {
+  type InspectOptions,
   asyncContext,
   bindFrame,
+  inspect,
   installedProxyIdentity,
-  timeoutInspect,
 } from '@riftydev/io/internal';
 import { AbortError } from '../internal/abort-error.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
@@ -363,7 +364,12 @@ class Timeout {
     // biome-ignore lint/complexity/noThisInStatic: a class self-reference makes esbuild name it _Timeout in guest errors.
     const proto = this.prototype;
     Object.defineProperty(proto, customInspect, {
-      value: timeoutInspect,
+      // Node v24 internal/timers.
+      value: {
+        [customInspect](this: object, _: number, options: InspectOptions): string {
+          return inspect(this, { ...options, depth: 0, customInspect: false });
+        },
+      }[customInspect],
       configurable: true,
       writable: true,
     });

@@ -7,11 +7,9 @@
  * each set's own (ADR-0661 §3).
  *
  * - `primordials`: this io copy's one object, Node's own `per_context/primordials.js`.
- * - `internal/util/inspect`: rifty's `inspect`/`format`, captured by {@link bindNodeInternalsUtil}
+ * - `internal/util/inspect`: the realm's (`repl/inspect.ts`), captured by {@link bindNodeInternalsUtil}
  *   before guest code; a guest's later `util.inspect = …` reaches no message (Node's internal inspect
- *   is not the public slot). `inspect(value, { depth: -1 })` (the MaxListeners warning's emitter,
- *   `ERR_INVALID_ARG_TYPE`'s object without a constructor name) is {@link emitterName}, not rifty's
- *   public inspect. Unbound (a host-side realm), a message names the value by its constructor.
+ *   is not the public slot). Unbound (a host-side realm), a message names the value by its constructor.
  */
 import { Buffer } from '../buffer.ts';
 import { loadBuiltin } from '../builtin-registry.ts';
@@ -57,7 +55,7 @@ interface UtilFns {
   readonly format: Fn;
 }
 let util: UtilFns | undefined;
-/** rifty's `util.inspect`/`format` as Node's internal ones, captured now; called before guest code. */
+/** `util.inspect`/`format` as Node's internal ones, captured now; called before guest code. */
 export function bindNodeInternalsUtil(u: {
   readonly inspect: unknown;
   readonly format: unknown;
@@ -82,62 +80,9 @@ export const hostSideUtil: UtilFns = {
     return out;
   },
 };
-/**
- * Node's `isInstanceof` over `value`'s collected chain: a `Symbol.hasInstance` of the guest is called
- * (read live, as Node), the default one compares prototypes; no throw.
- */
-function isInstance(chain: readonly object[], ctor: { prototype: unknown }): boolean {
-  try {
-    const key = P().SymbolHasInstance;
-    const has = P().ReflectGet(ctor, key);
-    if (has !== undefined && has !== null && has !== P().ReflectGet(P().FunctionPrototype, key))
-      return P().Boolean(ReflectApply(has as Fn, ctor, [chain[0]]));
-    const { prototype } = ctor;
-    for (let i = 1; i < chain.length; i++) if (chain[i] === prototype) return true;
-  } catch {
-    // Node's: not an instance.
-  }
-  return false;
-}
-/** A longer chain is not walked: a Proxy's `getPrototypeOf` can return itself, or never end. */
-const MAX_CHAIN = 1000;
-/**
- * `[Name]` of an object by Node's `getConstructorName` rule (v24.16.0 `internal/util/inspect`) without
- * its `wellKnownPrototypes` shortcut: the first own data `constructor` up the chain that is a named
- * function `value` is an instance of. So a guest that altered a built-in prototype's `constructor` or
- * `Symbol.hasInstance` sees another name and one call of its `hasInstance` (declared, ADR-0580, with
- * Node's type-specific prints). Reads no keys. A trap (or a `name` getter) that throws reaches no
- * caller, a chain past {@link MAX_CHAIN} is not followed: `[Object]`.
- */
-export function emitterName(value: object): string {
-  const chain: object[] = [];
-  try {
-    for (let o: object | null = value; o !== null; o = P().ObjectGetPrototypeOf(o)) {
-      if (chain.length === MAX_CHAIN) return '[Object]';
-      P().ArrayPrototypePush(chain, o);
-    }
-    for (let i = 0; i < chain.length; i++) {
-      const own = P().ObjectGetOwnPropertyDescriptor(chain[i] as object, 'constructor');
-      const ctor: unknown = own?.value;
-      if (typeof ctor === 'function' && ctor.name !== '' && isInstance(chain, ctor))
-        return `[${P().String(ctor.name)}]`;
-    }
-  } catch {
-    return '[Object]';
-  }
-  return chain.length === 1 ? '[Object: null prototype]' : '[Object <Complex prototype>]';
-}
-/** `internal/util/inspect`'s `inspect`/`format`: rifty's, but `depth: -1` ({@link emitterName}). */
+/** `internal/util/inspect`'s `inspect`/`format`: the bound ones, asked at the call. */
 export const utilBinding: UtilFns = {
-  inspect: (...args) => {
-    const value = args[0];
-    if (
-      (args[1] as { depth?: unknown } | undefined)?.depth === -1 &&
-      (typeof value === 'function' || (typeof value === 'object' && value !== null))
-    )
-      return emitterName(value);
-    return ReflectApply((util ?? hostSideUtil).inspect, undefined, args);
-  },
+  inspect: (...args) => ReflectApply((util ?? hostSideUtil).inspect, undefined, args),
   format: (...args) => ReflectApply((util ?? hostSideUtil).format, undefined, args),
 };
 

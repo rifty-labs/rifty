@@ -12,6 +12,7 @@ export const INTERNALS = {
     'codes',
     'genericNodeError',
     'hideStackFrames',
+    'isStackOverflowError',
     'kEnhanceStackBeforeInspector',
   ],
   'internal/validators': [

@@ -5,15 +5,15 @@ title: "util.inspect prints no extra string keys of a typed array longer than 2^
 created: 2026-12-01
 why: Node prints `buf.foo = 1` at any length; no pure-JS route on V8 lists a typed array's non-index keys without one string per index, so rifty lists none past the dense limit
 sources: ["PR #515", docs/backlog/runtime-js/reference/inspect-long-typed-array-extra-keys/evidence.md, docs/public/compat/process.md, docs/public/compat/isolate-host.md]
-code: [packages/runtime-js/src/repl/inspect.ts]
+code: [packages/io/src/repl/engine-details.ts]
 ---
 
 ## Context
 
-`repl/inspect.ts` `DENSE_KEYS_LIMIT` (2^16): a longer dense array or typed array is not asked for its string
+`engine-details.ts` `DENSE_KEYS_LIMIT` (2^16): a longer dense array or typed array is not asked for its string
 keys (typed arrays since PR #515; were enumerated at any length, 8 MiB ended an isolate run by memory).
 Lost in print: own string keys of a Buffer past 2^16 elements (printed before #515, up to 7 MiB in the
-isolate); of another typed array past 2^16, their part of `N more keys` (the count is `length - 30`). Node
+isolate) and of any other array or typed array past it. Node
 v24.16.0 `util.inspect(Object.assign(Buffer.alloc(65537), { foo: 1 }))` ends `… 65487 more bytes, foo: 1>`.
 Pinned: `packages/runtime-js/src/repl/inspect-typed-array-keys.test.ts` «declared».
 

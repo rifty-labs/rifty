@@ -120,7 +120,7 @@ const hostEventTarget = (host: Host): NodeEventTarget => ({
 
 /**
  * What `AsyncResource` reads of Node's `internal/async_hooks` where no hook is enabled (rifty has no
- * `createHook`, backlog runtime-js/async-hooks-silent-stubs). Its ids are never shown:
+ * `createHook`, backlog runtime-js/async-hooks-silent-stubs). Its ids print as 0;
  * `asyncId()`/`triggerAsyncId()` throw by name (`util/async-resource.ts`).
  */
 const asyncHooksBinding = (): Mod => {
@@ -129,8 +129,8 @@ const asyncHooksBinding = (): Mod => {
   const id = (): number => 0;
   return {
     symbols: {
-      async_id_symbol: P().Symbol('asyncId'),
-      trigger_async_id_symbol: P().Symbol('triggerAsyncId'),
+      async_id_symbol: P().Symbol('async_id_symbol'),
+      trigger_async_id_symbol: P().Symbol('trigger_async_id_symbol'),
     },
     newAsyncId: id,
     getDefaultTriggerAsyncId: id,

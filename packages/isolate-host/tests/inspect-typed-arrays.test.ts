@@ -8,10 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
 import { nodeEval } from './support.ts';
 
-/** Node's text on one line: rifty breaks no lines (`runtime-js/util-surface-completions`). */
-const oneLine = (text: string): string =>
-  text.replace(/\n +/gu, ' ').replace(/\n(?=[}\])])/gu, ' ');
-
 const KINDS = [
   'Int8Array',
   'Uint8Array',
@@ -41,52 +37,36 @@ describe('isolate: a value holding a long typed array', () => {
       try { new (require('events'))().emit('error', body); } catch (e) { console.log(e.message); }`;
     const node = await nodeEval(code);
     const guest = await runCode(code);
-    expect(guest).toMatchObject({ exitCode: 0, stdout: oneLine(node.stdout) });
-    expect(guest.stderr).toBe(oneLine(node.stderr));
+    expect(guest).toMatchObject({ exitCode: 0, stdout: node.stdout });
+    expect(guest.stderr).toBe(node.stderr);
   });
 
-  it.each(KINDS)('%s of 64 MiB: rifty’s declared line', { timeout: 60_000 }, async (kind) => {
-    const guest = await runCode(`
-      if (typeof ${kind} === 'undefined') { console.log('absent'); } else {
-        const v = new ${kind}((64 << 20) / ${kind}.BYTES_PER_ELEMENT);
-        console.log({ v });
-        console.log(v.length);
-      }`);
+  it.each(KINDS)('%s of 64 MiB: Node’s line', { timeout: 60_000 }, async (kind) => {
+    const code = `
+      const v = new ${kind}((64 << 20) / ${kind}.BYTES_PER_ELEMENT);
+      console.log({ v });`;
+    const guest = await runCode(code);
     expect(guest.exitCode, guest.termination).toBe(0);
-    if (guest.stdout === 'absent\n') return;
-    const zero = kind.startsWith('Big') ? '0n' : '0';
-    const items = Array.from({ length: 30 }, (_, i) => `${i}: ${zero}`).join(', ');
-    const [line, length] = guest.stdout.split('\n');
-    expect(line).toBe(`{ v: ${kind} { ${items}, ... ${Number(length) - 30} more keys } }`);
+    expect(guest.stdout).toBe((await nodeEval(code)).stdout);
   });
 
   it.each([
     ['Array.from throws', "Array.from = () => { throw new Error('pf'); };"],
     ['Array.from lies', "Array.from = () => ['0', '1'];"],
-    // Values print through the live `String` at any length, as before
-    // (`runtime-js/post-guest-paths-use-replaceable-intrinsics`); keys do not.
-    ['String lies', "globalThis.String = function () { return 'zz'; };", 'zz'],
+    ['String lies', "globalThis.String = function () { return 'zz'; };"],
     [
       'an accessor at an index of Array.prototype',
       "Object.defineProperty(Array.prototype, '3', { configurable: true, get: () => 'x', set() {} });",
     ],
     ['every object iterable', 'Object.prototype[Symbol.iterator] = function* () { yield 7; };'],
-  ])(
-    'a guest’s replaced intrinsic (%s): the same line',
-    { timeout: 60_000 },
-    async (_, poison, value = '0') => {
-      const print = 'console.log(new Uint8Array(65537)); console.log(Buffer.alloc(65537));';
-      const plain = await runCode(print);
-      expect(plain.stdout).toMatch(
-        /^Uint8Array \{ 0: 0, .*, 29: 0, \.\.\. 65507 more keys \}\n<Buffer 00 /u,
-      );
-      expect(await runCode(`${poison} ${print}`)).toMatchObject({
-        stdout: plain.stdout.replace(/(?<=\d: )0/gu, value),
-        stderr: '',
-        exitCode: 0,
-      });
-    },
-  );
+  ])('a guest’s replaced intrinsic (%s): Node’s lines', { timeout: 60_000 }, async (_, poison) => {
+    const print = 'console.log(new Uint8Array(65537)); console.log(Buffer.alloc(65537));';
+    expect(await runCode(`${poison} ${print}`)).toMatchObject({
+      stdout: (await nodeEval(`${poison} ${print}`)).stdout,
+      stderr: '',
+      exitCode: 0,
+    });
+  });
 
   it('a fatal error holding one: the run ends by the error', { timeout: 60_000 }, async () => {
     const guest = await runCode(
@@ -94,6 +74,9 @@ describe('isolate: a value holding a long typed array', () => {
     );
     expect(guest.termination).toBeUndefined();
     expect(guest.exitCode).toBe(1);
-    expect(guest.stderr).toMatch(/body: <Buffer 00 00 .* 67108814 more bytes>/u);
+    // Node's report runs no custom inspector, Buffer's included.
+    expect(guest.stderr).toMatch(
+      /\n {2}body: Buffer\(67108864\) \[Uint8Array\] \[\n[\s\S]*\.\.\. 67108764 more items\n/u,
+    );
   });
 });

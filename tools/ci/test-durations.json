@@ -380,7 +380,6 @@
     "[conformance] › tests/conformance/builtins/stream.test.ts": 0.1,
     "[conformance] › tests/conformance/builtins/string-decoder.test.ts": 0.1,
     "[conformance] › tests/conformance/builtins/timers-promises.test.ts": 0.2,
-    "[conformance] › tests/conformance/builtins/util-format-percent-s-declared.test.ts": 0.4,
     "[conformance] › tests/conformance/builtins/util.test.ts": 0.3,
     "[conformance] › tests/conformance/builtins/vfs-boot.test.ts": 0.1,
     "[conformance] › tests/conformance/builtins/vm-webpack-context-options.test.ts": 0.3,
