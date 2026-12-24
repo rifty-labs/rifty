@@ -670,10 +670,10 @@ describe('Shell VFS mutation guard', () => {
               path: '/repo',
               prepare: [
                 '.git/objects',
-                '.git/refs/remotes',
-                '.git/refs/tags',
-                '.git/shallow',
+                '.git/refs',
                 '.git/packed-refs',
+                '.git/shallow',
+                '.git/FETCH_HEAD',
               ],
             },
           ],

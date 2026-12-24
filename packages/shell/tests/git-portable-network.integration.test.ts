@@ -240,10 +240,10 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
             path: '/workspace/repo',
             prepare: [
               '.git/objects',
-              '.git/refs/remotes',
-              '.git/refs/tags',
-              '.git/shallow',
+              '.git/refs',
               '.git/packed-refs',
+              '.git/shallow',
+              '.git/FETCH_HEAD',
             ],
           },
         ],
