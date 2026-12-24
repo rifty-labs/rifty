@@ -10,11 +10,11 @@
  */
 import { VfsError } from './errors.ts';
 
-const { apply } = Reflect;
-const uncurry =
-  <T, A extends unknown[], R>(fn: (this: T, ...args: A) => R) =>
-  (self: T, ...args: A): R =>
-    apply(fn, self, args);
+const call = Function.prototype.call;
+const bind = Function.prototype.bind;
+/** A bound `call` (as `vfs-nodes.ts`): no rest array per call. */
+const uncurry = <T, A extends unknown[], R>(fn: (this: T, ...args: A) => R) =>
+  bind.call(call, fn) as (self: T, ...args: A) => R;
 const NativeArray = Array;
 const ArrayPrototype = NativeArray.prototype;
 const ObjectFreeze = Object.freeze;
@@ -71,6 +71,19 @@ export function isAbsolute(p: string): boolean {
   return strStartsWith(p, '/');
 }
 
+/**
+ * Whether a `/`-led path holds a `.` or `..` segment: each `/.` checked, nothing split. Indexes
+ * stay below `p.length` (past it a string index reads `String.prototype`).
+ */
+function hasDotSegment(p: string): boolean {
+  const end = p.length;
+  for (let i = strIndexOf(p, '/.'); i !== -1; i = strIndexOf(p, '/.', i + 1)) {
+    if (i + 2 === end || p[i + 2] === '/') return true;
+    if (p[i + 2] === '.' && (i + 3 === end || p[i + 3] === '/')) return true;
+  }
+  return false;
+}
+
 export function normalizePath(p: string): string {
   assertString(p);
   if (p === '' || p === '.') return '/';
@@ -78,18 +91,13 @@ export function normalizePath(p: string): string {
   // path is returned untouched — no split/stack alloc. Absolute-only by
   // design; relative inputs fall through to the slow path unchanged.
   if (p === '/') return '/';
-  if (strStartsWith(p, '/') && !strEndsWith(p, '/') && !strIncludes(p, '//')) {
-    let dotted = false;
-    const parts = splitSlash(strSlice(p, 1));
-    for (let i = 0; i < parts.length; i++) {
-      const seg = parts[i];
-      if (seg === '.' || seg === '..') {
-        dotted = true;
-        break;
-      }
-    }
-    if (!dotted) return p;
-  }
+  if (
+    strStartsWith(p, '/') &&
+    !strEndsWith(p, '/') &&
+    !strIncludes(p, '//') &&
+    !hasDotSegment(p)
+  )
+    return p;
   const absolute = strStartsWith(p, '/');
   const parts = splitSlash(p);
   const stack = new NullArray<string>();
