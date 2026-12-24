@@ -443,6 +443,17 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         if (state.stateWork === undefined) state.report(KIND.memory, new Uint8Array(0));
         else state.refuse(state.stateWork);
       },
+      memoryUsage: () => {
+        const heap = isolate.getHeapStatisticsSync();
+        const buffers = heap.externally_allocated_size;
+        return {
+          rss: heap.total_physical_size + heap.malloced_memory + buffers,
+          heapTotal: heap.total_heap_size,
+          heapUsed: heap.used_heap_size,
+          external: buffers,
+          arrayBuffers: buffers,
+        };
+      },
       // The guest bundle checked all this; checked again: an escaped guest is not trusted here.
       call: (index, bytes) => {
         if (state.reported || state.cancelled || state.stateWork !== undefined) return 0;
