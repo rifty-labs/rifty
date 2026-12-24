@@ -1381,12 +1381,8 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
     const author = await identityFrom(g, ctx.env);
-    const res = await g.merge({
-      theirs,
-      author,
-      committer: committerFrom(ctx.env, author),
-      cwd: ctx.cwd,
-    });
+    const committer = committerFrom(ctx.env, author);
+    const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
     else if (res.mergeCommit) ctx.stdout.write(`Merge made by the 'ort' strategy.\n`);
