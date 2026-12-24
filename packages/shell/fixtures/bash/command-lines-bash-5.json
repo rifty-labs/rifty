@@ -2734,6 +2734,21 @@
       }
     },
     {
+      "id": "brace-redirect-text",
+      "command": "echo a > {b..b.{a,b}}; echo b > {a.b{c,d}..e}; echo c > {f,}; ls",
+      "setup": {},
+      "bash": {
+        "stdout": "f\n{a.b{c,d}..e}\n{b..b.{a,b}}\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "c\n",
+          "{a.b{c,d}..e}": "b\n",
+          "{b..b.{a,b}}": "a\n"
+        }
+      }
+    },
+    {
       "id": "brace-copy",
       "command": "echo 1 > a.txt; cp a.txt{,.bak}; cat a.txt.bak",
       "setup": {},

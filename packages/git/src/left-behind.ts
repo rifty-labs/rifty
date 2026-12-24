@@ -1,3 +1,4 @@
+import { NotImplementedError } from '@riftydev/io';
 import git, { type CommitObject } from 'isomorphic-git';
 import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
@@ -34,17 +35,23 @@ export async function commitsLeftBehind(
 /** The commit `oid` is or, if it is a tag, stands for. */
 export async function commitUnder(repo: History, oid: string): Promise<string | undefined> {
   const { fs, dir, cache } = repo;
+  if (cache.commits?.has(oid)) return oid;
   const { type, object } = await git.readObject({ fs, dir, cache, oid });
   if (type === 'tag') return commitUnder(repo, (object as { object: string }).object);
-  return type === 'commit' ? oid : undefined;
+  if (type !== 'commit') return undefined;
+  cache.commits ??= new Map();
+  cache.commits.set(oid, object as CommitObject);
+  return oid;
 }
 
 /** Commits whose parents were not fetched: git reads them as having none. */
 export async function shallowOf({ fs, dir }: { fs: GitFs; dir: string }): Promise<string> {
   const path = `${await gitdirOf(fs, dir)}/shallow`;
   const text = String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
-  for (const line of text.match(/.*\n|.+$/g) ?? []) {
-    if (!/^[0-9a-f]{40}/i.test(line)) throw new Error(`bad shallow line: ${line}`);
+  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+    // git prints a control character as `?`.
+    if (!/^[0-9a-f]{40}/i.test(line))
+      throw new Error(`bad shallow line: ${line.replace(/\r/g, '?')}`);
   }
   return text.toLowerCase();
 }
@@ -55,18 +62,22 @@ export const aheadBehind = async (repo: History, one: string, other: string) =>
 
 /** Parsed once for all branches a list compares. */
 export async function commitOf(repo: History, oid: string): Promise<CommitObject> {
-  const { fs, dir, refs, cache } = repo;
+  const { fs, dir, cache } = repo;
   cache.commits ??= new Map();
   const known = cache.commits.get(oid);
   if (known) return known;
-  // `git replace`: another commit stands for this one.
-  const at = refs.get(`refs/replace/${oid}`)?.oid ?? oid;
-  const { commit } = await git.readCommit({ fs, dir, cache, oid: at });
+  const { commit } = await git.readCommit({ fs, dir, cache, oid });
   cache.commits.set(oid, commit);
   return commit;
 }
 
 async function reader(repo: History): Promise<ReadCommit> {
+  // By them git gives a commit other parents.
+  const grafts = `${await gitdirOf(repo.fs, repo.dir)}/info/grafts`;
+  const other =
+    [...repo.refs.keys()].find((ref) => ref.startsWith('refs/replace/')) ??
+    ((await repo.fs.promises.lstat(grafts).catch(absentOnProbe)) && 'info/grafts');
+  if (other) throw new NotImplementedError('git.replace', `a history changed by ${other}`);
   const shallow = await shallowOf(repo);
   return async (oid, needed) => {
     try {

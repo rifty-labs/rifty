@@ -142,6 +142,12 @@ it.each([
   },
 );
 
+it('a commit a week older than its parent is not passed over', async () => {
+  // 0, dated a week after, is an ancestor of 2.
+  const { read } = history([`${7 * 86_400}`, '0 0', '0 1']);
+  expect(await leftBehind('0', ['2'], read)).toEqual([]);
+});
+
 it('reads no further than a short unrelated branch goes', async () => {
   // 10000 <- … <- 10049 is unrelated, as new as the last fifty of the line; 10050 is ours.
   const short = Array.from(

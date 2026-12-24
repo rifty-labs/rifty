@@ -274,6 +274,7 @@ const CASES = [
   ],
   ['brace-command', '{echo,a,b}; X={a,b} echo c'],
   ['brace-redirect', 'echo a > {a,b}; echo b > c{,}; echo d > {e}; cat <<< {a,b}'],
+  ['brace-redirect-text', 'echo a > {b..b.{a,b}}; echo b > {a.b{c,d}..e}; echo c > {f,}; ls'],
   ['brace-copy', 'echo 1 > a.txt; cp a.txt{,.bak}; cat a.txt.bak'],
   ['assign-append', 'X=a; X+=b; echo $X'],
   ['tilde', 'echo ~ ~/x "~" a~ X=~/b:~/c; Y=~/d:~; echo $Y'],

@@ -450,17 +450,29 @@ const CUT: Record<string, (r: Repo) => void> = {
   '.git/shallow is empty': shallow(() => ''),
   '.git/shallow is no list': shallow(() => 'garbage\n'),
   '.git/shallow has an empty line': shallow((oid) => `${oid}\n\n`),
-  'main is replaced by a commit without parents': (r) => {
-    apart(r);
-    r.git('replace', '--graft', 'main');
-  },
-  'topic is replaced by a commit main has not': (r) => {
-    apart(r);
-    r.git('replace', 'topic', 'side');
-  },
+  '.git/shallow is no list and ends in a CR': shallow(() => 'garbage\r'),
+  '.git/shallow has CRLF': shallow((oid) => `${oid}\r\n`),
 };
 it.each(Object.keys(CUT))('%s: ahead, behind, merged', async (name) => {
   for (const form of ['branch -vv', 'branch -d topic']) await same(form, CUT[name]);
+});
+
+it.each<[string, (r: Repo) => void]>([
+  ['refs/replace/', (r) => r.git('replace', '--graft', 'main')],
+  ['info/grafts', (r) => r.write('.git/info/grafts', '')],
+])('%s, other parents for a commit: refused, nothing changes', async (what, change) => {
+  const setup = (r: Repo) => {
+    apart(r);
+    r.git('checkout', '-q', '--detach', 'topic');
+    change(r);
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
+    const { rifty } = await both(setup, line);
+    expect(rifty.err).toContain('git.replace');
+    expect(rifty.err).toContain(what);
+    expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
+  }
 });
 
 const TORN: Record<string, [refused: string, setup: (r: Repo) => void]> = {

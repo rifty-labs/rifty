@@ -1,7 +1,6 @@
 /**
  * bash brace expansion: `{a,b}`, `{1..5}`, before every other expansion. Syntactic: what is quoted
- * or expanded later is one opaque item. Unmatched braces are text as live bash has them; in a
- * redirect bash reads a few of them otherwise.
+ * or expanded later is one opaque item. Unmatched braces are text as live bash has them.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Part, Word } from './script-tree.ts';
@@ -63,7 +62,8 @@ interface Group {
 }
 
 /** What bash takes for a range at first, and leaves as it stands when it is none. */
-const LIKE_RANGE = /^(?:[+-]?\d(?:(?!\.\.).)*\.\.[+-]?\d|[a-zA-Z]\.\.[a-zA-Z]\.)/su;
+const LIKE_RANGE =
+  /^(?:[+-]?\d(?:(?!\.\.).)*\.\.[+-]?\d|[a-zA-Z](?=\.)(?:(?!\.\.).)*\.\.[a-zA-Z](?:\.|$))/su;
 
 /** The group that the `{` at `open` begins; `undefined` when that `{` is text. */
 function groupAt(items: readonly Item[], open: number, end: number): Group | undefined {
