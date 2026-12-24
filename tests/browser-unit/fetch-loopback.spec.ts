@@ -43,7 +43,7 @@ await once(server, 'message');
 for (const client of ['http', 'fetch', 'http', 'fetch'])
   await new Promise((resolve) =>
     execFile(process.execPath, [client + '.mjs'], (err, stdout, stderr) => {
-      console.log(client, err?.code ?? 0, stdout.trim(), stderr);
+      console.log([client, err?.code ?? 0, stdout.trim(), stderr].join(' '));
       resolve();
     }),
   );
