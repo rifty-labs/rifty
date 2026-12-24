@@ -91,11 +91,14 @@ export {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_PREFIX_RE,
   PREVIEW_LOCAL_HOST,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  isPreviewUpstreamResponse,
   normalizePreviewPrefix,
   previewPrefixPattern,
   buildPreviewPath,
   synthesizePreviewUrl,
   parsePreviewPath,
+  type PreviewTransportErrorSource,
 } from './preview-protocol.ts';
 export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from './process-exit.ts';
 export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from './signals.ts';

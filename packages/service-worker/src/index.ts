@@ -52,7 +52,15 @@ export {
   SW_PREVIEW_READY,
   SW_PREVIEW_REQUEST,
   SW_ROUTING_VERSION,
+  getSwTransportErrorToken,
+  recordSwTransportErrorToken,
 } from './protocol.ts';
+export {
+  verifyPreviewUpstreamResponse,
+  type SwTokenContainer,
+  type SwTokenController,
+  type VerifyPreviewUpstreamOptions,
+} from './transport-provenance.ts';
 export type {
   SwPingFrame,
   SwPongFrame,

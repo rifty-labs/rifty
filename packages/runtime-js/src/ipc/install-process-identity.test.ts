@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { NODE_ENTRY_BOOTSTRAP_PROTOCOL } from '../builtins/node-entry-runtime-config.ts';
 import { installNodeProcessShim } from './install-process.ts';
 
-const originalProcess = (globalThis as { process?: unknown }).process;
+// The live Node's: `installNodeProcessShim()` replaces `globalThis.process`, so expectations read this.
+const originalProcess = process;
 
 function spec(
   ipcPort?: MessagePort,
@@ -50,13 +51,15 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
     // Exact cowsay/yargs trigger: reading .electron on undefined versions → TypeError
     expect(proc.versions).toBeDefined();
     expect(Object.hasOwn(proc.versions, 'node')).toBe(true);
-    expect(proc.versions.node).toBe('24.0.0');
+    expect(proc.versions.node).toBe(originalProcess.versions.node);
+    expect(proc.versions.zlib).toBe(originalProcess.versions.zlib);
+    expect(Object.keys(proc.versions)).toStrictEqual(['node', 'v8', 'zlib', 'rifty']);
     expect(proc.versions.electron).toBeUndefined();
   });
 
   it('exposes all Node identity fields', () => {
     const proc = installNodeProcessShim(spec());
-    expect(proc.version).toBe('v24.0.0');
+    expect(proc.version).toBe(originalProcess.version);
     expect(proc.platform).toBe('rifty');
     expect(proc.arch).toBe('wasm32');
     expect(proc.argv0).toBe('rifty');
@@ -220,18 +223,15 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
     expect(proc.stderr).toMatchObject({ isTTY: true, columns: 132, rows: 44 });
   });
 
-  it('exposes the exact isolated Node v24.0.0 release identity (ADR-0345)', () => {
+  it('exposes the exact isolated release identity of the live Node (ADR-0345)', () => {
     const first = installNodeProcessShim(spec());
     const second = installNodeProcessShim(spec());
-    const expected = {
-      name: 'node',
-      sourceUrl: 'https://nodejs.org/download/release/v24.0.0/node-v24.0.0.tar.gz',
-      headersUrl: 'https://nodejs.org/download/release/v24.0.0/node-v24.0.0-headers.tar.gz',
-    };
+    // The parity oracle: the Node this suite runs on.
+    const expected = { ...originalProcess.release };
 
     expect(first.release).toStrictEqual(expected);
     expect(first.release).not.toBe(second.release);
-    expect(Reflect.ownKeys(first.release)).toStrictEqual(['name', 'sourceUrl', 'headersUrl']);
+    expect(Reflect.ownKeys(first.release)).toStrictEqual(Reflect.ownKeys(originalProcess.release));
     expect(Object.getPrototypeOf(first.release)).toBe(Object.prototype);
     expect(Object.getOwnPropertyDescriptor(first, 'release')).toStrictEqual({
       value: first.release,

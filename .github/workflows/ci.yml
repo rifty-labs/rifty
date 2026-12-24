@@ -218,7 +218,10 @@ jobs:
       - if: ${{ !cancelled() && matrix.suite == 'run' && matrix.shard == 1 }}
         timeout-minutes: 10
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-host-load 1/1 --project host-load
+      # 9 min median, 13 the slowest of 104 (2026-12-24). Bounds a hung file (the log's `start` lines
+      # without an end name it); a lost runner may not enforce it (#932).
       - if: matrix.suite == 'isolate-host'
+        timeout-minutes: 25
         run: pnpm exec node tools/ci/run-vitest-shard.mjs isolate-host ${{ matrix.shard }}/${{ matrix.shardTotal }} --project isolate-host
       - if: matrix.suite == 'parity'
         run: pnpm test:parity
