@@ -3,8 +3,9 @@
  * owner PreviewRegistry after its Service Worker bridge proof.
  *
  * Two-step readiness so the pill never lies:
- *   1. Poll the published URL until `ok` — proves the server is up and
- *      the SW bridge round-trips a *subresource* request (what M7 e2e exercises).
+ *   1. Poll the published URL until an upstream server responds — proves the
+ *      server is up and the SW bridge round-trips a *subresource* request
+ *      (including real upstream non-2xx responses like Vite's 403).
  *   2. Point the iframe at the route and check the nav actually *committed*
  *      (frame left `about:blank`). A sub-frame nav can abort on commit even
  *      when the subresource fetch succeeds, so report `live` only on a real
@@ -33,7 +34,11 @@ import {
 } from 'solid-js';
 import { copyToClipboard } from '../glue/clipboard.ts';
 import { Icon } from './icons.tsx';
-import { openPreviewTab, runPreviewFrameWarmup } from './preview-panel-core.ts';
+import {
+  openPreviewTab,
+  previewPrefixFromUrl,
+  runPreviewFrameWarmup,
+} from './preview-panel-core.ts';
 
 export interface PreviewPanelEntry {
   readonly port: number;
@@ -47,9 +52,9 @@ export interface PreviewPanelTarget {
   readonly frame: HTMLIFrameElement;
 }
 
-// `unreachable` = the route never answered ok (dev server down); `error` = the
-// route responded but the in-page frame didn't commit. Distinct so the overlay
-// never claims a running server it hasn't observed.
+// `unreachable` = the route never got an upstream response (dev server down);
+// `error` = the route responded but the in-page frame didn't commit. Distinct so
+// the overlay never claims a running server it hasn't observed.
 type Phase = 'starting' | 'live' | 'error' | 'unreachable';
 
 // Which port the switcher should show given the live set + current selection
@@ -178,10 +183,11 @@ export function PreviewPanel(props: {
   // stale loop writing state after unmount / a later run. Probe/navigate hook
   // semantics live in preview-panel-core.ts; this effect only binds them.
   createEffect(() => {
-    const url = previewUrl();
+    const entry = selectedEntry();
+    const url = entry?.url;
     retry();
     setPhase('starting');
-    if (url === undefined) {
+    if (url === undefined || entry === undefined) {
       frame = undefined;
       wakeWarmup = null;
       return;
@@ -198,6 +204,8 @@ export function PreviewPanel(props: {
         }),
       fireWake: () => wakeWarmup?.(),
       isAlive: () => alive,
+      serviceWorker: globalThis.navigator?.serviceWorker ?? null,
+      previewPrefix: previewPrefixFromUrl(url, entry.port),
     }).then((result) => {
       if (result !== 'cancelled') setPhase(result);
     });

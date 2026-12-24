@@ -16,6 +16,8 @@
  * routing-skew.
  */
 
+import type { PreviewTransportErrorSource } from '@riftydev/io';
+
 /**
  * Wire-frame data version. Stamped onto every outgoing frame and validated
  * by the receiver at decode time. Pins the shape of every interface in this
@@ -75,7 +77,8 @@ export const SW_FRAME_VERSION = '1';
  * {@link SW_FRAME_VERSION}.
  */
 // '7': one configurable preview pathname across producers/consumers (ADR-0409).
-export const SW_ROUTING_VERSION = '7';
+// '8': per-SW-instance transportErrorToken on SW_PONG (refreshed across SW idle restarts) + out-of-band SerializedResponse.transportError provenance.
+export const SW_ROUTING_VERSION = '8';
 
 export const SW_PING = '__rifty_sw_ping__';
 export const SW_PONG = '__rifty_sw_pong__';
@@ -111,6 +114,8 @@ export interface SwPongFrame {
   from: 'service-worker';
   /** Captured SW configuration; omitted means /preview/ (ADR-0409). */
   previewPrefix?: string;
+  /** Per-SW-instance random nonce stamped on rifty-synthesized 502/503 responses (omitted for untrusted preview document clients). */
+  transportErrorToken?: string;
 }
 
 /**
@@ -168,6 +173,56 @@ export interface SerializedResponse {
   statusText: string;
   headers: Record<string, string>;
   body?: ReadableStream<Uint8Array> | Uint8Array | null;
+  /** Out-of-band provenance when rifty synthesized this response (no upstream guest response). */
+  transportError?: PreviewTransportErrorSource;
+}
+
+/** Generate a fresh per-SW-instance random nonce for preview transport-error provenance. */
+export function createTransportErrorToken(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+interface ProvenSwTokenEntry {
+  readonly token: string;
+  readonly previewPrefix?: string;
+}
+
+function provenTransportErrorTokens(): WeakMap<object, ProvenSwTokenEntry> {
+  const key = Symbol.for('rifty.service-worker.proven-transport-error-tokens.v2');
+  const host = globalThis as { [key: symbol]: WeakMap<object, ProvenSwTokenEntry> | undefined };
+  host[key] ??= new WeakMap();
+  return host[key];
+}
+
+/** Record the proven per-SW-instance transport-error nonce (and optional previewPrefix) for an active SW controller. */
+export function recordSwTransportErrorToken(
+  controller: object,
+  token: string,
+  previewPrefix?: string,
+): void {
+  provenTransportErrorTokens().set(
+    controller,
+    previewPrefix === undefined ? { token } : { token, previewPrefix },
+  );
+}
+
+/** Read the proven per-SW-instance transport-error nonce for an active SW controller. */
+export function getSwTransportErrorToken(
+  controller: object | null | undefined,
+): string | undefined {
+  return controller ? provenTransportErrorTokens().get(controller)?.token : undefined;
+}
+
+/** Read the proven per-SW-instance nonce and previewPrefix for an active SW controller. */
+export function getSwTransportErrorRecord(
+  controller: object | null | undefined,
+): ProvenSwTokenEntry | undefined {
+  return controller ? provenTransportErrorTokens().get(controller) : undefined;
 }
 
 /**

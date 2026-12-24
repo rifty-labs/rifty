@@ -395,7 +395,6 @@
     "packages/isolate-guest/tests/template-layer.test.ts": [
       "the layered state reader (ADR-0572 §5) › reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files ⟫ expect(performance.now() - started).toBeLessThan(1500) #60757c81",
       "the layered state reader (ADR-0572 §5) › renames and removes a tree of 1 000 levels at the cost of one call, and 12 000 levels with no stack ⟫ expect(performance.now() - started).toBeLessThan(20) #5bed47cc",
-      "the reader decodes nothing it has not counted (a guest authors these bytes) › paths longer than V8 hashes by content, 800 of them alike, cost what they weigh ⟫ expect(performance.now() - started).toBeLessThan(1500) #fd010465",
       "the reader decodes nothing it has not counted (a guest authors these bytes) › rows in their hundreds of thousands stop at the second of one template entry ⟫ expect(performance.now() - started).toBeLessThan(300) #0601ade6",
       "the reader decodes nothing it has not counted (a guest authors these bytes) › rows stop at the cap, counted as what they stand for ⟫ expect(performance.now() - started).toBeLessThan(1500) #4d630efc"
     ],

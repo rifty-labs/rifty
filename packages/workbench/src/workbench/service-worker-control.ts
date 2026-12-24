@@ -5,6 +5,9 @@ import {
   SW_PING,
   SW_PONG,
   SW_ROUTING_VERSION,
+  getSwTransportErrorToken,
+  recordSwTransportErrorToken,
+  verifyPreviewUpstreamResponse,
 } from '@riftydev/service-worker';
 
 export interface ServiceWorkerControlWorker {
@@ -185,7 +188,9 @@ export function proveRiftyServiceWorkerControl(
           finish(toError(error));
           return;
         }
-        if (currentController !== controller || !isMatchingPong(event.data, previewPrefix)) return;
+        const transportErrorToken = matchPongToken(event.data, previewPrefix);
+        if (currentController !== controller || transportErrorToken === null) return;
+        recordSwTransportErrorToken(controller, transportErrorToken, previewPrefix);
         finish();
       };
       activeAttempt = { controller, port: channel.port1, onMessage };
@@ -228,17 +233,45 @@ export function proveRiftyServiceWorkerControl(
   });
 }
 
-function isMatchingPong(value: unknown, previewPrefix: string): boolean {
-  if (value === null || typeof value !== 'object') return false;
+function matchPongToken(value: unknown, previewPrefix: string): string | null {
+  if (value === null || typeof value !== 'object') return null;
   const frame = value as Readonly<Record<string, unknown>>;
-  return (
-    frame.type === SW_PONG &&
-    frame.from === 'service-worker' &&
-    frame.frameVersion === SW_FRAME_VERSION &&
-    frame.routingVersion === SW_ROUTING_VERSION &&
-    (frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix) ===
+  if (
+    frame.type !== SW_PONG ||
+    frame.from !== 'service-worker' ||
+    frame.frameVersion !== SW_FRAME_VERSION ||
+    frame.routingVersion !== SW_ROUTING_VERSION ||
+    (frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix) !==
       previewPrefix
-  );
+  ) {
+    return null;
+  }
+  return typeof frame.transportErrorToken === 'string' && frame.transportErrorToken.length > 0
+    ? frame.transportErrorToken
+    : null;
+}
+
+export async function probeControlledPreview(
+  deps: {
+    readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
+    readonly serviceWorker: ServiceWorkerControlContainer;
+  },
+  previewPrefix: string | undefined,
+  url: string,
+  signal: AbortSignal,
+): Promise<{ readonly ok: boolean; readonly status: number }> {
+  const controllerBefore = deps.serviceWorker.controller;
+  const cachedTokenBefore = getSwTransportErrorToken(controllerBefore);
+  const res = await deps.fetch(url, { cache: 'no-store', signal });
+  await res.body?.cancel().catch(() => {});
+  const ok = await verifyPreviewUpstreamResponse(res, {
+    container: deps.serviceWorker,
+    controllerBefore,
+    cachedTokenBefore,
+    previewPrefix: previewPrefix ?? DEFAULT_PREVIEW_PREFIX,
+    signal,
+  });
+  return { ok, status: res.status };
 }
 
 function toError(value: unknown): Error {

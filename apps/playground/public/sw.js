@@ -3,17 +3,25 @@
 (() => {
   // ../../packages/service-worker/src/protocol.ts
   var SW_FRAME_VERSION = "1";
-  var SW_ROUTING_VERSION = "7";
+  var SW_ROUTING_VERSION = "8";
   var SW_PING = "__rifty_sw_ping__";
   var SW_PONG = "__rifty_sw_pong__";
   var SW_PREVIEW_READY = "rifty:preview:ready";
   var SW_PREVIEW_GOODBYE = "rifty:preview:goodbye";
   var SW_PREVIEW_REQUEST = "rifty:preview:request";
   var SW_CLAIM = "rifty:sw:claim";
+  function createTransportErrorToken() {
+    if (typeof globalThis.crypto?.randomUUID === "function") {
+      return globalThis.crypto.randomUUID();
+    }
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
   var SW_ERROR_PROTOCOL_VERSION_MISMATCH = "PROTOCOL_VERSION_MISMATCH";
 
   // ../../packages/service-worker/src/control-ping.ts
-  function createControlPingHandler(warn = (message) => console.warn(message), previewPrefix2) {
+  function createControlPingHandler(warn = (message) => console.warn(message), previewPrefix2, transportErrorToken2, isUntrustedClient) {
     const mismatchWarned = /* @__PURE__ */ new Set();
     return (event) => {
       const data = event.data;
@@ -38,12 +46,14 @@
         }
         return;
       }
+      const exposeToken = transportErrorToken2 !== void 0 && !(source && "id" in source && typeof source.id === "string" && isUntrustedClient?.(source.id));
       const pong = {
         type: SW_PONG,
         frameVersion: SW_FRAME_VERSION,
         routingVersion: SW_ROUTING_VERSION,
         from: "service-worker",
-        ...previewPrefix2 === void 0 ? {} : { previewPrefix: previewPrefix2 }
+        ...previewPrefix2 === void 0 ? {} : { previewPrefix: previewPrefix2 },
+        ...exposeToken ? { transportErrorToken: transportErrorToken2 } : {}
       };
       const replyPort = event.ports[0];
       if (replyPort === void 0) {
@@ -60,6 +70,7 @@
 
   // ../../packages/io/src/preview-protocol.ts
   var DEFAULT_PREVIEW_PREFIX = "/preview/";
+  var PREVIEW_TRANSPORT_ERROR_HEADER = "x-rifty-preview-error";
   var PREVIEW_PREFIX_RE = /^\/preview\/(\d+)(\/.*)?$/;
   function normalizePreviewPrefix(value) {
     if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || // biome-ignore lint/suspicious/noControlCharactersInRegex: reject raw controls before URL parsing strips them.
@@ -650,32 +661,45 @@
   };
 
   // ../../packages/service-worker/src/route-preview.ts
-  function previewErrorResponse(body, status) {
+  function previewErrorResponse(body, status, transportErrorToken2) {
     const headers = new Headers();
     headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     headers.set("Cross-Origin-Embedder-Policy", "credentialless");
+    headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, transportErrorToken2);
     return new Response(body, { status, headers });
   }
-  async function routePreview(scope, request, match, readiness, timeoutMs, clientId, binding) {
+  async function routePreview(scope, request, match, readiness, timeoutMs, clientId, binding, transportErrorToken2) {
     const client = await binding.resolveOwner(scope, request, clientId, match.port);
     if (!client) {
-      return previewErrorResponse(`No client to serve preview port ${match.port}`, 503);
+      return previewErrorResponse(
+        `No client to serve preview port ${match.port}`,
+        503,
+        transportErrorToken2
+      );
     }
     if (readiness.isMismatched(client.id)) {
-      return previewErrorResponse("protocol version mismatch", 503);
+      return previewErrorResponse("protocol version mismatch", 503, transportErrorToken2);
     }
     const outcome = await readiness.waitForReady(client.id, timeoutMs);
     if (outcome === "mismatch") {
-      return previewErrorResponse("protocol version mismatch", 503);
+      return previewErrorResponse("protocol version mismatch", 503, transportErrorToken2);
     }
     if (outcome === "gone") {
-      return previewErrorResponse(`preview owner ${client.id} departed before handshake`, 503);
+      return previewErrorResponse(
+        `preview owner ${client.id} departed before handshake`,
+        503,
+        transportErrorToken2
+      );
     }
     if (outcome === "timeout") {
       if (readiness.isMismatched(client.id)) {
-        return previewErrorResponse("protocol version mismatch", 503);
+        return previewErrorResponse("protocol version mismatch", 503, transportErrorToken2);
       }
-      return previewErrorResponse(`preview-bridge not ready within ${timeoutMs}ms`, 503);
+      return previewErrorResponse(
+        `preview-bridge not ready within ${timeoutMs}ms`,
+        503,
+        transportErrorToken2
+      );
     }
     const channel = new MessageChannel();
     const bodyBytes = request.method === "GET" || request.method === "HEAD" ? null : new Uint8Array(await request.arrayBuffer());
@@ -701,13 +725,22 @@
               expected: err.expected,
               got: err.got
             });
-            resolve(previewErrorResponse(err.message, 503));
+            resolve(previewErrorResponse(err.message, 503, transportErrorToken2));
             return;
           }
-          resolve(previewErrorResponse(typeof err === "string" ? err : err.message, 502));
+          resolve(
+            previewErrorResponse(
+              typeof err === "string" ? err : err.message,
+              502,
+              transportErrorToken2
+            )
+          );
           return;
         }
         const headers2 = new Headers(data.headers);
+        if (data.transportError !== void 0) {
+          headers2.set(PREVIEW_TRANSPORT_ERROR_HEADER, transportErrorToken2);
+        }
         if (!headers2.has("Cross-Origin-Resource-Policy")) {
           headers2.set("Cross-Origin-Resource-Policy", "cross-origin");
         }
@@ -782,6 +815,7 @@
     const previewPrefix2 = normalizePreviewPrefix(
       hooks.previewPrefix === void 0 ? DEFAULT_PREVIEW_PREFIX : hooks.previewPrefix
     );
+    const transportErrorToken2 = hooks.transportErrorToken ?? createTransportErrorToken();
     const timeoutMs = hooks.timeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
     const previewFrameContexts = /* @__PURE__ */ new Map();
     const previewDocumentClients = /* @__PURE__ */ new Set();
@@ -873,7 +907,8 @@
           subscription.readiness,
           timeoutMs,
           clientId,
-          binding
+          binding,
+          transportErrorToken2
         )
       );
     };
@@ -882,12 +917,11 @@
       teardown() {
         scope.removeEventListener("fetch", fetchHandler);
         subscription.teardown();
+      },
+      isPreviewDocumentClient(clientId) {
+        return previewDocumentClients.has(clientId);
       }
     };
-  }
-  function installPreviewInterceptor(scope, previewPrefix2) {
-    const handle = createPreviewInterceptor(scope, { previewPrefix: previewPrefix2 });
-    return () => handle.teardown();
   }
 
   // ../../packages/service-worker/src/preview-configuration.ts
@@ -992,19 +1026,28 @@
 
   // ../../packages/service-worker/src/sw.ts
   var previewPrefix = previewPrefixFromServiceWorkerUrl(self.location.href);
+  var transportErrorToken = createTransportErrorToken();
   self.addEventListener("install", (event) => {
     event.waitUntil(self.skipWaiting());
   });
   self.addEventListener("activate", (event) => {
     event.waitUntil(self.clients.claim());
   });
-  self.addEventListener("message", createControlPingHandler(void 0, previewPrefix));
+  var preview = createPreviewInterceptor(self, { previewPrefix, transportErrorToken });
+  self.addEventListener(
+    "message",
+    createControlPingHandler(
+      void 0,
+      previewPrefix,
+      transportErrorToken,
+      preview.isPreviewDocumentClient
+    )
+  );
   self.addEventListener("message", (event) => {
     const { type, frameVersion, routingVersion } = event.data ?? {};
     if (type !== SW_CLAIM) return;
     if (frameVersion !== SW_FRAME_VERSION || routingVersion !== SW_ROUTING_VERSION) return;
     event.waitUntil(self.clients.claim());
   });
-  installPreviewInterceptor(self, previewPrefix);
   installSyncFsInterceptor(self);
 })();

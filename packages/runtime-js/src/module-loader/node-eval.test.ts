@@ -78,7 +78,10 @@ function reflectedCreateNodeEvalScriptRunner(): ReflectedCreateNodeEvalScriptRun
     'function',
   );
   const create = candidate as typeof loaderImplementation.createNodeEvalScriptRunner;
-  return (opts) => create({ ...opts, explicitCommonJs: opts.explicitCommonJs ?? false, compiler });
+  return (opts) => {
+    const runner = create({ ...opts, explicitCommonJs: opts.explicitCommonJs ?? false });
+    return { ...runner, run: (source) => runner.run(source, compiler) };
+  };
 }
 
 function snapshotCjsBindings(): Map<string, PropertyDescriptor | undefined> {

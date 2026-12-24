@@ -650,7 +650,22 @@ const matrices = [
         '❌',
         'Out of the current browser/VFS-backed subset — throw `NotImplementedError`; `am` needs a real mailbox engine, never a fake patch applier',
       ],
-      ['gc / repack / prune / reflog / bisect / blame / hooks', '❌', 'Out of the v1 subset'],
+      ['gc / repack / prune / reflog / bisect / blame', '❌', 'Out of the v1 subset'],
+      [
+        'Two writers at once',
+        '⚠️',
+        'The second waits for its turn, then runs; after 5 s of waiting for all writers before it, it is refused, status 128. Also between a program, the terminal and the Source Control panel. The terminal and the panel first wait for each other, and for an install, without a limit. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. A `.git` link pointed at another repository during the wait: the write goes there out of turn. `pull` holds the repository while the network answers, git does not. `fetch`, `push` and `apply` do not wait. Two `clone`s into one directory at once can both report success. `git-lock.fault.test.ts`, `git-writers.contract.test.ts`, browser spec `child-process-commands`',
+      ],
+      [
+        'A killed git (`kill()`, `timeout`, Ctrl-C)',
+        '⚠️',
+        'The process ends for its parent; the verb finishes its writes, and a push is still sent. The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
+      ],
+      [
+        'Hooks (`.git/hooks`, `core.hooksPath`, husky)',
+        '❌',
+        'Never run. A commit made or a push sent names on stderr each executable hook git would have run for it: `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. A push names `pre-push` only, not `reference-transaction`, which git also runs when a remote-tracking ref moves. Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).',
+      ],
     ],
     tests: [
       '`packages/git/tests/commit-sha-parity.test.ts`',
@@ -669,7 +684,7 @@ const matrices = [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',
       'Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.',
       'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`.',
-      'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, hooks, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',
+      'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',
     ],
   },
   esbuildMatrix,

@@ -7,13 +7,20 @@
  */
 
 import { createControlPingHandler } from './control-ping.ts';
-import { installPreviewInterceptor } from './preview-bridge.ts';
+import { createPreviewInterceptor } from './preview-bridge.ts';
 import { previewPrefixFromServiceWorkerUrl } from './preview-configuration.ts';
-import { SW_CLAIM, SW_FRAME_VERSION, SW_ROUTING_VERSION } from './protocol.ts';
+import {
+  SW_CLAIM,
+  SW_FRAME_VERSION,
+  SW_ROUTING_VERSION,
+  createTransportErrorToken,
+} from './protocol.ts';
 import { installSyncFsInterceptor } from './sync-fs-bridge.ts';
 
 declare const self: ServiceWorkerGlobalScope;
 const previewPrefix = previewPrefixFromServiceWorkerUrl(self.location.href);
+// Per-SW-instance nonce (regenerated on SW idle-thread restart; page probes refresh via SW_PING on mismatch).
+const transportErrorToken = createTransportErrorToken();
 
 self.addEventListener('install', (event: ExtendableEvent) => {
   event.waitUntil(self.skipWaiting());
@@ -23,7 +30,16 @@ self.addEventListener('activate', (event: ExtendableEvent) => {
   event.waitUntil(self.clients.claim());
 });
 
-self.addEventListener('message', createControlPingHandler(undefined, previewPrefix));
+const preview = createPreviewInterceptor(self, { previewPrefix, transportErrorToken });
+self.addEventListener(
+  'message',
+  createControlPingHandler(
+    undefined,
+    previewPrefix,
+    transportErrorToken,
+    preview.isPreviewDocumentClient,
+  ),
+);
 self.addEventListener('message', (event: ExtendableMessageEvent) => {
   const { type, frameVersion, routingVersion } = event.data ?? {};
   if (type !== SW_CLAIM) return;
@@ -31,5 +47,4 @@ self.addEventListener('message', (event: ExtendableMessageEvent) => {
   event.waitUntil(self.clients.claim());
 });
 
-installPreviewInterceptor(self, previewPrefix);
 installSyncFsInterceptor(self);
