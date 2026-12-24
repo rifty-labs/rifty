@@ -29,7 +29,7 @@ for (const absent of [false, true]) {
       },
       { root: process.cwd().replaceAll('\\', '/'), source: HEAP_FIELDS },
     );
-    expect(inPage).toEqual(expectedFields(limit, 'page'));
+    expect(inPage).toEqual(expectedFields(limit, true));
     await bootOwner(page, {
       workspaceId: 'worker-heap-limit',
       template: 'hidden-empty',
@@ -39,7 +39,7 @@ for (const absent of [false, true]) {
       await writeOwnerFile(page, '/scratch/heap.cjs', HEAP_GUEST);
       const { exit, out } = await execLine(page, 'node heap.cjs');
       expect(exit, out).toBe(0);
-      expectWorkerHeaps(out, limit);
+      expectWorkerHeaps(out, limit, true);
       await writeOwnerFile(
         page,
         '/scratch/thread.cjs',
@@ -55,7 +55,21 @@ for (const absent of [false, true]) {
       );
       const thread = await execLine(page, 'node main.cjs');
       expect(thread.exit, thread.out).toBe(0);
-      expect(JSON.parse(thread.out)).toEqual(expectedFields(limit, 'worker'));
+      expect(JSON.parse(thread.out)).toEqual(expectedFields(limit, true));
+      if (absent) return;
+      // The page may write a new reading at any moment: the pair is the one read just before it or just after.
+      await writeOwnerFile(
+        page,
+        '/scratch/same.cjs',
+        `
+        const before = process.memoryUsage();
+        const heap = require('node:v8').getHeapStatistics();
+        const after = process.memoryUsage();
+        const same = ({ heapTotal, heapUsed }) =>
+          heap.total_heap_size === heapTotal && heap.used_heap_size === heapUsed;
+        console.log(same(before) || same(after) ? 'same' : JSON.stringify({ before, heap: [heap.total_heap_size, heap.used_heap_size], after }));`,
+      );
+      expect(await execLine(page, 'node same.cjs')).toMatchObject({ exit: 0, out: 'same\n' });
     } finally {
       await closeOwner(page);
     }

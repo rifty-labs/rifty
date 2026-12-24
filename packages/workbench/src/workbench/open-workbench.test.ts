@@ -148,6 +148,7 @@ function harness(sharedLocks = new ExclusiveLockHost()) {
     frameVersion: SW_FRAME_VERSION,
     routingVersion: SW_ROUTING_VERSION,
     from: 'service-worker',
+    transportErrorToken: 'test-sw-token',
   };
   let opfsOpenFailure: unknown;
   let durabilityFailure: unknown;

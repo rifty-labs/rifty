@@ -36,6 +36,16 @@ after an abort or `maxBuffer` it gets Node's (`ABORT_ERR`, `ERR_CHILD_PROCESS_ST
 `cwd`, `env` and `signal`. Compat: `process.md`, row «`execFile()` buffered adapter». No match in
 `docs/backlog/` for a `URL` cwd (search 2026-12-23); `argv0` of `spawn`: `child-process-spawn-argv0`.
 
+2026-12-24, PR #1226 review, against Node 24.16.0. The synchronous forms take a `URL`, a `Buffer` and
+non-string arguments (parity `child_process/sync-forms`); `spawn` and `execFile` do not: `spawn('echo', [123])` throws
+`word.replaceAll is not a function`, `spawn('node', ['a.js', 5])` gives the child a number in `process.argv`.
+In every form, synchronous too, a NUL in an argument or in `env` starts the command where Node throws
+`ERR_INVALID_ARG_VALUE`, and `stdio: 'bad'` is called valid in Node. A synchronous call's `timeout` starts
+once its `node` Worker is admitted: waiting for a running package install is not counted. After a
+synchronous call's `timeout` or `maxBuffer` the child's pipes stay open, as `exec`'s above: a child that
+catches the signal and writes gets no `EPIPE` (Node exit 77 of a probe that exits on it, rifty 88).
+A stream without a descriptor in a synchronous `stdio` starts the command; Node refuses it.
+
 ## Next
 
 Owner runtime-js. Trigger: a package or script passing a `URL` cwd, or the next change to `exec`'s arguments.

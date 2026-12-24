@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
-import { settleOpfsSetup } from './opfs-setup.ts';
+import { openPastDeadline, settleOpfsSetup } from './opfs-setup.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 interface Input {
@@ -13,9 +13,11 @@ async function run(input: Input) {
     { create: true },
   );
   const open = () =>
-    input.layout === 'replica'
-      ? installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs: 50 })
-      : installOpfsFs(root, { ioReportTimeoutMs: 50 });
+    openPastDeadline(50, (ioReportTimeoutMs) =>
+      input.layout === 'replica'
+        ? installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs })
+        : installOpfsFs(root, { ioReportTimeoutMs }),
+    );
   const pair = await open();
   const fs = pair.fsSync;
   const bytes = (text: string) => new TextEncoder().encode(text);
@@ -30,11 +32,21 @@ async function run(input: Input) {
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const fail = () => new DOMException('structural-quota', 'QuotaExceededError');
+  // A phase ends only after its fault fired: the report bound can expire before the native call.
+  let reached!: () => void;
+  const nextFault = () =>
+    new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+  const fail = () => {
+    reached();
+    return new DOMException('structural-quota', 'QuotaExceededError');
+  };
   FileSystemDirectoryHandle.prototype.removeEntry = async function (name, options) {
     if (input.layout === 'files' && phase === 'remove' && name === 'a') {
-      if (input.scenario === 'late-rm') await held;
-      else throw fail();
+      if (input.scenario !== 'late-rm') throw fail();
+      reached();
+      await held;
     }
     return remove.call(this, name, options);
   };
@@ -49,6 +61,7 @@ async function run(input: Input) {
       const stream = await writable.call(this, options);
       const close = stream.close.bind(stream);
       stream.close = async () => {
+        reached();
         await held;
         await close();
       };
@@ -57,13 +70,19 @@ async function run(input: Input) {
     return writable.call(this, options);
   };
   try {
+    let fault = nextFault();
     if (input.scenario === 'rename') fs.renameSync('/a', '/b');
     else fs.rmSync('/a', { recursive: true });
-    const failed = await fs.flush();
+    const removing = fs.flush();
+    await fault;
+    const failed = await removing;
+    fault = nextFault();
     phase = input.scenario === 'rm-mkdir-fails' ? 'mkdir' : 'off';
     fs.mkdirSync('/a');
     if (phase === 'mkdir') {
-      if ((await fs.flush()).total === 0) throw new Error('mkdir quota did not fire');
+      const making = fs.flush();
+      await fault;
+      if ((await making).total === 0) throw new Error('mkdir quota did not fire');
       phase = 'off';
     }
     fs.writeFileSync('/a/new', bytes('new'));
@@ -72,6 +91,7 @@ async function run(input: Input) {
     release();
     await fs.fence();
     const afterLate = await fs.flush();
+    const unprovenAfterSettle = afterLate.anyFailure?.((path) => path === '/a') ?? false;
     // Explicit whole-subtree replacement is a genuine repair; a directory image was not one.
     for (const path of input.scenario === 'rename' ? ['/a', '/b'] : ['/a']) {
       fs.rmSync(path, { recursive: true });
@@ -93,6 +113,7 @@ async function run(input: Input) {
         failed: failed.total,
         stillUnproven,
         afterLate: afterLate.total,
+        unprovenAfterSettle,
         repaired: repaired.total,
         live,
         native,

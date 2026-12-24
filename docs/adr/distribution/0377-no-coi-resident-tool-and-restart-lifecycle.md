@@ -94,6 +94,26 @@ Candidates:
   pending for good once dying processes ran no timers (after 0.12.0). The failed launch still
   closes the realm; once the bin ended, after a flush of at most the same limit (storage that
   never answers must not hide the end). Fd 1/2 reach `runtime.on` as written.
+- 2026-12-24 — Decisions 3/4, public `restart()` only (user decision): on OPFS, terminate comes
+  after a page-side bounded flush of the old Worker. An `fs.stat('/')` probe must answer within
+  1 s of the call (`RESTART_LIVENESS_TIMEOUT_MS`; none = a CPU-wedged realm, terminate now), then
+  `fs.flush()` gets 30 s in total from the call (`RESTART_FLUSH_TIMEOUT_MS`, = the vfs report
+  bound; its per-op timers start at admission, so they bound no total). `unflushedWrites` then
+  also covers writes no SDK op acknowledged: true when a bound runs out, the flush rejects, or an
+  op owning the realm (command, start-bin launch, project-fs: the resident-transition claim)
+  refuses fs as busy — no wait for that op — or the OPFS Worker is gone (crashed: nothing could
+  flush it). Memory storage, or a Worker that never finished its handshake (no guest ran): no
+  wait, report as before. A public fs write or `writeFile` sent before `restart()` precedes the
+  probe, so it lands within the bounds unless refused busy on arrival (a settled write: false);
+  past them the report is true.
+  Running code claims nothing (async eval, run-bin, install/open/apply-snapshot, resident): the
+  barrier covers the ops pending when flush was asked (`reportingBarrier` snapshot); a write from
+  then until terminate (up to the 30 s total on slow storage) may be lost unreported (the fs
+  handler does not wait for a suspended eval; backlog `restart-loses-writes-after-flush-answer`).
+  A restart from the caller's `exit` (error) listener sends no probe: the sandbox's own listener
+  runs first and marks the controller crashed. `stopResident()` and the runBin/project
+  replacements keep terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`). Consequence "dirty
+  marker covers unacknowledged public writes only" holds for those paths alone.
 
 ## Consequences
 

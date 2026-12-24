@@ -12,7 +12,7 @@ import { createGuestLayout } from './guest-layout.ts';
 import { guestMirrorReads } from './guest-vfs-mirror.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 
-/** Install the guest view; return the unrooted relay used by nested sync-RPC children. */
+/** Install the guest view over the owner's store; return the store's client. */
 export function installNodeEntryRemoteFs(
   call: SyncCall,
   callBinary: SyncBinaryCall,
@@ -20,16 +20,16 @@ export function installNodeEntryRemoteFs(
   publicRoot?: string,
   originalNpm = false,
 ): SyncRpcFsSync {
-  const relay = installRemoteSyncFs(call, callBinary);
+  const client = installRemoteSyncFs(call, callBinary);
   if (remoteFsRoot !== undefined && publicRoot !== undefined) {
     setSyncMirror(
       new ProjectTerminalFsSync(
-        guestMirrorReads(relay),
+        guestMirrorReads(client),
         createGuestLayout(publicRoot, remoteFsRoot, originalNpm),
       ),
     );
   }
-  return relay;
+  return client;
 }
 
 function twinRoot(name: string, version: string) {

@@ -38,8 +38,6 @@ function publishForkLaunch(ipc: string): void {
   });
 }
 
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
-
 afterEach(() => {
   resetKeepalive();
   publishKernelEntryBootstrap(null);
@@ -65,8 +63,9 @@ describe('fork-child IPC keepalive (ADR-0448)', () => {
       process.off('message', listener);
       expect(activeRefs()).toBe(0);
       process.on('message', listener);
+      const disconnected = new Promise((resolve) => process.once('disconnect', resolve));
       ipc.port2.postMessage({ kind: 'ipc:disconnect' });
-      await tick();
+      await disconnected;
 
       expect(process.connected).toBe(false);
       expect(activeRefs()).toBe(0);

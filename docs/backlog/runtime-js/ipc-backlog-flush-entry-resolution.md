@@ -1,15 +1,19 @@
 ---
 area: runtime-js
 status: draft
-title: Release buffered worker IPC after entry module resolution (not setTimeout(0))
+title: Release buffered `parentPort` messages after entry module resolution (not setTimeout(0))
 created: 2026-06-20
-why: the #ipcBacklog flush uses setTimeout(0) which only works while the entry module body fits one macrotask — Node delivers IPC strictly on event-loop turns, never mid-eval
+why: the #workerIpcBacklog flush uses setTimeout(0) which only works while the entry module body fits one macrotask — Node delivers IPC strictly on event-loop turns, never mid-eval
 user_story: As a worker entry that attaches its 'message' listener early but sets its handler later in the same module, I want buffered parent frames delivered only AFTER my module fully evaluated — like Node — but today delivery is a setTimeout(0) macrotask that merely happens to land after a single-macrotask entry body.
 sources: [handoff-vite8-refactor-tails.md #4, packages/runtime-js/src/ipc/install-process.ts]
-code: [packages/runtime-js/src/ipc/install-process.ts, packages/kernel/src/worker-entry.ts]
+code: [packages/runtime-js/src/builtins/process.ts, packages/kernel/src/worker-entry.ts]
 ---
 
 ## Context
+
+`worker_threads` only. Fork IPC left this item in PR #1054: it reads on the program's first loop turn, and
+live Node 24.16.0 does not wait for a module's top-level await there (parity `child_process/ipc-delivery`,
+`polls`). Measure `parentPort` the same way before building the hook below.
 
 `WorkerNodeProcessShim` buffers parent `ipc:message` frames that arrive before a
 `'message'` listener attaches (ADR-0045 / ADR-0146), then flushes them. The flush

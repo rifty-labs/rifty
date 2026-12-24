@@ -2154,6 +2154,11 @@ it('network verbs accept single refspecs, tag flags, and shallow flags before tr
   expect(pushRefspec.err()).toContain('Not implemented: git.transport.ssh');
   expect(pushRefspec.err()).not.toContain('git.push.refspecs');
 
+  // git also writes the branch `x`.
+  const pullRefspec = makeCtx({ cwd: '/repo', env: ENV });
+  expect(await git(['pull', 'git@github.com:x/y.git', 'main:x'], pullRefspec.ctx)).toBe(128);
+  expect(pullRefspec.err()).toContain('Not implemented: git.pull.refspec');
+
   const pushTags = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['push', '--tags', 'git@github.com:x/y.git'], pushTags.ctx)).toBe(128);
   expect(pushTags.err()).toContain('Not implemented: git.transport.ssh');

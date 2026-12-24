@@ -55,7 +55,8 @@
     "./internal/builtins/zlib": "./src/builtins/groups/zlib.ts",
     "./internal/builtins/readline": "./src/builtins/groups/readline.ts",
     "./node-crypto.wasm": "./src/node-crypto/generated/node-crypto.wasm",
-    "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm"
+    "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm",
+    "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -197,7 +198,8 @@
         "import": "./dist/internal/builtins/readline.js"
       },
       "./node-crypto.wasm": "./dist/node-crypto.wasm",
-      "./zlib.wasm": "./dist/zlib.wasm"
+      "./zlib.wasm": "./dist/zlib.wasm",
+      "./node-glob.js": "./dist/node-glob.js"
     }
   },
   "scripts": {
@@ -210,13 +212,14 @@
     "@riftydev/kernel": "workspace:*",
     "@riftydev/runtime-wasi": "workspace:*",
     "@riftydev/vfs": "workspace:*",
-    "acorn": "^8.14.0",
+    "acorn": "^8.16.0",
     "cjs-module-lexer": "2.2.0",
     "quickjs-emscripten-core": "0.32.0",
     "semver": "7.8.4",
     "typescript": "5.9.3"
   },
   "devDependencies": {
-    "@types/semver": "7.7.1"
+    "@types/semver": "7.7.1",
+    "jsdom": "26.1.0"
   }
 }

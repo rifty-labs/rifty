@@ -16,7 +16,7 @@ describe('preview routing docs', () => {
   });
 
   it('records configured-prefix routing and preserves localhost-Host synthesis (ADR-0409)', () => {
-    expect(SW_ROUTING_VERSION).toBe('7');
+    expect(SW_ROUTING_VERSION).toBe('8');
     expect(protocolSource).toContain('`synthesizePreviewUrl(path, port?)`');
     expect(readmeSource).toContain('`synthesizePreviewUrl` return shape / synthesized Host');
     expect(readmeSource).not.toContain('the synthetic host literal');

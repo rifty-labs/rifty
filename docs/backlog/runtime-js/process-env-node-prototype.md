@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "process.env has not Node's prototype chain: an object with an anonymous own `constructor` over `Object.prototype`"
 created: 2026-11-30
-why: rifty's process.env is a plain object over `Object.prototype`; Node's has an object with an anonymous own `constructor` between them
+why: rifty's default-realm process.env has a null prototype (`process.env.hasOwnProperty` is undefined, Node's inherits it) and a spec-seeded one a plain `Object.prototype`; neither is Node's chain
 sources: ["PR #482 review rounds 2–3"]
 code: [packages/runtime-js/src/builtins/process.ts, packages/workbench/src/workers/no-coi-project-command.ts, packages/workbench/src/workers/dev-server-child-bootstrap.ts]
 ---
@@ -13,17 +13,19 @@ code: [packages/runtime-js/src/builtins/process.ts, packages/workbench/src/worke
 Node v24.16.0 (`node -e`, stable over 20 runs): `Object.getPrototypeOf(process.env)` is an object whose
 only own key is `constructor` (function, name `''`, length 0; writable, non-enumerable, configurable;
 `constructor.prototype` is that object), over `Object.prototype`; `console.log(process.env)` prints
-`{ FOO: 'bar' }`; `process.env.hasOwnProperty('FOO')` true. rifty: a plain object, prints the same;
-`Object.getPrototypeOf(process.env)` is `Object.prototype`.
+`{ FOO: 'bar' }`; `process.env.hasOwnProperty('FOO')` true. rifty: `Object.create(null)` in the default
+realm process, `{ ...spec.env }` in a spec-seeded one (code); both print `{ FOO: 'bar' }`.
 
 Tried and withdrawn in PR #482: one shared `function () {}` prototype and `Object.assign` onto it. Three
 traps found by its review round 3:
 - a minifier names the function: esbuild 0.28.0 over the file — `constructor.name` `''` plain, `'a'` with
   `--minify`, `'NodeEnvConstructor'` with `--minify-syntax`; the production Workbench printed
   `rA { … }`. An explicit `name: ''` is needed, and a check on a minified build;
-- `Object.assign(…, { __proto__: 'test' })` and `process.env.__proto__ = 'test'` lose the key with
-  `Object.prototype` on the chain (Node makes an own key);
+- `Object.assign(…, { __proto__: 'test' })` and `process.env.__proto__ = 'test'` lose the key once
+  `Object.prototype` is on the chain (Node and main's null prototype make an own key);
 - `process.env.N = 1` stores a number (Node: the string `'1'`). The TTY colour depth adapts (`tty-colors.ts` `envReader`, decision 220 on PR #982): it reads the process's own env as Node's strings (`String(v)`, cut at a NUL), `undefined` as unset, any other env raw; it does not tell its own env from a plain object put in its place. Pin group (parity `tty/color-depth-terminal`, `color-depth-pipe`; Node / rifty main / head): a `{ ...process.env }` copy — string / no method / kept value raw; `FORCE_COLOR`/`NO_COLOR = undefined` with TERM — plain / colour / colour; `COLORTERM`/`TMUX = undefined` without TERM — colour / colour / plain; `process.env = { FORCE_COLOR: 1 }` — plain / colour (pipe: plain) / colour; a Proxy env with a throwing `getOwnPropertyDescriptor` — colour / colour / throws. Kill: when `process.env` coerces at assignment, `envReader` is deleted and every pin of this group must turn equal.
+Coupled: inspect's null-prototype prefix (`runtime-js/inspect-null-prototype-prefix`) may land only
+after this.
 
 ## Question
 

@@ -1,11 +1,12 @@
 import { NotImplementedError } from '@riftydev/io';
 import { readRootProcessSnapshot } from '@riftydev/kernel';
 import {
-  NODE_PROCESS_IDENTITY,
   NODE_REPL_GAP,
+  RIFTY_ACCOUNT,
   RIFTY_LOGIN_ENV,
   RIFTY_TERMINAL_ENV,
   classifyNodeInvocation,
+  nodeInfoText,
 } from '@riftydev/runtime-js/internal';
 import { binNameOf, createPreviewScope } from '@riftydev/shadow-registry/runtime/common';
 import {
@@ -322,6 +323,7 @@ export function createWorkbenchProjectRuntime(
       cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
       externalNpx: !!options.npm,
       env,
+      uid: RIFTY_ACCOUNT.uid,
       execBin: executeInstalledBin,
       execSh: async (zero, args, ctx) => {
         await options.packageState.reassertTemplateNodeModules(options.packageConfig);
@@ -395,28 +397,12 @@ export function createWorkbenchProjectRuntime(
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
         case 'version':
-          ctx.stdout.write(`${NODE_PROCESS_IDENTITY.version}\n`);
+        case 'v8Options':
+          ctx.stdout.write(await nodeInfoText(invocation.kind));
           return 0;
         case 'usageError':
           ctx.stderr.write(invocation.message);
           return 9;
-        case 'badOption':
-          ctx.stderr.write(`node: bad option: ${invocation.flag}\n`);
-          return 9;
-        case 'evalModulePrintError':
-          ctx.stderr.write(
-            'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
-          );
-          return 1;
-        case 'evalTypeScript':
-          // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
-          throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-        case 'preloadContext':
-          // TODO(backlog: runtime-js/node-cli-preload-import-flags)
-          throw new NotImplementedError('workbench.node.preload-context');
-        case 'printProgram':
-          // TODO(backlog: runtime-js/node-cli-print-program-context)
-          throw new NotImplementedError('workbench.node.print-program-context');
         case 'eval': {
           if (invocation.fromStdin && ctx.terminalInput !== undefined) {
             // TODO(backlog: runtime-js/node-cli-bare-repl)
@@ -432,12 +418,9 @@ export function createWorkbenchProjectRuntime(
           );
         }
         case 'entry': {
-          // TODO(backlog: runtime-js/node-cli-preload-import-flags)
-          if (invocation.execArgv !== undefined) {
-            throw new NotImplementedError('workbench.node.preload-context');
-          }
+          const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
           return spawnNodeEntry(
-            resolveNodeEntry(ctx.cwd, invocation.arg),
+            { kind: 'program', entryPath, execArgv: invocation.execArgv ?? [] },
             invocation.scriptArgs,
             ctx,
           );

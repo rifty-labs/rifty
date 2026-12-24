@@ -37,7 +37,7 @@ try {
   execSync('node fail.cjs', { stdio: 'pipe' });
   throw Error('missing child failure');
 } catch (e) {
-  if (e.status !== 7 && !(e.code === 'ECHILDFAILED' && e.message.includes('exit code 7'))) throw e;
+  if (e.status !== 7) throw e;
   if (!e.message.endsWith('read:EBADF')) throw e;
   console.log('caught');
 }
@@ -81,14 +81,18 @@ if (fs.readFileSync(0).length) throw Error('bytes after EOF');
 process.stdout.write(bytes.length > 65536 ? bytes : bytes.toString('hex') || 'empty');`,
   'close.cjs': `require('node:fs').closeSync(0); process.stdout.write('closed');`,
   'skip.cjs': `process.stdout.write('skipped');`,
-  'overflow.cjs': `const {execSync} = require('node:child_process');
-for (const command of ['invalid','node missing.cjs','node marker.cjs']) {
+  'large.cjs': `const {execSync} = require('node:child_process');
+for (const [command, size] of [['invalid', 3], ['node missing.cjs', 3], ['node marker.cjs', 2**20]]) {
   try {
-    execSync(command, {input: command.includes('marker') ? Buffer.alloc(1024*1024) : 'abc'});
-  } catch (e) { console.log(e.code); }
+    execSync(command, {input: Buffer.alloc(size, 97), stdio: 'pipe'});
+  } catch (e) {
+    // Node races a small write against sh's end: its EPIPE there is chance.
+    console.log((size > 3 ? e.code : '') + ' ' + e.status);
+  }
 }
 console.log('launched ' + require('node:fs').existsSync('marker'));
-console.log(execSync('node bytes.cjs',{input:'ok'}).toString());`,
+const input = Buffer.alloc(3 * 2**20, 97);
+console.log('flow ' + execSync('node flow.cjs', {input, maxBuffer: Infinity}).equals(input));`,
   'hold.cjs': `const fs = require('node:fs');
 const b = Buffer.alloc(1);
 if (fs.readSync(0,b,0,1,null) !== 1 || b[0] !== 42) throw Error('missing input');
@@ -235,14 +239,15 @@ for (const entry of ['caller.cjs', 'nested.cjs']) {
   });
 }
 
-test('execSync fails before spawn on ring overflow and the next call works', async ({ page }) => {
+test('input larger than one sync request reaches the child; unread, it is EPIPE', async ({
+  page,
+}) => {
+  const expected = oracle('large.cjs', '');
   await boot(page);
   try {
-    const run = await runOwnerCommand(page, 'node overflow.cjs', 20_000);
+    const run = await runOwnerCommand(page, 'node large.cjs', 20_000);
     expect(run.exit, run.out).toBe(0);
-    expect(stripVTControlCharacters(run.out).replaceAll('\r\n', '\n')).toBe(
-      'EUNSUPPORTED\nENOENT\nERINGPAYLOAD\nlaunched false\n6f6b\n',
-    );
+    expect(stripVTControlCharacters(run.out).replaceAll('\r\n', '\n')).toBe(expected);
   } finally {
     await closeOwner(page);
   }

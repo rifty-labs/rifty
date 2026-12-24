@@ -10,7 +10,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_VITE8_CONFIG_JS } from '../../../apps/playground/src/vite-project-policy.ts';
 import { registryUpstream } from '../../../tools/registry/src/registry-mode.ts';
 
 const NPM = 'npm@11.17.0';
@@ -61,7 +60,6 @@ try {
     join(root, 'src/main.js'),
     "import { value } from './chain/0.js';\n\ndocument.getElementById('app').textContent = String(value);\n",
   );
-  writeFileSync(join(root, 'vite.config.js'), DEFAULT_VITE8_CONFIG_JS);
   for (let index = 0; index < fixture.moduleCount; index += 1) {
     const next = index + 1;
     writeFileSync(
