@@ -1,11 +1,12 @@
 /**
  * Inputs of Node v24.16.0's generated `lib/path.js` (ADR-0574 pipeline): io's Node `primordials`,
  * `internal/validators`, `internal/util` (`isWindows`, `getLazy`), the active process (`cwd`, `env`,
- * `platform`). `matchesGlob` (Node's `internal/fs/glob`) is a named gap. rifty takes `win32`;
- * `node:path` itself stays rifty's POSIX module (`../path.ts`).
+ * `platform`), Node's glob (`../node-glob/`). rifty takes `win32`; `node:path` itself stays rifty's
+ * POSIX module (`../path.ts`).
  */
-import { NotImplementedError, primordials } from '@riftydev/io';
+import { primordials } from '@riftydev/io';
 import { validators } from '../../internal/node-validators.ts';
+import { matchGlobPattern } from '../node-glob/index.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { getProcessCwd } from '../process.ts';
 import createNodePath from './generated/path.js';
@@ -40,11 +41,7 @@ function getLazy<T>(initializer: () => T): () => T {
 const MODULES: Readonly<Record<string, unknown>> = {
   'internal/validators': validators,
   'internal/util': { isWindows: processFacade.platform === 'win32', getLazy },
-  'internal/fs/glob': {
-    matchGlobPattern(): never {
-      throw new NotImplementedError('path.matchesGlob', "Node's glob matcher is not in rifty");
-    },
-  },
+  'internal/fs/glob': { matchGlobPattern },
 };
 
 const nodePath = createNodePath(

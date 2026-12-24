@@ -1,0 +1,1 @@
+- `fs.glob`, `fs.globSync`, `fs.promises.glob` and `path.matchesGlob` work in the guest: Node v24.16.0's own code and minimatch.

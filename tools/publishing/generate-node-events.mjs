@@ -1,7 +1,9 @@
-// Node v24.16.0's `lib/events.js` (vendored, pinned) → io `events/generated/`
+// Node v24.16.0's `lib/events.js` and `AsyncLocalStorage`/`AsyncResource` (vendored, pinned) → io
+// `events/generated/`
 // (ADR-0580; the conveyor of ADR-0574/0575). Whole and unedited: `events`,
-// `internal/events/abort_listener`, `internal/fixed_queue`, `internal/events/symbols`,
-// `internal/assert`. Selected (the statements read, unedited): `internal/{errors,validators,util,
+// `internal/events/abort_listener`, `internal/async_context_frame`,
+// `internal/async_local_storage/async_context_frame`, `internal/fixed_queue`, `internal/events/symbols`,
+// `internal/assert`. Selected (the statements read, unedited): `async_hooks`, `internal/{errors,validators,util,
 // util/inspect}`. Every other id is a binding (`packages/io/src/events/bindings.ts`). Printed by the
 // pinned esbuild with `keepNames` and no minify (ADR-0580): a consumer's minifier then renames
 // identifiers but every function keeps Node's `name` (`__name`), and the output stays an AST-equal
@@ -21,6 +23,11 @@ const ADR = 'backlog runtime-js/events-static-surface';
 export const VENDOR = fileURLToPath(new URL('./node-events/vendor/', import.meta.url));
 const OUT = fileURLToPath(new URL('../../packages/io/src/events/generated/', import.meta.url));
 export const PINS = {
+  'lib/async_hooks.js': 'fa88748e8443544189029826955f0cdb7386473a0b7191956d7529a22457dff7',
+  'lib/internal/async_context_frame.js':
+    '7860efa14c0ef1e0ca7a230b4c52b91a79cf186ab6b9816d8c38665fd55a27cf',
+  'lib/internal/async_local_storage/async_context_frame.js':
+    '6786d7c61fd97c37405744413c7e0f605cafb33627f6b76b592840f1d2422764',
   'lib/events.js': '113b0cd4b1c81c909022c572525ae844136a746dd26e2b7e4a3161841e744281',
   'lib/internal/assert.js': '03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807',
   'lib/internal/errors.js': '3aec99056e74bbe3d64e89b05bda6ca49e56c9a5b5b2a5a75f2a5b67f42c1ca1',
@@ -38,12 +45,16 @@ export const PINS = {
 export const WHOLE = new Set([
   'events',
   'internal/assert',
+  'internal/async_context_frame',
+  'internal/async_local_storage/async_context_frame',
   'internal/events/abort_listener',
   'internal/events/symbols',
   'internal/fixed_queue',
 ]);
 /** Selected modules → names their selection reads from a binding instead of an upstream statement. */
 export const PRELUDE = {
+  // `AsyncResource` only: `createHook` and the ids need V8's async hooks.
+  async_hooks: '',
   // ADR-0581 §3: the realm's one `kIsNodeError` (`@riftydev/io/errors`) in place of Node's
   // module-local `Symbol('kIsNodeError')`, so the realm stack hook prints Node's `Name [CODE]:`
   // header: the prelude supplies the name, the slicer then takes no upstream declaration of it.
@@ -62,18 +73,40 @@ export const PRELUDE = {
 export const EPILOGUES = {
   events: 'module.internals = { __proto__: null, kShapeMode };',
 };
+/**
+ * Classes a guest calls by name: V8's "Class constructor X cannot be invoked without 'new'" prints
+ * the source name, which a consumer's minifier drops. Printed as a property of an object literal,
+ * the name is inferred and survives it; the class body stays the printed one.
+ */
+const PUBLIC_CLASSES = ['AsyncResource', 'AsyncLocalStorage'];
+function inferClassNames(src) {
+  let out = src;
+  for (const name of PUBLIC_CLASSES) {
+    const form = new RegExp(
+      `\\n( +)class ${name} \\{\\n +static \\{\\n +__name\\(this, "${name}"\\);\\n +\\}([^]*?)\\n\\1\\}\\n`,
+    );
+    if (!form.test(out)) throw new Error(`node-events: no printed class ${name}`);
+    out = out.replace(
+      form,
+      (_, pad, body) => `\n${pad}const { ${name} } = { ${name}: class {${body}\n${pad}} };\n`,
+    );
+  }
+  return out;
+}
 /** Upstream inputs outside the generated set (the bindings' contract). Anything else is drift. */
 const EXPECTED = {
   bindings: {
-    async_hooks: ['AsyncResource'],
     buffer: ['Buffer'],
+    'internal/async_hooks': ['symbols'],
     'internal/event_target': ['isEventTarget', 'kEvents', 'kResistStopPropagation'],
+    'internal/options': ['getOptionValue'],
     'internal/process/task_queues': ['queueMicrotask'],
+    'internal/process/warning': ['emitWarningSync'],
     'internal/v8/startup_snapshot': ['namespace'],
     'rifty/io-errors': ['kIsNodeError'],
     util: ['format', 'inspect'],
   },
-  internalBindings: [],
+  internalBindings: ['async_context_frame'],
   hostGlobals: ['Infinity', 'arguments', 'undefined'],
 };
 
@@ -81,7 +114,7 @@ export async function buildNodeEvents(vendor = VENDOR, pins = PINS) {
   const { vendored, sources, digest } = vendorReader(vendor, pins, ADR);
   const set = await buildModuleSet({
     label: 'node-events',
-    roots: ['events'],
+    roots: ['events', 'internal/async_local_storage/async_context_frame'],
     read: (id) => vendored(`lib/${id}.js`),
     isWhole: (id) => WHOLE.has(id),
     prelude: PRELUDE,
@@ -90,7 +123,7 @@ export async function buildNodeEvents(vendor = VENDOR, pins = PINS) {
   const license = await vendored('LICENSE');
   return {
     ...set,
-    src: await printNamedLoader('node-events', 'createNodeEvents', set, EPILOGUES),
+    src: inferClassNames(await printNamedLoader('node-events', 'createNodeEvents', set, EPILOGUES)),
     sha: digest(),
     sources,
     license: `${nodeLicensePart(license).trimEnd()}\n`,
@@ -116,7 +149,7 @@ export default function createNodeEvents(
 export async function generate(mode, { vendor = VENDOR, out = OUT, pins = PINS } = {}) {
   const built = await buildNodeEvents(vendor, pins);
   const files = {
-    'node-events.js': `// Generated by tools/publishing/generate-node-events.mjs; do not edit. ${ADR}.\n// Node ${NODE} lib/events.js, lib/internal/{assert,events/abort_listener,events/symbols,fixed_queue}.js whole; lib/internal/{errors,validators,util,util/inspect}.js statements read; sources sha256 ${built.sha}; esbuild ${esbuildVersion} keepNames. MIT, node.LICENSE.\n${built.src}`,
+    'node-events.js': `// Generated by tools/publishing/generate-node-events.mjs; do not edit. ${ADR}.\n// Node ${NODE} lib/events.js, lib/internal/{assert,async_context_frame,async_local_storage/async_context_frame,events/abort_listener,events/symbols,fixed_queue}.js whole; lib/async_hooks.js, lib/internal/{errors,validators,util,util/inspect}.js statements read; sources sha256 ${built.sha}; esbuild ${esbuildVersion} keepNames. MIT, node.LICENSE.\n${built.src}`,
     'node-events.d.ts': DTS,
     'node.LICENSE': built.license,
     'sources.json': `${JSON.stringify(

@@ -10,6 +10,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { LayeredFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
 import { writeLayeredState } from '../../isolate-guest/src/template-layer.ts';
@@ -68,7 +69,7 @@ function live(path: string, bytes: Uint8Array) {
   let analysis: CjsAnalysis | undefined;
   try {
     analysis = analyzeCjsSource(cjs, path);
-    assertCjsFunctionBody(analyzedCjsSource(cjs, analysis), path);
+    assertCjsFunctionBody(analyzedCjsSource(cjs, analysis).source, path);
   } catch {
     analysis = undefined;
   }
@@ -99,19 +100,19 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
         }
         counts.cjs++;
         const text = analyzedCjsSource(own.cjs, own.analysis);
-        if (text !== own.cjs) counts.rewritten++;
+        if (text.source !== own.cjs) counts.rewritten++;
         if (record?.cjs === undefined) differ.push(`${path}: no record`);
         else if (
           record.cjs.helpers.join() !== own.analysis.helpers.join() ||
-          analyzedCjsSource(own.cjs, record.cjs) !== text
+          !isDeepStrictEqual(analyzedCjsSource(own.cjs, record.cjs), text)
         )
           differ.push(`${path}: another analysis`);
       }
       expect(differ).toEqual([]);
       // The rows that tell records apart: rewritten texts, ES module verdicts, analyses that throw.
       expect(counts.modules).toBe(4543);
-      // One routing pass (ADR-0641): only `Function`, `import()` and `eval` sites are edited.
-      expect(counts.rewritten).toBe(33);
+      // `Function`, `import()` and `eval` sites (33 files, ADR-0641) and async code (26 more, ADR-0636).
+      expect(counts.rewritten).toBe(59);
       expect(counts.esm).toBeGreaterThan(300);
       expect(counts.none).toBeGreaterThan(300);
     },

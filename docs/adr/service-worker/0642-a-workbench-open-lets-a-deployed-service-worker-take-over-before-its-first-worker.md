@@ -35,8 +35,8 @@ with a request every 400 ms. That is inside or after an open.
   or is `redundant`. `activated` ends the wait too, for a page another
   registration controls; alone it would cost 1 s, Chromium reports it that long
   after the claim.
-- `update()` once per page and registration: later opens only wait for a
-  replacement already under way. Chromium looks for a deploy once after a page
+- `update()` once per page and registration: an open that reaches the check while it runs waits
+  for the same one, later opens only for a replacement already under way. Chromium looks for a deploy once after a page
   load, delayed while the page is busy; after that none of its own starts.
 - No controller and no active service worker = first install: nothing to replace, no wait.
 - No controller beside an active one (hard reload; unregister then register while another client
@@ -44,6 +44,11 @@ with a request every 400 ms. That is inside or after an open.
   is asked to claim (`SW_CLAIM`), and the deploy is checked for and waited for as above: without the
   check a hard reload as the first load after a deploy failed, the earlier service worker not
   knowing `SW_CLAIM` (Chromium starts no check of its own there).
+- The SDK (`createSandbox`) does the same, by the same function (`packages/service-worker/src/replacement.ts`),
+  only on a page in the registration's scope that has no controller once `register()` has settled. On a hard
+  reload its Worker starts after the wait, since the check may bring a deploy; a service worker that only
+  `register()` brings back (unregistered while another client lives) is seen too late for that, and the Worker
+  starts beside it. Every other SDK open is as before this ADR.
 - `update()` rejects (offline, script gone): the open goes on.
 - 5 s for the whole wait, then the open goes on as before this ADR, the hazard
   included. Chromium holds activation while the earlier service worker still
@@ -68,15 +73,24 @@ with a request every 400 ms. That is inside or after an open.
   the page's next `register()` waits for the answer. Without this ADR that happens
   when the server is silent for Chromium's own check after load (measured: blocked
   for over 8 s); now also when it falls silent between that and the page's first
-  open. Asked at every open it would hit any later one too: rejected.
+  open, and on a hard reload, where Chromium has no check of its own. Asked at every open it would hit any later one too: rejected.
+- A page of this version does not work under a service worker of 0.13.0 or earlier (`SW_ROUTING_VERSION` 7, no
+  `SW_CLAIM`), so a replacement held beside one ends in an honest refusal, not a hang; beside one of the same
+  `SW_ROUTING_VERSION` that controls the page the open goes on under it. Workbench: 5 s here, then the
+  control proof gets no valid PONG for `previewProbeTimeoutMs` (3 s by default, 30 s in the playground) and
+  the open rejects (`Service-worker control proof timed out …`); a replacement that comes within the proof is
+  still taken. SDK, hard reload: at most 5 s here, the Worker's start, 3 s for the child bridge (measured:
+  8.2–8.8 s); then the sandbox opens, a child process throws `child_process.spawn.service-worker`, and
+  `capabilityReport` says `toolchain.dev-hmr: degraded`. Once a service worker takes the page preview works;
+  children come with the next `restart()` or `stopResident()`.
 - A deploy that lands after the page's first open and before Chromium's delayed
   check (seconds after load) can still take over under a second open in that
   time (seen: Worker asked for at 1.3 s, control changed at 2.4 s; no loss seen).
   Accepted: asking at every open would trade it for the silent server above.
   Revisit on a reproduced hang there.
 - Not covered: a deploy taken over by another tab while this one starts Workers,
-  a replacement held longer than 5 s (above), and the no-COI SDK, which starts its
+  a replacement held longer than 5 s (above), and the no-COI SDK on a controlled page, which starts its
   Worker beside `registerServiceWorker`:
   `docs/backlog/service-worker/deploy-update-controller-handoff-navigation.md`.
 - Proof: `tests/browser-unit/service-worker-replaced-at-open.fault.spec.ts`,
-  `service-worker-control.test.ts`.
+  `tests/no-coi/no-coi-hard-reload.spec.ts`, `service-worker/tests/replacement.test.ts`.

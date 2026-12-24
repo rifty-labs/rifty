@@ -1,4 +1,6 @@
 /** Tarball cache layout and SRI integrity (ADR-0023): no installer, no VFS. */
+import type { VersionManifest } from './registry.ts';
+
 export const TARBALL_CACHE_ROOT = '/.rifty/tarball-cache';
 
 /**
@@ -57,4 +59,20 @@ export function tarballCachePath(name: string, version: string, integrity: strin
   // than spawning extra path segments under the prefix.
   const safeName = name.replace(/\//g, '__');
   return `${TARBALL_CACHE_ROOT}/${prefix}/${safeName}-${version}.tgz`;
+}
+
+/**
+ * npm metadata's SHA-1 shasum is an acquisition proof when SRI is absent. pacote
+ * (`registry.js`) selects `dist.integrity ? … : dist.shasum ? … : null` by truthiness:
+ * an empty/null SRI never disarms a declared shasum, an empty shasum declares nothing.
+ */
+export function manifestIntegrity(manifest: VersionManifest, name: string): string | undefined {
+  if (manifest.dist.integrity) return manifest.dist.integrity;
+  const shasum = manifest.dist.shasum;
+  if (!shasum) return undefined;
+  if (typeof shasum !== 'string' || !/^[a-f\d]{40}$/i.test(shasum)) {
+    throw new TypeError(`Invalid SHA-1 shasum for ${name}@${manifest.version}`);
+  }
+  const bytes = Uint8Array.from(shasum.match(/../g)!, (pair) => Number.parseInt(pair, 16));
+  return `sha1-${btoa(String.fromCharCode(...bytes))}`;
 }
