@@ -33,6 +33,9 @@ const errorToString = Error.prototype.toString;
 const objectToString = Object.prototype.toString;
 const objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const objectGetPrototypeOf = Object.getPrototypeOf;
+/** Stands for a stack whose every frame was rifty's: inspect brackets one without a frame, Node's has its own. */
+const HAD_FRAMES = '\n    at \u{f0000}';
+const withoutMark = (text: string): string => text.replace(/\n *at \u{f0000}/gu, '');
 
 /** Node `IsExceptionDecorated`: the error's stack already carries its header (`-e`). */
 export function markFatalDecorated(error: object): void {
@@ -266,15 +269,18 @@ function errorStack(stack: string, error: object): string {
     // A descriptor: a guest accessor never runs.
     message = objectGetOwnPropertyDescriptor(o, 'message')?.value;
   const at = typeof message === 'string' ? stack.indexOf(message) : -1;
-  return guestStack(stack, at === -1 ? 0 : at + (message as string).length).text;
+  const from = at === -1 ? 0 : at + (message as string).length;
+  const { text, frames } = guestStack(stack, from);
+  return frames.length === 0 && text !== stack ? text + HAD_FRAMES : text;
 }
 
 /** Node's `afterInspector`: inspect without custom hooks, at least 5 levels deep. */
 function report(value: unknown): string {
   const depth = inspect.defaultOptions.depth;
-  return inspectWithStacks(errorStack, () =>
+  const text = inspectWithStacks(errorStack, () =>
     inspect(value, { depth: Math.max(depth ?? Number.POSITIVE_INFINITY, 5), customInspect: false }),
   );
+  return withoutMark(text);
 }
 
 function primitiveText(value: unknown): string {
@@ -312,5 +318,7 @@ function ownText(error: object): string {
 export function formatFatalStack(error: unknown): string | null {
   if (!isErrorLike(error)) return null;
   const stack = readStack(error);
-  return typeof stack === 'string' ? `${errorStack(stack, error)}\n${FATAL_TRAILER}` : null;
+  return typeof stack === 'string'
+    ? `${withoutMark(errorStack(stack, error))}\n${FATAL_TRAILER}`
+    : null;
 }

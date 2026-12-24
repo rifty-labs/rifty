@@ -59,10 +59,10 @@ describe('isolate: a value holding a long typed array', () => {
       "Object.defineProperty(Array.prototype, '3', { configurable: true, get: () => 'x', set() {} });",
     ],
     ['every object iterable', 'Object.prototype[Symbol.iterator] = function* () { yield 7; };'],
-  ])('a guest’s replaced intrinsic (%s): the same line', { timeout: 60_000 }, async (_, poison) => {
+  ])('a guest’s replaced intrinsic (%s): Node’s lines', { timeout: 60_000 }, async (_, poison) => {
     const print = 'console.log(new Uint8Array(65537)); console.log(Buffer.alloc(65537));';
     expect(await runCode(`${poison} ${print}`)).toMatchObject({
-      stdout: (await nodeEval(print)).stdout,
+      stdout: (await nodeEval(`${poison} ${print}`)).stdout,
       stderr: '',
       exitCode: 0,
     });
@@ -74,6 +74,9 @@ describe('isolate: a value holding a long typed array', () => {
     );
     expect(guest.termination).toBeUndefined();
     expect(guest.exitCode).toBe(1);
-    expect(guest.stderr).toMatch(/body: <Buffer 00 00 .* 67108814 more bytes>/u);
+    // Node's report runs no custom inspector, Buffer's included.
+    expect(guest.stderr).toMatch(
+      /\n {2}body: Buffer\(67108864\) \[Uint8Array\] \[\n[\s\S]*\.\.\. 67108764 more items\n/u,
+    );
   });
 });

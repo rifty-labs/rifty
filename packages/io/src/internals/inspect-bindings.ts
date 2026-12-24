@@ -32,7 +32,7 @@ const {
   StringPrototypeStartsWith,
   SymbolToStringTag,
   TypedArrayPrototypeGetLength,
-  TypedArrayPrototypeGetSymbolToStringTag,
+  TypedArrayPrototypeGetSymbolToStringTag: typedArrayTag,
   WeakMapPrototypeGet,
   WeakMapPrototypeSet,
 } = primordials as unknown as {
@@ -169,7 +169,7 @@ export const inspectTypes = {
 /** V8's `GetConstructorName`: inspect.js asks it for an object with no constructor to name. */
 function getConstructorName(value: object): string {
   if (typeof value === 'object') {
-    const name = slotOf(value) || TypedArrayPrototypeGetSymbolToStringTag(value);
+    const name = slotOf(value) || typedArrayTag(value);
     if (name) return name;
     if (types.isDataView(value)) return 'DataView';
   }

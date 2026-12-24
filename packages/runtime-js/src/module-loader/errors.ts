@@ -47,9 +47,10 @@ export class ModuleLoadError extends Error {
     if (!nodeShaped) this.name = 'ModuleLoadError';
     else hidden('constructor', Error);
     if (internal) {
-      // Node's `captureLargerStackTrace`: the code is in the stack's head only.
+      // Node's `captureLargerStackTrace`: the code is in the stack's head only. No class here names
+      // itself: a bundler would rename it `_ModuleLoadError`.
       hidden('name', `Error [${code}]`);
-      Error.captureStackTrace(this, ModuleLoadError);
+      Error.captureStackTrace(this, new.target);
       // The first read formats it: before the name goes.
       Reflect.get(this, 'stack');
       Reflect.deleteProperty(this, 'name');
