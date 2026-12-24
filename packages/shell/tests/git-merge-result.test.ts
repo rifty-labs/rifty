@@ -68,6 +68,8 @@ it.each([
       ['checkout', 'main'],
     ],
   ],
+  ['a branch beside one called refs/side', 'side', [['branch', 'refs/side']]],
+  ['a branch beside a tag called refs/side', 'side', [['tag', 'refs/side']]],
 ])('merge of %s', async (_, theirs, before) => {
   const repo = await diverged();
   for (const args of before) await repo.both(...args);
@@ -95,6 +97,21 @@ it('merge of a short commit id', async () => {
   expect(files()).toMatchObject({ a: 'theirs\n', b: 'ours\n', s: 'theirs\n' });
   const { stdout } = await rifty('log', '-n', '1', '--format=%s');
   expect(stdout).toBe(`Merge commit '${id}'\n`);
+});
+
+it('merge of a commit id that a branch is called by', async () => {
+  const { rifty, files, oracle, hostFiles } = await diverged();
+  // Not `both`: the ids differ.
+  const theirs = oracle('rev-parse', 'side').stdout.trim();
+  oracle('update-ref', `refs/heads/${theirs}`, 'main');
+  expect(oracle('merge', theirs).status).toBe(0);
+  const id = (await rifty('log', '-n', '1', '--format=%H', 'side')).stdout.trim();
+  expect(await rifty('branch', id)).toMatchObject({ status: 0 });
+  expect(await rifty('merge', id)).toMatchObject({ status: 0 });
+  expect(files()).toEqual(hostFiles());
+  const subject = ['log', '-n', '1', '--format=%s'];
+  expect(oracle(...subject).stdout).toBe(`Merge branch '${theirs}'\n`);
+  expect((await rifty(...subject)).stdout).toBe(`Merge branch '${id}'\n`);
 });
 
 it('an undone change does not come back with an older branch', async () => {

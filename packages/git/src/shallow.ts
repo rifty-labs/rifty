@@ -9,9 +9,5 @@ export async function shallowCommits({
 }: { fs: GitFs; dir: string }): Promise<Set<string>> {
   const path = `${await gitdirOf(fs, dir)}/shallow`;
   const listed = await fs.promises.readFile(path, 'utf8').catch(absentOnProbe);
-  return new Set(
-    String(listed || '')
-      .split('\n')
-      .filter(Boolean),
-  );
+  return new Set(String(listed || '').match(/[0-9a-f]{40}/g));
 }

@@ -774,6 +774,13 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
       withoutObject(r.write('.git/shallow', `${oid(r, 'HEAD')}\n`), parent);
     },
   ],
+  'the same, .git/shallow with CRLF': [
+    'checkout main',
+    (r) => {
+      const parent = oid(detached(r, 2), 'HEAD~1');
+      withoutObject(r.write('.git/shallow', `${oid(r, 'HEAD')}\r\n`), parent);
+    },
+  ],
   // `git fetch --prune` after the remote renamed its default branch.
   'a loose commit beside an origin/HEAD that names no branch': [
     'checkout main',

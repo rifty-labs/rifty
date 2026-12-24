@@ -9,6 +9,7 @@ import { CheckoutConflictError, MergeRefusedError, isGitNotFound } from './error
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
+import { type RefValue, readRefs, refsNamed } from './refs.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
@@ -109,15 +110,13 @@ export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promi
   return made;
 }
 
-/** The ref a name stands for. Never a file of `.git` itself: a branch may be called `config`. */
-async function refOf({ fs, dir }: MergeRepo, short: string) {
-  const inside = ['', 'tags/', 'heads/', 'remotes/'].map((at) => `refs/${at}${short}`);
-  for (const name of [short, ...inside, `refs/remotes/${short}/HEAD`]) {
-    if (!name.startsWith('refs/')) continue;
-    const oid = await git.resolveRef({ fs, dir, ref: name }).catch(orAbsent);
-    if (oid !== undefined) return { name, oid };
-  }
-  return undefined;
+/** The ref a name stands for. A whole id stands for itself: a branch called so gives only its name. */
+async function refOf(repo: MergeRepo, short: string) {
+  const refs = await readRefs(repo);
+  const [name] = refsNamed(refs, short);
+  if (name === undefined) return undefined;
+  const isId = /^[0-9a-f]{40}$/i.test(short);
+  return { name, oid: isId ? short.toLowerCase() : (refs.get(name) as RefValue).oid };
 }
 
 /**

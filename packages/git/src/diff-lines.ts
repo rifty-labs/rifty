@@ -146,12 +146,16 @@ function settle(
   tally: Int32Array,
 ): [number[], number[]] {
   const groups = groupsOf(kept);
-  let theirs = [...keptOthers];
-  // The first line of the other list in a gap.
-  const from = (gap: number): number => (theirs[gap - 1] ?? -1) + 1;
+  // The kept lines of the other list down to the last that were new; below them `keptOthers` holds.
+  const theirs: number[] = [];
   const settled: Group[] = [];
   // Lines of the settled groups, and lines kept that were not when it began.
   let [above, fresh] = [0, 0];
+  const line = (gap: number): number =>
+    (gap < theirs.length ? theirs[gap] : keptOthers[gap - fresh]) ?? -1;
+  const fill = (gap: number): void => {
+    while (theirs.length < gap) theirs.push(line(theirs.length));
+  };
   for (let n = 0; n < groups.length; ) {
     const { gap: began, size: had } = groups[n++] as Group;
     let [gap, size] = [began + fresh, had];
@@ -172,9 +176,9 @@ function settle(
       let faced = -1;
       for (;;) {
         const next = groups[n];
-        const end = next ? next.gap + fresh : theirs.length - 1;
+        const end = (next?.gap ?? keptOthers.length - 1) + fresh;
         for (; ; gap++) {
-          if ((theirs[gap] as number) > from(gap)) faced = gap;
+          if (line(gap) > line(gap - 1) + 1) faced = gap;
           if (gap === end || !passes(gap)) break;
         }
         if (!next || gap < end) break;
@@ -186,7 +190,7 @@ function settle(
     }
 
     let pieces: readonly Group[] = [{ gap: 0, size }];
-    const [start, first, end] = [above + place, from(place), theirs[place] as number];
+    const [start, first, end] = [above + place, line(place - 1) + 1, line(place)];
     if (end > first && (place !== began + fresh || size !== had)) {
       const mine = new Uint8Array(size).fill(1);
       const other = new Uint8Array(end - first).fill(1);
@@ -200,10 +204,10 @@ function settle(
       const again = keptIn(other).slice(0, -1);
       if (again.length > 0) {
         pieces = groupsOf(keptIn(mine));
-        theirs = theirs.slice(0, place).concat(
-          again.map((line) => first + line),
-          theirs.slice(place),
-        );
+        fill(place);
+        const below = theirs.splice(place);
+        for (const kept of again) theirs.push(first + kept);
+        for (const kept of below) theirs.push(kept);
         fresh += again.length;
         above -= again.length;
       }
@@ -212,12 +216,13 @@ function settle(
     above += size;
   }
 
+  fill(keptOthers.length + fresh);
   const own: number[] = [];
-  let line = 0;
+  let at = 0;
   for (const { gap, size } of settled) {
-    while (own.length < gap) own.push(line++);
-    line += size;
+    while (own.length < gap) own.push(at++);
+    at += size;
   }
-  while (line <= lines.length) own.push(line++);
+  while (at <= lines.length) own.push(at++);
   return [own, theirs];
 }
