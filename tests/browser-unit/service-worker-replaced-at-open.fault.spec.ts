@@ -20,7 +20,8 @@ async function startSite(upstream: string, current: () => number) {
         if (isServiceWorker)
           outgoing.write(
             current() === 1
-              ? '/* deploy 1 */\n'
+              ? // As one from before SW_CLAIM: it knows no claim.
+                "addEventListener('message', (e) => { if (e.data?.type === 'rifty:sw:claim') e.stopImmediatePropagation(); });\n"
               : "addEventListener('install', (e) => e.waitUntil(new Promise((r) => setTimeout(r, 500))));\n",
           );
         response.pipe(outgoing);
@@ -44,12 +45,12 @@ async function startSite(upstream: string, current: () => number) {
 async function openAcrossDeploy(page: Page, url: string): Promise<{ replacedLater: boolean }> {
   return page.evaluate(async (serviceWorkerUrl) => {
     const container = navigator.serviceWorker;
-    const old = container.controller;
-    if (old === null) throw new Error('the page must start under the earlier service worker');
+    const old = (await container.getRegistration('/'))?.active;
+    if (!old) throw new Error('the page must start beside the earlier service worker');
     let atFirstWorker: ServiceWorker | null | undefined;
     globalThis.Worker = new Proxy(globalThis.Worker, {
       construct(target, args) {
-        atFirstWorker ??= container.controller;
+        if (atFirstWorker === undefined) atFirstWorker = container.controller;
         return Reflect.construct(target, args, target) as Worker;
       },
     });
@@ -70,7 +71,7 @@ async function openAcrossDeploy(page: Page, url: string): Promise<{ replacedLate
     // Chromium's own check for the deploy comes later than this; ask for it now.
     const registration = await container.getRegistration('/');
     await registration?.update();
-    await until(() => container.controller !== old);
+    await until(() => container.controller !== null && container.controller !== old);
     await workbench.close();
     return { replacedLater: atFirstWorker !== container.controller };
 
@@ -85,9 +86,10 @@ async function openAcrossDeploy(page: Page, url: string): Promise<{ replacedLate
 
 // Chromium may lose the script request of a module Worker that is asked for while a new service
 // worker takes the page over: no response, no error, and the open fails a minute later.
-for (const { name, url } of [
-  { name: 'the same URL with new bytes', url: '/sw.js' },
-  { name: 'a new URL', url: '/sw.js?next' },
+for (const { name, url, hardReload } of [
+  { name: 'the same URL with new bytes', url: '/sw.js', hardReload: false },
+  { name: 'a new URL', url: '/sw.js?next', hardReload: false },
+  { name: 'the same URL, by a hard reload', url: '/sw.js', hardReload: true },
 ])
   test(`[fault: observable-order] a page opened first after a deploy (${name}) starts its Workers under the new service worker`, async ({
     context,
@@ -104,11 +106,23 @@ for (const { name, url } of [
         while (navigator.serviceWorker.controller === null)
           await new Promise((resolve) => setTimeout(resolve, 20));
       });
-      await earlier.close();
 
       deploy = 2;
-      const page = await context.newPage();
-      await page.goto(`${site.url}/unit-harness.html`);
+      // The hard reload is the first load after the deploy: an ordinary one makes Chromium look for it.
+      const page = hardReload ? earlier : await context.newPage();
+      if (hardReload) {
+        const session = await context.newCDPSession(page);
+        await Promise.all([
+          page.waitForEvent('load'),
+          session.send('Page.reload', { ignoreCache: true }),
+        ]);
+      } else {
+        await earlier.close();
+        await page.goto(`${site.url}/unit-harness.html`);
+      }
+      expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(
+        !hardReload,
+      );
       expect(await openAcrossDeploy(page, url)).toEqual({ replacedLater: false });
     } finally {
       site.close();

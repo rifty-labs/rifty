@@ -93,8 +93,8 @@ const BUILTIN_MODULE = 'runtime-js/process-get-builtin-module';
 // TODO(backlog: runtime-js/browser-host-realm-uncaught-fatal-report)
 const BROWSER_FATAL = 'runtime-js/browser-host-realm-uncaught-fatal-report';
 // `process.argv0` is `'rifty'`: a warning's `(Use \`rifty --trace-deprecation …\`)` hint.
-// TODO(backlog: runtime-js/process-versions-node-honesty)
-const IDENTITY = 'runtime-js/process-versions-node-honesty';
+// TODO(backlog: runtime-js/process-argv0-in-warning-hint)
+const IDENTITY = 'runtime-js/process-argv0-in-warning-hint';
 // TODO(backlog: runtime-js/file-url-host-error-platform)
 const FILE_URL = 'runtime-js/file-url-host-error-platform';
 // TODO(backlog: runtime-js/inspect-default-format-gaps)
@@ -184,13 +184,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'Error: replaced splice called\n',
     ),
   },
-  'p1-intrinsics-replaced: String.prototype.slice throws': {
-    'String.prototype.slice throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced slice called',
-    ),
-  },
   'p1-intrinsics-replaced: String.prototype.includes throws': {
     'String.prototype.includes throws': pin(
       LIVE,
@@ -210,13 +203,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced endsWith called',
-    ),
-  },
-  'p1-intrinsics-replaced: String.prototype.split throws': {
-    'String.prototype.split throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced split called',
     ),
   },
   // `timers.ts` `runImmediateTurn` reads the live `Map.prototype.get`: an uncaught throw in an immediate.
@@ -310,7 +296,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Array.prototype[Symbol.iterator] marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:memory-backend.ts:MemoryBackend.resolveStrict rifty:path.ts:normalizePath rifty:process-lifecycle-events.ts:runNodeCallback]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:process-lifecycle-events.ts:runNodeCallback]',
     ),
   },
   // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
@@ -327,14 +313,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced queueMicrotask called',
-    ),
-  },
-  // io's `Buffer.from(string)` encodes live (`buffer-codec.ts`).
-  'p1-intrinsics-replaced: TextEncoder.prototype.encode throws': {
-    'TextEncoder.prototype.encode throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced encode called',
     ),
   },
   // io's `Buffer.from` copies with a live `set` (`buffer.ts`).

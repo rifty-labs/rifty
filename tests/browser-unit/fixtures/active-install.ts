@@ -134,7 +134,8 @@ export async function launchDuringInstall(launcher: 'node' | '.bin' | 'execSync'
         ['--ecma2020', '--compact', 'main.cjs'],
         context,
       );
-    return createOwnerChildNodeExecutor(node, env, reserve)(entry, [], context, {
+    const program = { kind: 'program', entryPath: entry, execArgv: [] } as const;
+    return createOwnerChildNodeExecutor(node, env, reserve)(program, [], context, {
       sid: 'child-test',
       onListening: () => {},
       onExit: () => {},

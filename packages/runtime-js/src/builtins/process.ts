@@ -9,9 +9,7 @@
  * `Promise.prototype.then` in the realm so every then-callback drains pending
  * nextTicks before firing — gated to Node workers at the pre-entry seam (WASI
  * realms leave `then` native).
- * Limitation: code that captured the original `.then` before our patch (via
- * `bind`/closure on boot) bypasses the drain. Acceptable for M3; revisit if a
- * real package breaks.
+ * Code that captured the original `.then` before our patch bypasses the drain.
  */
 import type { SignalName } from '@riftydev/io';
 import {
@@ -29,6 +27,7 @@ import {
   ref as refEventLoop,
   unref as unrefEventLoop,
 } from '../internal/event-loop-keepalive.ts';
+import { allowedNodeEnvironmentFlags } from '../internal/node-environment-flags.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -38,8 +37,10 @@ import {
 import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
+import { envFileLoader } from './dotenv.ts';
 import { EventEmitter } from './events.ts';
-import { cpuUsage, memoryUsage } from './loud-members.ts';
+import { cpuUsage } from './loud-members.ts';
+import { memoryUsage } from './memory-usage.ts';
 import {
   type NodeEntryLaunch,
   type NodeEntryTerminalBootstrap,
@@ -57,7 +58,7 @@ import { chdirTarget } from './process-chdir.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
-import { ProcessSignals } from './process-kill.ts';
+import { ProcessSignals, admittedFrame } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -101,11 +102,9 @@ let drainHead = 0;
 let promisePatched = false;
 
 /**
- * Per-Worker cwd cell (ADR-0019), a snapshot of the active `ProcessRecord.cwd`.
- * Realm-local module state: one process realm per Worker, so the cell is the
- * single source of truth read by `cwd()`/`getProcessCwd()` and written by
- * `chdir`/`setProcessCwd` AND seeded from `spec.cwd` at construction.
- * Default `/workspace` matches the runtime VFS bootstrap convention.
+ * The cwd cell (ADR-0019): a snapshot of the active `ProcessRecord.cwd`, one per Worker as its
+ * process is. Read by `cwd()`/`getProcessCwd()`, written by `chdir`/`setProcessCwd`, seeded from
+ * `spec.cwd` at construction. `/workspace` is the runtime VFS bootstrap's.
  */
 let currentCwd = '/workspace';
 
@@ -372,10 +371,11 @@ export class NodeProcess extends EventEmitter {
   hrtime = hrtime;
   uptime = uptime;
   umask = wrappedUmask;
-  memoryUsage = memoryUsage; // Named-loud, as the next (ADR-0443): every call throws.
+  memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
-  // The account os.userInfo() reports (account.ts).
-  getuid = getuid;
+  loadEnvFile = envFileLoader(this);
+  allowedNodeEnvironmentFlags = allowedNodeEnvironmentFlags;
+  getuid = getuid; // The account os.userInfo() reports (account.ts).
   geteuid = geteuid;
   getgid = getgid;
   getegid = getegid;
@@ -698,7 +698,7 @@ export class NodeProcess extends EventEmitter {
 
   #receiveControlFrame(value: unknown): IpcFrame | null {
     try {
-      return decodeIpcFrame(value);
+      return admittedFrame(decodeIpcFrame(value), this.#exit.exiting);
     } catch {
       this.#rejectControlFrame();
       return null;

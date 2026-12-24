@@ -41,7 +41,6 @@ const evalEntry = (source: string) =>
     cwd: '/work',
     source,
     print: false,
-    explicitCommonJs: false,
   });
 
 describe('eval terminal before the drain of a port-less process', () => {

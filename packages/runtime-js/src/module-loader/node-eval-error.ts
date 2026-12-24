@@ -4,8 +4,8 @@ import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.t
 import { HostFunction } from '../internal/host-function.ts';
 import { stripLeadingHashbang } from './resolver-profile.ts';
 
-/** Node's file name of a program with no file: `-e`/`-p` source, or the one stdin delivers. */
-export type NodeEvalName = '[eval]' | '[stdin]';
+/** Node's file name of a program with no file: `-e`/`-p` source, the one stdin delivers, an eval Worker's. */
+export type NodeEvalName = '[eval]' | '[stdin]' | '[worker eval]';
 
 export type NodeEvalCompiler = typeof import('./node-eval-typescript.ts');
 

@@ -28,6 +28,7 @@ import {
   NODE_REPL_GAP,
   type NodeInvocation,
   classifyNodeInvocation,
+  nodeInfoText,
 } from '../node-cli-invocation.ts';
 import { inspect } from '../repl/inspect.ts';
 import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts';
@@ -136,17 +137,18 @@ function spawnProcess(
     if (rejected !== null) return rejected;
   }
   if (!node) return spawnCommand(launch, executable, args, opts, stdio, ipc);
-  if (opts.__fork === true) {
-    return spawnNodeEntry(
-      launch,
-      args,
-      { ...opts, serialization },
-      stdio,
-      ipc,
-      opts.__execArgv ?? [],
+  const fork = opts.__fork === true;
+  const execArgv = opts.__execArgv ?? [];
+  const invocation = classifyNodeInvocation(fork ? [...execArgv, ...args] : args);
+  if (fork && invocation.kind !== 'entry') {
+    // A line Node refuses: its child says so over fork's own stdio and channel, and exits 9.
+    if (invocation.kind === 'usageError')
+      return spawnNodeEntry(launch, args, { ...opts, serialization }, stdio, ipc, execArgv);
+    throw new NotImplementedError(
+      'child_process.fork.execArgv',
+      `node ${execArgv.map((token) => `'${token}'`).join(' ')}: no program file for the fork to run`,
     );
   }
-  const invocation = classifyNodeInvocation(args);
   switch (invocation.kind) {
     case 'entry':
       return spawnNodeEntry(
@@ -160,8 +162,9 @@ function spawnProcess(
     case 'eval':
       return spawnNodeEval(invocation, opts, stdio, ipc);
     case 'version':
+    case 'v8Options':
       return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
-        io.stdout.write(`${NODE_PROCESS_IDENTITY.version}\n`);
+        io.stdout.write(await nodeInfoText(invocation.kind));
         return { code: 0, signal: null };
       });
     case 'usageError':
@@ -169,23 +172,6 @@ function spawnProcess(
         io.stderr.write(invocation.message);
         return { code: 9, signal: null };
       });
-    case 'evalModulePrintError':
-      return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
-        io.stderr.write(
-          'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
-        );
-        return { code: 1, signal: null };
-      });
-    case 'badOption':
-      throw new NotImplementedError(
-        'child_process.spawn.node-option',
-        `node option ${invocation.flag} is not implemented by rifty's launcher`,
-      );
-    default:
-      throw new NotImplementedError(
-        `child_process.spawn.node-${invocation.kind}`,
-        `node ${args.join(' ')}: this launch form is not implemented by rifty's launcher`,
-      );
   }
 }
 

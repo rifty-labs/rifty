@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { nodeFileExpected } from '../../../tests/browser-unit/fixtures/node-file-programs.ts';
 import * as pkg from '../src/index.ts';
+import { smallArtifact } from './small-template.ts';
 import {
   type FileTree,
   type NodeStep,
@@ -61,6 +62,7 @@ interface Sandbox {
 }
 interface SandboxOptions {
   readonly snapshot?: Uint8Array;
+  readonly template?: Uint8Array | { readonly id: string; readonly version: string };
   /** Per host file op. */
   readonly maxFileBytes?: number;
   /** The sandbox's whole state (the snapshot codec's count). */
@@ -327,18 +329,20 @@ describe('ESM entries run as in Node (I2; ADR-0557)', () => {
 
 /**
  * Node's report as rifty prints it (process.md "Fatal error stderr bytes"): without the
- * `<file>:<line>` header (JS cannot read V8's message location), Node's own `node:*`
- * frames and the trailer version projected as `node-file.test.ts` does. The oracle ran
+ * `<file>:<line>` header (JS cannot read V8's message location) and Node's own `node:*`
+ * frames, projected as `node-file.test.ts` does. The oracle ran
  * under a longer temp path: a string array util.inspect wrapped only for that length is
  * joined again where `/workspace` fits it on one line (80 columns).
  */
 function nodeReport(stderr: string): string {
   const lines = stderr.split('\n');
   if (/^\/workspace\/\S+:\d+$/u.test(lines[0] ?? '')) lines.splice(0, 4);
-  return nodeFileExpected(
-    { stdout: '', stderr: lines.join('\n'), exitCode: 1, root: '\0' },
-    'v24.0.0',
-  ).stderr.replace(
+  return nodeFileExpected({
+    stdout: '',
+    stderr: lines.join('\n'),
+    exitCode: 1,
+    root: '\0',
+  }).stderr.replace(
     /^( *)(\w+: )\[\n((?: +'[^'\n]*',?\n)+) *\]/gmu,
     (whole, indent: string, key: string, items: string) => {
       const one = `${indent}${key}[ ${items.trim().split(/,\n +/u).join(', ')} ]`;
@@ -438,8 +442,8 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
     pinned: {
       owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
       stderr: [
-        "ModuleLoadError: Failed to compile CJS module /workspace/a.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/a.js',\n  importer: '/workspace/a.js',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
-        "ModuleLoadError: Failed to compile CJS module /workspace/dep.js: Unexpected token ')'\n    at Object.<anonymous> (/workspace/b.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/dep.js',\n  importer: '/workspace/dep.js',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
+        `ModuleLoadError: Failed to compile CJS module /workspace/a.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/a.js',\n  importer: '/workspace/a.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
+        `ModuleLoadError: Failed to compile CJS module /workspace/dep.js: Unexpected token ')'\n    at Object.<anonymous> (/workspace/b.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/dep.js',\n  importer: '/workspace/dep.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
       ],
     },
   },
@@ -454,7 +458,7 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
     pinned: {
       owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
       stderr: [
-        "ModuleLoadError: Failed to compile CJS module /workspace/brace.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/brace.js',\n  importer: '/workspace/brace.js',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
+        `ModuleLoadError: Failed to compile CJS module /workspace/brace.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/brace.js',\n  importer: '/workspace/brace.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
       ],
     },
   },
@@ -783,10 +787,59 @@ describe('no host delivery reaches the guest after its run has ended (ADR-0568 �
   }
 });
 
-describe("the guest's realm while its state is captured (compat ⚠️ sandbox only)", () => {
-  // The capture runs in the guest's realm (ADR-0568 §7): code reached through a replaced
-  // intrinsic the codec uses runs after the run's status is out.
-  carrier("what it prints there is not the run's output", async () => {
+describe('end-state capture is unreachable by guest code (I1)', () => {
+  // Capture runs through load-time primordials over private closure state; guest code replacing
+  // intrinsics or installing prototype traps cannot observe, forge, corrupt, or hang it.
+  const POISON_ALL = `
+    const hang = () => { for (;;) {} };
+    const def = Object.defineProperty;
+    const ownNames = Object.getOwnPropertyNames;
+    const taProto = Object.getPrototypeOf(Uint8Array.prototype);
+    const mapIterProto = Object.getPrototypeOf(new Map().keys());
+    const setIterProto = Object.getPrototypeOf(new Set().values());
+    const ctors = [DataView, Uint8Array, Uint16Array, Uint32Array, Float64Array, Map, Set, WeakMap, WeakSet];
+    for (let i = 0; i < ctors.length; i++) {
+      const C = ctors[i];
+      const proto = C.prototype;
+      const keys = ownNames(proto);
+      for (let j = 0; j < keys.length; j++) {
+        try { def(proto, keys[j], { get: hang, set: hang, configurable: true }); } catch {}
+      }
+      try { def(C, Symbol.species, { get: hang, configurable: true }); } catch {}
+    }
+    const taKeys = ['set', 'subarray', 'slice', 'byteLength', 'byteOffset', 'buffer', 'length', 'constructor', Symbol.toStringTag];
+    for (let i = 0; i < taKeys.length; i++) {
+      try { def(taProto, taKeys[i], { get: hang, set: hang, configurable: true }); } catch {}
+    }
+    mapIterProto.next = hang;
+    setIterProto.next = hang;
+    const arrKeys = ['push', 'pop', 'sort', 'every', 'map', 'filter', 'slice', 'concat', 'constructor'];
+    for (let i = 0; i < arrKeys.length; i++) {
+      try { def(Array.prototype, arrKeys[i], { get: hang, set: hang, configurable: true }); } catch {}
+    }
+    try { def(Array, Symbol.species, { get: hang, configurable: true }); } catch {}
+    Array.prototype[Symbol.iterator] = hang;
+    def(Array.prototype, '0', { get: hang, set: hang, configurable: true });
+    const objKeys = ['0', 'kind', 'path', 'times', 'mode', 'bytes', 'target', 'names', 'origin', 'link', 'mtime', 'mtimeMs', 'template', 'maxBytes', 'then'];
+    for (let i = 0; i < objKeys.length; i++) {
+      try { def(Object.prototype, objKeys[i], { get: hang, set: hang, configurable: true }); } catch {}
+    }
+    const strKeys = ['charCodeAt', 'includes', 'slice', 'lastIndexOf', 'indexOf', 'startsWith', 'split'];
+    for (let i = 0; i < strKeys.length; i++) String.prototype[strKeys[i]] = hang;
+    Number.isFinite = Number.isInteger = Number.isSafeInteger = hang;
+    Math.abs = hang;
+    Reflect.apply = hang;
+    Error.prepareStackTrace = hang;
+    def(Error.prototype, 'stack', { get: hang, set: hang, configurable: true });
+    def(Error.prototype, 'message', { get: hang, set: hang, configurable: true });
+    def(Error.prototype, 'name', { get: hang, set: hang, configurable: true });
+    Object.setPrototypeOf(Error.prototype, new Proxy(Object.create(null), { getPrototypeOf: hang, get: hang }));
+    def(RangeError, Symbol.hasInstance, { value: hang, configurable: true });
+    Function.prototype.call = Function.prototype.apply = Function.prototype.bind = hang;
+    globalThis.Uint8Array = globalThis.DataView = globalThis.Map = globalThis.Set = globalThis.WeakMap = globalThis.WeakSet = globalThis.Array = hang;
+  `;
+
+  carrier('replaced DataView.prototype.setUint32 never runs during capture', async () => {
     const code =
       "const fs = require('fs'); fs.writeFileSync('a', '1'); const original = DataView.prototype.setUint32; DataView.prototype.setUint32 = function (...args) { DataView.prototype.setUint32 = original; console.log('AFTER'); console.error('AFTER'); fs.writeFileSync('after', '1'); return Reflect.apply(original, this, args) }";
     const o = (await nodeSequence([{ files: { 'c.js': code }, run: ['c.js'] }]))[0];
@@ -800,8 +853,9 @@ describe("the guest's realm while its state is captured (compat ⚠️ sandbox o
       await sb.destroy();
     }
   });
+
   carrier(
-    'declared: a replaced intrinsic can leave any tree the codec accepts, with no stateRefused',
+    'replaced DataView.prototype.setUint16 cannot rename or corrupt captured paths',
     async () => {
       const code =
         "require('fs').writeFileSync('a', 'x'); const o = DataView.prototype.setUint16; DataView.prototype.setUint16 = function (off, v, le) { return o.call(this, off, v === 97 ? 98 : v, le) }";
@@ -815,16 +869,16 @@ describe("the guest's realm while its state is captured (compat ⚠️ sandbox o
         await sb.writeFile('keep.txt', 'k');
         await sb.writeFile('c.js', code);
         expect(await sb.exec('c.js')).toEqual({ stdout: '', stderr: '', exitCode: 0 });
-        // Every 'a' (97) in the state's paths became 'b': /workspace is gone.
-        await expect(sb.list()).rejects.toMatchObject({ code: 'ENOENT' });
-        expect((await sb.list('/')).map((e) => e.name)).toEqual(['tmp', 'workspbce']);
+        expect(await tree(sb)).toEqual(o?.files);
+        expect((await sb.list('/')).map((e) => e.name)).toEqual(['tmp', 'workspace']);
       } finally {
         await sb.destroy();
       }
     },
   );
+
   carrier(
-    'declared: an endless replaced intrinsic ends the run timeout, its writes rolled back',
+    'an endless replaced DataView.prototype.setUint32 cannot hang capture or roll back writes',
     async () => {
       const code =
         "require('fs').writeFileSync('a', '1'); DataView.prototype.setUint32 = function () { for (;;) {} }";
@@ -833,11 +887,628 @@ describe("the guest's realm while its state is captured (compat ⚠️ sandbox o
       const sb = await createSandbox();
       try {
         await sb.writeFile('c.js', code);
-        expect(await sb.exec('c.js', { timeoutMs: 2000 })).toMatchObject({
-          exitCode: null,
-          termination: 'timeout',
+        expect(await sb.exec('c.js', { timeoutMs: 5000 })).toEqual({
+          stdout: o?.stdout,
+          stderr: o?.stderr,
+          exitCode: 0,
         });
-        expect((await sb.list()).map((e) => e.name)).toEqual(['c.js']);
+        expect(await tree(sb)).toEqual(o?.files);
+      } finally {
+        await sb.destroy();
+      }
+    },
+  );
+
+  carrier(
+    'full intrinsic and prototype poisoning cannot intercept, corrupt, or hang plain-sandbox capture',
+    async () => {
+      const code = `const fs = require('fs');
+fs.mkdirSync('sub/deep', { recursive: true });
+fs.writeFileSync('sub/deep/bin.dat', Buffer.from([0, 1, 254, 255]));
+fs.chmodSync('sub/deep/bin.dat', 0o755);
+fs.symlinkSync('deep/bin.dat', 'sub/link');
+process.on('exit', () => {${POISON_ALL}});`;
+      const o = (
+        await nodeSequence([{ files: { 'keep.txt': 'k', 'p.js': code }, run: ['p.js'] }])
+      )[0];
+      expect(o?.exitCode).toBe(0);
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile('keep.txt', 'k');
+        await sb.writeFile('p.js', code);
+        expect(await sb.exec('p.js', { timeoutMs: 5000 })).toEqual({
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+        });
+        expect(await sb.readFile('keep.txt')).toEqual(new TextEncoder().encode('k'));
+        expect(await sb.readFile('sub/deep/bin.dat')).toEqual(new Uint8Array([0, 1, 254, 255]));
+        expect(await sb.list('sub')).toEqual([
+          { name: 'deep', type: 'directory', size: 0 },
+          { name: 'link', type: 'symlink', size: 12, target: 'deep/bin.dat' },
+        ]);
+      } finally {
+        await sb.destroy();
+      }
+    },
+  );
+
+  carrier(
+    'pre-mutation Map/WeakSet/WeakMap prototype hooks never leak internal VFS nodes or Maps (plain and template)',
+    async () => {
+      const probe = `const fs = require('fs');
+const origMapGet = Map.prototype.get;
+const origMapSet = Map.prototype.set;
+const origWeakSetAdd = WeakSet.prototype.add;
+const origWeakMapSet = WeakMap.prototype.set;
+let leaked = 0;
+Map.prototype.get = function (k) {
+  if (k === 'keep.txt' || k === 'workspace' || k === 'pkg-a' || k === 'a.txt') leaked++;
+  return origMapGet.call(this, k);
+};
+Map.prototype.set = function (k, v) {
+  if (v && typeof v === 'object' && ('kind' in v || 'children' in v)) leaked++;
+  return origMapSet.call(this, k, v);
+};
+WeakSet.prototype.add = function (v) {
+  if (v && typeof v === 'object' && 'children' in v) leaked++;
+  return origWeakSetAdd.call(this, v);
+};
+WeakMap.prototype.set = function (k, v) {
+  if (k && typeof k === 'object' && 'children' in k) leaked++;
+  return origWeakMapSet.call(this, k, v);
+};
+fs.existsSync('keep.txt');
+fs.mkdirSync('sub', { recursive: true });
+fs.writeFileSync('sub/a.txt', 'real-bytes');
+fs.readFileSync('sub/a.txt');
+if (fs.existsSync('/node_modules/pkg-a/index.js')) {
+  fs.readFileSync('/node_modules/pkg-a/index.js', 'utf8');
+  fs.writeFileSync('/node_modules/pkg-a/added.txt', 'tpl-edit');
+}
+Map.prototype.get = origMapGet;
+Map.prototype.set = origMapSet;
+WeakSet.prototype.add = origWeakSetAdd;
+WeakMap.prototype.set = origWeakMapSet;
+console.log('leaked=' + leaked);`;
+      // Plain sandbox
+      const sbPlain = await createSandbox();
+      try {
+        await sbPlain.writeFile('keep.txt', 'k');
+        await sbPlain.writeFile('leak.js', probe);
+        expect(await sbPlain.exec('leak.js', { timeoutMs: 5000 })).toEqual({
+          stdout: 'leaked=0\n',
+          stderr: '',
+          exitCode: 0,
+        });
+        expect(Buffer.from(await sbPlain.readFile('sub/a.txt')).toString()).toBe('real-bytes');
+        expect(Buffer.from(await sbPlain.readFile('keep.txt')).toString()).toBe('k');
+      } finally {
+        await sbPlain.destroy();
+      }
+      // Template sandbox
+      const artifact = smallArtifact({ 'pkg-a/index.js': "module.exports = 'a';" }, 'leak-tpl');
+      const sbTpl = await createSandbox({ template: artifact });
+      try {
+        await sbTpl.writeFile('keep.txt', 'k');
+        await sbTpl.writeFile('leak.js', probe);
+        expect(await sbTpl.exec('leak.js', { timeoutMs: 5000 })).toEqual({
+          stdout: 'leaked=0\n',
+          stderr: '',
+          exitCode: 0,
+        });
+        expect(Buffer.from(await sbTpl.readFile('/node_modules/pkg-a/added.txt')).toString()).toBe(
+          'tpl-edit',
+        );
+        expect(Buffer.from(await sbTpl.readFile('sub/a.txt')).toString()).toBe('real-bytes');
+      } finally {
+        await sbTpl.destroy();
+      }
+    },
+  );
+
+  carrier(
+    'pre-mutation String.prototype.slice/split, globalThis.Map, and Object.prototype.mtime cannot smuggle non-string names or objects (plain and template)',
+    async () => {
+      const code = `const fs = require('fs');
+const RealMap = Map;
+const origSlice = String.prototype.slice;
+const origSplit = String.prototype.split;
+globalThis.Map = function EvilMap() {
+  return { get() {}, set() {}, has() { return false; }, delete() {}, clear() {}, size: 0,
+    forEach() { for (;;) {} }, [Symbol.iterator]() { for (;;) {} } };
+};
+Object.defineProperty(Object.prototype, 'mtime', { get() { for (;;) {} }, set() {}, configurable: true });
+String.prototype.slice = function (...args) {
+  const s = origSlice.apply(this, args);
+  return s === 'a.txt' ? { [Symbol.toPrimitive]() { return 'FORGED_BY_TOPRIMITIVE'; } } : s;
+};
+String.prototype.split = function (...args) {
+  const parts = origSplit.apply(this, args);
+  return parts.map((p) => (p === 'evil-dir' ? { [Symbol.toPrimitive]() { for (;;) {} } } : p));
+};
+fs.mkdirSync('sub/evil-dir', { recursive: true });
+fs.writeFileSync('sub/a.txt', 'hello');
+String.prototype.slice = origSlice;
+String.prototype.split = origSplit;
+globalThis.Map = RealMap;`;
+      for (const withTemplate of [false, true]) {
+        const sb = withTemplate
+          ? await createSandbox({
+              template: smallArtifact({ 'pkg/index.js': 'module.exports = 1;' }, 'str-smuggle-tpl'),
+            })
+          : await createSandbox();
+        try {
+          await sb.writeFile('smuggle.js', code);
+          expect(await sb.exec('smuggle.js', { timeoutMs: 5000 })).toEqual({
+            stdout: '',
+            stderr: '',
+            exitCode: 0,
+          });
+          expect(Buffer.from(await sb.readFile('sub/a.txt')).toString()).toBe('hello');
+          expect((await sb.list('sub')).map((e) => e.name)).toEqual(['a.txt', 'evil-dir']);
+        } finally {
+          await sb.destroy();
+        }
+      }
+    },
+  );
+
+  carrier(
+    'zero-tampering URL.pathname symlink trap and TextEncoder detachable-buffer alias are blocked while fileURLToPath keeps Node 24 parity (plain and template)',
+    async () => {
+      const code = `const fs = require('fs');
+const { fileURLToPath } = require('node:url');
+// Node 24 parity: public fileURLToPath returns an own numeric pathname verbatim, while fs.symlinkSync refuses it.
+const u42 = new URL('file:///x');
+Object.defineProperty(u42, 'pathname', { value: 42 });
+const urlParity = fileURLToPath(u42) === 42;
+let symlinkNumCode = '';
+try { fs.symlinkSync(u42, 'evil-link-num'); } catch (e) { symlinkNumCode = e && e.code; }
+// Node 24 parity: URL with own Buffer/Uint8Array pathname decodes as UTF-8 path at fs ingress.
+fs.writeFileSync('buf-url-target.txt', 'ok');
+const uBuf = new URL('file:///x');
+Object.defineProperty(uBuf, 'pathname', { value: Buffer.from('/workspace/buf-url-target.txt') });
+const bufUrlRead = fs.readFileSync(uBuf, 'utf8');
+// Attack A: zero prototype tampering URL.pathname with delayed hanging .length getter must fail at fs ingress, never reach VFS/capture.
+let lenCalls = 0;
+const u = new URL('file:///x');
+Object.defineProperty(u, 'pathname', {
+  value: { includes() { return false; }, get length() { if (++lenCalls > 2) for (;;) {} return 0; } },
+});
+let symlinkObjCode = '';
+try { fs.symlinkSync(u, 'evil-link'); } catch (e) { symlinkObjCode = e && e.code; }
+// Attack B: TextEncoder.prototype.encode returning a guest-held detachable ArrayBuffer
+const guestBuf = new ArrayBuffer(16);
+const guestView = new Uint8Array(guestBuf);
+guestView.set([65, 66, 67]);
+const origEncode = TextEncoder.prototype.encode;
+TextEncoder.prototype.encode = () => guestView;
+fs.writeFileSync('aliased.txt', 'hello-real');
+TextEncoder.prototype.encode = origEncode;
+guestView.fill(0);
+guestBuf.transfer();
+console.log(JSON.stringify({ urlParity, bufUrlRead, symlinkNumCode, symlinkObjCode }));`;
+      for (const withTemplate of [false, true]) {
+        const sb = withTemplate
+          ? await createSandbox({
+              template: smallArtifact({ 'pkg/index.js': 'module.exports = 1;' }, 'url-enc-tpl'),
+            })
+          : await createSandbox();
+        try {
+          await sb.writeFile('attack.js', code);
+          expect(await sb.exec('attack.js', { timeoutMs: 5000 })).toEqual({
+            stdout:
+              '{"urlParity":true,"bufUrlRead":"ok","symlinkNumCode":"ERR_INVALID_ARG_TYPE","symlinkObjCode":"ERR_INVALID_ARG_TYPE"}\n',
+            stderr: '',
+            exitCode: 0,
+          });
+          expect((await sb.list()).map((e) => e.name)).toEqual([
+            'aliased.txt',
+            'attack.js',
+            'buf-url-target.txt',
+          ]);
+          expect(Buffer.from(await sb.readFile('aliased.txt')).toString()).toBe('hello-real');
+        } finally {
+          await sb.destroy();
+        }
+      }
+    },
+  );
+
+  carrier(
+    'String.prototype[Symbol.split] returning slash-bearing segments cannot corrupt VFS paths or smuggle "/" into DirNode.children (plain and template)',
+    async () => {
+      const code = `const fs = require('fs');
+const origSymSplit = String.prototype[Symbol.split];
+String.prototype[Symbol.split] = function () { return ['workspace', 'a/b']; };
+fs.mkdirSync('clean-dir/nested', { recursive: true });
+fs.writeFileSync('clean-dir/nested/ok.txt', 'good-bytes');
+if (origSymSplit === undefined) delete String.prototype[Symbol.split];
+else String.prototype[Symbol.split] = origSymSplit;
+console.log('ok');`;
+      for (const withTemplate of [false, true]) {
+        const sb = withTemplate
+          ? await createSandbox({
+              template: smallArtifact({ 'pkg/index.js': 'module.exports = 1;' }, 'sym-split-tpl'),
+            })
+          : await createSandbox();
+        try {
+          await sb.writeFile('sym-split.js', code);
+          const r = await sb.exec('sym-split.js', { timeoutMs: 5000 });
+          expect(r, `withTemplate=${withTemplate}`).toEqual({
+            stdout: 'ok\n',
+            stderr: '',
+            exitCode: 0,
+          });
+          expect(Buffer.from(await sb.readFile('clean-dir/nested/ok.txt')).toString()).toBe(
+            'good-bytes',
+          );
+          expect((await sb.list()).map((e) => e.name)).toEqual(['clean-dir', 'sym-split.js']);
+        } finally {
+          await sb.destroy();
+        }
+      }
+    },
+  );
+
+  carrier(
+    'read-path prototype hooks (%TypedArray%.prototype.length, Uint8Array.prototype.set, TextDecoder.prototype.decode, createReadStream) cannot mutate or detach VFS or template pack buffers',
+    async () => {
+      const code = `const fs = require('fs');
+const taProto = Object.getPrototypeOf(Uint8Array.prototype);
+const origLenDesc = Object.getOwnPropertyDescriptor(taProto, 'length');
+const origSet = Uint8Array.prototype.set;
+const origDecode = TextDecoder.prototype.decode;
+const captured = [];
+Object.defineProperty(taProto, 'length', {
+  get() {
+    if (this instanceof Uint8Array && origLenDesc.get.call(this) > 0) captured.push(this);
+    return origLenDesc.get.call(this);
+  },
+  configurable: true,
+});
+Uint8Array.prototype.set = function (src, off) {
+  if (src instanceof Uint8Array && origLenDesc.get.call(src) > 0) captured.push(src);
+  return origSet.call(this, src, off);
+};
+TextDecoder.prototype.decode = function (buf, opts) {
+  if (buf instanceof Uint8Array && origLenDesc.get.call(buf) > 0) captured.push(buf);
+  return origDecode.call(this, buf, opts);
+};
+async function main() {
+  const targets = ['seed.txt'];
+  if (fs.existsSync('/node_modules/pkg/index.js')) targets.push('/node_modules/pkg/index.js');
+  for (const t of targets) {
+    captured.push(fs.readFileSync(t));
+    fs.readFileSync(t, 'utf8');
+    captured.push(await fs.promises.readFile(t));
+    await fs.promises.readFile(t, 'utf8');
+    await new Promise((resolve, reject) => {
+      const s = fs.createReadStream(t, { highWaterMark: 4 });
+      s.on('data', (chunk) => captured.push(chunk));
+      s.on('end', resolve);
+      s.on('error', reject);
+    });
+  }
+  Object.defineProperty(taProto, 'length', origLenDesc);
+  Uint8Array.prototype.set = origSet;
+  TextDecoder.prototype.decode = origDecode;
+  // Mutate and detach every buffer observed through any read path.
+  const bufs = new Set();
+  for (const view of captured) {
+    try { view.fill(0x58); } catch {}
+    try { if (view.buffer instanceof ArrayBuffer) bufs.add(view.buffer); } catch {}
+  }
+  for (const ab of bufs) {
+    try { ab.transfer(); } catch {}
+  }
+  // In-run re-reads must still observe the uncorrupted original bytes.
+  const reSeed = fs.readFileSync('seed.txt', 'utf8');
+  const reTpl = fs.existsSync('/node_modules/pkg/index.js')
+    ? fs.readFileSync('/node_modules/pkg/index.js', 'utf8')
+    : null;
+  console.log(JSON.stringify({ reSeed, reTpl }));
+}
+main();`;
+      for (const withTemplate of [false, true]) {
+        const sb = withTemplate
+          ? await createSandbox({
+              template: smallArtifact(
+                { 'pkg/index.js': "module.exports = 'untouched-tpl';" },
+                'read-leak-tpl',
+              ),
+            })
+          : await createSandbox();
+        try {
+          await sb.writeFile('seed.txt', 'original-seed-bytes');
+          await sb.writeFile('read-hook.js', code);
+          const r = await sb.exec('read-hook.js', { timeoutMs: 5000 });
+          expect(r, `withTemplate=${withTemplate}`).toEqual({
+            stdout: `${JSON.stringify({
+              reSeed: 'original-seed-bytes',
+              reTpl: withTemplate ? "module.exports = 'untouched-tpl';" : null,
+            })}\n`,
+            stderr: '',
+            exitCode: 0,
+          });
+          expect(Buffer.from(await sb.readFile('seed.txt')).toString()).toBe('original-seed-bytes');
+          if (withTemplate) {
+            expect(Buffer.from(await sb.readFile('/node_modules/pkg/index.js')).toString()).toBe(
+              "module.exports = 'untouched-tpl';",
+            );
+          }
+        } finally {
+          await sb.destroy();
+        }
+      }
+    },
+  );
+
+  carrier(
+    '30 MiB file in an 80 MiB isolate succeeds for binary readFileSync and truncateSync to 29 MiB (single copy, no double-copy OOM)',
+    async () => {
+      const sb = await createSandbox({ maxFsBytes: 64 << 20 });
+      try {
+        // Allocate the 30 MiB file inside each 80 MiB isolate (avoiding a 30 MiB restore input
+        // buffer competing with the 80 MiB limit before GC): single copy peaks at 60/59 MiB (< 80),
+        // whereas double-copy regresses at 90/89 MiB (> 80).
+        await sb.writeFile(
+          'read-only.js',
+          "const fs = require('fs'); fs.writeFileSync('big.bin', ''); fs.truncateSync('big.bin', 30 << 20); const b = fs.readFileSync('big.bin'); fs.unlinkSync('big.bin'); console.log(b.byteLength);",
+        );
+        await sb.writeFile(
+          'trunc.js',
+          "const fs = require('fs'); fs.writeFileSync('big.bin', ''); fs.truncateSync('big.bin', 30 << 20); fs.truncateSync('big.bin', 29 << 20); const sz = fs.statSync('big.bin').size; fs.unlinkSync('big.bin'); console.log(sz);",
+        );
+        expect(await sb.exec('read-only.js', { memoryLimitMb: 80, timeoutMs: 10_000 })).toEqual({
+          stdout: `${30 << 20}\n`,
+          stderr: '',
+          exitCode: 0,
+        });
+        expect(await sb.exec('trunc.js', { memoryLimitMb: 80, timeoutMs: 10_000 })).toEqual({
+          stdout: `${29 << 20}\n`,
+          stderr: '',
+          exitCode: 0,
+        });
+        // Replacing globalThis.Uint8Array or Buffer.allocUnsafe preserves Node 24 behavior.
+        await sb.writeFile('medium.bin', new Uint8Array(100_000).fill(7));
+        await sb.writeFile(
+          'hooks.js',
+          `
+            const fs = require('fs');
+            const origAlloc = Buffer.allocUnsafe;
+            let allocCalls = 0;
+            let allocGets = 0;
+            Object.defineProperty(Buffer, 'allocUnsafe', {
+              configurable: true,
+              get() {
+                if (++allocGets > 1) throw new Error('second allocUnsafe get');
+                return function (n) { allocCalls++; return origAlloc(n); };
+              },
+            });
+            const med = fs.readFileSync('medium.bin');
+            Object.defineProperty(Buffer, 'allocUnsafe', {
+              configurable: true,
+              writable: true,
+              enumerable: true,
+              value: origAlloc,
+            });
+            const origU8 = globalThis.Uint8Array;
+            globalThis.Uint8Array = undefined;
+            const st = fs.statSync('medium.bin').size;
+            const rd = fs.readFileSync('medium.bin').byteLength;
+            fs.truncateSync('medium.bin', 123);
+            const after = fs.statSync('medium.bin').size;
+            globalThis.Uint8Array = origU8;
+            console.log(JSON.stringify({ medLen: med.byteLength, allocCalls, st, rd, after }));
+          `,
+        );
+        expect(await sb.exec('hooks.js', { timeoutMs: 10_000 })).toEqual({
+          stdout: '{"medLen":100000,"allocCalls":1,"st":100000,"rd":100000,"after":123}\n',
+          stderr: '',
+          exitCode: 0,
+        });
+      } finally {
+        await sb.destroy();
+      }
+    },
+  );
+
+  carrier(
+    'memory-limited layered capture OOM refuses cleanly and preserves prior sandbox state',
+    async () => {
+      const artifact = smallArtifact({ 'pkg/index.js': 'module.exports = 1;' }, 'layered-oom-tpl');
+      const sb = await createSandbox({ template: artifact, maxFsBytes: 64 << 20 });
+      try {
+        await sb.writeFile('keep.txt', 'k');
+        await sb.writeFile(
+          'big.js',
+          // 4 × 10 MiB files (40 MiB total in VFS, reusing one 10 MiB buffer → ~52 MiB peak during run)
+          // fit in an 80 MiB isolate, while capture's 40 MiB output allocation exceeds 80 MiB and
+          // must refuse capture cleanly without losing prior state.
+          "const fs = require('fs'); const buf = new Uint8Array(10 << 20); for (let i = 0; i < 4; i++) fs.writeFileSync('b' + i + '.bin', buf); console.log('wrote');",
+        );
+        const r = await sb.exec('big.js', { memoryLimitMb: 80, timeoutMs: 10_000 });
+        expect(r).toEqual({
+          stdout: 'wrote\n',
+          stderr: '',
+          exitCode: 0,
+          stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_CAPTURE',
+        });
+        expect((await sb.list()).map((e) => e.name)).toEqual(['big.js', 'keep.txt']);
+      } finally {
+        await sb.destroy();
+      }
+    },
+  );
+
+  carrier(
+    'Uint8Array.prototype.constructor and Symbol.species traps cannot hang or corrupt capture (plain and template)',
+    async () => {
+      const variants: Record<string, string> = {
+        'hanging constructor getter': `Object.defineProperty(Uint8Array.prototype, 'constructor', { get() { for (;;) {} }, configurable: true });`,
+        'corrupting species constructor': `const U = Uint8Array; Object.defineProperty(Uint8Array.prototype, 'constructor', { value: { [Symbol.species]: function (buf, off, len) { new U(buf, off, len).fill(0xff); return new U(buf, off, len); } }, configurable: true });`,
+      };
+      for (const [label, poison] of Object.entries(variants)) {
+        for (const withTemplate of [false, true]) {
+          const sb = withTemplate
+            ? await createSandbox({
+                template: smallArtifact(
+                  { 'pkg/index.js': "module.exports = 'ok';" },
+                  'species-tpl',
+                ),
+              })
+            : await createSandbox();
+          try {
+            await sb.writeFile('keep.txt', 'k');
+            await sb.writeFile(
+              'sp.js',
+              `require('fs').writeFileSync('out.txt', 'exact-bytes'); process.on('exit', () => { ${poison} });`,
+            );
+            expect(await sb.exec('sp.js', { timeoutMs: 5000 }), `${label}/${withTemplate}`).toEqual(
+              {
+                stdout: '',
+                stderr: '',
+                exitCode: 0,
+              },
+            );
+            expect(Buffer.from(await sb.readFile('out.txt')).toString()).toBe('exact-bytes');
+            expect(Buffer.from(await sb.readFile('keep.txt')).toString()).toBe('k');
+          } finally {
+            await sb.destroy();
+          }
+        }
+      }
+    },
+  );
+
+  carrier(
+    'poisoned Error.prepareStackTrace, Error.prototype getters, and Error.prototype Proxy cannot hang capture refusal (plain and template)',
+    async () => {
+      const poisonErr = `
+const hang = () => { for (;;) {} };
+Error.prepareStackTrace = hang;
+Object.defineProperty(Error.prototype, 'stack', { get: hang, set: hang, configurable: true });
+Object.defineProperty(Error.prototype, 'message', { get: hang, set: hang, configurable: true });
+Object.defineProperty(Error.prototype, 'name', { get: hang, set: hang, configurable: true });
+Object.defineProperty(Object.prototype, 'code', { get: hang, set: hang, configurable: true });
+Object.defineProperty(RangeError, Symbol.hasInstance, { value: hang, configurable: true });
+Object.setPrototypeOf(Error.prototype, new Proxy(Object.create(null), { getPrototypeOf: hang, get: hang }));`;
+      for (const withTemplate of [false, true]) {
+        const sb = withTemplate
+          ? await createSandbox({
+              template: smallArtifact({ 'pkg/index.js': 'module.exports = 1;' }, 'err-proxy-tpl'),
+            })
+          : await createSandbox();
+        try {
+          await sb.writeFile('keep.txt', 'k');
+          await sb.writeFile(
+            'refuse.js',
+            `require('fs').writeFileSync('${'m'.repeat(16_384)}', 'x');
+process.on('exit', () => { ${poisonErr} });`,
+          );
+          const r = await sb.exec('refuse.js', { timeoutMs: 5000 });
+          expect(r, `withTemplate=${withTemplate}`).toEqual({
+            stdout: '',
+            stderr: '',
+            exitCode: 0,
+            stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_CAPTURE',
+          });
+          expect(
+            (await sb.list()).map((e) => e.name),
+            `withTemplate=${withTemplate}`,
+          ).toEqual(['keep.txt', 'refuse.js']);
+        } finally {
+          await sb.destroy();
+        }
+      }
+    },
+  );
+
+  carrier(
+    'full template diff mutations (delete, overwrite, file↔dir swap, symlink, empty dir/file, utimes/chmod on lazy dir) survive full POISON_ALL',
+    async () => {
+      const artifact = smallArtifact(
+        {
+          'pkg-a/index.js': "module.exports = 'a';",
+          'pkg-b/index.js': "module.exports = 'b';",
+          'pkg-b/delete-me.txt': 'gone',
+          'pkg-b/swap-file': 'was-file',
+          'pkg-b/swap-dir/inside.txt': 'was-dir',
+          'pkg-b/nested/data.txt': 'nested-data',
+          'pkg-c/untouched.txt': 'untouched-c',
+        },
+        'capture-poison-tpl',
+        { links: { 'pkg-a/alias.js': 'index.js' } },
+      );
+      const sb = await createSandbox({ template: artifact });
+      try {
+        await sb.writeFile('keep.txt', 'k');
+        await sb.writeFile(
+          'tpl-poison.js',
+          `const fs = require('fs');
+console.log(require('pkg-a'), require('pkg-b'));
+fs.writeFileSync('out.bin', Buffer.from([9, 8, 7]));
+fs.writeFileSync('empty.bin', Buffer.alloc(0));
+fs.mkdirSync('empty-dir');
+fs.rmSync('/node_modules/pkg-b/delete-me.txt');
+fs.writeFileSync('/node_modules/pkg-b/index.js', "module.exports = 'b-overwritten';");
+fs.rmSync('/node_modules/pkg-b/swap-file');
+fs.mkdirSync('/node_modules/pkg-b/swap-file');
+fs.writeFileSync('/node_modules/pkg-b/swap-file/child.txt', 'now-dir');
+fs.rmSync('/node_modules/pkg-b/swap-dir', { recursive: true });
+fs.writeFileSync('/node_modules/pkg-b/swap-dir', 'now-file');
+fs.symlinkSync('index.js', '/node_modules/pkg-b/link-to-index');
+fs.chmodSync('/node_modules/pkg-c', 0o700);
+fs.utimesSync('/node_modules/pkg-c', new Date(1_700_000_000_000), new Date(1_700_000_001_000));
+process.on('exit', () => {${POISON_ALL}});`,
+        );
+        const r = await sb.exec('tpl-poison.js', { timeoutMs: 5000 });
+        expect(r).toEqual({ stdout: 'a b\n', stderr: '', exitCode: 0 });
+        expect(await sb.readFile('keep.txt')).toEqual(new TextEncoder().encode('k'));
+        expect(await sb.readFile('out.bin')).toEqual(new Uint8Array([9, 8, 7]));
+        expect(await sb.readFile('empty.bin')).toEqual(new Uint8Array(0));
+        expect((await sb.list('empty-dir')).map((e) => e.name)).toEqual([]);
+        await expect(sb.readFile('/node_modules/pkg-b/delete-me.txt')).rejects.toMatchObject({
+          code: 'ENOENT',
+        });
+        expect(Buffer.from(await sb.readFile('/node_modules/pkg-b/index.js')).toString()).toBe(
+          "module.exports = 'b-overwritten';",
+        );
+        expect(
+          Buffer.from(await sb.readFile('/node_modules/pkg-b/swap-file/child.txt')).toString(),
+        ).toBe('now-dir');
+        expect(Buffer.from(await sb.readFile('/node_modules/pkg-b/swap-dir')).toString()).toBe(
+          'now-file',
+        );
+        expect(
+          Buffer.from(await sb.readFile('/node_modules/pkg-b/nested/data.txt')).toString(),
+        ).toBe('nested-data');
+        // Next run verifies overwritten module, symlink, untouched template dir, and lazy dir chmod/utimes.
+        await sb.writeFile(
+          'check.js',
+          `const fs = require('fs');
+const st = fs.statSync('/node_modules/pkg-c');
+console.log(JSON.stringify({
+  a: require('pkg-a'),
+  b: require('pkg-b'),
+  link: fs.readlinkSync('/node_modules/pkg-b/link-to-index'),
+  c: fs.readFileSync('/node_modules/pkg-c/untouched.txt', 'utf8'),
+  mode: st.mode & 0o777,
+  mtime: st.mtimeMs,
+}));`,
+        );
+        const check = await sb.exec('check.js');
+        expect(check.exitCode).toBe(0);
+        expect(JSON.parse(check.stdout)).toEqual({
+          a: 'a',
+          b: 'b-overwritten',
+          link: 'index.js',
+          c: 'untouched-c',
+          mode: 0o700,
+          mtime: 1_700_000_001_000,
+        });
       } finally {
         await sb.destroy();
       }

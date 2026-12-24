@@ -384,7 +384,8 @@ it('[fault: torn-state] an abort stops the deletion of launchers; the next insta
     armed = false;
     override async rm(path: string, options?: { recursive?: boolean; force?: boolean }) {
       await super.rm(path, options);
-      if (this.armed) controller.abort();
+      // Its package's directory goes earlier.
+      if (this.armed && path.includes('/.bin/')) controller.abort();
     }
   }
   const vfs = new AbortingVfs();
