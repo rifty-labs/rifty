@@ -312,7 +312,7 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const dbs = {};
 const HOLD = {
   lock: (up, name) => { dbs[name] = new DatabaseSync(name); dbs[name].exec('BEGIN IMMEDIATE'); up(); },
-  port: (up) => { const server = http.createServer(() => {}).listen(0, () => up(server.address().port)); },
+  port: (up, name, cell, port) => http.createServer(() => {}).listen(port, up),
   writes: (up, name) => {
     let n = 0;
     setInterval(() => { for (let i = 0; i < 20; i++) fs.writeFileSync(name, String(n++)); }, 0);
@@ -341,27 +341,39 @@ const FREE = {
     return cell[1] === 0;
   },
 };
-const [, , how, rounds, held, file] = process.argv;
+// One of its own: a listen(0) port is not claimed across realms.
+const freePort = () => new Promise((done) => {
+  const server = http.createServer(() => {}).listen(0, () => {
+    const { port } = server.address();
+    server.close(() => done(port));
+  });
+});
+const [, , how, rounds, held, file, claimed] = process.argv;
 if (!isMainThread) {
-  const { depth, what, name, cell } = workerData;
-  const up = (port) => parentPort.postMessage(port);
+  const { depth, what, name, cell, port } = workerData;
+  const up = () => parentPort.postMessage('up');
   parentPort.on('message', (end) => {
     if (end === 'exit') process.exit(3);
     throw new Error('boom');
   });
-  if (depth === 0) HOLD[what](up, name, cell);
+  if (depth === 0) HOLD[what](up, name, cell, port);
   else new Worker(__filename, { workerData: { ...workerData, depth: 0 } }).on('message', up);
 } else if (held) {
-  new Worker(__filename, { workerData: { depth: 0, what: held, name: file } }).on('message', (port) => {
-    console.log(String(port));
+  const workerData = { depth: 0, what: held, name: file, port: Number(claimed) };
+  new Worker(__filename, { workerData }).on('message', () => {
+    console.log('up');
     if (how === 'exit') process.exit(4);
   });
 } else {
-  const held = { thread: async (what, depth, name) => {
+  // The two that can be asked about beforehand.
+  const notHeld = async (what, name, port) =>
+    (what === 'lock' || what === 'port') && await FREE[what](name, null, port);
+  const held = { thread: async (what, depth, name, port) => {
     const cell = new Int32Array(new SharedArrayBuffer(8));
-    const thread = new Worker(__filename, { workerData: { depth, what, name, cell } });
+    const thread = new Worker(__filename, { workerData: { depth, what, name, cell, port } });
     const exited = new Promise((done) => thread.on('error', () => {}).on('exit', done));
-    const port = await new Promise((done) => thread.once('message', done));
+    await new Promise((done) => thread.once('message', done));
+    if (await notHeld(what, name, port)) return false;
     if (how === 'now') {
       thread.terminate();
       const free = await FREE[what](name, cell, port);
@@ -371,11 +383,10 @@ if (!isMainThread) {
     if (how === 'terminate') await thread.terminate();
     else { thread.postMessage(how); await exited; }
     return FREE[what](name, cell, port);
-  }, process: async (what, depth, name) => {
+  }, process: async (what, depth, name, port) => {
     const child = require('node:child_process').spawn(process.execPath,
-      [__filename, how.slice(8), '1', what, name], { stdio: ['ignore', 'pipe', 'inherit'] });
-    let port;
-    child.stdout.on('data', (line) => { port = Number(line); if (how === 'process-kill') child.kill('SIGKILL'); });
+      [__filename, how.slice(8), '1', what, name, port], { stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout.on('data', () => { if (how === 'process-kill') child.kill('SIGKILL'); });
     await new Promise((done) => child.on('close', done));
     return FREE[what](name, null, port);
   } };
@@ -387,8 +398,9 @@ if (!isMainThread) {
   Promise.all(cells.map(async ([what, depth]) => {
     const name = [how, what, depth].join('-');
     if (what === 'lock') dbs[name] = new DatabaseSync(name);
+    const port = await freePort();
     let free = 0;
-    for (let i = 0; i < Number(rounds); i++) if (await held[kind](what, depth, name)) free++;
+    for (let i = 0; i < Number(rounds); i++) if (await held[kind](what, depth, name, port)) free++;
     return what + ' ' + depth + ' free ' + free + ' of ' + rounds;
   })).then((lines) => { console.log(lines.join('\\n')); process.exit(); });
 }
@@ -412,5 +424,41 @@ if (!isMainThread) {
     try { db.exec('BEGIN IMMEDIATE; ROLLBACK'); console.log('got the lock'); } catch (error) { console.log(error.message); }
   });
   child.on('close', (code) => console.log('close', code));
+}
+`;
+
+/** A parent in `execSync` of a client; what the server it spawned does before it answers. */
+export const BLOCKED_PARENT = `const { Worker, isMainThread, parentPort } = require('node:worker_threads');
+const { spawn, execSync } = require('node:child_process');
+const http = require('node:http');
+const [, , role, port, path] = process.argv;
+if (!isMainThread) {
+  parentPort.on('message', () => {});
+  parentPort.postMessage('up');
+} else if (role === 'server') {
+  const thread = new Worker(__filename);
+  const server = http.createServer((request, response) => {
+    if (request.url === '/fs') require('node:fs').readdirSync('.');
+    if (request.url === '/terminate') thread.terminate();
+    response.end('answered');
+  });
+  thread.once('message', () => server.listen(0, () => console.log(String(server.address().port))));
+} else if (role === 'client') {
+  const end = (line) => { console.log(line); process.exit(); };
+  http.get({ host: '127.0.0.1', port, path }, () => end('answered'));
+  setTimeout(end, 3500, 'no answer');
+} else {
+  const paths = ['/', '/fs', '/terminate'];
+  const next = () => {
+    const path = paths.shift();
+    if (path === undefined) return;
+    const server = spawn(process.execPath, [__filename, 'server'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    server.on('exit', next).stdout.once('data', (port) => {
+      const line = ['node', 'blocked.cjs', 'client', String(port).trim(), path].join(' ');
+      console.log(path, execSync(line).toString().trim());
+      server.kill('SIGKILL');
+    });
+  };
+  next();
 }
 `;

@@ -17,6 +17,7 @@ import {
   writeOwnerFile,
 } from './fixtures.ts';
 import {
+  BLOCKED_PARENT,
   BUSY_PARENT,
   THREAD_ENDS,
   THREAD_ENDS_KILLER,
@@ -265,7 +266,11 @@ test('what a thread holds is free once its end is known, as in Node, and already
 }) => {
   test.setTimeout(240_000);
   const dir = mkdtempSync(join(tmpdir(), 'rifty-thread-holds-'));
-  const files = { 'holds.cjs': THREAD_HOLDS, 'busy.cjs': BUSY_PARENT };
+  const files = {
+    'holds.cjs': THREAD_HOLDS,
+    'busy.cjs': BUSY_PARENT,
+    'blocked.cjs': BLOCKED_PARENT,
+  };
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-thread-holds',
@@ -301,6 +306,12 @@ test('what a thread holds is free once its end is known, as in Node, and already
         ['lock', 'port', 'writes', 'memory'].map((what) => `${what} ${depth} free 3 of 3`),
       ),
     );
+    // Declared gap (backlog kernel/spawn-child-waits-for-a-blocked-parent): Node's answer is right.
+    expect(lines(node(dir, ['blocked.cjs']).out)).toBe(
+      '/ answered\n/fs answered\n/terminate answered',
+    );
+    const blocked = await execLine(page, 'node blocked.cjs');
+    soft(lines(blocked.out)).toBe('/ answered\n/fs no answer\n/terminate no answer');
   } finally {
     await closeOwner(page);
     rmSync(dir, { recursive: true, force: true });
