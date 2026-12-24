@@ -176,6 +176,59 @@ test('no-COI Stop: a thread stuck in a loop loses its own writes, not the projec
   });
 });
 
+test("no-COI Stop: the page's own server outlives a command and holds none", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(async (root) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const sandbox = await createSandbox({
+      requireCrossOriginIsolation: false,
+      skipServiceWorker: true,
+      storage: { persistence: 'ephemeral' },
+      toolchain: {
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+      },
+    });
+    const project = sandbox.project({ root: '/app' });
+    await project.fs.writeFile(
+      'exit.cjs',
+      `require('node:http').createServer().listen(4581, () => process.exit(2));`,
+    );
+    await project.fs.writeFile(
+      'server.cjs',
+      `require('node:http').createServer().listen(4581, () => console.log('up'));`,
+    );
+    await project.fs.writeFile(
+      'ask.cjs',
+      `require('node:http').get('http://127.0.0.1:4582', (r) => r.pipe(process.stdout)).on('error', (e) => console.log(e.code));`,
+    );
+    await sandbox.runtime.eval(
+      `require('node:http').createServer((q, s) => s.end('the page')).listen(4582)`,
+    );
+    const command = async (line: string, stop = false) => {
+      const run = project.run(line);
+      if (stop) run.onOutput(() => void run.stop());
+      const late = new Promise<string>((done) => setTimeout(() => done('held'), 8_000));
+      const end = await Promise.race([run.completion, late]);
+      return typeof end === 'string' ? end : [end.exitCode, end.worker, end.stdout];
+    };
+    const ends = [
+      await command('node ask.cjs'),
+      await command('node exit.cjs'),
+      await command('node server.cjs', true),
+      await command('node ask.cjs'),
+    ];
+    sandbox.dispose();
+    return ends;
+  }, root);
+  expect(result).toEqual([
+    [0, 'retained', 'the page'],
+    [2, 'retained', ''],
+    [130, 'retained', 'up\n'],
+    [0, 'retained', 'the page'],
+  ]);
+});
+
 test('no-COI Stop: npm run dev with Vite, an edit, Stop, npm run dev again', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/no-coi-harness.html');
