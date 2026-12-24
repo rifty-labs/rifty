@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSabRing } from '../src/ipc/sab-ring.ts';
 import {
+  type HostWorkerRequest,
   KERNEL_ENTRY_BOOTSTRAP_KEY,
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_CALL_KEY,
+  type KernelProcessSpec,
 } from '../src/shared-globals.ts';
 import {
   type WorkerInitMessage,
@@ -17,6 +19,7 @@ import {
   type WorkerOutputState,
   createWorkerOutputState,
   workerOutputAttestation,
+  workerReportAnnounced,
 } from '../src/worker-stdio-drain.ts';
 
 const KERNEL_SYNC_BINARY_CALL_KEY = '__riftyKernelSyncBinaryCall';
@@ -88,7 +91,6 @@ function makeSpec(invalidRing = false): {
       payloadCapacity: 32,
       pid: 2,
       ppid: 1,
-      relayed: false,
     },
     ports,
   };
@@ -202,6 +204,52 @@ describe('worker-entry setup transaction', () => {
     });
   });
 
+  it('asks for no Worker once the process has said its own end (ADR-0647)', async () => {
+    const target = new DispatchableWorkerTarget();
+    const { spec } = makeSpec();
+    const request = { init: {}, transfer: [], events: fakePort() } as unknown as HostWorkerRequest;
+    setKernelPreEntryHook(() => {
+      const { hostWorker } = Reflect.get(globalThis, KERNEL_PROCESS_SPEC_KEY) as KernelProcessSpec;
+      hostWorker?.(request);
+      hostWorker?.(null);
+      hostWorker?.(request);
+      throw new Error('stop after the requests');
+    });
+    installWorkerEntry(target as unknown as DedicatedWorkerGlobalScope);
+
+    await target.init(spec);
+
+    const asked = target.postMessage.mock.calls.map(([frame]) => frame as { host?: unknown });
+    expect(asked.filter((frame) => 'host' in frame).map((frame) => frame.host)).toEqual([
+      request,
+      null,
+    ]);
+  });
+
+  it.each([
+    ['nothing canceled', 'child', false, true],
+    ['a guest canceled', 'child', true, false],
+    // Its creator ends it on the report: waiting for the host's end would wait for itself.
+    ['of a thread', 'thread', false, false],
+    ['of a Worker with no host between', null, false, false],
+  ])('announces the report of an uncaught error: %s', async (_, hosted, canceled, announced) => {
+    const target = Object.assign(new EventTarget(), { postMessage: vi.fn(), close: vi.fn() });
+    const { spec } = makeSpec();
+    let seen: boolean | undefined;
+    setKernelPreEntryHook(async () => {
+      const event = new Event('error', { cancelable: true });
+      target.addEventListener('error', () => canceled && event.preventDefault());
+      target.dispatchEvent(event);
+      await new Promise((resolve) => setTimeout(resolve));
+      seen = workerReportAnnounced(spec.outputState);
+    });
+    installWorkerEntry(target as unknown as DedicatedWorkerGlobalScope);
+    const host = hosted && { hostControl: fakePort(), hostedThread: hosted === 'thread' };
+    const init = { ...spec, ...host };
+    target.dispatchEvent(new MessageEvent('message', { data: { type: 'init', spec: init } }));
+    await vi.waitFor(() => expect(seen).toBe(announced));
+  });
+
   it('publishes only the exact public process spec before guest entry', async () => {
     const target = new DispatchableWorkerTarget();
     const { spec, ports } = makeSpec();
@@ -231,16 +279,15 @@ describe('worker-entry setup transaction', () => {
     expect(Reflect.ownKeys(record).sort()).toEqual([
       'argv',
       'awaitTermination',
+      'catchSignals',
       'cwd',
       'env',
+      'hostWorker',
       'pid',
       'ppid',
-      'relayed',
       'sealOutput',
       'stdio',
     ]);
-    // Who answers this realm's sync requests: the spawn's stamp, as given (ADR-0631).
-    expect(record.relayed).toBe(spec.relayed);
     // Node's `exit()` blocks on it; it holds no output capability (checked below with the rest).
     expect(record.awaitTermination).toBe(awaitWorkerTermination);
     // Node's `exit()` ends the child's own output with it: a closure, no state or attestation.

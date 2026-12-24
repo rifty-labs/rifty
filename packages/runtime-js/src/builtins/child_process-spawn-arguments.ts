@@ -6,6 +6,7 @@
 
 import { loadBuiltin } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
+import { validatedPath } from './fs-arguments.ts';
 
 interface ShellOption {
   readonly shell?: unknown;
@@ -65,4 +66,25 @@ export function normalizeSpawnCall<O extends ShellOption>(
     args: ['-c', [file, ...args].join(' ')],
     options: { ...opts, shell: false },
   };
+}
+
+/** The front of Node's `fork(modulePath[, args][, options])`; an absent `args` may give its place to the options. */
+export function forkArguments<O extends object>(
+  modulePath: unknown,
+  argsOrOptions: unknown,
+  maybeOptions: O | undefined,
+): { readonly args: string[]; readonly options: O } {
+  const file = validatedPath(modulePath, 'modulePath');
+  let args: readonly string[] = [];
+  let options: unknown = maybeOptions;
+  if (Array.isArray(argsOrOptions)) args = argsOrOptions;
+  else if (typeof argsOrOptions === 'object') options = argsOrOptions ?? options;
+  else if (argsOrOptions !== undefined) {
+    throw invalidArgType('"args" argument', 'an instance of Array', argsOrOptions);
+  }
+  options ??= {};
+  if (typeof options !== 'object' || Array.isArray(options)) {
+    throw invalidArgType('"options" argument', 'of type object', options);
+  }
+  return { args: [file, ...args], options: options as O };
 }

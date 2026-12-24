@@ -185,6 +185,14 @@ export interface TtyInheritRow {
   /** parent.cjs typed through `sh -c`, a `#!/bin/sh` launcher or pnpm's `.bin` launcher. */
   readonly typed?: 'sh-c' | 'launcher' | 'pnpm';
   readonly steps: readonly PtyStep[];
+  /** A declared gap: Node's reading and rifty's, both pinned (compat process.md). */
+  readonly declared?: {
+    readonly node: { readonly out: string; readonly status: number };
+    readonly rifty: {
+      readonly out: string;
+      readonly exit: { readonly code: number | null; readonly signal: string | null };
+    };
+  };
 }
 
 /** The line typed for `row`. */

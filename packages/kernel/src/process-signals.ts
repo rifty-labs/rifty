@@ -37,6 +37,8 @@ export interface SignalTable {
   processes(): Iterable<ProcessRecord>;
   isLive(record: ProcessRecord): boolean;
   end(record: ProcessRecord, signal: SignalName): void;
+  /** Its worker_threads threads, which die with it. */
+  threads(record: ProcessRecord): Iterable<ProcessRecord>;
 }
 
 /** What a signal does to the processes of one table. */
@@ -71,7 +73,8 @@ export class SignalDelivery {
     // supervisor sends its own. A hard end is `kill`.
     if (record.dyingOf !== undefined) return true;
     // Its physical owner decides: a no-COI child's is past reach of a hard end from here.
-    if (record.remoteOwnerPid !== undefined) return record.catchSignal?.(signal) === true;
+    if (record.remoteOwnerPid !== undefined && !record.hosted)
+      return record.catchSignal?.(signal) === true;
     if (!deliver(record, signal) && !IGNORED.has(signal)) this.#table.end(record, signal);
     return true;
   }
@@ -82,7 +85,7 @@ export class SignalDelivery {
     // A command of this realm with no children just ends, at the next word: stopped by this one, it
     // would be gone before its parent hears the signal.
     if (record.handle?.kind === 'same-realm' && !this.isWaiting(record)) return;
-    record.announceDying?.(record.dyingOf);
+    for (const of of [record, ...this.#table.threads(record)]) of.announceDying?.(record.dyingOf);
   }
 
   /**

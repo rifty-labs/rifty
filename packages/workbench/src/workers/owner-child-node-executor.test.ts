@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { SpawnWorkerSpec } from '@riftydev/kernel';
+import type { SpawnWorkerSpec, WorkerProcessHandle } from '@riftydev/kernel';
 import { NODE_ENTRY_BOOTSTRAP_PROTOCOL } from '@riftydev/runtime-js/builtins/node-entry-url';
 import type { CommandContext } from '@riftydev/shell';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ import {
   type NodeChildHandle,
   buildNodeChildSpawnSpec,
   createOwnerChildNodeExecutor,
-  createOwnerExecSyncRunner,
+  createOwnerSyncNodeStart,
 } from './owner-child-node-executor.ts';
 
 const program = (entryPath: string, execArgv: readonly string[] = []) =>
@@ -112,38 +112,8 @@ function makeCtx(over: Record<string, unknown> = {}): CommandContext {
   } as unknown as CommandContext;
 }
 
-function fakeRecursiveChild() {
-  const dataListeners: Record<'stdout' | 'stderr', ((chunk: unknown) => void)[]> = {
-    stdout: [],
-    stderr: [],
-  };
-  const readable = (stream: 'stdout' | 'stderr') => ({
-    on(event: 'data', listener: (chunk: unknown) => void) {
-      if (event === 'data') dataListeners[stream].push(listener);
-    },
-  });
-  const listeners: Partial<Record<'exit' | 'peererror', (...args: unknown[]) => void>> = {};
-  return {
-    child: {
-      stdout: readable('stdout'),
-      stderr: readable('stderr'),
-      on(event: 'exit' | 'peererror', listener: (...args: unknown[]) => void) {
-        listeners[event] = listener;
-      },
-      off(event: 'exit' | 'peererror', listener: (...args: unknown[]) => void) {
-        if (listeners[event] === listener) delete listeners[event];
-      },
-      terminate: vi.fn(),
-    },
-    stdout: (data: Uint8Array) => {
-      for (const listener of dataListeners.stdout) listener(data);
-    },
-    stderr: (data: Uint8Array) => {
-      for (const listener of dataListeners.stderr) listener(data);
-    },
-    exit: (code: number) => listeners.exit?.(code, null),
-  };
-}
+const syncChild = (kill = vi.fn()) =>
+  Object.assign(new EventEmitter(), { kill }) as unknown as WorkerProcessHandle & EventEmitter;
 
 describe('owner-child-node-executor', () => {
   it('keeps guest env exact and carries node-program metadata beside the entry', () => {
@@ -226,177 +196,113 @@ describe('owner-child-node-executor', () => {
     );
   });
 
-  it('roots an owner execSync child out of band and captures stdout/stderr byte-exact', async () => {
-    const fake = fakeRecursiveChild();
-    const spawn = vi.fn((_spec: SpawnWorkerSpec) => fake.child);
+  it('roots a blocked caller’s child out of band', async () => {
+    const child = syncChild();
+    const spawn = vi.fn((_command: string, _spec: SpawnWorkerSpec, _parentPid: number) => child);
     const reserve = vi.fn<ReserveOwnerChildAdmission>(async () => ({
       ...emptyAdmission(),
-      snapshot: {
-        runtimeBindings: RUNTIME_BINDINGS,
-      },
-    }));
-    const run = createOwnerExecSyncRunner(
-      'URL',
-      NODE_WORKER_RUNTIME_ENV,
-      () => GUEST_ROOTS,
-      reserve,
-      spawn,
-    );
-
-    const result = run(
-      {
-        entryPath: '/packages/nested/child.mjs',
-        argv: ['rifty', '/packages/nested/child.mjs', '--exact'],
-        env: { USER_VALUE: 'kept' },
-        cwd: '/',
-      },
-      { parentPid: 42 },
-    );
-    await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
-    fake.stdout(new Uint8Array([0x00, 0xff]));
-    fake.stdout(new Uint8Array([0x7f]));
-    fake.stderr(new Uint8Array([0x80]));
-    fake.exit(7);
-
-    await expect(result).resolves.toEqual({
-      stdout: new Uint8Array([0x00, 0xff, 0x7f]),
-      stderr: new Uint8Array([0x80]),
-      exitCode: 7,
-    });
-    expect(spawn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        entry: expect.objectContaining({
-          bootstrap: expect.objectContaining({
-            protocol: NODE_ENTRY_BOOTSTRAP_PROTOCOL,
-            payload: expect.objectContaining({
-              hostRuntime: expect.objectContaining(NODE_WORKER_RUNTIME_ENV),
-              launch: {
-                kind: 'program',
-                bin: false,
-                remoteFs: true,
-                remoteFsRoot: REMOTE_FS_ROOT,
-                publicRoot: '/',
-                nodeServe: false,
-                runtimeBindings: PUBLIC_RUNTIME_BINDINGS,
-              },
-            }),
-          }),
-        }),
-        argv: ['rifty', '/packages/nested/child.mjs', '--exact'],
-        env: { USER_VALUE: 'kept' },
-        cwd: '/',
-      }),
-      42,
-    );
-    expect(reserve).toHaveBeenCalledWith(`${REMOTE_FS_ROOT}/packages/nested/child.mjs`);
-    const spawned = spawn.mock.calls[0]?.[0];
-    expect(
-      JSON.stringify({ argv: spawned?.argv, env: spawned?.env, cwd: spawned?.cwd }),
-    ).not.toContain(REMOTE_FS_ROOT);
-  });
-
-  it('rejects when the owner execSync worker peer dies instead of leaving its caller pending', async () => {
-    const readable = () => ({ on: vi.fn() });
-    const child = Object.assign(new EventEmitter(), {
-      kind: 'worker' as const,
-      stdout: readable(),
-      stderr: readable(),
-      terminate: vi.fn(),
-    });
-    const spawn = vi.fn(() => child);
-    const run = createOwnerExecSyncRunner(
-      'URL',
-      NODE_WORKER_RUNTIME_ENV,
-      () => GUEST_ROOTS,
-      reserveEmptyAdmission,
-      spawn,
-    );
-    const result = run({
-      entryPath: '/packages/nested/child.mjs',
-      argv: ['rifty', '/packages/nested/child.mjs'],
-      env: {},
-      cwd: '/',
-    });
-    await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
-    const peerFailure = new Error('owner execSync worker peer died');
-    let observed:
-      | { readonly status: 'pending' }
-      | { readonly status: 'resolved' }
-      | { readonly status: 'rejected'; readonly reason: unknown } = { status: 'pending' };
-    void result.then(
-      () => {
-        observed = { status: 'resolved' };
-      },
-      (reason: unknown) => {
-        observed = { status: 'rejected', reason };
-      },
-    );
-
-    child.emit('peererror', peerFailure);
-    await vi.waitFor(() => expect(observed).toEqual({ status: 'rejected', reason: peerFailure }), {
-      timeout: 100,
-    });
-  });
-
-  it('aborts execSync admission before spawn when the reserved spawn throws', async () => {
-    const spawnFailure = new Error('execSync spawn failed after package reservation');
-    const commit = vi.fn();
-    const abortBeforeSpawn = vi.fn();
-    const abortAfterChildSettlement = vi.fn();
-    const reserve = vi.fn<ReserveOwnerChildAdmission>(async () => ({
       snapshot: { runtimeBindings: RUNTIME_BINDINGS },
-      commit,
-      abortBeforeSpawn,
-      abortAfterChildSettlement,
     }));
-    const run = createOwnerExecSyncRunner(
+    const start = createOwnerSyncNodeStart(
       'URL',
       NODE_WORKER_RUNTIME_ENV,
       () => GUEST_ROOTS,
       reserve,
-      () => {
-        throw spawnFailure;
-      },
+      spawn,
     );
-
     await expect(
-      run(
-        {
-          entryPath: '/packages/nested/child.mjs',
-          argv: ['rifty', '/packages/nested/child.mjs'],
-          env: {},
-          cwd: '/',
-        },
-        { parentPid: 42 },
+      start(
+        'node',
+        ['nested/child.mjs', '--exact'],
+        { cwd: '/packages', env: { USER_VALUE: 'kept' }, ipc: 'none' },
+        42,
       ),
-    ).rejects.toBe(spawnFailure);
-
+    ).resolves.toBe(child);
     expect(reserve).toHaveBeenCalledWith(`${REMOTE_FS_ROOT}/packages/nested/child.mjs`);
-    expect(abortBeforeSpawn).toHaveBeenCalledWith(spawnFailure);
-    expect(commit).not.toHaveBeenCalled();
-    expect(abortAfterChildSettlement).not.toHaveBeenCalled();
+    const [command, spec, parentPid] = spawn.mock.calls[0] ?? [];
+    expect([command, parentPid]).toEqual(['node', 42]);
+    expect(spec).toMatchObject({
+      entry: {
+        bootstrap: {
+          protocol: NODE_ENTRY_BOOTSTRAP_PROTOCOL,
+          payload: {
+            hostRuntime: NODE_WORKER_RUNTIME_ENV,
+            launch: {
+              kind: 'program',
+              bin: false,
+              remoteFs: true,
+              remoteFsRoot: REMOTE_FS_ROOT,
+              publicRoot: '/',
+              nodeServe: true,
+              runtimeBindings: PUBLIC_RUNTIME_BINDINGS,
+            },
+          },
+        },
+      },
+      argv: ['rifty', '/packages/nested/child.mjs', '--exact'],
+      env: { USER_VALUE: 'kept' },
+      cwd: '/packages',
+    });
+    expect(JSON.stringify({ argv: spec?.argv, env: spec?.env, cwd: spec?.cwd })).not.toContain(
+      REMOTE_FS_ROOT,
+    );
   });
 
-  it('fails before owner execSync spawn when the active project is gone', async () => {
+  it.each([
+    ['before its child exists, the start throwing', false],
+    ['until its child is gone, the commit throwing', true],
+  ])('holds the package slot of a blocked caller %s', async (_, started) => {
+    const failure = new Error('failed after package reservation');
+    const child = syncChild();
+    const abortBeforeSpawn = vi.fn();
+    let released = false;
+    const start = createOwnerSyncNodeStart(
+      'URL',
+      NODE_WORKER_RUNTIME_ENV,
+      () => GUEST_ROOTS,
+      async () => ({
+        snapshot: { runtimeBindings: [] },
+        commit() {
+          throw failure;
+        },
+        abortBeforeSpawn,
+        async abortAfterChildSettlement(_error, exited) {
+          await exited;
+          released = true;
+        },
+      }),
+      () => {
+        if (started) return child;
+        throw failure;
+      },
+    );
+    const starting = start('node', ['a.mjs'], { cwd: '/', env: {}, ipc: 'none' }, 42);
+    if (!started) {
+      await expect(starting).rejects.toBe(failure);
+      expect(abortBeforeSpawn).toHaveBeenCalledWith(failure);
+      return;
+    }
+    await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith('SIGTERM'));
+    expect(released).toBe(false);
+    child.emit('exit', null, 'SIGTERM');
+    await expect(starting).rejects.toBe(failure);
+    expect(released).toBe(true);
+  });
+
+  it('starts nothing for a blocked caller once its project is gone', async () => {
     const spawn = vi.fn();
-    const run = createOwnerExecSyncRunner(
+    const start = createOwnerSyncNodeStart(
       'URL',
       NODE_WORKER_RUNTIME_ENV,
       () => {
-        throw new Error('Workbench owner execSync requires an active project');
+        throw new Error('requires an active project');
       },
       reserveEmptyAdmission,
       spawn,
     );
-
-    await expect(
-      run({
-        entryPath: '/stale.mjs',
-        argv: ['rifty', '/stale.mjs'],
-        env: {},
-        cwd: '/',
-      }),
-    ).rejects.toThrow(/active project/i);
+    await expect(start('node', ['a.mjs'], { cwd: '/', env: {}, ipc: 'none' }, 42)).rejects.toThrow(
+      /active project/i,
+    );
     expect(spawn).not.toHaveBeenCalled();
   });
 

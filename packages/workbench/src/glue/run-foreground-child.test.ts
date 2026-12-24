@@ -1020,14 +1020,15 @@ describe('foreground child stdin read demand', () => {
     expect(text(h.guest.poll())).toBe('z\n');
   });
 
-  it('a spawnSync child that leaves with its poll standing takes nothing more', async () => {
+  it('a spawnSync child that leaves in the middle of a read takes nothing more', async () => {
     const tty = terminal();
     const h = foregroundHarness();
     const run = runForegroundChild(h.handle, ctxFor(tty));
-    const release = h.input.lend(() => {});
-    expect(h.guest.poll()).toBe(null); // the child's flowing stream
+    const release = h.input.lend();
+    const reading = expect(h.guest.readSync(100)).rejects.toMatchObject({ code: 'EBADF' });
     await flush();
     release(); // the child exits; its parent does not read
+    await reading;
     await flush();
     tty.write(encoder.encode('yes\r'), () => {});
     await flush();
@@ -1044,15 +1045,13 @@ describe('foreground child stdin read demand', () => {
     const h = foregroundHarness();
     void runForegroundChild(h.handle, ctxFor(tty));
     expect(h.guest.poll()).toBe(null);
-    let borrowerWakes = 0;
-    const release = h.input.lend(() => {
-      borrowerWakes++;
-    });
+    const release = h.input.lend();
+    const waiting = h.guest.notified();
     tty.write(encoder.encode('one\r'), () => {});
     await flush();
     expect(tty.unread).toBe(4);
     expect(text(await h.guest.readSync(100))).toBe('one\n');
-    expect(borrowerWakes).toBe(1);
+    expect(h.guest.notified()).toBe(waiting);
     tty.write(encoder.encode('two\r'), () => {});
     await flush();
     expect(tty.unread).toBe(4);

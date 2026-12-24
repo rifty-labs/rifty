@@ -57,8 +57,8 @@ const PINS: Readonly<Record<string, SdkPin>> = {
   'm10-abort-order-leak': {
     exitCode: 0,
     stdout: `a guest abort listener added after pipeline sees the source destroyed => guest sees destroyed=true
-listeners left on the signal after 10000 completed reduce({signal}) => listeners=n/a
-listeners left on the signal after 40000 completed finished(r, {signal}) => listeners=n/a
+listeners left on the signal after 10000 completed reduce({signal}) => threw TypeError
+listeners left on the signal after 40000 completed finished(r, {signal}) => threw TypeError
 `,
     stderr: '',
     output: null,

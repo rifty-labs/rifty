@@ -16,7 +16,7 @@ import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelHandlers } from './ipc/kernel-dispatcher.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
-import { positivePid, rpcRecord, signalMask } from './process-control-frame.ts';
+import { decodeIpcFrame, positivePid, rpcRecord } from './process-control-frame.ts';
 import { endedReason } from './process-ended-reason.ts';
 import {
   PROCESS_ABORT_RPC,
@@ -28,26 +28,23 @@ import {
   PROCESS_SETTLE_RPC,
   PROCESS_SIGNAL_RPC,
   PROCESS_SNAPSHOT_RPC,
-  callRequiredUpstream,
-  decodeProcessListening,
+  decodeCaughtSignals,
   decodeProcessSettlement,
   reserveProcessFederation,
-  rpcOwner,
 } from './process-federation.ts';
 import type {
   ProcessHandle,
   ProcessIO,
   ProcessListeningControl,
+  ProcessRoute,
   ProcessSnapshot,
   SameRealmProcessHandle,
   WorkerProcessHandle,
 } from './process-handle.ts';
 import {
-  type PhysicalStdio,
   type ProcessFederationLease,
   type ProcessRecord,
   type WorkerProcessTable,
-  fenceWorker,
   throwCollectedErrors,
 } from './process-record.ts';
 import {
@@ -60,10 +57,10 @@ import {
   pidAfter,
 } from './process-signals.ts';
 import { decodeProcessSnapshot, rpcString } from './process-snapshot.ts';
-import { guestDied, isGuestDead, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
+import { guestDied, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 
-export { DESCENDANT_SETTLEMENT_DEADLINE_MS } from './worker-process.ts';
+export { DESCENDANT_SETTLEMENT_DEADLINE_MS } from './process-record.ts';
 export type {
   ProcessIO,
   ProcessHandleKind,
@@ -79,12 +76,6 @@ interface ProcessRouteOwner {
   readonly ownerRoute?: SyncRpcCallerContext;
 }
 
-interface ForwardedProcessRoute extends ProcessRouteOwner {
-  readonly ppid: number;
-  readonly settled: AbortController;
-  killRequested: string | null;
-}
-
 export interface SpawnOptions {
   /** Working directory for the child. Defaults to the parent's cwd. */
   cwd?: string;
@@ -95,7 +86,7 @@ export interface SpawnOptions {
   /** A host-managed Worker uses the existing process federation authority. */
   remoteControl?: {
     readonly context: SyncRpcCallerContext;
-    kill(pid: number, signal: string, cascade: boolean): boolean;
+    kill(pid: number, signal: string): boolean;
     signal(pid: number, signal: SignalName): boolean;
   };
 }
@@ -105,10 +96,7 @@ export const DEFAULT_CWD = '/workspace';
 
 const ROUTE_REMOTE_LISTENING = Symbol('ProcessManager.routeRemoteListening');
 const ROUTE_REMOTE_PEER_DEATH = Symbol('ProcessManager.routeRemotePeerDeath');
-const ROUTES_UPSTREAM = Symbol('ProcessManager.routesUpstream');
 const HAS_LOCAL_AUTHORITY = Symbol('ProcessManager.hasLocalAuthority');
-const VALIDATE_RESERVE_PARENT = Symbol('ProcessManager.validateReserveParent');
-const VALIDATE_FORWARDED = Symbol('ProcessManager.validateForwarded');
 
 function waitForAbort(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
@@ -117,15 +105,13 @@ function waitForAbort(signal: AbortSignal): Promise<void> {
   );
 }
 
+/** One per realm, {@link globalProcessManager}: it answers all its Workers' calls, by pid (README). */
 export class ProcessManager {
   private nextPid = FIRST_PID; // PID 1 is reserved for the main worker.
   private readonly table: Map<number, ProcessRecord> = new Map();
   /**
-   * PIDs whose terminal callbacks are still running. Authority is already gone
-   * (the record left `table`), but `'exit'`/`'close'` listeners have not run
-   * yet — and a listener that spawns would attach a child to a subtree the
-   * kill already swept, so nothing would ever reap it. Cleared once the
-   * process finishes settling.
+   * PIDs whose terminal callbacks still run. The record has left `table`, but a child spawned by an
+   * `'exit'`/`'close'` listener would join a subtree the kill already swept: nothing would reap it.
    */
   private readonly settlingPids = new Set<number>();
   private readonly hiddenThreads = new Set<ProcessRecord>();
@@ -135,36 +121,29 @@ export class ProcessManager {
       readonly command: string;
       readonly ppid: number;
       readonly cwd: string;
-      readonly upstreamAuthority: boolean;
     } & ProcessRouteOwner
   >();
-  private readonly forwardedRoutes = new Map<number, ForwardedProcessRoute>();
   private readonly physicalRoutes = new WeakMap<SyncRpcCallerContext, ProcessRecord>();
-  /** One-way: an ancestor kill ends this realm, so its Workers are released (ADR-0548). */
-  private realmEnding = false;
   readonly signals = new SignalDelivery({
     processes: () => this.table.values(),
     isLive: (record) => this.isLive(record),
     end: (record, signal) => this.killRecordTree(record, signal),
+    threads: ({ pid }) => [...this.hiddenThreads].filter((thread) => thread.pid === pid),
   });
   /** What a Worker process asks of this manager (`worker-process.ts`). */
   private readonly workerTable: WorkerProcessTable = {
     admit: (record) => this.admit(record),
     isLive: (record) => this.isLive(record),
-    callerRecord: (caller) => this.physicalRoutes.get(caller),
-    realmEnding: () =>
-      this.realmEnding ||
-      (isGuestDead() && [...this.table.values()].filter((of) => of.physicalRoute).length <= 1),
     killRecordTree: (record, signal) => this.killRecordTree(record, signal),
     signals: this.signals,
+    signal: (pid, signal) => this.signal(pid, signal),
+    hostedProcess: (pid, creator) => this.hostedProcess(pid, creator),
     failRecord: (record, code) => this.failRecord(record, code),
     terminateDescendants: (pid, signal) => this.terminateDescendants(pid, signal),
     retireOwnerDescendants: (record, error) => this.retireOwnerDescendants(record, error),
     retire: (record, emitters) => this.retire(record, emitters),
     finalize: (record, handle, emitters) => this.finalize(record, handle, emitters),
     finishSettlement: (record, errors, publish) => this.finishSettlement(record, errors, publish),
-    startWorker: (command, spec, ppid, options, inherited) =>
-      this.startWorker(command, spec, ppid, options, inherited),
   };
 
   spawn(
@@ -243,7 +222,7 @@ export class ProcessManager {
       const errors: unknown[] = [];
       const outcomePublished = handle.exitCode !== null || handle.signalCode !== null;
       // Dead of `dyingOf` already, whatever its program does while its descendants end.
-      const signalCode = outcomePublished ? handle.signalCode : (record.dyingOf ?? signal ?? null);
+      const signalCode = outcomePublished ? handle.signalCode : (record.dyingOf ?? signal);
       const exitCode = outcomePublished ? handle.exitCode : signalCode === null ? code : null;
       try {
         manager.terminateDescendants(pid, signalCode ?? 'SIGTERM', undefined, true);
@@ -470,30 +449,6 @@ export class ProcessManager {
     spec: SpawnWorkerSpec,
     ppid = 1,
     options: SpawnOptions = {},
-  ): ProcessHandle {
-    return this.startWorker(command, spec, ppid, options);
-  }
-
-  /** One child on the blocked caller's physical descriptors (`startInheritedWorker`). */
-  async spawnInheritedWorker(
-    caller: SyncRpcCallerContext,
-    command: string,
-    prepare: (entry: SpawnWorkerSpec['entry']) => Promise<SpawnWorkerSpec>,
-  ): Promise<Pick<WorkerProcessHandle, 'pid' | 'kill' | 'on' | 'off' | 'once'>> {
-    return this.workers().startInherited(this.workerTable, caller, command, prepare);
-  }
-
-  private workers(): NonNullable<typeof kernelWorker.processes> {
-    if (kernelWorker.processes === null) throw kernelWorkerNotConfigured();
-    return kernelWorker.processes;
-  }
-
-  private startWorker(
-    command: string,
-    spec: SpawnWorkerSpec,
-    ppid: number,
-    options: SpawnOptions,
-    inherited?: PhysicalStdio,
   ): WorkerProcessHandle {
     const thread = options.threadIdentity;
     if (thread === undefined) this.assertAdmitsChild(ppid);
@@ -508,8 +463,25 @@ export class ProcessManager {
       published: thread === undefined,
       hostOwned: options.hostOwned === true,
       federation,
-      ...(inherited === undefined ? {} : { inherited }),
     });
+  }
+
+  /** The size of the terminal `caller` has, now and at each change: blocked, it cannot pass it on. */
+  watchCallerSize(
+    caller: SyncRpcCallerContext,
+    listener: (cols: number, rows: number) => void,
+  ): () => void {
+    const record = this.physicalRoutes.get(caller);
+    if (record) record.onResize = listener;
+    if (record?.terminalSize) listener(...record.terminalSize);
+    return () => {
+      if (record) record.onResize = undefined;
+    };
+  }
+
+  private workers(): NonNullable<typeof kernelWorker.processes> {
+    if (kernelWorker.processes === null) throw kernelWorkerNotConfigured();
+    return kernelWorker.processes;
   }
 
   /**
@@ -547,26 +519,13 @@ export class ProcessManager {
     ];
   }
 
-  /** `realmEnding`: the caller's ancestor kill also ends this realm (ADR-0548). */
-  kill(pid: number, signal = 'SIGTERM', realmEnding = false): boolean {
-    if (realmEnding) {
-      this.realmEnding = true;
-      guestDied();
-    }
+  kill(pid: number, signal = 'SIGTERM'): boolean {
     const record = this.table.get(pid); // ADR-0347: manager confirms settlement; handles admit once.
     // TODO(backlog: kernel/sigkill-escalation-after-accepted-outcome): escalation stops the
     // writer after the descendant barrier but preserves the accepted end.
-    if (record) return this.killRecordTree(record, signal) || record.terminationRequested;
-    const route = this.forwardedRoutes.get(pid);
-    if (route === undefined) return false;
-    if (route.killRequested && (signal !== 'SIGKILL' || route.killRequested === signal))
-      return true;
-    const owner = this.physicalOwnerHandle(route.ownerPid, route.ownerRoute);
-    if (!owner?.controlKill?.(pid, signal, this.hostEnds(route.ownerPid, route.ownerRoute))) {
-      return route.killRequested !== null;
-    }
-    route.killRequested = signal;
-    return true;
+    return (
+      record !== undefined && (this.killRecordTree(record, signal) || record.terminationRequested)
+    );
   }
 
   /**
@@ -590,43 +549,19 @@ export class ProcessManager {
   }
 
   /**
-   * The root's signal for a process this realm hosts, or a descendant's realm does; `dying`: what
-   * that process ends of once its descendants are gone, this realm's own process too.
+   * The root's signal for a process this realm runs itself; `dying`: what that process ends of once
+   * its descendants are gone, this realm's own process too.
    */
   signalHosted(pid: number, signal: SignalName, dying?: true): void {
     const record = this.table.get(pid);
-    const route = this.forwardedRoutes.get(pid);
     if (record !== undefined) {
       if (dying) this.signals.dying(record, signal);
       else this.signals.one(record, signal);
-    } else if (route !== undefined) {
-      const owner = this.physicalOwnerHandle(route.ownerPid, route.ownerRoute);
-      owner?.controlSignal?.(pid, signal, dying);
-    } else {
-      if (dying && isRealmProcess(pid)) guestDied();
-      // Its threads die with it. A no-COI realm's children report to the root past it: look below.
-      for (const { handle } of [...this.table.values(), ...this.hiddenThreads])
-        handle?.controlSignal?.(pid, signal, dying);
+    } else if (dying && isRealmProcess(pid)) guestDied();
+    else {
+      // A no-COI realm's children report to the root past it: the process, if it lives, is below.
+      for (const { handle } of this.table.values()) handle?.controlSignal?.(pid, signal, dying);
     }
-  }
-
-  /** What a process of a nested realm listens for, told to every ledger above it. */
-  remoteCaughtSignals(
-    pid: number,
-    mask: number,
-    ownerPid: number,
-    ownerRoute: SyncRpcCallerContext,
-  ): void {
-    if (this.sameRoute(this.forwardedRoutes.get(pid), ownerPid, ownerRoute)) {
-      callRequiredUpstream(PROCESS_CAUGHT_SIGNALS_RPC, { pid, mask });
-      return;
-    }
-    const record = this.table.get(pid);
-    if (record === undefined) return; // Ended while the word was on its way.
-    if (!this.sameRoute(record, ownerPid, ownerRoute, true)) {
-      throw new Error(`process.caught-signals: PID ${pid} has no matching remote owner`);
-    }
-    record.caughtSignals = mask;
   }
 
   /** The root ledger of a stored project: pids do not repeat those of its earlier sessions. */
@@ -636,9 +571,7 @@ export class ProcessManager {
 
   private allocateLocalPid(): number {
     let pid = this.nextPid;
-    while (this.table.has(pid) || this.pendingRemote.has(pid) || this.forwardedRoutes.has(pid)) {
-      pid = pidAfter(pid);
-    }
+    while (this.table.has(pid) || this.pendingRemote.has(pid)) pid = pidAfter(pid);
     this.nextPid = pidAfter(pid);
     return pid;
   }
@@ -660,36 +593,18 @@ export class ProcessManager {
       cwd,
       ownerPid,
       ...(ownerRoute === undefined ? {} : { ownerRoute }),
-      upstreamAuthority: false,
     });
     return pid;
   }
 
-  reserveForwardedProcess(
+  commitRemoteProcess(
     pid: number,
-    command: string,
-    ppid: number,
-    cwd: string,
     ownerPid: number,
     ownerRoute?: SyncRpcCallerContext,
+    hosted = false,
   ): void {
-    if (this.table.has(pid) || this.pendingRemote.has(pid) || this.forwardedRoutes.has(pid)) {
-      throw new Error(`process.reserve: forwarded PID ${pid} is already known`);
-    }
-    if (!this.ownsProcess(ownerPid, ppid)) {
-      throw new Error(`process.reserve: ppid ${ppid} is outside caller ${ownerPid}'s subtree`);
-    }
-    this.pendingRemote.set(pid, {
-      command,
-      ppid,
-      cwd,
-      ownerPid,
-      ...(ownerRoute === undefined ? {} : { ownerRoute }),
-      upstreamAuthority: true,
-    });
-  }
-
-  commitRemoteProcess(pid: number, ownerPid: number, ownerRoute?: SyncRpcCallerContext): void {
+    // Its host started it first: the request to host it says the same.
+    if (this.sameRoute(this.table.get(pid), ownerPid, ownerRoute, true)) return;
     const pending = this.pendingRemote.get(pid);
     if (pending === undefined || !this.sameRoute(pending, ownerPid, ownerRoute)) {
       throw new Error(`process.commit: PID ${pid} has no matching reservation`);
@@ -699,28 +614,20 @@ export class ProcessManager {
       throw new Error(`process.commit: parent ${pending.ppid} is no longer owned by ${ownerPid}`);
     }
     this.pendingRemote.delete(pid);
-    const { command, cwd, ppid, upstreamAuthority } = pending;
-    if (upstreamAuthority) {
-      this.forwardedRoutes.set(pid, {
-        ppid,
-        ownerPid,
-        ...(ownerRoute === undefined ? {} : { ownerRoute }),
-        settled: new AbortController(),
-        killRequested: null,
-      });
-      return;
-    }
+    const { command, cwd, ppid } = pending;
     const record: ProcessRecord = {
       pid,
       ppid,
       treeParentPid: ppid,
       published: true,
-      upstreamAuthority,
+      upstreamAuthority: false,
       remoteOwnerPid: ownerPid,
       ...(ownerRoute === undefined ? {} : { remoteOwnerRoute: ownerRoute }),
+      hosted,
       remoteListening: false,
       command,
       hostOwned: false,
+      caughtSignals: 0,
       cwd,
       exitCode: null,
       signalCode: null,
@@ -739,19 +646,21 @@ export class ProcessManager {
         (killRequested && (signal !== 'SIGKILL' || killRequested === signal))
       )
         return false;
-      const route = this.physicalOwnerHandle(ownerPid, ownerRoute);
-      if (!route?.controlKill?.(pid, signal, this.hostEnds(ownerPid, ownerRoute))) return false;
+      if (hosted) record.signalCode = signal;
+      else if (!this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlKill?.(pid, signal))
+        return false;
       record.terminationRequested = true;
       killRequested = signal;
       return true;
     };
     record.killPendingCut = () => record.terminate('SIGKILL');
-    record.caughtSignals = 0;
-    record.catchSignal = (signal) =>
-      this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlSignal?.(pid, signal) ?? false;
-    record.announceDying = (signal) => {
-      this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlSignal?.(pid, signal, true);
-    };
+    if (!hosted) {
+      const tell = (signal: SignalName, dying?: true): boolean =>
+        this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlSignal?.(pid, signal, dying) ??
+        false;
+      record.catchSignal = (signal) => tell(signal);
+      record.announceDying = (signal) => tell(signal, true);
+    }
     record.fail = () => false;
     record.peerFail = (error) => {
       if (!this.isLive(record)) return false;
@@ -783,42 +692,28 @@ export class ProcessManager {
     if (this.sameRoute(pending, ownerPid, ownerRoute)) this.pendingRemote.delete(pid);
   }
 
+  private hostedProcess(pid: number, creator: SyncRpcCallerContext): ProcessRecord | null {
+    try {
+      this.commitRemoteProcess(pid, creator.callerPid ?? 1, creator, true);
+    } catch {
+      return null;
+    }
+    return this.table.get(pid) ?? null;
+  }
+
+  /** What a process says its listeners take, before it runs on; `pid`: one its realm runs itself. */
+  catchSignals(process: SyncRpcCallerContext, mask: number, pid?: number): void {
+    const record = pid === undefined ? this.physicalRoutes.get(process) : this.table.get(pid);
+    if (pid !== undefined && record?.remoteOwnerRoute !== process) return;
+    if (record?.published) record.caughtSignals = mask;
+  }
+
   hasPendingRemoteProcess(pid: number): boolean {
     return this.pendingRemote.has(pid);
   }
 
-  [ROUTES_UPSTREAM](pid: number): boolean {
-    return (
-      this.pendingRemote.get(pid)?.upstreamAuthority ??
-      (this.forwardedRoutes.has(pid) ? true : undefined) ??
-      this.table.get(pid)?.upstreamAuthority ??
-      (isRealmProcess(pid) ? true : undefined) ??
-      false
-    );
-  }
-
   [HAS_LOCAL_AUTHORITY](): boolean {
     return [...this.table.values()].some((record) => record.published && !record.upstreamAuthority);
-  }
-
-  [VALIDATE_RESERVE_PARENT](ppid: number, ownerPid: number): void {
-    if (!this.ownsProcess(ownerPid, ppid)) {
-      throw new Error(`process.reserve: ppid ${ppid} is outside caller ${ownerPid}'s subtree`);
-    }
-  }
-
-  [VALIDATE_FORWARDED](
-    pid: number,
-    ownerPid: number,
-    ownerRoute: SyncRpcCallerContext | undefined,
-    state: 'reserved' | 'committed',
-    method: string,
-  ): void {
-    const route =
-      state === 'reserved' ? this.pendingRemote.get(pid) : this.forwardedRoutes.get(pid);
-    if (!this.sameRoute(route, ownerPid, ownerRoute)) {
-      throw new Error(`${method}: PID ${pid} has no matching ${state} route`);
-    }
   }
 
   [ROUTE_REMOTE_LISTENING](
@@ -828,12 +723,9 @@ export class ProcessManager {
     control: ProcessListeningControl,
   ): void {
     const record = this.table.get(pid);
-    const forwarded = this.forwardedRoutes.get(pid);
-    const owned = this.sameRoute(forwarded, ownerPid, ownerRoute);
-    if (!owned && !this.sameRoute(record, ownerPid, ownerRoute, true)) {
+    if (!this.sameRoute(record, ownerPid, ownerRoute, true)) {
       throw new Error(`process.listening: PID ${pid} has no matching remote owner`);
     }
-    if (owned) return;
     const route = this.physicalOwnerHandle(ownerPid, ownerRoute);
     if (route?.controlKill === undefined) {
       throw new Error(`process.listening: owner PID ${ownerPid} has no live worker route`);
@@ -849,14 +741,8 @@ export class ProcessManager {
     error: Error,
   ): void {
     const record = this.table.get(pid);
-    const forwarded = this.forwardedRoutes.get(pid);
-    const forwardedOwned = this.sameRoute(forwarded, ownerPid, ownerRoute);
-    if (!forwardedOwned && !this.sameRoute(record, ownerPid, ownerRoute, true)) {
+    if (!this.sameRoute(record, ownerPid, ownerRoute, true)) {
       throw new Error(`process.peer-death: PID ${pid} has no matching remote owner`);
-    }
-    if (forwardedOwned) {
-      this.deleteForwardedSubtree(pid);
-      return;
     }
     const owner = this.physicalOwnerHandle(ownerPid, ownerRoute);
     if (owner?.controlKill === undefined) {
@@ -888,15 +774,7 @@ export class ProcessManager {
     ownerRoute?: SyncRpcCallerContext,
   ): void {
     const record = this.table.get(pid);
-    if (record === undefined) {
-      const forwarded = this.forwardedRoutes.get(pid);
-      if (this.sameRoute(forwarded, ownerPid, ownerRoute)) {
-        forwarded?.settled.abort();
-        this.forwardedRoutes.delete(pid);
-      }
-      return;
-    }
-    if (!this.sameRoute(record, ownerPid, ownerRoute, true)) return;
+    if (!record || !this.sameRoute(record, ownerPid, ownerRoute, true)) return;
     const errors: unknown[] = [];
     if (record.remoteListening) {
       const owner = this.physicalOwnerHandle(ownerPid, ownerRoute);
@@ -942,31 +820,20 @@ export class ProcessManager {
     if (!this.isLive(record)) return false;
     if (record.terminationRequested) {
       if (signal !== 'SIGKILL') return false;
-      const escalated = record.stdio?.child?.kill(signal) ?? false;
-      return (record.killPendingCut?.() ?? false) || escalated;
+      return record.killPendingCut?.() ?? false;
     }
-    fenceWorker(record);
+    record.terminationRequested = true;
     const errors: unknown[] = [];
-    try {
-      this.cancelPhysicalPendingReservations(record);
-    } catch (error) {
-      errors.push(error);
-    }
+    record.signalled?.(signal);
+    this.cancelPhysicalPendingReservations(record);
     try {
       if (record.published) this.terminateDescendants(record.pid, signal);
       else this.terminatePhysicalRemoteRecords(record, signal);
     } catch (error) {
       errors.push(error);
     }
-    try {
-      this.terminatePhysicalForwardedRoutes(record, signal);
-    } catch (error) {
-      errors.push(error);
-    }
     const descendantSettlement =
-      signal !== 'SIGKILL' && record.handle?.kind === 'worker'
-        ? this.waitForPhysicalRemoteDescendants(record)
-        : undefined;
+      signal === 'SIGKILL' ? undefined : this.waitForPhysicalRemoteDescendants(record);
     let accepted = false;
     try {
       accepted = record.terminate(signal, descendantSettlement);
@@ -990,30 +857,18 @@ export class ProcessManager {
     const errors: unknown[] = [];
     for (const child of directChildren) {
       visited.add(child);
+      if (!child.terminationRequested) child.signalled?.(signal);
       try {
         this.terminateDescendants(child.pid, signal, visited, retireLocal);
       } catch (error) {
         errors.push(error);
       }
       if (!this.isLive(child)) continue;
-      if (child.remoteOwnerPid === undefined) {
-        try {
-          this.cancelPhysicalPendingReservations(child);
-        } catch (error) {
-          errors.push(error);
-        }
-        try {
-          this.terminatePhysicalForwardedRoutes(child, signal);
-        } catch (error) {
-          errors.push(error);
-        }
-      }
+      this.cancelPhysicalPendingReservations(child);
       try {
         if (!child.terminationRequested) {
           const afterDescendants =
-            signal !== 'SIGKILL' && child.handle?.kind === 'worker'
-              ? this.waitForPhysicalRemoteDescendants(child)
-              : undefined;
+            signal === 'SIGKILL' ? undefined : this.waitForPhysicalRemoteDescendants(child);
           child.terminate(signal, afterDescendants);
         } else if (signal === 'SIGKILL') child.killPendingCut?.();
         if (retireLocal && child.remoteOwnerPid === undefined) child.killPendingCut?.();
@@ -1062,76 +917,20 @@ export class ProcessManager {
   }
 
   private cancelPhysicalPendingReservations(owner: ProcessRecord): void {
-    const errors: unknown[] = [];
-    for (const [pid, pending] of [...this.pendingRemote]) {
-      if (!this.isPhysicalOwner(owner, pending.ownerPid, pending.ownerRoute)) continue;
-      try {
-        if (pending.upstreamAuthority) callRequiredUpstream(PROCESS_ABORT_RPC, { pid });
-      } catch (error) {
-        errors.push(error);
-      } finally {
-        this.pendingRemote.delete(pid);
-      }
+    for (const [pid, { ownerPid, ownerRoute }] of this.pendingRemote) {
+      if (this.isPhysicalOwner(owner, ownerPid, ownerRoute)) this.pendingRemote.delete(pid);
     }
-    throwCollectedErrors(
-      `Worker PID ${String(owner.pid)} pending reservation cancellation failed`,
-      errors,
-    );
-  }
-
-  private terminatePhysicalForwardedRoutes(owner: ProcessRecord, signal: string): void {
-    const routes = [...this.forwardedRoutes].filter(([, route]) =>
-      this.isPhysicalOwner(owner, route.ownerPid, route.ownerRoute),
-    );
-    const pids = new Set(routes.map(([pid]) => pid));
-    const depth = (pid: number, route: ForwardedProcessRoute): number => {
-      let parentPid = route.ppid;
-      let value = 0;
-      const seen = new Set<number>([pid]);
-      while (pids.has(parentPid) && !seen.has(parentPid)) {
-        seen.add(parentPid);
-        value++;
-        const parent = this.forwardedRoutes.get(parentPid);
-        if (parent === undefined) break;
-        parentPid = parent.ppid;
-      }
-      return value;
-    };
-    routes.sort(
-      ([leftPid, left], [rightPid, right]) => depth(rightPid, right) - depth(leftPid, left),
-    );
-    const errors: unknown[] = [];
-    for (const [pid, route] of routes) {
-      if (route.killRequested && signal !== 'SIGKILL') continue;
-      try {
-        this.kill(pid, signal);
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-    throwCollectedErrors(
-      `Worker PID ${String(owner.pid)} forwarded descendant termination failed`,
-      errors,
-    );
   }
 
   private waitForPhysicalRemoteDescendants(owner: ProcessRecord): Promise<void> | undefined {
-    const barriers = [
-      ...[...this.table.values()]
-        .filter(
-          (record) =>
-            record.terminationRequested &&
-            record.remoteOwnerPid !== undefined &&
-            this.isPhysicalOwner(owner, record.remoteOwnerPid, record.remoteOwnerRoute),
-        )
-        .map(({ abortController }) => waitForAbort(abortController.signal)),
-      ...[...this.forwardedRoutes.values()]
-        .filter(
-          (route) =>
-            route.killRequested && this.isPhysicalOwner(owner, route.ownerPid, route.ownerRoute),
-        )
-        .map(({ settled }) => waitForAbort(settled.signal)),
-    ];
+    const barriers = [...this.table.values()]
+      .filter(
+        (record) =>
+          record.terminationRequested &&
+          record.remoteOwnerPid !== undefined &&
+          this.isPhysicalOwner(owner, record.remoteOwnerPid, record.remoteOwnerRoute),
+      )
+      .map(({ abortController }) => waitForAbort(abortController.signal));
     return barriers.length ? Promise.all(barriers).then(() => undefined) : undefined;
   }
 
@@ -1186,38 +985,22 @@ export class ProcessManager {
     const seen = new Set<number>();
     while (!seen.has(cursor)) {
       const record = this.table.get(cursor);
-      const forwarded = this.forwardedRoutes.get(cursor);
-      if (record?.terminationRequested === true || forwarded?.killRequested) return false;
+      if (record?.terminationRequested === true) return false;
       if (cursor === ownerPid) return true;
       seen.add(cursor);
-      const parentPid = record?.ppid ?? forwarded?.ppid;
-      if (parentPid === undefined) return false;
-      cursor = parentPid;
+      if (record === undefined) return false;
+      cursor = record.ppid;
     }
     return false;
-  }
-
-  /** Whether the realm hosting a route ends with an admitted kill of it or an ancestor. */
-  private hostEnds(ownerPid: number, ownerRoute?: SyncRpcCallerContext): boolean {
-    let record =
-      ownerRoute === undefined ? this.table.get(ownerPid) : this.physicalRoutes.get(ownerRoute);
-    const seen = new Set<ProcessRecord>();
-    while (record !== undefined && !seen.has(record)) {
-      if (record.terminationRequested) return true;
-      seen.add(record);
-      record = this.table.get(record.treeParentPid);
-    }
-    return this.realmEnding;
   }
 
   private physicalOwnerHandle(
     ownerPid: number,
     ownerRoute?: SyncRpcCallerContext,
-  ): ProcessHandle | undefined {
-    return (
-      (ownerRoute === undefined ? this.table.get(ownerPid) : this.physicalRoutes.get(ownerRoute))
-        ?.handle ?? undefined
-    );
+  ): ProcessRoute | undefined {
+    const record =
+      ownerRoute === undefined ? this.table.get(ownerPid) : this.physicalRoutes.get(ownerRoute);
+    return record?.route ?? record?.handle ?? undefined;
   }
 
   private isPhysicalOwner(
@@ -1246,25 +1029,7 @@ export class ProcessManager {
   private retirePhysicalRoutes(owner: ProcessRecord): void {
     const error = new Error(`Worker owner PID ${String(owner.pid)} closed`);
     const errors: unknown[] = [];
-    const owns = (route: ProcessRouteOwner) =>
-      this.isPhysicalOwner(owner, route.ownerPid, route.ownerRoute);
-    try {
-      this.cancelPhysicalPendingReservations(owner);
-    } catch (failure) {
-      errors.push(failure);
-    }
-    const forwarded = [...this.forwardedRoutes].filter(([, route]) => owns(route));
-    const forwardedPids = new Set(forwarded.map(([pid]) => pid));
-    for (const [pid, route] of forwarded) {
-      if (forwardedPids.has(route.ppid)) continue;
-      try {
-        callRequiredUpstream(PROCESS_PEER_DEATH_RPC, { pid, message: error.message });
-      } catch (failure) {
-        errors.push(failure);
-      } finally {
-        this.deleteForwardedSubtree(pid);
-      }
-    }
+    this.cancelPhysicalPendingReservations(owner);
     const remote = [...this.table.values()].filter(
       (record) =>
         record.remoteOwnerPid !== undefined &&
@@ -1284,15 +1049,6 @@ export class ProcessManager {
       errors,
     );
   }
-
-  private deleteForwardedSubtree(pid: number): void {
-    const descendants = [...this.forwardedRoutes]
-      .filter(([, route]) => route.ppid === pid)
-      .map(([childPid]) => childPid);
-    for (const childPid of descendants) this.deleteForwardedSubtree(childPid);
-    this.forwardedRoutes.get(pid)?.settled.abort();
-    this.forwardedRoutes.delete(pid);
-  }
 }
 export const globalProcessManager = new ProcessManager();
 installProcessFederation(globalProcessManager);
@@ -1303,128 +1059,76 @@ export function readRootProcessSnapshot(): ProcessSnapshot[] {
     : decodeProcessSnapshot(upstream.call(PROCESS_SNAPSHOT_RPC, {}));
 }
 
+function rpcOwner(
+  context: SyncRpcCallerContext | undefined,
+  method: string,
+): { readonly pid: number; readonly route: SyncRpcCallerContext } {
+  return {
+    pid: positivePid(context?.callerPid, `${method} caller`),
+    route: context as SyncRpcCallerContext,
+  };
+}
+
 export function installProcessFederation(manager: ProcessManager): void {
   const handlers = getKernelHandlers();
-  const relayKnown = (
-    method: string,
-    payload: unknown,
-    pid: number,
-    ownerPid: number,
-    ownerRoute: SyncRpcCallerContext,
-    state: 'reserved' | 'committed',
-  ): unknown => {
-    if (!manager[ROUTES_UPSTREAM](pid)) return undefined;
-    manager[VALIDATE_FORWARDED](pid, ownerPid, ownerRoute, state, method);
-    return callRequiredUpstream(method, payload);
-  };
-  const relayKnownTerminal = (
-    method: string,
-    payload: unknown,
-    pid: number,
-    ownerPid: number,
-    ownerRoute: SyncRpcCallerContext,
-    state: 'reserved' | 'committed',
-    finalizeLocal: () => void,
-  ): unknown => {
-    const upstream = manager[ROUTES_UPSTREAM](pid);
-    if (upstream) manager[VALIDATE_FORWARDED](pid, ownerPid, ownerRoute, state, method);
-    const errors: unknown[] = [];
-    let relayed: unknown;
-    if (upstream) {
-      try {
-        relayed = callRequiredUpstream(method, payload);
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-    try {
-      finalizeLocal();
-    } catch (error) {
-      errors.push(error);
-    }
-    throwCollectedErrors(`${method} teardown failed`, errors);
-    return relayed;
-  };
   handlers.register(PROCESS_RESERVE_RPC, (payload, context) => {
     const record = rpcRecord(payload, ['command', 'ppid', 'cwd'], PROCESS_RESERVE_RPC);
     const ppid = positivePid(record.ppid, 'process.reserve ppid');
     const command = rpcString(record.command, 'process.reserve command');
     const cwd = rpcString(record.cwd, 'process.reserve cwd');
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_RESERVE_RPC);
-    manager[VALIDATE_RESERVE_PARENT](ppid, ownerPid);
-    const relayed = manager[ROUTES_UPSTREAM](ppid)
-      ? callRequiredUpstream(PROCESS_RESERVE_RPC, payload)
-      : undefined;
-    if (relayed === undefined) {
-      return manager.reserveRemoteProcess(command, ppid, cwd, ownerPid, ownerRoute);
-    }
-    const pid = positivePid(relayed, 'process.reserve relay reply');
-    try {
-      manager.reserveForwardedProcess(pid, command, ppid, cwd, ownerPid, ownerRoute);
-    } catch (error) {
-      try {
-        callRequiredUpstream(PROCESS_ABORT_RPC, { pid });
-      } catch (abortError) {
-        throw new AggregateError([error, abortError], 'process.reserve rollback failed');
-      }
-      throw error;
-    }
-    return pid;
+    return manager.reserveRemoteProcess(command, ppid, cwd, ownerPid, ownerRoute);
   });
   handlers.register(PROCESS_COMMIT_RPC, (payload, context) => {
-    const record = rpcRecord(payload, ['pid'], PROCESS_COMMIT_RPC);
+    const hosted = (payload as { hosted?: unknown } | null)?.hosted === true;
+    const record = rpcRecord(payload, hosted ? ['pid', 'hosted'] : ['pid'], PROCESS_COMMIT_RPC);
     const pid = positivePid(record.pid, 'process.commit pid');
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_COMMIT_RPC);
-    const relayed = relayKnown(PROCESS_COMMIT_RPC, payload, pid, ownerPid, ownerRoute, 'reserved');
-    manager.commitRemoteProcess(pid, ownerPid, ownerRoute);
-    if (relayed !== undefined) return relayed;
+    manager.commitRemoteProcess(pid, ownerPid, ownerRoute, hosted);
     return null;
   });
   handlers.register(PROCESS_ABORT_RPC, (payload, context) => {
     const record = rpcRecord(payload, ['pid'], PROCESS_ABORT_RPC);
     const pid = positivePid(record.pid, 'process.abort pid');
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_ABORT_RPC);
-    const relayed = relayKnownTerminal(
-      PROCESS_ABORT_RPC,
-      payload,
-      pid,
-      ownerPid,
-      ownerRoute,
-      'reserved',
-      () => manager.abortRemoteProcess(pid, ownerPid, ownerRoute),
-    );
-    if (relayed !== undefined) return relayed;
+    manager.abortRemoteProcess(pid, ownerPid, ownerRoute);
     return null;
   });
   handlers.register(PROCESS_SETTLE_RPC, (payload, context) => {
     const { pid, code, signal } = decodeProcessSettlement(payload);
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_SETTLE_RPC);
-    const relayed = relayKnownTerminal(
-      PROCESS_SETTLE_RPC,
-      payload,
-      pid,
-      ownerPid,
-      ownerRoute,
-      'committed',
-      () => manager.settleRemoteProcess(pid, ownerPid, code, signal, ownerRoute),
-    );
-    if (relayed !== undefined) return relayed;
+    manager.settleRemoteProcess(pid, ownerPid, code, signal, ownerRoute);
     return null;
   });
   handlers.register(PROCESS_LISTENING_RPC, (payload, context) => {
-    const control = decodeProcessListening(payload);
-    const { pid } = control;
+    const record = rpcRecord(payload, ['pid', 'ports', 'previewScope'], PROCESS_LISTENING_RPC);
+    const pid = positivePid(record.pid, 'process.listening pid');
+    const previewScope =
+      record.previewScope === null
+        ? undefined
+        : rpcString(record.previewScope, 'process.listening previewScope');
+    let control: ProcessListeningControl;
+    try {
+      const frame = decodeIpcFrame({
+        kind: 'control:listening',
+        ports: record.ports,
+        ...(previewScope === undefined ? {} : { previewScope }),
+      });
+      if (frame.kind !== 'control:listening') throw new TypeError('unreachable frame kind');
+      control = {
+        pid,
+        ports: [...frame.ports],
+        ...(frame.previewScope
+          ? {
+              previewScope: frame.previewScope,
+            }
+          : {}),
+      };
+    } catch {
+      throw new TypeError('process.listening ports must be unique valid TCP ports');
+    }
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_LISTENING_RPC);
-    const relayed = relayKnown(
-      PROCESS_LISTENING_RPC,
-      payload,
-      pid,
-      ownerPid,
-      ownerRoute,
-      'committed',
-    );
     manager[ROUTE_REMOTE_LISTENING](pid, ownerPid, ownerRoute, control);
-    if (relayed !== undefined) return relayed;
     return null;
   });
   handlers.register(PROCESS_PEER_DEATH_RPC, (payload, context) => {
@@ -1432,16 +1136,7 @@ export function installProcessFederation(manager: ProcessManager): void {
     const pid = positivePid(record.pid, 'process.peer-death pid');
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_PEER_DEATH_RPC);
     const error = new Error(rpcString(record.message, 'process.peer-death message'));
-    const relayed = relayKnownTerminal(
-      PROCESS_PEER_DEATH_RPC,
-      payload,
-      pid,
-      ownerPid,
-      ownerRoute,
-      'committed',
-      () => manager[ROUTE_REMOTE_PEER_DEATH](pid, ownerPid, ownerRoute, error),
-    );
-    if (relayed !== undefined) return relayed;
+    manager[ROUTE_REMOTE_PEER_DEATH](pid, ownerPid, ownerRoute, error);
     return null;
   });
   handlers.register(PROCESS_SIGNAL_RPC, (payload) => {
@@ -1451,18 +1146,13 @@ export function installProcessFederation(manager: ProcessManager): void {
       record.signal === null ? null : decodeSignal(record.signal, 'process.signal signal'),
     );
   });
-  handlers.register(PROCESS_CAUGHT_SIGNALS_RPC, (payload, context) => {
-    const record = rpcRecord(payload, ['pid', 'mask'], PROCESS_CAUGHT_SIGNALS_RPC);
-    const { pid: ownerPid, route } = rpcOwner(context, PROCESS_CAUGHT_SIGNALS_RPC);
-    const pid = positivePid(record.pid, 'process.caught-signals pid');
-    manager.remoteCaughtSignals(pid, signalMask(record.mask), ownerPid, route);
-    return null;
-  });
   handlers.register(PROCESS_SNAPSHOT_RPC, (payload) => {
     rpcRecord(payload, [], PROCESS_SNAPSHOT_RPC);
-    const relayed = manager[HAS_LOCAL_AUTHORITY]()
-      ? undefined
-      : readKernelSyncApi()?.call(PROCESS_SNAPSHOT_RPC, payload);
-    return relayed === undefined ? manager.snapshot() : relayed;
+    return manager.snapshot();
+  });
+  handlers.register(PROCESS_CAUGHT_SIGNALS_RPC, (payload, context) => {
+    const { mask, pid } = decodeCaughtSignals(payload);
+    manager.catchSignals(rpcOwner(context, PROCESS_CAUGHT_SIGNALS_RPC).route, mask, pid);
+    return null;
   });
 }

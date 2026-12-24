@@ -21,8 +21,8 @@ ends it (131).
    Worker is there and leaves when it ends. A key signals them, never the run. With none there (a
    builtin, a loop between two commands) the run is aborted: 130, as before.
 2. The kernel's `ProcessHandle.signalTree` gives the signal to the program and to each descendant,
-   every one with its own listener or default action. So every ledger above a process, not only its
-   host's, holds the mask of the signals it catches.
+   every one with its own listener or default action. The root's ledger knows what each catches
+   (ADR-0666 §2).
 3. The last program of the foreground that dies of SIGINT aborts the run, as bash drops the line.
 4. No time limit on a key. The way to end a stuck program is `^\`: SIGQUIT, which almost nothing
    listens for. If a program listens for that too, closing the tab ends it.
@@ -42,20 +42,21 @@ Rejected:
 ## Consequences
 
 - A process with no listener whose descendant caught the signal is dead at once, as in Node, but stays
-  in the table until that descendant ends: an orphan would lose its host. Its code cannot be stopped
+  in the table until that descendant ends: its realm carries their inherited output and settles them.
+  Its code cannot be stopped
   (a browser promise resumes it), so the border is its ways out: one realm-wide state (`guestDied`,
   `assertGuestAlive`) that each bridge asks first: files, sqlite, output, processes, signals,
   IPC, `exit`, `fetch`, channels to other realms (ports, loopback, `WebSocket`); the call
   unwinds, an uncaught error means nothing, the status is that of the first signal, and a later one is
-  taken as by a zombie. The parent sets the state in memory shared with the Worker: a program in the
-  middle of a computation hears no message. The realm's work for live descendants takes the same
+  taken as by a zombie. The host sets it in the Worker's output state, which a program in the middle
+  of a computation reads; it hears no message. The realm's work for live descendants takes the same
   channels and never asks. What the process held, they get as the OS would give it: a waiting read of
   fd 0, sqlite locks, ports, the file behind a child's fd. Rejected: silencing each thing that can wake
   a program (the list is never full), and an empty child or stream as the answer (the program's
   TypeError on it ended the children). A `sh` drops the rest of its line. Children started in the
   meantime are not waited for.
-- That border is temporary. It stands while a parent's realm hosts its children and carries their
-  inherited output, and goes when neither is true
+- That border is temporary. It stands while a parent's realm carries its children's inherited output,
+  ports and end, and goes with that
   (`docs/backlog/kernel/dead-parent-border-goes-with-direct-fds.md`). Until then it is not widened: a
   rare case is a compat line.
 - A `sh -c` line typed in the terminal has no process; `runForegroundSh` ends it as one (dash has no

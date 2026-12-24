@@ -14,9 +14,12 @@ import {
 import { FIRST_PID, firstPidAt, pidAfter, signalBit } from '../src/process-signals.ts';
 import {
   KERNEL_GUEST_DEATH_KEY,
+  KERNEL_PROCESS_SPEC_KEY,
+  type KernelProcessSpec,
   assertGuestAlive,
   atGuestDeath,
   isGuestDead,
+  publishKernelProcessSpec,
 } from '../src/shared-globals.ts';
 import {
   type WorkerLike,
@@ -26,6 +29,7 @@ import {
   setKernelWorkerUrl,
   setWorkerFactoryForTests,
 } from '../src/spawn-worker.ts';
+import type { WorkerInitMessage } from '../src/worker-entry.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 23);
@@ -50,15 +54,7 @@ function catching(signals: readonly SignalName[], got: SignalName[]) {
 
 class PortWorker implements WorkerLike {
   readonly terminate = vi.fn();
-  init:
-    | {
-        spec: {
-          stdio: { ipc: MessagePort };
-          syncRing: SharedArrayBuffer;
-          payloadCapacity: number;
-        };
-      }
-    | undefined;
+  init: WorkerInitMessage | undefined;
   postMessage(message: unknown): void {
     this.init ??= message as typeof this.init;
   }
@@ -89,28 +85,23 @@ function spawnWorker(manager: ProcessManager) {
   const controls: unknown[] = [];
   port.onmessage = (event) => controls.push(event.data);
   port.start();
-  /** The mask, then a message: the port keeps their order. */
-  const publish = async (mask: number): Promise<void> => {
-    const seen = new Promise((resolve) => handle.once('message', resolve));
-    port.postMessage({ kind: 'control:caught-signals', mask });
-    port.postMessage({ kind: 'ipc:message', payload: 'published' });
-    await seen;
-  };
-  return { worker, handle, port, controls, publish };
-}
-
-/** npm in a Worker; `sh` and the server it runs are processes of npm's realm. */
-async function npmTree() {
-  const manager = new ProcessManager();
+  const { syncRing, payloadCapacity } = (worker.init as WorkerInitMessage).spec;
+  const caller = SabRing.attach(syncRing, payloadCapacity);
   installProcessFederation(manager);
-  const { worker, handle: npm, controls, publish } = spawnWorker(manager);
-  const spec = worker.init?.spec;
-  if (spec === undefined) throw new Error('worker got no spec');
-  const caller = SabRing.attach(spec.syncRing, spec.payloadCapacity);
   const call = async (method: string, payload: unknown) => {
     caller.writeRequest(encodeRequest({ method, payload }));
     return decodeReply(await caller.waitReplyAsync(5_000));
   };
+  const publish = async (mask: number): Promise<void> => {
+    expect(await call('process.caught-signals', { mask })).toMatchObject({ ok: true });
+  };
+  return { worker, handle, port, controls, call, publish };
+}
+
+/** npm in a Worker; `sh` and the server are commands npm's realm runs itself. */
+async function npmTree() {
+  const manager = new ProcessManager();
+  const { handle: npm, controls, call, publish } = spawnWorker(manager);
   const start = async (command: string, ppid: number): Promise<number> => {
     const reply = await call('process.reserve', { command, ppid, cwd: '/' });
     const pid = Number(reply.value);
@@ -125,7 +116,8 @@ async function npmTree() {
 describe('ProcessManager.signal', () => {
   beforeEach(() => setKernelWorkerUrl('https://example.invalid/kernel-worker.js'));
   afterEach(() => {
-    Reflect.deleteProperty(globalThis, KERNEL_GUEST_DEATH_KEY);
+    for (const key of [KERNEL_GUEST_DEATH_KEY, KERNEL_PROCESS_SPEC_KEY])
+      Reflect.deleteProperty(globalThis, key);
     clearWorkerFactoryForTests();
     clearKernelWorkerUrl();
     clearKernelDispatcher();
@@ -322,10 +314,7 @@ describe('ProcessManager.signal', () => {
     await call('process.settle', { pid: server, code: 0, signal: null });
     // The last that caught it is gone: the dead above it leave the table together.
     await vi.waitFor(() =>
-      expect(controls).toEqual([
-        ...told,
-        { kind: 'control:kill-tree', signal: 'SIGINT', pid: sh, cascade: true },
-      ]),
+      expect(controls).toEqual([...told, { kind: 'control:kill-tree', signal: 'SIGINT', pid: sh }]),
     );
     await call('process.settle', { pid: sh, code: null, signal: 'SIGINT' });
     await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
@@ -371,7 +360,10 @@ describe('ProcessManager.signal', () => {
     atGuestDeath(() => seen.push('gone'))();
     expect(isGuestDead()).toBe(false);
     expect(assertGuestAlive).not.toThrow();
-    manager.kill(999_999, 'SIGINT', true);
+    publishKernelProcessSpec({ pid: 777 } as KernelProcessSpec);
+    manager.signalHosted(778, 'SIGINT', true);
+    expect(isGuestDead()).toBe(false);
+    manager.signalHosted(777, 'SIGINT', true);
     expect([isGuestDead(), seen]).toEqual([true, ['told']]);
     // The built worker's `process` comes from another copy of the kernel than its process table.
     vi.resetModules();
@@ -408,7 +400,7 @@ describe('ProcessManager.signal', () => {
     // Else a supervisor takes the end for a crash and starts another.
     await vi.waitFor(() => expect(controls).toHaveLength(5));
     const told = { kind: 'control:signal', signal: 'SIGINT' };
-    const end = { kind: 'control:kill-tree', signal: 'SIGINT', cascade: false };
+    const end = { kind: 'control:kill-tree', signal: 'SIGINT' };
     expect(controls).toEqual([
       { ...told, pid: sh, dying: true },
       { ...told, pid: server, dying: true },

@@ -1,3 +1,4 @@
+import { SIGNALS, type SignalName, signalName } from '@riftydev/io';
 import {
   MAX_CHUNKS,
   TOTAL_CHUNK_CEILING,
@@ -31,7 +32,12 @@ export interface WorkerStdioOutputReceiverEvents {
 }
 
 export interface WorkerStdioOutputReceiver {
-  committedPrefix(): Promise<void>;
+  /** What the child has committed so far is projected; `then` runs in that same step. */
+  committedPrefix(then?: () => void): Promise<void>;
+  /** One write {@link admitThreadWrite} counted: `show` runs behind the child's first `behind` writes. */
+  acceptThreadWrite(behind: number, show: () => void): void;
+  /** The child's host has told all there is ({@link announceWorkerReport}). */
+  acceptLaneEnd(): void;
   acceptOrderFrame(frame: unknown): void;
   acceptControlSeal(frame: unknown): void;
   cut(targets: unknown): void;
@@ -61,10 +67,16 @@ const ATTESTATION_LO_INDEX = 5;
 // 1 once the child's finalizer posted its control seal: the exit message and the control port are
 // two channels with no order between them (#649), so the parent's drain waits for the seal.
 const CONTROL_SEALED_INDEX = 6;
-// 1 once its program died of a signal while its realm lives on (ADR-0651): seen in the middle of a
-// computation, where the control frame that says the same is not.
-const GUEST_DEAD_INDEX = 7;
-const WORD_COUNT = 8;
+// Writes of the child's threads its host has posted to the parent, on a channel of their own: neither
+// a later write of the child nor its end is shown before them.
+const THREAD_WRITES_INDEX = 7;
+// The number of the signal that ends the child, from the moment its host takes it: the child sees it in
+// the middle of a computation, also while its realm lives on for its descendants (ADR-0651).
+const SIGNAL_INDEX = 8;
+// 1: a report of an uncaught error of the child's is to come through its host, which ends its lane
+// behind it (`acceptLaneEnd`): the end waits for that.
+const REPORT_INDEX = 9;
+const WORD_COUNT = 10;
 
 interface AtomicsWaitAsyncResult {
   readonly async: boolean;
@@ -331,21 +343,40 @@ function snapshotTargets(access: WorkerOutputStateAccess): WorkerOutputTargets {
   return sealed === 1 ? { stdout, stderr, controlSealed: true } : { stdout, stderr };
 }
 
+/** The host's side of a thread's write, right before it posts it; returns the place in the output. */
+export function admitThreadWrite(state: WorkerOutputState): number {
+  const access = stateAccess(state);
+  if (outputPhase(access) !== PHASE_OPEN) throw new Error('Worker output is closed');
+  const { stdout, stderr } = snapshotTargets(access);
+  Atomics.add(access.words, THREAD_WRITES_INDEX, 1);
+  return stdout + stderr;
+}
+
+/** The host's side: `signal` ends the child, whatever it still reports and whatever comes later. */
+export function markSignalled(state: WorkerOutputState, signal: string): void {
+  Atomics.compareExchange(stateAccess(state).words, SIGNAL_INDEX, 0, SIGNALS[signal as SignalName]);
+}
+
+/** The parent's side of {@link markSignalled}, and the child's. */
+export function signalledBy(state: WorkerOutputState): SignalName | undefined {
+  return signalName(stateAccess(state).load(SIGNAL_INDEX));
+}
+
+/** The hosted child's side: the browser reports an error of it that nothing caught. */
+export function announceWorkerReport(state: WorkerOutputState): void {
+  stateAccess(state).store(REPORT_INDEX, 1);
+}
+
+/** The parent's side of {@link announceWorkerReport}. */
+export function workerReportAnnounced(state: WorkerOutputState): boolean {
+  return stateAccess(state).load(REPORT_INDEX) === 1;
+}
+
 /** Control ports the child closed itself: a seal posted there never arrives, so none is recorded. */
 const closedControlPorts = new WeakSet<object>();
 
 /** Each control port's `postMessage`, bound at bootstrap: a guest's later replacement never gets the seal. */
 const controlPosts = new WeakMap<object, (message: unknown) => void>();
-
-export function markWorkerGuestDead(state: WorkerOutputState): void {
-  stateAccess(state).store(GUEST_DEAD_INDEX, 1);
-}
-
-/** Child bootstrap, before guest code: whether {@link markWorkerGuestDead} was called. */
-export function workerGuestDeath(state: WorkerOutputState): () => boolean {
-  const access = stateAccess(state);
-  return () => access.load(GUEST_DEAD_INDEX) === 1;
-}
 
 /** Child bootstrap, before guest code: binds the port's `postMessage`, notes the runtime's own close. */
 export function watchWorkerControlClose(port: MessagePort): void {
@@ -491,16 +522,21 @@ export function bindWorkerStdioOutputReceiver(
   let lastWitness: WorkerStdioOutputName | null = null;
   let witnessTotal = 0;
   let nextOrder = 0;
-  // One outstanding request on this Worker's ring. A blocked writer has no active admission.
-  let prefix: { end: number; resolve(): void; reject(error: Error): void } | undefined;
+  // Waiting for a committed prefix, in order: counts only grow. A blocked writer has no active admission.
+  let prefixes: { end: number; reached(): void; reject(error: Error): void }[] = [];
   let projecting = false;
   let controlSealSeen = false;
+  let threadWrites = 0;
+  let laneEnded = false;
+  const access = stateAccess(state);
+  const threadWriteOnItsWay = (): boolean => threadWrites !== access.load(THREAD_WRITES_INDEX);
 
   const isStopped = (): boolean => phase === 'failed' || phase === 'abandoned';
 
   const clearBuffered = (): void => {
-    prefix?.reject(new Error('Worker output closed before inherited spawn'));
-    prefix = undefined;
+    const waiting = prefixes;
+    prefixes = [];
+    for (const { reject } of waiting) reject(new Error('Worker output closed before its prefix'));
     raw.stdout.length = 0;
     raw.stderr.length = 0;
     witnesses.length = 0;
@@ -520,6 +556,8 @@ export function bindWorkerStdioOutputReceiver(
       paired.stdout < targets.stdout ||
       paired.stderr < targets.stderr ||
       nextOrder < total ||
+      threadWriteOnItsWay() ||
+      (!laneEnded && workerReportAnnounced(state)) ||
       (targets.controlSealed === true && !controlSealSeen)
     ) {
       return;
@@ -538,7 +576,10 @@ export function bindWorkerStdioOutputReceiver(
         // projected before the count was frozen remains visible, once.
         // A stop freezes the prefix before the asynchronous cut waiter resumes.
         const cutPrefix = targets ?? boundStateAccess.get(state)?.forced?.targets;
-        if (cutPrefix && nextOrder >= cutPrefix.stdout + cutPrefix.stderr) break;
+        const end = cutPrefix ? cutPrefix.stdout + cutPrefix.stderr : Number.POSITIVE_INFINITY;
+        while (prefixes[0] && nextOrder >= Math.min(prefixes[0].end, end))
+          prefixes.shift()?.reached();
+        if (nextOrder >= end || threadWriteOnItsWay()) break;
         const stream = witnesses[nextOrder];
         if (stream === undefined) break;
         const streamOrder = paired[stream];
@@ -549,10 +590,6 @@ export function bindWorkerStdioOutputReceiver(
         paired[stream] = streamOrder + 1;
         nextOrder++;
         events.onChunk(stream, bytes);
-        if (prefix && nextOrder >= prefix.end) {
-          prefix.resolve();
-          prefix = undefined;
-        }
       }
     } finally {
       projecting = false;
@@ -606,15 +643,31 @@ export function bindWorkerStdioOutputReceiver(
   }
 
   return {
-    async committedPrefix() {
-      if (phase !== 'open' || prefix)
-        throw new Error('Worker output unavailable for inherited spawn');
+    async committedPrefix(then) {
+      if (phase !== 'open') throw new Error('Worker output is closed');
       const { stdout, stderr } = snapshotTargets(stateAccess(state));
       const end = stdout + stderr;
-      if (nextOrder >= end) return;
+      if (nextOrder >= end) {
+        then?.();
+        return;
+      }
       return new Promise<void>((resolve, reject) => {
-        prefix = { end, resolve, reject };
+        const reached = (): void => {
+          then?.();
+          resolve();
+        };
+        prefixes.push({ end, reached, reject });
       });
+    },
+    acceptThreadWrite(behind, show) {
+      if (phase === 'drained' || isStopped()) return;
+      threadWrites = (threadWrites + 1) | 0;
+      prefixes.push({ end: behind, reached: show, reject: () => {} });
+      project();
+    },
+    acceptLaneEnd() {
+      laneEnded = true;
+      maybeDrain();
     },
     acceptOrderFrame(frame) {
       if (phase === 'failed' || phase === 'abandoned') return;

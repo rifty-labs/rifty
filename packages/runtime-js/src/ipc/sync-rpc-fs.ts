@@ -301,7 +301,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
 export function installRemoteSyncFs(call: SyncCall, callBinary: SyncBinaryCall): SyncRpcFsSync {
   const vfs = new SyncRpcFsSync(call, callBinary);
   setSyncMirror(vfs);
-  // The program's view alone: `vfs` still serves its live descendants.
+  // The program's view alone: `vfs` still takes its children's output into an open file.
   atGuestDeath(() => setSyncMirror(new Proxy({} as FsSync, { get: () => assertGuestAlive })));
   return vfs;
 }

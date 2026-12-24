@@ -127,8 +127,12 @@ export interface ProcessSignalsHost {
   };
   /** Known once the process is seeded. */
   isThread(): boolean;
+  /** The realm that ends this process answers its sync requests. */
+  hosted(): boolean;
   /** False when no kernel runs this process. */
   post(frame: IpcFrame): boolean;
+  /** The kernel learns what the listeners take before the program runs on. */
+  caught(mask: number): void;
   table(): {
     signal(pid: number, signal: SignalName | null): SignalOutcome;
     signalHosted(pid: number, signal: SignalName, dying?: true): void;
@@ -164,12 +168,12 @@ export class ProcessSignals {
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
   watchListeners(): void {
-    const { process, post } = this.#host;
+    const { process } = this.#host;
     let caught = 0;
     const publish = (mask: number): void => {
       if (mask === caught) return;
       caught = mask;
-      post({ kind: 'control:caught-signals', mask });
+      this.#host.caught(mask);
     };
     process.on('newListener', (event) => {
       if (!isSignalName(event)) return;
@@ -193,7 +197,10 @@ export class ProcessSignals {
 
   #defaultAction(signal: SignalName): void {
     if (isIgnoredByDefault(signal)) return;
-    if (this.#host.post({ kind: 'control:self-signal', signal })) this.#host.park();
+    const { process, hosted, post, table } = this.#host;
+    // Its parent may be blocked: the realm that ends it is asked, where one answers.
+    const sent = hosted() && table().signal(process.pid, signal) === 'ok';
+    if (sent || post({ kind: 'control:self-signal', signal })) this.#host.park();
     // The status a shell gives: no-COI `node` runs in its host's realm and ends with it.
     this.#host.end(128 + SIGNALS[signal]);
   }
