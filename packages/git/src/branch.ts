@@ -9,7 +9,7 @@ import { FileSystem } from 'isomorphic-git/models';
 import { BranchExistsError, BranchRefusal, NotCommitError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { commitsOnlyIn, subjectOf } from './left-behind.ts';
+import { aheadBehind, subjectOf } from './left-behind.ts';
 import { type RefValue, readRefs, refDeleter, refsNamed, withoutEnd } from './refs.ts';
 import {
   type Repo,
@@ -204,7 +204,7 @@ async function remove(
     const deleted = at.target ?? at.oid;
     if (remote || force) return { name, deleted, warnings: [] };
     const within = async (oid: string) =>
-      (await commitsOnlyIn({ fs, dir, cache }, at.oid, [oid])).length === 0;
+      (await aheadBehind({ fs, dir, cache }, at.oid, oid)).ahead === 0;
     const upstream = await upstreamOf(repo, name);
     const base = upstream && refs.get(upstream);
     const inHead = head !== undefined && (await within(head));
@@ -293,25 +293,22 @@ export async function listBranchEntries(
     const short = ref.replace(/^refs\/(heads|remotes)\//, '');
     return refsNamed(refs, short).length > 1 ? ref.slice('refs/'.length) : short;
   };
-  return Promise.all(
-    entries.map(async (entry) => {
-      const upstream = entry.kind === 'local' ? await upstreamOf(repo, entry.name) : undefined;
-      const base = upstream === undefined ? undefined : refs.get(upstream)?.oid;
-      return {
-        ...entry,
-        subject: await subject(entry.oid),
-        upstream:
-          upstream === undefined
-            ? undefined
-            : {
-                name: shortOf(upstream),
-                gone: !base,
-                ahead: base ? (await commitsOnlyIn(cached, entry.oid, [base])).length : 0,
-                behind: base ? (await commitsOnlyIn(cached, base, [entry.oid])).length : 0,
-              },
-      };
-    }),
-  );
+  // One after another: a commit is read once for all of them.
+  for (const [i, entry] of entries.entries()) {
+    const ref = entry.kind === 'local' ? await upstreamOf(repo, entry.name) : undefined;
+    const base = ref === undefined ? undefined : refs.get(ref)?.oid;
+    // At one commit there is nothing to compare: git does not look at its parents.
+    const apart = base && base !== entry.oid && (await aheadBehind(cached, entry.oid, base));
+    entries[i] = {
+      ...entry,
+      subject: await subject(entry.oid),
+      upstream:
+        ref === undefined
+          ? undefined
+          : { name: shortOf(ref), gone: !base, ...(apart || { ahead: 0, behind: 0 }) },
+    };
+  }
+  return entries;
 }
 
 const encoder = new TextEncoder();

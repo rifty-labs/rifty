@@ -2,9 +2,15 @@ import git, { type CommitObject } from 'isomorphic-git';
 import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { onlyIn } from './only-in.ts';
+import { type ReadCommit, apart, leftBehind } from './only-in.ts';
 import { readRefs } from './refs.ts';
 import { gitdirOf } from './switch-tree.ts';
+
+interface History {
+  readonly fs: GitFs;
+  readonly dir: string;
+  readonly cache: { commits?: Map<string, CommitObject> };
+}
 
 /** Commits reachable from `from` and neither from `to` nor from any ref, newest first. */
 export async function commitsLeftBehind(
@@ -13,7 +19,7 @@ export async function commitsLeftBehind(
   to: string,
 ): Promise<{ oid: string; subject: string }[]> {
   // One parse of each pack.
-  const repo = { fs, dir, cache: {} };
+  const repo: History = { fs, dir, cache: {} };
   const held = [to];
   for (const { oid: named } of (await readRefs(repo)).values()) {
     let oid = named;
@@ -24,7 +30,8 @@ export async function commitsLeftBehind(
     }
     if (object.type === 'commit') held.push(oid);
   }
-  return commitsOnlyIn(repo, from, held);
+  const list = await leftBehind(from, held, await reader(repo));
+  return list.map((oid) => ({ oid, subject: subjectOf(repo.cache.commits?.get(oid)?.message) }));
 }
 
 /** Commits whose parents were not fetched: git reads them as having none. */
@@ -33,24 +40,22 @@ export async function shallowOf({ fs, dir }: { fs: GitFs; dir: string }): Promis
   return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
 }
 
-/** Commits reachable from `from` and from none of `others`, newest first. */
-export async function commitsOnlyIn(
-  repo: { fs: GitFs; dir: string; cache: { commits?: Map<string, CommitObject> } },
-  from: string,
-  others: readonly string[],
-): Promise<{ oid: string; subject: string }[]> {
+/** How many commits only `one` has, and how many only `other`. */
+export const aheadBehind = async (repo: History, one: string, other: string) =>
+  apart(one, other, await reader(repo));
+
+async function reader(repo: History): Promise<ReadCommit> {
   const shallow = await shallowOf(repo);
   // Parsed once for all branches a list compares.
   repo.cache.commits ??= new Map();
   const { commits } = repo.cache;
-  const list = await onlyIn(from, others, async (oid, mayBeLost) => {
+  return async (oid, needed) => {
     let commit = commits.get(oid);
     if (!commit) {
       try {
         ({ commit } = await git.readCommit({ ...repo, oid }));
       } catch (error) {
-        // git passes over a lost commit of a branch.
-        if (mayBeLost && isGitNotFound(error)) return;
+        if (!needed && isGitNotFound(error)) return;
         throw error;
       }
       commits.set(oid, commit);
@@ -59,8 +64,7 @@ export async function commitsOnlyIn(
       date: commit.committer.timestamp,
       parents: shallow.includes(oid) ? [] : commit.parent,
     };
-  });
-  return list.map((oid) => ({ oid, subject: subjectOf(commits.get(oid)?.message) }));
+  };
 }
 
 /** git's one-line form of a message: its first paragraph. */

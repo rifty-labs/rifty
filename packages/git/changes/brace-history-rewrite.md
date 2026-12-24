@@ -1,3 +1,8 @@
 ### Changed
 
-- The commits a switch leaves behind and a branch is ahead or behind by are found by a walk rewritten from observed behaviour, checked against recorded answers of live git. Answers are the same; with commits dated before their parents a few more are git's.
+- The walk that finds commits a switch leaves behind, and how far a branch is ahead and behind, is rewritten from observed behaviour and checked against recorded answers of live git.
+
+### Fixed
+
+- `git branch -vv` and `git branch -d` count exactly whatever the dates of the commits are, and refuse, as git does, when a commit they need is lost.
+- `git checkout` away from a detached HEAD no longer lists commits a branch still has when commit dates run backwards; git itself may.

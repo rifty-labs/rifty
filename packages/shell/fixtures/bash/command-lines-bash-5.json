@@ -2593,6 +2593,39 @@
       }
     },
     {
+      "id": "brace-numbers",
+      "command": "echo {1..1{a,b}} {1{1..3}..5} {1..3{a,b}}{c,d} {+1..x{a,b}} {..33},}",
+      "setup": {},
+      "bash": {
+        "stdout": "{1..1{a,b}} {1{1..3}..5} {1..3{a,b}}c {1..3{a,b}}d {+1..xa} {+1..xb} {..33},}\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-empty",
+      "command": "printf '[%s]' {x,'',y} {x,,y} {Z..a} {,a}''",
+      "setup": {},
+      "bash": {
+        "stdout": "[x][][y][x][y][Z][[][][]][^][_][`][a][][a]",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-name",
+      "command": "Xa=2 Xb=3; echo $X{a,b}c $X{a,b}",
+      "setup": {},
+      "bash": {
+        "stdout": "2 3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
       "id": "brace-expansions",
       "command": "X=1 Y={a,b}; echo $X{a,b} \"$X y\"{a,b} {$X,$(echo s t)} $Y ${X},{a,b}",
       "setup": {},

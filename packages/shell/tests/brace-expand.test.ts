@@ -5,7 +5,7 @@ import { expandBraces } from '../src/brace-expand.ts';
 import type { Part, Word } from '../src/script-tree.ts';
 
 const recorded = JSON.parse(
-  readFileSync(new URL('./fixtures/braces.bash.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../fixtures/braces/bash-5.json', import.meta.url), 'utf8'),
 ) as Readonly<Record<string, string>>;
 
 const wordOf = (raw: string): Word => ({

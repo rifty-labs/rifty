@@ -791,6 +791,23 @@ it.each(Object.keys(REMOTE))('%s', async (name) => {
   expect(rifty).toEqual(git);
 });
 
+it('a clock set back: git lists a commit main has, rifty does not', async () => {
+  // `held` at 5000 s, then an hour back and twelve commits more on main; another branch between.
+  const setup = (r: Repo) => {
+    r.git('branch', 'release', commitAt(r, 3000, oid(r, 'main')));
+    const held = commitAt(r, 5000, oid(r, 'main'));
+    let tip = held;
+    for (let i = 0; i < 12; i++) tip = commitAt(r, 1400 + i, tip);
+    r.git('checkout', '-q', '--detach')
+      .git('branch', '-f', 'main', tip)
+      .git('checkout', '-q', held);
+  };
+  const { git, rifty } = await both(setup, 'checkout main');
+  expect(git.err).toMatch(/^Warning: you are leaving 1 commit behind/);
+  expect(rifty.err).toMatch(/^Previous HEAD position was [0-9a-f]{7} at 5000\n/);
+  expect({ ...rifty, err: '' }).toEqual({ ...git, err: '' });
+});
+
 it.each<[string, string, (repo: Repo) => void]>([
   // The commit is on no branch: its id leads to a file.
   ['a short id of a file', 'f719', (r) => r.git('update-ref', 'refs/remotes/origin/f719', 'other')],

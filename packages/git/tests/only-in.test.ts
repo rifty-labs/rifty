@@ -1,7 +1,7 @@
-/** The commits only one side has: random histories beside live git's `rev-list <from> --not <others>`. */
+/** The commits only one side has. `fixtures/histories/git.json`: live git's `rev-list <from> --not <others>`. */
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
-import { onlyIn } from '../src/only-in.ts';
+import { describe, expect, it } from 'vitest';
+import { apart, leftBehind } from '../src/only-in.ts';
 
 interface History {
   /** `date parent…` of each commit; an id is its place. */
@@ -11,15 +11,15 @@ interface History {
   readonly gives: string;
 }
 const recorded = JSON.parse(
-  readFileSync(new URL('./fixtures/histories.git.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../fixtures/histories/git.json', import.meta.url), 'utf8'),
 ) as readonly History[];
 
 function history(commits: readonly string[], lost: readonly string[] = []) {
   const reads: string[] = [];
-  const read = async (id: string, mayBeLost: boolean) => {
+  const read = async (id: string, needed: boolean) => {
     reads.push(id);
     if (lost.includes(id)) {
-      if (mayBeLost) return;
+      if (!needed) return;
       throw new Error(`lost ${id}`);
     }
     const [date, ...parents] = (commits[Number(id)] as string).split(' ');
@@ -28,36 +28,110 @@ function history(commits: readonly string[], lost: readonly string[] = []) {
   return { reads, read };
 }
 
+const words = (text: string) => text.split(' ').filter(Boolean);
+/** `id` and its ancestors, all of them read. */
+function whole(commits: readonly string[], ids: readonly string[]): Set<string> {
+  const seen = new Set<string>();
+  const left = [...ids];
+  for (let id = left.pop(); id !== undefined; id = left.pop()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    left.push(...(commits[Number(id)] as string).split(' ').slice(1));
+  }
+  return seen;
+}
+const without = (all: Set<string>, others: Set<string>) =>
+  [...all].filter((id) => !others.has(id)).length;
+
 it.each(recorded)('$commits: $from without $others', async ({ commits, from, others, gives }) => {
-  const { reads, read } = history(commits.split(', '));
-  expect((await onlyIn(String(from), others.split(' ').filter(Boolean), read)).join(' ')).toBe(
-    gives,
-  );
+  const list = commits.split(', ');
+  const { reads, read } = history(list);
+  expect((await leftBehind(String(from), words(others), read)).join(' ')).toBe(gives);
   expect(reads.length).toBe(new Set(reads).size);
+  for (const other of words(others)) {
+    const [mine, theirs] = [whole(list, [String(from)]), whole(list, [other])];
+    expect(await apart(String(from), other, history(list).read)).toEqual({
+      ahead: without(mine, theirs),
+      behind: without(theirs, mine),
+    });
+  }
 });
+
+/** 0 <- 1 <- … a second apart; `dates` puts some of them elsewhere. */
+const line = (count: number, dates: Readonly<Record<number, number>> = {}) =>
+  Array.from({ length: count }, (_, i) => `${dates[i] ?? i * 10}${i ? ` ${i - 1}` : ''}`);
 
 it.each([
   ['behind', '9000', '9999', 0, 999],
   ['ahead', '9999', '9990', 9, 9],
   ['the same', '9999', '9999', 0, 0],
-])('%s: does not read the whole history', async (_, from, other, count, between) => {
-  const { reads, read } = history(
-    Array.from({ length: 10_000 }, (_, i) => (i ? `${i * 10} ${i - 1}` : '0')),
-  );
-  expect(await onlyIn(from, [other], read)).toHaveLength(count);
+])('%s: does not read the whole history', async (_, from, other, ahead, between) => {
+  const { reads, read } = history(line(10_000));
+  expect(await leftBehind(from, [other], read)).toHaveLength(ahead);
   expect(reads.length).toBeLessThanOrEqual(between + 1 + 40);
+  const again = history(line(10_000));
+  expect(await apart(from, other, again.read)).toEqual({ ahead, behind: between - ahead });
+  expect(again.reads.length).toBeLessThanOrEqual(between + 1 + 40);
 });
+it('one date far back does not make it read the whole history', async () => {
+  const { reads, read } = history([...line(10_000), '-1 9990', '100000 10000']);
+  expect(await leftBehind('10001', ['9999'], read)).toEqual(['10001', '10000']);
+  expect(reads.length).toBeLessThanOrEqual(100);
+});
+
+describe('a merge of 40 roots holds the commit', () => {
+  // 0 <- 1, forty roots newer than both, a merge of all.
+  const roots = Array.from({ length: 40 }, (_, i) => `${1000 + i}`);
+  const merge = `5000 1 ${roots.map((_, i) => i + 2).join(' ')}`;
+  const commits = ['0', '10 0', ...roots, merge, '20 0'];
+  it.each([
+    ['0', []],
+    ['43', ['43']],
+  ])('%s', async (from, own) => {
+    expect(await leftBehind(from, ['42'], history(commits).read)).toEqual(own);
+    const { ahead } = await apart(from, '42', history(commits).read);
+    expect(ahead).toBe(own.length);
+  });
+});
+
+it.each([10, 25])(
+  'a clock set back for %i commits: exact, where git stops early',
+  async (count) => {
+    // The first commit is dated after all of them.
+    const { read } = history(line(count + 1, { 0: 5000 }));
+    expect(await leftBehind('0', [`${count}`], read)).toEqual([]);
+    expect(await apart('0', `${count}`, read)).toEqual({ ahead: 0, behind: count });
+  },
+);
 
 // 3 -> 2 -> 1 -> 0 and 4 -> 0.
 const torn = ['0', '10 0', '20 1', '30 2', '40 0'];
-it('passes over a lost ancestor of the others', async () => {
+it('commits left behind: passes over a lost ancestor of the others', async () => {
   // What only the lost commit leads to is not known to be theirs.
-  expect(await onlyIn('4', ['3'], history(torn, ['2']).read)).toEqual(['4', '0']);
+  expect(await leftBehind('4', ['3'], history(torn, ['2']).read)).toEqual(['4', '0']);
 });
 it.each([
   ['the commit itself', '4', '3', '4'],
   ['one of the others', '4', '3', '3'],
   ['its ancestor', '3', '4', '2'],
-])('rejects when %s is lost', async (_, from, other, lost) => {
-  await expect(onlyIn(from, [other], history(torn, [lost]).read)).rejects.toThrow(`lost ${lost}`);
+])('commits left behind: rejects when %s is lost', async (_, from, other, lost) => {
+  const { read } = history(torn, [lost]);
+  await expect(leftBehind(from, [other], read)).rejects.toThrow(`lost ${lost}`);
+});
+it.each([
+  ['a commit of the other side', '4', '3', '2'],
+  ['a commit of this side', '3', '4', '2'],
+  ['the parent of one that holds the other', '3', '2', '1'],
+  ['the parent of both', '3', '3', '2'],
+])('ahead and behind: rejects when %s is lost', async (_, one, other, lost) => {
+  const { read } = history(torn, [lost]);
+  await expect(apart(one, other, read)).rejects.toThrow(`lost ${lost}`);
+});
+it('ahead and behind: a commit lost further down is not met', async () => {
+  expect(await apart('3', '2', history(torn, ['0']).read)).toEqual({ ahead: 1, behind: 0 });
+});
+it('ahead and behind: no number when a lost commit hides whose another one is', async () => {
+  // 0 is an ancestor of 3 through the lost 1 only, and a parent of 4.
+  const commits = ['0', '10 0', '20 1', '30 2', '40 3 0', '50 4'];
+  await expect(apart('3', '5', history(commits, ['1']).read)).rejects.toThrow('lost 1');
 });

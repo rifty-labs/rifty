@@ -1,6 +1,7 @@
 /**
  * bash brace expansion: `{a,b}`, `{1..5}`, before every other expansion. Syntactic: what is quoted
- * or expanded later is one opaque item. Malformed braces give what live bash gives.
+ * or expanded later is one opaque item. Unmatched braces are text as live bash has them; in a
+ * redirect bash reads a few of them otherwise.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Part, Word } from './script-tree.ts';
@@ -57,8 +58,14 @@ interface Rest {
 interface Group {
   readonly close: number;
   readonly commas: readonly number[];
+  /** Its values, or the group as it stands. */
   readonly range?: readonly Item[][];
 }
+
+const beginsNumber = (items: readonly Item[], at: number): boolean => {
+  const digit = items[at] === '+' || items[at] === '-' ? items[at + 1] : items[at];
+  return typeof digit === 'string' && /\d/u.test(digit);
+};
 
 /** The group that the `{` at `open` begins; `undefined` when that `{` is text. */
 function groupAt(items: readonly Item[], open: number, end: number): Group | undefined {
@@ -73,8 +80,12 @@ function groupAt(items: readonly Item[], open: number, end: number): Group | und
     else if (item === '.') dots ||= items[i - 1] === '.' && items[i + 1] !== '}';
     else if (item === '}' && commas.length > 0) return { close: i, commas };
     else if (item === '}' && dots) {
-      const range = sequence(items.slice(open + 1, i));
-      return range && { close: i, commas, range };
+      const content = items.slice(open + 1, i);
+      const range = sequence(content);
+      if (range) return { close: i, commas, range };
+      const sides = content.findIndex((each, at) => each === '.' && content[at + 1] === '.');
+      if (!beginsNumber(content, 0) || !beginsNumber(content, sides + 2)) return undefined;
+      return { close: i, commas, range: [items.slice(open, i + 1)] };
     }
   }
   return undefined;

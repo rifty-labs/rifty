@@ -3,29 +3,26 @@ export interface HistoryCommit {
   readonly date: number;
   readonly parents: readonly string[];
 }
-/**
- * `mayBeLost`: pass `true` only for an ancestor of `others` (not for the ids in `others`): the
- * answer may then be `undefined`, the commit is not in the repository. With `false` a lost commit
- * rejects.
- */
-export type ReadCommit = (id: string, mayBeLost: boolean) => Promise<HistoryCommit | undefined>;
+/** `undefined`: the commit is lost, not in the repository. `needed`: a lost one rejects instead. */
+export type ReadCommit = (id: string, needed: boolean) => Promise<HistoryCommit | undefined>;
 
-/** Reads made after the answer looks settled: wrong dates may still hide a common ancestor. */
-const SPARE_READS = 20;
+/** Room is left, up to 40, for the parents that `visit` looks at ahead. */
+const PATIENCE = 30;
+
+interface Dated {
+  readonly id: string;
+  readonly date: number;
+}
 
 /** Takes each commit once; the newest is next, of equal dates the one added first. */
 class Queue {
-  readonly added = new Set<string>();
+  readonly #added = new Set<string>();
   /** The next one last. */
-  readonly #waiting: { readonly id: string; readonly date: number }[] = [];
-
-  get next(): { readonly id: string; readonly date: number } | undefined {
-    return this.#waiting.at(-1);
-  }
+  readonly #waiting: Dated[] = [];
 
   add(id: string, date: number): void {
-    if (this.added.has(id)) return;
-    this.added.add(id);
+    if (this.#added.has(id)) return;
+    this.#added.add(id);
     let low = 0;
     let high = this.#waiting.length;
     while (low < high) {
@@ -36,69 +33,164 @@ class Queue {
     this.#waiting.splice(low, 0, { id, date });
   }
 
-  removeNext(): void {
-    this.#waiting.pop();
+  take(except?: ReadonlySet<string>): Dated | undefined {
+    const at = this.#newest(except);
+    return at < 0 ? undefined : this.#waiting.splice(at, 1)[0];
+  }
+
+  isWithin(ids: ReadonlySet<string>): boolean {
+    return this.#newest(ids) < 0;
+  }
+
+  #newest(except?: ReadonlySet<string>): number {
+    let at = this.#waiting.length - 1;
+    while (at >= 0 && except?.has(this.#waiting[at]!.id)) at--;
+    return at;
   }
 }
 
-export async function onlyIn(
+/**
+ * The commits of `from` that `others` do not have, in order. With `patience` it trusts the dates
+ * after so many commits of `others` older than all of these; without, it goes on to the proof.
+ */
+async function ownCommits(
   from: string,
   others: readonly string[],
   read: ReadCommit,
+  patience = Number.POSITIVE_INFINITY,
 ): Promise<string[]> {
-  const commits = new Map<string, HistoryCommit>();
-  const failures = new Map<string, unknown>();
-  const visit = async (queue: Queue, id: string, mayBeLost: boolean): Promise<void> => {
-    const commit = commits.get(id) ?? (await read(id, mayBeLost));
-    if (!commit) return;
+  /** `undefined`: lost. */
+  const commits = new Map<string, HistoryCommit | undefined>();
+  /** `others` and their ancestors, as far as known; every other commit is own. */
+  const theirs = new Set(others);
+  /** Read, but its parents are not looked at yet. */
+  const front = new Queue();
+
+  /** An own commit without own parents, and its ancestors as far as known. */
+  let bottom: string | undefined;
+  let below = new Set<string>();
+
+  const include = (set: Set<string>, ids: readonly string[]): void => {
+    const left = [...ids];
+    for (let id = left.pop(); id !== undefined; id = left.pop()) {
+      if (set.has(id)) continue;
+      set.add(id);
+      left.push(...(commits.get(id)?.parents ?? []));
+    }
+  };
+  const load = async (id: string, needed: boolean): Promise<HistoryCommit | undefined> => {
+    if (commits.get(id) || (commits.has(id) && !needed)) return commits.get(id);
+    const commit = await read(id, needed);
     commits.set(id, commit);
-    queue.add(id, commit.date);
+    for (const set of [theirs, below]) if (set.has(id)) include(set, commit?.parents ?? []);
+    return commit;
+  };
+  const visit = async (id: string, needed: boolean): Promise<void> => {
+    const commit = await load(id, needed);
+    if (!commit) return;
+    let { date } = commit;
+    if (!theirs.has(id)) {
+      for (const parent of commit.parents) {
+        const older = await load(parent, false);
+        if (!older || older.date <= commit.date) continue;
+        // One of the two dates is wrong. This one, if the grandparents are newer too.
+        for (const next of older.parents) {
+          date = Math.max(date, (await load(next, false))?.date ?? date);
+        }
+      }
+    }
+    front.add(id, date);
   };
 
-  const ours = new Queue();
-  const theirs = new Queue();
-  await visit(ours, from, false);
-  for (const id of others) await visit(theirs, id, false);
-
-  let oldest = Number.POSITIVE_INFINITY;
-  let spare = SPARE_READS;
-  for (;;) {
-    if (theirs.added.has(from)) return [];
-    const own = ours.next;
-    const other = theirs.next;
-    if (own && theirs.added.has(own.id)) {
-      ours.removeNext();
-    } else if (own && !(other && other.date >= own.date)) {
-      ours.removeNext();
-      oldest = Math.min(oldest, own.date);
-      for (const id of commits.get(own.id)!.parents) {
-        // Not final: `own` may turn out to be theirs.
-        await visit(ours, id, false).catch((error: unknown) => failures.set(id, error));
+  const sure = new Set<string>();
+  const unsure = [from];
+  /**
+   * Whether all own commits are surely own. A bottom is, once the whole front is below it: nothing
+   * unread can lead to it. So is every commit above a sure one.
+   */
+  const allSure = (): boolean => {
+    for (let id = unsure.at(-1); id !== undefined; id = unsure.at(-1)) {
+      const commit = commits.get(id);
+      if (commit && !theirs.has(id)) {
+        const own = commit.parents.filter((parent) => !theirs.has(parent) && commits.get(parent));
+        const open = own.find((parent) => !sure.has(parent));
+        if (open !== undefined) {
+          unsure.push(open);
+          continue;
+        }
+        if (own.length === 0) {
+          if (bottom !== id) {
+            bottom = id;
+            below = new Set();
+            include(below, commit.parents);
+          }
+          if (!front.isWithin(below)) return false;
+        }
       }
-    } else if (other) {
-      const settled = !own && other.date < oldest;
-      if (settled && spare <= 0) break;
-      theirs.removeNext();
-      const before = commits.size;
-      for (const id of commits.get(other.id)!.parents) await visit(theirs, id, true);
-      if (settled) spare -= commits.size - before;
-    } else {
-      break;
+      sure.add(id);
+      unsure.pop();
     }
+    return true;
+  };
+
+  await visit(from, true);
+  for (const id of others) await visit(id, true);
+  /** To the proof; every commit on the way must be there. */
+  const exact = patience === Number.POSITIVE_INFINITY;
+  let oldest = Number.POSITIVE_INFINITY;
+  let spare = patience;
+  for (;;) {
+    const ownRead = front.isWithin(theirs);
+    if (ownRead && (spare === 0 || allSure())) break;
+    // What is below the bottom only helps the proof.
+    const { id, date } = front.take(ownRead && !exact ? below : undefined)!;
+    if (!theirs.has(id)) oldest = Math.min(oldest, date);
+    else if (ownRead && date < oldest) spare--;
+    for (const parent of commits.get(id)!.parents) await visit(parent, exact);
   }
 
   const list: string[] = [];
   const left = new Queue();
-  left.add(from, commits.get(from)!.date);
-  for (let next = left.next; next; next = left.next) {
-    left.removeNext();
+  if (!theirs.has(from)) left.add(from, 0);
+  for (let next = left.take(); next; next = left.take()) {
     list.push(next.id);
-    for (const id of commits.get(next.id)!.parents) {
-      if (theirs.added.has(id)) continue;
-      const commit = commits.get(id);
-      if (!commit) throw failures.get(id);
-      left.add(id, commit.date);
+    for (const parent of commits.get(next.id)!.parents) {
+      const { date } = (await load(parent, true))!;
+      if (!theirs.has(parent)) left.add(parent, date);
     }
   }
   return list;
+}
+
+/** How many commits only `one` has (with its ancestors), and how many only `other`. */
+export async function apart(
+  one: string,
+  other: string,
+  read: ReadCommit,
+): Promise<{ ahead: number; behind: number }> {
+  const commits = new Map<string, HistoryCommit | undefined>();
+  const load: ReadCommit = async (id, needed) => {
+    if (commits.get(id) || (commits.has(id) && !needed)) return commits.get(id);
+    const commit = await read(id, needed);
+    commits.set(id, commit);
+    return commit;
+  };
+  const ahead = await ownCommits(one, [other], load);
+  const behind = await ownCommits(other, [one], load);
+  // Where the sides meet nothing is counted, but a lost parent rejects there too.
+  const seen = new Set([one, other]);
+  for (const id of [...ahead, ...behind]) {
+    for (const parent of commits.get(id)!.parents) seen.add(parent);
+  }
+  for (const id of seen) for (const parent of commits.get(id)!.parents) await load(parent, true);
+  return { ahead: ahead.length, behind: behind.length };
+}
+
+/** Of `from` and its ancestors those that none of `others` is or has as an ancestor. */
+export async function leftBehind(
+  from: string,
+  others: readonly string[],
+  read: ReadCommit,
+): Promise<string[]> {
+  return ownCommits(from, others, read, PATIENCE);
 }
