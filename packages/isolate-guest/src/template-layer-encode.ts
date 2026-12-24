@@ -461,13 +461,13 @@ let utf16Room = 1024;
 /** UTF-16 code units (little-endian) at byte `o` of `view` as a string, in chunks (no spread of a long path). */
 export function readUtf16(view: DataView, o: number, units: number): string {
   if (units === 0) return '';
+  // The view's bounds checked at both ends as `getUint16` would, before the scratch grows; then its bytes, several times faster.
+  P.dvGetUint16(view, o, true);
+  P.dvGetUint16(view, o + 2 * units - 2, true);
   if (units > utf16Room) {
     utf16Scratch = new P.Uint16Array(units);
     utf16Room = units;
   }
-  // The view's bounds checked at both ends as `getUint16` would; then its bytes, several times faster.
-  P.dvGetUint16(view, o, true);
-  P.dvGetUint16(view, o + 2 * units - 2, true);
   const bytes = new P.Uint8Array(P.dvBuffer(view), P.dvByteOffset(view) + o, 2 * units);
   for (let j = 0, at = 0; j < units; j++, at += 2)
     utf16Scratch[j] = (bytes[at] as number) | ((bytes[at + 1] as number) << 8);

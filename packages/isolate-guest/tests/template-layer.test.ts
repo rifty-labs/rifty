@@ -829,6 +829,14 @@ describe('the UTF-16 decoder reads bytes of its view only', () => {
     expect(() => readUtf16(view, -2, 2)).toThrow(RangeError);
   });
 
+  // A count past the view (a corrupt pack's length field) throws before the scratch grows to it: no 2·units bytes held.
+  it('a count past its view allocates nothing', () => {
+    const view = new DataView(new ArrayBuffer(8));
+    const before = process.memoryUsage().arrayBuffers;
+    expect(() => readUtf16(view, 0, 2 ** 26)).toThrow(/outside the bounds of the DataView/);
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(2 ** 25);
+  });
+
   it("a guest's replaced DataView and typed-array accessors and constructors change nothing", () => {
     const view = new DataView(at(3).buffer, 1);
     const value = () => {
