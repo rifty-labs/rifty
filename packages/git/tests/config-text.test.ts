@@ -1,10 +1,10 @@
-/** `configEntries` beside `git config --list`: random texts of the pieces a config is made of. */
+/** The reader and the writer beside `git config`: random texts of the pieces a config is made of. */
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { expect, it } from 'vitest';
-import { configEntries } from '../src/config-text.ts';
-import { makeGit } from '../src/git.ts';
-import { gitFsOf, memoryVfs } from './memory-fs.ts';
+import { join } from 'node:path';
+import { expect, it, onTestFinished } from 'vitest';
+import { configEntries, configValue, configWith } from '../src/config-text.ts';
 
 /** `undefined`: git calls the text bad. */
 function native(config: string): string[] | undefined {
@@ -16,12 +16,23 @@ function native(config: string): string[] | undefined {
 function rifty(config: string): string[] | undefined {
   try {
     return configEntries(config).map(({ section, subsection, name, value }) => {
-      const key = [section, ...(subsection === undefined ? [] : [subsection]), name].join('.');
+      // Above the first header there is no section.
+      const parts = section === '' ? [name] : [section, subsection, name];
+      const key = parts.filter((part) => part !== undefined).join('.');
       return value === undefined ? key : `${key}\n${value}`;
     });
   } catch {
     return undefined;
   }
+}
+
+function random(seed: number) {
+  let state = seed;
+  const below = (n: number): number => {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0;
+    return ((state ^ (state >>> 13)) >>> 0) % n;
+  };
+  return { below, pick: <T>(from: readonly T[]): T => from[below(from.length)] as T };
 }
 
 const HEADERS = [
@@ -48,11 +59,7 @@ const VALUES = [
 const COMMENTS = ['# c', '; name = x', '  # [x]', '#', '# a\\', '# a\u2028[x]'];
 
 it('1000 random texts', () => {
-  let state = 1;
-  const pick = <T>(from: readonly T[]): T => {
-    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0;
-    return from[((state ^ (state >>> 13)) >>> 0) % from.length] as T;
-  };
+  const { pick } = random(1);
   // A bad piece ends the text for git, so most of them are good ones.
   const header = () => (pick([1, 2, 3, 4, 5, 6]) === 1 ? pick(HEADERS) : pick(HEADERS.slice(0, 7)));
   const name = () => (pick([1, 2, 3, 4, 5, 6]) === 1 ? pick(NAMES) : pick(NAMES.slice(0, 4)));
@@ -78,31 +85,55 @@ it('1000 random texts', () => {
   expect(good).toBeGreaterThan(300);
 }, 60_000);
 
-it('setConfig writes any value so that git and getConfig read it back', async () => {
-  const vfs = memoryVfs();
-  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
-  await g.init();
-  // No CR: isomorphic-git does not find a line with one when it is set again.
-  const pieces = ['a', ' ', '\\', '"', '#', ';', '\n', '\t', '=', '[x]', 'é', "'", '$&'];
-  let state = 7;
-  const below = (n: number): number => {
-    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0;
-    return ((state ^ (state >>> 13)) >>> 0) % n;
+it('300 random texts after `git config <key> <value>`', () => {
+  const home = mkdtempSync(join(tmpdir(), 'rifty-config-'));
+  onTestFinished(() => rmSync(home, { recursive: true }));
+  const file = join(home, 'config');
+  const set = (text: string, key: string, value: string): string | undefined => {
+    writeFileSync(file, text);
+    const args = ['config', '--file', file, key, value];
+    const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' };
+    return spawnSync('git', args, { env }).status === 0 ? readFileSync(file, 'utf8') : undefined;
   };
+  const { below, pick } = random(7);
   const some = (from: readonly string[]) =>
-    Array.from({ length: below(5) }, () => from[below(from.length)]).join('');
-  const written = new Map<string, string>();
+    Array.from({ length: below(5) }, () => pick(from)).join('');
+  const lines = [
+    ...['[gui]', '[GUI]', '[gui] # c', '[gui "l1"]', '[gui.l1]', '[branch  "a\\"b"] ; c', '[x]'],
+    ...['name = old', ' Name\t= old # c', 'name', 'l1 = a \\\n  b', 'l1 = "a;b"', '# c', '; name'],
+    ...['[gui] name = old', '', 'other = 1'],
+  ];
+  const keys = ['gui.name', 'Gui.NAME', 'gui.l1', 'gui.l1.name', 'branch.a"b.l1'];
+  const wrong = ['name', 'gui.', '.name', 'gui.a_b', 'gui.1l', 'g_i.name', 'gui.a\nb.name'];
+  let written = 0;
   for (let i = 0; i < 300; i++) {
-    // No line break in a subsection: git has no way to write one.
+    const text =
+      Array.from({ length: below(7) }, () => pick(lines)).join(pick(['\n', '\n', '\r\n'])) +
+      pick(['', '\n']);
     const sub = some(['a', ' ', '\\', '"', '#', ']', '.', '$&']);
-    const key = below(2) ? `gui.${'abcdefgh'[below(8)]}` : `branch.x${sub}.description`;
-    const value = some(pieces);
-    await g.setConfig(key, value);
-    written.set(key, value);
-    expect(await g.getConfig(key), JSON.stringify({ key, value })).toBe(value);
+    const key = pick([() => pick(keys), () => `branch.x${sub}.merge`, () => pick(wrong)])();
+    const value = some(['a', ' ', '\\', '"', '#', ';', '\n', '\t', '\r', '=', '[x]', 'é', '$&']);
+    const label = JSON.stringify({ text, key, value });
+    const expected = set(text, key, value);
+    if (expected === undefined) {
+      // Of several values git replaces none; here the last one goes.
+      const several = (native(text) ?? []).length > 1 && !wrong.includes(key);
+      if (!several && native(text)) expect(() => configWith(text, key, value), label).toThrow();
+      continue;
+    }
+    written++;
+    const ours = configWith(text, key, value);
+    expect(native(ours), label).toEqual(native(expected));
+    expect(rifty(ours), label).toEqual(native(expected));
+    expect(configValue(ours, key), label).toBe(value);
   }
-  const listed = native(await vfs.readFileText('/r/.git/config'));
-  for (const [key, value] of written) expect(listed, key).toContain(`${key}\n${value}`);
+  expect(written).toBeGreaterThan(120);
+}, 60_000);
+
+it('the last of several values counts, and is the one replaced', () => {
+  const text = '[a]\n\tx = 1\n\tx = 2\n';
+  expect(configValue(text, 'a.x')).toBe('2');
+  expect(configWith(text, 'a.x', '3')).toBe('[a]\n\tx = 1\n\tx = 3\n');
 });
 
 it('what stands at the end of the file ends there', () => {

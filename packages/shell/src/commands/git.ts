@@ -52,7 +52,7 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { unwrittenConfig } from './_git-stash-config.ts';
+import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
@@ -2044,11 +2044,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
     let client = g;
     if (op === 'push' || op === 'create') {
       const ident = await identityFrom(g, ctx.env);
-      client = makeShellGit(root, ctx, unwrittenConfig(gitFs(ctx), root)).client;
-      if ((await g.getConfig('user.name')) === undefined)
-        await client.setConfig('user.name', ident.name);
-      if ((await g.getConfig('user.email')) === undefined)
-        await client.setConfig('user.email', ident.email);
+      client = makeShellGit(root, ctx, withStashAuthor(gitFs(ctx), root, ident)).client;
     }
     const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
     if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
@@ -2872,6 +2868,13 @@ async function runGit(
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
     const shellGit = makeShellGit(root, ctx);
     const g = shellGit.client;
+    try {
+      // git reads the config before anything else: a line it cannot read stops every command here,
+      // not a commit half way.
+      await g.getConfig('core.bare');
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
+    }
     const portableCtx =
       shellGit.assertPortablePaths === undefined
         ? ctx

@@ -27,6 +27,7 @@ async function pair() {
     disk.writeFileSync(`/r/${path}`, Buffer.from(text));
     writeFileSync(join(cwd, path), text);
   };
+  const config = (text: string) => write('.git/config', text);
   const oracle = (...args: string[]) =>
     spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@example.com', ...args], {
       cwd,
@@ -57,7 +58,7 @@ async function pair() {
     await run('add', '.');
     await run('commit', '-m', 'base');
   };
-  return { write, run, compare, refuse, seed, disk, cwd, oracle };
+  return { write, config, run, compare, refuse, seed, disk, cwd, oracle };
 }
 
 it('stash refusals match Git for unborn HEAD and empty or out-of-range selectors', async () => {
@@ -210,16 +211,16 @@ it.each([
 });
 
 it.each([
-  // Written over `ignorecase = true`: a bare `\\` at its end would join the two lines.
+  // Goes above `ignorecase = true`: a bare `\\` at its end would join the two lines.
   ['core.hooksPath', '.husky\\', '*\n!GONE', 1],
   ['alias.co', '!f() {\n\tgit checkout "$@" # ; \n}; f', 'gone', 0],
   ['gui.title', ' 5" x', 'gone', 0],
   ['branch.ma"in.description', 'a\\"b ', 'gone', 0],
 ] as const)('git config %s %j reads back and leaves the rest readable', async (...row) => {
   const [key, value, rule, status] = row;
-  const { write, compare, run, seed, disk, cwd } = await pair();
+  const { write, config, compare, run, seed, disk, cwd } = await pair();
   await seed();
-  await run('config', 'core.ignorecase', 'true');
+  config('[core]\n\thooksPath = x\n\tignorecase = true\n');
   await run('config', key, value);
   expect(await run('config', '--get', key)).toBe(`${value}\n`);
   const text = Buffer.from(disk.readFileBytesSync('/r/.git/config'));
@@ -250,4 +251,92 @@ it('pop keeps the file and the entry when it cannot read core.ignorecase', async
   expect(result.err()).toContain('Not implemented: git.config.core.ignorecase');
   expect(await run('stash', 'list')).toBe(before);
   expect(Buffer.from(disk.readFileBytesSync('/r/gone')).toString()).toBe('mine');
+});
+
+it.each([
+  ['[core]\n\tignorecase\t= false\n', 'true', '*\n!GONE'],
+  ['[core]\n\tignorecase\t= true\n', 'false', 'GONE'],
+  ['[core] # mine\n\tignorecase = \\\n  true\n', 'false', 'GONE'],
+])('git config sets core.ignorecase in %j to %s, and pop keeps the file', async (...row) => {
+  const [text, value, rule] = row;
+  const { write, config, refuse, run, seed, disk } = await pair();
+  await seed();
+  write('gone', 'stashed');
+  await run('add', 'gone');
+  await run('stash', 'push');
+  config(text);
+  await run('config', 'core.ignorecase', value);
+  expect(await run('config', '--get', 'core.ignorecase')).toBe(`${value}\n`);
+  write('.gitignore', `${rule}\n`);
+  write('gone', 'mine');
+  await refuse(1, 'apply');
+  await refuse(1, 'pop');
+  expect(Buffer.from(disk.readFileBytesSync('/r/gone')).toString()).toBe('mine');
+});
+
+it.each([
+  '[user]\n\tname\t= Jo\n\temail = j@x\n',
+  '[user] # me\n\tname = "Jo # \\"x\\" y"\n\temail = j@x\n',
+  '[user]\n\tname = CORP\\\\jo\n\temail = j@x\n',
+])('stash push takes its author from %j', async (text) => {
+  const { write, config, seed, cwd } = await pair();
+  await seed();
+  config(text);
+  write('first', 'new');
+  const env = { HOME: cwd, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' };
+  const native = (...args: string[]) => spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+  expect(native('stash', 'push').status).toBe(0);
+  const show = ['log', '-n', '1', '--format=%an <%ae>', 'refs/stash'];
+  const result = makeCtx({ cwd: '/r' });
+  expect(await git(['stash', 'push'], result.ctx), result.err()).toBe(0);
+  const shown = makeCtx({ cwd: '/r' });
+  await git(show, shown.ctx);
+  expect(shown.out()).toBe(native(...show).stdout);
+});
+
+it('a new branch with a quote in its name follows its remote branch', async () => {
+  const { write, run, seed, disk, cwd } = await pair();
+  await seed();
+  await run('remote', 'add', 'origin', 'https://h.example/r');
+  const refs = '.git/refs/remotes/origin';
+  mkdirSync(join(cwd, refs), { recursive: true });
+  disk.mkdirSync(`/r/${refs}`, { recursive: true });
+  const main = Buffer.from(disk.readFileBytesSync('/r/.git/refs/heads/main'));
+  disk.writeFileSync(`/r/${refs}/far`, main);
+  writeFileSync(join(cwd, refs, 'far'), readFileSync(join(cwd, '.git/refs/heads/main')));
+  await run('switch', '-c', 'a"b', 'origin/far');
+  // Read by rifty and by git from the file each of them wrote, then by git from rifty's.
+  expect(await run('config', 'branch.a"b.merge')).toBe('refs/heads/far\n');
+  write('.git/config', Buffer.from(disk.readFileBytesSync('/r/.git/config')).toString());
+  expect(await run('config', 'branch.a"b.remote')).toBe('origin\n');
+});
+
+it('a config git cannot read stops a command before it writes', async () => {
+  const { write, config, run, seed, oracle } = await pair();
+  await seed();
+  write('first', 'new');
+  await run('add', 'first');
+  const log = await run('log', '--format=%s');
+  const text = '[core]\n\tbare = false\n!! bad\n';
+  config(text);
+  const env = Object.fromEntries(
+    ['AUTHOR', 'COMMITTER'].flatMap((who) => [
+      [`GIT_${who}_NAME`, 'Jo'],
+      [`GIT_${who}_EMAIL`, 'j@x'],
+    ]),
+  );
+  for (const args of [
+    ['commit', '-m', 'two'],
+    ['stash', 'push'],
+    ['add', '.'],
+    ['switch', '-c', 'side'],
+    ['config', 'user.name', 'Jo'],
+  ]) {
+    const result = makeCtx({ cwd: '/r', env });
+    expect(await git(args, result.ctx), args.join(' ')).toBe(oracle(...args).status);
+    expect(result.err(), args.join(' ')).toContain('git.config (!! bad)');
+  }
+  config('[core]\n\tbare = false\n');
+  expect(await run('log', '--format=%s')).toBe(log);
+  expect(await run('stash', 'list')).toBe('');
 });

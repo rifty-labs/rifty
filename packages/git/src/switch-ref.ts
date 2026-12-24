@@ -8,6 +8,7 @@ import git from 'isomorphic-git';
 import { BranchExistsError, BranchNameError, StartPointError, isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { setSetting } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
 import { gitdirOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -99,9 +100,8 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
     await git.writeRef({ fs, dir, ref: 'HEAD', value: to as string, force: true });
   }
   if (upstream) {
-    await git.setConfig({ fs, dir, path: `branch.${ref}.remote`, value: upstream.remote });
-    const merge = `refs/heads/${upstream.branch}`;
-    await git.setConfig({ fs, dir, path: `branch.${ref}.merge`, value: merge });
+    await setSetting(fs, dir, `branch.${ref}.remote`, upstream.remote);
+    await setSetting(fs, dir, `branch.${ref}.merge`, `refs/heads/${upstream.branch}`);
   }
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 

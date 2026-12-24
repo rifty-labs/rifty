@@ -586,7 +586,7 @@ const matrices = [
       [
         '`config <key>` / `config <key> <value>`',
         '⚠️',
-        "Bounded get/set on `.git/config`: `<key>` prints the value (unset → exit 1, silent), `<key> <value>` writes it, escaped as git does; a config with a line git cannot read is refused, status 128. Value-pattern/multi-value forms and `--list`/`--get-all`/`--unset`/other flags → `NotImplementedError('git.config.<x>')` (exit 128) — no full-dump/multi-value primitive in iso-git",
+        "Bounded get/set on `.git/config`: `<key>` prints the value (unset → exit 1, silent), `<key> <value>` writes it, escaped as git does. Of several values the last is replaced, where git refuses. A config with a line git cannot read stops every command of the repository before it writes, status 128; only an unknown escape (`\\d`) is taken as written, where git refuses. Value-pattern/multi-value forms and `--list`/`--get-all`/`--unset`/other flags → `NotImplementedError('git.config.<x>')` (exit 128) — no full dump, no multi-value forms",
       ],
       [
         '`clone <url> [<dir>]` / `fetch [<remote>]` / `pull [<remote> <ref>]` / `push [<remote> <ref>]` (smart HTTP)',

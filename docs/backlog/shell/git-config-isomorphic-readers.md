@@ -1,0 +1,28 @@
+---
+area: shell
+status: draft
+title: isomorphic-git reads some settings from .git/config by its own rules
+created: 2026-12-24
+why: a setting git reads can be missed, so a file is staged with other line ends or modes than git's
+sources: [isomorphic-git 1.x index.cjs, review of PR 1440]
+code: [packages/git/src/config-text.ts, packages/git/src/repo-config.ts, packages/git/src/switch-tree.ts, packages/git/src/add.ts]
+---
+
+## Context
+
+`config-text.ts` reads and writes `.git/config` by git's grammar. isomorphic-git's own reader skips a
+line with a tab before `=`, a section header with a comment, a key with a digit, and takes a value
+that goes on over two lines for its first line. It still reads by itself (found by reading its code):
+
+- `core.autocrlf` in `add` and the tree walk;
+- `core.filemode` in the tree walk, and in `switch-tree.ts` through `git.getConfig`;
+- `credential.<url>.username` in fetch and push;
+- `remote.*`, `branch.*` and `http.corsProxy` in fetch, pull and push, `branch.autoSetupMerge` in
+  `switch-ref.ts`.
+
+The author of a commit, merge, cherry-pick, tag and stash does not depend on it: rifty passes it.
+
+## Direction
+
+Values reach isomorphic-git from `getSetting`, or its config read is given the text in the form it
+understands. Reproduce each beside git first.
