@@ -614,17 +614,19 @@ Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`,
 still loading its program for a waiting `eval`, is replaced then), and its files get at
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
 reports a failed write, a project command, a `startBin` launch or a `project.fs` call
-still owns the Worker, or the Worker crashed (`exit` with `reason: 'error'`): restart
-does not wait for those and replaces it at once, now reporting `true` where it reported
+still owns the Worker, or the Worker crashed (`exit` with `reason: 'error'`, also when
+`restart()` is called from that listener): restart does not wait for those and replaces it at once, now reporting `true` where it reported
 `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing to wait
 for: restart replaces the Worker at once, as before. `stopResident()` does not wait
 either. A `sandbox.fs` write or `runtime.writeFile` sent before `restart()` lands within
-the bounds; past them `unflushedWrites` is `true` (a pending `sandbox.fs` call rejects
-with `WorkerTerminated`). Code still running when the flush lands (an `eval` awaiting a timer, `runBin`,
+the bounds, unless refused as busy when it arrived (then it never applied); past them
+`unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
+Code still running when the flush lands (an `eval` awaiting a timer, `runBin`,
 `toolchain.install`/`open`/`applySnapshot`, a resident bin) does not hold the Worker:
-what it wrote before the flush is on disk, it is terminated after, its call rejects with
-`WorkerTerminated`; a write it makes between the flush and the termination is lost
-and not counted in `unflushedWrites`.
+what it wrote before the flush is on disk, it is terminated after, a call still pending
+rejects with `WorkerTerminated`, and a write it makes between the flush and the
+termination may be lost without counting in `unflushedWrites` (backlog
+`restart-loses-writes-after-flush-answer`).
 
 Raw sandbox.fs also provides readdir/stat/mkdir/rename/rm/flush; relative paths
 remain VFS-rooted. Stat/dirent results are plain VFS metadata records. New

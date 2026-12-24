@@ -104,10 +104,13 @@ Candidates:
   refuses fs as busy — no wait for that op — or the OPFS Worker is gone (crashed: nothing could
   flush it). Memory storage, or a Worker that never finished its handshake (no guest ran): no
   wait, report as before. A public fs write or `writeFile` sent before `restart()` precedes the
-  probe, so it lands within the bounds (a settled write: false); past them the report is true.
+  probe, so it lands within the bounds unless refused busy on arrival (a settled write: false);
+  past them the report is true.
   Running code claims nothing (async eval, run-bin, install/open/apply-snapshot, resident): the
-  barrier covers what it wrote before the flush; a write between flush and terminate is lost
-  and not reported (the fs handler does not wait for a suspended eval). `stopResident()` and
+  barrier covers what it wrote before the flush; a write between flush and terminate may be lost
+  unreported (the fs handler does not wait for a suspended eval; backlog
+  `restart-loses-writes-after-flush-answer`). A restart from the caller's crash listener sends
+  no probe: the sandbox's own listener runs first and marks the controller crashed. `stopResident()` and
   the runBin/project replacements keep
   terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`). Consequence "dirty
   marker covers unacknowledged public writes only" holds for those paths alone.
