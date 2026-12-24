@@ -47,13 +47,15 @@ export const readlink: ShellCommand = async (args, ctx) => {
     // Not normalized: `link/..` is the link target's parent.
     const at = isAbsolute(name) ? name : `${ctx.cwd}/${name}`;
     if (mode === 'm') return canonicalMissing(fs, at);
-    if (mode === 'e') return fs.realpathSync(at);
-    if (mode === '') return fs.readlinkSync(at);
     const path = at.replace(/(?<=[^/])\/+$/u, '');
-    const real = fs.canonical(path, true);
-    if (path !== at && fs.statSyncOrNull(real)?.isDirectory === false)
-      throw new VfsError('ENOTDIR', name);
-    return real;
+    // `name/` is a directory's, what a link leads to.
+    if (path !== at) {
+      const stat = fs.statSyncOrNull(path);
+      if (stat?.isDirectory === false) throw new VfsError('ENOTDIR', name);
+      if (mode === '') throw new VfsError(stat ? 'EINVAL' : 'ENOENT', name);
+    }
+    if (mode === '') return fs.readlinkSync(path);
+    return mode === 'e' ? fs.realpathSync(path) : fs.canonical(path, true);
   };
   let status = 0;
   for (const name of names) {

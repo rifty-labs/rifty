@@ -710,7 +710,7 @@ export class Shell {
       if (!exec && isMissingBuiltin(cmd, !dash))
         throw new NotImplementedError('shell.builtin', cmd);
       const reason = found.kind === 'miss' ? found.reason : 'bare';
-      const path = resolvePath(state.cwd, cmd);
+      const path = cmd.includes('/') ? resolvePath(state.cwd, cmd) : cmd;
       const { status, message, bare } = commandMiss(cmd, reason, { dash, exec, path });
       if (!bare) call.report(message);
       else {

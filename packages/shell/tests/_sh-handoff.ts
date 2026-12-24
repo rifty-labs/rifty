@@ -51,33 +51,42 @@ export async function shProcess(
     io.stderr.write(Uint8Array.from(stderr));
     return { code: status!, signal: null } as const;
   };
+  const own = (stdio: ChildCommandStdio): ChildCommandIo => ({
+    ...stdio,
+    programs: ['node', 'ps', 'kill'],
+    spawn: (_name, args, child, its) => start(child, args, its),
+  });
   const start = async (
     found: ChildCommandFound,
     words: readonly string[],
     stdio: ChildCommandStdio,
   ): Promise<ChildCommandExit> => {
-    const io: ChildCommandIo = {
-      ...stdio,
-      programs: ['node', 'ps', 'kill'],
-      spawn: (_name, args, child, own) => start(child, args, own),
-    };
+    const io = own(stdio);
     if (found.kind === 'node') return node(found.argv, { ...io, cwd: found.cwd });
     if (found.kind === 'machine' && found.name === 'node') return node(words, io);
     if (found.kind === 'program') return found.run(io);
     if (found.kind !== 'sh') throw new Error(`start: ${JSON.stringify(found)}`);
-    const end = await runShFile(found.argv, options, io, ([file]) => !file!.startsWith('-'));
+    return sh(found.argv, stdio);
+  };
+  const sh = async (
+    words: readonly string[],
+    stdio: ChildCommandStdio,
+  ): Promise<ChildCommandExit> => {
+    const io = own(stdio);
+    const end = await runShFile(words, options, io, ([entry]) => !entry!.startsWith('-'));
     return 'code' in end ? end : start(end.program, end.argv, { ...io, ...end.at });
   };
   const out: [Buffer[], Buffer[]] = [[], []];
   const into = (chunks: Buffer[]) => ({
     write: (chunk: string | Uint8Array) => void chunks.push(Buffer.from(chunk)),
   });
-  const { code } = await start({ kind: 'sh', argv }, [], {
+  const stdio: ChildCommandStdio = {
     cwd: at.cwd,
     env: at.env,
     stdin: fileReader(at.input ?? ''),
     stdout: into(out[0]),
     stderr: into(out[1]),
-  });
+  };
+  const { code } = await sh(argv, stdio);
   return [code, Buffer.concat(out[0]).toString(), Buffer.concat(out[1]).toString()];
 }

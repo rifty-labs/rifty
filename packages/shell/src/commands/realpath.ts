@@ -2,7 +2,7 @@
  * `realpath [-e] [-m] [-P] [-q] NAME...` — print each NAME as its canonical
  * absolute path (links followed, `..` taken physically: realpath(3), ADR-0596),
  * one per line. Default / `-e` require the path to exist; `-m` allows missing
- * components (the existing prefix is resolved, the rest normalized). `-P`
+ * components (links are followed all the same). `-P`
  * (physical) is the default.
  *
  * Exit 0 when every required path resolved; 1 if any required path was missing
@@ -103,16 +103,31 @@ export const realpath: ShellCommand = async (args, ctx) => {
   return exit;
 };
 
-/** `-m`: the longest prefix that resolves (links followed), the rest normalized onto it. */
+/** `-m`: every link followed, one to a missing name too; a link met again on its own way is a name. */
 export function canonicalMissing(fs: LinkResolvingFsSync, abs: string): string {
-  const parts = abs.split('/');
-  for (let i = parts.length; ; i--) {
-    try {
-      const head = fs.canonical(parts.slice(0, i).join('/') || '/', true);
-      return normalizePath(joinPath(head, parts.slice(i).join('/')));
-    } catch (e) {
-      const miss = e instanceof VfsError && (e.code === 'ENOENT' || e.code === 'ENOTDIR');
-      if (!miss || i === 0) throw e;
-    }
+  const left = abs.split('/').reverse();
+  const seen = new Set<string>();
+  let at = '/';
+  while (left.length > 0) {
+    const name = left.pop()!;
+    at = normalizePath(joinPath(at, name));
+    if (name === '' || name === '.' || name === '..') continue;
+    const step = `${at}\0${left.join('/')}`;
+    const target = seen.has(step) ? undefined : linkText(fs, at);
+    if (target === undefined) continue;
+    seen.add(step);
+    left.push(...target.split('/').reverse());
+    at = isAbsolute(target) ? '/' : normalizePath(joinPath(at, '..'));
+  }
+  return at;
+}
+
+function linkText(fs: LinkResolvingFsSync, path: string): string | undefined {
+  try {
+    return fs.readlinkSync(path);
+  } catch (error) {
+    if (error instanceof VfsError && ['EINVAL', 'ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
+      return;
+    throw error;
   }
 }

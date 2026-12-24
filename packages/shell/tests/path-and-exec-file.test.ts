@@ -105,7 +105,7 @@ describe('Shell runs a file by its #! line', () => {
     }
   });
 
-  it('a file with no #! (or #!/bin/sh) starts sh with $0 as typed; a host without sh refuses', async () => {
+  it('a file with no #! (or #!/bin/sh) starts sh with $0 as typed; a host without a sh process runs it here', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({ '/p/plain': 'echo hi\n', '/p/sh': '#!/bin/sh\necho hi\n' });
     const { calls, execBin } = recording();
@@ -113,10 +113,23 @@ describe('Shell runs a file by its #! line', () => {
     const shell = new Shell({ cwd: '/p', fileSystem, execBin, execSh: sh.execBin });
     for (const line of ['./plain a', './sh a']) expect((await shell.run(line)).exitCode).toBe(0);
     expect(sh.calls).toEqual(['./plain a', './sh a']);
-    expect(await new Shell({ cwd: '/p', fileSystem, execBin }).run('./sh')).toMatchObject({
-      exitCode: 1,
-      stderr: expect.stringContaining('shell.script.host'),
+    fileSystem.loadFixture({
+      '/p/own': '#!/bin/sh -e\necho "$0 $1"; X=1; cd /; false; echo no\n',
+      '/p/exec': 'exec sh ./own "$@"\n',
+      '/p/syntax': 'echo a\nfi\n',
     });
+    const own = new Shell({ cwd: '/p', fileSystem, execBin });
+    for (const [line, reading] of [
+      ['./sh', [0, 'hi\n', '']],
+      ['sh ./plain', [0, 'hi\n', '']],
+      ['./own b; echo "$? [$X] $PWD"', [0, './own b\n1 [] /p\n', '']],
+      ['sh ./exec c', [0, './own c\nno\n', '']],
+      ['env ./own d', [1, './own d\n', '']],
+      ['./syntax', [2, '', './syntax: 2: Syntax error: "fi" unexpected\n']],
+    ] as const) {
+      const ran = await own.run(line);
+      expect([ran.exitCode, ran.stdout, ran.stderr], line).toEqual(reading);
+    }
     expect(calls).toEqual([]);
   });
 
@@ -211,7 +224,6 @@ describe('Shell runs a file by its #! line', () => {
     for (const [line, member] of [
       ['./assign', 'shell.exec.env-interpreter'],
       ['./quoted', 'shell.exec.env-interpreter'],
-      ['./cut', 'shell.script.host'],
       // The terminal runs node options through its `node` command; this one has none.
       ['./flags', 'shell.exec.node-option'],
     ] as const) {
@@ -418,10 +430,12 @@ describe('child_process lookup (execvp)', () => {
     // dash reads the file whatever its `#!`; `$0` as spelled, options before it consumed.
     expect(commands.lookup('sh', ['+', 'script.sh', 'a'], at())).toEqual({
       kind: 'sh',
+      run: expect.any(Function),
       argv: ['script.sh', 'a'],
     });
     expect(commands.lookup('sh', ['-e', 'script.sh', 'a'], at())).toEqual({
       kind: 'sh',
+      run: expect.any(Function),
       argv: ['-e', 'script.sh', 'a'],
     });
     for (const args of [['-vc', 'echo $0', 'name'], [], ['-s', 'script.sh']]) {
@@ -454,6 +468,7 @@ describe('child_process lookup (execvp)', () => {
     expect(kind(commands.lookup('only-dir', [], at({ PATH: '/c' })))).toBe('EACCES');
     expect(commands.lookup('script', [], at({ PATH: '/b' }))).toEqual({
       kind: 'sh',
+      run: expect.any(Function),
       argv: ['/b/script'],
     });
     expect(kind(commands.lookup('bad', [], at({ PATH: '/b' })))).toBe('ENOENT');

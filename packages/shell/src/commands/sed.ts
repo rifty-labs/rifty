@@ -121,6 +121,7 @@ class Script {
   /** The text up to the delimiter; the escaped delimiter in it is that character. */
   private pattern(delimiter: string): string {
     let out = '';
+    let open = 0;
     for (;;) {
       const bracket = BRACKET.exec(this.text.slice(this.i))?.[0];
       if (bracket !== undefined && delimiter !== '[') {
@@ -130,8 +131,15 @@ class Script {
       }
       const c = this.text[this.i++];
       if (c === undefined || c === '\n') return this.unterminated();
-      if (c === delimiter) return out;
+      if (c === delimiter) {
+        if (this.extended && open < 0)
+          this.fail('Unmatched ) or \\)', this.text.indexOf('\n', this.i) + 1 || this.text.length);
+        return out;
+      }
+      if (c === '[' && delimiter !== '[') return this.unterminated();
       if (c !== '\\') {
+        if (c === '(') open++;
+        if (c === ')' && open >= 0) open--;
         out += c;
         continue;
       }
@@ -175,6 +183,7 @@ class Script {
 function substitute(line: string, { matcher, by, nth, all }: Substitution): string | undefined {
   let out = '';
   let from = 0;
+  let before = -1;
   let count = 0;
   let changed = false;
   for (let at = 0; ; ) {
@@ -182,7 +191,7 @@ function substitute(line: string, { matcher, by, nth, all }: Substitution): stri
     if (found === null) break;
     const [start, end] = found;
     // An empty match right after a match is none.
-    if (start !== end || start !== from || count === 0) {
+    if (start !== end || start !== before) {
       count++;
       out += line.slice(from, start);
       const match = line.slice(start, end);
@@ -190,7 +199,7 @@ function substitute(line: string, { matcher, by, nth, all }: Substitution): stri
         changed = true;
         out += by.map((part) => part ?? match).join('');
       } else out += match;
-      from = end;
+      from = before = end;
       if (changed && !all) break;
     }
     at = end;
@@ -265,7 +274,7 @@ async function edit(
         file === '-' ? await readAllStdin(ctx) : fs.readFileBytesSync(readPath(ctx.cwd, file));
     } catch (error) {
       if (error instanceof VfsError && error.code === 'EISDIR')
-        throw new SedError(`couldn't read ${file}: ${strerror(error)}`, 4);
+        throw new SedError(`read error on ${file}: ${strerror(error)}`, 4);
       if (!isWalkErrno(error)) throw error;
       ctx.stderr.write(`sed: can't read ${file}: ${strerror(error)}\n`);
       status = 2;
