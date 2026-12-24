@@ -10,9 +10,16 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
 const SUBMODULE_PROGRAM = `
-require('node:child_process').execFile('git', ['branch', '-m', 'taken'], (error, out, err) => {
-  console.log([error?.code, JSON.stringify(out), err.split(' (')[0]].join(' '));
-});
+const { execFile, execFileSync } = require('node:child_process');
+const args = ['branch', '-m', 'taken'];
+const say = (error, out, err) =>
+  console.log([error?.code ?? error?.status, JSON.stringify(out), err.split(' (')[0]].join(' '));
+try {
+  execFileSync('git', args, { encoding: 'utf8', stdio: 'pipe' });
+} catch (error) {
+  say(error, error.stdout, error.stderr);
+}
+execFile('git', args, say);
 `;
 
 // COI Workbench terminal: a guest runs `sh -c '<script>'` with `.bin` on PATH (ADR-0595).
@@ -92,7 +99,7 @@ const git = require('simple-git')();
     await writeOwnerFile(page, '/scratch/lib/.git', 'gitdir: ../.git/modules/lib\n');
     await writeOwnerFile(page, '/scratch/lib/rename.cjs', SUBMODULE_PROGRAM);
     await run('cd ../lib');
-    expect(await run('node rename.cjs')).toBe('128 "" Not implemented: git.gitfile\n');
+    expect(await run('node rename.cjs')).toBe('128 "" Not implemented: git.gitfile\n'.repeat(2));
     expect((await execLine(page, 'git branch -m taken')).exit).toBe(128);
     expect(await run('cd .. && git branch --show-current')).toBe('main\n');
   } finally {

@@ -69,6 +69,13 @@ const LINES = [
     'git revert HEAD',
   ],
   ...['git apply p', 'git show', 'git ls-remote'],
+  ...[
+    'git rev-parse --show-toplevel',
+    'git rev-parse HEAD',
+    'git rm --cached -r .',
+    'git rm -rf x',
+  ],
+  ...['git reset', 'git reset HEAD x', 'git reset --soft main', 'git add -A', 'git add -u'],
 ];
 
 describe.each([
