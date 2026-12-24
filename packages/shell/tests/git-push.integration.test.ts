@@ -284,18 +284,14 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) => r.git('checkout', '-q', '--detach'),
     [p(), p('origin', 'HEAD'), p('origin', 'HEAD:refs/heads/k')],
   ],
-  'nowhere to push': [(r) => r.git('remote', 'remove', 'origin'), [p(), p('nowhere', 'main')]],
-  'an address': [
-    (r) => r.git('update-ref', 'refs/remotes/origin/old', 'main~1'),
-    [p('UP', 'main', 'main:refs/tags/t', 'main~1:refs/heads/old')],
-  ],
+  'a remote there is not': [(r) => r, [p('nowhere', 'main')]],
   'an address no remote has': [
     (r) =>
       r
         .git('update-ref', 'refs/remotes/origin/main', 'main~1')
         .git('remote', 'rename', 'origin', 'x')
         .git('config', 'remote.x.url', '/x'),
-    [p('UP', 'main', 'main:new')],
+    [p('UP', 'main', 'main:new', 'main:refs/tags/t'), p('-v', 'UP', 'main:z')],
   ],
   '--dry-run': [
     (r) => sent(r),
@@ -392,9 +388,9 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
       r.git('push', '-q', 'origin', 'main').git('update-ref', '-d', 'refs/remotes/origin/main'),
     [p('origin', 'main')],
   ],
-  '-q beside a refusal, -v to an address': [
+  '-q beside a refusal': [
     (r) => r.git('push', '-q', 'origin', 'v1').git('tag', '-f', 'v1'),
-    [p('-q', 'origin', 'main', 'v1'), p('-v', 'UP', 'main:z')],
+    [p('-q', 'origin', 'main', 'v1')],
   ],
   'remote.<name>.push with a +': [
     (r) =>
@@ -498,6 +494,33 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     );
     expect(rifty.there).toBe('');
     expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining(name) }]);
+  });
+
+  // Readings of git 2.53.0; 2.56.1, which CI has, says more in the first and tracks in the second.
+  it('nowhere to push', async () => {
+    const { rifty } = await both((r) => r.git('remote', 'remove', 'origin'), [p()]);
+    expect(rifty.said).toMatchObject([
+      {
+        code: 128,
+        out: '',
+        err: 'fatal: No configured push destination.\nEither specify the URL from the command-line or configure a remote repository using\n\n    git remote add <name> <url>\n\nand then push using the remote name\n\n    git push <name>\n\n',
+      },
+    ]);
+  });
+
+  it('an address a remote has: its tracking refs stay', async () => {
+    const { rifty } = await both(
+      (r) => r.git('update-ref', 'refs/remotes/origin/old', 'main~1'),
+      [p('UP', 'main', 'main:refs/tags/t', 'main:refs/heads/old')],
+    );
+    expect(rifty.said).toMatchObject([{ code: 0 }]);
+    const oid = (ref: string) => native(base, ['rev-parse', ref]).out.trim();
+    expect(rifty.refs.match(/^refs\/remotes.*$/gm)).toEqual([
+      `refs/remotes/origin/old ${oid('main~1')} `,
+    ]);
+    expect(rifty.there.split('\n').filter(Boolean)).toEqual(
+      ['heads/main', 'heads/old', 'tags/t'].map((ref) => `refs/${ref} ${oid('main')}`),
+    );
   });
 
   // Reading: git 2.53.0 against `git http-backend`, `git push -v http://u:secret@…`, 2026-12-24.
