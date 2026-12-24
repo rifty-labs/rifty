@@ -31,16 +31,21 @@ Facts (2026-12-07, main + PR t3/isolate-host-url-legacy-bound):
 Steps bounded so far (no job is): `CI gate` «Download executed test ids», 5 min — first bounded
 on a hang seen in CI (the action held 175 s after its download finished, job 146723191374; a trip
 is the artifact service, not the PR; it covers the step's three attempts, #1432); `unit-and-conformance` host-load step, 10 min; `e2e-chromium`
-packed step, 28 min (≥2× its ~820 s on EPYC 7763).
+packed step, 28 min (≥2× its ~820 s on EPYC 7763); `unit-and-conformance` isolate-host step, 25 min
+(13.0 min the slowest of 104 green ones, 2026-12-24).
 
-Not measured: a test-file hang observed in CI; the merge queue's own limit on a candidate's checks.
+A lost runner is another case: the isolate-host lane lost three (#932; the third held a queue candidate
+56 min, until cancelled by hand). The step keeps no conclusion and no log. The runner enforces a step's
+`timeout-minutes`, so whether it fires then is not known. The merge queue's own limit does not depend on
+the runner: `check_response_timeout_minutes` in the `main` ruleset, 360 (read 2026-12-24).
+
+Not measured: a test-file hang observed in CI.
 
 ## Question
 
 What bounds a CI test job today, end to end — and what should?
 
-- What is the merge queue's own check timeout for a `merge_group` candidate today (ruleset /
-  branch protection setting), and does a hung candidate eject only at the job's 6 h?
+- What should the queue's `check_response_timeout_minutes` be (360 today, the user's setting)?
 - If `ci.yml` jobs get `timeout-minutes`, per lane from which durations (the recorded
   `tools/ci/test-durations.json`, the slowest CPU class EPYC 7763), at what margin?
 - Does a self-hosted runner, if ever used, need children that keep `RUNNER_TRACKING_ID`?

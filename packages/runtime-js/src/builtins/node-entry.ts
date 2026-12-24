@@ -43,6 +43,7 @@ import {
   installNodeEvalBuiltinGlobals,
   nodeEvalSource,
 } from '../module-loader/node-eval-globals.ts';
+import type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
 import { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
@@ -236,12 +237,15 @@ export interface RunNodeProgramEntryOptions {
       cwd: string;
       twinSubstitution?: TwinSubstitution;
       esmTransformStore?: EsmTransformStore;
+      precomputedAnalysis?: ModuleAnalysisLookup;
     },
   ) => ModuleLoader;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
   /** The session's ESM transform store (ADR-0631); absent = every realm transforms alone. */
   readonly esmTransformStore?: EsmTransformStore;
+  /** The loader's analyses computed ahead (`ModuleLoaderOptions.precomputedAnalysis`). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -261,6 +265,8 @@ export interface RunNodeEvalEntryOptions {
   readonly esModule?: true;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** The loader's analyses computed ahead (`ModuleLoaderOptions.precomputedAnalysis`). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 /** A worker thread's `new Worker(source, { eval: true })` program. */
@@ -358,6 +364,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       name,
       imports: opts.esModule === true,
       ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+      ...(opts.precomputedAnalysis === undefined
+        ? {}
+        : { precomputedAnalysis: opts.precomputedAnalysis }),
     });
     try {
       requirePreloads(runner.loader, opts.cwd);
@@ -469,6 +478,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
           ...(opts.esmTransformStore === undefined
             ? {}
             : { esmTransformStore: opts.esmTransformStore }),
+          ...(opts.precomputedAnalysis === undefined
+            ? {}
+            : { precomputedAnalysis: opts.precomputedAnalysis }),
         });
   // Use the original resolution. Looking up a failed entry again can retry a download.
   let origin: UncaughtOrigin = 'uncaughtException';

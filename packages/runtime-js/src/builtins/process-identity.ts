@@ -9,27 +9,14 @@ export type NodeProcessRelease = {
 };
 
 export function createNodeProcessRelease(): NodeProcessRelease {
-  return Object.defineProperties(
-    {},
-    {
-      name: {
-        value: NODE_PROCESS_RELEASE_IDENTITY.name,
-        writable: false,
-        enumerable: true,
-        configurable: true,
-      },
-      sourceUrl: {
-        value: NODE_PROCESS_RELEASE_IDENTITY.sourceUrl,
-        writable: false,
-        enumerable: true,
-        configurable: true,
-      },
-      headersUrl: {
-        value: NODE_PROCESS_RELEASE_IDENTITY.headersUrl,
-        writable: false,
-        enumerable: true,
-        configurable: true,
-      },
-    },
-  ) as NodeProcessRelease;
+  const release = {};
+  for (const [key, value] of Object.entries(NODE_PROCESS_RELEASE_IDENTITY)) {
+    Object.defineProperty(release, key, {
+      value,
+      writable: false,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return release as NodeProcessRelease;
 }

@@ -179,11 +179,6 @@
       "foreground child stdin pump › rejects and runs kill/exit cleanup once when the stdin source fails ⟫ await settledOr(outcome, 'pending') ⟨50 ms⟩",
       "foreground child stdin pump › stdin failure plus kill throw rejects both faults without waiting for exit ⟫ await settledOr<unknown>(outcome, 'pending') ⟨50 ms⟩"
     ],
-    "packages/workbench/src/glue/vfs-snapshot-port.test.ts": [
-      "snapshot readiness handshake › owner publishes on a page snapshot-req (replaces the blind retry-storm) ⟫ await flush() ⟨20 ms⟩",
-      "snapshot readiness handshake › round-trips: page request → owner publishes → page receives the snapshot ⟫ await flush() ⟨20 ms⟩",
-      "snapshot readiness handshake › subscribeVfsSnapshot ignores the page→owner snapshot-req frame ⟫ await flush() ⟨20 ms⟩"
-    ],
     "packages/workbench/src/workers/no-coi-project-esbuild-cwd.test.ts": [
       "uses each fresh Node invocation cwd for esbuild, preserving its imported cwd after chdir ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
     ],

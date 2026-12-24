@@ -50,6 +50,10 @@ of `SharedArrayBuffer`, 120 of wasm memory:
 
 ## Consequences
 
+- 2026-12-24: a Worker that computes without a pause for the whole measurement is missing from it: Chromium waits
+  60 s for its GC, then answers without it (Chromium 148: an idle Worker holding 400 MiB reads 401 MiB
+  after 14 s, a busy one 0 after 60 s). A later measurement corrects it.
+  A process that asks and exits at once costs the same 60 s (Workbench: 59 s against 15 s).
 - In a tab the numbers include rifty, the embedder's page and every other process of the project.
 - A program shorter than one measurement sees only the page's heap, then nothing better.
 - `heapUsed / heapTotal` is always 1 after a measurement. JSON shows `null` for the `NaN` fields; a
