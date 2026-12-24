@@ -295,6 +295,47 @@ Main's own `require` fell since `e8016fffe` (above; another hold): 263 / 690 / 2
 (2 273–2 888, n 3); the pack 87 709 612 → 88 126 546 B (+416 934, +0.5 %: es-abstract 237 KB, exceljs 34, pdf-lib 19,
 docx 2.8, pptxgenjs 1.3).
 
+## Own cost per exec (`t3/isolate-guest-own-cost-per-exec`, 2026-12-24)
+
+rifty's own per-`exec` code only (the user's hold above). Candidates ordered by `exec-vm.mjs` (header: a Node `vm`
+context with the worker's top-level-only code cache, profiled with `--cpu-prof`; isolated-vm's profiler slows a run
+~10× at ~30 samples) — an ordering, never a number of record. Steps, each its own commit:
+
+1. `templateIndex` reads each path through one `Uint16Array` scratch and `String.fromCharCode` over a view (was a
+   null-prototype array via `DataView`): the template-index row of `restoreLayered`.
+2. `cjs-module-lexer`'s wasm decoded at load by runtime-js `decodeBase64` (an esbuild patch of its `lexer.mjs`, one exact
+   match or the build fails), not by the shim's JS `atob` through `Uint8Array.from`: the bundle's top-level run.
+3. `normalizePath`'s already-normal check without splitting the path; the memory VFS's walk over segments without an
+   array: `require`'s `resolve`.
+4. The guest's UTF-8 decode reads an ASCII run of 64+ bytes in place (`String.fromCharCode` over a `Uint8Array` view of
+   the input) instead of copying it unit by unit: `require`'s `read` (module text).
+
+**Paired** (`pair.mjs --level light --rounds 5 --cycles 8 --max-load 20`, main `59b63ca6b` `guest.js` `33ca3237…` vs head
+`41ee6ff53` `0c5b2cfb…`): pending — `/tmp/rifty-heavy.lock` held by other tracks' series.
+
+**Memory**: pending (same hold: `runCode` / `exec` floor at 1 MiB steps, guest `heapUsed` after set-up, the least
+`memoryLimitMb` over the template).
+
+**Measured, not built** (the manager, 2026-12-24: measure and name). By `exec-vm.mjs`'s profile (an indication, the
+`vm` path): `setUp`'s stream core (`createStreamCore`, Node's own stream sources wired per run, ADR-0575) about 4 ms of
+its ~8; `installPerformance` at the entry about 2 ms; `importNodeMain` of an empty main about 4 ms. Moving the stream
+core or `perf_hooks` to first use changes when Node's own modules evaluate in the guest (their errors, `require.cache`
+order) — not taken.
+
+**Held, isolated-vm layer: the bundle's code cache is taken before the bundle runs.** `child/main.ts` compiles
+`guest.js` with `produceCachedData` (the only cache isolated-vm 7.0.2 produces: a compile option, no
+`createCachedData` on a script that ran), so the cache holds the eagerly compiled top level only and every `exec`
+lazily compiles each function its run calls — the bundle's init, `setUp`, the loader. `exec-vm.mjs` vs
+`exec-vm.mjs --post-run-cache` (the cache taken from a script after its first run, V8's `createCachedData`; head
+`41ee6ff53`, n 11, unlocked, load ~1 — an indication): top-level 29 → 12 ms, empty `runFile` 22 → 9, `require('pdf-lib')`
+85 → 59. A post-run cache needs from the layer: a code cache produced from a script after it ran in an isolate
+(V8 `ScriptCompiler::CreateCodeCache` on the run script), handed to later compiles as today's `cachedData`. Not built
+(the user's hold); for the isotape thread.
+
+**Not taken**: the bundled TypeScript compiler (5.5 MB of `guest.js`; the manager's decision 2026-12-24: not in this
+PR) → `distribution/isolate-guest-bundle-typescript-per-isolate`. PR #764's lazy lexer init (the lexer's decode at
+first use reads the guest's `Buffer.from`).
+
 ## Not verified
 
 - macOS arm64 (the rerun this probe is for); any machine but this shared VM.
