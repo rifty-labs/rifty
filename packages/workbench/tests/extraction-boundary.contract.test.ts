@@ -414,7 +414,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 212 → 213: glue/npm-uninstall.ts, what `npm uninstall` takes out of package.json.
     // 213 → 214: glue/npm-script-arguments.ts, the words of `npm run <script>`, out of the ratcheted npm-shell-command.ts.
     // 214 → 215: glue/shell-processes.ts, the terminal's jobs in the project's process table.
-    expect(packageProductionFiles).toHaveLength(215);
+    // 215 → 216 (ADR-0666): workers/owner-child-commands.ts, the owner's child commands (out of
+    // workbench-owner-runtime.ts, ≤ 800).
+    expect(packageProductionFiles).toHaveLength(216);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

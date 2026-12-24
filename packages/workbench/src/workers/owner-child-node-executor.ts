@@ -1,22 +1,22 @@
 /**
  * Owner-realm Node worker launchers (ADR-0155): foreground `node <file>` streams
- * terminal I/O and forwards listening IPC; recursive execSync captures exact
- * stdout/stderr bytes. Physical project roots stay in bootstrap config.
+ * terminal I/O and forwards listening IPC; a blocked caller's child is started here
+ * and served by runtime-js. Physical project roots stay in bootstrap config.
  */
 import {
-  type ProcessTerminalEventSource,
   type SpawnWorkerSpec,
+  type WorkerProcessHandle,
   globalProcessManager,
-  observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
 import {
   type NodeEntryLaunch,
   type NodeEntryRuntimeBinding,
   buildNodeEntryWorkerEntry,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
-import { NODE_PROCESS_IDENTITY, endExecSyncInput } from '@riftydev/runtime-js/internal';
-import type { InstallRuntimeJsExecSyncOptions } from '@riftydev/runtime-js/ipc/exec-sync-handler';
+import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js/internal';
+import type { StartSyncNode } from '@riftydev/runtime-js/ipc/exec-sync-handler';
 import type { CommandContext, CommandProcess, ProcessExit } from '@riftydev/shell';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';
 import {
   type ForegroundChildHandle,
@@ -32,176 +32,101 @@ import {
   projectOwnerChildRuntimeBindings,
 } from './owner-child-admission.ts';
 
-type OwnerExecSyncRunner = NonNullable<InstallRuntimeJsExecSyncOptions['runWorker']>;
-
 interface NodeReadable {
   on(event: 'data', listener: (chunk: unknown) => void): unknown;
 }
 
-interface OwnerExecSyncChild extends ProcessTerminalEventSource {
-  readonly stdout: NodeReadable;
-  readonly stderr: NodeReadable;
-  readonly inputError?: () => Error | null;
-  /** Synchronous kernel teardown; returning certifies the worker is physically gone. */
-  terminate(): void;
-}
-
-type OwnerExecSyncSpawn = (
-  spec: SpawnWorkerSpec & Pick<Parameters<OwnerExecSyncRunner>[0], 'input'>,
+type OwnerSyncSpawn = (
+  command: string,
+  spec: SpawnWorkerSpec,
   parentPid: number,
-) => OwnerExecSyncChild;
+) => WorkerProcessHandle;
 
-const spawnOwnerExecSyncChild: OwnerExecSyncSpawn = ({ input, ...spec }, parentPid) => {
+const spawnOwnerSyncChild: OwnerSyncSpawn = (command, spec, parentPid) => {
   // The FIFO wait can outlive the caller. The kernel rejects a terminating parent,
   // but a retired PID is already absent from its table. PID 1 is the owner itself.
-  if (parentPid !== 1 && globalProcessManager.get(parentPid) === null) {
-    throw new Error(`execSync: parent PID ${parentPid} has exited`);
+  // A `spawn` child's handle is its parent's (ADR-0647): the ledger answers for it.
+  if (parentPid !== 1 && !globalProcessManager.snapshot().some(({ pid }) => pid === parentPid)) {
+    throw new Error(`${command}: parent PID ${parentPid} has exited`);
   }
-  const handle = globalProcessManager.spawnWorker('node', spec, parentPid, {
-    cwd: spec.cwd,
-  });
-  if (handle.kind !== 'worker') {
-    throw new Error('owner execSync runner expected a Worker process handle');
-  }
-  const inputError = endExecSyncInput(handle, input);
-  return {
-    ...(inputError && { inputError }),
-    stdout: handle.stdout(),
-    stderr: handle.stderr(),
-    on(event, listener) {
-      return handle.on(event, listener);
-    },
-    off(event, listener) {
-      return handle.off(event, listener);
-    },
-    terminate() {
-      handle.kill('SIGTERM');
-    },
-  };
+  const handle = globalProcessManager.spawnWorker(command, spec, parentPid, { cwd: spec.cwd });
+  if (handle.kind !== 'worker') throw new Error('owner sync child: expected a Worker');
+  return handle;
 };
 
-function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
-  const output = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    output.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return output;
-}
-
-/** Owner-realm recursive runner; active project root stays out of guest state. */
-export function createOwnerExecSyncRunner(
+/** The Workers of a blocked caller's child (ADR-0595 §6), each admitted against the package state. */
+export function createOwnerSyncNodeStart(
   nodeEntryUrl: string,
   nodeWorkerRuntimeEnv: Readonly<Record<string, string>>,
   getActiveGuestRoots: () => GuestRoots,
   reserveAdmission: ReserveOwnerChildAdmission,
-  spawn: OwnerExecSyncSpawn = spawnOwnerExecSyncChild,
-): OwnerExecSyncRunner {
-  return async (spec, context) => {
+  spawn: OwnerSyncSpawn = spawnOwnerSyncChild,
+): StartSyncNode {
+  return async (command, args, options, parentPid) => {
     const guestRoots = getActiveGuestRoots();
-    const entry = resolveGuestPath(
+    const { cwd, env, eval: evaluation } = options;
+    const entryPath = evaluation
+      ? undefined
+      : normalizePath(isAbsolute(args[0] ?? '') ? (args[0] ?? '') : joinPath(cwd, args[0] ?? ''));
+    const resolved = resolveGuestPath(
       guestRootsLayout(guestRoots, nodeWorkerRuntimeEnv),
-      spec.entryPath,
+      entryPath ?? cwd,
     );
-    if (entry.kind !== 'mount') throw new TypeError('execSync entry is outside the guest mounts');
-    const reservation = await reserveAdmission(entry.owner);
-    let child: OwnerExecSyncChild;
+    // Even a missing module outside the mounts starts Node: its loader owns the diagnostic.
+    const reservation = await reserveAdmission(
+      resolved.kind === 'mount' ? resolved.owner : guestRoots.remoteFsRoot,
+    );
+    let child: WorkerProcessHandle;
     try {
       admitOwnerChild(reservation);
-      const projectedBindings = projectOwnerChildRuntimeBindings(
-        reservation.snapshot.runtimeBindings,
-        guestRoots,
-      );
-      child = spawn(
-        {
-          entry: buildNodeEntryWorkerEntry(nodeEntryUrl, nodeWorkerRuntimeEnv, {
+      const common = {
+        remoteFs: true,
+        ...guestRoots,
+        runtimeBindings: projectOwnerChildRuntimeBindings(
+          reservation.snapshot.runtimeBindings,
+          guestRoots,
+        ),
+        ...(options.terminal ? { terminal: options.terminal } : {}),
+      };
+      const launch: NodeEntryLaunch = evaluation
+        ? { kind: 'eval', ...evaluation, ...common }
+        : {
             kind: 'program',
+            ...(options.sh ? { sh: args[0] } : {}),
             bin: false,
-            remoteFs: true,
-            ...guestRoots,
-            nodeServe: false,
-            runtimeBindings: projectedBindings,
-          }),
-          argv: spec.argv,
-          ...(spec.input === undefined ? {} : { input: spec.input }),
+            nodeServe: true,
+            ...common,
+            ...(options.execArgv?.length ? { execArgv: options.execArgv } : {}),
+          };
+      child = spawn(
+        command,
+        {
           stdinMode: 'pull',
-          env: { ...spec.env },
-          cwd: spec.cwd,
+          entry: buildNodeEntryWorkerEntry(nodeEntryUrl, nodeWorkerRuntimeEnv, launch),
+          argv:
+            entryPath === undefined
+              ? [NODE_PROCESS_IDENTITY.execPath, ...args]
+              : ['rifty', entryPath, ...args.slice(1)],
+          env: { ...env },
+          cwd,
+          serve: true,
         },
-        context?.parentPid ?? 1,
+        parentPid,
       );
     } catch (error) {
       reservation.abortBeforeSpawn(error);
       throw error;
     }
-    let resolvePhysicalExit = (): void => {};
-    const physicalExit = new Promise<void>((resolve) => {
-      resolvePhysicalExit = resolve;
-    });
-    let resolveResult!: (value: {
-      readonly stdout: Uint8Array;
-      readonly stderr: Uint8Array;
-      readonly exitCode: number;
-    }) => void;
-    let rejectResult!: (error: Error) => void;
-    const stdout: Uint8Array[] = [];
-    const stderr: Uint8Array[] = [];
-    const result = new Promise<{
-      readonly stdout: Uint8Array;
-      readonly stderr: Uint8Array;
-      readonly exitCode: number;
-    }>((resolve, reject) => {
-      resolveResult = resolve;
-      rejectResult = reject;
-    });
-    observeProcessTerminalOutcome(child, (outcome) => {
-      resolvePhysicalExit();
-      if (outcome.kind === 'peererror') {
-        rejectResult(
-          outcome.error instanceof Error ? outcome.error : new Error(String(outcome.error)),
-        );
-        return;
-      }
-      const failure = child.inputError?.();
-      if (failure) {
-        rejectResult(failure);
-        return;
-      }
-      queueMicrotask(() => {
-        resolveResult({
-          stdout: concatChunks(stdout),
-          stderr: concatChunks(stderr),
-          exitCode: typeof outcome.code === 'number' ? outcome.code : 1,
-        });
-      });
-    });
+    const exited = observeOwnerChildExit(child);
     try {
-      child.stdout.on('data', (chunk) => {
-        if (chunk instanceof Uint8Array) stdout.push(chunk);
-      });
-      child.stderr.on('data', (chunk) => {
-        if (chunk instanceof Uint8Array) stderr.push(chunk);
-      });
       reservation.commit();
     } catch (error) {
-      let failure = error;
-      // SIGTERM starts the kernel's ordered teardown; the worker is gone only
-      // when its exit lands. Treating the `terminate()` call as the proof
-      // released the package slot while the child was still running.
-      const termination: Promise<unknown> = physicalExit;
-      try {
-        child.terminate();
-      } catch (terminationError) {
-        failure = new AggregateError(
-          [error, terminationError],
-          'execSync child setup and termination failed',
-        );
-      }
-      await reservation.abortAfterChildSettlement(failure, termination);
-      throw failure;
+      child.kill('SIGTERM');
+      // The package slot is free only once the child is physically gone.
+      await reservation.abortAfterChildSettlement(error, exited);
+      throw error;
     }
-    return result;
+    return child;
   };
 }
 

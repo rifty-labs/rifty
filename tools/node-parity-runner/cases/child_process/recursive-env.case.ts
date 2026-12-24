@@ -1,4 +1,4 @@
-import type { ParityCase } from '../../src/types.ts';
+import { syncChildCase } from '../../src/sync-child-case.ts';
 
 const child = `
 const { existsSync } = require('node:fs');
@@ -10,15 +10,8 @@ process.stdout.write(JSON.stringify([
 ]));
 `;
 
-export default {
-  setup: {
-    files: {
-      'app/child.js': child,
-      'app/marker.txt': 'present',
-    },
-  },
-  cwd: '/app',
-  code: `
+export default syncChildCase(
+  `
     const { execSync } = require('node:child_process');
     process.env.PARENT_ONLY = 'parent';
     process.env.REPLACED = 'parent';
@@ -32,6 +25,14 @@ export default {
       },
     }).toString());
   `,
-  kind: 'exec-sync',
-  expected: '[true,"parent",null,false]\n[true,null,"explicit",false]\n',
-} satisfies ParityCase;
+  {
+    setup: {
+      files: {
+        'child.js': child,
+        'marker.txt': 'present',
+      },
+    },
+    expectedPhysicalWorkers: 3,
+    expected: '[true,"parent",null,false]\n[true,null,"explicit",false]\n',
+  },
+);

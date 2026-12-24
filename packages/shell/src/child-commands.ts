@@ -24,6 +24,7 @@ import { physicalCwd } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { checkShFile, openShFile } from './sh-file.ts';
 import { type ShLine, parseShInvocation } from './sh-invocation.ts';
+import type { ShellOptions } from './shell.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 
@@ -49,6 +50,8 @@ export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly assertCommand?: (name: string) => void;
   /** kill(2) of the machine this process is on. */
   readonly signal?: ShellProcesses['signal'];
+  /** Where the realm's writes need admission (the Workbench owner's): as the terminal shell's. */
+  readonly writes?: () => Pick<ShellOptions, 'mutationGuard' | 'assertPortablePaths'>;
 }
 
 /** A child's exit as the shell sees it. */
@@ -85,7 +88,7 @@ function shellProgram(
   sh: ShLine | undefined,
   options: ShellChildCommandOptions,
 ) {
-  const { fileSystem, externalNpx, assertCommand, signal } = options;
+  const { fileSystem, externalNpx, assertCommand, signal, writes } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     const fs = fileSystem?.() ?? syncMirror();
     if (line === undefined) {
@@ -93,11 +96,14 @@ function shellProgram(
       return { code: 2, signal: null };
     }
     const { Shell } = await import('./shell.ts');
+    const admission = writes?.();
     const shell = new Shell({
       cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
       env: { ...io.env },
       // Always named: git has no filesystem in a child's realm otherwise.
       fileSystem: fs,
+      mutationGuard: admission?.mutationGuard,
+      assertPortablePaths: admission?.assertPortablePaths,
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       ...(signal ? { processes: { ...ownProcesses(), signal } } : {}),
