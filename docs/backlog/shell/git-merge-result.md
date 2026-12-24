@@ -27,8 +27,8 @@ Each row: rifty exits 0. Uncommitted work is not touched by any of them.
 | `MERGE_HEAD` left by git | 128 | merges |
 | `remote.origin.fetch` that writes the current branch, then `pull` | 0, files follow | the branch moves, the files do not |
 
-Refused with a wrong reason, nothing lost: `merge` of a short sha or `side~1`, `merge` and
-`pull` on a detached or unborn HEAD, a file against a directory.
+Refused with a wrong reason, nothing lost: `merge` of a short sha or `side~1`, `merge` of branches with
+two merge bases (`Merges with conflicts are not supported yet`; 1.38.5 took one of them), `merge` and `pull` on a detached or unborn HEAD, a file against a directory.
 
 Conflict state itself (markers, `MERGE_HEAD`, `--abort`, `--continue`):
 `shell/git-state-workflows-reflog-conflicts-patches`.

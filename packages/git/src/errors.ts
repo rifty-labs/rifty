@@ -241,12 +241,15 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
 }
 
 /**
- * `url` with the `\` of its login as `%5C`: isomorphic-git, like a browser, takes a bare one for `/`
- * and would ask the host named before it for a path that holds the rest of the login. A `%` that
- * escapes nothing goes too, or isomorphic-git leaves the whole login encoded.
+ * `url` for isomorphic-git, which like a browser takes a bare `\` in the login for `/`, and would ask
+ * the host named before it for a path that holds the rest. A `%` that escapes nothing goes too: with
+ * one the login is sent encoded. A `?` or `#` ends the host to git as well: it finds none, or another.
  */
 export function escapedLogin(url: string): string {
-  const login = /^\s*https?:\/{2,}([^/?#]*\\[^/?#]*)@/i.exec(url)?.[1];
+  if (/^\s*https?:\/{2,}[^/?#]*[?#][^/]*@/i.test(url)) {
+    throw new Error('a `?` or a `#` in the login of an address must be written `%3F` or `%23`');
+  }
+  const login = /^\s*https?:\/{2,}([^/?#]*[\\%][^/?#]*)@/i.exec(url)?.[1];
   return login
     ? url.replace(login, () => login.replace(/\\|%(?![\da-f]{2})/gi, encodeURIComponent))
     : url;
@@ -255,21 +258,11 @@ export function escapedLogin(url: string): string {
 /** `text` naming these addresses as git shows them: without the name and the password. */
 export function withoutLogins(text: string, addresses: readonly string[]): string {
   // The same address as `fetch` may write it.
-  const written = addresses.flatMap((address) => [
-    address,
-    escapedLogin(address),
-    URL.parse(address)?.href ?? address,
-  ]);
+  const written = addresses.flatMap((address) => [address, URL.parse(address)?.href ?? address]);
   const logins = written.flatMap((address) => /:\/\/[^/]*@/.exec(address)?.[0] ?? []);
-  // isomorphic-git takes no login with one of these out, and drops the scheme behind a proxy.
-  const kept = logins.filter((login) => /[?#]/.test(login)).map((login) => login.slice(2));
-  const all = [...logins, ...kept];
   // The longest first: one may begin another.
-  all.sort((a, b) => b.length - a.length);
-  return all.reduce(
-    (shown, login) => shown.replaceAll(login, login.startsWith(':') ? '://' : '/'),
-    text,
-  );
+  logins.sort((a, b) => b.length - a.length);
+  return logins.reduce((shown, login) => shown.replaceAll(login, '://'), text);
 }
 
 /**

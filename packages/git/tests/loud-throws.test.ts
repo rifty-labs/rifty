@@ -77,9 +77,9 @@ describe('browser CORS guard (clone)', () => {
   it('cross-origin + no corsProxy → Not implemented: git.cors', async () => {
     g.location = { origin: 'https://app.example' };
     const git = await freshGit({ corsProxy: '' });
-    await expect(git.clone({ url: 'https://github.com/x/y.git' })).rejects.toThrow(
-      /Not implemented: git\.cors/,
-    );
+    for (const url of ['https://github.com/x/y.git', 'https://me:s3\\cret@github.com/x/y.git']) {
+      await expect(git.clone({ url })).rejects.toThrow(/Not implemented: git\.cors/);
+    }
   });
 
   it('corsProxy present → guard passes, real path entered (sentinel surfaces)', async () => {
@@ -225,18 +225,40 @@ describe('mapGitNetworkError: the login in an address', () => {
     expect(error.message).toBe(text);
   });
 
-  // isomorphic-git leaves these in the address, writes `\` as `/`, and drops `http://` behind a proxy.
-  it.each(
-    ['\\', '?', '#'].flatMap((sign) => [[sign, ''] as const, [sign, 'http://proxy'] as const]),
-  )('goes with %s in it from what a remote is asked, CORS proxy "%s"', async (sign, corsProxy) => {
-    const request = ({ url }: { url: string }) => Promise.reject(new TypeError(`no ${url}`));
-    const git = await freshGit({ http: { request }, corsProxy });
-    await git.init();
-    await git.addRemote('origin', `http://me:s3${sign}cret@host/x.git`);
-    const failed = await git.fetch({ remote: 'origin' }).catch((e: unknown) => e);
-    const asked = `${corsProxy || 'http:/'}/host/x.git/info/refs?service=git-upload-pack`;
-    expect(failed).toMatchObject({ message: `no ${asked}` });
-  });
+  it.each(['me:s3?cret', 'me:s3#cret', 'me:p@ss#cret', 'u\\v:p?cret', 'to?cret'])(
+    'a bare `?` or `#` is refused before a request: %s',
+    async (login) => {
+      const asked: string[] = [];
+      const request = ({ url }: { url: string }) => {
+        asked.push(url);
+        return Promise.reject(new Error('asked'));
+      };
+      const url = `http://${login}@host/x.git`;
+      const git = await freshGit({ http: { request } });
+      const author = { name: 'a', email: 'a', timestamp: 0, timezoneOffset: 0 };
+      const failed = [await git.clone({ url }).catch((e: unknown) => e)];
+      await git.init();
+      await git.commit({ message: 'm', author });
+      await git.addRemote('origin', url);
+      for (const run of [
+        () => git.lsRemote({ url }),
+        () => git.fetch({ url }),
+        () => git.pull({ url, author }),
+        () => git.push({ url }),
+        () => git.fetch(),
+        () => git.pull({ author }),
+        () => git.push({ remote: 'origin', ref: 'HEAD' }),
+      ]) {
+        failed.push(await run().catch((e: unknown) => e));
+      }
+      expect(failed.map((error) => (error as Error).message)).toEqual(
+        failed.map(
+          () => 'a `?` or a `#` in the login of an address must be written `%3F` or `%23`',
+        ),
+      );
+      expect(asked).toEqual([]);
+    },
+  );
 
   // What git sends. isomorphic-git takes a bare `\` for `/`, and asks the host before it.
   it.each(
@@ -247,6 +269,8 @@ describe('mapGitNetworkError: the login in an address', () => {
       ['me:s3\\cret', 'me:s3\\cret'],
       ['s3\\cret:x', 's3\\cret:x'],
       ['me:a\\b%zz%41', 'me:a\\b%zzA'],
+      ['me:50%=x', 'me:50%=x'],
+      ['me:a%;b', 'me:a%;b'],
     ].flatMap(([written = '', sent = '']) =>
       [
         'clone',

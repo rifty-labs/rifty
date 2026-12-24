@@ -622,4 +622,15 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await vfs.readFileText('/p/a.txt')).toBe(merged);
     expect(await g.currentBranch()).toBe('safe');
   });
+
+  it('a fetch before the first commit takes the remote of the branch, and writes its refs alone', async () => {
+    const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/p', http: HTTP, corsProxy: '' });
+    await g.init();
+    await g.addRemote('origin', `http://127.0.0.1:${port}/repo.git`);
+    await g.addRemote('far', `http://127.0.0.1:${port}/guarded.git`);
+    await g.setConfig(`branch.${await g.currentBranch()}.remote`, 'far');
+    await g.fetch();
+    await expect(g.resolveRef('refs/remotes/far/safe')).resolves.toMatch(/^[0-9a-f]{40}$/);
+    await expect(g.resolveRef('refs/remotes/origin/safe')).rejects.toThrow();
+  });
 });

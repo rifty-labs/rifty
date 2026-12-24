@@ -120,8 +120,8 @@ export function configWith(config: string, key: string, value: string): string {
 
   let text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
   const { setting, header, last } = itemsOf(text, key);
-  // isomorphic-git reads by itself too, and knows only a header alone on its line. Another one stays as
-  // it is, or settings it did not see till now would count; the new one goes under a header of its own.
+  // A header with more on its line stays as it is: isomorphic-git before 1.45 did not see its settings.
+  // The new one goes under a header of its own.
   const start = header && text.lastIndexOf('\n', header.start - 1) + 1;
   const alone = header && text.slice(start).split('\n', 1)[0]?.trim();
   if (last && alone && /^\[[a-z\d.-]+( "([^"\\]|\\.)*")?\]$/i.test(alone)) {
