@@ -933,10 +933,11 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        const { url, remote, remoteRef, singleBranch, prune, pruneTags, author, cwd } = args;
-        const ref = args.ref ?? (await curBranch());
-        if (ref === undefined)
-          throw new Error('git pull requires a current branch or explicit ref');
+        const { url, remote, singleBranch, prune, pruneTags, author, cwd } = args;
+        const ref = await curBranch();
+        if (ref === undefined) throw new Error('git pull requires a current branch');
+        // Only without both does the current branch say what to merge (`branch.<name>.merge`).
+        const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
         const from = { url, remote, ref, remoteRef, singleBranch, prune, pruneTags };
         const { fetchHead, fetchHeadDescription } = await git.fetch({
           fs,

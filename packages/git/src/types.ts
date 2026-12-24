@@ -94,6 +94,7 @@ export interface FetchArgs {
 export interface PullArgs {
   url?: string;
   remote?: string;
+  /** The remote's branch to merge into the current one; `remoteRef` goes before it. */
   ref?: string;
   remoteRef?: string;
   singleBranch?: boolean;

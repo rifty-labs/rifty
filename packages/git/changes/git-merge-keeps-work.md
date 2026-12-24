@@ -1,5 +1,6 @@
 ### Changed
 
+- `pull`: `ref` is the remote's branch to merge into the current one, not a local one.
 - `merge`, `cherryPick` and `pull` take `cwd`; `MergeRefusedError` is what they throw where they would lose uncommitted work.
 
 ### Fixed

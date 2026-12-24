@@ -2258,6 +2258,8 @@ async function doNetwork(
   let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean; delete?: boolean } = {};
   try {
     if (rawRefspec !== undefined) {
+      if (verb === 'pull' && rawRefspec.includes(':'))
+        throw new NotImplementedError('git.pull.refspec');
       refspec = verb === 'push' ? pushRefspec(rawRefspec) : fetchRefspec(rawRefspec);
     }
   } catch (e) {

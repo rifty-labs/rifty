@@ -387,4 +387,22 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
       expect(await g.currentBranch()).toBe('safe');
     });
   });
+
+  it.each([
+    ['origin ordinary', { remote: 'origin', ref: 'ordinary' }, 'ordinary update\n'],
+    ['<url> ordinary', { url: 'guarded.git', ref: 'ordinary' }, 'ordinary update\n'],
+    ['<url>', { url: 'guarded.git' }, 'unsafe\n'],
+    ['origin', { remote: 'origin' }, 'safe\n'],
+  ])('git pull %s merges what it names, whatever a branch follows', async (_, named, merged) => {
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/p', http: HTTP, corsProxy: '' });
+    const url = `http://127.0.0.1:${port}/guarded.git`;
+    await g.clone({ url, ref: 'safe' });
+    const config = await vfs.readFileText('/p/.git/config');
+    const follows = '[branch "ordinary"]\n\tremote = origin\n\tmerge = refs/heads/main\n';
+    await vfs.writeFile('/p/.git/config', `${config}\n${follows}`);
+    await g.pull({ ...named, ...('url' in named ? { url } : {}), author: AUTHOR });
+    expect(await vfs.readFileText('/p/a.txt')).toBe(merged);
+    expect(await g.currentBranch()).toBe('safe');
+  });
 });
