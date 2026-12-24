@@ -19,7 +19,8 @@ normally; exit code 1 and the named ceiling already match Node.
   ['--bogus-flag']`, `--pool=vmThreads` or `--pool=threads`): `Caused by:
   Error: Initiated Worker with invalid execArgv flags`, `[vitest-pool]:
   Timeout terminating … worker`, exit 1 after 10 s — no `close timed out`.
-- rifty, `--pool=vmThreads` / `--pool=vmForks` (execArgv ceiling, ADR-0449):
+- rifty, `--pool=vmThreads` / `--pool=vmForks` while their startup flag was refused
+  (until ADR-0632 named it instead; the pools now start and fail in the worker):
   same exit 1 after 10 s, plus `close timed out after 10000ms` and `… prevents
   Vite server from exiting` (vitest `cli-api.CnMVyzaz.js:14033-14046`, armed ms
   after the pool timer at `:3550`).
@@ -31,6 +32,5 @@ normally; exit code 1 and the named ceiling already match Node.
 Owner runtime-js. Probe first: in rifty, list live keepalive holds when the
 pool terminate timer fires (which handle keeps the realm up). Then a fault
 row: after a pool-start failure the process exits before vitest's unref'd
-teardown timer, output matching Node's lines. Carrier: the vitest e2e
-project on `--pool=vmThreads`; whether rifty repeats it on `--pool=threads`
-with `test.execArgv: ['--bogus-flag']` — unprobed.
+teardown timer, output matching Node's lines. Carrier: `--pool=threads`
+with `test.execArgv: ['--bogus-flag']`, unprobed in rifty.

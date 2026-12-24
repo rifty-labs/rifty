@@ -1,5 +1,5 @@
 export * from './shadow/index.ts';
-export { readExistingLockfile } from '../installer-lockfile-reader.ts';
+export { readExistingLockfile, writeLockfileIfChanged } from '../installer-lockfile-reader.ts';
 // What reads an installed tree, as `./installed` gives it.
 export {
   DEP_SNAPSHOT_TAR_BLOCK,

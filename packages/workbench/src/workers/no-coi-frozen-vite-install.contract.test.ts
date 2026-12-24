@@ -150,7 +150,7 @@ async function applied(profile: 'replay' | 'frozen') {
 }
 
 function npm(...specs: string[]) {
-  const parsed = parseNpmInstallRequest(specs);
+  const parsed = parseNpmInstallRequest(specs, 'install');
   if (parsed.status !== 'ready') throw new Error(parsed.message);
   const context = {
     cwd: '/project',
@@ -189,7 +189,7 @@ async function noCoiTerminal(fs: MemoryFsSync, vfs: SyncMirrorVfs, command: stri
         else stderr += chunk;
       },
       async install(args, context) {
-        const parsed = parseNpmInstallRequest(args);
+        const parsed = parseNpmInstallRequest(args, 'install');
         if (parsed.status !== 'ready') throw new Error(parsed.message);
         await installToolchainPackages({ cwd: context.cwd, registryUrl }, vfs, {
           request: parsed.request,

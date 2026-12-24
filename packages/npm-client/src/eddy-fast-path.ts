@@ -27,10 +27,12 @@ import {
   canonicalEddyRequestKey,
   eddyRequestFromPackageJson,
 } from './eddy-request.ts';
+import { installedNames } from './installed-tree-cleanup.ts';
 import { missingTarball } from './installer-lockfile-reader.ts';
 import { refusesScripts } from './installer-request.ts';
 import type { InstallOptions } from './installer.ts';
 import type { Lockfile } from './linker.ts';
+import { pinnedEntryForParent } from './lockfile-lookup.ts';
 import { type TarballCache, computeIntegrity, parseIntegrityAlgorithm } from './tarball-cache.ts';
 import { parseTarEntries } from './unpacker.ts';
 import { abortReason, awaitWithSignal } from './utils/abort-signal.ts';
@@ -369,6 +371,8 @@ async function consumeEddyResponse(
       // member 2, before any tarball seed or lockfile write.
       const gap = missingTarball(parsed, paths, manifest?.tarballs ?? []);
       if (gap) return gap;
+      const leftOut = await installedOptionalLeftOut(opts, parsed);
+      if (leftOut) return `bundle leaves out ${leftOut}, which is installed`;
       // Coverage reads the bundle's versions, and `latest` or `*` admits any: a template's `^1`
       // would answer the user's `pkg@latest`. So the whole request has to be the same.
       const root = parsed.packages[''];
@@ -429,6 +433,20 @@ async function consumeEddyResponse(
     ...(resolvedAt === undefined ? {} : { resolvedAt }),
     lockfile,
   };
+}
+
+/** The resolver goes on without an optional package it could not fetch, and the bundle does not say
+ * so. An installed one is for the standard install to judge. */
+async function installedOptionalLeftOut(
+  { vfs, cwd }: InstallOptions,
+  bundle: Lockfile,
+): Promise<string | undefined> {
+  const leftOut = new Set<string>();
+  for (const [path, { dependencies, optionalDependencies }] of Object.entries(bundle.packages))
+    for (const name of Object.keys({ ...dependencies, ...optionalDependencies }))
+      if (pinnedEntryForParent(bundle, name, path) === undefined) leftOut.add(name);
+  if (leftOut.size === 0) return undefined;
+  return [...(await installedNames(vfs, cwd))].find((name) => leftOut.has(name));
 }
 
 function declineEddy(

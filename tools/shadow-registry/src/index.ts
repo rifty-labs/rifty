@@ -2,9 +2,9 @@
  * Shadow-registry — consolidated data tables for in-browser substitutions.
  *
  * The generated `/internal` catalog owns typed substitution recipes. `internalsShims` are
- * install-time file-sets keyed by the INSTALLED trigger package, written by `install()` into the
- * actual installed package dir (nested/hoisted-aware). One content per (name, version-range) —
- * never run-mode-dependent (ADR-0188).
+ * install-time file-sets keyed by the trigger package's registry name (an `npm:` alias has it
+ * too), written by `install()` into the actual installed package dir (nested/hoisted-aware). One
+ * content per (name, version-range) — never run-mode-dependent (ADR-0188).
  */
 import { BCRYPT_SHIM } from './bcrypt-shim.ts';
 import { ROLLUP_NATIVE_SHIM } from './rollup-shim.ts';
@@ -24,13 +24,13 @@ export interface InternalsShim {
   readonly companions?: Readonly<Record<string, string>>;
 }
 
-/** Install-time internals shims keyed by the INSTALLED trigger package name. */
+/** Install-time internals shims keyed by the trigger package's registry name. */
 export const internalsShims: Record<string, InternalsShim> = {
   // Rollup ships platform-native bindings rifty can never run; the shim
   // delegates to @rollup/wasm-node, companion-pinned to rollup's own version
   // (the serialized AST buffer layout is version-coupled).
   rollup: {
-    range: '^4.0.0',
+    range: '^4.0.0 || ^5.0.0',
     companions: { '@rollup/wasm-node': '$version' },
     files: { 'dist/native.js': ROLLUP_NATIVE_SHIM },
   },

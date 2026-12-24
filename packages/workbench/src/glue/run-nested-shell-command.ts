@@ -15,11 +15,13 @@ export async function runNestedShellCommand(
       },
       signal: ctx.signal,
       isTTY: ctx.isTTY,
+      stderrIsTTY: ctx.stderrIsTTY,
       cols: ctx.cols,
       rows: ctx.rows,
       stdin: ctx.stdin,
       ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
       terminal: ctx.terminal,
+      hostRun: ctx.hostRun,
       awaitAbortSettlement: true,
     });
     return result.exit;

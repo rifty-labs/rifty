@@ -2,7 +2,7 @@
  * Install-time application of shadow-registry internals shims (ADR-0188).
  *
  * Data lives in `@riftydev/shadow-registry` (`internalsShims`, keyed by the
- * INSTALLED trigger package); this adapter owns the companion lockstep
+ * trigger package's registry name); this adapter owns the companion lockstep
  * contract and the file writes into each pinned copy's actual
  * install path (nested/hoisted-aware) — replacing the playground's boot-time
  * `/workspace`-rooted overlay. Runs on live resolve, lockfile replay, and the
@@ -18,6 +18,8 @@ import { matchesRange } from './semver.ts';
 /** Minimal pinned-package view the applier needs. */
 export interface ShimTargetPackage {
   readonly name: string;
+  /** The package behind an `npm:` alias: a shim is that package's, whatever its directory. */
+  readonly registryName?: string;
   readonly version: string;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
   /** Project-root-relative install path; absent → flat `node_modules/<name>`. */
@@ -30,11 +32,8 @@ export interface ShimTargetPackage {
  * packages without a registered shim, and for a version that ships no native
  * build (rollup before 4): there is nothing to replace.
  */
-export function assertShimSupported({
-  name,
-  version,
-  optionalDependencies = {},
-}: ShimTargetPackage): void {
+export function assertShimSupported(pkg: ShimTargetPackage): void {
+  const { registryName: name = pkg.name, version, optionalDependencies = {} } = pkg;
   const shim = internalsShims[name];
   if (!shim || matchesRange(version, shim.range)) return;
   const native = (dependency: string) => dependency.startsWith(`@${name}/${name}-`);
@@ -86,7 +85,8 @@ export async function applyInternalsShims(
 ): Promise<void> {
   for (const pkg of packages) {
     checkpoint();
-    const shim = shimOf(pkg.name, pkg.version);
+    const name = pkg.registryName ?? pkg.name;
+    const shim = shimOf(name, pkg.version);
     if (!shim) continue;
     const installPath = pkg.installPath ?? `node_modules/${pkg.name}`;
     for (const [rel, content] of Object.entries(shim.files)) {
@@ -97,6 +97,6 @@ export async function applyInternalsShims(
       await vfs.writeFile(fullPath, enc.encode(content));
       checkpoint();
     }
-    report(`npm: ${pkg.name}@${pkg.version} internals patched from shadow registry`);
+    report(`npm: ${name}@${pkg.version} internals patched from shadow registry`);
   }
 }

@@ -57,7 +57,7 @@ console.log(JSON.stringify({ coi: globalThis.crossOriginIsolated, type: typeof g
 ```
 
 → `{"coi":true,"type":"object","enumerable":false,"keys":["quickjsModulePromise","quickjsModuleSync","quickjsEngine","createRequireImpl"],"riftyKeys":["__RIFTY_QUICKJS_WASM_URL","__riftyKernelSyncCall","__riftyKernelSyncBinaryCall","__riftyProcessSpec__","__riftyKernelEntryBootstrap__","__rifty"],"version":"v24.0.0"}`
-(`process.version`: `toolchain-build/claimed-node-version-move`). `node g.mjs` with
+(`process.version` is v24.16.0 since ADR-0345's 2026-12-23 correction). `node g.mjs` with
 `console.log(JSON.stringify({ esmRequire: typeof require, rifty: typeof globalThis.__rifty }))` →
 `{"esmRequire":"undefined","rifty":"object"}`. Node v24.16.0: `typeof globalThis.__rifty` `'undefined'` (the other five
 names not measured there). They are the runtime's in-realm channels (ADR-0011 `__riftyKernelSyncCall`, ADR-0039

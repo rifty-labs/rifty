@@ -78,7 +78,7 @@ export function physicalCwd(fs: FsSync, cwd: string): string {
   return dir.kind === 'dir' ? dir.path : cwd;
 }
 
-function lstat(fs: FsSync, path: string): FsStat | undefined {
+export function lstat(fs: FsSync, path: string): FsStat | undefined {
   try {
     return fs.lstatSync(path);
   } catch (error) {

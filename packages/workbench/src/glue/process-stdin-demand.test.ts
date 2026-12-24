@@ -25,12 +25,14 @@ function guestOnTerminal({ installed = true } = {}) {
   const tty = new TerminalLineDiscipline({ echo: () => {}, interrupt: () => {}, refuse: () => {} });
   const channel = new MessageChannel();
   const input = new WorkerInput(() => channel.port2.postMessage({ kind: 'stdin:ready' }));
+  channel.port1.addEventListener('message', () => steps++);
   input.attach(tty, (error) => {
     throw error;
   });
   let unwants = 0;
   const reader = makeStdinReader(channel.port1, true, {
     read: (length, wait) => {
+      steps++;
       if (wait) throw new Error('in-process: no blocking read');
       return input.read(length, false) as Uint8Array | null;
     },
@@ -53,7 +55,19 @@ function guestOnTerminal({ installed = true } = {}) {
   return { stdin, tty, type, unwants: () => unwants };
 }
 
-const turn = () => new Promise((resolve) => setTimeout(resolve, 5));
+/** What the reader did so far: a `stdin:ready` delivered, a read of the kernel input. */
+let steps = 0;
+/**
+ * Until the reader is still. Each of its steps is one port message from the last; between two
+ * immediates the loop polls once, so a message already posted is delivered.
+ */
+async function turn(): Promise<void> {
+  let before: number;
+  do {
+    before = steps;
+    for (let i = 0; i < 2; i++) await new Promise((resolve) => setImmediate(resolve));
+  } while (steps !== before);
+}
 const text = (chunk: unknown) => Buffer.from(chunk as Uint8Array).toString();
 
 describe('process.stdin read demand on a terminal', () => {

@@ -36,6 +36,20 @@ const PUBLISHED: readonly Published[] = [
   // fsevents' shape: `os` alone, and an install script.
   { name: 'watcher', version: '1.0.0', optionalDependencies: { 'aix-only': '1.0.0' } },
   { name: 'aix-only', version: '1.0.0', os: ['aix'], scripts: { install: 'exit 1' } },
+  // fsevents 1's shape: the skipped package has dependencies of its own.
+  { name: 'tries-aix-tree', version: '1.0.0', optionalDependencies: { 'aix-tree': '1.0.0' } },
+  { name: 'aix-tree', version: '1.0.0', os: ['aix'], dependencies: { common: '1.0.0' } },
+  { name: 'aix-tree', version: '2.0.0' },
+  { name: 'tries-aix-tree', version: '2.0.0' },
+  { name: 'needs-tries', version: '1.0.0', dependencies: { 'tries-aix-tree': '1.0.0' } },
+  { name: 'tries-aix-cycle', version: '1.0.0', optionalDependencies: { 'aix-cycle': '1.0.0' } },
+  { name: 'aix-cycle', version: '1.0.0', os: ['aix'], dependencies: { 'cycle-a': '1.0.0' } },
+  { name: 'cycle-a', version: '1.0.0', dependencies: { 'cycle-b': '1.0.0' } },
+  { name: 'cycle-b', version: '1.0.0', dependencies: { 'cycle-a': '1.0.0' } },
+  { name: 'cycle-a', version: '2.0.0' },
+  { name: 'cycle-b', version: '2.0.0' },
+  { name: 'common', version: '1.0.0', dependencies: { plain: '1.0.0' } },
+  { name: 'common', version: '2.0.0' },
   // `absent` is not in the registry; `lost` has a manifest, its tarball answers 404.
   { name: 'needs-absent', version: '1.0.0', dependencies: { absent: '1.0.0', plain: '1.0.0' } },
   { name: 'needs-lost', version: '1.0.0', dependencies: { lost: '1.0.0' } },
@@ -46,6 +60,27 @@ const PUBLISHED: readonly Published[] = [
   ]),
   { name: 'scripted', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
   { name: 'opt-scripted', version: '1.0.0', optionalDependencies: { scripted: '1.0.0' } },
+  { name: 'needs-scripted', version: '1.0.0', dependencies: { scripted: '1.0.0' } },
+  {
+    name: 'a-tries-scripted',
+    version: '1.0.0',
+    optionalDependencies: { 'needs-scripted': '1.0.0' },
+  },
+  {
+    name: 'peer-scripted',
+    version: '1.0.0',
+    peerDependencies: { 'needs-scripted': '1.0.0' },
+    peerDependenciesMeta: { 'needs-scripted': { optional: true } },
+  },
+  // A plugin whose peer the project has in another version, and that version cannot be installed.
+  { name: 'host', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
+  { name: 'host', version: '2.0.0' },
+  { name: 'plug', version: '1.0.0', peerDependencies: { host: '^1.0.0' } },
+  { name: 'a-tries-plug', version: '1.0.0', optionalDependencies: { plug: '1.0.0' } },
+  { name: 'b-plug', version: '1.0.0', dependencies: { plug: '1.0.0' } },
+  // For another OS, with no install script to refuse it.
+  { name: 'tries-aix-plain', version: '1.0.0', optionalDependencies: { 'aix-plain': '1.0.0' } },
+  { name: 'aix-plain', version: '1.0.0', os: ['aix'] },
   { name: 'bcrypt', version: '5.1.1', scripts: { install: 'exit 1' } },
   {
     name: 'bcrypt',
@@ -122,6 +157,8 @@ interface Outcome {
   readonly entries: Readonly<Record<string, unknown>>;
   /** Every path under node_modules with a file the case may assert on. */
   readonly installed: readonly string[];
+  /** The commands in `node_modules/.bin`. */
+  readonly bins: readonly string[];
 }
 
 /** The lock facts of installed packages: rifty records no skipped optional and fewer npm fields. */
@@ -180,6 +217,7 @@ async function npm(files: Files, line: string, env: Files = {}): Promise<Outcome
     .sort();
   const lock = await read('package-lock.json');
   return {
+    bins: (await readdir(join(cwd, 'node_modules/.bin')).catch(() => [])).sort(),
     ok: result,
     output,
     manifest: JSON.parse((await read('package.json')) ?? 'null'),
@@ -206,12 +244,15 @@ async function rifty(
     registry: new RegistryClient({ baseUrl: origin, maxRetries: 0 }),
     ...(resolverUrl === undefined ? {} : { resolverUrl }),
     runScript: (_name: string, command: string, ctx: Parameters<typeof runNestedShellCommand>[2]) =>
-      runNestedShellCommand(new Shell({ cwd: ctx.cwd, env: ctx.env }), command, ctx),
+      runNestedShellCommand(shellWithNpm(ctx.cwd, ctx.env), command, ctx),
   };
   const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps);
-  const shell = new Shell({ cwd: '/project', env });
-  shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
-  const result = await shell.run(line);
+  function shellWithNpm(cwd: string, shellEnv?: Files): Shell {
+    const shell = new Shell({ cwd, env: { ...shellEnv } });
+    shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
+    return shell;
+  }
+  const result = await shellWithNpm('/project', env).run(line);
   await packageAcquisitionAuthority.quiesce();
   const read = async (path: string) =>
     (await vfs.exists(`/project/${path}`)) ? await vfs.readFileText(`/project/${path}`) : null;
@@ -224,7 +265,11 @@ async function rifty(
     .map((name) => `node_modules/${name}`)
     .sort();
   const lock = await read('package-lock.json');
+  const bins = (await vfs.exists('/project/node_modules/.bin'))
+    ? await vfs.readdir('/project/node_modules/.bin')
+    : [];
   return {
+    bins: bins.map((entry) => (typeof entry === 'string' ? entry : entry.name)).sort(),
     ok: result.exitCode === 0,
     output: `${result.stdout}${result.stderr}`,
     manifest: JSON.parse((await read('package.json')) ?? 'null'),
@@ -260,7 +305,7 @@ const INSTALLS: readonly {
         optionalDependencies: { native: '1.0.0' },
       }),
     },
-    line: 'npm install --no-audit --no-fund',
+    line: 'npm install',
     installed: ['plain'],
   },
   {
@@ -448,7 +493,7 @@ it('--force installs no native package', async () => {
 it('without --ignore-scripts a package script is a named refusal that says how to go on', async () => {
   const files = { 'package.json': manifest({ dependencies: { scripted: '1.0.0' } }) };
   for (const line of ['npm install', 'npm install --ignore-scripts=false']) {
-    const ours = await rifty({ ...files, '.npmrc': 'ignore-scripts=false\n' }, line);
+    const ours = await rifty(files, line);
     expect(ours.ok).toBe(false);
     expect(ours.output).toContain('npm-client.lifecycle.postinstall');
     expect(ours.output).toContain('scripted@1.0.0 has an install script ("postinstall")');
@@ -496,9 +541,84 @@ it('a lock entry naming a platform package in both maps replays as npm replays i
   expect(ours.installed).toEqual(node.installed);
 });
 
+it.each([
+  ['a dependency of a skipped package', { 'tries-aix-tree': '1.0.0' }, 'common@2.0.0'],
+  ['the skipped package itself', { 'tries-aix-tree': '1.0.0' }, 'aix-tree@2.0.0'],
+  [
+    'a cycle under a skipped package',
+    { 'tries-aix-cycle': '1.0.0' },
+    'cycle-a@2.0.0 cycle-b@2.0.0',
+  ],
+  [
+    'the owner of a skipped package',
+    { 'needs-tries': '1.0.0', 'aix-tree': '2.0.0' },
+    'tries-aix-tree@2.0.0',
+  ],
+])(
+  "npm install <name> over npm's lock, %s in another version: the lock stays good",
+  async (_, dependencies, names) => {
+    const files = await locked({ dependencies });
+    const ours = await rifty(files, `npm install ${names}`);
+    expect(ours.ok, ours.output).toBe(true);
+    const project = {
+      'package.json': JSON.stringify(ours.manifest),
+      'package-lock.json': ours.lock as string,
+    };
+    for (const [run, line] of [
+      [rifty, 'npm install'],
+      [npm, 'npm ci'],
+    ] as const) {
+      const again = await run(project, line);
+      expect(again.ok, again.output).toBe(true);
+      expect(again.lock).toBe(ours.lock);
+    }
+  },
+);
+
+it('an optional package left incomplete stays so where another package names it as a peer', async () => {
+  const dependencies = { 'a-tries-scripted': '1.0.0', 'peer-scripted': '1.0.0' };
+  for (const run of [npm, rifty]) {
+    let files: Files = { 'package.json': manifest({ dependencies }) };
+    for (const line of ['npm install', 'npm install', 'npm install plain']) {
+      const result = await run(files, line);
+      expect(result.ok, `${line}: ${result.output}`).toBe(true);
+      files = {
+        'package.json': JSON.stringify(result.manifest),
+        'package-lock.json': result.lock as string,
+      };
+    }
+  }
+});
+
+it('a peer only an optional package could go without fails the install once it is required', async () => {
+  const dependencies = { 'a-tries-plug': '1.0.0', 'b-plug': '1.0.0', host: '^2.0.0' };
+  const files = { 'package.json': manifest({ dependencies }) };
+  for (const run of [npm, rifty]) {
+    const result = await run(files, 'npm install');
+    expect(result.ok, result.output).toBe(false);
+    expect(result.installed).toEqual([]);
+  }
+});
+
 it("npm install <name> over npm's lock keeps the entries of the platform packages it skips", async () => {
   const files = await locked({ dependencies: { watcher: '1.0.0', 'both-maps': '1.0.0' } });
   const ours = await rifty(files, 'npm install plain');
+  expect(ours.ok, ours.output).toBe(true);
+  const project = {
+    'package.json': JSON.stringify(ours.manifest),
+    'package-lock.json': ours.lock as string,
+  };
+  const node = await npm(project, 'npm ci');
+  expect(node.ok, node.output).toBe(true);
+  expect(node.installed).toEqual(ours.installed);
+});
+
+it('real npm ci takes the lock of a project with an optional package for another OS', async () => {
+  const dependencies = { 'tries-aix-plain': '1.0.0', watcher: '1.0.0' };
+  const ours = await rifty(
+    { 'package.json': manifest({ dependencies }) },
+    'npm install --ignore-scripts',
+  );
   expect(ours.ok, ours.output).toBe(true);
   const project = {
     'package.json': JSON.stringify(ours.manifest),
@@ -526,8 +646,30 @@ it('--ignore-scripts with Eddy configured installs the optional package Eddy lea
     expect(ours.ok, ours.output).toBe(true);
     expect(node.installed).toEqual(['node_modules/opt-scripted', 'node_modules/scripted']);
     expect(ours.installed).toEqual(node.installed);
+    const refused = await rifty(
+      { 'package.json': manifest({ dependencies: { scripted: '1.0.0' } }) },
+      'npm install',
+      {},
+      url,
+    );
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain('scripted@1.0.0 has an install script ("postinstall")');
+    expect(refused.output).toContain('--ignore-scripts');
   } finally {
     await eddy.close();
+  }
+});
+
+it.each(['\t', 4])('npm install <name> writes the lock as npm does, indent %j', async (indent) => {
+  const dependencies = { watcher: '1.0.0', plain: '1.0.0' };
+  const files = {
+    'package.json': `${JSON.stringify({ name: 'app', version: '1.0.0', dependencies }, null, indent)}\n`,
+  };
+  for (const line of ['npm install common@2.0.0', 'npm install -D common']) {
+    const [node, ours] = [await npm(files, line), await rifty(files, line)];
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.manifest).toEqual(node.manifest);
+    expect(ours.lock).toBe(node.lock);
   }
 });
 

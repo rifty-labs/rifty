@@ -231,18 +231,19 @@ test('retained beforeStart fs writes remain in restart dirty accounting', async 
       let retainedFs:
         | Parameters<NonNullable<Parameters<typeof sandbox.restart>[0]['beforeStart']>>[0]
         | undefined;
-      let escapedWrite: Promise<void> | undefined;
       const first = await sandbox.restart({
         preview,
         beforeStart(fs) {
           retainedFs = fs;
-          escapedWrite = fs.writeFile('/restart-escaped.txt', 'escaped');
-          escapedWrite.catch(() => {});
         },
       });
-      if (retainedFs === undefined || escapedWrite === undefined) {
+      if (retainedFs === undefined) {
         throw new Error('beforeStart did not expose RuntimeFs');
       }
+      // Issued after the callback: the wedge must be queued first so the write is pending at peer end.
+      sandbox.runtime.eval('while (true) {}').catch(() => {});
+      const escapedWrite = retainedFs.writeFile('/restart-escaped.txt', 'escaped');
+      escapedWrite.catch(() => {});
       const escapedRead = retainedFs.readFile('/restart-escaped.txt');
       escapedRead.catch(() => {});
       const second = await sandbox.restart({ preview });
@@ -269,6 +270,60 @@ test('retained beforeStart fs writes remain in restart dirty accounting', async 
       second: { unflushedWrites: true, resident: null },
       write: { status: 'rejected', name: 'WorkerTerminated' },
       read: { status: 'rejected', name: 'WorkerTerminated' },
+      workerCount: 3,
+    });
+  } finally {
+    await disposeSandbox(page);
+  }
+});
+
+test('restart delivers retained beforeStart fs operations in flight to disk', async ({ page }) => {
+  await bootSandbox(page);
+  try {
+    const outcome = await page.evaluate(async () => {
+      const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
+      const preview = { src: '' };
+      let retainedFs:
+        | Parameters<NonNullable<Parameters<typeof sandbox.restart>[0]['beforeStart']>>[0]
+        | undefined;
+      let escapedWrite: Promise<void> | undefined;
+      const first = await sandbox.restart({
+        preview,
+        beforeStart(fs) {
+          retainedFs = fs;
+          escapedWrite = fs.writeFile('/restart-delivered.txt', 'delivered');
+          escapedWrite.catch(() => {});
+        },
+      });
+      if (retainedFs === undefined || escapedWrite === undefined) {
+        throw new Error('beforeStart did not expose RuntimeFs');
+      }
+      const escapedRead = retainedFs.readFile('/restart-delivered.txt', 'utf8');
+      escapedRead.catch(() => {});
+      const second = await sandbox.restart({ preview });
+      const settle = (operation: Promise<unknown>) =>
+        operation.then(
+          () => ({ status: 'fulfilled' }),
+          (error: Error) => ({ status: 'rejected', name: error.name }),
+        );
+      return {
+        backend: sandbox.vfs.backend,
+        first,
+        second,
+        write: await settle(escapedWrite),
+        read: await settle(escapedRead),
+        // Read back by the third Worker, which hydrated from OPFS.
+        onDisk: await sandbox.fs.readFile('/restart-delivered.txt', 'utf8'),
+        workerCount: Reflect.get(globalThis, '__riftyWorkerCount'),
+      };
+    });
+    expect(outcome).toEqual({
+      backend: 'opfs',
+      first: { unflushedWrites: false, resident: null },
+      second: { unflushedWrites: false, resident: null },
+      write: { status: 'fulfilled' },
+      read: { status: 'fulfilled' },
+      onDisk: 'delivered',
       workerCount: 3,
     });
   } finally {

@@ -61,7 +61,7 @@ const PACKAGES: Readonly<Record<string, Package>> = {
       bin: { first_tool: './bin.js' },
       scripts: {
         preinstall: 'node log.cjs env',
-        install: 'first_tool && second',
+        install: 'first_tool 2>/dev/null && second 2>&1',
         prepare: 'exit 1',
       },
     },

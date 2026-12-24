@@ -71,3 +71,7 @@ and substitution. Cover concurrent byte pipes, cancellation, status and `set -e`
 Delete the old child line path once both hosts pass existing line cases and
 dash parity for files, `sh -c` and `npm run` on one executor. Interactive lines
 retain their Bash behavior and public `tokenize` contract.
+
+## Decisions
+
+- 2026-12-23 — typed lines, no-COI commands, `sh -c` and npm lines run on this tree and `Runner` with a dialect (`bash` for a typed line, `sh` for the rest); the flat line path and public `tokenize` are deleted. Whole-line refusal before any effect stays. Pipelines still run stage by stage.

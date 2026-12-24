@@ -1,0 +1,868 @@
+/**
+ * Slice 1 acceptance proof (epic `fault-honest-sw-preview`, I1):
+ * Real Vite 7.3.6 WITHOUT forced `allowedHosts` in rifty preview, plus a
+ * natural (zero-injection) guest HTTP server returning 404 / 500 / spoofed 503.
+ *
+ * Note on scope: iframe warmup below exercises `runPreviewFrameWarmup` (the
+ * core warmup state machine extracted from `PreviewPanel.tsx`) with the active
+ * controller's proven SW `transportErrorToken`, rather than mounting the full
+ * Solid `PreviewPanel` UI shell.
+ *
+ * Test 1 compares live real-Node Vite 7.3.6 against Chromium + rifty preview:
+ *  1. Disallowed Host (`blocked.example:<port>`, injected on BroadcastChannel
+ *     before `project.run().ready` because `synthesizePreviewUrl` always uses
+ *     `localhost:<port>` and Browser Fetch forbids custom `Host`) -> `run.ready`
+ *     resolves, and Playwright captures the real iframe navigation HTTP 403
+ *     response with exact raw `Uint8Array` body bytes matching the Node oracle.
+ *  2. Allowed Host (`localhost:<port>`) -> 200 OK HTML document in iframe
+ *     (accounting for ADR-0189 WebSocket bridge `<script>` injection in HTML).
+ *  3. Natural (zero-injection) cross-realm loopback `http.request` with
+ *     `Host: blocked.example:<port>` -> 403 verbatim parity with Node oracle.
+ *  4. Revoked preview after close -> SW 503 stamped with the SW's proven
+ *     per-SW-instance nonce, so warmup keeps polling (`probes > 1`) and stays
+ *     `unreachable` without navigating to the 503.
+ *
+ * Test 2 (zero BroadcastChannel patching): a guest Node HTTP server answering
+ * 404, 500, and unmarked/guest-spoofed 503 on `/` resolves `project.run().ready`,
+ * transitions warmup to `live`, and delivers exact raw bytes to the iframe.
+ */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { expect, test } from '@playwright/test';
+import { registryLockFile } from '../registry-locks/locks.ts';
+import { closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
+
+interface OracleReply {
+  readonly statusCode: number;
+  readonly statusMessage: string;
+  readonly contentType: string;
+  readonly vary: string;
+  readonly body: string;
+  readonly rawBytes: Uint8Array;
+}
+
+interface CapturedNavigationResponse {
+  readonly url: string;
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly bodyBytes: Uint8Array;
+}
+
+interface SnapshotFile {
+  readonly path: string;
+  readonly encoding: string;
+  readonly content: string;
+}
+
+interface BakedViteSnapshot {
+  readonly nodeModules: {
+    readonly directories?: readonly string[];
+    readonly files: readonly SnapshotFile[];
+  };
+}
+
+interface ViteDevServer {
+  readonly httpServer: { address(): { readonly port: number } | string | null };
+  listen(): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+async function freeLocalPort(): Promise<number> {
+  // Stay below Linux's ephemeral range (32768-60999) per traps.md host-oracle-ephemeral-port.
+  const base = 24_000 + ((process.pid * 37) % 4_000);
+  for (let offset = 0; offset < 200; offset += 1) {
+    const candidate = base + offset;
+    const bound = await new Promise<boolean>((resolvePort) => {
+      const probe = createTcpServer();
+      probe.once('error', () => resolvePort(false));
+      probe.listen(candidate, '127.0.0.1', () => {
+        probe.close(() => resolvePort(true));
+      });
+    });
+    if (bound) return candidate;
+  }
+  throw new Error('Could not find a free local port below 32768 for Node Vite oracle');
+}
+
+function sendNodeHttp(port: number, hostHeader: string): Promise<OracleReply> {
+  return new Promise((resolveReply, rejectReply) => {
+    const req = httpRequest(
+      { host: '127.0.0.1', port, path: '/', headers: { host: hostHeader } },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          resolveReply({
+            statusCode: res.statusCode ?? 0,
+            statusMessage: res.statusMessage ?? '',
+            contentType: String(res.headers['content-type'] ?? ''),
+            vary: String(res.headers.vary ?? ''),
+            body: buf.toString('utf8'),
+            rawBytes: new Uint8Array(buf),
+          });
+        });
+      },
+    );
+    req.on('error', rejectReply);
+    req.end();
+  });
+}
+
+async function runRealNodeViteOracle(blockedHost: string): Promise<{
+  readonly viteVersion: string;
+  readonly allowed: OracleReply;
+  readonly blocked: OracleReply;
+}> {
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-vite7-host-oracle-'));
+  let server: ViteDevServer | null = null;
+  try {
+    const raw = gunzipSync(
+      readFileSync(resolve('apps/playground/public/snapshots/vite-node-modules.json.gz')),
+    ).toString('utf8');
+    const snapshot = JSON.parse(raw) as BakedViteSnapshot;
+    for (const relDir of snapshot.nodeModules.directories ?? []) {
+      mkdirSync(join(dir, 'node_modules', relDir), { recursive: true });
+    }
+    for (const file of snapshot.nodeModules.files) {
+      if (file.path.startsWith('esbuild/')) continue;
+      const abs = join(dir, 'node_modules', file.path);
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(
+        abs,
+        file.encoding === 'base64'
+          ? Buffer.from(file.content, 'base64')
+          : Buffer.from(file.content, 'utf8'),
+      );
+    }
+    rmSync(join(dir, 'node_modules', 'esbuild'), { recursive: true, force: true });
+    symlinkSync(resolve('node_modules', 'esbuild'), join(dir, 'node_modules', 'esbuild'));
+    const vitePkg = JSON.parse(
+      readFileSync(join(dir, 'node_modules/vite/package.json'), 'utf8'),
+    ) as { readonly version: string };
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: 'vite-host-oracle', type: 'module' }),
+    );
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><h1>allowed-ok</h1>');
+
+    const port = await freeLocalPort();
+    const viteMod = (await import(
+      pathToFileURL(join(dir, 'node_modules/vite/dist/node/index.js')).href
+    )) as {
+      createServer(config: unknown): Promise<ViteDevServer>;
+    };
+    server = await viteMod.createServer({
+      root: dir,
+      configFile: false,
+      logLevel: 'silent',
+      optimizeDeps: { noDiscovery: true, include: [] },
+      server: { port, host: '127.0.0.1', strictPort: true },
+    });
+    await server.listen();
+    const allowed = await sendNodeHttp(port, `localhost:${String(port)}`);
+    const blocked = await sendNodeHttp(port, `${blockedHost}:${String(port)}`);
+    return { viteVersion: vitePkg.version, allowed, blocked };
+  } finally {
+    await server?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked request verbatim to preview iframe', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const blockedHost = 'blocked.example';
+  const oracle = await runRealNodeViteOracle(blockedHost);
+  expect(oracle.viteVersion).toBe('7.3.6');
+  expect(oracle.allowed.statusCode).toBe(200);
+  expect(oracle.blocked.statusCode).toBe(403);
+  expect(oracle.blocked.statusMessage).toBe('Forbidden');
+  expect(oracle.blocked.body).toContain('Blocked request');
+
+  await gotoHarness(page);
+
+  // Capture actual Chromium iframe navigation responses (status, headers, exact raw bytes).
+  const capturedNavs: CapturedNavigationResponse[] = [];
+  const pendingNavCaptures: Promise<void>[] = [];
+  page.on('response', (resp) => {
+    if (!resp.request().isNavigationRequest() || !resp.url().includes('/preview/')) return;
+    pendingNavCaptures.push(
+      (async () => {
+        const headers = await resp.allHeaders();
+        const buf = await resp.body();
+        capturedNavs.push({
+          url: resp.url(),
+          status: resp.status(),
+          statusText: resp.statusText(),
+          headers,
+          bodyBytes: new Uint8Array(buf),
+        });
+      })(),
+    );
+  });
+
+  const workspacePath = process.cwd().replaceAll('\\', '/');
+  const observed = await page.evaluate(
+    async ({ lockFile, previewPanelCoreUrl, swPkgUrl, blockedHost }) => {
+      type Preview = { readonly port: number; readonly url: string };
+      type TerminalRun = {
+        readonly exited: Promise<{ readonly code: number | null; readonly signal: string | null }>;
+      };
+      type Terminal = {
+        run(line: string): TerminalRun;
+        attach(cb: (chunk: string) => void): () => void;
+        close(): Promise<void>;
+      };
+      type ProjectRun = { readonly ready: Promise<Preview> };
+      type Project = {
+        run(): ProjectRun;
+        readonly terminals: { open(): Terminal };
+        close(): Promise<void>;
+      };
+      type Workbench = {
+        openProject(definition: unknown): Promise<Project>;
+        close(): Promise<void>;
+      };
+
+      const load = (url: string) => import(/* @vite-ignore */ url);
+      const { openWorkbench, projects } = (await load(
+        '/src/browser-unit/workbench-public-entry.ts',
+      )) as {
+        openWorkbench(options: unknown): Promise<Workbench>;
+        projects: { vite(options: unknown): unknown };
+      };
+      const { workbenchViteHostAssets: assets } = await load(
+        '/src/browser-unit/workbench-vite-host-assets.ts',
+      );
+      const { runPreviewFrameWarmup } = (await load(previewPanelCoreUrl)) as {
+        runPreviewFrameWarmup(url: string, host: unknown, cfg?: unknown): Promise<string>;
+      };
+      const { getSwTransportErrorToken } = (await load(swPkgUrl)) as {
+        getSwTransportErrorToken(controller: object | null | undefined): string | undefined;
+      };
+
+      const workbench = await openWorkbench({
+        deployment: {
+          workers: assets.workers,
+          serviceWorker: { url: '/sw.js', scope: '/' },
+          wasm: assets.wasm,
+          previewProbeTimeoutMs: 30_000,
+        },
+        packageAcquisition: { registryUrl: '/npm-registry' },
+        storage: { persistence: 'ephemeral' },
+      });
+
+      const origPostMessage = BroadcastChannel.prototype.postMessage;
+      try {
+        const project = await workbench.openProject(
+          projects.vite({
+            id: 'browser-unit-vite-blocked-host',
+            viteVersion: '7.3.6',
+            files: {
+              '/index.html': '<!doctype html><h1>allowed-ok</h1>',
+              '/vite.config.js':
+                'export default { optimizeDeps: { noDiscovery: true, include: [] } };\n',
+              ...lockFile,
+            },
+          }),
+        );
+
+        // Activate disallowed Host fault-injection BEFORE `project.run().ready` so we
+        // prove Workbench readiness itself resolves on Vite's real 403 Blocked request.
+        // (`synthesizePreviewUrl` always uses `localhost:<port>`, which Vite allows
+        // naturally; Browser Fetch forbids setting `Host` from page JS.)
+        let injectBlockedHost = true;
+        BroadcastChannel.prototype.postMessage = function (message: unknown) {
+          if (
+            injectBlockedHost &&
+            typeof message === 'object' &&
+            message !== null &&
+            (message as { type?: string }).type === 'request'
+          ) {
+            const req = message as {
+              url?: string;
+              headers?: Record<string, string>;
+            };
+            if (typeof req.url === 'string') {
+              const m = /^http:\/\/localhost:(\d+)(\/.*)?$/.exec(req.url);
+              if (m) {
+                const portStr = m[1]!;
+                const disallowedAuthority = `${blockedHost}:${portStr}`;
+                return origPostMessage.call(this, {
+                  ...req,
+                  url: req.url.replace(`localhost:${portStr}`, disallowedAuthority),
+                  headers: { ...(req.headers ?? {}), host: disallowedAuthority },
+                });
+              }
+            }
+          }
+          return origPostMessage.call(this, message);
+        };
+
+        const preview = await project.run().ready;
+        const swToken = getSwTransportErrorToken(navigator.serviceWorker.controller);
+
+        const fetchTimed = async (url: string) => {
+          const ac = new AbortController();
+          const timer = setTimeout(() => ac.abort(), 8_000);
+          try {
+            const response = await fetch(url, { cache: 'no-store', signal: ac.signal });
+            const rawBytes = Array.from(new Uint8Array(await response.arrayBuffer()));
+            return {
+              status: response.status,
+              statusText: response.statusText,
+              contentType: response.headers.get('content-type') ?? '',
+              vary: response.headers.get('vary') ?? '',
+              transportError: response.headers.get('x-rifty-preview-error'),
+              body: new TextDecoder().decode(new Uint8Array(rawBytes)),
+              rawBytes,
+            };
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+
+        const runWarmupIntoIframe = async (
+          url: string,
+          warmupTimeoutMs: number,
+          probeTimeoutMs = 2_000,
+        ) => {
+          let frame: HTMLIFrameElement | undefined = document.createElement('iframe');
+          document.body.append(frame);
+          let wake: (() => void) | null = null;
+          let probes = 0;
+          let completed503 = 0;
+          const observed503Markers: string[] = [];
+          try {
+            const phase = await runPreviewFrameWarmup(
+              url,
+              {
+                fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+                  probes += 1;
+                  const res = await fetch(input, init);
+                  if (res.status === 503) {
+                    completed503 += 1;
+                    const marker = res.headers.get('x-rifty-preview-error');
+                    if (marker) observed503Markers.push(marker);
+                  }
+                  return res;
+                },
+                currentFrame: () => frame,
+                remountFrame: () => {
+                  frame?.remove();
+                  frame = document.createElement('iframe');
+                  document.body.append(frame);
+                },
+                committed: () =>
+                  (frame?.contentWindow?.location.href ?? 'about:blank').includes(url),
+                armWake: () =>
+                  new Promise<void>((resolve) => {
+                    wake = resolve;
+                  }),
+                fireWake: () => wake?.(),
+                isAlive: () => true,
+                serviceWorker: navigator.serviceWorker,
+              },
+              {
+                warmupTimeoutMs,
+                warmupIntervalMs: 60,
+                probeTimeoutMs,
+                commitTimeoutMs: 4_000,
+                commitIntervalMs: 50,
+              },
+            );
+            return {
+              phase,
+              probes,
+              completed503,
+              observed503Markers,
+              href: frame?.contentWindow?.location.href ?? null,
+              heading: frame?.contentDocument?.querySelector('h1')?.textContent ?? null,
+              text: frame?.contentDocument?.body?.textContent ?? null,
+            };
+          } finally {
+            frame?.remove();
+          }
+        };
+
+        // 1. Disallowed Host (403) through SW fetch + core warmup + real iframe navigation.
+        const blockedFetch = await fetchTimed(preview.url);
+        const blockedIframe = await runWarmupIntoIframe(preview.url, 5_000);
+
+        // 2. Allowed Host (localhost:<port>, zero injection) through SW fetch + iframe.
+        injectBlockedHost = false;
+        BroadcastChannel.prototype.postMessage = origPostMessage;
+        const allowedUrl = `${preview.url}?__rifty_allowed_host=1`;
+        const allowedFetch = await fetchTimed(allowedUrl);
+        const allowedIframe = await runWarmupIntoIframe(allowedUrl, 5_000);
+
+        // 3. Natural (zero-injection) cross-realm loopback `http.request` with explicit Host.
+        const term = project.terminals.open();
+        let termOut = '';
+        term.attach((chunk) => {
+          termOut += chunk;
+        });
+        const loopbackScript = [
+          "const http = require('node:http');",
+          'function probe(hostHeader) {',
+          '  return new Promise((resolve, reject) => {',
+          `    const req = http.request({ host: '127.0.0.1', port: ${String(preview.port)}, path: '/', headers: { host: hostHeader } }, (res) => {`,
+          '      const chunks = [];',
+          "      res.on('data', (chunk) => { chunks.push(chunk); });",
+          "      res.on('end', () => { const buf = Buffer.concat(chunks); resolve({ statusCode: res.statusCode, statusMessage: res.statusMessage, contentType: res.headers['content-type'] ?? '', vary: res.headers.vary ?? '', body: buf.toString('utf8'), rawBytes: Array.from(buf) }); });",
+          '    });',
+          "    req.on('error', reject);",
+          '    req.end();',
+          '  });',
+          '}',
+          `Promise.all([probe('localhost:${String(preview.port)}'), probe('${blockedHost}:${String(preview.port)}')]).then((out) => console.log('__LOOPBACK__=' + JSON.stringify(out)));`,
+        ].join('\n');
+        const encoded = btoa(loopbackScript);
+        const termExit = await term.run(
+          `node -e "require('node:fs').writeFileSync('host-probe.cjs', Buffer.from('${encoded}', 'base64')); require('./host-probe.cjs')"`,
+        ).exited;
+        await term.close();
+
+        // 4. Negative control: after close, SW 503 carries the proven SW instance nonce
+        //    and warmup receives >= 2 completed 503s (not aborted timeouts) without navigating.
+        await project.close();
+        const revokedFetch = await fetchTimed(preview.url);
+        const revokedWarmup = await runWarmupIntoIframe(preview.url, 7_500, 4_000);
+
+        return {
+          previewUrl: preview.url,
+          swToken,
+          allowedFetch,
+          allowedIframe,
+          blockedFetch,
+          blockedIframe,
+          termExit,
+          termOut,
+          revokedFetch,
+          revokedWarmup,
+        };
+      } finally {
+        BroadcastChannel.prototype.postMessage = origPostMessage;
+        await workbench.close();
+      }
+    },
+    {
+      lockFile: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
+      previewPanelCoreUrl: `/@fs${workspacePath}/apps/playground/src/components/preview-panel-core.ts`,
+      swPkgUrl: `/@fs${workspacePath}/packages/service-worker/src/index.ts`,
+      blockedHost,
+    },
+  );
+
+  await Promise.all(pendingNavCaptures);
+
+  // Proven per-SW-activation random nonce is negotiated and non-empty.
+  expect(typeof observed.swToken).toBe('string');
+  expect(observed.swToken!.length).toBeGreaterThan(8);
+  expect(observed.swToken).not.toBe('sw');
+
+  // Disallowed Host (403) verbatim parity on the ACTUAL Playwright-captured iframe navigation response.
+  const blockedNav = capturedNavs.find(
+    (nav) => nav.url.endsWith(observed.previewUrl) && !nav.url.includes('__rifty_allowed_host=1'),
+  );
+  expect(blockedNav, `captured navs: ${capturedNavs.map((n) => n.url).join(', ')}`).toBeDefined();
+  expect(blockedNav!.status).toBe(oracle.blocked.statusCode);
+  expect(blockedNav!.headers['content-type']).toBe(oracle.blocked.contentType);
+  expect(blockedNav!.headers.vary).toBe(oracle.blocked.vary);
+  expect(blockedNav!.headers['x-rifty-preview-error']).toBeUndefined();
+  expect(Buffer.from(blockedNav!.bodyBytes).equals(Buffer.from(oracle.blocked.rawBytes))).toBe(
+    true,
+  );
+
+  // Disallowed Host (403) verbatim parity on SW fetch + core warmup + iframe DOM.
+  expect(observed.blockedFetch).toEqual({
+    status: oracle.blocked.statusCode,
+    statusText: oracle.blocked.statusMessage,
+    contentType: oracle.blocked.contentType,
+    vary: oracle.blocked.vary,
+    transportError: null,
+    body: oracle.blocked.body,
+    rawBytes: Array.from(oracle.blocked.rawBytes),
+  });
+  expect(observed.blockedIframe.phase).toBe('live');
+  expect(observed.blockedIframe.probes).toBe(1);
+  expect(observed.blockedIframe.text).toBe(oracle.blocked.body);
+
+  // Allowed Host (200) parity — ADR-0189 injects the loopback WebSocket bridge script into
+  // `text/html` preview responses, so the HTML document preserves the Vite payload plus that script.
+  expect(observed.allowedFetch.status).toBe(oracle.allowed.statusCode);
+  expect(observed.allowedFetch.statusText).toBe(oracle.allowed.statusMessage);
+  expect(observed.allowedFetch.contentType).toContain('text/html');
+  expect(observed.allowedFetch.transportError).toBeNull();
+  expect(observed.allowedFetch.body).toContain('<h1>allowed-ok</h1>');
+  expect(observed.allowedIframe.phase).toBe('live');
+  expect(observed.allowedIframe.heading).toBe('allowed-ok');
+
+  // Natural (zero-injection) cross-realm loopback http.request parity with Node oracle.
+  expect(observed.termExit).toEqual({ code: 0, signal: null });
+  const match = /__LOOPBACK__=(\[[^\n]+\])/.exec(observed.termOut);
+  expect(match, observed.termOut).not.toBeNull();
+  const [loopbackAllowed, loopbackBlocked] = JSON.parse(match![1]!) as [
+    Omit<OracleReply, 'rawBytes'> & { readonly rawBytes: number[] },
+    Omit<OracleReply, 'rawBytes'> & { readonly rawBytes: number[] },
+  ];
+  expect(loopbackAllowed.statusCode).toBe(oracle.allowed.statusCode);
+  expect(loopbackAllowed.statusMessage).toBe(oracle.allowed.statusMessage);
+  expect(loopbackBlocked).toEqual({
+    statusCode: oracle.blocked.statusCode,
+    statusMessage: oracle.blocked.statusMessage,
+    contentType: oracle.blocked.contentType,
+    vary: oracle.blocked.vary,
+    body: oracle.blocked.body,
+    rawBytes: Array.from(oracle.blocked.rawBytes),
+  });
+
+  // Revoked SW 503 carries the proven SW instance nonce and keeps warmup polling to unreachable.
+  expect(observed.revokedFetch.status).toBe(503);
+  expect(observed.revokedFetch.transportError).toBe(observed.swToken);
+  expect(observed.revokedWarmup.phase).toBe('unreachable');
+  expect(observed.revokedWarmup.completed503).toBeGreaterThanOrEqual(2);
+  expect(observed.revokedWarmup.observed503Markers.length).toBe(
+    observed.revokedWarmup.completed503,
+  );
+  expect(observed.revokedWarmup.observed503Markers.every((m) => m === observed.swToken)).toBe(true);
+  expect(observed.revokedWarmup.href).toBe('about:blank');
+});
+
+test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and spoofed 503 resolve run.ready and render verbatim in iframe', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gotoHarness(page);
+
+  const capturedNavs: CapturedNavigationResponse[] = [];
+  const pendingNavCaptures: Promise<void>[] = [];
+  page.on('response', (resp) => {
+    if (!resp.request().isNavigationRequest() || !resp.url().includes('/preview/')) return;
+    pendingNavCaptures.push(
+      (async () => {
+        const headers = await resp.allHeaders();
+        const buf = await resp.body();
+        capturedNavs.push({
+          url: resp.url(),
+          status: resp.status(),
+          statusText: resp.statusText(),
+          headers,
+          bodyBytes: new Uint8Array(buf),
+        });
+      })(),
+    );
+  });
+
+  const cases = [
+    {
+      port: 4414,
+      status: 404,
+      statusText: 'Not Found',
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+      body: 'upstream-404-not-found-body',
+    },
+    {
+      port: 4415,
+      status: 500,
+      statusText: 'Internal Server Error',
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+      body: 'upstream-500-error-body',
+    },
+    {
+      port: 4416,
+      status: 503,
+      statusText: 'Service Unavailable',
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        // Guest-spoofed header value must NOT fool the proven per-SW-instance nonce.
+        'x-rifty-preview-error': 'bridge',
+      },
+      body: 'upstream-503-guest-maintenance',
+    },
+  ] as const;
+
+  const workspacePath = process.cwd().replaceAll('\\', '/');
+  try {
+    const results = await page.evaluate(
+      async ({ fixtureUrl, previewPanelCoreUrl, cases }) => {
+        const fixture = await import(/* @vite-ignore */ fixtureUrl);
+        const { runPreviewFrameWarmup } = (await import(
+          /* @vite-ignore */ previewPanelCoreUrl
+        )) as {
+          runPreviewFrameWarmup(url: string, host: unknown, cfg?: unknown): Promise<string>;
+        };
+
+        const out: Array<{
+          readonly port: number;
+          readonly readyUrl: string;
+          readonly phase: string;
+          readonly probes: number;
+          readonly iframeText: string | null;
+        }> = [];
+
+        for (const c of cases) {
+          const serverJs = [
+            "import { createServer } from 'node:http';",
+            'createServer((_req, res) => {',
+            `  res.writeHead(${String(c.status)}, ${JSON.stringify(c.headers)});`,
+            `  res.end(${JSON.stringify(c.body)});`,
+            `}).listen(${String(c.port)}, () => console.log('READY:' + ${String(c.port)}));`,
+          ].join('\n');
+
+          await fixture.openSealedWorkbenchFixture({
+            workspaceId: `bu-natural-non2xx-${String(c.port)}`,
+            plan: {
+              kind: 'node-server',
+              id: 'scratch',
+              starterId: `bu-natural-non2xx-${String(c.port)}`,
+              templateId: `browser-unit:natural-non2xx-${String(c.port)}`,
+              files: {
+                '/package.json': JSON.stringify({ name: 'non2xx-guest', type: 'module' }),
+                '/server.js': serverJs,
+              },
+              firstMaterialization: { kind: 'install' },
+              entryPath: '/server.js',
+              port: c.port,
+            },
+          });
+
+          try {
+            const session = fixture.currentProject();
+            const handle = await session.run().ready;
+
+            let frame: HTMLIFrameElement | undefined = document.createElement('iframe');
+            document.body.append(frame);
+            let wake: (() => void) | null = null;
+            let probes = 0;
+            try {
+              const phase = await runPreviewFrameWarmup(
+                handle.url,
+                {
+                  fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => {
+                    probes += 1;
+                    return fetch(input, init);
+                  },
+                  currentFrame: () => frame,
+                  remountFrame: () => {
+                    frame?.remove();
+                    frame = document.createElement('iframe');
+                    document.body.append(frame);
+                  },
+                  committed: () =>
+                    (frame?.contentWindow?.location.href ?? 'about:blank').includes(handle.url),
+                  armWake: () =>
+                    new Promise<void>((resolve) => {
+                      wake = resolve;
+                    }),
+                  fireWake: () => wake?.(),
+                  isAlive: () => true,
+                  serviceWorker: navigator.serviceWorker,
+                },
+                {
+                  warmupTimeoutMs: 5_000,
+                  warmupIntervalMs: 60,
+                  probeTimeoutMs: 2_000,
+                  commitTimeoutMs: 4_000,
+                  commitIntervalMs: 50,
+                },
+              );
+              out.push({
+                port: c.port,
+                readyUrl: handle.url,
+                phase,
+                probes,
+                iframeText: frame?.contentDocument?.body?.textContent ?? null,
+              });
+            } finally {
+              frame?.remove();
+            }
+          } finally {
+            await fixture.closeSealedWorkbenchFixture();
+          }
+        }
+        return out;
+      },
+      {
+        fixtureUrl: sealedWorkbenchFixtureUrl,
+        previewPanelCoreUrl: `/@fs${workspacePath}/apps/playground/src/components/preview-panel-core.ts`,
+        cases,
+      },
+    );
+
+    await Promise.all(pendingNavCaptures);
+
+    for (let i = 0; i < cases.length; i += 1) {
+      const c = cases[i]!;
+      const r = results[i]!;
+      expect(r.readyUrl).toBe(`/preview/${String(c.port)}/`);
+      expect(r.phase).toBe('live');
+      expect(r.probes).toBe(1);
+      expect(r.iframeText).toBe(c.body);
+
+      const nav = capturedNavs.find((n) => n.url.endsWith(`/preview/${String(c.port)}/`));
+      expect(nav, `missing iframe nav for port ${String(c.port)}`).toBeDefined();
+      expect(nav!.status).toBe(c.status);
+      expect(Buffer.from(nav!.bodyBytes).equals(Buffer.from(c.body, 'utf8'))).toBe(true);
+      if (c.status === 503) {
+        expect(nav!.headers['x-rifty-preview-error']).toBe('bridge');
+      } else {
+        expect(nav!.headers['x-rifty-preview-error']).toBeUndefined();
+      }
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('[fault: provenance-lie] Chromium SW idle-thread restart rotates token under same controller and revoked 503 stays unreachable', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gotoHarness(page);
+
+  const workspacePath = process.cwd().replaceAll('\\', '/');
+  const swPkgUrl = `/@fs${workspacePath}/packages/service-worker/src/index.ts`;
+  const previewPanelCoreUrl = `/@fs${workspacePath}/apps/playground/src/components/preview-panel-core.ts`;
+  const port = 4429;
+
+  try {
+    // 1. Boot a quick node-server preview so the SW is proven and its initial token is cached.
+    const before = await page.evaluate(
+      async ({ fixtureUrl, swPkgUrl, port }) => {
+        const fixture = await import(/* @vite-ignore */ fixtureUrl);
+        const { getSwTransportErrorToken } = (await import(/* @vite-ignore */ swPkgUrl)) as {
+          getSwTransportErrorToken(controller: object | null | undefined): string | undefined;
+        };
+        await fixture.openSealedWorkbenchFixture({
+          workspaceId: 'bu-sw-restart-token-rotation',
+          plan: {
+            kind: 'node-server',
+            id: 'scratch',
+            starterId: 'bu-sw-restart-token-rotation',
+            templateId: 'browser-unit:sw-restart-token-rotation',
+            files: {
+              '/package.json': JSON.stringify({ name: 'sw-restart-guest', type: 'module' }),
+              '/server.js': [
+                "import { createServer } from 'node:http';",
+                `createServer((_req, res) => res.end('ok')).listen(${String(port)});`,
+              ].join('\n'),
+            },
+            firstMaterialization: { kind: 'install' },
+            entryPath: '/server.js',
+            port,
+          },
+        });
+        const handle = await fixture.currentProject().run().ready;
+        const tokenBefore = getSwTransportErrorToken(navigator.serviceWorker.controller);
+        (window as unknown as { __riftyCtrlBefore?: ServiceWorker | null }).__riftyCtrlBefore =
+          navigator.serviceWorker.controller;
+        await fixture.closeSealedWorkbenchFixture();
+        return { url: handle.url, tokenBefore };
+      },
+      { fixtureUrl: sealedWorkbenchFixtureUrl, swPkgUrl, port },
+    );
+    expect(typeof before.tokenBefore).toBe('string');
+    expect(before.tokenBefore!.length).toBeGreaterThan(8);
+
+    // 2. Stop the live SW thread via Chromium CDP (same controller identity, re-evaluates sw.js on next fetch).
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('ServiceWorker.enable');
+    await cdp.send('ServiceWorker.stopAllWorkers');
+    await cdp.detach();
+
+    // 3. Probe the revoked preview URL: restarted SW stamps a fresh token !== tokenBefore;
+    //    verifyPreviewUpstreamResponse refreshes via SW_PING and keeps warmup unreachable.
+    const after = await page.evaluate(
+      async ({ previewPanelCoreUrl, swPkgUrl, url }) => {
+        const { runPreviewFrameWarmup } = (await import(
+          /* @vite-ignore */ previewPanelCoreUrl
+        )) as {
+          runPreviewFrameWarmup(url: string, host: unknown, cfg?: unknown): Promise<string>;
+        };
+        const { getSwTransportErrorToken } = (await import(/* @vite-ignore */ swPkgUrl)) as {
+          getSwTransportErrorToken(controller: object | null | undefined): string | undefined;
+        };
+        const ctrlBefore = (window as unknown as { __riftyCtrlBefore?: ServiceWorker | null })
+          .__riftyCtrlBefore;
+        const sameController = navigator.serviceWorker.controller === ctrlBefore;
+        const cachedBeforeProbe = getSwTransportErrorToken(navigator.serviceWorker.controller);
+
+        let frame: HTMLIFrameElement | undefined = document.createElement('iframe');
+        document.body.append(frame);
+        let wake: (() => void) | null = null;
+        let completed503 = 0;
+        const observedMarkers: string[] = [];
+        try {
+          const phase = await runPreviewFrameWarmup(
+            url,
+            {
+              fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+                const res = await fetch(input, init);
+                if (res.status === 503) {
+                  completed503 += 1;
+                  const marker = res.headers.get('x-rifty-preview-error');
+                  if (marker) observedMarkers.push(marker);
+                }
+                return res;
+              },
+              currentFrame: () => frame,
+              remountFrame: () => {
+                frame?.remove();
+                frame = document.createElement('iframe');
+                document.body.append(frame);
+              },
+              committed: () => (frame?.contentWindow?.location.href ?? 'about:blank').includes(url),
+              armWake: () =>
+                new Promise<void>((resolve) => {
+                  wake = resolve;
+                }),
+              fireWake: () => wake?.(),
+              isAlive: () => true,
+              serviceWorker: navigator.serviceWorker,
+            },
+            {
+              warmupTimeoutMs: 7_500,
+              warmupIntervalMs: 60,
+              probeTimeoutMs: 4_000,
+              commitTimeoutMs: 4_000,
+              commitIntervalMs: 50,
+            },
+          );
+          const cachedAfterProbe = getSwTransportErrorToken(navigator.serviceWorker.controller);
+          return {
+            sameController,
+            cachedBeforeProbe,
+            cachedAfterProbe,
+            phase,
+            completed503,
+            observedMarkers,
+            href: frame?.contentWindow?.location.href ?? null,
+          };
+        } finally {
+          frame?.remove();
+        }
+      },
+      { previewPanelCoreUrl, swPkgUrl, url: before.url },
+    );
+
+    expect(after.sameController).toBe(true);
+    expect(after.cachedBeforeProbe).toBe(before.tokenBefore);
+    expect(after.completed503).toBeGreaterThanOrEqual(2);
+    expect(after.observedMarkers.length).toBeGreaterThanOrEqual(2);
+    expect(after.observedMarkers[0]).not.toBe(before.tokenBefore);
+    expect(after.cachedAfterProbe).toBe(after.observedMarkers[0]);
+    expect(after.phase).toBe('unreachable');
+    expect(after.href).toBe('about:blank');
+  } finally {
+    await closeOwner(page);
+  }
+});

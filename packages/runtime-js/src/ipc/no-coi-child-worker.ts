@@ -1,4 +1,4 @@
-import { inheritPageHeapSizeLimit } from '@riftydev/io';
+import { type PageMemory, inheritPageMemory } from '@riftydev/io';
 import {
   type KernelProcessSpec,
   type KernelSyncApi,
@@ -39,7 +39,7 @@ import { installNodeRuntime } from './node-runtime.ts';
 import { installRemoteSyncFs } from './sync-rpc-fs.ts';
 
 export interface NoCoiChildInit {
-  readonly pageHeapSizeLimit?: number;
+  readonly pageMemory?: PageMemory;
   readonly type: 'no-coi-child-init';
   readonly transport: NoCoiChildTransport;
   readonly pid: number;
@@ -140,7 +140,7 @@ export function installNoCoiChildWorker(
           }
         : {};
       publishKernelProcessSpec(spec);
-      inheritPageHeapSizeLimit(init.pageHeapSizeLimit);
+      inheritPageMemory(init.pageMemory);
       await installNodeRuntime(spec, fetch);
       const proc = (globalThis as unknown as { process: NodeProcess }).process;
       setActiveNodeProcessBootstrap(proc, true);

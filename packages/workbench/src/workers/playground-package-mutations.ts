@@ -23,7 +23,7 @@ function equalBytes(left: Uint8Array | null, right: Uint8Array | null): boolean 
 function bareInstall(typed: readonly string[]): boolean {
   const args = takeLogLevel(typed).rest;
   if (!['install', 'i', 'add'].includes(args[0] ?? '')) return false;
-  const parsed = parseNpmInstallRequest(args.slice(1));
+  const parsed = parseNpmInstallRequest(args.slice(1), 'install');
   return parsed.status === 'ready' && parsed.request.packageSpecs.length === 0;
 }
 

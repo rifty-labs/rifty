@@ -4,14 +4,15 @@ status: draft
 title: node:sqlite unwired DatabaseSync/StatementSync members
 created: 2026-06-08
 why: Members off the opencode boot/query path are unimplemented (loud NotImplementedError)
-user_story: As a developer using `node:sqlite`, I want to call `DatabaseSync.function()`/`aggregate()`/`location()`, read `StatementSync.expandedSQL`/`sourceSQL`, or use `createSession()`/`loadExtension()`, but today each throws `NotImplementedError` — sql.js-backable ones unwired, session/extension absent from the prebuilt WASM.
+user_story: As a developer using `node:sqlite`, I want `createSession()`, `serialize()`, `loadExtension()`, a window `aggregate` or `StatementSync.expandedSQL`/`sourceSQL`, but today they throw `NotImplementedError` or are absent.
 sources: [ADR-0065 D4]
+code: [packages/net/src/sqlite/database-sync.ts, packages/net/src/sqlite/custom-functions.ts, packages/net/src/sqlite/statement-sync.ts]
 ---
 ## Context
-Several `DatabaseSync`/`StatementSync` members are ❌ — not on opencode's boot/query path, so unimplemented and throwing a directed `NotImplementedError` (never a faked value, ADR-0065 D4): `DatabaseSync.location()`, `function()`, `aggregate()`, `createSession()`, `applyChangeset()`, `enableLoadExtension()`/`loadExtension()`; `StatementSync.expandedSQL` / `sourceSQL`. `location`/`function`/`aggregate`/`expandedSQL`/`sourceSQL` are wireable on sql.js when added; `createSession`/`applyChangeset` (session ext) and `loadExtension` (loadable extensions) are unsupported in the prebuilt WASM build.
+`function`, `aggregate` and `location` work. Present and throwing by name: `createSession`, `applyChangeset`, `enableLoadExtension`, `loadExtension`, `enableDefensive`, `createTagStore`, `serialize`, `deserialize`, `setAuthorizer`, `StatementSync#setAllowUnknownNamedParameters`, and `aggregate` with `inverse` (the WASM exports no `sqlite3_create_window_function`). Absent: `StatementSync#expandedSQL`/`sourceSQL`, `DatabaseSync#isOpen`/`isTransaction`/`limits`, the module's `StatementSync`, `Session`, `constants`, `backup`.
 
 ## Options / Next
-Next (gated): wire each member when a consumer needs it — the sql.js-backable ones (`location`, `function`, `aggregate`, `expandedSQL`, `sourceSQL`) are straight additions; the session/extension members need a WASM build that includes them (or stay permanently out of scope). Each addition lands with a compat-matrix flip and a parity case.
+Next (gated): wire each member when a consumer needs it, with a compat row and a parity case. `expandedSQL`, `sourceSQL`, `isOpen` and `createTagStore` need no engine change; sessions, extensions, `serialize`, `setAuthorizer` and `inverse` need exports the WASM build lacks.
 
 ## Reversibility
-REVERSIBLE for the sql.js-backable members (additive on net surface). IRREVERSIBLE for session/loadExtension if they require a custom WASM build. Parked behind verified need; loud-throw is the recorded scope.
+REVERSIBLE for members the present WASM backs. A WASM rebuild is IRREVERSIBLE.

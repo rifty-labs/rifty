@@ -1,15 +1,17 @@
 ---
 area: shell
 status: draft
-title: Shell parameter expansion (`${VAR:-default}`, `${#VAR}`, `${VAR%suf}` …)
+title: Expansions a line refuses run as bash's
 created: 2026-06-08
-why: only plain `${NAME}` supported; advanced POSIX forms throw from tokenizer
-user_story: As a developer at the rifty shell prompt, I want `${VAR:-default}`, `${#VAR}`, `${VAR%suf}` in my scripts/package.json commands, but today any non-bare `${…}` throws `unsupported variable expansion form` from the tokenizer.
-sources: []
+why: "`$'…'`, arrays, `${!x}`, `${x@Q}`, `$$`, `$!` and `$-` refuse the whole line by name"
+user_story: As a developer at the rifty shell prompt, I want `IFS=$'\n'` and `files=(src/*.ts)` to work, but today the line throws `NotImplementedError`.
+sources: [packages/shell/fixtures/bash/command-lines-bash-5.json, docs/public/compat/shell.md]
+code: [packages/shell/src/word-syntax.ts, packages/shell/src/expansion.ts]
 ---
+
 ## Context
-m10-tooling ❌. Tokenizer supports `$VAR` / `${NAME}` only; any `${…}` that isn't a bare name throws `shell.tokenize: unsupported variable expansion form: ${…} — only ${NAME} is supported` (tokenize.ts:50). Loud, not silent. Missing: `${VAR:-default}` / `${VAR:=}` / `${VAR:?}` / `${#VAR}` (length) / `${VAR%suf}` `${VAR#pre}` (trim) / `${VAR/…/…}` (substitute).
-## Options / Next
-Deferred. Next when needed: extend expandVarAt to parse the `${name<op><word>}` grammar and evaluate per POSIX. `word` operands may themselves contain `$VAR` (recursive expand). Prioritise `:-` / `:=` / `#` / `%` (most common in real scripts/package.json scripts); defer pattern-substitution. Each form is a small, testable branch — add a parity case per form vs Node-less bash reference.
-## Reversibility
-REVERSIBLE — internal to packages/shell tokenizer; no new dep, no cross-package API. Pure additive parsing on a currently-throwing path.
+
+bash's readings: fixture rows `gap-parameter-*`, `gap-ansi-c`, `gap-array*`.
+Features `shell.parameter-expansion`, `shell.special-parameter`, `shell.ansi-c-quoting`, `shell.array`
+are refused at parse. Each form is one more part kind (`script-tree.ts`), read in `word-syntax.ts` and
+expanded in `expansion.ts`. `$$` comes with `kill` and `trap`; order the rest by the frequency corpus.

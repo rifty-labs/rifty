@@ -143,7 +143,7 @@ async function applied(profile: 'replay' | 'frozen') {
 }
 
 function npmInstall(...specs: string[]) {
-  const parsed = parseNpmInstallRequest(specs);
+  const parsed = parseNpmInstallRequest(specs, 'install');
   if (parsed.status !== 'ready') throw new Error(parsed.message);
   const context = {
     cwd: '/project',

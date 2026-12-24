@@ -1843,96 +1843,44 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     },
   );
 
-  it.each(OPTIONAL_PRINT_SPELLINGS)(
-    'keeps the post-terminator program transition a named no-child gap: %s',
-    async (option) => {
-      const processesBefore = globalProcessManager.snapshot();
-      const workers = installRealKernelWorkerBoundary();
-      const h = await harness(undefined, nodeCliPackageConfig);
-      h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-node-print-program' });
-
-      await h.runtime.handlePtyFrame({
-        type: 'pty:exec',
-        sid: 'terminal-node-print-program',
-        rid: 'run-node-print-program',
-        line: `node ${option} -- entry.cjs alpha -x`,
-        cols: 80,
-        rows: 24,
-        isTTY: true,
-      });
-
-      const stderr = h.frames
-        .filter(
-          (frame): frame is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
-            frame.type === 'pty:chunk' &&
-            frame.rid === 'run-node-print-program' &&
-            frame.stream === 'stderr',
-        )
-        .map((frame) => new TextDecoder().decode(frame.data))
-        .join('');
-      expect(stderr).toContain('Not implemented: workbench.node.print-program-context');
-      expect(workers).toHaveLength(0);
-      expect(globalProcessManager.snapshot()).toEqual(processesBefore);
-      expect(h.frames).toContainEqual(
-        expect.objectContaining({
-          type: 'pty:exit',
-          rid: 'run-node-print-program',
-          code: 1,
-          exit: { code: 1, signal: null },
-        }),
-      );
-      await h.runtime.close();
-    },
-  );
-
-  it.each(
-    NODE_EVAL_INPUT_TYPES.flatMap((inputType) =>
-      OPTIONAL_PRINT_SPELLINGS.map((option) => ({ inputType, option })),
-    ),
-  )(
-    'keeps an input-type post-terminator program transition in the named no-child gap: $inputType $option',
-    async ({ inputType, option }) => {
-      const processesBefore = globalProcessManager.snapshot();
-      const workers = installRealKernelWorkerBoundary();
-      const h = await harness(undefined, nodeCliPackageConfig);
+  it.each([
+    ['node -r ./pre.cjs entry.cjs a', ['-r', './pre.cjs'], ['a']],
+    ["node --require '' entry.cjs", ['--require', ''], []],
+    ['node -p -- entry.cjs alpha -x', ['-p'], ['alpha', '-x']],
+    ['node --input-type=commonjs --print= -- entry.cjs', ['--input-type=commonjs', '--print='], []],
+    [
+      'node --env-file=.env --no-warnings --max-old-space-size=4096 -C dev entry.cjs',
+      ['--env-file=.env', '--no-warnings', '--max-old-space-size=4096', '-C', 'dev'],
+      [],
+    ],
+    ['node --check entry.cjs', ['--check'], []],
+  ])('hands a program its options as spelled: %s', async (line, execArgv, args) => {
+    const workers = installRealKernelWorkerBoundary();
+    const h = await harness(undefined, nodeCliPackageConfig);
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 's' });
+    const running = Promise.resolve(
       h.runtime.handlePtyFrame({
-        type: 'pty:open',
-        sid: 'terminal-node-input-type-print-program',
-      });
-
-      await h.runtime.handlePtyFrame({
         type: 'pty:exec',
-        sid: 'terminal-node-input-type-print-program',
-        rid: 'run-node-input-type-print-program',
-        line: `node ${inputType} ${option} -- entry.cjs`,
+        sid: 's',
+        rid: 'r',
+        line,
         cols: 80,
         rows: 24,
         isTTY: true,
+      }),
+    );
+    try {
+      await vi.waitFor(() => expect(workers).toHaveLength(1));
+      expect(workers[0]?.spec()).toMatchObject({
+        argv: ['rifty', '/entry.cjs', ...args],
+        entry: { bootstrap: { payload: { launch: { kind: 'program', execArgv } } } },
       });
-
-      const stderr = h.frames
-        .filter(
-          (frame): frame is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
-            frame.type === 'pty:chunk' &&
-            frame.rid === 'run-node-input-type-print-program' &&
-            frame.stream === 'stderr',
-        )
-        .map((frame) => new TextDecoder().decode(frame.data))
-        .join('');
-      expect(stderr).toContain('Not implemented: workbench.node.print-program-context');
-      expect(workers).toHaveLength(0);
-      expect(globalProcessManager.snapshot()).toEqual(processesBefore);
-      expect(h.frames).toContainEqual(
-        expect.objectContaining({
-          type: 'pty:exit',
-          rid: 'run-node-input-type-print-program',
-          code: 1,
-          exit: { code: 1, signal: null },
-        }),
-      );
+    } finally {
+      workers[0]?.finish(0);
+      await Promise.allSettled([running]);
       await h.runtime.close();
-    },
-  );
+    }
+  });
 
   it.each([
     {
@@ -2197,23 +2145,10 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
   });
 
   it.each([
-    'node -r preload.cjs -p 1',
-    'node --require preload.cjs -p 1',
-    'node --require=preload.cjs -p 1',
-    'node --import preload.mjs -p 1',
-    'node --import=preload.mjs -p 1',
-    "node -r '' -p 1",
-    "node --require '' -p 1",
-    "node --import '' -p 1",
-    'node -r preload.cjs entry.cjs',
-    'node --require preload.cjs entry.cjs',
-    'node --require=preload.cjs entry.cjs',
-    'node --import preload.mjs entry.cjs',
-    'node --import=preload.mjs entry.cjs',
-    "node -r '' entry.cjs",
-    "node --require '' entry.cjs",
-    "node --import '' entry.cjs",
-  ])('keeps a valid Node preload form in its named no-child context gap: %s', async (line) => {
+    ['node --import ./hook.mjs entry.cjs', '--import'],
+    ['node --import=./hook.mjs -p 1', '--import'],
+    ['node --inspect-brk entry.cjs', '--inspect-brk'],
+  ])('names an option it cannot deliver, without a child: %s', async (line, option) => {
     const processesBefore = globalProcessManager.snapshot();
     const workers = installRealKernelWorkerBoundary();
     const h = await harness(undefined, nodeCliPackageConfig);
@@ -2238,7 +2173,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
       )
       .map((frame) => new TextDecoder().decode(frame.data))
       .join('');
-    expect(stderr).toContain('Not implemented: workbench.node.preload-context');
+    expect(stderr).toContain(`Not implemented: node.option.${option} `);
     expect(workers).toHaveLength(0);
     expect(globalProcessManager.snapshot()).toEqual(processesBefore);
     expect(h.frames).toContainEqual(
@@ -2341,107 +2276,6 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
       await h.runtime.close();
     },
   );
-
-  it.each([
-    "node --input-type=module -p '1'",
-    "node --input-type=module --print '1'",
-    "node --input-type=module --print=ignored '1'",
-    "node --input-type=module --print=not-the-source '1'",
-    "node --input-type=module --print= '1'",
-    "node --input-type=module -pe '1'",
-    'node --input-type=module -p',
-    'node --input-type=module --print',
-    'node --input-type=module --print=ignored',
-    'node --input-type=module --print=not-the-source',
-    'node --input-type=module --print=',
-    ...OPTIONAL_PRINT_SPELLINGS.map((option) => `node --input-type=module ${option} -- ''`),
-    "node --input-type=module-typescript -p 'const n: number = 1; n'",
-    ...OPTIONAL_PRINT_SPELLINGS.map(
-      (option) => `node --input-type=module-typescript ${option} -- ''`,
-    ),
-    "node --input-type=module -pe ''",
-    "node --input-type=module-typescript -pe ''",
-  ])('returns Node-shaped ESM print rejection without allocating a child: %s', async (line) => {
-    const processesBefore = globalProcessManager.snapshot();
-    const workers = installRealKernelWorkerBoundary();
-    const h = await harness(undefined, nodeCliPackageConfig);
-    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-node-esm-eval' });
-
-    await h.runtime.handlePtyFrame({
-      type: 'pty:exec',
-      sid: 'terminal-node-esm-eval',
-      rid: 'run-node-esm-eval',
-      line,
-      cols: 80,
-      rows: 24,
-      isTTY: true,
-    });
-
-    const stderr = h.frames
-      .filter(
-        (frame): frame is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
-          frame.type === 'pty:chunk' &&
-          frame.rid === 'run-node-esm-eval' &&
-          frame.stream === 'stderr',
-      )
-      .map((frame) => new TextDecoder().decode(frame.data))
-      .join('');
-    expect(stderr).toBe(
-      'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
-    );
-    expect(workers).toHaveLength(0);
-    expect(globalProcessManager.snapshot()).toEqual(processesBefore);
-    expect(h.frames).toContainEqual(
-      expect.objectContaining({ type: 'pty:exit', rid: 'run-node-esm-eval', code: 1 }),
-    );
-    await h.runtime.close();
-  });
-
-  it.each([
-    "node --input-type=commonjs-typescript -e 'const n: number = 1'",
-    "node --input-type=commonjs-typescript -p 'const n: number = 1; n'",
-    "node --input-type=commonjs-typescript -e ''",
-    "node --input-type=commonjs-typescript --eval ''",
-    "node --input-type=commonjs-typescript -pe ''",
-    ...OPTIONAL_PRINT_SPELLINGS.map(
-      (option) => `node --input-type=commonjs-typescript ${option} -- ''`,
-    ),
-    "node --input-type=module-typescript -e 'const n: number = 1'",
-    "node --input-type=module-typescript -e ''",
-    "node --input-type=module-typescript --eval ''",
-  ])('keeps explicit TypeScript eval as its named no-child context gap: %s', async (line) => {
-    const processesBefore = globalProcessManager.snapshot();
-    const workers = installRealKernelWorkerBoundary();
-    const h = await harness(undefined, nodeCliPackageConfig);
-    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-node-ts-eval' });
-
-    await h.runtime.handlePtyFrame({
-      type: 'pty:exec',
-      sid: 'terminal-node-ts-eval',
-      rid: 'run-node-ts-eval',
-      line,
-      cols: 80,
-      rows: 24,
-      isTTY: true,
-    });
-
-    const stderr = h.frames
-      .filter(
-        (frame): frame is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
-          frame.type === 'pty:chunk' &&
-          frame.rid === 'run-node-ts-eval' &&
-          frame.stream === 'stderr',
-      )
-      .map((frame) => new TextDecoder().decode(frame.data))
-      .join('');
-    expect(stderr).toContain('Not implemented: runtime-js.node-eval-typescript-context');
-    expect(workers).toHaveLength(0);
-    expect(globalProcessManager.snapshot()).toEqual(processesBefore);
-    expect(h.frames).toContainEqual(
-      expect.objectContaining({ type: 'pty:exit', rid: 'run-node-ts-eval', code: 1 }),
-    );
-    await h.runtime.close();
-  });
 });
 
 describe('Workbench project runtime', () => {
@@ -3056,43 +2890,36 @@ describe('Workbench project runtime', () => {
 });
 
 // A typed node file whose `#!` line gives node options (#938): the shell hands the host's `node`
-// `[...options, spelled]`; the host keeps its named gaps. Declared (live Node runs the file):
-// tests/integration/shell-argv-as-written.test.ts N1/M5 typed, compat shell.md ⚠️.
-describe('typed node file with node options in its #! line', () => {
-  it.each([
-    ['lnk', '../app.cjs', 1, '../app.cjs: Not implemented: workbench.node.preload-context\n'],
-    ['', './nw', 9, 'node: bad option: --no-warnings\n'],
-  ] as const)('from /%s: %s → the host gap', async (dir, line, code, stderr) => {
-    const h = await harness(undefined, nodeCliPackageConfig);
-    const put = (path: string, text: string) =>
-      h.authority.writeFileSync(`${ROOT}/${path}`, new TextEncoder().encode(text), 0o755);
-    h.authority.mkdirSync(`${ROOT}/real/dir`, { recursive: true });
-    h.authority.symlinkSync('real/dir', `${ROOT}/lnk`);
-    put('real/app.cjs', '#!/usr/bin/env -S node -C prod\nconsole.log(process.argv[1])\n');
-    put('app.cjs', 'console.log("ROOT app.cjs")\n');
-    put('nw', '#!/usr/bin/env -S node --no-warnings\nconsole.log(process.argv[1])\n');
-    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 's', cwd: `${ROOT}/${dir}` });
-    await h.runtime.handlePtyFrame({
+// `[...options, spelled]`.
+it('starts a typed node file with the node options of its #! line', async () => {
+  const workers = installRealKernelWorkerBoundary();
+  const h = await harness(undefined, nodeCliPackageConfig);
+  const text = '#!/usr/bin/env -S node --no-warnings -C prod\nconsole.log(process.argv[1])\n';
+  h.authority.writeFileSync(`${ROOT}/nw`, new TextEncoder().encode(text), 0o755);
+  h.runtime.handlePtyFrame({ type: 'pty:open', sid: 's' });
+  const running = Promise.resolve(
+    h.runtime.handlePtyFrame({
       type: 'pty:exec',
       sid: 's',
       rid: 'r',
-      line,
+      line: './nw a',
       cols: 80,
       rows: 24,
       isTTY: true,
-    });
-    const text = (stream: 'stdout' | 'stderr') =>
-      h.frames
-        .filter(
-          (f): f is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
-            f.type === 'pty:chunk' && f.stream === stream,
-        )
-        .map((f) => new TextDecoder().decode(f.data))
-        .join('');
-    expect([text('stdout'), text('stderr')]).toEqual(['', stderr]);
-    expect(h.frames).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r', code }));
-    await h.runtime.close();
+    }),
+  );
+  await vi.waitFor(() => expect(workers).toHaveLength(1));
+  expect(workers[0]?.spec()).toMatchObject({
+    argv: ['rifty', '/nw', 'a'],
+    entry: {
+      bootstrap: {
+        payload: { launch: { kind: 'program', execArgv: ['--no-warnings', '-C', 'prod'] } },
+      },
+    },
   });
+  workers[0]?.finish(0);
+  await running;
+  await h.runtime.close();
 });
 
 // K1 (#938): a node file named `-v` found on an empty PATH entry. Linux execs node with `-v` as

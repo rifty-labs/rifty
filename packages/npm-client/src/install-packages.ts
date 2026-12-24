@@ -36,8 +36,11 @@ export type PlacedPackage = NormalizedResolvedPackage & {
   /** The registry's name, where the directory's is an alias. */
   readonly registryName?: string;
   readonly resolved: string;
-  readonly integrity: string;
+  /** Null: installed, and neither the lock nor the registry tells it. */
+  readonly integrity: string | null;
   readonly hasInstallScript?: true;
+  /** Could not be downloaded and is on disk already: nothing of it is written. */
+  readonly isInstalled?: true;
   readonly installPath: string;
 };
 
@@ -149,7 +152,7 @@ export function warnLeftOut(
         readonly cpu?: string[];
         readonly os?: string[];
       };
-      const error = (to && dropped.get(to)) ?? unread.get(name);
+      const error = to?.version ? dropped.get(to) : unread.get(name);
       if (error !== undefined)
         console.warn(
           `optional dependency ${name}@${spec} of ${from.packageName} could not be installed: ${error instanceof Error ? error.message : error}`,
@@ -223,6 +226,8 @@ export interface DownloadFacts {
   readonly signal: AbortSignal | undefined;
   readonly hasRegistry: boolean;
   originOf(node: ArboristNode): TwinOrigin;
+  /** Whether `node_modules` has this package at its place. */
+  isInstalled(node: ArboristNode): Promise<boolean>;
 }
 
 export async function installPackages(
@@ -230,11 +235,12 @@ export async function installPackages(
   policy: PackagePolicy,
   npm: Npm,
   downloads: Downloads,
-  { signal, hasRegistry, originOf }: DownloadFacts,
+  { signal, hasRegistry, originOf, isInstalled }: DownloadFacts,
 ): Promise<InstallPackages> {
   const placed = placedPackages(root);
   const dropped = new Map(refusedPackages(root, policy, npm));
   const unpacked = new Map<ArboristNode, Unpacked>();
+  const installed = new Set<ArboristNode>();
   for (const node of placed) {
     if (dropped.has(node) || isSubstituted(node, policy)) continue;
     try {
@@ -243,11 +249,16 @@ export async function installPackages(
       throwIfAborted(signal);
       // A tarball that writes outside its package: no matter who can do without it.
       if ((error as { readonly code?: unknown }).code === 'EINVALIDPACKAGETAR') throw error;
+      const owner = substitutedBy(node, policy);
+      // npm downloads nothing it has. TODO(backlog: npm-client/installed-packages-are-fetched-again)
+      if (node.optional && !(owner && !node.integrity) && (await isInstalled(node))) {
+        installed.add(node);
+        continue;
+      }
       const patched = [...node.edgesIn].find(
         ({ from }) => twins.get(from.location)?.[node.name] && !isSubstituted(from, policy),
       )?.from;
       if (patched) throw companionError(`${patched.name}@${patched.version}`, node, error);
-      const owner = substitutedBy(node, policy);
       leaveOut(
         node,
         owner ? twinDownloadError(owner, originOf(node), hasRegistry, error) : error,
@@ -262,15 +273,16 @@ export async function installPackages(
   const ownTwins = new Set<string>();
   for (const node of kept) {
     const got = unpacked.get(node);
-    if (got !== undefined) {
+    if (got !== undefined || installed.has(node)) {
       const { name, packageName, version, location } = node;
       const asked = [...node.edgesIn].some(
         ({ from }) => twins.get(from.location)?.[name] === undefined,
       );
       if (!asked) ownTwins.add(location);
       const bin = normalizePackageBin(packageName, node.package.bin);
-      const { files, modes, integrity } = got;
-      recordIntegrity(lockfile, location, integrity);
+      const { files, modes } = got ?? { files: {}, modes: {} };
+      const { integrity } = got ?? node;
+      if (integrity) recordIntegrity(lockfile, location, integrity);
       packages.push({
         ...{ name, version, files, integrity, installPath: location, resolved: node.resolved! },
         dependencies: (node.package.dependencies ?? {}) as Record<string, string>,
@@ -278,6 +290,7 @@ export async function installPackages(
         ...(Object.keys(modes).length > 0 && { modes }),
         ...(bin && asked && { bin }),
         ...(hasScripts(node) && { hasInstallScript: true as const }),
+        ...(!got && { isInstalled: true as const }),
       });
       continue;
     }
@@ -286,9 +299,12 @@ export async function installPackages(
       throw new TypeError(`${node.location} has neither a tarball nor a substitute`);
     const twin = node.edgesOut.get(recipe.acquisition.name)?.to;
     const source = twin && unpacked.get(twin);
-    if (!twin || !source) throw new TypeError(`${node.location} has no twin in the tree`);
+    const integrity = source?.integrity ?? twin?.integrity;
+    if (!twin || !integrity || !(source || installed.has(twin)))
+      throw new TypeError(`${node.location} has no twin in the tree`);
     const projection = assertRegistryShadowProjection(recipe, twin.package, true);
-    assertTwinTarball(recipe, projection, source.files, `${twin.packageName}@${twin.version}`);
+    if (source)
+      assertTwinTarball(recipe, projection, source.files, `${twin.packageName}@${twin.version}`);
     const [asker] = [...node.edgesIn].sort((a, b) => (a.from.location < b.from.location ? -1 : 1));
     substitutions.push(
       attestBuiltinShadowSubstitution({
@@ -301,7 +317,7 @@ export async function installPackages(
         installPath: node.location,
         acquisition: {
           ...{ kind: 'registry', name: twin.packageName, version: twin.version },
-          ...{ resolved: twin.resolved!, integrity: source.integrity },
+          ...{ resolved: twin.resolved!, integrity },
           installPath: twin.location,
         },
       }),

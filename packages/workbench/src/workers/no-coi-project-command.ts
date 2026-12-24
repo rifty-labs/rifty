@@ -249,7 +249,7 @@ export async function runNoCoiProjectCommand(
     if (ctx.signal?.aborted) return 130;
     const twinSubstitution = await hooks.prepareTwins?.(
       ctx.cwd,
-      entry.kind === 'eval' ? undefined : entry.entryPath,
+      'entryPath' in entry ? entry.entryPath : undefined,
     );
     if (ctx.signal?.aborted) return 130;
     const launch = twinSubstitution ? { ...entry, twinSubstitution } : entry;
@@ -353,20 +353,6 @@ export async function runNoCoiProjectCommand(
         case 'usageError':
           ctx.stderr.write(invocation.message);
           return 9;
-        case 'badOption':
-          ctx.stderr.write(`node: bad option: ${invocation.flag}\n`);
-          return 9;
-        case 'evalModulePrintError':
-          ctx.stderr.write(
-            'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
-          );
-          return 1;
-        case 'evalTypeScript':
-          throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-        case 'preloadContext':
-          throw new NotImplementedError('workbench.node.preload-context');
-        case 'printProgram':
-          throw new NotImplementedError('workbench.node.print-program-context');
         case 'eval':
           return executeNode(
             { ...nodeEvalEntryOptions(invocation), vfs: hooks.fs, cwd: ctx.cwd },
@@ -375,9 +361,6 @@ export async function runNoCoiProjectCommand(
             ctx,
           );
         case 'entry': {
-          if (invocation.execArgv !== undefined) {
-            throw new NotImplementedError('workbench.node.preload-context');
-          }
           const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
           // `npm_execpath`: the same npm as by name.
           if (entryPath === NPM_CLI && !hooks.externalNpm)
@@ -385,7 +368,7 @@ export async function runNoCoiProjectCommand(
           return executeNode(
             { vfs: hooks.fs, entryPath, cwd: ctx.cwd },
             [entryPath, ...invocation.scriptArgs],
-            [],
+            invocation.execArgv ?? [],
             ctx,
           );
         }

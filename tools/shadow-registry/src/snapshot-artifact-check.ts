@@ -22,7 +22,7 @@ export interface CheckedDepSnapshot {
     readonly files: readonly SnapshotFile[];
   };
   readonly nodeModules: {
-    /** 2 = with links and permission bits (ADR-0596). */
+    /** 2: the tree has permission bits or links (ADR-0596). */
     readonly version: 1 | 2;
     readonly root: string;
     readonly files: readonly SnapshotFile[];

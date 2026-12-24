@@ -155,7 +155,7 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
   const { fs, flush, cachePrefix } = options;
   const { AbortController } = options.host ?? globalThis;
   const session = new AbortController();
-  // A lock can request many different versions. Match installer-walk's fetch concurrency.
+  // A lock can request many different versions. Same fetch concurrency as the installer's.
   const slots = new Semaphore(8, options.host?.Promise);
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();

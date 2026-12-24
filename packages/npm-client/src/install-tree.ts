@@ -172,6 +172,10 @@ function addTwins(
     const recipe = recipeOf(path, entry, policy);
     const wanted = twinsOf(path, entry, policy);
     if (Object.keys(wanted).length === 0) continue;
+    const bundled = [entry.bundleDependencies ?? []].flat().find((name) => name in wanted);
+    // npm leaves a bundled name as it is, so none of ours would ever be placed.
+    if (bundled !== undefined)
+      throw new NotImplementedError('npm-client.bundled-twin', `${path} brings its own ${bundled}`);
     twins.set(path, wanted);
     entry.dependencies = { ...entry.dependencies, ...wanted };
     for (const [name, version] of Object.entries(wanted))
@@ -246,16 +250,22 @@ async function fillBareEntries(
   placed: readonly ArboristNode[],
 ): Promise<boolean> {
   const bare = placed.filter(({ resolved, isLink }) => !resolved && !isLink);
-  await Promise.all(
-    bare.map(async ({ location, packageName, version }) => {
-      const manifest = await npm.manifest(packageName, version);
+  const filled = await Promise.all(
+    bare.map(async (node) => {
+      const { location, packageName, version, optional } = node;
+      const manifest = await npm.manifest(packageName, version).catch((error) => {
+        if (!optional) throw error;
+      });
+      // npm asks for none. It can stay where it is.
+      if (!manifest) return false;
       lock.packages[location] = {
         ...lockEntry(manifest, location),
         ...{ resolved: manifest._resolved!, integrity: manifest._integrity },
       };
+      return true;
     }),
   );
-  return bare.length > 0;
+  return filled.includes(true);
 }
 
 /** Entries of what is bundled in the tarballs, as npm finds it once they are unpacked: their paths. */

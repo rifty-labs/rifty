@@ -456,7 +456,7 @@ globalThis.onmessage = ({ data }) => {
     });
   });
 
-  it('rejects inherited eval execArgv before allocating a lossy worker thread', async () => {
+  it('a Worker of an eval inherits its launch options, the source among them (Node)', async () => {
     _resetThreadIdCounterForTests();
     const spawn = vi
       .spyOn(globalProcessManager, 'spawnWorker')
@@ -482,35 +482,16 @@ globalThis.onmessage = ({ data }) => {
     publishKernelEntryBootstrap(parentEntry.bootstrap ?? null);
     const parent = new NodeProcess();
     parent.execArgv.length = 0;
-    let worker: Worker | undefined;
-    let thrown: unknown;
 
     await withProcessGlobal(parent, async () => {
-      try {
-        worker = new Worker('/workspace/worker.mjs');
-      } catch (error) {
-        thrown = error;
-      }
+      const worker = new Worker('/workspace/worker.mjs');
       await Promise.resolve();
-      await worker?.terminate();
+      await worker.terminate();
     });
 
-    expect(thrown).toEqual(
-      expect.objectContaining({
-        name: 'NotImplementedError',
-        feature: 'worker_threads.Worker.execArgv',
-      }),
-    );
-    expect(spawn).not.toHaveBeenCalled();
-
-    publishKernelEntryBootstrap(null);
-    (globalThis as Coi).crossOriginIsolated = false;
-    writeFileSync('/worker-after-inherited-gap.js', ';');
-    const valid = new Worker('/worker-after-inherited-gap.js');
-    const exit = onceEvent(valid, 'exit');
-    expect(valid.threadId).toBe(1);
-    await exit;
-    expect(spawn).not.toHaveBeenCalled();
+    expect(spawn.mock.calls[0]?.[1]).toMatchObject({
+      entry: { bootstrap: { payload: { launch: { execArgv: ['-e', '42'] } } } },
+    });
   });
 
   it('carries an explicit execArgv as the worker-thread launch tokens (ADR-0449)', async () => {
@@ -980,14 +961,16 @@ function decodeOutput(chunk: unknown): string {
 }
 
 describe('worker_threads Node parity (threadId / online / terminate)', () => {
-  it('keeps unsupported eval and data-URL success paths loud', async () => {
-    expect(() => new Worker('parentPort.postMessage("ok")', { eval: true })).toThrow(
+  it('refuses an eval source without a realm of its own by name', () => {
+    expect(() => new Worker('0', { eval: true })).toThrow(
       expect.objectContaining({
         name: 'NotImplementedError',
-        feature: 'worker_threads.Worker.eval',
+        feature: 'worker_threads.Worker.eval.same-realm',
       }),
     );
+  });
 
+  it('keeps the data-URL success path loud', async () => {
     const worker = new Worker(new URL('data:text/javascript,0'));
     const error = onceEvent<NotImplementedError>(worker, 'error');
     const exit = onceEvent<number>(worker, 'exit');
@@ -1000,7 +983,7 @@ describe('worker_threads Node parity (threadId / online / terminate)', () => {
     expect(await exit).toBe(1);
   });
 
-  it('keeps the eval filename error ahead of the unsupported eval gap', () => {
+  it('refuses an eval entry that is not a string', () => {
     expect(() => new Worker(new URL('file:///w-eval.js'), { eval: true })).toThrow(
       expect.objectContaining({ code: 'ERR_INVALID_ARG_VALUE' }),
     );

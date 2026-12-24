@@ -42,9 +42,13 @@ Arborist's ideal tree alone is 0.35 s for 599 packages; the slow part is reify, 
   substitute cannot cover (no-COI), is picked again within its range.
 - **Optional** packages leave the disk with everything only they brought; the lock keeps them. A
   package needed by nobody but its own tarball stays, `extraneous`, as in npm.
+- **An optional package whose tarball does not come** stays when `node_modules` holds this name and
+  version at this place: npm would not have asked for it. A required one still fails the install
+  before the first write (backlog `npm-client/installed-packages-are-fetched-again`).
 
 Stricter than npm, on purpose: a tarball that writes outside its package fails the install across an
 optional edge too. Refused by name: a tree npm closes with a link (`npm-client.linked-package`),
+a package whose tarball bundles its own twin (`npm-client.bundled-twin`),
 `overrides` with nested or `$` values, `npm-shrinkwrap.json`, `yarn.lock`, locks v1/v2.
 
 Replaced: ADR-0042 (placement), ADR-0023 (which subgraph is resolved again), ADR-0051's correction of
