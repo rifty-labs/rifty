@@ -399,6 +399,17 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) => r.git('checkout', '-qb', 'f'),
     [p('origin', 'main:f/x'), p('-d', 'origin', 'f/x'), p('-u', 'origin', 'f'), p()],
   ],
+  'a branch where the server has a directory': [
+    (r) => r.git('push', '-q', 'origin', 'main:f/x').git('branch', 'f'),
+    [p('origin', 'main', 'f'), p('--porcelain', 'origin', 'f')],
+  ],
+  'a branch the server has, where a deleted one had its directory here': [
+    (r, up) => {
+      up.git('fetch', '-q', r.dir, 'main:f');
+      r.git('branch', 'f').mkdir('.git/refs/remotes/origin/f');
+    },
+    [p('-u', 'origin', 'f')],
+  ],
   'a refused branch with shallow in its name': [
     (r, up) => {
       r.git('branch', 'fix/shallow-copy');

@@ -198,6 +198,11 @@ async function send(
   const branch = dst.startsWith('refs/heads/') ? dst.slice('refs/heads/'.length) : undefined;
   const written = `refs/remotes/${remote ?? 'origin'}/${branch ?? dst}`;
   const tracks = remote !== undefined && branch !== undefined;
+  if (branch !== undefined && src !== undefined)
+    await clearRefDirectory(repo, branch, `refs/remotes/${remote ?? 'origin'}`).catch((error) => {
+      // A branch is in it: the server says whether both can be.
+      if ((error as { code?: unknown }).code !== 'ENOTEMPTY') throw error;
+    });
   if (status === 'up-to-date') {
     if (tracks) await git.writeRef({ ...repo, ref: written, value: oid as string, force: true });
     return ref;
@@ -205,8 +210,6 @@ async function send(
   const before = tracks
     ? undefined
     : await git.resolveRef({ ...repo, ref: written }).catch(missing);
-  if (branch !== undefined && src !== undefined)
-    await clearRefDirectory(repo, branch, `refs/remotes/${remote ?? 'origin'}`);
   try {
     await transport.send({
       url,
