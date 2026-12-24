@@ -333,6 +333,7 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r) =>
       r
         .git('config', 'remote.origin.push', 'HEAD:refs/for/main')
+        .git('config', '--add', 'remote.origin.push', 'refs/heads/ma*ain:refs/over/*lap')
         .git('config', '--add', 'remote.origin.push', '+refs/heads/m*n:refs/x/*-y')
         .git('config', '--add', 'remote.origin.push', 'refs/heads/main:never')
         .git('config', '--add', 'remote.origin.push', 'refs/tags/v1')
