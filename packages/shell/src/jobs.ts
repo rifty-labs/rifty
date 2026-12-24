@@ -17,8 +17,6 @@ export interface Job {
   /** Resolves once {@link exit} is set. */
   readonly done: Promise<void>;
   exit?: ProcessExit;
-  /** Waited for: {@link Jobs.forked} takes it off the list. */
-  told?: boolean;
 }
 
 const DESCRIPTIONS: Readonly<Record<number, string>> = Object.fromEntries(
@@ -72,21 +70,46 @@ export class Jobs {
   readonly #told = new Map<number, ProcessExit>();
   #current: Job | undefined;
   #previous: Job | undefined;
-  #outer: Jobs | undefined;
+  /** Waited for: {@link forked} takes them off the list. */
+  readonly waited = new Set<Job>();
+  /** Running when this shell was forked: another shell's children, not to be waited for. */
+  readonly foreign = new Set<Job>();
   /** `$!`. */
   last: number | undefined;
 
-  /** `outer`: of the shell a subshell was forked from; it lists those jobs, and waits for its own. */
-  constructor(outer?: Jobs) {
-    this.#outer = outer;
-    this.last = outer?.last;
+  /** What a fork of the shell has. */
+  copy(): Jobs {
+    const own = new Jobs();
+    for (const [id, job] of this.#jobs) {
+      own.#jobs.set(id, job);
+      if (!job.exit) own.foreign.add(job);
+    }
+    for (const [pid, exit] of this.#told) own.#told.set(pid, exit);
+    for (const job of this.waited) own.waited.add(job);
+    own.#current = this.#current;
+    own.#previous = this.#previous;
+    own.last = this.last;
+    return own;
+  }
+
+  /** A `( )`, a pipeline's stage, a job, every subshell of dash: `$!` alone stays. */
+  clear(): void {
+    this.#jobs.clear();
+    this.#told.clear();
+    this.#current = undefined;
+    this.#previous = undefined;
+  }
+
+  /** The statuses of jobs off the list. */
+  forget(): void {
+    this.#told.clear();
   }
 
   /** Its number: bash's after the last, dash's the first free. */
   add(job: Job, bash: boolean): number {
     this.forked(bash);
     const id = bash ? Math.max(0, ...this.#jobs.keys()) + 1 : this.#free();
-    this.#previous = this.own()
+    this.#previous = this.list()
       .filter((old) => !old.exit)
       .at(-1);
     this.#jobs.set(id, job);
@@ -101,9 +124,11 @@ export class Jobs {
    */
   forked(bash: boolean): void {
     if (bash) {
-      for (const job of this.own()) if (job.told) this.drop(job);
+      for (const job of this.list()) if (this.waited.has(job)) this.drop(job);
     } else if (this.#free() > this.#jobs.size) {
-      const waited = [...this.#jobs].filter(([, { told }]) => told).sort(([a], [b]) => a - b)[0];
+      const waited = [...this.#jobs]
+        .filter(([, job]) => this.waited.has(job))
+        .sort(([a], [b]) => a - b)[0];
       if (waited) this.drop(waited[1], true);
     }
   }
@@ -116,21 +141,11 @@ export class Jobs {
 
   /** The current job and the previous one: dash's are the newest, ended or not. */
   #marks(bash: boolean): readonly (Job | undefined)[] {
-    return bash ? [this.#current, this.#previous] : this.own().slice(-2).reverse();
+    return bash ? [this.#current, this.#previous] : this.list().slice(-2).reverse();
   }
 
-  own(): readonly Job[] {
+  list(): readonly Job[] {
     return [...this.#jobs.values()];
-  }
-
-  /** What `jobs` lists: in a bash pipeline or `$()` without jobs of its own, its shell's. */
-  seen(bash: boolean): Jobs {
-    return !bash || this.#jobs.size > 0 || !this.#outer ? this : this.#outer.seen(bash);
-  }
-
-  /** A `( )` or a job: it lists its own only. */
-  detach(): void {
-    this.#outer = undefined;
   }
 
   /** It is off the list; `wait <pid>` still answers unless `forgotten`. */
@@ -138,8 +153,9 @@ export class Jobs {
     if (job.exit && !forgotten) this.#told.set(job.pid, job.exit);
     for (const [id, each] of this.#jobs) if (each === job) this.#jobs.delete(id);
     if (job !== this.#current && job !== this.#previous) return;
-    const running = this.own().filter((each) => !each.exit);
-    if (job === this.#current) this.#current = this.#previous?.exit ? undefined : this.#previous;
+    const running = this.list().filter((each) => !each.exit);
+    if (job === this.#current) this.#current = this.#previous;
+    if (this.#current?.exit) this.#current = undefined;
     this.#current ??= running.at(-1);
     this.#previous = running.filter((each) => each !== this.#current).at(-1);
   }
@@ -149,17 +165,19 @@ export class Jobs {
   }
 
   byPid(pid: number): Job | undefined {
-    return this.own().find((job) => job.pid === pid);
+    return this.list().find((job) => job.pid === pid);
   }
 
-  /** `%n`, `%%`, `%+`, `%-` (bash: `%+` without a previous one), `%name`, `%?text`. */
+  /** `%n`, `%%`, `%+`, `%-` (bash: `%+` without a previous one); bash's `%name`, `%?text`. */
   find(spec: string, bash: boolean): Job | 'none' | 'ambiguous' {
     const text = spec.slice(1);
     const [current, previous] = this.#marks(bash);
     if (text === '' || text === '%' || text === '+') return current ?? 'none';
     if (text === '-') return previous ?? (bash ? current : undefined) ?? 'none';
     if (/^\d+$/u.test(text)) return this.#jobs.get(Number(text)) ?? 'none';
-    const found = this.own().filter(({ command }) =>
+    // dash without job control keeps no text of its jobs.
+    if (!bash) return 'none';
+    const found = this.list().filter(({ command }) =>
       text[0] === '?' ? command.includes(text.slice(1)) : command.startsWith(text),
     );
     return found.length > 1 ? 'ambiguous' : (found[0] ?? 'none');
@@ -170,7 +188,6 @@ export class Jobs {
     const id = [...this.#jobs].find(([, each]) => each === job)?.[0];
     const mark = '+-'[this.#marks(bash).indexOf(job)] ?? ' ';
     const status = statusOf(job, bash);
-    // dash without job control keeps no text of its jobs.
     if (!bash) return `${`[${id}] ${mark} ${withPid ? `${job.pid} ` : ''}${status}`.padEnd(33)}\n`;
     const pid = withPid ? `${job.pid} ` : ' ';
     return `[${id}]${mark} ${pid}${status.padEnd(27)}${job.command}${job.exit ? '' : ' &'}\n`;

@@ -114,7 +114,7 @@ const bashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number
       }
       if (job.exit) {
         // Nothing to signal, and it is on the list again.
-        job.told = false;
+        state.jobs.waited.delete(job);
         sent = true;
         continue;
       }
@@ -194,7 +194,7 @@ const dashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number
     let error: string | undefined;
     if (word[0] === '%') {
       const job = state.jobs.find(word, false);
-      if (typeof job === 'string') return refused(noJob(word, job));
+      if (typeof job === 'string') return refused(noJob(word));
       // Without job control its jobs lead no group, and a group is what dash signals here.
       error = 'No such process';
     } else if (/^\s*[+-]?\d+$/u.test(word)) error = send(host, Number(word), number ?? 15);
@@ -230,12 +230,10 @@ function dashListed(
   return 0;
 }
 
-const noJob = (word: string, why: 'none' | 'ambiguous'): string => {
-  if (why === 'ambiguous') return `${word}: ambiguous`;
-  return /^%[%+-]?$/u.test(word)
+const noJob = (word: string): string =>
+  /^%[%+-]?$/u.test(word)
     ? `No ${word === '%-' ? 'previous' : 'current'} job`
     : `No such job: ${word}`;
-};
 
 /** Deaths a waiting shell does not write of. */
 const QUIET: ReadonlySet<SignalName> = new Set<SignalName>(['SIGINT', 'SIGPIPE']);
@@ -246,60 +244,71 @@ export const wait: Builtin = async (call, host) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
   const { jobs } = state;
-  /** `by`: how the line names it. */
-  const finished = async (job: Job, by: 'one' | 'all' | 'ended'): Promise<number> => {
+  const finished = async (job: Job, named = true): Promise<number> => {
     await host.wait(job.done);
     const exit = job.exit!;
     const stderr = writerOf(fds, 2);
-    const loud = exit.signal !== null && !QUIET.has(exit.signal) && !job.told;
+    const again = jobs.waited.has(job);
+    const loud = exit.signal !== null && !QUIET.has(exit.signal) && !again;
     if (host.notices) stderr.write(jobs.line(job, bash));
     else if (bash && loud && exit.signal !== 'SIGTERM')
       report(`${job.pid} ${describe(exit.signal).padEnd(27)}${job.command}`);
-    else if (!bash && loud && by === 'one') stderr.write(`${describe(exit.signal)}\n`);
-    // Without a terminal a job waited for once by its name stays on the list, as all of dash's do.
-    if (bash && (host.notices || job.told || by !== 'one'))
-      jobs.drop(job, by === 'all' || (host.notices && by === 'ended'));
-    else job.told = true;
+    else if (!bash && loud && named) stderr.write(`${describe(exit.signal)}\n`);
+    // Without a terminal a job named stays on the list until the next `wait`, as all of dash's do.
+    if (bash) jobs.forked(bash);
+    if (bash && (host.notices || !named)) jobs.drop(job);
+    else if (!bash || !again) jobs.waited.add(job);
     return shellCommandExitCode(exit);
   };
   if (parsed.rest.length === 0) {
-    // bash forgets the jobs it waited for, those that had ended at a terminal only.
-    const running = new Set(jobs.own().filter((job) => !job.exit));
-    for (const job of jobs.own()) await finished(job, running.has(job) ? 'all' : 'ended');
+    for (const job of jobs.list()) {
+      // bash forgets them all, but without a terminal not `$!` that had ended by its turn.
+      const ended = job.exit !== undefined && job.pid === jobs.last && !jobs.waited.has(job);
+      const kept = bash && !host.notices && ended;
+      if (!kept && !jobs.foreign.has(job)) await finished(job, false);
+    }
+    if (bash) jobs.forget();
     return 0;
   }
-  let status = 0;
+  // A pid dash does not know changes no status.
+  let status = bash ? 0 : 127;
   for (const word of parsed.rest) {
+    let job: Job | undefined;
+    let pid: number;
     if (word[0] === '%') {
-      const job = jobs.find(word, bash);
-      if (typeof job !== 'string') status = await finished(job, 'one');
-      else if (!bash) {
-        report(`wait: ${noJob(word, job)}`);
-        return 2;
-      } else {
+      const found = jobs.find(word, bash);
+      if (typeof found === 'string') {
+        if (!bash) {
+          report(`wait: ${noJob(word)}`);
+          return 2;
+        }
         report(
-          job === 'none'
+          found === 'none'
             ? `wait: ${word}: no such job`
             : `wait: ${word.slice(1)}: ambiguous job spec`,
         );
         status = 127;
+        continue;
       }
+      job = found;
+      pid = found.pid;
     } else if (/^\s*\+?\d+$/u.test(word)) {
-      const pid = Number(word);
-      const job = jobs.byPid(pid);
-      const told = jobs.exitOf(pid);
-      if (job) status = await finished(job, 'one');
-      else if (told) status = shellCommandExitCode(told);
-      else {
-        if (bash) report(`wait: pid ${pid} is not a child of this shell`);
-        status = 127;
-      }
+      pid = Number(word);
+      job = jobs.byPid(pid);
     } else {
       report(
         bash ? `wait: \`${word}': not a pid or valid job spec` : `wait: Illegal number: ${word}`,
       );
       if (!bash) return 2;
       status = 1;
+      continue;
+    }
+    const told = jobs.exitOf(pid);
+    if (job && !jobs.foreign.has(job)) status = await finished(job);
+    else if (told) status = shellCommandExitCode(told);
+    else if (bash) {
+      report(`wait: pid ${pid} is not a child of this shell`);
+      status = 127;
     }
   }
   return status;
@@ -309,45 +318,50 @@ export const jobs: Builtin = (call, { bash }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
   const { flags, rest } = parsed;
-  const table = call.state.jobs.seen(bash);
-  const chosen: Job[] = [];
+  const table = call.state.jobs;
+  // The last of `-l` and `-p`.
+  const form = [...flags.keys()].at(-1);
+  const stdout = writerOf(call.fds, 1);
+  const print = (job: Job): void =>
+    stdout.write(form === 'p' ? `${job.pid}\n` : table.line(job, bash, form === 'l'));
+  /** Told of, an ended job leaves the list. */
+  const told = (job: Job): void => {
+    if (form !== 'p' && job.exit) table.drop(job, !bash);
+  };
+  if (rest.length === 0) {
+    // Those waited for go first, as when bash forks: none is the current one in what follows.
+    if (bash) table.forked(bash);
+    const all = table.list();
+    // dash: the newest first, and each leaves before the next line.
+    for (const job of bash ? all : [...all].reverse()) {
+      print(job);
+      if (!bash) told(job);
+    }
+    if (bash) all.forEach(told);
+    return 0;
+  }
   let status = 0;
   for (const word of rest) {
     const job = table.find(word[0] === '%' ? word : `%${word}`, bash);
-    if (typeof job !== 'string') chosen.push(job);
-    else if (bash) {
+    if (typeof job !== 'string') {
+      print(job);
+      told(job);
+    } else if (bash) {
       call.report(
         job === 'none' ? `jobs: ${word}: no such job` : `jobs: ${word}: ambiguous job spec`,
       );
       status = 1;
     } else {
-      call.report(`jobs: ${noJob(word, job)}`);
+      call.report(`jobs: ${noJob(word)}`);
       return 2;
     }
   }
-  const own = table === call.state.jobs;
-  // Those waited for go first, as when bash forks: none is the current one in what follows.
-  if (bash && own && rest.length === 0) table.forked(bash);
-  const all = rest.length > 0 ? chosen : table.own();
-  const stdout = writerOf(call.fds, 1);
-  // dash: the newest first.
-  // Told of, an ended job leaves the list, dash's before the next line; a subshell tells its own copy.
-  const tells = own && !flags.has('p');
-  for (const job of bash || rest.length > 0 ? all : [...all].reverse()) {
-    stdout.write(flags.has('p') ? `${job.pid}\n` : table.line(job, bash, flags.has('l')));
-    if (tells && !bash) told(table, [job], true);
-  }
-  if (tells && bash) told(table, all);
   return status;
 };
 
 /** An interactive bash tells of its ended jobs before the next prompt. */
 export function tell(table: Jobs, write: (text: string) => void): void {
-  const ended = table.own().filter((job) => job.exit);
+  const ended = table.list().filter((job) => job.exit);
   for (const job of ended) write(table.line(job, true));
-  told(table, ended);
-}
-
-function told(table: Jobs, of: readonly Job[], forgotten = false): void {
-  for (const job of of) if (job.exit) table.drop(job, forgotten);
+  for (const job of ended) table.drop(job);
 }

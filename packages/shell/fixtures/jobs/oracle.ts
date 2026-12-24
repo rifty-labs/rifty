@@ -40,8 +40,48 @@ export async function live(path: string, argv0: string, line: string): Promise<A
   }
 }
 
+/** What each kind of subshell has of its shell's list: all of it, or `$!` alone. */
+const ASK =
+  'jobs; kill -0 %1; echo $?; wait $e; echo $?; wait $p; echo $?; [ $! = $e ]; echo $?; kill %1; echo $?';
+const FORKS = [
+  `x=$(${ASK}); echo "$x"`,
+  `f() { ${ASK}; }; x=$(f); echo "$x"`,
+  `x=$( (${ASK}) ); echo "$x"`,
+  `x=$({ ${ASK}; } | cat); echo "$x"`,
+  `(${ASK})`,
+  `: | { ${ASK}; }`,
+  `{ (:); ${ASK}; } | cat`,
+  `f() { ${ASK}; }; f | cat`,
+  `eval '${ASK}' | cat`,
+  `{ ${ASK}; } & wait $!`,
+  'jobs | cat; : | jobs; command jobs | cat; X=1 jobs -p | wc -l; (jobs | cat); x=$(jobs | cat); echo "$x"',
+  'kill %1 | cat; wait $e | cat; x=$(kill %1 | cat); echo "$x"',
+  'x=$(sleep 0.01 & jobs; jobs); echo "$x"; jobs; jobs',
+  'jobs -p | while read q; do kill $q 2>/dev/null; done',
+].map((fork) => `sleep 0.5 & p=$!; false & e=$!; sleep 0.1; ${fork}; wait $p; echo $?`);
+
+/** What `wait` alone forgets. */
+const WAITS = [
+  'sleep 0.3 & sleep 0.1 & wait; wait $!; echo $?',
+  '(exit 3) & a=$!; (exit 4) & b=$!; sleep 0.1; wait $a; wait $b; kill -0 %1; echo $?; kill -0 %+; echo $?; wait %2; echo $?',
+  'false & a=$!; (exit 3) & b=$!; sleep 0.1; wait; wait $a; echo $?; wait $b; echo $?',
+  'false & a=$!; (exit 3) & b=$!; wait $a; wait $b; wait; wait $a; echo $?; wait $b; echo $?',
+  'false & a=$!; sleep 0.2 & b=$!; sleep 0.1; wait; wait $a; echo $?; wait $b; echo $?',
+  'sleep 0.2 & b=$!; false & a=$!; sleep 0.1; wait; jobs; wait $a; echo $?; wait $b; echo $?',
+  'false & a=$!; sleep 0.1; wait %1; wait; wait $a; echo $?',
+  'false & a=$!; sleep 0.1; jobs; wait; wait $a; echo $?',
+  'false & a=$!; sleep 0.1; wait; wait; wait $a; echo $?; wait; wait $a; echo $?',
+];
+
 /** Both shells take these; their answers differ from each other. */
 export const LINES = [
+  ...FORKS,
+  ...WAITS,
+  'false & sleep 0.1; jobs %1 %1; echo $?; true & sleep 0.1; jobs %1 %9 %1; echo $?',
+  'sleep 0.2 & jobs %sleep; echo $?; jobs %?ee; echo $?; kill -0 %sl; echo $?; wait %sleep; echo $?',
+  'sleep 0.2 & jobs -p -l | wc -w; jobs -l -p | wc -w; jobs -lp | wc -w; jobs -pl | wc -w',
+  '(exit 6) & b=$!; sleep 0.1; wait $b 999999; echo $?; wait 999999 $b; echo $?; wait $b %9; echo $?',
+  '! false & wait $!; echo $?; ! true | false & wait $!; echo $?; : && ! true & wait $!; echo $?',
   // The form agents write.
   'sleep 50 & PID=$!; kill $PID; wait $PID; echo "w=$?"',
   'sleep 50 & kill -9 $!; wait $!; echo "w=$?"',
@@ -168,6 +208,7 @@ export const SESSIONS: readonly (readonly string[])[] = [
   ],
   ['(sleep 50 & kill $!)', 'echo $?', 'jobs', '{ sleep 50 & }', 'kill -9 %1; wait %1'],
   ['false', '', 'echo $?'],
+  ['false & wait $!', 'wait', 'wait $!', 'echo $?'],
   ['sleep 0.1 & wait', 'wait $!', 'echo $?', 'false & p=$!; sleep 0.2; wait; wait $p', 'echo $?'],
   ['f() { sleep 50; echo no; }', 'f &', 'jobs', 'kill %1', gone(), 'jobs'],
   [

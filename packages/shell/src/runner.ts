@@ -212,6 +212,8 @@ export class Runner {
         s.inner = state.inner;
         if (this.bash && stage.kind !== 'simple') s.loops = 0;
         s.alone = true;
+        // bash's `jobs | …` lists the shell's, any other stage has none.
+        if (!asksJobs(stage)) s.jobs.clear();
         return this.command(stage, s, own, false);
       }, state);
       if (shellCommandExitCode(exit) !== 0) failed = exit;
@@ -230,6 +232,7 @@ export class Runner {
   private async subshell(run: (state: State) => Promise<void>, state: State): Promise<ProcessExit> {
     state.jobs.forked(this.bash);
     const own = state.clone();
+    if (!this.bash) own.jobs.clear();
     try {
       await run(own);
       return own.ended;
@@ -295,7 +298,7 @@ export class Runner {
       state.exit = await this.subshell((s) => {
         // `break` knows no loop outside `( )`; in dash it ends the subshell.
         if (this.bash) s.loops = 0;
-        s.jobs.detach();
+        s.jobs.clear();
         return this.list(command.body, s, own, false);
       }, state);
     } else if (command.kind === 'group') {
@@ -757,3 +760,7 @@ export class Runner {
 const reason = ({ message }: { readonly message: string }): string =>
   message.replace(/^shell: /u, '');
 const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;
+
+/** `jobs`, `command` or assignments before it or not. */
+const asksJobs = (stage: Command): boolean =>
+  stage.kind === 'simple' && stage.words.find(({ raw }) => raw !== 'command')?.raw === 'jobs';

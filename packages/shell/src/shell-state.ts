@@ -340,13 +340,7 @@ export class State {
   /** `here`: in the shell's own process, its random numbers and jobs the shell's. */
   clone(here = false): State {
     const { vars, exported, cwd, params, jobs } = this;
-    const own = new State(
-      new Map(vars),
-      new Set(exported),
-      cwd,
-      params,
-      here ? jobs : new Jobs(jobs),
-    );
+    const own = new State(new Map(vars), new Set(exported), cwd, params, here ? jobs : jobs.copy());
     for (const [name, each] of this.functions) own.functions.set(name, each);
     const { exit, tested, loops, returns, running, depth, level, frame, options } = this;
     own.computed = this.computed;
