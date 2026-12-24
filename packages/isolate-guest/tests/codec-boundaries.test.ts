@@ -108,8 +108,8 @@ describe('seeded UTF-8 flush boundaries vs Node', () => {
         }
   });
 
-  it('an ASCII run past a flush is read in flush-sized parts: one argument list never outgrows the stack', () => {
-    // Uncapped, one `fromCharCode` call over a 200 kB run already throws RangeError (V8 13.6).
+  it('an ASCII run past a flush, up to 1 MiB, answers as Node', () => {
+    // One `fromCharCode` call over a 200 kB run already throws RangeError (V8 13.6).
     for (const size of [FLUSH - 1, FLUSH, FLUSH + 1, 2 * FLUSH + 1, 1_048_579])
       for (const [lead, trail] of [
         ['', ''],
@@ -131,9 +131,9 @@ describe('seeded UTF-8 flush boundaries vs Node', () => {
   });
 });
 
-// Runs are scanned only for an input whose first KiB (after a dropped BOM) is half or more in ASCII runs
-// of 64 and up: the choice is made once per input. Both sides of it, and the shapes above behind an ASCII first KiB.
-describe('UTF-8 decode on both sides of its per-input choice vs Node', () => {
+// Leads of long or short ASCII runs (around half of a first KiB, after a BOM or not), leads unlike their bodies,
+// and the flush shapes above behind an ASCII first KiB (step 4's per-input choice, tried and removed: probe README).
+describe('UTF-8 decode of ASCII-led and short-run-led inputs vs Node', () => {
   const PROBE = 1024;
   function agree(bytes: Uint8Array, label: string): void {
     const view = input(bytes, 1 + (bytes.length % 2), bytes.length % 3 === 0);
@@ -204,7 +204,7 @@ describe('UTF-8 decode on both sides of its per-input choice vs Node', () => {
       }
   });
 
-  it('runs scanned after an ASCII first KiB: a short run at a flush, a long run across one, a cut sequence', () => {
+  it('after an ASCII first KiB: a short run at a flush, a long run across one, a cut sequence', () => {
     const lead = ascii(PROBE);
     for (const before of [32_700, 32_706, 32_740, 32_766, 32_767, 32_768])
       for (const run of [1, 2, 20, 63, 64, 65])

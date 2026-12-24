@@ -196,9 +196,8 @@ describe("the stdio sink's native encodes vs Node's Buffer.from", () => {
   });
 });
 
-// Long ASCII runs are read in place (a view over the input, `ASCII_RUN` and up): runs either side of
-// that length and of a flush (32 768 units), cut by a multi-byte or broken sequence, a BOM, an input
-// at an odd offset of a larger or shared buffer — one-shot and fatal, as Node decodes them.
+// ASCII runs either side of 64 bytes and of a flush (32 768 units), cut by a multi-byte or broken
+// sequence, a BOM, an input at an odd offset of a larger or shared buffer — one-shot and fatal, as Node decodes them.
 describe('guest UTF-8 decode of long ASCII runs vs Node', () => {
   const ascii = (rand: () => number, n: number) =>
     Array.from({ length: n }, () => 0x20 + Math.floor(rand() * 0x5f));
@@ -253,7 +252,7 @@ describe('guest UTF-8 decode of long ASCII runs vs Node', () => {
     }
   });
 
-  // A short run lands in the flush buffer: it must not run past it when the buffer is nearly full.
+  // A short run at the edge of the decoder's flush buffer.
   it('a short ASCII run after nearly a flush of other units answers as Node', () => {
     for (const before of [32_700, 32_706, 32_740, 32_766, 32_767, 32_768])
       for (const run of [2, 20, 63]) {

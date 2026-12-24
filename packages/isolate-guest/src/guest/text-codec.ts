@@ -18,20 +18,10 @@ const objectAssignPrimordial = Object.assign;
 const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array;
 const typedArrayLengthPrimordial = Object.getOwnPropertyDescriptor(TypedArrayPrototype, 'length')
   ?.get as (this: Uint8Array) => number;
-const typedArrayBufferPrimordial = Object.getOwnPropertyDescriptor(TypedArrayPrototype, 'buffer')
-  ?.get as (this: Uint8Array) => ArrayBufferLike;
-const typedArrayByteOffsetPrimordial = Object.getOwnPropertyDescriptor(
-  TypedArrayPrototype,
-  'byteOffset',
-)?.get as (this: Uint8Array) => number;
 const charCodeAt = (s: string, at: number): number =>
   reflectApplyPrimordial(charCodeAtPrimordial, s, [at]) as number;
 const lengthOf = (bytes: Uint8Array): number =>
   reflectApplyPrimordial(typedArrayLengthPrimordial, bytes, []) as number;
-const bufferOf = (bytes: Uint8Array): ArrayBufferLike =>
-  reflectApplyPrimordial(typedArrayBufferPrimordial, bytes, []) as ArrayBufferLike;
-const byteOffsetOf = (bytes: Uint8Array): number =>
-  reflectApplyPrimordial(typedArrayByteOffsetPrimordial, bytes, []) as number;
 
 const REPLACEMENT = 0xfffd;
 
@@ -105,15 +95,6 @@ const FLUSH = 0x8000;
 const units = new Uint16ArrayPrimordial(FLUSH + 1);
 const unitsBuffer = units.buffer;
 
-/** ASCII bytes in a row from which {@link decodeUtf8} reads them in place, not through {@link units}. */
-const ASCII_RUN = 64;
-/**
- * Leading bytes that decide, once per input, whether runs are scanned: half or more of them in runs
- * of {@link ASCII_RUN} and up. Text of short runs keeps the per-byte copy: scanning them is ~25 %
- * slower in a fresh isolate. Only the lead is read: a body unlike it decodes the same, at the lead's speed.
- */
-const PROBE = 1024;
-
 /** The first `w` buffered units as a string. */
 function flush(w: number): string {
   if (w === 0) return '';
@@ -140,14 +121,6 @@ export function decodeUtf8(bytes: Uint8Array, fatal: boolean, ignoreBOM: boolean
   if (!ignoreBOM && n >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) i = 3;
   let out = '';
   let w = 0;
-  const probe = n - i < PROBE ? n : i + PROBE;
-  let long = 0;
-  for (let j = i, run = 0; j < probe; j++) {
-    if ((bytes[j] as number) >= 0x80) run = 0;
-    else if (++run === ASCII_RUN) long += ASCII_RUN;
-    else if (run > ASCII_RUN) long++;
-  }
-  const scan = long * 2 >= probe - i;
   while (i < n) {
     if (w >= FLUSH) {
       out += flush(w);
@@ -155,28 +128,8 @@ export function decodeUtf8(bytes: Uint8Array, fatal: boolean, ignoreBOM: boolean
     }
     const b0 = bytes[i] as number;
     if (b0 < 0x80) {
-      if (!scan) {
-        units[w++] = b0;
-        i++;
-        continue;
-      }
-      let end = i + 1;
-      while (end < n && end - i < FLUSH && (bytes[end] as number) < 0x80) end++;
-      if (end - i < ASCII_RUN) {
-        // Never past the buffer: a short run lands whole after a flush.
-        if (w + (end - i) > FLUSH) {
-          out += flush(w);
-          w = 0;
-        }
-        for (; i < end; i++) units[w++] = bytes[i] as number;
-        continue;
-      }
-      // A long ASCII run: its bytes are its code units, read in place (no copy per byte).
-      out += flush(w);
-      w = 0;
-      const run = new Uint8ArrayPrimordial(bufferOf(bytes), byteOffsetOf(bytes) + i, end - i);
-      out += reflectApplyPrimordial(fromCharCodePrimordial, null, run as unknown as number[]);
-      i = end;
+      units[w++] = b0;
+      i++;
       continue;
     }
     let need: number;
