@@ -1,5 +1,4 @@
 import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
-import { turnListener } from '@riftydev/io/internal';
 import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
@@ -431,12 +430,12 @@ export function makeStdinReader(
   };
   Object.defineProperty(stdin, STDIN_FD, { value: fd });
   if (port) {
-    port.onmessage = turnListener((ev: MessageEvent): void => {
+    port.onmessage = (ev: MessageEvent): void => {
       const data = ev.data;
       if (typeof data === 'string' || data instanceof Uint8Array) push(data);
       else if (isStdinEofFrame(data)) end();
       else if (data?.kind === 'stdin:ready') pump();
-    });
+    };
     port.start();
   }
   return { stdin, push, end };

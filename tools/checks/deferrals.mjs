@@ -118,7 +118,7 @@ export const ALLOWED = [
     'rethrows, as uncaught, a throw inside a callback already delivered; reads, after every realm `error` listener, whether a guest canceled a fatal’s report (`event.defaultPrevented`)',
   ],
   [
-    'packages/runtime-js/src/builtins/process.ts',
+    'packages/runtime-js/src/builtins/next-tick.ts',
     1,
     'the tick queue’s drain; `nextTick` refuses before it',
   ],

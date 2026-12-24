@@ -13,7 +13,6 @@
  * matrix).
  */
 
-import { runTurn } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
@@ -624,7 +623,7 @@ export function installUnhandledErrorTrap(
         : typeof event.message === 'string'
           ? new Error(event.message)
           : new Error('Worker terminated by an uncaught error');
-    if (runTurn(() => handleRealmUncaughtError(reason))) return void event.preventDefault?.();
+    if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
     leaveNodeProcessFatalReport(reason, () => event.defaultPrevented === true);
   });
 }
@@ -644,7 +643,7 @@ export function installUnhandledRejectionTrap(
   target: RejectionTarget = self as unknown as RejectionTarget,
 ): void {
   target.addEventListener('unhandledrejection', (ev: RejectionEventLike) => {
-    if (runTurn(() => handleRealmUnhandledRejection(ev.reason, ev.promise))) ev.preventDefault?.();
+    if (handleRealmUnhandledRejection(ev.reason, ev.promise)) ev.preventDefault?.();
   });
 }
 

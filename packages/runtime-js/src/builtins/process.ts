@@ -14,7 +14,6 @@
  * real package breaks.
  */
 import type { SignalName } from '@riftydev/io';
-import { turnListener } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -471,7 +470,7 @@ export class NodeProcess extends EventEmitter {
     this.#ipcPort = port;
     // Browsers auto-start a port only with `addEventListener('message')`; using
     // `onmessage = …` requires an explicit `start()` (called below).
-    port.onmessage = turnListener((ev: MessageEvent): void => {
+    port.onmessage = (ev: MessageEvent): void => {
       const frame = this.#receiveControlFrame(ev.data);
       if (frame === null) return;
       if (frame.kind === 'ipc:message') {
@@ -491,7 +490,7 @@ export class NodeProcess extends EventEmitter {
       } else {
         this.#receiveProcessControl(frame);
       }
-    });
+    };
     port.start();
 
     // Flush frames buffered before the first listener. `newListener` fires BEFORE
@@ -537,10 +536,10 @@ export class NodeProcess extends EventEmitter {
   /** Control-only lane for a plain spawn: no public process.send/disconnect. */
   #wireControl(port: MessagePort): void {
     this.#ipcPort = port;
-    port.onmessage = turnListener((event: MessageEvent): void => {
+    port.onmessage = (event: MessageEvent): void => {
       const frame = this.#receiveControlFrame(event.data);
       if (frame !== null) this.#receiveProcessControl(frame);
-    });
+    };
     port.start();
   }
 
@@ -548,7 +547,7 @@ export class NodeProcess extends EventEmitter {
   #wireWorkerIpc(port: MessagePort): void {
     this.#ipcPort = port;
     this.#workerThread = true;
-    port.onmessage = turnListener((event: MessageEvent): void => {
+    port.onmessage = (event: MessageEvent): void => {
       const frame = this.#receiveControlFrame(event.data);
       if (frame === null) return;
       if (frame.kind === 'ipc:message') {
@@ -559,7 +558,7 @@ export class NodeProcess extends EventEmitter {
       } else {
         this.#receiveProcessControl(frame);
       }
-    });
+    };
     port.start();
   }
 

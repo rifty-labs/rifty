@@ -2,6 +2,7 @@
 import { installTickQueue, tickQueued } from '@riftydev/io/internal';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
+import { installTurnEvents } from '../internal/turn-events.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 import {
   dispatchUncaughtException,
@@ -65,6 +66,8 @@ const hops = installTickQueue({
   hold: refEventLoop,
   release: unrefEventLoop,
 });
+
+if (hops) installTurnEvents();
 
 function ensureDrainScheduled(): void {
   if (hops) tickQueued();

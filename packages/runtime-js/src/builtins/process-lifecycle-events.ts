@@ -4,7 +4,7 @@
  * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
-import { runTurn } from '@riftydev/io/internal';
+import { closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
@@ -626,12 +626,18 @@ export function runNodeCallback<A extends unknown[]>(
   callback: (...args: A) => unknown,
   ...args: A
 ): void {
+  if (turnMustWait(() => runNodeCallback(callback, ...args))) return;
+  const turn = openTurn();
+  let returned = false;
   try {
-    runTurn(() => callback(...args));
+    callback(...args);
+    returned = true;
   } catch (error) {
     queueMicrotaskPrimordial(() => {
       throw error;
     });
+  } finally {
+    closeTurn(turn, returned);
   }
 }
 

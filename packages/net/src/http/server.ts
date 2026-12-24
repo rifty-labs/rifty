@@ -16,7 +16,7 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
-import { runTurn, turnListener } from '@riftydev/io/internal';
+import { runTurn } from '@riftydev/io/internal';
 import { claimPort, releasePort } from '../cross-realm/port-claim.ts';
 import {
   addrInUseError,
@@ -211,7 +211,7 @@ export class HttpServer extends EventEmitter {
     this.upgradeChannels.push(channel);
   }
 
-  private onWebSocketBridgeMessage = turnListener((event: MessageEvent): void => {
+  private onWebSocketBridgeMessage = (event: MessageEvent): void => {
     const frame = event.data as WebSocketBridgeFrame;
     const channel = this.upgradeChannels.find((candidate) => candidate === event.currentTarget);
     if (!channel || this.boundAddress === null) return;
@@ -228,7 +228,7 @@ export class HttpServer extends EventEmitter {
     if (frame.type === 'close' && frame.from === 'client') {
       socket._receiveBridgeClose(frame.code ?? 1000, frame.reason ?? '');
     }
-  });
+  };
 
   private acceptUpgradeOpenFrame(channel: BroadcastChannel, frame: WebSocketBridgeFrame): void {
     if (this.boundAddress === null) return;
@@ -385,7 +385,7 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
     }
   };
 
-  const onMessage = turnListener((event: MessageEvent): void => {
+  const onMessage = (event: MessageEvent): void => {
     const frame = event.data as WebSocketBridgeFrame;
     if (!frame || frame.cid !== cid || opts.isAborted()) return;
     if (frame.type === 'open-ack' && !opened) {
@@ -427,7 +427,7 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
       socket._receiveBridgeClose(frame.code ?? 1000, frame.reason ?? '');
       cleanup();
     }
-  });
+  };
 
   for (const channel of channels) channel.addEventListener('message', onMessage);
   post({
@@ -532,13 +532,13 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
     );
   };
 
-  const onMessage = turnListener((event: MessageEvent): void => {
+  const onMessage = (event: MessageEvent): void => {
     if (opts.isAborted()) return;
     void normaliseNativeWebSocketMessage(event.data).then(
       (data) => socket._receiveBridgeMessage(data),
       (err) => socket.destroy(err as Error),
     );
-  });
+  };
 
   const onClose = (event: CloseEvent): void => {
     if (!opened) {

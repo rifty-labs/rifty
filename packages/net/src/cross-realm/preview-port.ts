@@ -23,7 +23,6 @@ import {
   decompressHost,
   normalizePreviewPrefix,
 } from '@riftydev/io';
-import { turnListener } from '@riftydev/io/internal';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
@@ -702,7 +701,7 @@ export function bridgeCrossRealmPreview(
     w.resolve(response);
   };
 
-  const onMessage = turnListener((event: MessageEvent): void => {
+  const onMessage = (event: MessageEvent): void => {
     const frame = event.data as PreviewPortFrame;
     // `request` is inbound to the worker; `claim`/`claim-deny` are the bind-claim
     // protocol (ADR-0186) on the same channel — none is a reply this bridge awaits.
@@ -795,7 +794,7 @@ export function bridgeCrossRealmPreview(
         settle(frame.requestId, waiter, plain(frame.message, 502));
         return;
     }
-  });
+  };
 
   channel.addEventListener('message', onMessage as unknown as EventListener);
 
@@ -936,7 +935,7 @@ export function dispatchCrossRealmLoopback(
       }, idleTimeoutMs);
     };
 
-    const onMessage = turnListener((event: MessageEvent): void => {
+    const onMessage = (event: MessageEvent): void => {
       const frame = event.data as PreviewPortFrame;
       // `request` is the outbound probe; `claim`/`claim-deny` belong to the
       // bind-claim protocol (ADR-0186) on the same channel — neither is ours.
@@ -1025,7 +1024,7 @@ export function dispatchCrossRealmLoopback(
           teardown();
           return;
       }
-    });
+    };
 
     channel.addEventListener('message', onMessage as unknown as EventListener);
     timer = setTimeout(() => {

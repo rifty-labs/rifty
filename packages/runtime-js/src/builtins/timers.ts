@@ -1,7 +1,12 @@
 /** Node timers, scheduled one host turn at a time. */
 import { primordials } from '@riftydev/io';
-import { enterTurn } from '@riftydev/io/internal';
-import { installedProxyIdentity, timeoutInspect } from '@riftydev/io/internal';
+import {
+  closeTurn,
+  installedProxyIdentity,
+  openTurn,
+  timeoutInspect,
+  turnMustWait,
+} from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -62,8 +67,7 @@ export function createTimerScope(child?: ChildTimers) {
   const known: Record<string, Timeout> = create(null);
   const scope = {
     child,
-    dispatch: (timer: Timeout) =>
-      enterTurn(() => (child ? child.invoke(() => fire(timer)) : fire(timer))),
+    dispatch: child ? (timer: Timeout) => child.invoke(() => fire(timer)) : fire,
     known,
     armed: new SafeSet<Timeout>(),
     refs: 0,
@@ -287,6 +291,7 @@ class Timeout {
     function createDispatch() {
       return (timer: Timeout) => {
         const scope = timer.#scope;
+        if (turnMustWait(() => scope.dispatch(timer))) return;
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
@@ -297,11 +302,14 @@ class Timeout {
         const start = timer._repeat ? trunc(now()) : undefined;
         const previous = scope.currentId;
         scope.currentId = timer.#id;
+        const turn = openTurn();
+        let returned = false;
         try {
           const args = timer._timerArgs;
           if (args === undefined && typeof callback !== 'function')
             throw new primordials.TypeError('timer._onTimeout is not a function');
           reflectApply(callback, timer, args === undefined ? [] : args);
+          returned = true;
         } finally {
           scope.currentId = previous;
           const repeat = timer._repeat;
@@ -309,6 +317,7 @@ class Timeout {
             timer._idleTimeout = repeat;
             timer.#arm(trunc(repeat), start);
           } else if (timer.#raw === undefined) destroy(timer);
+          closeTurn(turn, returned);
         }
       };
     }
@@ -403,10 +412,14 @@ const immediates = new Map<number, { handle: Immediate; args: unknown[] }>();
 function runImmediate(item: { handle: Immediate; args: unknown[] }): void {
   const callback = item.handle._onImmediate;
   if (callback === null) return;
+  const turn = openTurn();
+  let returned = false;
   try {
     reflectApply(callback, item.handle, item.args);
+    returned = true;
   } finally {
     item.handle._onImmediate = null;
+    closeTurn(turn, returned);
   }
 }
 let nextImmediateId = 1;
@@ -427,7 +440,7 @@ const unrefImmediateHost = nativeImmediatePort?.unref?.bind(nativeImmediatePort)
 /** One host turn per immediate, bound to its id: a cleared immediate's turn runs nothing. */
 function runImmediateTurn(id: number): void {
   const item = immediates.get(id);
-  if (item === undefined) return;
+  if (item === undefined || turnMustWait(() => runImmediateTurn(id))) return;
   immediates.delete(id);
   keepaliveUnref();
   if (immediates.size === 0) unrefImmediateHost?.();
@@ -437,8 +450,7 @@ function runImmediateTurn(id: number): void {
 }
 
 if (channel) {
-  channel.port1.onmessage = (event: MessageEvent<number>) =>
-    enterTurn(() => runImmediateTurn(event.data));
+  channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
   unrefImmediateHost?.();
 }
 
@@ -451,9 +463,9 @@ export function setImmediate(
   immediates.set(id, { handle, args });
   if (immediates.size === 1) refImmediateHost?.();
   keepaliveRef();
-  if (hostSetImmediate) hostSetImmediate(() => enterTurn(() => runImmediateTurn(id)));
+  if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
   else if (channel) channel.port2.postMessage(id);
-  else hostSetTimeout(() => enterTurn(() => runImmediateTurn(id)), 0);
+  else hostSetTimeout(() => runImmediateTurn(id), 0);
   return handle;
 }
 
@@ -516,12 +528,17 @@ export function pollCallbackQueue(): (run: () => void) => void {
     postTask(
       () => {
         keepaliveUnref();
-        if (isActiveProcessExiting()) return;
+        if (isActiveProcessExiting() || turnMustWait(run)) return;
+        const turn = openTurn();
+        let returned = false;
         try {
-          enterTurn(run);
+          run();
+          returned = true;
         } catch (error) {
           // A task's throw would be a rejection.
           reportError(error);
+        } finally {
+          closeTurn(turn, returned);
         }
       },
       { priority: 'user-blocking' },

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { NodeFileProgram } from './node-file-programs.ts';
 
 // Unit runtime-js/next-tick-order-as-node: `process.nextTick` against promise jobs. Node v24.16.0
@@ -227,6 +228,8 @@ const source = (name: string): string => {
 const recorded = (p: NextTickOrderProgram): string =>
   `${p.direct ? p.node.split(',').join('\n') : p.node}\n${p.nodeWitness === undefined ? '' : `witness=${p.nodeWitness}\n`}`;
 
+const LOOP_ENTRIES = readFileSync(new URL('./loop-entries.cjs', import.meta.url), 'utf8');
+
 /** `node main.js` rows of the node-file carrier (Workbench, SDK): `next-tick-<name>`. */
 export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
   ...nextTickOrderPrograms.map((p) => ({
@@ -242,23 +245,29 @@ export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
     argv: ['main.mjs'],
     nodeStdout: 'p,t\n',
   },
+  { name: 'loop-entries', files: { 'loop-entries.cjs': LOOP_ENTRIES }, argv: ['loop-entries.cjs'] },
 ];
 
 /** Four rows, each in its own `worker_threads` Worker / child process: the COI host only (no-COI has neither). */
-export const nextTickCoiNodeFilePrograms: readonly NodeFileProgram[] = (
-  ['worker', 'child'] as const
-).map((kind) => ({
-  name: `next-tick-in-${kind}`,
-  files: {
-    'main.js': RUN_IN(kind),
-    ...Object.fromEntries(
-      ['top-tick-first', 'in-promise-job', 'after-await', 'timer'].map((n) => [
-        `${n}.js`,
-        source(n),
-      ]),
-    ),
+export const nextTickCoiNodeFilePrograms: readonly NodeFileProgram[] = [
+  {
+    name: 'loop-entries-processes',
+    files: { 'loop-entries.cjs': LOOP_ENTRIES },
+    argv: ['loop-entries.cjs', 'processes'],
   },
-  argv: ['main.js'],
-  nodeStdout:
-    'top-tick-first=t,p in-promise-job=p1,p2,p3,t after-await=a1,a2,a3,t timer=A,tA,pA,B,tB,pB\n',
-}));
+  ...(['worker', 'child'] as const).map((kind) => ({
+    name: `next-tick-in-${kind}`,
+    files: {
+      'main.js': RUN_IN(kind),
+      ...Object.fromEntries(
+        ['top-tick-first', 'in-promise-job', 'after-await', 'timer'].map((n) => [
+          `${n}.js`,
+          source(n),
+        ]),
+      ),
+    },
+    argv: ['main.js'],
+    nodeStdout:
+      'top-tick-first=t,p in-promise-job=p1,p2,p3,t after-await=a1,a2,a3,t timer=A,tA,pA,B,tB,pB\n',
+  })),
+];

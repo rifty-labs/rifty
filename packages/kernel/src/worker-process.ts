@@ -6,7 +6,7 @@
 
 import type { Readable, SignalName, Writable } from '@riftydev/io';
 import { retireEventEmitterListeners } from '@riftydev/io';
-import { runTurn, turnListener } from '@riftydev/io/internal';
+import { runTurn } from '@riftydev/io/internal';
 import { createChildOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
@@ -211,7 +211,7 @@ export function startWorkerProcess(
     _startIpc(): void {
       if (this.#ipcStarted) return;
       this.#ipcStarted = true;
-      ports.ipc.onmessage = turnListener((ev: MessageEvent) => {
+      ports.ipc.onmessage = (ev: MessageEvent) => {
         let frame: IpcFrame;
         try {
           frame = decodeIpcFrame(ev.data);
@@ -259,7 +259,7 @@ export function startWorkerProcess(
         } else {
           manager.failRecord(record, 1);
         }
-      });
+      };
       ports.ipc.onmessageerror = () => {
         this._failStdioProtocol(
           new Error('Worker process-control port failed to deserialize a frame'),

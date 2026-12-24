@@ -1,11 +1,12 @@
 import { NotImplementedError, createHttpBuiltins, loadBuiltin } from '@riftydev/io';
-import { runTurn } from '@riftydev/io/internal';
+import { closeTurn, openTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
+import { spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -133,6 +134,7 @@ function stringEndsWith(value: string, suffix: string): boolean {
 }
 
 export interface NodeEvalScriptRunner {
+  readonly loader: ModuleLoader;
   readonly registry: ModuleRegistry;
   run(source: string): unknown;
   /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
@@ -602,20 +604,21 @@ function createModuleLoaderCore(
     });
   nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
     importStarted();
+    let turn = false;
+    let returned = false;
     try {
       const resolved = resolver.resolve(specifier, { fromFile: from, esm: true, main: true });
+      // An ES module's evaluation is a promise job, a CommonJS main a turn.
+      if (resolved.kind !== 'esm') turn = openTurn();
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain };
       if (resolved.kind === 'esm') {
         mainEsm = resolved.id;
         onEsm?.();
       }
-      // An ES module's evaluation is a promise job, a CommonJS main a turn.
-      const loaded =
-        resolved.kind === 'esm'
-          ? deps.loadAsyncResolved(resolved)
-          : runTurn(() => deps.loadAsyncResolved(resolved));
+      const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
+      returned = true;
       if (resolved.kind === 'esm') {
         const settled = trackEsmEntry(resolved);
         // Node imports an ES module entry with `import()`: its namespace's `then` export runs
@@ -630,6 +633,8 @@ function createModuleLoaderCore(
       pendingMain = undefined;
       importSettled();
       throw error;
+    } finally {
+      closeTurn(turn, returned);
     }
   });
 
@@ -658,11 +663,18 @@ function createModuleLoaderCore(
             configurable: true,
           });
       }
-      return runTurn(() =>
-        reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-          `${text}\n//# sourceURL=${name}`,
-        ]),
-      );
+      const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
+      const turn = openTurn();
+      let returned = false;
+      try {
+        const result = reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
+          `${text}\n//# sourceURL=${url}`,
+        ]);
+        returned = true;
+        return result;
+      } finally {
+        closeTurn(turn, returned);
+      }
     },
     importNodeEvalModule(source) {
       importStarted();
@@ -712,6 +724,7 @@ export function createNodeEvalScriptRunner(opts: {
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
   });
   return {
+    loader: core.loader,
     registry: core.loader.registry,
     run: (source) =>
       core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler, opts.name, opts.imports),

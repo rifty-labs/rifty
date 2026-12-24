@@ -4,6 +4,8 @@
  * by a microtask waits until that queue is empty; a page learns that only from its next task, so
  * the tick queue hops through one `user-blocking` task, which Chromium runs before due timers and
  * posted messages (`pollCallbackQueue` rests on the same).
+ * Browser events come in through `runtime-js` `internal/turn-events.ts`. rifty's own steps open
+ * their turn: `openTurn` … `closeTurn` in the function itself where a guest can read its stack.
  * Without `scheduler.postTask` every function here just runs its argument (compat `process.md`).
  */
 type Run = () => void;
@@ -19,38 +21,60 @@ export interface TickQueue {
   release(): void;
 }
 
-const { scheduler } = globalThis as { scheduler?: { postTask?: PostTask } };
-const postTask = scheduler?.postTask?.bind(scheduler);
-let ticks: TickQueue | undefined;
-let depth = 0;
-let hopping = false;
-let deferring = false;
-const deferred: Run[] = [];
+interface Turns {
+  /** One per bundle that carries `process.nextTick`. */
+  readonly queues: TickQueue[];
+  depth: number;
+  hopping: boolean;
+  deferring: boolean;
+  readonly deferred: Run[];
+}
+
+// Realm-wide: a production realm loads several bundles, each with a copy of this module.
+const KEY = Symbol.for('rifty.io.turns.v1');
+const realm = globalThis as { [KEY]?: Turns; scheduler?: { postTask?: PostTask } };
+const turns: Turns = realm[KEY] ?? {
+  queues: [],
+  depth: 0,
+  hopping: false,
+  deferring: false,
+  deferred: [],
+};
+if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: turns });
+const postTask = realm.scheduler?.postTask?.bind(realm.scheduler);
 
 /** The realm's tick queue. False: this realm has no hop, the queue schedules itself. */
 export function installTickQueue(queue: TickQueue): boolean {
   if (postTask === undefined) return false;
-  ticks = queue;
+  turns.queues.push(queue);
   return true;
+}
+
+const installed = (): boolean => turns.queues.length > 0;
+
+function ticksWait(): boolean {
+  for (const queue of turns.queues) if (queue.waiting()) return true;
+  return false;
 }
 
 /** A step Node schedules with `process.nextTick`. */
 export function queueTick(run: Run): void {
-  if (ticks === undefined || typeof run !== 'function') queueMicrotask(run);
-  else ticks.push(run);
+  if (!installed() || typeof run !== 'function') queueMicrotask(run);
+  else turns.queues[0]!.push(run);
 }
 
 /** A completion the event loop delivers, some microtasks from now. */
 export function queueTurn(run: Run): void {
-  if (ticks === undefined || typeof run !== 'function') queueMicrotask(run);
+  if (!installed() || typeof run !== 'function') queueMicrotask(run);
   else queueMicrotask(() => enterTurn(run));
 }
 
 function hop(run: Run): void {
-  ticks!.hold();
+  const loop = turns.queues[0]!;
+  loop.hold();
   postTask!(
     () => {
-      ticks!.release();
+      loop.release();
       try {
         run();
       } catch (error) {
@@ -63,72 +87,79 @@ function hop(run: Run): void {
 }
 
 function drain(): void {
-  depth++;
+  turns.depth++;
   try {
-    ticks!.drain();
+    while (ticksWait()) for (const queue of turns.queues) if (queue.waiting()) queue.drain();
   } finally {
-    depth--;
+    turns.depth--;
   }
 }
 
 /** A tick was queued: it runs when the current turn closes, else once the microtasks are done. */
 export function tickQueued(): void {
-  if (depth > 0 || hopping) return;
-  hopping = true;
+  if (turns.depth > 0 || turns.hopping) return;
+  turns.hopping = true;
   hop(() => {
-    hopping = false;
+    turns.hopping = false;
     drain();
   });
 }
 
-/** `run` as a turn that starts now: the host's call wants its result. */
+/** Opens a turn; false inside one, or where the realm has no hop. Pair with `closeTurn`. */
+export function openTurn(): boolean {
+  if (!installed() || turns.depth > 0) return false;
+  turns.depth++;
+  return true;
+}
+
+/** `returned` false: the callback threw. Node reports that first, the ticks run after its handler. */
+export function closeTurn(opened: boolean, returned: boolean): void {
+  if (!opened) return;
+  turns.depth--;
+  if (!ticksWait()) return;
+  if (returned) drain();
+  else tickQueued();
+}
+
+/** `run` as a turn that starts now: the caller wants its result. */
 export function runTurn<T>(run: () => T): T {
-  if (ticks === undefined || depth > 0) return run();
-  let result: T;
-  depth++;
+  const opened = openTurn();
+  let returned = false;
   try {
-    result = run();
-  } catch (error) {
-    // Node reports the error first; the ticks run after its handler.
-    depth--;
-    if (ticks.waiting()) tickQueued();
-    throw error;
+    const result = run();
+    returned = true;
+    return result;
+  } finally {
+    closeTurn(opened, returned);
   }
-  depth--;
-  if (ticks.waiting()) drain();
-  return result;
 }
 
 function runDeferred(): void {
-  deferring = false;
-  // Their microtasks queued ticks again: those are ahead of this turn too.
-  if (!ticks!.waiting()) {
-    const run = deferred.shift()!;
-    try {
-      runTurn(run);
-    } finally {
-      defer();
-    }
-  } else defer();
+  turns.deferring = false;
+  try {
+    // Their microtasks queued ticks again: those are ahead of this turn too.
+    if (!ticksWait()) runTurn(turns.deferred.shift()!);
+  } finally {
+    armDeferred();
+  }
 }
 
-function defer(): void {
-  if (deferring || deferred.length === 0) return;
-  deferring = true;
+function armDeferred(): void {
+  if (turns.deferring || turns.deferred.length === 0) return;
+  turns.deferring = true;
   hop(runDeferred);
 }
 
-/** `run` as a turn of the event loop: behind the ticks that still wait, which Node ran before it. */
-export function enterTurn(run: Run): void {
-  if (ticks === undefined || depth > 0 || (deferred.length === 0 && !ticks.waiting())) {
-    runTurn(run);
-    return;
-  }
-  deferred.push(run);
-  defer();
+/** True: ticks still wait, which Node ran before this turn, so `again` runs as a turn behind them. */
+export function turnMustWait(again: Run): boolean {
+  if (!installed() || turns.depth > 0) return false;
+  if (turns.deferred.length === 0 && !ticksWait()) return false;
+  turns.deferred.push(again);
+  armDeferred();
+  return true;
 }
 
-/** A host event's listener as a turn. */
-export function turnListener<E>(listener: (event: E) => void): (event: E) => void {
-  return (event) => enterTurn(() => listener(event));
+/** `run` as a turn of the event loop. */
+export function enterTurn(run: Run): void {
+  if (!turnMustWait(run)) runTurn(run);
 }

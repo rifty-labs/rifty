@@ -1,0 +1,230 @@
+// Every way the event loop enters guest code: a promise job, then a tick, queued in the callback.
+// Node runs the tick first (its callback scope closes before the microtasks) in each of them.
+const path = require('node:path');
+const wanted = process.argv.slice(2);
+const processes = wanted.includes('processes');
+const seen = {};
+const pair = (name) => {
+  if (seen[name] !== undefined) return;
+  seen[name] = [];
+  Promise.resolve().then(() => seen[name].push('p'));
+  process.nextTick(() => seen[name].push('t'));
+};
+
+// rifty only: a listener of this program entered from a rifty frame with no turn open.
+const bypassed = new Set();
+const turns = globalThis[Symbol.for('rifty.io.turns.v1')];
+if (turns !== undefined) {
+  Error.stackTraceLimit = Number.POSITIVE_INFINITY;
+  const frames = () => {
+    const lines = new Error().stack.split('\n').slice(1);
+    const resumed = lines.findIndex((line) => line.includes('at async '));
+    return (resumed < 0 ? lines : lines.slice(0, resumed)).map((line) => line.includes(__dirname));
+  };
+  const proto = require('node:events').prototype;
+  const ours = new WeakSet();
+  for (const name of ['on', 'once', 'addListener', 'prependListener']) {
+    const add = proto[name];
+    proto[name] = function (event, listener) {
+      if (frames()[2] && typeof listener === 'function') ours.add(listener);
+      return Reflect.apply(add, this, [event, listener]);
+    };
+  }
+  const { emit } = proto;
+  proto.emit = function (event, ...args) {
+    if (turns.depth === 0 && !frames().at(-1) && this.listeners(event).some((f) => ours.has(f)))
+      bypassed.add(`${this.constructor.name}.${String(event)}`);
+    return Reflect.apply(emit, this, [event, ...args]);
+  };
+}
+
+const fs = require('node:fs');
+const http = require('node:http');
+const file = path.join(__dirname, 'entries.txt');
+fs.writeFileSync(file, 'one\ntwo\n');
+let steps = {
+  timer: (done) => setTimeout(done, 1),
+  interval: (done) => {
+    const id = setInterval(() => {
+      clearInterval(id);
+      done();
+    }, 1);
+  },
+  immediate: (done) => setImmediate(done),
+  'fs.readFile': (done) => fs.readFile(file, done),
+  'fs.readdir': (done) => fs.readdir(__dirname, done),
+  'fs.open': (done) =>
+    fs.open(file, (_, fd) => {
+      pair('fs.open');
+      fs.read(fd, Buffer.alloc(4), 0, 4, 0, () => {
+        pair('fs.read');
+        fs.close(fd, done);
+      });
+    }),
+  'read stream': (done) => {
+    const stream = fs.createReadStream(file);
+    for (const event of ['open', 'data', 'end']) stream.on(event, () => pair(`read ${event}`));
+    stream.on('close', done);
+  },
+  'write stream': (done) => {
+    const stream = fs.createWriteStream(path.join(__dirname, 'written.txt'));
+    stream.write('x', () => pair('write callback'));
+    stream.on('finish', () => pair('write finish')).on('close', done);
+    stream.end();
+  },
+  readline: (done) => {
+    const lines = require('node:readline').createInterface({ input: fs.createReadStream(file) });
+    lines.on('line', () => pair('readline line')).on('close', done);
+  },
+  randomBytes: (done) => require('node:crypto').randomBytes(8, done),
+  pbkdf2: (done) => require('node:crypto').pbkdf2('a', 'b', 1, 8, 'sha256', done),
+  gzip: (done) => require('node:zlib').gzip('x', done),
+  'gzip stream': (done) => {
+    const stream = require('node:zlib').createGzip();
+    stream.on('data', () => pair('gzip data')).on('end', done);
+    stream.end('x');
+  },
+  'lookup name': (done) => require('node:dns').lookup('localhost', done),
+  'lookup address': (done) => require('node:dns').lookup('127.0.0.1', done),
+  callbackify: (done) => require('node:util').callbackify(async () => 1)(done),
+  http: (done) => {
+    const server = http.createServer((request, response) => {
+      pair('http request');
+      request.on('data', () => pair('http request data'));
+      request.on('end', () => {
+        pair('http request end');
+        response.end('x', () => pair('http response sent'));
+      });
+    });
+    server.listen(0, () => {
+      pair('http listening');
+      const { port } = server.address();
+      const request = http.request({ port, method: 'POST' }, (response) => {
+        pair('http response');
+        response
+          .on('data', () => pair('http data'))
+          .on('end', () => {
+            pair('http end');
+            server.close(done);
+            server.closeAllConnections?.();
+          });
+      });
+      request.on('finish', () => pair('http request sent'));
+      request.end('body');
+    });
+  },
+  'http fixed port': (done) => {
+    const server = http.createServer();
+    server.on('error', () => {
+      pair('http listen error');
+      first.close(done);
+    });
+    const first = http.createServer().listen(46_113, () => {
+      pair('http fixed listening');
+      server.listen(46_113);
+    });
+  },
+  'http refused': (done) => http.get({ port: 46_114 }).on('error', done),
+  net: (done) => {
+    const server = require('node:net').createServer();
+    server.listen(0, () => {
+      pair('net listening');
+      server.close(done);
+    });
+  },
+  'port onmessage': (done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      done();
+      port1.close();
+    };
+    port2.postMessage(1);
+  },
+  'port listener': (done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.addEventListener('message', () => {
+      done();
+      port1.close();
+    });
+    port1.start();
+    port2.postMessage(1);
+  },
+  broadcast: (done) => {
+    const [from, to] = [new BroadcastChannel('entries'), new BroadcastChannel('entries')];
+    to.onmessage = () => {
+      done();
+      from.close();
+      to.close();
+    };
+    from.postMessage(1);
+  },
+  signal: (done) => {
+    process.once('SIGUSR2', done);
+    process.kill(process.pid, 'SIGUSR2');
+  },
+};
+if (processes) {
+  const children = require('node:child_process');
+  const { Worker } = require('node:worker_threads');
+  steps = {
+    spawn: (done) => {
+      const child = children.spawn(process.execPath, ['-e', 'console.log(1); console.error(2)']);
+      for (const event of ['spawn', 'exit']) child.on(event, () => pair(`child ${event}`));
+      child.stdout.on('data', () => pair('child stdout'));
+      child.stderr.on('data', () => pair('child stderr'));
+      child.on('close', done);
+    },
+    exec: (done) => children.exec('echo 1', done),
+    'spawn error': (done) => children.spawn('no-such-command').on('error', done),
+    fork: (done) => {
+      const child = children.fork(__filename, ['in-child']);
+      child.on('message', (order) => {
+        seen['message in a child'] = [order];
+        pair('fork message');
+        child.disconnect();
+      });
+      child.on('disconnect', () => pair('fork disconnect')).on('exit', done);
+      child.send('go');
+    },
+    worker: (done) => {
+      const worker = new Worker(__filename, { argv: ['in-thread'] });
+      worker.on('online', () => pair('worker online'));
+      worker.on('message', (order) => {
+        seen['message in a thread'] = [order];
+        pair('worker message');
+      });
+      worker.on('exit', done);
+      worker.postMessage('go');
+    },
+  };
+}
+const reply = (inbox, send) =>
+  inbox.once('message', () => {
+    pair('here');
+    setTimeout(() => send(seen.here.join()), 5);
+  });
+
+if (wanted.includes('in-child')) reply(process, (order) => process.send(order));
+else if (wanted.includes('in-thread')) {
+  const { parentPort } = require('node:worker_threads');
+  reply(parentPort, (order) => parentPort.postMessage(order));
+} else {
+  (async () => {
+    for (const [name, step] of Object.entries(steps)) {
+      await new Promise((next) => {
+        const late = setTimeout(() => {
+          seen[name] ??= ['never'];
+          next();
+        }, 10_000);
+        step(() => {
+          pair(name);
+          clearTimeout(late);
+          setTimeout(next, 5);
+        });
+      });
+    }
+    for (const name of Object.keys(seen).sort()) console.log(`${name}: ${seen[name].join()}`);
+    console.log(`entered outside a turn: ${[...bypassed].join()}`);
+    process.exit(0);
+  })();
+}

@@ -731,7 +731,8 @@
       "stdout": "at eval (<root>/main.mjs:10:15)\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "loop-entries": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -1213,16 +1214,8 @@
     "next-tick-promise-surface": "node",
     "next-tick-replaced-queue-microtask": "node",
     "next-tick-esm-top": "node",
-    "next-tick-in-worker": {
-      "stdout": "top-tick-first=t,p in-promise-job=p1,t,p2,p3 after-await=a1,t,a2,a3 timer=A,tA,pA,B,tB,pB\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-in-child": {
-      "stdout": "top-tick-first=t,p in-promise-job=p1,t,p2,p3 after-await=a1,t,a2,a3 timer=A,tA,pA,B,tB,pB\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-in-worker": "node",
+    "next-tick-in-child": "node",
     "next-tick-top-microtask-first": "node",
     "next-tick-then-before-tick": "node",
     "next-tick-finally-tick": "node",
@@ -1607,7 +1600,9 @@
       "stdout": "at eval (<root>/main.mjs:10:34)\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "loop-entries": "node",
+    "loop-entries-processes": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

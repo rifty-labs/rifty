@@ -1,4 +1,3 @@
-import { turnListener } from '@riftydev/io/internal';
 import {
   MAX_CHUNKS,
   TOTAL_CHUNK_CEILING,
@@ -586,10 +585,7 @@ export function bindWorkerStdioOutputReceiver(
 
   for (const stream of ['stdout', 'stderr'] as const) {
     const port = ports[stream];
-    port.addEventListener(
-      'message',
-      turnListener((event) => acceptRaw(stream, event.data)),
-    );
+    port.addEventListener('message', (event) => acceptRaw(stream, event.data));
     port.addEventListener('messageerror', () => {
       fail(new Error('Worker stdio failed to deserialize a frame'));
     });
