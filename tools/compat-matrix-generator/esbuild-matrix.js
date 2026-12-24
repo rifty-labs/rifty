@@ -29,7 +29,7 @@ function buildEsbuildMatrix(verified) {
       [
         'COI Sync family',
         '⚠️',
-        'Named NotImplementedError on both upstream routes: worker_threads.Worker.transferList.MessagePort (esbuild lists its port in the Worker transferList, a declared ceiling: compat process.md; until 2026-12-08 worker_threads.workerData.structuredClone) or child_process.execFileSync. Stock startup can hit this capability gap before option validation; real Sync execution is not implemented.',
+        'With `ESBUILD_WORKER_THREADS=0` esbuild runs its program through `execFileSync` and all four methods return what they return on Node. By default it uses a thread and throws NotImplementedError worker_threads.Worker.transferList.MessagePort (it lists its port in the Worker transferList, a declared ceiling: compat process.md).',
       ],
       [
         'No-COI upstream Node client',

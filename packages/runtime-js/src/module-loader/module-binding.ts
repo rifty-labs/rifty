@@ -165,26 +165,34 @@ function resolveModuleFilename(
   // `..x` is bare to the resolver.
   const relative = isLookedUpBesideParent(request);
   const spelled = relative && !isRelativeSpecifier(request) ? `./${request}` : request;
+  // Without a filename only a preload and a REPL are in a package, the cwd's (Node `trySelfParentPath`).
   const cwd = joinPath(getProcessCwd(), '[module]');
-  const from = anchor !== undefined && (parent?.id || !relative) ? anchor : cwd;
+  const inCwd = relative || parent?.id === 'internal/preload' || parent?.id === '<repl>';
+  const fallback = inCwd ? cwd : IN_NO_PACKAGE;
+  const from = anchor !== undefined && (parent?.id || !relative) ? anchor : fallback;
   // The resolver reads them for a relative or bare request only.
   const dirs = lookup ?? (relative ? undefined : parentPaths(parent));
   try {
     return resolvedId(resolver, spelled, from, dirs);
   } catch (error) {
-    if (!(error instanceof ModuleLoadError) || !error.requireStack) throw error;
+    if (!(error instanceof ModuleLoadError) || error.code !== 'MODULE_NOT_FOUND') throw error;
+    const nowhere = from === IN_NO_PACKAGE;
+    if (!error.requireStack && !nowhere) throw error;
     // Node's report of a miss names a parent by its filename, else its id, as they are.
     const stack = parent ? [(parent.filename || parent.id) as string] : [];
-    const head = error.message.split('\nRequire stack:')[0] as string;
+    const head = `Cannot find module '${request}'`;
     throw new ModuleLoadError(
       'MODULE_NOT_FOUND',
       error.specifier,
       parent ? `${head}\nRequire stack:\n- ${stack.join()}` : head,
-      error.importer,
+      nowhere ? undefined : error.importer,
       stack,
     );
   }
 }
+
+/** A package scope ends at `node_modules`. */
+const IN_NO_PACKAGE = '/node_modules/[module]';
 
 function parentPaths(parent: ModuleInstance | undefined): Iterable<string> {
   const paths: unknown = parent?.paths;

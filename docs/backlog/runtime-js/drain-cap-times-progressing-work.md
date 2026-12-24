@@ -29,8 +29,7 @@ Who runs under the 30 s default today (code reading):
 - 600 s: no-COI commands (`no-coi-child-worker.ts:104`, `no-coi-project-command.ts:152`,
   `no-coi-owner-core.ts:225`).
 - 30 s default: a node-entry `program` launch with `nodeServe:false` (`node-entry-bootstrap.ts:209`).
-  That means the execSync `node <script>` child (`recursive-runner.ts:119`), the owner's non-serve
-  node executor (`owner-child-node-executor.ts:106`), and the no-COI child's inner entry
+  That means the owner's non-serve node executor (`owner-child-node-executor.ts:106`), and the no-COI child's inner entry
   (`no-coi-child-worker.ts:67`; whether its 30 s or 600 s drain decides first was not checked).
   Plus any `serve:false` kernel child of `kernel-worker-entry.ts` (drain hook `() => awaitDrain()`).
 

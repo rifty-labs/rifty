@@ -25,6 +25,7 @@ import {
   registerNodeEvalDrainLifecycle,
 } from '../internal/event-loop-keepalive.ts';
 import { nodeOptionGap } from '../internal/node-command-line.ts';
+import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { checkNodeSyntax } from '../module-loader/check-syntax.ts';
@@ -485,6 +486,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     origin = 'unhandledRejection';
     refuseInputType();
   };
+  startNodeProcessIpc(process);
   try {
     requirePreloads(loader, opts.cwd);
     if (opts.kind === 'worker-eval') {

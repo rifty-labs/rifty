@@ -58,8 +58,6 @@ Loud (throws where Node loads, or Node's error under another text):
   Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
   named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
   `runtime-js/esm-per-url-module-identity`.
-- self-reference by package name (`import('app')` inside `app` with `exports`): `MODULE_NOT_FOUND`;
-  Node loads.
 - `import { q } from './dep.ts'` outside `"type": "module"` (ts-node with `"module": "ESNext"`, PR #1059
   review r3): `NotImplementedError('module-loader.cjs-static-named-exports')`; Node strips the types.
   The names come before any hook runs. `import()`, a default and a namespace `import` work, through the
@@ -67,6 +65,18 @@ Loud (throws where Node loads, or Node's error under another text):
 - `require.resolve('@types/node/index.d.ts')`, a `.d.ts` key of `require.extensions`: `MODULE_NOT_FOUND`
   (`isDeclarationFile` in `resolver.ts` hides the file from `require` too); Node: the path (same review).
 - `import('./m.mjs/')`: `MODULE_NOT_FOUND`; Node `ERR_UNSUPPORTED_DIR_IMPORT`.
+- `exports` targets, silent where a file loads (PR #1387 review, 2026-12-24, parity runner, installed package and own name
+  alike; installed: same before that PR): `"ok.js"` (no `./`), `"../up.js"`, `"./node_modules/x.js"` load (Node
+  `ERR_INVALID_PACKAGE_TARGET`); `["bad","./ok.js"]` and `"./a%20b.js"` are `MODULE_NOT_FOUND` (Node
+  loads `ok.js`, `a b.js`); `{"node-addons":…,"default":…}` takes `default` (Node `node-addons`);
+  `exports: false` refuses (Node: as absent, so a package's own name is the installed copy).
+  A request is not checked either: `pkg/./x.js` and `pkg/x.js/` through `"./*": "./*"` load, and
+  `#x/` through `"#*"` (Node `ERR_INVALID_MODULE_SPECIFIER`, for `pkg/x.js/` a miss, by `import` `ERR_UNSUPPORTED_DIR_IMPORT`); `pkg/a%20b.js` is not decoded; `$&` or `$$`
+  in the text `*` stands for is rewritten by `String.replace` (`substituteStar`): a miss. `resolver.ts` `resolveExported`, `resolver-profile.ts`.
+- a `package.json` created during the run in a directory a load already looked in: read at once, so the
+  package's own name changes from the installed copy to its `exports`; Node keeps the first lookup.
+- a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
+  `ERR_PACKAGE_IMPORT_NOT_DEFINED` (`require` in a package without `imports`: `MODULE_NOT_FOUND` too).
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of

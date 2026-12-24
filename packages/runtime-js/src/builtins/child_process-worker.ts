@@ -487,7 +487,9 @@ function forwardStdin(source: ReadableSource | undefined, handle: StdioHandle): 
   };
   const input = ownForwardedStdin(pipe, stop);
   if (!source) {
-    input.end(); // 'ignore' is immediate EOF.
+    // 'ignore' is immediate EOF: a kernel pipe's `end()` waits for a turn of this loop.
+    if (handle.attachStdin) pipe.destroy();
+    else input.end();
     return;
   }
   handle.once('exit', stop);

@@ -6,6 +6,7 @@
  * Node counterpart, so they emit no `'removeListener'`.
  */
 import { nodeEventsSet, nodeShapeMode } from './events/bindings.ts';
+import { nodeInternals } from './internals/bindings.ts';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -68,8 +69,7 @@ export { NodeEventEmitter as EventEmitter };
 /** Node's `kEnhanceStackBeforeInspector` (generated `internal/errors`), read by the fatal report. */
 export const kEnhanceStackBeforeInspector: symbol = /* @__PURE__ */ enhanceSymbol();
 function enhanceSymbol(): symbol {
-  return (nodeEventsSet().load('internal/errors') as { kEnhanceStackBeforeInspector: symbol })
-    .kEnhanceStackBeforeInspector;
+  return nodeInternals('internal/errors').kEnhanceStackBeforeInspector as symbol;
 }
 
 type Store = Record<string | symbol, Listener | Listener[] | undefined>;

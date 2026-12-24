@@ -742,6 +742,7 @@
     "esm-import-binding-corpus-sample-require": "node",
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
+    "package-self-import": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",
       "stderr": "",
@@ -1596,6 +1597,7 @@
     "esm-import-binding-corpus-sample-require": "node",
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
+    "package-self-import": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",
       "stderr": "",
@@ -1611,17 +1613,28 @@
       "stderr": "",
       "exitCode": 0
     },
-    "worker-threads-wait-on-starting-worker": {
-      "stdout": "woken=false\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "worker-threads-wait-while-worker-reads": {
-      "stdout": "value=0\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "worker-threads-wait-on-eval-worker": "node",
+    "worker-threads-wait-on-starting-worker": "node",
+    "worker-threads-wait-while-worker-reads": "node",
     "worker-threads-wait-while-worker-computes": "node",
+    "worker-threads-wait-through-nested-workers": "node",
+    "worker-threads-terminate-ends-nested-worker": "node",
+    "worker-threads-exit-while-workers-start": "node",
+    "worker-threads-exit-beside-spinning-worker": "node",
+    "worker-threads-child-of-a-thread": "node",
+    "worker-thread-fd-write-while-creator-ends": "node",
+    "worker-thread-fd-writeSync-while-creator-ends": "node",
+    "worker-thread-fd-write-while-creator-ends-exit": "node",
+    "worker-thread-fd-writeSync-while-creator-ends-throw": {
+      "stdout": "main 1\nmain 2\nthread writeSync\nmain 3 true\n",
+      "stderr": "thread 2\nUncaught Error: boom (<root>/main.js:11)\n",
+      "exitCode": 1
+    },
+    "worker-thread-fd-order-with-main-thread": "node",
+    "worker-thread-fd-past-captured-streams": "node",
+    "worker-thread-fd-wasi-past-captured-streams": "node",
+    "worker-thread-fd-reader-throws": "node",
+    "child-crash-report-reader-throws": "node",
     "worker-threads-terminate-in-exit-listener-exit": "node",
     "worker-threads-terminate-in-exit-listener-natural": "node",
     "worker-threads-terminate-in-exit-listener-uncaught": {
@@ -1715,7 +1728,7 @@
     },
     "worker-data-transfer-list": "node",
     "worker-data-transfer-list-port": {
-      "stdout": "port listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (a creator blocked in Atomics.wait cannot start its Worker, and receiveMessageOnPort is absent; move the port with worker.postMessage(port, [port]))\"\n",
+      "stdout": "port listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (receiveMessageOnPort, which reads the answer on such a port after Atomics.wait, is absent; move the port with worker.postMessage(port, [port]))\"\n",
       "stderr": "",
       "exitCode": 0
     },

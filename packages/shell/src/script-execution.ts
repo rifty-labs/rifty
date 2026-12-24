@@ -87,8 +87,7 @@ export async function runScriptFile(
     [1, { writer: io.stdout }],
     [2, { writer: io.stderr }],
   ]);
-  const host = new FileHost(fs, path, source);
-  const runner = new Runner(host, fds);
+  const runner = new Runner(new FileHost(fs, path), fds, { text: source });
   try {
     await runner.list(program, state, fds, true);
     return { kind: 'exit', code: state.status };
@@ -127,7 +126,6 @@ class FileHost implements RunnerHost {
   constructor(
     readonly fs: FsSync,
     readonly name: string,
-    readonly source: string,
   ) {}
 
   special(name: string): boolean {

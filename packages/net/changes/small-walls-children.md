@@ -1,0 +1,1 @@
+- `net.getDefaultAutoSelectFamily()`, `setDefaultAutoSelectFamily()` and the `…AttemptTimeout` pair, with Node's defaults and checks. The browser still picks the address family itself.

@@ -61,8 +61,7 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
 8. Node's `_load` resolve cache (`parent.path` + request) skips a repeat patched
    `_resolveFilename`, and answers it with the first module even when another parent of the same
    directory has other `paths` (`m.paths` = `app/node_modules`, then `other/node_modules`: `app`,
-   `app`; rifty `app`, `other`; PR #1059); `-r` preloads and the main entry go through `Module._load`; with
-   `options.paths` Node tries the parent's self-reference first.
+   `app`; rifty `app`, `other`; PR #1059); `-r` preloads and the main entry go through `Module._load`.
 9. Odd inputs to explicit calls, each a named gap in rifty: a parent `filename` that is a URL or
    number → `ERR_INVALID_ARG_TYPE` (a bare request with a URL `filename` aborts the process on a
    native assert); a `filename` behind a getter → Node reads it a path-dependent number of times

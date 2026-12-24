@@ -1,0 +1,86 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "7185c454703788d8de145d79ed4ab66938f2acf41dc14def8500f6ee5ca0f8a9",
+  "sources": {
+    "lib/internal/errors.js": "3aec99056e74bbe3d64e89b05bda6ca49e56c9a5b5b2a5a75f2a5b67f42c1ca1",
+    "lib/internal/validators.js": "b01b3b0ce9919f157ec0b193bb2cf72ccb1a708cc8c3786acff8afb1287a4f46",
+    "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  },
+  "modules": {
+    "internal/assert": "whole",
+    "internal/errors": "selected",
+    "internal/validators": "selected"
+  },
+  "bindings": {
+    "buffer": [
+      "Buffer"
+    ],
+    "internal/util/inspect": [],
+    "internal/util/types": [
+      "isArrayBufferView",
+      "isAsyncFunction",
+      "isRegExp"
+    ],
+    "internal/v8/startup_snapshot": [
+      "namespace"
+    ],
+    "rifty/io-errors": [
+      "kIsNodeError"
+    ],
+    "util": [
+      "getSystemErrorName"
+    ]
+  },
+  "internalBindings": [
+    "uv"
+  ],
+  "hostGlobals": [
+    "Infinity",
+    "undefined"
+  ],
+  "primordials": [
+    "AggregateError",
+    "ArrayIsArray",
+    "ArrayPrototypeIncludes",
+    "ArrayPrototypeIndexOf",
+    "ArrayPrototypeJoin",
+    "ArrayPrototypeMap",
+    "ArrayPrototypePush",
+    "ArrayPrototypeSlice",
+    "ArrayPrototypeSplice",
+    "ArrayPrototypeUnshift",
+    "Error",
+    "ErrorCaptureStackTrace",
+    "JSONStringify",
+    "MapPrototypeGet",
+    "MathAbs",
+    "NumberIsFinite",
+    "NumberIsInteger",
+    "NumberIsNaN",
+    "NumberMAX_SAFE_INTEGER",
+    "NumberMIN_SAFE_INTEGER",
+    "ObjectAssign",
+    "ObjectDefineProperties",
+    "ObjectDefineProperty",
+    "ObjectGetOwnPropertyDescriptor",
+    "ObjectIsExtensible",
+    "ObjectKeys",
+    "ObjectPrototypeHasOwnProperty",
+    "RangeError",
+    "ReflectApply",
+    "RegExpPrototypeExec",
+    "SafeArrayIterator",
+    "SafeMap",
+    "String",
+    "StringPrototypeEndsWith",
+    "StringPrototypeIncludes",
+    "StringPrototypeIndexOf",
+    "StringPrototypeSlice",
+    "StringPrototypeToLowerCase",
+    "Symbol",
+    "SymbolFor",
+    "TypeError"
+  ]
+}
