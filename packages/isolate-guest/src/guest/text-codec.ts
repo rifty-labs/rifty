@@ -107,6 +107,11 @@ const unitsBuffer = units.buffer;
 
 /** ASCII bytes in a row from which {@link decodeUtf8} reads them in place, not through {@link units}. */
 const ASCII_RUN = 64;
+/**
+ * Leading bytes that decide, once per input, whether runs are scanned: under 1 in 16 non-ASCII.
+ * Text dense in short runs keeps the per-byte copy: scanning them is ~25 % slower in a fresh isolate.
+ */
+const PROBE = 1024;
 
 /** The first `w` buffered units as a string. */
 function flush(w: number): string {
@@ -134,6 +139,10 @@ export function decodeUtf8(bytes: Uint8Array, fatal: boolean, ignoreBOM: boolean
   if (!ignoreBOM && n >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) i = 3;
   let out = '';
   let w = 0;
+  const probe = n - i < PROBE ? n : i + PROBE;
+  let high = 0;
+  for (let j = i; j < probe; j++) if ((bytes[j] as number) >= 0x80) high++;
+  const scan = high * 16 < probe - i;
   while (i < n) {
     if (w >= FLUSH) {
       out += flush(w);
@@ -141,6 +150,11 @@ export function decodeUtf8(bytes: Uint8Array, fatal: boolean, ignoreBOM: boolean
     }
     const b0 = bytes[i] as number;
     if (b0 < 0x80) {
+      if (!scan) {
+        units[w++] = b0;
+        i++;
+        continue;
+      }
       let end = i + 1;
       while (end < n && end - i < FLUSH && (bytes[end] as number) < 0x80) end++;
       if (end - i < ASCII_RUN) {

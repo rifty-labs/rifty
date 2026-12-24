@@ -131,6 +131,76 @@ describe('seeded UTF-8 flush boundaries vs Node', () => {
   });
 });
 
+// Runs are scanned only for an input whose first KiB (after a dropped BOM) is under 1 in 16 non-ASCII:
+// the choice is made once per input. Both sides of it, and the shapes above behind an ASCII first KiB.
+describe('UTF-8 decode on both sides of its per-input choice vs Node', () => {
+  const PROBE = 1024;
+  function agree(bytes: Uint8Array, label: string): void {
+    const view = input(bytes, 1 + (bytes.length % 2), bytes.length % 3 === 0);
+    for (const fatal of [false, true])
+      for (const ignoreBOM of [false, true]) {
+        const options = { fatal, ignoreBOM };
+        const want = outcome(() => new TextDecoder('utf8', options).decode(view));
+        const at = `${label} fatal=${fatal} ignoreBOM=${ignoreBOM}`;
+        expect(
+          outcome(() => decodeUtf8(view, fatal, ignoreBOM)),
+          at,
+        ).toEqual(want);
+        expect(
+          outcome(() => new GuestDecoder('utf8', options).decode(view)),
+          at,
+        ).toEqual(want);
+      }
+  }
+  const concat = (...parts: (Uint8Array | number[])[]) => {
+    const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  };
+  const ascii = (n: number) => new Uint8Array(n).fill(0x61);
+
+  it('a first KiB with 63, 64 or 65 non-ASCII bytes, its edge cut by a sequence or moved by a BOM', () => {
+    for (const high of [62, 63, 64, 65])
+      for (const bom of [false, true])
+        for (const cut of [0, 1, 2, 3])
+          for (const rest of [
+            ascii(FLUSH + 5),
+            concat(encoder.encode('é'.repeat(FLUSH - 10)), ascii(20), [0xf0, 0x9f, 0x98, 0x80]),
+            concat(ascii(63), [0xed, 0xa0, 0x80], ascii(64), [0xe2, 0x82]),
+          ]) {
+            // `high` lone continuation bytes spread over the window; a 4-byte sequence straddles its end.
+            const head = ascii(PROBE);
+            for (let k = 0; k < high; k++) head[k * 15] = 0x80;
+            const lead = concat(bom ? [0xef, 0xbb, 0xbf] : [], head.subarray(0, PROBE - cut));
+            const bytes = concat(lead, [0xf0, 0x9f, 0x98, 0x80].slice(0, 4), rest);
+            agree(bytes, `high=${high} bom=${bom} cut=${cut} rest=${rest.length}`);
+          }
+    for (const n of [0, 1, 15, 16, 17, 31, 32, 33, PROBE - 1, PROBE, PROBE + 1])
+      for (const high of [0, 1, 2, 3]) {
+        const bytes = ascii(n);
+        for (let k = 0; k < high && k < n; k++) bytes[n - 1 - 8 * k] = 0xc3;
+        agree(bytes, `short n=${n} high=${high}`);
+      }
+  });
+
+  it('runs scanned after an ASCII first KiB: a short run at a flush, a long run across one, a cut sequence', () => {
+    const lead = ascii(PROBE);
+    for (const before of [32_700, 32_706, 32_740, 32_766, 32_767, 32_768])
+      for (const run of [1, 2, 20, 63, 64, 65])
+        for (const end of [[0xc3, 0xa9], [0xf0, 0x9f, 0x98, 0x80], [0xf0, 0x9f], [0xff]])
+          agree(
+            concat(lead, encoder.encode('é'.repeat(before)), ascii(run), end),
+            `before=${before} run=${run} end=${end.length}`,
+          );
+    for (const size of [FLUSH - 1, FLUSH, FLUSH + 1, 2 * FLUSH + 1, 300_001])
+      agree(concat(lead, [0xc3, 0xa9], ascii(size), [0xf0, 0x9f, 0x98, 0x80]), `size=${size}`);
+  });
+});
+
 describe('seeded UTF-16 scratch reuse vs Node', () => {
   it('refuses both ends outside a DataView even when its backing buffer has those bytes', () => {
     const bytes = new Uint8Array(24).fill(0x41);
