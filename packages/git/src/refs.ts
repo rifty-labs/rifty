@@ -23,6 +23,38 @@ const packedText = async ({ fs, dir }: Repo): Promise<string> => {
 };
 /** Of a line `<oid> <ref>`. */
 const packedName = (line: string): string => withoutEnd(line.slice(41));
+const packedRefs = async (repo: Repo): Promise<Map<string, string>> =>
+  new Map(
+    (await packedText(repo))
+      .split('\n')
+      .filter((line) => /^[0-9a-f]/.test(line))
+      .map((line) => [packedName(line), line.slice(0, 40)]),
+  );
+
+/**
+ * The files under `.git/refs`. `git.listRefs` says there are none where it fails to look at one, and
+ * a branch it does not see is written over.
+ */
+async function looseRefs(fs: GitFs, gitdir: string, under = 'refs'): Promise<string[]> {
+  const io = fs.promises;
+  const found: string[] = [];
+  for (const name of (await io.readdir(`${gitdir}/${under}`).catch(absentOnProbe)) || []) {
+    const ref = `${under}/${name}`;
+    // Nothing for a link that leads nowhere.
+    const stat = await io.stat(`${gitdir}/${ref}`).catch(absentOnProbe);
+    if (stat) found.push(...(stat.isDirectory() ? await looseRefs(fs, gitdir, ref) : [ref]));
+  }
+  return found;
+}
+
+/** The names of all branches; `git.listBranches` misses them as `git.listRefs` does. */
+export async function branchNames(repo: Repo): Promise<string[]> {
+  const loose = await looseRefs(repo.fs, await gitdirOf(repo.fs, repo.dir), 'refs/heads');
+  const names = new Set([...loose, ...(await packedRefs(repo)).keys()]);
+  return [...names]
+    .filter((ref) => ref.startsWith('refs/heads/') && isRefName(ref))
+    .map((ref) => ref.slice('refs/heads/'.length));
+}
 
 /**
  * Every ref that leads to an object, by full name. packed-refs is read once: `git.resolveRef` reads
@@ -30,13 +62,9 @@ const packedName = (line: string): string => withoutEnd(line.slice(41));
  */
 export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
   const gitdir = await gitdirOf(repo.fs, repo.dir);
-  const packed = new Map<string, string>();
-  for (const line of (await packedText(repo)).split('\n')) {
-    if (/^[0-9a-f]/.test(line)) packed.set(packedName(line), line.slice(0, 40));
-  }
+  const packed = await packedRefs(repo);
   const refs = new Map<string, RefValue>();
-  const loose = (await git.listRefs({ ...repo, filepath: 'refs' })).map((name) => `refs/${name}`);
-  for (const ref of new Set([...loose, ...packed.keys()])) {
+  for (const ref of new Set([...(await looseRefs(repo.fs, gitdir)), ...packed.keys()])) {
     // A lock, a `.DS_Store`, the commit packed-refs notes under a tag (`v1^{}`).
     if (!isRefName(ref)) continue;
     const file = await repo.fs.promises.readFile(`${gitdir}/${ref}`, 'utf8').catch(absentOnProbe);

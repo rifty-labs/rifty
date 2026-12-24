@@ -38,6 +38,13 @@ Smaller differences, same table:
 | `v2^{}`, `v2^{commit}`, `@{u}` as a start | the commit | `Not implemented: git.revspec.…` |
 | `branch new HEAD:f` | `not a valid branch point`, with a line on the blob | `not a valid object name` |
 | `branch -m a..b new` | `invalid branch name: 'a..b'` | `no branch named 'a..b'` |
+| a new branch with a blank git allows at an end of its name (U+00A0) | made | `Not implemented: git.branch.name`: isomorphic-git reads refs without it |
+| `--show-current` on such a branch | its name | the name without the blank |
+| a branch `main.remote` or `main.merge` beside a branch `main`, the second of them with a new upstream | both keep theirs | `Not implemented: git.config`; where git wrote both, `-d main`, `-vv` find no upstream of `main` |
+| `-vv` where the commit of one branch is lost | lists the others, exit 0 | `Could not find <oid>`, exit 128 |
+| `-d l`, `branch n l` where the commit of `l` is lost | `couldn't look up commit object for 'refs/heads/l'`, exit 1; `not a valid branch point: 'l'` | `Could not find <oid>`, exit 128; `not a valid object name: 'l'` |
+| `-m l m` where the commit of `l` is lost | exit 128, both names are gone | renamed, exit 0 |
+| in a linked worktree (`.git` is a file) inside the main one | works on the worktree | every git command works on the outer repository: `--show-current` and `-m` take its branch. `docs/public/compat/git.md` says worktrees are refused |
 | `branch a b c` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
 | `-dr origin/HEAD`, the branch it names is gone | deleted | `remote-tracking branch 'origin/HEAD' not found` |
 | `-D a b`, the storage fails at `b` | neither goes, exit 1 | `a` goes and is said to, an error on `b`, exit 1 |

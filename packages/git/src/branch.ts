@@ -81,13 +81,19 @@ async function assertReplaceable(repo: Repo, name: string, force = false): Promi
   }
 }
 
+/** isomorphic-git reads and writes refs without the blanks around them: U+00A0 is one, not to git. */
+function assertNewName(name: string): void {
+  if (!isRefName(name)) throw new BranchNameError(name);
+  if (name !== name.trim()) throw new NotImplementedError('git.branch.name', `'${name}'`);
+}
+
 async function create(
   repo: BranchRepo,
   { name, start: named, force }: Extract<BranchInput, { op: 'create' }>,
 ): Promise<BranchResult> {
   const { fs, dir } = repo;
   const branches = branchesIn(await readRefs(repo));
-  if (!isRefName(name)) throw new BranchNameError(name);
+  assertNewName(name);
   if (branches.includes(name)) await assertReplaceable(repo, name, force);
   // git starts from the current branch by its name, with what the name brings.
   const start = named ?? (await currentOf(repo)) ?? 'HEAD';
@@ -122,7 +128,7 @@ async function rename(
   const refs = await readRefs(repo);
   const oid = refs.get(`${HEADS}${from}`)?.oid;
   if (oid === undefined && from !== current) throw new Error(`no branch named '${from}'`);
-  if (!isRefName(to)) throw new BranchNameError(to);
+  assertNewName(to);
   if (from === to) return {};
   const replaced = refs.get(`${HEADS}${to}`)?.oid;
   if (replaced) await assertReplaceable(repo, to, force);
@@ -132,7 +138,9 @@ async function rename(
 
   // `a` and `a/b` cannot both be there: the old one would go before the new one is written.
   if (oid && (to.startsWith(`${from}/`) || from.startsWith(`${to}/`))) {
-    const tmp = `${from}-tmp`.replaceAll('/', '-');
+    let tmp = from.replaceAll('/', '-');
+    do tmp += '-tmp';
+    while (refs.has(`${HEADS}${tmp}`));
     const way = `git branch -m ${from} ${tmp}, then git branch -m ${tmp} ${to}`;
     throw new NotImplementedError('git.branch.nested-rename', way);
   }
@@ -177,7 +185,11 @@ async function remove(
   const refs = await readRefs(repo);
   const refOf = (name: string) => `${remote ? 'refs/remotes/' : HEADS}${name}`;
   const heads = remote ? [] : await headsOf(repo);
-  const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
+  const current = await currentOf(repo);
+  const head =
+    current === undefined
+      ? await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent)
+      : refs.get(`${HEADS}${current}`)?.oid;
   const cache = {};
 
   const judge = async (name: string): Promise<BranchDeletion> => {

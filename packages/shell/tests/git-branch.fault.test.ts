@@ -37,6 +37,7 @@ const OPS = [
   'readFileBytesSync',
   'readdirSync',
   'lstatSync',
+  'statSync',
   'writeFileSync',
   'rmSync',
   'mkdirSync',
@@ -89,7 +90,9 @@ async function failing(line: string, op: (typeof OPS)[number], n: number, every:
 type Outcome = Awaited<ReturnType<typeof failing>>;
 
 /** `gone`: refs the line deletes or replaces; `from`: the branch it renames. */
-const FORMS: Record<string, { from?: string; gone?: string[] }> = {
+const FORMS: Record<string, { from?: string; gone?: string[]; code?: number }> = {
+  'branch side': { code: 128 },
+  'checkout -b side': { code: 128 },
   'branch new side': {},
   'branch new origin/far': {},
   'branch -f side main': { gone: ['heads/side'] },
@@ -166,7 +169,7 @@ it.each(
       const wrong = judge(line, FORMS[line] as (typeof FORMS)[string], at);
       expect.soft({ n, wrong, ...(wrong.length ? { run: at.run } : {}) }).toEqual({ n, wrong: [] });
       if (at.hit) continue;
-      expect(at.run.exitCode).toBe(0);
+      expect(at.run.exitCode).toBe(FORMS[line]?.code ?? 0);
       break;
     }
   },

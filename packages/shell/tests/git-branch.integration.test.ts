@@ -272,6 +272,14 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
       r.rm(`.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`);
     },
   ],
+  'a link to nothing among the refs': [
+    'branch side',
+    (r) => r.link('missing', '.git/refs/heads/stale'),
+  ],
+  'HEAD on a branch whose name is another and a blank git takes': [
+    'branch -d side',
+    (r) => r.git('checkout', '-qb', 'side\u00a0').git('config', '--unset', 'branch.side.merge'),
+  ],
   'names git sorts by bytes': [
     'branch',
     (r) =>
@@ -395,15 +403,38 @@ it.each([
   ['nest/a', 'nest'],
   ['side', 'side/deep'],
 ])('%s to %s: the way round it that the refusal names', async (from, to) => {
-  const { rifty } = await both(() => {}, `branch -m ${from} ${to}`);
+  const taken = (r: Repo) => r.git('branch', 'side-tmp');
+  const { rifty } = await both(taken, `branch -m ${from} ${to}`);
   const way = /\((git branch .*), then (git branch .*)\)\n$/.exec(rifty.err)?.slice(1) ?? [];
   expect(way).toHaveLength(2);
   const { rifty: back } = await played(
-    () => {},
+    taken,
     way.map((line) => line.slice('git '.length)),
   );
-  const { git } = await both(() => {}, `branch -m ${from} ${to}`);
+  const { git } = await both(taken, `branch -m ${from} ${to}`);
   expect(byKey(state(back))).toEqual(byKey({ ...state(back), refs: git.refs, config: git.config }));
+});
+
+it('a branch named as a key of another one does not take its upstream', async () => {
+  const none = () => {};
+  const theirs = (r: Repo) =>
+    r.git('branch', '-q', 'x.remote', 'origin/far').git('branch', '-q', 'y.merge', 'origin/far');
+  for (const [setup, line] of [
+    [none, 'branch main.remote origin/far'],
+    [none, 'checkout -b main.merge origin/far'],
+    [theirs, 'branch x origin/far'],
+    [theirs, 'switch -c y origin/far'],
+  ] as const) {
+    const { git, rifty } = await both(setup, line);
+    expect(rifty.err).toMatch(/^Not implemented: git\.config/);
+    const { git: before } = await both(setup, 'rev-parse HEAD');
+    expect(git.code).toBe(0);
+    expect(byKey(rifty)).toMatchObject({
+      code: 128,
+      config: byKey(before).config,
+      refs: before.refs,
+    });
+  }
 });
 
 it('the advice under a refused delete and a refused name', async () => {
@@ -479,6 +510,8 @@ it.each([
   'branch a b c',
   'branch -d old old',
   "branch --list '[z-a]'",
+  'branch new\u00a0',
+  'branch -m side new\u00a0',
   "branch --list '[a\\-z]*'",
   "branch --list 'x[[:alpha:]]'",
 ])('%s is refused by name and changes nothing', async (line) => {

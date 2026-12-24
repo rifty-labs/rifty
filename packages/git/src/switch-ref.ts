@@ -19,7 +19,7 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRefName } from './ref-name.ts';
-import { type RefValue, readRefs, refsNamed } from './refs.ts';
+import { type RefValue, branchNames, readRefs, refsNamed } from './refs.ts';
 import { statusMatrix } from './status.ts';
 import { gitdirOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -63,7 +63,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   const current = async () => (await git.currentBranch({ fs, dir })) || undefined;
   const before = await current();
   const from = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
-  const branches = await git.listBranches({ fs, dir });
+  const branches = await branchNames(repo);
   const exists = branches.includes(ref);
 
   let to: string | undefined;
@@ -277,6 +277,20 @@ async function remoteBranch(
   return setup === 'always' && local !== name ? { remote: '.', branch: local } : null;
 }
 
+/**
+ * isomorphic-git takes the section of a branch `main.remote` and the key `remote` of a branch `main`
+ * for one thing, and would write one over the other.
+ */
+async function assertOwnKeys({ fs, dir }: Repo, name: string): Promise<void> {
+  const at = async (path: string): Promise<unknown[]> => git.getConfigAll({ fs, dir, path });
+  const section = `branch.${name}`;
+  // A section has no value.
+  const keys = [...(await at(`${section}.remote`)), ...(await at(`${section}.merge`))];
+  if (keys.includes(null) || (await at(section)).some((value) => value !== null)) {
+    throw new NotImplementedError('git.config', `upstream of a branch named ${name}`);
+  }
+}
+
 /** {@link remoteBranch}, or a refusal of a name the config cannot hold. */
 export async function upstreamFor(repo: Repo, name: string, start: string) {
   const refs = await readRefs(repo);
@@ -286,6 +300,7 @@ export async function upstreamFor(repo: Repo, name: string, start: string) {
   if (upstream && `${name}${upstream.branch}`.includes('"')) {
     throw new NotImplementedError('git.config.quote', `upstream of a branch named ${name}`);
   }
+  if (upstream) await assertOwnKeys(repo, name);
   return upstream;
 }
 
