@@ -12,7 +12,7 @@
  * for the terminated Worker's lifetime to own an already-queued error event.
  */
 
-import { inheritedGuestMaxCpus, pageHeapSizeLimitForWorker } from '@riftydev/io';
+import { inheritedGuestMaxCpus, pageMemoryForWorker } from '@riftydev/io';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
@@ -467,11 +467,11 @@ export function spawnWithWorkerInput(
     }
 
     const init: WorkerInitMessage = { type: 'init', spec: fullSpec };
-    const pageHeapSizeLimit = pageHeapSizeLimitForWorker();
+    const pageMemory = pageMemoryForWorker();
     const maxCpus = inheritedGuestMaxCpus();
     const inherited = {
       ...init,
-      ...(pageHeapSizeLimit === undefined ? {} : { pageHeapSizeLimit }),
+      ...(pageMemory === undefined ? {} : { pageMemory }),
       ...(maxCpus === undefined ? {} : { maxCpus }),
     };
     worker.postMessage(inherited, [
