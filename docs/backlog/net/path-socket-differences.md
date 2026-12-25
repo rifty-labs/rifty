@@ -20,6 +20,9 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | `connect` to a server whose thread is busy | connects at once (the backlog) | once the thread is free; a server that waits synchronously for that client waits for ever |
 | `end(reply)`, then `destroy()` with the request unread | the reply, `ECONNRESET` | the reply, the end |
 | `pause()` in each `'data'`, then a reset | 131,072 of 190,000 bytes | all |
+| `write` of 215,000 bytes to a peer that does not read | its callback; exits after `unref()` | waits for room and holds the process: the window is 212,992 |
+| 180 writes of 1,024 bytes to such a peer | the last waits: Linux counts each packet's overhead | all are taken |
+| `write` of 1 MB, then `process.exit()` | the peer gets 219,264 to 255,808 bytes | 212,992 |
 | `connect(at); server.close()` in one turn | `ECONNRESET` | `ECONNREFUSED` |
 | `write` between the peer's end and this side's `'finish'` | its callback gets `EPIPE` | and `'error'` `EPIPE` |
 | `fs.cpSync(dir, to, { recursive: true })` with a socket in `dir` | skips it | `ENXIO`, the rest is not copied |
