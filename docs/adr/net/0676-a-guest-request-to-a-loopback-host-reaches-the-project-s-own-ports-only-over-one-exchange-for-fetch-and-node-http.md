@@ -25,7 +25,8 @@ flattened to an object, a server process's death unseen.
    is the only rifty part: it plays undici's `Dispatcher`. Redirects, decoding, CORS mode, errors
    (`fetch failed`, `terminated` and their causes) and body rules are upstream's. Its dispatcher
    sits in undici's global slots (`undici.globalDispatcher.1`/`.2`), so npm `undici` uses it and
-   does not replace it with sockets rifty lacks.
+   does not replace it with sockets rifty lacks; behind them each process has its own, so `close()`
+   in one ends no other's requests.
 3. **Sibling realms.** Replaces ADR-0180 D1–D3 (the preview frames; the probe window and
    first-acceptor rule stay). The request goes out on the port's own channel, everything after on
    the exchange's: no correlation ids in body frames. A sender is at most 2.5 MiB ahead of its
