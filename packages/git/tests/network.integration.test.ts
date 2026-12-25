@@ -16,11 +16,13 @@
  * The skip path never masks a real failure — it only triggers when the binary
  * is genuinely missing.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { type MemoryVfs, VfsError } from '@riftydev/vfs';
 // `nodeHttp`: real-TCP node http client. Different structural shape from
 // rifty's GitHttp plugin (it's isomorphic-git's stock client) — cast at the
@@ -97,9 +99,24 @@ function assertNoClaim(paths: readonly string[]): void {
  * the CGI's `Header: value` block (terminated by a blank line) off stdout into
  * real HTTP response headers/status before streaming the rest as the body.
  */
-function startGitServer(projectRoot: string): Promise<{ server: http.Server; port: number }> {
+function startGitServer(
+  projectRoot: string,
+  /** Every request; with it the server wants a login, any. */
+  asked?: { url: string; login: string | undefined }[],
+): Promise<{ server: http.Server; port: number }> {
   const server = http.createServer((req, res) => {
-    const u = new URL(req.url ?? '/', 'http://localhost');
+    // As a CORS proxy the server is asked for `/proxy/<host>/<path>`.
+    const u = new URL((req.url ?? '/').replace(/^\/proxy\/[^/]*/, ''), 'http://localhost');
+    if (asked) {
+      const basic = req.headers.authorization?.replace(/^Basic /, '');
+      const login = basic && Buffer.from(basic, 'base64').toString('latin1');
+      asked.push({ url: req.url ?? '', login });
+      if (login === undefined) {
+        req.resume();
+        res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"' }).end();
+        return;
+      }
+    }
     const cgi = spawn('git', ['http-backend'], {
       env: {
         ...process.env,
@@ -110,6 +127,8 @@ function startGitServer(projectRoot: string): Promise<{ server: http.Server; por
         REQUEST_METHOD: req.method ?? 'GET',
         CONTENT_TYPE: req.headers['content-type'] ?? '',
         CONTENT_LENGTH: req.headers['content-length'] ?? '',
+        // git gzips a request over 1 KB.
+        HTTP_CONTENT_ENCODING: req.headers['content-encoding'] ?? '',
         GIT_PROTOCOL: (req.headers['git-protocol'] as string) ?? '',
       },
     });
@@ -670,5 +689,321 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     await g.push({ url, remoteRef: 'x', delete: true });
     await g.fetch({ url });
     expect(await g.resolveRef('refs/remotes/origin/main')).toBe(mine);
+  });
+
+  it.each([
+    ['a mail as the name', 'user%40mail.com:secret'],
+    ['an encoded @ : and /', 'me:s%40e%3Ac%2Fr%20t'],
+    ['a second :', 'me:sec:ret:'],
+    ['letters beyond ASCII', 'me:п%D0%B0роль'],
+    ['a name alone', 'TOKEN'],
+    ['a password alone', ':secret'],
+  ])('the login of an address reaches the server as from git: %s', async (_, login) => {
+    const root = mkdtempSync(join(tmpdir(), 'rifty-git-login-'));
+    const asked: { url: string; login: string | undefined }[] = [];
+    const started = await startGitServer(root, asked);
+    const logins = () => new Set(asked.splice(0).flatMap((request) => request.login ?? []));
+    try {
+      execFileSync('git', ['clone', '--bare', workDir, 'repo.git'], { cwd: root });
+      execFileSync('git', ['config', 'http.receivepack', 'true'], { cwd: join(root, 'repo.git') });
+      const url = `http://${login}@127.0.0.1:${started.port}/repo.git`;
+      const env = { ...process.env, ...FIXED, HOME: root, GIT_CONFIG_NOSYSTEM: '1' };
+      // Asynchronous: the server is in this process.
+      const host = (cwd: string, ...args: string[]) =>
+        promisify(execFile)('git', args, { cwd, env: { ...env, GIT_TERMINAL_PROMPT: '0' } });
+      await host(root, 'clone', url, 'host');
+      const sent = logins();
+      expect(sent.size).toBe(1);
+
+      for (const corsProxy of ['', `http://127.0.0.1:${started.port}/proxy`]) {
+        const vfs = memoryVfs();
+        const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy });
+        await g.clone({ url });
+        expect(await g.getConfig('remote.origin.url')).toBe(url);
+        expect(await host(join(root, 'host'), 'config', 'remote.origin.url')).toMatchObject({
+          stdout: `${url}\n`,
+        });
+        await g.fetch({ remote: 'origin' });
+        await g.pull({ remote: 'origin', ref: 'main', author: AUTHOR });
+        await g.push({ remote: 'origin', ref: 'main', remoteRef: 'refs/heads/pushed' });
+        await g.lsRemote({ url });
+        const urls = asked.map((request) => request.url);
+        expect(urls.filter((path) => path.startsWith('/proxy/') !== (corsProxy !== ''))).toEqual(
+          [],
+        );
+        expect(
+          urls.filter((path) => !/^(\/proxy\/127\.0\.0\.1:\d+)?\/repo\.git\//.test(path)),
+        ).toEqual([]);
+        expect(logins()).toEqual(sent);
+      }
+    } finally {
+      started.server.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  describe('a login goes to the server once it asks, as from git', () => {
+    type Wants = 'nothing' | 'all' | 'a POST' | 'a push';
+    let root: string;
+    let origin: string;
+    let login: http.Server;
+    let wants: Wants = 'nothing';
+    let refusal = 401;
+    let bodies: string[] = [];
+    const log: string[] = [];
+    /** The log since the last call; git asks in more steps, so repeats count once. */
+    const asked = () => log.splice(0).filter((line, at, all) => line !== all[at - 1]);
+    const host = (cwd: string, ...args: string[]) =>
+      promisify(execFile)('git', args, {
+        cwd,
+        env: {
+          ...process.env,
+          ...FIXED,
+          HOME: root,
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_TERMINAL_PROMPT: '0',
+        },
+      });
+
+    beforeAll(async () => {
+      root = mkdtempSync(join(tmpdir(), 'rifty-git-asked-'));
+      await host(root, 'clone', '--bare', workDir, 'repo.git');
+      await host(join(root, 'repo.git'), 'config', 'http.receivepack', 'true');
+      const backend = await startGitServer(root);
+      login = http.createServer((req, res) => {
+        const basic = req.headers.authorization?.replace(/^Basic /, '');
+        const sent = basic && Buffer.from(basic, 'base64').toString('latin1');
+        const push = req.url?.includes('receive-pack') === true;
+        const need = { nothing: false, all: true, 'a POST': req.method === 'POST', 'a push': push };
+        const path = (req.url ?? '').replace(/^\/proxy\/[^/]*/, '');
+        const refused = need[wants] && sent !== 'me:good';
+        log.push(`${req.method} ${push ? 'push' : 'read'} ${sent ?? '-'} ${refused ? 401 : 200}`);
+        const body = createHash('sha256');
+        req.on('data', (chunk) => body.update(chunk));
+        req.once('end', () => bodies.push(`${sent ?? '-'} ${body.digest('hex')}`));
+        if (refused) {
+          const scheme = { 'WWW-Authenticate': 'Basic realm="git"', 'Content-Type': 'text/html' };
+          // After the body: git, too, repeats a request the server has read.
+          req.once('end', () => res.writeHead(refusal, scheme).end('no'));
+          return;
+        }
+        const { method, headers } = req;
+        const on = http.request({ port: backend.port, path, method, headers }, (answer) => {
+          res.writeHead(answer.statusCode ?? 500, answer.headers);
+          answer.pipe(res);
+        });
+        req.pipe(on);
+      });
+      await new Promise<void>((resolve) => login.listen(0, '127.0.0.1', resolve));
+      login.once('close', () => backend.server.close());
+      origin = `127.0.0.1:${(login.address() as { port: number }).port}`;
+    });
+    afterAll(() => {
+      login.close();
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    const cases = (['nothing', 'all', 'a POST', 'a push'] as const).flatMap((what) =>
+      ['good', 'old'].flatMap((password) =>
+        ['', '/proxy'].map((proxy) => [what, password, proxy] as const),
+      ),
+    );
+    it.each(cases)(
+      'the server wants it for %s, the password is %s%s',
+      async (what, password, proxy) => {
+        const url = `http://me:${password}@${origin}/repo.git`;
+        const name = `${what}-${password}-${proxy.slice(1)}`.replace(/ /g, '-');
+        const vfs = memoryVfs();
+        const corsProxy = proxy && `http://${origin}${proxy}`;
+        const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy });
+        wants = 'nothing';
+        await host(root, 'clone', url, name);
+        await g.clone({ url });
+        const at = join(root, name);
+        const oid = await g.commit({ message: name, author: AUTHOR });
+        await host(at, 'commit', '--allow-empty', '-m', name);
+        await host(workDir, 'commit', '--allow-empty', '-m', name);
+        await host(workDir, 'push', join(root, 'repo.git'), 'HEAD:main');
+        wants = what;
+        asked();
+
+        const both: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
+          ['ls-remote', () => host(at, 'ls-remote', 'origin'), () => g.lsRemote({ url })],
+          [
+            'clone',
+            () => host(root, 'clone', url, `${name}2`),
+            () =>
+              makeGit({ fs: gitFsOf(memoryVfs()), dir: '/d', http: HTTP, corsProxy }).clone({
+                url,
+              }),
+          ],
+          ['fetch', () => host(at, 'fetch', 'origin'), () => g.fetch({ remote: 'origin' })],
+          [
+            'push',
+            () => host(at, 'push', 'origin', `HEAD:h-${name}`),
+            () => g.push({ remote: 'origin', ref: 'main', remoteRef: `refs/heads/r-${name}` }),
+          ],
+        ];
+        expect(oid).toMatch(/^[0-9a-f]{40}$/);
+        for (const [command, git, rifty] of both) {
+          const expected = await git().then(
+            () => 'ok',
+            () => 'failed',
+          );
+          const requests = asked();
+          const got = await rifty().then(
+            () => 'ok',
+            () => 'failed',
+          );
+          expect.soft([command, got, ...asked()]).toEqual([command, expected, ...requests]);
+        }
+      },
+    );
+
+    const facade = (more: Partial<Parameters<typeof makeGit>[0]> = {}) => {
+      const vfs = memoryVfs();
+      return {
+        vfs,
+        g: makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '', ...more }),
+      };
+    };
+
+    it('a push over 1 MiB is repeated byte for byte', async () => {
+      const { vfs, g } = facade();
+      wants = 'nothing';
+      await g.clone({ url: `http://me:good@${origin}/repo.git` });
+      await vfs.writeFile('/c/big', randomBytes(3 << 20));
+      await g.add('big');
+      const oid = await g.commit({ message: 'big', author: AUTHOR });
+      wants = 'a POST';
+      bodies = [];
+      await g.push({ remote: 'origin', ref: 'main', remoteRef: 'refs/heads/big' });
+      const [, first, second] = bodies.map((line) => line.split(' '));
+      expect([first?.[0], second?.[0]]).toEqual(['-', 'me:good']);
+      expect(second?.[1]).toBe(first?.[1]);
+      const { stdout } = await host(join(root, 'repo.git'), 'rev-parse', 'big');
+      expect(stdout.trim()).toBe(oid);
+      await host(join(root, 'repo.git'), 'fsck', '--strict');
+    });
+
+    it('one address refused opens nothing to the next command', async () => {
+      const { g } = facade();
+      wants = 'all';
+      const url = `http://me:good@${origin}/repo.git`;
+      await g.lsRemote({ url });
+      wants = 'nothing';
+      asked();
+      await g.lsRemote({ url });
+      expect(asked()).toEqual(['GET read - 200', 'POST read - 200']);
+    });
+
+    it('a push asks one address, though the config names another meanwhile', async () => {
+      const there: string[] = [];
+      const another = origin.replace('127.0.0.1', 'localhost');
+      const { g, vfs } = facade({
+        http: {
+          async request(req) {
+            there.push(new URL(req.url).host);
+            if (wants === 'all' && req.method === 'POST') {
+              const config = await vfs.readFileText('/c/.git/config');
+              await vfs.writeFile('/c/.git/config', config.replace(origin, another));
+            }
+            return HTTP.request(req);
+          },
+        },
+      });
+      wants = 'nothing';
+      await g.clone({ url: `http://me:good@${origin}/repo.git` });
+      await g.createTag({ name: 'one-address' });
+      there.length = 0;
+      wants = 'all';
+      const tags = ['refs/tags/one-address'];
+      await g.push({ remote: 'origin', ref: 'main', remoteRef: 'refs/heads/one-address', tags });
+      expect(await g.getConfig('remote.origin.url')).toContain(another);
+      expect(there).toEqual(Array(5).fill(origin));
+    });
+
+    it('a push of tags alone leaves the branch, as from git', async () => {
+      const { g } = facade();
+      wants = 'nothing';
+      const url = `http://me:good@${origin}/repo.git`;
+      await g.clone({ url });
+      const bare = join(root, 'repo.git');
+      const main = async () => (await host(bare, 'rev-parse', 'main')).stdout;
+      const before = await main();
+      await g.commit({ message: 'ahead', author: AUTHOR });
+      for (const name of ['alone-1', 'alone-2']) await g.createTag({ name });
+      const tags = ['refs/tags/alone-1', 'refs/tags/alone-2'];
+      expect(await g.push({ remote: 'origin', tags })).toEqual(tags);
+      expect(await main()).toBe(before);
+      expect((await host(bare, 'tag', '--list', 'alone-*')).stdout).toBe('alone-1\nalone-2\n');
+      await host(root, 'clone', url, 'tags-alone');
+      const at = join(root, 'tags-alone');
+      await host(at, 'commit', '--allow-empty', '-m', 'ahead');
+      await host(at, 'tag', 'alone-3');
+      await host(at, 'push', 'origin', '--tags');
+      expect(await main()).toBe(before);
+    });
+
+    it('a refused login is said as by git, without the login', async () => {
+      const { g } = facade();
+      wants = 'all';
+      // An error that says «shallow» is of a push from a shallow clone, but for an address.
+      for (const path of ['repo.git', 'repo.git/', 'repo.git//', 'shallow.git']) {
+        const url = `http://me:o%40ld@${origin}/${path}`;
+        const git = await host(root, 'ls-remote', url).catch((error) => String(error.stderr));
+        const rifty = await g.lsRemote({ url }).catch((error) => `fatal: ${error.message}\n`);
+        expect(rifty).toBe(git);
+        const shown = `http://${origin}/${path.replace(/\/?$/, '/')}`;
+        expect(rifty).toBe(`fatal: Authentication failed for '${shown}'\n`);
+      }
+    });
+
+    it('`onAuth` is asked once, after the login of the address', async () => {
+      const url = `http://me:old@${origin}/repo.git`;
+      wants = 'all';
+      const sent = async (password: string) => {
+        asked();
+        const { g } = facade({ onAuth: () => ({ username: 'me', password }) });
+        const done = await g.lsRemote({ url }).then(
+          () => 'ok',
+          (error) => error.name,
+        );
+        return [done, ...asked()];
+      };
+      const refused = ['GET read - 401', 'GET read me:old 401'];
+      expect(await sent('good')).toEqual([
+        'ok',
+        ...refused,
+        'GET read me:good 200',
+        'POST read me:good 200',
+      ]);
+      expect(await sent('bad')).toEqual([
+        'AuthenticationFailedError',
+        ...refused,
+        'GET read me:bad 401',
+      ]);
+    });
+
+    it.each([
+      ['203, a page to sign in at (Azure DevOps to a browser), as a 401', 203, 'ok'],
+      ['407, the proxy that wants a login of its own, not', 407, 'failed'],
+    ] as const)('%s', async (_, status, outcome) => {
+      const { g } = facade({ corsProxy: `http://${origin}/proxy` });
+      wants = 'all';
+      refusal = status;
+      asked();
+      const done = await g
+        .lsRemote({ url: `http://me:good@${origin}/repo.git` })
+        .then(
+          () => 'ok',
+          () => 'failed',
+        )
+        .finally(() => {
+          refusal = 401;
+        });
+      expect(done).toBe(outcome);
+      expect(asked().some((line) => line.includes('me:good'))).toBe(outcome === 'ok');
+    });
   });
 });
