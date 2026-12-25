@@ -23,6 +23,11 @@ measured with a server and its client in one program:
 
 - an upgrade to an external host: its socket has no `LoopHandle`, and `unref()` on it does nothing.
 - a request answered in full whose body still arrives: its listeners run in the next program.
+- an `http.get` to a server of another realm that outlives the command (a child the page started): its
+  answer, too (review of #1491; the command's own children die with it).
+
+And it closes too much: `closePaths` (`path-socket.ts`) knows no `before`, so the end of any command
+closes the page's own path sockets (its TCP ports stay): `ECONNREFUSED` after `node -e 1` (same review).
 
 ## Next
 
