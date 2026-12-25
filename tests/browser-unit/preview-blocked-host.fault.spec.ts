@@ -25,11 +25,12 @@
  * Test 2 (zero BroadcastChannel patching): a guest Node HTTP server answering
  * 404, 500, and unmarked/guest-spoofed 503 on `/` resolves `project.run().ready`,
  * transitions warmup to `live`, and the iframe navigation carries the guest's
- * status, headers and body text.
+ * status, `x-rifty-preview-error` and body text.
  *
  * Navigation bodies come from CDP `Network.getResponseBody`, which hands text
- * documents over decoded: a BOM or charset change does not show there, only
- * the SW fetch's `arrayBuffer()` is wire bytes.
+ * documents over decoded: BOM removal or charset transcoding can hide byte
+ * differences there. Wire bytes: test 1's SW fetch `arrayBuffer()` and loopback
+ * `rawBytes`.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
@@ -100,14 +101,15 @@ async function freeLocalPort(): Promise<number> {
   throw new Error('Could not find a free local port below 32768 for Node Vite oracle');
 }
 
-/** Counted from the page's ask, after commit; these bodies end within ms of it. */
-const NAVIGATION_BODY_END_MS = 10_000;
+/** Counted from the page's ask, after commit; these documents load within ms of it. */
+const NAVIGATION_SETTLE_MS = 10_000;
 
 /**
  * Real Chromium navigation responses of `/preview/` frames. A frame removed after commit and
  * before its document finished loading gets neither `loadingFinished` nor `loadingFailed`,
  * so `response.body()` never settles: the page awaits `window.__riftyNavigationCaptured(href)`
- * before it removes a frame that committed `href`, and a body that never ends reds here.
+ * before it reads or removes a frame that committed `href`; it returns once the body ended and
+ * the frame's document loaded, and a body or load that never ends reds here, naming the port.
  */
 async function captureNavigationResponses(page: Page): Promise<CapturedNavigationResponse[]> {
   const captured: CapturedNavigationResponse[] = [];
@@ -121,18 +123,22 @@ async function captureNavigationResponses(page: Page): Promise<CapturedNavigatio
   await page.exposeFunction('__riftyNavigationCaptured', async (href: string) => {
     const port = /\/preview\/(\d+)\//.exec(href)?.[1] ?? '?';
     let resp = responses.get(href);
+    let loading = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        const ms = String(NAVIGATION_BODY_END_MS);
+        const ms = String(NAVIGATION_SETTLE_MS);
+        const nav = `navigation response ${String(resp?.status())} for ${href}`;
         reject(
           new Error(
             resp === undefined
               ? `preview port ${port}: no navigation response for ${href} within ${ms} ms`
-              : `preview port ${port}: navigation response ${String(resp.status())} for ${href} arrived, its body did not end within ${ms} ms`,
+              : loading
+                ? `preview port ${port}: ${nav}: body ended, the document did not load within ${ms} ms`
+                : `preview port ${port}: ${nav} arrived, its body did not end within ${ms} ms`,
           ),
         );
-      }, NAVIGATION_BODY_END_MS);
+      }, NAVIGATION_SETTLE_MS);
     });
     try {
       resp ??= await Promise.race([
@@ -152,6 +158,8 @@ async function captureNavigationResponses(page: Page): Promise<CapturedNavigatio
         headers,
         decodedBody: new Uint8Array(body),
       });
+      loading = true;
+      await Promise.race([resp.frame().waitForLoadState('load', { timeout: 0 }), deadline]);
     } finally {
       clearTimeout(timer);
       arrivals.delete(href);
@@ -382,14 +390,9 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
           }
         };
 
-        // Node holds the navigation's body before the frame goes (captureNavigationResponses).
-        const frameSettled = async (settling: HTMLIFrameElement, href: string) => {
-          await (window as unknown as NavigationCaptureWindow).__riftyNavigationCaptured(href);
-          if (settling.contentDocument?.readyState === 'complete') return;
-          await new Promise<void>((loaded) => {
-            settling.addEventListener('load', () => loaded(), { once: true });
-          });
-        };
+        // Node holds the navigation's body and sees its load before the frame goes.
+        const frameSettled = (href: string) =>
+          (window as unknown as NavigationCaptureWindow).__riftyNavigationCaptured(href);
 
         const runWarmupIntoIframe = async (
           url: string,
@@ -441,7 +444,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
               },
             );
             const href = frame?.contentWindow?.location.href ?? null;
-            if (frame && href?.includes(url)) await frameSettled(frame, href);
+            if (href?.includes(url)) await frameSettled(href);
             return {
               phase,
               probes,
@@ -530,7 +533,8 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
   expect(observed.swToken!.length).toBeGreaterThan(8);
   expect(observed.swToken).not.toBe('sw');
 
-  // Disallowed Host (403) verbatim parity on the ACTUAL Playwright-captured iframe navigation response.
+  // Disallowed Host (403) parity (status, headers, decoded body) on the ACTUAL Playwright-captured
+  // iframe navigation response.
   const blockedNav = capturedNavs.find(
     (nav) => nav.url.endsWith(observed.previewUrl) && !nav.url.includes('__rifty_allowed_host=1'),
   );
@@ -644,14 +648,9 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
           runPreviewFrameWarmup(url: string, host: unknown, cfg?: unknown): Promise<string>;
         };
 
-        // Node holds the navigation's body before the frame goes (captureNavigationResponses).
-        const frameSettled = async (settling: HTMLIFrameElement, href: string) => {
-          await (window as unknown as NavigationCaptureWindow).__riftyNavigationCaptured(href);
-          if (settling.contentDocument?.readyState === 'complete') return;
-          await new Promise<void>((loaded) => {
-            settling.addEventListener('load', () => loaded(), { once: true });
-          });
-        };
+        // Node holds the navigation's body and sees its load before the frame goes.
+        const frameSettled = (href: string) =>
+          (window as unknown as NavigationCaptureWindow).__riftyNavigationCaptured(href);
 
         const out: Array<{
           readonly port: number;
@@ -728,7 +727,7 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
                 },
               );
               const href = frame?.contentWindow?.location.href;
-              if (frame && href?.includes(handle.url)) await frameSettled(frame, href);
+              if (href?.includes(handle.url)) await frameSettled(href);
               out.push({
                 port: c.port,
                 readyUrl: handle.url,
