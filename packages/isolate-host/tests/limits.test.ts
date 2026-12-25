@@ -88,21 +88,21 @@ describe('runCode limits (I4)', () => {
 
   it('memoryLimitMb is the heap limit: 7.5e5 small objects die at 24 MiB and complete at 256 MiB', async () => {
     const code =
-      "const a = []; for (let i = 0; i < 7.5e5; i++) a.push({ i, s: 'k' + i }); console.log(a.length)";
+      "console.log('go'); const a = []; for (let i = 0; i < 7.5e5; i++) a.push({ i, s: 'k' + i }); console.log(a.length)";
     // Needs a limit of 62: 61 ended `memory` 6 of 6, 62 completed 2 of 6, 63 6 of 6 (isolated-vm decides on
     // the heap after a full GC, not the peak heapUsed 70–71): 2.6× over 24; peak heapTotal 88–95, 2.7× under 256.
     // Near a limit the outcome is GC timing (README §API): 2e6 (over 145 MiB) completed at 128 (#1559).
-    // 24 ends by the heap limit, not the RSS watchdog (328), the runtime's floor (~10) 2.4× under it.
+    // 24 ends by the heap limit, not the RSS watchdog (328); 'go': in the loop, not the runtime's boot (floor 11, 2.2×).
     // Both sides of isolated-vm's own default (128). The low run reds an isolate at 128 (the option not
     // passed to isolated-vm, or every limit 128), at the default 256 (the option dropped), unlimited.
     await expect(runCode(code, { memoryLimitMb: 24, timeoutMs: 60_000 })).resolves.toEqual({
-      stdout: '',
+      stdout: 'go\n',
       stderr: '',
       exitCode: null,
       termination: 'memory',
     });
     await expect(runCode(code, { memoryLimitMb: 256, timeoutMs: 60_000 })).resolves.toEqual({
-      stdout: '750000\n',
+      stdout: 'go\n750000\n',
       stderr: '',
       exitCode: 0,
     });
