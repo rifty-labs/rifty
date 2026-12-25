@@ -11,4 +11,5 @@ export {
   encodeBinaryRequest,
   encodeReply,
   encodeRequest,
+  isFileCall,
 } from './ipc/sync-rpc.ts';

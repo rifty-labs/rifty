@@ -3,7 +3,7 @@
  * the start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
 import { hostBuiltinModule } from '@riftydev/io/internal';
-
+import { cpuWaits } from '@riftydev/io/internal/primitives';
 import { HostFunction } from './host-function.ts';
 
 /** Global key: the directory that serves the files, when it is not the one of the bundle's own. */
@@ -46,7 +46,7 @@ function read(url: string): BufferSource {
   if (inDocument) xhr.overrideMimeType('text/plain; charset=x-user-defined');
   else xhr.responseType = 'arraybuffer';
   try {
-    xhr.send();
+    cpuWaits(false, () => xhr.send());
   } catch (cause) {
     throw new Error(
       'no answer (offline, another origin without CORS, or a CSP whose connect-src does not allow it)',

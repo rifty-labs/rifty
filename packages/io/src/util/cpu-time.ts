@@ -1,0 +1,86 @@
+/**
+ * What `process.cpuUsage()` returns (ADR-0681): no page reads a CPU clock, so it is the time this
+ * thread spends in a program's stretches of work, less what it waits blocked. A stretch goes from
+ * where the event loop enters the program (`turn.ts`) to the end of the promise jobs behind it.
+ */
+export interface CpuReading {
+  /** Milliseconds. */
+  user: number;
+  system: number;
+}
+
+interface CpuTime extends CpuReading {
+  /** In a stretch: summed up to here. */
+  since: number;
+  running: boolean;
+  /** Before the first reading only the program's first stretch counts: a turn costs one check. */
+  asked: boolean;
+  /** The realm's processes so far: a stretch of an earlier one ends in nobody's sum. */
+  process: number;
+}
+
+const now = performance.now.bind(performance);
+// Realm-wide, as `turn.ts`: every bundle's copy adds to the one sum.
+const KEY = Symbol.for('rifty.io.cpu-time.v1');
+const realm = globalThis as { [KEY]?: CpuTime };
+const cpu: CpuTime = realm[KEY] ?? {
+  user: 0,
+  system: 0,
+  since: 0,
+  running: false,
+  asked: false,
+  process: 0,
+};
+if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: cpu });
+
+/** Its task runs right behind the microtasks. */
+type AfterJobs = (run: () => void) => void;
+
+function sum(field: 'user' | 'system'): void {
+  const at = now();
+  cpu[field] += at - cpu.since;
+  cpu.since = at;
+}
+
+/** A process starts; the realm may have run others. */
+export function resetCpuTime(): void {
+  cpu.user = 0;
+  cpu.system = 0;
+  cpu.running = false;
+  cpu.asked = false;
+  cpu.process++;
+}
+
+/** The program runs from here to the end of the promise jobs. */
+export function cpuStretch(afterJobs: AfterJobs): void {
+  if (cpu.running) return;
+  cpu.running = true;
+  cpu.since = now();
+  const { process } = cpu;
+  afterJobs(() => {
+    if (cpu.process !== process) return;
+    sum('user');
+    cpu.running = false;
+  });
+}
+
+export const cpuAsked = (): boolean => cpu.asked;
+
+/** `run` blocks this thread: in Node the process sleeps, or (`system`) its kernel works for it. */
+export function cpuWaits<T>(system: boolean, run: () => T): T {
+  if (!cpu.running) return run();
+  sum('user');
+  try {
+    return run();
+  } finally {
+    if (system) sum('system');
+    else cpu.since = now();
+  }
+}
+
+export function readCpuTime(afterJobs: AfterJobs): CpuReading {
+  cpu.asked = true;
+  cpuStretch(afterJobs);
+  sum('user');
+  return { user: cpu.user, system: cpu.system };
+}
