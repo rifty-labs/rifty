@@ -1,2 +1,1 @@
-- `portsHoldLoop()`: whether a listening server keeps this process's event loop.
 - An http client in another process gets an html reply as the server sent it, and the server gets the client's `accept-encoding`, as in Node: the preview's WebSocket script was put into the page, with another `content-length`.
