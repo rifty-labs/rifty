@@ -4,7 +4,7 @@ var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
 const PRIMORDIALS = ["AggregateError", "AggregateErrorPrototype", "Array", "ArrayBuffer", "ArrayBufferPrototype", "ArrayIsArray", "ArrayPrototype", "ArrayPrototypeFilter", "ArrayPrototypeForEach", "ArrayPrototypeIncludes", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypeMap", "ArrayPrototypePop", "ArrayPrototypePush", "ArrayPrototypePushApply", "ArrayPrototypeSlice", "ArrayPrototypeSort", "ArrayPrototypeSplice", "ArrayPrototypeUnshift", "BigIntPrototypeValueOf", "Boolean", "BooleanPrototype", "BooleanPrototypeValueOf", "DataView", "DataViewPrototype", "Date", "DatePrototype", "DatePrototypeGetTime", "DatePrototypeToISOString", "DatePrototypeToString", "Error", "ErrorPrototype", "ErrorPrototypeToString", "Function", "FunctionPrototype", "FunctionPrototypeBind", "FunctionPrototypeCall", "FunctionPrototypeSymbolHasInstance", "FunctionPrototypeToString", "JSONStringify", "Map", "MapPrototype", "MapPrototypeEntries", "MapPrototypeGetSize", "MathFloor", "MathMax", "MathMin", "MathRound", "MathSqrt", "MathTrunc", "Number", "NumberIsFinite", "NumberIsNaN", "NumberParseFloat", "NumberParseInt", "NumberPrototype", "NumberPrototypeToString", "NumberPrototypeValueOf", "Object", "ObjectAssign", "ObjectDefineProperty", "ObjectGetOwnPropertyDescriptor", "ObjectGetOwnPropertyNames", "ObjectGetOwnPropertySymbols", "ObjectGetPrototypeOf", "ObjectIs", "ObjectKeys", "ObjectPrototype", "ObjectPrototypeHasOwnProperty", "ObjectPrototypePropertyIsEnumerable", "ObjectPrototypeToString", "ObjectSeal", "ObjectSetPrototypeOf", "Promise", "PromisePrototype", "RangeError", "RangeErrorPrototype", "ReflectApply", "ReflectOwnKeys", "RegExp", "RegExpPrototype", "RegExpPrototypeExec", "RegExpPrototypeSymbolReplace", "RegExpPrototypeSymbolSplit", "RegExpPrototypeToString", "SafeMap", "SafeSet", "SafeStringIterator", "Set", "SetPrototype", "SetPrototypeGetSize", "SetPrototypeValues", "String", "StringPrototype", "StringPrototypeCharCodeAt", "StringPrototypeCodePointAt", "StringPrototypeEndsWith", "StringPrototypeIncludes", "StringPrototypeIndexOf", "StringPrototypeLastIndexOf", "StringPrototypeNormalize", "StringPrototypePadEnd", "StringPrototypePadStart", "StringPrototypeRepeat", "StringPrototypeReplace", "StringPrototypeReplaceAll", "StringPrototypeSlice", "StringPrototypeSplit", "StringPrototypeStartsWith", "StringPrototypeToLowerCase", "StringPrototypeValueOf", "SymbolIterator", "SymbolPrototypeToString", "SymbolPrototypeValueOf", "SymbolToPrimitive", "SymbolToStringTag", "TypeError", "TypeErrorPrototype", "TypedArray", "TypedArrayPrototype", "TypedArrayPrototypeGetLength", "TypedArrayPrototypeGetSymbolToStringTag", "Uint8Array", "WeakMap", "WeakMapPrototype", "WeakSet", "WeakSetPrototype", "globalThis", "uncurryThis"];
 const BINDINGS = ["buffer", "internal/assert", "internal/bootstrap/realm", "internal/errors", "internal/url", "internal/util/types", "internal/validators", "rifty/inspect"];
-const INTERNAL_BINDINGS = ["config", "icu", "types", "util"];
+const INTERNAL_BINDINGS = ["icu", "types", "util"];
 function createNodeInspect(setPrimordials, setInternalBinding, bind, setProcess) {
   for (let i = 0; i < PRIMORDIALS.length; i++)
     if (setPrimordials[PRIMORDIALS[i]] === void 0) throw new TypeError("node-inspect: no primordial " + PRIMORDIALS[i]);
@@ -2408,18 +2408,7 @@ ${indentation}  `)} ${braces[1]}`;
         return str;
       }
       __name(formatWithOptionsInternal, "formatWithOptionsInternal");
-      function isZeroWidthCodePoint(code) {
-        return code <= 31 || // C0 control codes
-        code >= 127 && code <= 159 || // C1 control codes
-        code >= 768 && code <= 879 || // Combining Diacritical Marks
-        code >= 8203 && code <= 8207 || // Modifying Invisible Characters
-        // Combining Diacritical Marks for Symbols
-        code >= 8400 && code <= 8447 || code >= 65024 && code <= 65039 || // Variation Selectors
-        code >= 65056 && code <= 65071 || // Combining Half Marks
-        code >= 917760 && code <= 917999;
-      }
-      __name(isZeroWidthCodePoint, "isZeroWidthCodePoint");
-      if (internalBinding("config").hasIntl) {
+      {
         const icu = internalBinding("icu");
         getStringWidth = /* @__PURE__ */ __name(function getStringWidth2(str, removeControlChars = true) {
           let width = 0;
@@ -2436,42 +2425,6 @@ ${indentation}  `)} ${braces[1]}`;
           }
           return width;
         }, "getStringWidth");
-      } else {
-        getStringWidth = /* @__PURE__ */ __name(function getStringWidth2(str, removeControlChars = true) {
-          let width = 0;
-          if (removeControlChars)
-            str = stripVTControlCharacters(str);
-          str = StringPrototypeNormalize(str, "NFC");
-          for (const char of new SafeStringIterator(str)) {
-            const code = StringPrototypeCodePointAt(char, 0);
-            if (isFullWidthCodePoint(code)) {
-              width += 2;
-            } else if (!isZeroWidthCodePoint(code)) {
-              width++;
-            }
-          }
-          return width;
-        }, "getStringWidth");
-        const isFullWidthCodePoint = /* @__PURE__ */ __name((code) => {
-          return code >= 4352 && (code <= 4447 || // Hangul Jamo
-          code === 9001 || // LEFT-POINTING ANGLE BRACKET
-          code === 9002 || // RIGHT-POINTING ANGLE BRACKET
-          // CJK Radicals Supplement .. Enclosed CJK Letters and Months
-          code >= 11904 && code <= 12871 && code !== 12351 || // Enclosed CJK Letters and Months .. CJK Unified Ideographs Extension A
-          code >= 12880 && code <= 19903 || // CJK Unified Ideographs .. Yi Radicals
-          code >= 19968 && code <= 42182 || // Hangul Jamo Extended-A
-          code >= 43360 && code <= 43388 || // Hangul Syllables
-          code >= 44032 && code <= 55203 || // CJK Compatibility Ideographs
-          code >= 63744 && code <= 64255 || // Vertical Forms
-          code >= 65040 && code <= 65049 || // CJK Compatibility Forms .. Small Form Variants
-          code >= 65072 && code <= 65131 || // Halfwidth and Fullwidth Forms
-          code >= 65281 && code <= 65376 || code >= 65504 && code <= 65510 || // Kana Supplement
-          code >= 110592 && code <= 110593 || // Enclosed Ideographic Supplement
-          code >= 127488 && code <= 127569 || // Miscellaneous Symbols and Pictographs 0x1f300 - 0x1f5ff
-          // Emoticons 0x1f600 - 0x1f64f
-          code >= 127744 && code <= 128591 || // CJK Unified Ideographs Extension B .. Tertiary Ideographic Plane
-          code >= 131072 && code <= 262141);
-        }, "isFullWidthCodePoint");
       }
       function stripVTControlCharacters(str) {
         validateString(str, "str");
@@ -2487,8 +2440,7 @@ ${indentation}  `)} ${braces[1]}`;
         format,
         formatWithOptions,
         getStringWidth,
-        stripVTControlCharacters,
-        isZeroWidthCodePoint
+        stripVTControlCharacters
       };
     }, "internal/util/inspect")
   };

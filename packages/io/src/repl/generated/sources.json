@@ -67,7 +67,6 @@
     ]
   },
   "internalBindings": [
-    "config",
     "icu",
     "types",
     "util"

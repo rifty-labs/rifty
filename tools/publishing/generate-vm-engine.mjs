@@ -12,7 +12,7 @@ const GEN = join(VM, 'generated');
 /** Names `scope-engine-file.ts` hands over, by the module they are imported from. */
 const HOST = {
   '@riftydev/io': ['NotImplementedError'],
-  '@riftydev/io/internal': ['asyncContext'],
+  '@riftydev/io/internal': ['asyncContext', 'noteBuiltInPrototype'],
   acorn: ['parse'],
   '../../internal/error-stack-hook.ts': ['addMessageRewrite', 'restoreMessage', 'setSourceColumn'],
   '../../internal/host-function.ts': ['HostFunction'],

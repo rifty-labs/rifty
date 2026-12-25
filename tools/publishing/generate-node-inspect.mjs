@@ -37,22 +37,34 @@ const NAMESPACE_READ = `output[i] = formatProperty(ctx, value, recurseTimes, key
 /** A state JS cannot know is no `<pending>`: `getPromiseDetails` gives the words with it. */
 const PENDING = "output = [ctx.stylize('<pending>', 'special')];";
 
+/** ICU is there (`string-width.js`): what Node guesses widths by without it is dead text. */
+const HAS_ICU = "internalBinding('config').hasIntl";
+const NO_ICU = 'isZeroWidthCodePoint';
+
 /** The upstream text without {@link OWN}, which it reads from `rifty/inspect`. */
 export function withOwn(text) {
   const { body } = acorn.parse(text, { ecmaVersion: 'latest', sourceType: 'script' });
   let out = text;
   const cut = new Set();
   for (const st of [...body].reverse()) {
+    if (st.type === 'IfStatement' && text.slice(st.test.start, st.test.end) === HAS_ICU) {
+      cut.add(HAS_ICU);
+      out =
+        out.slice(0, st.start) +
+        out.slice(st.consequent.start, st.consequent.end) +
+        out.slice(st.end);
+      continue;
+    }
     const name = st.id?.name ?? (st.declarations?.length === 1 && st.declarations[0].id.name);
-    if (!OWN.includes(name)) continue;
+    if (!OWN.includes(name) && name !== NO_ICU) continue;
     cut.add(name);
     out = out.slice(0, st.start) + out.slice(st.end);
   }
   const strict = "'use strict';\n";
   if (
-    cut.size !== OWN.length ||
+    cut.size !== OWN.length + 2 ||
     !out.startsWith(strict) ||
-    [NAMESPACE_READ, PENDING].some((text) => out.split(text).length !== 2)
+    [NAMESPACE_READ, PENDING, `  ${NO_ICU},\n`].some((text) => out.split(text).length !== 2)
   )
     throw new Error(`${LABEL} anchor drift: ${[...cut]}`);
   return out
@@ -64,6 +76,7 @@ export function withOwn(text) {
       NAMESPACE_READ,
       'output[i] = formatProperty(ctx, value, recurseTimes, keys[i], kObjectType, exportDescriptor(value, keys[i]));',
     )
+    .replace(`  ${NO_ICU},\n`, '')
     .replace(PENDING, "output = [ctx.stylize(result, 'special')];");
 }
 
@@ -109,7 +122,7 @@ const EXPECTED = {
     'internal/validators': ['kValidateObjectAllowArray', 'validateObject', 'validateString'],
     'rifty/inspect': [...OWN, 'exportDescriptor'].sort(),
   },
-  internalBindings: ['config', 'icu', 'types', 'util'],
+  internalBindings: ['icu', 'types', 'util'],
   hostGlobals: ['Infinity', 'arguments', 'undefined'],
 };
 

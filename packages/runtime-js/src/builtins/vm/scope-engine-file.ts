@@ -4,7 +4,7 @@
  * script reads (ADR-0640). This is the part every bundle with `node:vm` carries.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { asyncContext } from '@riftydev/io/internal';
+import { asyncContext, noteBuiltInPrototype } from '@riftydev/io/internal';
 import { parse } from 'acorn';
 import {
   addMessageRewrite,
@@ -26,6 +26,7 @@ import type { VmEngine } from './types.ts';
 const host = {
   NotImplementedError,
   asyncContext,
+  noteBuiltInPrototype,
   parse,
   HostFunction,
   addMessageRewrite,

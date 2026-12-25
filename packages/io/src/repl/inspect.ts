@@ -13,6 +13,7 @@ import { inspectTypes } from './slot-class.ts';
 import { icuStringWidth } from './string-width.ts';
 
 export { notePromise } from './engine-details.ts';
+export { noteBuiltInPrototype } from './slot-class.ts';
 
 export type Stylize = (text: string, styleType: string) => string;
 
@@ -189,7 +190,6 @@ function hexSlice(this: Uint8Array, _start: number, count: number): string {
 
 function create(): NodeInspect {
   const internalBindings: Mod = {
-    config: { hasIntl: true },
     icu: { getStringWidth: icuStringWidth },
     types: inspectTypes,
     util: engineDetails,

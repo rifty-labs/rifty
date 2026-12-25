@@ -31,13 +31,18 @@ const CHECKS: Readonly<Record<string, Predicate>> = {
   Symbol: types.isSymbolObject,
 };
 const NAMES = P.ObjectKeys(CHECKS);
-/** This realm's prototypes of them. */
-const nameOfPrototype = new P.SafeMap<object, string>();
+/** This realm's prototypes of them, and a `node:vm` context's own `Date.prototype`. */
+const nameOfPrototype = new P.SafeWeakMap<object, string>();
 const realm = globalThis as unknown as Record<string, { prototype: object } | undefined>;
 for (let i = 0; i < NAMES.length; i++) {
   const name = NAMES[i] as string;
   const ctor = realm[name];
   if (ctor !== undefined) nameOfPrototype.set(ctor.prototype, name);
+}
+
+/** `prototype` is another prototype of the built-in class `name` of {@link CHECKS}. */
+export function noteBuiltInPrototype(prototype: object, name: 'Date'): void {
+  nameOfPrototype.set(prototype, name);
 }
 
 const probed = new P.SafeWeakMap<object, string>();
