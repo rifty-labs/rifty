@@ -123,27 +123,66 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    flushes, bounded, before replacing the Worker (#1399); `stopResident()`/
    `dispose()` keep their behavior (no flush) — the spacing bounds that loss
    (backlog `restart-loses-unbarriered-opfs-guest-writes`).
-7. **Who reads the committed store.** The replica's async surface
-   (`readFile`, `stat`, `readdir`, `exists`, `openReadable`) reads the
-   committed store (ADR-0425 §5), which the spacing makes lag the live tree.
-   Its readers:
+7. **A replica read sees the writes before it that change its answer.** The
+   replica's async surface (`readFile`, `stat`, `readdir`; `exists`,
+   `readFileText`, `openReadable` through them) reads the committed store
+   (ADR-0425 §5), which the spacing makes lag the live tree by up to 100 ms
+   plus a commit. Reader that sees it: an embedder's `asyncVfs()` after
+   `initBackend({ namespace })`, which a `Shell` without `fileSystem` runs
+   `git` through: `git init` writes `.git` through the sync mirror and `git add`
+   looks for it through this view — `not a git repository`, every run, on main
+   too (a commit in flight is already wider than that gap). Rule: before its store
+   call a read runs `flush()`'s bounded barrier (`reportingBarrier`: never
+   rejects; a wedged commit releases it at the report timeout — behind a commit
+   in flight, after that commit too, as `flush()`; a failed one leaves the read
+   as on main) when an op is pending
+   - at the read's path or an ancestor — a write, a parent's `rm -r`, a rename
+     whose source or destination is the path or an ancestor;
+   - for `readdir`, directly inside the path — a create, remove or rename end
+     there changes the listing; a grandchild does not, so the rule stops at
+     direct children. For `stat` such an op changes only the directory's
+     mtime (a replica directory's size is always 0, its mode is its own op),
+     which its commit takes from the live tree: with nothing pending at or
+     above the path, `stat` answers kind, size and mode from the store and,
+     when an op was pending directly inside at the call, the mtime the live
+     tree had then — taken before the store read, which that child's commit
+     may outrun. It waits for no child (`exists` through it). That child's
+     commit failing (§4, a dirty `flush()`) leaves the store's older mtime
+     until a later commit under the directory heals it. With an op pending at
+     or above, the store answers after the barrier.
+   A link is followed by a second store call on its target path
+   (`LinkResolvingVfs`), with its own check: a pending op on the target or on a
+   directory of its resolved path is seen. A barrier's commit captures the live
+   tree (§3), so the read may also see writes made after it, never miss one
+   made before. Nothing pending → no barrier, and the store read starts in the
+   call's turn, as on main. Cost:
+   a lookup per path prefix in the scheduler's registry and per-directory
+   child index (`/`'s children: a registry walk, stopping at the first; the
+   registry is unbounded behind a commit, §3); a barrier costs
+   one commit of what gathered. Readers:
+   - embedders (above);
    - Workbench owner storage proof: after its own `flush()`;
-   - no-COI installer equality (`InstallMirrorVfs`): only a path
-     `isPersistenceClean` reports with nothing pending (a gathered op is
-     pending);
+   - no-COI installer equality (`InstallMirrorVfs`, as on main): only on a
+     path `isPersistenceClean` reports with nothing pending at or above it —
+     `readFile` for a write, `stat().isDirectory` for `mkdir -p`. A pending
+     direct child leaves a directory clean: every install's stamp demote
+     removes `node_modules/.rifty-install-stamp.json`, each bin claim's
+     `mkdir -p .bin` follows the last shim's write. So neither read waits,
+     and a cached install's `mkdir -p` enqueues no op (one would put a pending
+     op above every path under it and turn their skips into writes). Counted
+     (no-COI `vite@7.3.6`, 4 bins, cold + 2 repeat installs, 2 runs; ops /
+     commits / reads waited): this rule 344/4/0, 19/7/0, 19/7/0; main at the
+     same base the same. Before (other bases): a pending direct child making
+     a directory unclean added a directory op per claim (23 ops per repeat),
+     and with it the cached install's writes; a `stat` waiting for children
+     gave 5/10/10 commits, 3 reads waited per repeat;
    - Workbench and no-COI guest realms: none — kernel workers pair no async
      view (`sync-rpc-fs.ts`), the no-COI one is `SyncMirrorVfs`, the live tree;
    - a runtime Worker given `storage`: none on the guest stream path — guest
      `fs.createReadStream` is Node's own `internal/fs/streams` ReadStream
      (`installRootStreams`, runtime-js `process-streams.ts`), reading by fd
      through the live sync mirror; `ReplicaVfs.openReadable` is not reached
-     (traced). Guard row: `runtime-worker-opfs-flush.spec.ts`;
-   - an embedder's `asyncVfs()` after `initBackend({ namespace })`, which a
-     `Shell` without `fileSystem` runs `git` through: a read right after a sync
-     write misses it. Older than this decision — on main a commit in flight
-     already outlasts a write-then-read (`git init` then `git add`: `not a git
-     repository`, every run). Fixed in the follow-up PR "replica async reads see
-     the writes before them" (branch `t3/replica-async-reads`).
+     (traced). Guard row: `runtime-worker-opfs-flush.spec.ts`.
 
 ## Consequences
 
@@ -201,4 +240,22 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   legitimately lose the commit in flight, so only a timing threshold could
   tell admission at the prompt from 100 ms later);
   `tests/browser-unit/runtime-worker-opfs-flush.spec.ts` (a runtime Worker
-  guest streams the bytes it just wrote, §7).
+  guest streams the bytes it just wrote, §7);
+  `tests/browser-unit/replica-async-read.spec.ts` (an embedder's composition,
+  real OPFS, each read right after its write inside the spacing: `git add`
+  after `echo`, readFile/stat/readdir/exists, both rename ends, a directory's
+  mtime, a child after its parent's `rm -r`, a read through a link);
+  `opfs-replica-gather.fault.test.ts` §replica reads (each case of §7's rule
+  admits, a grandchild op and nothing pending admit nothing, a wedged commit
+  releases a read at the report timeout, a failed one leaves it as on main,
+  the installer's clean check: a child leaves a directory clean, an op at or
+  above makes it unclean); `replica-async-read.spec.ts` also runs a bin claim
+  over the replica: `mkdir -p .bin` right after the last shim, behind a held
+  commit, neither waits nor leaves the directory unclean;
+  `replica-async-read.spec.ts` `dirMtimeAcrossCommit`: the child's commit lands
+  while the directory's store read is out, `stat` still answers its mtime;
+  `beforeClose`: reads started before `closeAll()` in the same turn complete;
+  `install-mirror-proof.spec.ts` (files layout) `kind`: another writer
+  replaced a clean directory with a file, `mkdir -p` does not skip;
+  `tests/no-coi/no-coi-install-dedup.spec.ts` (a cached install writes neither
+  `nanoid/` nor its `index.js`).
