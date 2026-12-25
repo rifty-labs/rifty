@@ -244,7 +244,10 @@ describe('faults', () => {
          const lost = await settle(registerTemplate(readFileSync(${JSON.stringify(file)})));
          const small = await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])}));
          out({ lost, small });`,
-        { flags: ['--max-old-space-size=48'], timeoutMs: 240_000 },
+        // The four libraries' decode never fits at 44 MiB (48: once in 80) and always from 72; the small
+        // one's from 9 MiB (20 runs each, quiet and sharing one core with a spinner; 2026-12-25, Ryzen 9
+        // 9950X, Node 24.16.0). 20: 2.2x under the first, 2.2x over the last; 200/200 green there.
+        { flags: ['--max-old-space-size=20'], timeoutMs: 240_000 },
       );
       expect(r).toMatchObject({
         exitCode: 0,
