@@ -42,6 +42,7 @@ const cases: {
     'kill.cjs',
     'nested.cjs',
     'fork.cjs',
+    'upgrade.cjs',
     'disconnect.cjs',
     'send-disconnect.cjs',
     'signal.cjs',

@@ -25,5 +25,4 @@ and a reason only (ADR-0189), and `assignSocket` hands the socket the head alone
 `WebSocket` sees no status in a browser either; only the `node:http` client loses something.
 
 A server with no `'upgrade'` listener is the same gap: Node runs its `'request'` handler and the
-client gets that response (`426`, a page); rifty's bridge answers nothing, so the client reports
-`ECONNREFUSED` after 1 s.
+client gets that response (`426`, a page); rifty's client reports `socket hang up` after 0.5 s.

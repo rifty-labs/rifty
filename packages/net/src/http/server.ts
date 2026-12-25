@@ -347,17 +347,38 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     if (stopped && sockets.size === 0) channel.close();
   };
 
-  channel.addEventListener('message', (event: MessageEvent): void => {
-    const frame = event.data as WebSocketBridgeFrame;
+  // This realm's lock is held before its first answer: a client watches it from `accept` on.
+  let named = false;
+  const ready = holdRealm().then(() => {
+    named = true;
+  });
+  channel.addEventListener('message', ({ data }: MessageEvent): void => {
+    if (named) receiveFrame(data);
+    else void ready.then(() => deferTick(() => receiveFrame(data)));
+  });
+
+  const receiveFrame = (frame: WebSocketBridgeFrame): void => {
     const open = sockets.get(frame.cid);
     if (frame.type === 'open') {
       if (!stopped) accept(frame);
+    } else if (frame.type === 'probe') {
+      // Its `open` came first: nothing here serves it.
+      if (!stopped && !open) refuse(frame.cid, 'socket hang up');
     } else if (!open) return;
     else if (frame.type === 'msg' && frame.data !== undefined)
       WebSocketUpgradeSocket.receive(open.socket, frame.data, frame.opcode);
     else if (frame.type === 'close' && frame.from === 'client')
       peerClosed(open, frame.code ?? 1000, frame.reason ?? '');
-  });
+  };
+
+  const refuse = (cid: string, reason: string): void =>
+    channel.postMessage({
+      type: 'close',
+      cid,
+      code: 1006,
+      reason,
+      from: 'server',
+    } satisfies WebSocketBridgeFrame);
 
   const peerClosed = (open: Upgraded, code: number, reason: string): void => {
     WebSocketUpgradeSocket.receiveClose(open.socket, code, reason);
@@ -369,19 +390,11 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     if (server.listenerCount('upgrade') === 0) return;
     if (frame.url === undefined) return;
     const { cid } = frame;
-    const refuse = (reason: string): void =>
-      channel.postMessage({
-        type: 'close',
-        cid,
-        code: 1006,
-        reason,
-        from: 'server',
-      } satisfies WebSocketBridgeFrame);
     let url: URL;
     try {
       url = new URL(frame.url);
     } catch {
-      refuse('invalid websocket url');
+      refuse(cid, 'invalid websocket url');
       return;
     }
     // Port channel owns remapped guest intent; consumer validates path/protocols (ADR-0189).
@@ -394,7 +407,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     try {
       connection = openConnection(server, port);
     } catch {
-      refuse('socket hang up');
+      refuse(cid, 'socket hang up');
       return;
     }
     const socket = new WebSocketUpgradeSocket({
@@ -418,9 +431,8 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     sockets.set(cid, upgraded);
     if (frame.realm !== undefined)
       onRealmDeath(frame.realm, over.signal, () => peerClosed(upgraded, 1006, ''));
-    void holdRealm().then(() => {
-      if (sockets.has(cid)) channel.postMessage({ type: 'accept', cid, realm: REALM });
-    });
+    // Before the program has the socket: it may end the process in the same task.
+    channel.postMessage({ type: 'accept', cid, realm: REALM } satisfies WebSocketBridgeFrame);
     socket.once('close', () => {
       gone();
       connection.close();

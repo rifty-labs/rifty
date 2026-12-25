@@ -5,7 +5,7 @@ import type { WsMessage } from '../ws/in-process.ts';
 import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
 
 export interface WebSocketBridgeFrame {
-  type: 'open' | 'accept' | 'open-ack' | 'msg' | 'close';
+  type: 'open' | 'probe' | 'accept' | 'open-ack' | 'msg' | 'close';
   cid: string;
   data?: WsMessage;
   opcode?: number;
@@ -35,6 +35,8 @@ export interface WebSocketClientSocketOptions {
   readonly cid: string;
   readonly maxPayload?: number;
   readonly sendBridgeFrame: (frame: WebSocketBridgeFrame) => void;
+  /** Holds the process until the returned call (`registry.ts` `holdLoop`), as a socket's handle does. */
+  readonly hold?: () => () => void;
 }
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -74,6 +76,8 @@ abstract class UpgradeSocket extends Duplex {
   readonly #bridge: Bridge;
   #closeFrameReceived = false;
   #timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  #hold: (() => () => void) | undefined;
+  #release: (() => void) | undefined;
   readonly #closed = bindFrame((failed: boolean) => this.emit('close', failed));
 
   readonly #side: 'client' | 'server';
@@ -87,6 +91,10 @@ abstract class UpgradeSocket extends Duplex {
     const { cid, sendBridgeFrame: send } = opts;
     const maxPayload = normaliseMaxPayload(opts.maxPayload);
     this.#bridge = { cid, send, maxPayload, closeSent: false, fragments: null };
+    this.#hold = opts.hold;
+    this.ref();
+    // Node: a socket that has read EOF and writes nothing no longer holds the process.
+    if (opts.hold) this.once('end', () => this.#letGo());
   }
 
   setTimeout(timeout: number, cb?: () => void): this {
@@ -105,11 +113,19 @@ abstract class UpgradeSocket extends Duplex {
   }
 
   ref(): this {
+    this.#release ??= this.#hold?.();
     return this;
   }
 
   unref(): this {
+    this.#release?.();
+    this.#release = undefined;
     return this;
+  }
+
+  #letGo(): void {
+    this.#release?.();
+    this.#hold = this.#release = undefined;
   }
 
   override _read(): void {}
@@ -127,6 +143,7 @@ abstract class UpgradeSocket extends Duplex {
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     if (this.#timeoutTimer) clearTimeout(this.#timeoutTimer);
+    this.#letGo();
     // A ws client can time out after sending Close to a silent server.
     const waiting =
       this.#side === 'client' && !this.#closeFrameReceived && !this._readableState.ended;

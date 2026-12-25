@@ -60,11 +60,11 @@ export interface NoCoiChildInit {
 }
 
 /**
- * Each entry states its parts (ADR-0622): `installRegistry`, net's or `undefined` (an entry without
- * net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
+ * Each entry states its parts (ADR-0622): `net`, what the child reaches of it, or `undefined` (an
+ * entry without net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export function installNoCoiChildWorker(
-  installRegistry: ((config: string) => void) | undefined,
+  net: { installHttpRegistry(config: string): void; portsHoldLoop(): boolean } | undefined,
   fetch: NodeFetch,
   prepareTwins?: (
     call: KernelSyncApi['call'],
@@ -84,7 +84,8 @@ export function installNoCoiChildWorker(
       control.postMessage({ kind: stream, bytes });
     void (async () => {
       // An entry without net has nothing that routes to it (ADR-0622).
-      if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
+      if (init.transport.httpRegistry !== undefined)
+        net?.installHttpRegistry(init.transport.httpRegistry);
       setNoCoiChildTransport(init.transport);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
         value: true,
@@ -154,6 +155,7 @@ export function installNoCoiChildWorker(
         stderr: (text) => proc.stderr.write(text),
       });
       installRealmFunction();
+      const drain = { capMs: 600_000, hasRef: net?.portsHoldLoop };
       if (init.eval !== undefined) {
         await runNodeEntry({
           ...nodeEvalEntryOptions(init.eval),
@@ -161,14 +163,12 @@ export function installNoCoiChildWorker(
           vfs,
           cwd: init.cwd,
         });
-        await awaitDrain({ capMs: 600_000 });
+        await awaitDrain(drain);
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
-          capMs: 600_000,
-        });
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), drain);
       }
       exitNodeProcessNaturally(proc);
     })().catch((error: unknown) => {

@@ -1,0 +1,1 @@
+- no-COI: a forked process with a listening server or an open client WebSocket stays, as in Node; before, it exited with code 0.

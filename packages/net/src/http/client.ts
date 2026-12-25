@@ -131,14 +131,19 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const opts = {
       url: out.url,
       headers,
-      isAborted: () => out.signal.aborted,
+      signal: out.signal,
       onUpgrade: handoffUpgrade.bind(null, req),
       onFailure: (err: Error) => req.socket?.destroy(err),
     };
     const opened =
       route.kind === 'fetch'
         ? openNativeWebSocketClientUpgrade(opts)
-        : openWebSocketClientUpgrade({ ...opts, address: '127.0.0.1', ...route });
+        : openWebSocketClientUpgrade({
+            ...opts,
+            address: '127.0.0.1',
+            ...route,
+            probeTimeoutMs: CROSS_REALM_PROBE_MS,
+          });
     return { upgrade: opened };
   }
   if (out.body !== null && (out.method === 'GET' || out.method === 'HEAD')) {

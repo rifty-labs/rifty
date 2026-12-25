@@ -8,8 +8,8 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
-import { REALM, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
-import { holdLoop } from '../registry.ts';
+import { REALM, holdRealm, onRealmDeath, portHeld } from '../cross-realm/realm-life.ts';
+import { getHandler, holdLoop } from '../registry.ts';
 import { channelNameFor, portChannelNameFor } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { connResetException } from './client-connection.ts';
@@ -52,12 +52,17 @@ interface UpgradeOptions {
   readonly headers: Record<string, string>;
   readonly onUpgrade: (response: object, socket: WebSocketClientSocket, head: Uint8Array) => void;
   readonly onFailure: (error: Error) => void;
-  readonly isAborted: () => boolean;
+  /** Aborted when the request's socket is destroyed. */
+  readonly signal: AbortSignal;
 }
 
 /** To a server of this process or of another one: only its owner answers on the port's channel. */
 export function openWebSocketClientUpgrade(
-  opts: UpgradeOptions & { readonly address: string; readonly port: number },
+  opts: UpgradeOptions & {
+    readonly address: string;
+    readonly port: number;
+    readonly probeTimeoutMs: number;
+  },
 ): {
   readonly socket: WebSocketClientSocket;
   readonly cleanup: () => void;
@@ -74,23 +79,31 @@ export function openWebSocketClientUpgrade(
     openHostBroadcastChannel(name),
   );
   let activeChannel: BroadcastChannel | null = null;
+  let accepted = false;
   let opened = false;
   let closed = false;
-  const connectTimer = setTimeout(() => {
-    if (opened || opts.isAborted()) return;
-    cleanup();
-    opts.onFailure(connRefusedError(opts.address, opts.port));
-  }, 1000);
+  let timer: ReturnType<typeof setTimeout>;
+  // As in `dispatchCrossRealmLoopback`: the port's holder tells who is there, not the clock.
+  const ask = (): void => {
+    timer = setTimeout(async () => {
+      const held = getHandler(opts.port) !== null || (await portHeld(opts.port));
+      if (accepted || closed) return;
+      if (held) {
+        post({ type: 'probe', cid });
+        ask();
+      } else {
+        cleanup();
+        opts.onFailure(connRefusedError(opts.address, opts.port));
+      }
+    }, opts.probeTimeoutMs);
+  };
 
   const post = (frame: WebSocketBridgeFrame): void => {
     if (closed) return;
     const targets = activeChannel ? [activeChannel] : channels;
     for (const channel of targets) channel.postMessage(frame);
   };
-  const socket = new WebSocketClientSocket({ cid, sendBridgeFrame: post });
-
-  // The connection holds its process, as a socket's handle does.
-  const release = holdLoop();
+  const socket = new WebSocketClientSocket({ cid, sendBridgeFrame: post, hold: holdLoop });
   const over = new AbortController();
   const serverDied = (): void => {
     cleanup();
@@ -100,11 +113,10 @@ export function openWebSocketClientUpgrade(
   const cleanup = (): void => {
     if (closed) return;
     // Given up before an answer: a server that still ponders the upgrade learns it.
-    if (!opened) post({ type: 'close', cid, code: 1006, from: 'client' });
+    if (!opened) socket.destroy();
     closed = true;
-    clearTimeout(connectTimer);
+    clearTimeout(timer);
     over.abort();
-    if (!opened) release();
     for (const channel of channels) {
       channel.removeEventListener('message', onMessage);
       channel.close();
@@ -121,16 +133,17 @@ export function openWebSocketClientUpgrade(
 
   const onMessage = (event: MessageEvent): void => {
     const frame = event.data as WebSocketBridgeFrame;
-    if (!frame || frame.cid !== cid || opts.isAborted()) return;
+    if (!frame || frame.cid !== cid) return;
     if (frame.type === 'accept' && frame.realm !== undefined) {
       // The server is there; how long its handshake takes is the program's matter.
-      clearTimeout(connectTimer);
+      accepted = true;
+      clearTimeout(timer);
       onRealmDeath(frame.realm, over.signal, serverDied);
       return;
     }
     if (frame.type === 'open-ack' && !opened) {
-      opened = true;
-      clearTimeout(connectTimer);
+      accepted = opened = true;
+      clearTimeout(timer);
       activeChannel =
         channels.find((channel) => channel === event.currentTarget) ??
         activeChannel ??
@@ -174,6 +187,15 @@ export function openWebSocketClientUpgrade(
   };
 
   for (const channel of channels) channel.addEventListener('message', onMessage);
+  opts.signal.addEventListener(
+    'abort',
+    () => {
+      socket.destroy();
+      cleanup();
+    },
+    { signal: over.signal },
+  );
+  ask();
   void holdRealm().then(() =>
     post({
       type: 'open',
@@ -185,12 +207,7 @@ export function openWebSocketClientUpgrade(
       realm: REALM,
     }),
   );
-  // Node: a socket that has read EOF and writes nothing no longer holds the process.
-  socket.once('end', release);
-  socket.once('close', () => {
-    cleanup();
-    release();
-  });
+  socket.once('close', cleanup);
   return { socket, cleanup };
 }
 
@@ -262,7 +279,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
   };
 
   const onOpen = (): void => {
-    if (opts.isAborted()) {
+    if (opts.signal.aborted) {
       cleanup();
       return;
     }
@@ -285,7 +302,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
   };
 
   const onMessage = (event: MessageEvent): void => {
-    if (opts.isAborted()) return;
+    if (opts.signal.aborted) return;
     void normaliseNativeWebSocketMessage(event.data).then(
       (data) => WebSocketClientSocket.receive(socket, data),
       (err) => socket.destroy(err as Error),

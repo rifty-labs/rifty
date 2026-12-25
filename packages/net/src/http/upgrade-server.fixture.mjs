@@ -1,0 +1,30 @@
+// A process of the project that serves WebSocket upgrades by hand, or holds its port and does not.
+import { createHash } from 'node:crypto';
+import { parentPort, workerData } from 'node:worker_threads';
+import { serveCrossRealmPreview } from '../cross-realm/preview-port.ts';
+import { dispatchToPort } from '../registry.ts';
+import { createServer } from './server.ts';
+
+const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const server = createServer((_req, res) => res.end('page'));
+const accept = (req, socket) => {
+  const key = `${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`;
+  socket.on('error', () => {}).resume();
+  socket.write(
+    `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash('sha1').update(key).digest('base64')}\r\n\r\n`,
+  );
+};
+const { mode } = workerData;
+if (mode !== 'plain')
+  server.on('upgrade', (req, socket) => {
+    if (mode === 'silent') return;
+    accept(req, socket);
+    if (mode === 'exit') process.exit(0);
+    if (mode === 'compute') block(60_000);
+  });
+server.listen(0, () => {
+  const { port } = server.address();
+  serveCrossRealmPreview(port, (request) => dispatchToPort(port, request));
+  parentPort.postMessage(port);
+  if (mode === 'busy') setTimeout(() => block(1_500), 20);
+});

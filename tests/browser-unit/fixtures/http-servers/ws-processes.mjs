@@ -13,11 +13,20 @@ if (role === 'server') {
   const http = createServer((req, res) => res.end('page'));
   const sockets = new WebSocketServer({ server: http, path: '/chat' });
   sockets.on('connection', (socket, req) => {
+    if (req.url.endsWith('quit')) process.exit();
     socket.send(`welcome ${req.url}`);
     socket.on('message', (data, binary) => socket.send(binary ? data : `echo ${data}`));
     socket.on('close', (code, reason) => process.send(`server saw ${code} ${reason}`));
   });
   http.listen(port, () => process.send('up'));
+  process.on('message', () => {
+    process.send('busy');
+    // Synchronous work, longer than a client asks who is there.
+    setTimeout(() => {
+      const end = Date.now() + 1500;
+      while (Date.now() < end);
+    }, 50);
+  });
 } else if (role === 'client') {
   // Nothing but the connection keeps this process.
   new WebSocket(url).on('message', () => process.send('joined'));
@@ -61,5 +70,14 @@ if (role === 'server') {
   console.log('restarted', String((await once(again, 'message'))[0]));
   again.close();
   await once(again, 'close');
-  server.kill();
+
+  server.send('work');
+  await once(server, 'message');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const patient = new WebSocket(url);
+  console.log('busy server:', String((await once(patient, 'message'))[0]));
+  patient.terminate();
+
+  const brief = new WebSocket(`${url}&quit`);
+  console.log(`server quit at the connection: client saw ${(await once(brief, 'close'))[0]}`);
 }

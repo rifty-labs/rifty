@@ -59,6 +59,8 @@ const EXPECTED = {
     'client killed: server saw 1006 ',
     'server killed: client saw 1006',
     'restarted welcome /chat?room=1',
+    'busy server: welcome /chat?room=1',
+    'server quit at the connection: client saw 1006',
   ],
 };
 
