@@ -20,7 +20,9 @@ import {
   deferTask,
   deferTick,
   getDefaultHighWaterMark,
+  hasPortTable,
   primordials,
+  takePort,
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
@@ -267,7 +269,18 @@ function bind(server: Server, requested: number): void {
       );
     return;
   }
-  const handle = { port: requested || allocateEphemeralPort(isPortClaimed), bound: false };
+  const shared = hasPortTable();
+  const port =
+    requested === 0
+      ? // A closed port is not the next one: a client of the old server may still be on its way.
+        shared
+        ? allocateEphemeralPort((port) => !takePort(port), Math.floor(Math.random() * 65536))
+        : allocateEphemeralPort(isPortClaimed)
+      : shared && !takePort(requested)
+        ? 0
+        : requested;
+  if (port === 0) return void deferTick(refuse);
+  const handle = { port, bound: false };
   server._handle = handle;
   // In the async context `listen()` was called in, as Node's connection handles.
   const serve = bindFrame((request: Request) => server[serveRequest](request));
@@ -276,10 +289,10 @@ function bind(server: Server, requested: number): void {
     registerPort(handle.port, serve, portRegistrationOwner(server), () => !server._unref);
     server[portChanged]?.(true);
   };
-  if (requested === 0) {
+  if (requested === 0 || shared) {
     open();
     deferTick(() => {
-      if (server._handle === handle) server.emit('listening');
+      if (server._handle?.bound) server.emit('listening');
     });
     return;
   }

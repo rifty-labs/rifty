@@ -9,6 +9,7 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
+import { hasPortTable, portOwner } from '@riftydev/io';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
@@ -128,6 +129,9 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   let route = out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
   if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out.url);
+  // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
+  const owner = route.kind === 'refused' && hasPortTable() ? portOwner(route.port) : undefined;
+  if (route.kind === 'refused' && owner === 0) throw connRefusedError(route.address, route.port);
   const headers = headerRecord(out.headers);
   if (out.socket instanceof DirectSocket && headers.upgrade) {
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
@@ -187,7 +191,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const crossRealm = await dispatchCrossRealmLoopback(
       route.port,
       { url: out.url, method: out.method, headers, body },
-      { probeTimeoutMs: CROSS_REALM_PROBE_MS, signal: out.signal },
+      { probeTimeoutMs: CROSS_REALM_PROBE_MS, signal: out.signal, owner },
     );
     if (crossRealm === null) throw connRefusedError(route.address, route.port);
     return { response: crossRealm };

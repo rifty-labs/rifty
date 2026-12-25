@@ -33,6 +33,17 @@ export {
   pageMemoryForWorker,
 } from './page-memory.ts';
 export {
+  type PortTable,
+  createPortTable,
+  endRun,
+  hasPortTable,
+  inheritPortTable,
+  leavePort,
+  portOwner,
+  portTableForWorker,
+  takePort,
+} from './port-table.ts';
+export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,
   bindHostFetch,
