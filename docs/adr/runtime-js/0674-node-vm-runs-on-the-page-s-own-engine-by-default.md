@@ -32,8 +32,9 @@ Measured 2026-12-24 against Node v24.16.0:
    program that sets the variable itself, after its start, finds it not loaded, as in the no-COI tier today.
 4. No stderr line, whoever chose the engine (replaces ADR-0654's point 6): programs and tests compare stderr, and Node
    prints nothing. The shared classes are declared in compat, the README and here; telemetry still counts the runs.
-5. The 13 parity cases that differ on `host` select `quickjs`; each differs by the shared classes or by what follows from
-   them, a copied or guarded global object. All others run on the default.
+5. The 13 parity cases that differ on `host` select `quickjs`; 12 differ by the shared classes,
+   `vm/quickjs-global-object` by one descriptor (`configurable` of a declared `var` without a value, compat ❌). The
+   other 30 run on the default.
 6. The generic worker's boot bundle still holds QuickJS's code: taking it out is a change of its own.
 
 ## Consequences
