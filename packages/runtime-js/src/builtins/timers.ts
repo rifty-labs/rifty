@@ -288,6 +288,13 @@ class Timeout {
         dispose();
       }
     };
+    // A dying process runs no timer of its own: one armed since its invocation's boundary (the id
+    // `disposeSince` compares), all where it has none. An older one is the realm's and runs.
+    const dying = (timer: Timeout) => {
+      if (!isActiveProcessExiting()) return false;
+      const boundary = timer.#scope.boundary;
+      return boundary === undefined || timer.#id >= boundary.id;
+    };
     // Keep the host frame anonymous in a callback's stack.
     fire = createDispatch();
     function createDispatch() {
@@ -296,7 +303,7 @@ class Timeout {
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
-        if (isActiveProcessExiting() || !callback) {
+        if (!callback || dying(timer)) {
           if (timer.#raw === undefined) destroy(timer);
           return;
         }
@@ -314,7 +321,7 @@ class Timeout {
           asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
-          if (repeat && timer._idleTimeout !== -1 && !isActiveProcessExiting()) {
+          if (repeat && timer._idleTimeout !== -1 && !dying(timer)) {
             timer._idleTimeout = repeat;
             timer.#arm(trunc(repeat), start);
           } else if (timer.#raw === undefined) destroy(timer);

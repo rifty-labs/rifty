@@ -235,6 +235,42 @@ process.on('exit', async () => { await null; console.log('L|await'); process.exi
     expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next undefined\n' });
   });
 
+  // The realm outlives its programs: a timer armed before a command is the realm's, not the
+  // command's. The 'exit' listener works past its due time, so it comes due while the command's
+  // process is exiting; the command's own timer, armed there, never runs (Node).
+  it.each(['setTimeout', 'setInterval'] as const)(
+    "a realm %s armed before the command, due while the command exits, still runs; the command's own does not",
+    async (method) => {
+      const due = Symbol.for('rifty.test.realm-timer-due');
+      const { fs, run } = fixture({
+        '/project/exit.cjs': `process.on('exit', () => {
+  require('node:timers').setTimeout(() => require('node:fs').writeFileSync('/project/late.txt', 'late'), 0);
+  while (performance.now() < globalThis[Symbol.for('rifty.test.realm-timer-due')] + 10);
+});`,
+      });
+      let fired = 0;
+      const timer =
+        method === 'setTimeout'
+          ? realmTimeout(() => fired++, 200).unref()
+          : setInterval(() => fired++, 200).unref();
+      (globalThis as Record<symbol, unknown>)[due] = performance.now() + 200;
+      try {
+        expect(await run('node exit.cjs')).toMatchObject({ status: 'exited', exitCode: 0 });
+        await new Promise((resolve) => hostTimeout(resolve, method === 'setTimeout' ? 20 : 250));
+        expect({
+          fired: method === 'setTimeout' ? fired : fired >= 2,
+          late: fs.existsSync('/project/late.txt'),
+        }).toEqual({
+          fired: method === 'setTimeout' ? 1 : true,
+          late: false,
+        });
+      } finally {
+        clearInterval(timer);
+        delete (globalThis as Record<symbol, unknown>)[due];
+      }
+    },
+  );
+
   // Node v24.16.0: a SIGINT while those jobs run reaches no listener (20/20: `L|exit`, `L|job`, 0).
   it("a Stop while the 'exit' listeners' jobs run reaches no SIGINT listener, as Node", async () => {
     const fs = new MemoryFsSync();
