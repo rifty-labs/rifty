@@ -31,7 +31,7 @@ export async function removeReplacedPackages(
   anew: ReadonlySet<string>,
   /** The commands of unchanged packages: they outlive a new version of the package around them. */
   commands: readonly string[],
-  checkpoint: () => void,
+  checkpoint: () => void | Promise<void>,
   discard: (path: string) => Promise<void> = (path) =>
     vfs.rm(joinPath(cwd, path), { recursive: true, force: true }),
 ): Promise<void> {
@@ -49,7 +49,7 @@ export async function removeReplacedPackages(
 
   const { listed, list, locate } = treeReader(vfs, cwd);
   const remove = async (path: string) => {
-    checkpoint();
+    await checkpoint();
     await discard(path);
     const slash = path.lastIndexOf('/');
     listed.get(path.slice(0, Math.max(slash, 0)))?.delete(path.slice(slash + 1));
@@ -71,7 +71,7 @@ export async function removeReplacedPackages(
     // An entry outside `node_modules`, and the link to it, is a directory of the user's own.
     if (!PACKAGE_PATH.test(path) || normalizePath(path) !== path) continue;
     if ((after[path] ?? before[path])?.link) continue;
-    checkpoint();
+    await checkpoint();
     const found = await locate(path);
     if (found === undefined) continue;
     const goes = incoming.has(path);

@@ -546,8 +546,11 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
         // `renameSync` itself refuses a cross-mount move (EXDEV); a caller that
         // then copies + removes (GNU mv) changes only the project side.
         if (source.mount !== target.mount) {
-          if (source.mount.area === 'project') return { kind: 'rm', path: source.owner };
-          return target.mount.area === 'project' ? { kind: 'write', path: target.owner } : null;
+          if (source.mount.area === 'project')
+            return { kind: 'rm', path: source.owner, crossMount: true };
+          return target.mount.area === 'project'
+            ? { kind: 'write', path: target.owner, crossMount: true }
+            : null;
         }
       }
       if (target.mount.area !== 'project') return null;

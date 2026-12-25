@@ -635,10 +635,11 @@ export class OpfsFsSync implements FsSync {
     if (!replica || !last) throw new Error('Invalid replica batch');
     try {
       const records = this.captureReplicaRecords(operations);
-      const result = await replica.commit(operations, records, this.ledger.failures.size > 0, () =>
+      const unsaved = this.ledger.failures.size > 0;
+      const result = await replica.commit(operations, records, unsaved, (held) =>
         [...this.index.keys()]
           .sort((a, b) => a.length - b.length || a.localeCompare(b))
-          .map((path) => this.replicaImage(path)),
+          .map((path) => held.get(path) ?? this.replicaImage(path)),
       );
       if (result.base) {
         // A complete image also proves absent paths and earlier failed state.
@@ -663,6 +664,8 @@ export class OpfsFsSync implements FsSync {
     return this.scheduler.afterMutations(apply);
   }
 
+  /** Until the returned call nothing is saved but for a {@link flush} or {@link fence}. */
+  readonly holdSaving = () => this.scheduler.hold();
   /** Replica `stat`: an op pending at `path`, above it or directly inside it (ADR-0643 §7). */
   hasPendingInside(path: string): boolean {
     return this.scheduler.hasPendingFor(path, true);

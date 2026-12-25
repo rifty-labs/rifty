@@ -1,31 +1,25 @@
 ---
 area: npm-client
 status: draft
-title: "COI: a program that writes a file while an install runs goes on, as on Node"
+title: "COI: a program that writes to package.json or node_modules while an install runs goes on, as on Node"
 created: 2026-12-24
-why: every project write of a program waits in the package queue behind a running install, and the wait is a sync call, so the program's timers, output and signals stand still with it
-user_story: As a developer whose scaffolder installs in the background and writes files meanwhile, I want its spinner, its other work and its cancel to go on, but today it stops until the install ends
-sources: [docs/adr/distribution/0650-rifty-npm-first-the-original-npm-answers-the-rest.md]
-code: [packages/workbench/src/workers/workbench-owner-child-vfs.ts, packages/workbench/src/glue/package-mutation-executor.ts, packages/workbench/src/workers/package-acquisition-authority.ts]
+why: such a write waits for the end of the install, and the wait is a sync call, so the program's timers, output and answers stand still with it; npm on Node holds nobody
+user_story: As a developer who runs `npm install` beside a dev server that keeps its cache in `node_modules/.vite`, I want the server to go on answering, but today it stops at its first cache write until the install ends
+sources: [https://github.com/rifty-labs/rifty/pull/1535, docs/adr/npm-client/0309-one-package-tree-authority-for-install-tree-lifecycle.md]
+code: [packages/workbench/src/workers/install-window.ts, packages/workbench/src/glue/package-mutation-executor.ts]
 ---
 
 ## Context
 
-- `createPackageMutationExecutor`: every writer enters the package queue. On `main` a program met it only while
-  the terminal installed; since programs install too, one meets it by its own install.
-- Measured (Chromium, a registry that does not answer): `spawn('npm', ['install', …])`, then `writeFileSync`
-  or `mkdirSync` 2.5 to 5 s later returns when the install gives up, about 40 s on. No write: no stall.
-- A write right after a cancel waits the same 40 s: the npm process asks to stop through the program that stands
-  still. Met by SIGTERM to a direct `spawn` without waiting for its end; and through a shell (`exec` with
-  `timeout`, `killSignal` or `AbortSignal`, `spawn` with `shell: true`) also by a write in the callback or in
-  `close`, which come in time. One turn of the event loop before the write (`setTimeout` 0) is enough. No wait
-  after the end of a direct `spawn`, SIGTERM or SIGKILL, nor after `execFile` with `timeout`.
-- A registry that answers: an install of 1.1 s, 46 writes beside it, the longest waited 36 ms.
-- #1240 and #1441 change who owns a child: a stop that does not pass through the parent ends the case of a cancel.
-  Measure it again after them.
-- Without COI writes do not wait.
+- Every other write passes a running install (#1535). These wait: the install owns `package.json`, the lock and
+  `node_modules` of its directory from start to end.
+- They passed during the download in #1535's first version; its review found data lost three ways (ADR-0309,
+  Corrections): `npm ci` removed the file written, a new lock got the old tree, a rollback edited another project.
+- A program that reads `package.json` during `npm install <name>` and writes it back waits with the text it read:
+  what npm added to the file in between is gone. As before #1535.
+- Without COI writes do not wait. Whether `npm ci` removes them there is not checked.
 
-## Next
+## Question
 
-A write that touches no `package.json`, lock or `node_modules` of the installing tree passes a running install, as
-#1379 lets the writes of an install script through.
+Which writes may pass, and when? npm 11.21.3's `ci` clears `node_modules` before the download, so a file written
+during it stays; rifty clears it after (ADR-0635: a failed install leaves the old tree).

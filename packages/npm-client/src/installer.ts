@@ -11,7 +11,7 @@
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
-import { joinPath } from '@riftydev/vfs/internal';
+import { joinPath, takeTurns } from '@riftydev/vfs/internal';
 import { tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
@@ -136,6 +136,8 @@ export interface InstallOptions {
    * (ADR-0261); standalone clients may omit it.
    */
   assertPortablePaths?: (paths: readonly string[]) => void;
+  /** Whether no program runs beside now: the thread is given up less often. Absent: one may. */
+  isAlone?: () => boolean;
   /**
    * Called once when every package is resolved, fetched and checked, right before the first
    * write to the tree: a host that replaces `node_modules` clears it here, so an install that
@@ -496,6 +498,11 @@ export async function install(
   const removed = new Set<string>();
   let changes: TreeUndo | undefined;
   const checkpoint = () => throwIfAborted(opts.signal);
+  const turn = takeTurns(opts.isAlone);
+  const step = async () => {
+    await turn();
+    checkpoint();
+  };
   try {
     await dropTreeRecord(opts.vfs, opts.cwd);
     if (toRun.length > 0) changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink);
@@ -517,10 +524,10 @@ export async function install(
         bins.links
           .filter(({ nodeModulesDir, owner }) => finished.has(`${nodeModulesDir}/${owner}`))
           .map(packageBinPath),
-        checkpoint,
+        step,
         changes?.discard ?? (scripts && ((path) => scripts.remove(joinPath(opts.cwd, path)))),
       );
-    await linkInstallPackageFiles(opts.vfs, opts.cwd, toLink, checkpoint);
+    await linkInstallPackageFiles(opts.vfs, opts.cwd, toLink, step);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,
       opts.cwd,
@@ -534,7 +541,7 @@ export async function install(
         isThere(`${nodeModulesDir}/${owner}`),
       );
       for (const claim of claims) await changes?.vacate(packageBinPath(claim));
-      await linkInstallPackageBins(opts.vfs, opts.cwd, claims, checkpoint);
+      await linkInstallPackageBins(opts.vfs, opts.cwd, claims, step);
       // ADR-0188: install-time internals shims into the actual installed dirs —
       // AFTER package files, aliases, and bins. Both paths (+ eddy).
       await applyInternalsShims(

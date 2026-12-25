@@ -85,6 +85,8 @@ export interface OwnerVfsAuthority extends FsSync {
   /** `options.onProgress` (ADR-0359) forwards to the drain owner when the
    * backend supports it; the memory backend simply never emits. */
   flush(options?: FlushOptions): Promise<PersistFailureReport | undefined>;
+  /** Until the returned call writes are saved only for a flush or a fence. */
+  holdSaving(): () => void;
   /** ADR-0358 stamp full fence — delegates to the sync mirror when it has one. */
   fence?(): Promise<void>;
 }
@@ -103,6 +105,7 @@ interface OwnerVfsCompositionCapabilities {
 interface FlushableFsSync extends FsSync {
   flush?: (options?: FlushOptions) => Promise<PersistFailureReport | undefined>;
   fence?: () => Promise<void>;
+  holdSaving?: () => () => void;
 }
 
 function normalizeOwnerPath(path: string): string {
@@ -226,6 +229,10 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   async flush(options?: FlushOptions): Promise<PersistFailureReport | undefined> {
     const flush = (this.#fs as FlushableFsSync).flush;
     return typeof flush === 'function' ? await flush.call(this.#fs, options) : undefined;
+  }
+
+  holdSaving(): () => void {
+    return (this.#fs as FlushableFsSync).holdSaving?.() ?? (() => {});
   }
 
   async fence(): Promise<void> {
