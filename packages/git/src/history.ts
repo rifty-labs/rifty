@@ -1,13 +1,14 @@
-import git, { type CommitObject } from 'isomorphic-git';
+import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
 import { LostHistoryError, LostTipError, NotCommitError, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { mergeBases } from './merge-base.ts';
 import { shallowCommits } from './shallow.ts';
+import { type StoredCommit, readStoredCommit } from './stored-commit.ts';
 
 export interface HistoryEntry {
   readonly oid: string;
-  readonly commit: CommitObject;
+  readonly commit: StoredCommit;
   /** The parents it names, where the fetch ended: `commit` has none. */
   readonly unfetched?: string[];
 }
@@ -79,15 +80,15 @@ export async function history(
   const at = { fs, dir: repo.dir, cache: {} };
   const shallow = await shallowCommits(repo);
 
-  const commits = new Map<string, CommitObject>();
+  const commits = new Map<string, StoredCommit>();
   const unfetched = new Map<string, string[]>();
-  const readCommit = async (oid: string): Promise<CommitObject> => {
-    const { commit } = await git.readCommit({ ...at, oid });
+  const readCommit = async (oid: string): Promise<StoredCommit> => {
+    const { commit } = await readStoredCommit(at, oid);
     if (!shallow.has(oid)) return commit;
     unfetched.set(oid, commit.parent);
     return { ...commit, parent: [] };
   };
-  const read = async (oid: string): Promise<CommitObject> => {
+  const read = async (oid: string): Promise<StoredCommit> => {
     const commit = commits.get(oid) ?? (await readCommit(oid));
     commits.set(oid, commit);
     return commit;

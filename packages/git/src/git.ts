@@ -51,6 +51,7 @@ import { type Written, resetIndex, unmergedPaths } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
+import { readStoredCommit } from './stored-commit.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { gitdirOf } from './switch-tree.ts';
 import type {
@@ -235,28 +236,19 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     oid,
     commit,
     unfetched,
-  }: {
-    oid: string;
-    commit: {
-      message: string;
-      author: GitIdentity;
-      committer: GitIdentity;
-      tree: string;
-      parent: string[];
-    };
-    unfetched?: string[];
-  }): LogEntry => ({
+  }: Pick<HistoryEntry, 'oid' | 'commit' | 'unfetched'>): LogEntry => ({
     oid,
     message: commit.message,
     author: commit.author,
     committer: commit.committer,
     tree: commit.tree,
     parents: commit.parent,
+    ...(commit.more.length > 0 && { more: commit.more }),
     ...(unfetched && { unfetched }),
   });
 
   const readCommit = async (oid: string): Promise<LogEntry> =>
-    toLogEntry(await git.readCommit({ fs, dir, oid: await peelTagToCommit(oid) }));
+    toLogEntry(await readStoredCommit({ fs: carrier.fs, dir }, await peelTagToCommit(oid)));
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();

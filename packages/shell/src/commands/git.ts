@@ -54,6 +54,7 @@ import { GitfileError, initAt, refuseGitfile } from './_git-gitfile.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { doLog, doStashList, parseLog, prettyFor, writeEntries } from './_git-log.ts';
 import { renderMergeError } from './_git-merge.ts';
+import { splitMessage } from './_git-pretty.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { parseRm, rmRefusal, unlinkTracked } from './_git-rm.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
@@ -848,7 +849,7 @@ async function doReset(
     if (mode === 'hard') {
       const head = (await g.log({ depth: 1 }))[0];
       if (head !== undefined) {
-        const subject = head.message.split('\n', 1)[0] ?? '';
+        const { subject } = splitMessage(head.message);
         ctx.stdout.write(`HEAD is now at ${short(head.oid)} ${subject}\n`);
       }
     } else if (mode === 'mixed') {
@@ -1198,7 +1199,7 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
       cwd: ctx.cwd,
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
-    const subject = (await g.log({ depth: 1 }))[0]?.message.split('\n', 1)[0] ?? '';
+    const { subject } = splitMessage((await g.log({ depth: 1 }))[0]?.message ?? '');
     ctx.stdout.write(`[${branch} ${short(newOid)}] ${subject}\n`);
     return 0;
   } catch (e) {
@@ -1323,7 +1324,7 @@ async function doRevert(
       }
     }
 
-    const subject = object.commit.message.split('\n', 1)[0] ?? '';
+    const subject = object.commit.message.trim().split(/\r?\n/, 1)[0] ?? '';
     const message = `Revert "${subject}"\n\nThis reverts commit ${oid}.\n`;
     const author = await identityFrom(g, ctx.env);
     const newOid = await g.commit({ message, author, committer: committerFrom(ctx.env, author) });

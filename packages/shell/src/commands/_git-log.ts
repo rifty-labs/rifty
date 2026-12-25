@@ -74,12 +74,19 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     files: dash < 0 ? [] : args.slice(dash + 1),
   };
   const rest = dash < 0 ? [...args] : args.slice(0, dash);
+  let ended = false;
   const most = (value: string): void => {
     plan.depth = integer(value);
   };
   for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
     if (!arg.startsWith('-')) {
       plan.words.push(arg);
+      continue;
+    }
+    if (ended)
+      throw new GitUsageError(`option '${arg}' must come before non-option arguments`, 128);
+    if (arg === '--end-of-options') {
+      ended = true;
       continue;
     }
     const [, name = '', value] = /^--?([^=]*)(?:=(.*))?$/s.exec(arg) ?? [];
@@ -145,7 +152,8 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
         : undefined;
   if (decorate === undefined && !off.test(wanted))
     throw new GitUsageError(`invalid --decorate option: ${wanted}`, 128);
-  const { style } = plan;
+  const alias = /^[\w-]+$/.test(plan.style) ? await config(`pretty.${plan.style}`) : undefined;
+  const style = alias ?? plan.style;
   const named = decorate !== undefined || /%[-+ ]?[dD]/.test(style);
   const [refs, head, branch] = named
     ? [await g.refs(), await g.resolveRevision('HEAD').catch(absent), await g.currentBranch()]
@@ -159,8 +167,7 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
     names: namesOf(refs, head, branch),
     z: plan.z ?? false,
   };
-  const alias = /^[\w-]+$/.test(style) ? await config(`pretty.${style}`) : undefined;
-  return prettyOf(alias ?? style, options);
+  return prettyOf(style, options);
 }
 
 const absent = (error: unknown): undefined => {

@@ -58,17 +58,20 @@ const named = ({ oid, unfetched }: Shown, { names, decorate }: PrettyOptions): s
   ...names(oid, decorate === 'full'),
 ];
 
+/** Not the wider white space of JavaScript: a no-break space ends no line for git. */
+const trimEnd = (line: string): string => line.replace(/[ \t\r]+$/, '');
+
 /** git's one line of a message, and what follows it. */
-export function splitMessage(message: string): { subject: string; body: string } {
+export function splitMessage(message: string): { first: string; subject: string; body: string } {
   const lines = message.split('\n');
-  const blank = (line?: string): boolean => line !== undefined && line.trim() === '';
+  const blank = (line?: string): boolean => line !== undefined && trimEnd(line) === '';
   let start = 0;
   while (start < lines.length && blank(lines[start])) start++;
   let end = start;
   while (end < lines.length && !blank(lines[end])) end++;
-  const subject = lines.slice(start, end).map((line) => line.trimEnd());
+  const first = lines.slice(start, end).map(trimEnd);
   while (end < lines.length && blank(lines[end])) end++;
-  return { subject: subject.join(' '), body: lines.slice(end).join('\n') };
+  return { first: first.join('\n'), subject: first.join(' '), body: lines.slice(end).join('\n') };
 }
 
 const PERSON = 'nNeElLdDrthiIsh';
@@ -126,7 +129,7 @@ function compile(format: string, options: PrettyOptions): (entry: Shown) => stri
       case 's':
         return subject;
       case 'f':
-        return subjectFileName(entry.message.trimStart().split('\n', 1)[0] as string);
+        return subjectFileName(entry.message.replace(/^\s+/, '').split('\n', 1)[0] as string);
       case 'b':
         return body;
       case 'B':
@@ -138,7 +141,8 @@ function compile(format: string, options: PrettyOptions): (entry: Shown) => stri
     }
   };
   for (const [, , key = ''] of format.matchAll(PLACEHOLDER)) {
-    if (/^([eNSG(<>]|w\(|[ac]h|C\(always)/.test(key))
+    // A byte above ASCII is no character here.
+    if (/^([eNSG(<>]|w\(|[ac]h|C\(always|x[89a-fA-F])/.test(key))
       throw new NotImplementedError(`git.log.format.%${key}`);
   }
   return (entry) => {
@@ -162,7 +166,7 @@ const LACKING = ['email', 'mboxrd'];
 
 /** The message git indents under the header, its tabs as spaces, after an empty line; without one no line. */
 function indented(message: string, tabs: boolean): string {
-  const lines = message.split('\n').map((line) => line.trimEnd());
+  const lines = message.split('\n').map(trimEnd);
   while (lines[0] === '') lines.shift();
   while (lines.at(-1) === '') lines.pop();
   return lines.length === 0
@@ -213,6 +217,7 @@ export function prettyOf(style: string, options: PrettyOptions): Pretty {
             ...(entry.unfetched ?? parents).map((oid) => `parent ${oid}`),
             `author ${raw(author)}`,
             `committer ${raw(committer)}`,
+            ...(entry.more ?? []),
           ]
         : [
             ...(reflog
@@ -235,8 +240,7 @@ export function prettyOf(style: string, options: PrettyOptions): Pretty {
                   ...(name === 'full' ? [`Commit: ${who(committer)}`] : []),
                 ]),
           ];
-    const told =
-      name === 'short' ? `${message.replace(/^\s*\n/, '').split(/\n\s*\n/, 1)[0]}\n` : message;
+    const told = name === 'short' ? splitMessage(message).first : message;
     return `commit ${header(entry)}\n${lines.join('\n')}\n${indented(told, name !== 'raw' && name !== 'short')}`;
   };
   return { text, separator: newline, terminates: false };
