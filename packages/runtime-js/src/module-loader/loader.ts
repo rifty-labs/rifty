@@ -10,7 +10,7 @@ import { setColumnShifts, spacedScriptSourceURL } from '../internal/error-stack-
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
-import { NODE_EVAL_CJS_BINDINGS, NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
+import { NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
@@ -45,6 +45,7 @@ import { collectRoutingEdits } from './function-construct-sites.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { createLoaderModule } from './module-binding.ts';
 import type { NamespaceBox } from './namespace-box.ts';
+import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
 import {
   type NodeEvalCompiler,
   type NodeEvalName,
@@ -177,29 +178,6 @@ function loadBuiltinOrThrow(id: string, overrides?: BuiltinOverrides): Record<st
   const builtin = overrides?.get(id) ?? loadBuiltin(id);
   if (!builtin) throw new ModuleLoadError('MODULE_NOT_FOUND', id, `Built-in '${id}' not found`);
   return builtin;
-}
-
-function installNodeEvalCjsBindings(
-  moduleObject: CjsModule,
-  require: CjsRequire,
-  name: NodeEvalName,
-): void {
-  const values = {
-    require,
-    module: moduleObject,
-    exports: moduleObject.exports,
-    __filename: name,
-    __dirname: '.',
-  } satisfies Record<(typeof NODE_EVAL_CJS_BINDINGS)[number], unknown>;
-  for (const key of NODE_EVAL_CJS_BINDINGS) {
-    const value = values[key];
-    objectDefinePropertyPrimordial(globalThis, key, {
-      value,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  }
 }
 
 const routingToken = /\b(?:Function|eval)\b/;
