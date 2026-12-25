@@ -18,7 +18,7 @@ Node's error messages carried a second namer beside it.
 1. `generate-node-inspect.mjs` (ADR-0580 conveyor) prints `lib/internal/util/inspect.js` into `packages/io/src/repl/generated/`.
    Five declarations are cut and read from `repl/inspect.ts`: what reads V8's collections (`formatWeakMap`, `formatWeakSet`,
    `formatIterator`), `builtInObjects` (a browser global has hundreds of names more) and `markNodeModules` (Node's loops
-   until out of memory on a frame that ends in `node_modules/<pkg>`).
+   until out of memory on a frame that ends in `node_modules/<pkg>`). Node's guess of widths without ICU is cut.
 2. `repl/engine-details.ts` answers in JS what the file asks of V8, over primordials captured before guest code
    (`pnpm check:primordials-only`).
 3. **No guess.** JS cannot read a promise's state, an iterator's or a weak collection's items synchronously. They print
@@ -42,5 +42,5 @@ port (drifts with each Node version).
 - A new Node version's inspect is a new pin and a regeneration.
 
 Proof: random values and options against live Node, `packages/io/tests/inspect-differential.test.ts`; parity
-`util/inspect*`, `util/format*`, `console/*`, `events/max-listeners-*`, `vm/inspect-values*`; a program through `debug` in
+`util/inspect*`, `util/format*`, `console/*`, `events/max-listeners-*`, `vm/*inspect-values*`; a program through `debug` in
 the Workbench terminal and the no-COI SDK (`debug-inspect.spec.ts`).

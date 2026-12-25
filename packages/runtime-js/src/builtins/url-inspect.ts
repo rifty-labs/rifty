@@ -23,7 +23,7 @@ const MEMBERS = [
   'hash',
 ] as const;
 
-const hooks = {
+const urlHooks = {
   URL: {
     [custom](this: URL, depth: unknown, opts: InspectOptions): unknown {
       if (typeof depth === 'number' && depth < 0) return this;
@@ -67,7 +67,7 @@ export function installUrlInspect(): void {
     if (custom in prototype) continue;
     primordials.ObjectDefineProperty(prototype, custom, {
       __proto__: null,
-      value: (hooks[name] as Record<symbol, unknown>)[custom],
+      value: (urlHooks[name] as Record<symbol, unknown>)[custom],
       writable: true,
       enumerable: false,
       configurable: true,
