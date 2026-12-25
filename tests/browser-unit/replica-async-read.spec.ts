@@ -47,5 +47,6 @@ test('the replica async view reads the writes made before it that change its ans
     removedWithParent: true,
     throughLink: 'new',
     binClaim: { waited: false, clean: true },
+    dirMtimeAcrossCommit: true,
   });
 });

@@ -141,10 +141,12 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    - for `readdir`, directly inside the path — a create, remove or rename end
      there changes the listing; a grandchild does not, so the rule stops at
      direct children. For `stat` such an op changes only the directory's
-     mtime, which its commit takes from the live tree: `stat` answers kind,
-     size and mode from the store and, with an op pending directly inside,
-     the mtime from the live tree — it waits for no child (`exists` through
-     it).
+     mtime (a replica directory's size is always 0, its mode is its own op),
+     which its commit takes from the live tree: `stat` answers kind, size
+     and mode from the store and, when an op was pending directly inside at
+     the call, the mtime the live tree had then — taken before the store
+     read, which that child's commit may outrun. It waits for no child
+     (`exists` through it).
    A link is followed by a second store call on its target path
    (`LinkResolvingVfs`), with its own check: a pending op on the target or on a
    directory of its resolved path is seen. Nothing pending → no barrier. Cost:
@@ -243,6 +245,8 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   above makes it unclean); `replica-async-read.spec.ts` also runs a bin claim
   over the replica: `mkdir -p .bin` right after the last shim, behind a held
   commit, neither waits nor leaves the directory unclean;
+  `replica-async-read.spec.ts` `dirMtimeAcrossCommit`: the child's commit lands
+  while the directory's store read is out, `stat` still answers its mtime;
   `install-mirror-proof.spec.ts` (files layout) `kind`: another writer
   replaced a clean directory with a file, `mkdir -p` does not skip;
   `tests/no-coi/no-coi-install-dedup.spec.ts` (a cached install writes neither

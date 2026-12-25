@@ -90,6 +90,42 @@ self.onmessage = async ({ data }: MessageEvent<{ readonly namespace: string }>) 
     reads.binClaim = { waited: heldSettled, clean: store.isPersistenceClean('/r/.bin') };
     release();
     await held;
+    // A directory's stat called with a child pending, whose commit lands while the store read is
+    // out: it still answers the mtime that child gave the directory.
+    fs.mkdirSync('/r/t', { recursive: true });
+    await store.flush();
+    await new Promise((resolve) => setTimeout(resolve, 2)); // a later mtime
+    FileSystemFileHandle.prototype.createWritable = async function (...args) {
+      FileSystemFileHandle.prototype.createWritable = createWritable;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return Reflect.apply(createWritable, this, args);
+    };
+    release = undefined;
+    fs.writeFileSync('/r/t/c', text('c'));
+    const childCommit = store.flush();
+    while (!release) await new Promise((resolve) => setTimeout(resolve, 0));
+    const arrayBuffer = Blob.prototype.arrayBuffer;
+    let readOut: (() => void) | undefined;
+    let resume: (() => void) | undefined;
+    Blob.prototype.arrayBuffer = async function (...args) {
+      Blob.prototype.arrayBuffer = arrayBuffer;
+      readOut?.();
+      await new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      return Reflect.apply(arrayBuffer, this, args);
+    };
+    const statOut = new Promise<void>((resolve) => {
+      readOut = resolve;
+    });
+    const stat = view.stat('/r/t');
+    await statOut;
+    release();
+    await childCommit;
+    resume?.();
+    reads.dirMtimeAcrossCommit = (await stat).mtime === fs.statSync('/r/t').mtime;
     self.postMessage({
       ok: true,
       result: { git: { exitCode: git.exitCode, stdout: git.stdout, stderr: git.stderr }, reads },
