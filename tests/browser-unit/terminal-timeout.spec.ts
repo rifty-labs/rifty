@@ -132,6 +132,8 @@ test('timeout ends a program and its children as GNU does', async ({ page }) => 
         readFileSync(new URL(`./fixtures/terminal-timeout/${name}`, import.meta.url), 'utf8'),
       );
     const scripts = { dev: 'node server.cjs', guarded: 'timeout $T node server.cjs' };
+    // Its own version is no subject here: a gate lane has no `GET /npm` (ADR-0586).
+    await writeOwnerFile(page, '/scratch/.npmrc', 'update-notifier=false\n');
     await writeOwnerFile(page, '/scratch/package.json', JSON.stringify({ name: 'm', scripts }));
     for (const { line, out, up = 0 } of ROWS) {
       let seconds = 5;
