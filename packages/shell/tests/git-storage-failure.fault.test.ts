@@ -232,6 +232,36 @@ it('[fault: quota-perm-fail][fault: provenance-lie] checkout -b <name> <start> t
   expect(await snapshotRepo(vfs)).toEqual(before);
 });
 
+it.each([
+  ['gone/u.tmp', 'gone/u.tmp', 'gone/u'],
+  ['gone/a/u', 'gone/a', 'gone/b'],
+])(
+  '[fault: torn-state] a switch over a directory where %s is renamed meanwhile is refused',
+  async (file, from, to) => {
+    await seedCommittedRepo();
+    const vfs = vfsOrThrow();
+    await run(['checkout', '-b', 'other']);
+    await vfs.writeFile('/repo/gone', 'gone\n');
+    await run(['add', 'gone']);
+    await run(['commit', '-m', 'gone']);
+    await run(['checkout', 'main']);
+    await vfs.mkdir('/repo/gone/a', { recursive: true });
+    await vfs.writeFile(`/repo/${file}`, 'mine\n');
+    const fs = syncMirror();
+    const readdir = fs.readdirSync.bind(fs);
+    vi.spyOn(fs, 'readdirSync').mockImplementation((path) => {
+      const names = readdir(path);
+      if (path === '/repo/gone' && fs.existsSync(`/repo/${from}`))
+        fs.renameSync(`/repo/${from}`, `/repo/${to}`);
+      return names;
+    });
+    expect(await run(['checkout', 'other'])).toBe(1);
+    vi.restoreAllMocks();
+    expect(await vfs.readFileText(`/repo/${file.replace(from, to)}`)).toBe('mine\n');
+    expect(await vfs.exists(`/repo/${from}`)).toBe(false);
+  },
+);
+
 it('[fault: provenance-lie] leaving a detached HEAD: a commit of main that cannot be read is not a lost one', async () => {
   await seedDivergentRepo();
   const vfs = vfsOrThrow();

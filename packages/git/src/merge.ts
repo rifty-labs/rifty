@@ -208,7 +208,8 @@ async function advance(
   fastForward: boolean,
   cwd: string | undefined,
 ): Promise<void> {
-  await switchTree({ fs, dir, from, to, force: false, cwd: insideOf(dir, cwd) }).catch((cause) => {
+  const move = { fs, dir, from, to, force: false, cwd: insideOf(dir, cwd), recurses: false };
+  await switchTree(move).catch((cause) => {
     if (!(cause instanceof CheckoutConflictError)) throw cause;
     throw new MergeRefusedError(verb, fastForward, [], cause);
   });
