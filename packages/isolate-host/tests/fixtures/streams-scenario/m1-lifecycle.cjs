@@ -104,6 +104,8 @@ row('Readable _construct before _read', async (L) => {
   });
   watch(r, L);
   r.resume();
+  // The construct timer is armed from a tick, after this row's pause would start: wait for 'close'.
+  await new Promise((res) => r.on('close', res));
 });
 row('zlibBuffer shape: end(buf) -> data/end -> close() -> _destroy', async (L) => {
   class Z extends Transform {

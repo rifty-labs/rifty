@@ -377,6 +377,7 @@ async function createRootHarness(): Promise<RootHarness> {
         from: 'service-worker',
         frameVersion: SW_FRAME_VERSION,
         routingVersion: SW_ROUTING_VERSION,
+        transportErrorToken: 'test-sw-token',
       });
     },
   };

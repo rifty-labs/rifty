@@ -42,3 +42,8 @@ Not chosen: plans shipped in an image (no pnpm image: pnpm is installed by guest
 - Up to 16 MiB of owner memory per open project.
 - A guest can serve another process of its project a plan for bytes it could itself write: within the trust model, declared above.
 - Undo: drop `installProjectEsmTransformStore` from the project; clients see no method and run as main.
+
+## Corrections
+
+- 2026-12-23 (ADR-0647): a `worker_threads` Worker of a program the owner starts is created and served by the owner, so it is a direct realm: it gets and puts (§Decision 8, Consequences «worker_threads … transform as main»). `pnpm add` twice, then two frozen installs (COI Workbench, 3 threads each): worker.js missed once, hit 11 times. Its wait on a blocked parent is gone with the parent's place in the route. Threads of a relayed realm stay relayed.
+- 2026-12-24 (ADR-0666): children a guest starts are served by the owner too, at any depth, and get and put. No realm is relayed: the `relayed` stamp and `markSyncRequestRoot` (§Decision 8) are gone.

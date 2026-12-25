@@ -16,7 +16,10 @@
  *      the configured `timeoutMs`.
  */
 
+import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createServer } from '../net.ts';
+import { dispatchToPort, portsHoldLoop } from '../registry.ts';
 import { channelNameFor } from '../ws/bridge.ts';
 import {
   type CrossRealmPortHandler,
@@ -26,6 +29,7 @@ import {
   previewPortChannelUrl,
   serveCrossRealmPreview,
 } from './preview-port.ts';
+import { getPreviewTransportError, markPreviewTransportError } from './preview-transport-error.ts';
 
 interface Cleanup {
   add(teardown: () => void): void;
@@ -392,6 +396,56 @@ describe('cross-realm preview port — happy path', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ acceptEncoding: null, xTrace: 'kept' });
+  });
+});
+
+describe('cross-realm preview port — a port given up while a request is answered', () => {
+  it('delivers that reply, holds the process until it is out, answers nothing new', async () => {
+    let reply!: (body: string) => void;
+    let asked = 0;
+    const teardown = serveCrossRealmPreview(5106, async () => {
+      asked++;
+      teardown();
+      return new Response(
+        await new Promise<string>((resolve) => {
+          reply = resolve;
+        }),
+      );
+    });
+    cleanup.add(teardown);
+    const client = bridgeCrossRealmPreview(5106);
+    cleanup.add(client.dispose);
+
+    const response = client(new Request('http://preview.local/quit'));
+    await vi.waitFor(() => expect(asked).toBe(1));
+    expect(portsHoldLoop()).toBe(true);
+    reply('bye');
+    expect(await (await response).text()).toBe('bye');
+    await vi.waitFor(() => expect(portsHoldLoop()).toBe(false));
+
+    const late = bridgeCrossRealmPreview(5106, { timeoutMs: 100 });
+    cleanup.add(late.dispose);
+    expect((await late(new Request('http://preview.local/late'))).status).toBe(502);
+    expect(asked).toBe(1);
+  });
+
+  // Whether its reply is whole only the end of the socket tells.
+  it('waits for no net.Server connection that its program leaves open', async () => {
+    const closed = vi.fn();
+    const server = createServer((socket) => {
+      socket.once('data', () => {
+        socket.write('HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nwhole');
+        server.close(closed);
+      });
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    cleanup.add(serveCrossRealmPreview(port, (request) => dispatchToPort(port, request)));
+    const client = bridgeCrossRealmPreview(port, { timeoutMs: 10_000 });
+    cleanup.add(client.dispose);
+
+    void client(new Request('http://preview.local/'));
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    expect(portsHoldLoop()).toBe(false);
   });
 });
 
@@ -977,7 +1031,89 @@ describe('cross-realm preview port — SSE ceiling (ADR-0048)', () => {
     expect(settled.kind).toBe('response');
     if (settled.kind !== 'response') return;
     expect(settled.r.status).toBe(502);
+    expect(settled.r.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBeNull();
+    expect(getPreviewTransportError(settled.r)).toBe('bridge');
     expect(await settled.r.text()).toContain('net.preview.cross-realm-unbounded-body');
+  });
+
+  it('[fault: false-fallback] carries transport provenance out-of-band without modifying upstream headers', async () => {
+    const blockedBody =
+      'Blocked request. This host ("evil.example") is not allowed.\n' +
+      'To allow this host, add "evil.example" to `server.allowedHosts` in vite.config.js.';
+    cleanup.add(
+      serveCrossRealmPreview(5211, async (req) => {
+        if (new URL(req.url).pathname === '/no-listener') {
+          return markPreviewTransportError(
+            new Response(JSON.stringify({ error: 'no_listener', port: 5211 }), {
+              status: 502,
+              headers: { 'content-type': 'application/json' },
+            }),
+            'no-listener',
+          );
+        }
+        if (new URL(req.url).pathname === '/spoof-503') {
+          return new Response('guest maintenance', {
+            status: 503,
+            headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
+          });
+        }
+        expect(req.headers.get('host')).toBe('evil.example:5211');
+        return new Response(blockedBody, {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: { 'content-type': 'text/plain', vary: 'Origin' },
+        });
+      }),
+    );
+    const handler = bridgeCrossRealmPreview(5211, { timeoutMs: 2_000 });
+    cleanup.add(handler.dispose);
+
+    const response = await handler.dispatchStruct({
+      url: 'http://evil.example:5211/',
+      method: 'GET',
+      headers: { host: 'evil.example:5211' },
+      body: null,
+    });
+    expect(response.status).toBe(403);
+    expect(response.statusText).toBe('Forbidden');
+    expect(response.headers.get('content-type')).toBe('text/plain');
+    expect(response.headers.get('vary')).toBe('Origin');
+    expect(response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBeNull();
+    expect(getPreviewTransportError(response)).toBeUndefined();
+    expect(await response.text()).toBe(blockedBody);
+
+    // Guest-spoofed header on a real 503 stays untouched and is NOT tagged as transportError.
+    const spoofed = await handler.dispatchStruct({
+      url: 'http://evil.example:5211/spoof-503',
+      method: 'GET',
+      headers: {},
+      body: null,
+    });
+    expect(spoofed.status).toBe(503);
+    expect(spoofed.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBe('bridge');
+    expect(getPreviewTransportError(spoofed)).toBeUndefined();
+
+    // Out-of-band no-listener provenance survives across BroadcastChannel without mutating headers.
+    const noListener = await handler.dispatchStruct({
+      url: 'http://evil.example:5211/no-listener',
+      method: 'GET',
+      headers: {},
+      body: null,
+    });
+    expect(noListener.status).toBe(502);
+    expect(noListener.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBeNull();
+    expect(getPreviewTransportError(noListener)).toBe('no-listener');
+
+    handler.dispose();
+    const afterDispose = await handler.dispatchStruct({
+      url: 'http://evil.example:5211/',
+      method: 'GET',
+      headers: {},
+      body: null,
+    });
+    expect(afterDispose.status).toBe(502);
+    expect(afterDispose.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBeNull();
+    expect(getPreviewTransportError(afterDispose)).toBe('bridge');
   });
 });
 

@@ -1,0 +1,337 @@
+/**
+ * `git checkout` / `git switch` of a branch or commit: names are checked, then the files move
+ * ({@link switchTree}), then the refs. A refusal leaves files, index and refs as they were.
+ */
+import { NotImplementedError } from '@riftydev/io';
+import { joinPath } from '@riftydev/vfs/internal';
+import git from 'isomorphic-git';
+import { GitConfigManager } from 'isomorphic-git/managers';
+import { FileSystem } from 'isomorphic-git/models';
+import {
+  BranchExistsError,
+  BranchNameError,
+  FileOrRemoteBranchError,
+  RemoteBranchAmbiguityError,
+  StartPointError,
+  isGitNotFound,
+} from './errors.ts';
+import { absentOnProbe } from './exact-read-failures.ts';
+import type { GitFs } from './fs-adapter.ts';
+import { commitsLeftBehind, subjectOf } from './left-behind.ts';
+import { isRef, isRefName } from './ref-name.ts';
+import { type RefValue, branchNames, readRefs, refsNamed } from './refs.ts';
+import { statusMatrix } from './status.ts';
+import { gitdirOf, insideOf, switchTree } from './switch-tree.ts';
+import type { CheckoutInput, CheckoutResult } from './types.ts';
+
+type SwitchInput = Extract<CheckoutInput, { op: 'switch' }>;
+type SwitchResult = Extract<CheckoutResult, { op: 'switch' }>;
+
+export interface SwitchRepo {
+  readonly fs: GitFs;
+  /** A fresh view for one status walk. */
+  statusFs(): GitFs;
+  readonly dir: string;
+  resolveRevision(rev: string): Promise<string>;
+  /** The host's word on every path of the two commits, before anything is written. */
+  preflight(refs: string[]): Promise<void>;
+}
+
+export const orAbsent = (error: unknown): undefined => {
+  if (isGitNotFound(error)) return undefined;
+  throw error;
+};
+
+/** isomorphic-git reads and writes refs without the blanks around them: U+00A0 is one, not to git. */
+export function assertNewName(name: string): void {
+  if (!isRefName(name)) throw new BranchNameError(name);
+  if (name !== name.trim()) throw new NotImplementedError('git.branch.name', `'${name}'`);
+}
+
+/** A new branch: its name is one to git and neither taken nor blocked by another branch. */
+export function assertFree(name: string, branches: readonly string[], mayExist = false): void {
+  assertNewName(name);
+  if (branches.includes(name) && !mayExist) throw new BranchExistsError(name);
+  const blocked = blockedBy(name, branches);
+  if (blocked) throw new Error(`cannot lock ref 'refs/heads/${name}': ${blocked}`);
+}
+
+/** `a` and `a/b` cannot both be there: git's words for the one in the way. */
+export function blockedBy(name: string, branches: readonly string[]): string | undefined {
+  const inTheWay = branches.find((b) => b.startsWith(`${name}/`) || name.startsWith(`${b}/`));
+  if (inTheWay === undefined) return undefined;
+  return `'refs/heads/${inTheWay}' exists; cannot create 'refs/heads/${name}'`;
+}
+
+export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<SwitchResult> {
+  const { fs, dir } = repo;
+  const { ref, create, startPoint, force = false, detach = false } = input;
+  const current = async () => (await git.currentBranch({ fs, dir })) || undefined;
+  const before = await current();
+  const from = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
+  const branches = await branchNames(repo);
+  const exists = branches.includes(ref);
+
+  let to: string | undefined;
+  if (create && startPoint === undefined) to = from;
+  else if (create) {
+    to = await repo.resolveRevision(startPoint as string).catch((cause: unknown) => {
+      if (cause instanceof NotImplementedError) throw cause;
+      throw new StartPointError(startPoint as string, ref, { cause });
+    });
+  } else {
+    to = exists
+      ? await git.resolveRef({ fs, dir, ref: `refs/heads/${ref}` })
+      : await repo.resolveRevision(ref);
+  }
+  if (create) {
+    // git moves the files first and fails after; here nothing has moved.
+    assertFree(ref, branches, create === 'reset');
+  }
+  const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
+  const upstream =
+    create && startPoint !== undefined ? await upstreamFor(repo, ref, startPoint) : null;
+  const track = upstream && (await follow(repo, ref, upstream));
+
+  // Before the first write: a history it cannot read refuses the switch.
+  let left: SwitchResult['left'];
+  if (before === undefined && from !== undefined && to !== undefined && from !== to) {
+    const [was] = await git.log({ fs, dir, ref: from, depth: 1 });
+    const subject = subjectOf(was?.commit.message);
+    left = { oid: from, subject, behind: await commitsLeftBehind({ fs, dir }, from, to) };
+  }
+
+  // `-b <name>` alone names the commit HEAD is on: git does not look at the files.
+  const inPlace = create === true && startPoint === undefined && !force;
+  let kept: SwitchResult['kept'] = [];
+  // Also when only refs move: a host may hold every write back until it has seen the paths. Its
+  // refusal comes before git's own: moving a file out of the way would not help there.
+  await repo.preflight([from, to].filter((oid) => oid !== undefined));
+  if (create) await clearRefDirectory(repo, ref);
+  if (!inPlace && to !== undefined) {
+    await switchTree({ fs, dir, from, to, force, cwd: insideOf(dir, input.cwd) });
+  }
+
+  const symbolic = (create || exists) && !detach;
+  if (create && to !== undefined) {
+    await git.writeRef({ fs, dir, ref: `refs/heads/${ref}`, value: to, force: true });
+  }
+  if (symbolic) {
+    const value = `refs/heads/${ref}`;
+    await git.writeRef({ fs, dir, ref: 'HEAD', value, symbolic: true, force: true });
+  } else if (ref !== 'HEAD' || detach) {
+    await git.writeRef({ fs, dir, ref: 'HEAD', value: to as string, force: true });
+  }
+  await track?.();
+  if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
+
+  const after = await current();
+  // The first commit of the unborn branch HEAD names: to git no new branch.
+  const born = !exists && to !== undefined && ref === before;
+  return {
+    op: 'switch',
+    target: after,
+    oid: to,
+    detached: after === undefined,
+    created: Boolean(create) && !exists && !born,
+    reset: Boolean(create) && (exists || (born && create === 'reset')),
+    alreadyOn: after !== undefined && after === before,
+    upstream: upstream ? upstreamLabel(upstream) : undefined,
+    kept,
+    previousRef: before ?? from,
+    left,
+    headSubject: subjectOf(head?.commit.message),
+  };
+}
+
+export type Repo = Pick<SwitchRepo, 'fs' | 'dir'>;
+
+export const configOf = async ({ fs, dir }: Repo, path: string): Promise<string | undefined> => {
+  const value: unknown = await git.getConfig({ fs, dir, path });
+  return value === undefined ? undefined : String(value);
+};
+
+/** `git_config_bool`. */
+function isOn(path: string, value: string): boolean {
+  if (/^(true|yes|on)$/i.test(value)) return true;
+  if (/^(false|no|off|)$/i.test(value)) return false;
+  if (/^[-+]?\d+$/.test(value)) return Number(value) !== 0;
+  throw new Error(`bad boolean config value '${value}' for '${path.toLowerCase()}'`);
+}
+
+/** Where a refspec `[+]from:to` puts a ref; nothing for a ref it does not name. */
+export function mapRef(from: string, to: string, ref: string): string | undefined {
+  const [head, tail] = from.split('*') as [string, string?];
+  if (tail === undefined) return from === ref ? to : undefined;
+  if (ref.length < head.length + tail.length) return undefined;
+  if (!ref.startsWith(head) || !ref.endsWith(tail)) return undefined;
+  return to.replace('*', () => ref.slice(head.length, ref.length - tail.length));
+}
+
+/**
+ * What each remote fetches: its branches and the refs they are kept at. A line is read whole or the
+ * command stops: a guess from half of a line would pick a branch git does not.
+ */
+export async function fetched({ fs, dir }: Repo) {
+  const specs: { remote: string; branch: string; kept: string; not: boolean }[] = [];
+  for (const { remote } of await git.listRemotes({ fs, dir })) {
+    for (const line of await git.getConfigAll({ fs, dir, path: `remote.${remote}.fetch` })) {
+      const spec = String(line);
+      const not = spec.startsWith('^');
+      const [branch = '', kept = '', ...rest] = spec.replace(/^[+^]/, '').split(':');
+      const stars = [branch, kept].map((side) => side.split('*').length - 1);
+      // `v2./x` is a name to git, though not to isomorphic-git.
+      const named = [branch, kept].every(
+        (side) => !side || (side !== '@' && isRef(`x/${side.replace('*', 'x')}`)),
+      );
+      const paired = not ? /^\^(?![0-9a-f]{40}$)[^:]+$/i.test(spec) : stars[0] === stars[1];
+      if (rest.length > 0 || !named || !paired || (stars[0] as number) > 1) {
+        throw new Error(`invalid refspec '${spec}'`);
+      }
+      specs.push({ remote, branch, kept, not });
+    }
+  }
+  return specs;
+}
+
+/** A line `^refs/heads/x` takes a branch out again: rifty does not follow it, and says so. */
+function assertNotLeftOut(
+  specs: Awaited<ReturnType<typeof fetched>>,
+  remote: string,
+  name: string,
+) {
+  const ref = `refs/heads/${name}`;
+  if (specs.some((at) => at.not && at.remote === remote && mapRef(at.branch, ref, ref))) {
+    throw new NotImplementedError('git.fetch.negative-refspec', `'${name}' of ${remote}`);
+  }
+}
+
+export async function guessRemoteBranch(
+  repo: Repo,
+  name: string,
+  file?: string,
+): Promise<string | undefined> {
+  const { fs, dir } = repo;
+  if (!isRefName(name)) return undefined;
+  if (!isOn('checkout.guess', (await configOf(repo, 'checkout.guess')) ?? 'true')) return undefined;
+  const having = new Map<string, string>();
+  const specs = await fetched(repo);
+  for (const { remote, branch, kept } of specs) {
+    const ref = kept && mapRef(branch, kept, `refs/heads/${name}`);
+    // Of a remote's lines the first that names the branch counts.
+    if (ref && !having.has(remote)) having.set(remote, ref);
+  }
+  for (const [remote, ref] of having) {
+    if (!(await git.resolveRef({ fs, dir, ref }).catch(orAbsent))) having.delete(remote);
+  }
+  if (having.size === 0) return undefined;
+  const preferred = (await configOf(repo, 'checkout.defaultRemote')) ?? '';
+  const [remote] = having.size > 1 ? [preferred] : having.keys();
+  const only = having.get(remote as string);
+  if (only === undefined) throw new RemoteBranchAmbiguityError(name, [...having.keys()]);
+  if (file !== undefined && (await fs.promises.lstat(`${dir}/${file}`).catch(absentOnProbe))) {
+    throw new FileOrRemoteBranchError(name);
+  }
+  assertNotLeftOut(specs, remote as string, name);
+  return only;
+}
+
+/** A deleted branch `x/y` leaves an empty directory where a branch `x` goes. */
+export async function clearRefDirectory({ fs, dir }: Repo, name: string): Promise<void> {
+  await clearDirectory(fs, joinPath(await gitdirOf(fs, dir), 'refs/heads', name));
+}
+
+/** Takes out a directory that holds only empty ones. */
+export async function clearDirectory(fs: GitFs, path: string): Promise<void> {
+  const io = fs.promises;
+  const stat = await io.lstat(path).catch(absentOnProbe);
+  if (!stat || !stat.isDirectory()) return;
+  for (const child of await io.readdir(path)) await clearDirectory(fs, joinPath(path, child));
+  await io.rmdir(path);
+}
+
+/** The branch a start point names, a remote's or by `always` a local one: the new one follows it. */
+async function remoteBranch(
+  { fs, dir }: Repo,
+  refs: ReadonlyMap<string, RefValue>,
+  name: string,
+  start: string,
+) {
+  if (/[~^]|@\{/.test(start)) return null;
+  const setting = 'branch.autoSetupMerge';
+  const setup = (await configOf({ fs, dir }, setting)) ?? 'true';
+  // `inherit` copies the upstream of the start point, and a remote branch has none.
+  if (setup === 'inherit') return null;
+  if (!['always', 'simple'].includes(setup) && !isOn(setting, setup)) return null;
+  const [ref] = refsNamed(refs, start);
+  if (ref === undefined) return null;
+  const full = refs.get(ref)?.target ?? ref;
+  const specs = await fetched({ fs, dir });
+  for (const { remote, branch, kept } of specs) {
+    const source = kept && mapRef(kept, branch, full);
+    if (!source?.startsWith('refs/heads/')) continue;
+    const short = source.slice('refs/heads/'.length);
+    assertNotLeftOut(specs, remote, short);
+    return setup === 'simple' && short !== name ? null : { remote, branch: short };
+  }
+  const local = full.startsWith('refs/heads/') ? full.slice('refs/heads/'.length) : name;
+  return setup === 'always' && local !== name ? { remote: '.', branch: local } : null;
+}
+
+/**
+ * isomorphic-git takes the section of a branch `main.remote` and the key `remote` of a branch `main`
+ * for one thing, and would write one over the other.
+ */
+async function assertOwnKeys({ fs, dir }: Repo, name: string): Promise<void> {
+  const at = async (path: string): Promise<unknown[]> => git.getConfigAll({ fs, dir, path });
+  const section = `branch.${name}`;
+  // A section has no value.
+  const keys = [...(await at(`${section}.remote`)), ...(await at(`${section}.merge`))];
+  if (keys.includes(null) || (await at(section)).some((value) => value !== null)) {
+    throw new NotImplementedError('git.config', `upstream of a branch named ${name}`);
+  }
+}
+
+/** {@link remoteBranch}, or a refusal of a name the config cannot hold. */
+export async function upstreamFor(repo: Repo, name: string, start: string) {
+  const refs = await readRefs(repo);
+  if (refsNamed(refs, start).length > 1) throw new Error(`ambiguous object name: '${start}'`);
+  const upstream = await remoteBranch(repo, refs, name, start);
+  // Written as it is by isomorphic-git, a quote makes the config unreadable to git.
+  if (upstream && `${name}${upstream.branch}`.includes('"')) {
+    throw new NotImplementedError('git.config.quote', `upstream of a branch named ${name}`);
+  }
+  if (upstream) await assertOwnKeys(repo, name);
+  return upstream;
+}
+
+export const upstreamLabel = ({ remote, branch }: { remote: string; branch: string }): string =>
+  remote === '.' ? branch : `${remote}/${branch}`;
+
+/** Reads the config; the result writes both keys at once. */
+export async function follow(
+  { fs, dir }: Repo,
+  name: string,
+  { remote, branch }: { remote: string; branch: string },
+): Promise<() => Promise<void>> {
+  const at = { fs: new FileSystem(fs), gitdir: await gitdirOf(fs, dir) };
+  const config = await GitConfigManager.get(at);
+  // A new key goes to the top of its section: git has `remote` there.
+  await config.set(`branch.${name}.merge`, `refs/heads/${branch}`);
+  await config.set(`branch.${name}.remote`, remote);
+  return () => GitConfigManager.save({ ...at, config });
+}
+
+/** `git diff-index --name-status HEAD`. */
+async function localChanges({ statusFs, dir }: SwitchRepo): Promise<SwitchResult['kept']> {
+  const kept: SwitchResult['kept'] = [];
+  for (const [path, head, workdir, stage] of await statusMatrix(statusFs(), dir, {
+    tracked: true,
+  })) {
+    if (stage === 0 || workdir === 0) {
+      if (head) kept.push({ change: 'D', path });
+    } else if (head === 0) kept.push({ change: 'A', path });
+    else if (workdir !== 1 || stage !== 1) kept.push({ change: 'M', path });
+  }
+  return kept.sort((a, b) => (a.path < b.path ? -1 : 1));
+}

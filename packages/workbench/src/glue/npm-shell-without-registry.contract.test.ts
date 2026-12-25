@@ -127,12 +127,14 @@ function context() {
 }
 
 async function operation(deps: OperationDeps) {
-  const parsed = parseNpmInstallRequest([]);
+  const parsed = parseNpmInstallRequest([], 'install');
   if (parsed.status !== 'ready') throw new Error(parsed.message);
   const { ctx, output } = context();
   const result = await executeNpmInstallOperation(parsed.request, ctx, deps, {
     sessionInstallActivity: false,
     priorTrustedTree: false,
+    duringScripts: (_plan, work) => work(),
+    revokeClaims: async () => {},
   });
   return { result, output };
 }

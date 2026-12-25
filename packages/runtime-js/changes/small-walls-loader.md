@@ -1,0 +1,10 @@
+- `require.resolve(request, { paths })` searches the given directories (they were ignored) and `require.resolve.paths(request)` answers, `module.require` searches the module's own `paths`, so ts-node and `nest new` find TypeScript and the schematics of the project.
+- `Module.prototype._compile` loads ES module text, found by its syntax or named by `'module'`, as `require` of an ES module does: Next.js reads `next.config.ts`. A hook may compile a `.ts`, `.tsx` or `.jsx` file to it (ts-node with `"module": "ESNext"`).
+- `Module._preloadModules` runs the modules of a `--require` list from the working directory; `Module.runMain()` and `Module._load(file, null, true)` start a file as the process's main module, through its hook; an ES module main that fails ends the process with 1. `npx ts-node script.ts` uses both.
+- `createRequire('/dir/')` resolves from a file in the directory: `resolve.paths` and the `requireStack` are Node's.
+- `require('./x')` finds `x.ts`, `x.coffee` and the like once a hook registers the suffix in `require.extensions` (`node -r ts-node/register script.ts`).
+- `require('./x/')`, `require('.')` and `require('..')` load a directory only: `x/index.js`, never `x.js`.
+- `module._compile` takes a CommonJS text with a `#!` line.
+- A hook in `require.extensions` also compiles the ES module files of its suffix: `.mjs`, a `.ts` or `.jsx` under `"type": "module"` (it threw or ran the file itself), `.test.js`.
+- `import()` and a default or namespace `import` of a `.ts` a hook compiles (ts-node) give its exports, also when the hook emits CommonJS.
+- `--input-type` with an ES module main started by `Module.runMain()` or `Module._load(file, null, true)` fails with `ERR_INPUT_TYPE_NOT_ALLOWED`, as Node does (it ran the module).

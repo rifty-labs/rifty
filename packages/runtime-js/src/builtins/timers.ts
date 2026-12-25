@@ -1,6 +1,8 @@
 /** Node timers, scheduled one host turn at a time. */
-import { primordials } from '@riftydev/io';
+import { primordials, resistingOnceOptions } from '@riftydev/io';
 import {
+  asyncContext,
+  bindFrame,
   closeTurn,
   installedProxyIdentity,
   openTurn,
@@ -8,6 +10,7 @@ import {
   turnEvents,
   turnMustWait,
 } from '@riftydev/io/internal';
+import { AbortError } from '../internal/abort-error.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -193,6 +196,7 @@ class Timeout {
     this.#id = scope.nextId++;
     this[asyncId] = this.#id;
     this[triggerId] = scope.currentId;
+    this[contextFrame] = asyncContext.c ?? undefined; // as Node's reads
     if (owner) this.#arm(trunc(after), undefined, requested < 1);
   }
 
@@ -235,6 +239,7 @@ class Timeout {
       this.#id = scope.nextId++;
       this[asyncId] = this.#id;
       this[triggerId] = scope.currentId;
+      this[contextFrame] = asyncContext.c ?? undefined;
       this._destroyed = false;
     }
     this._idlePrev = this._idleNext = new TimersList(ms);
@@ -305,6 +310,8 @@ class Timeout {
         scope.currentId = timer.#id;
         const turn = openTurn();
         let returned = false;
+        const frame = asyncContext.c;
+        asyncContext.c = (timer[contextFrame] as object | undefined) ?? null;
         try {
           const args = timer._timerArgs;
           if (args === undefined && typeof callback !== 'function')
@@ -312,6 +319,7 @@ class Timeout {
           reflectApply(callback, timer, args === undefined ? [] : args);
           returned = true;
         } finally {
+          asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
           if (repeat && timer._idleTimeout !== -1 && !isActiveProcessExiting()) {
@@ -407,18 +415,26 @@ export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
 // turn, where a Node MessagePort drains up to 1000 messages first; else a
 // MessageChannel (Chromium), which keeps setImmediate ahead of a setTimeout(0)
 // task; else setTimeout(0) (realm-specific, no check phase).
-const immediates = new Map<number, { handle: Immediate; args: unknown[] }>();
+interface ImmediateItem {
+  handle: Immediate;
+  args: unknown[];
+  frame: object | null;
+}
+const immediates = new Map<number, ImmediateItem>();
 
 /** Node's processImmediate: `immediate._onImmediate(...argv)`, then `_onImmediate = null`. */
-function runImmediate(item: { handle: Immediate; args: unknown[] }): void {
+function runImmediate(item: ImmediateItem): void {
   const callback = item.handle._onImmediate;
   if (callback === null) return;
   const turn = openTurn();
   let returned = false;
+  const previous = asyncContext.c;
+  asyncContext.c = item.frame;
   try {
     reflectApply(callback, item.handle, item.args);
     returned = true;
   } finally {
+    asyncContext.c = previous;
     item.handle._onImmediate = null;
     closeTurn(turn, returned);
   }
@@ -462,7 +478,7 @@ export function setImmediate(
 ): ImmediateHandle {
   const id = nextImmediateId++;
   const handle = new Immediate(id, fn);
-  immediates.set(id, { handle, args });
+  immediates.set(id, { handle, args, frame: asyncContext.c });
   if (immediates.size === 1) refImmediateHost?.();
   keepaliveRef();
   if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
@@ -500,7 +516,7 @@ export function queueIoCompletion(run: () => void): () => void {
     return () => clearImmediate(handle);
   }
   const id = nextIoCompletionId++;
-  ioCompletions.set(id, run);
+  ioCompletions.set(id, asyncContext.active ? bindFrame(run) : run);
   if (ioCompletions.size === 1) ioPort.ref?.();
   keepaliveRef();
   ioChannel.port2.postMessage(id);
@@ -578,26 +594,16 @@ interface TimerPromiseOptions {
   readonly ref?: boolean;
 }
 
-/** Node rejects an aborted timer with the signal's `reason`, else an AbortError. */
-function abortError(signal: AbortSignal): unknown {
-  const reason = (signal as { reason?: unknown }).reason;
-  if (reason !== undefined) return reason;
-  const err = new Error('The operation was aborted');
-  err.name = 'AbortError';
-  return err;
-}
-
+// Each `new AbortError` where Node has it: its stack names the caller next.
+const rejected = (error: Error): Promise<never> => new Promise((_, reject) => reject(error));
 function setTimeoutPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): Promise<T> {
   const { signal, ref = true } = options;
+  if (signal?.aborted) return rejected(new AbortError(undefined, { cause: signal.reason }));
   return new Promise<T>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(abortError(signal));
-      return;
-    }
     let onAbort: (() => void) | undefined;
     const handle = setTimeout(() => {
       if (onAbort && signal) signal.removeEventListener('abort', onAbort);
@@ -607,9 +613,9 @@ function setTimeoutPromise<T = void>(
     if (signal) {
       onAbort = () => {
         clearTimeout(handle);
-        reject(abortError(signal));
+        reject(new AbortError(undefined, { cause: signal.reason }));
       };
-      signal.addEventListener('abort', onAbort, { once: true });
+      signal.addEventListener('abort', onAbort, resistingOnceOptions());
       const abortListener = onAbort;
       onTimerScopeDispose(handle, () => signal.removeEventListener('abort', abortListener));
     }
@@ -618,11 +624,8 @@ function setTimeoutPromise<T = void>(
 
 function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions = {}): Promise<T> {
   const { signal } = options;
+  if (signal?.aborted) return rejected(new AbortError(undefined, { cause: signal.reason }));
   return new Promise<T>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(abortError(signal));
-      return;
-    }
     let onAbort: (() => void) | undefined;
     const handle = setImmediate(() => {
       if (onAbort && signal) signal.removeEventListener('abort', onAbort);
@@ -631,15 +634,15 @@ function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions =
     if (signal) {
       onAbort = () => {
         clearImmediate(handle);
-        reject(abortError(signal));
+        reject(new AbortError(undefined, { cause: signal.reason }));
       };
-      signal.addEventListener('abort', onAbort, { once: true });
+      signal.addEventListener('abort', onAbort, resistingOnceOptions());
     }
   });
 }
 
 async function* setIntervalPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): AsyncGenerator<T> {
@@ -647,7 +650,7 @@ async function* setIntervalPromise<T = void>(
   // keepalive (Node parity); `signal` aborts the iterator.
   const { signal, ref } = options;
   while (true) {
-    if (signal?.aborted) throw abortError(signal);
+    if (signal?.aborted) throw new AbortError(undefined, { cause: signal.reason });
     await setTimeoutPromise(delay, undefined, { signal, ref });
     yield value as T;
   }
@@ -666,6 +669,10 @@ export const timersPromises = {
     },
   },
 };
+
+for (const member of ['setTimeout', 'setImmediate', 'setInterval'] as const) {
+  Object.defineProperty(timersPromises[member], 'name', { value: member });
+}
 
 const promisifyCustom = Symbol.for('nodejs.util.promisify.custom');
 /** Node: `util.promisify(setTimeout)` and `(setImmediate)` are `timers/promises`' own functions. */

@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { dryStore, fileOccurrences, githubIssues, stateOf } from './sentry-issues.mjs';
+import {
+  dryStore,
+  fileOccurrences,
+  githubIssues,
+  openSignatures,
+  stateOf,
+} from './sentry-issues.mjs';
 
 // An in-memory GitHub issues API (the network boundary); the sentry's filing logic is real.
 type Issue = {
@@ -355,6 +361,23 @@ describe('flake-sentry issues are public: untrusted text stays inert', () => {
     for (const i of api.issues) {
       expect(`${i.title}\n${i.body}\n${JSON.stringify(stateOf(i.body))}`).not.toContain(label);
     }
+  });
+
+  it('an open issue is known by the signature it was filed under, a withheld one too; a closed one is not', async () => {
+    const api = issuesApi();
+    const label = 'corp-mirror';
+    const ids = ['a.test.ts > plain', `a.test.ts > ${label} one`];
+    await fileOccurrences(
+      ids.map((id) => occ(h(3), { sig: `test:${id}`, title: `flake: ${id}` })),
+      api.store,
+      opts({ denied: deny(label) }),
+    );
+    let open = openSignatures(await api.store.list(), deny(label));
+    expect(ids.map((id) => open(`test:${id}`))).toEqual([true, true]);
+    expect(open(`test:a.test.ts > ${label} two`)).toBe(false);
+    (api.issue(0) as Issue).state = 'closed';
+    open = openSignatures(await api.store.list(), deny(label));
+    expect(ids.map((id) => open(`test:${id}`))).toEqual([false, true]);
   });
 
   it('the path the introducer resolves is withheld in the recorded state too', async () => {

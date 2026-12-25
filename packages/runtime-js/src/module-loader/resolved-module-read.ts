@@ -1,4 +1,5 @@
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
+import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
@@ -9,7 +10,7 @@ const stringCharCodeAt = String.prototype.charCodeAt;
 const stringSlice = String.prototype.slice;
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
 
-function safeEndsWith(value: string, suffix: string): boolean {
+export function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
 }
 
@@ -43,6 +44,38 @@ export interface ResolvedModule {
    * `"type": "module"`): Node keeps the two module instances apart.
    */
   readonly besideImport?: boolean;
+  /** The nearest package's `type`. */
+  readonly packageType?: string | undefined;
+  /** JavaScript a hook compiled, whatever its file's suffix: no source transform is due. */
+  readonly compiled?: boolean;
+  /** `compileCjsSource`'s analysis of exactly {@link source}, computed ahead ({@link ModuleAnalysis}). */
+  readonly analysis?: CjsAnalysis;
+}
+
+/**
+ * The loader's analyses of a file's bytes, computed ahead (ADR-0572 Corrections 2026-12-21): each a
+ * function of the bytes alone, so it holds wherever those bytes are read.
+ */
+export interface ModuleAnalysis {
+  /** {@link detectSyntax} of its text (a `.js`). */
+  readonly syntax?: 'cjs' | 'esm';
+  /** `compileCjsSource`'s; absent where it throws. */
+  readonly cjs?: CjsAnalysis;
+}
+/**
+ * The analysis of the text a read just returned, if computed ahead: `bytes` as read from the real
+ * path `path`, asked in the read's own step (no code runs between them).
+ */
+export type ModuleAnalysisLookup = (bytes: Uint8Array, path: string) => ModuleAnalysis | undefined;
+
+const withoutShebang = (text: string): string =>
+  text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21 ? text.replace(/^#![^\n]*/, '') : text;
+
+/** A file's texts: `raw` without a BOM, `compiled` that without a shebang (ESM, detection), `cjs` the BOM kept (so `\uFEFF#!` is a SyntaxError). */
+export function moduleTexts(bytes: Uint8Array): { raw: string; compiled: string; cjs: string } {
+  const kept = utf8KeepingBom.decode(bytes);
+  const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
+  return { raw, compiled: withoutShebang(raw), cjs: withoutShebang(kept) };
 }
 
 export interface PackageScopeRecord {
@@ -66,9 +99,12 @@ export function readResolvedModule(
   twinHook?: TwinSubstitutionHook,
   route: ModuleRoute = 'require',
   redirected = false,
+  precomputed?: ModuleAnalysisLookup,
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
+  // Before any other read: no code runs between the read and its lookup.
+  const known = precomputed?.(bytes, filePath);
   const scope = findScope(filePath);
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;
@@ -87,28 +123,25 @@ export function readResolvedModule(
     owner = findScope(owner.dir);
   }
   if (target !== undefined) {
-    return readResolvedModule(vfs, target, findScope, twinHook, route, true);
+    return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed);
   }
-  // CJS keeps a BOM (so `\uFEFF#!` is a SyntaxError). JSON and ESM strip it.
-  const kept = utf8KeepingBom.decode(bytes);
-  const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
-  const withoutShebang = (text: string) =>
-    text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21
-      ? text.replace(/^#![^\n]*/, '')
-      : text;
-  const compiledSource = withoutShebang(raw);
-  const kind = detectKind(filePath, scope?.pkg.type, compiledSource, bytes, route);
-  const source = kind === 'cjs' ? withoutShebang(kept) : kind === 'esm' ? compiledSource : raw;
+  // CJS keeps a BOM. JSON and ESM strip it.
+  const { raw, compiled, cjs } = moduleTexts(bytes);
+  const kind = detectKind(filePath, scope?.pkg.type, compiled, bytes, route, known?.syntax);
+  const text = kind === 'cjs' ? cjs : kind === 'esm' ? compiled : raw;
+  const source = scope ? twinEntrySource(scope, filePath, text, twinHook) : text;
   return {
     id: filePath,
     twinCandidate,
     kind,
-    source: scope ? twinEntrySource(scope, filePath, source, twinHook) : source,
+    source,
     packageRoot: scope ? scope.dir : null,
+    ...(kind === 'cjs' && source === cjs && known?.cjs !== undefined && { analysis: known.cjs }),
     ...(kind === 'cjs' &&
       route === 'require' &&
       scope?.pkg.type === 'module' &&
       hasUnmappedExtension(filePath) && { besideImport: true }),
+    packageType: scope?.pkg.type,
   };
 }
 
@@ -118,6 +151,7 @@ function detectKind(
   source: string,
   bytes: Uint8Array,
   route: ModuleRoute,
+  known: 'cjs' | 'esm' | undefined,
 ): ModuleKind {
   if (safeEndsWith(filePath, '.json')) return 'json';
   for (let index = 0; index < TEXT_EXTENSIONS.length; index += 1) {
@@ -134,7 +168,7 @@ function detectKind(
     // `.ts`/`.tsx`/`.jsx` mirror the `.js` branch (ADR-0053): ESM under a `type:module`
     // scope, else CJS — as a TS-aware Node loader classifies by package scope.
     // `scopeType` is the SAME findPackageScope result readResolvedModule computed.
-    return detectJavaScriptKind(scopeType, source, safeEndsWith(filePath, '.js'));
+    return detectJavaScriptKind(scopeType, source, safeEndsWith(filePath, '.js'), known);
   }
   // Native addons dispatch by their hook; `.mts`/`.cts` stay CommonJS (TypeScript gap).
   if (!hasUnmappedExtension(filePath)) return 'cjs';
@@ -179,7 +213,7 @@ export function hasUnmappedExtension(filePath: string): boolean {
 }
 
 /** Node `esm/get_format.js` `extname`: from the last basename dot; none for a leading one. */
-function nodeExtname(filePath: string): string {
+export function nodeExtname(filePath: string): string {
   const charAt = (index: number) => safeReflectApply(stringCharCodeAt, filePath, [index]) as number;
   for (let index = filePath.length - 1; index > 0; index -= 1) {
     const code = charAt(index);
@@ -196,4 +230,28 @@ function nodeExtname(filePath: string): string {
 /** Node `getFormatOfExtensionlessFile`: the WebAssembly magic `\0asm`. */
 function isWasmBinary(bytes: Uint8Array): boolean {
   return bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d;
+}
+
+/** The format Node's `.js` handler names to `_compile`; undefined: by the text's syntax. */
+export function formatOf({ id, packageType }: ResolvedModule): 'commonjs' | 'module' | undefined {
+  if (safeEndsWith(id, '.cjs')) return 'commonjs';
+  if (safeEndsWith(id, '.mjs')) return 'module';
+  if (!safeEndsWith(id, '.js')) return undefined;
+  return packageType === 'commonjs' || packageType === 'module' ? packageType : undefined;
+}
+
+/** `Module.runMain`: by name and package type alone, the ES module loader refuses an extension it does not know. */
+export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
+  if (kind === 'wasm') return true;
+  return packageType === 'module'
+    ? !safeEndsWith(id, '.cjs') && !safeEndsWith(id, '.cts')
+    : safeEndsWith(id, '.mjs');
+}
+
+/** A main whose hook gave ES module text, as Node's `import` then reads the file. */
+export function importedMain(main: ResolvedModule, compiled: ResolvedModule): ResolvedModule {
+  // Node strips a `.ts` itself; here only the hook reads it. It has no format for the other two.
+  if (main.kind === 'cjs' && safeEndsWith(compiled.id, '.ts')) return compiled;
+  const unknown = safeEndsWith(compiled.id, '.tsx') || safeEndsWith(compiled.id, '.jsx');
+  return unknown ? { ...main, kind: 'unknown' } : main;
 }

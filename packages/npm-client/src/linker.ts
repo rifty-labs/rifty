@@ -1,26 +1,14 @@
 /**
  * Linker — writes a resolved set of packages into `node_modules/`.
  *
- * Flat top level (npm v3+), first-seen-wins hoisting, nested placement for
- * conflicting versions (M11, 2026-05-27). Each `ResolvedPackage` carries its
- * `installPath` (hoisted `node_modules/<name>` or nested
- * `<parent>/.../node_modules/<name>`); the linker just writes the tarball
- * there. Placement is decided in `installer-walk.ts` (`walkAndPin`), not here.
+ * Each `ResolvedPackage` carries its `installPath`; the linker just writes the
+ * tarball there. npm's Arborist decides the path (`install-tree.ts`), not here.
  */
 
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import {
-  type RegistryShadowEmbeddedSource,
-  type ShadowSubstitutionLockfileTrace,
-  type ShadowSubstitutionPlan,
-  registryAcquisitionInstallPath,
-} from './internal/shadow/planner.ts';
-import { recordShadowSubstitutionPlan } from './internal/shadow/runtime-tier.ts';
+import type { ShadowSubstitutionLockfileTrace } from './internal/shadow/planner.ts';
 import { type NormalizedPackageBin, type PackageBin, normalizePackageBin } from './package-bin.ts';
-import { matchesRange } from './semver.ts';
 
 export { normalizePackageBin } from './package-bin.ts';
 
@@ -256,19 +244,23 @@ export async function linkInstallPackageBins(
     const binDir = joinPath(root, claim.nodeModulesDir, '.bin');
     await vfs.mkdir(binDir, { recursive: true });
     checkpoint();
-    // Existence check: a manifest pointing at a file the tarball lacks fails
-    // loudly here rather than at first exec.
-    const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
-    await vfs.readFile(targetPath);
-    checkpoint();
-    await vfs.chmod(targetPath, EXEC_MODE);
-    checkpoint();
-    // Launcher shim, NOT a byte copy: a copy breaks the moment the bin does a relative
-    // require/import (vite's bin/vite.js loads '../dist/...'). npm writes a link here; what
-    // npm-client places stays as it was (ADR-0596). Dynamic import() loads CJS and ESM targets.
     const shimPath = joinPath(binDir, claim.command);
     // Real npm leaves a link here: a write would go through it, into a package's own file.
     await vfs.rm(shimPath, { force: true });
+    checkpoint();
+    const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
+    try {
+      await vfs.chmod(targetPath, EXEC_MODE);
+    } catch (error) {
+      // As npm: a command whose file the tarball lacks is no command.
+      if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
+      continue;
+    } finally {
+      checkpoint();
+    }
+    // Launcher shim, NOT a byte copy: a copy breaks the moment the bin does a relative
+    // require/import (vite's bin/vite.js loads '../dist/...'). npm writes a link here; what
+    // npm-client places stays as it was (ADR-0596). Dynamic import() loads CJS and ESM targets.
     await vfs.writeFile(shimPath, shimEncoder.encode(packageBinShim(claim)));
     await vfs.chmod(shimPath, EXEC_MODE);
     checkpoint();
@@ -298,10 +290,18 @@ export interface LockfileEntry {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
+  /** npm's marks: by which kinds of edges alone the project needs the package. */
+  dev?: true;
+  optional?: true;
+  devOptional?: true;
+  peer?: true;
+  /** npm's flag: without it a replaying npm never runs the package's install scripts. */
+  hasInstallScript?: true;
   cpu?: string[];
   os?: string[];
   bundleDependencies?: string[];
   inBundle?: boolean;
+  link?: boolean;
   bin?: NormalizedPackageBin;
   /**
    * Persisted so the fast path can run the post-install missing-peer warn
@@ -310,236 +310,8 @@ export interface LockfileEntry {
    * tooling (readers ignore unknown fields).
    */
   peerDependencies?: Record<string, string>;
+  /** Without it npm takes every peer above as required, and `npm ci` refuses the lock. */
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   /** Exact built-in recipe attested by `lockfile.rifty.shadowSubstitutions`. */
   riftyShadowRecipe?: string;
-}
-
-type LockfilePackage = ResolvedPackage & {
-  registryName?: string;
-  resolved?: string;
-  integrity?: string;
-  peerDependencies?: Record<string, string>;
-  optionalDependencies?: Record<string, string>;
-  cpu?: string[];
-  os?: string[];
-};
-
-export interface RootLockfileDependencyMaps {
-  readonly dependencies: Readonly<Record<string, string>>;
-  readonly devDependencies: Readonly<Record<string, string>>;
-  readonly optionalDependencies: Readonly<Record<string, string>>;
-}
-
-/**
- * Build a v3 lockfile from the resolved package set. Each non-root entry
- * carries `resolved` (tarball URL) and `integrity` so subsequent installs
- * hit the tarball cache (ADR-0023) without re-resolving. `peerDependencies`
- * is persisted so the lockfile fast path runs the same missing-peer warn
- * pass as the live-resolve path (closes D-F drift, 2026-05-26).
- */
-export function buildLockfile(
-  rootName: string,
-  rootVersion: string,
-  packages: readonly (ResolvedPackage & {
-    resolved?: string;
-    integrity?: string;
-    peerDependencies?: Record<string, string>;
-  })[],
-): Lockfile {
-  return buildPreparedLockfile(rootName, rootVersion, preflightPackageInstallPaths(packages));
-}
-
-function buildPreparedLockfile(
-  rootName: string,
-  rootVersion: string,
-  packages: readonly PreparedInstallPackage<LockfilePackage>[],
-  rootDependencyMaps?: RootLockfileDependencyMaps,
-): Lockfile {
-  // Standalone callers have only placement facts; install() supplies the
-  // root's declared maps so hoisting never manufactures root authority.
-  const flatTopLevel: Record<string, string> = {};
-  for (const { package: p, relativePath } of packages) {
-    if (relativePath === `node_modules/${p.name}`) {
-      flatTopLevel[p.name] = p.version;
-    }
-  }
-  const rootDependencies = rootDependencyMaps?.dependencies ?? flatTopLevel;
-  const rootEntry: LockfileEntry = {
-    version: rootVersion,
-    ...(rootDependencyMaps === undefined || Object.keys(rootDependencies).length > 0
-      ? { dependencies: { ...rootDependencies } }
-      : {}),
-  };
-  if (rootDependencyMaps && Object.keys(rootDependencyMaps.devDependencies).length > 0) {
-    rootEntry.devDependencies = { ...rootDependencyMaps.devDependencies };
-  }
-  if (rootDependencyMaps && Object.keys(rootDependencyMaps.optionalDependencies).length > 0) {
-    rootEntry.optionalDependencies = { ...rootDependencyMaps.optionalDependencies };
-  }
-  const lf: Lockfile = {
-    name: rootName,
-    version: rootVersion,
-    lockfileVersion: 3,
-    requires: true,
-    packages: {
-      '': rootEntry,
-    },
-  };
-  for (const { package: p, relativePath } of packages) {
-    const entry: LockfileEntry = {
-      version: p.version,
-      dependencies: p.dependencies,
-    };
-    if (p.registryName) entry.name = p.registryName;
-    if (p.resolved) entry.resolved = p.resolved;
-    if (p.integrity) entry.integrity = p.integrity;
-    const bin = normalizePackageBin(p.name, p.bin);
-    if (bin) entry.bin = bin;
-    if (p.optionalDependencies && Object.keys(p.optionalDependencies).length > 0) {
-      entry.optionalDependencies = p.optionalDependencies;
-    }
-    if (p.peerDependencies && Object.keys(p.peerDependencies).length > 0) {
-      entry.peerDependencies = p.peerDependencies;
-    }
-    if (p.cpu !== undefined) entry.cpu = p.cpu;
-    if (p.os !== undefined) entry.os = p.os;
-    // Key by installPath so npm's resolver (and the lockfile fast-path)
-    // can distinguish a nested copy from its flat counterpart.
-    lf.packages[relativePath] = entry;
-  }
-  return lf;
-}
-
-/** Installer-only writer: root trace and per-entry markers form one replay fact. */
-export function buildInstallLockfile(
-  rootName: string,
-  rootVersion: string,
-  packages: Parameters<typeof buildLockfile>[2],
-  planValue: ShadowSubstitutionPlan,
-  embeddedSources: readonly RegistryShadowEmbeddedSource[] = [],
-  rootDependencyMaps?: RootLockfileDependencyMaps,
-): Lockfile {
-  const prepared = preflightPackageInstallPaths(packages);
-  return buildPreparedInstallLockfile(
-    rootName,
-    rootVersion,
-    prepared,
-    planValue,
-    embeddedSources,
-    rootDependencyMaps,
-  );
-}
-
-export function buildPreparedInstallLockfile(
-  rootName: string,
-  rootVersion: string,
-  packages: readonly PreparedInstallPackage<LockfilePackage>[],
-  planValue: ShadowSubstitutionPlan,
-  embeddedSources: readonly RegistryShadowEmbeddedSource[] = [],
-  rootDependencyMaps?: RootLockfileDependencyMaps,
-): Lockfile {
-  const plan = planValue;
-  if (!Object.isFrozen(plan) || !Object.isFrozen(plan.substitutions)) {
-    throw new TypeError('trusted installer shadow plan invariant failed');
-  }
-  const lockfile = buildPreparedLockfile(rootName, rootVersion, packages, rootDependencyMaps);
-  appendRegistryShadowEmbeddedSources(lockfile, plan, embeddedSources);
-  return recordShadowSubstitutionPlan(lockfile, plan);
-}
-
-function appendRegistryShadowEmbeddedSources(
-  lockfile: Lockfile,
-  plan: ShadowSubstitutionPlan,
-  embeddedSources: readonly RegistryShadowEmbeddedSource[],
-): void {
-  const remainingSources = [...embeddedSources];
-  for (const substitution of plan.substitutions) {
-    if (substitution.acquisition.kind !== 'registry') continue;
-    const recipe = builtinRecipeById(substitution.substitutionId, substitution.trigger.version);
-    if (!recipe) {
-      throw new NotImplementedError(
-        `shadow-registry.substitutionRecipe.${substitution.substitutionId}`,
-      );
-    }
-    if (recipe.acquisition.kind !== 'registry') {
-      throw new TypeError(`shadow substitution ${substitution.substitutionId} acquisition drifted`);
-    }
-    if (recipe.acquisition.dependencyProjection?.bundledDependencies.length === 0) continue;
-
-    const acquisitionInstallPath = registryAcquisitionInstallPath(substitution);
-    const matchingIndexes = remainingSources.flatMap((source, index) =>
-      source.acquisitionInstallPath === acquisitionInstallPath ? [index] : [],
-    );
-    if (matchingIndexes.length !== 1) {
-      throw new TypeError(
-        `shadow substitution ${substitution.substitutionId} embedded source count drifted`,
-      );
-    }
-    const sourceIndex = matchingIndexes[0];
-    if (sourceIndex === undefined) {
-      throw new TypeError(
-        `shadow substitution ${substitution.substitutionId} embedded source count drifted`,
-      );
-    }
-    const source = remainingSources[sourceIndex];
-    if (source === undefined) {
-      throw new TypeError(
-        `shadow substitution ${substitution.substitutionId} embedded source count drifted`,
-      );
-    }
-    remainingSources.splice(sourceIndex, 1);
-    const projection = recipe.acquisition.dependencyProjection ?? source.projection;
-    if (!projection) throw new TypeError('range recipe metadata is missing');
-    const bundledNames = projection.bundledDependencies;
-
-    const dependenciesByName = new Map(
-      source.dependencies.map((dependency) => [dependency.name, dependency]),
-    );
-    if (
-      dependenciesByName.size !== source.dependencies.length ||
-      dependenciesByName.size !== bundledNames.length
-    ) {
-      throw new TypeError(
-        `shadow substitution ${substitution.substitutionId} embedded dependencies drifted`,
-      );
-    }
-    const parentEntry = lockfile.packages[acquisitionInstallPath];
-    if (!parentEntry || parentEntry.version !== substitution.acquisition.version) {
-      throw new TypeError(
-        `shadow substitution ${substitution.substitutionId} acquisition entry drifted`,
-      );
-    }
-
-    for (const name of bundledNames) {
-      const range = projection.dependencies[name] ?? projection.optionalDependencies[name];
-      const dependency = dependenciesByName.get(name);
-      const installPath = `${acquisitionInstallPath}/node_modules/${name}`;
-      if (
-        range === undefined ||
-        dependency?.range !== range ||
-        dependency.installPath !== installPath ||
-        !matchesRange(dependency.version, range) ||
-        (parentEntry.dependencies?.[name] ?? parentEntry.optionalDependencies?.[name]) !== range ||
-        Object.hasOwn(lockfile.packages, installPath)
-      ) {
-        throw new TypeError(
-          `shadow substitution ${substitution.substitutionId} embedded dependency ${name} drifted`,
-        );
-      }
-    }
-
-    if (bundledNames.length > 0) parentEntry.bundleDependencies = [...bundledNames];
-    for (const name of bundledNames) {
-      const dependency = dependenciesByName.get(name);
-      if (!dependency) {
-        throw new TypeError(
-          `shadow substitution ${substitution.substitutionId} embedded dependency ${name} drifted`,
-        );
-      }
-      lockfile.packages[dependency.installPath] = { version: dependency.version, inBundle: true };
-    }
-  }
-  if (remainingSources.length > 0) {
-    throw new TypeError('shadow embedded source facts do not match the installer plan');
-  }
 }

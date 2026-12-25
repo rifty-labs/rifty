@@ -16,9 +16,8 @@ export interface TickQueue {
   drain(): void;
   /** Queues `run` as `process.nextTick` does, whatever a program put in its place. */
   push(run: Run): void;
-  /** A hop is work the event loop waits for. */
-  hold(): void;
-  release(): void;
+  /** The process does not end before the hop. */
+  hold(): () => void;
 }
 
 interface Turns {
@@ -78,11 +77,10 @@ export function queueTurn(run: Run): void {
 }
 
 function hop(run: Run): void {
-  const loop = turns.queues[0]!;
-  loop.hold();
+  const release = turns.queues[0]!.hold();
   turns.postTask!(
     () => {
-      loop.release();
+      release();
       try {
         run();
       } catch (error) {

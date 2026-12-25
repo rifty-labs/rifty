@@ -28,9 +28,7 @@ The COI Workbench runs sh files: terminal, `sh -c`/`npm run` lines, `child_proce
   printable-ASCII `s` with a single-byte delimiter on a pipe, `test` past the POSIX ≤4-word
   forms, numeric operands past ≤15-digit decimals, `[ -s dir ]`, `[ -x ]` on mixed bits,
   `command -v` past a plain name, case patterns past literal ASCII `*`/`?`,
-  `${00}`-style names, a bracket glob across word parts, `exec node <option>`
-  (`child_process.sh.exec-node-option`; pnpm writes it for a `#!/usr/bin/env -S node
-  --no-warnings` bin), `exec` with redirects or of another program (`shell.script.exec`).
+  `${00}`-style names, a bracket glob across word parts, `exec` with redirects or of another program (`shell.script.exec`).
 - Fidelity nits: `IFS` from the environment (dash resets it; rifty refuses on split), the
   process name after `exec` (`ps`).
 - Execute bit: a file without it starts or is found on `PATH` (Linux: 126 / skipped);

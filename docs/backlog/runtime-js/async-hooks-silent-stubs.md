@@ -38,16 +38,18 @@ reports no leaks instead of failing. The `hanging-process` reporter loads
 calls `asyncHooks.createHook` — it would list no handles. Neither is on the
 goal's default `vitest run` path.
 
-`AsyncLocalStorage` / `AsyncResource.runInAsyncScope` are documented
-sync-scope subsets (code comments), not part of this finding.
+`AsyncLocalStorage` / `AsyncResource` are Node's own (ADR-0636), not part of this finding.
 
 Unit E (PR #482, ADR-0580): `AsyncResource#asyncId()`/`#triggerAsyncId()` now throw
 `NotImplementedError('async_hooks.AsyncResource.asyncId')` / `('…triggerAsyncId')` (were absent).
 `events.EventEmitterAsyncResource` is Node's own class over rifty's `AsyncResource`: its
-`asyncId`/`triggerAsyncId` getters reach the throwing methods, and `asyncResource` is the
-sync-scope `AsyncResource`. Guard: Node's `test-eventemitter-asyncresource.js`, declared on every
+`asyncId`/`triggerAsyncId` getters reach the throwing methods. Guard: Node's `test-eventemitter-asyncresource.js`, declared on every
 host (`packages/isolate-host/tests/node-events-suite.ts` `DECLARED`, stderr
 `Not implemented: async_hooks.AsyncResource.asyncId`); it goes red when this item gives real ids.
+Its isolate-host row flakes (#984): the throw, and two `TypeError`s (inert `createHook().enable()`
+returns `undefined`), reject unheld promises that isolated-vm #589 may lose
+(`distribution/isolate-host-unhandled-rejection-lost-to-gc`); cured only when the file passes (real ids
+and `createHook` tracking), not by `asyncId` alone.
 
 ## Next
 

@@ -4,7 +4,8 @@
  * (Node ESM, isolated-vm external) and `dist/guest.js` — the export's bundle
  * `@riftydev/isolate-guest/guest.js`, copied byte for byte (ADR-0558), so the
  * host tarball stays self-contained; `dist/codec.js`, rifty's MemoryFs and the
- * snapshot codec for the consumer realm.
+ * snapshot codec for the consumer realm; `dist/template-worker.js`, a template's decode thread
+ * (it loads `dist/codec.js`).
  */
 import { copyFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -13,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import {
   BUNDLE_INPUTS,
+  LINK,
   metafileInputs,
   recordBundleInputs,
 } from '../../../tools/publishing/third-party-notices.mjs';
@@ -40,6 +42,29 @@ const child = await build({
   format: 'esm',
   external: ['isolated-vm'],
 });
+/**
+ * io declares `"sideEffects": false`, yet a module esbuild wraps lazily (`primordials`) is
+ * initialised by a call at its importer's top, which that flag lets esbuild drop: the codec's
+ * loader analysis (runtime-js) reads `primordials` at load. The two entries it reads them by keep
+ * their inits here. Not io's other entries: the root imports those by path too, without this, and the
+ * import esbuild resolves first decides, so a build at random kept `errors.ts`, which defines a
+ * global of the consumer's.
+ */
+const ioInits = {
+  name: 'io-inits',
+  setup(b) {
+    b.onResolve({ filter: /^@riftydev\/io(\/internal)?$/ }, async (args) => {
+      if (args.pluginData === ioInits) return undefined;
+      const { path, errors } = await b.resolve(args.path, {
+        kind: args.kind,
+        importer: args.importer,
+        resolveDir: args.resolveDir,
+        pluginData: ioInits,
+      });
+      return errors.length > 0 ? { errors } : { path, sideEffects: true };
+    });
+  },
+};
 // The consumer realm's MemoryFs + snapshot codec (ADR-0568 §2), loaded by `src/sandbox.ts`.
 const codec = await build({
   absWorkingDir: root,
@@ -52,5 +77,22 @@ const codec = await build({
   metafile: true,
   platform: 'node',
   format: 'esm',
+  plugins: [ioInits],
+  define: { RIFTY_REWRITES_ONLY: 'true' }, // io `util/async-context.ts`: no global of the consumer's
+  footer: { js: LINK }, // licenses: dist/THIRD_PARTY_NOTICES.md (build:libs)
 });
-for (const r of [child, codec]) recordBundleInputs(root, metafileInputs(r.metafile, root));
+// A template's decode thread (`src/template.ts`): its own file, the codec loaded beside it.
+const templateWorker = await build({
+  absWorkingDir: root,
+  entryPoints: ['src/template-worker.ts'],
+  outfile: 'dist/template-worker.js',
+  bundle: true,
+  target: 'es2022',
+  logLevel: 'warning',
+  legalComments: 'none',
+  metafile: true,
+  platform: 'node',
+  format: 'esm',
+});
+for (const r of [child, codec, templateWorker])
+  recordBundleInputs(root, metafileInputs(r.metafile, root));

@@ -14,6 +14,7 @@
  * upstream form import from there, not from this file.
  */
 
+import { markPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 import {
   type PortHandler,
   type PortRegistrationOwner,
@@ -38,8 +39,9 @@ export function registerPort(
   port: number,
   handler: PortHandler,
   owner?: PortRegistrationOwner,
+  holdsLoop?: () => boolean,
 ): void {
-  registrations.set(port, owner === undefined ? { handler } : { handler, owner });
+  registrations.set(port, { handler, holdsLoop, ...(owner === undefined ? {} : { owner }) });
   events.dispatchEvent(new CustomEvent('register', { detail: { port, owner } }));
 }
 
@@ -91,6 +93,31 @@ export function listPorts(): number[] {
   return [...registrations.keys()].sort((a, b) => a - b);
 }
 
+/** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
+export const connectionClosed = new WeakMap<Request, Promise<void>>();
+
+let holds = 0;
+
+/** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */
+export function holdLoop(): () => void {
+  let held = true;
+  holds++;
+  return () => {
+    if (held) holds--;
+    held = false;
+  };
+}
+
+/** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
+export const bridgeHold = new WeakMap<Request, () => void>();
+
+/** A listening server holds its process's event loop, unless the program called `unref()` on it. */
+export function portsHoldLoop(): boolean {
+  if (holds > 0) return true;
+  for (const { holdsLoop } of registrations.values()) if (holdsLoop?.() ?? true) return true;
+  return false;
+}
+
 // IANA dynamic/private port range — what a real OS draws ephemeral ports from.
 const EPHEMERAL_MIN = 49152;
 const EPHEMERAL_MAX = 65535;
@@ -98,15 +125,15 @@ const EPHEMERAL_MAX = 65535;
 /**
  * Allocate a free virtual ephemeral port for `listen(0)` (Node's "any free
  * port"). The registry is realm-local with no OS sockets, so this scans the
- * ephemeral range for the first port not currently registered: deterministic
+ * ephemeral range for the first port not registered nor `taken` (claimed): deterministic
  * from a clean registry, collision-free against live ports. Allocation does NOT
  * reserve — the caller (`server.listen`) registers the returned port
  * synchronously, before any other code can run, so two `listen(0)` calls get
  * distinct ports.
  */
-export function allocateEphemeralPort(): number {
+export function allocateEphemeralPort(taken: (port: number) => boolean = () => false): number {
   for (let port = EPHEMERAL_MIN; port <= EPHEMERAL_MAX; port++) {
-    if (!registrations.has(port)) return port;
+    if (!registrations.has(port) && !taken(port)) return port;
   }
   throw new Error('listen EADDRINUSE: no free virtual ephemeral port available');
 }
@@ -114,10 +141,13 @@ export function allocateEphemeralPort(): number {
 export async function dispatchToPort(port: number, request: Request): Promise<Response> {
   const handler = registrations.get(port)?.handler;
   if (!handler) {
-    return new Response(JSON.stringify({ error: 'no_listener', port }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return markPreviewTransportError(
+      new Response(JSON.stringify({ error: 'no_listener', port }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      'no-listener',
+    );
   }
   return handler(request);
 }

@@ -61,14 +61,12 @@ Semver, RegistryClient, gzip+tar, linker, lockfile, shadow registry, nested inst
 open:
 - `docs/backlog/npm-client/chalk-express-integration-fixtures` — chalk + full express real-tarball fixtures.
 - `docs/backlog/npm-client/live-registry-roundtrip-smoke` — live `registry.npmjs.org` through the Vite proxy.
-- `docs/backlog/npm-client/postinstall-scripts` — postinstall via child_process.
+- `docs/backlog/npm-client/postinstall-scripts` — what install scripts still miss.
 
 ## M10 — Real Tooling
 
 **PARTIAL.**
 Mini Vite-equivalent dev server (fs.watch, in-process WebSocket/HMR, shell, SW preview bridge); real Vite runs in-process; registry-attested esbuild-wasm transforms TS/JSX; Vite-in-Worker; cross-realm HMR bridge; preview iframe root-relative routing. ADR-0043, ADR-0049, ADR-0050, ADR-0073, ADR-0075, ADR-0076, ADR-0077, ADR-0078, ADR-0079, ADR-0080, ADR-0097, ADR-0226, ADR-0316.
-open:
-- `docs/backlog/playground/real-vite-browser-e2e` — full worker+HMR+iframe+SW-routing flow in a cross-origin-isolated browser via a default/CI verification lane.
 
 ## M11 — Consumer Ready
 
@@ -169,7 +167,7 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   after a restore (`distribution/isolate-host-fs-snapshot-restore-then-snapshot-peak`); the
   16 383-unit name cap stays reachable from guest code until rifty refuses names over NAME_MAX
   (`vfs/file-names-over-name-max-accepted`).
-- B — delivered (PR #419, #424); the goal `isolate-host-live-sandbox` stays open on one unit, a run's end state captured where the guest's code cannot reach (`distribution/isolate-host-sandbox-capture-outside-guest-realm`, back with this goal since 2026-11-25): live sandbox — `createSandbox()` with host binary file ops, `exec` = `node <path>
+- B — delivered (PR #419, #424; guest-capture isolation closed by ADR-0626, epic close pending closing review): live sandbox — `createSandbox()` with host binary file ops, `exec` = `node <path>
   [args]` with `runCode`'s limits, one sandbox through write → run → error → fix (every run end
   keeps the sandbox; killed runs roll back), `snapshot()` / create-from-snapshot, `destroy()`
   after which no isolate of the sandbox runs and no operation still in flight resolves —

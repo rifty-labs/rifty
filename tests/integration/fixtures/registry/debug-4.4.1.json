@@ -2,7 +2,7 @@
   "name": "debug",
   "version": "4.4.1",
   "dist": {
-    "tarball": "tarball:debug-4.4.1",
+    "tarball": "https://registry.fixture.test/-/debug-4.4.1",
     "integrity": "sha256-JlynxvBQibnBSPhJynePSvcf+hEXKGNkTtGubh7T2s4=",
     "upstreamTarball": "https://registry.npmjs.org/debug/-/debug-4.4.1.tgz",
     "upstreamIntegrity": "sha512-KcKCqiftBJcZr++7ykoDIEwSa3XWowTfNPo92BYxjXiyYEVrUQh2aLyhxBCwww+heortUFxEJYcRzosstTEBYQ=="

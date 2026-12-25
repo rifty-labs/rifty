@@ -4,7 +4,7 @@ import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
-import { collectLinkedJobs } from './esm-job-linker.ts';
+import { assertDefaultExport, collectLinkedJobs } from './esm-job-linker.ts';
 import {
   currentJob,
   failEvaluation,
@@ -107,6 +107,7 @@ export function evaluateAsyncJob(
         const namespace = withActiveEvaluation(job, () =>
           deps.loadSyncForImport(dependency.resolved),
         );
+        assertDefaultExport(job, dependency, namespace);
         publishImportNamespace(job, dependency.specifier, namespace);
       }
     }
@@ -227,6 +228,7 @@ export function evaluateSyncJob(
           throw requireCycleError(dependency.resolved.id);
         }
         namespace = withActiveEvaluation(job, () => deps.loadSyncForImport(dependency.resolved));
+        assertDefaultExport(job, dependency, namespace);
       }
       publishImportNamespace(job, dependency.specifier, namespace);
     }

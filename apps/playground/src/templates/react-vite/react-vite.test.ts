@@ -35,7 +35,7 @@ describe('react-vite template portability', () => {
       'react-router-dom': '^7.0.0',
     });
     // Vite uses the exact admitted esbuild consumer; plugin-react stays 5 (Fast Refresh
-    // evidence exists only there — Vite 8 HMR stays disabled, ADR-0161/0317)
+    // evidence exists only there)
     expect(pkg.devDependencies).toEqual({
       '@types/react': '^19.0.0',
       '@types/react-dom': '^19.0.0',

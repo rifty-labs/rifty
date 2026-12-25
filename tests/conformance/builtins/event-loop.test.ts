@@ -5,7 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { patchPromiseForNextTick } from '../../../packages/runtime-js/src/builtins/next-tick.ts';
-import { NodeProcess, riftyProcess } from '../../../packages/runtime-js/src/builtins/process.ts';
+import { riftyProcess } from '../../../packages/runtime-js/src/builtins/process.ts';
 import {
   clearImmediate,
   installTimerGlobals,
@@ -13,7 +13,8 @@ import {
 } from '../../../packages/runtime-js/src/builtins/timers.ts';
 
 const origThen = Promise.prototype.then;
-const riftyNextTick = new NodeProcess().nextTick;
+// Read at load, before any row: each process has a `nextTick` of its own.
+const riftyNextTick = riftyProcess.nextTick;
 
 // The runner's `globalThis.process` stays Node's and rows call `riftyProcess` directly; the
 // afterEach pins rifty's nextTick (trap vitest-process-stand-in-nexttick: unpatched Vitest wrote

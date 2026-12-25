@@ -342,11 +342,11 @@ its own but its files were not kept. What survives a run:
 
 | the run | the files after it |
 |---|---|
-| exits (any code, `process.exit`, an uncaught throw or rejection) | as the run left them — work the realm still runs before the run's status is out included (compat Sandbox row "A run's lifecycle and exit status"); a guest that replaced intrinsics the capture uses can leave another tree (compat Sandbox row "The guest's realm while its state is captured") |
+| exits (any code, `process.exit`, an uncaught throw or rejection) | as the run left them — work the realm still runs before the run's status is out included (compat Sandbox row "A run's lifecycle and exit status"); end-state capture is primordial-isolated over private VFS state so guest code cannot forge, corrupt, or hang it (ADR-0626) |
 | `termination: 'timeout'` or `'memory'`, or aborted by its `signal` (`exec` rejects `AbortError`) | as before the run: a killed run's writes are rolled back (Node keeps them) |
 | its worker lost (rerun once, alone; then `ERR_ISOLATE_HOST_WORKER_LOST`) | as before the run; the rerun starts from the same files |
 | its state could not be sent whole (a throw while writing it to the worker, e.g. out of memory, or a write the worker's stdin refuses after the request's first write called back done): `exec` rejects with that error (a rerun's: `ERR_ISOLATE_HOST_WORKER_LOST` naming it), no rerun — also when the request had already reached the worker whole, in a `writev` batch with later requests that then failed: its run ends with the worker; that worker ends, its other calls rerun (among them a refused request whose first write did not call back done, also one whose head went in a `writev` batch that then failed counts as not sent and reruns — safe, its line never completes and the worker is killed) | as before the run |
-| `stateRefused` (`ERR_FS_SNAPSHOT_TOO_LARGE`: the run's files are over `maxFsBytes` (write fewer or smaller files, or raise `maxFsBytes` with `memoryLimitMb`); `ERR_ISOLATE_HOST_SANDBOX_CAPTURE`: the end state could not be captured — most often the files did not fit the run's isolate memory (same remedies), else the run hit the `import()` gap or broke its own capture (rewrite that code); another `ERR_FS_SNAPSHOT_*`: the consumer's codec refused the bytes; `ERR_ISOLATE_HOST_SANDBOX_RESTORE`: the files did not fit the run's isolate or its worker, no guest code ran, `exitCode: null`; an isolate too small for the runtime itself is `termination: 'memory'`, as for `runCode`) | as before the run |
+| `stateRefused` (`ERR_FS_SNAPSHOT_TOO_LARGE`: the run's files are over `maxFsBytes` (write fewer or smaller files, or raise `maxFsBytes` with `memoryLimitMb`); `ERR_ISOLATE_HOST_SANDBOX_CAPTURE`: the end state could not be captured — most often the files did not fit the run's isolate memory (same remedies), else the run hit the `import()` gap or created an unrepresentable entry such as a filename over 16 383 code units; another `ERR_FS_SNAPSHOT_*`: the consumer's codec refused the bytes; `ERR_ISOLATE_HOST_SANDBOX_RESTORE`: the files did not fit the run's isolate or its worker, no guest code ran, `exitCode: null`; an isolate too small for the runtime itself is `termination: 'memory'`, as for `runCode`) | as before the run |
 
 Each run is a fresh isolate, like a new `node` process: only files carry over.
 
@@ -455,11 +455,22 @@ await sandbox.destroy();
 - **Intake.** `registerTemplate(bytes)` or `createSandbox({ template: bytes })` accepts gzip or br,
   profile `replay` or `frozen`, and decodes an artifact once per process, concurrent calls included
   (the same bytes again cost a sha256 of them); your buffer is read at the call. The artifact is
-  your CI's output, trusted input: no decompression bound beyond Node's own. The decode is
-  synchronous: your event loop waits for it — the four libraries: the row `registerTemplate`, first
-  (below); a template of 12 000 levels (one file under a chain, a tar without directory entries)
-  about 3 s (2026-12-07, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the same chain
-  with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). A chain
+  your CI's output, trusted input: no decompression bound beyond Node's own. The decode runs on a
+  thread of its own — a `worker_threads` worker of your process per artifact, terminated once it
+  answered (ADR-0572 Corrections 2026-12-24) — so your event loop keeps running; on it stay the
+  artifact's sha256 and copy and the pack's index. The four libraries: your event loop's longest gap
+  about 40 ms, the registration about 3.5 s, your process's peak RSS about 620 MiB; two such artifacts at
+  once decode side by side (no queue: about 3.6 s for both, their memory adds up, about 1.1 GiB)
+  (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`). Most of the decode is the guest
+  loader's analysis of each template `.js` / `.cjs`, run once here so that no `exec` runs it again
+  (ADR-0572 Corrections 2026-12-21; the rows `registerTemplate` below predate it). A template of 12 000
+  levels (one file under a chain, a tar without directory entries): about 2 s of your event loop (its
+  index) of a 4 s registration (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the
+  same chain with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). The
+  thread takes none of your process's command-line options; `NODE_OPTIONS` (its preloads run there too)
+  and V8's flags apply; under `--permission` it needs `--allow-worker`. It holds your process as pending
+  I/O would; `process.exit` ends it. A decode out of heap rejects `ERR_WORKER_OUT_OF_MEMORY`, your
+  process lives on. A chain
   costs the square of its depth: its pack holds each entry's whole path, its budget charges each
   entry's depth and path (12 000 levels: a 276 MiB pack, a 6.7 GiB budget); no depth or size
   ceiling is declared (backlog `distribution/isolate-host-template-pack-quadratic-in-depth`). br carries no
@@ -517,7 +528,7 @@ Node's young generation per isolate (§What the guest gets) 364–366 / 378–38
 
 On the layer alone (not paired): `exec` of a new worker (spawn, the template received, a cold compile)
 376 / 712 / 1 108 ms empty / pdf / xlsx alone, 919 [868…978] ms pdf 8 at once; docx / pptx warm 366 / 364;
-`registerTemplate` 649 / 12 ms (first / the same bytes);
+`registerTemplate` 649 / 12 ms (first / the same bytes; first about 3.5 s since the loader's analysis at intake, off your event loop since ADR-0572 Corrections 2026-12-24, §Sandbox template, Intake);
 `createSandbox({ template })` 0.02 ms; an idle sandbox 14 KiB (after a `list` of everything 3.6 MiB, after the next
 run 0.24 MiB); host `writeFile` 10 KiB 0.07 ms (into `pdf-lib` 0.38), `list('/node_modules')` 0.02 ms.
 A worker keeps its templates: one worker served 120 empty runs in a row, two 120 pdf runs (the second from run 103), two 80 xlsx runs
@@ -780,6 +791,14 @@ interleaved in one machine-lock hold, 4 runs each, load 10–17: worker RSS 1 / 
 (over 256 MiB) sooner: 20 rounds of 4 allocating `runCode`s spawned 1 new worker on main in each of 4 runs, 2–3 with it (a later 5 pairs: 2–4);
 back-to-back template runs: §Sandbox template. The absolute rows above are the earlier
 quiet-machine ones (macOS, their date).
+
+The guest's own work per `exec` (PR #1439, 2026-12-24, linux-x64, Node v24.16.0; main `7d772e099` and it interleaved in one
+machine-lock hold, the phase probe at its light level, n 30 per row, load 1.3–2.3; paired medians): a warm `exec` over the
+four-library template, empty file −6.9 ms (119 → 113), `require('pdf-lib')` −32 (232 → 202), `require('exceljs')` −68
+(461 → 392), the pdf / xlsx generators −31 / −65; of it the bundle's top-level −1.4 to −2.2, the template index −4 to −5,
+module resolve −15 / −39 and read −8.5 / −15 (pdf-lib / exceljs). The guest's heap after set-up 12.1 → 10.1 MB (`runCode`),
+19.5 → 16.1 MB (`exec` over the template); the `memoryLimitMb` floors (§API) and the least one over the template unchanged. Detail:
+`docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/` §Own cost per exec.
 
 The same machine with a child process per call (ADR-0557, before this pool):
 p50 137 ms per call; 8 concurrent calls peaked at 1118 MiB. Concurrent calls

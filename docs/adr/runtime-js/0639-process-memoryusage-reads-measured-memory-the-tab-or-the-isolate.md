@@ -48,8 +48,18 @@ of `SharedArrayBuffer`, 120 of wasm memory:
    `rss` = physical heap + malloc + buffers, `external` = `arrayBuffers` = V8's external bytes.
    Never the worker process's RSS: other calls share it.
 
+6. **`v8.getHeapStatistics()`** (2026-12-24): in a Worker `total_heap_size` and `used_heap_size` are the same
+   `heapTotal` and `heapUsed`, by the user's agreement to approximate numbers under cross-origin isolation
+   (`next build` makes both calls). Every field without a reading stays a named throw: the object is lazy
+   per field, so a program meets a gap only on the field it reads. `external_memory` throws, not `NaN`.
+   A call asks for a measurement as `memoryUsage()` does, also when only `heap_size_limit` is read.
+
 ## Consequences
 
+- 2026-12-24: a Worker that computes without a pause for the whole measurement is missing from it: Chromium waits
+  60 s for its GC, then answers without it (Chromium 148: an idle Worker holding 400 MiB reads 401 MiB
+  after 14 s, a busy one 0 after 60 s). A later measurement corrects it.
+  A process that asks and exits at once costs the same 60 s (Workbench: 59 s against 15 s).
 - In a tab the numbers include rifty, the embedder's page and every other process of the project.
 - A program shorter than one measurement sees only the page's heap, then nothing better.
 - `heapUsed / heapTotal` is always 1 after a measurement. JSON shows `null` for the `NaN` fields; a

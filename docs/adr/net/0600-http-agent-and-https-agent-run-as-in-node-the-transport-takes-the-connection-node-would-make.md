@@ -61,9 +61,8 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
    exchange. Claim one waiter before asynchronous creation. Node can reassign the replacement socket
    to another request. On creation error Node retains the failed request in `agent.requests`.
    Rifty removes it. Live waiters still wait for an actual release. Upgrades release on
-   handoff or handshake failure. `QueuedRequest` (`_http_agent.js:357`) is not transcribed:
-   rifty's `AsyncResource` captures no store (parity `queue-als` rows, backlog
-   `runtime-js/async-local-storage-await-context`).
+   handoff or handshake failure. A queued request gets its socket in its own async scope, as
+   `QueuedRequest` (`_http_agent.js:357`; ADR-0636).
 5. **TLS session cache** (`_getSession`/`_cacheSession`/`_evictSession`) is not carried: only Node's TLS
    `createConnection` uses it (`https.js:352/421/427`).
 

@@ -138,7 +138,7 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
     direct: true,
     // The tick stats a relative path. Since PR #486 no host queues it (Node's `_exiting` rule); before,
     // on the no-COI SDK it ran after the command and its throw failed it
-    // (distribution/no-coi-exit-listener-tick-crash, what is left there).
+    // (distribution/no-coi-exit-listener-tick-crash, closed 2026-12-24).
     body: "process.on('exit', () => {\n  log('exit');\n  process.nextTick(() => {\n    log('tick-in-exit');\n    require('node:fs').statSync('.');\n    log('stat-ok');\n  });\n});\n",
     node: 'exit',
   },
@@ -242,6 +242,25 @@ const step = (run) => new Promise((next) => { run(); process.nextTick(() => log.
 })();
 `;
 
+/** A tick holds no loop: `'beforeExit'` comes once, or again after what the tick started. */
+const beforeExitPrograms = [
+  {
+    name: 'direct',
+    body: "let n = 0;\nprocess.on('beforeExit', () => {\n  console.log('beforeExit');\n  if (n++ > 3) process.exit(9);\n  process.nextTick(() => console.log('t'));\n  Promise.resolve().then(() => console.log('p'));\n});\n",
+    node: 'beforeExit\nt\np\n',
+  },
+  {
+    name: 'after-await',
+    body: "let n = 0;\nprocess.on('beforeExit', async () => {\n  console.log('beforeExit');\n  if (n++ > 3) process.exit(9);\n  await null;\n  process.nextTick(() => console.log('t'));\n});\n",
+    node: 'beforeExit\nt\n',
+  },
+  {
+    name: 'tick-starts-work',
+    body: "let n = 0;\nprocess.on('beforeExit', async () => {\n  console.log('beforeExit');\n  if (n++) return;\n  await null;\n  process.nextTick(() => setImmediate(() => console.log('immediate')));\n});\n",
+    node: 'beforeExit\nimmediate\nbeforeExit\n',
+  },
+] as const;
+
 const LOOP_ENTRIES = readFileSync(new URL('./loop-entries.cjs', import.meta.url), 'utf8');
 
 /** `node main.js` rows of the node-file carrier (Workbench, SDK): `next-tick-<name>`. */
@@ -265,6 +284,12 @@ export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
     nodeStdout: 'listening,tick,close,tick,listening,tick,close,tick\n',
   },
+  ...beforeExitPrograms.map(({ name, body, node }) => ({
+    name: `next-tick-before-exit-${name}`,
+    files: { 'main.js': body },
+    argv: ['main.js'],
+    nodeStdout: node,
+  })),
   { name: 'loop-entries', files: { 'loop-entries.cjs': LOOP_ENTRIES }, argv: ['loop-entries.cjs'] },
 ];
 

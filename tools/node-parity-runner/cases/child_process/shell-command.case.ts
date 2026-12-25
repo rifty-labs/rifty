@@ -30,6 +30,7 @@ const run = (file, args, options = {}, input) => new Promise((resolve) => {
   const env = { ...process.env, GREETING: 'hello' };
   console.log('chain', JSON.stringify(await run('sh', ['-c', 'echo one && echo "$GREETING world"; false || echo recovered'], { env })));
   console.log('status', JSON.stringify(await run('sh', ['-c', 'false'])));
+  console.log('params', JSON.stringify(await run('sh', ['-ec', 'f() { echo "$0:$1:$#"; }; f "$2 $#"; shift; echo "$@"; false; echo no', 'name', 'a', 'b c'])));
   console.log('missing', (await run('sh', ['-c', 'no-such-command-xyz'])).code);
   console.log('node-exit', JSON.stringify(await run('sh', ['-c', 'node -e "process.exit(3)"'])));
   console.log('cwd', JSON.stringify(await run('/bin/sh', ['-c', 'node -p "require(\\'fs\\').readFileSync(\\'marker.txt\\', \\'utf8\\')"'], { cwd: 'sub' })));

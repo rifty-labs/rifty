@@ -54,8 +54,9 @@ describe('exec without the shell', () => {
   it.each([
     ['sh', ['-c', 'echo hi'], 'program'],
     ['sh', [], 'refusal'],
-    ['sh', ['-c', 'echo $0', 'x'], 'refusal'],
-    ['sh', ['-e', '-c', 'echo hi'], 'refusal'],
+    ['sh', ['-c', 'echo $0', 'x'], 'program'],
+    ['sh', ['-e', '-c', 'echo hi'], 'program'],
+    ['sh', ['-v', '-c', 'echo hi'], 'refusal'],
     ['sh', ['-'], 'refusal'],
     ['sh', ['./sh-file'], 'sh'],
     ['/bin/sh', ['-c', 'echo hi'], 'program'],
@@ -136,6 +137,50 @@ describe('exec without the shell', () => {
       expect(stockNpm.lookup('npx', [], where)).toEqual({ kind: 'error', code: 'ENOENT' });
     } finally {
       mirror.rmSync(npx, { force: true });
+    }
+  });
+
+  it('a host program found by name is `node <its file>`, in PATH order beside the files', async () => {
+    const npm = '/usr/local/lib/node_modules/npm/bin/npm-cli.js';
+    const host = { nodePrograms: () => ({ npm }) };
+    const lessNpm = createExecChildCommands(host);
+    const stockNpm = createShellChildCommands({ fileSystem: () => mirror, ...host });
+    const found = { kind: 'node', argv: [npm, 'run', 'x'], cwd: '/p' };
+    for (const file of ['npm', '/usr/local/bin/npm']) {
+      expect(lessNpm.lookup(file, ['run', 'x'], at)).toEqual(found);
+      expect(stockNpm.lookup(file, ['run', 'x'], at)).toEqual(found);
+    }
+    const elsewhere = { ...at, env: { PATH: '/p' } };
+    expect(stockNpm.lookup('npm', [], elsewhere)).toEqual({ kind: 'error', code: 'ENOENT' });
+
+    /** What `sh -c 'npm run x'` starts. */
+    const throughSh = async () => {
+      const started: unknown[] = [];
+      const sh = stockNpm.lookup('sh', ['-c', 'npm run x'], at);
+      if (sh.kind !== 'program') throw new Error(sh.kind);
+      await sh.run({
+        cwd: '/p',
+        env: at.env,
+        stdout: { write: () => {} },
+        stderr: { write: () => {} },
+        spawn: async (_file, _args, target) => {
+          started.push(target);
+          return { code: 0, signal: null };
+        },
+        programs: [],
+      });
+      return started;
+    };
+    expect(await throughSh()).toEqual([found]);
+    // The project's own npm is earlier on PATH.
+    const own = '/p/node_modules/.bin/npm';
+    mirror.writeFileSync(own, new TextEncoder().encode(NODE_FILE));
+    try {
+      const local = { kind: 'node', argv: [own, 'run', 'x'], cwd: '/p' };
+      expect(stockNpm.lookup('npm', ['run', 'x'], at)).toEqual(local);
+      expect(await throughSh()).toEqual([local]);
+    } finally {
+      mirror.rmSync(own, {});
     }
   });
 

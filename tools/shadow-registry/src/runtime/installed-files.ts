@@ -30,6 +30,17 @@ function record(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+/**
+ * The lock of what is in `node_modules`: npm's record of the tree, else package-lock.json, which
+ * after `npm ci` is as the project has it, made by npm or on another host (ADR-0665).
+ */
+export function readInstalledLock(
+  root: string,
+  read: (path: string) => Uint8Array | null,
+): Uint8Array | null {
+  return read(`${root}/node_modules/.package-lock.json`) ?? read(`${root}/package-lock.json`);
+}
+
 /** Recover exact nested install paths from a verified npm v3 lock snapshot. */
 export function finalizerPackagesFromLockfile(lockfile: unknown): readonly FinalizerPackage[] {
   const packages = record(record(lockfile)?.packages);
@@ -58,12 +69,12 @@ export function planToolchainInstallFiles(options: {
 }): readonly InstalledFilePreparation[] {
   const fs = options.fs ?? syncMirror();
   const changes: InstalledFilePreparation[] = [];
-  const lockfilePath = normalizePath(`${options.root}/package-lock.json`);
-  const packages = fs.existsSync(lockfilePath)
-    ? finalizerPackagesFromLockfile(
-        JSON.parse(new TextDecoder().decode(fs.readFileBytesSync(lockfilePath))),
-      )
-    : [];
+  const lock = readInstalledLock(options.root, (path) => {
+    const at = normalizePath(path);
+    return fs.existsSync(at) ? fs.readFileBytesSync(at) : null;
+  });
+  const packages =
+    lock === null ? [] : finalizerPackagesFromLockfile(JSON.parse(new TextDecoder().decode(lock)));
   for (const pkg of packages) {
     if (pkg.version !== emnapiCoreOrphanedReferencePatchPolicy.version) continue;
     const packageRoot = normalizePath(`${options.root}/${pkg.installPath}`);

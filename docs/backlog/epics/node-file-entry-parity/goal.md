@@ -45,8 +45,8 @@ Node's side only (`nodeFileExpected` in the carrier fixture):
   trace ...` line those frames feed is deleted; an inspect props opener ` {`
   on a deleted frame moves to the previous kept line. Nothing else is
   rewritten — a report left without frames keeps its unbracketed first line.
-- P2 — the trailer names the runtime's own `process.version` (rifty v24.0.0,
-  `runtime-js/process-versions-node-honesty`).
+- P2 — the trailer names the runtime's own `process.version` (Node's since the
+  ADR-0345 correction 2026-12-23: no projection left).
 
 ## Invariants
 

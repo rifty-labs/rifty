@@ -305,6 +305,7 @@ function harness(sharedLocks = new ExclusiveLockHost()) {
     frameVersion: SW_FRAME_VERSION,
     routingVersion: SW_ROUTING_VERSION,
     from: 'service-worker',
+    transportErrorToken: 'test-sw-token',
   };
   let automaticPongSource: TestServiceWorkerController | null | undefined;
   let postMessageImplementation:
@@ -745,6 +746,7 @@ describe('openWorkbench controlling service-worker proof', () => {
       frameVersion: SW_FRAME_VERSION,
       routingVersion: SW_ROUTING_VERSION,
       from: 'service-worker',
+      transportErrorToken: 'test-sw-token',
     };
     let replacementReplyPort: MessagePort | undefined;
     h.setPostMessageImplementation((controller, _message, transfer) => {

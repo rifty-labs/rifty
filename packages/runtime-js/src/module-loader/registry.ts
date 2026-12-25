@@ -9,7 +9,7 @@ export interface CjsModule extends ModuleRecord {
   readonly children: CjsModule[];
   readonly loaded: boolean;
   /** `Module.prototype` members (`builtins/module.ts`). */
-  _compile(source: string, filename: string): unknown;
+  _compile(source: string, filename: string, format?: string): unknown;
   require(id: string): unknown;
 }
 
@@ -34,8 +34,8 @@ export interface ModuleRecord {
   parent?: CjsModule | null;
   children?: CjsModule[];
   loaded?: boolean;
-  _compile?(source: string, filename: string): unknown;
-  /** Lazy ESM view of the final CJS exports. Same lifetime as this record. */
+  _compile?(source: string, filename: string, format?: string): unknown;
+  /** ESM view of the final exports. A CommonJS file's belongs to the file and may outlive this record. */
   cjsNamespace?: Record<string, unknown>;
 }
 

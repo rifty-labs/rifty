@@ -1,6 +1,6 @@
 /**
- * `git config` — bounded get/set over the {@link makeGit} facade (iso-git's
- * getConfig/setConfig on `.git/config`). `config <key>` (or `--get`) prints the
+ * `git config` — bounded get/set over the {@link makeGit} facade
+ * (`.git/config` alone). `config <key>` (or `--get`) prints the
  * value + `\n` (exit 0); an UNSET key → exit 1, no output (real git 2.50.1).
  * `config <key> <value>` writes it, silent (exit 0). Full-dump / multi-value /
  * value-pattern / unset flags (`--list`/`--get-all`/`--unset`/…) have no iso-git

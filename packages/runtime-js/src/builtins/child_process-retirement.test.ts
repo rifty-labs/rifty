@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { getEventListeners } from 'node:events';
-import { setImmediate as turn } from 'node:timers/promises';
+import { setTimeout as hostTurn } from 'node:timers/promises';
 import { globalProcessManager } from '@riftydev/kernel';
 import { afterEach, expect, it, vi } from 'vitest';
 import './index.ts';
@@ -16,6 +16,11 @@ import {
 import { beginNodeProcessNaturalExit } from './process-lifecycle-events.ts';
 import { NodeProcess } from './process.ts';
 import { installTimerGlobals } from './timers.ts';
+
+/** The turn of a fork's last messages, its channel's end, its exit. */
+const turn = async () => {
+  for (let i = 0; i < 3; i++) await hostTurn(0);
+};
 
 const original = {
   setTimeout,
@@ -158,6 +163,7 @@ it('an unreferenced fork still cleans up after the root begins natural exit', as
   );
   const c = fork('/later.js', [], { silent: true, execArgv: [] });
   c.unref();
+  c.channel?.unref();
   for (const pipe of [c.stdout, c.stderr]) (pipe as typeof pipe & { unref(): void }).unref();
   const events: string[] = [];
   root.on('exit', () => events.push('root'));
@@ -168,9 +174,9 @@ it('an unreferenced fork still cleans up after the root begins natural exit', as
   c.stdout.on('data', () => events.push('data'));
   for (const name of ['disconnect', 'exit', 'close']) c.on(name, () => events.push(name));
   expect(activeRefs()).toBe(refs);
-  await turn();
+  // The leaf hears 'go' on its first loop turn.
+  await vi.waitFor(() => expectRetired(c));
   expect(events).toEqual(['root']);
-  expectRetired(c);
   expect(activeRefs()).toBe(refs);
 });
 
@@ -273,9 +279,8 @@ it.each(['end-only', 'flowing'])('pins same-realm stdin EOF (%s)', async (mode) 
   expect([out, status]).toEqual(mode === 'flowing' ? ['end', [3, null]] : ['', [0, null]]);
 });
 
-// Synchronous disconnect still differs from Node 24.16. Self SIGUSR2 is Node's: a signal an
-// otherwise idle process sends itself is never delivered.
-it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
+// Self SIGUSR2 is Node's: a signal an otherwise idle process sends itself is never delivered.
+it('pins self SIGUSR2, delivers disconnect and proxied pipes', () => {
   const source = `
     const {loadBuiltin}=await import(${JSON.stringify(new URL('./index.ts', import.meta.url).href)});
     const fs=loadBuiltin('fs'),cp=loadBuiltin('child_process'),events=[];
@@ -315,7 +320,7 @@ it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
   );
   expect(JSON.parse(output)).toEqual([
     ['', 0, null],
-    ['sync disconnect', 0, null],
+    ['returnedmiddle disconnect', 0, null],
     ['middle readclosed', 0, null],
     ['middle writeclosed', 0, null],
   ]);
@@ -384,10 +389,12 @@ it('the real deadline and signal remain live through disconnect and retire befor
       seen.push([event, activeRefs() - refs, getEventListeners(ctl.signal, 'abort').length]);
     });
   await new Promise((resolve) => c.once('close', resolve));
+  // The child and its two pipes hold the parent until 'close'; the deadline's ref goes before 'exit'.
   expect(seen).toEqual([
-    ['disconnect', 1, 1],
-    ['exit', 0, 0],
+    ['disconnect', 4, 1],
+    ['exit', 3, 0],
   ]);
+  expect(activeRefs()).toBe(refs);
 });
 
 it('a deadline expiring during disconnect reaches the child before exit', async () => {

@@ -231,18 +231,19 @@ test('retained beforeStart fs writes remain in restart dirty accounting', async 
       let retainedFs:
         | Parameters<NonNullable<Parameters<typeof sandbox.restart>[0]['beforeStart']>>[0]
         | undefined;
-      let escapedWrite: Promise<void> | undefined;
       const first = await sandbox.restart({
         preview,
         beforeStart(fs) {
           retainedFs = fs;
-          escapedWrite = fs.writeFile('/restart-escaped.txt', 'escaped');
-          escapedWrite.catch(() => {});
         },
       });
-      if (retainedFs === undefined || escapedWrite === undefined) {
+      if (retainedFs === undefined) {
         throw new Error('beforeStart did not expose RuntimeFs');
       }
+      // Issued after the callback: the wedge must be queued first so the write is pending at peer end.
+      sandbox.runtime.eval('while (true) {}').catch(() => {});
+      const escapedWrite = retainedFs.writeFile('/restart-escaped.txt', 'escaped');
+      escapedWrite.catch(() => {});
       const escapedRead = retainedFs.readFile('/restart-escaped.txt');
       escapedRead.catch(() => {});
       const second = await sandbox.restart({ preview });
@@ -269,6 +270,60 @@ test('retained beforeStart fs writes remain in restart dirty accounting', async 
       second: { unflushedWrites: true, resident: null },
       write: { status: 'rejected', name: 'WorkerTerminated' },
       read: { status: 'rejected', name: 'WorkerTerminated' },
+      workerCount: 3,
+    });
+  } finally {
+    await disposeSandbox(page);
+  }
+});
+
+test('restart delivers retained beforeStart fs operations in flight to disk', async ({ page }) => {
+  await bootSandbox(page);
+  try {
+    const outcome = await page.evaluate(async () => {
+      const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
+      const preview = { src: '' };
+      let retainedFs:
+        | Parameters<NonNullable<Parameters<typeof sandbox.restart>[0]['beforeStart']>>[0]
+        | undefined;
+      let escapedWrite: Promise<void> | undefined;
+      const first = await sandbox.restart({
+        preview,
+        beforeStart(fs) {
+          retainedFs = fs;
+          escapedWrite = fs.writeFile('/restart-delivered.txt', 'delivered');
+          escapedWrite.catch(() => {});
+        },
+      });
+      if (retainedFs === undefined || escapedWrite === undefined) {
+        throw new Error('beforeStart did not expose RuntimeFs');
+      }
+      const escapedRead = retainedFs.readFile('/restart-delivered.txt', 'utf8');
+      escapedRead.catch(() => {});
+      const second = await sandbox.restart({ preview });
+      const settle = (operation: Promise<unknown>) =>
+        operation.then(
+          () => ({ status: 'fulfilled' }),
+          (error: Error) => ({ status: 'rejected', name: error.name }),
+        );
+      return {
+        backend: sandbox.vfs.backend,
+        first,
+        second,
+        write: await settle(escapedWrite),
+        read: await settle(escapedRead),
+        // Read back by the third Worker, which hydrated from OPFS.
+        onDisk: await sandbox.fs.readFile('/restart-delivered.txt', 'utf8'),
+        workerCount: Reflect.get(globalThis, '__riftyWorkerCount'),
+      };
+    });
+    expect(outcome).toEqual({
+      backend: 'opfs',
+      first: { unflushedWrites: false, resident: null },
+      second: { unflushedWrites: false, resident: null },
+      write: { status: 'fulfilled' },
+      read: { status: 'fulfilled' },
+      onDisk: 'delivered',
       workerCount: 3,
     });
   } finally {
@@ -467,18 +522,24 @@ test('resident readiness ignores selected auxiliary ports and refuses a delayed 
       }),
       '/port-proof/node_modules/plain-dev/server.cjs': `const http = require('node:http');
 http.createServer((_req, res) => res.end('aux')).listen(5194, '127.0.0.1', () => {
-  setTimeout(() => http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<output id="hmr-marker" data-boot-id="aux-target">aux-target</output>'); }).listen(5195, '127.0.0.1'), 100);
+  console.log('auxiliary port open');
+  process.stdin.once('data', () => http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<output id="hmr-marker" data-boot-id="aux-target">aux-target</output>'); }).listen(5195, '127.0.0.1'));
 });`,
     });
     const resident = await page.evaluate(async () => {
       const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
+      const auxiliary = new Promise<void>((resolve) => {
+        sandbox.runtime.on((event) => {
+          if (event.type === 'stdout' && event.chunk.includes('auxiliary port open')) resolve();
+        });
+      });
       const starting = sandbox.toolchain.startBin({
         cwd: '/port-proof',
         binPath: '/port-proof/node_modules/.bin/plain-dev',
         args: [],
         port: 5195,
       });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.race([auxiliary, starting]);
       const inspect = async (operation: Promise<unknown>) => {
         try {
           await operation;
@@ -487,11 +548,13 @@ http.createServer((_req, res) => res.end('aux')).listen(5194, '127.0.0.1', () =>
           return { status: 'rejected', name: (error as Error).name };
         }
       };
-      const [evalResult, fsDuringStart, started] = await Promise.all([
+      const [evalResult, fsDuringStart] = await Promise.all([
         sandbox.runtime.eval('42'),
         inspect(sandbox.fs.readFile('/port-proof/node_modules/plain-dev/package.json')),
-        starting,
       ]);
+      // The bin opens its own port only now: the start was still under way above.
+      sandbox.runtime.writeStdin('listen\n');
+      const started = await starting;
       const evalDuringStart = evalResult.ok
         ? { ok: true }
         : { ok: false, name: evalResult.error.name };

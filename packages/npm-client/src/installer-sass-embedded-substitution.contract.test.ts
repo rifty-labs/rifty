@@ -22,11 +22,13 @@ import {
   loadOfficialSassEntries,
   officialArchiveFiles,
 } from './_test-fixtures/sass-embedded-substitution.ts';
+import { triggerPackument } from './_test-fixtures/trigger-packument.mjs';
 import { closureHashOf } from './closure-hash.ts';
 import { EDDY_BUNDLE_FORMAT, bundleLockfile, packEddyBundle } from './eddy-bundle.ts';
 import { type InstallOptions, type InstallResult, install } from './installer.ts';
 import { shadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import type { Lockfile } from './linker.ts';
+import type { VersionManifest } from './registry.ts';
 import {
   type TarballCache,
   VfsTarballCache,
@@ -81,6 +83,8 @@ interface ProjectionDrift {
 interface ReplayInjection {
   readonly label: string;
   readonly mutate: (lock: Lockfile, fixture: ScopeFixture, watcher: RegistryEntry) => void;
+  /** npm's own, where it finds the lock at fault first. */
+  readonly code?: string;
 }
 
 type TreeEntry =
@@ -132,11 +136,12 @@ async function scopeFixture(scope: Scope): Promise<ScopeFixture> {
     [SASS_TRIGGER]: SASS_TRIGGER_VERSION,
   });
   return {
-    aliasPath: `node_modules/nested-host/node_modules/${SASS_TRIGGER}`,
-    binPath: 'node_modules/nested-host/node_modules/.bin/sass',
+    // npm hoists the package; its twin goes under it, the name above being taken.
+    aliasPath: `node_modules/${SASS_TRIGGER}`,
+    binPath: 'node_modules/.bin/sass',
     dependencies: { [SASS_SOURCE]: '1.100.1', 'nested-host': '1.0.0' },
     entries: [...official, occupiedSource, nestedHost],
-    sourcePath: `node_modules/nested-host/node_modules/${SASS_SOURCE}`,
+    sourcePath: `node_modules/${SASS_TRIGGER}/node_modules/${SASS_SOURCE}`,
   };
 }
 
@@ -173,7 +178,7 @@ async function installFixture(
 }
 
 async function writeLock(vfs: MemoryVfs, lockfile: Lockfile): Promise<Uint8Array> {
-  const bytes = new TextEncoder().encode(JSON.stringify(lockfile, null, 2));
+  const bytes = new TextEncoder().encode(`${JSON.stringify(lockfile, null, 2)}\n`);
   await vfs.writeFile(`${ROOT}/package-lock.json`, bytes);
   return bytes;
 }
@@ -227,7 +232,7 @@ function expectNoForbiddenPackageProbe(events: readonly string[], label: string)
   expect
     .soft(
       events.filter(
-        (event) => /sass-embedded(?:-|@|$)/i.test(event) || event.includes('@parcel/watcher'),
+        (event) => /sass-embedded(?:-|@)/i.test(event) || event.includes('@parcel/watcher'),
       ),
       label,
     )
@@ -237,7 +242,10 @@ function expectNoForbiddenPackageProbe(events: readonly string[], label: string)
 function expectFreshLedgers(fixture: ScopeFixture, seeded: SeededInstall): void {
   const tarballs = fixture.entries.map(({ manifest }) => manifest.dist.tarball);
   const cacheEvents = fixture.entries.map(cacheEvent);
-  const packageNames = [...new Set(fixture.entries.map(({ manifest }) => manifest.name))];
+  const packageNames = [
+    SASS_TRIGGER,
+    ...new Set(fixture.entries.map(({ manifest }) => manifest.name)),
+  ];
   exactMultiset(seeded.registry.packumentReads, packageNames, 'fresh packument ledger');
   exactMultiset(seeded.registry.tarballReads, tarballs, 'fresh tarball ledger');
   exactMultiset(seeded.cache.gets, cacheEvents, 'fresh cache-read ledger');
@@ -337,11 +345,27 @@ async function expectOfficialArchiveTrees(fixture: ScopeFixture, vfs: MemoryVfs)
 }
 
 function expectedRegistryLockEntry(entry: RegistryEntry): Lockfile['packages'][string] {
+  const { version, dist, bin, dependencies = {} } = entry.manifest;
   return {
-    version: entry.manifest.version,
-    resolved: entry.manifest.dist.tarball,
-    integrity: entry.manifest.dist.integrity,
-    dependencies: { ...(entry.manifest.dependencies ?? {}) },
+    version,
+    resolved: dist.tarball,
+    integrity: dist.integrity,
+    ...(bin && { bin: bin as Record<string, string> }),
+    ...(Object.keys(dependencies).length > 0 && { dependencies: { ...dependencies } }),
+  };
+}
+
+/** npm's own entry of the package asked for, marked. */
+function expectedFacadeLockEntry(): Lockfile['packages'][string] {
+  const { version, dist, bin } = triggerPackument(SASS_TRIGGER, {
+    name: SASS_SOURCE,
+    'dist-tags': {},
+    versions: { [SASS_TRIGGER_VERSION]: {} as VersionManifest },
+  }).versions[SASS_TRIGGER_VERSION]!;
+  return {
+    ...{ version, resolved: dist.tarball, integrity: dist.integrity },
+    bin: bin as Record<string, string>,
+    riftyShadowRecipe: SASS_RECIPE_ID,
   };
 }
 
@@ -358,14 +382,11 @@ function expectedLockPackages(fixture: ScopeFixture): Lockfile['packages'] {
     packages[installPath] = expectedRegistryLockEntry(entry);
   }
   packages[''] = {
+    name: 'sass-contract',
     version: '1.0.0',
     dependencies: { ...fixture.dependencies },
   };
-  packages[fixture.aliasPath] = {
-    version: SASS_TRIGGER_VERSION,
-    bin: { sass: SASS_BIN },
-    riftyShadowRecipe: SASS_RECIPE_ID,
-  };
+  packages[fixture.aliasPath] = expectedFacadeLockEntry();
   return packages;
 }
 
@@ -476,7 +497,7 @@ async function eddyBundleFor(
   }> = [];
   const seen = new Set<string>();
   for (const pinned of Object.values(lockfile.packages)) {
-    if (!pinned.resolved || !pinned.integrity) continue;
+    if (!pinned.resolved || !pinned.integrity || pinned.riftyShadowRecipe) continue;
     const source = byUrl.get(pinned.resolved);
     if (!source) throw new Error(`Sass Eddy fixture lacks ${pinned.resolved}`);
     const key = identity(source);
@@ -593,11 +614,9 @@ async function expectExactMaterialization(
   expect
     .soft(sourceEntry, 'exact acquired Sass lock entry')
     .toEqual(expectedRegistryLockEntry(officialSource(fixture.entries)));
-  expect.soft(aliasEntry, 'exact materialized facade lock entry').toEqual({
-    version: SASS_TRIGGER_VERSION,
-    bin: { sass: SASS_BIN },
-    riftyShadowRecipe: SASS_RECIPE_ID,
-  });
+  expect
+    .soft(aliasEntry, 'exact materialized facade lock entry')
+    .toEqual(expectedFacadeLockEntry());
 
   for (const [name] of Object.entries(EXPECTED_REQUIRED_VERSIONS)) {
     const official = requiredEntry(fixture.entries, name);
@@ -621,9 +640,8 @@ async function expectExactMaterialization(
     )
     .toEqual(expectedFacadePaths);
   const facadeFiles = await snapshotFiles(vfs, `${ROOT}/${fixture.aliasPath}`);
-  expect
-    .soft(Object.keys(facadeFiles).sort(), 'materialized exact facade paths')
-    .toEqual(expectedFacadePaths);
+  const ownPaths = Object.keys(facadeFiles).filter((path) => !path.startsWith('node_modules/'));
+  expect.soft(ownPaths.sort(), 'materialized exact facade paths').toEqual(expectedFacadePaths);
   for (const file of recipe.materialization.files) {
     const expectedBytes = new TextEncoder().encode(file.content);
     expect.soft(file.bytes, `${file.path} owner bytes`).toBe(expectedBytes.byteLength);
@@ -681,7 +699,7 @@ async function expectExactMaterialization(
       substitutionId: SASS_RECIPE_ID,
       recipeDigest: recipe.digest,
       trigger,
-      acquisition: planAcquisition,
+      acquisition: { ...planAcquisition, installPath: fixture.sourcePath },
       materialization: {
         installPath: fixture.aliasPath,
         name: SASS_TRIGGER,
@@ -820,6 +838,7 @@ const replayInjections: readonly ReplayInjection[] = [
   },
   {
     label: 'required dependency range drift',
+    code: 'ETARGET',
     mutate(lock, fixture) {
       const entry = lock.packages[fixture.sourcePath];
       if (!entry) throw new Error('Sass acquisition lock entry is missing');
@@ -864,26 +883,32 @@ const replayInjections: readonly ReplayInjection[] = [
       };
     },
   },
+];
+
+const traceInjections: readonly {
+  readonly label: string;
+  readonly mutate: (lock: Lockfile) => void;
+}[] = [
   {
-    label: 'trace required dependency drift',
+    label: 'required dependency drift',
     mutate(lock) {
       traceAcquisition(lock).dependencies = { ...SASS_REQUIRED_DEPENDENCIES, chokidar: '^6.0.0' };
     },
   },
   {
-    label: 'trace optional dependency injection',
+    label: 'optional dependency injection',
     mutate(lock) {
       traceAcquisition(lock).optionalDependencies = { '@parcel/watcher': '^2.4.1' };
     },
   },
   {
-    label: 'trace peer dependency injection',
+    label: 'peer dependency injection',
     mutate(lock) {
       traceAcquisition(lock).peerDependencies = { unexpected: '^1.0.0' };
     },
   },
   {
-    label: 'trace bundle dependency injection',
+    label: 'bundle dependency injection',
     mutate(lock) {
       traceAcquisition(lock).bundleDependencies = ['@parcel/watcher'];
     },
@@ -1000,7 +1025,7 @@ describe('sass-embedded exact admission and complete projection', () => {
           name: 'NotImplementedError',
           feature: SASS_ACQUISITION_FEATURE,
         });
-      expect.soft(registry.packumentReads).toEqual([SASS_SOURCE]);
+      expect.soft(registry.packumentReads).toEqual([SASS_TRIGGER, SASS_SOURCE]);
       expect.soft(registry.tarballReads).toEqual([]);
       expect.soft(cache.gets).toEqual([]);
       expect.soft(cache.puts).toEqual([]);
@@ -1131,7 +1156,7 @@ describe('sass-embedded required traversal, materialization, and replay', () => 
       ) as Lockfile;
       expect
         .soft(rewritten.packages[`node_modules/${SASS_TRIGGER}`])
-        .toEqual(result.lockfile.packages[`node_modules/${SASS_TRIGGER}`]);
+        .toEqual({ ...result.lockfile.packages[`node_modules/${SASS_TRIGGER}`], peer: true });
       expect.soft(rewritten.packages['node_modules/peer-host']?.peerDependencies).toEqual({
         [SASS_TRIGGER]: '^1.70.0',
       });
@@ -1297,168 +1322,93 @@ describe('sass-embedded required traversal, materialization, and replay', () => 
     }
   });
 
+  /** A lock npm wrote for a package with that peer, and with these other packages in it. */
+  const peerHostLock = (host: RegistryEntry, others: Lockfile['packages']): Lockfile => ({
+    name: 'sass-contract',
+    version: '1.0.0',
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      '': { name: 'sass-contract', version: '1.0.0', dependencies: { 'peer-host': '1.0.0' } },
+      'node_modules/peer-host': {
+        ...expectedRegistryLockEntry(host),
+        peerDependencies: { [SASS_TRIGGER]: '^1.70.0' },
+      },
+      ...others,
+    },
+  });
+  const peerHostEntry = () =>
+    auxiliaryRegistryEntry(
+      'peer-host',
+      '1.0.0',
+      {},
+      { peerDependencies: { [SASS_TRIGGER]: '^1.70.0' } },
+    );
+
   it('refuses a foreign lock that pins a NON-attested trigger version behind a peer range', async () => {
     requireSassRecipe();
-    // Regression pin, GREEN before and after: only the recipe's attested
-    // product replays without request admission. A foreign (npm-authored,
-    // native) sass-embedded pin stays a loud NotImplementedError.
-    const peerHost = await auxiliaryRegistryEntry(
-      'foreign-peer-host',
-      '1.0.0',
-      {},
-      { peerDependencies: { [SASS_TRIGGER]: '^1.70.0' } },
-    );
-    const fixture = { dependencies: { 'foreign-peer-host': '1.0.0' }, entries: [peerHost] };
-    const vfs = await project();
-    const cache = new LedgerTarballCache();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const result = await installFixture(
-        fixture,
-        vfs,
-        new SassFixtureRegistry(fixture.entries),
-        cache,
-        [],
-      );
-      const lock = structuredClone(result.lockfile);
-      lock.packages[`node_modules/${SASS_TRIGGER}`] = {
+    // Only the recipe's attested product replays without request admission: npm would pick again
+    // from the peer's range, which has no substitute.
+    const peerHost = await peerHostEntry();
+    const lock = peerHostLock(peerHost, {
+      [`node_modules/${SASS_TRIGGER}`]: {
         version: '1.77.0',
         resolved: `https://fixture.invalid/${SASS_TRIGGER}-1.77.0.tgz`,
-        integrity: 'sha512-Zm9yZWlnbi1sb2NrLXBpbi1uZXZlci1mZXRjaGVk',
-      };
-      const replayVfs = await project();
-      await writeLock(replayVfs, lock);
-      const replayCache = cache.clone();
-      replayCache.clearLedger();
-      const registry = new DenyAllRegistry();
-      const outcome = await settled(installFixture(fixture, replayVfs, registry, replayCache, []));
-      expect(outcome.kind).toBe('rejected');
-      expect(errorRecord(outcome.kind === 'rejected' ? outcome.error : undefined)).toMatchObject({
-        name: 'NotImplementedError',
-        feature: SASS_VERSION_FEATURE,
-      });
-      expect(registry.reads).toEqual([]);
-    } finally {
-      warn.mockRestore();
-    }
+        integrity: `sha512-${'A'.repeat(86)}==`,
+        peer: true,
+      },
+    });
+    const vfs = await project();
+    const lockBefore = await writeLock(vfs, lock);
+    const registry = new DenyAllRegistry();
+    const cache = new LedgerTarballCache();
+    const outcome = await settled(
+      installFixture({ dependencies: { 'peer-host': '1.0.0' } }, vfs, registry, cache, []),
+    );
+    expect(errorRecord(outcome.kind === 'rejected' ? outcome.error : undefined)).toMatchObject({
+      name: 'NotImplementedError',
+      feature: SASS_VERSION_FEATURE,
+    });
+    expect(registry.reads).toEqual([]);
+    expect(await vfs.exists(`${ROOT}/node_modules`)).toBe(false);
+    expect(await vfs.readFile(`${ROOT}/package-lock.json`)).toEqual(lockBefore);
   });
 
-  it('never replays a NON-attested effective acquisition version behind a recorded peer range', async () => {
-    requireSassRecipe();
-    // Discriminator for the replay-admission exception: the recorded entry at
-    // the EFFECTIVE path (baked redirect sass-embedded → sass@1.100.0) is the
-    // fact that admits replay. A lock whose effective entry pins any OTHER
-    // version (here pure sass@1.100.1) must stay a loud refusal. The refusal
-    // authority is layered — the shadow-substitution TRACE gate refuses this
-    // marker-without-attestation lock first (pinned below), a consistent-but-
-    // drifted trace is refused by the injection suite above (EBROKENLOCK
-    // shadow-trace-drift), and a mismatched `replayedEntryVersion` that ever
-    // reached admission re-runs the request-shape gate. Nothing admits a
-    // non-attested effective version.
-    const peerHost = await auxiliaryRegistryEntry(
-      'effective-peer-host',
-      '1.0.0',
-      {},
-      { peerDependencies: { [SASS_TRIGGER]: '^1.70.0' } },
-    );
-    const occupied = await auxiliaryRegistryEntry(SASS_SOURCE, '1.100.1');
-    const fixture = { dependencies: { 'effective-peer-host': '1.0.0' }, entries: [peerHost] };
-    const vfs = await project();
-    const cache = new LedgerTarballCache();
-    const seedResult = await installFixture(
-      fixture,
-      vfs,
-      new SassFixtureRegistry(fixture.entries),
-      cache,
-      [],
-    );
-    const lock = structuredClone(seedResult.lockfile);
-    lock.packages[`node_modules/${SASS_TRIGGER}`] = {
-      version: SASS_TRIGGER_VERSION,
-      riftyShadowRecipe: SASS_RECIPE_ID,
-    };
-    lock.packages[`node_modules/${SASS_SOURCE}`] = {
-      version: '1.100.1',
-      resolved: occupied.manifest.dist.tarball,
-      integrity: occupied.manifest.dist.integrity,
-    };
-    const replayVfs = await project();
-    await writeLock(replayVfs, lock);
-    const replayCache = cache.clone();
-    replayCache.seed(occupied);
-    replayCache.clearLedger();
-    const registry = new DenyAllRegistry();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const outcome = await settled(installFixture(fixture, replayVfs, registry, replayCache, []));
-      expect(outcome.kind).toBe('rejected');
-      expect(errorRecord(outcome.kind === 'rejected' ? outcome.error : undefined)).toMatchObject({
-        name: 'NotImplementedError',
-        feature: 'npm-client.lockfile.shadowSubstitutionTrace',
+  it.each([
+    ['rifty recorded', { riftyShadowRecipe: SASS_RECIPE_ID }],
+    ['npm wrote', {}],
+  ])(
+    'never runs a substitute %s on another version of the twin: the attested one is fetched',
+    async (_who, marker) => {
+      requireSassRecipe();
+      const peerHost = await peerHostEntry();
+      const occupied = await auxiliaryRegistryEntry(SASS_SOURCE, '1.100.1');
+      const { riftyShadowRecipe: _, ...trigger } = expectedFacadeLockEntry();
+      const lock = peerHostLock(peerHost, {
+        [`node_modules/${SASS_TRIGGER}`]: { ...trigger, ...marker, peer: true },
+        [`node_modules/${SASS_SOURCE}`]: expectedRegistryLockEntry(occupied),
       });
-      expect(registry.reads).toEqual([]);
-      expect(await replayVfs.exists(`${ROOT}/node_modules/${SASS_TRIGGER}`)).toBe(false);
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  it('refuses a MARKERLESS foreign lock whose effective entry pins a non-attested version', async () => {
-    requireSassRecipe();
-    // The mismatch branch of the replay-admission predicate, isolated: no
-    // shadow marker, no rifty trace (pre-shadow ordinary plan — the planner
-    // does not refuse first). The trigger entry satisfies the peer walk-up;
-    // the entry at the EFFECTIVE path (baked redirect → sass) pins 1.100.1,
-    // NOT the attested 1.100.0 — request-shape admission must re-run and throw
-    // sass-embedded.version. An implementation admitting any present effective
-    // version cannot pass this pin.
-    const peerHost = await auxiliaryRegistryEntry(
-      'markerless-peer-host',
-      '1.0.0',
-      {},
-      { peerDependencies: { [SASS_TRIGGER]: '^1.70.0' } },
-    );
-    const occupied = await auxiliaryRegistryEntry(SASS_SOURCE, '1.100.1');
-    const fixture = { dependencies: { 'markerless-peer-host': '1.0.0' }, entries: [peerHost] };
-    const vfs = await project();
-    const cache = new LedgerTarballCache();
-    const seeded = await installFixture(
-      fixture,
-      vfs,
-      new SassFixtureRegistry(fixture.entries),
-      cache,
-      [],
-    );
-    const lock = structuredClone(seeded.lockfile);
-    lock.packages[`node_modules/${SASS_TRIGGER}`] = {
-      version: SASS_TRIGGER_VERSION,
-      resolved: `https://fixture.invalid/${SASS_TRIGGER}-${SASS_TRIGGER_VERSION}.tgz`,
-      integrity: 'sha512-bWFya2VybGVzcy1mb3JlaWduLXRyaWdnZXItZW50cnk',
-    };
-    lock.packages[`node_modules/${SASS_SOURCE}`] = {
-      version: '1.100.1',
-      resolved: occupied.manifest.dist.tarball,
-      integrity: occupied.manifest.dist.integrity,
-    };
-    const replayVfs = await project();
-    await writeLock(replayVfs, lock);
-    const replayCache = cache.clone();
-    replayCache.seed(occupied);
-    replayCache.clearLedger();
-    const registry = new DenyAllRegistry();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const outcome = await settled(installFixture(fixture, replayVfs, registry, replayCache, []));
-      expect(outcome.kind).toBe('rejected');
-      expect(errorRecord(outcome.kind === 'rejected' ? outcome.error : undefined)).toMatchObject({
-        name: 'NotImplementedError',
-        feature: SASS_VERSION_FEATURE,
-      });
-      expect(await replayVfs.exists(`${ROOT}/node_modules/${SASS_TRIGGER}`)).toBe(false);
-    } finally {
-      warn.mockRestore();
-    }
-  });
+      const vfs = await project();
+      await writeLock(vfs, lock);
+      const entries = [...(await loadOfficialSassEntries()), peerHost, occupied];
+      const { lockfile } = await installFixture(
+        { dependencies: { 'peer-host': '1.0.0' } },
+        vfs,
+        new SassFixtureRegistry(entries),
+        new LedgerTarballCache(),
+        [],
+      );
+      const sassPaths = Object.entries(lockfile.packages).filter(([path]) =>
+        path.endsWith(`node_modules/${SASS_SOURCE}`),
+      );
+      expect(sassPaths.map(([path, { version }]) => [path, version])).toEqual([
+        [`node_modules/${SASS_SOURCE}`, SASS_SOURCE_VERSION],
+      ]);
+      const twin = await vfs.readFileText(`${ROOT}/node_modules/${SASS_SOURCE}/package.json`);
+      expect(JSON.parse(twin)).toMatchObject({ version: SASS_SOURCE_VERSION });
+      expect(await vfs.exists(`${ROOT}/node_modules/${SASS_TRIGGER}/${SASS_CJS}`)).toBe(true);
+    },
+  );
 
   it('keeps a REQUIRED trigger-range edge with no entry a loud NotImplementedError, not a lock repair', async () => {
     requireSassRecipe();
@@ -1528,41 +1478,65 @@ describe('sass-embedded required traversal, materialization, and replay', () => 
       .toEqual(freshTree);
   });
 
-  it('[fault: corrupt-input / observable-order] rejects acquisition-entry and trace injections before replay effects', async () => {
-    requireSassRecipe();
-    const seeded = await seed('root');
-    const watcher = await auxiliaryRegistryEntry('@parcel/watcher', '2.4.1');
-
-    for (const injection of replayInjections) {
+  it.each(replayInjections)(
+    '[fault: corrupt-input / observable-order] refuses a lock with $label, nothing written',
+    async ({ mutate, code }) => {
+      requireSassRecipe();
+      const seeded = await seed('root');
+      const watcher = await auxiliaryRegistryEntry('@parcel/watcher', '2.4.1');
       const lock = structuredClone(seeded.result.lockfile);
-      injection.mutate(lock, seeded, watcher);
+      mutate(lock, seeded, watcher);
       const vfs = await project();
       const lockBefore = await writeLock(vfs, lock);
       const writers = writerSpies(vfs);
       const cache = seeded.cache.clone();
       cache.seed(watcher);
       cache.clearLedger();
+      const reports: string[] = [];
+      const outcome = await settled(
+        installFixture(
+          seeded,
+          vfs,
+          new SassFixtureRegistry([...seeded.entries, watcher]),
+          cache,
+          reports,
+        ),
+      );
+
+      expect.soft(outcome.kind).toBe('rejected');
+      expect
+        .soft(errorRecord(outcome.kind === 'rejected' ? outcome.error : undefined))
+        .toMatchObject(
+          code ? { code } : { name: 'NotImplementedError', feature: SASS_ACQUISITION_FEATURE },
+        );
+      expect.soft(cache.puts).toEqual([]);
+      expect.soft(reports).toEqual([]);
+      for (const writer of writers) expect.soft(writer).not.toHaveBeenCalled();
+      expect.soft(await vfs.exists(`${ROOT}/${seeded.aliasPath}`)).toBe(false);
+      expect(await vfs.readFile(`${ROOT}/package-lock.json`)).toEqual(lockBefore);
+    },
+  );
+
+  it.each(traceInjections)(
+    '[fault: corrupt-input] writes the trace anew over one with $label: it is never what decides',
+    async ({ mutate }) => {
+      requireSassRecipe();
+      const seeded = await seed('root');
+      const lock = structuredClone(seeded.result.lockfile);
+      mutate(lock);
+      const vfs = await project();
+      await writeLock(vfs, lock);
+      const cache = seeded.cache.clone();
+      cache.clearLedger();
       const registry = new DenyAllRegistry();
       const reports: string[] = [];
-      const outcome = await settled(installFixture(seeded, vfs, registry, cache, reports));
+      const result = await installFixture(seeded, vfs, registry, cache, reports);
 
-      expect.soft(outcome.kind, injection.label).toBe('rejected');
-      expect
-        .soft(errorRecord(outcome.kind === 'rejected' ? outcome.error : undefined), injection.label)
-        .toMatchObject({ code: 'EBROKENLOCK', reason: 'shadow-trace-drift' });
-      expect.soft(registry.reads, `${injection.label}: registry`).toEqual([]);
-      expect.soft(cache.gets, `${injection.label}: cache`).toEqual([]);
-      expect.soft(cache.puts, `${injection.label}: cache writes`).toEqual([]);
-      expect.soft(reports, `${injection.label}: reports`).toEqual([]);
-      for (const writer of writers) {
-        expect.soft(writer, `${injection.label}: ${writer.getMockName()}`).not.toHaveBeenCalled();
-      }
-      expect.soft(await vfs.exists(`${ROOT}/${seeded.aliasPath}`), injection.label).toBe(false);
-      expect
-        .soft(await vfs.readFile(`${ROOT}/package-lock.json`), `${injection.label}: raw lock`)
-        .toEqual(lockBefore);
-    }
-  });
+      await expectExactMaterialization(seeded, vfs, result, registry, cache, reports);
+      expect.soft(registry.reads).toEqual([]);
+      expect(await vfs.readFile(`${ROOT}/package-lock.json`)).toEqual(seeded.lockBytes);
+    },
+  );
 });
 
 describe('sass-embedded acquisition/cache failure publication', () => {

@@ -28,8 +28,8 @@ export const NOT_RUN: Readonly<Record<string, string>> = {
 };
 
 /**
- * `// Flags: --no-warnings` files: Node runs them without its warning printer; rifty's `node` takes
- * no `--no-warnings` (`runtime-js/spawn-node-eval-arg`), so a host runs them without it and their
+ * `// Flags: --no-warnings` files: Node runs them without its warning printer; a host runs
+ * them without it (the isolate has no command line), and their
  * stderr holds the warnings Node would print. Exit code and stdout are compared; stderr is not.
  */
 export const STDERR_DECLARED: Readonly<Record<string, string>> = {
@@ -331,13 +331,7 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     node: 'tick m0 m1 m2 m3 error:r\n',
   },
   // What the four gated files (`pnpm check:primordials-only`) do not cover (PR #482 review round 3, S2):
-  // rifty's `AsyncResource#runInAsyncScope` and `process.nextTick`/`emitWarning` read intrinsics live.
-  'async-resource-emit-apply-replaced': {
-    owner: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (AsyncResource)',
-    code: "const { EventEmitterAsyncResource: R } = require('events');\nconst r = new R({ name: 'r' });\nconst saved = Function.prototype.apply;\nFunction.prototype.apply = function () { throw new Error('guest apply'); };\nlet out;\ntry { out = r.emit('x'); } catch (e) { out = 'throws ' + e.message; }\nFunction.prototype.apply = saved;\nconsole.log(out);\n",
-    rifty: 'throws guest apply\n',
-    node: 'false\n',
-  },
+  // rifty's `process.nextTick`/`emitWarning` read intrinsics live.
   'max-listeners-push-replaced': {
     owner: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (process.emitWarning, nextTick)',
     code: "const EE = require('events');\nconst e = new EE().setMaxListeners(1);\ne.on('x', () => {});\nprocess.removeAllListeners('warning');\nprocess.on('warning', () => {});\nconst saved = Array.prototype.push;\nArray.prototype.push = () => { throw new Error('guest push'); };\nlet out = 'ok';\ntry { e.on('x', () => {}); } catch (x) { out = 'throws ' + x.message; }\nArray.prototype.push = saved;\nconsole.log(out);\n",

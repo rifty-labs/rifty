@@ -38,7 +38,10 @@ export interface LogEntry {
 /** Options for `log()` history traversal. */
 export interface LogOptions {
   ref?: string;
+  /** Leaves out what this revision reaches: `git log <not>..<ref>`. */
+  not?: string;
   depth?: number;
+  /** A file or a directory. */
   filepath?: string;
 }
 
@@ -94,11 +97,14 @@ export interface FetchArgs {
 export interface PullArgs {
   url?: string;
   remote?: string;
+  /** The remote's branch to merge into the current one; `remoteRef` goes before it. */
   ref?: string;
   remoteRef?: string;
   singleBranch?: boolean;
   prune?: boolean;
   pruneTags?: boolean;
+  /** The caller's directory: git keeps it when it empties. */
+  cwd?: string;
 }
 
 /** Args for `push()` — `url`/`remote` optional (config fallback). */
@@ -107,13 +113,26 @@ export interface PushArgs {
   remote?: string;
   ref?: string;
   remoteRef?: string;
+  /** Tags to send, by their full names: after `ref`, or alone without one. All to one address. */
+  tags?: readonly string[];
   force?: boolean;
   delete?: boolean;
 }
 
 /** Discriminated input for {@link Git.checkout}. `restore.source` undefined = from INDEX. */
 export type CheckoutInput =
-  | { op: 'switch'; ref: string; create?: boolean; startPoint?: string; force?: boolean }
+  | {
+      op: 'switch';
+      ref: string;
+      /** `'reset'`: `-B` / `-C`, the branch may exist. */
+      create?: boolean | 'reset';
+      startPoint?: string;
+      force?: boolean;
+      /** Leave HEAD on the commit even when `ref` names a branch. */
+      detach?: boolean;
+      /** Absolute directory of the caller: it stays when the switch empties it. */
+      cwd?: string;
+    }
   | { op: 'restore'; pathspecs: string[]; source?: string; removeMissing?: false }
   | { op: 'restore'; pathspecs: string[]; source: 'HEAD'; removeMissing: true };
 
@@ -122,11 +141,22 @@ export type CheckoutResult =
   | {
       op: 'switch';
       target: string | undefined;
-      oid: string;
+      /** None on an unborn branch. */
+      oid: string | undefined;
       detached: boolean;
       created: boolean;
+      /** `create: 'reset'` met an existing branch. */
+      reset: boolean;
       alreadyOn: boolean;
+      /** Remote-tracking branch the new branch now follows, as `origin/x`. */
+      upstream: string | undefined;
+      /** Local changes carried over, as git lists them. */
+      kept: { change: 'A' | 'M' | 'D'; path: string }[];
       previousRef: string | undefined;
+      /** A detached HEAD that moved: where it was, and its commits no ref reaches, newest first. */
+      left:
+        | { oid: string; subject: string; behind: { oid: string; subject: string }[] }
+        | undefined;
       headSubject: string;
     }
   | { op: 'restore'; restored: string[] };
@@ -204,6 +234,8 @@ export interface MergeInput {
   committer?: GitIdentity;
   message?: string;
   fastForwardOnly?: boolean;
+  /** The caller's directory: git keeps it when it empties. */
+  cwd?: string;
 }
 
 export interface MergeSummary {
@@ -216,6 +248,7 @@ export interface MergeSummary {
 export interface CherryPickInput {
   oid: string;
   committer?: GitIdentity;
+  cwd?: string;
 }
 
 export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create';
@@ -223,4 +256,38 @@ export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'cr
 export interface StashEntry {
   index: number;
   message: string;
+}
+
+export type BranchInput =
+  | { op: 'create'; name: string; start?: string; force?: boolean }
+  /** `from` is the current branch unless named. */
+  | { op: 'rename'; from?: string; to: string; force?: boolean }
+  /** `remote`: remote-tracking branches, by `<remote>/<name>`. */
+  | { op: 'delete'; names: readonly string[]; remote?: boolean; force?: boolean };
+
+export interface BranchDeletion {
+  name: string;
+  /** The commit it was at, or the ref a symbolic one named. */
+  deleted?: string;
+  /** Why it stays; `unmerged`: force deletes it. */
+  refusal?: { message: string; unmerged: boolean };
+  warnings: string[];
+}
+
+export interface BranchResult {
+  /** What a new branch follows, as `<remote>/<name>`. */
+  upstream?: string;
+  /** One for each name, in their order. */
+  deletions?: BranchDeletion[];
+}
+
+export interface BranchEntry {
+  kind: 'detached' | 'local' | 'remote';
+  name: string;
+  oid: string;
+  current: boolean;
+  /** The ref a symbolic one names. */
+  target?: string;
+  subject?: string;
+  upstream?: { name: string; gone: boolean; ahead: number; behind: number };
 }

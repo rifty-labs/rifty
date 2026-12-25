@@ -4,8 +4,9 @@
  */
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
-import { enc, readPath, resolve } from './commands/_shared.ts';
-import type { StdinReader, Writer } from './types.ts';
+import { enc, readPath, resolve, strerror } from './commands/_shared.ts';
+import type { Program, Redirect, Word } from './script-tree.ts';
+import type { CommandContext, StdinReader, Writer } from './types.ts';
 
 export interface Fd {
   readonly reader?: StdinReader;
@@ -34,10 +35,24 @@ function concat(chunks: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
+/** Input held whole: `read`'s next line without a read per byte. */
+export interface LineReader extends StdinReader {
+  /** The bytes through the next `delimiter`, or all that is left; `null`: none. */
+  until(delimiter: number): Uint8Array | null;
+}
+
 /** Bytes read from `load` at the first read, then in the reader's lengths. */
-function lazyReader(load: () => Uint8Array): StdinReader {
+function lazyReader(load: () => Uint8Array): LineReader {
   let rest: Uint8Array | undefined;
   return {
+    until(delimiter) {
+      rest ??= load();
+      if (rest.byteLength === 0) return null;
+      const found = rest.indexOf(delimiter);
+      const line = found < 0 ? rest : rest.subarray(0, found + 1);
+      rest = rest.subarray(line.byteLength);
+      return line;
+    },
     async read(_signal, length) {
       rest ??= load();
       if (rest.byteLength === 0) return null;
@@ -227,4 +242,77 @@ export class Display {
     if (text) this.hooks.onChunk?.(text, stream);
     this[stream] += text;
   }
+}
+
+/** Read twice, a word is the same and changes nothing. */
+const repeatable = (word: Word, nounset: boolean): boolean =>
+  word.parts.every((part) => {
+    if (part.kind !== 'parameter') return part.kind === 'literal';
+    const { op } = part;
+    if (op?.kind === 'default') return '-+'.includes(op.test) && repeatable(op.word, nounset);
+    // Under `set -u` it can end the line, the file opened.
+    if (nounset) return false;
+    if (op === undefined || op.kind === 'length') return true;
+    return op.kind === 'trim' && repeatable(op.pattern, nounset);
+  });
+/** They print their words. */
+const PRINTS = new Set(['echo', 'printf']);
+/**
+ * A lone `> file` of a command that reads no file: its here-documents. A dev server builds what it
+ * finds between two mutations, and nothing in the line can tell this file's emptying from its text.
+ * A substitution can: it runs once, in its place, as does what assigns or can fail.
+ */
+export function loneOutput(
+  redirects: readonly Redirect[],
+  name: string,
+  args: readonly string[],
+  nounset: boolean,
+  /** Read after the file is opened. */
+  late: readonly Word[] = [],
+): readonly Redirect[] | undefined {
+  const input = redirects.filter(({ op, fd }) => fd === 0 && (op === '<<' || op === '<<<'));
+  const [output, ...others] = redirects.filter((redirect) => !input.includes(redirect));
+  if (output?.fd !== 1 || (output.op !== '>' && output.op !== '>|')) return undefined;
+  if (others.length > 0 || input.length > 1) return undefined;
+  const words = [...late, ...redirects.map(({ target }) => target)];
+  if (!words.every((word) => repeatable(word, nounset))) return undefined;
+  const reads = name === 'cat' ? args.length > 0 || input.length === 0 : !PRINTS.has(name);
+  return reads ? undefined : input;
+}
+
+/** bash: `$(< file)` is the file. */
+export function loneInput(body: Program): readonly Redirect[] | undefined {
+  const only = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
+  if (only?.kind !== 'simple' || only.words.length + only.assignments.length > 0) return undefined;
+  const [input, ...more] = only.redirects;
+  return input?.op === '<' && input.fd === 0 && more.length === 0 ? only.redirects : undefined;
+}
+
+/** The shell's words for an errno of `open(2)`; none: another refusal. */
+export function openDiagnostic(
+  bash: boolean,
+  op: string,
+  target: string,
+  error: unknown,
+): string | undefined {
+  const reason = error instanceof VfsError ? strerror(error) : undefined;
+  if (!(error instanceof VfsError) || reason === error.code) return undefined;
+  if (bash) return `${target}: ${reason}`;
+  const absent = error.code === 'ENOENT' || error.code === 'ENOTDIR';
+  if (op === '<') return `cannot open ${target}: ${absent ? 'No such file' : reason}`;
+  return `cannot create ${target}: ${absent ? 'Directory nonexistent' : reason}`;
+}
+
+/** The run's own descriptors: its input and the display. */
+export function rootFds(
+  display: Display,
+  options: Pick<CommandContext, 'stdin' | 'terminalInput' | 'isTTY' | 'stderrIsTTY'>,
+): Fds {
+  const onTerminal = options.isTTY === true;
+  const reads = options.terminalInput !== undefined;
+  return new Map([
+    ...(options.stdin ? [[0, { reader: options.stdin, tty: reads }] as const] : []),
+    [1, { writer: display.writer('stdout'), tty: onTerminal }] as const,
+    [2, { writer: display.writer('stderr'), tty: options.stderrIsTTY ?? (onTerminal || reads) }],
+  ]);
 }

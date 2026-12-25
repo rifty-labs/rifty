@@ -13,12 +13,14 @@
  * matrix).
  */
 
-import { closeTurn, openTurn } from '@riftydev/io/internal';
+import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
+  beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   dispatchUnhandledRejection,
+  emitProcessBeforeExit,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
   leaveNodeProcessFatalReport,
@@ -29,19 +31,26 @@ import {
   takeUndispatchedRethrow,
   terminateFatal,
   terminateFatalToParent,
+  terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const reflectApplyPrimordial = Reflect.apply;
+const queueMicrotaskPrimordial = globalThis.queueMicrotask;
 
 interface KeepaliveState {
   refCount: number;
+  /** Ticks (or a turn behind them) waiting for their hop (`holdForHop`). */
+  tickHops: number;
+  onHopsDone: (() => void)[];
   rejection: { reason: unknown; origin: NodeEvalTerminalOrigin } | null;
   nodeEvalLifecycle: NodeEvalLifecycleRecord | null;
   nodeEvalDrainOwner: object | null;
   nodeEvalDirectTerminalPending: boolean;
+  /** `unhandledrejection` events seen: a handler may leave another (`exitNodeProcessAfterJobs`). */
+  rejectionEvents: number;
   readonly hostSetTimeout: typeof globalThis.setTimeout;
 }
 
@@ -85,10 +94,13 @@ function createKeepaliveState(): KeepaliveState {
     Object.defineProperty(realm, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
+        tickHops: 0,
+        onHopsDone: [],
         rejection: null,
         nodeEvalLifecycle: null,
         nodeEvalDrainOwner: null,
         nodeEvalDirectTerminalPending: false,
+        rejectionEvents: 0,
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
         // wrapper. Store the first bundle's capture on the realm so later
         // node-entry chunks share both the counter and the original timer.
@@ -117,9 +129,21 @@ export function unref(): void {
   if (state.refCount > 0) state.refCount -= 1;
 }
 
+/** Ticks (or a turn behind them) wait for their hop: the drain waits, the loop is not held. */
+export function holdForHop(): () => void {
+  const state = keepaliveState();
+  state.tickHops++;
+  return () => {
+    if (--state.tickHops > 0) return;
+    const done = state.onHopsDone;
+    state.onHopsDone = [];
+    for (const run of done) run();
+  };
+}
+
 /** Current active-handle count. */
 export function activeRefs(): number {
-  return keepaliveState().refCount;
+  return keepaliveState().refCount + keepaliveState().tickHops;
 }
 
 /** Record the first unhandled rejection so `awaitDrain` surfaces it loudly. */
@@ -386,8 +410,40 @@ export interface DrainOptions {
   released?: () => boolean;
 }
 
+/** Microtask turns a `'beforeExit'` listener's promises and ticks get to start work in. */
+const BEFORE_EXIT_TURNS = 64;
+
 /**
- * Resolve once the event loop has drained (refCount→0), reject on a recorded
+ * `'beforeExit'` on a drained loop; false = nothing heard it, so the process ends. `alive` is called
+ * if the loop is `held` once the listeners and their microtasks ran, as Node's `uv_loop_alive`: the
+ * event is due again when that is done.
+ */
+function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
+  try {
+    if (!runTurn(emitProcessBeforeExit)) return false;
+  } catch (error) {
+    alive(); // Node's handled uncaught error holds the loop for one turn
+    queueMicrotaskPrimordial(() => {
+      throw error;
+    });
+    return true;
+  }
+  let turns = BEFORE_EXIT_TURNS;
+  const sample = (): void => {
+    if (turns-- > 0) queueMicrotaskPrimordial(sample);
+    else if (keepaliveState().tickHops > 0) {
+      keepaliveState().onHopsDone.push(() => {
+        turns = BEFORE_EXIT_TURNS;
+        sample();
+      });
+    } else if (held()) alive();
+  };
+  sample();
+  return true;
+}
+
+/**
+ * Resolve once the event loop has drained (refCount→0, `'beforeExit'` emitted), reject on a recorded
  * rejection, with the active process's exit terminal, or once `capMs` elapses
  * without draining.
  *
@@ -416,6 +472,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     let terminal = false;
     let idleConfirmed = false;
+    let beforeExitDue = true;
     const finish = (
       outcome:
         | { readonly kind: 'resolved' }
@@ -468,6 +525,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         reject,
       ]);
     };
+    const held = (): boolean => keepaliveState().refCount > 0 || opts.hasRef?.() === true;
     const tick = (): void => {
       const state = keepaliveState();
       if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
@@ -492,11 +550,22 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         finish({ kind: 'rejected', reason: exited, origin: 'explicit-exit' });
         return;
       }
-      if (state.refCount <= 0 && !opts.hasRef?.()) {
+      if (state.tickHops === 0 && !held()) {
         // ADR-0445 rule 7: Chromium queues `unhandledrejection` as its own task,
         // possibly behind this sample — settle only when the next host task
         // still sees zero refs and no rejection.
         if (idleConfirmed) {
+          idleConfirmed = false;
+          if (beforeExitDue) {
+            beforeExitDue = false;
+            const alive = (): void => {
+              beforeExitDue = true;
+            };
+            if (beforeExitTurn(held, alive)) {
+              schedule(tick);
+              return;
+            }
+          }
           finish({ kind: 'resolved' });
           return;
         }
@@ -505,6 +574,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         return;
       }
       idleConfirmed = false;
+      if (held()) beforeExitDue = true;
       if (opts.entryPending?.()) start = now();
       if (now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
@@ -544,6 +614,38 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
     ]);
     const drained = awaitDrain({ ...opts, entryPending: () => pending });
     void reflectApplyPrimordial(promiseThenPrimordial, drained, [resolve, reject]);
+  });
+}
+
+/**
+ * A kernel child's natural exit. Its parent cuts output, files and status at the exit request, and
+ * Node runs every job the `'exit'` listeners queued before it reads `exitCode`: the first host task
+ * is behind those jobs, the second behind the `unhandledrejection` one of them left (ADR-0445 rule 7).
+ * One that came and was handled may have left another: the wait starts again. Timer, I/O, message,
+ * child and signal callbacks pass a gate the exiting process has closed; a task the browser delivers
+ * itself (a raw port, `crypto.subtle`) does not (compat ⚠️). Rejects with the exit signal.
+ */
+export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
+  return new PromiseConstructorPrimordial<never>((_, reject) => {
+    beginNodeProcessNaturalExit(process);
+    const state = keepaliveState();
+    const { hostSetTimeout } = state;
+    const endAfterJobs = (): void => {
+      const seen = state.rejectionEvents;
+      const end = (): void => {
+        if (state.rejectionEvents !== seen) {
+          endAfterJobs();
+          return;
+        }
+        try {
+          terminateNodeProcess(process, 0);
+        } catch (signal) {
+          reject(signal);
+        }
+      };
+      hostSetTimeout(() => hostSetTimeout(end, 0), 0);
+    };
+    endAfterJobs();
   });
 }
 
@@ -589,6 +691,7 @@ export function handleRealmUncaughtError(reason: unknown, guestValue = false): b
  * browser report. An exit signal is never dispatched: the drain carries its code.
  */
 export function handleRealmUnhandledRejection(reason: unknown, promise: unknown): boolean {
+  keepaliveState().rejectionEvents += 1;
   // An exit signal requested its exit when thrown; one that is not this run's
   // terminal belongs to an earlier invocation of a reused process (no-COI) and
   // must not end the current one. Node's exit() never rejects anything.

@@ -153,8 +153,8 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   Out of scope + compat ⚠️; the fence (≥ 2 host-task hops per callback,
   reorders ADR-0085) → backlog `runtime-js/late-unhandled-rejection-drain`.
 - Zero-ref drains settle one host task later.
-- Explicit gaps (compat rows): `beforeExit` and `rejectionHandled` are not
-  emitted; `setUncaughtExceptionCaptureCallback` is absent; worker-thread
+- Explicit gaps (compat rows): `rejectionHandled` is not emitted (`beforeExit` is since
+  2026-12-23: `awaitDrain` emits it on a drained loop and drains again if a listener held it); `setUncaughtExceptionCaptureCallback` is absent; worker-thread
   natural exit stays with map item 8. No-COI in-process hosts (2026-09-25):
   a no-listener throw keeps the realm's default report (the toolchain Worker
   crashes), and a command's eval fatal rejection or a terminal with a live
@@ -269,3 +269,14 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   a Worker (`hasSpawnedWorker()`, one-way, realm-wide): blocked, it could drop that Worker's
   queued termination notice (ADR-0548); no reset, since no script-visible signal says a
   notice arrived.
+- 2026-12-24 — a kernel child's natural exit requests its end after the jobs its `'exit'`
+  listeners queued (`exitNodeProcessAfterJobs`). Was: the request went out as the listeners
+  returned, the parent cut on it, and an `async` listener lost its output (3 of 68 to 65 of 68
+  runs), its files and always its `exitCode` or throw (#966). The wait is two host tasks, as rule 7:
+  the first behind the jobs, the second behind an `unhandledrejection` they left; one that came
+  starts the wait again (its handler may leave another). What the process's loop would bring
+  meanwhile stays out where rifty delivers it: timers, I/O, a thread's or child's events, every frame
+  of the parent's but a descendant's kill or signal. A task the browser delivers itself is not held (compat ⚠️). The parent is
+  unchanged. The no-COI project command and runBin end the same way (2026-12-24, #1038: a tick a
+  guest let queue ran after the command, its output lost or not by timing); no-COI children keep
+  the request at the listeners' return (backlog `distribution/no-coi-exit-microtask-dropped`).

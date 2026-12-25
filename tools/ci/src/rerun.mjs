@@ -107,7 +107,10 @@ export async function check({ pr: n, jobId, workflow, now }, gh, issues) {
     const sig = `test:${id}`;
     const at = `'${id}'`;
     const found = recorded.filter((x) => x.state.sig === sig);
-    if (!found.length) refuse(`${at}: no ${LABEL} issue (red only on trees carrying this diff?)`);
+    if (!found.length)
+      refuse(
+        `${at}: no ${LABEL} issue (red only on trees carrying this diff, or on PR runs only: the sentry's summary says which)`,
+      );
     if (found.length > 1)
       refuse(
         `${at}: ${found.length} issues (${found.map((x) => `#${x.issue.number}`).join(', ')}): the next flake-sentry run folds them`,
