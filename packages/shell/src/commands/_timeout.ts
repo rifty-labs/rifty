@@ -18,6 +18,7 @@ import {
 import type {
   CommandContext,
   ForegroundSignals,
+  ProcessExit,
   ShellCommand,
   StdinReader,
   Writer,
@@ -54,22 +55,21 @@ interface Request {
 
 /** They stop a process until SIGCONT; a program here cannot be stopped. */
 const STOPS = new Set(['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU']);
-/** They end no program that does not ask for it. */
-const HARMLESS = new Set(['SIGCHLD', 'SIGURG', 'SIGWINCH', 'SIGCONT']);
 const LAST_SIGNAL = 64;
 
-/** coreutils `operand2sig`: a number (128 + n too), or a name in any case, `SIG` left out or not. */
+/** coreutils `operand2sig`: a number (a wait status too), or a name in any case, `SIG` left out or not. */
 function parseSignal(word: string): SignalNumber | null {
   let number: number;
   if (/^\d+$/u.test(word)) {
     number = Number(word);
-    if (number > LAST_SIGNAL && number < 256) number &= 127;
+    if (number > LAST_SIGNAL) number &= number < 256 ? 127 : 255;
   } else {
     const name = word.toUpperCase().replace(/^SIG/u, '').replace(/^CLD$/u, 'CHLD');
     const full = `SIG${name}`;
     if (name === 'EXIT') return 0;
     if (/^RTM(?:IN(?:\+\d+)?|AX(?:-\d+)?)$/u.test(name)) number = LAST_SIGNAL;
     else if (isSignalName(full)) number = SIGNALS[full];
+    else if (/^\d+$/u.test(name)) number = Number(name);
     else return null;
   }
   if (number > LAST_SIGNAL) return null;
@@ -119,31 +119,49 @@ function parse(
 class Programs implements ForegroundSignals {
   readonly #running = new Set<(signal: SignalName) => void>();
   readonly #cut = new AbortController();
+  readonly #over = new AbortController();
   /** The last signal sent that ends what does not catch it. */
   #fatal: SignalName | null = null;
   /** A program took part: its end is the command's, if the command is a program. */
   started = false;
 
-  constructor(private readonly terminal: ForegroundSignals | undefined) {}
+  constructor(
+    private readonly terminal: ForegroundSignals | undefined,
+    private readonly ignored: ReadonlySet<SignalName>,
+    /** `timeout` itself got it from there too. */
+    private readonly heard: (signal: SignalName) => void,
+  ) {}
+
+  get running(): boolean {
+    return this.#running.size > 0;
+  }
 
   get ending(): ForegroundSignals['ending'] {
     return this.terminal?.ending ?? 'SIGTERM';
   }
 
-  /** Aborts when the signal ends what is no program. */
+  /** Aborts at a signal that ends the command itself: no program was there to take it. */
   get cut(): AbortSignal {
     return this.#cut.signal;
   }
 
-  /** The status of what the signal ended. */
-  get killed(): number {
-    return 128 + SIGNALS[this.#fatal!];
+  /** Aborts then too, and when the last program that took such a signal has ended. */
+  get over(): AbortSignal {
+    return this.#over.signal;
+  }
+
+  /** How the signal ends what does not catch it. */
+  get killed(): ProcessExit {
+    return { code: null, signal: this.#fatal! };
   }
 
   join(deliver: (signal: SignalName) => void): (diedOf: string | null) => void {
     this.started = true;
     this.#running.add(deliver);
-    const leave = this.terminal?.join(deliver);
+    const leave = this.terminal?.join((sent) => {
+      this.heard(sent);
+      deliver(sent);
+    });
     return (diedOf) => {
       this.#running.delete(deliver);
       // Of the terminal's Ctrl-C the line ends; of a signal from here it goes on.
@@ -153,14 +171,17 @@ class Programs implements ForegroundSignals {
   }
 
   send(signal: SignalName): void {
-    if (!HARMLESS.has(signal)) this.#fatal = signal;
+    if (!this.ignored.has(signal)) {
+      this.#fatal = signal;
+      if (this.#running.size === 0) this.#cut.abort();
+    }
     for (const deliver of [...this.#running]) deliver(signal);
     this.#endLine();
   }
 
   /** Nothing hosts an orphan here: the line waits for its programs, then ends. */
   #endLine(): void {
-    if (this.#fatal !== null && this.#running.size === 0) this.#cut.abort();
+    if (this.#fatal !== null && this.#running.size === 0) this.#over.abort();
   }
 }
 
@@ -194,7 +215,9 @@ function mortal(
         ...ctx,
         stdout,
         stderr: until(ctx.stderr),
-        ...(stdin && { stdin: { read } }),
+        ...(stdin && {
+          stdin: { read, ...(stdin.ready && { ready: () => stdin.ready!() }) },
+        }),
       })
         .then(resolve, reject)
         .finally(() => cut.removeEventListener('abort', end));
@@ -202,7 +225,8 @@ function mortal(
 }
 
 export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellCommand {
-  const { after, eitherSignal, findProgram, quoteName, ShellCommandLifecycleError } = parts;
+  const { after, eitherSignal, findProgram, IGNORED, quoteName, ShellCommandLifecycleError } =
+    parts;
   return async (args, ctx) => {
     const request = parse(args, parts);
     if (typeof request === 'string') {
@@ -213,19 +237,31 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
     if (ctx.signal?.aborted) return 130;
     const { command, seconds, killAfter, preserve, verbose } = request;
     const [name, ...operands] = command as [string, ...string[]];
-    const under = new Programs(ctx.foreground);
     let sent = false;
     let killed = false;
     let cancel = (): void => {};
+    const killLater = (): void => {
+      if (killAfter > 0) cancel = after(killAfter, () => send(SIGNALS.SIGKILL), true);
+    };
+    /** `timeout` got a signal itself: it goes on for `-k` alone. */
+    const heard = (signal: SignalName): void => {
+      if (killAfter === 0 || IGNORED.has(signal)) return;
+      cancel();
+      killLater();
+    };
+    const under = new Programs(ctx.foreground, IGNORED, heard);
+    // Stop: a command of the shell is over for the line, heeding it or not.
+    const stopped = (): void => (under.running ? heard('SIGINT') : cancel());
+    ctx.signal?.addEventListener('abort', stopped, { once: true });
     const send = (number: SignalNumber): void => {
       sent = true;
       const signal = signalName(number);
       if (verbose) {
-        const said = signal?.slice('SIG'.length) ?? 'EXIT';
+        const said = signal?.slice('SIG'.length).replace(/^IO$/u, 'POLL') ?? 'EXIT';
         ctx.stderr.write(`timeout: sending signal ${said} to command ${quoteName(name)}\n`);
       }
       killed = signal === 'SIGKILL';
-      if (killAfter > 0 && !killed) cancel = after(killAfter, () => send(SIGNALS.SIGKILL), true);
+      if (!killed) killLater();
       if (signal !== undefined) under.send(signal);
     };
     if (seconds > 0) cancel = after(seconds, () => send(request.signal), true);
@@ -240,14 +276,14 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
         return run(argv, at);
       };
     };
-    const either = ctx.signal && eitherSignal(ctx.signal, under.cut);
+    const either = ctx.signal && eitherSignal(ctx.signal, under.over);
     // A child of `timeout`, which stays: it takes neither the process of `exec` nor the job's.
     const { replaces: _, process, ...rest } = ctx;
     const at: CommandContext = {
       ...rest,
       ...(process && { process: { ...process, replace: false } }),
       foreground: under,
-      signal: either?.signal ?? under.cut,
+      signal: either?.signal ?? under.over,
     };
     /** The signal ended the command itself, not a program that answers for it. */
     const died = (): boolean => under.cut.aborted && (own || !under.started);
@@ -262,14 +298,19 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
         return program.denied ? 126 : 127;
       }
     } catch (error) {
-      if (!under.cut.aborted || error instanceof ShellCommandLifecycleError) throw error;
+      if (!under.over.aborted || error instanceof ShellCommandLifecycleError) throw error;
       result = under.killed;
     } finally {
       cancel();
       either?.leave();
+      ctx.signal?.removeEventListener('abort', stopped);
     }
     if (!sent) return result;
-    const status = died() ? under.killed : shellCommandExitCode(result);
-    return preserve || (killed && status === 128 + SIGNALS.SIGKILL) ? status : 124;
+    const end = died() ? under.killed : result;
+    const status = shellCommandExitCode(end);
+    // GNU's then dies of it too, whoever sent it.
+    if ((typeof end !== 'number' && end.signal === 'SIGKILL') || (killed && status === 137))
+      return { code: null, signal: 'SIGKILL' };
+    return preserve ? status : 124;
   };
 }

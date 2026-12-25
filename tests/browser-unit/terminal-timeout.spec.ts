@@ -23,9 +23,13 @@ const ROWS: readonly {
   readonly out: readonly string[];
   readonly up?: number;
 }[] = [
-  { line: (s) => `timeout ${s} npm run -s dev`, out: [...UP, ...HEARD, 'st 124'], up: 1 },
-  // The port is free, the children are gone: the same server starts again.
-  { line: (s) => `timeout -p ${s} node server.cjs`, out: [...UP, ...HEARD, 'st 5'], up: 1 },
+  { line: (s) => `PORT=4321 timeout ${s} npm run -s dev`, out: [...UP, ...HEARD, 'st 124'], up: 1 },
+  // The port is free: the same server starts again.
+  {
+    line: (s) => `PORT=4321 timeout -p ${s} node server.cjs`,
+    out: [...UP, ...HEARD, 'st 5'],
+    up: 1,
+  },
   {
     line: (s) => `timeout -k ${s / 2} ${s} node server.cjs deaf`,
     out: [...UP, ...HEARD, 'st 137'],
@@ -41,6 +45,19 @@ const ROWS: readonly {
     up: 1,
   },
   { line: () => 'timeout 2 node -e "for(;;);"', out: ['st 124'] },
+  // The status is that of the program, through `env` and a `timeout` whose own -k goes on.
+  { line: (s) => `timeout -p ${s} env A=1 node server.cjs`, out: [...UP, ...HEARD, 'st 5'], up: 1 },
+  {
+    line: (s) => `timeout ${s} timeout -k ${s / 2} 0 node server.cjs deaf`,
+    out: [...UP, ...HEARD, 'st 137'],
+    up: 1,
+  },
+  // A job of the line goes with it, unheard (compat/shell.md).
+  {
+    line: (s) => `timeout ${s} sh -c 'node server.cjs & wait'`,
+    out: [...UP, 'st 124'],
+    up: 1,
+  },
   { line: () => 'timeout 0.05 node server.cjs', out: ['st 124'] },
   { line: () => 'timeout 60 node -e "console.log(1)"', out: ['1', 'st 0'] },
   {
@@ -65,7 +82,7 @@ const ROWS: readonly {
     line: () => `sh -c 'timeout 2 node -e "for(;;);" & wait $!; echo "job $?"'`,
     out: ['job 124', 'st 0'],
   },
-  { line: () => 'ps | grep -c server.cjs', out: ['0', 'st 1'] },
+  { line: () => 'ps | grep -c node', out: ['0', 'st 1'] },
 ];
 
 /** Whether `trees` servers and their children had started. */

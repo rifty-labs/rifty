@@ -6,12 +6,14 @@
 import { eitherSignal } from '../abort-race.ts';
 import { quoteName } from '../executable-file.ts';
 import { ShellCommandLifecycleError } from '../lifecycle-error.ts';
+import { IGNORED } from '../processes.ts';
 import type { ShellCommand } from '../types.ts';
 import { after, parseDuration } from './_duration.ts';
 import { getopt, tryHelp } from './_getopt.ts';
 import { type EnvPrograms, findProgram } from './env.ts';
 
 const parts = {
+  IGNORED,
   ShellCommandLifecycleError,
   after,
   eitherSignal,

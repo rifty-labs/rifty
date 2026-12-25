@@ -66,9 +66,17 @@ const LINES = [
   'timeout 1e-1 sleep 5',
   'timeout 0.000002d sleep 5',
   'timeout 0 sleep 0.2',
+  'timeout 1e-400 sleep 5',
+  'timeout 0x1p-2000 sleep 5',
+  'timeout 0e5 sleep 0.2',
   'timeout -k 0.1 0 sleep 0.3',
   // Signals.
   ...['FOO', "''", '99', '65', '255', "' 9'"].map((signal) => `timeout -s ${signal} 5 true`),
+  // A wait status, too.
+  ...['128', '256', '271', '383', '399', '1039', 'SIG9', 'sig15', 'SIG271'].map(
+    (n) => `timeout -v -s ${n} 0.1 sleep 0.3`,
+  ),
+  'timeout -v -s IO 0.1 sleep 5',
   'timeout -s FOO x',
   'timeout -s FOO --bogus',
   ...[
@@ -128,6 +136,8 @@ const LINES = [
   "timeout 5 env A=2 sh -c 'echo $A'",
   'env timeout 0.1 sleep 5',
   'timeout 0.1 env sleep 5',
+  'echo 5 | xargs timeout -s KILL 0.1 sleep',
+  'echo 5 | timeout -p 0.1 xargs sleep',
   // Its place in a line.
   'timeout 0.1 sleep 5; echo "st $?"',
   'timeout 0.1 sleep 5 && echo yes || echo no',

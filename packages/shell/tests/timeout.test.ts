@@ -59,7 +59,7 @@ describe('a program under timeout', () => {
           heard.push(signal);
           answer(signal, (status) => {
             leave?.(status > 128 ? signal : null);
-            resolve(status);
+            resolve({ code: status, signal: null });
           });
         });
       });
@@ -98,6 +98,110 @@ describe('a program under timeout', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(heard).toEqual(['SIGINT', 'SIGKILL']);
     expect((await run).exitCode).toBe(137);
+  });
+
+  // GNU 9.7 with Node 24.16.0: the program's status is that of `env`, `exec` and `timeout`, not of sh.
+  it.each([
+    ['env A=1 node server.js', 3],
+    ["sh -c 'exec node server.js'", 3],
+    ['timeout 9 node server.js', 3],
+    ["sh -c 'node server.js; echo after'", 143],
+    ['xargs node server.js </dev/null', 143],
+  ])('-p has the status of the command: %s', async (line, status) => {
+    const { sh, heard } = host((_signal, end) => setTimeout(() => end(3), 100));
+    const run = sh.run(`timeout -p 5 ${line}`);
+    await vi.runAllTimersAsync();
+    expect(await run).toMatchObject({ exitCode: status, stdout: '' });
+    expect(heard).toEqual(['SIGTERM']);
+  });
+
+  it.each(['-p 5 timeout -k 2 0', '5 timeout -k 2 9', '-s HUP 5 timeout -k 2 9'])(
+    'a signal to timeout itself sets its -k going: timeout %s',
+    async (options) => {
+      const { sh, heard } = host((signal, end) => {
+        if (signal === 'SIGKILL') end(137);
+      });
+      const run = sh.run(`timeout ${options} node server.js`);
+      await vi.advanceTimersByTimeAsync(6_999);
+      expect(heard).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(heard[1]).toBe('SIGKILL');
+      expect((await run).exitCode).toBe(137);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it('Stop sets -k going for a program, and nothing for a command of the shell', async () => {
+    const { sh, heard } = host((signal, end) => {
+      if (signal === 'SIGKILL') end(137);
+    });
+    const stop = new AbortController();
+    const awaitAbortSettlement = true;
+    const run = sh.run('timeout -k 2 9 node server.js', {
+      signal: stop.signal,
+      awaitAbortSettlement,
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    stop.abort();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await run;
+    expect(heard).toEqual(['SIGKILL']);
+
+    const deaf = new AbortController();
+    const written: string[] = [];
+    const line = shell().run('timeout -v -k 1 2 wc -l', {
+      stdin: { read: () => new Promise(() => {}) },
+      signal: deaf.signal,
+      onChunk: (chunk) => written.push(chunk),
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    deaf.abort();
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect((await line).exitCode).toBe(130);
+    expect([written, vi.getTimerCount()]).toEqual([[], 0]);
+  });
+
+  it('ends a line of sh whose program is over already', async () => {
+    const sh = shell();
+    sh.registerCommand('node', async (_args, ctx) => {
+      ctx.foreground?.join(() => {})(null);
+      return 0;
+    });
+    const run = sh.run("timeout -p 5 sh -c 'node a.js; sleep 9; echo after'");
+    await vi.runAllTimersAsync();
+    expect(await run).toMatchObject({ exitCode: 143, stdout: '' });
+  });
+
+  it('a program under a command of the shell can ask what its input holds', async () => {
+    const sh = shell();
+    sh.registerCommand('node', async (_args, ctx) => {
+      ctx.stdout.write(String(await ctx.stdin?.ready?.()));
+      return 0;
+    });
+    const run = sh.run('echo a > f; timeout 5 env A=1 node < f');
+    await vi.runAllTimersAsync();
+    expect((await run).stdout).toBe('file');
+  });
+
+  it('its command is under the policy of the host', async () => {
+    const asked: string[] = [];
+    const sh = new Shell({
+      env: { PATH },
+      fileSystem: new MemoryFsSync(),
+      assertCommand: (name, args) => void asked.push([name, ...args].join(' ')),
+    });
+    const run = sh.run('timeout 5 echo a');
+    await vi.runAllTimersAsync();
+    await run;
+    expect(asked).toEqual(['timeout 5 echo a', 'echo a']);
+  });
+
+  it('a signal that ends nothing leaves the line of sh', async () => {
+    const { sh, heard } = host((_signal, end) => setTimeout(() => end(7), 100));
+    const run = sh.run("timeout -p -s WINCH -k 0 5 sh -c 'node server.js; echo after'");
+    await vi.runAllTimersAsync();
+    expect(await run).toMatchObject({ exitCode: 0, stdout: 'after\n' });
+    expect(heard).toEqual(['SIGWINCH']);
   });
 
   it('in a line of sh ends that line', async () => {

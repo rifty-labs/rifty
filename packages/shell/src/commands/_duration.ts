@@ -16,6 +16,9 @@ export function parseDuration(word: string): number | null {
     if (whole + fraction === '') return null;
     seconds = (Number.parseInt(whole + fraction, 16) / 16 ** fraction.length) * 2 ** Number(power);
   }
+  // GNU rounds up what is too small for a double: a time, not the absence of one.
+  if (seconds === 0 && /[1-9a-f]/iu.test(decimal?.split(/e/iu)[0] ?? whole! + fraction))
+    seconds = Number.MIN_VALUE;
   return sign === '-' && seconds > 0 ? null : seconds * scale;
 }
 
