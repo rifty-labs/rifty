@@ -27,7 +27,8 @@ function replace(source, before, after, path) {
 const algorithm = `module.exports = {
   dispatchFetch: require('./lib/web/fetch/index').dispatchFetch,
   DispatchRequest: require('./lib/core/request'),
-  unwrapHandler: require('./lib/handler/unwrap-handler').unwrap,
+  DispatcherBase: require('./lib/dispatcher/dispatcher-base'),
+  symbols: require('./lib/core/symbols'),
   errors: require('./lib/core/errors')
 };`;
 const classGraph = (shared) => `module.exports = {

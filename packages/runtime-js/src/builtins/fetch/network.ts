@@ -1,4 +1,5 @@
 import {
+  type HttpExchangeRequest,
   type NodeNetworkFetch,
   NotImplementedError,
   isLoopbackUrl,
@@ -11,7 +12,7 @@ import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { type FetchCaller, type FetchTransport, createTransport } from './dispatcher.ts';
-import type { Dispatcher } from './generated/algorithm.js';
+import type { DispatcherBase } from './generated/algorithm.js';
 import type { BodyState, FetchClasses, RequestState, UndiciBindings } from './generated/classes.js';
 import { installFetchPlatformBindings } from './platform.ts';
 
@@ -22,6 +23,7 @@ const browserOwnHeaders = new Set([
   'connection',
   'content-length',
   'dnt',
+  'host',
   'user-agent',
 ]);
 /** The browser drops these too, and with them what the caller means. */
@@ -80,26 +82,26 @@ function browserHeaders(entries: Iterable<readonly [string, string]>): [string, 
   return sent;
 }
 
-const undiciOwnHeaders = new Set([
-  'host',
-  'connection',
-  'content-length',
-  'transfer-encoding',
-  'sec-fetch-mode',
-]);
-
 /**
  * The dispatcher's requests out of the sandbox: a redirect from a loopback server, npm `undici`.
- * What undici adds itself is no loss to tell of.
+ * What undici adds itself is no loss to tell of, nor a length the browser counts too.
  */
-function outsideHeaders(sent: [string, string][]): [string, string][] {
-  const asked = sent.filter(
-    ([name, value]) =>
-      !undiciOwnHeaders.has(name.toLowerCase()) &&
-      !(name === 'user-agent' && (value === 'node' || value === 'undici')) &&
-      !(name === 'accept-encoding' && /^(br, )?gzip, deflate$/.test(value)),
+function outsideHeaders({ url, method, headers }: HttpExchangeRequest): [string, string][] {
+  const own = new Map([
+    ['host', [new URL(url).host]],
+    ['connection', ['keep-alive', method === 'HEAD' ? 'close' : '']],
+    ['sec-fetch-mode', ['cors']],
+    ['user-agent', ['node', 'undici']],
+    ['accept-encoding', ['gzip, deflate', 'br, gzip, deflate']],
+  ]);
+  return browserHeaders(
+    headers.filter(
+      ([name, value]) =>
+        name !== 'content-length' &&
+        name !== 'transfer-encoding' &&
+        !own.get(name)?.includes(value),
+    ),
   );
-  return browserHeaders(asked);
 }
 
 const fetchCaller = (): FetchCaller => {
@@ -112,14 +114,17 @@ const fetchCaller = (): FetchCaller => {
  * no boot pays, and a module that imports nothing — a bundler that keeps one file (the isolate's)
  * wraps in a call all that an `import()` reaches.
  */
-function lazyTransport(bindings: UndiciBindings) {
+function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
   let transport: FetchTransport | undefined;
-  return async <T>(caller: FetchCaller, run: (transport: FetchTransport) => T): Promise<T> => {
+  return async <T>(
+    caller: FetchCaller,
+    run: (transport: FetchTransport) => T | Promise<T>,
+  ): Promise<T> => {
     if (transport !== undefined) return run(transport);
     const release = holdHostIo(caller.owner);
     try {
       const { default: createFetchAlgorithm } = await import('./generated/algorithm.js');
-      transport ??= createTransport(createFetchAlgorithm(...bindings), outsideHeaders);
+      transport ??= createTransport(createFetchAlgorithm(...bindings), classes, outsideHeaders);
       if (!caller.end?.aborted) return await run(transport);
     } finally {
       release();
@@ -128,16 +133,34 @@ function lazyTransport(bindings: UndiciBindings) {
   };
 }
 
+/** Processes whose dispatcher is closed: no request of theirs goes out, outside neither. */
+const closedDispatchers = new WeakSet<object>();
+
 /** The realm's default dispatcher, where npm `undici` (7, 8) looks for one before it makes its own. */
 function createRealmDispatcher(
   viaTransport: ReturnType<typeof lazyTransport>,
   realm: object,
-): Dispatcher {
-  const dispatcher: Dispatcher = {
+): DispatcherBase {
+  const end = (run: (own: DispatcherBase) => Promise<void> | undefined) => {
+    const caller = fetchCaller();
+    closedDispatchers.add(publicNodeProcess());
+    return viaTransport(caller, (transport) => run(transport.dispatcher(caller)));
+  };
+  const dispatcher: DispatcherBase = {
     dispatch(options, handler) {
       const caller = fetchCaller();
-      void viaTransport(caller, (transport) => transport.dispatch(caller, options, handler));
+      void viaTransport(caller, (transport) =>
+        transport.dispatcher(caller).dispatch(options, handler),
+      );
       return true;
+    },
+    close(callback) {
+      const closed = end((own) => own.close(callback));
+      return callback === undefined ? closed : undefined;
+    },
+    destroy(error, callback) {
+      const destroyed = end((own) => own.destroy(error, callback));
+      return callback === undefined && typeof error !== 'function' ? destroyed : undefined;
     },
   };
   for (const version of [1, 2])
@@ -262,7 +285,7 @@ export function createGuestFetch(
   nativeFetch: typeof fetch,
   realm: object,
 ): typeof fetch {
-  const viaTransport = lazyTransport(bindings);
+  const viaTransport = lazyTransport(bindings, classes);
   const dispatcher = createRealmDispatcher(viaTransport, realm);
   const dispatcherKey = Symbol.for('undici.globalDispatcher.1');
   const guestFetch = async function fetch(
@@ -289,7 +312,7 @@ export function createGuestFetch(
       (realm as { [dispatcherKey]?: unknown })[dispatcherKey];
     if (chosen !== dispatcher) throw new NotImplementedError('fetch.dispatcher');
     const url = request.urlList[request.urlList.length - 1] as URL;
-    if (isLoopbackUrl(url)) {
+    if (isLoopbackUrl(url) || closedDispatchers.has(publicNodeProcess())) {
       const caller = fetchCaller();
       return viaTransport(caller, (transport) => transport.fetch(caller, requestObject));
     }

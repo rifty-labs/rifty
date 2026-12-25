@@ -168,10 +168,11 @@ class RealmExchange {
     this.#credited?.();
   }
 
-  /** The server's connection closed. */
-  served(): void {
+  /** The server's connection closed; `broken`: with the rest of an upload it did not read. */
+  served(broken: boolean): void {
     this.#serving = false;
-    this.#finish();
+    if (broken && this.#receiving) this.reset();
+    else this.#finish();
   }
 
   /** This side ends the connection. */
@@ -402,8 +403,10 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
   } finally {
     out();
     // The client may leave until then.
-    await (request && connectionClosed.get(request));
-    exchange.served();
+    const closed = request && connectionClosed.get(request);
+    await closed;
+    // A raw `net.Server`'s handler has none to wait for: it may read on.
+    exchange.served(closed !== undefined);
   }
 }
 

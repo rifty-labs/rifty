@@ -5,7 +5,7 @@ const c: ParityCase = {
   kind: 'http',
   nodeFetch: true,
   // Four refused ports, each a 500 ms probe of the sibling realms.
-  drainCapMs: 10_000,
+  drainCapMs: 15_000,
   code: `
     const http = require('node:http');
     const shown = (error) => error instanceof Error
@@ -18,7 +18,10 @@ const c: ParityCase = {
       else if (req.url === '/half') { closed('half'); res.write('first'); }
       else if (req.url === '/reset') res.destroy();
       else if (req.url === '/reset-body') { res.write('first'); setTimeout(() => res.destroy(), 20); }
-      else req.resume().on('end', () => res.end('ok'));
+      else {
+        let body = '';
+        req.on('data', (chunk) => { body += chunk; }).on('end', () => res.end('ok' + body));
+      }
     });
     server.listen(0, async () => {
       const { port } = server.address();
@@ -94,6 +97,15 @@ const c: ParityCase = {
       });
       await row('headersTimeout', () => dispatch('/hang', { headersTimeout: 100 }));
       await row('bodyTimeout', () => dispatch('/half', { bodyTimeout: 100 }));
+      await row('headersTimeout, an upload slower than it', () => dispatch('/', {
+        method: 'POST',
+        headersTimeout: 1500,
+        body: (async function* () {
+          yield Buffer.from('a');
+          await new Promise((resolve) => setTimeout(resolve, 3500));
+          yield Buffer.from('b');
+        })(),
+      }));
       await row('timeouts that are kept', () => dispatch('/', { headersTimeout: 5000, bodyTimeout: 5000 }));
 
       for (const [name, value] of [['transfer-encoding', 'chunked'], ['keep-alive', '5'], ['upgrade', 'x'], ['expect', '100-continue'], ['connection', 'a b']])

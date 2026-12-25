@@ -10,6 +10,11 @@ export interface DispatchHandler {
 export interface Dispatcher {
   dispatch(options: DispatchOptions, handler: DispatchHandler): boolean;
 }
+/** Undici's `lib/dispatcher/dispatcher-base.js`: refuses once closed or destroyed. */
+export interface DispatcherBase extends Dispatcher {
+  close(callback?: unknown): Promise<void> | undefined;
+  destroy(error?: unknown, callback?: unknown): Promise<void> | undefined;
+}
 /** Undici's `lib/core/request.js`: one request, its headers validated, its handler driven. */
 export interface DispatchRequest {
   readonly origin: string | URL;
@@ -48,8 +53,9 @@ export interface FetchAlgorithm {
     options: DispatchOptions,
     handler: DispatchHandler,
   ) => DispatchRequest;
-  /** Undici 8's handler as the 7 `DispatchRequest` drives it; a 7 one as it is. */
-  unwrapHandler(handler: DispatchHandler): DispatchHandler;
+  /** Hands `kDispatch` undici 8's handler as the 7 `DispatchRequest` drives it; a 7 one as it is. */
+  DispatcherBase: new () => DispatcherBase;
+  symbols: { readonly kClose: symbol; readonly kDestroy: symbol; readonly kDispatch: symbol };
   errors: {
     BodyTimeoutError: new () => Error;
     HeadersTimeoutError: new () => Error;

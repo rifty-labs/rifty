@@ -39,7 +39,10 @@ export interface HttpExchangeRequest {
   readonly signal: AbortSignal;
 }
 
-export type HttpExchangeAnswer = Pick<Response, 'status' | 'statusText' | 'headers' | 'body'>;
+export type HttpExchangeAnswer = Pick<Response, 'status' | 'statusText' | 'headers' | 'body'> & {
+  /** Where the browser's own redirects ended. */
+  readonly landed?: string;
+};
 
 /** A loopback request rejects with its socket's error: `ECONNREFUSED`, `ECONNRESET`. */
 export type HttpExchange = (request: HttpExchangeRequest) => Promise<HttpExchangeAnswer>;

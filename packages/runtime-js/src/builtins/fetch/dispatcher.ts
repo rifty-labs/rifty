@@ -6,6 +6,7 @@
 import {
   type HttpExchange,
   type HttpExchangeAnswer,
+  type HttpExchangeRequest,
   NotImplementedError,
   httpExchange,
   isLoopbackUrl,
@@ -17,8 +18,10 @@ import type {
   DispatchHandler,
   DispatchOptions,
   DispatchRequest,
+  DispatcherBase,
   FetchAlgorithm,
 } from './generated/algorithm.js';
+import type { FetchClasses } from './generated/classes.js';
 
 /** The process a request is made in. */
 export interface FetchCaller {
@@ -28,41 +31,79 @@ export interface FetchCaller {
 
 export interface FetchTransport {
   fetch(caller: FetchCaller, request: Request): Promise<Response>;
-  dispatch(caller: FetchCaller, options: DispatchOptions, handler: DispatchHandler): boolean;
+  /** The caller's process's own: `close()` in one ends no other's requests. */
+  dispatcher(caller: FetchCaller): DispatcherBase;
 }
+
+type Landed = (url: string | undefined) => void;
 
 /** `outsideHeaders`: what a browser request can carry of undici's. */
 export function createTransport(
   algorithm: FetchAlgorithm,
-  outsideHeaders: (sent: [string, string][]) => [string, string][],
+  classes: Pick<FetchClasses, 'getResponseState'>,
+  outsideHeaders: (request: HttpExchangeRequest) => [string, string][],
 ): FetchTransport {
+  const { kClose, kDestroy, kDispatch } = algorithm.symbols;
   const send: HttpExchange = (request) => {
     // No net and no absence group in this realm.
     if (httpExchange === undefined) throw new NotImplementedError('fetch.loopback');
     if (isLoopbackUrl(new URL(request.url))) return httpExchange(request);
-    return httpExchange({
-      ...request,
-      headers: outsideHeaders([...request.headers] as [string, string][]),
-    });
+    return httpExchange({ ...request, headers: outsideHeaders(request) });
   };
-  const dispatch: FetchTransport['dispatch'] = (caller, options, handler) => {
-    let request: DispatchRequest;
-    const driven = algorithm.unwrapHandler(handler);
-    try {
-      request = new algorithm.DispatchRequest(options.origin, options, driven);
-    } catch (error) {
-      driven.onError(error);
-      return false;
+
+  class ProcessDispatcher extends algorithm.DispatcherBase {
+    readonly #caller: FetchCaller;
+    readonly #running = new Map<Exchange, Promise<void>>();
+
+    constructor(caller: FetchCaller) {
+      super();
+      this.#caller = caller;
     }
-    void new Exchange(algorithm.errors, request, caller).run(send);
-    return true;
+
+    [kDispatch](options: DispatchOptions & { landed?: Landed }, handler: DispatchHandler): boolean {
+      const request = new algorithm.DispatchRequest(options.origin, options, handler);
+      const exchange = new Exchange(algorithm.errors, request, this.#caller);
+      const run = exchange.run(send, options.landed).finally(() => this.#running.delete(exchange));
+      this.#running.set(exchange, run);
+      return true;
+    }
+
+    async #ended(): Promise<void> {
+      await Promise.all(this.#running.values());
+    }
+
+    [kClose](): Promise<void> {
+      return this.#ended();
+    }
+
+    [kDestroy](error: unknown): Promise<void> {
+      for (const exchange of this.#running.keys()) exchange.fail(error);
+      return this.#ended();
+    }
+  }
+
+  const dispatchers = new WeakMap<object, DispatcherBase>();
+  const dispatcher: FetchTransport['dispatcher'] = (caller) => {
+    const process = caller.owner ?? caller.end ?? algorithm;
+    const own = dispatchers.get(process) ?? new ProcessDispatcher(caller);
+    dispatchers.set(process, own);
+    return own;
   };
   return {
-    dispatch,
-    fetch: (caller, request) =>
-      algorithm.dispatchFetch(request, {
-        dispatch: (options, handler) => dispatch(caller, options, handler),
-      }),
+    dispatcher,
+    async fetch(caller, request) {
+      let last: string | undefined;
+      const landed: Landed = (url) => {
+        last = url;
+      };
+      const response = await algorithm.dispatchFetch(request, {
+        dispatch: (options, handler) =>
+          dispatcher(caller).dispatch({ ...options, landed } as DispatchOptions, handler),
+      });
+      // Undici saw the redirects up to the browser's.
+      if (last !== undefined) classes.getResponseState(response).urlList.push(new URL(last));
+      return response;
+    },
   };
 }
 
@@ -88,14 +129,14 @@ class Exchange {
     this.#processEnd = caller.end;
   }
 
-  async run(send: HttpExchange): Promise<void> {
+  async run(send: HttpExchange, landed?: Landed): Promise<void> {
     const request = this.#request;
     const close = (): void => this.#connection.abort();
     this.#processEnd?.addEventListener('abort', close, { once: true });
     // As a socket: the loop is held while the server's answer is awaited, not its reader.
     const release = holdHostIo(this.#owner);
     try {
-      request.onConnect((error) => this.#fail(error ?? new this.#errors.RequestAbortedError()));
+      request.onConnect((error) => this.fail(error ?? new this.#errors.RequestAbortedError()));
       if (request.aborted) return;
       if (request.upgrade || request.method === 'CONNECT')
         throw new NotImplementedError('undici.upgrade');
@@ -112,6 +153,7 @@ class Exchange {
         signal: this.#connection.signal,
       });
       this.#answered = true;
+      landed?.(answer.landed);
       release();
       await this.#receive(answer);
       // The connection goes with its exchange, an upload it did not wait for too.
@@ -120,7 +162,7 @@ class Exchange {
       const { code, syscall } = Object(error) as NodeJS.ErrnoException;
       // One with a syscall is the system's, of a connection its server never accepted.
       const closed = code === 'ECONNRESET' && syscall === undefined;
-      this.#fail(closed ? new this.#errors.SocketError('other side closed') : error);
+      this.fail(closed ? new this.#errors.SocketError('other side closed') : error);
     } finally {
       clearTimeout(this.#timer);
       release();
@@ -132,7 +174,7 @@ class Exchange {
   #limit(ms: number, Expired: new () => Error): void {
     clearTimeout(this.#timer);
     if (ms === 0) return;
-    this.#timer = setTimeout(() => this.#fail(new Expired()), ms);
+    this.#timer = setTimeout(() => this.fail(new Expired()), ms);
     (this.#timer as { unref?(): void }).unref?.();
   }
 
@@ -140,7 +182,7 @@ class Exchange {
     this.#limit(this.#request.headersTimeout ?? TIMEOUT_MS, this.#errors.HeadersTimeoutError);
   }
 
-  #fail(error: unknown): void {
+  fail(error: unknown): void {
     const request = this.#request;
     if (request.aborted || request.completed || this.#processEnd?.aborted) return;
     request.onError(error);
@@ -187,15 +229,18 @@ class Exchange {
       {
         pull: async (controller) => {
           try {
+            // No answer is late while the upload waits for its own program.
+            if (!this.#answered) clearTimeout(this.#timer);
             const chunk = first ?? (await next());
             first = undefined;
+            if (signal.aborted) throw signal.reason;
             if (chunk !== undefined) controller.enqueue(chunk);
-            if (!this.#answered) this.#awaitHeaders();
             // The server reads no more than the stated length: what follows it is looked at here.
             if (chunk === undefined || (written === length && (await next()) === undefined))
               controller.close();
+            if (!this.#answered) this.#awaitHeaders();
           } catch (error) {
-            this.#fail(error);
+            this.fail(error);
             controller.error(error);
           }
         },

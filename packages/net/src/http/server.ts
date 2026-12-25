@@ -293,7 +293,13 @@ function defineHttpServer(): HttpServerConstructor {
             res.detachSocket(socket);
             rootStreamTick(() => {
               if (res._last) socket.destroySoon();
-              else ServerSocket.release(socket);
+              else {
+                const { keepAliveTimeout, keepAliveTimeoutBuffer } = this;
+                ServerSocket.release(
+                  socket,
+                  keepAliveTimeout && keepAliveTimeout + keepAliveTimeoutBuffer,
+                );
+              }
               closed(res);
             });
           });

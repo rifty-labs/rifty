@@ -19,7 +19,10 @@ const locks: LockManager | undefined = globalThis.navigator?.locks;
 export const REALM: string = Math.random().toString(36).slice(2);
 
 let held: Promise<void> | undefined;
-let leave = (): void => {};
+let leave!: () => void;
+const left = new Promise<void>((resolve) => {
+  leave = resolve;
+});
 
 /** Settles once this realm's lock is held: before a frame that names it. */
 export function holdRealm(): Promise<void> {
@@ -28,9 +31,7 @@ export function holdRealm(): Promise<void> {
     locks
       .request(REALM_LOCK_PREFIX + REALM, () => {
         resolve();
-        return new Promise<void>((gone) => {
-          leave = gone;
-        });
+        return left;
       })
       .catch(reject);
   });
