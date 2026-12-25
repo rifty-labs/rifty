@@ -188,7 +188,9 @@ test('npm run dev & of the project whose server the Workbench starts: as any oth
   const started = await typed(page, 'npm run dev &');
   const pid = /^\[1\] (\d+)$/mu.exec(started)?.[1];
   expect(pid, started).toBeDefined();
-  expect(await run(page, 'node port.js OPEN; ps')).toMatch(new RegExp(`^ *${pid} .* npm run dev$`, 'mu'));
+  expect(await run(page, 'node port.js OPEN; ps')).toMatch(
+    new RegExp(`^ *${pid} .* npm run dev$`, 'mu'),
+  );
   expect(await typed(page, 'kill %1')).not.toContain('No such');
   // Without a terminal's input no line tells of it: Enter does.
   await run(page, 'while kill -0 $! 2>/dev/null; do sleep 0.02; done');
