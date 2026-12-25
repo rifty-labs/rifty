@@ -2,3 +2,4 @@
 - `console.table` of a `Map`, a `Set` or wide characters, `console.count` / `time` labels, warnings and durations, `console.trace`'s frames and the `groupIndentation` check are Node's.
 - `console.log(process.env)` and `process.env.hasOwnProperty()` work as in Node on every host.
 - Values of a `node:vm` context keep their class names and prototypes when printed: `Date`, `Error`, `RegExp` and class instances print as in Node.
+- `console.log(performance)` prints instead of throwing, its missing `nodeTiming` as `[Getter]`.

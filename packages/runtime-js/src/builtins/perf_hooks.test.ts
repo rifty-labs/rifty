@@ -112,3 +112,12 @@ it("publishes Node's replaceable `performance` accessor: printing the target rea
     expect(Object.getOwnPropertyDescriptor(target, 'performance')).toEqual(own);
   }
 });
+
+it('prints as Node’s, its missing `nodeTiming` as the accessor it is', () => {
+  const p = perfHooks.performance;
+  expect(inspect(p)).toBe(
+    `Performance { nodeTiming: [Getter], timeOrigin: ${inspect(p.timeOrigin)} }`,
+  );
+  expect(inspect({ p }, { depth: 0 })).toBe('{ p: [Performance] }');
+  expect(() => Reflect.get(p, 'nodeTiming')).toThrow(NotImplementedError);
+});

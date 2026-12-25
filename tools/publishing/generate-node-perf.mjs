@@ -81,6 +81,11 @@ async function read(id) {
         "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull', 'resourcetimingbufferfull', ERR_INVALID_THIS);",
       )
       .replace(/writable: true,\s+value: nodeTiming,/u, 'get() { return nodeTiming.nodeTiming; },')
+      // Printing reads no missing reading: the member shows as the accessor it is.
+      .replace(
+        /(inspect\(\{\s+)nodeTiming: this.nodeTiming,/u,
+        '$1get nodeTiming() { return nodeTiming.nodeTiming; },',
+      )
       .replace(
         /return \{\s+nodeTiming: this.nodeTiming,[\s\S]*?\};/u,
         'return { timeOrigin: this.timeOrigin };',

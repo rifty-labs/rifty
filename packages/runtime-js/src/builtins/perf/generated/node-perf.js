@@ -914,7 +914,9 @@ function createNodePerf(setPrimordials, setInternalBinding, bind, setProcess) {
             depth: options.depth == null ? null : options.depth - 1
           };
           return `Performance ${inspect({
-            nodeTiming: this.nodeTiming,
+            get nodeTiming() {
+              return nodeTiming.nodeTiming;
+            },
             timeOrigin: this.timeOrigin
           }, opts)}`;
         }
