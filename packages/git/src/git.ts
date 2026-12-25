@@ -47,7 +47,7 @@ import {
   carryExactReadFailures,
   guardSurface,
 } from './exact-read-failures.ts';
-import { fetchFrom } from './fetch.ts';
+import { fetchFrom, pullFrom } from './fetch.ts';
 import { type GitFs, worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
@@ -951,7 +951,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       try {
         const { remote, author, committer, cwd } = args;
         const ref = branchOf((await readHead(repo)).ref);
-        const { fetchHead, description, forMerge, gone } = await fetchFrom(repo, args, network);
+        const { fetchHead, description, forMerge, gone } = await pullFrom(repo, args, network);
         if (!forMerge) {
           if (ref === undefined) throw new Error('You are not currently on a branch.');
           throw new PullTargetError(ref, remote, await listRemotes(carrier.fs, dir), gone);

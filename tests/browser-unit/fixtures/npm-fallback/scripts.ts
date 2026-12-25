@@ -370,10 +370,10 @@ const state = () => {
 };
 const here = fs.realpathSync('.');
 /**
- * Without the two npms' own words on an install and on their logs, a missing command as rifty's sh has it,
- * and no "Killed" of dash's: rifty's sh is silent (docs/backlog/shell/sh-executor-dash-differences.md).
+ * Without the two npms' own words on an install and on their logs, and no "Killed" of dash's:
+ * rifty's sh is silent (docs/backlog/shell/sh-executor-dash-differences.md).
  */
-const said = (text) => text.replaceAll(here, '<here>').replace(/sh: 1: (.*): not found/, '$1: command not found')
+const said = (text) => text.replaceAll(here, '<here>')
   .split('\\n').filter((line) =>
   line.trim() && !/^(?:(?:npm error )?Killed$|npm: (?:WARNING: package.json changed|installing|installed|removing|removed|\\+|no dep)|added |up to date|changed |removed |found |npm error A complete log|npm error .*_logs)/.test(line));
 (async () => {

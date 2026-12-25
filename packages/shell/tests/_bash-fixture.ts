@@ -37,7 +37,6 @@ const GAPS: Readonly<Record<string, string>> = {
   'gap-ansi-c': 'shell.ansi-c-quoting',
   'gap-array': 'shell.array',
   'gap-array-element': 'shell.array',
-  'gap-command-builtin': 'shell.builtin',
   'gap-builtin-in-function': 'shell.builtin',
   'gap-verbose': 'shell.builtin-option',
   'gap-local-readonly': 'shell.builtin-option',
@@ -72,7 +71,6 @@ export const DIFFERS: Readonly<Record<string, { stdout: string; exit: number }>>
   'differs-glob-after-substitution': { stdout: '*.js\n', exit: 0 },
   'differs-dev-stdout-reopens': { stdout: 'x\ny\n', exit: 0 },
   'differs-legacy-arithmetic': { stdout: '$[1+2]\n', exit: 0 },
-  'differs-empty-substitution': { stdout: '1\n', exit: 0 },
   'differs-exported-pwd': { stdout: '0\n', exit: 1 },
 };
 

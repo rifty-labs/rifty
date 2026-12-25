@@ -72,9 +72,21 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
+/**
+ * Real egress has no share in the default 1 s cap, which is there to catch a hang (#1548). The got
+ * guest drains in 25 ms, 83 ms cold; cold on a core shared with 25 busy loops in 2.95 s, 2.2 s of
+ * it the first request's way out. The minipass-fetch guest: 19 ms, 98 ms cold, 0.32 s with 8 loops.
+ * The five-request guest: 9–43 ms warm, worst 4.74 s with 25 loops on its core; its drain does not
+ * follow its own `hold` interval (100, 1000, 10 000 ms).
+ */
+const EGRESS_DRAIN_CAP_MS = 10_000;
+/** The cap has to be reached first. Node's run and the loading took 3 s on the runner of #1548. */
+const EGRESS_RUN = { timeout: 30_000 };
+
 function guest(url: string): ParityCase {
   return {
     kind: 'http',
+    drainCapMs: EGRESS_DRAIN_CAP_MS,
     code: `
       const http = require('node:http');
       const zlib = require('node:zlib');
@@ -112,22 +124,13 @@ function guest(url: string): ParityCase {
   };
 }
 
-/**
- * Real egress has no share in the default 1 s cap, which is there to catch a hang (#1548). The got
- * guest drains in 25 ms, 83 ms cold; cold on a core shared with 25 busy loops in 2.95 s, 2.2 s of
- * it the first request's way out. The minipass-fetch guest: 19 ms, 98 ms cold, 0.32 s with 8 loops.
- */
-const NPM_GUEST_DRAIN_CAP_MS = 10_000;
-/** The cap has to be reached first. Node's run and the loading took 3 s on the runner of #1548. */
-const NPM_GUEST_RUN = { timeout: 30_000 };
-
 const MINIPASS_FETCH = new URL('../../fixtures/npm/minipass-fetch/', import.meta.url);
 
 function minipassFetchGuest(url: string): ParityCase {
   return {
     kind: 'http',
     setup: { files: npmTreeFiles(MINIPASS_FETCH, 'tree') },
-    drainCapMs: NPM_GUEST_DRAIN_CAP_MS,
+    drainCapMs: EGRESS_DRAIN_CAP_MS,
     code: `
       const fetch = require('minipass-fetch');
       (async () => {
@@ -151,7 +154,7 @@ function gotGuest(url: string): ParityCase {
   return {
     kind: 'http',
     setup: { files: npmTreeFiles(GOT, 'tree') },
-    drainCapMs: NPM_GUEST_DRAIN_CAP_MS,
+    drainCapMs: EGRESS_DRAIN_CAP_MS,
     code: `
       const got = require('got');
       (async () => {
@@ -170,28 +173,32 @@ function gotGuest(url: string): ParityCase {
 }
 
 describe('guest http.request over the host fetch: a decoded body is not announced as coded', () => {
-  it('Node gets the coded bytes; rifty gets the decoded body without content-encoding/content-length', async () => {
-    const program = guest(base);
-    const node = await runInNode(program);
-    const rifty = await runInRifty(program);
-    expect(node.trim().split('\n')).toEqual([
-      'GET /gzip: 200 ce=gzip cl=body length wire=1f8b text={"hello":"xx trailers={} socket=true',
-      `GET /br: 200 ce=br cl=body length wire=${BR_HEAD} text={"hello":"xx trailers={} socket=true`,
-      'GET /passthrough: 200 ce=x-custom cl=body length wire=7b22 text={"hello":"xx trailers={} socket=true',
-      'HEAD /gzip: 200 ce=gzip cl=other wire= text= trailers={} socket=true',
-      'GET /no-content: 204 ce=gzip cl=none wire= text= trailers={} socket=true',
-    ]);
-    expect(rifty.trim().split('\n')).toEqual([
-      'GET /gzip: 200 ce=undefined cl=none wire=7b22 text={"hello":"xx trailers={} socket=true',
-      'GET /br: 200 ce=undefined cl=none wire=7b22 text={"hello":"xx trailers={} socket=true',
-      'GET /passthrough: 200 ce=x-custom cl=body length wire=7b22 text={"hello":"xx trailers={} socket=true',
-      'HEAD /gzip: 200 ce=gzip cl=other wire= text= trailers={} socket=true',
-      'GET /no-content: 204 ce=gzip cl=none wire= text= trailers={} socket=true',
-    ]);
-  });
+  it(
+    'Node gets the coded bytes; rifty gets the decoded body without content-encoding/content-length',
+    async () => {
+      const program = guest(base);
+      const node = await runInNode(program);
+      const rifty = await runInRifty(program);
+      expect(node.trim().split('\n')).toEqual([
+        'GET /gzip: 200 ce=gzip cl=body length wire=1f8b text={"hello":"xx trailers={} socket=true',
+        `GET /br: 200 ce=br cl=body length wire=${BR_HEAD} text={"hello":"xx trailers={} socket=true`,
+        'GET /passthrough: 200 ce=x-custom cl=body length wire=7b22 text={"hello":"xx trailers={} socket=true',
+        'HEAD /gzip: 200 ce=gzip cl=other wire= text= trailers={} socket=true',
+        'GET /no-content: 204 ce=gzip cl=none wire= text= trailers={} socket=true',
+      ]);
+      expect(rifty.trim().split('\n')).toEqual([
+        'GET /gzip: 200 ce=undefined cl=none wire=7b22 text={"hello":"xx trailers={} socket=true',
+        'GET /br: 200 ce=undefined cl=none wire=7b22 text={"hello":"xx trailers={} socket=true',
+        'GET /passthrough: 200 ce=x-custom cl=body length wire=7b22 text={"hello":"xx trailers={} socket=true',
+        'HEAD /gzip: 200 ce=gzip cl=other wire= text= trailers={} socket=true',
+        'GET /no-content: 204 ce=gzip cl=none wire= text= trailers={} socket=true',
+      ]);
+    },
+    EGRESS_RUN,
+  );
 });
 
-describe('npm-shaped guest over the host fetch: minipass-fetch decodes once', NPM_GUEST_RUN, () => {
+describe('npm-shaped guest over the host fetch: minipass-fetch decodes once', EGRESS_RUN, () => {
   it('reads a gzip and a plain JSON body as Node does', async () => {
     const program = minipassFetchGuest(base);
     const expected = ['/gzip 200 hello.length=400', '/plain 200 hello.length=400'];
@@ -200,7 +207,7 @@ describe('npm-shaped guest over the host fetch: minipass-fetch decodes once', NP
   });
 });
 
-describe('npm-shaped guest over the host fetch: got 11 decodes once', NPM_GUEST_RUN, () => {
+describe('npm-shaped guest over the host fetch: got 11 decodes once', EGRESS_RUN, () => {
   it('reads a gzip and a plain JSON body as Node does, with its phase timings', async () => {
     const program = gotGuest(base);
     const expected = [

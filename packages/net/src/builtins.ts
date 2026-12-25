@@ -2,8 +2,14 @@
  * `node:net`, `node:http`, `node:https` as one builtin group. They plug into the registry in
  * `@riftydev/io` from above (ADR-0035): runtime-* must not depend on net.
  */
-import { type BuiltinGroup, registerHttpBuiltinFactory, registerHttpTls } from '@riftydev/io';
+import {
+  type BuiltinGroup,
+  endSockets,
+  registerHttpBuiltinFactory,
+  registerHttpTls,
+} from '@riftydev/io';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
+import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
 import http from './http/index.ts';
@@ -19,6 +25,13 @@ import {
   unregisterPort,
 } from './registry.ts';
 
+/**
+ * Peers can tell that this realm lives. A host waits for it before every program, not `listen` for
+ * itself: Chromium sends a worker's first request for a lock once its thread is free, and a client
+ * that finds the entry of a busy server meanwhile gets the lock and takes the server for dead.
+ */
+export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
+
 export const netBuiltins: BuiltinGroup = {
   builtins: {
     net: () => net,
@@ -29,6 +42,7 @@ export const netBuiltins: BuiltinGroup = {
     https: () => https,
   },
   install() {
+    void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
@@ -162,8 +176,9 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
   return {
     holdLoop: () => portsHoldLoop(before),
-    /** Closes its ports, those being bound too. `true`: a request is still open, only the realm's end stops it. */
+    /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */
     end() {
+      endSockets();
       const asked = dropClaims(before);
       for (const [port, { handler }] of registrations) {
         if (before.has(handler)) continue;

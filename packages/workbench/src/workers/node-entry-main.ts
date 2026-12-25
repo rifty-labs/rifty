@@ -33,7 +33,7 @@
 import { registerBuiltins } from '@riftydev/io';
 import { globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
 import { listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
-import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import {
@@ -56,7 +56,10 @@ import {
   type TwinSubstitution,
   createTwinSubstitutionHook,
 } from '@riftydev/runtime-js/internal/twin-substitution';
-import { createShellChildCommands } from '@riftydev/shell/child-commands';
+import {
+  type ShellChildCommandOptions,
+  createShellChildCommands,
+} from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmCommands } from '../glue/npm-entry.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
@@ -150,16 +153,15 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
-  installChildCommandExecutor(
-    createShellChildCommands({
-      ...npmCommands(() => nodeWorkerRuntimeConfig),
-      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
-    }),
-  );
+  const shell: ShellChildCommandOptions = {
+    ...npmCommands(() => nodeWorkerRuntimeConfig),
+    signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+  };
+  installChildCommandExecutor(createShellChildCommands(shell));
 
   // ADR-0618: a sh file runs first; its `exec node <file>` continues as this same process.
   if (launch.kind === 'program' && launch.sh !== undefined) {
-    const next = await runShProcess(proc, launch.sh);
+    const next = await runShProcess(proc, launch.sh, shell);
     if (next.kind === 'exit') return nodeExit(next.code);
     entryPath = next.entry;
     proc.argv = [proc.execPath, next.entry, ...next.args];
@@ -256,6 +258,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     const served = new Map<number, () => void>();
     onRegistryChange(() => serveCurrentPorts({ listPorts, servePreview, served }));
   }
+  await realmHeld();
   if (nodeServe) {
     await runNodeProgramLifecycle({
       runEntry,

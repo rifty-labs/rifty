@@ -21,4 +21,6 @@ in `process.execArgv`; an empty specifier fails in ESM resolution (`ERR_MODULE_N
 
 ## Next
 
-With `module.register` / `registerHooks` on the real loader: proof is tsx and ts-node unmodified.
+With `module.register` / `registerHooks` on the real loader: proof is tsx and ts-node unmodified,
+and pnpm 11.29.1's `pnpm dlx` / `pnpx`, which start every bin with `NODE_OPTIONS=--import=data:…`
+(a hook that resolves by `NODE_PATH`; global virtual store).

@@ -194,12 +194,17 @@ export const fsMatrix = {
     [
       '`fsync` / `fdatasync` (callback, sync, promise, `FileHandle.sync`/`datasync`)',
       '✅',
-      "Answered by the store under the fd's path, never success before the bytes are as durable as the store makes them: a store nothing persists (in-process and isolate memory, an ephemeral Workbench, `LayeredFsSync`) succeeds at once; OPFS waits for the drain of every operation before the call and rejects `EIO` when it failed for the file or a directory above it; a child over the sync bridge (COI, no-COI) blocks on its owner's answer (`fs.fsync`). An fd whose file left its path still syncs, as Node. Fault rows `opfs-sync-fsync.fault.test.ts` (wait, `EIO`, reload after fsync reads the bytes, crash between writes), `sync-rpc-fs-write-range.test.ts`; parity `fs/module-members-real`",
+      "Answered by the store under the fd's path, never success before the bytes are as durable as the store makes them: a store nothing persists (in-process and isolate memory, an ephemeral Workbench, `LayeredFsSync`) succeeds at once; OPFS waits for the drain of every operation before the call and rejects `EIO` when it failed for the file or a directory above it; a child over the sync bridge (COI, no-COI) blocks on its owner's answer (`fs.fsync`). An fd whose file left its path still syncs, as Node. The wait keeps its program running, as Node's request; the program's end drops it, callback unheard (`fs-fsync-hold.fault.test.ts`; no-COI SDK on OPFS: `fsync-holds-loop.spec.ts`). Fault rows `opfs-sync-fsync.fault.test.ts` (wait, `EIO`, reload after fsync reads the bytes, crash between writes), `sync-rpc-fs-write-range.test.ts`; parity `fs/module-members-real`",
     ],
     [
       '`fsyncSync` / `fdatasyncSync` in the realm that owns an OPFS store',
       '❌',
       "`NotImplementedError('fs.fsyncSync')`: the drain is asynchronous on the thread that runs it, so a sync wait would never end; the callback and promise forms wait (row above). Children of that owner are not affected",
+    ],
+    [
+      '`flush: true` of `writeFile` / `appendFile` (callback, sync, `fs.promises`)',
+      '❌',
+      "Checked, then dropped: the call answers before the bytes are durable (Node: after `fsync`); a store nothing persists has nothing to wait for. A stream's `flush` waits. Owner: `backlog/runtime-js/fs-write-file-flush-ignored`",
     ],
     [
       'fd write cost per host',

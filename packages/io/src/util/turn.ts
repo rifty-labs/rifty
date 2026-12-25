@@ -47,7 +47,7 @@ const turns: Turns = realm[KEY] ?? {
   events: { installed: false, opensOwnTurn: new WeakSet() },
 };
 if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: turns });
-/** `opensOwnTurn`: a port of rifty's whose handler does, where a guest can read its stack. */
+/** `opensOwnTurn`: a port of rifty's whose handler does, where a guest can read its stack; or a listener. */
 export const turnEvents = turns.events;
 
 /** The realm's tick queue. False: this realm has no hop, the queue schedules itself. */

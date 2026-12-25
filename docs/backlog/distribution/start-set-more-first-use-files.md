@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: Parts of the no-COI start set that could be files read on first use
 created: 2026-12-24
-why: the start set + runner bundle nears its gzip cap (569 000 B, 592 000 since 2026-12-25); this is what can leave it, measured, so the next need does not measure again
+why: the start set + runner bundle nears its gzip cap (569 000 B, 600 000 since 2026-12-25); this is what can leave it, measured, so the next need does not measure again
 sources: [tools/checks/client-bundle-budget.mjs, docs/adr/runtime-js/0661-one-copy-of-node-s-internal-errors-validators-and-assert-per-realm.md]
 code: [packages/runtime-js/src/builtins/groups]
 ---

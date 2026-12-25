@@ -15,6 +15,9 @@ export const LAST_FRAMES_MS = 100;
 // other realm that serves a port.
 const locks: LockManager | undefined = globalThis.navigator?.locks;
 
+/** Whether this host has the locks a realm's life is told by. */
+export const REALM_LOCKS = locks !== undefined;
+
 /** This realm's name in its first frames to another. */
 export const REALM: string = Math.random().toString(36).slice(2);
 

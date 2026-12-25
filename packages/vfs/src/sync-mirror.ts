@@ -18,7 +18,8 @@ import type { FsStat } from './stat-metadata.ts';
 
 import { describeMemoryTree } from './describe-tree.ts';
 import { type FsSync, assertReadRange, assertWriteRange } from './fs-sync.ts';
-import { LinkResolvingFsSync, LinkResolvingVfs, linkStore } from './links.ts';
+import { LinkResolvingVfs } from './links-async.ts';
+import { LinkResolvingFsSync, linkStore } from './links.ts';
 import { MemoryBackend } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import { joinPath, normalizeAbsolute } from './path.ts';

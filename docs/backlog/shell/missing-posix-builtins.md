@@ -1,9 +1,9 @@
 ---
 area: shell
 status: draft
-title: Builtins a line still refuses (`exec`, `type`, `trap`, `umask` …) run as the shell's
+title: Builtins a line still refuses (`type`, `trap`, `umask` …) run as the shell's
 created: 2026-12-09
-why: "`exec`, `type`, `trap … EXIT` and `read -n 1` refuse the whole line by name where bash and dash run it"
+why: "`type`, `trap … EXIT` and `read -n 1` refuse the whole line by name where bash and dash run it"
 sources: [docs/public/compat/shell.md, docs/backlog/shell/shell-script-support-surface.md]
 code: [packages/shell/src/line-builtins.ts, packages/shell/src/builtin-options.ts, packages/shell/src/command-names.ts]
 ---
@@ -12,7 +12,7 @@ code: [packages/shell/src/line-builtins.ts, packages/shell/src/builtin-options.t
 
 The names: `MISSING_BUILTIN_NAMES`; the options: `OPTIONS`, `SET_LACKS` in `builtin-options.ts`. A
 refusal comes before the line runs, so `type x || b` never takes the wrong branch. Recorded agent
-commands use `exec`, `type` and `trap` most.
+commands use `type` and `trap` most.
 
 Line builtins run before command lookup, so `hasCommand('[')`/`commandNames()` do not list them
 (ADR-0362's one inventory: open).

@@ -150,6 +150,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
 | 0652 | module.registerHooks runs Node's loading steps beside the loader's own |
+| 0653 | receiveMessageOnPort reads a byte log beside a port moved at construction |
 | 0654 | node:vm's rewrite engine is V8 with scope over the context object |
 | 0661 | One copy of Node's internal errors, validators and assert per realm |
 | 0664 | Browser hosts run process.nextTick in Node's order: a turn around every loop entry, a postTask hop past the microtasks |
@@ -187,6 +188,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0615 | Build sql.js with public SQLite VFS exports |
 | 0637 | A served reply is the bytes Node's ServerResponse writes, parsed on the connection |
 | 0644 | An exchange is one connection of an ordinary http.Server |
+| 0660 | A path socket is a link in the project file system and a channel per connection |
 | 0671 | The processes of a project share a table of ports |
 
 ### service-worker

@@ -1480,6 +1480,16 @@
       "exitCode": 0
     },
     "worker-threads-wait-on-eval-worker": "node",
+    "worker-threads-receive-message-on-port": "node",
+    "worker-threads-port-listeners": "node",
+    "worker-threads-port-turns": "node",
+    "worker-threads-port-fatal-listener": "node",
+    "message-port-events": "node",
+    "worker-threads-receive-message-refusals": {
+      "stdout": "a pair that stays here NotImplementedError worker_threads.receiveMessageOnPort\nthe thread's own port Not implemented: worker_threads.receiveMessageOnPort.parentPort to a thread of its own worker_threads.Worker.transferList.MessagePort an end it kept, posted here MessagePort.transfer.kept\nfirst 1\na port NotImplementedError worker_threads.receiveMessageOnPort.message\nthe port again NotImplementedError worker_threads.receiveMessageOnPort.message\nevents port,shared 2\n14 MB no. 0 bytes 0\n14 MB no. 1 bytes 1\n14 MB no. 2 bytes 2\n14 MB no. 3 bytes 3\n14 MB no. 4 NotImplementedError worker_threads.receiveMessageOnPort.unread\nevents bytes 4\none end by constructor after a post, the other by postMessage NotImplementedError MessagePort.transfer.kept\none end by constructor, the other by constructor NotImplementedError worker_threads.Worker.transferList.MessagePort\necho hi\none end by postMessage, the other by constructor NotImplementedError worker_threads.Worker.transferList.MessagePort\none end by constructor, the other by postMessage NotImplementedError MessagePort.transfer.kept\necho hi\none end by a getter of the other NotImplementedError MessagePort.transfer.kept\none end in a post, the other by its getter NotImplementedError worker_threads.Worker.transferList.MessagePort\ninside DataCloneError\nthe same after a post inside that failed NotImplementedError worker_threads.Worker.transferList.MessagePort\nan end without its prototype NotImplementedError MessagePort.transfer.kept\na constructor stopped by its getter Error undefined\nthen the end it left goes\nan end structuredClone moved, then the other NotImplementedError worker_threads.Worker.transferList.MessagePort\nboth ends to one Worker NotImplementedError worker_threads.Worker.transferList.MessagePort\nemit NotImplementedError MessagePort.emit\nan ES module in an eval Worker NotImplementedError worker_threads.Worker.eval.module\non('close') NotImplementedError MessagePort.close-event\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "worker-threads-wait-on-starting-worker": "node",
     "worker-threads-wait-while-worker-reads": "node",
     "worker-threads-wait-while-worker-computes": "node",
@@ -1585,11 +1595,7 @@
       "exitCode": 0
     },
     "worker-data-transfer-list": "node",
-    "worker-data-transfer-list-port": {
-      "stdout": "port listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (receiveMessageOnPort, which reads the answer on such a port after Atomics.wait, is absent; move the port with worker.postMessage(port, [port]))\"\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "worker-data-transfer-list-port": "node",
     "worker-transfer-list-forms": "node",
     "worker-transfer-list-stream": {
       "stdout": "ctor NotImplementedError Not implemented: worker_threads.Worker.transferList.TransformStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.ReadableStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.WritableStream (Node moves a web stream to the other thread; rifty does not carry it)\nexit 0\n",

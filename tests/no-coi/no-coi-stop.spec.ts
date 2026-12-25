@@ -398,6 +398,80 @@ test('no-COI Stop: a program that is still loading never starts in the next one'
   ]);
 });
 
+/** A server on a path and one on a port; `up` in the turn of `listen`: rifty still binds the port. */
+const PATH_AND_PORT = `const net = require('node:net');
+net.createServer((c) => c.end('hi')).listen('app.sock');
+net.createServer().listen(4584);
+console.log('up'); if (process.argv[2] === 'exit') process.exit(3);`;
+/** What the next program finds: the path's file, who answers there, whether both can be taken. */
+const AFTER = `const net = require('node:net');
+const port = () => { const s = net.createServer().on('error', (e) => console.log('port ' + e.code)).listen(4584, () => { console.log('port free'); s.close(); }); };
+console.log('entry ' + require('node:fs').existsSync('app.sock'));
+net.connect('app.sock').on('connect', () => { console.log('connected'); process.exit(); }).on('error', (e) => {
+  console.log('connect ' + e.code);
+  net.createServer().on('error', (e) => { console.log('listen ' + e.code); port(); }).listen('app.sock', () => process.exit(9));
+});`;
+
+test('no-COI Stop: a path and a port are left as Node leaves them', async ({ page }) => {
+  test.setTimeout(60_000);
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-stop-'));
+  const node: string[] = [];
+  try {
+    await writeFile(join(cwd, 'serve.cjs'), PATH_AND_PORT);
+    await writeFile(join(cwd, 'after.cjs'), AFTER);
+    const run = (args: readonly string[], stop = false) =>
+      new Promise<string>((done) => {
+        const child = spawn(process.execPath, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
+        let out = '';
+        child.stdout.on('data', (chunk) => {
+          out += chunk;
+          if (stop) child.kill('SIGINT');
+        });
+        child.on('close', (code) => done(`${out}${code ?? 130}`));
+      });
+    for (const end of ['stop', 'exit']) {
+      await rm(join(cwd, 'app.sock'), { force: true });
+      node.push(await run(['serve.cjs', end], end === 'stop'), await run(['after.cjs']));
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+  expect(node[1]).toBe('entry true\nconnect ECONNREFUSED\nlisten EADDRINUSE\nport free\n0');
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, serve, after }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      await project.fs.writeFile('serve.cjs', serve);
+      await project.fs.writeFile('after.cjs', after);
+      const seen: string[] = [];
+      const workers: string[] = [];
+      for (const end of ['stop', 'exit']) {
+        await project.run('rm -f app.sock').completion;
+        for (const line of [`node serve.cjs ${end}`, 'node after.cjs']) {
+          const run = project.run(line);
+          if (line.endsWith('stop')) run.onOutput(() => void run.stop());
+          const { stdout, exitCode, worker } = await run.completion;
+          seen.push(`${stdout}${exitCode}`);
+          workers.push(worker);
+        }
+      }
+      sandbox.dispose();
+      return { seen, workers };
+    },
+    { root, serve: PATH_AND_PORT, after: AFTER },
+  );
+  expect(rifty).toEqual({ seen: node, workers: node.map(() => 'retained') });
+});
+
 test('no-COI Stop: npm run dev with Vite, an edit, Stop, npm run dev again', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/no-coi-harness.html');

@@ -385,24 +385,6 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
       rifty: { outcome: 1, owner: LOOP_PHASE },
     },
   ],
-  'w1-fs-windows': [
-    {
-      id: 'win-4',
-      why: 'ws.destroy(err) on the first data of a pipe: whether the chunk lands before the close is the open/write race in the libuv pool (live Node v24.16.0: 0 B in 1 of 300 sequential and 6 of 300 at 20 parallel, review round 2; 12 of 300 sequential on a machine at load >100, 2026-11-29; else the first 1024 B)',
-      // rifty: the open, then the write, in call order (`fs-io-turn.ts`): the chunk lands. 30 of 30,
-      // 10 of them on one stalled core.
-      rifty: { outcome: 1, owner: IO_TURN },
-      outcomes: [
-        { files: { 'win-4.out': SHA_EMPTY } },
-        // the first 1024 B of win.txt
-        {
-          files: {
-            'win-4.out': 'df6f952f2f8794b613eec11e48a3930ca44118919f7b525051a1b4f7b0d63196',
-          },
-        },
-      ],
-    },
-  ],
 };
 
 /** Rows a fixture program skips (`--skip=`), each printed by the local program `by` instead, with why. */
