@@ -11,12 +11,16 @@ export interface HistoryEntry {
   readonly commit: StoredCommit;
   /** The parents it names, where the fetch ended: `commit` has none. */
   readonly unfetched?: string[];
+  /** The history came to it from the left of `a...b`. */
+  readonly left?: boolean;
 }
 /** Where the history starts, in the order typed. */
 export interface Tip {
   readonly oid: string;
   /** Leaves out this commit and all it reaches. */
   readonly not?: boolean;
+  /** The left of `a...b`. */
+  readonly left?: boolean;
 }
 export interface HistoryInput {
   readonly tips: readonly Tip[];
@@ -56,7 +60,7 @@ export async function parseTips(
     if (dots === '...') {
       const [one, two] = [await end(left, word), await end(right, word)];
       for (const oid of await mergeBases(repo, one, two)) tips.push({ oid, not: true });
-      tips.push({ oid: one }, { oid: two });
+      tips.push({ oid: one, left: true }, { oid: two });
     } else if (dots === '..') {
       await add(end(left, word), true);
       await add(end(right, word));
@@ -172,6 +176,7 @@ export async function history(
   /** Oldest first; of equal dates, the latest to come first. */
   const candidates: { oid: string; date: number }[] = [];
   const seen = new Set<string>();
+  const left = new Set(tips.filter((tip) => tip.left).map(({ oid }) => oid));
   const addCandidate = (oid: string): void => {
     const date = commits.get(oid)?.committer.timestamp;
     if (date === undefined || seen.has(oid)) return;
@@ -202,6 +207,7 @@ export async function history(
     if (changes && (merges ?? parentsOf(oid).length > 1) === parentsOf(oid).length > 1)
       listed.push({ oid, commit: await read(oid), unfetched: unfetched.get(oid) });
     for (const parent of through) {
+      if (left.has(oid)) left.add(parent);
       if (isOut) await read(parent).catch(passOverMissing);
       addCandidate(parent);
     }
@@ -212,5 +218,7 @@ export async function history(
     await read(oid).catch(passOverMissing);
     for (const parent of parentsOf(oid)) leftOut.add(parent);
   }
-  return asked(listed.filter(({ oid }) => !leftOut.has(oid)));
+  const kept = asked(listed.filter(({ oid }) => !leftOut.has(oid)));
+  // Known only now: with dates that run backwards a commit comes before its child.
+  return kept.map((entry) => ({ ...entry, left: left.has(entry.oid) }));
 }

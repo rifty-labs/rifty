@@ -11,7 +11,7 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 ## Context
 
 - Refused by name: the list `LACKING` in `_git-log.ts`, `%<`, `%>`, `%w`, `%(…)`, `%N`, `%G?`,
-  `--pretty=email`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
+  `--pretty=email`, `--date=format:…`, `--date=human`, `%ah`, `%ch`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
 - `--stat`, `--numstat`, `--shortstat`, `--name-only`, `--name-status`: the next change.
 - `git log main...<a file>`: git's line `error: object … is a blob, not a commit` and `Invalid symmetric difference
   expression`, rifty one `fatal:` line with the first text.
@@ -22,4 +22,8 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 - `git commit`, `checkout`, `branch -v`, `push`, `reset`, `tag -d`, `stash` print short names of 7 digits, git as many as
   `shortIds` in `packages/git/src/short-ids.ts` gives.
 - `git log --not a...b`: refused by name.
-- `.mailmap` is not read: `%aN` is `%an`. `log.showSignature`, `log.mailmap`, `log.follow` neither.
+- `[include]` in a configuration is not followed: `log.date` or `core.abbrev` in such a file has no effect.
+- A pack index of version 1 (`pack.indexVersion=1`): refused by name.
+- `:/text`, `a^!`, `a^@`, `a^-`: refused by name.
+- `.mailmap` is not read: `%aN` is `%an`. `log.showSignature`, `log.mailmap`, `log.follow`,
+  `log.excludeDecoration` neither.

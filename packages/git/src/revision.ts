@@ -11,11 +11,7 @@ import { shallowCommits } from './shallow.ts';
 import { readStoredCommit } from './stored-commit.ts';
 import type { GitRef, LogEntry } from './types.ts';
 
-export const toLogEntry = ({
-  oid,
-  commit,
-  unfetched,
-}: Pick<HistoryEntry, 'oid' | 'commit' | 'unfetched'>): LogEntry => ({
+export const toLogEntry = ({ oid, commit, unfetched, left }: HistoryEntry): LogEntry => ({
   oid,
   message: commit.message,
   author: commit.author,
@@ -24,6 +20,7 @@ export const toLogEntry = ({
   parents: commit.parent,
   ...(commit.more.length > 0 && { more: commit.more }),
   ...(unfetched && { unfetched }),
+  ...(left && { left }),
 });
 
 /** `cache`: isomorphic-git's, of the packs it has read. */
@@ -98,7 +95,7 @@ export function revisionsOf(repo: { fs: GitFs; dir: string; cache: object }) {
         digits += rev[i] as string;
         i += 1;
       }
-      if (digits === '' && i < rev.length && /[{}:A-Za-z_/-]/.test(rev[i] as string)) {
+      if (digits === '' && i < rev.length && /[{}:!@A-Za-z_/-]/.test(rev[i] as string)) {
         throw new NotImplementedError('git.revspec.syntax', `unsupported revspec: ${rev}`);
       }
       if (op === '~') {

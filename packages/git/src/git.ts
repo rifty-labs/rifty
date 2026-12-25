@@ -636,7 +636,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async log({ ref, filepath, ...rest } = {}) {
       const repo = { fs: carrier.fs, dir, cache: bound.cache };
       const commitOf = async (rev: string) => {
-        const oid = await resolveRevision(rev);
+        const oid = await resolveObjectRevision(rev);
         return peelTagToCommit(oid).catch((error: unknown) => {
           throw isGitNotFound(error) ? new LostTipError(rev) : error;
         });

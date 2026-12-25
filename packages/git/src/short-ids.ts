@@ -1,4 +1,5 @@
 /** How many digits git shows of an object's name. */
+import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
@@ -27,9 +28,14 @@ export function abbrevOf(value: string | undefined): number | undefined {
 class PackIndex {
   readonly #bytes: Uint8Array;
   readonly #view: DataView;
-  constructor(bytes: Uint8Array) {
+  constructor(bytes: Uint8Array, path: string) {
     this.#bytes = bytes;
     this.#view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const { byteLength } = bytes;
+    const whole = byteLength > PackIndex.#NAMES && byteLength > PackIndex.#NAMES + this.size * 20;
+    // Version 1 has no such beginning.
+    if (!whole || this.#view.getUint32(0) !== 0xff744f63 || this.#view.getUint32(4) !== 2)
+      throw new NotImplementedError('git.pack-index', `${path} is not a pack index of version 2`);
   }
   static readonly #COUNTS = 8;
   static readonly #NAMES = 8 + 256 * 4;
@@ -76,14 +82,21 @@ export async function shortIds({ fs, dir }: { fs: GitFs; dir: string }): Promise
     (await fs.promises.readdir(path).catch(absentOnProbe)) || [];
   const wanted = abbrevOf(await getSetting(fs, dir, 'core.abbrev'));
   const packs: PackIndex[] = [];
-  for (const name of await list(joinPath(objects, 'pack')))
-    if (name.endsWith('.idx'))
-      packs.push(
-        new PackIndex((await fs.promises.readFile(joinPath(objects, 'pack', name))) as Uint8Array),
-      );
+  const files = new Set(await list(joinPath(objects, 'pack')));
+  for (const name of files) {
+    if (!name.endsWith('.idx') || !files.has(name.replace(/idx$/, 'pack'))) continue;
+    const path = joinPath(objects, 'pack', name);
+    packs.push(new PackIndex((await fs.promises.readFile(path)) as Uint8Array, path));
+  }
   const loose = new Map<string, string[]>();
   for (const under of await list(objects))
-    if (/^[0-9a-f]{2}$/.test(under)) loose.set(under, await list(joinPath(objects, under)));
+    if (/^[0-9a-f]{2}$/.test(under)) {
+      const names = await list(joinPath(objects, under));
+      loose.set(
+        under,
+        names.filter((name) => /^[0-9a-f]{38}$/.test(name)),
+      );
+    }
   // Read off git: 8 digits from 4 ** 7 packed objects on, 9 from 4 ** 8; loose ones do not count.
   const packed = packs.reduce((sum, { size }) => sum + size, 0);
   let own = 7;
