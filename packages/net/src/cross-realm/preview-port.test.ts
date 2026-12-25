@@ -854,19 +854,15 @@ describe('cross-realm preview port — ADR-0048 streaming', () => {
     expect([r.status, await r.text()]).toEqual([200, 'x'.repeat(30)]);
   });
 
-  it('a stream silent after its last chunk ends 502 no sooner than the limit after it (real clock)', async () => {
-    let posted = 0;
-    // Each chunk goes a loop turn after `posted`: the bridge's re-arm reads the loop's ms clock no earlier
-    // (at most 1 ms below it). A floor on elapsed time: load only lengthens it. Then silence.
-    streaming(5214, 3, (sent) => {
-      if (sent === 3) return new Promise<void>(() => {});
-      posted = performance.now();
-      return new Promise<void>((resolve) => setImmediate(resolve));
-    });
+  it('a stream silent after its chunks ends 502 no sooner than the limit after the request (real clock)', async () => {
+    streaming(5214, 3, (sent) => (sent === 3 ? new Promise<void>(() => {}) : Promise.resolve()));
     const handler = bridgeCrossRealmPreview(5214, { timeoutMs: 1000 });
     cleanup.add(handler.dispose);
+    // Every arm and re-arm runs after `began` and reads the ms-floored monotonic clock: at most 1 ms below
+    // it. A floor on elapsed time: a late turn, frame or sender only lengthens it.
+    const began = performance.now();
     const r = await handler(new Request('http://preview.local/'));
-    const silent = performance.now() - posted;
+    const silent = performance.now() - began;
     expect([r.status, (await r.text()).includes('timeout')]).toEqual([502, true]);
     expect(silent).toBeGreaterThanOrEqual(999);
   });
