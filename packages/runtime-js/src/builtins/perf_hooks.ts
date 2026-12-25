@@ -175,14 +175,31 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
   return { globals, builtin };
 }
 
-export function publishPerformance(target: object, globals: Globals) {
-  for (const [key, value] of Object.entries(globals))
+export function publishPerformance(target: object, { performance, ...classes }: Globals) {
+  // Node's replaceable accessor: printing the global object reads nothing of it.
+  let current: unknown = performance;
+  const accessor = {
+    __proto__: null,
+    enumerable: true,
+    configurable: true,
+    get: () => current,
+    set(value: unknown) {
+      current = value;
+    },
+  };
+  for (const kind of ['get', 'set'] as const)
+    primordials.ObjectDefineProperty(accessor[kind], 'name', {
+      __proto__: null,
+      value: `${kind} performance`,
+    } as PropertyDescriptor);
+  primordials.ObjectDefineProperty(target, 'performance', accessor as PropertyDescriptor);
+  for (const [key, value] of Object.entries(classes))
     primordials.ObjectDefineProperty(target, key, {
       __proto__: null,
       value,
       writable: true,
       configurable: true,
-      enumerable: key === 'performance',
+      enumerable: false,
     } as PropertyDescriptor);
 }
 

@@ -1,6 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { assertCloneable } from '../internal/clone-marks.ts';
+import { inspect } from '../repl/inspect.ts';
 import perfHooks, { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 
 describe('perf_hooks.PerformanceObserver', () => {
@@ -96,3 +97,18 @@ it.each(['get', 'set', 'value', 'writable', 'configurable', 'enumerable'])(
     expect(target.performance.onresourcetimingbufferfull).toBeNull();
   },
 );
+
+it("publishes Node's replaceable `performance` accessor: printing the target reads no timeline", () => {
+  const node = Object.getOwnPropertyDescriptor(globalThis, 'performance')!;
+  const target: Record<string, unknown> = {};
+  publishPerformance(target, createPerfHooks(setImmediate, setInterval, process).globals);
+  const own = Object.getOwnPropertyDescriptor(target, 'performance')!;
+  const shape = (d: PropertyDescriptor) => ({ ...d, get: d.get?.name, set: d.set?.name });
+  expect(shape(own)).toEqual(shape(node));
+  expect(inspect(target)).toBe('{ performance: [Getter/Setter] }');
+  for (const value of [5, undefined]) {
+    target.performance = value;
+    expect(target.performance).toBe(value);
+    expect(Object.getOwnPropertyDescriptor(target, 'performance')).toEqual(own);
+  }
+});
