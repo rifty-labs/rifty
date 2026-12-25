@@ -27,7 +27,8 @@ iterator's items) is no row here: it prints as unknown, compat process.md «`uti
 | `util.inspect(fs.promises.readFile)` | `[AsyncFunction: readFile]` | `[Function (anonymous)]` | the functions of `fs.promises` have Node's names and kind |
 | `new URL('file:///a').origin`, a browser, printed too | `'null'` | `'file://'`: the browser's own | `URL` in a browser is Node's |
 | `util.types.isAsyncFunction(fetch)`, a browser | `false` | `true`: the guest's `fetch` is an async function | `fetch` is a plain function that returns a promise |
-| `Object.keys(new Console(process.stdout))`, `util.inspect(Console)` | `log,info,debug,warn,…`, `[Function: Console]` | `log,info,debug,dir,…`, `[class Console]` | `runtime-js/console-subclass-overrides` |
+| `console._stdout`, `new Console(process.stdout)._stdout` | the stream | `undefined` | a console has Node's own `_stdout`, `_stderr`, `_times`, `_ignoreErrors` |
+| `console.dir.length`, `console.table.length`, `console.assert.length` | `0`: V8's inspector wraps the global console's methods | `2`, `2`, `1` | the global console's methods take `...args` |
 
 ## Question
 

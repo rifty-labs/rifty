@@ -43,24 +43,26 @@ const {
   ArrayIsArray,
   ArrayPrototypeUnshift,
   ErrorCaptureStackTrace,
+  FunctionPrototypeBind,
   MapPrototypeGet,
   MapPrototypeValues,
+  ObjectAssign,
   ObjectDefineProperty,
   ObjectKeys,
   ObjectPrototypeHasOwnProperty,
-  ObjectSetPrototypeOf,
   SafeMap,
 } = primordials as unknown as {
   ArrayIsArray(value: unknown): boolean;
   ObjectDefineProperty(target: object, key: PropertyKey, descriptor: object): object;
   ObjectKeys(value: object): string[];
-  ObjectSetPrototypeOf(target: object, prototype: object): object;
+  ObjectAssign(target: object, source: object): object;
+  FunctionPrototypeBind(method: unknown, receiver: object): object;
   ObjectPrototypeHasOwnProperty(value: unknown, key: PropertyKey): boolean;
   ArrayPrototypeUnshift(list: unknown[], value: unknown): number;
   MapPrototypeGet<V>(map: Map<unknown, V>, key: unknown): V | undefined;
   MapPrototypeValues<V>(map: Map<unknown, V>): Iterable<V>;
   ErrorCaptureStackTrace(target: object, above: unknown): void;
-  SafeMap: new <K, V>(entries: readonly (readonly [K, V])[]) => Map<K, V>;
+  SafeMap: new <K, V>(entries?: readonly (readonly [K, V])[]) => Map<K, V>;
 };
 const { ReflectApply } = primordials;
 
@@ -136,180 +138,175 @@ const isList = (value: unknown): boolean => ArrayIsArray(value) || isTypedArray(
 
 const MAX_GROUP_INDENTATION = 1000;
 
-/** Node's mark, read by `instanceof Console`: through a prototype or a Proxy too. */
-export const kIsConsole = Symbol('kIsConsole');
-export function markConsole(target: object): void {
-  ObjectDefineProperty(target, kIsConsole, {
+/** What Node keeps in the `_stdout`, `_times`, `kCounts`, … properties of a console. */
+interface ConsoleState {
+  readonly streams: ConsoleStreams;
+  readonly colorMode: unknown;
+  readonly inspectOptions: Map<unknown, InspectOptions> | undefined;
+  readonly groupIndentation: number;
+  indent: string;
+  readonly counts: Map<string, number>;
+  readonly times: Map<string, number>;
+}
+const kState = Symbol('kState');
+
+function hide(target: object, key: symbol, value: unknown, writable = true): void {
+  ObjectDefineProperty(target, key, {
     __proto__: null,
     configurable: true,
-    value: true,
-    writable: true,
+    value,
+    writable,
   } as object);
 }
 
-/** Set in `Console`'s static block: a console over streams no constructor argument names. */
-let consoleOver: (streams: ConsoleStreams) => Console;
+/** Node's mark, read by `instanceof Console`: through a prototype or a Proxy too. */
+export const kIsConsole = Symbol('kIsConsole');
+export function markConsole(target: object): void {
+  hide(target, kIsConsole, true);
+}
 
-export class Console {
-  #streams: ConsoleStreams;
-  #colorMode: unknown = 'auto';
-  #inspectOptions: Map<unknown, InspectOptions> | undefined;
-  #groupIndentation: number;
-  #indent = '';
-  #counts = new Map<string, number>();
-  #times = new Map<string, number>();
+/** Node's `kBindProperties`. */
+function bindState(
+  target: object,
+  streams: ConsoleStreams,
+  colorMode: unknown = 'auto',
+  inspectOptions?: Map<unknown, InspectOptions>,
+  groupIndentation = 2,
+): void {
+  hide(target, kState, {
+    streams,
+    colorMode,
+    inspectOptions,
+    groupIndentation,
+    indent: '',
+    counts: new SafeMap<string, number>(),
+    times: new SafeMap<string, number>(),
+  } satisfies ConsoleState);
+  markConsole(target);
+  hide(target, Symbol.toStringTag, 'console', false);
+}
 
-  static {
-    consoleOver = (streams) => {
-      const created = new Console({ write: () => undefined });
-      created.#streams = streams;
-      // Node's global console is a plain object that got the methods.
-      ObjectSetPrototypeOf(created, {});
-      return created;
-    };
-    // A bundler renames a class whose static block names it.
-    ObjectDefineProperty(Console, 'name', { __proto__: null, value: 'Console' } as object);
+function bindMethod(target: object, key: string, method: unknown): void {
+  const methods = target as Record<string, object>;
+  methods[key] = FunctionPrototypeBind(method, target);
+  ObjectDefineProperty(methods[key], 'name', { __proto__: null, value: key } as object);
+}
+
+function optionsOf(console: Console, name: StreamName): InspectOptions {
+  const { colorMode, inspectOptions, streams } = console[kState];
+  return inspectOptionsFor(colorMode, inspectOptions, streams.stream(name));
+}
+
+/** Node's `kFormatForStdout` / `kFormatForStderr`: one string as is, else formatted. */
+function format(console: Console, name: StreamName, args: readonly unknown[]): string {
+  if (args.length === 1 && typeof args[0] === 'string') return args[0];
+  // No spread: it reads the guest-replaceable array iterator (Node's console reads none).
+  const list: unknown[] = [optionsOf(console, name)];
+  for (let i = 0; i < args.length; i++) list[i + 1] = args[i];
+  return ReflectApply(formatWithOptions, undefined, list) as string;
+}
+
+/** Node's `kWriteToConsole`: the group indent on every line, then a newline. */
+function write(console: Console, name: StreamName, text: string): void {
+  const { indent, streams } = console[kState];
+  streams.write(name, `${indent ? indent + text.replaceAll('\n', `\n${indent}`) : text}\n`);
+}
+
+function logTime(console: Console, name: string, caller: string, data: readonly unknown[]): void {
+  const start = console[kState].times.get(name);
+  if (start === undefined) {
+    warn(`No such label '${name}' for ${caller}`);
+    return;
   }
+  const list: unknown[] = ['%s: %s', name, formatTime(performanceNow() - start)];
+  for (let i = 0; i < data.length; i++) list[i + 3] = data[i];
+  ReflectApply(console.log, console, list);
+}
 
-  static [Symbol.hasInstance](value: unknown): boolean {
-    return (value as Record<symbol, boolean>)[kIsConsole] as boolean;
-  }
+/** Node's order: `Object.keys` of a console shows it. */
+interface ConsoleMethods {
+  log(...args: unknown[]): void;
+  info(...args: unknown[]): void;
+  debug(...args: unknown[]): void;
+  warn(...args: unknown[]): void;
+  error(...args: unknown[]): void;
+  dir(value: unknown, options?: unknown): void;
+  time(label?: unknown): void;
+  timeEnd(label?: unknown): void;
+  timeLog(label?: unknown, ...data: unknown[]): void;
+  trace(...args: unknown[]): void;
+  assert(value?: unknown, ...message: unknown[]): void;
+  clear(): void;
+  count(label?: unknown): void;
+  countReset(label?: unknown): void;
+  group(...label: unknown[]): void;
+  groupEnd(): void;
+  table(data: unknown, properties?: unknown): unknown;
+  dirxml(...args: unknown[]): void;
+  groupCollapsed(...label: unknown[]): void;
+}
 
-  // Node's reads and checks, in its order (`lib/internal/console/constructor.js`).
-  constructor(options?: unknown, stderrArg?: unknown) {
-    ObjectDefineProperty(this, Symbol.toStringTag, {
-      __proto__: null,
-      configurable: true,
-      value: 'console',
-    } as object);
-    markConsole(this);
-    const opts = (
-      !options || typeof (options as Partial<WritableLike>).write === 'function'
-        ? { stdout: options, stderr: stderrArg }
-        : options
-    ) as Record<string, unknown>;
-    const { stdout, stderr = stdout, colorMode = 'auto', inspectOptions, groupIndentation } = opts;
-    const out = stdout as Partial<WritableLike> | null | undefined;
-    const err = stderr as Partial<WritableLike> | null | undefined;
-    if (!out || typeof out.write !== 'function') throw consoleWritableStream('stdout');
-    if (!err || typeof err.write !== 'function') throw consoleWritableStream('stderr');
-    if (colorMode !== 'auto' && colorMode !== true && colorMode !== false) {
-      throw invalidArgValue('colorMode', colorMode, "must be one of: 'auto', true, false");
-    }
-    if (groupIndentation !== undefined) {
-      if (typeof groupIndentation !== 'number')
-        throw invalidArgType('"groupIndentation" argument', 'of type number', groupIndentation);
-      const whole = Number.isInteger(groupIndentation);
-      if (!whole || groupIndentation < 0 || groupIndentation > MAX_GROUP_INDENTATION)
-        throw outOfRange(
-          'groupIndentation',
-          whole ? `>= 0 && <= ${MAX_GROUP_INDENTATION}` : 'an integer',
-          groupIndentation,
-        );
-    }
-    if (inspectOptions !== undefined) {
-      if (
-        inspectOptions === null ||
-        typeof inspectOptions !== 'object' ||
-        ArrayIsArray(inspectOptions)
-      ) {
-        throw invalidArgType('"options.inspectOptions" property', 'of type object', inspectOptions);
-      }
-      const map = (
-        isMap(inspectOptions)
-          ? inspectOptions
-          : new SafeMap([
-              [stdout, inspectOptions],
-              [stderr, inspectOptions],
-            ])
-      ) as Map<unknown, InspectOptions>;
-      for (const each of MapPrototypeValues(map)) {
-        if (each.colors !== undefined && opts.colorMode !== undefined) {
-          throw withCode(
-            new TypeError(
-              'Option "options.inspectOptions.color" cannot be used in combination with option "colorMode"',
-            ),
-            'ERR_INCOMPATIBLE_OPTION_PAIR',
-          );
-        }
-      }
-      this.#inspectOptions = map;
-    }
-    const streams = { stdout: out as WritableLike, stderr: err as WritableLike };
-    this.#streams = {
-      stream: (name) => streams[name],
-      write: (name, text) => streams[name].write(text),
-    };
-    this.#colorMode = colorMode;
-    this.#groupIndentation = typeof groupIndentation === 'number' ? groupIndentation : 2;
-  }
+export interface Console extends ConsoleMethods {
+  readonly [kState]: ConsoleState;
+}
 
-  #options(name: StreamName): InspectOptions {
-    return inspectOptionsFor(this.#colorMode, this.#inspectOptions, this.#streams.stream(name));
-  }
+const consoleMethods = {
+  log(...args) {
+    write(this, 'stdout', format(this, 'stdout', args));
+  },
 
-  /** Node's `kFormatForStdout` / `kFormatForStderr`: one string as is, else formatted. */
-  #format(name: StreamName, args: readonly unknown[]): string {
-    if (args.length === 1 && typeof args[0] === 'string') return args[0];
-    // No spread: it reads the guest-replaceable array iterator (Node's console reads none).
-    const list: unknown[] = [this.#options(name)];
-    for (let i = 0; i < args.length; i++) list[i + 1] = args[i];
-    return ReflectApply(formatWithOptions, undefined, list) as string;
-  }
+  info(...args) {
+    write(this, 'stdout', format(this, 'stdout', args));
+  },
 
-  /** Node's `kWriteToConsole`: the group indent on every line, then a newline. */
-  #write(name: StreamName, text: string): void {
-    const line = this.#indent ? this.#indent + text.replaceAll('\n', `\n${this.#indent}`) : text;
-    this.#streams.write(name, `${line}\n`);
-  }
+  debug(...args) {
+    write(this, 'stdout', format(this, 'stdout', args));
+  },
 
-  log = (...args: unknown[]): void => {
-    this.#write('stdout', this.#format('stdout', args));
-  };
+  warn(...args) {
+    write(this, 'stderr', format(this, 'stderr', args));
+  },
 
-  info = (...args: unknown[]): void => {
-    this.#write('stdout', this.#format('stdout', args));
-  };
+  error(...args) {
+    write(this, 'stderr', format(this, 'stderr', args));
+  },
 
-  debug = (...args: unknown[]): void => {
-    this.#write('stdout', this.#format('stdout', args));
-  };
-
-  dir = (value: unknown, options?: unknown): void => {
-    this.#write(
+  dir(value: unknown, options?: unknown) {
+    write(
+      this,
       'stdout',
       inspect(value, {
         customInspect: false,
-        ...this.#options('stdout'),
+        ...optionsOf(this, 'stdout'),
         ...(options as InspectOptions | undefined),
       }),
     );
-  };
+  },
 
-  // Node's `dirxml` is `log` itself (for non-DOM data).
-  dirxml = (...args: unknown[]): void => {
-    this.#write('stdout', this.#format('stdout', args));
-  };
+  time(label: unknown = 'default') {
+    const name = timerLabel(label);
+    if (this[kState].times.has(name)) warn(`Label '${name}' already exists for console.time()`);
+    else this[kState].times.set(name, performanceNow());
+  },
 
-  warn = (...args: unknown[]): void => {
-    this.#write('stderr', this.#format('stderr', args));
-  };
+  timeEnd(label: unknown = 'default') {
+    const name = timerLabel(label);
+    logTime(this, name, 'console.timeEnd()', []);
+    this[kState].times.delete(name);
+  },
 
-  error = (...args: unknown[]): void => {
-    this.#write('stderr', this.#format('stderr', args));
-  };
+  timeLog(label: unknown = 'default', ...data: unknown[]) {
+    logTime(this, timerLabel(label), 'console.timeLog()', data);
+  },
 
-  trace = ((): ((...args: unknown[]) => void) => {
-    // Its own reference: `installConsole` puts a forwarder at `this.trace`.
-    const trace = (...args: unknown[]): void => {
-      const err = { name: 'Trace', message: this.#format('stderr', args) } as Error;
-      ErrorCaptureStackTrace(err, trace);
-      this.error(err.stack);
-    };
-    return trace;
-  })();
+  trace(...args) {
+    const err = { name: 'Trace', message: format(this, 'stderr', args) } as Error;
+    // Its own reference: `this.trace` is a bound one, or the program's.
+    ErrorCaptureStackTrace(err, consoleMethods.trace);
+    this.error(err.stack);
+  },
 
-  assert = (value: unknown, ...message: unknown[]): void => {
+  assert(value: unknown, ...message: unknown[]) {
     if (value) return;
     if (message.length > 0 && typeof message[0] === 'string') {
       message[0] = `Assertion failed: ${message[0]}`;
@@ -317,70 +314,37 @@ export class Console {
       ArrayPrototypeUnshift(message, 'Assertion failed');
     }
     ReflectApply(this.warn, this, message);
-  };
+  },
 
-  group = (...label: unknown[]): void => {
-    if (label.length > 0) ReflectApply(this.log, this, label);
-    this.#indent += ' '.repeat(this.#groupIndentation);
-  };
-
-  // Node's `groupCollapsed` is `group` itself.
-  groupCollapsed = (...label: unknown[]): void => {
-    if (label.length > 0) ReflectApply(this.log, this, label);
-    this.#indent += ' '.repeat(this.#groupIndentation);
-  };
-
-  groupEnd = (): void => {
-    const next = this.#indent.length - this.#groupIndentation;
-    this.#indent = this.#indent.slice(0, Math.max(0, next));
-  };
-
-  count = (label: unknown = 'default'): void => {
-    const name = `${label}`;
-    const next = (this.#counts.get(name) ?? 0) + 1;
-    this.#counts.set(name, next);
-    this.log(`${name}: ${next}`);
-  };
-
-  countReset = (label: unknown = 'default'): void => {
-    // Node looks up the label as given: a number's counter is not found.
-    if (!this.#counts.delete(label as string)) warn(`Count for '${label}' does not exist`);
-  };
-
-  time = (label: unknown = 'default'): void => {
-    const name = timerLabel(label);
-    if (this.#times.has(name)) warn(`Label '${name}' already exists for console.time()`);
-    else this.#times.set(name, performanceNow());
-  };
-
-  timeEnd = (label: unknown = 'default'): void => {
-    const name = timerLabel(label);
-    this.#logTime(name, 'console.timeEnd()', []);
-    this.#times.delete(name);
-  };
-
-  timeLog = (label: unknown = 'default', ...data: unknown[]): void => {
-    this.#logTime(timerLabel(label), 'console.timeLog()', data);
-  };
-
-  #logTime(name: string, caller: string, data: readonly unknown[]): void {
-    const start = this.#times.get(name);
-    if (start === undefined) {
-      warn(`No such label '${name}' for ${caller}`);
-      return;
-    }
-    const list: unknown[] = ['%s: %s', name, formatTime(performanceNow() - start)];
-    for (let i = 0; i < data.length; i++) list[i + 3] = data[i];
-    ReflectApply(this.log, this, list);
-  }
-
-  clear = (): void => {
+  clear() {
     // Backing streams are not TTYs, so — like Node — nothing to clear.
-  };
+  },
+
+  count(label: unknown = 'default') {
+    const name = `${label}`;
+    const next = (this[kState].counts.get(name) ?? 0) + 1;
+    this[kState].counts.set(name, next);
+    this.log(`${name}: ${next}`);
+  },
+
+  countReset(label: unknown = 'default') {
+    // Node looks up the label as given: a number's counter is not found.
+    if (!this[kState].counts.delete(label as string)) warn(`Count for '${label}' does not exist`);
+  },
+
+  group(...label: unknown[]) {
+    if (label.length > 0) ReflectApply(this.log, this, label);
+    this[kState].indent += ' '.repeat(this[kState].groupIndentation);
+  },
+
+  groupEnd() {
+    const next = this[kState].indent.length - this[kState].groupIndentation;
+    this[kState].indent = this[kState].indent.slice(0, Math.max(0, next));
+  },
 
   // Node v24.16.0 `lib/internal/console/constructor.js` `table`. A Map or Set iterator's entries JS
   // cannot read without using them up: an empty table (compat process.md `console`).
-  table = (data: unknown, properties?: unknown): unknown => {
+  table(data: unknown, properties?: unknown) {
     if (properties !== undefined && !ArrayIsArray(properties)) {
       throw invalidArgType('"properties" argument', 'an instance of Array', properties);
     }
@@ -395,7 +359,7 @@ export class Console {
         depth: wide ? -1 : 0,
         maxArrayLength: 3,
         breakLength: Number.POSITIVE_INFINITY,
-        ...this.#options('stdout'),
+        ...optionsOf(this, 'stdout'),
       });
     };
     const final = (head: readonly string[], columns: readonly (readonly string[])[]): void =>
@@ -446,7 +410,114 @@ export class Console {
       columns.push(primitives);
     }
     return final(head, columns);
-  };
+  },
+} as ConsoleMethods & ThisType<Console>;
+consoleMethods.dirxml = consoleMethods.log;
+consoleMethods.groupCollapsed = consoleMethods.group;
+
+interface ConsoleConstructor {
+  new (options?: unknown, stderr?: unknown): Console;
+  (options?: unknown, stderr?: unknown): Console;
+  readonly prototype: Console;
+}
+
+/**
+ * Node v24.16.0 `lib/internal/console/constructor.js` `Console` (MIT): the methods stand on the
+ * prototype, and each console binds those it finds on itself, so a subclass's own win.
+ */
+export const Console = function (this: Console, options?: unknown, ...rest: unknown[]) {
+  if (new.target === undefined) return new Console(options, rest[0]);
+  let optionsMap: Map<unknown, InspectOptions> | undefined;
+  const opts = (
+    !options || typeof (options as Partial<WritableLike>).write === 'function'
+      ? { stdout: options, stderr: rest[0] }
+      : options
+  ) as Record<string, unknown>;
+  const { stdout, stderr = stdout, colorMode = 'auto', inspectOptions, groupIndentation } = opts;
+  const out = stdout as Partial<WritableLike> | null | undefined;
+  const err = stderr as Partial<WritableLike> | null | undefined;
+  if (!out || typeof out.write !== 'function') throw consoleWritableStream('stdout');
+  if (!err || typeof err.write !== 'function') throw consoleWritableStream('stderr');
+  if (colorMode !== 'auto' && colorMode !== true && colorMode !== false) {
+    throw invalidArgValue('colorMode', colorMode, "must be one of: 'auto', true, false");
+  }
+  if (groupIndentation !== undefined) {
+    if (typeof groupIndentation !== 'number')
+      throw invalidArgType('"groupIndentation" argument', 'of type number', groupIndentation);
+    const whole = Number.isInteger(groupIndentation);
+    if (!whole || groupIndentation < 0 || groupIndentation > MAX_GROUP_INDENTATION)
+      throw outOfRange(
+        'groupIndentation',
+        whole ? `>= 0 && <= ${MAX_GROUP_INDENTATION}` : 'an integer',
+        groupIndentation,
+      );
+  }
+  if (inspectOptions !== undefined) {
+    if (
+      inspectOptions === null ||
+      typeof inspectOptions !== 'object' ||
+      ArrayIsArray(inspectOptions)
+    ) {
+      throw invalidArgType('"options.inspectOptions" property', 'of type object', inspectOptions);
+    }
+    const map = (
+      isMap(inspectOptions)
+        ? inspectOptions
+        : new SafeMap([
+            [stdout, inspectOptions],
+            [stderr, inspectOptions],
+          ])
+    ) as Map<unknown, InspectOptions>;
+    for (const each of MapPrototypeValues(map)) {
+      if (each.colors !== undefined && opts.colorMode !== undefined) {
+        throw withCode(
+          new TypeError(
+            'Option "options.inspectOptions.color" cannot be used in combination with option "colorMode"',
+          ),
+          'ERR_INCOMPATIBLE_OPTION_PAIR',
+        );
+      }
+    }
+    optionsMap = map;
+  }
+  const keys = ObjectKeys(Console.prototype);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i] as string;
+    bindMethod(this, key, (this as unknown as Record<string, unknown>)[key]);
+  }
+  const streams = { stdout: out as WritableLike, stderr: err as WritableLike };
+  bindState(
+    this,
+    {
+      stream: (name) => streams[name],
+      write: (name, text) => streams[name].write(text),
+    },
+    colorMode,
+    optionsMap,
+    groupIndentation,
+  );
+} as unknown as ConsoleConstructor;
+ObjectDefineProperty(Console, 'name', { __proto__: null, value: 'Console' } as object);
+ObjectDefineProperty(Console, Symbol.hasInstance, {
+  __proto__: null,
+  value: (value: Record<symbol, unknown>) => value[kIsConsole],
+} as object);
+ObjectAssign(Console.prototype, consoleMethods);
+
+/**
+ * A console over streams no constructor argument names: as Node's global one
+ * (`lib/internal/console/global.js`), a plain object that got the methods.
+ */
+function consoleOver(streams: ConsoleStreams): Console {
+  const created = { __proto__: {} } as unknown as Console;
+  // Not of `Console.prototype`: a program run earlier in this realm may have changed it.
+  const keys = ObjectKeys(consoleMethods) as (keyof ConsoleMethods)[];
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i] as keyof ConsoleMethods;
+    bindMethod(created, key, consoleMethods[key]);
+  }
+  bindState(created, streams);
+  return created;
 }
 
 /** Node reads a timer's label twice: first for its trace event's name. */
@@ -582,7 +653,7 @@ export function globalConsole(sink: ConsoleSink): Console {
 
 // Node's module export is the default instance augmented with the `Console`
 // constructor as a property.
-const consoleModule = defaultConsole as Console & { Console: typeof Console };
+const consoleModule = defaultConsole as Console & { Console: ConsoleConstructor };
 consoleModule.Console = Console;
 
 export default consoleModule;
