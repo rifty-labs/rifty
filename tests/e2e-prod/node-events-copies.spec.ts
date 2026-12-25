@@ -145,7 +145,7 @@ result.then(outcome => console.log('ABORT', log.join(','), stream.destroyed, out
   await expectTerminalContains(page, 'VM_REWRITE true', 30_000);
   await expectTerminalContains(
     page,
-    '[rifty] node:vm is using the hardened-rewrite engine (opt-in)',
+    "[rifty] node:vm runs contexts in the page's own V8 (the 'rewrite' engine, opt-in)",
     10_000,
   );
 

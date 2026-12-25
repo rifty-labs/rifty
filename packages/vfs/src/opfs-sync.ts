@@ -12,7 +12,11 @@
 
 import { NotImplementedError, VfsError, linkAt } from './errors.ts';
 import { type FsSync, assertWriteRange, sliceReadRange } from './fs-sync.ts';
-import { OpfsDrainScheduler, type PersistOperation } from './opfs-drain-scheduler.ts';
+import {
+  type DrainTimers,
+  OpfsDrainScheduler,
+  type PersistOperation,
+} from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import {
   assertMissWalk,
@@ -124,6 +128,7 @@ export class OpfsFsSync implements FsSync {
       readonly ioReportTimeoutMs?: number;
       readonly replica?: ReplicaPersistence;
       readonly initialImage?: readonly ReplicaImage[];
+      readonly timers?: DrainTimers; // replica drain's; the realm's unless a test supplies a clock
     } = {},
   ) {
     if (!OpfsFsSync.isSupported()) {
@@ -138,27 +143,12 @@ export class OpfsFsSync implements FsSync {
     this.asyncSurface = paired ?? null;
     this.scheduler = new OpfsDrainScheduler(
       {
-        onReportTimeout: (operation) => {
-          this.ledger.recordOperation(
-            operation,
-            new Error(
-              `OPFS ${operation.op} did not settle within ${this.scheduler.reportTimeoutMs}ms`,
-            ),
-            true,
-          );
-        },
-        onBlockedBehindTimeout: (operation, blocker) => {
-          this.ledger.recordOperation(
-            operation,
-            new Error(
-              `OPFS ${operation.op} blocked behind timed out ${blocker.op} ${blocker.paths[0] ?? '/'}`,
-            ),
-            true,
-          );
-        },
+        bytesOf: (path) => this.content.get(path)?.byteLength ?? 0,
+        onTimeout: (operation, error) => this.ledger.recordOperation(operation, error, true),
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
+      options.timers,
     );
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());

@@ -3,6 +3,7 @@
  * terminal I/O and forwards listening IPC; a blocked caller's child is started here
  * and served by runtime-js. Physical project roots stay in bootstrap config.
  */
+import type { SignalName } from '@riftydev/io';
 import {
   type SpawnWorkerSpec,
   type WorkerProcessHandle,
@@ -220,6 +221,7 @@ export interface NodeChildHandle {
   send(message: unknown): unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
+  signalTree(signal: SignalName): unknown;
 }
 
 export interface NodeRunHooks {

@@ -268,6 +268,7 @@ export function createWorkbenchProjectRuntime(
             boot: (ctx, origin) =>
               child.boot({
                 signal: ctx.signal,
+                foreground: ctx.foreground,
                 process: ctx.process,
                 log: (chunk, stream) => ctx[stream].write(chunk),
                 params: {
@@ -471,7 +472,9 @@ export function createWorkbenchProjectRuntime(
     send,
     makeShell: (seed, sid) => makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid),
     prepareShell: originalNpm?.prepare,
-    beforeExit: options.publicationBarrier,
+    // A command's end admits what it gathered (ADR-0643), not waiting: back at the prompt its writes
+    // are in the commit in flight or queued right behind it, as before gathering.
+    beforeExit: () => options.publicationBarrier().finally(() => void options.authority.flush()),
     onPreviewReq: () => previews.publish(),
     onDevServerReq: () => previews.publishDev(),
     onDevConfig: () =>

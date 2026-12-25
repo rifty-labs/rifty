@@ -1,8 +1,8 @@
-import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
+import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { clearTimeout, setTimeout } from '@riftydev/runtime-js/builtins/timers';
 import { RIFTY_ACCOUNT, type ToolchainCommandInput } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import {
   NPM_SCRIPT_ENV_PACKAGE,
@@ -13,6 +13,12 @@ import '@riftydev/runtime-js';
 
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
 const decoder = new TextDecoder();
+
+// The realm's active process, which the no-COI worker has (`installRuntimeGlobals`): an entry
+// throw is fatal there (none of the program's timers runs after it), not left to the drain (#935).
+beforeAll(() => {
+  installProcessGlobals();
+});
 
 afterEach(() => {
   if (nativeProcess) Object.defineProperty(globalThis, 'process', nativeProcess);
@@ -228,6 +234,8 @@ describe('no-COI invocation command', () => {
   });
 
   it.each([
+    // A natural end's red here (the 20 ms timer runs while the drain confirms idleness) is
+    // backlog `runtime-js/node-eval-unref-timer-fires-during-drain`, not this harness.
     ['setTimeout', ''],
     ['setInterval', ''],
     ['setTimeout', "throw new Error('entry failed')"],
@@ -246,6 +254,22 @@ describe('no-COI invocation command', () => {
       status: 'exited',
       exitCode: ending === '' ? 0 : 1,
     });
+    expect(fs.existsSync('/project/escaped.txt')).toBe(false);
+    await run('sleep 0.05');
+    expect(fs.existsSync('/project/escaped.txt')).toBe(false);
+  });
+
+  it('does not let a 1 ms unref setTimeout run after an entry throw', async () => {
+    // Due before the drain's first turn: only the throw's own end keeps it in — Node exits inside
+    // TriggerUncaughtException and runs no timer (#935).
+    const { fs, run } = fixture({
+      '/project/unref.cjs': `
+        const timers = require('node:timers');
+        timers.setTimeout(() => require('node:fs').writeFileSync('/project/escaped.txt', 'late'), 1).unref();
+        throw new Error('entry failed');
+      `,
+    });
+    expect(await run('node unref.cjs')).toMatchObject({ status: 'exited', exitCode: 1 });
     expect(fs.existsSync('/project/escaped.txt')).toBe(false);
     await run('sleep 0.05');
     expect(fs.existsSync('/project/escaped.txt')).toBe(false);
@@ -393,7 +417,8 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     });
     expect(await run("npm run build -- 'two words'", { cwd: '/project/sub' })).toMatchObject({
       exitCode: 0,
-      stdout: '> echo pre\npre\n> cli \'two words\'\n["two words"]\n> echo post\npost\n',
+      stdout:
+        '\n> prebuild\n> echo pre\n\npre\n\n> build\n> cli two words\n\n["two words"]\n\n> postbuild\n> echo post\n\npost\n',
     });
     const denied = await run('npm --prefix /project run build', {
       project: { root: '/project', allowedCommands: ['npm'] },
@@ -417,7 +442,8 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     });
     expect(await run('npm test')).toMatchObject({
       exitCode: 1,
-      stdout: '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
+      stdout:
+        '\n> test\n> echo "Error: no test specified" && exit 1; echo no\n\nError: no test specified\n',
       stderr: '',
     });
   });

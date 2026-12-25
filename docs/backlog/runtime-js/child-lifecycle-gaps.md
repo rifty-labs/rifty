@@ -180,6 +180,12 @@ Blob stream and a chain of 100 callback `fs.readFile` calls on a one-byte
 file can also lose their final output. Each left one root ref at child
 close. Global and `node:timers` callback timeouts (30 ms) still printed.
 `node:timers/promises` lost output even with a synchronous start.
+Its functions (`timers.promises` is the same object) use the parent's timers, PR #1532 review, in-process, Node 24.16.0:
+`setTimeout(30, 'held').then(console.log)` prints nothing (Node `held`); after `setImmediate().then(write); process.exit(0)`
+`write` runs (Node: not); `util.promisify(setImmediate)('ok')` ends the child with a `TypeError` (Node resolves `ok`).
+Fix: one `timers/promises` object per child over its `createTimerScope`.
+A same-realm child's pending `setImmediate` also holds the parent (`holdLoop` counts both): after `spawn('node', …).unref()` of
+a child that queues immediates for 400 ms, the parent's unref'd 100 ms timer fires (Node: not; the child's `setTimeout` does not hold it).
 
 Explicit exit is separate. With the same server, start `r.text()` in
 the fetch reaction, chain a request to `/late` on success and schedule

@@ -28,6 +28,7 @@ import {
   rootFds,
   writerOf,
 } from './fds.ts';
+import { runForegroundSh } from './foreground-sh.ts';
 import { tell } from './job-builtins.ts';
 import { type Job, Jobs, programOf } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
@@ -43,6 +44,7 @@ import type { ShLine } from './sh-invocation.ts';
 import { Exit, Jump, Return, State } from './shell-state.ts';
 import type {
   CommandContext,
+  ForegroundSignals,
   ProcessExit,
   ShellCommand,
   ShellCommandResult,
@@ -172,6 +174,8 @@ export interface RunOptions {
   readonly stdin?: CommandContext['stdin'];
   /** The terminal's line discipline when {@link stdin} reads it (ADR-0619). */
   readonly terminalInput?: TerminalInput;
+  /** The terminal's signals to this run's foreground programs. */
+  readonly foreground?: ForegroundSignals;
   /** The process this shell is, when it is not the terminal's own. */
   readonly process?: number;
   /** The host's own mark of this run, handed to its commands as is, however late they start. */
@@ -528,7 +532,7 @@ export class Shell {
     const jobFds = new Map(fds).set(0, NULL_FD);
     const abort = abortRace(controller.signal);
     const scope: Scope = {
-      options: { ...options, awaitAbortSettlement: true },
+      options: { ...options, foreground: undefined, awaitAbortSettlement: true },
       display,
       signal: controller.signal,
       race: abort.race,
@@ -579,21 +583,13 @@ export class Shell {
     const shell = this.fork(ctx.cwd, { ...ctx.env }, sh.zero ?? ctx.argv0 ?? 'sh', sh);
     try {
       // The line runs on this command's terminal: its cancel, TTY and size.
-      const result = await shell.run(line, {
-        onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
-        signal: ctx.signal,
-        isTTY: ctx.isTTY,
-        stderrIsTTY: ctx.stderrIsTTY,
-        cols: ctx.cols,
-        rows: ctx.rows,
-        stdin: ctx.stdin,
-        ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
-        terminal: ctx.terminal,
-        ...(ctx.process ? { process: ctx.process.pid } : {}),
-        hostRun: ctx.hostRun,
-        awaitAbortSettlement: true,
+      return await runForegroundSh(ctx, async (scope) => {
+        const result = await shell.run(line, {
+          onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
+          ...scope,
+        });
+        return result.exit;
       });
-      return result.exit;
     } finally {
       await shell.dispose();
     }
@@ -675,6 +671,7 @@ export class Shell {
       stdin: stdin?.reader,
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
+      foreground: options.foreground,
       ...process,
       hostRun: options.hostRun,
       fileSystem: this.fileSystem,

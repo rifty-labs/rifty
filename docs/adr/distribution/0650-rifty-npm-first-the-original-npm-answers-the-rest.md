@@ -44,7 +44,6 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
 
 - The original reads rifty's tree: substitutes show in `ls`, `sbom`, `explain`
   (`docs/public/compat/package-tooling.md`).
-- Two script runners print different banners (`backlog/npm-client/npm-run-script-banner`).
 - A no-COI sandbox fetches the image again after a typed original command: its Worker is replaced
   (ADR-0581). HTTP caching is the host's.
 

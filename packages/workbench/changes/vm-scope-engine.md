@@ -1,0 +1,1 @@
+- New asset `vm-engine.js` (11 KB gzipped) beside the worker chunks: serve it with them, as `zlib.wasm`. A program's first `node:vm` context on the `rewrite` engine reads it.

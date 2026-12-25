@@ -74,7 +74,7 @@ export function isHttpToken(value: string): boolean {
   return TOKEN.test(value);
 }
 
-export function headersSent(verb: 'set' | 'remove' | 'append' | 'write'): Error {
+function headersSent(verb: 'set' | 'remove' | 'append'): Error {
   return nodeError(
     new Error(`Cannot ${verb} headers after they are sent to the client`),
     'ERR_HTTP_HEADERS_SENT',
@@ -100,11 +100,6 @@ export function validateValue(name: string, value: unknown): void {
       'ERR_INVALID_CHAR',
     );
   }
-}
-
-export function validateReason(reason: string): void {
-  if (INVALID_HEADER_CHAR.test(reason))
-    throw nodeError(new TypeError('Invalid character in statusMessage'), 'ERR_INVALID_CHAR');
 }
 
 function validateString(value: unknown, name: string): asserts value is string {

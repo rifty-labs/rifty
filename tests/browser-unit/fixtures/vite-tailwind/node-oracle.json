@@ -1,0 +1,9 @@
+{
+  "source": "node v24.16.0, npm 11: npm ci (the scenario's lock), npm run build (tsc -b && vite build)",
+  "dist": {
+    "dist/assets/index-D0JlI5TE.js": "a15a2f97fc720b65e2be59d0b7a28257990f3e31c55d4aea775169196501d030",
+    "dist/assets/index-hod4USOx.css": "0ec5f25716cb58c53677fea84e5ae41809ff82cd1a8b6ae5294567057bf60034",
+    "dist/favicon.svg": "61bc9a161de58248288e6905425d7180f0624c2865007b97d763fdac12043a66",
+    "dist/index.html": "655fcc75908deff18fa1dde0587336644ac75e577425b6a2e0c13bf5b99e7a61"
+  }
+}
