@@ -94,3 +94,23 @@ matching hidden lock takes precedence once published.
 A missing version, integrity failure or wrong CLI output fails installation.
 No hardlink, platform binary, wrapper edit or lock entry for the twin.
 Remove the adaptation when the upstream installer supports this platform.
+
+## TypeScript 7
+
+Microsoft publishes `@typescript/typescript-wasip1-wasm` with every release since 7.1.1-rc, from
+`typescript`'s commit, outside its `optionalDependencies`. Range `^7.1.2`: no build exists for 7.0,
+prereleases stay out.
+
+- Redirect `lib/tsc.js`, not `getExePath.js`: the first is the launcher itself, the same bytes in
+  7.1.1-rc, 7.1.2 and 7.2.0-dev; the second changed between rc and release.
+- The twin ships a program and no command. Its entry's source is rifty's (the lightningcss twin's
+  way): run `lib/tsc.wasm` under `node:wasi` in this process. `lib/tsc.js` does the same to its
+  platform binary, by `process.execve`.
+- Rejected: an install-time recipe (a second mechanism for the original npm, and a lock that is not
+  npm's); admitting the wasm package as the platform's (`typescript` never names it, so npm would
+  not install it).
+- `FORCE_COLOR` when stdout is a terminal and nothing says otherwise: Go's wasip1 cannot ask.
+- 14 MB packed, 58 MB unpacked: this rule's size limit is 128 MB, others keep 32. Without COI only a
+  launch of `tsc` prepares it, not every program beside an installed typescript.
+
+Remove when `typescript` picks the wasm build itself on a platform without a binary.

@@ -32,6 +32,30 @@ export async function entryAt(
   return null;
 }
 
+/**
+ * The commit of tree `after` adds, moves or removes a submodule. One a file takes the place of does
+ * not count: a restore of that file brings it back.
+ */
+export async function changesSubmodule(
+  g: Git,
+  before: string | undefined,
+  after: string | undefined,
+): Promise<boolean> {
+  const entriesOf = async (oid: string | undefined) => {
+    const tree = oid === undefined ? undefined : await g.show(oid);
+    return new Map(tree?.type === 'tree' ? tree.entries.map((e) => [e.path, e]) : []);
+  };
+  const [old, now] = [await entriesOf(before), await entriesOf(after)];
+  for (const name of new Set([...old.keys(), ...now.keys()])) {
+    const [a, b] = [old.get(name), now.get(name)];
+    if (a?.oid === b?.oid) continue;
+    if (b?.type === 'commit' || (a?.type === 'commit' && b?.type !== 'blob')) return true;
+    const [from, to] = [a, b].map((e) => (e?.type === 'tree' ? e.oid : undefined));
+    if ((from ?? to) && (await changesSubmodule(g, from, to))) return true;
+  }
+  return false;
+}
+
 export const sameEntry = (a: TreeEntry | null, b: TreeEntry | null): boolean =>
   a === null || b === null ? a === b : a.mode === b.mode && bytesEqual(a.bytes, b.bytes);
 

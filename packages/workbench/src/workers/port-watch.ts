@@ -6,6 +6,31 @@
  * the owner (`[]` included — that is how `server.close()` reads as stopped
  * without a process exit). Event-sourced — no polling.
  */
+import { atGuestDeath } from '@riftydev/kernel/internal';
+import { dispatchToPort, leaveRealm, releasePort, serveCrossRealmPreview } from '@riftydev/net';
+
+/**
+ * The preview of the program's `port`, until the returned call. A program dead of a signal gives the
+ * port up, as Linux closes its socket, though its realm stays for its children: they are refused, and
+ * the requests it had taken are reset.
+ */
+export function serveProgramPort(port: number, scope: string | undefined): () => void {
+  const stop = serveCrossRealmPreview(
+    port,
+    async (request) => dispatchToPort(port, request),
+    scope === undefined ? {} : { scope },
+  );
+  const forget = atGuestDeath(() => {
+    stop();
+    releasePort(port); // Its run lives on, and with it the port in the table (ADR-0671).
+    leaveRealm();
+  });
+  return () => {
+    forget();
+    stop();
+  };
+}
+
 export interface PortWatchDeps {
   readonly listPorts: () => number[];
   /** Subscribe to net-registry changes (onRegistryChange); returns unsubscribe. */
@@ -14,10 +39,7 @@ export interface PortWatchDeps {
   readonly servePreview: (port: number) => () => void;
   /** Post the FULL current port set to the owner. */
   readonly post: (ports: number[]) => void;
-  /**
-   * Bridges already wired before the watch began (initial listen). A no-op
-   * teardown marks a bridge owned elsewhere (e.g. the dev-boot stop handle).
-   */
+  /** Bridges already wired before the watch began (initial listen). */
   readonly served?: Map<number, () => void>;
 }
 

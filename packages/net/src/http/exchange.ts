@@ -6,16 +6,13 @@ import { type HttpExchange, type HttpExchangeRequest, isLoopbackUrl } from '@rif
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
+import { connRefusedError } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
 import { fetchHttp } from './registry-route.ts';
-import { connRefusedError } from './server.ts';
 
-// Bounded ownership-probe window for a cross-realm loopback miss (ADR-0180): an
-// owning realm's `accept` is one BroadcastChannel round-trip away (single-digit
-// ms), so this is generous headroom; no `accept` within it, and no realm holding
-// the port's lock → ECONNREFUSED. The no-listener case pays this latency vs Node's instant refuse (ADR-0180 accepts
-// it — loopback-only, in-browser).
-const CROSS_REALM_PROBE_MS = 500;
+// How often a client asks who holds its port. Without a table of ports, and no realm holding this one:
+// one that has just begun to listen may still accept within it, then ECONNREFUSED (ADR-0180).
+export const CROSS_REALM_PROBE_MS = 500;
 
 /** The address a refused connection names. */
 export function loopbackAddress(hostname: string): string {

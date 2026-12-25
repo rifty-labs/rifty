@@ -69,6 +69,7 @@ before the listeners (`fs-io-submitted.ts`: every submitted request completes, n
 exit does not undo it; Node joins its pool only at the real exit. The tick/microtask order is not placed.
 Pinned: node-file COI `exit-output-seal-called-off-{worker,plain}`.
 2026-12-16 (#828): joining only at termination restores both `io` lines with and without a Worker. The tick still follows the microtask.
+2026-12-24 (ADR-0664): the tick runs first on COI, both rows equal Node.
 
 ## Next
 

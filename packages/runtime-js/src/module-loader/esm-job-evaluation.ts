@@ -28,8 +28,10 @@ import {
   type PreparedEsm,
 } from './esm-job-types.ts';
 import { routeConstructor } from './function-import-routing.ts';
+import { dynamicImportAttributes } from './import-attributes.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
 import { guestFunction } from './realm-function.ts';
+import { moduleKey } from './resolved-module-read.ts';
 import { withStackRemapping } from './source-maps.ts';
 
 /** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
@@ -69,7 +71,7 @@ export function evaluateAsyncJob(
     const suspendedDependencies: Promise<void>[] = [];
     for (const dependency of prepared.dependencies) {
       if (dependency.resolved.kind === 'esm') {
-        const record = deps.registry.get(dependency.resolved.id);
+        const record = deps.registry.get(moduleKey(dependency.resolved));
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (child.phase === 'evaluating' && stack.has(child)) {
@@ -209,7 +211,7 @@ export function evaluateSyncJob(
     for (const dependency of prepared.dependencies) {
       let namespace: Record<string, unknown>;
       if (dependency.resolved.kind === 'esm') {
-        const record = deps.registry.get(dependency.resolved.id);
+        const record = deps.registry.get(moduleKey(dependency.resolved));
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (stack.has(child)) {
@@ -250,7 +252,7 @@ function primeImportNamespaces(job: EsmJob, deps: EsmLoaderDeps): void {
   for (const dependency of job.prepared?.dependencies ?? []) {
     if (namespaces.has(dependency.specifier)) continue;
     if (dependency.resolved.kind === 'esm') {
-      const record = deps.registry.get(dependency.resolved.id);
+      const record = deps.registry.get(moduleKey(dependency.resolved));
       if (record) namespaces.set(dependency.specifier, record.exports);
       continue;
     }
@@ -322,17 +324,24 @@ function factoryArguments(
     return namespace;
   };
   // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
+  const dynamicImport = async (
+    specifier: unknown,
+    options?: unknown,
+  ): Promise<Record<string, unknown>> => {
     importStarted();
     try {
-      const dependency = deps.resolve(toDynamicImportSpecifier(specifier), resolved.id, true);
+      const name = toDynamicImportSpecifier(specifier);
+      const attributes = dynamicImportAttributes(options);
+      const dependency = deps.resolve(name, resolved.id, true, resolved, attributes);
       return (await deps.loadAsyncResolved(dependency)).namespace;
     } finally {
       importSettled();
     }
   };
-  const assetPath = (specifier: string): string => deps.resolve(specifier, resolved.id, true).id;
+  const assetPath = (specifier: string): string =>
+    deps.resolver.resolve(specifier, { fromFile: resolved.id, esm: true }).id;
   const metaResolve = (specifier: string, ...parent: unknown[]): string => {
+    if (deps.hooks?.active) return deps.hooks.resolveUrl(`${specifier}`, resolved, parent[0]);
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
@@ -350,7 +359,7 @@ function factoryArguments(
     resolved.url ?? fileURLFromResolvedPath(resolved.id).href,
     dirname(resolved.id),
     resolved.id,
-    deps.isNodeMain?.(resolved.id) === true,
+    deps.isNodeMain?.(moduleKey(resolved)) === true,
     assetPath,
     metaResolve,
     routeConstructor(HostFunction, 'function', dynamicImport, resolved.id, guestFunction),

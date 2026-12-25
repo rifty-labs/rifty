@@ -1,0 +1,105 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "50f8041b97219716eca6c67b51f32f0a8e3aad19183dc9dc8f9aab7776a2a2b2",
+  "sources": {
+    "lib/_http_common.js": "8d30323f5a0b01cb521de0ddde56ed374c063171f8346d0992ba653f36741879",
+    "lib/internal/http.js": "7a86d4f6f127f9856815f7567bfeaadb548460dcaa1aabc66dc5efc44aafe2cd",
+    "lib/_http_outgoing.js": "0b48810dfa356de9cf82604443317e0f3bcf07e7d724ff80132cdca57d94c0c4",
+    "lib/_http_incoming.js": "24c177fb6151c5b0131cb1658d1c9f0107b8137630b15be20401fb0f76a605c3",
+    "lib/_http_server.js": "37f7054bf28aa99ee5b9a661fbbdee6afb2dc6594fb5da654ded3135d1331fed",
+    "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  },
+  "modules": {
+    "_http_common": "selected",
+    "_http_incoming": "whole",
+    "_http_outgoing": "whole",
+    "_http_server": "selected",
+    "internal/http": "selected",
+    "internal/util": "selected"
+  },
+  "bindings": {
+    "buffer": [
+      "Buffer"
+    ],
+    "diagnostics_channel": [
+      "channel"
+    ],
+    "events": [
+      "captureRejectionSymbol"
+    ],
+    "internal/abort_controller": [
+      "AbortController"
+    ],
+    "internal/assert": [],
+    "internal/async_hooks": [
+      "defaultTriggerAsyncIdScope",
+      "symbols"
+    ],
+    "internal/constants": [
+      "CHAR_LOWERCASE_B",
+      "CHAR_LOWERCASE_E"
+    ],
+    "internal/errors": [
+      "ConnResetException",
+      "codes",
+      "hideStackFrames"
+    ],
+    "internal/perf/observe": [
+      "hasObserver",
+      "startPerf",
+      "stopPerf"
+    ],
+    "internal/streams/state": [
+      "getDefaultHighWaterMark"
+    ],
+    "internal/timers": [
+      "setUnrefTimeout"
+    ],
+    "internal/util/debuglog": [
+      "debuglog"
+    ],
+    "internal/util/types": [
+      "isUint8Array"
+    ],
+    "internal/validators": [
+      "validateBoolean",
+      "validateFunction",
+      "validateInteger",
+      "validateLinkHeaderValue",
+      "validateObject",
+      "validateString"
+    ],
+    "stream": [
+      "Readable",
+      "call",
+      "finished",
+      "prototype"
+    ]
+  },
+  "internalBindings": [
+    "trace_events"
+  ],
+  "hostGlobals": [
+    "Symbol",
+    "undefined"
+  ],
+  "primordials": [
+    "Array",
+    "ArrayIsArray",
+    "Date",
+    "MathFloor",
+    "ObjectDefineProperty",
+    "ObjectFreeze",
+    "ObjectGetOwnPropertyDescriptor",
+    "ObjectHasOwn",
+    "ObjectKeys",
+    "ObjectSetPrototypeOf",
+    "ObjectValues",
+    "SafeSet",
+    "Symbol",
+    "SymbolPrototypeGetDescription",
+    "Uint8Array"
+  ]
+}

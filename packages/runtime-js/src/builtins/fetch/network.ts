@@ -4,6 +4,7 @@ import {
   isLoopbackUrl,
   primordials,
 } from '@riftydev/io';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { commandHttpEnd } from '../../internal/command-http.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
@@ -336,6 +337,7 @@ function holdNetwork(
   request?: Request,
   lifetime?: 'socket',
 ): Promise<Response> {
+  assertGuestAlive();
   let child = lifetime ? undefined : sameRealmCallbacks();
   const root = !lifetime && !child;
   const end = child?.end;

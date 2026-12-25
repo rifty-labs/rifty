@@ -5,7 +5,7 @@
  * The host supplies command lookup and sh (ADR-0595). A shell's nested
  * commands re-enter here through spawnUnder with private stdio pipes.
  */
-import { createChildOutput } from '@riftydev/kernel/internal';
+import { assertGuestAlive, createChildOutput } from '@riftydev/kernel/internal';
 
 import { NotImplementedError } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
@@ -117,6 +117,7 @@ function spawnProcess(
   args: string[],
   opts: StartOptions,
 ): ChildProcess {
+  assertGuestAlive();
   // `node` by name is found on `PATH` (spawnCommand); fork skips the search.
   const node =
     executable === NODE_PROCESS_IDENTITY.execPath ||
@@ -246,6 +247,7 @@ function spawnHostProgram(
       // (declared, ADR-0619). `startHostProcess` gives every read a signal.
       read: (signal = new AbortController().signal, length = 64 * 1024) =>
         inherited.read(signal, length).catch(() => null),
+      ready: inherited.ready,
     },
   );
   const child = new ChildProcess(childStart, proc.handle, null, {

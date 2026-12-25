@@ -34,7 +34,8 @@ flattened to an object, a server process's death unseen.
    answers (`registerPort`), so a no-COI
    child's server is reachable too while its process lives.
 4. **A dead realm.** A killed Worker says nothing; its Web Locks go (`realm-life.ts`, ADR-0644). The
-   server waits for its client's lock, the client asks for its server's every 500 ms: `ECONNRESET`.
+   server waits for its client's lock, the client asks for its server's every 500 ms: `ECONNRESET`. A
+   program dead of a signal whose realm stays for its children lets that lock go (`leaveRealm`).
    Not both waiting: Node 24.16 spins a core while two threads each wait for a lock. The server
    hears its client until its connection closed, also after the answer: a head can go out alone. A
    heartbeat was rejected: a realm in synchronous code (`execSync`, a build) is alive and silent.
@@ -51,15 +52,15 @@ flattened to an object, a server process's death unseen.
 - A guest cannot reach a dev server on the user's machine by `localhost`; Node on that machine
   could. The guest's `localhost` is the project, as in a container; the host is reachable under
   another name (tests: `outside.localhost`).
-- A refused connection takes the 500 ms probe (ADR-0180), where Node's is immediate. Silence alone
-  refuses nothing: the owner holds a Web Lock while its port is bound, so a server busy in
-  synchronous code (a build) for longer than the probe is waited for, as its backlog is in Node.
-  As ADR-0180's amendment has it, the client asks the lock every 500 ms until it is accepted, and
-  the holder by a `probe` frame: a holder that let go, or one that took the port over and never heard
-  the request, is `read ECONNRESET`. Rejected: one waiting request for the lock instead of the
+- Silence refuses nothing: the table of ports (ADR-0671), in no-COI a Web Lock, tells who holds the
+  port, so a server busy in synchronous code (a build) is waited for, as its backlog is in Node. The
+  client asks for the holder every 500 ms until it is accepted, and the holder by a `probe` frame. One
+  that let go is `read ECONNRESET`; the run that has the port but never heard the request (it opened
+  its channel after) gets it again, as in ADR-0671; without the table that is a reset too. Nobody
+  there: `ECONNREFUSED`, at once with the table, after 500 ms without. Rejected: one waiting request for the lock instead of the
   questions. Node 24.16 never grants it when the thread that holds the lock is terminated.
-- A request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one from
-  another realm inside that 100 ms window is refused, where Node has bound already.
+- no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
+  from another realm inside that 100 ms window is refused, where Node has bound already.
 - Not carried: undici's 300 s header and body timeouts, its connection pool, `upgrade`/`connect`
   (`undici.upgrade`), `FormData`/`Blob` bodies of `undici.request` (`undici.request.body`).
 

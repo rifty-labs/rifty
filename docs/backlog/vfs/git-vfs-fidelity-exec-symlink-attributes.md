@@ -23,7 +23,7 @@ Left:
   `revert`'s clean check is as blind: a content commit then `chmod 755 f`, `git revert HEAD` —
   git 2.43 exits 128 ("Your local changes … would be overwritten by merge: f"), `f` kept; rifty
   reverts and puts back `100644` (declared row: `packages/shell/tests/git-links.test.ts`).
-- `writeWorktreeEntry`: any other mode (e.g. `160000` gitlink) →
+- `placeEntry`: any other mode →
   `NotImplementedError('git.worktree.mode')`.
 - `.gitattributes` (`text`, `eol`, clean/smudge): absent (compat git.md ❌) — apply the subset
   or reject loudly; parity against real git tree SHA for CRLF-normalized files.

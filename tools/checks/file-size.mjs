@@ -49,7 +49,7 @@ const NON_PROD_RE = /\.(?:test|spec|fault|contract)\.[cm]?[jt]sx?$|\.d\.ts$/;
  *  {@link THRESHOLD} is deleted. Burn-down plan:
  *  `docs/backlog/toolchain-build/oversized-source-burndown.md`. */
 export const BASELINE = [
-  { file: 'packages/shell/src/commands/git.ts', max: 3064 },
+  { file: 'packages/shell/src/commands/git.ts', max: 2544 },
   { file: 'packages/workbench/src/workers/playground-project-authority.ts', max: 2356 },
   { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1942 },
   { file: 'packages/terminal/src/terminal.ts', max: 1941 },
@@ -70,13 +70,12 @@ export const BASELINE = [
   { file: 'packages/kernel/src/process-manager.ts', max: 1159 },
   { file: 'packages/runtime-js/src/builtins/fs.ts', max: 1158 },
   { file: 'packages/npm-client/src/internal/shadow/planner.ts', max: 1123 },
-  { file: 'packages/git/src/git.ts', max: 1118 },
   { file: 'packages/workbench/src/workbench/internal/typescript-relay-client.ts', max: 1083 },
   { file: 'apps/playground/src/components/FileExplorer.tsx', max: 1043 },
-  { file: 'packages/runtime-js/src/builtins/vm/rewrite-engine.ts', max: 1021 },
   { file: 'packages/runtime-js/src/builtins/fs-streams.ts', max: 1016 },
   { file: 'packages/workbench/src/glue/pty-client.ts', max: 999 },
   { file: 'packages/runtime-js/src/builtins/process.ts', max: 995 },
+  { file: 'packages/git/src/git.ts', max: 991 },
   { file: 'apps/playground/src/templates/socket-lab.ts', max: 968 },
   { file: 'packages/runtime-js/src/module-loader/resolver.ts', max: 953 },
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },

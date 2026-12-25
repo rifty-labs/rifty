@@ -3,7 +3,7 @@
  * wrote is there while it is blocked. A terminal behind it stays the creator's, asked on demand.
  */
 
-import { deferTask } from '@riftydev/io';
+import { type StdinState, deferTask } from '@riftydev/io';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import { registerWorkerInput } from './worker-stdin-rpc.ts';
 import {
@@ -17,13 +17,16 @@ import {
 export type InputToHost =
   | { readonly type: 'write'; readonly bytes: Uint8Array }
   | { readonly type: 'end' }
-  | { readonly type: 'source'; readonly attached: boolean }
+  | { readonly type: 'source'; readonly attached: boolean; readonly file?: true }
+  /** The answer to one `poll`; `undefined`: the source failed. */
+  | { readonly type: 'polled'; readonly state: StdinState | undefined }
   /** The answer to one `want`; `undefined`: the source failed. */
   | { readonly type: 'sourced'; readonly bytes: Uint8Array | null | undefined };
 
 export type InputToCreator =
   | { readonly type: 'room'; readonly bytes: number }
   | { readonly type: 'input-closed' }
+  | { readonly type: 'poll' }
   | { readonly type: 'want'; readonly length: number }
   | { readonly type: 'unwant' };
 
@@ -54,6 +57,7 @@ export class HostedInput implements Pick<WorkerInput, 'write' | 'end' | 'attach'
   accept(frame: InputToCreator): void {
     if (frame.type === 'input-closed') this.close();
     else if (frame.type === 'unwant') this.#pull?.abort();
+    else if (frame.type === 'poll') void this.#poll();
     else if (frame.type === 'want') void this.#ask(frame.length);
     else {
       this.#room += frame.bytes;
@@ -86,7 +90,7 @@ export class HostedInput implements Pick<WorkerInput, 'write' | 'end' | 'attach'
     if (this.#source) throw new Error('worker stdin: second source');
     const attached = { from: source, fail };
     this.#source = attached;
-    this.#tell({ type: 'source', attached: true });
+    this.#tell({ type: 'source', attached: true, file: source.file });
     return () => {
       if (this.#source !== attached) return;
       this.#source = null;
@@ -118,6 +122,16 @@ export class HostedInput implements Pick<WorkerInput, 'write' | 'end' | 'attach'
     write.done();
   }
 
+  async #poll(): Promise<void> {
+    let state: StdinState | undefined;
+    try {
+      state = this.#source ? await this.#source.from.ready?.() : 'none';
+    } catch {
+      // Told as a failure.
+    }
+    this.#tell({ type: 'polled', state });
+  }
+
   async #ask(length: number): Promise<void> {
     const source = this.#source;
     const pull = new AbortController();
@@ -142,8 +156,12 @@ export function hostInput(
   tell: (frame: InputToCreator) => void,
 ): { accept(frame: InputToHost): void; dispose(): void } {
   let closed = false;
+  /** The one question at the creator, and all who ask meanwhile. */
+  let polling: Promise<StdinState> | undefined;
+  let polled: ((state: StdinState | undefined) => void) | undefined;
   const { input, dispose } = registerWorkerInput(dispatcher, context, notify, () => {
     closed = true;
+    polled?.('none');
     tell({ type: 'input-closed' });
   });
   const queue: (Uint8Array | null)[] = [];
@@ -175,15 +193,32 @@ export function hostInput(
         signal.addEventListener('abort', () => tell({ type: 'unwant' }), { once: true });
         tell({ type: 'want', length });
       }),
+    ready() {
+      polling ??= new Promise((resolve, reject) => {
+        polled = (state) => {
+          polling = undefined;
+          polled = undefined;
+          if (state === undefined) reject(new Error('worker stdin: source failed'));
+          else resolve(state);
+        };
+        tell({ type: 'poll' });
+      });
+      return polling;
+    },
   };
   return {
     dispose,
     accept(frame) {
       if (closed) return;
       if (frame.type === 'sourced') sourced?.(frame.bytes);
+      else if (frame.type === 'polled') polled?.(frame.state);
       else if (frame.type === 'source') {
         detach?.();
-        detach = frame.attached ? input.attach(source, () => {}) : undefined;
+        // What the pipe itself holds is the answer now.
+        polled?.('none');
+        detach = frame.attached
+          ? input.attach({ ...source, file: frame.file }, () => {})
+          : undefined;
       } else {
         queue.push(frame.type === 'end' ? null : frame.bytes);
         fill();

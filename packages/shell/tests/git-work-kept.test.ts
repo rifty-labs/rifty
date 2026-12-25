@@ -1,111 +1,13 @@
 /** Commands that write files or the index over uncommitted work, beside the host's git. */
-import { spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  readlinkSync,
-  realpathSync,
-  rmSync,
-  rmdirSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync, rmdirSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { syncMirror } from '@riftydev/vfs';
-import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, expect, it, onTestFinished } from 'vitest';
+import { resetSyncMirror } from '@riftydev/vfs/internal';
+import { afterEach, expect, it } from 'vitest';
 import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
+import { type Repo, indexOf, pair } from './_git-pair.ts';
 
 afterEach(() => resetSyncMirror());
-
-/** One repository in rifty and one of the host's git: the same files, the same commands. */
-async function pair() {
-  installMemoryFs();
-  const home = mkdtempSync(join(tmpdir(), 'rifty-work-kept-'));
-  onTestFinished(() => rmSync(home, { recursive: true }));
-  const cwd = join(home, 'r');
-  mkdirSync(cwd);
-  const disk = syncMirror();
-  disk.mkdirSync('/r', {});
-  const env = {
-    GIT_AUTHOR_NAME: 'T',
-    GIT_AUTHOR_EMAIL: 't@example.com',
-    GIT_COMMITTER_NAME: 'T',
-    GIT_COMMITTER_EMAIL: 't@example.com',
-  };
-  const oracle = (...args: string[]) => {
-    const { status, stdout, stderr } = spawnSync('git', args, {
-      cwd,
-      encoding: 'utf8',
-      env: { ...env, PATH: process.env.PATH, HOME: home, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1' },
-    });
-    return { status, stdout, stderr };
-  };
-  const rifty = async (...args: string[]) => {
-    const { ctx, out, err } = makeCtx({ cwd: '/r', env });
-    return { status: await git(args, ctx), stdout: out(), stderr: err() };
-  };
-  const both = async (...args: string[]) => {
-    expect(oracle(...args), args.join(' ')).toMatchObject({ status: 0 });
-    expect(await rifty(...args), args.join(' ')).toMatchObject({ status: 0 });
-  };
-  const write = (name: string, content: string) => {
-    mkdirSync(dirname(join(cwd, name)), { recursive: true });
-    writeFileSync(join(cwd, name), content);
-    disk.mkdirSync(dirname(`/r/${name}`), { recursive: true });
-    disk.writeFileSync(`/r/${name}`, new TextEncoder().encode(content));
-  };
-  const remove = (name: string) => {
-    rmSync(join(cwd, name));
-    disk.rmSync(`/r/${name}`, {});
-  };
-  /** Every file: the disk as somebody left it. */
-  const files = (): Record<string, string> => {
-    const all: Record<string, string> = {};
-    const walk = (at: string): void => {
-      for (const { name, isDirectory, isSymbolicLink } of disk.readdirSync(`/r${at}`)) {
-        const path = `${at}/${name}`;
-        if (path === '/.git') continue;
-        if (isSymbolicLink) all[path.slice(1)] = `-> ${disk.readlinkSync(`/r${path}`)}`;
-        else if (isDirectory) walk(path);
-        else all[path.slice(1)] = new TextDecoder().decode(disk.readFileBytesSync(`/r${path}`));
-      }
-    };
-    walk('');
-    return all;
-  };
-  const hostFiles = (): Record<string, string> => {
-    const all: Record<string, string> = {};
-    for (const entry of readdirSync(cwd, { recursive: true, withFileTypes: true })) {
-      // Node goes on into a directory behind a link.
-      if (realpathSync(entry.parentPath) !== entry.parentPath) continue;
-      const path = join(entry.parentPath, entry.name).slice(cwd.length + 1);
-      if (entry.isSymbolicLink()) all[path] = `-> ${readlinkSync(join(cwd, path))}`;
-      if (entry.isFile() && !path.startsWith('.git/'))
-        all[path] = readFileSync(join(cwd, path), 'utf8');
-    }
-    return all;
-  };
-  /** Files, index and HEAD, to the byte. */
-  const state = () => ({
-    files: files(),
-    index: disk.readFileBytesSync('/r/.git/index'),
-    HEAD: disk.readFileBytesSync('/r/.git/HEAD'),
-    main: disk.readFileBytesSync('/r/.git/refs/heads/main'),
-    gitdir: disk.readdirSync('/r/.git'),
-  });
-  await both('init', '-b', 'main');
-  for (const name of ['a', 'b', 'c', 'd/e']) write(name, `${name} base\n`);
-  await both('add', '.');
-  await both('commit', '-m', 'base');
-  return { cwd, disk, oracle, rifty, both, write, remove, files, hostFiles, state };
-}
 
 it.each(['merge', 'cherry-pick'])('a conflict stops %s before it starts', async (verb) => {
   const { both, write, remove, rifty, state } = await pair();
@@ -140,8 +42,6 @@ it('a merge of what is already there leaves files and index alone', async () => 
   await both('merge', 'main');
   expect(state()).toEqual(before);
 });
-
-type Repo = Awaited<ReturnType<typeof pair>>;
 
 const WORK: Record<string, (repo: Repo) => Promise<void> | void> = {
   none: () => {},
@@ -208,9 +108,8 @@ it.each(
   expect({ ...mine, stdout: '' }).toEqual({ ...real, stdout: '' });
   expect(files()).toEqual(hostFiles());
   const lines = (status: { stdout: string }) => status.stdout.split('\n').sort();
-  expect(lines(await rifty('status', '--porcelain'))).toEqual(
-    lines(oracle('status', '--porcelain', '-uall')),
-  );
+  const status = ['status', '--porcelain', '-uall'];
+  expect(lines(await rifty(...status))).toEqual(lines(oracle(...status)));
   if (real.status !== 0) expect(state()).toEqual(before);
 });
 
@@ -346,9 +245,11 @@ it.each<[string, (repo: Repo) => Promise<void> | void, ...string[]]>([
     expect(repo.files(), command).toEqual(repo.hostFiles());
     for (const at of ['d', 'x', 'x/y'])
       expect(repo.disk.existsSync(`/r/${at}`), at).toBe(existsSync(join(repo.cwd, at)));
-    expect((await repo.rifty('status', '--porcelain')).stdout).toBe(
-      repo.oracle('status', '--porcelain', '-uall').stdout,
-    );
+    for (const status of [
+      ['status', '--porcelain'],
+      ['status', '--porcelain', '-uall'],
+    ])
+      expect((await repo.rifty(...status)).stdout).toBe(repo.oracle(...status).stdout);
   }
 });
 
@@ -438,14 +339,6 @@ it('git rm keeps a file in the place of a submodule', async () => {
   expect(files()).toEqual(hostFiles());
 });
 
-/** The guest's index, read by the host's git. */
-function indexOf({ cwd, disk }: Repo): string {
-  const copy = join(cwd, '.git/guest-index');
-  writeFileSync(copy, disk.readFileBytesSync('/r/.git/index'));
-  const env = { PATH: process.env.PATH, GIT_INDEX_FILE: copy };
-  return spawnSync('git', ['ls-files', '-s'], { cwd, encoding: 'utf8', env }).stdout;
-}
-
 it.each([
   'reset',
   'reset HEAD~1',
@@ -456,24 +349,16 @@ it.each([
   'reset --hard',
 ])('git %s puts links and executables back as they were', async (command) => {
   const repo = await pair();
-  const { cwd, disk, both, write, remove, oracle, files, hostFiles } = repo;
-  const link = (target: string) => {
-    symlinkSync(target, join(cwd, 'link'));
-    disk.symlinkSync(target, '/r/link');
-  };
-  const chmod = (mode: number) => {
-    chmodSync(join(cwd, 'run'), mode);
-    disk.chmodSync('/r/run', mode);
-  };
+  const { both, write, remove, link, chmod, oracle, files, hostFiles } = repo;
   write('run', 'echo 1\n');
-  chmod(0o755);
-  link('a');
+  chmod('run', 0o755);
+  link('a', 'link');
   await both('add', '.');
   await both('commit', '-m', 'modes');
   write('c', 'later\n');
   await both('commit', '-a', '-m', 'later');
   write('run', 'echo 2\n');
-  chmod(0o644);
+  chmod('run', 0o644);
   remove('link');
   write('link', 'a file\n');
   write('d/e', 'staged\n');

@@ -1,8 +1,10 @@
 /**
- * Which untracked paths git ignores: `.gitignore` files and `$GIT_DIR/info/exclude`, matched as git
- * 2.53 matches them. A file it says is ignored may be overwritten, so a rule read otherwise than
- * git reads it loses a user's file (`tests/ignore-rules.test.ts` compares both over random trees).
+ * Which untracked paths git ignores: `.gitignore` files and `$GIT_DIR/info/exclude`, as `git help
+ * gitignore` says and `git check-ignore` 2.53 answers. A file it says is ignored may be overwritten,
+ * so a rule read otherwise than git reads it loses a user's file (`tests/ignore-rules.test.ts`,
+ * `tests/ignore-patterns.test.ts` ask both).
  * Not read: `core.excludesFile`. Its rules are the weakest, so without it only fewer paths match.
+ * A rule file that is there and cannot be read is an error; git goes on without it, and overwrites.
  * `core.ignorecase` is read from `$GIT_DIR/config` alone, without its `[include]`s.
  */
 import { NotImplementedError } from '@riftydev/io';
@@ -11,180 +13,216 @@ import { configEntries } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 
-/** One step of a pattern: a byte, any run inside a name, any run at all, or whole directories. */
-type Step = ((byte: number) => boolean) | 'name' | 'any' | 'directories';
+/** Every offset of `text` the pattern so far can end at, ascending → the same after one more piece. */
+type Piece = (text: string, ends: readonly number[]) => readonly number[];
+
 interface Rule {
-  readonly steps: readonly Step[];
-  readonly negated: boolean;
-  readonly directoryOnly: boolean;
-  /** Without a `/` a pattern is about the last name of a path, at any depth. */
-  readonly nameOnly: boolean;
+  readonly restores: boolean;
+  matches(path: string, directory: boolean): boolean;
 }
 
-const SLASH = 47;
-const code = (char: string): number => char.charCodeAt(0);
-const upper = (byte: number): boolean => byte >= 65 && byte <= 90;
-const lower = (byte: number): boolean => byte >= 97 && byte <= 122;
-const digit = (byte: number): boolean => byte >= 48 && byte <= 57;
-const printed = (byte: number): boolean => byte > 32 && byte < 127;
-const CLASSES: Readonly<Record<string, (byte: number) => boolean>> = {
-  alnum: (b) => upper(b) || lower(b) || digit(b),
-  alpha: (b) => upper(b) || lower(b),
-  blank: (b) => b === 32 || b === 9,
-  cntrl: (b) => b < 32 || b === 127,
-  digit,
-  graph: printed,
-  lower,
-  print: (b) => b === 32 || printed(b),
-  punct: (b) => printed(b) && !(upper(b) || lower(b) || digit(b)),
-  space: (b) => b === 32 || b === 9 || b === 10 || b === 13,
-  upper,
-  xdigit: (b) => digit(b) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102),
-};
-
-/** `[…]` opening at `at`; `undefined`: it does not close, or names no class, and matches nothing. */
-function bracket(pattern: string, at: number, fold: boolean) {
-  const tests: ((byte: number) => boolean)[] = [];
-  let i = at + 1;
-  const negated = pattern[i] === '!' || pattern[i] === '^';
-  if (negated) i++;
-  let previous: number | undefined;
-  const literal = (): number | undefined => {
-    if (pattern[i] === '\\') i++;
-    return i < pattern.length ? code(pattern[i++] as string) : undefined;
-  };
-  for (let first = true; first || pattern[i] !== ']'; first = false) {
-    if (i >= pattern.length) return undefined;
-    if (previous !== undefined && pattern[i] === '-' && i + 1 < pattern.length) {
-      if (pattern[i + 1] !== ']') {
-        i++;
-        const [from, to] = [previous, literal()];
-        if (to === undefined) return undefined;
-        tests.push(
-          (b) => (b >= from && b <= to) || (fold && lower(b) && b - 32 >= from && b - 32 <= to),
-        );
-        previous = undefined;
-        continue;
-      }
-    }
-    if (pattern[i] === '[' && pattern[i + 1] === ':') {
-      const end = pattern.indexOf(']', i + 2);
-      if (end < 0) return undefined;
-      if (end > i + 2 && pattern[end - 1] === ':') {
-        const name = pattern.slice(i + 2, end - 1);
-        const test = Object.hasOwn(CLASSES, name) ? CLASSES[name] : undefined;
-        if (!test) return undefined;
-        tests.push(fold && name === 'upper' ? (b) => upper(b) || lower(b) : test);
-        i = end + 1;
-        previous = undefined;
-        continue;
-      }
-    }
-    const byte = literal();
-    if (byte === undefined) return undefined;
-    tests.push((b) => b === byte);
-    previous = byte;
-  }
-  const test = (b: number): boolean => b !== SLASH && tests.some((each) => each(b)) !== negated;
-  return { test, end: i + 1 };
+interface Directory {
+  readonly fold: boolean;
+  /** Of every `.gitignore` down to here, strongest first; undefined: the directory is ignored. */
+  readonly rules: readonly Rule[] | undefined;
 }
 
-/** `undefined`: a pattern that matches nothing. */
-function compile(pattern: string, fold: boolean): Step[] | undefined {
-  const steps: Step[] = [];
-  for (let i = 0; i < pattern.length; ) {
-    const char = pattern[i] as string;
-    if (char === '*') {
-      const start = i;
-      while (pattern[i] === '*') i++;
-      const whole = start === 0 || pattern[start - 1] === '/';
-      if (i - start === 1 || !whole) steps.push('name');
-      else if (i === pattern.length || pattern.startsWith('\\/', i)) steps.push('any');
-      else if (pattern[i] === '/') {
-        // A run of them says no more than one.
-        if (steps.at(-1) !== 'directories') steps.push('directories');
-        i++;
-      } else steps.push('name');
-    } else if (char === '?') {
-      steps.push((b) => b !== SLASH);
-      i++;
-    } else if (char === '[') {
-      const set = bracket(pattern, i, fold);
-      if (!set) return undefined;
-      steps.push(set.test);
-      i = set.end;
-    } else {
-      const at = char === '\\' ? i + 1 : i;
-      if (at === pattern.length) return undefined;
-      const byte = code(pattern[at] as string);
-      // The path is in lower case already; git leaves an escaped letter as it is written.
-      const own = fold && at === i && upper(byte) ? byte + 32 : byte;
-      steps.push((b) => b === own);
-      i = at + 1;
-    }
-  }
-  return steps;
-}
-
-/** All of `text` by all of `steps`, in steps × bytes. */
-function matches(steps: readonly Step[], text: string): boolean {
-  let at = new Set<number>();
-  const reach = (into: Set<number>, step: number): void => {
-    into.add(step);
-    if (typeof steps[step] === 'string') reach(into, step + 1);
-  };
-  reach(at, 0);
-  for (let i = 0; i < text.length && at.size > 0; i++) {
-    const byte = text.charCodeAt(i);
-    const next = new Set<number>();
-    for (const index of at) {
-      const step = steps[index];
-      if (step === undefined) continue;
-      if (typeof step === 'function') {
-        if (step(byte)) reach(next, index + 1);
-      } else if (step === 'directories') {
-        // Goes on after a `/` only.
-        next.add(index);
-        if (byte === SLASH) reach(next, index + 1);
-      } else if (step === 'any' || byte !== SLASH) reach(next, index);
-    }
-    at = next;
-  }
-  return at.has(steps.length);
-}
-
-/** Bytes as one char each: git compares bytes, a `?` is one of them. */
-const bytes = (data: Uint8Array): string => {
+/** One character per byte. */
+function byteText(data: Uint8Array | string): string {
   let text = '';
-  for (const byte of data) text += String.fromCharCode(byte);
+  for (const byte of typeof data === 'string' ? new TextEncoder().encode(data) : data)
+    text += String.fromCharCode(byte);
   return text;
-};
-const encoder = new TextEncoder();
-const lowered = (text: string): string => text.replace(/[A-Z]+/g, (part) => part.toLowerCase());
-
-/** The last line first: it is the one that decides. */
-function parse(data: Uint8Array, fold: boolean): Rule[] {
-  const rules: Rule[] = [];
-  for (const line of bytes(data)
-    .replace(/^\xef\xbb\xbf/, '')
-    .split('\n')) {
-    if (line.startsWith('#')) continue;
-    // Spaces at the end go, the last one after a `\` stays.
-    const text = (line.replace(/\r$/, '').split('\0', 1)[0] as string).replace(
-      /^((?:[^\\ ]|\\.| +(?=[^ ]))*) *$/s,
-      '$1',
-    );
-    const negated = text.startsWith('!');
-    let pattern = negated ? text.slice(1) : text;
-    const directoryOnly = pattern.endsWith('/');
-    if (directoryOnly) pattern = pattern.slice(0, -1);
-    const nameOnly = !pattern.includes('/');
-    if (pattern.startsWith('/')) pattern = pattern.slice(1);
-    const steps = pattern === '' ? undefined : compile(pattern, fold);
-    if (steps) rules.push({ steps, negated, directoryOnly, nameOnly });
-  }
-  return rules.reverse();
 }
+
+const lowerAscii = (text: string): string =>
+  text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+const pathText = (path: string, fold: boolean): string =>
+  fold ? lowerAscii(byteText(path)) : byteText(path);
+
+const range = (first: number, last: number): number[] =>
+  Array.from({ length: Math.max(0, last - first + 1) }, (_, n) => first + n);
+
+const literal =
+  (part: string): Piece =>
+  (text, ends) =>
+    ends.filter((at) => text.startsWith(part, at)).map((at) => at + part.length);
+
+/** A bit for each byte value: small and quick to make, 20,000 in one pattern too. */
+const emptySet = () => new Uint8Array(32);
+const has = (set: Uint8Array, byte: number): boolean =>
+  ((set[byte >> 3] ?? 0) & (1 << (byte & 7))) !== 0;
+function addRange(set: Uint8Array, first: number, last: number): void {
+  for (let byte = first; byte <= last; byte++)
+    set[byte >> 3] = (set[byte >> 3] ?? 0) | (1 << (byte & 7));
+}
+
+const oneOf =
+  (members: Uint8Array, negated: boolean): Piece =>
+  (text, ends) =>
+    ends
+      .filter(
+        (at) =>
+          at < text.length && text[at] !== '/' && has(members, text.charCodeAt(at)) !== negated,
+      )
+      .map((at) => at + 1);
+
+const anyByte = oneOf(emptySet(), true);
+
+const withinName: Piece = (text, ends) => {
+  const reached: number[] = [];
+  let nameEnd = -1;
+  for (const at of ends) {
+    if (at <= nameEnd) continue;
+    const slash = text.indexOf('/', at);
+    nameEnd = slash < 0 ? text.length : slash;
+    for (let end = at; end <= nameEnd; end++) reached.push(end);
+  }
+  return reached;
+};
+
+/** Only ever follows a `/` or the start, so the first end says it all, here and in `anything`. */
+const wholeDirectories: Piece = (text, [first = 0]) => {
+  const reached = [first];
+  for (let at = text.indexOf('/', first); at >= 0; at = text.indexOf('/', at + 1))
+    reached.push(at + 1);
+  return reached;
+};
+
+const anything: Piece = (text, [first = 0]) => range(first, text.length);
+
+/** Pairs of first and last member. */
+const CLASSES = new Map([
+  ['alnum', '09AZaz'],
+  ['alpha', 'AZaz'],
+  ['blank', '  \t\t'],
+  ['cntrl', '\x00\x1f\x7f\x7f'],
+  ['digit', '09'],
+  ['graph', '!~'],
+  ['lower', 'az'],
+  ['print', ' ~'],
+  ['punct', '!/:@[`{~'],
+  ['space', '  \t\n\r\r'],
+  ['upper', 'AZ'],
+  ['xdigit', '09AFaf'],
+]);
+
+const MEMBER = /\[:([^\]]*):\]|\\?(.)(?:-(?!\])\\?(.))?/sy;
+
+/** The set whose members start at `at`, and the offset behind its `]`. */
+function readSet(
+  pattern: string,
+  at: number,
+  fold: boolean,
+): { members: Uint8Array; next: number } | undefined {
+  const members = emptySet();
+  let next = at;
+  do {
+    MEMBER.lastIndex = next;
+    const member = MEMBER.exec(pattern);
+    if (!member) return undefined;
+    next = MEMBER.lastIndex;
+    const [, className, first = '', last] = member;
+    // Also the start of a range that runs backwards.
+    if (first) addRange(members, first.charCodeAt(0), first.charCodeAt(0));
+    const ranges = className !== undefined ? CLASSES.get(className) : last ? first + last : '';
+    if (ranges === undefined) return undefined;
+    for (let n = 0; n < ranges.length; n += 2) {
+      const from = ranges.charCodeAt(n);
+      const to = ranges.charCodeAt(n + 1);
+      addRange(members, from, to);
+      // Texts are lower case then; a lone capital stays without a match.
+      if (fold) addRange(members, Math.max(from, 65) + 32, Math.min(to, 90) + 32);
+    }
+  } while (pattern[next] !== ']');
+  return { members, next: next + 1 };
+}
+
+const TOKEN = /(\*+)|(\?)|\[([!^]?)|\\(.)|([^*?[\\]+)/sy;
+
+/** Undefined: it can match nothing. */
+function readPattern(pattern: string, fold: boolean): Piece[] | undefined {
+  const pieces: Piece[] = [];
+  let next = 0;
+  while (next < pattern.length) {
+    const nameStarts = next === 0 || pattern[next - 1] === '/';
+    TOKEN.lastIndex = next;
+    const token = TOKEN.exec(pattern);
+    if (!token) return undefined;
+    next = TOKEN.lastIndex;
+    const [, stars, question, setSign, escaped, text] = token;
+    if (text) pieces.push(literal(fold ? lowerAscii(text) : text));
+    else if (escaped) pieces.push(literal(escaped));
+    else if (question) pieces.push(anyByte);
+    else if (stars) {
+      const deep = stars.length > 1 && nameStarts;
+      let span = withinName;
+      if (deep && pattern[next] === '/') {
+        span = wholeDirectories;
+        next++;
+      } else if (deep && (next === pattern.length || pattern.startsWith('\\/', next)))
+        span = anything;
+      // Twice in a row is no more than once.
+      if (pieces.at(-1) !== span) pieces.push(span);
+    } else {
+      const set = readSet(pattern, next, fold);
+      if (!set) return undefined;
+      pieces.push(oneOf(set.members, setSign !== ''));
+      next = set.next;
+    }
+  }
+  return pieces;
+}
+
+/** Whether the pieces take all of `text` behind `from`. */
+function take(pieces: readonly Piece[], text: string, from: number): boolean {
+  let ends: readonly number[] = [from];
+  for (const piece of pieces) {
+    ends = piece(text, ends);
+    if (ends.length === 0) return false;
+  }
+  return ends.at(-1) === text.length;
+}
+
+function trimSpaces(line: string): string {
+  let end = line.length;
+  while (line[end - 1] === ' ') end--;
+  let escapes = false;
+  for (let at = end - 1; line[at] === '\\'; at--) escapes = !escapes;
+  return line.slice(0, escapes ? end + 1 : end);
+}
+
+/** `from`: length of the path, with its `/`, of the directory the file stands in. */
+function readRule(line: string, from: number, fold: boolean): Rule | undefined {
+  if (line.startsWith('#')) return undefined;
+  let pattern = trimSpaces(line);
+  const restores = pattern.startsWith('!');
+  if (restores) pattern = pattern.slice(1);
+  const directoryOnly = pattern.endsWith('/');
+  if (directoryOnly) pattern = pattern.slice(0, -1);
+  const wholePath = pattern.includes('/');
+  if (pattern.startsWith('/')) pattern = pattern.slice(1);
+  const pieces = readPattern(pattern, fold);
+  if (!pieces?.length) return undefined;
+  return {
+    restores,
+    matches: (path, directory) =>
+      (directory || !directoryOnly) &&
+      take(pieces, path, wholePath ? from : path.lastIndexOf('/') + 1),
+  };
+}
+
+/** Strongest first. */
+function readRules(file: string, from: number, fold: boolean): Rule[] {
+  return file
+    .replace(/^\xef\xbb\xbf/, '')
+    .split('\n')
+    .map((line) => readRule(line.replace(/\r$/, '').replace(/\0.*/s, ''), from, fold))
+    .filter((rule) => rule !== undefined)
+    .reverse();
+}
+
+const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
 /** `core.ignorecase`. A value in another form is refused, not guessed: a wrong answer loses a file. */
 function foldsCase(config: string): boolean {
@@ -199,73 +237,72 @@ function foldsCase(config: string): boolean {
   return folds;
 }
 
-/** One answer per key, asked for once. */
-class Once<T> {
-  private readonly known = new Map<string, Promise<T>>();
-  get(key: string, ask: () => Promise<T>): Promise<T> {
-    const known = this.known.get(key) ?? ask();
-    this.known.set(key, known);
+type Repo = Readonly<{ fs: GitFs; dir: string; gitdir: string }>;
+
+/** One operation: every file is read at most once. */
+export class IgnoreRules {
+  readonly #repo: Repo;
+  readonly #directories = new Map<string, Promise<Directory>>();
+  #exclude: Promise<Rule[]> | undefined;
+
+  constructor(repo: Repo) {
+    this.#repo = repo;
+  }
+
+  /** Whether git ignores the untracked `path` (relative to `dir`, `/` between names). `directory`: it is one. */
+  async cover(path: string, directory: boolean): Promise<boolean> {
+    const { fold, rules } = await this.#directory(parentOf(path));
+    return !rules || (await this.#ignores(rules, pathText(path, fold), directory, fold));
+  }
+
+  /** `text`: a path in a directory that is not ignored itself. */
+  async #ignores(
+    rules: readonly Rule[],
+    text: string,
+    directory: boolean,
+    fold: boolean,
+  ): Promise<boolean> {
+    const matching = (rule: Rule) => rule.matches(text, directory);
+    let deciding = rules.find(matching);
+    if (!deciding) {
+      this.#exclude ??= this.#rules('stat', joinPath(this.#repo.gitdir, 'info/exclude'), 0, fold);
+      deciding = (await this.#exclude).find(matching);
+    }
+    return deciding !== undefined && !deciding.restores;
+  }
+
+  #directory(path: string): Promise<Directory> {
+    const known = this.#directories.get(path) ?? (path === '' ? this.#top() : this.#below(path));
+    this.#directories.set(path, known);
     return known;
   }
-}
 
-/** The rules as they stand for one operation: each file is read once. */
-export class IgnoreRules {
-  private readonly files = new Once<readonly Rule[]>();
-  private readonly directories = new Once<boolean>();
-  private readonly settings = new Once<boolean>();
-
-  constructor(
-    private readonly repo: { readonly fs: GitFs; readonly dir: string; readonly gitdir: string },
-  ) {}
-
-  /** git ignores the untracked `path`, by a rule of its own or of a directory over it. */
-  async cover(path: string, directory: boolean): Promise<boolean> {
-    const above = path.lastIndexOf('/');
-    const parent = path.slice(0, Math.max(above, 0));
-    // No rule brings back what is inside an ignored directory.
-    if (above > 0 && (await this.directories.get(parent, () => this.cover(parent, true)))) {
-      return true;
-    }
-    return this.match(path, directory);
+  async #top(): Promise<Directory> {
+    const { fs, dir, gitdir } = this.#repo;
+    const config = await fs.promises
+      .readFile(joinPath(gitdir, 'config'), 'utf8')
+      .catch(absentOnProbe);
+    const fold = foldsCase(String(config || ''));
+    return { fold, rules: await this.#rules('lstat', joinPath(dir, '.gitignore'), 0, fold) };
   }
 
-  /** The last rule that matches decides; a file deeper in the tree comes after one above it. */
-  private async match(path: string, directory: boolean): Promise<boolean> {
-    const { dir, gitdir } = this.repo;
-    const text = bytes(encoder.encode(path));
-    const names = ((await this.folds()) ? lowered(text) : text).split('/');
-    const verdict = (rules: readonly Rule[], depth: number): boolean | undefined => {
-      const [name, rest] = [names.at(-1) as string, names.slice(depth).join('/')];
-      const rule = rules.find(
-        ({ steps, nameOnly, directoryOnly }) =>
-          (directory || !directoryOnly) && matches(steps, nameOnly ? name : rest),
-      );
-      return rule && !rule.negated;
-    };
-    for (let depth = names.length - 1; depth >= 0; depth--) {
-      const file = joinPath(dir, ...path.split('/').slice(0, depth), '.gitignore');
-      const found = verdict(await this.read(file, 'lstat'), depth);
-      if (found !== undefined) return found;
-    }
-    return verdict(await this.read(joinPath(gitdir, 'info/exclude'), 'stat'), 0) ?? false;
+  async #below(path: string): Promise<Directory> {
+    const { fold, rules } = await this.#directory(parentOf(path));
+    const text = pathText(path, fold);
+    if (!rules || (await this.#ignores(rules, text, true, fold))) return { fold, rules: undefined };
+    const own = await this.#rules(
+      'lstat',
+      joinPath(this.#repo.dir, path, '.gitignore'),
+      text.length + 1,
+      fold,
+    );
+    return { fold, rules: own.length > 0 ? [...own, ...rules] : rules };
   }
 
-  /** `lstat`: a link in the worktree is content, never a source of rules. */
-  private read(path: string, look: 'lstat' | 'stat'): Promise<readonly Rule[]> {
-    return this.files.get(path, async () => {
-      const io = this.repo.fs.promises;
-      const stat = await io[look](path).catch(absentOnProbe);
-      if (!stat || !stat.isFile()) return [];
-      return parse((await io.readFile(path)) as Uint8Array, await this.folds());
-    });
-  }
-
-  private folds(): Promise<boolean> {
-    return this.settings.get('core.ignorecase', async () => {
-      const config = joinPath(this.repo.gitdir, 'config');
-      const text = await this.repo.fs.promises.readFile(config, 'utf8').catch(absentOnProbe);
-      return foldsCase(String(text || ''));
-    });
+  async #rules(look: 'stat' | 'lstat', file: string, from: number, fold: boolean): Promise<Rule[]> {
+    const { promises } = this.#repo.fs;
+    const found = await promises[look](file).catch(absentOnProbe);
+    if (!found || !found.isFile()) return [];
+    return readRules(byteText(await promises.readFile(file)), from, fold);
   }
 }

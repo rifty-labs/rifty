@@ -70,3 +70,48 @@ test('a process with nothing but a request to another one waits for its answer',
     await closeOwner(page);
   }
 });
+
+// The killed server's child lives on, and with it the server's Worker: its connections end all the same.
+const KILLED_WITH_A_CHILD = {
+  'server.mjs': `import { spawn } from 'node:child_process';
+import http from 'node:http';
+const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20_000)'], { stdio: 'ignore' });
+http.createServer(() => process.send('asked')).listen(3422, () => process.send(child.pid));`,
+  'main.mjs': `import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import http from 'node:http';
+const url = 'http://localhost:3422/';
+const clients = {
+  http: () => new Promise((resolve) => http.get(url, resolve).on('error', (err) => resolve(err.code))),
+  fetch: () => fetch(url).catch((err) => err.message + ' ' + err.cause.code),
+};
+for (const [name, ask] of Object.entries(clients)) {
+  const server = fork('server.mjs');
+  const [child] = await once(server, 'message');
+  const answer = ask();
+  await once(server, 'message');
+  server.kill();
+  const late = new Promise((resolve) => setTimeout(resolve, 5000, 'waits').unref());
+  console.log(name + ' ' + (await Promise.race([answer, late])));
+  process.kill(child);
+}`,
+};
+const KILLED_WITH_A_CHILD_NODE = 'http ECONNRESET\nfetch fetch failed UND_ERR_SOCKET\n';
+
+test('a server killed during a request resets it, though its child lives on', async ({ page }) => {
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'killed-with-a-child',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    for (const [path, body] of Object.entries(KILLED_WITH_A_CHILD))
+      await writeOwnerFile(page, `/scratch/${path}`, body);
+    const run = await execLine(page, 'node main.mjs');
+    expect(run.out.replaceAll('\r\n', '\n')).toBe(KILLED_WITH_A_CHILD_NODE);
+    expect(run.exit).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+});

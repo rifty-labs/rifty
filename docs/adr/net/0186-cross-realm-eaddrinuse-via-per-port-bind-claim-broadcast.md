@@ -1,6 +1,6 @@
 # ADR 0186: Cross-realm EADDRINUSE via per-port bind-claim broadcast
 
-Status: Accepted
+Status: Accepted; only where processes share no memory (no-COI) since ADR-0671
 Date: 2026-07
 
 > TL;DR: at `listen(port)`, before registering, a realm broadcasts a `claim` on the per-port preview `BroadcastChannel` (ADR-0043/0180's channel); an existing owner replies `claim-deny` and a concurrent claimant tie-breaks by a deterministic id, so exactly one realm binds and the loser emits Node-shaped `EADDRINUSE` (errno -98, syscall `listen`). Released on `close()`/realm-exit. Kernel port-table rejected (consistent with ADR-0180 D1).

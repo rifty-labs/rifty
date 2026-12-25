@@ -29,7 +29,6 @@ export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).
 export {
   beginNodeProcessNaturalExit,
-  exitNodeProcessNaturally,
   fatalReportText,
   installNodeFatalReport,
   fatalStatusAfterReport,
@@ -86,6 +85,7 @@ export type {
   ToolchainRequest,
   ToolchainRecoveryFile,
   ToolchainRecoveryLink,
+  ToolchainRecoveryTimes,
   ToolchainResult,
   ToolchainResultValue,
   ToolchainRunBinRequest,
@@ -121,7 +121,11 @@ export {
   startTtyMode,
 } from '../builtins/process-stdin-reader.ts';
 // For realms that list their builtins (`../builtins/groups`): the public entries register them all.
-export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
+export {
+  parseBinLauncherTarget,
+  runNodeEntry,
+  type RunNodeEntryOptions,
+} from '../builtins/node-entry.ts';
 // A no-COI realm's program install (ADR-0622): `fetch` is the entry's part.
 export {
   type NodeFetch,
@@ -158,11 +162,10 @@ export {
   encodeFsWriteRangeRequest,
 } from '../ipc/fs-rpc-protocol.ts';
 export {
-  type ReadFileHeadSource,
   SyncRpcFsSync,
   installRemoteSyncFs,
-  readFileHeadReplyOf,
 } from '../ipc/sync-rpc-fs.ts';
+export { type ReadFileHeadSource, readFileHeadReplyOf } from '../ipc/fs-rpc-protocol.ts';
 export {
   awaitDrain,
   drainProgramEntry,

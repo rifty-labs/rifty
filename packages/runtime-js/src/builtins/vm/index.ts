@@ -1,13 +1,10 @@
 /**
  * `node:vm` public surface (dispatcher). Sandbox operations
  * (`runInContext`/`runInNewContext`/`Script.runInContext*`) delegate to the
- * selected {@link VmEngine} (quickjs default; rewrite opt-in after the T17 cutover —
- * ADR-0142). `runInThisContext` is NOT an engine op — it always runs in the host
+ * selected {@link VmEngine} (`host` default, `quickjs` opt-in: ADR-0674). `runInThisContext` is NOT an engine op — it always runs in the host
  * realm via `(0,eval)`.
  *
- * Option-assertion + normalisation helpers and `createContext`/`isContext`/
- * `compileFunction` keep their original behavior. Engine-internal AST-rewrite
- * machinery lives in `rewrite-engine.ts`; shared types in `types.ts`.
+ * The `host` engine is `scope-engine.ts`, read as a file on first use (`scope-engine-file.ts`); shared types in `types.ts`.
  */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -26,31 +23,10 @@ import {
   isVmContext,
 } from './types.ts';
 
-/**
- * Select the engine for a SANDBOX RUN (`runInContext`/`runInNewContext`/
- * `Script.runIn*Context`). When it resolves to the opt-in `rewrite` engine,
- * record a divergence hit and emit ONE loud stderr line per process/worker.
- *
- * Stderr path: `process.stderr.write` is available BOTH in the worker (rifty's
- * `process` → `console.error` → the worker stderr message bridge) and in plain
- * Node (conformance/parity → real fd 2). The parity runner diffs STDOUT and
- * only intercepts `console.*`, so the warning never leaks into parity stdout.
- *
- * NOT called from `createContext` (a contextify op, not a run) — the warning is
- * about EXECUTING under the divergent engine.
- */
+/** The engine of a run in a context; one that is not Node's in every way leaves a telemetry hit. */
 function selectEngineForRun(): ReturnType<typeof selectEngine> {
   const engine = selectEngine();
-  if (
-    engine.name === 'rewrite' &&
-    recordDivergence('vm.engine.rewrite-active', { warnOnce: true })
-  ) {
-    process.stderr.write(
-      '[rifty] node:vm is using the hardened-rewrite engine (opt-in). Known divergences ' +
-        'vs the default QuickJS real realm: cross-realm identity (instanceof across ' +
-        'contexts), direct eval leaks to host, no real global-object semantics. See docs.\n',
-    );
-  }
+  if (engine.name === 'host') recordDivergence('vm.engine.host-active');
   return engine;
 }
 
@@ -101,7 +77,7 @@ function asSource(code: string): string {
 /**
  * Engine-agnostic guard for the two entry points that take an ALREADY-contextified
  * object (`runInContext`, `Script.runInContext`). Node throws a TypeError for a
- * value that never went through `createContext`. The rewrite engine checked this
+ * value that never went through `createContext`. The `host` engine checked this
  * internally; the quickjs engine did not, so the assertion lives here at the shared
  * surface. Message wording matches real Node: a non-object value (null/primitive)
  * fails the "object" arg check first; a wrong-kind OBJECT fails the vm.Context check
@@ -213,15 +189,25 @@ function assertSupportedScriptOptions(options: ScriptOptions, feature: string): 
   if (options.produceCachedData) {
     throw new NotImplementedError(`${feature}.produceCachedData`);
   }
+  const { importModuleDynamically } = options;
+  if (importModuleDynamically === undefined) return;
+  if (importModuleDynamically === constants.USE_MAIN_CONTEXT_DEFAULT_LOADER) {
+    throw new NotImplementedError(`${feature}.importModuleDynamically`);
+  }
+  if (typeof importModuleDynamically !== 'function') {
+    throw invalidArgumentType(
+      `The "options.importModuleDynamically" property must be of type function. Received ${describeInvalidType(importModuleDynamically)}`,
+    );
+  }
+}
+
+function refuseImportCallback(options: ScriptOptions, feature: string): void {
   if (options.importModuleDynamically !== undefined) {
     throw new NotImplementedError(`${feature}.importModuleDynamically`);
   }
 }
 
-/**
- * Offsets reach V8's script origin only in the host realm (ADR-0450); sandbox
- * engines (ADR-0142) have none, so a valid non-zero offset is a named gap.
- */
+/** Offsets need a script V8 runs (ADR-0450); QuickJS has none, so a non-zero one is a named gap. */
 function assertNoOffsets(
   options: Pick<ScriptOptions, 'lineOffset' | 'columnOffset'>,
   feature: string,
@@ -255,6 +241,7 @@ function assertSupportedCompileOptions(options: CompileFunctionOptions): void {
   validateInt32(options.columnOffset, 'options.columnOffset');
   assertSupportedScriptOptions(options, 'vm.compileFunction');
   assertNoOffsets(options, 'vm.compileFunction');
+  refuseImportCallback(options, 'vm.compileFunction');
   if (options.parsingContext !== undefined) {
     throw new NotImplementedError('vm.compileFunction.parsingContext');
   }
@@ -372,17 +359,10 @@ export function createContext<T extends Record<string, unknown> = Record<string,
       "the vm engines contextify a given object only; handing out a fresh realm's own global is not supported",
     );
   }
-  const engine = selectEngine();
-  if (
-    engine.name === 'rewrite' &&
-    codeGeneration &&
-    (!codeGeneration.strings || !codeGeneration.wasm)
-  ) {
-    throw new NotImplementedError('vm.createContext.codeGeneration.rewrite-engine');
-  }
   if (contextObject === null) {
     throw new TypeError('The "object" argument must be of type object. Received null');
   }
+  const engine = selectEngine();
   const context = (contextObject === undefined ? {} : contextObject) as T & ContextObject;
   Object.defineProperty(context, VM_CONTEXT, {
     configurable: false,
@@ -400,6 +380,7 @@ export function isContext(value: unknown): boolean {
 export function runInThisContext(code: string, options?: VmOptions): unknown {
   const normalized = normalizeOptions(options);
   assertSupportedScriptOptions(normalized, 'vm.runInThisContext');
+  refuseImportCallback(normalized, 'vm.runInThisContext');
   validateDisplayErrors(normalized);
   return runScriptInThisContext(
     asSource(code),
@@ -418,12 +399,31 @@ export function runInContext(
   const normalized = normalizeOptions(options);
   assertSupportedScriptOptions(normalized, 'vm.runInContext');
   validateDisplayErrors(normalized);
-  assertNoOffsets(normalized, 'vm.runInContext');
-  return selectEngineForRun().runInContext(
-    asSource(code),
-    contextifiedObject as ContextObject,
-    normalized.filename,
+  return runContextScript(
+    toContextScript(asSource(code), normalized),
+    contextifiedObject,
+    'vm.runInContext',
   );
+}
+
+function toContextScript(code: string, options: ScriptOptions): CompiledScript {
+  const { filename, lineOffset, columnOffset, importModuleDynamically } = options;
+  return {
+    code,
+    filename,
+    lineOffset,
+    columnOffset,
+    importCallback: importModuleDynamically !== undefined,
+  };
+}
+
+function runContextScript(script: CompiledScript, context: object, feature: string): unknown {
+  const engine = selectEngineForRun();
+  if (!engine.checkSyntax) {
+    assertNoOffsets(script, feature);
+    if (script.importCallback) throw new NotImplementedError(`${feature}.importModuleDynamically`);
+  }
+  return engine.run(script, context as ContextObject);
 }
 
 export function runInNewContext(
@@ -439,52 +439,28 @@ export function runInNewContext(
 }
 
 export class Script {
-  readonly #code: string;
-  readonly #filename?: string;
-  // Constructor offsets; Node's run options carry none.
-  readonly #lineOffset: number;
-  readonly #columnOffset: number;
-  // Memoised compiled payload — compile once, reuse across every run of this
-  // Script instance. The engine keys its own per-script state (the rewrite, a
-  // quickjs handle, …) on this stable CompiledScript identity, so reuse here is
-  // what preserves the parse-once optimization across runs.
-  #compiled?: CompiledScript;
+  readonly #script: CompiledScript;
 
   constructor(code: string, options?: VmOptions) {
     const normalized = normalizeOptions(options);
     assertSupportedScriptOptions(normalized, 'vm.Script');
-    this.#code = asSource(code);
-    this.#filename = normalized.filename;
-    this.#lineOffset = normalized.lineOffset ?? 0;
-    this.#columnOffset = normalized.columnOffset ?? 0;
-  }
-
-  #getCompiled(): CompiledScript {
-    if (!this.#compiled) this.#compiled = selectEngine().compile(this.#code, this.#filename);
-    return this.#compiled;
+    this.#script = toContextScript(asSource(code), normalized);
+    const engine = selectEngine();
+    if (engine.checkSyntax) engine.checkSyntax(this.#script);
+    else refuseImportCallback(normalized, 'vm.Script');
   }
 
   runInThisContext(options?: VmOptions): unknown {
     assertRunOptions(options, 'vm.runInThisContext');
-    return runScriptInThisContext(this.#code, this.#filename, this.#lineOffset, this.#columnOffset);
-  }
-
-  // After Node's own context and option checks: where the run would start.
-  #assertNoOffsets(): void {
-    assertNoOffsets(
-      { lineOffset: this.#lineOffset, columnOffset: this.#columnOffset },
-      'vm.Script',
-    );
+    const { code, filename, lineOffset, columnOffset, importCallback } = this.#script;
+    if (importCallback) throw new NotImplementedError('vm.Script.importModuleDynamically');
+    return runScriptInThisContext(code, filename, lineOffset ?? 0, columnOffset ?? 0);
   }
 
   runInContext(contextifiedObject: Record<string, unknown>, options?: VmOptions): unknown {
     assertContextified(contextifiedObject);
     assertRunOptions(options, 'vm.Script');
-    this.#assertNoOffsets();
-    return selectEngineForRun().runCompiled(
-      this.#getCompiled(),
-      contextifiedObject as ContextObject,
-    );
+    return runContextScript(this.#script, contextifiedObject, 'vm.Script');
   }
 
   runInNewContext(contextObject?: Record<string, unknown> | symbol, options?: VmOptions): unknown {
@@ -493,8 +469,7 @@ export class Script {
     }
     assertRunOptions(options, 'vm.Script');
     const context = createContext(contextObject === undefined ? {} : contextObject);
-    this.#assertNoOffsets();
-    return selectEngineForRun().runCompiled(this.#getCompiled(), context as ContextObject);
+    return runContextScript(this.#script, context, 'vm.Script');
   }
 }
 

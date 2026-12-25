@@ -66,33 +66,28 @@ afterEach(() => {
 });
 
 describe('node-server boot', () => {
-  it('runs the entry, routes console, waits for listen, and serves preview', async () => {
+  it('runs the entry, routes console and waits for listen', async () => {
     // The child receives guest-projected paths (ADR-0531 `publicNodeServerConfig`).
     const root = '/home/project';
     const cfg = nodeServerConfig(root, 4471, NODE_SERVER_ENTRY);
     const sinks = makeSinks();
 
-    const handle = await bootDevServer({
+    await bootDevServer({
       cfg,
       publishSnapshot: sinks.publishSnapshot,
       log: sinks.log,
     });
-    try {
-      const logText = sinks.logs.join('');
-      // The guest path, as `pwd` and Node diagnostics print it.
-      expect(logText).toContain(
-        `[workbench/worker] starting server /home/project/src/server.js on port ${String(cfg.port)}`,
-      );
-      expect(logText).toContain('bu-entry-console-routed');
-      expect(sinks.errors).toEqual(['bu-entry-error-routed\n']);
-      expect(logText).toContain(`server is listening on internal port ${cfg.port}`);
-      expect(logText).toContain('preview bridge ready');
-      expect(listPorts()).toContain(cfg.port);
-      expect(handle.port).toBe(cfg.port);
-      expect(sinks.publishes()).toBeGreaterThanOrEqual(2);
-    } finally {
-      await handle.stop();
-    }
+    const logText = sinks.logs.join('');
+    // The guest path, as `pwd` and Node diagnostics print it.
+    expect(logText).toContain(
+      `[workbench/worker] starting server /home/project/src/server.js on port ${String(cfg.port)}`,
+    );
+    expect(logText).toContain('bu-entry-console-routed');
+    expect(sinks.errors).toEqual(['bu-entry-error-routed\n']);
+    expect(logText).toContain(`server is listening on internal port ${cfg.port}`);
+    expect(logText).toContain('preview bridge ready');
+    expect(listPorts()).toContain(cfg.port);
+    expect(sinks.publishes()).toBeGreaterThanOrEqual(2);
   });
 
   it('keeps the public absolute entry path when the child project root is /', async () => {
@@ -117,18 +112,14 @@ describe('node-server boot', () => {
     };
     const sinks = makeSinks();
 
-    const handle = await bootDevServer({
+    await bootDevServer({
       cfg,
       publishSnapshot: sinks.publishSnapshot,
       log: sinks.log,
     });
-    try {
-      expect(sinks.logs.join('')).toContain(
-        '[workbench/worker] starting server /__bu-public-root/server.js on port 4473',
-      );
-    } finally {
-      await handle.stop();
-    }
+    expect(sinks.logs.join('')).toContain(
+      '[workbench/worker] starting server /__bu-public-root/server.js on port 4473',
+    );
   });
 
   it('fails loudly when the entry never starts listening on the routed port', async () => {

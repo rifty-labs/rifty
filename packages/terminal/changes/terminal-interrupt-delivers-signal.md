@@ -1,0 +1,1 @@
+- Ctrl+\ calls `onSignal('SIGQUIT')` unless a typed line's run reads the terminal; a busy run's is echoed as `^\`.

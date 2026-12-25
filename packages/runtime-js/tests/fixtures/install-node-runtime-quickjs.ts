@@ -29,7 +29,7 @@ async function main(): Promise<void> {
     pid: 7,
     ppid: 3,
     argv: ['rifty', '/srv.js'],
-    env: {},
+    env: { __RIFTY_VM_ENGINE: 'quickjs' },
     cwd: '/workspace/app',
     stdio: {
       stdout: { write() {} },

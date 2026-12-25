@@ -47,6 +47,10 @@ export interface CjsInteropAuthority {
   importCjs(resolved: ResolvedModule, execute: () => unknown): Promise<NamespaceBox>;
   loadSyncForImport(resolved: ResolvedModule, execute: () => unknown): Record<string, unknown>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
+  /** Whether an `import()` or a static import has this module's namespace. */
+  imported(id: string): boolean;
+  /** Whether the file's namespace, once made, is of the CommonJS record it has now. */
+  current(id: string): boolean;
   invalidate(id?: string): void;
   /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
   syncBuiltinExports(): void;
@@ -62,6 +66,11 @@ export function createCjsInteropAuthority(options: {
   readonly cjsRecord?: (id: string) => ModuleRecord | undefined;
   readonly resolver: Resolver;
   readonly loadBuiltin: (id: string) => Record<string, unknown>;
+  /** A re-exported module's text under hooks; null for one Node reads no names of. */
+  readonly reexport?: (
+    specifier: string,
+    from: ResolvedModule,
+  ) => ResolvedModule | null | undefined;
 }): CjsInteropAuthority {
   const { registry, resolver, loadBuiltin } = options;
   const cjsRecord = options.cjsRecord ?? ((id: string) => registry.get(id));
@@ -123,7 +132,9 @@ export function createCjsInteropAuthority(options: {
     if (readByHookAlone(resolved)) node.opaque = true;
     for (const name of lexed.names) node.names.add(name);
     for (const specifier of lexed.reexports) {
-      const child = resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
+      const hooked = options.reexport?.(specifier, resolved);
+      if (hooked === null) continue;
+      const child = hooked ?? resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
       if (child.kind !== 'cjs' && child.kind !== 'esm') continue;
       node.reexports.push(buildStaticNameNode(child, nodes));
     }
@@ -318,6 +329,11 @@ export function createCjsInteropAuthority(options: {
 
   return {
     staticImportNames,
+    imported: (id) => importJobs.has(id) || fileNamespaces.get(id)?.loaded !== undefined,
+    current(id) {
+      const loaded = fileNamespaces.get(id)?.loaded;
+      return loaded === undefined || cjsRecord(id)?.cjsNamespace === loaded;
+    },
     importJob: (id) => importJobs.get(id)?.promise,
     importBuiltin,
     importCjs,

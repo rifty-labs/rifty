@@ -42,6 +42,7 @@ import {
   type ToolchainRecoveryState,
   type ToolchainRecoveryTree,
   applyRecoveryLinksAndModes,
+  applyRecoveryTimes,
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
 import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
@@ -332,6 +333,7 @@ async function runInstalledBin(
   const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
   const exitCode = await ready.runBin(
     input,
+    ready.net,
     twinSubstitution,
     () => twins?.cancel(),
     (restored) => {
@@ -425,6 +427,9 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       fs.writeFileSync(file.path, file.data);
     }
     applyRecoveryLinksAndModes(fs, state);
+    // Not a claim's own: its path is not this fs's to touch.
+    const times = Object.entries(state.times ?? {}).filter(([path]) => !path.endsWith(suffix));
+    applyRecoveryTimes(fs, times);
     await flushMirror();
     await installContext.fs.fence();
     for (const file of claims) {
@@ -432,6 +437,12 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
         mkdirTree: true,
       });
     }
+    // Its claim, written into it, gave `node_modules` a new time.
+    const claimed = new Set(claims.map((file) => dirname(file.path)));
+    applyRecoveryTimes(
+      fs,
+      times.filter(([path]) => claimed.has(path)),
+    );
     await flushMirror();
   }
   // TODO(backlog: distribution/no-coi-activation-bindings-shrink): state.bindings is unused here.
@@ -485,6 +496,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         fs: projectFs(),
         invalidate: invalidateRuntimeWorkerModules,
         flush: flushProject,
+        times: true,
       });
       return { fsResult };
     } finally {

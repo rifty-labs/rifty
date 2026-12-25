@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { planShards, unitDurations, unitsOf } from './shard-plan.mjs';
+import { planNotes, planShards, unitDurations, unitsOf } from './shard-plan.mjs';
 import { pastTimeoutNotices } from './test-ids-reporter.mjs';
 
 const REPORTER = fileURLToPath(new URL('./test-ids-reporter.mjs', import.meta.url));
@@ -83,13 +83,14 @@ function main() {
   const { listed } = JSON.parse(readFileSync(listOut, 'utf8'));
   const unitOf = (id) => id.split(' › ').slice(0, 2).join(' › ');
   const durations = JSON.parse(readFileSync(DURATIONS, 'utf8'))[lane] ?? {};
-  const mine = planShards(unitsOf(listed.map((id) => ({ unit: unitOf(id) }))), durations, total)[
-    shard - 1
-  ];
+  const units = unitsOf(listed.map((id) => ({ unit: unitOf(id) })));
+  const mine = planShards(units, durations, total)[shard - 1];
   const plannedIds = listed.filter((id) => mine.includes(unitOf(id)));
+  const notes = planNotes(lane, spec, units, mine, durations);
   console.log(
-    `${lane} ${spec}: ${mine.length} files, ${plannedIds.length} tests\n  ${mine.join('\n  ')}`,
+    `${lane} ${spec}: ${mine.length} files, ${plannedIds.length} tests, ${notes.planned}\n  ${mine.join('\n  ')}`,
   );
+  for (const n of notes.notices) process.stdout.write(`${n}\n`);
 
   const errors = [];
   let status = 1;
