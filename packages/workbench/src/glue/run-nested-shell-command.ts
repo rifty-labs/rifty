@@ -59,6 +59,9 @@ export async function runCapturedShellCommand(
   };
   const line = new AbortController();
   const programs = new ForegroundPrograms(() => line.abort());
+  const stop = () => line.abort(at.signal?.reason);
+  if (at.signal?.aborted) stop();
+  else at.signal?.addEventListener('abort', stop, { once: true });
   let key: SignalName | undefined;
   const leave = at.foreground?.join((sent) => {
     key ??= sent;
@@ -71,7 +74,7 @@ export async function runCapturedShellCommand(
       stdout: keep('stdout'),
       stderr: keep('stderr'),
       stdin: { read: async () => null },
-      signal: at.signal ? AbortSignal.any([at.signal, line.signal]) : line.signal,
+      signal: line.signal,
       foreground: {
         get ending() {
           return at.foreground?.ending ?? programs.ending;
@@ -82,6 +85,7 @@ export async function runCapturedShellCommand(
     });
     return { ...(key === undefined ? exit : { code: null, signal: key }), ...output };
   } finally {
+    at.signal?.removeEventListener('abort', stop);
     leave?.(null);
   }
 }
