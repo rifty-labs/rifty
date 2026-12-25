@@ -674,7 +674,6 @@ export class OpfsFsSync implements FsSync {
 
   /** Until the returned call nothing is saved but for a {@link flush} or {@link fence}. */
   readonly holdSaving = () => this.scheduler.hold();
-
   /** Replica `stat`: an op pending at `path`, above it or directly inside it (ADR-0643 §7). */
   hasPendingInside(path: string): boolean {
     return this.scheduler.hasPendingFor(path, true);

@@ -119,3 +119,33 @@ it.each(['reportingBarrier', 'settledBarrier', 'afterMutations'] as const)(
     release();
   },
 );
+
+it('a hold outlasts the spacing of saves and its caps: what is held is a list of paths', async () => {
+  const timers: { at: number; run: () => void }[] = [];
+  let now = 0;
+  const batches: number[] = [];
+  const scheduler = new OpfsDrainScheduler(
+    { onTimeout: () => {}, bytesOf: () => 16 * 1024 * 1024 },
+    undefined,
+    async (operations) => {
+      batches.push(operations.length);
+    },
+    {
+      now: () => now,
+      setTimeout: (run, ms) => timers.push({ at: now + ms, run }) as never,
+      clearTimeout: () => {},
+    },
+  );
+  scheduler.enqueue('write', ['/before']);
+  await turn();
+  // Its timer is armed: the save before is not 100 ms old.
+  scheduler.enqueue('write', ['/a']);
+  const release = scheduler.hold();
+  for (let n = 0; n < 4096; n += 1) scheduler.enqueue('write', [`/${n}`]);
+  now = 1000;
+  for (const { at, run } of timers) if (at <= now) run();
+  await turn();
+  expect(batches).toEqual([1]);
+  release();
+  expect(batches).toEqual([1, 4097]);
+});

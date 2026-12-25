@@ -44,7 +44,8 @@
  *   at once when they reach {@link REPLICA_GATHER_MAX_OPS} ops or
  *   {@link REPLICA_GATHER_MAX_BYTES} capture bytes, and at once on every
  *   barrier (reporting, settled, `afterMutations`) for the ops before it. A
- *   commit in flight still holds the next batch until it settles.
+ *   commit in flight still holds the next batch until it settles. Under a
+ *   {@link OpfsDrainScheduler.hold} only a barrier admits; its end is one.
  */
 
 import { dirnameNormalized } from './path.ts';
@@ -285,9 +286,8 @@ export class OpfsDrainScheduler {
   private gatherTotal = 0;
   /** Replica: the latest barrier's watermark — ready ops at or below it are due now. */
   private dueThrough = 0;
+  /** Replica: {@link hold}s not yet released. */
   private holds = 0;
-  /** A barrier waits for ops up to here: they are not held. */
-  private askedUpTo = 0;
   readonly dirHandles = new DrainDirHandleCache();
 
   constructor(
@@ -403,7 +403,7 @@ export class OpfsDrainScheduler {
   }
 
   /** Until the returned call no batch starts by itself, so what is written in pieces, the thread
-   * given up in between, is saved as one. A barrier does not wait for it. */
+   * given up in between, is saved as one: then at once. A barrier does not wait for it. */
   hold(): () => void {
     let held = true;
     this.holds += 1;
@@ -411,14 +411,8 @@ export class OpfsDrainScheduler {
       if (!held) return;
       held = false;
       this.holds -= 1;
-      this.admit();
+      if (this.holds === 0) this.hurry();
     };
-  }
-
-  private ask(): void {
-    // Also with no hold yet: one may begin while a running batch keeps these ops waiting.
-    this.askedUpTo = this.sequence;
-    if (this.holds > 0) this.admit();
   }
 
   /** Replica reads: an op is pending at `path`, an ancestor, or (`children`) a direct child —
@@ -435,7 +429,6 @@ export class OpfsDrainScheduler {
    * contract (never rejects; timed-out lanes release reporting only). */
   reportingBarrier(): Promise<void> {
     this.hurry();
-    this.ask();
     const barriers: Promise<void>[] = [];
     for (const op of this.pending.values()) barriers.push(op.reporting);
     return Promise.allSettled(barriers).then(() => undefined);
@@ -460,7 +453,6 @@ export class OpfsDrainScheduler {
    * cap-queued and past-report-timeout ops included. Never rejects. */
   settledBarrier(): Promise<void> {
     this.hurry();
-    this.ask();
     const barriers: ScheduledOp['settled'][] = [];
     for (const op of this.pending.values()) barriers.push(op.settled);
     return Promise.all(barriers).then(() => undefined);
@@ -471,7 +463,6 @@ export class OpfsDrainScheduler {
     const before = this.sequence;
     apply();
     this.hurry();
-    this.ask();
     const admitted = [...this.pending.values()].filter((op) => op.operation.sequence > before);
     const results = await Promise.all(admitted.map((op) => op.settled));
     for (const result of results) if (!result.ok) throw result.error;
@@ -512,11 +503,12 @@ export class OpfsDrainScheduler {
     if (this.activeCount === 0) this.admitBatch();
   }
 
-  /** Replica: ms until the gathered ops are due; ≤ 0 = due now. */
+  /** Replica: ms until the gathered ops are due; ≤ 0 = due now, Infinity = nothing is or it is held. */
   private gatherWait(): number {
     const first = this.ready[0];
     if (!first) return Number.POSITIVE_INFINITY;
     if (first.operation.sequence <= this.dueThrough) return 0;
+    if (this.holds > 0) return Number.POSITIVE_INFINITY;
     if (this.ready.length >= REPLICA_GATHER_MAX_OPS) return 0;
     if (this.gatherTotal >= REPLICA_GATHER_MAX_BYTES) return 0;
     return this.lastAdmission + REPLICA_GATHER_MS - this.timers.now();
@@ -532,6 +524,7 @@ export class OpfsDrainScheduler {
   /** Arms the gather timer for when the ready ops are due, unless one armed fires no later. */
   private armGather(): void {
     const wait = Math.max(0, this.gatherWait());
+    if (wait === Number.POSITIVE_INFINITY) return;
     const at = this.timers.now() + wait;
     if (this.gatherTimer && this.gatherTimer.at <= at) return;
     this.gatherTimer?.clear();
@@ -569,9 +562,7 @@ export class OpfsDrainScheduler {
 
   /** One immutable capture/commit; logical operation identities retain the old barriers. */
   private admitBatch(): void {
-    const [next] = this.ready;
-    if (this.activeCount > 0 || next === undefined) return;
-    if (this.holds > 0 && next.operation.sequence > this.askedUpTo) return;
+    if (this.activeCount > 0 || this.ready.length === 0) return;
     const batch = this.batch;
     if (!batch) throw new Error('Missing OPFS batch executor');
     this.gatherTimer?.clear();
