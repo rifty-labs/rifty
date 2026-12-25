@@ -1,8 +1,7 @@
 /** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsLoaderDeps } from './cjs.ts';
-import { type HookedLoading, filenameToUrl } from './hooked-loading.ts';
-import { ERR_MODULE_NOT_FOUND } from './not-found-errors.ts';
+import { type HookedLoading, filenameToUrl, mainImporter } from './hooked-loading.ts';
 import type { CjsModule } from './registry.ts';
 import { type ResolvedModule, safeEndsWith } from './resolved-module-read.ts';
 import type { Resolver } from './resolver.ts';
@@ -42,16 +41,13 @@ export function esmMainOf(file: string, resolver: Resolver): ResolvedModule | un
 /** A main the ES module loader takes: under hooks and after `--import`, Node imports its URL. */
 export function mainByUrl(
   main: ResolvedModule,
-  cwd: string,
   resolver: Resolver,
   hooked: HookedLoading | false,
 ): ResolvedModule {
   if (hooked) return hooked.import(filenameToUrl(main.id), undefined);
   if (!importsEveryMain()) return main;
-  const found = resolver.resolve(filenameToUrl(main.id), { fromFile: `${cwd}/`, esm: true });
-  // An `import` here would take `main.mjs` for `main` (compat/process.md); the main was looked for already.
-  if (found.id !== main.id) throw new ERR_MODULE_NOT_FOUND(main.id, `${cwd}/`, true);
-  return found;
+  const at = { fromFile: mainImporter(), esm: true, exact: true };
+  return resolver.resolve(filenameToUrl(main.id), at);
 }
 
 /** A main whose hook gave ES module text, as Node's `import` then reads the file: no format for `.tsx`, `.jsx`. */

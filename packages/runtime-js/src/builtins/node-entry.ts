@@ -526,7 +526,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     if (checked !== undefined) {
       if (options.inputType !== undefined) onEsm();
       const { path, source } = checked;
-      if (imports) mainByUrl(mainAt(path), opts.cwd, loader.resolver, false);
+      if (imports) mainByUrl(mainAt(path), loader.resolver, false);
       await checkNodeSyntax({ vfs: linkView(opts.vfs), path }, source);
       return;
     }

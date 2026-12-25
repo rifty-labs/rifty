@@ -19,6 +19,7 @@ import {
   keptPeer,
   messagePortSync,
 } from '../internal/message-port-ref.ts';
+import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import { evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
@@ -177,7 +178,7 @@ export class KernelThread {
   }
 }
 
-/** The thread's own side: `parentPort` over its process IPC. */
+/** The thread's own side: `parentPort` over its process IPC. A message nobody listens for waits, as Node's. */
 export function kernelThreadPort(
   process: unknown,
   deliver: (port: WorkerPort, msg: unknown) => void,
@@ -190,8 +191,21 @@ export function kernelThreadPort(
       throw new NotImplementedError(surface, 'kernel worker_threads IPC is closed');
     }
   });
-  referenceParentPort(port);
-  ipc.onMessage((msg) => deliver(port, msg));
+  const waiting: unknown[] = [];
+  const heard = (): boolean =>
+    port.listenerCount('message') > 0 || typeof port.onmessage === 'function';
+  const deliverWaiting = (): void => {
+    if (waiting.length > 0 && heard()) deliver(port, waiting.shift());
+  };
+  // A turn for each, as the ones that come later have.
+  referenceParentPort(port, () => {
+    for (const _ of waiting) hostSetTimeout(deliverWaiting, 0);
+  });
+  ipc.onMessage((msg) => {
+    if (waiting.length === 0 && heard()) return deliver(port, msg);
+    waiting.push(msg);
+    if (heard()) hostSetTimeout(deliverWaiting, 0);
+  });
   return port;
 }
 

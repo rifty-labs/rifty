@@ -317,7 +317,7 @@ function createModuleLoaderCore(
         ),
     },
   });
-  const urlMain = (main: ResolvedModule) => mainByUrl(main, cwd, resolver, hooks.active && hooked);
+  const urlMain = (main: ResolvedModule) => mainByUrl(main, resolver, hooks.active && hooked);
   let pendingResolved: ResolvedModule | undefined;
   const consumePendingResolved = (filename: string): ResolvedModule => {
     if (pendingResolved?.id === filename) {

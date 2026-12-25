@@ -4,7 +4,7 @@ import { RUN_NODE } from '../child_process/node-command-line-program.ts';
 /** When the program after the `--import` modules is compiled, found and started. */
 export default {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 21,
+  expectedPhysicalWorkers: 27,
   cwd: '/project',
   setup: {
     files: {
@@ -34,6 +34,26 @@ console.log('served');
       'project/drop.mjs': `import fs from 'node:fs';
 fs.unlinkSync('gone.js');
 `,
+      'project/hooks.mjs': `import { registerHooks } from 'node:module';
+registerHooks({ load: (url, context, next) => next(url, context) });
+`,
+      'project/finds.mjs': `import { registerHooks } from 'node:module';
+registerHooks({
+  resolve(specifier, context, next) {
+    try {
+      return next(specifier, context);
+    } catch (error) {
+      console.log(error.code, error.message.split('project').length);
+      return next(specifier + '.mjs', context);
+    }
+  },
+});
+`,
+      'project/link.mjs': `import fs from 'node:fs';
+fs.symlinkSync('only.mjs', 'made.mjs');
+`,
+      'project/esm/package.json': '{"module":"modern.mjs"}',
+      'project/esm/modern.mjs': "console.log('modern');",
       'project/gone.js': "console.log('gone');",
       'project/gone.js.js': "console.log('not this one');",
       'project/pre.mjs': "console.log('outer pre');",
@@ -48,7 +68,7 @@ console.log('returned');
 (async () => {
   const fs = require('node:fs');
   const pre = (name, ...rest) => ['--import', './' + name, ...rest];
-  const error = { show: (text) => clean(text).match(/^\\w*Error(?=[: ])/gm) };
+  const error = { show: (text) => clean(text).replace(/ \\[\\w+\\]/g, '').match(/^\\w*Error(?=:).*/gm) };
   // Compiled before the preloads, unless the option says CommonJS.
   await run(pre('exit.mjs', '-p', 'await 1'), error);
   await run(pre('exit.mjs', '-e', 'const = 1'), error);
@@ -68,7 +88,13 @@ console.log('returned');
   await run(pre('server.mjs', '-e', 'console.log(1)'));
   // Found as \`require\` finds it, then imported by that path alone.
   await run(pre('ok.mjs', 'dir'));
-  await run(pre('ok.mjs', 'only'), error);
+  for (const name of ['ok.mjs', 'hooks.mjs']) {
+    await run(pre(name, 'only'), error);
+    await run(pre(name, 'esm'), error);
+  }
+  await run(pre('finds.mjs', 'only'));
+  await run(pre('chdir.mjs', 'none'), error);
+  await run(pre('link.mjs', 'made.mjs'));
   await run(pre('drop.mjs', 'gone'), error);
   fs.writeFileSync('gone.js', '1');
   await run(pre('drop.mjs', '--check', 'gone.js'), error);
