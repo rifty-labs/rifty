@@ -327,8 +327,7 @@ function createModuleLoaderCore(
     }
     return resolveModuleUnhooked(filename, filename, false);
   };
-  // Only synchronous require has just read the original file. Import edges can
-  // be preloaded, custom projections change kind, and twins can redirect again.
+  // Only `require` has just read the file: an import can be preloaded, a twin can redirect again.
   const stagePendingResolved = (resolved: ResolvedModule) => {
     if (!resolved.twinCandidate) pendingResolved = resolved;
   };
