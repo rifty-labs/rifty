@@ -854,18 +854,19 @@ describe('cross-realm preview port — ADR-0048 streaming', () => {
     expect([r.status, await r.text()]).toEqual([200, 'x'.repeat(30)]);
   });
 
-  it('a stream silent after its chunks ends 502 no sooner than the limit after the request (real clock)', async () => {
+  it('a stream silent after its chunks ends 502 no sooner than the limit after the request (real clock, by timer order)', async () => {
     streaming(5214, 3, (sent) => (sent === 3 ? new Promise<void>(() => {}) : Promise.resolve()));
     const handler = bridgeCrossRealmPreview(5214, { timeoutMs: 2000 });
     cleanup.add(handler.dispose);
-    // Every arm and re-arm runs after `began` and reads the loop's clock: floored to ms, on Linux from libuv's
-    // coarse clock when its tick is 1 ms: under 2 ms below it. A floor on elapsed time: a late turn, frame
-    // or sender only lengthens it.
-    const began = performance.now();
+    // A timer 1 ms shorter, armed before the request: every arm and re-arm of the bridge reads the same
+    // loop clock no earlier, so this one is due first, and Node runs due timers in that order. An order,
+    // not an amount: a late turn, frame or sender only puts the 502 later.
+    let shorter = false;
+    setTimeout(() => {
+      shorter = true;
+    }, 1999);
     const r = await handler(new Request('http://preview.local/'));
-    const elapsed = performance.now() - began;
-    expect([r.status, (await r.text()).includes('timeout')]).toEqual([502, true]);
-    expect(elapsed).toBeGreaterThanOrEqual(1998);
+    expect([r.status, (await r.text()).includes('timeout'), shorter]).toEqual([502, true, true]);
   });
 
   it('start then worker goes silent → idle 502', async () => {
