@@ -39,6 +39,7 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
+import { mainAt, mainByUrl } from '../module-loader/main-routing.ts';
 import { isBrokenEsModule, parsesAsJavaScriptScript } from '../module-loader/node-eval-error.ts';
 import {
   installNodeEvalBuiltinGlobals,
@@ -55,6 +56,7 @@ import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
 import { WORKER_EVAL, evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import {
   importNodeMain,
+  importPreloads,
   nodeError,
   publishMainModule,
   refuseInputType,
@@ -374,13 +376,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     if (!opts.fromStdin)
       installNodeEvalBuiltinGlobals((builtin) => runner.loader.require(builtin, opts.cwd));
     if (options.check) {
-      if (imports && !(await preloadsSettled(runner.loader, true))) return;
-      return checkNodeSyntax({ module }, await readStdinProgram()).catch((error: unknown) =>
-        entryFailed(error, origin),
+      return afterPreloads(runner.loader, async () =>
+        checkNodeSyntax({ module }, await readStdinProgram()).catch((error: unknown) =>
+          entryFailed(error, origin),
+        ),
       );
     }
     const given = opts.fromStdin ? await readStdinProgram() : opts.source;
-    if (imports && !(await preloadsSettled(runner.loader, true))) return;
     const source = opts.fromStdin || module ? given : nodeEvalSource(given, opts.print);
     // Node's detection for eval source has no CommonJS wrapper: a script that redeclares
     // `module` or `require` stays one.
@@ -392,7 +394,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     if (module || (detect && detectJavaScriptKind(undefined, source, true) === 'esm')) {
       return runNodeEvalModule(opts, runner, source);
     }
-    setFatalEvalSource(source);
+    // Undefined: the text is JavaScript.
     const preparation = prepareNodeEvalCompiler(source);
     const compiler = preparation === undefined ? undefined : await preparation;
     if (
@@ -402,57 +404,63 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     ) {
       return runNodeEvalModule(opts, runner, source);
     }
-    setFatalEvalRejection((reason) =>
-      projectNodeEvalError(reason, source, 'unhandled', compiler, name),
-    );
-    let completion: unknown;
-    let printCompletion = opts.print;
-    try {
-      completion = runner.run(source, compiler);
-    } catch (error) {
-      // ADR-0445: a listener-handled eval throw continues with no `-p` result.
-      const outcome = dispatchUncaughtException(error, origin);
-      if (outcome.kind === 'exited') throw outcome.signal;
-      if (outcome.kind !== 'handled')
-        throw projectNodeEvalError(error, source, 'sync', compiler, name);
-      printCompletion = false;
-    }
-    const print = printCompletion ? terminalProcess.printer() : undefined;
-    registerNodeEvalDrainLifecycle({
-      // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
-      beforeExit: () => {
-        if (print === undefined) return;
-        if (!followPromise(completion)) return void print(completion);
-        return (async () => {
-          const options = terminalProcess.printOptions();
-          print(await formatNodeEvalPrintValue(completion, options));
-        })();
-      },
-      projectUnhandled: (reason, origin) =>
-        projectNodeEvalError(
-          reason,
-          source,
-          origin === 'uncaught-error' ? 'uncaught' : 'unhandled',
-          compiler,
-          name,
-        ),
-      terminateUnhandled: (reason) => {
-        terminalProcess.writeStderr(
-          nodeFatalReportInstalled()
-            ? fatalReportText(reason)
-            : `${reason instanceof Error ? (reason.stack ?? `${reason.name}: ${reason.message}`) : String(reason)}\n`,
-        );
-        try {
-          const returned = terminalProcess.terminateFatal(reason);
-          if (isRiftyProcessExit(returned)) return returned;
-          throw new Error(`node eval process.exit(1) returned ${String(returned)}`);
-        } catch (error) {
-          if (isRiftyProcessExit(error)) return error;
-          throw error;
-        }
-      },
-    });
-    return;
+    const run = async (): Promise<void> => {
+      setFatalEvalSource(source);
+      setFatalEvalRejection((reason) =>
+        projectNodeEvalError(reason, source, 'unhandled', compiler, name),
+      );
+      let completion: unknown;
+      let printCompletion = opts.print;
+      try {
+        completion = runner.run(source, compiler);
+      } catch (error) {
+        // ADR-0445: a listener-handled eval throw continues with no `-p` result.
+        const outcome = dispatchUncaughtException(error, origin);
+        if (outcome.kind === 'exited') throw outcome.signal;
+        if (outcome.kind !== 'handled')
+          throw projectNodeEvalError(error, source, 'sync', compiler, name);
+        printCompletion = false;
+      }
+      const print = printCompletion ? terminalProcess.printer() : undefined;
+      registerNodeEvalDrainLifecycle({
+        // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
+        beforeExit: () => {
+          if (print === undefined) return;
+          if (!followPromise(completion)) return void print(completion);
+          return (async () => {
+            const options = terminalProcess.printOptions();
+            print(await formatNodeEvalPrintValue(completion, options));
+          })();
+        },
+        projectUnhandled: (reason, origin) =>
+          projectNodeEvalError(
+            reason,
+            source,
+            origin === 'uncaught-error' ? 'uncaught' : 'unhandled',
+            compiler,
+            name,
+          ),
+        terminateUnhandled: (reason) => {
+          terminalProcess.writeStderr(
+            nodeFatalReportInstalled()
+              ? fatalReportText(reason)
+              : `${reason instanceof Error ? (reason.stack ?? `${reason.name}: ${reason.message}`) : String(reason)}\n`,
+          );
+          try {
+            const returned = terminalProcess.terminateFatal(reason);
+            if (isRiftyProcessExit(returned)) return returned;
+            throw new Error(`node eval process.exit(1) returned ${String(returned)}`);
+          } catch (error) {
+            if (isRiftyProcessExit(error)) return error;
+            throw error;
+          }
+        },
+      });
+    };
+    if (compiler === undefined || commonJs) return afterPreloads(runner.loader, run);
+    // Node compiles the text before the preloads run, unless it is told that it is CommonJS.
+    origin = 'uncaughtException';
+    return run();
   }
   const loaderOptions = {
     cwd: opts.cwd,
@@ -499,7 +507,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   } catch (error) {
     return entryFailed(error, 'uncaughtException');
   }
-  if (imports && !(await preloadsSettled(loader, false))) return;
+  if (imports && !(await preloaded(loader))) return;
   try {
     if (opts.kind === 'worker-eval') {
       const { source } = opts;
@@ -517,7 +525,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     }
     if (checked !== undefined) {
       if (options.inputType !== undefined) onEsm();
-      await checkNodeSyntax({ vfs: linkView(opts.vfs), path: checked.path }, checked.source);
+      const { path, source } = checked;
+      if (imports) mainByUrl(mainAt(path), opts.cwd, loader.resolver, false);
+      await checkNodeSyntax({ vfs: linkView(opts.vfs), path }, source);
       return;
     }
     // The ES module loader takes the program now, a CommonJS one too.
@@ -547,13 +557,15 @@ async function runNodeEvalModule(
   if (opts.print) {
     return entryFailed(cannotPrintEsm(), 'uncaughtException');
   }
-  const evaluation = runner.importModule(source).then(
-    () => {},
-    (error: unknown) => entryFailed(error, 'unhandledRejection'),
-  );
-  await (isSharedRealm()
-    ? evaluation
-    : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY, followed: true }));
+  await afterPreloads(runner.loader, () => {
+    const evaluation = runner.importModule(source).then(
+      () => {},
+      (error: unknown) => entryFailed(error, 'unhandledRejection'),
+    );
+    return isSharedRealm()
+      ? evaluation
+      : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY, followed: true });
+  });
 }
 
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
@@ -561,32 +573,50 @@ function requirePreloads(loader: ModuleLoader, cwd: string): void {
   for (const preload of nodeStartupOptions().preloads) requirePreload(loader, preload, cwd);
 }
 
+/** The `--import` modules ran. False: one failed and the program handled it; nothing runs after it. */
+async function preloaded(loader: ModuleLoader): Promise<boolean> {
+  try {
+    await importPreloads(loader);
+    return true;
+  } catch (error) {
+    entryFailed(error, 'unhandledRejection');
+    return false;
+  }
+}
+
 /**
- * Node `runEntryPointWithESMLoader`: `--import` modules, one after another, from the cwd `--require`
- * left. False: the program does not run, a preload failed (the program handled it) or never settles.
- * `drains`: a launcher drains the loop beside a file's program, not beside `-e` or stdin.
+ * A program without a file, after the preloads. Its launcher drains the loop once this returns: at the
+ * latest when the loop is idle and a preload still waits. One that settles then (in `'beforeExit'`)
+ * starts the program under that drain.
  */
-function preloadsSettled(loader: ModuleLoader, drains: boolean): Promise<boolean> {
-  const cwd = (globalThis.process as { cwd(): string }).cwd();
+function afterPreloads(loader: ModuleLoader, program: () => Promise<void>): Promise<void> {
+  if (nodeStartupOptions().imports.length === 0) return program();
   let settled = false;
-  const evaluation = (async () => {
-    try {
-      for (const specifier of nodeStartupOptions().imports)
-        await loader.import(specifier, cwd === '/' ? cwd : `${cwd}/`);
-      return true;
-    } catch (error) {
-      entryFailed(error, 'unhandledRejection');
-      return false;
-    } finally {
-      settled = true;
-    }
-  })();
-  if (!drains || isSharedRealm()) return evaluation;
-  const drained = drainProgramEntry(
-    evaluation.then(() => {}),
-    { capMs: Number.POSITIVE_INFINITY, released: () => settled, followed: true },
-  );
-  return Promise.race([evaluation, drained.then(() => false)]);
+  const loaded = preloaded(loader).finally(() => {
+    settled = true;
+  });
+  return new Promise((resolve, reject) => {
+    let left = false;
+    void (async () => {
+      try {
+        if (await loaded) await program();
+        resolve();
+      } catch (error) {
+        if (left) throw error; // An unhandled rejection: the process ends by it.
+        reject(error);
+      }
+    })();
+    if (isSharedRealm()) return;
+    const drained = drainProgramEntry(
+      loaded.then(() => {}),
+      { capMs: Number.POSITIVE_INFINITY, released: () => settled, followed: true },
+    );
+    void drained.then(() => {
+      if (settled) return;
+      left = true;
+      resolve();
+    }, reject);
+  });
 }
 
 interface NodeMain {
@@ -613,12 +643,8 @@ function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boo
   }
   if (nodeStartupOptions().imports.length > 0) {
     try {
-      const { id } = loader.resolver.resolve(specifier, {
-        fromFile: entryPath,
-        esm: true,
-        main: true,
-      });
-      specifier = id;
+      const at = { fromFile: entryPath, esm: false, main: true };
+      specifier = loader.resolver.resolve(specifier, at).id;
     } catch {
       // Its import reports it, after the preloads.
     }

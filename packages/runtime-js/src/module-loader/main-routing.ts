@@ -2,6 +2,7 @@
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsLoaderDeps } from './cjs.ts';
 import { type HookedLoading, filenameToUrl } from './hooked-loading.ts';
+import { ERR_MODULE_NOT_FOUND } from './not-found-errors.ts';
 import type { CjsModule } from './registry.ts';
 import { type ResolvedModule, safeEndsWith } from './resolved-module-read.ts';
 import type { Resolver } from './resolver.ts';
@@ -19,25 +20,23 @@ export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
     : safeEndsWith(id, '.mjs') || safeEndsWith(id, '.mts');
 }
 
-/** The main's file. After `--import` one that is not there is the ES module loader's to refuse. */
-export function locateMain(path: string, read: () => ResolvedModule): ResolvedModule {
-  try {
-    return read();
-  } catch (error) {
-    if (!importsEveryMain()) throw error;
-    return { id: path, kind: 'unknown', source: '', packageRoot: null };
-  }
-}
+/** A main by its path alone: after `--import` one that is not there is the ES module loader's to refuse. */
+export const mainAt = (path: string): ResolvedModule => ({
+  id: path,
+  kind: 'unknown',
+  source: '',
+  packageRoot: null,
+});
 
 /** `Module.runMain(file)`: the main if the ES module loader takes it, else `Module._load` does. */
 export function esmMainOf(file: string, resolver: Resolver): ResolvedModule | undefined {
+  let main: ResolvedModule;
   try {
-    const read = () => resolver.resolve(file, { fromFile: file, esm: false, main: true });
-    const main = locateMain(file, read);
-    return isEsmMain(main) ? main : undefined;
+    main = resolver.resolve(file, { fromFile: file, esm: false, main: true });
   } catch {
-    return undefined; // `_load` reports it.
+    return importsEveryMain() ? mainAt(file) : undefined; // `_load` reports it.
   }
+  return isEsmMain(main) ? main : undefined;
 }
 
 /** A main the ES module loader takes: under hooks and after `--import`, Node imports its URL. */
@@ -49,7 +48,10 @@ export function mainByUrl(
 ): ResolvedModule {
   if (hooked) return hooked.import(filenameToUrl(main.id), undefined);
   if (!importsEveryMain()) return main;
-  return resolver.resolve(filenameToUrl(main.id), { fromFile: `${cwd}/`, esm: true });
+  const found = resolver.resolve(filenameToUrl(main.id), { fromFile: `${cwd}/`, esm: true });
+  // An `import` here would take `main.mjs` for `main` (compat/process.md); the main was looked for already.
+  if (found.id !== main.id) throw new ERR_MODULE_NOT_FOUND(main.id, `${cwd}/`, true);
+  return found;
 }
 
 /** A main whose hook gave ES module text, as Node's `import` then reads the file: no format for `.tsx`, `.jsx`. */

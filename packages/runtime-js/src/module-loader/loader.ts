@@ -5,6 +5,7 @@ import { joinPath, linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node-entry-main.ts';
+import { getProcessCwd } from '../builtins/process.ts';
 import { setColumnShifts, spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -47,7 +48,7 @@ import {
   importedMain,
   importsEveryMain,
   isEsmMain,
-  locateMain,
+  mainAt,
   mainByUrl,
   markMain,
   readMain,
@@ -264,7 +265,7 @@ function createModuleLoaderCore(
     importMain: (file) => {
       const main = esmMainOf(file, resolver);
       if (main === undefined) return false;
-      void runEsmMain(() => importMain(() => urlMain(main), publishMainModule));
+      void runEsmMain(loader, () => importMain(() => urlMain(main), publishMainModule));
       return true;
     },
     importCompiledMain: (module, compiled) => {
@@ -286,7 +287,9 @@ function createModuleLoaderCore(
         return main;
       };
       // Once the record's own load has ended: an entry's import job reads it there.
-      void Promise.resolve().then(() => runEsmMain(() => importMain(read, publishMainModule)));
+      void Promise.resolve().then(() =>
+        runEsmMain(loader, () => importMain(read, publishMainModule)),
+      );
       return true;
     },
     readTypeScript: (source, id, format) => compiledTypeScript(source, id, format, typeScript),
@@ -661,8 +664,7 @@ function createModuleLoaderCore(
       pendingMain = undefined;
       if (resolved.kind === 'esm') {
         const settled = trackEsmEntry(resolved);
-        // Node imports an ES module entry with `import()`: its namespace's `then` export runs
-        // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
+        // As Node's `import()`: its `then` export runs once, nothing waits on it (`namespace-box.ts`).
         void loaded.then((box) => {
           settled();
           return box.namespace;
@@ -682,7 +684,7 @@ function createModuleLoaderCore(
     let returned = false;
     try {
       let loaded: Promise<NamespaceBox>;
-      const main = hooks.active || importsEveryMain() ? locateMain(specifier, read) : undefined;
+      const main = importsEveryMain() ? mainAt(specifier) : hooks.active ? read() : undefined;
       if (main === undefined) loaded = importMain(read, onMain, onEsm);
       else if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
       else
@@ -738,6 +740,7 @@ function createModuleLoaderCore(
     },
     importNodeEvalModule(source) {
       importStarted();
+      const cwd = getProcessCwd();
       // Not the process's main: `import.meta.main` is false, as Node's.
       const resolved: ResolvedModule = {
         id: joinPath(cwd, '[eval1]'),
