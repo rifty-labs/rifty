@@ -2,17 +2,14 @@ import { isBuiltinSpecifier, isNodeBuiltinSpecifier } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
-import {
-  URLConstructor,
-  fileURLToPathPosix,
-  hasEncodedPathSeparator,
-} from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError, pathNotExported } from './errors.ts';
+import { fileUrlToVfsPath } from './import-url.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,
   type ModuleRoute,
+  type PackageScopeRecord,
   type ResolvedModule,
   readResolvedModule,
 } from './resolved-module-read.ts';
@@ -22,6 +19,7 @@ import {
   REQUIRE_EXTENSIONS,
   TSCONFIG_RESOLUTION,
   activeConditions,
+  conditionsImposed,
   requireResolutionOrder,
 } from './resolver-profile.ts';
 import type { TsconfigPathResolution } from './tsconfig-paths.ts';
@@ -105,7 +103,11 @@ export type ResolvedPath =
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
   resolvePath(specifier: string, opts: ResolveOptions): ResolvedPath;
-  readResolved(filePath: string): ResolvedModule;
+  readResolved(filePath: string, route?: ModuleRoute): ResolvedModule;
+  scopeOf(filePath: string): PackageScopeRecord | null;
+  readonly hasTwins: boolean;
+  /** What `require` has resolved: `<directory>\0<request>` and the file. */
+  requiredFrom(): [string, string][];
   /**
    * Drop the resolver-internal caches (package.json parses + resolution memo).
    * Called by `loader.invalidate()` on BOTH the full-clear and targeted arms —
@@ -249,7 +251,8 @@ export function createResolver(
     // a miss leaves the memo untouched so a later-created file resolves, and
     // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
     const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
-    const cached = opts.lookup ? undefined : resolveCache.get(resolveKey);
+    const memo = !opts.lookup && !conditionsImposed();
+    const cached = memo ? resolveCache.get(resolveKey) : undefined;
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
     const filePath = resolveSpecifierToFile(
@@ -265,7 +268,7 @@ export function createResolver(
     if (filePath === null) {
       throw moduleNotFound(specifier, opts.fromFile, opts.esm);
     }
-    if (!opts.lookup) resolveCache.set(resolveKey, filePath);
+    if (memo) resolveCache.set(resolveKey, filePath);
     return fileTarget(filePath, opts.esm);
   };
   return {
@@ -282,6 +285,10 @@ export function createResolver(
     }),
     resolvePath,
     readResolved: finish,
+    scopeOf: findScope,
+    hasTwins: twinHook !== undefined,
+    requiredFrom: () =>
+      [...resolveCache].flatMap(([key, file]) => (key[0] === '0' ? [[key.slice(2), file]] : [])),
     resolve(specifier, opts) {
       const target = resolvePath(specifier, opts);
       if (target.kind === 'builtin') {
@@ -307,38 +314,6 @@ export function createResolver(
     }
     return resolution ?? undefined;
   }
-}
-
-function fileUrlToVfsPath(specifier: string, fromFile: string): string {
-  let url: URL;
-  try {
-    url = new URLConstructor(specifier);
-  } catch (err) {
-    const msg = (err as Error).message ?? String(err);
-    throw new ModuleLoadError(
-      'UNSUPPORTED_PROTOCOL',
-      specifier,
-      `Invalid file URL '${specifier}': ${msg}`,
-      fromFile,
-    );
-  }
-  if (url.protocol !== 'file:') {
-    throw new ModuleLoadError(
-      'UNSUPPORTED_PROTOCOL',
-      specifier,
-      `Protocol in '${specifier}' is not supported in M2.`,
-      fromFile,
-    );
-  }
-  if (hasEncodedPathSeparator(url.pathname, true)) {
-    const error = new TypeError(
-      `Invalid module "${url.pathname}" must not include encoded "/" or "\\" characters imported from ${fromFile}`,
-    ) as TypeError & { code: string };
-    error.code = 'ERR_INVALID_MODULE_SPECIFIER';
-    throw error;
-  }
-  const pathname = fileURLToPathPosix(url);
-  return normalizePath(pathname.startsWith('/') ? pathname : `/${pathname}`);
 }
 
 /**

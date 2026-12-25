@@ -149,6 +149,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
+| 0652 | module.registerHooks runs Node's loading steps beside the loader's own |
 | 0654 | node:vm's rewrite engine is V8 with scope over the context object |
 | 0661 | One copy of Node's internal errors, validators and assert per realm |
 

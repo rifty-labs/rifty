@@ -33,6 +33,7 @@
       "tests/browser-unit/fixtures/real-tree-manifest.json",
       "tests/browser-unit/fixtures/lightningcss-parity/src/**",
       "tests/browser-unit/fixtures/vite-css-build/src/**",
+      "tests/browser-unit/fixtures/vite-tailwind/**",
       "tools/shadow-registry/src/runtime/generated/**",
       "packages/runtime-js/src/module-loader/generated/typescript-browser.js",
       "packages/runtime-js/src/builtins/fetch/generated/classes.js",
